@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,11 @@ func TestInstallRequiredSeams(t *testing.T) {
 	got, found, err := fabricengine.OriginRunStatus(fabricengine.NewRepoHandles(), h.Location, slug)
 	if err != nil || !found || string(got) != string(written) {
 		t.Errorf("OriginRunStatus(%q) = %q, found %v, %v; want %q, true, nil", slug, got, found, err, written)
+	}
+	tipTime := gitkit.Git(t, records, "log", "-1", "--format=%ct", "refs/remotes/origin/"+gitkit.CurrentBranch(t, records))
+	pushedAt, found, err := fabricengine.OriginRecordsPushedAt(fabricengine.NewRepoHandles(), h.Location, slug)
+	if err != nil || !found || strconv.FormatInt(pushedAt.Unix(), 10) != tipTime {
+		t.Errorf("OriginRecordsPushedAt(%q) = %s, found %v, %v; want Unix time %s, true, nil", slug, pushedAt, found, err, tipTime)
 	}
 
 	warpTip := gitkit.RevParse(t, h.PairCodeWorktree(slug), "HEAD")

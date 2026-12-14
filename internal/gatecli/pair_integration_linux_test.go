@@ -37,6 +37,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/sshkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -442,15 +443,7 @@ func isolatedSSH(t *testing.T) (program, pathEntry string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	config := filepath.Join(dir, "config")
-	if err := os.WriteFile(config, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	program = filepath.Join(dir, sshProgram)
-	quote := shell.Posix().Quote
-	writeExecutable(t, program, []byte("#!/bin/sh\nexec /usr/bin/env -u SSH_AUTH_SOCK "+quote(installed)+" -F "+quote(config)+" \"$@\"\n"))
-	return program, "PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH")
+	return sshkit.Isolated(t, installed)
 }
 
 // answeringSSH writes an ssh program that stands in for a farm machine that trusts this machine's key.

@@ -1,0 +1,51 @@
+{{- define "autonomy-status" -}}
+{{- if .Running -}}
+still running since {{.Age}}{{with .PID}} as pid {{.}}; end that process if it hangs, since this write has no end action{{end}}
+{{- else if .Refusal -}}
+<span class="cause">{{.Refusal}}</span>
+{{- end -}}
+{{- end -}}
+{{- if .Dev}}<span class="cause">dev mode: no action runs</span>{{end -}}
+<span class="counts">
+{{- range .Block.Counts}}<span class="state-{{.State}}">{{.State}} {{.Count}}</span>{{else}}<span class="quiet">no runs</span>{{end -}}
+</span>
+{{- with .Block.RunsCause}}<span class="cause">{{.}}</span>{{end}}
+<span>gate slots <span title="{{.Held}} held">{{range .Slots}}<span class="slot{{if .}} held{{end}}"></span>{{end}}</span> {{.Waiting}} waiting · farm {{if .FarmUp}}up{{else}}down{{end}}</span>
+{{- with .GateCause}}<span class="cause">{{.}}</span>{{end}}
+{{- if .Cause}}
+<span class="cause">{{.Cause}}</span>
+{{- else}}
+<span>{{.Facts.Beams}} beams
+{{- range .Facts.Daemons}} · {{.Name}}
+<span class="dot{{if .DobbyLive}} live{{end}}" title="dobby {{if .DobbyLive}}live{{else}}down{{end}}"></span> dobby
+<span class="dot{{if .OrchLive}} live{{end}}" title="orch {{if .OrchLive}}live{{else}}down{{end}}"></span> orch
+{{- end}}</span>
+{{- if .Facts.AccountsKept}}
+{{- range .Accounts}}
+<span title="{{.Hint}}">{{.Account}} {{.Window}}
+<svg class="bar{{with .State}} {{.}}{{end}}" viewBox="0 0 100 6" preserveAspectRatio="none"><rect class="track" width="100" height="6"></rect><rect class="fill" width="{{.UsedPercent}}" height="6"></rect></svg>
+{{printf "%.0f%%" .UsedPercent}}{{if not .ResetsAt.IsZero}} resets {{.ResetsAt.Local.Format "Mon 15:04"}}{{end}}</span>
+{{- end}}
+{{- end}}
+{{- end}}
+<span>inbox <a class="inbox-count{{if .Block.Inbox}} due{{end}}" href="{{.Block.InboxURL}}">{{.Block.Inbox}}</a></span>
+{{- if not .Cause}}
+<span class="switch">autonomy
+<form hx-post="{{.AutonomyURL}}" hx-target="next .status">
+{{- range .Levels}}<button name="level" value="{{.}}"{{if eq . $.Facts.Autonomy}} class="current"{{end}}>{{.}}</button>{{end -}}
+</form>
+<span class="status">{{template "autonomy-status" .Autonomy}}</span></span>
+<span class="switch">tenting
+<form hx-post="{{.TentingURL}}" hx-target="next .status">
+<button name="tenting" value="true"{{if .Facts.Tenting}} class="current"{{end}}{{if .Tenting.Running}} disabled{{end}}>on</button>
+<button name="tenting" value="false"{{if not .Facts.Tenting}} class="current"{{end}}{{if .Tenting.Running}} disabled{{end}}>off</button>
+</form>
+<span class="status">
+{{- if .Tenting.Running -}}
+running since {{.Tenting.Age}}
+<form hx-post="{{.Tenting.EndURL}}" hx-target="closest .status"><input type="hidden" name="key" value="{{.Tenting.Key}}"><button>end</button></form>
+{{- else if .Tenting.Refusal -}}
+<span class="cause">{{.Tenting.Refusal}}</span>
+{{- end -}}
+</span></span>
+{{- end}}

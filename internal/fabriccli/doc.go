@@ -134,6 +134,7 @@
 //     a gate slot is held, or a hibernate request is pending in a running prime's dobby.
 //
 // A move ends the dobbies it must, sparing the push, sync and orch roles, and starts them again on every path out.
+// The move first waits while an owner it ends holds a live `view-action` record.
 // A failed start is `dobby_start_error` with the way forward `lym beam start`, and the verb exits 0.
 // A prime's move also ends and restarts the hub's Slack relay; a failed start is `relay_start_error`.
 // A failure is settled by the move record:

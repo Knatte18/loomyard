@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/hubview"
+	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -91,6 +93,7 @@ func runOptions(t *testing.T, clock *fakeClock) hubview.Options {
 		CheckHub:      func(path string) (string, error) { return path, nil },
 		ListHubs:      func([]string) []hubview.Hub { return nil },
 		CheckBinary:   func(func(), func(error)) {},
+		Replaced:      func() bool { return false },
 		Setenv:        func(string, string) error { return nil },
 		Log:           io.Discard,
 		Now:           clock.Now,
@@ -138,12 +141,19 @@ func readState(t *testing.T, paths hubview.StatePaths) hubview.State {
 // ask sends the server st describes one request of its own page and returns the answer's status.
 func ask(t *testing.T, st hubview.State, method, route string, form url.Values) int {
 	t.Helper()
-	origin := "http://127.0.0.1:" + strconv.Itoa(st.Port)
+	status, _ := fetch(t, st, method, route, form)
+	return status
+}
+
+// fetch is ask returning the answer's body too.
+func fetch(t *testing.T, st hubview.State, method, route string, form url.Values) (int, string) {
+	t.Helper()
+	origin := "http://127.0.0.1:" + strconv.Itoa(st.ServingPort())
 	request, err := http.NewRequest(method, origin+route, strings.NewReader(form.Encode()))
 	if err != nil {
 		t.Fatalf("build the request: %v", err)
 	}
-	request.AddCookie(&http.Cookie{Name: hubview.CookieName(st.Port), Value: st.Token})
+	request.AddCookie(&http.Cookie{Name: hubview.CookieName(st.ServingPort()), Value: st.Token})
 	request.Header.Set("Origin", origin)
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: testDeadline}
@@ -152,7 +162,11 @@ func ask(t *testing.T, st hubview.State, method, route string, form url.Values) 
 		t.Fatalf("%s %s: %v", method, route, err)
 	}
 	defer response.Body.Close()
-	return response.StatusCode
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatalf("%s %s: read the body: %v", method, route, err)
+	}
+	return response.StatusCode, string(body)
 }
 
 // wantOwnerOnly fails the test unless path is readable and writable by its owner alone.
@@ -201,7 +215,8 @@ func TestRun(t *testing.T) {
 		}
 		previous, err := json.Marshal(hubview.State{
 			PID: 1, Token: "old", Port: devPort, DevDir: "/dev-dir", DevPorts: []int{devPort},
-			Hubs: []hubview.HandedHub{{Path: "/hubs/kept"}, {Path: "/hubs/gone"}, {Path: "/hubs/dev", Dev: true}},
+			Hubs:     []hubview.HandedHub{{Path: "/hubs/kept"}, {Path: "/hubs/gone"}, {Path: "/hubs/dev", Dev: true}},
+			Outcomes: []hubview.ActionOutcome{{Hub: "aa", Key: "halts/alpha/0", Action: "cancel", Refusal: "an earlier server's"}},
 		})
 		if err != nil {
 			t.Fatalf("encode the previous state: %v", err)
@@ -220,7 +235,7 @@ func TestRun(t *testing.T) {
 			t.Errorf("state = %+v; want a new 32-hex-character token and a port other than the dev port %d", st, devPort)
 		}
 		want := hubview.State{
-			PID: os.Getpid(), Token: st.Token, Port: st.Port, DevDir: "/dev-dir", DevPorts: []int{devPort},
+			PID: os.Getpid(), Token: st.Token, Port: st.Port, DevPorts: []int{devPort},
 			Hubs: []hubview.HandedHub{{Path: "/hubs/kept"}},
 		}
 		if !reflect.DeepEqual(st, want) {
@@ -267,6 +282,69 @@ func TestRun(t *testing.T) {
 		}
 	})
 
+	t.Run("DevServeKeepsItsOwnPortAndTheDevMarks", func(t *testing.T) {
+		t.Parallel()
+		clock := newFakeClock()
+		opts := runOptions(t, clock)
+		opts.DevDir = t.TempDir()
+		paths := opts.Paths
+
+		free, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("find a free port: %v", err)
+		}
+		plainPort := free.Addr().(*net.TCPAddr).Port
+		if err := free.Close(); err != nil {
+			t.Fatalf("free the port: %v", err)
+		}
+		previous, err := json.Marshal(hubview.State{
+			PID: 1, Token: "old", Port: plainPort,
+			Hubs: []hubview.HandedHub{{Path: "/hubs/dev", Dev: true}, {Path: "/hubs/plain"}},
+		})
+		if err != nil {
+			t.Fatalf("encode the previous state: %v", err)
+		}
+		if err := os.MkdirAll(paths.Dir, 0o700); err != nil {
+			t.Fatalf("create the state directory: %v", err)
+		}
+		if err := os.WriteFile(paths.State, previous, 0o600); err != nil {
+			t.Fatalf("write the previous state: %v", err)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- hubview.Run(ctx, opts) }()
+		clock.next(t)
+		st := readState(t, paths)
+		if st.Port != plainPort || st.DevPort == 0 || st.DevPort == plainPort || st.DevDir != opts.DevDir ||
+			!slices.Equal(st.DevPorts, []int{st.DevPort}) {
+			t.Errorf("state = %+v; want the port %d kept and a dev port of its own on %s", st, plainPort, opts.DevDir)
+		}
+		status := ask(t, st, http.MethodPost, hubview.HubsRoute, url.Values{"path": {"/hubs/new"}})
+		wantHubs := []hubview.HandedHub{{Path: "/hubs/dev", Dev: true}, {Path: "/hubs/plain"}, {Path: "/hubs/new", Dev: true}}
+		if got := readState(t, paths).Hubs; status != http.StatusNoContent || !slices.Equal(got, wantHubs) {
+			t.Errorf("handing a hub = %d, hubs %+v; want 204, %+v", status, got, wantHubs)
+		}
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("Run = %v; want nil", err)
+			}
+		case <-time.After(testDeadline):
+			t.Fatal("Run did not return")
+		}
+
+		again := runOptionsOver(t, clock, paths)
+		again.DevDir, again.KeepIdentity = opts.DevDir, true
+		startRun(t, again)
+		clock.next(t)
+		got := readState(t, paths)
+		if got.DevPort != st.DevPort || got.Port != plainPort || !slices.Equal(got.Hubs, wantHubs) {
+			t.Errorf("state of the next dev server = %+v; want the dev port %d and hubs %+v", got, st.DevPort, wantHubs)
+		}
+	})
+
 	t.Run("FailedReexecEndsTheServerAndAKeptIdentityServesAgain", func(t *testing.T) {
 		t.Parallel()
 		clock := newFakeClock()
@@ -279,6 +357,7 @@ func TestRun(t *testing.T) {
 		}
 		errExec := errors.New("exec refused")
 		liveAtExec := true
+		opts.Replaced = func() bool { return true }
 		opts.CheckBinary = func(beforeExec func(), failed func(error)) {
 			beforeExec()
 			liveAtExec, _ = hubview.Live(paths)
@@ -302,16 +381,56 @@ func TestRun(t *testing.T) {
 			t.Errorf("state after the exec = %+v; want the token and port of %+v", got, st)
 		}
 
+		kept := readState(t, paths)
+		kept.Outcomes = []hubview.ActionOutcome{{Hub: "aa", Key: "halts/alpha/0", Action: "cancel", Refusal: "the run is landing"}}
+		encoded, err := json.Marshal(kept)
+		if err != nil {
+			t.Fatalf("encode the state: %v", err)
+		}
+		if err := os.WriteFile(paths.State, encoded, 0o600); err != nil {
+			t.Fatalf("write the state: %v", err)
+		}
+
 		again := runOptionsOver(t, clock, paths)
 		again.KeepIdentity = true
+		again.ListHubs = func([]string) []hubview.Hub {
+			return []hubview.Hub{{Shortname: "aa", Path: "/hubs/aa", ReadRuns: func() ([]hubview.HubRun, error) {
+				return []hubview.HubRun{{Slug: "alpha", State: runfsm.Halted, Row: "Plan", Halt: &hubview.Halt{
+					Class: stopclass.ClassOperatorStep, HaltsAtRow: 1, Level: stopclass.LevelHalts,
+				}}}, nil
+			}}}
+		}
 		startRun(t, again)
 		clock.next(t)
 		got := readState(t, paths)
 		if got.Token != st.Token || got.Port != st.Port {
 			t.Errorf("state of the next server = %+v; want the token and port of %+v", got, st)
 		}
-		if status := ask(t, got, http.MethodGet, "/static/view.css", nil); status != http.StatusOK {
-			t.Errorf("request to the next server = %d; want 200", status)
+		if !reflect.DeepEqual(got.Outcomes, kept.Outcomes) {
+			t.Errorf("outcomes of the next server = %+v; want %+v", got.Outcomes, kept.Outcomes)
+		}
+		status, panel := fetch(t, got, http.MethodGet, "/h/aa/p/inbox?l=now&w=8&h=4", nil)
+		if status != http.StatusOK || !strings.Contains(panel, `<span class="cause">the run is landing</span>`) {
+			t.Errorf("inbox of the next server = %d, %s; want 200 with the kept refusal", status, panel)
+		}
+	})
+
+	t.Run("AStopWithNothingInFlightReturnsWithoutAClockWake", func(t *testing.T) {
+		t.Parallel()
+		clock := newFakeClock()
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		opts := runOptions(t, clock)
+		go func() { done <- hubview.Run(ctx, opts) }()
+		clock.next(t)
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("Run = %v; want nil", err)
+			}
+		case <-time.After(testDeadline):
+			t.Fatal("Run did not return")
 		}
 	})
 

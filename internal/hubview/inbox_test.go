@@ -130,6 +130,98 @@ func TestInboxPanel(t *testing.T) {
 		}
 	})
 
+	t.Run("FullTileOffersEachItemsActions", func(t *testing.T) {
+		t.Parallel()
+		runs := inboxTestRuns()
+		runs[0].Rows = []string{"Plan", "Code-Review"}
+		runs[2].Halt.Circling = []string{ActionCirclingContinue, ActionCirclingAccept}
+		runs[3].Asks = []ParentAsk{
+			{Number: 1, Round: 1, AskedAt: inboxTestNow.Add(-time.Hour), Deadline: inboxTestNow.Add(time.Hour)},
+			{Number: 2, Round: 2, AskedAt: inboxTestNow, Deadline: inboxTestNow.Add(time.Hour), Latest: true},
+		}
+		withRuns := Hub{Shortname: "aa", ReadRuns: func() ([]HubRun, error) { return runs, nil }}
+		renderWith := func(flights func(string) (flight, bool)) string {
+			var page strings.Builder
+			err := inboxPanel{}.Render(&page, PanelRequest{
+				Hub: withRuns, Layout: "now", Size: Size{Width: 8, Height: 4}, Now: inboxTestNow, Flights: flights,
+			})
+			if err != nil {
+				t.Fatalf("Render() error = %v", err)
+			}
+			return page.String()
+		}
+
+		page := renderWith(nil)
+		for want, n := range map[string]int{
+			// Alpha's and charlie's halts are the operator's, and the held ones offer nothing.
+			`hx-post="/h/aa/a/resume"`:            2,
+			`hx-post="/h/aa/a/cancel"`:            2,
+			`hx-post="/h/aa/a/decision"`:          2,
+			`hx-post="/h/aa/a/goto"`:              1,
+			`hx-post="/h/aa/a/circling-continue"`: 1,
+			`hx-post="/h/aa/a/circling-accept"`:   1,
+			`hx-post="/h/aa/a/answer"`:            1,
+			`name="ask" value="2"`:                1,
+			`<textarea name="change"`:             1,
+			`<select name="severity"`:             1,
+			"<option>BLOCKING</option><option>MEDIUM</option><option>LOW</option><option>NIT</option>": 1,
+			`class="add-finding"`:             1,
+			`hx-post="/h/aa/a/pr-continue"`:   1,
+			`<option>Code-Review</option>`:    1,
+			"<fieldset disabled>":             0,
+			`hx-post="/h/aa/end"`:             0,
+			`<input type="hidden" name="key"`: 0,
+		} {
+			if got := strings.Count(page, want); got != n {
+				t.Errorf("Render() holds %q %d times; want %d: %s", want, got, n, page)
+			}
+		}
+
+		alpha := itemKey(KindOperatorHalt, "alpha", 0)
+		running := renderWith(func(key string) (flight, bool) {
+			return flight{action: actionCancel, start: inboxTestNow.Add(-5 * time.Second)}, key == alpha
+		})
+		for _, want := range []string{"running cancel since 5s", "<fieldset disabled>", `name="key" value="halts/alpha/0"`, `hx-post="/h/aa/end"`} {
+			if strings.Count(running, want) != 1 {
+				t.Errorf("Render(running) = %s; want %q once", running, want)
+			}
+		}
+		refusedAt := func(finished time.Time) string {
+			return renderWith(func(key string) (flight, bool) {
+				return flight{action: actionCancel, done: true, refusal: "the run is landing", finished: finished}, key == alpha
+			})
+		}
+		refused := refusedAt(inboxTestNow)
+		if !strings.Contains(refused, `<span class="cause">the run is landing</span>`) || strings.Contains(refused, "<fieldset disabled>") {
+			t.Errorf("Render(refused) = %s; want the refusal under the item and its forms enabled", refused)
+		}
+		// Alpha's halt began an hour ago, so this refusal answered an earlier halt of the run.
+		if stale := refusedAt(inboxTestNow.Add(-2 * time.Hour)); strings.Contains(stale, "the run is landing") {
+			t.Errorf("Render(refused before the halt) = %s; want no refusal under the item", stale)
+		}
+	})
+
+	t.Run("ARunAnotherMachineOwnsDisablesItsActions", func(t *testing.T) {
+		t.Parallel()
+		run := inboxTestRuns()[0]
+		run.OwnedElsewhere, run.Owner, run.AdoptSubject = true, "oslo", "root"
+		run.PushedAt = inboxTestNow.Add(-time.Hour)
+		owned := Hub{Shortname: "aa", ReadRuns: func() ([]HubRun, error) { return []HubRun{run}, nil }}
+		var page strings.Builder
+		err := inboxPanel{}.Render(&page, PanelRequest{Hub: owned, Layout: "now", Size: Size{Width: 8, Height: 4}, Now: inboxTestNow})
+		if err != nil {
+			t.Fatalf("Render() error = %v", err)
+		}
+		for _, want := range []string{
+			"owned by oslo, pushed 1h0m0s ago",
+			`<fieldset disabled title="oslo owns this run; act on it there, or run lym adopt root here to take it over">`,
+		} {
+			if !strings.Contains(page.String(), want) {
+				t.Errorf("Render() = %s; want it to hold %q", page.String(), want)
+			}
+		}
+	})
+
 	t.Run("KindFilterKeepsOneKind", func(t *testing.T) {
 		t.Parallel()
 		page := render(t, Size{Width: 8, Height: 4}, url.Values{inboxFilterParam: {string(KindPullRequest)}}, inboxTestNow)

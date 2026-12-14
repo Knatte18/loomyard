@@ -73,6 +73,16 @@ type ServerConfig struct {
 	HandedChanged func(handed []string) error
 	// Now is the clock the server stamps authorized requests with; nil is the wall clock.
 	Now func() time.Time
+	// LymBinary names the binary an action's child runs.
+	LymBinary func() (string, error)
+	// ActionWait is how long a request waits on its action's child; zero is the default bound.
+	ActionWait time.Duration
+	// Outcomes are the outcomes of the actions an earlier server ran, which the new one keeps showing.
+	Outcomes []ActionOutcome
+	// OutcomesChanged persists the outcomes of the ended actions.
+	OutcomesChanged func(outcomes []ActionOutcome) error
+	// DevDir puts the server in dev mode on that directory; empty is no dev mode.
+	DevDir string
 }
 
 // Server serves the hub view over HTTP and is its own http.Handler.
@@ -80,13 +90,21 @@ type ServerConfig struct {
 type Server struct {
 	cfg    ServerConfig
 	routes *http.ServeMux
+	// dev is nil for a server that is not in dev mode.
+	dev *devFiles
 
 	// handing serializes the additions to the handed paths, so that each persisted list holds the ones before it.
 	handing sync.Mutex
+	// recording serializes the writes of the action outcomes.
+	recording sync.Mutex
+	// life holds the actions in flight.
+	life lifecycle
 
 	mu             sync.Mutex
 	handedPaths    []string
 	lastAuthorized time.Time
+	// flights holds each item's latest action by the hub's shortname and the item's key.
+	flights map[string]*flight
 }
 
 // NewServer returns a Server over cfg.
@@ -95,11 +113,26 @@ func NewServer(cfg ServerConfig) *Server {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	if cfg.ActionWait == 0 {
+		cfg.ActionWait = actionChildWaitBound
+	}
 	s := &Server{
 		cfg:            cfg,
 		routes:         http.NewServeMux(),
 		handedPaths:    slices.Clone(cfg.Handed),
 		lastAuthorized: cfg.Now(),
+		flights:        map[string]*flight{},
+	}
+	if cfg.DevDir != "" {
+		s.dev = &devFiles{dir: cfg.DevDir}
+		s.routes.HandleFunc("GET "+devVersionRoute, s.serveDevVersion)
+	}
+	for _, outcome := range cfg.Outcomes {
+		ended := make(chan struct{})
+		close(ended)
+		s.flights[outcome.Hub+"/"+outcome.Key] = &flight{
+			action: outcome.Action, done: true, refusal: outcome.Refusal, finished: outcome.Ended, ended: ended,
+		}
 	}
 	s.routes.HandleFunc("GET "+authRoute, s.serveAuth)
 	s.routes.HandleFunc("GET /{$}", s.serveRoot)
@@ -107,14 +140,19 @@ func NewServer(cfg ServerConfig) *Server {
 	s.routes.HandleFunc("GET /h/{shortname}/l/{layout}", s.serveLayout)
 	s.routes.HandleFunc("GET /h/{shortname}/s/{file}", s.serveStylesheet)
 	s.routes.HandleFunc("GET /h/{shortname}/p/{panel}", s.servePanel)
-	s.routes.HandleFunc("GET /static/{file}", serveStatic)
+	s.routes.HandleFunc("GET /h/{shortname}/header", s.serveHeader)
+	s.routes.HandleFunc("POST /h/{shortname}/autonomy", s.serveAutonomy)
+	s.routes.HandleFunc("GET /static/{file}", serveStatic(s.dev))
 	s.routes.HandleFunc("POST "+HubsRoute, s.serveHandedHub)
+	s.routes.HandleFunc("POST /h/{shortname}/a/{action}", s.serveAction)
+	s.routes.HandleFunc("POST /h/{shortname}/end", s.serveEnd)
 	return s
 }
 
 // ServeHTTP checks the request, then routes it.
 // It answers only the server's own Host and takes a POST only from the server's own origin.
 // Every route but the one that sets the token cookie needs that cookie.
+// A dev-mode server takes no POST but the one that hands it a hub.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header := w.Header()
 	header.Set("Cache-Control", "no-store")
@@ -136,6 +174,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.Header.Get("Origin") != s.origin() {
 		http.Error(w, "a write comes only from the server's own page", http.StatusForbidden)
+		return
+	}
+	// The dev directory's scripts run on the server's own origin, so no action and no board write runs in dev mode.
+	if s.dev != nil && r.Method == http.MethodPost && r.URL.Path != HubsRoute {
+		http.Error(w, devPostRefusal, http.StatusForbidden)
 		return
 	}
 	s.routes.ServeHTTP(w, r)
@@ -200,7 +243,7 @@ func (s *Server) serveAuth(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	})
-	writePage(w, http.StatusOK, "auth.html", hubURL(query.Get("hub")))
+	writePage(w, s.dev, http.StatusOK, "auth.html", hubURL(query.Get("hub")))
 }
 
 // serveHandedHub adds the posted hub path to the handed ones and persists the list, unless it already holds the path.
@@ -226,15 +269,22 @@ func (s *Server) serveHandedHub(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// serveStatic answers one of the embedded static files.
-func serveStatic(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("file")
-	content, err := staticFiles.ReadFile("static/" + name)
-	if err != nil {
-		http.Error(w, "no such file", http.StatusNotFound)
-		return
+// serveStatic returns the handler of one static file, embedded or, when dev is set, of its directory.
+func serveStatic(dev *devFiles) http.HandlerFunc {
+	read := staticFiles.ReadFile
+	if dev != nil {
+		read = dev.readFile
 	}
-	w.Header().Set("Content-Type", staticContentTypes[path.Ext(name)])
-	// A failed write means the client went away, which the server cannot act on.
-	_, _ = w.Write(content)
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("file")
+		// Both reads refuse a name that leaves the file system, which an escaped slash in the URL could spell.
+		content, err := read("static/" + name)
+		if err != nil {
+			http.Error(w, "no such file", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", staticContentTypes[path.Ext(name)])
+		// A failed write means the client went away, which the server cannot act on.
+		_, _ = w.Write(content)
+	}
 }

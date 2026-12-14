@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -50,7 +51,8 @@ var errNoServer = errors.New("no hub view server answered")
 
 // openCommand builds `lym view open`.
 func openCommand() *cobra.Command {
-	return &cobra.Command{
+	var dev string
+	open := &cobra.Command{
 		Use:         "open",
 		Short:       "open the hub view in the default browser, starting its server when none runs",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
@@ -58,6 +60,9 @@ func openCommand() *cobra.Command {
 in the default browser. Run it from a worktree of a hub.
 The browser opens a launcher page in the server's state directory, which carries the page's access token;
 the printed address does not.
+
+With --dev the server is in dev mode on the files of that directory, and takes no action.
+A server running in another mode is ended first, once no action is in flight.
 
 Output:
   {"ok":true,"address":"http://127.0.0.1:<port>/","launcher":"<path>","started":true}
@@ -68,10 +73,15 @@ Output:
 			if err := refuseRunAgent("open"); err != nil {
 				return output.Err(out, err.Error())
 			}
+			devDir, err := resolveDevDir(dev)
+			if err != nil {
+				return output.Err(out, err.Error())
+			}
 			deps, err := resolveOpenDeps(ctx)
 			if err != nil {
 				return output.Err(out, err.Error())
 			}
+			deps.DevDir = devDir
 			result, err := runOpen(deps)
 			if err != nil {
 				return output.Err(out, err.Error())
@@ -79,6 +89,8 @@ Output:
 			return output.Ok(out, map[string]any{"address": result.Address, "launcher": result.Launcher, "started": result.Started})
 		}),
 	}
+	open.Flags().StringVar(&dev, devFlag, "", devFlagHelp)
+	return open
 }
 
 // openDeps is what one run of open works from.
@@ -89,6 +101,10 @@ type openDeps struct {
 	HubPath string
 	// OpenerCap bounds the wait on the browser opener; zero waits until it exits.
 	OpenerCap time.Duration
+	// DevDir is the dev directory of the server asked for, empty for a server without dev mode.
+	DevDir string
+	// Note shows the operator one line of what open waits for.
+	Note func(line string)
 }
 
 // resolveOpenDeps resolves the hub of the working directory and the server's files.
@@ -102,7 +118,12 @@ func resolveOpenDeps(ctx context.Context) (openDeps, error) {
 	if err != nil {
 		return openDeps{}, err
 	}
-	deps := openDeps{Paths: hubview.Paths(stateDir), HubPath: hubPath}
+	deps := openDeps{
+		Paths:   hubview.Paths(stateDir),
+		HubPath: hubPath,
+		// Standard output holds the verb's envelope alone.
+		Note: func(line string) { fmt.Fprintln(os.Stderr, line) },
+	}
 	if strand := os.Getenv(agentname.StrandNameEnv); strand != "" {
 		deps.OpenerCap = shuttleengines.KeepWarm(fabricengine.ConfigDirs(location), strand).Cap
 	}
@@ -160,11 +181,12 @@ func runOpen(deps openDeps) (openResult, error) {
 	if err := awaitOpener(launcher, deps.OpenerCap); err != nil {
 		return openResult{}, fmt.Errorf("the opener %s failed: %w: way forward: open %s in a browser by hand", openerName, err, launcher)
 	}
-	return openResult{Address: hubview.Origin(st.Port) + "/", Launcher: launcher, Started: started}, nil
+	return openResult{Address: hubview.Origin(st.ServingPort()) + "/", Launcher: launcher, Started: started}, nil
 }
 
-// handToServer waits up to openStartBound for a server to take the hub.
+// handToServer waits up to openStartBound for a server of the asked mode to take the hub.
 // It returns that server's state and reports whether this call started a server.
+// A running server of another mode is ended first, and the wait for that is outside the bound.
 // A held server lock reads as a live or starting server, which is waited on.
 // A free lock gets a new server, so one that exits while it is waited on is replaced.
 // A server that replaces itself with its new binary frees its lock for a moment.
@@ -178,13 +200,22 @@ func handToServer(deps openDeps) (hubview.State, bool, error) {
 	for {
 		// The state is read anew at each poll, since a starting server holds its lock before it replaces the previous record.
 		if st, running := runningState(deps.Paths, previousToken); running {
-			lockWasHeld = true
-			err := handHub(st, deps.HubPath)
-			if err == nil {
-				return st, started, nil
-			}
-			if !errors.Is(err, errNoServer) {
-				return hubview.State{}, false, err
+			if st.DevDir != deps.DevDir {
+				if err := awaitActionsAndEnd(deps.Paths, deps.OpenerCap, deps.Note); err != nil {
+					return hubview.State{}, false, err
+				}
+				// The ended server freed its lock for good, so the next one is started at once.
+				lockWasHeld, started = false, false
+				deadline = time.Now().Add(openStartBound)
+			} else {
+				lockWasHeld = true
+				err := handHub(st, deps.HubPath)
+				if err == nil {
+					return st, started, nil
+				}
+				if !errors.Is(err, errNoServer) {
+					return hubview.State{}, false, err
+				}
 			}
 		}
 		if !started {
@@ -201,7 +232,7 @@ func handToServer(deps openDeps) (hubview.State, bool, error) {
 				if previous, found, err := hubview.ReadState(deps.Paths); err == nil && found {
 					previousToken = previous.Token
 				}
-				if err := spawnServer(deps.Paths.Dir, deps.Paths.Log); err != nil {
+				if err := spawnServer(deps.Paths.Dir, deps.Paths.Log, deps.DevDir); err != nil {
 					return hubview.State{}, false, fmt.Errorf("start the hub view server: %w: way forward: check that lym runs "+
 						"from this shell and read the server log %s, then run lym view open again", err, deps.Paths.Log)
 				}
@@ -215,6 +246,49 @@ func handToServer(deps openDeps) (hubview.State, bool, error) {
 				openStartBound, deps.Paths.Log)
 		}
 		time.Sleep(openPollInterval)
+	}
+}
+
+// awaitActionsAndEnd stops the server the state record names and waits until it has released the server lock.
+// The server ends only once no action is in flight, and note is told the actions it still waits for.
+// A limit above zero bounds the wait, and zero waits until the server ends.
+func awaitActionsAndEnd(paths hubview.StatePaths, limit time.Duration, note func(string)) error {
+	st, found, err := hubview.ReadState(paths)
+	if err != nil || !found {
+		return err
+	}
+	if err := proc.SignalProcess(st.PID, false); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("stop the hub view server, pid %d: %w: way forward: end that process, "+
+			"then run lym view open again", st.PID, err)
+	}
+	var capped <-chan time.Time
+	if limit > 0 {
+		capped = time.After(limit)
+	}
+	noted := ""
+	for {
+		live, err := hubview.Live(paths)
+		if err != nil || !live {
+			return err
+		}
+		st, _, err := hubview.ReadState(paths)
+		if err != nil {
+			return err
+		}
+		actions := strings.Join(st.Actions, ", ")
+		if actions != "" && actions != noted {
+			note("waiting for the hub view server to end, which waits for these actions: " + actions)
+			noted = actions
+		}
+		select {
+		case <-capped:
+			if actions == "" {
+				return errors.New("the hub view server has not ended yet; way forward: run lym view open again")
+			}
+			return fmt.Errorf("the hub view server still waits for these actions: %s; end each with the end action "+
+				"on its item, or end the process the note names, then run lym view open again", actions)
+		case <-time.After(openPollInterval):
+		}
 	}
 }
 
@@ -236,13 +310,14 @@ func runningState(paths hubview.StatePaths, previousToken string) (hubview.State
 // Any other answer but success is the server's refusal.
 func handHub(st hubview.State, hubPath string) error {
 	form := url.Values{hubview.HubsPathField: {hubPath}}.Encode()
-	request, err := http.NewRequest(http.MethodPost, hubview.Origin(st.Port)+hubview.HubsRoute, strings.NewReader(form))
+	port := st.ServingPort()
+	request, err := http.NewRequest(http.MethodPost, hubview.Origin(port)+hubview.HubsRoute, strings.NewReader(form))
 	if err != nil {
 		return fmt.Errorf("build the hand of the hub: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.Header.Set("Origin", hubview.Origin(st.Port))
-	request.AddCookie(&http.Cookie{Name: hubview.CookieName(st.Port), Value: st.Token})
+	request.Header.Set("Origin", hubview.Origin(port))
+	request.AddCookie(&http.Cookie{Name: hubview.CookieName(port), Value: st.Token})
 
 	client := &http.Client{Timeout: handTimeout}
 	response, err := client.Do(request)
@@ -254,7 +329,7 @@ func handHub(st hubview.State, hubPath string) error {
 	case http.StatusNoContent:
 		return nil
 	case http.StatusUnauthorized:
-		return fmt.Errorf("%w: the server on port %d holds another token", errNoServer, st.Port)
+		return fmt.Errorf("%w: the server on port %d holds another token", errNoServer, port)
 	}
 	// A body that cannot be read leaves the status to name the refusal.
 	body, _ := io.ReadAll(io.LimitReader(response.Body, refusalBodyLimit))
@@ -268,8 +343,9 @@ func handHub(st hubview.State, hubPath string) error {
 }
 
 // spawnServer starts `<this binary> view serve` detached, with dir as its working directory.
+// The server is in dev mode on devDir when it is set.
 // The server's stderr is appended to the log at logPath, and the child is reaped in the background.
-func spawnServer(dir, logPath string) error {
+func spawnServer(dir, logPath, devDir string) error {
 	exe, err := selfexec.LymBinary()
 	if err != nil {
 		return fmt.Errorf("resolve this binary: %w", err)
@@ -284,7 +360,11 @@ func spawnServer(dir, logPath string) error {
 	}
 	defer logFile.Close()
 
-	cmd := exec.Command(exe, "view", "serve")
+	args := []string{"view", "serve"}
+	if devDir != "" {
+		args = append(args, "--"+devFlag, devDir)
+	}
+	cmd := exec.Command(exe, args...)
 	cmd.Dir = dir
 	cmd.Stderr = logFile
 	proc.Detach(cmd)

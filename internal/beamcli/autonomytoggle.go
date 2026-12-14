@@ -4,18 +4,12 @@ package beamcli
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -24,9 +18,6 @@ import (
 
 // autonomySetWhy is the reason the click's config write records in the hub's event record.
 const autonomySetWhy = "an autonomy button on reed's status bar"
-
-// autonomySetLockName names the lock file that serialises the autonomy buttons' clicks in one worktree.
-const autonomySetLockName = "autonomy-set.lock"
 
 // autonomyButtonLevels maps the word of each autonomy button on reed's status bar to the level a click on it sets.
 var autonomyButtonLevels = map[string]dobbyengine.AutonomyLevel{
@@ -67,7 +58,13 @@ the lym log are the only places the outcome shows.`,
 				var dir string
 				dir, err = lymcwd.Getwd()
 				if err == nil {
-					worktree, hubPath, err = setAutonomy(dir, level, selfexec.LymBinary, nil)
+					location, resolveErr := lymcwd.ResolveWorktree(dir)
+					if resolveErr != nil {
+						err = fmt.Errorf("beam: %s is no lym worktree: %w; way forward: click an autonomy button on the bar of the prime's or a beam's session", dir, resolveErr)
+					} else {
+						worktree, hubPath = location.WorktreeName, location.HubPath
+						err = hubgeom.SetAutonomy(location, level, autonomySetWhy, selfexec.LymBinary, nil, nil)
+					}
 				}
 			}
 			if hubPath != "" {
@@ -89,62 +86,4 @@ the lym log are the only places the outcome shows.`,
 		_ = cmd.MarkFlagRequired(flag)
 	}
 	return cmd
-}
-
-// setAutonomy sets the autonomy level of the orch whose worktree holds dir to level.
-// It writes through a `config beam --set` child of the binary lymBinary resolves, run in the worktree's anchor.
-// The child gets env as its environment, or this process's when env is nil, and the set waits for it to end.
-// When the orch already reads level, it writes nothing.
-// A per-worktree lock spans the read and the write, so two quick clicks never interleave their write and read-back.
-// It returns the worktree's name and the path of the worktree's hub.
-// The hub path is empty only when dir resolves to no worktree.
-// A failed write is an error naming the child's first line of output and the way forward.
-// So is a write whose level cannot be read back.
-// So is a write the orch does not read because a local override of the key wins over it.
-func setAutonomy(dir string, level dobbyengine.AutonomyLevel, lymBinary func() (string, error), env []string) (worktree, hubPath string, err error) {
-	location, err := lymcwd.ResolveWorktree(dir)
-	if err != nil {
-		return "", "", fmt.Errorf("beam: %s is no lym worktree: %w; way forward: click an autonomy button on the bar of the prime's or a beam's session", dir, err)
-	}
-	hubPath = location.HubPath
-	lockPath := lock.TrackedLockPath(location.AnchorPath(), autonomySetLockName)
-	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		return "", hubPath, fmt.Errorf("beam: create the directory of the autonomy buttons' lock: %w", err)
-	}
-	setLock, err := lock.AcquireWriteLock(lockPath)
-	if err != nil {
-		return "", hubPath, fmt.Errorf("beam: lock the autonomy buttons' write: %w", err)
-	}
-	defer setLock.Release()
-
-	if current, _ := hubgeom.AutonomyWithRefusal(location, location.WorktreeName); current.Read && current.Level == level {
-		logger.Info("beam: the orch already reads the clicked autonomy level, writing nothing", "level", level, "worktree", location.WorktreeName)
-		return location.WorktreeName, hubPath, nil
-	}
-	exe, err := lymBinary()
-	if err != nil {
-		return "", hubPath, err
-	}
-	setting := beamsetting.AutonomyKey + "=" + string(level)
-	command := exec.Command(exe, "config", beamsetting.Module, "--set", setting, "--why", autonomySetWhy)
-	command.Dir = location.AnchorPath()
-	command.Env = env
-	logger.Info("beam: setting the autonomy level an autonomy button asks for", "exe", exe, "args", command.Args[1:], "dir", command.Dir)
-	combined, err := command.CombinedOutput()
-	logger.Info("beam: the autonomy level write ended", "output", string(combined), "err", err)
-	if err != nil {
-		firstLine, _, _ := strings.Cut(strings.TrimSpace(string(combined)), "\n")
-		return "", hubPath, fmt.Errorf("beam: %s was not set to %s: %v %s; way forward: run `lym config %s --set %s` in %s",
-			autonomyName(), level, err, firstLine, beamsetting.Module, setting, command.Dir)
-	}
-	effective, _ := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
-	if !effective.Read {
-		return "", hubPath, fmt.Errorf("beam: %s was set to %s, but the level the orch reads cannot be read back; way forward: fix the cause the lym log of %s names, then click again",
-			autonomyName(), level, command.Dir)
-	}
-	if effective.Level != level {
-		return "", hubPath, fmt.Errorf("beam: %s was set to %s, but the orch still reads %s; way forward: unset the local override with `lym config %s --layer local --unset %s` in %s",
-			autonomyName(), level, effective.Level, beamsetting.Module, beamsetting.AutonomyKey, command.Dir)
-	}
-	return location.WorktreeName, hubPath, nil
 }

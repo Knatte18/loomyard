@@ -2,12 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"ignoreTitle":true,"responseHandling":[{"code":"409","swap":true,"error":false},{"code":"422","swap":true,"error":false},{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"ignoreTitle":true,"responseHandling":[{"code":"409","swap":true,"error":false},{"code":"422","swap":true,"error":false},{"code":"204","swap":false},{"code":"403","swap":true,"error":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
 <title>{{.Hub}} · {{.Layout}}</title>
 <link rel="stylesheet" href="/static/view.css">
 <link rel="stylesheet" href="{{.Stylesheet}}">
 <script src="/static/htmx.min.js"></script>
 <script src="/static/view.js"></script>
+{{- with .DevEvery}}
+<script src="/static/dev.js" data-every="{{.}}" defer></script>
+{{- end}}
 </head>
 <body>
 <header>
@@ -29,6 +32,7 @@
 {{- range .Refused}}
 <p>{{.}}</p>
 {{- end}}
+<div class="hub-header" hx-get="{{.HeaderURL}}" hx-trigger="{{.Trigger}}"></div>
 <main class="grid">
 {{- range .Tiles}}
 <section class="panel tile-{{.Index}}" hx-get="{{.URL}}" hx-trigger="{{$.Trigger}}"></section>

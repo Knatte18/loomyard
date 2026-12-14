@@ -1,0 +1,339 @@
+// actions.go is the fixed table of the actions the hub view offers.
+// It also checks an action's arguments against the hub's records and builds the environment of its child.
+
+package hubview
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/gaterun"
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/tenting"
+)
+
+// ViewWhy is the reason the view gives a verb that takes one.
+const ViewWhy = "the hub view"
+
+// The names of the actions, the last segment of an action's route.
+const (
+	actionResume           = "resume"
+	ActionCirclingContinue = "circling-continue"
+	ActionCirclingAccept   = "circling-accept"
+	actionGoto             = "goto"
+	actionCancel           = "cancel"
+	actionDecision         = "decision"
+	actionAnswer           = "answer"
+	actionPRContinue       = "pr-continue"
+	actionTenting          = "tenting"
+	actionThrottleOn       = "throttle-on"
+	actionThrottleOff      = "throttle-off"
+	actionFarm             = "farm"
+	actionPlacement        = "placement"
+)
+
+// sessionEnvNames are the variables a session, a tented session or a gate run sets on its processes.
+// A child of an action is started without them, so its verb sees the operator's own unnamed shell.
+var sessionEnvNames = []string{
+	agentname.StrandNameEnv,
+	agentname.ParentEnv,
+	agentname.LymBinEnv,
+	logger.TraceIDEnv,
+	pauserecord.RunProcessEnv,
+	tenting.InsideEnv,
+	tenting.WorktreeEnv,
+	tenting.GitShimDirEnv,
+	tenting.CodeStoreEnv,
+	tenting.ConfigDirEnv,
+	gateslot.InheritEnv,
+	gateslot.PrebuiltLymEnv,
+	gaterun.EnclosingGateEnv,
+	ReexecEnv,
+}
+
+// findingSeverities are the severities a finding of an answer takes, gravest first.
+var findingSeverities = []string{"BLOCKING", "MEDIUM", "LOW", "NIT"}
+
+// actionFinding is one finding of an answer, in the shape of the verb's findings file.
+type actionFinding struct {
+	Change   string `yaml:"change"`
+	Severity string `yaml:"severity"`
+}
+
+// actionArgs are what an action's form adds to its verb.
+type actionArgs struct {
+	// words follow the verb's fixed words.
+	words []string
+	// findings are written to a file the verb is pointed at.
+	findings []actionFinding
+}
+
+// actionSpec is one action of the table.
+type actionSpec struct {
+	// kind is the inbox kind of the item the action serves.
+	// It is empty for a switch, which serves the hub and runs in its prime.
+	kind InboxKind
+	// onMachine marks a switch of one farm machine paired with the hub, named by the form and put after the verb.
+	onMachine bool
+	// verb holds the fixed words of the verb.
+	verb []string
+	// inPrime runs the verb in the hub's prime instead of the run's task worktree.
+	inPrime bool
+	// args takes the verb's arguments from the form, checked against the item.
+	args func(item InboxItem, form url.Values) (actionArgs, error)
+}
+
+// actionTable returns every action by its name.
+func actionTable() map[string]actionSpec {
+	why := []string{"--why", ViewWhy}
+	withWhy := func(InboxItem, url.Values) (actionArgs, error) { return actionArgs{words: why}, nil }
+	return map[string]actionSpec{
+		actionResume: {kind: KindOperatorHalt, verb: []string{"loom", "resume"}, args: withWhy},
+		ActionCirclingContinue: {
+			kind: KindOperatorHalt, verb: []string{"loom", "circling", "continue"}, args: withWhy,
+		},
+		ActionCirclingAccept: {kind: KindOperatorHalt, verb: []string{"loom", "circling", "accept"}, args: withWhy},
+		actionGoto:           {kind: KindOperatorHalt, verb: []string{"loom", "goto"}, args: gotoArgs},
+		actionCancel: {
+			kind: KindOperatorHalt, verb: []string{"batten", "cancel"}, inPrime: true,
+			args: func(item InboxItem, _ url.Values) (actionArgs, error) {
+				return actionArgs{words: append([]string{item.Slug}, why...)}, nil
+			},
+		},
+		actionDecision: {
+			kind: KindOperatorHalt, verb: []string{"loom", "decision", "add", "--by", "operator"}, args: decisionArgs,
+		},
+		actionAnswer: {kind: KindAsk, verb: []string{"loom", "parent-review", "answer"}, args: answerArgs},
+		actionPRContinue: {
+			kind: KindPullRequest, verb: []string{"loom", "pr-continue"},
+			args: func(InboxItem, url.Values) (actionArgs, error) { return actionArgs{}, nil },
+		},
+		// The key is a confinement key, which only the hub's default layer takes.
+		actionTenting: {
+			verb: []string{"config", "shuttle", "--layer", "default", "--set"}, inPrime: true, args: tentingArgs,
+		},
+		actionThrottleOn: {
+			verb: []string{"gate", "farm", "throttle", "on"}, inPrime: true, onMachine: true, args: throttleArgs,
+		},
+		actionThrottleOff: {
+			verb: []string{"gate", "farm", "throttle", "off"}, inPrime: true, onMachine: true,
+			args: func(InboxItem, url.Values) (actionArgs, error) { return actionArgs{}, nil },
+		},
+		actionFarm:      {verb: []string{"config", "gate", "--set"}, inPrime: true, args: farmArgs},
+		actionPlacement: {verb: []string{"config", "beam", "--set"}, inPrime: true, args: placementArgs},
+	}
+}
+
+// throttleKey returns the key within a hub of the throttle switch of the farm machine named machine.
+func throttleKey(machine string) string {
+	return "throttle:" + machine
+}
+
+// throttleArgs takes how long a throttle holds, one of throttleDurations.
+func throttleArgs(_ InboxItem, form url.Values) (actionArgs, error) {
+	duration, err := time.ParseDuration(form.Get("for"))
+	if err != nil || !slices.Contains(throttleDurations, duration) {
+		return actionArgs{}, errors.New("pick how long the throttle holds from the list")
+	}
+	return actionArgs{words: []string{"--for", duration.String()}}, nil
+}
+
+// farmArgs takes the value the farm switch is set to.
+func farmArgs(_ InboxItem, form url.Values) (actionArgs, error) {
+	value := form.Get("farm")
+	if value != "true" && value != "false" {
+		return actionArgs{}, errors.New("pick on or off")
+	}
+	return actionArgs{words: []string{gateslot.FarmEnabledKey + "=" + value, "--why", ViewWhy}}, nil
+}
+
+// placementArgs takes where the placement picker sends tier runs.
+func placementArgs(_ InboxItem, form url.Values) (actionArgs, error) {
+	value := form.Get("gate_host")
+	if value != beamsetting.GateHostAuto && value != beamsetting.GateHostFarmFirst {
+		return actionArgs{}, fmt.Errorf("pick %s or %s", beamsetting.GateHostAuto, beamsetting.GateHostFarmFirst)
+	}
+	return actionArgs{words: []string{beamsetting.GateHostKey + "=" + value, "--why", ViewWhy}}, nil
+}
+
+// checkMachine refuses a machine that is none of the farm machines paired with hub.
+func checkMachine(hub Hub, machine string) error {
+	var facts FarmFacts
+	if hub.ReadFarm != nil {
+		var err error
+		if facts, err = hub.ReadFarm(); err != nil {
+			return fmt.Errorf("the farm of this hub cannot be read: %w", err)
+		}
+	}
+	if !slices.ContainsFunc(facts.Machines, func(row FarmMachineRow) bool { return row.Name == machine }) {
+		return fmt.Errorf("no farm machine %q is paired with this hub; refresh the page for the ones that are", machine)
+	}
+	return nil
+}
+
+// tentingArgs takes the value the tenting switch is set to.
+func tentingArgs(_ InboxItem, form url.Values) (actionArgs, error) {
+	value := form.Get("tenting")
+	if value != "true" && value != "false" {
+		return actionArgs{}, errors.New("pick on or off")
+	}
+	return actionArgs{words: []string{"tenting=" + value, "--why", ViewWhy}}, nil
+}
+
+// gotoArgs takes the row a run is sent to, which is one of its recipe's.
+func gotoArgs(item InboxItem, form url.Values) (actionArgs, error) {
+	to := form.Get("to")
+	if !slices.Contains(item.Rows, to) {
+		return actionArgs{}, fmt.Errorf("the recipe of %s has no row %s; pick a row from the list", item.Slug, to)
+	}
+	return actionArgs{words: []string{"--to", to, "--why", ViewWhy}}, nil
+}
+
+// decisionArgs takes the three texts of a decision.
+func decisionArgs(_ InboxItem, form url.Values) (actionArgs, error) {
+	var words []string
+	for _, field := range []string{"title", "decision", "rationale"} {
+		text := form.Get(field)
+		if strings.TrimSpace(text) == "" {
+			return actionArgs{}, errors.New("fill in " + field)
+		}
+		words = append(words, "--"+field, text)
+	}
+	return actionArgs{words: words}, nil
+}
+
+// answerArgs takes an answer to a parent ask: satisfied, or one or more findings.
+func answerArgs(item InboxItem, form url.Values) (actionArgs, error) {
+	words := []string{"--ask", strconv.Itoa(item.Ask)}
+	if form.Get("satisfied") != "" {
+		return actionArgs{words: append(words, "--satisfied")}, nil
+	}
+	changes, severities := form["change"], form["severity"]
+	if len(changes) == 0 {
+		return actionArgs{}, errors.New("fill in change")
+	}
+	findings := make([]actionFinding, 0, len(changes))
+	for i, change := range changes {
+		if strings.TrimSpace(change) == "" {
+			return actionArgs{}, errors.New("fill in change")
+		}
+		if i >= len(severities) || !slices.Contains(findingSeverities, severities[i]) {
+			return actionArgs{}, fmt.Errorf("pick a severity: %s", strings.Join(findingSeverities, ", "))
+		}
+		findings = append(findings, actionFinding{Change: change, Severity: severities[i]})
+	}
+	return actionArgs{words: words, findings: findings}, nil
+}
+
+// actionRequest is one action with its arguments checked, ready to run.
+type actionRequest struct {
+	name string
+	// slug is the run the action acts on.
+	slug string
+	// owner is who the child's process record is registered under.
+	owner string
+	// key is the item's key within its hub.
+	key string
+	// dir is the worktree the verb runs in.
+	dir      string
+	args     []string
+	findings []actionFinding
+}
+
+// itemKey names one inbox item within its hub; ask is 0 for any item but an ask.
+func itemKey(kind InboxKind, slug string, ask int) string {
+	return fmt.Sprintf("%s/%s/%d", kind, slug, ask)
+}
+
+// checkAction returns the request of the action name over the posted form.
+// It checks every argument against the hub's records, and each refusal names its way forward.
+func checkAction(name string, hub Hub, form url.Values) (actionRequest, error) {
+	table := actionTable()
+	spec, known := table[name]
+	if !known {
+		return actionRequest{}, fmt.Errorf("no action %s; the actions are %s",
+			name, strings.Join(slices.Sorted(maps.Keys(table)), ", "))
+	}
+	if spec.kind == "" {
+		args, err := spec.args(InboxItem{}, form)
+		if err != nil {
+			return actionRequest{}, err
+		}
+		key, words := name, args.words
+		if spec.onMachine {
+			machine := form.Get("machine")
+			if err := checkMachine(hub, machine); err != nil {
+				return actionRequest{}, err
+			}
+			key, words = throttleKey(machine), append([]string{machine}, words...)
+		}
+		return actionRequest{
+			name: name, owner: runproc.HubOwner, key: key, dir: hub.Prime,
+			args: append(slices.Clone(spec.verb), words...),
+		}, nil
+	}
+	runs, err := hub.runs()
+	if err != nil {
+		return actionRequest{}, fmt.Errorf("the runs of this hub cannot be read: %w", err)
+	}
+	slug := form.Get("slug")
+	items := slices.DeleteFunc(InboxItems(runs), func(item InboxItem) bool {
+		return item.Kind != spec.kind || item.Slug != slug || slug == ""
+	})
+	if len(items) == 0 {
+		return actionRequest{}, fmt.Errorf("no %s item of the run %s waits now; refresh the page for the items that do", spec.kind, slug)
+	}
+	item := items[0]
+	// A run another machine owns takes no action here, whatever the form holds.
+	if refusal := item.ownerRefusal(); refusal != "" {
+		return actionRequest{}, errors.New(refusal)
+	}
+	if spec.kind == KindAsk {
+		ask := form.Get("ask")
+		at := slices.IndexFunc(items, func(item InboxItem) bool { return item.Latest && strconv.Itoa(item.Ask) == ask })
+		if at < 0 {
+			return actionRequest{}, fmt.Errorf(
+				"the run %s has no open ask %s that takes an answer, which only its latest ask does; refresh the page for it", slug, ask)
+		}
+		item = items[at]
+	}
+	args, err := spec.args(item, form)
+	if err != nil {
+		return actionRequest{}, err
+	}
+	dir := hub.Prime
+	if !spec.inPrime {
+		found := false
+		if hub.WorktreeOf != nil {
+			dir, found = hub.WorktreeOf(slug)
+		}
+		if !found {
+			return actionRequest{}, fmt.Errorf(
+				"the task worktree of %s is not on this machine; act on it from the machine that holds it, which lym fabric pairs lists", slug)
+		}
+	}
+	return actionRequest{
+		name: name, slug: slug, owner: slug, key: itemKey(item.Kind, item.Slug, item.Ask), dir: dir,
+		args: append(slices.Clone(spec.verb), args.words...), findings: args.findings,
+	}, nil
+}
+
+// childEnv returns environ without the variables of a session, a tented session or a gate run.
+func childEnv(environ []string) []string {
+	dropped := append(slices.Clone(sessionEnvNames), gateslot.FarmRunEnvNames()...)
+	return slices.DeleteFunc(slices.Clone(environ), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(dropped, name) || strings.HasPrefix(name, gaterun.ChildMarkerPrefix)
+	})
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubview"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
@@ -39,7 +40,8 @@ func runsOf(prime *lymcwd.Location) func() ([]hubview.HubRun, error) {
 }
 
 // readRuns reads every batten run the prime records, at now.
-// A run another machine owns is read from this machine's copy of its records.
+// A run another machine owns is read from its pushed records, with the time of their last push.
+// Nothing only its task worktree or this machine's notice file holds is read for such a run.
 // A run whose records do not read is left out with a warning, so one broken run hides no other.
 // A part of a run that does not read, such as its parent asks, is left empty with a warning.
 // The prime's own asking sessions, when it has any, follow the runs as an entry with no slug.
@@ -58,6 +60,7 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 	}
 	listing := pairteardown.NewRunListing(prime, func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) }, entries)
 	chaseAfter := haltChaseAfter(prime)
+	handles := fabricengine.NewRepoHandles()
 	var runs []hubview.HubRun
 	for _, slug := range slugs {
 		seed, found, err := shedrun.ReadSeed(prime, slug)
@@ -73,10 +76,14 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 			logger.Warn("view: a run's records do not read, so the run is left out", "slug", slug, "error", err)
 			continue
 		}
+		if inputs.OwnedElsewhere {
+			records = pushedRecords(listing, slug, records)
+		}
 		reading, _ := runfsm.Judge(records, inputs, runfsm.Aside{})
 		entry := entries[slug]
 		run := hubview.HubRun{
-			Slug: slug, Handle: entry.Handle, Title: entry.Title, State: reading.State, OwnedElsewhere: inputs.OwnedElsewhere,
+			Slug: slug, Handle: entry.Handle, Title: entry.Title, State: reading.State,
+			OwnedElsewhere: inputs.OwnedElsewhere, Owner: inputs.Owner, AdoptSubject: inputs.AdoptSubject,
 		}
 		// The child's row names the run's step, and batten's only its own row, such as Run-Shed.
 		status := records.Batten
@@ -90,10 +97,18 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 		if reading.State == runfsm.Halted {
 			run.Halt = readHalt(prime, slug, records.Child, chaseAfter)
 		}
+		if inputs.OwnedElsewhere {
+			run.PushedAt = readPushedAt(handles, prime, slug)
+			runs = append(runs, run)
+			continue
+		}
 		for _, notice := range dobbyengine.LiveNotices(shedrun.NoticeEpisodeFile(prime, slug), string(records.Child.State)) {
 			run.Notices = append(run.Notices, hubview.Notice{Condition: notice.Condition, Since: notice.Since})
 		}
 		if pair := pairOf(prime, slug); pair != nil {
+			if run.Halt != nil {
+				run.Rows = readRows(pair, slug)
+			}
 			run.Asks = readAsks(pair, slug)
 			run.PullRequest = readPullRequest(pair, slug, status)
 			run.Asking = readAsking(pair, now)
@@ -104,6 +119,31 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 		runs = append(runs, hubview.HubRun{Asking: asking})
 	}
 	return runs, nil
+}
+
+// pushedRecords returns the records of slug as its owner last pushed them.
+// It returns read, with a warning, when the pushed records do not read or hold no child run.
+func pushedRecords(listing *pairteardown.RunListing, slug string, read runfsm.Records) runfsm.Records {
+	pushed, _, err := listing.ReadPushed(slug)
+	if err != nil {
+		logger.Warn("view: a run's pushed records do not read, so this machine's copy shows", "slug", slug, "error", err)
+		return read
+	}
+	if !pushed.ChildFound {
+		logger.Warn("view: a run's pushed records hold no child run, so this machine's copy shows", "slug", slug)
+		return read
+	}
+	return pushed
+}
+
+// readPushedAt returns when the records of slug were last pushed, zero when unknown.
+func readPushedAt(handles *fabricengine.RepoHandles, prime *lymcwd.Location, slug string) time.Time {
+	pushedAt, _, err := fabricengine.OriginRecordsPushedAt(handles, prime, slug)
+	if err != nil {
+		logger.Warn("view: the time of a run's last push does not read", "slug", slug, "error", err)
+		return time.Time{}
+	}
+	return pushedAt
 }
 
 // haltChaseAfter returns how long a halt another settler holds stands before it is chased.
@@ -122,17 +162,57 @@ func haltChaseAfter(prime *lymcwd.Location) time.Duration {
 func readHalt(prime *lymcwd.Location, slug string, child shedengine.Status, chaseAfter time.Duration) *hubview.Halt {
 	level, _ := hubgeom.AutonomyQuietly(prime, slug)
 	halt := &hubview.Halt{Level: level, ChaseAfter: chaseAfter, Awaiting: child.State == shedengine.StateAwaiting}
-	entry, found := haltEntry(child)
-	if !found {
-		return halt
+	if entry, found := haltEntry(child); found {
+		halt.Since = entryTime(entry)
+		if entry.Halt != "" {
+			halt.Class = stopclass.Class(entry.Class)
+			halt.HaltsAtRow = entry.HaltsAtRow
+			halt.StuckCause = string(entry.StuckCause)
+		}
 	}
-	halt.Since = entryTime(entry)
-	if entry.Halt != "" {
-		halt.Class = stopclass.Class(entry.Class)
-		halt.HaltsAtRow = entry.HaltsAtRow
-		halt.StuckCause = string(entry.StuckCause)
-	}
+	halt.Circling = circlingActions(halt.Class, child)
 	return halt
+}
+
+// circlingActions returns the names of the circling actions open for a halt of class that left child as it stands.
+// A review escalation, the one that awaits the operator alone included, takes both.
+// A run blocked at Finalize has fix reviews that ran out of rounds, which only accept settles.
+func circlingActions(class stopclass.Class, child shedengine.Status) []string {
+	both := []string{hubview.ActionCirclingContinue, hubview.ActionCirclingAccept}
+	switch {
+	case class == stopclass.ClassReviewEscalation || class == stopclass.ClassBudgetEscalation:
+		return both
+	case class == stopclass.ClassOperatorStep && child.State == shedengine.StateAwaiting:
+		_, bouncer, err := loomrecipe.BouncerRunSubdir(child.CurrentProducer)
+		if err != nil {
+			logger.Warn("view: the recipes do not read, so no circling action shows", "row", child.CurrentProducer, "error", err)
+		}
+		if bouncer {
+			return both
+		}
+	case child.State == shedengine.StateBlocked && child.CurrentProducer == loomshed.NameFinalize:
+		return []string{hubview.ActionCirclingAccept}
+	}
+	return nil
+}
+
+// readRows returns the rows of the recipe of the run in pair, none when they do not read.
+func readRows(pair *lymcwd.Location, slug string) []string {
+	seed, found, err := shedrun.ReadSeed(pair, shedrun.SelfRunID)
+	if err != nil {
+		logger.Warn("view: a run's recipe does not read, so no row is offered", "slug", slug, "error", err)
+		return nil
+	}
+	recipe := shedrun.RecipeTapestry
+	if found && seed.Recipe != "" {
+		recipe = seed.Recipe
+	}
+	rows, err := loomrecipe.RowNames(recipe)
+	if err != nil {
+		logger.Warn("view: a run's recipe does not read, so no row is offered", "slug", slug, "recipe", recipe, "error", err)
+		return nil
+	}
+	return rows
 }
 
 // haltEntry returns the history entry the current halt of a run's child left, and whether it left one.
@@ -186,9 +266,12 @@ func readAsks(pair *lymcwd.Location, slug string) []hubview.ParentAsk {
 		return nil
 	}
 	var asks []hubview.ParentAsk
+	latest, _ := record.Latest()
 	for _, ask := range record.Asks {
 		if !ask.State.Ended() {
-			asks = append(asks, hubview.ParentAsk{Number: ask.Number, Round: ask.Round, AskedAt: ask.AskedAt, Deadline: ask.Deadline})
+			asks = append(asks, hubview.ParentAsk{
+				Number: ask.Number, Round: ask.Round, AskedAt: ask.AskedAt, Deadline: ask.Deadline, Latest: ask.Number == latest.Number,
+			})
 		}
 	}
 	return asks

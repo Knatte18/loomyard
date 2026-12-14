@@ -75,6 +75,22 @@ func TestRegisterAndList(t *testing.T) {
 		t.Errorf("List(slug)[0] = %+v; want %+v", got, self)
 	}
 
+	if err := Register(dir, "removed", self); err != nil {
+		t.Fatalf("Register(removed): %v", err)
+	}
+	if err := Remove(dir, "removed", self); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	if files := dirEntries(t, filepath.Join(dir, "removed")); len(files) != 0 {
+		t.Errorf("owner directory after Remove = %v; want the record file and its lock file gone", files)
+	}
+	if listed, err := List(dir, "removed"); err != nil || len(listed) != 0 {
+		t.Errorf("List(removed) after Remove = %+v, %v; want nothing", listed, err)
+	}
+	if err := Remove(dir, "removed", self); err != nil {
+		t.Errorf("Remove of a removed record = %v; want nil", err)
+	}
+
 	child := ChildRecord(os.Getpid(), RolePush, []string{"git", "push"})
 	if child.PGID != os.Getpid() || child.StartTime != self.StartTime || child.Role != RolePush {
 		t.Errorf("ChildRecord = %+v; want its own group, the pid's start time and the role", child)

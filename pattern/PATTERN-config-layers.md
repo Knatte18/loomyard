@@ -184,6 +184,8 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
 - Every value is checked by the same check wherever it is read from.
 - The Bolt checkout's `beam.yaml` is P0's file, so it takes every one of these keys.
   `hubgeom.OwnSettingDirs` names the prime's own files, the Bolt file and the prime's local file, for a reader of one place alone.
+- `dobbyengine.GateHostOverrides` reads one place's own `beam.gate_host`,
+  beside the readers of one place's own value, `hubgeom.OwnSettingDirs` and `hubgeom.BeamModes`.
 - `beam.max_runs` and the other worktree-wide keys stack the Bolt file under each worktree's own file,
   so the Bolt file sets P0's value and every worktree's default at once.
 - The board files show the root's and each beam's value, and the place that set it, through the same lookup:

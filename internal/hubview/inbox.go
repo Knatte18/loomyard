@@ -81,6 +81,26 @@ type InboxItem struct {
 	ChaseAfter time.Duration
 	// URL is a pull request's web address, empty for any other kind.
 	URL string
+	// Ask is a parent ask's number, 0 for any other kind.
+	// Latest reports that it is the run's latest ask, which alone takes an answer.
+	Ask    int
+	Latest bool
+	// Circling names the circling actions open for a halt, and Rows the rows its run can be sent to.
+	Circling []string
+	Rows     []string
+	// Owner is the machine that owns the item's run when that is another machine, and empty otherwise.
+	// AdoptSubject and PushedAt are then the run's own, and zero otherwise.
+	Owner        string
+	AdoptSubject string
+	PushedAt     time.Time
+}
+
+// ownerRefusal returns why no action on the item runs on this machine, empty when another machine does not own its run.
+func (i InboxItem) ownerRefusal() string {
+	if i.Owner == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s owns this run; act on it there, or run lym adopt %s here to take it over", i.Owner, i.AdoptSubject)
 }
 
 // InboxItems returns the inbox items of runs, grouped by kind in the inbox's order and oldest first within a kind.
@@ -96,7 +116,11 @@ func InboxItems(runs []HubRun) []InboxItem {
 			continue
 		}
 		item := func(kind InboxKind, since time.Time, detail string) InboxItem {
-			return InboxItem{Kind: kind, Slug: run.Slug, Name: run.Name(), Title: run.Title, Since: since, Detail: detail}
+			made := InboxItem{Kind: kind, Slug: run.Slug, Name: run.Name(), Title: run.Title, Since: since, Detail: detail}
+			if run.OwnedElsewhere {
+				made.Owner, made.AdoptSubject, made.PushedAt = run.Owner, run.AdoptSubject, run.PushedAt
+			}
+			return made
 		}
 		if run.Halt != nil {
 			halt := item(haltKind(*run.Halt), run.Halt.Since, haltDetail(run.Row, *run.Halt))
@@ -104,11 +128,12 @@ func InboxItems(runs []HubRun) []InboxItem {
 			if halt.Kind == KindHeldHalt && !run.Halt.waits() {
 				halt.ChaseAfter = run.Halt.ChaseAfter
 			}
+			halt.Circling, halt.Rows = run.Halt.Circling, run.Rows
 			items = append(items, halt)
 		}
 		for _, ask := range run.Asks {
 			entry := item(KindAsk, ask.AskedAt, fmt.Sprintf("ask %d of round %d", ask.Number, ask.Round))
-			entry.Deadline = ask.Deadline
+			entry.Deadline, entry.Ask, entry.Latest = ask.Deadline, ask.Number, ask.Latest
 			items = append(items, entry)
 		}
 		for _, notice := range run.Notices {
@@ -218,8 +243,24 @@ type inboxLine struct {
 	// Chase is how long after it began a halt another settler holds is chased to the operator.
 	Chase string
 	URL   string
+	// OwnedBy names the machine that owns the run and how long ago its records were pushed.
+	// OwnerRefusal says why the line's forms are disabled.
+	// Both are empty unless another machine owns the run.
+	OwnedBy      string
+	OwnerRefusal string
 	// Open is the inbox filtered to the line's kind, which a line of the smallest tile opens.
 	Open string
+	// Halt, Answer and PullRequest say which forms the line offers.
+	Halt             bool
+	Answer           bool
+	PullRequest      bool
+	CirclingContinue bool
+	CirclingAccept   bool
+	Rows             []string
+	Slug             string
+	Ask              int
+	// Status is the line's latest action, the zero actionStatus when it shows none.
+	Status actionStatus
 }
 
 // Smallest implements Panel.
@@ -249,6 +290,26 @@ func (inboxPanel) Render(w io.Writer, request PanelRequest) error {
 		}
 		line := inboxLine{
 			Kind: item.Kind, Run: item.Name, Title: item.Title, Detail: item.Detail, URL: item.URL, Open: kindURL(item.Kind),
+			Halt: item.Kind == KindOperatorHalt, Answer: item.Kind == KindAsk && item.Latest,
+			PullRequest:      item.Kind == KindPullRequest,
+			CirclingContinue: slices.Contains(item.Circling, ActionCirclingContinue),
+			CirclingAccept:   slices.Contains(item.Circling, ActionCirclingAccept),
+			Rows:             item.Rows, Slug: item.Slug, Ask: item.Ask,
+			OwnerRefusal: item.ownerRefusal(),
+		}
+		if item.Owner != "" {
+			line.OwnedBy = "owned by " + item.Owner
+			if !item.PushedAt.IsZero() {
+				line.OwnedBy += ", pushed " + formatSpan(request.Now.Sub(item.PushedAt)) + " ago"
+			}
+		}
+		if request.Flights != nil {
+			key := itemKey(item.Kind, item.Slug, item.Ask)
+			// An action that ended with no refusal shows nothing; its item leaves once its source record changes.
+			// A refusal from before the item began answered an earlier item of the same key.
+			if run, found := request.Flights(key); found && (!run.done || run.refusal != "" && !run.finished.Before(item.Since)) {
+				line.Status = statusOf(run, request.Now, request.Hub.Shortname, key)
+			}
 		}
 		if !item.Since.IsZero() {
 			line.Age = formatSpan(request.Now.Sub(item.Since))
@@ -269,16 +330,24 @@ func (inboxPanel) Render(w io.Writer, request PanelRequest) error {
 	if err != nil {
 		cause = "the runs of this hub cannot be read: " + err.Error()
 	}
-	return inboxTemplate.Execute(w, struct {
-		Compact bool
-		Filters []hubsFilterLink
-		Groups  []inboxGroup
-		Cause   string
+	markup, parseErr := request.template("inbox.html", inboxTemplate)
+	if parseErr != nil {
+		return parseErr
+	}
+	return markup.Execute(w, struct {
+		Compact    bool
+		Filters    []hubsFilterLink
+		Groups     []inboxGroup
+		Cause      string
+		ActionURL  string
+		Severities []string
 	}{
-		Compact: request.Size.Width < 8 || request.Size.Height < 4,
-		Filters: filters,
-		Groups:  groups,
-		Cause:   cause,
+		Compact:    request.Size.Width < 8 || request.Size.Height < 4,
+		Filters:    filters,
+		Groups:     groups,
+		Cause:      cause,
+		ActionURL:  hubURL(request.Hub.Shortname) + "/a",
+		Severities: findingSeverities,
 	})
 }
 

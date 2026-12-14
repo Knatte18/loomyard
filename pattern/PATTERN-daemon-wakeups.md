@@ -180,7 +180,14 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the hub view's watch loop in `internal/hubview`:
   it wakes from one second, doubling to eight while no authorized request comes,
   and each wake checks whether the binary was replaced and whether the idle bound passed;
-  it spawns nothing.
+  the re-exec, the idle exit and a stop wait while an action is in flight, a stop checking once a second,
+  and the loop spawns nothing;
+  `lym view open`'s wait in `internal/viewcli/open.go` for a server of the other mode to end checks once a second,
+  is bounded only by a keep-warm cap, and spawns nothing,
+- the anchor move's wait in `internal/fabriccli/anchor.go` for the passes and the hub view actions
+  of the owners whose dobbies it ends:
+  it checks every two seconds for as long as a pass is in flight or such an owner holds a live view-action record,
+  and spawns nothing.
 
 A bounded wait that ends within a minute is outside the rule.
 

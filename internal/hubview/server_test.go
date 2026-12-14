@@ -113,7 +113,8 @@ func TestServer(t *testing.T) {
 	}
 	hubs := []hubview.Hub{
 		{Shortname: "broken", Path: "/hubs/broken", Cause: "no prime resolves"},
-		{Shortname: "aa", Path: "/hubs/aa", ConfigDirs: configengine.Dirs{Board: t.TempDir()}},
+		{Shortname: "aa", Path: "/hubs/aa", ConfigDirs: configengine.Dirs{Board: t.TempDir()},
+			ReadFarm: func() (hubview.FarmFacts, error) { return hubview.FarmFacts{}, nil }},
 		{Shortname: "names", Path: "/hubs/names", ConfigDirs: configengine.Dirs{Board: namesBoard}},
 	}
 	// Only the handed-hub subtest adds a path, so it alone appends here.
@@ -154,6 +155,15 @@ func TestServer(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("FarmPanelOfAnUnpairedHub", func(t *testing.T) {
+		t.Parallel()
+		response, body := send(t, server, exchange{target: "/h/aa/p/farm?l=now&w=4&h=3"})
+		want := "No farm machine is paired with this hub; way forward: run <code>lym gate farm pair"
+		if response.StatusCode != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("farm panel = %d, %s; want 200 holding %q", response.StatusCode, body, want)
+		}
+	})
 
 	t.Run("AuthSetsTheCookie", func(t *testing.T) {
 		t.Parallel()
@@ -260,6 +270,88 @@ func TestServer(t *testing.T) {
 			if !swaps {
 				t.Errorf("htmx-config = %s; want the first entry matching %s to swap", meta[1], status)
 			}
+		}
+	})
+
+	t.Run("DevMode", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		write := func(name string, content []byte) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(dir, name), content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Mkdir(filepath.Join(dir, "templates"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sources := map[string][]byte{}
+		for _, name := range []string{"templates/frame.html", "templates/inbox.html"} {
+			content, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sources[name] = content
+			write(name, content)
+		}
+		write("view.yaml", []byte("layouts:\n  - {name: Dev, tiles: [{panel: inbox, col: 0, row: 0, width: 8, height: 4}]}\n"))
+		devServer := hubview.NewServer(hubview.ServerConfig{
+			Token:         testToken,
+			Port:          4321,
+			DevDir:        dir,
+			ListHubs:      func([]string) []hubview.Hub { return hubs },
+			CheckHub:      func(path string) (string, error) { return path, nil },
+			HandedChanged: func([]string) error { return nil },
+		})
+		get := func(target string) string {
+			t.Helper()
+			response, body := send(t, devServer, exchange{target: target})
+			if response.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s = %d, %s; want 200", target, response.StatusCode, body)
+			}
+			return body
+		}
+
+		// A link that leaves the directory is not followed.
+		outside := filepath.Join(t.TempDir(), "outside.css")
+		if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(dir, "static"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(dir, "static", "outside.css")); err != nil {
+			t.Fatal(err)
+		}
+		if response, body := send(t, devServer, exchange{target: "/static/outside.css"}); response.StatusCode != http.StatusNotFound {
+			t.Errorf("GET a link that leaves the directory = %d, %q; want 404", response.StatusCode, body)
+		}
+
+		// The frame of the directory's own layout, on a hub whose config holds another.
+		get("/h/aa/l/dev")
+		version := get("/dev/version")
+		for name, content := range sources {
+			write(name, append(content, []byte("<p>changed "+name+"</p>\n")...))
+		}
+		for target, want := range map[string]string{
+			"/h/aa/l/dev":                 "<p>changed templates/frame.html</p>",
+			"/h/aa/p/inbox?l=dev&w=8&h=4": "<p>changed templates/inbox.html</p>",
+		} {
+			if body := get(target); !strings.Contains(body, want) {
+				t.Errorf("GET %s = %s; want it to hold %q", target, body, want)
+			}
+		}
+		if after := get("/dev/version"); after == version {
+			t.Errorf("GET /dev/version = %q before and after a change; want two digests", after)
+		}
+
+		response, body := send(t, devServer, exchange{method: http.MethodPost, target: "/h/aa/a/resume", origin: testOrigin})
+		if response.StatusCode != http.StatusForbidden || !strings.Contains(body, "dev mode") || !strings.Contains(body, "lym view open") {
+			t.Errorf("action = %d, %s; want 403 naming dev mode and lym view open", response.StatusCode, body)
+		}
+		post := exchange{method: http.MethodPost, target: hubview.HubsRoute, origin: testOrigin, form: url.Values{"path": {"/hubs/new"}}}
+		if response, body := send(t, devServer, post); response.StatusCode != http.StatusNoContent {
+			t.Errorf("hand a hub = %d, %s; want 204", response.StatusCode, body)
 		}
 	})
 

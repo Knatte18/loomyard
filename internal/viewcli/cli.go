@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -62,9 +63,33 @@ func refuseRunAgent(verb string) error {
 		"way forward: ask your orch or the operator to run lym view open", strandName, verb)
 }
 
+// The flag of both verbs that puts the server in dev mode, and its help line.
+const (
+	devFlag     = "dev"
+	devFlagHelp = "serve templates, static files and layouts from this directory, and take no action"
+)
+
+// resolveDevDir returns the absolute form of the dev directory the flag names, empty for none.
+// It refuses a path that is no directory.
+func resolveDevDir(flag string) (string, error) {
+	if flag == "" {
+		return "", nil
+	}
+	dir, err := filepath.Abs(flag)
+	if err != nil {
+		return "", fmt.Errorf("resolve the dev directory %s: %w", flag, err)
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("--%s %s is no directory: way forward: name a directory that holds "+
+			"templates/, static/ and view.yaml", devFlag, dir)
+	}
+	return dir, nil
+}
+
 // serveCommand builds `lym view serve`.
 func serveCommand() *cobra.Command {
-	var idleBound, lockWait time.Duration
+	var idleBound, lockWait, actionWait time.Duration
+	var dev string
 	serve := &cobra.Command{
 		Use:         "serve",
 		Short:       "run the machine's hub view server until it is idle",
@@ -73,6 +98,7 @@ func serveCommand() *cobra.Command {
 "lym view open" starts it, so run it by hand only to watch it.
 At most one server runs per machine and user: a second serve is refused.
 The server replaces itself when its binary is replaced, and exits when no request comes for a long time.
+With --dev it is in dev mode, on the files of that directory, and takes no action.
 Takes no argument, and is refused from a run's agent session.`,
 		Args: cobra.NoArgs,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
@@ -87,12 +113,18 @@ Takes no argument, and is refused from a run's agent session.`,
 				logger.Warn("view serve: the idle bound is below its floor; the floor is used", "given", idleBound, "floor", minIdleBound)
 				idleBound = minIdleBound
 			}
-			return runServe(serveOptions(stateDir, idleBound, lockWait), out)
+			devDir, err := resolveDevDir(dev)
+			if err != nil {
+				return output.Err(out, err.Error())
+			}
+			return runServe(serveOptions(stateDir, devDir, idleBound, lockWait, actionWait), out)
 		}),
 	}
+	serve.Flags().StringVar(&dev, devFlag, "", devFlagHelp)
 	serve.Flags().DurationVar(&idleBound, "idle-bound", defaultIdleBound, "how long the server lives unused")
 	serve.Flags().DurationVar(&lockWait, "lock-wait", defaultLockWait, "how long serve waits for the server lock")
-	for _, name := range []string{"idle-bound", "lock-wait"} {
+	serve.Flags().DurationVar(&actionWait, "action-wait", 0, "how long a request waits on its action")
+	for _, name := range []string{"idle-bound", "lock-wait", "action-wait"} {
 		if err := serve.Flags().MarkHidden(name); err != nil {
 			panic(fmt.Sprintf("view: MarkHidden %s: %v", name, err))
 		}
@@ -132,21 +164,27 @@ func runningRefusal(paths hubview.StatePaths) error {
 }
 
 // serveOptions returns what hubview.Run runs with over the per-user state directory stateDir.
+// The server is in dev mode on devDir when it is set.
 // A process that a server replaced itself with keeps that server's token,
 // and the variable that says so is unset, so that no child of this process inherits it.
-func serveOptions(stateDir string, idleBound, lockWait time.Duration) hubview.Options {
+func serveOptions(stateDir, devDir string, idleBound, lockWait, actionWait time.Duration) hubview.Options {
 	keepIdentity := os.Getenv(hubview.ReexecEnv) != ""
 	// Unsetenv fails on no platform for a well-formed name.
 	_ = os.Unsetenv(hubview.ReexecEnv)
+	watcher := selfexec.New()
 	return hubview.Options{
 		Paths:         hubview.Paths(stateDir),
 		LockWait:      lockWait,
 		IdleBound:     idleBound,
 		ShutdownBound: shutdownBound,
 		KeepIdentity:  keepIdentity,
+		DevDir:        devDir,
 		CheckHub:      checkHandedHub,
 		ListHubs:      func(handed []string) []hubview.Hub { return listHubs(stateDir, handed) },
-		CheckBinary:   selfexec.New().CheckWith,
+		CheckBinary:   watcher.CheckWith,
+		Replaced:      watcher.Replaced,
+		LymBinary:     selfexec.LymBinary,
+		ActionWait:    actionWait,
 		Log:           os.Stderr,
 		Now:           time.Now,
 		After:         time.After,

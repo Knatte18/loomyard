@@ -22,9 +22,9 @@ import (
 // DefaultPipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.
 const DefaultPipeWaitDelay = 10 * time.Second
 
-// childMarkerPrefix opens the name of the environment variable that marks every process of one tied child.
+// ChildMarkerPrefix opens the name of the environment variable that marks every process of one tied child.
 // The name carries this process's pid, its token and the child's number, so a nested gate's marker never replaces it.
-const childMarkerPrefix = "LYM_GATE_CHILD_"
+const ChildMarkerPrefix = "LYM_GATE_CHILD_"
 
 // childMarkerToken is drawn at random once per process.
 // A pid repeats across PID namespaces, so a process may inherit the marker of a gate elsewhere whose pid equals its own.
@@ -36,7 +36,7 @@ var childCount atomic.Int64
 
 // newChildMarker returns a `NAME=1` environment entry no other tied child of any process carries.
 func newChildMarker() string {
-	return fmt.Sprintf("%s%d_%s_%d=1", childMarkerPrefix, os.Getpid(), childMarkerToken, childCount.Add(1))
+	return fmt.Sprintf("%s%d_%s_%d=1", ChildMarkerPrefix, os.Getpid(), childMarkerToken, childCount.Add(1))
 }
 
 // TerminatingSignals lists the signals that `lym gate test` catches.

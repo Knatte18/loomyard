@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -40,6 +41,23 @@ func OriginRunStatus(handles *RepoHandles, prime *lymcwd.Location, slug string) 
 	}
 	status, _, found, err = originStatusBytesAtTip(reader.repo(recordsRoot), prime, recordsRoot, tip, slug)
 	return status, found, err
+}
+
+// OriginRecordsPushedAt returns the committer time of the tip of slug's records branch's remote-tracking ref.
+// It serves a machine that holds no pair for the run, as the start of the age of the owner's last push.
+// found is false when no such ref has been fetched; it fetches nothing.
+// It opens its repositories through handles.
+func OriginRecordsPushedAt(handles *RepoHandles, prime *lymcwd.Location, slug string) (pushedAt time.Time, found bool, err error) {
+	reader := sharedSnapshotReader(prime.HubPath, handles)
+	recordsRoot, _, tip, held, err := reader.originRecordsTip(prime, slug)
+	if err != nil || !held {
+		return time.Time{}, false, err
+	}
+	commits, err := reader.repo(recordsRoot).Log(tip, gitrepo.LogQuery{FirstParent: true, Limit: 1})
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("read the commit %s in %s: %w", tip, recordsRoot, err)
+	}
+	return commits[0].Committed, true, nil
 }
 
 // originRecordsTip finds the first of slug's pair branch names whose records branch origin holds, as last fetched.

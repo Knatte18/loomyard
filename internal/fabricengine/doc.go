@@ -22,6 +22,9 @@
 // so the rule decides what an unreachable origin means.
 // A reader is not safe for concurrent use.
 //
+// A run another machine owns is read from origin's records branch as last fetched, with no network call:
+// its records from the tip's tree, and the age of the owner's last push from `OriginRecordsPushedAt`.
+//
 // The engine runs git only through typed `gitrepo` methods and parses no git output.
 // Two files run git through `gitexec` themselves: destroy.go for its destructive calls and housekeeping.go.
 // housekeeping.go runs gc and repack, and deletes a local archive tag origin holds at the same commit.

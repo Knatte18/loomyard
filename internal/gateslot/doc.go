@@ -78,6 +78,11 @@
 // Closing the connection, by Release or an ended context, cancels the request, the run or the lease.
 // A farm lease holds no slot of the pool and no priority ticket.
 //
+// # Farm throttle
+//
+// A throttle of one farm machine is the FarmThrottle record in that machine's directory, which the caller names.
+// ReadFarmThrottle reads it, and a machine with no record has no throttle.
+//
 // # Machine choice
 //
 // ChooseMachine, a pure function, picks the machine a tier run waits on: this machine's pool or the farm's slots.

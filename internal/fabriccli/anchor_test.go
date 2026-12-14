@@ -53,6 +53,8 @@ type anchorFake struct {
 
 	// passPolls is how many readings report a pass in flight before one reports none.
 	passPolls int
+	// viewPolls is how many further readings report a hub view action of the acting worktree.
+	viewPolls int
 	passErr   error
 	lockErr   error
 	endErr    error
@@ -195,6 +197,12 @@ func (f *anchorFake) deps() anchorDeps {
 				return "a pass of the dobby of " + worktree, nil
 			}
 			return "", nil
+		},
+		ViewActions: func(worktrees []string) ([]string, error) {
+			if f.polls < f.passPolls+f.viewPolls && slices.Contains(worktrees, f.acting) {
+				return []string{"config of " + f.acting}, nil
+			}
+			return nil, nil
 		},
 		Sleep: func(ctx context.Context, d time.Duration) error {
 			f.polls++
@@ -502,16 +510,21 @@ func TestChangeAnchor(t *testing.T) {
 		t.Parallel()
 		f := newAnchorFake()
 		f.passPolls = 2
+		f.viewPolls = 1
 
 		result, err := runAnchorFake(t, f, anchorRequest{Set: "sub"})
 
 		if err != nil {
 			t.Fatalf("changeAnchor() error = %v; want nil", err)
 		}
+		viewNote := "note waiting for the hub view actions config of beam1; end each with the end action on its item" +
+			" in the hub view (lym view open) of its owner's hub, or, when no hub view server runs it any more," +
+			" end its process group with kill -TERM -<pid>"
 		want := []string{
 			"begin sub",
-			"note waiting for a pass of the dobby of beam1", "wait",
-			"note waiting for a pass of the dobby of beam1", "wait",
+			"note waiting for a pass of the dobby of beam1", viewNote, "wait",
+			"note waiting for a pass of the dobby of beam1", viewNote, "wait",
+			viewNote, "wait",
 			"parent-lock",
 			"end-dobbies beam1 spare " + runproc.RolePush + "," + runproc.RoleSync + "," + runproc.RoleOrch,
 			"reopen-log " + f.lockDir("beam1"),

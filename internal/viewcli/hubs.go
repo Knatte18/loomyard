@@ -30,7 +30,7 @@ func listHubs(stateDir string, handed []string) []hubview.Hub {
 	var hubs []hubview.Hub
 	listed := map[string]bool{}
 	for _, entry := range entries {
-		hubs = append(hubs, readHub(entry.HubPath, entry.Shortname))
+		hubs = append(hubs, readHub(entry.HubPath, entry.Shortname, stateDir))
 		listed[entry.HubPath] = true
 	}
 	for _, handedPath := range handed {
@@ -40,6 +40,8 @@ func listHubs(stateDir string, handed []string) []hubview.Hub {
 		}
 		hubs = append(hubs, hubview.Hub{
 			Shortname: shortname, Path: path, Handed: true, ConfigDirs: fabricengine.ConfigDirs(prime), ReadRuns: runsOf(prime),
+			Prime: prime.AnchorPath(), WorktreeOf: worktreesOf(prime),
+			ReadHeader: headerOf(prime), SetAutonomy: autonomySetter(prime), ReadFarm: farmOf(prime, stateDir),
 		})
 		listed[path] = true
 	}
@@ -49,9 +51,10 @@ func listHubs(stateDir string, handed []string) []hubview.Hub {
 	return hubs
 }
 
-// readHub returns the hub at path under shortname, with the config directories and run reader of its prime,
+// readHub returns the hub at path under shortname, with the config directories and readers of its prime,
 // or the cause it has none.
-func readHub(path, shortname string) hubview.Hub {
+// stateDir is the per-user lym state directory, which holds the farm machine records.
+func readHub(path, shortname, stateDir string) hubview.Hub {
 	hub := hubview.Hub{Shortname: shortname, Path: path}
 	prime, err := hubgeom.PrimeOfHub(path)
 	if err != nil {
@@ -59,7 +62,21 @@ func readHub(path, shortname string) hubview.Hub {
 		return hub
 	}
 	hub.ConfigDirs, hub.ReadRuns = fabricengine.ConfigDirs(prime), runsOf(prime)
+	hub.Prime, hub.WorktreeOf = prime.AnchorPath(), worktreesOf(prime)
+	hub.ReadHeader, hub.SetAutonomy = headerOf(prime), autonomySetter(prime)
+	hub.ReadFarm = farmOf(prime, stateDir)
 	return hub
+}
+
+// worktreesOf returns the lookup of the anchor path of a run's task worktree, over the hub whose prime is prime.
+func worktreesOf(prime *lymcwd.Location) func(slug string) (string, bool) {
+	return func(slug string) (string, bool) {
+		pair := pairOf(prime, slug)
+		if pair == nil {
+			return "", false
+		}
+		return pair.AnchorPath(), true
+	}
 }
 
 // checkHandedHub returns the absolute form of a handed hub path.

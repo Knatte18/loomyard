@@ -65,6 +65,40 @@ article .cause,
   margin: 8px 16px;
 }
 
+.hub-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 8px 16px;
+  border-bottom: 1px solid #30363d;
+}
+
+.hub-header form {
+  display: inline;
+}
+
+.hub-header .dot.live {
+  background: #3fb950;
+}
+
+.hub-header .slot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 2px;
+  border: 1px solid #8b949e;
+}
+
+.hub-header .slot.held {
+  background: #58a6ff;
+}
+
+.hub-header button.current {
+  background: #58a6ff;
+  color: #0d1117;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -114,6 +148,24 @@ article p,
   list-style: none;
 }
 
+.inbox fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 6px;
+  padding: 0;
+  border: 0;
+}
+
+.status {
+  color: #8b949e;
+}
+
+.status form {
+  display: inline;
+  margin-left: 8px;
+}
+
 .dot {
   display: inline-block;
   width: 8px;
@@ -137,6 +189,29 @@ article p,
 
 .k-pull-requests {
   background: #3fb950;
+}
+
+.farm form {
+  display: inline;
+}
+
+.farm .switch {
+  margin-left: 16px;
+}
+
+.farm div.switch {
+  margin: 4px 0 0;
+}
+
+.farm button.current {
+  background: #58a6ff;
+  color: #0d1117;
+}
+
+.farm-machines {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
 }
 
 .gate-runs {
@@ -170,6 +245,16 @@ article p,
   fill: #58a6ff;
 }
 
-.bar.over .fill {
+.bar.over .fill,
+.bar.warn .fill {
   fill: #f59e0b;
+}
+
+.bar.full .fill {
+  fill: #f87171;
+}
+
+/* A blocked account is red however little of the window it used. */
+.bar.full .track {
+  fill: #7f1d1d;
 }

@@ -10,9 +10,11 @@ package fabriccli_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -22,6 +24,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -57,9 +61,56 @@ func requireAnchorOK(t *testing.T, cwd string, args ...string) envelope.Envelope
 	return envelope.RequireOK(t, output)
 }
 
-// TestCommand_Anchor drives the anchor verb over two hubs that run in parallel.
+// requireAnchorWaitsForViewAction registers a sleeping process as a hub view action of owner.
+// It then moves the prime from cwd to set.
+// It requires the move to stay unfinished while the process lives and to finish once it ended.
+func requireAnchorWaitsForViewAction(t *testing.T, h *hubforge.Hub, owner, cwd, set string) {
+	t.Helper()
+
+	// unfinishedFor spans three of the verb's two-second poll intervals.
+	const unfinishedFor = 6 * time.Second
+	action := exec.Command("sleep", "60")
+	proc.Detach(action)
+	if err := action.Start(); err != nil {
+		t.Fatalf("start the view action: %v", err)
+	}
+	end := func() {
+		_ = action.Process.Kill()
+		_ = action.Wait()
+	}
+	t.Cleanup(end)
+	record := runproc.ChildRecord(action.Process.Pid, runproc.RoleViewAction, action.Args)
+	if err := runproc.Register(fabriclayout.RunProcDir(h.Path), owner, record); err != nil {
+		t.Fatalf("register the view action: %v", err)
+	}
+
+	var code int
+	var output string
+	moved := make(chan struct{})
+	go func() {
+		defer close(moved)
+		code, output = runFabric(t, cwd, "anchor", h.Location.WorktreeName, "--set", set)
+	}()
+
+	select {
+	case <-moved:
+		t.Fatalf("anchor --set %s finished with a live view action of %s; want it to wait\noutput: %s", set, owner, output)
+	case <-time.After(unfinishedFor):
+	}
+	end()
+	<-moved
+	if code != 0 {
+		t.Fatalf("Execute(anchor --set %s) = %d; want 0\noutput: %s", set, code, output)
+	}
+	if result := envelope.RequireOK(t, output); result.Raw["anchor"] != set {
+		t.Errorf("anchor --set %s envelope = %v; want the prime moved", set, result.Raw)
+	}
+}
+
+// TestCommand_Anchor drives the anchor verb over hubs that run in parallel.
 // On one, pairs move, a child forks across its parent's move and a killed move is resumed.
-// On the other, a second clone integrates the prime's move, which needs a hub of its own.
+// On another, a second clone integrates the prime's move, which needs a hub of its own.
+// On a third, the prime's move waits for hub view actions.
 func TestCommand_Anchor(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -204,6 +255,15 @@ func TestCommand_Anchor(t *testing.T) {
 				t.Errorf("the child's warp commit is not in the parent: %v", err)
 			}
 		})
+	})
+
+	t.Run("The prime's move waits for a hub view action of the hub and of a local beam", func(t *testing.T) {
+		t.Parallel()
+		h := newAnchorCLIHub(t)
+		hubforge.AddPairWith(t, h, "helm", fabricengine.AddOptions{SkipPush: true, Beam: true})
+
+		requireAnchorWaitsForViewAction(t, h, runproc.HubOwner, h.PrimeWorktree(), "sub")
+		requireAnchorWaitsForViewAction(t, h, "helm", filepath.Join(h.PrimeWorktree(), "sub"), ".")
 	})
 
 	t.Run("A second clone stops at the prime's move and integrates it with its own records commits", func(t *testing.T) {

@@ -46,7 +46,9 @@ var gateRunsTemplate = template.Must(template.ParseFS(gateRunsFiles, "templates/
 
 // farmQueue is the farm's queue as a hub's listener last mirrored it, with the farm machine the listener connects to.
 type farmQueue struct {
-	Host    string
+	Host string
+	// Slots is the farm's slot count.
+	Slots   int
 	Running []farmEntry
 	Waiting []farmEntry
 }
@@ -135,7 +137,11 @@ func (gateRunsPanel) Render(w io.Writer, request PanelRequest) error {
 		}
 		rows = append(rows, row)
 	}
-	return gateRunsTemplate.Execute(w, struct {
+	markup, err := request.template("gateruns.html", gateRunsTemplate)
+	if err != nil {
+		return err
+	}
+	return markup.Execute(w, struct {
 		Compact bool
 		Filters []hubsFilterLink
 		Rows    []gateRow
@@ -205,7 +211,7 @@ func readFarmQueue(hub Hub) (*farmQueue, error) {
 	if err != nil || !found || record.Queue == nil {
 		return nil, err
 	}
-	queue := &farmQueue{}
+	queue := &farmQueue{Slots: record.Queue.Slots}
 	// A listener connects to one farm machine at a time.
 	if len(record.Farms) > 0 {
 		queue.Host = record.Farms[0].Machine

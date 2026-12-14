@@ -37,19 +37,28 @@ type refusalPage struct {
 	Lines []string
 	// Hubs links to the other hubs, on the refusal of one hub.
 	Hubs []pageLink
+	// DevEvery is how many seconds apart a dev-mode page asks whether its files changed, 0 outside dev mode.
+	DevEvery int
 }
 
-// framePage is the page of one layout: its header and the tiles that load their panels.
+// devEvery is the DevEvery of a dev-mode server's pages.
+const devEvery = int(panelRefresh / time.Second)
+
+// framePage is the page of one layout: its links, the hub's header and the tiles that load their panels.
 type framePage struct {
 	Hub        string
 	Layout     string
 	Stylesheet string
 	Trigger    string
-	Tabs       []pageLink
-	Hubs       []pageLink
+	// HeaderURL loads the hub's header.
+	HeaderURL string
+	Tabs      []pageLink
+	Hubs      []pageLink
 	// Refused holds one line for each layout of the hub that has no tab because its name is refused.
 	Refused []string
 	Tiles   []frameTile
+	// DevEvery is how many seconds apart a dev-mode page asks whether its files changed, 0 outside dev mode.
+	DevEvery int
 }
 
 // pageLink is one link of the header, to a layout of the page's hub or to another hub.
@@ -102,13 +111,22 @@ func filterURL(request PanelRequest, set map[string]string) string {
 }
 
 // writePage answers status with the page that the template of the given name renders from data.
-func writePage(w http.ResponseWriter, status int, name string, data any) {
-	var page bytes.Buffer
-	if err := pageTemplates.ExecuteTemplate(&page, name, data); err != nil {
+// The template is the embedded one, or in dev mode the one of dev's directory.
+func writePage(w http.ResponseWriter, dev *devFiles, status int, name string, data any) {
+	templates, err := dev.parse(name, pageTemplates)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeHTML(w, status, page.Bytes())
+	writeFragment(w, status, templates, name, data)
+}
+
+// writeRefusal answers status with the refusal page, which in dev mode says so and reloads as every page there does.
+func writeRefusal(w http.ResponseWriter, dev *devFiles, status int, page refusalPage) {
+	if dev != nil {
+		page.DevEvery = devEvery
+	}
+	writePage(w, dev, status, "refusal.html", page)
 }
 
 // writeHTML answers status with markup.
@@ -131,7 +149,7 @@ func (s *Server) serveRoot(w http.ResponseWriter, r *http.Request) {
 			causes = append(causes, strings.TrimSpace(hub.Path+" "+hub.Cause))
 		}
 	}
-	writePage(w, http.StatusOK, "refusal.html", refusalPage{
+	writeRefusal(w, s.dev, http.StatusOK, refusalPage{
 		Title: "No hub to show",
 		Lines: append(causes, "Way forward: run `lym view open` from a hub's worktree."),
 	})
@@ -158,13 +176,13 @@ func (s *Server) lookupHub(w http.ResponseWriter, r *http.Request) (Hub, []Hub, 
 		for _, hub := range named {
 			lines = append(lines, hub.Path)
 		}
-		writePage(w, http.StatusConflict, "refusal.html", refusalPage{
+		writeRefusal(w, s.dev, http.StatusConflict, refusalPage{
 			Title: "Two hubs of one shortname",
 			Lines: append(lines, "Way forward: remove the extra clone, since a recorded shortname never changes."),
 			Hubs:  otherHubLinks(hubs, shortname),
 		})
 	case named[0].Cause != "":
-		writePage(w, http.StatusUnprocessableEntity, "refusal.html", refusalPage{
+		writeRefusal(w, s.dev, http.StatusUnprocessableEntity, refusalPage{
 			Title: "The hub " + shortname + " cannot be read",
 			Lines: []string{named[0].Cause, "Way forward: clear this cause in " + named[0].Path + ", then reload."},
 			Hubs:  otherHubLinks(hubs, shortname),
@@ -176,20 +194,29 @@ func (s *Server) lookupHub(w http.ResponseWriter, r *http.Request) (Hub, []Hub, 
 }
 
 // loadLayouts returns the layouts of hub, one of hubs, read as they stand now.
+// In dev mode they are those of dev's directory, whatever the hub.
 // It reports false after answering the request itself, when they do not read or there is none.
-func loadLayouts(w http.ResponseWriter, hubs []Hub, hub Hub) (viewconfig.Config, bool) {
-	cfg, err := viewconfig.LoadConfig(hub.ConfigDirs)
+func loadLayouts(w http.ResponseWriter, dev *devFiles, hubs []Hub, hub Hub) (viewconfig.Config, bool) {
+	var cfg viewconfig.Config
+	var err error
+	var source, wayForward string
+	if dev == nil {
+		cfg, err = viewconfig.LoadConfig(hub.ConfigDirs)
+		source = configengine.KeyName(viewconfig.ModuleName, viewconfig.LayoutsKey)
+		wayForward = "Way forward: change it with `lym config view` from the prime."
+	} else {
+		cfg, err = dev.layouts()
+		source = dev.layoutsPath()
+		wayForward = "Way forward: change that file, then reload."
+	}
 	if err == nil && len(cfg.Layouts) == 0 {
 		err = fmt.Errorf("it holds no layout")
 	}
 	if err != nil {
-		writePage(w, http.StatusUnprocessableEntity, "refusal.html", refusalPage{
+		writeRefusal(w, dev, http.StatusUnprocessableEntity, refusalPage{
 			Title: "The layouts cannot be read",
-			Lines: []string{
-				fmt.Sprintf("%s: %v", configengine.KeyName(viewconfig.ModuleName, viewconfig.LayoutsKey), err),
-				"Way forward: change it with `lym config view` from the prime.",
-			},
-			Hubs: otherHubLinks(hubs, hub.Shortname),
+			Lines: []string{fmt.Sprintf("%s: %v", source, err), wayForward},
+			Hubs:  otherHubLinks(hubs, hub.Shortname),
 		})
 		return viewconfig.Config{}, false
 	}
@@ -212,7 +239,7 @@ func (s *Server) serveHub(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cfg, ok := loadLayouts(w, hubs, hub)
+	cfg, ok := loadLayouts(w, s.dev, hubs, hub)
 	if !ok {
 		return
 	}
@@ -222,7 +249,7 @@ func (s *Server) serveHub(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writePage(w, http.StatusUnprocessableEntity, "refusal.html", refusalPage{
+	writeRefusal(w, s.dev, http.StatusUnprocessableEntity, refusalPage{
 		Title: "This layout is refused",
 		Lines: []string{validateLayoutName(cfg, 0).Error()},
 		Hubs:  otherHubLinks(hubs, hub.Shortname),
@@ -235,7 +262,7 @@ func (s *Server) serveLayout(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cfg, ok := loadLayouts(w, hubs, hub)
+	cfg, ok := loadLayouts(w, s.dev, hubs, hub)
 	if !ok {
 		return
 	}
@@ -245,7 +272,7 @@ func (s *Server) serveLayout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := validateLayout(cfg, index); err != nil {
-		writePage(w, http.StatusUnprocessableEntity, "refusal.html", refusalPage{
+		writeRefusal(w, s.dev, http.StatusUnprocessableEntity, refusalPage{
 			Title: "This layout is refused",
 			Lines: []string{err.Error()},
 			Hubs:  otherHubLinks(hubs, hub.Shortname),
@@ -261,6 +288,7 @@ func (s *Server) serveLayout(w http.ResponseWriter, r *http.Request) {
 		Stylesheet: hubURL(hub.Shortname) + "/s/" + segment + ".css",
 		Trigger:    fmt.Sprintf("load, every %ds", int(panelRefresh/time.Second)),
 		Hubs:       hubLinks(hubs, hub),
+		HeaderURL:  hubURL(hub.Shortname) + "/header",
 	}
 	for other, tab := range cfg.Layouts {
 		if err := validateLayoutName(cfg, other); err != nil {
@@ -278,7 +306,10 @@ func (s *Server) serveLayout(w http.ResponseWriter, r *http.Request) {
 		}
 		page.Tiles = append(page.Tiles, frameTile{Index: tileIndex, URL: panelURL})
 	}
-	writePage(w, http.StatusOK, "frame.html", page)
+	if s.dev != nil {
+		page.DevEvery = devEvery
+	}
+	writePage(w, s.dev, http.StatusOK, "frame.html", page)
 }
 
 // hubLinks returns the hub picker's links: every hub with a shortname, two of one shortname each with its path.
@@ -322,7 +353,7 @@ func (s *Server) serveStylesheet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cfg, ok := loadLayouts(w, hubs, hub)
+	cfg, ok := loadLayouts(w, s.dev, hubs, hub)
 	if !ok {
 		return
 	}
@@ -374,6 +405,10 @@ func (s *Server) servePanel(w http.ResponseWriter, r *http.Request) {
 		Size:   Size{Width: width, Height: height},
 		Query:  query,
 		Now:    s.cfg.Now(),
+		Flights: func(key string) (flight, bool) {
+			return s.flight(hub.Shortname + "/" + key)
+		},
+		dev: s.dev,
 	})
 	if err != nil {
 		http.Error(w, fmt.Sprintf("render panel %q: %v", name, err), http.StatusInternalServerError)

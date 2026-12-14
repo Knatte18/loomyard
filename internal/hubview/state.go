@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -66,10 +67,35 @@ type State struct {
 	Port int `json:"port"`
 	// DevDir is the directory of a server in dev mode.
 	DevDir string `json:"dev_dir,omitempty"`
+	// DevPort is the port a dev-mode server serves on, 0 in the record of a server without dev mode.
+	DevPort int `json:"dev_port,omitempty"`
 	// DevPorts holds every port a dev-mode server has bound, which a server without dev mode never binds.
 	DevPorts []int `json:"dev_ports,omitempty"`
+	// Actions holds the note of each action in flight.
+	Actions []string `json:"actions,omitempty"`
 	// Hubs holds the hubs handed to the server by path.
 	Hubs []HandedHub `json:"hubs,omitempty"`
+	// Outcomes holds how the latest action of each item ended.
+	Outcomes []ActionOutcome `json:"outcomes,omitempty"`
+}
+
+// ServingPort returns the port the server of the record serves on, in dev mode or not.
+func (s State) ServingPort() int {
+	if s.DevPort != 0 {
+		return s.DevPort
+	}
+	return s.Port
+}
+
+// ActionOutcome is how one item's action ended.
+type ActionOutcome struct {
+	// Hub is the shortname of the item's hub, and Key the item's key within it.
+	Hub    string    `json:"hub"`
+	Key    string    `json:"key"`
+	Action string    `json:"action"`
+	Ended  time.Time `json:"ended"`
+	// Refusal is why the verb refused, empty for an action that succeeded.
+	Refusal string `json:"refusal,omitempty"`
 }
 
 // HandedHub is one hub handed to the server by its path.
@@ -115,7 +141,7 @@ func Live(paths StatePaths) (bool, error) {
 // The file is readable by its owner alone, since it holds the token.
 func WriteLauncher(paths StatePaths, st State, shortname string) (string, error) {
 	address := fmt.Sprintf("%s%s?token=%s&hub=%s",
-		Origin(st.Port), authRoute, url.QueryEscape(st.Token), url.QueryEscape(shortname))
+		Origin(st.ServingPort()), authRoute, url.QueryEscape(st.Token), url.QueryEscape(shortname))
 	target, err := json.Marshal(address)
 	if err != nil {
 		return "", fmt.Errorf("encode the launcher address: %w", err)

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -510,6 +511,33 @@ func TestLookupTaskSettings_BoardEntryPlaces(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestGateHostOverrides_ListsThePlacesThatSetTheirOwn(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	chain := buildChain(t, []placeSpec{
+		{name: "beam", worktree: true, file: "gate_host: farm-first\n"},
+		{name: "local-task", entry: true, runSettings: beamRunSettings(GateHostKey, "local")},
+		{name: "plain-task", entry: true, worktree: true},
+	})
+	got, err := GateHostOverrides(chain.Places)
+	want := []GateHostOverride{{Name: "beam", Value: "farm-first"}, {Name: "local-task", Value: "local"}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("GateHostOverrides() = %v, %v; want %v, nil", got, err, want)
+	}
+
+	refused := buildChain(t, []placeSpec{{name: "task", entry: true, runSettings: beamRunSettings(GateHostKey, "moon")}})
+	got, err = GateHostOverrides(refused.Places)
+	if err == nil {
+		t.Fatalf("GateHostOverrides() = %v, nil; want a refusal", got)
+	}
+	for _, part := range []string{`the run_settings of the board entry "task"`, "beam.gate_host", "moon"} {
+		if !strings.Contains(err.Error(), part) {
+			t.Errorf("GateHostOverrides() error = %q; want it to contain %q", err.Error(), part)
+		}
+	}
 }
 
 func TestLookupAccount(t *testing.T) {

@@ -46,17 +46,6 @@ const (
 	throttleForFlag = "for"
 )
 
-// farmThrottle is the machine-wide record of one farm machine's throttle.
-type farmThrottle struct {
-	// Until is when the throttle ends; a time not after now is no throttle.
-	Until time.Time `json:"until"`
-}
-
-// on reports whether the throttle holds at now.
-func (t farmThrottle) on(now time.Time) bool {
-	return now.Before(t.Until)
-}
-
 // pairedFarmMachine is one farm machine that a hub on this machine paired with.
 type pairedFarmMachine struct {
 	// name is the farm machine's directory name, `<host>-<port>` of its SSH destination.
@@ -161,16 +150,20 @@ func hubFarmMachines(machines []pairedFarmMachine, hubPath string) []pairedFarmM
 	return paired
 }
 
-// farmThrottlePath returns the throttle record of the farm machine whose directory is dir.
-func farmThrottlePath(dir string) string {
-	return filepath.Join(dir, lymdirs.FarmThrottleRecordName)
-}
-
-// readFarmThrottle returns the throttle of the farm machine whose directory is dir, the zero farmThrottle with no record.
-func readFarmThrottle(dir string) (farmThrottle, error) {
-	path := farmThrottlePath(dir)
-	throttle, _, err := state.ReadJSON[farmThrottle](path, path+".lock")
-	return throttle, err
+// FarmMachinesOfHub returns the directory of each farm machine under stateDir that is paired with the hub at hubPath.
+// The map is keyed by farm machine name.
+// The names are the ones `lym gate farm throttle status` lists.
+// The map is empty when no farm machine is paired with the hub.
+func FarmMachinesOfHub(stateDir, hubPath string) (map[string]string, error) {
+	machines, err := listPairedFarmMachines(stateDir)
+	if err != nil {
+		return nil, err
+	}
+	dirs := map[string]string{}
+	for _, machine := range hubFarmMachines(machines, hubPath) {
+		dirs[machine.name] = machine.dir
+	}
+	return dirs, nil
 }
 
 // activeThrottle is a throttle that holds over a hub's farm runs: its farm machine and when it ends.
@@ -190,12 +183,12 @@ func (t activeThrottle) on() bool {
 func throttleOf(paired []pairedFarmMachine, now time.Time) (activeThrottle, error) {
 	var unread []error
 	for _, machine := range paired {
-		throttle, err := readFarmThrottle(machine.dir)
+		throttle, err := gateslot.ReadFarmThrottle(machine.dir)
 		if err != nil {
 			unread = append(unread, fmt.Errorf("the farm machine %s: %w", machine.name, err))
 			continue
 		}
-		if throttle.on(now) {
+		if throttle.On(now) {
 			return activeThrottle{machine: machine, until: throttle.Until}, errors.Join(unread...)
 		}
 	}
@@ -277,8 +270,8 @@ func requestFarmLease(ctx context.Context, leaser farmLeaser, request farmwire.L
 	}
 	// A record that cannot be read keeps the throttle, so the wait never ends on a write in progress.
 	holds := func() bool {
-		current, err := readFarmThrottle(throttle.machine.dir)
-		return err != nil || current.on(time.Now())
+		current, err := gateslot.ReadFarmThrottle(throttle.machine.dir)
+		return err != nil || current.On(time.Now())
 	}
 	slot, err := holdThrottleSlot(ctx, throttle.machine.dir, holds, every)
 	if err != nil {
@@ -492,14 +485,14 @@ func farmThrottles(stateDir string, now time.Time) ([]map[string]any, error) {
 	}
 	listed := []map[string]any{}
 	for _, machine := range machines {
-		throttle, err := readFarmThrottle(machine.dir)
+		throttle, err := gateslot.ReadFarmThrottle(machine.dir)
 		if err != nil {
 			listed = append(listed, map[string]any{"machine": machine.name, "error": fmt.Sprintf("%v; way forward: run `lym gate farm %s %s %s`, which rewrites the record",
 				err, reedengine.FarmThrottleVerb, reedengine.FarmThrottleOffVerb, machine.name)})
 			continue
 		}
-		entry := map[string]any{"machine": machine.name, "throttled": throttle.on(now)}
-		if throttle.on(now) {
+		entry := map[string]any{"machine": machine.name, "throttled": throttle.On(now)}
+		if throttle.On(now) {
 			entry["until"] = throttle.Until.Format(time.RFC3339)
 		}
 		listed = append(listed, entry)
@@ -524,8 +517,8 @@ func setFarmThrottle(stateDir, hubPath, name string, until time.Time) (pairedFar
 	if err != nil {
 		return pairedFarmMachine{}, err
 	}
-	path := farmThrottlePath(machine.dir)
-	if err := state.WriteJSON(path, path+".lock", farmThrottle{Until: until}); err != nil {
+	path := gateslot.FarmThrottlePath(machine.dir)
+	if err := state.WriteJSON(path, path+".lock", gateslot.FarmThrottle{Until: until}); err != nil {
 		return pairedFarmMachine{}, fmt.Errorf("write the throttle of the farm machine %s: %w; way forward: re-run the same command", machine.name, err)
 	}
 	return machine, nil

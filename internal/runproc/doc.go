@@ -9,6 +9,8 @@
 // Their roles are `RoleSync`, `RoleSlackRelay` and `RoleBoardServer`.
 // `RoleFarmListener` and `RoleFarmStarter` are theirs too.
 // So is `RoleBrokerRunner`, since a brokered start in the prime registers its runner there.
+// `RoleViewAction` marks a `lym` verb the hub view runs as the operator's child.
+// Its owner is that of the run the verb acts on, or `HubOwner` for a verb in the prime.
 // A fixer strand role that `internal/gatefixer` declares is also valid; its `Registrar` registers it.
 // The provider process of a worktree's orch session registers through `RegisterOrch` as `RoleOrch`.
 // Its owner is the beam's slug, or `HubOwner` for the prime.
@@ -21,6 +23,7 @@
 // so no slug can take it.
 //
 // No process removes its own record.
+// The process that waited on a registered child may remove the child's record through `Remove` once the child ended.
 // List prunes on read:
 // it drops every record whose pid is gone or carries another start time, together with its lock file;
 // it skips a file that does not decode.

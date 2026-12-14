@@ -8,6 +8,7 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/hubview"
@@ -69,7 +71,11 @@ func TestListHubs(t *testing.T) {
 	two := newForgedHub("two")
 	hubB := two.Path
 	record(hubB, "two")
-	haltedName, haltedPair := seedHaltedRun(t, two, "halted-run")
+	haltedName := seedHaltedRun(t, two, "halted-run", stopclass.ClassOperatorStep)
+	haltedPair, err := lymcwd.NamedWorktree(hubB, "halted-run")
+	if err != nil {
+		t.Fatal(err)
+	}
 	reviewName, reviewPair := seedRun(t, two, "review-run", "Review run", loomshed.NamePRReview, shedengine.Yield)
 	seedPullRequest := func(pair *lymcwd.Location, seed prkit.RecordSeed) {
 		t.Helper()
@@ -79,6 +85,38 @@ func TestListHubs(t *testing.T) {
 	// The halted run stands at Code-Review, so its record gives no item.
 	seedPullRequest(haltedPair, prkit.RecordSeed{Number: 6, URL: "https://github.com/o/r/pull/6"})
 	seedPullRequest(reviewPair, prkit.RecordSeed{Number: 7, URL: pullRequestURL})
+	// The fourth hub's run is owned by another machine.
+	// Its pushed records stand halted, while this machine's copy has moved on to run another row.
+	four := newForgedHub("four")
+	record(four.Path, "four")
+	ownedName := seedHaltedRun(t, four, "owned-run", stopclass.ClassOperatorStep)
+	ownedRecords := fabricengine.RecordsWorktreePath(four.Location, "owned-run")
+	gitkit.MustRun(t, ownedRecords, "git", "add", "-A")
+	gitkit.MustRun(t, ownedRecords, "git", "commit", "-m", "halted run")
+	if _, err := fabricengine.CoalescePushBothAt(four.PairCodeWorktree("owned-run"), ownedRecords, fabricengine.SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	gitkit.MustRun(t, ownedRecords, "git", "fetch")
+	ownedPair, err := lymcwd.NamedWorktree(four.Path, "owned-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := &shedengine.Shed{
+		Producers: []shedengine.ProducerDef{
+			{Name: "Code-Review", Producer: verdictProducer(shedengine.Done)},
+			{Name: "Webster", Producer: verdictProducer(shedengine.Yield)},
+		},
+		StatusPath:     shedrun.StatusFile(ownedPair, shedrun.SelfRunID),
+		StatusLockPath: shedrun.StatusLock(ownedPair, shedrun.SelfRunID),
+		LockPath:       shedrun.RunLock(ownedPair, shedrun.SelfRunID),
+	}
+	if _, err := local.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	owned, err := boardengine.SetOwners(fabriclayout.BoardDir(four.Path), boardengine.OwnerRequest{Machine: "oslo", Prime: true})
+	if err != nil {
+		t.Fatalf("SetOwners() = %+v, %v; want the root owned by oslo", owned, err)
+	}
 	noPrime := t.TempDir()
 	if err := os.Mkdir(fabriclayout.BoltDir(noPrime), 0o755); err != nil {
 		t.Fatal(err)
@@ -161,6 +199,28 @@ func TestListHubs(t *testing.T) {
 	wantPaths("the picker", get("/h/two/l/now", http.StatusOK), []string{hubA, hubD}, nil)
 	wantPaths("/h/one", get("/h/one", http.StatusConflict), []string{hubA, hubD}, []string{hubB, hubC})
 
+	const refusal = "oslo owns this run; act on it there, or run lym adopt root here to take it over"
+	ownedInbox := get("/h/four/p/inbox?l=now&w=8&h=4", http.StatusOK)
+	for _, want := range []string{
+		"<b>" + ownedName + "</b> Halted run · operator-step at Code-Review, halt 1 there",
+		"owned by oslo, pushed ",
+		`<fieldset disabled title="` + refusal + `">`,
+	} {
+		if !strings.Contains(ownedInbox, want) {
+			t.Errorf("the inbox of a run owned elsewhere = %s; want it to hold %q", ownedInbox, want)
+		}
+	}
+	cancel := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:4321/h/four/a/cancel",
+		strings.NewReader(url.Values{"slug": {"owned-run"}}.Encode()))
+	cancel.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	cancel.Header.Set("Origin", "http://127.0.0.1:4321")
+	cancel.AddCookie(&http.Cookie{Name: hubview.CookieName(4321), Value: "secret"})
+	answer := httptest.NewRecorder()
+	server.ServeHTTP(answer, cancel)
+	if body := html.UnescapeString(answer.Body.String()); answer.Code != http.StatusUnprocessableEntity || !strings.Contains(body, refusal) {
+		t.Errorf("POST cancel of a run owned elsewhere = %d, %s; want 422 with %q", answer.Code, body, refusal)
+	}
+
 	writeShortname(hubC, "two")
 	wantPaths("/h/two", get("/h/two", http.StatusConflict), []string{hubB, hubC}, []string{hubA, hubD})
 }
@@ -173,10 +233,10 @@ func (p verdictProducer) Call(context.Context) (shedengine.Outcome, shedengine.O
 	return shedengine.Outcome(p), shedengine.OutputPointer{}, nil
 }
 
-// seedHaltedRun gives h a batten run of slug whose child halted at Code-Review on a step only the operator takes.
-// The hub's autonomy level is halts, so the operator settles the halt.
-// It returns the name the run shows under and the run's task worktree.
-func seedHaltedRun(t *testing.T, h *hubforge.Hub, slug string) (string, *lymcwd.Location) {
+// seedHaltedRun gives h a batten run of slug whose child halted at Code-Review with a halt of class.
+// The hub's autonomy level is halts, so the class says who settles the halt.
+// It returns the name the run shows under: its board entry's handle, or its slug when the entry has none.
+func seedHaltedRun(t *testing.T, h *hubforge.Hub, slug string, class stopclass.Class) string {
 	t.Helper()
 	level := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: beamsetting.AutonomyHalts}}
 	if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), dobbyengine.ConfigSpec(), configengine.LayerDefault, level); err != nil {
@@ -184,14 +244,14 @@ func seedHaltedRun(t *testing.T, h *hubforge.Hub, slug string) (string, *lymcwd.
 	}
 	name, pair := seedRun(t, h, slug, "Halted run", "Code-Review", shedengine.Stuck)
 	facts := shedengine.HaltFacts{
-		Class: string(stopclass.ClassOperatorStep), Settle: string(stopclass.VerdictOperator), HaltsAtRow: 1, Halt: "halt-1",
+		Class: string(class), Settle: string(stopclass.VerdictOperator), HaltsAtRow: 1, Halt: "halt-1",
 	}
 	recorded, err := shedengine.RecordHaltFacts(
 		shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), 0, "Code-Review", facts)
 	if err != nil || !recorded {
 		t.Fatalf("RecordHaltFacts() = %v, %v; want the facts on the halt's entry", recorded, err)
 	}
-	return name, pair
+	return name
 }
 
 // seedRun gives h a batten run of slug, titled title, whose child stopped at row on verdict.

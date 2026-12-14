@@ -3,4 +3,5 @@ layouts:  # the pages of the hub view: a layout is a name and its tiles, and a t
     tiles:
       - {panel: inbox, col: 0, row: 0, width: 8, height: 4}
       - {panel: hubs, col: 8, row: 0, width: 4, height: 4}
-      - {panel: gate-runs, col: 0, row: 4, width: 12, height: 3}
+      - {panel: gate-runs, col: 0, row: 4, width: 8, height: 3}
+      - {panel: farm, col: 8, row: 4, width: 4, height: 3}

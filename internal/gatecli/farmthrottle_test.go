@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -108,8 +109,15 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 
 	// An unreadable record is listed with its cause and hides no other machine's throttle, and `off` rewrites it.
 	broken := writeFarmMachineRecord(t, stateDir, "0broken-2222", "/hubs/a")
-	if err := os.WriteFile(farmThrottlePath(broken.dir), []byte("not json"), 0o600); err != nil {
+	if err := os.WriteFile(gateslot.FarmThrottlePath(broken.dir), []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	wantDirs := map[string]string{neve.name: neve.dir, broken.name: broken.dir}
+	if got, err := FarmMachinesOfHub(stateDir, "/hubs/a"); err != nil || !reflect.DeepEqual(got, wantDirs) {
+		t.Errorf("FarmMachinesOfHub(a) = %v, %v; want %v", got, err, wantDirs)
+	}
+	if got, err := FarmMachinesOfHub(stateDir, "/hubs/c"); err != nil || !reflect.DeepEqual(got, map[string]string{}) {
+		t.Errorf("FarmMachinesOfHub(c) = %v, %v; want an empty map", got, err)
 	}
 	if _, err := setFarmThrottle(stateDir, "", "neve.local", until); err != nil {
 		t.Fatalf("setFarmThrottle() on = %v", err)

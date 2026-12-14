@@ -84,7 +84,11 @@ func (hubsPanel) Render(w io.Writer, request PanelRequest) error {
 	for _, hub := range listed {
 		blocks = append(blocks, readHubBlock(hub))
 	}
-	return hubsTemplate.Execute(w, struct {
+	markup, err := request.template("hubs.html", hubsTemplate)
+	if err != nil {
+		return err
+	}
+	return markup.Execute(w, struct {
 		Filters  []hubsFilterLink
 		Hubs     []hubBlock
 		RunLines bool

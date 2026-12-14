@@ -56,6 +56,8 @@ type Options struct {
 	ShutdownBound time.Duration
 	// KeepIdentity keeps the previous server's token instead of drawing a new one.
 	KeepIdentity bool
+	// DevDir puts the server in dev mode on that directory; empty is no dev mode.
+	DevDir string
 	// CheckHub resolves a handed path to its absolute form, or refuses it with the cause.
 	CheckHub func(path string) (string, error)
 	// ListHubs returns every hub of the machine, the handed ones included.
@@ -63,6 +65,13 @@ type Options struct {
 	// CheckBinary replaces the process when its binary was replaced on disk.
 	// It runs beforeExec right before the replacement, and failed when the replacement fails.
 	CheckBinary func(beforeExec func(), failed func(error))
+	// Replaced reports whether the binary was replaced on disk; nil reads as not replaced.
+	// CheckBinary runs only once it answered true and no action is in flight.
+	Replaced func() bool
+	// LymBinary names the binary an action's child runs.
+	LymBinary func() (string, error)
+	// ActionWait is how long a request waits on its action's child; zero is the default bound.
+	ActionWait time.Duration
 	// Setenv sets a variable of the environment the replacement starts with; nil is os.Setenv.
 	Setenv func(key, value string) error
 	// Log receives the server's log lines.
@@ -78,6 +87,7 @@ type Options struct {
 }
 
 // Run serves the hub view on a loopback port until it is idle, ctx ends or replacing its binary fails.
+// Each of those exits waits until no action is in flight.
 // It returns nil when it exits cleanly, and the failure's error when the replacement failed.
 // It returns ErrRunning, having written nothing, when another server holds the server lock.
 // On exit the server stops taking connections.
@@ -107,11 +117,10 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	listener, err := listenLoopback(previous.Port, previous.DevPorts)
+	listener, err := listenForMode(opts, previous, &starting)
 	if err != nil {
 		return err
 	}
-	starting.Port = listener.Addr().(*net.TCPAddr).Port
 	record := &stateRecord{paths: opts.Paths, state: starting}
 	if err := record.write(); err != nil {
 		_ = listener.Close()
@@ -127,14 +136,24 @@ func Run(ctx context.Context, opts Options) error {
 		handed = append(handed, hub.Path)
 	}
 	server := NewServer(ServerConfig{
-		Token:         starting.Token,
-		Port:          starting.Port,
-		Handed:        handed,
-		ListHubs:      opts.ListHubs,
-		CheckHub:      opts.CheckHub,
-		HandedChanged: record.setHanded,
-		Now:           opts.Now,
+		Token:           starting.Token,
+		Port:            starting.ServingPort(),
+		DevDir:          starting.DevDir,
+		Handed:          handed,
+		ListHubs:        opts.ListHubs,
+		CheckHub:        opts.CheckHub,
+		HandedChanged:   record.setHanded,
+		Now:             opts.Now,
+		LymBinary:       opts.LymBinary,
+		ActionWait:      opts.ActionWait,
+		Outcomes:        starting.Outcomes,
+		OutcomesChanged: record.setOutcomes,
 	})
+	server.life.changed = func(notes []string) {
+		if err := record.setActions(notes); err != nil {
+			fmt.Fprintf(opts.Log, "lym view serve: %v\n", err)
+		}
+	}
 	httpServer := &http.Server{Handler: server, ReadHeaderTimeout: readHeaderTimeout}
 	serveCtx, stopServing := context.WithCancel(ctx)
 	defer stopServing()
@@ -185,11 +204,15 @@ func Run(ctx context.Context, opts Options) error {
 	return exitErr
 }
 
-// startingState is the record a starting server writes, its port aside.
-// It keeps the dev-mode fields and every handed hub that still passes the check.
-// It drops the ones a dev-mode server took.
+// startingState is the record a starting server writes, its ports aside.
+// It keeps the ports dev-mode servers have bound and every handed hub that still passes the check.
+// A server without dev mode drops the hubs a dev-mode server took.
+// The action outcomes are kept only along with the identity.
 func startingState(opts Options, previous State) (State, error) {
-	starting := State{PID: os.Getpid(), Token: previous.Token, DevDir: previous.DevDir, DevPorts: previous.DevPorts}
+	starting := State{PID: os.Getpid(), Token: previous.Token, DevDir: opts.DevDir, DevPorts: previous.DevPorts}
+	if opts.KeepIdentity {
+		starting.Outcomes = previous.Outcomes
+	}
 	if !opts.KeepIdentity || starting.Token == "" {
 		raw := make([]byte, 16)
 		if _, err := rand.Read(raw); err != nil {
@@ -198,7 +221,7 @@ func startingState(opts Options, previous State) (State, error) {
 		starting.Token = hex.EncodeToString(raw)
 	}
 	for _, hub := range previous.Hubs {
-		if hub.Dev {
+		if hub.Dev && opts.DevDir == "" {
 			continue
 		}
 		resolved, err := opts.CheckHub(hub.Path)
@@ -206,9 +229,36 @@ func startingState(opts Options, previous State) (State, error) {
 			fmt.Fprintf(opts.Log, "lym view serve drops the handed hub %s: %v\n", hub.Path, err)
 			continue
 		}
-		starting.Hubs = append(starting.Hubs, HandedHub{Path: resolved})
+		starting.Hubs = append(starting.Hubs, HandedHub{Path: resolved, Dev: hub.Dev})
 	}
 	return starting, nil
+}
+
+// listenForMode listens on the port of the starting server's mode and records it in starting.
+// A dev-mode server and a server without dev mode never bind each other's port.
+// A dev-mode server takes its previous port again only when it replaces itself.
+func listenForMode(opts Options, previous State, starting *State) (net.Listener, error) {
+	wanted, excluded := previous.Port, previous.DevPorts
+	if opts.DevDir != "" {
+		wanted, excluded = 0, []int{previous.Port}
+		if opts.KeepIdentity {
+			wanted = previous.DevPort
+		}
+	}
+	listener, err := listenLoopback(wanted, excluded)
+	if err != nil {
+		return nil, err
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	if opts.DevDir == "" {
+		starting.Port = port
+		return listener, nil
+	}
+	starting.Port, starting.DevPort = previous.Port, port
+	if !slices.Contains(starting.DevPorts, port) {
+		starting.DevPorts = append(starting.DevPorts, port)
+	}
+	return listener, nil
 }
 
 // listenLoopback listens on the loopback port previous when it is free and not excluded.
@@ -255,13 +305,22 @@ func (r *stateRecord) write() error {
 }
 
 // setHanded persists the record with handed as its handed hubs.
+// A path the record holds keeps its mark, and a dev-mode server marks each new one.
 func (r *stateRecord) setHanded(handed []string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	next := r.state
+	marks := map[string]bool{}
+	for _, hub := range r.state.Hubs {
+		marks[hub.Path] = hub.Dev
+	}
 	next.Hubs = make([]HandedHub, 0, len(handed))
 	for _, path := range handed {
-		next.Hubs = append(next.Hubs, HandedHub{Path: path})
+		dev, held := marks[path]
+		if !held {
+			dev = r.state.DevDir != ""
+		}
+		next.Hubs = append(next.Hubs, HandedHub{Path: path, Dev: dev})
 	}
 	if err := writeState(r.paths, next); err != nil {
 		return err
@@ -270,38 +329,88 @@ func (r *stateRecord) setHanded(handed []string) error {
 	return nil
 }
 
+// setOutcomes persists the record with outcomes as its action outcomes.
+func (r *stateRecord) setOutcomes(outcomes []ActionOutcome) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := r.state
+	next.Outcomes = outcomes
+	if err := writeState(r.paths, next); err != nil {
+		return err
+	}
+	r.state = next
+	return nil
+}
+
+// setActions persists the record with notes as its actions in flight.
+func (r *stateRecord) setActions(notes []string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	next := r.state
+	next.Actions = notes
+	if err := writeState(r.paths, next); err != nil {
+		return err
+	}
+	r.state = next
+	return nil
+}
+
+// replaceAttempts is how many calls of CheckBinary that try no exec end a server whose binary was replaced.
+const replaceAttempts = 2
+
 // watchServer is the one watch loop of a running server and returns the reason the server should exit.
 // Its timer starts at one second.
 // It doubles to eight while no authorized request came since the previous wake, and returns to one second when one did.
-// Each wake checks whether the binary was replaced, then whether the idle bound passed.
+// Each wake checks whether the binary was replaced and whether the idle bound passed.
+// Neither check, nor the end of ctx, ends the server while an action is in flight.
 func watchServer(ctx context.Context, opts Options, server *Server) string {
 	interval := watchBaseInterval
 	seen := server.lastRequest()
+	replaced, attempts := false, 0
 	for {
 		select {
 		case <-ctx.Done():
-			return exitStopped
+			return stopServer(opts, server)
 		case <-opts.After(interval):
 		}
 
-		failed := false
-		opts.CheckBinary(opts.beforeExec, func(err error) {
-			failed = true
-			opts.execFailed(err)
-		})
-		if failed {
-			return exitReplaced
+		// The answer is kept, since each true answer is logged.
+		if !replaced && opts.Replaced != nil {
+			replaced = opts.Replaced()
 		}
-
 		last := server.lastRequest()
-		if opts.Now().Sub(last) >= opts.IdleBound {
+		_, exit := server.life.check(replaced, opts.Now().Sub(last) >= opts.IdleBound, false)
+		if exit && !replaced {
 			return exitIdle
 		}
+		if exit {
+			// A successful exec does not return, so every return is a failure or an attempt that tried none.
+			failed := false
+			opts.CheckBinary(opts.beforeExec, func(err error) {
+				failed = true
+				opts.execFailed(err)
+			})
+			attempts++
+			if failed || attempts == replaceAttempts {
+				return exitReplaced
+			}
+		}
+
 		if last.Equal(seen) {
 			interval = min(interval*2, watchCeilingInterval)
 		} else {
 			interval = watchBaseInterval
 		}
 		seen = last
+	}
+}
+
+// stopServer waits until no action is in flight, checking once per base interval, and returns the reason of a stop.
+func stopServer(opts Options, server *Server) string {
+	for {
+		if _, exit := server.life.check(false, false, true); exit {
+			return exitStopped
+		}
+		<-opts.After(watchBaseInterval)
 	}
 }

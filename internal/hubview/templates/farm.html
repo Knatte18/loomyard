@@ -1,0 +1,60 @@
+{{- if .Cause}}
+<p class="cause">{{.Cause}}</p>
+{{- end}}
+{{- if .Unpaired}}
+<p class="quiet">No farm machine is paired with this hub; way forward: run <code>lym gate farm pair --ssh ssh://{{.PairUser}}@&lt;farm machine&gt;:2222</code> from the hub's prime.</p>
+{{- else if .Machines}}
+<div class="farm">
+<span>farm <b>{{if .Up}}up{{else}}down{{end}}</b></span>
+<span class="switch">farm switch
+<form hx-post="{{.ActionURL}}/farm" hx-target="next .status">
+<button name="farm" value="true"{{if .Enabled}} class="current"{{end}}{{if .Farm.Running}} disabled{{end}}>on</button>
+<button name="farm" value="false"{{if not .Enabled}} class="current"{{end}}{{if .Farm.Running}} disabled{{end}}>off</button>
+</form>
+<span class="status">{{template "status" .Farm}}</span></span>
+{{- with .Down}}
+<p class="cause">{{.}}</p>
+{{- end}}
+{{- if and .Enabled (not .Compact)}}
+<div class="switch">placement
+<form hx-post="{{.ActionURL}}/placement" hx-target="next .status">
+<select name="gate_host" aria-label="placement"{{if .Placement.Running}} disabled{{end}}>
+{{- if not .PickCurrent}}<option selected disabled>{{.GateHost}}</option>{{end}}
+{{- range .Placements}}<option>{{.}}</option>{{end -}}
+</select>
+<button{{if .Placement.Running}} disabled{{end}}>set</button>
+</form>
+<span class="status">{{template "status" .Placement}}</span></div>
+{{- with .Overrides}}
+<p class="quiet">Own placement:{{range $name, $value := .}} <span>{{$name}} {{$value}}</span>{{end}}</p>
+{{- end}}
+{{- with .OverridesCause}}
+<p class="cause">own placements cannot be read: {{.}}</p>
+{{- end}}
+{{- end}}
+<ul class="farm-machines">
+{{- range .Machines}}
+<li><b>{{.Name}}</b> {{if .Until}}throttled until {{.Until}}{{else}}not throttled{{end}}
+{{- if .Connected}} · {{len .Holders}} of {{.Slots}} slots held{{end}}
+{{- with .Cause}} <span class="cause">{{.}}</span>{{end}}
+{{- if not $.Compact}}
+<form hx-post="{{$.ActionURL}}/throttle-on" hx-target="next .status"><input type="hidden" name="machine" value="{{.Name}}">
+<select name="for" aria-label="throttle duration"{{if .Throttle.Running}} disabled{{end}}>{{range $.Durations}}<option>{{.}}</option>{{end}}</select>
+<button{{if .Throttle.Running}} disabled{{end}}>throttle</button></form>
+<form hx-post="{{$.ActionURL}}/throttle-off" hx-target="next .status"><input type="hidden" name="machine" value="{{.Name}}">
+<button{{if .Throttle.Running}} disabled{{end}}>off</button></form>
+<span class="status">{{template "status" .Throttle}}</span>
+{{- range .Holders}}
+<div class="quiet">{{.}}</div>
+{{- end}}
+{{- end}}</li>
+{{- end}}
+</ul>
+{{- if not .Compact}}
+{{- with .Elsewhere}}
+<p>connected farm {{.}} · {{len $.ElsewhereHolders}} of {{$.ElsewhereSlots}} slots held{{range $.ElsewhereHolders}} · {{.}}{{end}}</p>
+{{- end}}
+<p class="quiet">queue:{{range .Queue}} <span>{{.}}</span>{{else}} empty{{end}}</p>
+{{- end}}
+</div>
+{{- end}}

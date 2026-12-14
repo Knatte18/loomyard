@@ -60,8 +60,7 @@ var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{
 	{Key: "internal/gatecli/farmrun_integration_linux_test.go", Why: "kills the hub copies' board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
 	{Key: "internal/gatecli/pair_integration_linux_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
 	{Key: "internal/gatecli/test_integration_test.go", Why: "reads a process's state through the kit's spawn-free ProcState probe; starts no server"},
-	{Key: "internal/machinecli/start_integration_test.go", Why: "waits for the placement child to exit through the kit's spawn-free Pids and ProcCwd probes; starts no server"},
-}
+	{Key: "internal/machinecli/start_integration_test.go", Why: "waits for the placement child to exit through the kit's spawn-free Pids and ProcCwd probes; starts no server"}}
 
 // bannedTokens are the spawning names a tier0 *_test.go file may not contain.
 // A token ending in a name matches that whole name only, never a longer name it prefixes,

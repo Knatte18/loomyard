@@ -2,7 +2,10 @@
 
 package hubview
 
-import "github.com/Knatte18/loomyard/internal/configengine"
+import (
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
+)
 
 // Hub is one hub of the machine as the hub view's pages show it.
 type Hub struct {
@@ -21,6 +24,19 @@ type Hub struct {
 	// ReadRuns reads the hub's runs as they stand now, with the asking sessions of its prime.
 	// It is nil for a hub whose runs are not read, such as one that cannot be read.
 	ReadRuns func() ([]HubRun, error)
+	// Prime is the anchor path of the hub's prime.
+	Prime string
+	// WorktreeOf returns the anchor path of a run's task worktree when it stands on this machine.
+	WorktreeOf func(slug string) (string, bool)
+	// ReadHeader reads what the header shows of the hub's prime; a hub that reads has one.
+	ReadHeader func() (HeaderFacts, error)
+	// SetAutonomy writes the autonomy level of the hub's prime through a child process with env as its environment.
+	// It calls started with the child's process id once it runs, and returns once the child ended.
+	// A hub that reads has one.
+	SetAutonomy func(level stopclass.Level, env []string, started func(pid int)) error
+	// ReadFarm reads the hub's farm settings and paired farm machines.
+	// It is nil for a hub no farm is read of, which shows as one with no paired machine.
+	ReadFarm func() (FarmFacts, error)
 }
 
 // runs reads the hub's runs, none for a hub whose runs are not read.

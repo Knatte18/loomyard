@@ -3,6 +3,7 @@
 package hubview
 
 import (
+	"html/template"
 	"io"
 	"net/url"
 	"time"
@@ -39,6 +40,16 @@ type PanelRequest struct {
 	Query url.Values
 	// Now is the moment the panel shows ages and progress at.
 	Now time.Time
+	// Flights returns the latest action of the page hub's item of a key; nil reports none.
+	Flights func(key string) (flight, bool)
+	// dev is the server's dev directory, nil outside dev mode.
+	dev *devFiles
+}
+
+// template returns the template a panel renders name with:
+// embedded, or in dev mode the dev directory's file of that name parsed anew.
+func (r PanelRequest) template(name string, embedded *template.Template) (*template.Template, error) {
+	return r.dev.parse(name, embedded)
 }
 
 // panels returns every panel by the name a layout's tile refers to it with.
@@ -47,5 +58,6 @@ func panels() map[string]Panel {
 		hubsPanelName:     hubsPanel{},
 		gateRunsPanelName: gateRunsPanel{},
 		inboxPanelName:    inboxPanel{},
+		farmPanelName:     farmPanel{},
 	}
 }

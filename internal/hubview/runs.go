@@ -16,7 +16,7 @@ var inFlightStates = []runfsm.State{
 }
 
 // HubRun is one run of a hub, read from this machine's records.
-// A run another machine owns is read from the copy of its records this machine holds.
+// A run another machine owns is read from its pushed records, as this machine last fetched them.
 // An entry with no slug is no run: it holds only the asking sessions of the hub's prime.
 type HubRun struct {
 	Slug string
@@ -30,6 +30,13 @@ type HubRun struct {
 	RowSince time.Time
 	// OwnedElsewhere reports that another machine owns the run.
 	OwnedElsewhere bool
+	// Owner is the machine the board names as the run's effective owner.
+	Owner string
+	// AdoptSubject is the subject `lym adopt` takes to bring the run to this machine.
+	AdoptSubject string
+	// PushedAt is when the records of a run another machine owns were last pushed.
+	// It is zero when unknown and for any other run.
+	PushedAt time.Time
 	// Halt is the halt of a halted run, nil for any other run.
 	Halt *Halt
 	// Asks are the run's parent asks that wait for an answer.
@@ -40,6 +47,8 @@ type HubRun struct {
 	PullRequest *PullRequest
 	// Asking are the run's sessions that wait on a dialog.
 	Asking []AskingSession
+	// Rows are the rows of a halted run's recipe, empty when its task worktree does not stand on this machine.
+	Rows []string
 }
 
 // Halt is what a halted run's records say about its halt.
@@ -58,6 +67,8 @@ type Halt struct {
 	ChaseAfter time.Duration
 	// Awaiting reports that the run stands awaiting, so a halt of it that records no class is a wait by design.
 	Awaiting bool
+	// Circling names the circling actions open for the halt.
+	Circling []string
 }
 
 // ParentAsk is one ask of a run to its parent that waits for an answer.
@@ -67,6 +78,8 @@ type ParentAsk struct {
 	Round    int
 	AskedAt  time.Time
 	Deadline time.Time
+	// Latest reports that the ask is the run's latest one.
+	Latest bool
 }
 
 // Notice is one notice the dobby sent for a live run, such as driver-dead or quiet.

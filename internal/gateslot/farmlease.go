@@ -13,6 +13,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 )
 
+// FarmRunEnvNames returns the names of the variables a farm sets on the processes of a run it executes.
+func FarmRunEnvNames() []string {
+	return []string{farmwire.RunEnv, farmwire.JUnitFileEnv, farmwire.ResultsConfigEnv}
+}
+
 // FarmRefusal is a farm lease that was turned down, whether before the grant or before its run started.
 type FarmRefusal struct {
 	// Reason is why, as the side that refused put it.

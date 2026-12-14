@@ -4,9 +4,15 @@
 <meta charset="utf-8">
 <title>{{.Title}}</title>
 <link rel="stylesheet" href="/static/view.css">
+{{- with .DevEvery}}
+<script src="/static/dev.js" data-every="{{.}}" defer></script>
+{{- end}}
 </head>
 <body>
 <main class="refusal">
+{{- if .DevEvery}}
+<p class="cause">dev mode: no action runs</p>
+{{- end}}
 <h1>{{.Title}}</h1>
 {{- range .Lines}}
 <p>{{.}}</p>

@@ -127,6 +127,15 @@ func (l *RunListing) Read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 	return l.reader.read(slug)
 }
 
+// ReadPushed reads as Read does with no task worktree standing on this machine.
+// The child run record and the park mark therefore come from the fetched tip of the run's records branch.
+// It gives a run another machine owns as its owner last pushed it.
+func (l *RunListing) ReadPushed(slug string) (runfsm.Records, runfsm.Inputs, error) {
+	reader := l.reader
+	reader.pairHere = func(string) (bool, error) { return false, nil }
+	return reader.read(slug)
+}
+
 // hubRunReader wires a runReader over the hub of prime, whose git reads open their repositories through handles.
 func hubRunReader(prime *lymcwd.Location, handles *fabricengine.RepoHandles) runReader {
 	boardDir := fabriclayout.BoardDir(prime.HubPath)

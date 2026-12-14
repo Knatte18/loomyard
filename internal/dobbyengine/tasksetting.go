@@ -155,6 +155,32 @@ func LookupGateHost(chain TaskSettingChain) (string, error) {
 	return lookupTaskSetting(chain, GateHostKey)
 }
 
+// GateHostOverride is a beam or task whose own beam.gate_host overrides the prime's.
+type GateHostOverride struct {
+	// Name is the place's slug.
+	Name string
+	// Value is the beam.gate_host the place sets.
+	Value string
+}
+
+// GateHostOverrides returns, in the order given, each of places whose own layer sets beam.gate_host.
+// A board entry's own layer is its worktree's files and then its run_settings, and a beam's is its worktree's files.
+// Each place is read alone, so a value set above it never counts.
+// A value the key does not take is refused, naming the place that set it.
+func GateHostOverrides(places []TaskSettingPlace) ([]GateHostOverride, error) {
+	var overrides []GateHostOverride
+	for _, at := range places {
+		value, source, err := LookupWithSource(TaskSettingChain{Places: []TaskSettingPlace{at}}, GateHostKey)
+		if err != nil {
+			return nil, err
+		}
+		if source != TemplateSource {
+			overrides = append(overrides, GateHostOverride{Name: at.Name, Value: value})
+		}
+	}
+	return overrides, nil
+}
+
 // LookupAccount returns the account a Claude session in the worktree at the chain's head runs under.
 // A head that is a board entry is a task, whose account LookupTaskAccount gives;
 // the prime's or a beam's head is an orch, whose account LookupOrchAccount gives.

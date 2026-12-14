@@ -424,12 +424,12 @@
 //     LookupLandNotice, LookupAutonomy, LookupRunWatch, LookupPlanAhead, LookupGateHost and LookupWithSource.
 //     `beam.window_placement` has no lookup of its own: LookupWithSource reads it.
 //     LookupWithSource also names the place of the chain that set the value, or TemplateSource.
+//     GateHostOverrides reads one place's own `beam.gate_host`, for each place it is handed.
 //     The chain's places run up the board's project links, nearest first, and the first that sets the key decides.
 //     A board entry's place reads its worktree's own files on this machine, then its run_settings' beam key.
 //     For `beam.window_placement` it reads only its run_settings, since its worktree's files are its parent's at the fork.
 //     A beam's place reads its worktree's own files; a beam not on this machine is passed over.
-//     The prime's place reads the hub's beam.yaml in the board dir, which is the prime's tracked config,
-//     and the prime's local file.
+//     The prime's place reads the hub's beam.yaml in the board dir, the prime's tracked config, and the prime's local file.
 //     With no place setting it, the template's value applies.
 //   - `beam.autonomy_cells` is no per-task setting: LookupAutonomyCells resolves it per cell, nearest place first.
 //     It reads only the tracked beam.yaml of each beam place on this machine and the prime's Bolt file,

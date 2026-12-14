@@ -11,6 +11,24 @@
 // The hubs panel counts each hub's runs by state and lists those in flight.
 // InboxItems builds a hub's attention inbox from its runs, and OperatorCount counts the items the operator settles.
 // The gate-runs panel reads each hub's slot pool, farm listener record and tier-run records by the hub's path.
+// The farm panel shows the page hub's farm, its paired farm machines and its queue.
+// A Hub carries a reader of its farm settings and machines, which the CLI layer builds.
+// The panel's switches throttle a machine, turn the farm on or off and pick where tier runs go.
+//
+// Every layout's page has a header with the hub's run counts, gate slots and farm, dobbies and orchs.
+// It also shows the account windows, the inbox count and the autonomy and tenting switches.
+// A Hub carries a reader of the header's facts of its prime and a setter of its autonomy level.
+// The CLI layer builds both.
+// The autonomy switch is the one write the server makes by calling its Hub rather than the action table.
+//
+// The inbox's items, the tenting switch and the farm panel's switches offer actions from a fixed table.
+// Each action runs one lym verb as a child process, in the run's task worktree or the hub's prime.
+// Every argument is checked against the hub's records,
+// and every session variable is dropped from the child's environment.
+// The child is registered as a run process, and one goroutine waits on it until it ends.
+// A request waits on it only up to a bound, and the item then shows the action as running and offers to end it.
+// While any action is in flight the server neither replaces itself, exits when idle nor stops,
+// and a closing server starts no new action.
 //
 // Every page belongs to one hub, named by its shortname in the URL.
 // A layout's page is at /h/<shortname>/l/<layout>, its stylesheet at /h/<shortname>/s/<layout>.css,
@@ -29,4 +47,11 @@
 // It keeps the port when it is free, and draws a new token.
 // It exits once no authorized request has come within its idle bound.
 // When its binary is replaced it replaces itself, and the new process keeps the port and token.
+//
+// In dev mode the server reads its templates, static files and layouts from a directory on each request,
+// and an open page reloads when a file there changes.
+// Whoever writes that directory serves script on the server's origin,
+// so a dev-mode server takes no POST but the one that hands it a hub.
+// It serves on a port that a server without dev mode never binds,
+// and a server without dev mode drops the hubs a dev-mode one took.
 package hubview

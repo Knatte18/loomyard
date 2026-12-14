@@ -244,6 +244,22 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 		PassInFlight: func(worktree string) (string, error) {
 			return dobbyPassInFlight(acting, primeName, runProcDir, dobbyOwner(worktree), worktree)
 		},
+		ViewActions: func(worktrees []string) ([]string, error) {
+			var actions []string
+			for _, worktree := range worktrees {
+				owner := dobbyOwner(worktree)
+				records, err := runproc.List(runProcDir, owner)
+				if err != nil {
+					return nil, err
+				}
+				for _, record := range records {
+					if record.Role == runproc.RoleViewAction {
+						actions = append(actions, fmt.Sprintf("%s of %s (pid %d)", strings.Join(record.Argv[1:], " "), owner, record.PID))
+					}
+				}
+			}
+			return actions, nil
+		},
 		Sleep: func(ctx context.Context, d time.Duration) error {
 			select {
 			case <-ctx.Done():

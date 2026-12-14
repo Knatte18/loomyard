@@ -4,7 +4,9 @@
 package runproc
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -67,6 +69,9 @@ const (
 	// RoleBrokerRunner is the detached host runner of one brokered strand start or relaunch.
 	// A start in the prime registers it under HubOwner, any other under the target's slug.
 	RoleBrokerRunner = "broker-runner"
+	// RoleViewAction is a `lym` verb the hub view runs as the operator's child.
+	// It is registered under the owner of the run it acts on, or HubOwner for a verb in the prime.
+	RoleViewAction = "view-action"
 )
 
 // Record is one registered process of a run.
@@ -151,6 +156,19 @@ func Register(dir, owner string, rec Record) error {
 		return fmt.Errorf("runproc: register %s of %s: %w", rec.Role, owner, err)
 	}
 	logger.Info("runproc: registered a process", "owner", owner, "role", rec.Role, "pid", rec.PID, "pgid", rec.PGID)
+	return nil
+}
+
+// Remove deletes the record of one process of owner under dir, with its lock file.
+// It is for the process that waited on a registered child and saw it end; it signals nothing.
+// A file already gone is no error, since a listing may have pruned it first.
+func Remove(dir, owner string, rec Record) error {
+	path := recordPath(dir, owner, rec)
+	for _, name := range []string{path, path + ".lock"} {
+		if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("runproc: remove the %s record of %s: %w", rec.Role, owner, err)
+		}
+	}
 	return nil
 }
 

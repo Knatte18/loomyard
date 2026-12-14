@@ -291,8 +291,12 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 			}
 			return held.release, nil
 		},
-		GOOS:         runtime.GOOS,
-		LiveRecords:  func() ([]runproc.Record, error) { return runproc.List(runProcDir, slug) },
+		GOOS: runtime.GOOS,
+		LiveRecords: func() ([]runproc.Record, error) {
+			records, err := runproc.List(runProcDir, slug)
+			// A caller may register the cancel process itself under the slug, and it is not a process of the run.
+			return slices.DeleteFunc(records, func(record runproc.Record) bool { return record.PID == os.Getpid() }), err
+		},
 		CreatedAt:    proc.CreationTime,
 		PairParts:    func() (fabriclayout.PairParts, error) { return topology.PairParts(location, slug) },
 		SessionLive:  func() (bool, error) { return pairSessionLive(location, slug) },
