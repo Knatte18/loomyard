@@ -13,6 +13,8 @@
 #   included, and make an existing object id read as content it chose, which git outside every start then reads;
 # - its whole account dir, whose links settings.json, plugins and CLAUDE.md it can repoint at files it wrote,
 #   which a Claude Code started later on that account loads, outside a start too;
+# - every file under ${hub_dir}, the prime and other task worktrees included;
+#   the read_only and forbid entries keep their force under that read;
 # - a .claude it creates in a worktree that has none at the start, which Claude Code started there later loads;
 # - in a start without the landlock layer, every pseudo-terminal of the user on the host, through /dev/pts:
 #   it reads what is typed there and writes to it;
@@ -35,6 +37,8 @@ placeholders:
   # a linked worktree's admin dir under its common dir's worktrees, or the common dir itself in a main checkout.
   git_dir: {kind: dir}
   records_git_dir: {kind: dir}
+  # The dir that holds the hub's prime, its Bolt worktree and every task worktree.
+  hub_dir: {kind: dir}
   # The Claude Code account dir the session runs on, CLAUDE_CONFIG_DIR.
   account_dir: {kind: dir}
   # The dir lym runs from, and the dir lym finds tenter in on PATH.
@@ -215,6 +219,11 @@ grants:
   claude-instructions:
     kind: path
     path: ~/.claude/CLAUDE.md
+    access: [read]
+  # The whole hub, so Claude Code reads the settings it looks for anywhere in it, the main checkout's among them.
+  hub-dir:
+    kind: path
+    path: "${hub_dir}"
     access: [read]
   # lym's per-user config.
   lym-config:

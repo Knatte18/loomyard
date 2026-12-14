@@ -789,10 +789,13 @@ User-facing modules each get one `lym <module>` namespace:
   lym ships the policy for a task session as `internal/tenting/agentpolicy/grants.yaml`,
   which a test holds to tenter's lym-agent test data at the tenter version `go.mod` requires;
   this machine's paths fill the placeholders that policy declares:
-  the worktree, its records worktree and the Bolt checkout, their git directories, the lym binary's directory,
+  the worktree, its records worktree and the Bolt checkout, their git directories,
+  the hub directory that holds those checkouts, granted `[read]` alone,
+  the lym binary's directory,
   `git_shim_dir`, the lym binary's shim directory, granted `[read, exec]`,
   and lym's temp root with creel's socket root and the session's own directory under it, which the session takes as `TMPDIR`.
   That directory is swept once the session's run directory is gone, as when its worktree is torn down.
+  Through the hub directory's grant a session reads the prime's and every other worktree's files.
   lym creates each of those temp directories, and the Bolt directories a policy names read-only, before the start.
   Before a start it also makes the shim directory, holding one script `git` that runs that lym binary's `gitshim` verb,
   and a tent writes nothing there.

@@ -53,6 +53,7 @@
 // The paths a policy names by placeholder differ between machines.
 // So each is passed by `--set` as the value of its placeholder, for the placeholders the policy declares alone:
 // `worktree`, `records` (the records worktree paired with it) and `bolt`;
+// `hub_dir`, the hub directory that holds the Bolt checkout, the prime and every task worktree;
 // `git_dir` and `records_git_dir`, the git directories of the worktree and the records worktree;
 // `git_common_dir` and `bolt_git_common_dir`; `lym_bin_dir` and `tenter_bin_dir`, both the lym binary's directory;
 // `git_shim_dir`, the directory holding the lym binary's `git` script;

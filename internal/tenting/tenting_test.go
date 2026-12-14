@@ -299,12 +299,17 @@ func TestForAgent(t *testing.T) {
 	}
 	records := t.TempDir()
 	recordsGitDir := filepath.Join(linkToCommonDir(t, records), "worktrees", "linked")
-	// boltWith returns a Bolt checkout whose config directory holds grants, or none when grants is empty.
-	boltWith := func(t *testing.T, grants string) string {
+	// boltWith returns a hub directory and the Bolt checkout in it.
+	// The checkout's config directory holds grants, or none when grants is empty.
+	boltWith := func(t *testing.T, grants string) (hub, bolt string) {
 		t.Helper()
-		bolt := t.TempDir()
+		hub = t.TempDir()
+		bolt = filepath.Join(hub, lymdirs.BoltDirName)
+		if err := os.Mkdir(bolt, 0o755); err != nil {
+			t.Fatalf("create the Bolt checkout: %v", err)
+		}
 		if grants == "" {
-			return bolt
+			return hub, bolt
 		}
 		configDir := filepath.Join(bolt, lymdirs.TenterConfigDirName)
 		if err := os.Mkdir(configDir, 0o755); err != nil {
@@ -313,7 +318,7 @@ func TestForAgent(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte(grants), 0o644); err != nil {
 			t.Fatalf("write the grants file: %v", err)
 		}
-		return bolt
+		return hub, bolt
 	}
 	tests := []struct {
 		name       string
@@ -328,7 +333,7 @@ func TestForAgent(t *testing.T) {
 		// accountErr is the error the account's resolution answers.
 		accountErr error
 		// wantValues maps each placeholder to its value.
-		// "bolt", "worktree", "records", "temp" and the paths under each stand for the start's paths;
+		// "hub", "bolt", "worktree", "records", "temp" and the paths under each stand for the start's paths;
 		// "temp/session" stands for the session directory, and any other value is the path itself.
 		wantValues map[string]string
 		// wantGitCheck is the GitCheck the start's Confinement carries.
@@ -347,6 +352,7 @@ func TestForAgent(t *testing.T) {
 			wantValues: map[string]string{"worktree": "worktree", "git_common_dir": "worktree/.git"},
 		},
 		{name: "SetsTheBolt", grants: "placeholders:\n  bolt: {kind: dir}\n", wantValues: map[string]string{"bolt": "bolt"}},
+		{name: "SetsTheHubThatHoldsTheBolt", grants: "placeholders:\n  hub_dir: {kind: dir}\n", wantValues: map[string]string{"hub_dir": "hub"}},
 		{
 			name: "SetsTheBoltsGitCommonDir", grants: "placeholders:\n  bolt_git_common_dir: {kind: dir}\n", boltLinked: true,
 			wantValues: map[string]string{"bolt_git_common_dir": "bolt/common"},
@@ -389,7 +395,7 @@ func TestForAgent(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			bolt := boltWith(t, tt.grants)
+			hub, bolt := boltWith(t, tt.grants)
 			boltCommon := ""
 			if tt.boltLinked {
 				boltCommon = linkToCommonDir(t, bolt)
@@ -430,7 +436,7 @@ func TestForAgent(t *testing.T) {
 				wantTempDir = session
 			}
 			stands := map[string]string{
-				"bolt": bolt, "bolt/common": boltCommon, "worktree": worktree, "worktree/.git": filepath.Join(worktree, ".git"),
+				"hub": hub, "bolt": bolt, "bolt/common": boltCommon, "worktree": worktree, "worktree/.git": filepath.Join(worktree, ".git"),
 				"records": records, "records/gitdir": recordsGitDir,
 				"temp": tempRoot, "temp/creel": filepath.Join(tempRoot, "creel"), "temp/session": wantTempDir,
 			}

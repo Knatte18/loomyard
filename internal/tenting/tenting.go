@@ -79,6 +79,8 @@ const (
 	PlaceholderWorktree = "worktree"
 	// PlaceholderBolt is the hub's Bolt checkout.
 	PlaceholderBolt = "bolt"
+	// PlaceholderHubDir is the hub directory, which holds the Bolt checkout, the prime and every task worktree.
+	PlaceholderHubDir = "hub_dir"
 	// PlaceholderGitCommonDir is the git common directory of the agent's worktree.
 	PlaceholderGitCommonDir = "git_common_dir"
 	// PlaceholderBoltGitCommonDir is the git common directory of the hub's Bolt checkout.
@@ -394,6 +396,7 @@ func PolicyFingerprint(configDir string) (string, error) {
 // It is passed only for a placeholder the config directory declares: it fills what the policy names and grants nothing.
 // The Confinement's GitCheck tells whether the policy holds a `git_check` section.
 // The values are the worktree, the records worktree and the Bolt checkout, and the git directory of each.
+// They also hold the hub directory, the Bolt checkout's parent, which holds the prime and every task worktree.
 // They also hold the git common directories of the worktree and of Bolt, and the directory of the binary at tenterPath.
 // The rest are lym's per-user temp root, creel's socket root under it, and the agent's session directory there.
 // The session directory is one per sessionOwner, an absolute path whose life bounds the directory's:
@@ -456,6 +459,7 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 	for name, path := range map[string]string{
 		PlaceholderWorktree:     worktreeRoot,
 		PlaceholderBolt:         boltDir,
+		PlaceholderHubDir:       filepath.Dir(boltDir),
 		PlaceholderRecords:      recordsRoot,
 		PlaceholderLymBinDir:    filepath.Dir(tenterPath),
 		PlaceholderTenterBinDir: filepath.Dir(tenterPath),
