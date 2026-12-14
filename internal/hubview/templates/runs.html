@@ -1,0 +1,46 @@
+{{- define "strip" -}}
+<svg class="strip" width="{{.Width}}" height="10" viewBox="0 0 {{.Width}} 10">
+{{- range .Boxes}}<rect class="{{.Class}}" x="{{.X}}" width="8" height="10"><title>{{.Title}}</title></rect>{{end -}}
+</svg>
+{{- end -}}
+{{- if .Compact}}
+<details class="picker"><summary>{{.ChipLabel}}</summary><ul>
+{{- range .Chips}}
+<li><a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Current}} class="current"{{end}}>{{.Label}}</a></li>
+{{- end}}
+</ul></details>
+{{- else}}
+<nav>
+{{- range .Chips}}
+<a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Current}} class="current"{{end}}>{{.Label}}</a>
+{{- end}}
+</nav>
+{{- end}}
+<details class="picker"><summary>recipe: {{.Recipe}}</summary><ul>
+{{- range .Recipes}}
+<li><a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Current}} class="current"{{end}}>{{.Label}}</a></li>
+{{- end}}
+</ul></details>
+<details class="picker"><summary>beam: {{.Beam}}</summary><ul>
+{{- range .Beams}}
+<li><a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Current}} class="current"{{end}}>{{.Label}}</a></li>
+{{- end}}
+</ul></details>
+{{- with .Cause}}
+<p class="cause">{{.}}</p>
+{{- end}}
+{{- if not .Lines}}
+<p class="quiet">No run to show.</p>
+{{- else}}
+<table class="runs">
+<tr>
+{{- range .Heads}}<th>{{if .URL}}<a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Current}} class="current"{{end}}>{{.Label}}</a>{{else}}{{.Label}}{{end}}</th>{{end -}}
+</tr>
+{{- range .Lines}}
+<tr{{if .Selected}} class="selected"{{end}}><td class="state-{{.State}}">{{.State}}</td><td><a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true">{{.Name}}</a></td>
+{{- if not $.Compact}}<td>{{.Title}}</td>{{end}}<td>{{.Recipe}}</td>
+{{- if not $.Compact}}<td>{{.Beam}}</td>{{end}}<td>{{template "strip" .Strip}}</td><td>{{.Row}}</td><td>{{.Time}}</td>
+{{- if not $.Compact}}<td>{{.Machine}}</td>{{end}}</tr>
+{{- end}}
+</table>
+{{- end}}

@@ -5,6 +5,7 @@ package hubview
 import (
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,14 +26,15 @@ func TestValidateLayouts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadConfig() error = %v", err)
 		}
-		if len(cfg.Layouts) != 1 {
-			t.Fatalf("LoadConfig() layouts = %v; want one", cfg.Layouts)
+		var segments []string
+		for index, layout := range cfg.Layouts {
+			segments = append(segments, layoutSegment(layout))
+			if err := validateLayout(cfg, index); err != nil {
+				t.Errorf("validateLayout(%s) error = %v; want nil", layout.Name, err)
+			}
 		}
-		if got := layoutSegment(cfg.Layouts[0]); got != "now" {
-			t.Errorf("layoutSegment() = %q; want %q", got, "now")
-		}
-		if err := validateLayout(cfg, 0); err != nil {
-			t.Errorf("validateLayout() error = %v; want nil", err)
+		if want := []string{"now", "runs"}; !slices.Equal(segments, want) {
+			t.Errorf("LoadConfig() layout segments = %v; want %v", segments, want)
 		}
 	})
 
@@ -47,7 +49,7 @@ func TestValidateLayouts(t *testing.T) {
 		want string
 	}{
 		{"BelowSmallestSize", viewconfig.Tile{Panel: "hubs", Width: 3, Height: 2}, "width of at least 4"},
-		{"UnknownPanel", viewconfig.Tile{Panel: "nope", Width: 4, Height: 2}, "one of: farm, gate-runs, hubs, inbox"},
+		{"UnknownPanel", viewconfig.Tile{Panel: "nope", Width: 4, Height: 2}, "one of: farm, gate-runs, hubs, inbox, run-halts, run-records, run-rows, runs"},
 		{"PastTheLastColumn", viewconfig.Tile{Panel: "hubs", Col: 10, Width: 4, Height: 2}, "12 columns"},
 		{"ColumnAtTheIntegerMaximum", viewconfig.Tile{Panel: "hubs", Col: math.MaxInt, Width: 4, Height: 2}, "12 columns"},
 		{"MisspeltKey", misspelt, "unknown keys colum"},

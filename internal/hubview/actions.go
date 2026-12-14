@@ -41,7 +41,17 @@ const (
 	actionThrottleOff      = "throttle-off"
 	actionFarm             = "farm"
 	actionPlacement        = "placement"
+	actionRunPause         = "run-pause"
+	actionRunResume        = "run-resume"
+	actionRunGoto          = "run-goto"
+	actionRunDecision      = "run-decision"
+	actionRunCancel        = "run-cancel"
 )
+
+// worktreeAbsentRefusal refuses an action whose verb runs in a run's task worktree, which is not on this machine.
+// It is formatted with the run's slug.
+const worktreeAbsentRefusal = "the task worktree of %s is not on this machine; " +
+	"act on it from the machine that holds it, which lym fabric pairs lists"
 
 // sessionEnvNames are the variables a session, a tented session or a gate run sets on its processes.
 // A child of an action is started without them, so its verb sees the operator's own unnamed shell.
@@ -86,6 +96,8 @@ type actionSpec struct {
 	kind InboxKind
 	// onMachine marks a switch of one farm machine paired with the hub, named by the form and put after the verb.
 	onMachine bool
+	// onRun marks an action of the Runs layout on the run in flight the form names, whatever its inbox items.
+	onRun bool
 	// verb holds the fixed words of the verb.
 	verb []string
 	// inPrime runs the verb in the hub's prime instead of the run's task worktree.
@@ -98,23 +110,26 @@ type actionSpec struct {
 func actionTable() map[string]actionSpec {
 	why := []string{"--why", ViewWhy}
 	withWhy := func(InboxItem, url.Values) (actionArgs, error) { return actionArgs{words: why}, nil }
+	cancelArgs := func(item InboxItem, _ url.Values) (actionArgs, error) {
+		return actionArgs{words: append([]string{item.Slug}, why...)}, nil
+	}
+	resumeVerb, gotoVerb, cancelVerb := []string{"loom", "resume"}, []string{"loom", "goto"}, []string{"batten", "cancel"}
+	decisionVerb := []string{"loom", "decision", "add", "--by", "operator"}
 	return map[string]actionSpec{
-		actionResume: {kind: KindOperatorHalt, verb: []string{"loom", "resume"}, args: withWhy},
+		actionResume: {kind: KindOperatorHalt, verb: resumeVerb, args: withWhy},
 		ActionCirclingContinue: {
 			kind: KindOperatorHalt, verb: []string{"loom", "circling", "continue"}, args: withWhy,
 		},
 		ActionCirclingAccept: {kind: KindOperatorHalt, verb: []string{"loom", "circling", "accept"}, args: withWhy},
-		actionGoto:           {kind: KindOperatorHalt, verb: []string{"loom", "goto"}, args: gotoArgs},
-		actionCancel: {
-			kind: KindOperatorHalt, verb: []string{"batten", "cancel"}, inPrime: true,
-			args: func(item InboxItem, _ url.Values) (actionArgs, error) {
-				return actionArgs{words: append([]string{item.Slug}, why...)}, nil
-			},
-		},
-		actionDecision: {
-			kind: KindOperatorHalt, verb: []string{"loom", "decision", "add", "--by", "operator"}, args: decisionArgs,
-		},
-		actionAnswer: {kind: KindAsk, verb: []string{"loom", "parent-review", "answer"}, args: answerArgs},
+		actionGoto:           {kind: KindOperatorHalt, verb: gotoVerb, args: gotoArgs},
+		actionCancel:         {kind: KindOperatorHalt, verb: cancelVerb, inPrime: true, args: cancelArgs},
+		actionDecision:       {kind: KindOperatorHalt, verb: decisionVerb, args: decisionArgs},
+		actionRunPause:       {onRun: true, verb: []string{"loom", "pause", "--by", "operator"}, args: pauseArgs},
+		actionRunResume:      {onRun: true, verb: resumeVerb, args: withWhy},
+		actionRunGoto:        {onRun: true, verb: gotoVerb, args: gotoArgs},
+		actionRunDecision:    {onRun: true, verb: decisionVerb, args: decisionArgs},
+		actionRunCancel:      {onRun: true, verb: cancelVerb, inPrime: true, args: cancelArgs},
+		actionAnswer:         {kind: KindAsk, verb: []string{"loom", "parent-review", "answer"}, args: answerArgs},
 		actionPRContinue: {
 			kind: KindPullRequest, verb: []string{"loom", "pr-continue"},
 			args: func(InboxItem, url.Values) (actionArgs, error) { return actionArgs{}, nil },
@@ -200,6 +215,18 @@ func gotoArgs(item InboxItem, form url.Values) (actionArgs, error) {
 	return actionArgs{words: []string{"--to", to, "--why", ViewWhy}}, nil
 }
 
+// pauseArgs takes whether a run pauses before or after a row, and the row, which is one of its recipe's.
+func pauseArgs(item InboxItem, form url.Values) (actionArgs, error) {
+	when, row := form.Get("when"), form.Get("row")
+	if when != "before" && when != "after" {
+		return actionArgs{}, errors.New("pick before or after")
+	}
+	if !slices.Contains(item.Rows, row) {
+		return actionArgs{}, fmt.Errorf("the recipe of %s has no row %s; pick a row from the list", item.Slug, row)
+	}
+	return actionArgs{words: []string{"--" + when, row}}, nil
+}
+
 // decisionArgs takes the three texts of a decision.
 func decisionArgs(_ InboxItem, form url.Values) (actionArgs, error) {
 	var words []string
@@ -256,6 +283,11 @@ func itemKey(kind InboxKind, slug string, ask int) string {
 	return fmt.Sprintf("%s/%s/%d", kind, slug, ask)
 }
 
+// runActionKey names the actions of the Runs layout on the run of slug within its hub.
+func runActionKey(slug string) string {
+	return "run/" + slug
+}
+
 // checkAction returns the request of the action name over the posted form.
 // It checks every argument against the hub's records, and each refusal names its way forward.
 func checkAction(name string, hub Hub, form url.Values) (actionRequest, error) {
@@ -264,6 +296,9 @@ func checkAction(name string, hub Hub, form url.Values) (actionRequest, error) {
 	if !known {
 		return actionRequest{}, fmt.Errorf("no action %s; the actions are %s",
 			name, strings.Join(slices.Sorted(maps.Keys(table)), ", "))
+	}
+	if spec.onRun {
+		return checkRunAction(name, spec, hub, form)
 	}
 	if spec.kind == "" {
 		args, err := spec.args(InboxItem{}, form)
@@ -308,25 +343,67 @@ func checkAction(name string, hub Hub, form url.Values) (actionRequest, error) {
 		}
 		item = items[at]
 	}
-	args, err := spec.args(item, form)
+	// The directory comes first: a run with no task worktree here has no rows to check an argument against.
+	dir, err := actionDir(hub, spec, slug)
 	if err != nil {
 		return actionRequest{}, err
 	}
-	dir := hub.Prime
-	if !spec.inPrime {
-		found := false
-		if hub.WorktreeOf != nil {
-			dir, found = hub.WorktreeOf(slug)
-		}
-		if !found {
-			return actionRequest{}, fmt.Errorf(
-				"the task worktree of %s is not on this machine; act on it from the machine that holds it, which lym fabric pairs lists", slug)
-		}
+	args, err := spec.args(item, form)
+	if err != nil {
+		return actionRequest{}, err
 	}
 	return actionRequest{
 		name: name, slug: slug, owner: slug, key: itemKey(item.Kind, item.Slug, item.Ask), dir: dir,
 		args: append(slices.Clone(spec.verb), args.words...), findings: args.findings,
 	}, nil
+}
+
+// checkRunAction returns the request of a run action over the posted form, checked against the run in flight it names.
+func checkRunAction(name string, spec actionSpec, hub Hub, form url.Values) (actionRequest, error) {
+	runs, err := hub.runs()
+	if err != nil {
+		return actionRequest{}, fmt.Errorf("the runs of this hub cannot be read: %w", err)
+	}
+	slug := form.Get("slug")
+	at := slices.IndexFunc(runs, func(run HubRun) bool { return run.Slug == slug && slug != "" && run.InFlight() })
+	if at < 0 {
+		return actionRequest{}, fmt.Errorf("no run %s of this hub is in flight; refresh the page for the runs that are", slug)
+	}
+	run := runs[at]
+	item := InboxItem{Slug: slug, Rows: run.Rows}
+	if run.OwnedElsewhere {
+		item.Owner, item.AdoptSubject = run.Owner, run.AdoptSubject
+	}
+	// A run another machine owns takes no action here, whatever the form holds.
+	if refusal := item.ownerRefusal(); refusal != "" {
+		return actionRequest{}, errors.New(refusal)
+	}
+	// The directory comes first: a run with no task worktree here has no rows to check an argument against.
+	dir, err := actionDir(hub, spec, slug)
+	if err != nil {
+		return actionRequest{}, err
+	}
+	args, err := spec.args(item, form)
+	if err != nil {
+		return actionRequest{}, err
+	}
+	return actionRequest{
+		name: name, slug: slug, owner: slug, key: runActionKey(slug), dir: dir,
+		args: append(slices.Clone(spec.verb), args.words...),
+	}, nil
+}
+
+// actionDir returns the worktree an action's verb on the run of slug runs in: the hub's prime or the run's task worktree.
+func actionDir(hub Hub, spec actionSpec, slug string) (string, error) {
+	if spec.inPrime {
+		return hub.Prime, nil
+	}
+	if hub.WorktreeOf != nil {
+		if dir, found := hub.WorktreeOf(slug); found {
+			return dir, nil
+		}
+	}
+	return "", fmt.Errorf(worktreeAbsentRefusal, slug)
 }
 
 // childEnv returns environ without the variables of a session, a tented session or a gate run.

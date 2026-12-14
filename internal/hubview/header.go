@@ -154,6 +154,12 @@ func (s *Server) serveHeader(w http.ResponseWriter, r *http.Request) {
 		TentingURL:  hubURL(hub.Shortname) + "/a/" + actionTenting,
 		Dev:         s.dev != nil,
 	}
+	// Without a Runs layout the counts have no page to link to.
+	if !hasRunsLayout(s.dev, hub) {
+		for index := range page.Block.Counts {
+			page.Block.Counts[index].URL = ""
+		}
+	}
 	gate, gateErr := readHubGate(hub)
 	// A config that does not read leaves the slot count zero, so only the held slots show.
 	config, configErr := gateslot.LoadConfig(hub.ConfigDirs)

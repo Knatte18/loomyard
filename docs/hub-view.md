@@ -70,6 +70,7 @@ since a verb's child is started without the session variables, the strand name a
 | `/h/<shortname>/s/<layout>.css` | the stylesheet that places the layout's tiles |
 | `/h/<shortname>/p/<panel>?l=<layout>&w=<width>&h=<height>` | one panel at its tile's size |
 | `/h/<shortname>/header` | the [header](#header) of the hub's pages |
+| `/h/<shortname>/r/<slug>/<record>` | one record the run of `<slug>` wrote under its tracked `_lym/` directory, rendered from its markdown |
 | `/static/<file>` | the served scripts and styles |
 | `POST /h/<shortname>/autonomy` | sets the autonomy level of the hub's prime to the form field `level` |
 | `POST /hubs` | takes a hub's path in the form field `path` |
@@ -126,12 +127,14 @@ lies outside the grid or is smaller than its panel.
 The other layouts still open.
 
 The shipped `Now` layout tiles the inbox, the hubs, the gate runs and the farm.
+The shipped `Runs` layout tiles the run list over the selected run's rows, halts and records.
 
 ## Header
 
 Every layout's page shows its hub's header above the tiles, read again every 5 seconds:
 
-- the hub's run counts by state;
+- the hub's run counts by state, each a link to the run list of its `Runs` layout filtered to that state;
+  these and the inbox's run links go to the layout named `Runs`, and stay plain text on a hub whose layouts have none;
 - one square per gate slot, filled when held, the runs waiting for one, and whether the farm is up,
   which it is while the farm listener mirrors a queue;
 - a dot for the dobby and for the orch of the prime and of each local beam, lit while it runs, with the beam count;
@@ -168,6 +171,10 @@ A panel refreshes itself every 5 seconds, and its filter is part of the page's U
 | `gate-runs` | 4×2 | the tier runs of every hub, waiting or running here or on the farm, and those that ended in the last 24 hours, with their progress; filters by state and hub. A tile of two rows shows only the runs in flight |
 | `inbox` | 4×2 | the attention inbox of the page's hub, grouped by kind, oldest first; filters by kind. A tile smaller than 8×4 shows one line per item, which opens its kind in the full inbox |
 | `farm` | 4×2 | the farm of the page's hub: up or down, its switches, its paired farm machines with their throttles, slots and holders, and its queue. A tile of two rows shows the state, the farm switch and one line per machine |
+| `runs` | 6×2 | the runs of the page's hub: state, name, title, recipe, beam, row strip, current row, time at that row and owner machine; filters by state, in flight by default, by recipe and by beam, and sorts by a column, time at row by default. A tile narrower than the grid or of two rows drops title, beam and machine and folds the state filter into a picker |
+| `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
+| `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
+| `run-records` | 3×2 | the selected run's tracked records by kind, each opening as rendered markdown, and those a row of its recipe has yet to write, greyed with that row. A tile narrower than four columns shows one line per kind |
 
 A run is read from this machine's records.
 A run another machine owns is read from its pushed records only, as this machine last fetched them,
@@ -218,6 +225,39 @@ the panel lists the beams and tasks whose own value overrides it, or why that li
 A switch redraws from the setting at the next refresh.
 While its verb runs, it is disabled and offers the end action.
 
+### Runs
+
+The run panels show the run the page's `run` parameter names, which a click on a line of the run list sets.
+The run list's filters and sort are the parameters `runs-state`, `runs-recipe`, `runs-beam` and `runs-sort`;
+`runs-state` takes `in-flight`, `all` or one run state.
+`in-flight` leaves out queued, parked, landed and cancelled runs.
+
+A run's rows are those of its task worktree's recipe, read only where that worktree stands on this machine;
+elsewhere the strip shows the rows the run reached.
+A row's line shows its first start, the time from then to its last end, its latest outcome and its halts,
+its folded repeats, the gate's re-prompt count of its latest gated call and the review round its findings reached.
+Its bar holds its gate spans and a tick per halt, each with its facts as a tooltip.
+A halt ends with the first later history entry that is no skipped row:
+a goto, a resume that names who resumed it, or the run going on.
+A halt with no such entry is open, unless the run is running again, which shows it as resumed.
+
+A run's records are read from its task worktree:
+the decision record and support log, the plan and its parts, each review round's findings, the friction notes
+and the change description.
+A record opens on a page of its own, rendered from its markdown by goldmark, which drops raw HTML.
+A run another machine owns shows no records.
+
+The title bar offers `pause` before or after a row, `resume`, `goto`, `decision` and `cancel`, which asks to confirm.
+A button is disabled, with the refusal as its tooltip, in these cases of the run's state:
+`resume` when the act rule refuses it;
+`pause` and `goto` while the run has no loom run yet;
+`goto` while the loom run is running, unless the run is parked, or once it is done;
+and `decision` while `Discussion-Write` runs.
+A refusal that depends on what is entered, such as of a decision once Code-Review has closed the scope,
+shows when the verb answers.
+Every action but `cancel` is disabled while the run's task worktree does not stand on this machine,
+or its recipe rows do not read.
+
 ### Inbox
 
 A landed, cancelled or queued run gives no item.
@@ -232,12 +272,12 @@ A landed, cancelled or queued run gives no item.
 | Halts others settle | halted runs the orch or lym settles, in muted type, with `beam.halt_chase_min`; an awaiting run whose halt records no class shows as `waits`, with no chase time |
 
 The count beside a hub in the `hubs` panel counts every item but the halts others settle.
-A run is named in plain text.
+A run is named in plain text, but on a dobby notice or a session asking, where it links to the run on the `Runs` layout.
 A panel does not refresh while one of its forms holds something typed or picked.
 
 ## Actions
 
-A tile of at least 8×4 offers these actions on its items.
+An inbox tile of at least 8×4 offers the first eight actions on its items, and the `run-rows` panel the `run-` ones on its run.
 Each runs one `lym` verb as a child process.
 
 | Action | Offered on | Verb | Runs in |
@@ -250,6 +290,11 @@ Each runs one `lym` verb as a child process.
 | `decision` | a halt you settle, with a title, decision and rationale | `lym loom decision add --by operator` | the run's task worktree |
 | `answer` | a run's latest parent ask, satisfied or with findings | `lym loom parent-review answer` | the run's task worktree |
 | `pr-continue` | a pull request | `lym loom pr-continue` | the run's task worktree |
+| `run-pause` | the selected run, before or after a row of its recipe | `lym loom pause --by operator --before <row>` or `--after <row>` | the run's task worktree |
+| `run-resume` | the selected run | `lym loom resume` | the run's task worktree |
+| `run-goto` | the selected run, with a row of its recipe | `lym loom goto --to <row>` | the run's task worktree |
+| `run-decision` | the selected run, with a title, decision and rationale | `lym loom decision add --by operator` | the run's task worktree |
+| `run-cancel` | the selected run, once confirmed | `lym batten cancel <slug>` | the hub's prime |
 
 `goto` leaves the run paused, so its item leaves the inbox; `lym loom resume` in the task worktree runs it on.
 The other kinds of item offer no action.

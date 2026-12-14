@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/viewconfig"
 )
 
-//go:embed templates/frame.html templates/auth.html templates/refusal.html
+//go:embed templates/frame.html templates/auth.html templates/refusal.html templates/record.html
 var pageFiles embed.FS
 
 var pageTemplates = template.Must(template.ParseFS(pageFiles, "templates/*.html"))

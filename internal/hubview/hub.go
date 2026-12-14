@@ -37,6 +37,11 @@ type Hub struct {
 	// ReadFarm reads the hub's farm settings and paired farm machines.
 	// It is nil for a hub no farm is read of, which shows as one with no paired machine.
 	ReadFarm func() (FarmFacts, error)
+	// ReadRecords reads the tracked records of the hub's run of a slug.
+	// They are the records the run wrote and those its recipe has yet to write.
+	// It refuses a run whose task worktree does not stand on this machine.
+	// It is nil for a hub whose runs are not read.
+	ReadRecords func(slug string) ([]RunRecord, error)
 }
 
 // runs reads the hub's runs, none for a hub whose runs are not read.
@@ -45,4 +50,12 @@ func (h Hub) runs() ([]HubRun, error) {
 		return nil, nil
 	}
 	return h.ReadRuns()
+}
+
+// records reads the tracked records of the hub's run of slug, none for a hub whose runs are not read.
+func (h Hub) records(slug string) ([]RunRecord, error) {
+	if h.ReadRecords == nil {
+		return nil, nil
+	}
+	return h.ReadRecords(slug)
 }

@@ -55,9 +55,13 @@ func (r PanelRequest) template(name string, embedded *template.Template) (*templ
 // panels returns every panel by the name a layout's tile refers to it with.
 func panels() map[string]Panel {
 	return map[string]Panel{
-		hubsPanelName:     hubsPanel{},
-		gateRunsPanelName: gateRunsPanel{},
-		inboxPanelName:    inboxPanel{},
-		farmPanelName:     farmPanel{},
+		hubsPanelName:       hubsPanel{},
+		gateRunsPanelName:   gateRunsPanel{},
+		inboxPanelName:      inboxPanel{},
+		farmPanelName:       farmPanel{},
+		runsPanelName:       runsPanel{},
+		runRowsPanelName:    runRowsPanel{},
+		runHaltsPanelName:   runHaltsPanel{},
+		runRecordsPanelName: runRecordsPanel{},
 	}
 }

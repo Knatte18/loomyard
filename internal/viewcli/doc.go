@@ -5,6 +5,9 @@
 // The package reads every hub on the machine and resolves each to the value the hub view's engine is handed.
 // The hubs come from the machine record of hubs and from the hub paths handed to the server.
 // Each hub carries a reader of its batten runs, which resolves the records from the hub's prime:
-// a run's state and row, and its halt, parent asks, dobby notices, pull request and asking sessions.
+// a run's state, row, history, recipe and rows.
+// It also reads a run's halt, parent asks, dobby notices, pull request and asking sessions.
+// It says why a run's state refuses a verb such as a resume.
+// Each hub also carries a reader of a run's tracked records, read from its task worktree.
 // A pull request is read from the run's record alone, with no GitHub call.
 package viewcli
