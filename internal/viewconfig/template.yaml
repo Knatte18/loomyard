@@ -1,4 +1,6 @@
 layouts:  # the pages of the hub view: a layout is a name and its tiles, and a tile puts one panel at column col and row row of a grid of 12 columns, width columns wide and height rows high; a layout's name, lower-cased, is its URL segment, so `Now` is served at `/h/<shortname>/l/now`
   - name: Now
     tiles:
-      - {panel: hubs, col: 0, row: 0, width: 12, height: 3}
+      - {panel: inbox, col: 0, row: 0, width: 8, height: 4}
+      - {panel: hubs, col: 8, row: 0, width: 4, height: 4}
+      - {panel: gate-runs, col: 0, row: 4, width: 12, height: 3}

@@ -36,9 +36,9 @@ func TestValidateLayouts(t *testing.T) {
 		}
 	})
 
-	good := viewconfig.Layout{Name: "Good", Tiles: []viewconfig.Tile{{Panel: "hubs", Width: 3, Height: 2}}}
+	good := viewconfig.Layout{Name: "Good", Tiles: []viewconfig.Tile{{Panel: "hubs", Width: 4, Height: 2}}}
 	var misspelt viewconfig.Tile
-	if err := yaml.Unmarshal([]byte("{panel: hubs, colum: 6, width: 3, height: 2}"), &misspelt); err != nil {
+	if err := yaml.Unmarshal([]byte("{panel: hubs, colum: 6, width: 4, height: 2}"), &misspelt); err != nil {
 		t.Fatalf("Unmarshal() error = %v", err)
 	}
 	refusals := []struct {
@@ -46,10 +46,10 @@ func TestValidateLayouts(t *testing.T) {
 		tile viewconfig.Tile
 		want string
 	}{
-		{"BelowSmallestSize", viewconfig.Tile{Panel: "hubs", Width: 3, Height: 1}, "height of at least 2"},
-		{"UnknownPanel", viewconfig.Tile{Panel: "nope", Width: 3, Height: 2}, "one of: hubs"},
-		{"PastTheLastColumn", viewconfig.Tile{Panel: "hubs", Col: 10, Width: 3, Height: 2}, "12 columns"},
-		{"ColumnAtTheIntegerMaximum", viewconfig.Tile{Panel: "hubs", Col: math.MaxInt, Width: 3, Height: 2}, "12 columns"},
+		{"BelowSmallestSize", viewconfig.Tile{Panel: "hubs", Width: 3, Height: 2}, "width of at least 4"},
+		{"UnknownPanel", viewconfig.Tile{Panel: "nope", Width: 4, Height: 2}, "one of: gate-runs, hubs, inbox"},
+		{"PastTheLastColumn", viewconfig.Tile{Panel: "hubs", Col: 10, Width: 4, Height: 2}, "12 columns"},
+		{"ColumnAtTheIntegerMaximum", viewconfig.Tile{Panel: "hubs", Col: math.MaxInt, Width: 4, Height: 2}, "12 columns"},
 		{"MisspeltKey", misspelt, "unknown keys colum"},
 	}
 	for _, tt := range refusals {
@@ -95,6 +95,7 @@ func TestValidateLayouts(t *testing.T) {
 			Hub:    readable,
 			Hubs:   []Hub{readable, broken},
 			Layout: "now",
+			Size:   Size{Width: 4, Height: 4},
 			Query:  url.Values{"hubs": {"unreadable"}},
 		})
 		if err != nil {

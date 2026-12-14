@@ -616,6 +616,33 @@ func keepEpisode(keys []string, state string, sinceNanos int64, activity activit
 	return kept
 }
 
+// LiveNotice is one notice the dobby sent for a run whose episode the run's marker still holds.
+type LiveNotice struct {
+	// Condition is the notice's condition: driver-dead, quiet, api-error or usage-limit.
+	Condition string
+	// Since is when the marker was last written, which is when the run's notices last changed.
+	// Every notice of a run shares it, since the marker holds no time per notice.
+	Since time.Time
+}
+
+// LiveNotices returns the notices the episode marker at path holds for a child now in childState.
+// A key of another state belongs to an episode that ended, which the dobby drops at its next probe tick.
+// A marker that is absent or unreadable holds none.
+func LiveNotices(path, childState string) []LiveNotice {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	var notices []LiveNotice
+	for _, key := range readNoticeKeys(path) {
+		parts := strings.Split(key, "|")
+		if len(parts) == 3 && parts[1] == childState {
+			notices = append(notices, LiveNotice{Condition: parts[0], Since: info.ModTime()})
+		}
+	}
+	return notices
+}
+
 // readNoticeKeys reads the episode keys the marker at path holds, none when it is absent or unreadable.
 func readNoticeKeys(path string) []string {
 	raw, err := os.ReadFile(path)

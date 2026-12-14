@@ -84,10 +84,50 @@ A layout is refused when it is opened if a tile has another key, names an unknow
 lies outside the grid or is smaller than its panel.
 The other layouts still open.
 
+The shipped `Now` layout tiles the inbox, the hubs and the gate runs.
+
 ## Panels
 
 A panel refreshes itself every 5 seconds, and its filter is part of the page's URL.
 
 | Panel | Smallest tile | Shows |
 |---|---|---|
-| `hubs` | 3×2 | every hub of the machine with its path, and why one cannot be read; filters to the unreadable ones |
+| `hubs` | 4×2 | every hub of the machine with its path, its run counts by state, one line per run in flight with halted runs in red, and the count of inbox items the operator settles, linked to the hub's `Now` layout; why a hub cannot be read; filters to the unreadable ones. A tile of two rows keeps one line per hub with its counts, drops the run lines and shows the path only on hover |
+| `gate-runs` | 4×2 | the tier runs of every hub, waiting or running here or on the farm, and those that ended in the last 24 hours, with their progress; filters by state and hub. A tile of two rows shows only the runs in flight |
+| `inbox` | 4×2 | the attention inbox of the page's hub, grouped by kind, oldest first; filters by kind. A tile smaller than 8×4 shows one line per item, which opens its kind in the full inbox |
+
+A run is read from this machine's records.
+A run another machine owns shows what this machine's copy of its records holds.
+
+### Gate runs
+
+A local run waiting for a slot or holding one is read from the hub's slot pool.
+A holder's record counts only while its lock is held, so a crashed run's leftover record shows nothing.
+A waiter shows its worktree, or its pid when an older `lym` wrote its queue ticket.
+A farm run is read from the queue report the hub's farm listener mirrors, and shows only while the listener runs.
+A farm run of another hub's worktree is left out, since that hub lists it.
+A run whose wait moves between this machine and the farm shows once, as the farm's.
+A run that ended is read from the hub's tier-run records; a carried tier and the build step ran no tier and are left out,
+and a tier a failed build blocked shows as blocked.
+
+A running tier run shows its elapsed time against its expected time, as a bar and as `elapsed / expected`.
+A farm run's expected time is the one its caller sent the farm;
+a local run's is the median of the past wall times of its tier and gate key that the gate's choice of machine reads.
+A run past its expected time shows a full amber bar with its overrun, and one with no expected time its elapsed time alone.
+A waiting run shows how long it has waited.
+
+### Inbox
+
+A landed, cancelled or queued run gives no item.
+
+| Kind | Items |
+|---|---|
+| Halts you settle | halted runs whose settlement verdict, at the autonomy level of the run's own beam, is the operator's |
+| Parent asks | asks of a run to its parent that wait for an answer, with the deadline, red under ten minutes away |
+| Dobby notices | `driver-dead`, `quiet`, `api-error` and `usage-limit` notices whose episode still lasts, aged by the time since the run's notices last changed |
+| Pull requests | runs whose pull request waits for the operator's word, read from the run's record with no GitHub call |
+| Sessions asking | sessions of a run or of the hub's prime that wait on a dialog no one answers |
+| Halts others settle | halted runs the orch or lym settles, in muted type, with `beam.halt_chase_min`; an awaiting run whose halt records no class shows as `waits`, with no chase time |
+
+The count beside a hub in the `hubs` panel counts every item but the halts others settle.
+The items carry no actions yet, and a run is named in plain text.

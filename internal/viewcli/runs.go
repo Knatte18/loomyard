@@ -1,0 +1,241 @@
+// runs.go reads the runs of one hub for the hub view: each batten run's state and row.
+// It also reads the halt, parent asks, dobby notices, pull request and asking sessions a run's inbox items show,
+// and the asking sessions of the hub's prime.
+
+package viewcli
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/hubview"
+	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/stopclass"
+)
+
+// shuttleModule is the config module a task worktree's shuttle config loads under.
+const shuttleModule = "shuttle"
+
+// runsOf returns the reader of the runs of the hub whose prime is prime.
+func runsOf(prime *lymcwd.Location) func() ([]hubview.HubRun, error) {
+	return func() ([]hubview.HubRun, error) { return readRuns(prime, time.Now()) }
+}
+
+// readRuns reads every batten run the prime records, at now.
+// A run another machine owns is read from this machine's copy of its records.
+// A run whose records do not read is left out with a warning, so one broken run hides no other.
+// A part of a run that does not read, such as its parent asks, is left empty with a warning.
+// The prime's own asking sessions, when it has any, follow the runs as an entry with no slug.
+func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(prime.HubPath))
+	if err != nil {
+		return nil, fmt.Errorf("read the board: %w", err)
+	}
+	entries := make(map[string]boardengine.Task, len(tasks))
+	for _, task := range tasks {
+		entries[task.Slug] = task
+	}
+	slugs, err := shedrun.List(prime)
+	if err != nil {
+		return nil, err
+	}
+	listing := pairteardown.NewRunListing(prime, func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) }, entries)
+	chaseAfter := haltChaseAfter(prime)
+	var runs []hubview.HubRun
+	for _, slug := range slugs {
+		seed, found, err := shedrun.ReadSeed(prime, slug)
+		if err != nil {
+			logger.Warn("view: a run's seed does not read, so the run is left out", "slug", slug, "error", err)
+			continue
+		}
+		if !found || seed.Recipe != shedrun.RecipeBatten {
+			continue
+		}
+		records, inputs, err := listing.Read(slug)
+		if err != nil {
+			logger.Warn("view: a run's records do not read, so the run is left out", "slug", slug, "error", err)
+			continue
+		}
+		reading, _ := runfsm.Judge(records, inputs, runfsm.Aside{})
+		entry := entries[slug]
+		run := hubview.HubRun{
+			Slug: slug, Handle: entry.Handle, Title: entry.Title, State: reading.State, OwnedElsewhere: inputs.OwnedElsewhere,
+		}
+		// The child's row names the run's step, and batten's only its own row, such as Run-Shed.
+		status := records.Batten
+		if records.ChildFound {
+			status = records.Child
+		}
+		run.Row = status.CurrentProducer
+		if newest, found := newestEntry(status); found {
+			run.RowSince = entryTime(newest)
+		}
+		if reading.State == runfsm.Halted {
+			run.Halt = readHalt(prime, slug, records.Child, chaseAfter)
+		}
+		for _, notice := range dobbyengine.LiveNotices(shedrun.NoticeEpisodeFile(prime, slug), string(records.Child.State)) {
+			run.Notices = append(run.Notices, hubview.Notice{Condition: notice.Condition, Since: notice.Since})
+		}
+		if pair := pairOf(prime, slug); pair != nil {
+			run.Asks = readAsks(pair, slug)
+			run.PullRequest = readPullRequest(pair, slug, status)
+			run.Asking = readAsking(pair, now)
+		}
+		runs = append(runs, run)
+	}
+	if asking := readAsking(prime, now); len(asking) > 0 {
+		runs = append(runs, hubview.HubRun{Asking: asking})
+	}
+	return runs, nil
+}
+
+// haltChaseAfter returns how long a halt another settler holds stands before it is chased.
+// It is 0 when the config does not read.
+func haltChaseAfter(prime *lymcwd.Location) time.Duration {
+	cfg, err := dobbyengine.LoadConfig(fabricengine.ConfigDirs(prime))
+	if err != nil {
+		logger.Warn("view: the beam config does not read, so no halt shows when it is chased", "error", err)
+		return 0
+	}
+	return time.Duration(cfg.HaltChaseMin) * time.Minute
+}
+
+// readHalt returns the halt of a halted run's child, read at the autonomy level of the run's own beam.
+// A halt with no facts recorded on an entry of its own, such as a wait by design, has an empty class.
+func readHalt(prime *lymcwd.Location, slug string, child shedengine.Status, chaseAfter time.Duration) *hubview.Halt {
+	level, _ := hubgeom.AutonomyQuietly(prime, slug)
+	halt := &hubview.Halt{Level: level, ChaseAfter: chaseAfter, Awaiting: child.State == shedengine.StateAwaiting}
+	entry, found := haltEntry(child)
+	if !found {
+		return halt
+	}
+	halt.Since = entryTime(entry)
+	if entry.Halt != "" {
+		halt.Class = stopclass.Class(entry.Class)
+		halt.HaltsAtRow = entry.HaltsAtRow
+		halt.StuckCause = string(entry.StuckCause)
+	}
+	return halt
+}
+
+// haltEntry returns the history entry the current halt of a run's child left, and whether it left one.
+// Only a blocked or awaiting halt leaves one, at the current row, and an unmet precondition leaves none:
+// the newest entry of any other stop belongs to an earlier verdict.
+func haltEntry(child shedengine.Status) (shedengine.HistoryEntry, bool) {
+	stopped := child.State == shedengine.StateBlocked || child.State == shedengine.StateAwaiting
+	if !stopped || strings.HasPrefix(child.Error, shedengine.ReasonPreconditionUnmet) {
+		return shedengine.HistoryEntry{}, false
+	}
+	newest, found := newestEntry(child)
+	return newest, found && newest.Producer == child.CurrentProducer
+}
+
+// newestEntry returns the newest history entry of status, and whether it has one.
+func newestEntry(status shedengine.Status) (shedengine.HistoryEntry, bool) {
+	if len(status.History) == 0 {
+		return shedengine.HistoryEntry{}, false
+	}
+	return status.History[len(status.History)-1], true
+}
+
+// entryTime returns when entry's call ended, zero when its time does not parse.
+func entryTime(entry shedengine.HistoryEntry) time.Time {
+	at, err := time.Parse(time.RFC3339, entry.At)
+	if err != nil {
+		return time.Time{}
+	}
+	return at
+}
+
+// pairOf returns the task worktree of slug when it stands on this machine, and nil otherwise.
+func pairOf(prime *lymcwd.Location, slug string) *lymcwd.Location {
+	if _, err := os.Stat(fabricengine.WorktreePath(prime, slug)); err != nil {
+		return nil
+	}
+	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+	if err != nil {
+		logger.Warn("view: a run's task worktree does not resolve, so its asks, pull request and sessions are not read",
+			"slug", slug, "error", err)
+		return nil
+	}
+	return pair
+}
+
+// readAsks returns the parent asks of the run in pair that wait for an answer.
+func readAsks(pair *lymcwd.Location, slug string) []hubview.ParentAsk {
+	record, _, err := burlerengine.ReadParentAsks(burlerengine.ParentReviewFilesOf(pair.AnchorPath()))
+	if err != nil {
+		logger.Warn("view: a run's parent asks do not read", "slug", slug, "error", err)
+		return nil
+	}
+	var asks []hubview.ParentAsk
+	for _, ask := range record.Asks {
+		if !ask.State.Ended() {
+			asks = append(asks, hubview.ParentAsk{Number: ask.Number, Round: ask.Round, AskedAt: ask.AskedAt, Deadline: ask.Deadline})
+		}
+	}
+	return asks
+}
+
+// readPullRequest returns the pull request of the run in pair while the run waits at PR-Review for the operator's word.
+// It reads the run's record alone and makes no GitHub call.
+func readPullRequest(pair *lymcwd.Location, slug string, child shedengine.Status) *hubview.PullRequest {
+	if child.CurrentProducer != loomshed.NamePRReview {
+		return nil
+	}
+	facts, found, err := landingshed.ReadPullRequestFacts(
+		shedrun.PullRequestRecord(pair, shedrun.SelfRunID), shedrun.PullRequestRecordLock(pair, shedrun.SelfRunID))
+	if err != nil {
+		logger.Warn("view: a run's pull-request record does not read", "slug", slug, "error", err)
+		return nil
+	}
+	if !found || !facts.AwaitsWord {
+		return nil
+	}
+	return &hubview.PullRequest{Number: facts.Number, URL: facts.URL}
+}
+
+// readAsking returns the sessions of worktree that wait on a dialog, read at now.
+func readAsking(worktree *lymcwd.Location, now time.Time) []hubview.AskingSession {
+	path := worktree.AnchorPath()
+	dirs := fabricengine.ConfigDirs(worktree)
+	cfg, err := shuttleengine.LoadConfig(dirs, shuttleModule)
+	if err != nil {
+		logger.Warn("view: a worktree's shuttle config does not read, so its sessions are not read", "worktree", path, "error", err)
+		return nil
+	}
+	engines, err := shuttleengines.New(cfg, dirs)
+	if err != nil {
+		logger.Warn("view: a worktree's session engines do not build, so its sessions are not read", "worktree", path, "error", err)
+		return nil
+	}
+	states, err := shuttleengine.ReadSessionStates(cfg, path, engines, now)
+	if err != nil {
+		logger.Warn("view: a worktree's sessions do not read", "worktree", path, "error", err)
+		return nil
+	}
+	var asking []hubview.AskingSession
+	for _, session := range states {
+		if session.State.Name == shuttleengine.SessionAsking {
+			asking = append(asking, hubview.AskingSession{Strand: session.StrandName, Since: session.State.Since})
+		}
+	}
+	return asking
+}

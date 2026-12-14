@@ -250,7 +250,7 @@
 //     so a sleep or a pause can delay a notice and never raise one earlier.
 //   - A notice goes once per episode.
 //     The marker RunNotices.MarkerPath names keeps the keys, and the state record keeps the child's state,
-//     so a re-exec sends no notice twice.
+//     so a re-exec sends no notice twice; LiveNotices reads the marker's still-live ones for a view of the run.
 //   - RunNotices.Post tags each notice with the run's slug, so a newer notice replaces one the orch has not read.
 //   - A notice a piecer takes, as the piecer below says, is neither posted nor batched.
 //   - A quiet notice whose idle stall goes to the dobby's nudge, as the nudge below says, is held back for that nudge:

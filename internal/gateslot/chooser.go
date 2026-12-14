@@ -239,9 +239,9 @@ func ChooseMachine(p Placement) Choice {
 	if p.Farm == nil {
 		return Choice{Machine: MachineLocal}
 	}
-	history := newRunHistory(p.Records, p.Host, p.Now.Add(-historyMaxAge))
-	localRun := history.expected(p.Host, p.Farm.Host, p.Tier, p.GateKey)
-	farmRun := history.expected(p.Farm.Host, p.Host, p.Tier, p.GateKey)
+	history := RecentRunHistory(p.Records, p.Host, p.Now)
+	localRun := history.Expected(p.Host, p.Farm.Host, p.Tier, p.GateKey)
+	farmRun := history.Expected(p.Farm.Host, p.Host, p.Tier, p.GateKey)
 	localWait, farmWait := p.localWait(history), p.farmWait()
 	choice := Choice{
 		LocalFinish: localWait + localRun, FarmFinish: farmWait + farmRun,
@@ -304,14 +304,14 @@ func movesTo(other, current time.Duration) bool {
 }
 
 // localWait returns how long the run is expected to wait for this machine's slots, given the runs of the last day.
-func (p Placement) localWait(recent runHistory) time.Duration {
+func (p Placement) localWait(recent RunHistory) time.Duration {
 	retained := newRunHistory(p.Records, p.Host, time.Time{})
 	runTime := func(tier, gateKey string) time.Duration {
-		if figure := recent.expected(p.Host, p.Farm.Host, tier, gateKey); figure > 0 {
+		if figure := recent.Expected(p.Host, p.Farm.Host, tier, gateKey); figure > 0 {
 			return figure
 		}
 		// The slots are still taken, and a run time of 0 would read them as free now.
-		return retained.expected(p.Host, p.Farm.Host, tier, gateKey)
+		return retained.Expected(p.Host, p.Farm.Host, tier, gateKey)
 	}
 	queue := newSlotQueue(p.Local.Slots)
 	for _, holder := range p.Local.Holders {
@@ -355,13 +355,26 @@ func (p Placement) farmWait() time.Duration {
 	return queue.startOf(p.Slots)
 }
 
-// runHistory holds the records of runs that reached a verdict by host, each host's in start order.
-type runHistory map[string][]RunRecord
+// RunHistory holds the records of runs that reached a verdict by host, each host's in start order.
+// The expected run time of a tier run is read from it.
+type RunHistory map[string][]RunRecord
+
+// RecentRunHistory returns the history a tier run's expected run time at now is read from:
+// the records that reached a verdict and started within a day before now.
+// It files each under the host it names, or under caller, the machine that keeps records, when it names none.
+func RecentRunHistory(records []RunRecord, caller string, now time.Time) RunHistory {
+	return newRunHistory(records, caller, now.Add(-historyMaxAge))
+}
+
+// TierKey returns the key of the tier the record's run ran, such as tier0, as a holder or waiter names its tier.
+func (r RunRecord) TierKey() string {
+	return tierKey(r.Tier)
+}
 
 // newRunHistory returns the records that reached a verdict and started at since or later.
 // It files each under the host it names, or under caller when it names none.
-func newRunHistory(records []RunRecord, caller string, since time.Time) runHistory {
-	history := runHistory{}
+func newRunHistory(records []RunRecord, caller string, since time.Time) RunHistory {
+	history := RunHistory{}
 	for _, record := range records {
 		if record.Start.Before(since) {
 			continue
@@ -375,11 +388,12 @@ func newRunHistory(records []RunRecord, caller string, since time.Time) runHisto
 	return history
 }
 
-// expected returns the expected run time of tier under gateKey on host.
-// A host's runs of the key count when it has at least historyMinRuns of them, host's before other's.
+// Expected returns the expected run time of tier, a key such as tier0, under gateKey on host:
+// the median wall time of host's latest 20 runs of the tier and gate key.
+// A host's runs of the key count when it has at least 3 of them, host's before other's.
 // Failing both, it takes the runs of the tier under every key, host's before other's.
 // It is 0 when neither host ran the tier.
-func (h runHistory) expected(host, other, tier, gateKey string) time.Duration {
+func (h RunHistory) Expected(host, other, tier, gateKey string) time.Duration {
 	hosts := []string{host, other}
 	// Both hosts' runs of the key come first: a host's runs under other keys may be far shorter than a run of this one.
 	for _, name := range hosts {
@@ -396,12 +410,12 @@ func (h runHistory) expected(host, other, tier, gateKey string) time.Duration {
 }
 
 // latest returns the wall seconds of host's latest historyRuns runs of tier, of gateKey alone when byKey is set.
-func (h runHistory) latest(host, tier, gateKey string, byKey bool) []float64 {
+func (h RunHistory) latest(host, tier, gateKey string, byKey bool) []float64 {
 	var walls []float64
 	records := h[host]
 	for i := len(records) - 1; i >= 0 && len(walls) < historyRuns; i-- {
 		record := records[i]
-		if tierKey(record.Tier) == tier && (!byKey || record.GateKey == gateKey) {
+		if record.TierKey() == tier && (!byKey || record.GateKey == gateKey) {
 			walls = append(walls, record.WallSec)
 		}
 	}

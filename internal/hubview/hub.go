@@ -18,4 +18,15 @@ type Hub struct {
 	ConfigDirs configengine.Dirs
 	// Cause is the one-line cause of a hub that cannot be read, and empty when the hub reads.
 	Cause string
+	// ReadRuns reads the hub's runs as they stand now, with the asking sessions of its prime.
+	// It is nil for a hub whose runs are not read, such as one that cannot be read.
+	ReadRuns func() ([]HubRun, error)
+}
+
+// runs reads the hub's runs, none for a hub whose runs are not read.
+func (h Hub) runs() ([]HubRun, error) {
+	if h.ReadRuns == nil {
+		return nil, nil
+	}
+	return h.ReadRuns()
 }

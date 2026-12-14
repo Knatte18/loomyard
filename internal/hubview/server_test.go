@@ -141,6 +141,8 @@ func TestServer(t *testing.T) {
 		{"AuthWithAWrongToken", exchange{target: "/auth?token=wrong&hub=aa", noCookie: true}, http.StatusUnauthorized},
 		{"HubWithACause", exchange{target: "/h/broken"}, http.StatusUnprocessableEntity},
 		{"Panel", exchange{target: "/h/aa/p/hubs?l=now&w=12&h=3"}, http.StatusOK},
+		{"GateRunsPanel", exchange{target: "/h/aa/p/gate-runs?l=now&w=12&h=3"}, http.StatusOK},
+		{"InboxPanel", exchange{target: "/h/aa/p/inbox?l=now&w=8&h=4"}, http.StatusOK},
 		{"Stylesheet", exchange{target: "/h/aa/s/now.css"}, http.StatusOK},
 		{"Script", exchange{target: "/static/htmx.min.js"}, http.StatusOK},
 	}
@@ -220,7 +222,7 @@ func TestServer(t *testing.T) {
 		}
 
 		tile := regexp.MustCompile(`class="panel tile-0" hx-get="([^"]*)"`).FindStringSubmatch(body)
-		want := "/h/aa/p/hubs?l=now&w=12&h=3&hubs=unreadable"
+		want := "/h/aa/p/inbox?l=now&w=8&h=4&hubs=unreadable"
 		if tile == nil || html.UnescapeString(tile[1]) != want {
 			t.Errorf("tile = %q; want its hx-get %q, body %s", tile, want, body)
 		}

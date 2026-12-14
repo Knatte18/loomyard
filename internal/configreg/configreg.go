@@ -193,7 +193,7 @@ func Modules() []Module {
 		{Name: "slack", Template: slackengine.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(slackengine.LoadConfig), Spec: slackengine.ConfigSpec},
 		{Name: "weaver", Template: weaverengine.ConfigTemplate, OpenMaps: weaverengine.ConfigOpenMaps(), CheckLoad: checkLoadNamed(weaverengine.LoadConfig, "weaver"), Spec: weaverengine.ConfigSpec},
 		{Name: "webster", Template: websterengine.ConfigTemplate, CheckLoad: checkLoadNamed(websterengine.LoadConfig, "webster"), Spec: websterengine.ConfigSpec},
-		{Name: viewconfig.ModuleName, Template: viewconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(viewconfig.LoadConfig), Spec: viewconfig.ConfigSpec},
+		{Name: viewconfig.ModuleName, Template: viewconfig.ConfigTemplate, OpenMaps: viewconfig.ConfigOpenMaps(), HubWide: true, CheckLoad: checkLoad(viewconfig.LoadConfig), Spec: viewconfig.ConfigSpec},
 	}
 	for _, engine := range shuttleengines.ConfigModules() {
 		var reinterpretations []Reinterpretation

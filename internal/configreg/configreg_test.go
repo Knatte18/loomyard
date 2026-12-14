@@ -509,6 +509,7 @@ func TestLookup(t *testing.T) {
 		{"darn", true, []string{"tree_scope"}},
 		{"reed", true, []string{"buttons.task", "buttons.beam", "buttons.prime"}},
 		{"shuttle", true, nil},
+		{"view", true, []string{"layouts"}},
 		{"burler", false, nil},
 		{"bogus", false, nil},
 	}

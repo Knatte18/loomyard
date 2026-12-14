@@ -161,6 +161,13 @@ var table = map[Class]settlement{
 	ClassUnnamed:          {lymBound: 0, operator: operatorThirdHalt},
 }
 
+// Known reports whether class has a row in the settlement table.
+// A caller that reads a class from a stored record asks it, since another build may have written the record.
+func Known(class Class) bool {
+	_, known := table[class]
+	return known
+}
+
 // Settle decides who settles a stop of class at level, from the row's halt count and lym's settles of the class there.
 // It answers the operator when the level is "halts" or "full" and the class's operator case holds.
 // Otherwise it answers lym while lymSettles is within the class's bound, and the orch after that.

@@ -266,7 +266,9 @@ func (p *Pool) AcquireSlots(ctx context.Context, h Holder, count int) (*Lease, e
 
 // waiterOf returns the description of h's wait for count slots, begun at started.
 func waiterOf(h Holder, count int, started time.Time) Waiter {
-	return Waiter{Priority: h.Priority, Tier: h.Tier, GateKey: h.GateKey, Slots: count, PID: h.PID, Started: started}
+	return Waiter{
+		Priority: h.Priority, Tier: h.Tier, GateKey: h.GateKey, Worktree: h.Worktree, Slots: count, PID: h.PID, Started: started,
+	}
 }
 
 // prepare creates the slot directory, stamps h with this process and returns the poll interval.

@@ -1,0 +1,24 @@
+{{- if not .Compact}}
+<nav>
+{{- range .Filters}}
+<a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true">{{.Label}}</a>
+{{- end}}
+</nav>
+{{- end}}
+{{- range .Causes}}
+<p class="cause">{{.}}</p>
+{{- end}}
+{{- if not .Rows}}
+<p class="quiet">No tier run to show.</p>
+{{- else}}
+<table class="gate-runs">
+{{- if not .Compact}}
+<tr><th>Hub</th><th>Run</th><th>Tier</th><th>Host</th><th>State</th><th>Start</th><th>Progress</th></tr>
+{{- end}}
+{{- range .Rows}}
+<tr class="state-{{.State}}"><td>{{.Hub}}</td><td>{{.Name}}</td><td>{{.Tier}}</td><td>{{.Host}}</td><td>{{.State}}</td><td>{{.Start.Format "01-02 15:04"}}</td><td>
+{{- if .Progress.Bar}}<svg class="bar{{if .Progress.Over}} over{{end}}" viewBox="0 0 100 6" preserveAspectRatio="none"><rect class="track" width="100" height="6"></rect><rect class="fill" width="{{.Progress.Fill}}" height="6"></rect></svg> {{end}}
+{{- .Progress.Text}}</td></tr>
+{{- end}}
+</table>
+{{- end}}

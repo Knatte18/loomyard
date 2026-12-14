@@ -82,6 +82,25 @@ func layoutPageURL(shortname, segment string) string {
 	return hubURL(shortname) + "/l/" + url.PathEscape(segment)
 }
 
+// filterURL returns the URL of the request's page with each parameter of set given its value, an empty value removing it.
+// The page's other parameters stay, so a link of one panel keeps the filters of every other.
+func filterURL(request PanelRequest, set map[string]string) string {
+	query := url.Values{}
+	maps.Copy(query, request.Query)
+	for param, value := range set {
+		if value == "" {
+			query.Del(param)
+		} else {
+			query.Set(param, value)
+		}
+	}
+	page := layoutPageURL(request.Hub.Shortname, request.Layout)
+	if encoded := query.Encode(); encoded != "" {
+		return page + "?" + encoded
+	}
+	return page
+}
+
 // writePage answers status with the page that the template of the given name renders from data.
 func writePage(w http.ResponseWriter, status int, name string, data any) {
 	var page bytes.Buffer
@@ -354,6 +373,7 @@ func (s *Server) servePanel(w http.ResponseWriter, r *http.Request) {
 		Layout: layout,
 		Size:   Size{Width: width, Height: height},
 		Query:  query,
+		Now:    s.cfg.Now(),
 	})
 	if err != nil {
 		http.Error(w, fmt.Sprintf("render panel %q: %v", name, err), http.StatusInternalServerError)

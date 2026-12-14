@@ -143,7 +143,7 @@ func TestWaiters_DescribeEveryWaiterWhoseTicketIsHeld(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = probe.Release() })
 
-	waiting := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "other", Tier: "tier1", GateKey: "finalize"}, 1)
+	waiting := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "other", Tier: "tier1", GateKey: "finalize", Worktree: "/hub/wt"}, 1)
 	var waiters []Waiter
 	eventually(t, "the waiter's description", func() bool {
 		var err error
@@ -152,7 +152,8 @@ func TestWaiters_DescribeEveryWaiterWhoseTicketIsHeld(t *testing.T) {
 	})
 	got := waiters[0]
 	got.Started = time.Time{}
-	if want := (Waiter{Priority: PriorityOther, Tier: "tier1", GateKey: "finalize", Slots: 1, PID: os.Getpid()}); got != want {
+	want := Waiter{Priority: PriorityOther, Tier: "tier1", GateKey: "finalize", Worktree: "/hub/wt", Slots: 1, PID: os.Getpid()}
+	if got != want {
 		t.Errorf("Waiters() = %+v; want only %+v, and no waiter for the crashed waiter's ticket", waiters, want)
 	}
 

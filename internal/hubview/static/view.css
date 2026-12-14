@@ -1,4 +1,4 @@
-/* The dark frame of the hub view: a header over a grid of 12 columns and rows of 100 px. */
+/* The dark frame of the hub view: a header over a grid of 12 columns and rows of 100 px, and the panels' marks. */
 
 body {
   margin: 0;
@@ -23,6 +23,7 @@ header {
 
 nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
 }
 
@@ -42,12 +43,21 @@ nav {
 }
 
 .picker span,
-article p {
+article p,
+.quiet,
+.age,
+.muted {
   color: #8b949e;
 }
 
 #gone,
-article .cause {
+article .cause,
+.cause,
+.run.halted,
+.state-halted,
+.state-failed,
+.state-blocked,
+.deadline.near {
   color: #f87171;
 }
 
@@ -73,4 +83,93 @@ article .cause {
 
 .refusal {
   padding: 16px;
+}
+
+article p,
+.inbox li,
+.counts {
+  margin: 2px 0;
+}
+
+.counts span {
+  margin-right: 8px;
+}
+
+.inbox-count {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #30363d;
+  font-size: 12px;
+}
+
+.inbox-count.due {
+  background: #da3633;
+  color: #e6edf3;
+}
+
+.inbox {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: #8b949e;
+}
+
+.k-halts {
+  background: #f87171;
+}
+
+.k-asks {
+  background: #58a6ff;
+}
+
+.k-notices,
+.k-asking {
+  background: #f59e0b;
+}
+
+.k-pull-requests {
+  background: #3fb950;
+}
+
+.gate-runs {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.gate-runs th,
+.gate-runs td {
+  height: 20px;
+  padding: 0 8px 0 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.state-passed {
+  color: #3fb950;
+}
+
+.bar {
+  width: 80px;
+  height: 6px;
+  vertical-align: middle;
+}
+
+.bar .track {
+  fill: #30363d;
+}
+
+.bar .fill {
+  fill: #58a6ff;
+}
+
+.bar.over .fill {
+  fill: #f59e0b;
 }

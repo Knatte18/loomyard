@@ -54,6 +54,12 @@ type Tile struct {
 	Unknown map[string]any `yaml:",inline"`
 }
 
+// ConfigOpenMaps returns the view.yaml keys a layer replaces whole.
+// The layouts are the operator's own list: a file holding fewer layouts or tiles than the default loads as written.
+func ConfigOpenMaps() []string {
+	return []string{LayoutsKey}
+}
+
 // ConfigSpec returns the view module's layered-load spec.
 // The module is hub-wide, and its layouts belong to a view shared across pairs, so the local layer refuses them.
 func ConfigSpec() configengine.Spec {
@@ -61,6 +67,7 @@ func ConfigSpec() configengine.Spec {
 		Name:     ModuleName,
 		Template: []byte(ConfigTemplate()),
 		HubWide:  true,
+		OpenMaps: ConfigOpenMaps(),
 		Categories: map[string]configengine.Category{
 			LayoutsKey: configengine.CategoryCrossPair,
 		},

@@ -38,7 +38,9 @@ func listHubs(stateDir string, handed []string) []hubview.Hub {
 		if refusal != nil || listed[path] {
 			continue
 		}
-		hubs = append(hubs, hubview.Hub{Shortname: shortname, Path: path, Handed: true, ConfigDirs: fabricengine.ConfigDirs(prime)})
+		hubs = append(hubs, hubview.Hub{
+			Shortname: shortname, Path: path, Handed: true, ConfigDirs: fabricengine.ConfigDirs(prime), ReadRuns: runsOf(prime),
+		})
 		listed[path] = true
 	}
 	if err != nil {
@@ -47,7 +49,8 @@ func listHubs(stateDir string, handed []string) []hubview.Hub {
 	return hubs
 }
 
-// readHub returns the hub at path under shortname, with the config directories of its prime or the cause it has none.
+// readHub returns the hub at path under shortname, with the config directories and run reader of its prime,
+// or the cause it has none.
 func readHub(path, shortname string) hubview.Hub {
 	hub := hubview.Hub{Shortname: shortname, Path: path}
 	prime, err := hubgeom.PrimeOfHub(path)
@@ -55,7 +58,7 @@ func readHub(path, shortname string) hubview.Hub {
 		hub.Cause = oneLine(fmt.Errorf("%w, then reload the page", refuseWithoutPrime(err)))
 		return hub
 	}
-	hub.ConfigDirs = fabricengine.ConfigDirs(prime)
+	hub.ConfigDirs, hub.ReadRuns = fabricengine.ConfigDirs(prime), runsOf(prime)
 	return hub
 }
 

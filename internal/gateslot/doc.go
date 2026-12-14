@@ -27,7 +27,8 @@
 // SlotPriority derives it from a call's gate key and whether its run holds a parent lock.
 // Every waiter, PriorityOther included, holds an OS lock on a queue ticket at `<Dir>/queue/<priority>-<pid>-<n>.lock`.
 // Beside it, at the same stem with `.yaml`, a Waiter record describes the wait:
-// its priority, tier, gate key and slot count.
+// its priority, tier, gate key, worktree and slot count.
+// A description an older binary wrote names no worktree.
 // Pool.Waiters lists the waiters whose ticket is held.
 // A probe of a ticket, a slot or the drain lock takes a shared lock, which only a holder's exclusive lock refuses.
 // Concurrent probes therefore never read each other as a waiter or a holder.
@@ -86,6 +87,7 @@
 // so the weighed run's own figure from before a change to a host's setup keeps it off that host for at most a day.
 // It falls back to the other host's runs of the tier and gate key.
 // After those come the runs of every key of the tier, the host's before the other host's.
+// RecentRunHistory and RunHistory.Expected give that run time to any reader, such as a view of the runs in flight.
 // The wait simulates the machine's queue.
 // Locally it counts the holders and the queue tickets of the run's priority or above.
 // A holder or ticket whose tier ran on neither host in the last day takes its run time from every retained run.

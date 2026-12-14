@@ -436,6 +436,12 @@ func TestRunNotice_OncePerEpisode(t *testing.T) {
 	if keys := readNoticeKeys(f.marker); !slices.Equal(keys, []string{wantKey}) {
 		t.Fatalf("marker keys = %q; want %q", keys, wantKey)
 	}
+	if live := LiveNotices(f.marker, childStateRunning); len(live) != 1 || live[0].Condition != conditionDriverDead {
+		t.Errorf("LiveNotices(running) = %+v; want the one driver-dead notice", live)
+	}
+	if live := LiveNotices(f.marker, "blocked"); len(live) != 0 {
+		t.Errorf("LiveNotices(blocked) = %+v; want none, since the episode belongs to the running child", live)
+	}
 
 	// A restarted dobby reads the memory and the marker, and sends nothing more.
 	// That holds when the child's status file was rewritten while it stayed running.

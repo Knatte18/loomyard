@@ -7,6 +7,11 @@
 // It states the smallest tile it fits and renders itself into a tile of a given size.
 // Its filter and sort are read from the page's query.
 //
+// A Hub carries a reader of its runs, which the CLI layer builds, since a run's records are found from the hub's prime.
+// The hubs panel counts each hub's runs by state and lists those in flight.
+// InboxItems builds a hub's attention inbox from its runs, and OperatorCount counts the items the operator settles.
+// The gate-runs panel reads each hub's slot pool, farm listener record and tier-run records by the hub's path.
+//
 // Every page belongs to one hub, named by its shortname in the URL.
 // A layout's page is at /h/<shortname>/l/<layout>, its stylesheet at /h/<shortname>/s/<layout>.css,
 // and each of its tiles loads its panel from /h/<shortname>/p/<panel>.

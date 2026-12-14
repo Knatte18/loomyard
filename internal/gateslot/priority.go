@@ -76,6 +76,9 @@ type Waiter struct {
 	Tier string `yaml:"tier,omitempty"`
 	// GateKey is the gate key of the call that waits, empty for a call with none.
 	GateKey string `yaml:"gate_key,omitempty"`
+	// Worktree is the directory the waiting run works in: its worktree root, or the anchored directory inside it.
+	// It is empty on a ticket an older binary wrote.
+	Worktree string `yaml:"worktree,omitempty"`
 	// Slots is how many slots the waiter asks for; 0 asks for every slot.
 	Slots int `yaml:"slots"`
 	// PID is the waiting process.

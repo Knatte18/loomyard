@@ -37,11 +37,15 @@ type PanelRequest struct {
 	Size Size
 	// Query is the page's query, which carries the panels' filters and sorts.
 	Query url.Values
+	// Now is the moment the panel shows ages and progress at.
+	Now time.Time
 }
 
 // panels returns every panel by the name a layout's tile refers to it with.
 func panels() map[string]Panel {
 	return map[string]Panel{
-		hubsPanelName: hubsPanel{},
+		hubsPanelName:     hubsPanel{},
+		gateRunsPanelName: gateRunsPanel{},
+		inboxPanelName:    inboxPanel{},
 	}
 }

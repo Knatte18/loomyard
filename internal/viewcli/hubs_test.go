@@ -1,8 +1,10 @@
-// hubs_test.go covers the reading of recorded and handed hubs, through the pages the hub view serves of them.
+// hubs_test.go covers the reading of recorded and handed hubs and their runs.
+// It reads them through the pages the hub view serves of them.
 
 package viewcli
 
 import (
+	"context"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -11,12 +13,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/hubview"
+	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 func TestListHubs(t *testing.T) {
@@ -40,17 +52,23 @@ func TestListHubs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	newForgedHub := func(shortname string) *hubforge.Hub {
+		t.Helper()
+		forged := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		writeShortname(forged.Path, shortname)
+		return forged
+	}
 	newHub := func(shortname string) string {
 		t.Helper()
-		path := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}).Path
-		writeShortname(path, shortname)
-		return path
+		return newForgedHub(shortname).Path
 	}
 
 	hubA := newHub("one")
 	record(hubA, "one")
-	hubB := newHub("two")
+	two := newForgedHub("two")
+	hubB := two.Path
 	record(hubB, "two")
+	haltedName := seedHaltedRun(t, two, "halted-run")
 	noPrime := t.TempDir()
 	if err := os.Mkdir(fabriclayout.BoltDir(noPrime), 0o755); err != nil {
 		t.Fatal(err)
@@ -106,10 +124,85 @@ func TestListHubs(t *testing.T) {
 	if !strings.Contains(panel, cause) {
 		t.Errorf("the hubs panel = %s; want it to hold the cause %q", panel, cause)
 	}
+	for _, want := range []string{
+		`<a class="inbox-count due" href="/h/two/l/now">inbox 1</a>`,
+		`<span class="state-halted">halted 1</span>`,
+		`<p class="run halted"><b>` + haltedName + `</b> Halted run · Code-Review · halted</p>`,
+		`<a class="inbox-count" href="/h/one/l/now">inbox 0</a>`,
+	} {
+		if !strings.Contains(panel, want) {
+			t.Errorf("the hubs panel = %s; want it to hold %q", panel, want)
+		}
+	}
 
 	wantPaths("the picker", get("/h/two/l/now", http.StatusOK), []string{hubA, hubD}, nil)
 	wantPaths("/h/one", get("/h/one", http.StatusConflict), []string{hubA, hubD}, []string{hubB, hubC})
 
 	writeShortname(hubC, "two")
 	wantPaths("/h/two", get("/h/two", http.StatusConflict), []string{hubB, hubC}, []string{hubA, hubD})
+}
+
+// verdictProducer is a row whose every call returns the verdict it names.
+type verdictProducer shedengine.Outcome
+
+// Call implements shedengine.ShedProducer.
+func (p verdictProducer) Call(context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
+	return shedengine.Outcome(p), shedengine.OutputPointer{}, nil
+}
+
+// seedHaltedRun gives h a batten run of slug whose child halted at Code-Review on a step only the operator takes.
+// The hub's autonomy level is halts, so the operator settles the halt.
+// It returns the name the run shows under: its board entry's handle, or its slug when the entry has none.
+func seedHaltedRun(t *testing.T, h *hubforge.Hub, slug string) string {
+	t.Helper()
+	level := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: beamsetting.AutonomyHalts}}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), dobbyengine.ConfigSpec(), configengine.LayerDefault, level); err != nil {
+		t.Fatal(err)
+	}
+	board, err := boardengine.OpenHub(h.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Halted run", "kind": "task", "labels": []string{"bug"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubforge.AddPair(t, h, slug)
+	pair, err := lymcwd.NamedWorktree(h.Path, slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := shedrun.WriteSeed(h.Location, slug, shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
+		t.Fatal(err)
+	}
+	// runRow seeds the status of the run runID in l and drives a shed of the one row over it.
+	runRow := func(l *lymcwd.Location, runID, row string, verdict shedengine.Outcome) {
+		t.Helper()
+		statusPath, statusLock := shedrun.StatusFile(l, runID), shedrun.StatusLock(l, runID)
+		if err := loomshed.Seed(statusPath, statusLock, slug, "main"); err != nil {
+			t.Fatal(err)
+		}
+		shed := &shedengine.Shed{
+			Producers:  []shedengine.ProducerDef{{Name: row, Producer: verdictProducer(verdict)}},
+			StatusPath: statusPath, StatusLockPath: statusLock, LockPath: shedrun.RunLock(l, runID),
+		}
+		if _, err := shed.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A yield records no verdict, so batten's run stays running at its row, and a stuck one blocks the child at its own.
+	runRow(h.Location, slug, "Run-Shed", shedengine.Yield)
+	runRow(pair, shedrun.SelfRunID, "Code-Review", shedengine.Stuck)
+	facts := shedengine.HaltFacts{
+		Class: string(stopclass.ClassOperatorStep), Settle: string(stopclass.VerdictOperator), HaltsAtRow: 1, Halt: "halt-1",
+	}
+	recorded, err := shedengine.RecordHaltFacts(
+		shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), 0, "Code-Review", facts)
+	if err != nil || !recorded {
+		t.Fatalf("RecordHaltFacts() = %v, %v; want the facts on the halt's entry", recorded, err)
+	}
+	if task.Handle != "" {
+		return task.Handle
+	}
+	return slug
 }

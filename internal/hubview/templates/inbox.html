@@ -1,0 +1,31 @@
+{{- if not .Compact}}
+<nav>
+{{- range .Filters}}
+<a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true">{{.Label}}</a>
+{{- end}}
+</nav>
+{{- end}}
+{{- with .Cause}}
+<p class="cause">{{.}}</p>
+{{- end}}
+{{- if not .Groups}}
+<p class="quiet">Nothing waits.</p>
+{{- end}}
+{{- range .Groups}}
+{{- if not $.Compact}}
+<h4{{if .Muted}} class="muted"{{end}}>{{.Label}}</h4>
+{{- end}}
+<ul class="inbox{{if .Muted}} muted{{end}}">
+{{- range .Lines}}
+{{- if $.Compact}}
+<li><a href="{{.Open}}"><span class="dot k-{{.Kind}}"></span> {{.Run}} {{.Detail}}</a></li>
+{{- else}}
+<li><span class="dot k-{{.Kind}}"></span> <b>{{.Run}}</b> {{.Title}} · {{.Detail}}
+{{- with .URL}} <a href="{{.}}" target="_blank" rel="noopener">open</a>{{end}}
+{{- with .Age}} <span class="age">{{.}} ago</span>{{end}}
+{{- if .Due}} <span class="deadline{{if .DueNear}} near{{end}}">{{.Due}}</span>{{end}}
+{{- with .Chase}} <span class="age">chased after {{.}}</span>{{end}}</li>
+{{- end}}
+{{- end}}
+</ul>
+{{- end}}

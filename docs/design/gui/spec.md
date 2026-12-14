@@ -222,7 +222,8 @@ The landed-runs panel selects a run into the URL, and the breakdown panel reads 
 
 | Panel | Smallest tile | Sketched at |
 |---|---|---|
-| hubs | 3×2 | not sketched |
+| hubs | 4×2, without the run lines | not sketched |
+| gate-runs | 4×2, with the runs in flight alone | not sketched |
 | inbox | 4×2 | 8×4, 4×2 |
 | farm | 4×2 | 8×3, 4×2 |
 | runs | 6×2, without title, beam and machine; the state chips fold into a picker | 12×3, 6×2 |
