@@ -396,6 +396,10 @@
 // `lym gate farm throttle on` holds a farm machine at one slot and a parallel of 2 for every hub on this machine.
 // It is machine state in the farm machine's directory, and a run placed under it says so in its record and summary line.
 //
+// `lym gate farm replace-listener` brings the hub's farm listener onto the installed `lym` and the farm's config.
+// It replaces a live listener of another binary, listen address, token or SSH destination that records no active run.
+// One with an active run it leaves to drain, so no run in flight is cut.
+//
 // # Hub resolution
 //
 // The directory is resolved with lymcwd.ResolveWorktree from any directory inside a worktree, a nested module included.

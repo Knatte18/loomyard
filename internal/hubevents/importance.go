@@ -12,8 +12,9 @@ import (
 )
 
 // importantKinds are the kinds whose every event is important:
-// a knock-off posted to the operator, a landing and a run's start on its release.
-var importantKinds = []string{KindKnockOff, KindLanding, KindRunStart}
+// a knock-off posted to the operator, a landing, a run's start on its release and a refused release.
+// A refused release is among them since it explains a farm that takes no run of the hub.
+var importantKinds = []string{KindKnockOff, KindLanding, KindRunStart, KindReleaseRefused}
 
 // routineKinds are the kinds whose events are never important, whoever made them:
 // chases, run notices, report mails, Slack posts, config changes, replay losses and the intake agent's start and end.

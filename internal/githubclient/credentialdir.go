@@ -35,7 +35,7 @@ var ErrNoCredentialDir = errors.New("githubclient: no per-user directory for lym
 var ErrCredentialMigration = errors.New("githubclient: the token files in lym's per-user config directory did not all move to its credential directory")
 
 // CredentialDir returns lym's per-user credential directory, under its per-user state directory.
-// The GitHub token cache and the Slack token file live there.
+// The GitHub token cache, the Slack token file and the release private key live there.
 // No tent may read it.
 // Outside a tent it first moves each token file it finds at the old place, the config directory, under a lock:
 // one the credential directory lacks moves, a newer one replaces the credential directory's, and an older one is removed.

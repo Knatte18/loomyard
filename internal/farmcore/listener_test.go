@@ -1,5 +1,5 @@
 // listener_test.go covers when a gate call starts the farm listener or the farm's server.
-// It also covers when the listen verb serves and when a running listener drains.
+// It also covers when the listen verb serves, when a running listener drains and what a replacing start does.
 
 package farmcore_test
 
@@ -97,6 +97,37 @@ func TestListenRefusal(t *testing.T) {
 
 			if got := farmcore.ListenRefusal(facts); got != tt.want {
 				t.Errorf("ListenRefusal(%+v) = %d; want %d", facts, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReplaceListener(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	current := farmcore.ReplaceFacts{FarmOn: true, Live: true, ServesConfig: true, RecordedBinary: "new", InstalledBinary: "new"}
+	tests := []struct {
+		name   string
+		change func(*farmcore.ReplaceFacts)
+		want   farmcore.Replace
+	}{
+		{"TheFarmOff", func(f *farmcore.ReplaceFacts) { f.FarmOn, f.RecordedBinary = false, "old" }, farmcore.ReplaceNothing},
+		{"NoLiveListener", func(f *farmcore.ReplaceFacts) { f.Live, f.RecordedBinary = false, "old" }, farmcore.ReplaceStart},
+		{"TheInstalledBinaryOnTheConfig", func(f *farmcore.ReplaceFacts) { f.ActiveRuns = 1 }, farmcore.ReplaceStart},
+		{"TheOldBinaryWithNoActiveRun", func(f *farmcore.ReplaceFacts) { f.RecordedBinary = "old" }, farmcore.ReplaceEndAndStart},
+		{"ARecordWithNoBinaryDigest", func(f *farmcore.ReplaceFacts) { f.RecordedBinary = "" }, farmcore.ReplaceEndAndStart},
+		{"AnotherConfigWithNoActiveRun", func(f *farmcore.ReplaceFacts) { f.ServesConfig = false }, farmcore.ReplaceEndAndStart},
+		{"TheOldBinaryWithAnActiveRun", func(f *farmcore.ReplaceFacts) { f.RecordedBinary, f.ActiveRuns = "old", 1 }, farmcore.ReplaceLeave},
+		{"AnotherAddressWithAnActiveRun", func(f *farmcore.ReplaceFacts) { f.ServesConfig, f.ActiveRuns = false, 1 }, farmcore.ReplaceLeave},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			facts := current
+			tt.change(&facts)
+
+			if got := farmcore.ReplaceListener(facts); got != tt.want {
+				t.Errorf("ReplaceListener(%+v) = %d; want %d", facts, got, tt.want)
 			}
 		})
 	}

@@ -115,6 +115,10 @@ func (h *hub) newRelay(client io.Writer) (*runRelay, error) {
 	if held == nil {
 		return nil, errors.New("farmlisten: no farm is connected")
 	}
+	// A release cause goes first, since no provision state of the farm clears it.
+	if held.farm.ReleaseDown != "" {
+		return nil, fmt.Errorf("farmlisten: the farm on %s takes no run of this hub: %s", held.farm.Machine, held.farm.ReleaseDown)
+	}
 	// A farm that takes no run, as one that updates, names its own cause, whatever protocol it speaks.
 	if held.farm.Down != "" {
 		return nil, fmt.Errorf("farmlisten: the farm on %s takes no run of this hub: %s", held.farm.Machine, held.farm.Down)

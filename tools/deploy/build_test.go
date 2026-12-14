@@ -21,7 +21,7 @@ func TestBuildCommand_FarmIsStatic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	farm := programs()[0]
+	farm := programs(false)[0]
 	out := filepath.Join(t.TempDir(), farm.name)
 
 	if output, err := buildCommand(root, out, "", farm).CombinedOutput(); err != nil {

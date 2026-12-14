@@ -1,0 +1,20 @@
+// Package probe is the source the probe parses.
+package probe
+
+// Greeting opens every answer.
+const Greeting = "hello"
+
+// Greeter greets one name.
+type Greeter struct {
+	Name string
+}
+
+// NewGreeter returns a Greeter for name.
+func NewGreeter(name string) Greeter {
+	return Greeter{Name: name}
+}
+
+// Greet returns the greeting for the name.
+func (g Greeter) Greet() string {
+	return Greeting + " " + g.Name
+}

@@ -79,6 +79,29 @@
 // A binary that cannot be read keeps the farm down with the cause, and the farm is sent nothing.
 // The down reason of a farm that is down names its cause even when the farm speaks another protocol version.
 //
+// # Release
+//
+// The state record keeps the SHA-256 of the lym binary the listener runs, from Options.BinarySHA256.
+// The connected farm's record holds the release serials its Hello names as running, pending and refused.
+// A listener with Options.Release set takes the releases a farm offers, and one without it ignores them.
+// lymrelease.Decide says what an offered release is to this machine.
+// For one to install, the listener asks for its parts and spools their chunks into temporary files, one per part.
+// The connection keeps being read meanwhile.
+// A chunk that does not fit or a lost connection abandons the fetch and removes the spool.
+// So does a last chunk that has not arrived within the fetch bound.
+// The farm's offer at its next connection fetches again.
+// lymrelease.Install then installs the parts, under a context that the listener's end does not cancel.
+// An offer made while another is being taken is dropped.
+//
+// A farm's release down cause keeps the farm from taking runs, ahead of the cause the farm itself gave.
+// A dev build that trusts another machine's releases sets it.
+// A release this machine refused sets it too, and a failed probe of a release's lym refuses that release.
+// A refusal is recorded as a hub event through Options.RecordEvent.
+// The cause is made anew for each connection from the machine's release records, and each offer's verdict renews it.
+//
+// The listener does not end while an install is under way, whether it drains or its context ends.
+// A fetch never holds it up.
+//
 // # Bootstrap request
 //
 // The listener's address also answers the bootstrap request, through which a farm's start script fetches the server.
@@ -172,7 +195,7 @@
 //
 // # Drain
 //
-// A listener told to drain refuses new leases and ends once no run is active.
+// A listener told to drain refuses new leases and ends once no run is active and no release install is under way.
 // It reads whether to drain from one second, doubling to eight, and sooner once a drain file changes.
 // `Options.DrainWait` replaces the first period and the ceiling alike.
 // `TestWait` reads a replacement from the environment value `TestWaitEnv` names.

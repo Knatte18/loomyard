@@ -54,6 +54,9 @@ func handoffJSON(t *testing.T, version int, pairing farmwire.Pairing) string {
 //lym:seam internal/farmwire#SocketMessage
 //lym:seam internal/farmwire#Provision
 //lym:seam internal/farmwire#ProvisionState
+//lym:seam internal/farmwire#ReleaseOffer
+//lym:seam internal/farmwire#ReleaseFetch
+//lym:seam internal/farmwire#ReleaseChunk
 func TestDecodePairing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -155,9 +158,10 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameLeaseRequest, farmwire.FrameLeaseAnswer, farmwire.FrameRunCancel,
 			farmwire.FrameQueueReport, farmwire.FrameRunStart, farmwire.FrameProvision, farmwire.FrameToolchainData,
 			farmwire.FrameToolchainEnd, farmwire.FrameProvisionState,
-			farmwire.FrameResultsChunk,
+			farmwire.FrameResultsChunk, farmwire.FrameReleaseOffer, farmwire.FrameReleaseFetch, farmwire.FrameReleaseChunk,
 		}
-		if want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}; !slices.Equal(got, want) {
+		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}
+		if !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
 		}
 	})
@@ -172,8 +176,11 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.Pairing{}, []string{"hub", "token", "sha256", "handshake_version", "install_dir", "candidates"}},
 			{farmwire.Hello{}, []string{
 				"build_id", "protocol_version", "slots", "machine", "go_versions", "git_version", "tmux_version", "packages", "threads",
-				"toolchains",
+				"toolchains", "release_running,omitempty", "release_pending,omitempty", "release_refused,omitempty",
 			}},
+			{farmwire.ReleaseOffer{}, []string{"manifest", "signature"}},
+			{farmwire.ReleaseFetch{}, []string{"serial"}},
+			{farmwire.ReleaseChunk{}, []string{"part", "offset", "data", "last"}},
 			{farmwire.Provision{}, []string{
 				"toolchain", "sends_toolchain", "extra_toolchains", "sends_extra_toolchains", "packages",
 			}},

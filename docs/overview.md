@@ -324,6 +324,7 @@ github.com/Knatte18/loomyard/
 ├── internal/farmserve/           the farm side: the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, and the runner mode that runs one attempt
 ├── internal/farmlisten/          the caller's farm listener: the one farm it holds, the bootstrap request it answers, the unix socket it relays gate calls' runs over, its state record and its lock
 ├── internal/farmcore/            the hub side's gate farm decisions as functions from plain facts, with no I/O, tested as table rows at tier0: a tier run's placement bar, the listener's and farm server's starts, the listen verb's refusals, the listener's drain and what a farm attempt's end makes of its run
+├── internal/lymrelease/          a signed release: its manifest and signature, the release key and pin, the plugin tar, mirror and tree hash, the serial, the release directory's reader and writer, the verified-release check and the install
 ├── internal/gatecore/            `lym gate test`'s decisions outside the farm as functions from plain facts, with no I/O, tested as table rows at tier0: a call's scope shares and diff bases, the tests a gate key holds, whether a tier starts its tests or reuses a green pass, the shared build, and how a detached call's front and runner answer and exit
 ├── internal/helpcli/             the help CLI command (`lym help [<command>...]`, `lym help index`)
 ├── internal/shortcutcli/         the top-level operator shortcuts (`lym a`, `lym s`, `lym p`, `lym r`) from one embedded file
@@ -396,7 +397,7 @@ github.com/Knatte18/loomyard/
 ├── internal/durfmt/              the duration formats the status panes and the timing report share, minute-resolution for growing times and second-resolution for closed spans, a stdlib-only leaf
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
-├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub and keeps the desktop launchers, and `lym machine setup`
+├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub and keeps the desktop launchers, `lym machine setup`, `lym machine release key` and `lym machine release trust`
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token, the Claude accounts and tenter's kernel checks, each with its fix
 ├── internal/sleepjournal/        the machine's suspends and hibernates read from systemd-sleep's journal entries, spawning no process, a stdlib-only leaf
 ├── internal/lymdirs/             the two directory-name tokens (`_lym` durable, `.lym` ephemeral), a zero-import leaf
@@ -1189,6 +1190,9 @@ User-facing modules each get one `lym <module>` namespace:
   shows the commands that install what has a route, and runs them only at a terminal after the operator answers y or yes.
   After an install it checks every item again,
   and it exits non-zero while an item of its last check is missing, below its floor or refused (`internal/machinesetup`).
+  `lym machine release key` creates this machine's release key when it has none and prints its public key,
+  and `lym machine release trust <machine> <public-key>` pins another machine's key, which `--clear` removes;
+  both refuse inside a tent (`internal/lymrelease`).
   ✅ Implemented. See the `internal/machinecli` package documentation.
 - **creel** — the per-hub message daemon, the one way to reach an agent:
   mail to a Claude strand shuttle launched with creel's hooks arrives in full through those hooks, while every other strand, a hand-added one or a session launched without those hooks included, gets a typed notice or reminder and pulls its mail with `lym creel read`, and lines are injected into a pane (`internal/creelcli` + `internal/creelengine` + `internal/creelconfig`; `lym creel post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release` and `hubs`, from any worktree of the hub, and the hidden `lym creel daemon`, `lym creel hook-read` and `lym creel hook-wait`).
@@ -1299,6 +1303,12 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate farm listen` serves the hub's farm on the `gate.farm.listen` address, holding the connection of one farm that proves it holds the hub's token
   and relaying gate calls' runs to it over a unix socket in the hub,
   and `lym gate status` shows each held slot's host and whether that farm is up.
+  `lym gate farm replace-listener` brings the listener onto the installed `lym`:
+  it ends a live listener of another binary or farm config that records no active run and starts another,
+  and leaves one with an active run to drain.
+  A production deploy (`go run ./tools/deploy`) on a machine that holds a release key also writes a signed release,
+  and runs `replace-listener` in each hub whose farm is on.
+  A linked machine that trusts that key has its listener install the release its farm offers.
   The listener provisions the farm it holds for the hub's language, Go, .NET or Python as `gate.scoper` names it:
   it sends its own toolchain distribution when the farm lacks its version, a Go distribution, a .NET SDK or a uv-managed CPython,
   and names the OS packages of `gate.farm.packages`, which the setup script installs,
@@ -1348,6 +1358,8 @@ User-facing modules each get one `lym <module>` namespace:
   See the `internal/gatecli` package documentation.
 - **quarry** — the planner's only source of glyph spellings:
   read-only repository queries over the current worktree's own glyph alphabet, each delegating to a `planglyph` wrapper and emitting quarry's own rendering verbatim, with no repository-path flag on any of them (`internal/quarrycli`; `lym quarry toc|glyphs|resolve|expand`).
+  Beside these queries, the internal `lym quarry probe` checks that the binary parses a source file it carries and prints the build's commit;
+  an install runs it on a new `lym`.
   `toc` answers a table-of-contents query for a path;
   `glyphs` answers the same query under quarry's frozen depth-all/symbols-on preset, projected into a flat, depth-first index — the spelling the planner copies verbatim, and with `--text` quarry's own one-line-per-symbol view, which a line filter can cut whole symbols from;
   `resolve` checks that one or more copied spellings, given positionally in one call, name something real, answering each glyph separately:

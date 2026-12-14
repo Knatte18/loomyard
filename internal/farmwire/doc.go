@@ -117,11 +117,23 @@
 // SwappedFlag starts a farm server that a server of another build put in place, so it is frozen too.
 // SlotsFlag names that server's run slots, so it is frozen with it.
 //
+// # Release
+//
+// A farm offers a signed release to its caller in a FrameReleaseOffer holding a ReleaseOffer.
+// A caller that wants it sends a FrameReleaseFetch holding a ReleaseFetch, which names the offered serial.
+// The farm answers with FrameReleaseChunk frames, each a ReleaseChunk of at most MaxChunkBytes of one part.
+// The parts are ReleasePartLym, ReleasePartFarm and ReleasePartPlugin.
+// Every part travels in order from offset 0, and its last chunk is marked.
+// A part holds at most MaxReleasePartBytes, and a caller ends the fetch of a longer one.
+// These frames carry no run id and are frozen, so a farm of a later build offers a release to any caller that knows them.
+// An end that predates them drops them, so they bump no ProtocolVersion.
+//
 // # Frozen messages
 //
 // The messages travel as JSON bodies whose field names are fixed.
 // Hello is the farm's first frame after the proofs, and Candidates is the caller's address list, sent on every connect.
 // UpdateRequest names a farm server binary by its SHA-256, and UpdateChunk carries one piece of it.
+// ReleaseOffer carries a release's signed manifest, ReleaseFetch asks for its parts, and ReleaseChunk carries one piece.
 // Pairing is what a farm stores of one hub, and Handoff hands a pairing to a server that already runs.
 // HandoffAnswer says whether that server joined the pairing or drains.
 // It drains for a server of another handshake version or of more slots.

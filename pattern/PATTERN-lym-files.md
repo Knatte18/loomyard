@@ -112,6 +112,14 @@ and its start is refused when a write grant covers the directory that holds that
 - The host-private directory `lymdirs.LymHostDirName` holds one directory per hub, named by `standalonestate.Hash8` of the hub's path,
   and in it one private directory per host git operation, such as the index copy of a stage.
   A confined session does not write it.
+- The release directory `lymdirs.ReleaseDirName` holds one release:
+  the manifest, its signature, the plugin tar and the machine-wide install lock.
+  A confined session does not write it.
+- The pin directory `lymdirs.ReleasePinDirName` holds the pin file, naming the trusted machine and its public key,
+  and the record of refused release serials.
+  A confined session does not write it, and the pin is a receiving machine's whole trust root.
+- The credential directory `lymdirs.CredentialDirName` holds lym's token files
+  and the release private key `lymdirs.ReleaseKeyFileName`, and no tent may read it.
 - The host git policy's directory `lymdirs.TenterGitDirName` holds one config directory per hub.
   A confined session writes neither a config directory nor its parent,
   so it cannot put another approved policy in its place.
@@ -203,8 +211,9 @@ They own the platform difference between link kinds.
   A dot import of `os` binds no name, so the scan reports the import line itself.
 - The scan's allowlist is keyed `<file>:<call>` and admits one call with a reason.
   The reason names the obstacle to going through `internal/fslink`.
-  `tools/deploy/main.go` is admitted for `os.Symlink`: it copies a plugin-tree symlink verbatim.
+  `internal/lymrelease/mirror.go` is admitted for `os.Symlink`: it copies a plugin-tree symlink verbatim.
   It keeps the raw target without reading whether it names a file or a directory.
+  `ExtractPluginTar` creates a tar's symlink entry through `os.Root.Symlink` for the same reason.
 - Bound: test files are not scanned.
   Tests plant links as hostile or foreign fixtures that fslink's refusals would block.
 - The entry claims nothing about how a link behaves on Windows.

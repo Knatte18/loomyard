@@ -1,4 +1,4 @@
-// cli.go builds the `lym machine` cobra group with its `name`, `start` and `setup` verbs.
+// cli.go builds the `lym machine` cobra group with its `name`, `start`, `setup` and `release` verbs.
 
 package machinecli
 
@@ -18,18 +18,23 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/kwinplace"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/machinesetup"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/vscode"
 )
 
 // forgetFormerFlag is the name verb's flag that drops a former name.
 const forgetFormerFlag = "forget-former"
+
+// clearPinFlag is the trust verb's flag that removes the release pin.
+const clearPinFlag = "clear"
 
 // deps holds the seams the verb runs through, so a test hands in a file path, a hostname and hubs of its own.
 // A hand-built deps sets every field the path under test calls.
@@ -84,6 +89,10 @@ type deps struct {
 	accountNumbers func() ([]int, error)
 	// setup are the seams of the setup report.
 	setup machinesetup.Deps
+	// inTent reports whether this process runs inside a tent.
+	inTent func() bool
+	// releaseDirs returns the directories the release key and pin live in.
+	releaseDirs func() (lymrelease.Dirs, error)
 }
 
 // productionDeps returns the seams over the per-user machine file, this host's hostname and the real hubs.
@@ -138,6 +147,8 @@ func productionDeps() deps {
 		desktop:        desktoplauncher.Locate,
 		accountNumbers: registeredAccountNumbers,
 		setup:          setupDeps(),
+		inTent:         tenting.Inside,
+		releaseDirs:    lymrelease.UserDirs,
 	}
 }
 
@@ -172,7 +183,7 @@ func pullBoard(boardDir string) (fabriclayout.BoltSkip, string, error) {
 	return fabricengine.NewBolt(boardDir).Pull(opts, fabricengine.NewMutations(filepath.Dir(boardDir)))
 }
 
-// Command returns the cobra command for `lym machine`: the bare group and its name, start and setup verbs.
+// Command returns the cobra command for `lym machine`: the bare group and its name, start, setup and release verbs.
 func Command() *cobra.Command {
 	return newCommand(productionDeps())
 }
@@ -181,13 +192,14 @@ func Command() *cobra.Command {
 func newCommand(d deps) *cobra.Command {
 	machine := &cobra.Command{
 		Use:   "machine",
-		Short: "show or set this machine's name, bring back the hubs it owns, or set up what it lacks",
+		Short: "show or set this machine's name, bring back the hubs it owns, set up what it lacks, or manage release trust",
 		Long: `machine shows or sets this machine's name, the name lym records as the owner of
 its runs, projects and the hub's prime, brings back the hubs this machine owns
-after a crash or a stop, and reports and installs what this machine lacks for lym
-and its hubs.`,
+after a crash or a stop, reports and installs what this machine lacks for lym
+and its hubs, and holds this machine's release key and the release key it trusts.`,
 		RunE: clihelp.GroupRunE,
 	}
+	machine.AddCommand(newReleaseCommand(d))
 	start := &cobra.Command{
 		Use:         "start [<shortname>]",
 		Short:       "bring back every hub this machine owns, or the hub shortname names",
@@ -339,4 +351,69 @@ Example:
 	name.Flags().String(forgetFormerFlag, "", "drop `name` from this machine's former names, in its file and its registry entry")
 	machine.AddCommand(name)
 	return machine
+}
+
+// newReleaseCommand builds the `lym machine release` group over d.
+func newReleaseCommand(d deps) *cobra.Command {
+	release := &cobra.Command{
+		Use:   "release",
+		Short: "create this machine's release key, or pin the key of the machine whose releases it accepts",
+		Long: `release holds the two sides of a signed lym release: the key this machine signs
+with and the pin of the key it accepts. A machine that holds a pin trusts only
+the pinned key; a machine that holds a key and no pin trusts its own.`,
+		RunE: clihelp.GroupRunE,
+	}
+	key := &cobra.Command{
+		Use:         "key",
+		Short:       "create this machine's release key when it has none and print its public key",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `key creates this machine's release key when it has none and prints its public
+key, which lym machine release trust takes on a receiving machine. It refuses on
+a machine that pins another machine's key, and inside a tent.
+
+Example:
+  lym machine release key`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			clihelp.SetExit(cmd.Context(), runReleaseKey(cmd.OutOrStdout(), d))
+			return nil
+		},
+	}
+	release.AddCommand(key)
+	trust := &cobra.Command{
+		Use:         "trust [<machine>] [<public-key>]",
+		Short:       "pin the release key of the machine whose releases this machine accepts, or remove the pin",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `trust <machine> <public-key> pins the public key that lym machine release key
+printed on machine. It replaces an earlier pin and forgets the refused release.
+trust --clear removes the pin. It refuses inside a tent.
+
+Example:
+  lym machine release trust osl46 <public-key>
+  lym machine release trust --clear`,
+		Args: cobra.MaximumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			out := cmd.OutOrStdout()
+			clear, _ := cmd.Flags().GetBool(clearPinFlag)
+			switch {
+			case clear && len(args) == 0:
+				clihelp.SetExit(cmd.Context(), runReleaseTrust(out, d, "", "", true))
+			case !clear && len(args) == 2:
+				clihelp.SetExit(cmd.Context(), runReleaseTrust(out, d, args[0], args[1], false))
+			default:
+				clihelp.SetExit(cmd.Context(), output.Err(out, "trust takes a machine and its public key, or --clear alone; "+
+					"way forward: run trust <machine> <public-key> or trust --clear"))
+			}
+			return nil
+		},
+	}
+	trust.Flags().Bool(clearPinFlag, false, "remove the pin")
+	release.AddCommand(trust)
+	return release
 }

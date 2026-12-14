@@ -521,17 +521,34 @@ func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
 	if err := hubgeom.RefuseHubDaemonInTent("farm listener", farmStartFromHost); err != nil {
 		return err
 	}
-	paths := farmPaths(location)
-	farmDir := filepath.Dir(paths.Lock)
-	if err := os.MkdirAll(farmDir, 0o700); err != nil {
+	lockPath, err := farmListenerStartLockPath(location)
+	if err != nil {
 		return err
 	}
-	starting, err := lock.AcquireWriteLock(filepath.Join(farmDir, lymdirs.FarmListenerStartLockName))
+	starting, err := lock.AcquireWriteLock(lockPath)
 	if err != nil {
 		return fmt.Errorf("lock the farm listener's start: %w", err)
 	}
 	defer starting.Release()
+	return startFarmListenerUnderStartLock(location, bound)
+}
 
+// farmListenerStartLockPath returns the lock file that serializes the farm listener's starts in the hub of location.
+// It creates the directory that holds it.
+func farmListenerStartLockPath(location *lymcwd.Location) (string, error) {
+	farmDir := filepath.Dir(farmPaths(location).Lock)
+	if err := os.MkdirAll(farmDir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(farmDir, lymdirs.FarmListenerStartLockName), nil
+}
+
+// startFarmListenerUnderStartLock starts the farm listener of the hub of location for a caller that holds its start lock.
+// It starts none when one is live on the written address with the hub's token and the SSH forward the config names.
+// A listener live on another address, token or forward is ended first, or waited for while it records an active run.
+// The started listener must be bound within bound.
+func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Duration) error {
+	paths := farmPaths(location)
 	cfg, err := gateslot.LoadConfig(configDirs(location, true))
 	if err != nil {
 		return err

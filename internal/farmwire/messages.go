@@ -2,6 +2,8 @@
 
 package farmwire
 
+import "time"
+
 // ProtocolVersion is the version of the protocol past its frozen part.
 const ProtocolVersion = 14
 
@@ -12,9 +14,22 @@ const HandshakeVersion = 1
 // It also caps the piece of a results file one ResultsChunk carries.
 const MaxChunkBytes = 32 << 10
 
+// MaxReleasePartBytes is the largest part of a release a caller takes.
+const MaxReleasePartBytes = 512 << 20
+
 // MaxResultsFileBytes is the largest results file a farm sends back.
 // A frame body is capped at MaxFrameBytes, so the file travels in ResultsChunk frames, not in a RunResult.
 const MaxResultsFileBytes = 32 << 20
+
+// UpdateProbeBound bounds a probe of a new binary before it replaces an installed one.
+const UpdateProbeBound = 2 * time.Minute
+
+// The parts of a release, as a ReleaseChunk names them.
+const (
+	ReleasePartLym    = "lym"
+	ReleasePartFarm   = "lymfarm"
+	ReleasePartPlugin = "plugin"
+)
 
 // FrameType says what a frame's body holds.
 type FrameType byte
@@ -44,6 +59,11 @@ const (
 	FrameProvisionState FrameType = 16
 	// FrameResultsChunk goes from farm to caller, with the run's id, ahead of the run's end frame.
 	FrameResultsChunk FrameType = 17
+	// FrameReleaseOffer and FrameReleaseChunk go from farm to caller, and FrameReleaseFetch from caller to farm.
+	// They carry no run id.
+	FrameReleaseOffer FrameType = 18
+	FrameReleaseFetch FrameType = 19
+	FrameReleaseChunk FrameType = 20
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
@@ -66,6 +86,12 @@ type Hello struct {
 	Threads int `json:"threads"`
 	// Toolchains are the toolchains the farm holds, of every language it runs; none from a farm of a build that names none.
 	Toolchains []Toolchain `json:"toolchains"`
+	// ReleaseRunning is the serial of the release the farm runs, 0 for none.
+	ReleaseRunning uint64 `json:"release_running,omitempty"`
+	// ReleasePending is the serial of a release the farm holds to run next, 0 for none.
+	ReleasePending uint64 `json:"release_pending,omitempty"`
+	// ReleaseRefused are the serials of the releases the farm refused.
+	ReleaseRefused []uint64 `json:"release_refused,omitempty"`
 }
 
 // Candidates is the list of addresses the farm may dial the caller at.
@@ -94,6 +120,30 @@ type ResultsChunk struct {
 	Offset int64  `json:"offset"`
 	Data   []byte `json:"data"`
 	// Last marks the file's final piece.
+	Last bool `json:"last"`
+}
+
+// ReleaseOffer offers the caller a signed release.
+type ReleaseOffer struct {
+	// Manifest is the release manifest's encoded bytes.
+	Manifest []byte `json:"manifest"`
+	// Signature is the signature over exactly those bytes.
+	Signature []byte `json:"signature"`
+}
+
+// ReleaseFetch asks for the parts of the offered release with the serial it names.
+type ReleaseFetch struct {
+	Serial uint64 `json:"serial"`
+}
+
+// ReleaseChunk carries one piece of a part of a fetched release, of at most MaxChunkBytes.
+type ReleaseChunk struct {
+	// Part is one of the ReleasePart names.
+	Part string `json:"part"`
+	// Offset is where Data starts in the part.
+	Offset int64  `json:"offset"`
+	Data   []byte `json:"data"`
+	// Last marks the part's final piece.
 	Last bool `json:"last"`
 }
 

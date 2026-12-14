@@ -1,6 +1,7 @@
 // listener.go decides the farm listener's life.
 // It decides whether a gate call may start the listener or the farm's server.
 // It also decides whether the listen verb serves and whether a running listener drains.
+// It decides as well what a replacing start does with the listener.
 
 package farmcore
 
@@ -46,6 +47,53 @@ type StartFacts struct {
 // and the last start must lie StartRetry or more back.
 func StartDue(facts StartFacts) bool {
 	return facts.Live && !facts.FarmConnected && !facts.Draining && !facts.Redialing && facts.SinceLastStart >= StartRetry
+}
+
+// ReplaceFacts are the facts about a hub's farm listener that ReplaceListener reads.
+// Every field but FarmOn matters only with the farm on, and the listener's own only while it is live.
+type ReplaceFacts struct {
+	// FarmOn says the hub's farm is turned on and paired.
+	FarmOn bool
+	// Live says a listener is running and bound.
+	Live bool
+	// ServesConfig says the live listener serves the configured address, token and SSH forward.
+	ServesConfig bool
+	// RecordedBinary is the SHA-256 the live listener records of the lym binary it runs, empty when it records none.
+	RecordedBinary string
+	// InstalledBinary is the SHA-256 of the installed lym binary.
+	InstalledBinary string
+	// ActiveRuns is how many runs the live listener relays.
+	ActiveRuns int
+}
+
+// Replace is what a replacing start of the farm listener does.
+type Replace int
+
+// The decisions of a replacing start.
+const (
+	// ReplaceNothing starts and ends nothing, since the farm is off.
+	ReplaceNothing Replace = iota
+	// ReplaceStart is an ordinary start, which starts a listener only when none is live.
+	ReplaceStart
+	// ReplaceEndAndStart ends the live listener and starts another.
+	ReplaceEndAndStart
+	// ReplaceLeave leaves the live listener to drain and starts none.
+	ReplaceLeave
+)
+
+// ReplaceListener returns what a replacing start of a hub's farm listener does.
+// A live listener is replaced when it runs another binary than the installed one or serves another config.
+// One with an active run is left instead, since it holds the hub's address and forward until it drains.
+func ReplaceListener(facts ReplaceFacts) Replace {
+	switch {
+	case !facts.FarmOn:
+		return ReplaceNothing
+	case !facts.Live, facts.ServesConfig && facts.RecordedBinary == facts.InstalledBinary:
+		return ReplaceStart
+	case facts.ActiveRuns > 0:
+		return ReplaceLeave
+	}
+	return ReplaceEndAndStart
 }
 
 // TokenState is what a read of the hub's farm token found.

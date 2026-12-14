@@ -35,7 +35,7 @@ import (
 const maxUpdateBytes = 512 << 20
 
 // updateProbeBound bounds the probe of an update's binary.
-const updateProbeBound = 2 * time.Minute
+const updateProbeBound = farmwire.UpdateProbeBound
 
 // updateProbeOutputDelay bounds how long the probe's output is read after the probe exited.
 const updateProbeOutputDelay = 10 * time.Second

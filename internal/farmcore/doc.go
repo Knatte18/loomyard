@@ -2,6 +2,7 @@
 // It decides whether a tier run may go to the farm and when a gate call may start the farm listener or the farm's server.
 // It also decides whether `lym gate farm listen` serves and whether a running listener drains.
 // It decides as well what the end of a farm attempt makes of its tier run.
+// It decides what a replacing start of the listener does: start it, end and start it, or leave it to drain.
 // It runs no git, starts no process, touches no filesystem and takes no lock,
 // so each decision is tested as table rows that build their facts by hand.
 // It imports only the standard library.

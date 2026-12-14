@@ -22,8 +22,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// greetAs dials address as a farm of build, says Hello and reads the candidates the listener sends back.
-func greetAs(t *testing.T, address, build string) *farmwire.Conn {
+// greetAs dials address as a farm, says hello and reads the candidates the listener sends back.
+func greetAs(t *testing.T, address string, hello farmwire.Hello) *farmwire.Conn {
 	t.Helper()
 	raw, err := net.Dial("tcp", address)
 	if err != nil {
@@ -34,11 +34,7 @@ func greetAs(t *testing.T, address, build string) *farmwire.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	hello, err := json.Marshal(farmwire.Hello{BuildID: build, Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "septim"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := conn.Send(farmwire.Frame{Type: farmwire.FrameHello, Body: hello}); err != nil {
+	if err := conn.Send(frameOf(farmwire.FrameHello, 0, hello)); err != nil {
 		t.Fatal(err)
 	}
 	if frame, err := conn.Receive(); err != nil || frame.Type != farmwire.FrameCandidates {
@@ -96,6 +92,9 @@ func TestAFarmIsSentTheFarmServerBinaryBesideLymWhenItsBuildDiffers(t *testing.T
 		opts, _ := startOnFreePort(t, paths, func(opts *farmlisten.Options) { opts.FarmBinary = farmBinary })
 		return opts.Addr, paths
 	}
+	helloOf := func(build string) farmwire.Hello {
+		return farmwire.Hello{BuildID: build, Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "septim"}
+	}
 	downWith := func(cause string) func(farmlisten.State) bool {
 		return func(s farmlisten.State) bool { return len(s.Farms) == 1 && strings.Contains(s.Farms[0].Down, cause) }
 	}
@@ -104,7 +103,7 @@ func TestAFarmIsSentTheFarmServerBinaryBesideLymWhenItsBuildDiffers(t *testing.T
 		t.Parallel()
 		address, paths := start(t, path)
 
-		conn := greetAs(t, address, strings.Repeat("0", 64))
+		conn := greetAs(t, address, helloOf(strings.Repeat("0", 64)))
 
 		asked, got := receiveBinary(t, conn)
 		if asked != build || !bytes.Equal(got, binary) {
@@ -120,7 +119,7 @@ func TestAFarmIsSentTheFarmServerBinaryBesideLymWhenItsBuildDiffers(t *testing.T
 		t.Parallel()
 		address, _ := start(t, path)
 
-		conn := greetAs(t, address, build)
+		conn := greetAs(t, address, helloOf(build))
 
 		if frame, err := conn.Receive(); err != nil || frame.Type != farmwire.FrameProvision {
 			t.Errorf("frame after the candidates = %+v, %v; want the Provision", frame, err)
@@ -131,7 +130,7 @@ func TestAFarmIsSentTheFarmServerBinaryBesideLymWhenItsBuildDiffers(t *testing.T
 		t.Parallel()
 		address, paths := start(t, filepath.Join(t.TempDir(), "missing"))
 
-		greetAs(t, address, build)
+		greetAs(t, address, helloOf(build))
 
 		waitState(t, paths, downWith("cannot read the lymfarm installed beside its lym"))
 	})

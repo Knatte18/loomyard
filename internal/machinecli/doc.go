@@ -1,4 +1,4 @@
-// Package machinecli builds the `lym machine` group with its verbs: `lym machine name`, `start` and `setup`.
+// Package machinecli builds the `lym machine` group with its verbs: `lym machine name`, `start`, `setup` and `release`.
 // With no argument `name` shows this machine's name, where it comes from and the former names the machine file records.
 // The package writes the machine file's names, and boardengine.EnsureIdentity writes its id; both keep the other's keys.
 //
@@ -6,7 +6,7 @@
 // It resolves no `--target-dir`, repository root or mode-derived state, so internal/cliwire does not serve it.
 // Every verb carries the operator audience.
 // The envelope carries the result of `name` under `machine`.
-// That of `start` goes under `start`, and that of `setup` under `setup`.
+// That of `start` goes under `start`, that of `setup` under `setup`, and those of the release verbs under `release`.
 // A refusal goes through output.ErrFields with a message that names its way forward.
 //
 // # Seams
@@ -74,6 +74,15 @@
 // The verb exits non-zero while an item is missing, below its floor or refused, or a live hub's config does not load.
 // After an install those states are read from the check that follows it.
 // A --language name that is no row is refused, naming the rows.
+//
+// # Release
+//
+// `lym machine release key` creates this machine's release key when it has none and prints its public key.
+// It refuses, creating no key, on a machine whose pin names a key that is not its own.
+// `lym machine release trust <machine> <public-key>` pins that key, replacing an earlier pin,
+// and `trust --clear` removes the pin; both forget the refused release.
+// Both verbs refuse inside a tent before any read, since the pin and key are the machine's trust root.
+// internal/lymrelease keeps the key and the pin.
 //
 // # Show
 //

@@ -19,10 +19,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymrelease"
 )
 
 // ErrRunning says another listener holds the hub's listener lock.
 var ErrRunning = errors.New("farmlisten: the hub's farm listener is already running")
+
+// ReplaceListenerVerb names the verb under `lym gate farm` that replaces a listener of another lym binary.
+const ReplaceListenerVerb = "replace-listener"
 
 // Options is what one listener works with.
 type Options struct {
@@ -66,6 +70,15 @@ type Options struct {
 	// An error says why the process places nowhere.
 	// Nil places no process, so every tented gate call is refused.
 	PeerWorktree func(pid int) (string, error)
+	// BinarySHA256 is the SHA-256 in hex of the lym binary the listener runs, which the state record keeps.
+	BinarySHA256 string
+	// Release holds this machine's facts for installing a release a farm offers; nil ignores every offer.
+	Release *lymrelease.Machine
+	// RecordEvent records what happened to an offered release; nil records none.
+	RecordEvent func(what string)
+	// ReleaseFetchBound is the longest a release fetch may take from its request to its last chunk.
+	// Zero means the ReleaseFetchBound constant.
+	ReleaseFetchBound time.Duration
 }
 
 // Run serves farms and gate calls until ctx ends, or until a drain has no active run left.
@@ -73,6 +86,7 @@ type Options struct {
 // A bind of the address that fails is written to the state record and returned, with the way forward.
 // A socket that cannot be listened on is written to the state record, and farms are served without it.
 // Once bound it keeps opts.Forward's session, when set, until it returns, and it drains once it gives that session up.
+// It returns only once no release install is under way.
 func Run(ctx context.Context, opts Options) error {
 	if err := os.MkdirAll(filepath.Dir(opts.Paths.Lock), 0o700); err != nil {
 		return fmt.Errorf("farmlisten: create the farm directory: %w", err)
@@ -92,7 +106,8 @@ func Run(ctx context.Context, opts Options) error {
 
 	record := State{
 		PID: os.Getpid(), Address: opts.Addr, TokenSHA256: TokenDigest(opts.Token), Started: time.Now().UTC(), Farms: []Farm{},
-		Provisioned: append([]farmwire.Toolchain{opts.Provision.Toolchain}, opts.Provision.extraToolchains()...),
+		Provisioned:  append([]farmwire.Toolchain{opts.Provision.Toolchain}, opts.Provision.extraToolchains()...),
+		BinarySHA256: opts.BinarySHA256,
 	}
 	if opts.Forward != nil {
 		record.Forward = &ForwardState{Destination: opts.Forward.Destination}
@@ -119,6 +134,8 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	farms := newHub(opts, record)
+	// Every connection has ended once accept returns, so no further offer is taken while these are waited out.
+	defer farms.offers.Wait()
 	var serving sync.WaitGroup
 	defer serving.Wait()
 	ctx, stop := context.WithCancel(ctx)

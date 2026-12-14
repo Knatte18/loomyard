@@ -1,24 +1,5 @@
-// Command deploy is the only route by which lym and the loomyard plugins are installed.
-//
-// Production is the default and is what update-plugins.sh / update-plugins.cmd run:
-// it puts the checked-out, committed code into production in one step.
-// It refuses a dirty working tree or a HEAD that is not pushed to origin/main;
-// it mirrors every installed loomyard plugin's git-tracked files into the Claude Code plugin cache,
-// and it builds lymfarm, the static farm server, and then lym into the Go bin dir (`go env GOBIN`, else GOPATH/bin).
-// lymfarm is installed first, so an installed lym never finds an older lymfarm beside it.
-// Nothing reaches production except through this step.
-// Every deploy installs a binary by building it beside its target and renaming it over the target,
-// so a process starting it while it deploys never finds the file open for writing.
-// No pointer on origin records the deployed commit:
-// each machine deploys on its own, so a shared one could not say what any one machine runs.
-//
-// -dev (deploy-dev / deploy-dev.cmd) builds the working tree as-is for internal tests:
-// it writes lymfarm and lym into <repoRoot>/.dev-bin (see tools/internal/devbin) and touches nothing else.
-//
-//	go run ./tools/deploy        # production: plugins + lymfarm and lym into the Go bin dir
-//	go run ./tools/deploy -dev   # dev: lymfarm and lym into <repoRoot>/.dev-bin
-//
-// Run it from anywhere — it locates the module root itself.
+// main.go builds and installs the binaries, mirrors the plugins and gates a production deploy.
+
 package main
 
 import (
@@ -26,7 +7,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/tools/internal/devbin"
 )
@@ -54,6 +35,9 @@ func run(dev bool) error {
 		return err
 	}
 
+	var releaseDirs lymrelease.Dirs
+	var signing bool
+	var hubs []hubFarm
 	if !dev {
 		porcelain, err := gitOut(root, "status", "--porcelain")
 		if err != nil {
@@ -67,6 +51,19 @@ func run(dev bool) error {
 		}
 		if err := syncPlugins(root); err != nil {
 			return err
+		}
+		if releaseDirs, err = lymrelease.UserDirs(); err != nil {
+			return err
+		}
+		if _, signing, err = lymrelease.PrivateKey(releaseDirs); err != nil {
+			return err
+		}
+		if signing {
+			// The hubs are read before the install: a new lym drains every running listener,
+			// and a drained listener's record no longer holds its farm.
+			if hubs, err = readHubFarms(); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -84,7 +81,7 @@ func run(dev bool) error {
 	if dev {
 		ldflags = "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev"
 	}
-	err = installPrograms(destDir, programs(), func(program buildProgram, out string) error {
+	err = installPrograms(destDir, programs(dev), func(program buildProgram, out string) error {
 		fmt.Printf("Building %s @ %s -> %s\n", program.name, tag, filepath.Join(destDir, program.name))
 		build := buildCommand(root, out, ldflags, program)
 		build.Stdout, build.Stderr = os.Stdout, os.Stderr
@@ -97,7 +94,7 @@ func run(dev bool) error {
 		return err
 	}
 
-	for _, program := range programs() {
+	for _, program := range programs(dev) {
 		dest := filepath.Join(destDir, program.name)
 		info, err := os.Stat(dest)
 		if err != nil {
@@ -117,35 +114,66 @@ func run(dev bool) error {
 	for _, other := range otherLymBinaries(pathDirs, destDir, name, lymMainPackage) {
 		fmt.Printf("  WARNING: another %s on PATH: %s - remove it; production lym lives only in %s.\n", name, other, destDir)
 	}
+
+	if !signing {
+		return nil
+	}
+	if err := writeRelease(root, releaseDirs, destDir, hubs); err != nil {
+		return fmt.Errorf("the binaries are installed and no release is written: %w", err)
+	}
+	startListeners(os.Stdout, hubs, func(dir string, argv []string) (string, error) {
+		start := exec.Command(filepath.Join(destDir, name), argv...)
+		start.Dir = dir
+		output, err := start.CombinedOutput()
+		return string(output), err
+	})
 	return nil
 }
 
 // buildProgram is one program the deploy installs: its main package, installed file name and CGO_ENABLED value.
+// A program with build tags is built with them and with -trimpath, and its link flags follow the deploy's own.
 type buildProgram struct {
 	pkg        string
 	name       string
 	cgoEnabled string
+	buildTags  string
+	linkFlags  string
 }
 
-// programs returns the programs a deploy installs, in install order.
+// The build settings that link a cgo program statically.
+// The tags keep name and user lookups in Go, since a static C library cannot load the modules those lookups need.
+const (
+	staticBuildTags = "netgo,osusergo"
+	staticLinkFlags = "-linkmode external -extldflags -static"
+)
+
+// programs returns the programs a deploy installs, in install order; dev selects the dev build of each.
 // The farm server comes first, so an installed lym never finds an older farm server beside it.
-func programs() []buildProgram {
-	farm := selfexec.FarmBinaryName
-	if runtime.GOOS == "windows" {
-		farm += ".exe"
+func programs(dev bool) []buildProgram {
+	// lym links quarry's tree-sitter grammars through cgo, so cgo is pinned on:
+	// an environment that has disabled it must fail at the compiler, not produce a binary silently missing that linkage.
+	lym := buildProgram{pkg: "./cmd/lym", name: binaryName(), cgoEnabled: "1"}
+	// Apple's linker links no static executable, so a macOS lym links its C library dynamically.
+	if !dev && runtime.GOOS != "darwin" {
+		lym.buildTags, lym.linkFlags = staticBuildTags, staticLinkFlags
 	}
 	return []buildProgram{
 		// The farm server is static, so it needs no C library on the farm machine.
-		{pkg: "./cmd/lymfarm", name: farm, cgoEnabled: "0"},
-		// lym links quarry's tree-sitter grammars through cgo, so cgo is pinned on:
-		// an environment that has disabled it must fail at the compiler, not produce a binary silently missing that linkage.
-		{pkg: "./cmd/lym", name: binaryName(), cgoEnabled: "1"},
+		{pkg: "./cmd/lymfarm", name: farmBinaryName(), cgoEnabled: "0"},
+		lym,
 	}
 }
 
 // buildCommand returns the `go build` of program in the module at root, writing the binary to out.
 func buildCommand(root, out, ldflags string, program buildProgram) *exec.Cmd {
-	build := exec.Command("go", "build", "-o", out, "-ldflags", ldflags, program.pkg)
+	args := []string{"build", "-o", out}
+	if program.buildTags != "" {
+		args = append(args, "-trimpath", "-tags", program.buildTags)
+	}
+	if program.linkFlags != "" {
+		ldflags += " " + program.linkFlags
+	}
+	build := exec.Command("go", append(args, "-ldflags", ldflags, program.pkg)...)
 	build.Dir = root
 	build.Env = append(os.Environ(), "CGO_ENABLED="+program.cgoEnabled)
 	return build
@@ -187,6 +215,13 @@ func binaryName() string {
 		return "lym.exe"
 	}
 	return "lym"
+}
+
+func farmBinaryName() string {
+	if runtime.GOOS == "windows" {
+		return selfexec.FarmBinaryName + ".exe"
+	}
+	return selfexec.FarmBinaryName
 }
 
 // dirtyError refuses a production deploy from a working tree with any change git reports:
@@ -250,12 +285,24 @@ func goEnv(name string) string {
 
 // marketplace is the subset of .claude-plugin/marketplace.json the plugin sync reads.
 type marketplace struct {
+	Name    string              `json:"name"`
+	Plugins []marketplacePlugin `json:"plugins"`
+}
+
+// marketplacePlugin is one plugin entry of the marketplace.
+type marketplacePlugin struct {
 	Name    string `json:"name"`
-	Plugins []struct {
-		Name    string `json:"name"`
-		Version string `json:"version"`
-		Source  string `json:"source"`
-	} `json:"plugins"`
+	Version string `json:"version"`
+	Source  string `json:"source"`
+}
+
+// readMarketplace reads the marketplace of the repository at root.
+func readMarketplace(root string) (marketplace, error) {
+	data, err := os.ReadFile(filepath.Join(root, ".claude-plugin", "marketplace.json"))
+	if err != nil {
+		return marketplace{}, err
+	}
+	return parseMarketplace(data)
 }
 
 func parseMarketplace(data []byte) (marketplace, error) {
@@ -275,11 +322,7 @@ func parseMarketplace(data []byte) (marketplace, error) {
 // so this mirrors regardless of version.
 // A plugin not yet installed is skipped with the install command to run.
 func syncPlugins(root string) error {
-	data, err := os.ReadFile(filepath.Join(root, ".claude-plugin", "marketplace.json"))
-	if err != nil {
-		return err
-	}
-	m, err := parseMarketplace(data)
+	m, err := readMarketplace(root)
 	if err != nil {
 		return err
 	}
@@ -287,10 +330,9 @@ func syncPlugins(root string) error {
 	if err != nil {
 		return err
 	}
-	cacheBase := filepath.Join(home, ".claude", "plugins", "cache", m.Name)
 
 	for _, p := range m.Plugins {
-		target := filepath.Join(cacheBase, p.Name, p.Version)
+		target := lymrelease.PluginCacheDir(home, lymrelease.PluginRef{Marketplace: m.Name, Name: p.Name, Version: p.Version})
 		if !dirExists(target) {
 			fmt.Printf("Skipped (not installed): %s@%s -- run '/plugin install %s@%s' first.\n", p.Name, m.Name, p.Name, m.Name)
 			continue
@@ -301,66 +343,12 @@ func syncPlugins(root string) error {
 			return fmt.Errorf("git ls-files %s: %w", sourceRel, err)
 		}
 		files := strings.FieldsFunc(listing, func(r rune) bool { return r == 0 })
-		if err := mirrorFiles(root, sourceRel, files, target); err != nil {
+		if err := lymrelease.MirrorFiles(root, sourceRel, files, target); err != nil {
 			return fmt.Errorf("sync %s: %w", p.Name, err)
 		}
 		fmt.Printf("Synced plugin: %s@%s (%s)\n", p.Name, m.Name, p.Version)
 	}
 	return nil
-}
-
-// mirrorFiles replaces target with exactly files, each a repo-relative slash path under sourceRel.
-// Clearing target first also removes anything built inside the cache, such as a plugin's build-on-first-run binary.
-// That forces a rebuild from the new source instead of running old code.
-func mirrorFiles(root, sourceRel string, files []string, target string) error {
-	if err := os.RemoveAll(target); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(target, 0o755); err != nil {
-		return err
-	}
-	prefix := strings.TrimSuffix(sourceRel, "/") + "/"
-	for _, f := range files {
-		rel, ok := strings.CutPrefix(f, prefix)
-		if !ok {
-			continue
-		}
-		if err := copyEntry(filepath.Join(root, filepath.FromSlash(f)), filepath.Join(target, filepath.FromSlash(rel))); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func copyEntry(src, dst string) error {
-	info, err := os.Lstat(src)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		link, err := os.Readlink(src)
-		if err != nil {
-			return err
-		}
-		return os.Symlink(link, dst)
-	}
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		return err
-	}
-	return out.Close()
 }
 
 // otherLymBinaries returns the files called name on PATH whose Go build info names mainPackage, in PATH order.

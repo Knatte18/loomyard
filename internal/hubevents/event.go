@@ -70,6 +70,10 @@ const (
 	KindArchiveTagExpiry = "archive-tag-expiry"
 )
 
+// KindReleaseRefused is a release whose lym failed the install probe on this machine.
+// Its actor is the farm listener, and its what names the serial and the cause.
+const KindReleaseRefused = "release-refused"
+
 // The kinds of the web log's lines.
 const (
 	// KindWebSearch is a web search an agent asked its provider for; the line's what is the query.

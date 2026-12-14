@@ -61,7 +61,8 @@ const (
 	clientUploaded
 )
 
-// drainWhen reads draining until it reports true, then drains the listener and calls stop once no run is active.
+// drainWhen reads draining until it reports true, then drains the listener.
+// It calls stop once no run is active and no release install is under way.
 // It reads on a wait that doubles from a second to eight while draining reports false.
 // A change to one of the drain files brings the next read sooner, though never within a second of the previous one.
 // A positive opts.DrainWait replaces the first wait and the ceiling alike, and one below a second counts as a second.
@@ -106,6 +107,7 @@ func (h *hub) drainWhen(ctx context.Context, draining func() (bool, string), sto
 		case <-h.idle:
 		case <-ctx.Done():
 		}
+		h.awaitInstall()
 		stop()
 		return
 	}

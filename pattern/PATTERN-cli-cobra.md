@@ -63,7 +63,7 @@ Narrow and per-command, covering:
 Deviations:
 - `stencilcli` uses `internal/stencilstore`.
 - `gitshimcli` uses `internal/gitshim`.
-- `quarrycli` uses `internal/planglyph`.
+- `quarrycli` uses `internal/planglyph`, `internal/lymrelease`, `internal/lymtemp` and `internal/buildvcs`.
 - `battencli` uses `internal/battenshed` and `internal/battenrecipe`, with no engine package of its own.
 - `shedcli` uses `internal/shedverbs`, `internal/loomcli` and `internal/battencli`, with no engine package of its own.
 - `tendercli` uses `tenderengine`, and mounts one root command, `tender`.
@@ -73,7 +73,7 @@ Deviations:
   It calls the cleanup functions of `battencli`, `boardengine`, `orchengine`, `logger` and `lymtemp`.
 - `adoptcli` calls the functions of `fabricengine`, `pairteardown`, `boardengine`, `tenderengine`, `tendercli`, `battencli`, `battenshed`, `buildvcs` and `landingshed`, with no engine package of its own.
 - `beamcli` calls the functions of `fabricengine`, `boardengine`, `hubgeom` and `battencli`, with no engine package of its own.
-- `machinecli` calls the functions of `machinename`, `machinesetup`, `beamcli`, `boardengine`, `fabricengine`, `hubregistry`, `hubgeom` and `pairteardown`, with no engine package of its own.
+- `machinecli` calls the functions of `machinename`, `machinesetup`, `beamcli`, `boardengine`, `fabricengine`, `hubregistry`, `hubgeom`, `pairteardown`, `lymrelease` and `tenting`, with no engine package of its own.
 - `prcli` uses `internal/prreview`, with no engine package of its own.
 - `viewcli` uses `internal/hubview` and calls the functions of `hubgeom`, `hubregistry`, `fabricengine`, `fabriclayout`, `boardengine`, `standalonestate`, `selfexec`, `proc`, `logger` and `shuttleengines`, with no `viewengine`.
 - `hardencli` calls the functions of `hardenshed`, `loomcli`, `fabriccli`, `fabricengine`, `configengine`, `shedrun`, `buildvcs` and `selfexec`, with no engine package of its own.

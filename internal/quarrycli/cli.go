@@ -1,6 +1,6 @@
-// cli.go builds the cobra command tree for the quarry module: toc, glyphs, resolve, and expand.
+// cli.go builds the cobra command tree for the quarry module: toc, glyphs, resolve, expand and probe.
 // The quarry group resolves the repository root once, in its PersistentPreRunE, through preflight.ResolveMode(cwd).
-// It skips that resolution for a bare "lym quarry" listing, so the listing needs no git repository.
+// It skips that resolution for a bare "lym quarry" listing and for the probe, so neither needs a git repository.
 //
 // quarrycli is a named deviation from the CLI/Cobra Invariant's package-naming rule (PATTERN-cli-cobra):
 // its kernel is internal/planglyph, not quarryengine.
@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/preflight"
 )
@@ -23,13 +24,16 @@ func Command() *cobra.Command {
 	var root string
 
 	cmd := &cobra.Command{
-		Use:   "quarry",
+		Use:   lymrelease.ProbeGroup,
 		Short: "query the repository's glyph alphabet -- the planner's only source of glyph spellings",
 		Long: `quarry answers four read-only repository queries against the current worktree's own
 glyph alphabet: glyphs, resolve, toc and expand. Every answer is quarry's own
 rendering, emitted verbatim -- these verbs never re-shape, filter, or re-key an
 answer, and none of them takes a repository-path flag, so a copied spelling is
 always from the tree the plan validator resolves against.
+
+The internal verb probe is no query: it checks the binary and answers with a JSON
+envelope.
 
 Examples:
   lym quarry glyphs internal/planglyph
@@ -38,7 +42,7 @@ Examples:
   lym quarry expand internal/planglyph#Repo`,
 		RunE: clihelp.GroupRunE,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.Name() == "quarry" {
+			if cmd.Name() == lymrelease.ProbeGroup || cmd.Name() == lymrelease.ProbeVerb {
 				return nil
 			}
 
@@ -71,6 +75,6 @@ Examples:
 
 	rootFn := func() string { return root }
 
-	cmd.AddCommand(newTOCCmd(rootFn), newGlyphsCmd(rootFn), newResolveCmd(rootFn), newExpandCmd(rootFn))
+	cmd.AddCommand(newTOCCmd(rootFn), newGlyphsCmd(rootFn), newResolveCmd(rootFn), newExpandCmd(rootFn), newProbeCmd())
 	return cmd
 }

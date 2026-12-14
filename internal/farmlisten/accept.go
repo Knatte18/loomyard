@@ -36,6 +36,14 @@ type hub struct {
 	idle chan struct{}
 	// forwardGaveUp is why the listener gave its SSH forward up, which drains it; mu guards it.
 	forwardGaveUp string
+	// offering is set while an offered release is decided on, fetched or installed; mu guards it.
+	offering bool
+	// fetch is the release fetch under way, nil while none is; mu guards it.
+	fetch *releaseFetch
+	// installing is closed once the release install under way ends, and is nil while none is; mu guards it.
+	installing chan struct{}
+	// offers are the release offers being taken.
+	offers sync.WaitGroup
 }
 
 // newHub returns a hub with no farm and no gate call, whose state record starts as record.
@@ -61,6 +69,8 @@ type heldFarm struct {
 	refused map[string]bool
 	// lost is closed once the farm is dropped.
 	lost chan struct{}
+	// releaseRunning is the serial of the release the farm's Hello names as running, 0 for none.
+	releaseRunning uint64
 }
 
 // accept serves every connection listener accepts until ctx ends, and returns once they have all ended.
@@ -125,6 +135,7 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 	if !ok {
 		return
 	}
+	held.releaseRunning = hello.ReleaseRunning
 	logger.Info("farmlisten: a farm connected", "machine", farm.Machine, "remote", remote)
 	// The frames are read while the provision is sent, since a Go distribution takes a while.
 	var provisioning sync.WaitGroup
@@ -137,6 +148,7 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 
 // control takes a frame of held that belongs to no run's receiver:
 // a queue report and a provision state go to the state record and a lease answer to the lease that waits for it.
+// A release offer is taken aside from the caller, and a release chunk is spooled before control returns.
 // Any other frame is dropped.
 func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
 	switch frame.Type {
@@ -183,6 +195,12 @@ func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
 			default:
 			}
 		}
+	case farmwire.FrameReleaseOffer:
+		if h.opts.Release != nil {
+			h.offers.Go(func() { h.offer(held, frame.Body) })
+		}
+	case farmwire.FrameReleaseChunk:
+		h.receiveChunk(held, frame.Body)
 	}
 }
 
@@ -207,10 +225,14 @@ func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 	if err := conn.Send(farmwire.Frame{Type: farmwire.FrameCandidates, Body: body}); err != nil {
 		return Farm{}, farmwire.Hello{}, err
 	}
-	return Farm{
+	farm := Farm{
 		Machine: hello.Machine, BuildID: hello.BuildID, Protocol: hello.Protocol, Slots: hello.Slots, Threads: hello.Threads,
-		Since: time.Now().UTC(),
-	}, hello, nil
+		Since: time.Now().UTC(), ReleaseSerials: helloReleaseSerials(hello),
+	}
+	if h.opts.Release != nil {
+		farm.ReleaseDown = standingReleaseCause(*h.opts.Release, hello.ReleaseRunning)
+	}
+	return farm, hello, nil
 }
 
 // hold makes farm on conn the held farm, and toolchains, which its Hello reports holding, the record's held toolchains.

@@ -1,4 +1,4 @@
-// farm.go implements `lym gate farm` and its `listen` leaf, the hub's side of the gate farm.
+// farm.go implements `lym gate farm` and its `listen` and `replace-listener` leaves, the hub's side of the gate farm.
 // It also holds the paths of the listener's files and token and the addresses a farm is told to dial.
 
 package gatecli
@@ -20,18 +20,25 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -53,7 +60,205 @@ func farmCmd() *cobra.Command {
 	cmd.AddCommand(farmPairCmd())
 	cmd.AddCommand(farmStartCmd())
 	cmd.AddCommand(farmThrottleCmd())
+	cmd.AddCommand(farmReplaceListenerCmd())
 	return cmd
+}
+
+// farmReplaceListenerCmd builds `lym gate farm replace-listener`.
+func farmReplaceListenerCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:         farmlisten.ReplaceListenerVerb,
+		Short:       "start the hub's farm listener on the installed lym",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Long: `replace-listener brings the farm listener of the working directory's hub onto the installed lym.
+It does nothing while the farm is off or unpaired, and starts a listener when none is live.
+A live listener of another lym binary, listen address, token or SSH destination is ended and another started,
+unless it records an active run: it is then left to drain, and the next gate call starts the new one.
+It never waits on an active run.
+It leaves the listener too when another start still holds the start lock after the time a start may take.
+It prints under listener what it did: nothing, start, end-and-start or leave.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			clihelp.SetExit(cmd.Context(), runFarmReplaceListener(cmd.Context(), cmd.OutOrStdout()))
+			return nil
+		},
+	}
+}
+
+// runFarmReplaceListener replaces the listener of the hub that contains the seam cwd, and returns the verb's exit code.
+func runFarmReplaceListener(ctx context.Context, out io.Writer) int {
+	refuse := func(format string, args ...any) int {
+		return output.Err(out, "gate farm "+farmlisten.ReplaceListenerVerb+": "+fmt.Sprintf(format, args...))
+	}
+	cwd, err := lymcwd.CwdFrom(ctx)
+	if err != nil {
+		return refuse("cannot read the working directory: %v; way forward: re-run the same command", err)
+	}
+	location, inHub, err := resolveHub(cwd)
+	if err != nil {
+		return refuse("%v; way forward: re-run the same command", err)
+	}
+	if !inHub {
+		return refuse("no hub contains %s; way forward: run it from a directory inside the hub's worktrees", cwd)
+	}
+	decision, err := replaceFarmListener(location, listenerStartBound)
+	if err != nil {
+		return refuse("%v; way forward: re-run the same command", err)
+	}
+	return output.Ok(out, map[string]any{"listener": replaceDecisionName(decision)})
+}
+
+// replaceFarmListener brings the farm listener of the hub of location onto the installed lym and config.
+// It returns what it did, which farmcore.ReplaceListener decides.
+// A started listener must be bound within bound.
+// It refuses inside a tent.
+func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmcore.Replace, error) {
+	if err := hubgeom.RefuseHubDaemonInTent("farm listener", farmStartFromHost); err != nil {
+		return farmcore.ReplaceNothing, err
+	}
+	cfg, err := gateslot.LoadConfig(configDirs(location, true))
+	if err != nil {
+		return farmcore.ReplaceNothing, fmt.Errorf("read the hub's gate config: %w", err)
+	}
+	// Decided first without the start lock, which a start that waits on an active run holds as long as that run lasts.
+	decision, err := decideListenerReplace(location, cfg)
+	if err != nil || decision == farmcore.ReplaceNothing || decision == farmcore.ReplaceLeave {
+		return decision, err
+	}
+	lockPath, err := farmListenerStartLockPath(location)
+	if err != nil {
+		return farmcore.ReplaceNothing, err
+	}
+	starting, locked, err := lock.AcquireWriteLockWithin(lockPath, bound)
+	if err != nil {
+		return farmcore.ReplaceNothing, fmt.Errorf("lock the farm listener's start: %w", err)
+	}
+	// A start that holds the lock past the bound is left to finish.
+	if !locked {
+		return farmcore.ReplaceLeave, nil
+	}
+	defer starting.Release()
+	// Decided again under the lock, so no listener another start wrote meanwhile is ended on the earlier reading.
+	decision, err = decideListenerReplace(location, cfg)
+	if err != nil {
+		return decision, err
+	}
+	switch decision {
+	case farmcore.ReplaceNothing, farmcore.ReplaceLeave:
+		return decision, nil
+	case farmcore.ReplaceEndAndStart:
+		if _, err := runproc.EndRole(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.RoleFarmListener, os.Getpid()); err != nil {
+			return decision, fmt.Errorf("end the farm listener: %w", err)
+		}
+	}
+	if err := startFarmListenerUnderStartLock(location, bound); err != nil {
+		return decision, fmt.Errorf("start the farm listener: %w", err)
+	}
+	return decision, nil
+}
+
+// decideListenerReplace returns the step the farm listener of the hub of location needs, as it records itself now.
+// The step brings it onto the installed lym and the gate config cfg.
+func decideListenerReplace(location *lymcwd.Location, cfg gateslot.Config) (farmcore.Replace, error) {
+	facts := farmcore.ReplaceFacts{FarmOn: cfg.Farm.Enabled && cfg.Farm.Listen != ""}
+	if facts.FarmOn {
+		lym, err := selfexec.LymBinary()
+		if err != nil {
+			return farmcore.ReplaceNothing, err
+		}
+		// Hashed before the record is read, so the record is read right before it is acted on.
+		if facts.InstalledBinary, err = lymrelease.FileSHA256(lym); err != nil {
+			return farmcore.ReplaceNothing, fmt.Errorf("hash the installed lym: %w", err)
+		}
+		record, live, err := readListener(farmPaths(location))
+		if err != nil {
+			return farmcore.ReplaceNothing, fmt.Errorf("read the farm listener's state: %w", err)
+		}
+		if live {
+			token, err := readFarmToken(farmTokenPath(location))
+			if err != nil {
+				return farmcore.ReplaceNothing, err
+			}
+			facts.Live, facts.RecordedBinary, facts.ActiveRuns = true, record.BinarySHA256, record.ActiveRuns
+			facts.ServesConfig = record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) &&
+				record.ForwardDestination() == farmForwardDestination(cfg.Farm)
+		}
+	}
+	return farmcore.ReplaceListener(facts), nil
+}
+
+// replaceDecisionName returns the word `lym gate farm replace-listener` prints for decision.
+func replaceDecisionName(decision farmcore.Replace) string {
+	switch decision {
+	case farmcore.ReplaceNothing:
+		return "nothing"
+	case farmcore.ReplaceStart:
+		return "start"
+	case farmcore.ReplaceEndAndStart:
+		return "end-and-start"
+	case farmcore.ReplaceLeave:
+		return "leave"
+	}
+	panic(fmt.Sprintf("gate farm: replace decision %d has no name", decision))
+}
+
+// runningBinaryDigest returns the SHA-256 in hex of the file the running program names.
+func runningBinaryDigest() (string, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return lymrelease.FileSHA256(executable)
+}
+
+// farmReleaseMachine returns this machine's facts for installing a release a farm offers.
+func farmReleaseMachine() (*lymrelease.Machine, error) {
+	dirs, err := lymrelease.UserDirs()
+	if err != nil {
+		return nil, err
+	}
+	lym, err := selfexec.LymBinary()
+	if err != nil {
+		return nil, err
+	}
+	lymfarm, err := selfexec.FarmBinary()
+	if err != nil {
+		return nil, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	machine := &lymrelease.Machine{
+		Dirs: dirs, Lym: lym, Lymfarm: lymfarm, Home: home,
+		Production: buildinfo.IsProduction(),
+		ProbeBound: farmwire.UpdateProbeBound,
+	}
+	machine.Probe = func(ctx context.Context, binary string) (string, error) {
+		return lymrelease.RunProbe(ctx, binary, machine.ProbeBound)
+	}
+	return machine, nil
+}
+
+// farmListenerProgram is the program name the farm listener signs its hub events with.
+const farmListenerProgram = "FARM"
+
+// farmReleaseRecorder returns the listener's record of a refused release in the event record of the hub of location.
+func farmReleaseRecorder(location *lymcwd.Location) func(what string) {
+	boardDir := fabriclayout.BoardDir(location.HubPath)
+	return func(what string) {
+		actor := hubevents.ActorLym
+		if shortname, found := fabricengine.ReadShortname(boardDir); found {
+			if name, err := agentname.FormatProgram(shortname, farmListenerProgram); err == nil {
+				actor = name
+			}
+		}
+		// A failed append is logged where it is made, and fails nothing.
+		_ = boardengine.RecordEvents(boardDir, hubevents.Draft{Actor: actor, Kind: hubevents.KindReleaseRefused, What: what})
+	}
 }
 
 // farmListenCmd builds `lym gate farm listen`.
@@ -155,6 +360,11 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	binary := selfexec.New()
+	// Hashed beside the watch, ahead of the slow toolchain reads, so both see the same file.
+	binaryDigest, err := runningBinaryDigest()
+	if err != nil {
+		logger.Warn("gate farm listen: cannot hash this lym, so a replacing start takes the listener for another binary's", "err", err)
+	}
 	tokenPath := farmTokenPath(location)
 	boundDigest := farmlisten.TokenDigest(token)
 	language := farmLanguage(cfg)
@@ -190,6 +400,10 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	farmBinary, err := selfexec.FarmBinary()
 	if err != nil {
 		logger.Warn("gate farm listen: the farm is not brought up to this build, since the lymfarm beside lym is not found", "err", err)
+	}
+	release, err := farmReleaseMachine()
+	if err != nil {
+		logger.Warn("gate farm listen: no offered release is installed, since a path of this machine's install does not resolve", "err", err)
 	}
 	var forward *farmlisten.Forward
 	if cfg.Farm.OverSSH() {
@@ -229,6 +443,9 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		DrainWait:  farmlisten.TestWait(),
 		// The listener runs outside every tent, so its reading of the process table is the host's.
 		PeerWorktree: strandbroker.Placer{HubPath: location.HubPath, ParentPID: proc.ParentPID}.Worktree,
+		BinarySHA256: binaryDigest,
+		Release:      release,
+		RecordEvent:  farmReleaseRecorder(location),
 	})
 	switch {
 	case errors.Is(err, farmlisten.ErrRunning):

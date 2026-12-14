@@ -43,9 +43,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
@@ -258,6 +260,52 @@ func (r *farmRig) pair(t *testing.T) int {
 	return port
 }
 
+// replaceListener runs `lym gate farm replace-listener` in the prime, in the environment a pairing runs under.
+// It returns the call's output.
+func (r *farmRig) replaceListener(t *testing.T) string {
+	t.Helper()
+	env, _ := sshPairing(t, r.hub)
+	env = slices.Concat(env, []string{farmWaitEnv}, r.listenerEnv)
+	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, "gate", "farm", farmlisten.ReplaceListenerVerb)
+	if err != nil || code != 0 {
+		t.Fatalf("gate farm replace-listener = exit %d, %v, %s", code, err, out)
+	}
+	return out
+}
+
+// recordAnotherBinary rewrites the listener's state record to name another lym binary than the installed one.
+// It returns the record as it read before.
+func (r *farmRig) recordAnotherBinary(t *testing.T) farmlisten.State {
+	t.Helper()
+	record, found, err := farmlisten.ReadState(r.paths)
+	if err != nil || !found {
+		t.Fatalf("ReadState() = %v, %v; want the listener's record", found, err)
+	}
+	changed := record
+	changed.BinarySHA256 = strings.Repeat("0", 64)
+	if err := state.WriteJSON(r.paths.State, r.paths.State+".lock", changed); err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
+// replaceAnIdleListenerOfAnotherBinary checks a replacing start of an idle listener whose record names another binary.
+// The call must end that listener and start one that records the installed lym.
+func (r *farmRig) replaceAnIdleListenerOfAnotherBinary(t *testing.T) {
+	t.Helper()
+	old := r.recordAnotherBinary(t)
+	if out := r.replaceListener(t); !strings.Contains(out, `"listener":"end-and-start"`) {
+		t.Errorf("gate farm replace-listener with no active run = %s; want end-and-start", out)
+	}
+	installed, err := lymrelease.FileSHA256(r.lym)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record, _, err := farmlisten.ReadState(r.paths); err != nil || record.PID == old.PID || record.BinarySHA256 != installed {
+		t.Errorf("listener state = %+v, %v; want another pid than %d on binary %s", record, err, old.PID, installed)
+	}
+}
+
 // startServer starts a farm server that dials the listener on port, with flags beside the test root testRoot.
 // The server keeps its toolchains where the test binary's servers share them.
 // It keeps its caches there too, unless the rig keeps its own.
@@ -457,7 +505,8 @@ type gateCall struct {
 // TestFarmListenerLifeCycle follows one hub's listener from its first start to its replacement.
 // On the way concurrent calls start it, it refuses a second farm and it drains.
 // A call over two shared-build tiers builds once on the farm it then connects.
-// The replacement happens while a run is active.
+// A replacing start ends an idle listener of another binary and leaves one with an active run.
+// The listener's move to another address happens while a run is active.
 //
 //lym:only parent-align finalize
 func TestFarmListenerLifeCycle(t *testing.T) {
@@ -468,6 +517,7 @@ func TestFarmListenerLifeCycle(t *testing.T) {
 
 	rig.checkNoListenerStartsWithoutBothFarmKeys(t)
 	port := rig.pair(t)
+	rig.replaceAnIdleListenerOfAnotherBinary(t)
 	rig.endListener(t)
 	rig.startOnceUnderConcurrentCalls(t)
 	servers := rig.refuseASecondFarmAndDrain(t, port)
@@ -633,6 +683,17 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
 	ended := r.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done", io.Discard)
 	awaitFile(t, started)
+	// The listener rewrites its record with its own binary on every change, so the farm's report of the run comes first.
+	r.awaitState(t, "the run is recorded", func(s farmlisten.State) bool {
+		return s.ActiveRuns == 1 && s.Queue != nil && len(s.Queue.Holders) == 1
+	})
+	old := r.recordAnotherBinary(t)
+	if out := r.replaceListener(t); !strings.Contains(out, `"listener":"leave"`) {
+		t.Errorf("gate farm replace-listener with an active run = %s; want leave", out)
+	}
+	if record, _, err := farmlisten.ReadState(r.paths); err != nil || record.PID != old.PID {
+		t.Errorf("listener state = %+v, %v; want the listener of pid %d left", record, err, old.PID)
+	}
 	moved := "0.0.0.0:" + strconv.Itoa(freePort(t))
 	setGateKey(t, r.hub, configengine.LayerMachine, gateslot.FarmListenKey, moved)
 

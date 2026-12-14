@@ -23,8 +23,8 @@ const BoltDirName = "_bolt"
 // The operator writes it from outside tenter; lym and its agents only read it.
 const TenterConfigDirName = "_tenter"
 
-// CredentialDirName is the directory under the per-user lym state directory that holds lym's token files:
-// GitHub's token cache and the Slack token file.
+// CredentialDirName is the directory under the per-user lym state directory that holds lym's secrets.
+// These are GitHub's token cache, the Slack token file and the release private key.
 // No tent may read it.
 const CredentialDirName = "lym-credentials"
 
@@ -34,6 +34,44 @@ const CredentialMigrationLockName = "migration.lock"
 // SlackTokenFileName is the Slack token file in the credential directory.
 // It holds the bot token, the app-level token and the app id.
 const SlackTokenFileName = "slack.json"
+
+// ReleaseKeyFileName is the file in the credential directory that holds the machine's ed25519 release private key.
+// No tent may read it.
+const ReleaseKeyFileName = "release-key"
+
+// ReleaseDirName is the release directory under the per-user lym state directory.
+// It holds one release, its manifest, signature and plugin tar, and the install lock beside them.
+// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
+const ReleaseDirName = "lym-release"
+
+// ReleaseManifestFileName is the file in the release directory that holds the release's manifest.
+// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
+const ReleaseManifestFileName = "manifest.json"
+
+// ReleaseSignatureFileName is the file in the release directory that holds the signature over the manifest.
+// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
+const ReleaseSignatureFileName = "manifest.sig"
+
+// ReleasePluginTarFileName is the file in the release directory that holds a tar of the plugin's tracked files.
+// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
+const ReleasePluginTarFileName = "plugin.tar"
+
+// ReleaseInstallLockName is the machine-wide lock file in the release directory that an install holds.
+// It makes two hubs' listeners on one machine install once.
+const ReleaseInstallLockName = "install.lock"
+
+// ReleasePinDirName is the pin directory under the per-user lym state directory, beside the release directory.
+// It holds the pin file and the refused-serial record, each with its lock beside it.
+// A confined session writes nothing there.
+const ReleasePinDirName = "lym-release-pin"
+
+// ReleasePinFileName is the pin file in the pin directory.
+// It names the trusted machine and its public key, and the operator's trust command writes it.
+const ReleasePinFileName = "pin.json"
+
+// ReleaseRefusedFileName is the file in the pin directory that records the release serials an install refused.
+// A listener writes it, and a change of the pin clears it.
+const ReleaseRefusedFileName = "refused.json"
 
 // OldLayoutBoardDirName is the board directory a hub of an earlier layout holds beside its pairs, with no Bolt checkout.
 // No lym reads such a hub; the name serves to tell one apart and name its way forward.

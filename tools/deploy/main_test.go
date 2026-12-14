@@ -1,8 +1,9 @@
-// main_test.go covers the deploy's helpers: the dirty-tree refusal, the marketplace parse, and the plugin mirror.
-// It also covers the binary install and its program order, the stray-binary report and the -dev destination.
+// main_test.go covers the deploy's helpers: the dirty-tree refusal and the marketplace parse.
+// It also covers the binary install and its program order.
+// It covers the build flags of each program, the stray-binary report and the -dev destination.
 // The drift guards pin the -X path, lymMainPackage and go.mod.
 // The tests spawn no git, go build or go env.
-// The mirror and stray-binary tests work in t.TempDir.
+// The stray-binary tests work in t.TempDir.
 // goBinDir(), the pushed-to-main gate and the git-driven listing in syncPlugins are not covered here.
 
 package main
@@ -69,55 +70,6 @@ func TestParseMarketplace_ReadsPluginEntries(t *testing.T) {
 	}
 	if _, err := parseMarketplace([]byte(`{"plugins":[]}`)); err == nil {
 		t.Error("parseMarketplace without a name = nil error; want an error")
-	}
-}
-
-// TestMirrorFiles_ReplacesTargetWithExactlyTheListedFiles verifies the mirror copies the listed files with their mode.
-// It drops files outside the plugin and removes whatever the cache held before, a stale built binary included.
-func TestMirrorFiles_ReplacesTargetWithExactlyTheListedFiles(t *testing.T) {
-	tiergate.Require(t, 0)
-	root := t.TempDir()
-	write := func(rel string, mode os.FileMode) {
-		p := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(rel), mode); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("plugins/ly/SKILL.md", 0o644)
-	write("plugins/ly/bin/run.sh", 0o755)
-	write("plugins/other/x.md", 0o644)
-
-	target := filepath.Join(t.TempDir(), "ly", "1.0.0")
-	if err := os.MkdirAll(filepath.Join(target, "bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(target, "bin", "stale"), []byte("old"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	files := []string{"plugins/ly/SKILL.md", "plugins/ly/bin/run.sh", "plugins/other/x.md"}
-	if err := mirrorFiles(root, "plugins/ly", files, target); err != nil {
-		t.Fatalf("mirrorFiles error: %v", err)
-	}
-
-	if _, err := os.Stat(filepath.Join(target, "bin", "stale")); !os.IsNotExist(err) {
-		t.Errorf("stale cache file survived the mirror (stat err %v)", err)
-	}
-	if _, err := os.Stat(filepath.Join(target, "x.md")); !os.IsNotExist(err) {
-		t.Errorf("a file outside the plugin's source was mirrored (stat err %v)", err)
-	}
-	if got, err := os.ReadFile(filepath.Join(target, "SKILL.md")); err != nil || string(got) != "plugins/ly/SKILL.md" {
-		t.Errorf("SKILL.md = %q, %v; want the source content", got, err)
-	}
-	info, err := os.Stat(filepath.Join(target, "bin", "run.sh"))
-	if err != nil {
-		t.Fatalf("bin/run.sh not mirrored: %v", err)
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o100 == 0 {
-		t.Errorf("bin/run.sh mode = %v; want the executable bit preserved", info.Mode().Perm())
 	}
 }
 
@@ -311,7 +263,7 @@ func TestInstallPrograms_WritesTheFarmFirstAndStopsOnAFailedBuild(t *testing.T) 
 			dir := t.TempDir()
 			var built []string
 
-			err := installPrograms(dir, programs(), func(program buildProgram, out string) error {
+			err := installPrograms(dir, programs(false), func(program buildProgram, out string) error {
 				built = append(built, program.name+" "+program.cgoEnabled)
 				if err := os.WriteFile(out, []byte("new"), 0o755); err != nil {
 					return err
@@ -338,6 +290,62 @@ func TestInstallPrograms_WritesTheFarmFirstAndStopsOnAFailedBuild(t *testing.T) 
 			}
 			if !slices.Equal(files, tt.wantFiles) {
 				t.Errorf("destination = %q; want %q", files, tt.wantFiles)
+			}
+		})
+	}
+}
+
+// TestBuildCommand_ProductionLymLinksStatically verifies the build flags that link the production lym statically.
+// It also verifies that the dev lym and the farm server carry none of them.
+// It checks the flags only: that the static lym parses source on an older userland is checked by hand.
+// That check runs on a machine with a container tool, in the image buildpack-deps:bullseye-scm.
+// The image is an older userland that holds the git the query needs.
+// In the command, <checkout> is a plain clone of the repository and <lym> is the production lym:
+//
+//	docker run --rm -v <checkout>:/src -v <lym>:/usr/local/bin/lym:ro -w /src \
+//		buildpack-deps:bullseye-scm \
+//		sh -c 'git config --global --add safe.directory /src && lym quarry toc internal/lymdirs/dirs.go'
+func TestBuildCommand_ProductionLymLinksStatically(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const stamp = "-X example.Channel=stamp"
+	productionArgs := []string{"go", "build", "-o", "out",
+		"-trimpath", "-tags", "netgo,osusergo",
+		"-ldflags", stamp + " -linkmode external -extldflags -static", "./cmd/lym"}
+	// macOS links no static executable.
+	if runtime.GOOS == "darwin" {
+		productionArgs = []string{"go", "build", "-o", "out", "-ldflags", stamp, "./cmd/lym"}
+	}
+	tests := []struct {
+		name     string
+		dev      bool
+		pkg      string
+		wantArgs []string
+		wantCgo  string
+	}{
+		{"ProductionLym", false, "./cmd/lym", productionArgs, "CGO_ENABLED=1"},
+		{"DevLym", true, "./cmd/lym",
+			[]string{"go", "build", "-o", "out", "-ldflags", stamp, "./cmd/lym"}, "CGO_ENABLED=1"},
+		{"ProductionFarm", false, "./cmd/lymfarm",
+			[]string{"go", "build", "-o", "out", "-ldflags", stamp, "./cmd/lymfarm"}, "CGO_ENABLED=0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			progs := programs(tt.dev)
+			i := slices.IndexFunc(progs, func(p buildProgram) bool { return p.pkg == tt.pkg })
+			if i < 0 {
+				t.Fatalf("programs(%t) holds no %s", tt.dev, tt.pkg)
+			}
+
+			build := buildCommand("", "out", stamp, progs[i])
+
+			if !slices.Equal(build.Args, tt.wantArgs) {
+				t.Errorf("argv = %q; want %q", build.Args, tt.wantArgs)
+			}
+			// The last entry of a repeated variable is the one the child sees.
+			if got := build.Env[len(build.Env)-1]; got != tt.wantCgo {
+				t.Errorf("last environment entry = %q; want %q", got, tt.wantCgo)
 			}
 		})
 	}

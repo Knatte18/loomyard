@@ -23,7 +23,7 @@
 // # The credential directory
 //
 // CredentialDir names lym's per-user credential directory, under its per-user state directory.
-// It holds the cache file and the Slack token file, and no tent may read it.
+// It holds the cache file, the Slack token file and the release private key, and no tent may read it.
 // An older lym kept those token files in the per-user config directory.
 // A tent's policy grants that directory for reading, since a tented lym reads the machine record there;
 // a read grant cannot leave out a file inside it.

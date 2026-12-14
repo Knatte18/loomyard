@@ -124,7 +124,8 @@
 // Bound: a bootstrap request carries no token, and gets only a kept farm server binary of the digest it names.
 // A wildcard address answers on every interface.
 // It relays gate calls' runs over a unix socket in the hub's farm directory.
-// It drains before it exits: it refuses new leases and ends once its active runs have.
+// It drains before it exits, and refuses new leases meanwhile.
+// It ends once no run is active and no release install is under way.
 // A replaced binary starts the drain, as does `gate.farm.enabled` turning false.
 // So does `gate.farm.listen` naming another address, or a change of the hub's farm token.
 // So does `gate.farm.transport` or `gate.farm.ssh` naming another SSH session than the one the listener keeps.
@@ -142,7 +143,7 @@
 // A farm that is not up adds `reason`, which names the way forward.
 // The reason is the bind or socket cause when there is one.
 // Otherwise it is no live listener, a forward that does not hold, no connected farm, a farm of another protocol version,
-// or a farm that takes no run of this hub, with the cause the farm gave.
+// or a farm that takes no run of this hub, with the cause the farm gave or the release cause the listener set.
 // A draining listener is a reason too, given with its cause.
 // A live listener that turned a second farm away adds `refused`, with that farm's `machine`, `at` and `way_forward`.
 // A farm that is up adds its `slots` and its `holders` from the farm's queue report.

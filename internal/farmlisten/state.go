@@ -77,6 +77,9 @@ type State struct {
 	Held []farmwire.Toolchain `json:"held,omitempty"`
 	// Forward is the SSH session that carries a farm's connection to the listener, nil for a farm that dials its address.
 	Forward *ForwardState `json:"forward,omitempty"`
+	// BinarySHA256 is the SHA-256 in hex of the lym binary the listener runs.
+	// A record without one names another binary than any installed.
+	BinarySHA256 string `json:"binary_sha256,omitempty"`
 }
 
 // ForwardDestination returns the SSH destination of the session that carries a farm's connection to the listener.
@@ -143,6 +146,8 @@ func (s State) DownReason(live bool) string {
 		return "no farm is connected; way forward: it connects once `lym gate farm start`, or a gate call while the farm machine answers over SSH, starts its server; " +
 			"when the start's log on the farm machine names a failed start probe, fix the cause it names, " +
 			"and `lymfarm --probe` on the farm lists every cause"
+	case s.Farms[0].ReleaseDown != "":
+		return fmt.Sprintf("the farm on %s takes no run of this hub: %s", s.Farms[0].Machine, s.Farms[0].ReleaseDown)
 	// A farm that takes no run, as one that updates, names its own cause, whatever protocol it speaks.
 	case s.Farms[0].Down != "":
 		return fmt.Sprintf("the farm on %s takes no run of this hub: %s", s.Farms[0].Machine, s.Farms[0].Down)
@@ -201,6 +206,11 @@ type Farm struct {
 	// Down says why the farm takes no run of the hub, with the way forward:
 	// a git or tmux below lym's floor, a toolchain it could not keep, an update it takes or one it refused.
 	Down string `json:"down,omitempty"`
+	// ReleaseSerials are the serials of the releases the farm's Hello names as running, pending and refused.
+	ReleaseSerials []uint64 `json:"release_serials,omitempty"`
+	// ReleaseDown says why this machine's release state keeps the farm from taking runs, with the way forward.
+	// It is apart from Down, which every provision state of the farm rewrites.
+	ReleaseDown string `json:"release_down,omitempty"`
 }
 
 // TokenDigest returns the SHA-256 of a farm token in hex.
