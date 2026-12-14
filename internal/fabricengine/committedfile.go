@@ -78,7 +78,7 @@ func AnchoredFileFirstParentHistory(l *lymcwd.Location, relPath string) ([]fabri
 	}
 
 	scoped := filepath.ToSlash(fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
-	changed, err := repo.FirstParentPathCommits(line[0], scoped)
+	changed, err := repo.FirstParentPathCommits(line[0], scoped, 0, "")
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list commits that changed %s: %w", relPath, err)
 	}

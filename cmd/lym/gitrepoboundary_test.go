@@ -48,6 +48,7 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"DeleteRemoteBranch",
 	"DropRemoteTracking",
 	"CommitsNotIn",
+	"FirstParentsNotIn",
 	"AncestorSHAs",
 	"BlameLines",
 	"mergeWithoutCommit",

@@ -133,7 +133,7 @@ func realignOrReplayBoltOntoUpstream(rec *Mutations, repo *gitrepo.Repo, boardDi
 	}
 
 	bolt := NewBolt(boardDir)
-	location, ended, err := bolt.endedByOrigin(repo, head, upstream, facts.Local)
+	location, ended, err := bolt.endedByOrigin(repo, head, upstream, facts.Local, facts.TwinCommit)
 	if err != nil {
 		return false, err
 	}

@@ -470,7 +470,7 @@ func (s *pullRead) readWeftEnded(reader *snapshotReader) error {
 	if err != nil {
 		return fmt.Errorf("read the ended set: %w", err)
 	}
-	s.ended = fabriccore.EndedSetFacts{Slugs: candidates.slugs, Created: candidates.created, Tip: tip}
+	s.ended = fabriccore.EndedSetFacts{Slugs: candidates.slugs, Created: candidates.created, Tip: tip, Floor: candidates.floor}
 	return nil
 }
 
@@ -667,7 +667,7 @@ func (f *Fabric) weftEndedByOrigin(reader *snapshotReader, l *lymcwd.Location, a
 	if err != nil || len(candidates.slugs) == 0 {
 		return nil, err
 	}
-	return readEndedSet(candidates.board, candidates.boltTip, candidates.slugs, candidates.created)
+	return readEndedSet(candidates.board, candidates.boltTip, candidates.slugs, candidates.created, candidates.floor)
 }
 
 type endedCandidates struct {
@@ -677,9 +677,12 @@ type endedCandidates struct {
 	slugs []string
 	// created maps a slug to the created stamp the local run ledger holds for it.
 	created map[string]string
+	// floor bounds the walk of the ledger's history, empty when nothing does.
+	floor string
 }
 
-// weftEndedCandidates reads the runs the local weft commits ahead touch, with their local created stamps.
+// weftEndedCandidates reads the runs the local weft commits ahead touch.
+// With them it reads their local created stamps and the floor of the walk that decides them.
 // It returns no slug for a hub with no Bolt checkout or no upstream, and reads no network.
 // A failed read of origin's board tip is returned when a local commit touches a run.
 // Going on without it would send that commit even when origin ended the run.
@@ -727,7 +730,18 @@ func (f *Fabric) weftEndedCandidates(l *lymcwd.Location, ahead []string, repoAt 
 	if err := addLedgerCreatedStamps(boardRepo, ledger, head, created, true, func(slug string) bool { return slices.Contains(slugs, slug) }); err != nil {
 		return none, err
 	}
-	return endedCandidates{boardDir: boardDir, board: boardRepo, boltTip: boltTip, slugs: slugs, created: created}, nil
+	// One git read, since a board whose origin history was squashed holds its whole old history as its own commits.
+	firstParents, err := boardRepo.FirstParentsNotIn(head, boltTip)
+	if err != nil {
+		return none, err
+	}
+	// A head whose every commit origin holds is itself where the board's own commits start.
+	start := ""
+	if len(firstParents) == 0 {
+		start = head
+	}
+	floor := fabriccore.EndedWalkFloor(firstParents, start)
+	return endedCandidates{boardDir: boardDir, board: boardRepo, boltTip: boltTip, slugs: slugs, created: created, floor: floor}, nil
 }
 
 func weftRunSlug(l *lymcwd.Location, path string) (string, bool) {

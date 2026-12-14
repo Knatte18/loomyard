@@ -1,5 +1,5 @@
 // ancestry.go implements the reachability queries that rebase detection and the nearest-older anchor walk need.
-// IsAncestor, AncestorSHAs, AheadBehind and CommitsNotIn run git, because object existence does not show reachability.
+// The reads of which commits reach which run git, because object existence does not show reachability.
 // A commit's object can stay in the store after a rebase walks it off history.
 // MergeBase reads the object store through go-git.
 
@@ -109,6 +109,32 @@ func (r *Repo) AheadBehind(a, b string) (AheadBehind, error) {
 		return AheadBehind{}, fmt.Errorf("gitrepo: parse rev-list --left-right --count output %q in %s: %w", stdout, r.path, err)
 	}
 	return counts, nil
+}
+
+// FirstParentsNotIn maps each commit reachable from tip and not from base to its first parent, empty for a root commit.
+// One git run reads them all, however many there are.
+// tip and base are validated before reaching git, returning ErrInvalidSHA.
+func (r *Repo) FirstParentsNotIn(tip, base string) (map[string]string, error) {
+	if !validSHA(tip) || !validSHA(base) {
+		return nil, ErrInvalidSHA
+	}
+
+	stdout, err := r.runChecked("rev-list", "--parents", base+".."+tip)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: rev-list --parents %s..%s in %s: %w", base, tip, r.path, err)
+	}
+	parents := map[string]string{}
+	for _, line := range strings.Split(stdout, "\n") {
+		// A line is the commit followed by its parents.
+		switch fields := strings.Fields(line); len(fields) {
+		case 0:
+		case 1:
+			parents[fields[0]] = ""
+		default:
+			parents[fields[0]] = fields[1]
+		}
+	}
+	return parents, nil
 }
 
 // CommitsNotIn returns the SHAs of the commits reachable from tip and not from base, newest first.

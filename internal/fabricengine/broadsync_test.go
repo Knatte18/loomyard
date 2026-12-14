@@ -7,6 +7,7 @@ package fabricengine_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -283,7 +284,7 @@ func TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin(t *testing.T) {
 // endedLedgerFile is the Bolt file endedLedger reads its runs from.
 const endedLedgerFile = "ended-runs.txt"
 
-// endedLedger is a run ledger whose file names one ended run a line.
+// endedLedger is a run ledger whose file names one ended run a line, as a slug or as slug@<RFC 3339 created stamp>.
 type endedLedger struct{}
 
 func (endedLedger) Name() string { return "broad-ended-ledger" }
@@ -298,18 +299,41 @@ func (endedLedger) File() string { return endedLedgerFile }
 
 func (endedLedger) Runs(data []byte) ([]fabriclayout.LedgerRun, error) {
 	var runs []fabriclayout.LedgerRun
-	for _, slug := range strings.Fields(string(data)) {
-		runs = append(runs, fabriclayout.LedgerRun{Slug: slug, Ended: true})
+	for _, field := range strings.Fields(string(data)) {
+		slug, stamp, stamped := strings.Cut(field, "@")
+		run := fabriclayout.LedgerRun{Slug: slug, Ended: true}
+		if stamped {
+			created, err := time.Parse(time.RFC3339, stamp)
+			if err != nil {
+				return nil, fmt.Errorf("parse the created stamp of %s: %w", slug, err)
+			}
+			run.Created = created
+		}
+		runs = append(runs, run)
 	}
 	return runs, nil
 }
 
-func (endedLedger) CommitRuns(_, _ []byte, _ []string) ([]string, error) { return nil, nil }
+// CommitRuns implements the run ledger's diff: the slugs whose line one version of the file holds and the other lacks.
+func (endedLedger) CommitRuns(before, after []byte, _ []string) ([]string, error) {
+	old, updated := strings.Fields(string(before)), strings.Fields(string(after))
+	var changed []string
+	for _, field := range slices.Concat(old, updated) {
+		if slices.Contains(old, field) != slices.Contains(updated, field) {
+			slug, _, _ := strings.Cut(field, "@")
+			changed = append(changed, slug)
+		}
+	}
+	return changed, nil
+}
 
 // TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection drives PushPairAnchored on a pair, one hub per row.
 // A landing sends both sides and records a push of each, and a records side that diverged without conflict is replayed.
 // A replay keeps the local commit of a run origin ended under a set-aside tag instead of sending it.
-// It stops, sending nothing, while origin's board tip cannot be read.
+// A run can have its ended line, in origin's ledger history, only behind where the local board commits start.
+// Its commit is then kept.
+// That row also drives Pull on the pair and Push on the board, each of which reads its own floor.
+// A replay stops, sending nothing, while origin's board tip cannot be read.
 // The row for it needs a run ledger, which the test registers in the process-wide replayer registry.
 // Each rejection row asserts the error's class, the record the hub keeps, and that no commit was lost:
 // the local heads stay as they were and origin holds only what it held or what another machine pushed.
@@ -330,6 +354,10 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 		{"ReplaySetsAsideTheCommitOfARunOriginEnded", func(t *testing.T, p syncPair) {
 			board := fabriclayout.BoltDir(p.hub.Location.HubPath)
 			commitFile(t, board, endedLedgerFile, "ended-run\n")
+			// The engine reads the ledger's history 64 commits a page, so the run's line lies on the third page.
+			for i := range 130 {
+				commitFile(t, board, endedLedgerFile, fmt.Sprintf("later-run-%d\n", i))
+			}
 			mustGit(board, "push", "--quiet", "origin", "HEAD")
 			const endedRecord = "_lym/shed/ended-run/notes.md"
 			aside := commitFile(t, p.records, endedRecord, "notes\n")
@@ -344,6 +372,59 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			requireStands(t, filepath.Join(p.records, filepath.FromSlash(endedRecord)), false)
 			requireStands(t, filepath.Join(p.records, "local.md"), true)
 			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, refAt(t, p.records, "HEAD"))
+		}},
+		{"ReplayReadsNoLedgerHistoryBehindTheLocalBoardCommits", func(t *testing.T, p syncPair) {
+			board := fabriclayout.BoltDir(p.hub.Location.HubPath)
+			const staleRun = "stale@2026-01-02T03:04:05Z\n"
+			commitFile(t, board, endedLedgerFile, staleRun)
+			commitFile(t, board, endedLedgerFile, "other\n")
+			mustGit(board, "push", "--quiet", "origin", "HEAD")
+			// The unpushed commit stamps the run, so the walk has a floor at origin's tip.
+			commitFile(t, board, endedLedgerFile, "other\n"+staleRun)
+			const staleRecord = "_lym/shed/stale/notes.md"
+			commitFile(t, p.records, staleRecord, "notes\n")
+			pushCommitToOrigin(t, p.hub.RecordsBare, p.recordsBranch)
+
+			if _, err := syncPush(t, p); err != nil {
+				t.Fatalf("PushPairAnchored() error = %v", err)
+			}
+
+			requireNotSetAside := func(step, checkout string) {
+				t.Helper()
+				if tags := syncGit(t, checkout, "tag", "--list", "set-aside/stale/*"); tags != "" {
+					t.Errorf("set-aside tags of stale after %s = %q; want none", step, tags)
+				}
+			}
+			requireNotSetAside("the pair's push", p.records)
+			requireStands(t, filepath.Join(p.records, filepath.FromSlash(staleRecord)), true)
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, refAt(t, p.records, "HEAD"))
+
+			f, err := fabricengine.Open(p.location)
+			if err != nil {
+				t.Fatalf("Open() error = %v", err)
+			}
+			const laterRecord = "_lym/shed/stale/later.md"
+			commitFile(t, p.records, laterRecord, "later\n")
+			syncForceOrigin(t, p.hub.RecordsBare, p.recordsBranch, "HEAD", "from-origin.md", "origin\n")
+			if _, err := f.Pull(fabricengine.SyncOptions{}); err != nil {
+				t.Fatalf("Pull() error = %v", err)
+			}
+			requireNotSetAside("the pair's pull", p.records)
+			requireStands(t, filepath.Join(p.records, filepath.FromSlash(laterRecord)), true)
+
+			boardBare, boardBranch := syncGit(t, board, "remote", "get-url", "origin"), headBranch(t, board)
+			syncForceOrigin(t, boardBare, boardBranch, "HEAD", "from-origin.txt", "origin\n")
+			syncGit(t, board, "fetch", "--quiet")
+
+			// The test ledger's replay writes nothing, so the push needs a local commit of the run of its own.
+			syncGit(t, board, "reset", "--quiet", "--hard", "@{upstream}")
+			bolt := fabricengine.NewBolt(board)
+			commitFile(t, board, endedLedgerFile, "other\n"+staleRun)
+			syncForceOrigin(t, boardBare, boardBranch, "HEAD", "from-origin-again.txt", "origin\n")
+			if _, err := bolt.Push(syncPushOptions()); err != nil {
+				t.Fatalf("Bolt Push() error = %v", err)
+			}
+			requireNotSetAside("the board's push", board)
 		}},
 		{"ReplayStopsWhileOriginsBoardTipIsUnreadable", func(t *testing.T, p syncPair) {
 			board := fabriclayout.BoltDir(p.hub.Location.HubPath)

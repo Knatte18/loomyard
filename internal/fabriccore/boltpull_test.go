@@ -19,7 +19,7 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 	failure := errors.New("boom")
 	bolt := func(change func(*fabriccore.BoltPullFacts), outcomes []fabriccore.Outcome) fabriccore.Snapshot {
 		facts := fabriccore.BoltPullFacts{
-			Path: "/bolt", NamespaceRead: true, FetchRead: true,
+			Path: "/bolt", NamespaceRead: true, FetchRead: true, EarlyRead: true,
 			UpstreamRead: true, HasUpstream: true, Upstream: "up",
 			SidesRead: true, Head: "head", Behind: []string{"up"}, Ahead: []string{"head"},
 			RealignRead: true, EndedRead: true,
@@ -29,19 +29,28 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		}
 		return fabriccore.Snapshot{BoltPull: facts, Outcomes: outcomes}
 	}
-	unfetched := func(f *fabriccore.BoltPullFacts) { f.FetchErr, f.SidesRead = failure, false }
+	unfetched := func(f *fabriccore.BoltPullFacts) { f.FetchErr, f.SidesRead, f.EarlyRead = failure, false, false }
 	noUpstream := func(f *fabriccore.BoltPullFacts) { f.HasUpstream, f.Upstream, f.SidesRead = false, "", false }
 	onlyBehind := func(f *fabriccore.BoltPullFacts) { f.Ahead = nil }
-	withRuns := func(change func(*fabriccore.BoltPullFacts), ended fabriccore.EndedSetFacts) fabriccore.Snapshot {
-		snapshot := bolt(change, nil)
-		snapshot.EndedSet = ended
-		return snapshot
+	// judged returns a change whose local commits change one run, which the early judgment read at the upstream:
+	// as ended how, or as not ended when how is empty.
+	judged := func(how string) func(*fabriccore.BoltPullFacts) {
+		return func(f *fabriccore.BoltPullFacts) {
+			f.Candidates = map[string]string{"run": "stamp"}
+			f.Early = fabriccore.EndedVerdicts{Tip: "up", Asked: map[string]string{"run": "stamp"}}
+			if how != "" {
+				f.Early.Ended = map[string]string{"run": how}
+			}
+		}
 	}
-	run := fabriccore.EndedSetFacts{Slugs: []string{"run"}, Tip: "tip"}
-	live := run
-	live.TipRead, live.TipRuns = true, []fabriclayout.LedgerRun{{Slug: "run"}}
-	ended := run
-	ended.TipRead, ended.TipRuns = true, []fabriclayout.LedgerRun{{Slug: "run", Ended: true}}
+	// movedSince returns a change of one run whose early judgment change makes differ from what the locks show.
+	movedSince := func(change func(*fabriccore.EndedVerdicts)) func(*fabriccore.BoltPullFacts) {
+		return func(f *fabriccore.BoltPullFacts) {
+			judged("")(f)
+			change(&f.Early)
+		}
+	}
+	upstreamMoved := movedSince(func(e *fabriccore.EndedVerdicts) { e.Tip = "older" })
 
 	fastForward := fabriccore.Action{Kind: fabriccore.ActionUpstreamFastForward, Path: "/bolt", SHA: "up"}
 	replay := fabriccore.Action{Kind: fabriccore.ActionRecordsReplay, Store: fabriccore.StoreBolt, Path: "/bolt", Ref: "up"}
@@ -72,6 +81,9 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		{"TheNamespaceIsAskedFirst", fabriccore.Snapshot{}, read(fabriccore.PhasePreLock, fabriccore.FieldBoltNamespace)},
 		{"AnUnreadableNamespaceEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.NamespaceErr, f.FetchRead = failure, false }, nil), fabriccore.Answer{}},
 		{"ThenTheFetch", bolt(func(f *fabriccore.BoltPullFacts) { f.FetchRead, f.UpstreamRead = false, false }, nil), read(fabriccore.PhaseOrigin, fabriccore.FieldBoltFetch)},
+		{"ThenTheEndedRunsAreJudgedAheadOfTheLocks", bolt(func(f *fabriccore.BoltPullFacts) { f.EarlyRead, f.UpstreamRead = false, false }, nil),
+			read(fabriccore.PhasePreLock, fabriccore.FieldBoltEarly)},
+		{"AnUnreadableEarlyJudgmentEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.EarlyErr, f.UpstreamRead = failure, false }, nil), fabriccore.Answer{}},
 		{"ThenTheUpstreamUnderTheLock", bolt(func(f *fabriccore.BoltPullFacts) { f.UpstreamRead = false }, nil), under(fabriccore.FieldBoltUpstream)},
 		{"AFailedFetchWithNoUpstreamReadsNothingMore", bolt(func(f *fabriccore.BoltPullFacts) { noUpstream(f); f.FetchErr = failure }, nil), fabriccore.Answer{}},
 		{"AFailedFetchWithAnUpstreamReadsNothingMore", bolt(unfetched, nil), fabriccore.Answer{}},
@@ -85,11 +97,18 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		{"AnUnreadableRealignEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.RealignErr = failure }, nil), fabriccore.Answer{}},
 		{"ARealignedBoardReplaysFromItsLastHeldTip", bolt(realigned, nil), list(realignReplay)},
 		{"TheEndedCandidatesAreAsked", bolt(func(f *fabriccore.BoltPullFacts) { f.EndedRead = false }, nil), under(fabriccore.FieldBoltEnded)},
-		{"AnUnreadableEndedSetEnds", withRuns(func(f *fabriccore.BoltPullFacts) { f.EndedErr = failure }, run), fabriccore.Answer{}},
+		{"AnUnreadableEndedSetEnds", bolt(func(f *fabriccore.BoltPullFacts) { judged(fabriccore.EndedDone)(f); f.EndedErr = failure }, nil), fabriccore.Answer{}},
 		{"NoRunReadsNoLedger", bolt(nil, nil), list(replay)},
-		{"ARunAsksTheLedger", withRuns(nil, run), under(fabriccore.FieldEndedTip)},
-		{"ALiveRunIsReplayed", withRuns(nil, live), list(replay)},
-		{"AnEndedRunIsKeptAside", withRuns(nil, ended), list(keptAside)},
+		{"ARunJudgedLiveIsReplayed", bolt(judged(""), nil), list(replay)},
+		{"ARunJudgedEndedIsKeptAside", bolt(judged(fabriccore.EndedDone), nil), list(keptAside)},
+		{"ARunTheJudgmentMissedStartsAgain", bolt(movedSince(func(e *fabriccore.EndedVerdicts) { e.Asked = nil }), nil), fabriccore.Answer{}},
+		{"AnUpstreamMovedSinceTheJudgmentStartsAgain", bolt(upstreamMoved, nil), fabriccore.Answer{}},
+		{"AStampChangedSinceTheJudgmentStartsAgain", bolt(movedSince(func(e *fabriccore.EndedVerdicts) { e.Asked["run"] = "older" }), nil), fabriccore.Answer{}},
+		// The judgment at the older upstream ended the run; the last attempt replays it as not ended all the same.
+		{"OnTheLastAttemptAnUnjudgedRunIsReplayedAsLive", bolt(func(f *fabriccore.BoltPullFacts) {
+			upstreamMoved(f)
+			f.Early.Ended, f.LastAttempt = map[string]string{"run": fabriccore.EndedDone}, true
+		}, nil), list(replay)},
 		{"ADoneReplayEnds", bolt(nil, replayed(fabriccore.OutcomeDone)), fabriccore.Answer{}},
 		{"ADirtyReplayEnds", bolt(nil, replayed(fabriccore.OutcomeReplayDirty)), fabriccore.Answer{}},
 		{"AConflictedReplayAsksTheBranch", bolt(nil, replayed(fabriccore.OutcomeReplayConflict)), under(fabriccore.FieldBoltBranch)},
@@ -109,6 +128,8 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		{"FailedFetch", bolt(unfetched, nil), fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipFetchFailed, Cause: failure}},
 		{"FailedFetchWithAnUpstreamReadError", bolt(func(f *fabriccore.BoltPullFacts) { unfetched(f); f.UpstreamErr = errors.New("unread") }, nil),
 			fabriccore.BoltPullOutcome{Skip: fabriclayout.BoltSkipFetchFailed, Cause: failure}},
+		{"EarlyJudgmentError", bolt(func(f *fabriccore.BoltPullFacts) { f.EarlyErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
+		{"MovedSinceTheJudgment", bolt(upstreamMoved, nil), fabriccore.BoltPullOutcome{Stale: true}},
 		{"UpstreamReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.UpstreamErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
 		{"SidesReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.SidesErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
 		{"RealignReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.RealignErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},

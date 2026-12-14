@@ -100,14 +100,25 @@ func (r *Repo) FirstParentSHAs(tip string) ([]string, error) {
 // A commit changes the path when the path, or a file under it, differs from the commit's first parent;
 // a deletion counts, and a root commit changes every path it holds.
 // relPath is slash-separated and repo-relative, and is matched literally, never as a glob.
-// tip must be a valid hex object name, else ErrInvalidSHA.
-func (r *Repo) FirstParentPathCommits(tip, relPath string) ([]string, error) {
-	if !validSHA(tip) {
+// A positive limit returns at most that many of the newest, and git stops its walk once it has found them;
+// a limit of zero returns them all.
+// A non-empty floor leaves out every commit reachable from it, so the walk stops there.
+// tip and a non-empty floor must be valid hex object names, else ErrInvalidSHA.
+func (r *Repo) FirstParentPathCommits(tip, relPath string, limit int, floor string) ([]string, error) {
+	if !validSHA(tip) || (floor != "" && !validSHA(floor)) {
 		return nil, ErrInvalidSHA
 	}
 
 	// A user's log.showSignature would print signature lines among the SHAs.
-	stdout, err := r.runChecked("log", "--first-parent", "--no-show-signature", "--format=%H", tip, "--", ":(literal)"+relPath)
+	args := []string{"log", "--first-parent", "--no-show-signature", "--format=%H"}
+	if limit > 0 {
+		args = append(args, "--max-count="+strconv.Itoa(limit))
+	}
+	args = append(args, tip)
+	if floor != "" {
+		args = append(args, "^"+floor)
+	}
+	stdout, err := r.runChecked(append(args, "--", ":(literal)"+relPath)...)
 	if err != nil {
 		return nil, fmt.Errorf("gitrepo: log --first-parent %s -- %s in %s: %w", tip, relPath, r.path, err)
 	}

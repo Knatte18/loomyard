@@ -833,7 +833,7 @@ func goneEntryEnded(reader *snapshotReader, hubPath, branch string) (bool, error
 			created[slug] = run.Created.UTC().Format(time.RFC3339)
 		}
 	}
-	ended, err := readEndedSet(board, upstream, []string{slug}, created)
+	ended, err := readEndedSet(board, upstream, []string{slug}, created, "")
 	if err != nil {
 		return false, err
 	}
@@ -1071,7 +1071,7 @@ func replayBoltOntoUpstream(rec *Mutations, repo *gitrepo.Repo, boardDir string)
 	}
 
 	bolt := NewBolt(boardDir)
-	location, ended, err := bolt.endedByOrigin(repo, head, upstream, ahead)
+	location, ended, err := bolt.endedByOrigin(repo, head, upstream, ahead, "")
 	if err != nil {
 		return false, err
 	}

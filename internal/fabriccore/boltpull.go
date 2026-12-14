@@ -5,6 +5,8 @@ package fabriccore
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
@@ -14,13 +16,15 @@ const (
 	FieldBoltNamespace Field = "bolt_namespace"
 	// FieldBoltFetch is the fetch of the board checkout and its failure.
 	FieldBoltFetch Field = "bolt_fetch"
+	// FieldBoltEarly is the judgment, read holding no lock, of which runs the board's local commits change origin ended.
+	FieldBoltEarly Field = "bolt_early"
 	// FieldBoltUpstream is the board branch's upstream.
 	FieldBoltUpstream Field = "bolt_upstream"
 	// FieldBoltSides is the board's head and the commits each side lacks.
 	FieldBoltSides Field = "bolt_sides"
 	// FieldBoltRealign is what the realign verdict reads of the board branch against its upstream.
 	FieldBoltRealign Field = "bolt_realign"
-	// FieldBoltEnded is what deciding the ended set of the local commits needs before its first ledger read.
+	// FieldBoltEnded is the runs the local commits change, with their created stamps, read under the locks.
 	FieldBoltEnded Field = "bolt_ended"
 	// FieldBoltBranch is the board branch's name.
 	FieldBoltBranch Field = "bolt_branch"
@@ -37,6 +41,12 @@ type BoltPullFacts struct {
 
 	FetchRead bool
 	FetchErr  error
+
+	// EarlyRead reports the judgment, read holding no lock, of which runs the board's local commits change origin ended.
+	// Its walk of the run ledger's history can be long, so it runs before the locks a board write waits on.
+	EarlyRead bool
+	Early     EndedVerdicts
+	EarlyErr  error
 
 	UpstreamRead bool
 	HasUpstream  bool
@@ -56,10 +66,26 @@ type BoltPullFacts struct {
 	RealignErr error
 
 	EndedRead bool
-	EndedErr  error
+	// Candidates maps each run the local commits change, as read under the locks, to its created stamp, empty for none.
+	Candidates map[string]string
+	EndedErr   error
 
 	BranchRead bool
 	Branch     string
+
+	// LastAttempt reports that the pull is not started again.
+	// A run of Candidates that Early did not judge at Upstream with its stamp is then read as not ended.
+	LastAttempt bool
+}
+
+// EndedVerdicts is which runs origin ended, judged at one origin tip for the runs asked about.
+type EndedVerdicts struct {
+	// Tip is origin's Bolt tip the runs were judged at, empty when none was judged.
+	Tip string
+	// Asked maps each run judged to the created stamp it was judged with, empty for none.
+	Asked map[string]string
+	// Ended maps each run of Asked that origin ended to how it ended, EndedDone or EndedRemoved.
+	Ended map[string]string
 }
 
 // BoltPullOutcome is how a Bolt pull ended.
@@ -73,6 +99,9 @@ type BoltPullOutcome struct {
 	Conflicts []string
 	// Err is the error the pull ends in.
 	Err error
+	// Stale reports that the board or its upstream moved between the judgment of the ended runs and the locks,
+	// so the pull is to start again.
+	Stale bool
 }
 
 // BoltPullRule answers the next step of a Bolt pull.
@@ -81,6 +110,8 @@ type BoltPullOutcome struct {
 // A board whose upstream does not descend from the upstream tip it last held is realigned.
 // The realign verdict says whether it moves or replays from that tip.
 // The runs origin ended keep their commits under a local tag.
+// They are judged ahead of the locks, so the walk of the ledger's history holds up no board write;
+// a run that judgment missed ends the flow, for the pull to start again, unless this is its last attempt.
 func BoltPullRule(snapshot Snapshot) Answer {
 	facts := snapshot.BoltPull
 	switch {
@@ -90,6 +121,10 @@ func BoltPullRule(snapshot Snapshot) Answer {
 		return Answer{}
 	case !facts.FetchRead:
 		return askPull(PhaseOrigin, FieldBoltFetch)
+	case facts.FetchErr == nil && !facts.EarlyRead:
+		return askPull(PhasePreLock, FieldBoltEarly)
+	case facts.EarlyErr != nil:
+		return Answer{}
 	case !facts.UpstreamRead:
 		return askPull(PhaseUnderLock, FieldBoltUpstream)
 	case facts.FetchErr != nil || facts.UpstreamErr != nil || !facts.HasUpstream:
@@ -114,13 +149,10 @@ func BoltPullRule(snapshot Snapshot) Answer {
 		return Answer{}
 	case !facts.EndedRead:
 		return askPull(PhaseUnderLock, FieldBoltEnded)
-	case facts.EndedErr != nil:
+	case facts.EndedErr != nil || startsAgain(facts):
 		return Answer{}
 	}
-	ended, read := endedRuns(snapshot)
-	if read != "" {
-		return askPull(PhaseUnderLock, read)
-	}
+	ended, _ := BoltEndedRuns(facts)
 
 	replayed, ran := ranKind(snapshot, ActionRecordsReplay)
 	if !ran {
@@ -148,7 +180,7 @@ func BoltPullVerdict(snapshot Snapshot) BoltPullOutcome {
 		}
 		return BoltPullOutcome{Skip: fabriclayout.BoltSkipFetchFailed, Cause: facts.FetchErr}
 	}
-	for _, err := range []error{facts.UpstreamErr, facts.SidesErr, facts.RealignErr, facts.EndedErr} {
+	for _, err := range []error{facts.EarlyErr, facts.UpstreamErr, facts.SidesErr, facts.RealignErr, facts.EndedErr} {
 		if err != nil {
 			return BoltPullOutcome{Err: err}
 		}
@@ -159,6 +191,8 @@ func BoltPullVerdict(snapshot Snapshot) BoltPullOutcome {
 
 	replayed, ran := ranKind(snapshot, ActionRecordsReplay)
 	switch {
+	case !ran && startsAgain(facts):
+		return BoltPullOutcome{Stale: true}
 	case !ran || replayed.Class == OutcomeDone:
 		return BoltPullOutcome{}
 	case replayed.Class == OutcomeReplayDirty:
@@ -194,6 +228,32 @@ func endedRuns(snapshot Snapshot) (ended map[string]string, read Field) {
 		return nil, ""
 	}
 	return set, ""
+}
+
+// BoltEndedRuns returns the runs of Candidates that origin ended, by facts' Early judgment, nil for none.
+// unjudged are the runs of Candidates, sorted, that Early did not judge at Upstream with the stamp they carry now.
+func BoltEndedRuns(facts BoltPullFacts) (ended map[string]string, unjudged []string) {
+	for _, slug := range slices.Sorted(maps.Keys(facts.Candidates)) {
+		stamp, asked := facts.Early.Asked[slug]
+		if facts.Early.Tip != facts.Upstream || !asked || stamp != facts.Candidates[slug] {
+			unjudged = append(unjudged, slug)
+			continue
+		}
+		if how, held := facts.Early.Ended[slug]; held {
+			if ended == nil {
+				ended = map[string]string{}
+			}
+			ended[slug] = how
+		}
+	}
+	return ended, unjudged
+}
+
+// startsAgain reports whether the Bolt pull of facts is to start again, before its replay:
+// the board or its upstream moved since Early, so a run of Candidates is unjudged, and attempts remain.
+func startsAgain(facts BoltPullFacts) bool {
+	_, unjudged := BoltEndedRuns(facts)
+	return facts.EndedRead && len(unjudged) > 0 && !facts.LastAttempt
 }
 
 // BoltFetchFailedDetail words the way forward for a board whose remote could not be fetched.

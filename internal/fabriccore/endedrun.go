@@ -1,5 +1,6 @@
 // endedrun.go holds the rules of the runs origin has ended:
-// which runs the run ledger on origin ends, and whether this machine's own landing of one has reached its Finalize.
+// which runs the run ledger on origin ends, and how far down the ledger's history that is searched.
+// It also judges whether this machine's own landing of one has reached its Finalize.
 
 package fabriccore
 
@@ -21,8 +22,8 @@ const (
 const (
 	// FieldEndedTip is the ledger's runs at origin's Bolt tip.
 	FieldEndedTip Field = "ended_tip"
-	// FieldEndedHistory is the history of the ledger's file on the first read,
-	// and the runs of its next commit on each later one.
+	// FieldEndedHistory is the next page of the ledger file's history, newest first, once every commit read so far is judged,
+	// and the runs of the next commit read but not yet judged otherwise.
 	FieldEndedHistory Field = "ended_history"
 )
 
@@ -48,9 +49,15 @@ type EndedSetFacts struct {
 	// TipRuns are the ledger's runs at Tip, once TipRead is set.
 	TipRuns []fabriclayout.LedgerRun
 	TipRead bool
-	// History are the commits that changed the ledger's file up to Tip, newest first, once HistoryRead is set.
-	History     []string
-	HistoryRead bool
+	// History are the commits read so far that changed the ledger's file up to Tip, newest first.
+	// HistoryEnded is set once History holds every such commit.
+	History      []string
+	HistoryEnded bool
+	// Floor is the commit of origin's history the local commits asked about start from, empty when none is known.
+	// Its ledger stands for every older commit, so the history stops at Floor, which History holds last once it ends;
+	// a slug its ledger does not hold is read as not ended.
+	// A slug with no created stamp that TipRuns does not hold lifts that bound.
+	Floor string
 	// HistoryRuns holds the ledger's runs of each commit of History read so far, in History's order.
 	HistoryRuns [][]fabriclayout.LedgerRun
 }
@@ -104,6 +111,7 @@ func JudgeEndedInHistory(absent []string, localCreated map[string]string, runs [
 }
 
 // EndedSetNext names the read that deciding the ended set needs next, given facts.
+// The history is read a page at a time, newest first, so a slug decided near the tip ends the walk there.
 // It answers done, with the ended set, in either of two cases.
 // One is that no slug is absent from every ledger read; the other is that the history holds no further commit.
 func EndedSetNext(facts EndedSetFacts) (read Field, ended map[string]string, done bool) {
@@ -111,19 +119,51 @@ func EndedSetNext(facts EndedSetFacts) (read Field, ended map[string]string, don
 		return FieldEndedTip, nil, false
 	}
 	ended, absent := JudgeEndedAtTip(facts.Slugs, facts.Created, facts.TipRuns)
-	if len(absent) == 0 {
-		return "", ended, true
-	}
-	if !facts.HistoryRead {
-		return FieldEndedHistory, nil, false
-	}
 	for _, runs := range facts.HistoryRuns {
+		if len(absent) == 0 {
+			break
+		}
 		absent = JudgeEndedInHistory(absent, facts.Created, runs, ended)
 	}
-	if len(absent) == 0 || len(facts.HistoryRuns) == len(facts.History) {
+	if len(absent) == 0 || (facts.HistoryEnded && len(facts.HistoryRuns) == len(facts.History)) {
 		return "", ended, true
 	}
 	return FieldEndedHistory, nil, false
+}
+
+// EndedWalkFloor returns the commit of origin's history the local commits start from, empty when none is known.
+// start, when set, is a commit already known to be that one, and is returned.
+// Otherwise firstParents maps each local commit to its first parent, empty for a root commit,
+// and the floor is the one parent there that is no local commit.
+// With no such parent, or with more than one, the floor is empty.
+func EndedWalkFloor(firstParents map[string]string, start string) string {
+	if start != "" {
+		return start
+	}
+	floor := ""
+	for _, parent := range firstParents {
+		_, local := firstParents[parent]
+		switch {
+		case parent == "" || local || parent == floor:
+		case floor != "":
+			return ""
+		default:
+			floor = parent
+		}
+	}
+	return floor
+}
+
+// EndedHistoryFloor returns the commit the history walk of facts stops at, empty when nothing bounds it.
+// It is the floor of facts, unless a slug the ledger at Tip does not hold has no created stamp:
+// such a slug matches a run of any age, so only the whole history decides it.
+// The ledger's runs at Tip must already be read.
+func EndedHistoryFloor(facts EndedSetFacts) string {
+	_, absent := JudgeEndedAtTip(facts.Slugs, facts.Created, facts.TipRuns)
+	if slices.ContainsFunc(absent, func(slug string) bool { return facts.Created[slug] == "" }) {
+		return ""
+	}
+	return facts.Floor
 }
 
 // ledgerRunOf returns the run of slug among runs, and whether runs holds one.

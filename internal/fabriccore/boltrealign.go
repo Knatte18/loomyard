@@ -40,7 +40,9 @@ type RealignFacts struct {
 	LastHeldDay string
 	// Twin reports that origin's first-parent chain holds a twin of LastHeld:
 	// a commit with its tree, message, author and dates, whatever its SHA and parents.
-	Twin bool
+	// TwinCommit is that twin's SHA, once Twin is set.
+	Twin       bool
+	TwinCommit string
 	// Folded reports that origin's first-parent chain has folded LastHeldDay.
 	// It is read only when Head equals LastHeld.
 	Folded bool
@@ -101,7 +103,10 @@ func GatherRealignFacts(head, originTip string, values []string, reads RealignRe
 		return RealignFacts{}, err
 	}
 	lastHeld := heldChain[len(heldChain)-1]
-	facts.Twin = slices.ContainsFunc(originChain, func(commit ChainCommit) bool { return twins(commit, lastHeld) })
+	twin := slices.IndexFunc(originChain, func(commit ChainCommit) bool { return twins(commit, lastHeld) })
+	if facts.Twin = twin >= 0; facts.Twin {
+		facts.TwinCommit = originChain[twin].SHA
+	}
 	if head == facts.LastHeld {
 		facts.LastHeldDay = EffectiveDays(heldChain, now)[len(heldChain)-1]
 		facts.Folded = ChainFoldsDay(originChain, EffectiveDays(originChain, now), facts.LastHeldDay)

@@ -1,5 +1,5 @@
 // firstparentreads_integration_test.go covers the first-parent history walks by SHA, path and message.
-// It also covers the read of a whole first-parent chain.
+// It also covers the read of a whole first-parent chain and of the first parents of a range.
 // The walks run over a real repository whose main line merges a side branch.
 // A second repository holds a signed commit, and its config shows signatures.
 
@@ -7,6 +7,7 @@ package gitrepo_test
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,25 +81,43 @@ func TestFirstParentReads(t *testing.T) {
 		}
 	})
 
+	t.Run("FirstParentsOfARange", func(t *testing.T) {
+		t.Parallel()
+		side := resolveRevOrFatal(t, dir, "side")
+		got, err := repo.FirstParentsNotIn(m3, m1)
+		if want := map[string]string{m3: m2, m2: merge, merge: m1, side: root}; err != nil || !maps.Equal(got, want) {
+			t.Errorf("FirstParentsNotIn(m3, m1) = (%v, %v); want (%v, nil)", got, err, want)
+		}
+		orphan := strings.TrimSpace(gitkit.Git(t, dir, "commit-tree", "-m", "orphan", m3+"^{tree}"))
+		got, err = repo.FirstParentsNotIn(orphan, m3)
+		if want := map[string]string{orphan: ""}; err != nil || !maps.Equal(got, want) {
+			t.Errorf("FirstParentsNotIn(orphan, m3) = (%v, %v); want (%v, nil)", got, err, want)
+		}
+	})
+
 	t.Run("PathCommits", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name string
-			path string
-			want []string
+			name  string
+			path  string
+			limit int
+			floor string
+			want  []string
 		}{
-			{"AFileTakesTheMergeAndTheDeletion_NotTheSideCommit", "dir/b.txt", []string{m3, m2, merge}},
-			{"ADirectoryCountsTheChangesUnderIt", "dir", []string{m3, m2, merge}},
-			{"TheRootCommitChangesEveryPathItHolds", "a.txt", []string{root}},
-			{"AGlobIsMatchedLiterally", "*.txt", nil},
-			{"ANeverTouchedPathHasNone", "never.txt", nil},
+			{"AFileTakesTheMergeAndTheDeletion_NotTheSideCommit", "dir/b.txt", 0, "", []string{m3, m2, merge}},
+			{"ADirectoryCountsTheChangesUnderIt", "dir", 0, "", []string{m3, m2, merge}},
+			{"TheRootCommitChangesEveryPathItHolds", "a.txt", 0, "", []string{root}},
+			{"AGlobIsMatchedLiterally", "*.txt", 0, "", nil},
+			{"ANeverTouchedPathHasNone", "never.txt", 0, "", nil},
+			{"ALimitKeepsTheNewest", "dir/b.txt", 2, "", []string{m3, m2}},
+			{"AFloorLeavesOutItselfAndEveryOlderCommit", "dir/b.txt", 0, merge, []string{m3, m2}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				got, err := repo.FirstParentPathCommits(m3, tt.path)
+				got, err := repo.FirstParentPathCommits(m3, tt.path, tt.limit, tt.floor)
 				if err != nil || !slices.Equal(got, tt.want) {
-					t.Errorf("FirstParentPathCommits(m3, %q) = (%v, %v); want (%v, nil)", tt.path, got, err, tt.want)
+					t.Errorf("FirstParentPathCommits(m3, %q, %d, %q) = (%v, %v); want (%v, nil)", tt.path, tt.limit, tt.floor, got, err, tt.want)
 				}
 			})
 		}
@@ -164,7 +183,7 @@ func TestFirstParentReads(t *testing.T) {
 		gitkit.Git(t, signedDir, "commit", "-S", "-m", "signed\n\nKey: signed")
 		tip := resolveRevOrFatal(t, signedDir, "HEAD")
 
-		got, err := signedRepo.FirstParentPathCommits(tip, "a.txt")
+		got, err := signedRepo.FirstParentPathCommits(tip, "a.txt", 0, "")
 		if want := []string{tip}; err != nil || !slices.Equal(got, want) {
 			t.Errorf("FirstParentPathCommits(tip, a.txt) = (%q, %v); want (%q, nil)", got, err, want)
 		}
@@ -184,7 +203,7 @@ func TestFirstParentReads(t *testing.T) {
 		if _, err := repo.FirstParentSHAs(tip); !errors.Is(err, gitrepo.ErrInvalidSHA) {
 			t.Errorf("FirstParentSHAs(%q) error = %v; want ErrInvalidSHA", tip, err)
 		}
-		if _, err := repo.FirstParentPathCommits(tip, "a.txt"); !errors.Is(err, gitrepo.ErrInvalidSHA) {
+		if _, err := repo.FirstParentPathCommits(tip, "a.txt", 0, ""); !errors.Is(err, gitrepo.ErrInvalidSHA) {
 			t.Errorf("FirstParentPathCommits(%q) error = %v; want ErrInvalidSHA", tip, err)
 		}
 		if _, err := repo.FirstParentMessagesContaining(tip, "Key:"); !errors.Is(err, gitrepo.ErrInvalidSHA) {

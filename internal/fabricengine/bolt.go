@@ -308,21 +308,38 @@ func (b *Bolt) fetchForPull(reader *snapshotReader) (fetchErr, err error) {
 // and could otherwise rebase the board mid-drop.
 // It releases the push lock before it returns and hands the caller the held board write lock to release.
 // An error releases both and returns no lock.
+// It judges which runs origin ended ahead of both locks.
+// When the board or its upstream moved before it held them, it releases them and starts again, up to boltPullAttempts times;
+// on the last attempt a run that judgment missed is read as not ended, and logged at Warn.
 // Each skip is logged at Warn here, once.
 func (b *Bolt) runPull(rec *Mutations, reader *snapshotReader, fetchErr error) (fabriccore.Snapshot, *lock.FileLock, fabriclayout.BoltSkip, string, error) {
-	read := &boltPullRead{b: b, fetchErr: fetchErr, facts: fabriccore.BoltPullFacts{Path: b.path}}
-	read.register(reader)
-	snapshot, err := runRule(fabriccore.BoltPullRule, fabriccore.BoltPullRule(fabriccore.Snapshot{}), reader, read.lock, newRunEnv(nil, nil, rec, reader), nil)
+	var snapshot fabriccore.Snapshot
+	var read *boltPullRead
 	var outcome fabriccore.BoltPullOutcome
-	if err == nil {
-		outcome = fabriccore.BoltPullVerdict(snapshot)
-		err = outcome.Err
-	}
-	if err != nil {
-		if read.writeLock != nil {
-			_ = read.writeLock.Release()
+	for attempt := 1; ; attempt++ {
+		facts := fabriccore.BoltPullFacts{Path: b.path, LastAttempt: attempt == boltPullAttempts}
+		read = &boltPullRead{b: b, fetchErr: fetchErr, facts: facts}
+		read.register(reader)
+		var err error
+		snapshot, err = runRule(fabriccore.BoltPullRule, fabriccore.BoltPullRule(fabriccore.Snapshot{}), reader, read.lock, newRunEnv(nil, nil, rec, reader), nil)
+		if err == nil {
+			outcome = fabriccore.BoltPullVerdict(snapshot)
+			err = outcome.Err
 		}
-		return snapshot, nil, "", "", err
+		if err != nil {
+			if read.writeLock != nil {
+				_ = read.writeLock.Release()
+			}
+			return snapshot, nil, "", "", err
+		}
+		if !outcome.Stale {
+			break
+		}
+		_ = read.writeLock.Release()
+	}
+	if _, unjudged := fabriccore.BoltEndedRuns(snapshot.BoltPull); len(unjudged) > 0 {
+		logger.Warn("fabricengine: the board moved while the runs origin ended were judged, so these runs read as not ended",
+			"path", b.path, "runs", strings.Join(unjudged, " "))
 	}
 
 	skipKind, detail := outcome.Skip, ""
@@ -344,6 +361,10 @@ func (b *Bolt) runPull(rec *Mutations, reader *snapshotReader, fetchErr error) (
 	return snapshot, read.writeLock, skip, detail, nil
 }
 
+// boltPullAttempts is how many times a Bolt pull starts, when the board or its upstream keeps moving
+// between the judgment of the runs origin ended and the pull's locks.
+const boltPullAttempts = 3
+
 // boltPullRead reads what the Bolt pull flow asks for, and takes its locks.
 type boltPullRead struct {
 	b        *Bolt
@@ -352,9 +373,6 @@ type boltPullRead struct {
 	reads    *snapshotReader
 	// writeLock is the held board write lock, which outlives the flow.
 	writeLock *lock.FileLock
-
-	ended  fabriccore.EndedSetFacts
-	ledger RunLedger
 }
 
 // lock takes the board checkout's push lock and the board write lock for the reads under lock.
@@ -392,6 +410,11 @@ func (s *boltPullRead) register(reader *snapshotReader) {
 		s.facts.FetchRead, s.facts.FetchErr = true, s.fetchErr
 		return nil
 	})
+	reader.field(fabriccore.FieldBoltEarly, func(*fabriccore.Snapshot) error {
+		s.facts.EarlyRead = true
+		s.facts.Early, s.facts.EarlyErr = s.judgeEndedEarly(reader)
+		return nil
+	})
 	reader.field(fabriccore.FieldBoltUpstream, func(*fabriccore.Snapshot) error {
 		s.readUpstream(reader)
 		return nil
@@ -411,14 +434,6 @@ func (s *boltPullRead) register(reader *snapshotReader) {
 		s.facts.EndedErr = s.readEndedCandidates(reader)
 		return nil
 	})
-	readEndedWalk := func(field fabriccore.Field) fieldRead {
-		return func(*fabriccore.Snapshot) error {
-			s.facts.EndedErr = readEndedStep(reader.repo(s.b.path), s.ledger, field, &s.ended)
-			return nil
-		}
-	}
-	reader.cursorField(fabriccore.FieldEndedTip, readEndedWalk(fabriccore.FieldEndedTip))
-	reader.cursorField(fabriccore.FieldEndedHistory, readEndedWalk(fabriccore.FieldEndedHistory))
 	reader.field(fabriccore.FieldBoltBranch, func(*fabriccore.Snapshot) error {
 		s.facts.BranchRead = true
 		branch, detached, err := reader.headRef(s.b.path)
@@ -430,7 +445,6 @@ func (s *boltPullRead) register(reader *snapshotReader) {
 	})
 	reader.publishing(func(snapshot *fabriccore.Snapshot) {
 		snapshot.BoltPull = s.facts
-		snapshot.EndedSet = s.ended
 	})
 }
 
@@ -459,33 +473,68 @@ func (s *boltPullRead) readSides(reader *snapshotReader) (err error) {
 	return err
 }
 
+// readEndedCandidates reads the runs the board's local commits change, with their created stamps.
 func (s *boltPullRead) readEndedCandidates(reader *snapshotReader) error {
-	repo := reader.repo(s.b.path)
-	slugs, created, err := localLedgerRuns(repo, s.facts.Head, fabriccore.BoltLocalCommits(s.facts))
-	if err != nil || len(slugs) == 0 {
-		return err
-	}
-	if s.ledger, _, err = runLedger(); err != nil {
-		return err
-	}
-	tip, err := repo.ResolveSHA(s.facts.Upstream)
+	slugs, created, err := localLedgerRuns(reader.repo(s.b.path), s.facts.Head, fabriccore.BoltLocalCommits(s.facts))
 	if err != nil {
-		return fmt.Errorf("read the ended set: %w", err)
+		return err
 	}
-	s.ended = fabriccore.EndedSetFacts{Slugs: slugs, Created: created, Tip: tip}
+	s.facts.Candidates = make(map[string]string, len(slugs))
+	for _, slug := range slugs {
+		s.facts.Candidates[slug] = created[slug]
+	}
 	return nil
 }
 
-// endedByOrigin reads which of the runs the local commits ahead of upstream change origin has ended.
+// judgeEndedEarly judges, holding no lock, which runs the board's local commits change origin ended.
+// It reads the board's upstream, sides and realign verdict for itself, as the pull reads them under its locks,
+// and walks the run ledger's whole history when a run calls for it.
+// It judges no run when the board has no upstream, or when the board and its upstream do not each hold commits the other lacks.
+func (s *boltPullRead) judgeEndedEarly(reader *snapshotReader) (fabriccore.EndedVerdicts, error) {
+	early := &boltPullRead{b: s.b, facts: fabriccore.BoltPullFacts{Path: s.b.path}}
+	early.readUpstream(reader)
+	if early.facts.UpstreamErr != nil || !early.facts.HasUpstream {
+		return fabriccore.EndedVerdicts{}, early.facts.UpstreamErr
+	}
+	if err := early.readSides(reader); err != nil || len(early.facts.Ahead) == 0 || len(early.facts.Behind) == 0 {
+		return fabriccore.EndedVerdicts{}, err
+	}
+	repo := reader.repo(s.b.path)
+	realign, err := judgeBoltRealign(repo, s.b.path, early.facts.Head, early.facts.Upstream)
+	if err != nil {
+		return fabriccore.EndedVerdicts{}, err
+	}
+	early.facts.Realign = realign
+	slugs, created, err := localLedgerRuns(repo, early.facts.Head, fabriccore.BoltLocalCommits(early.facts))
+	if err != nil || len(slugs) == 0 {
+		return fabriccore.EndedVerdicts{}, err
+	}
+	ended, err := readEndedSet(repo, early.facts.Upstream, slugs, created, "")
+	if err != nil {
+		return fabriccore.EndedVerdicts{}, err
+	}
+	asked := make(map[string]string, len(slugs))
+	for _, slug := range slugs {
+		asked[slug] = created[slug]
+	}
+	return fabriccore.EndedVerdicts{Tip: early.facts.Upstream, Asked: asked, Ended: ended}, nil
+}
+
+// endedByOrigin reads which of the runs that local, the board's own commits the replay carries, change origin has ended.
+// twin, when set, is origin's twin of the tip local was realigned from.
 // It also returns the hub location the replay reads this machine's landing state through.
 // It returns no location and an empty set when none is ended, and when the hub's location cannot be resolved,
 // so a doubt never sets aside this machine's own commits.
-func (b *Bolt) endedByOrigin(repo *gitrepo.Repo, head, upstream string, ahead []string) (*lymcwd.Location, EndedSet, error) {
-	slugs, created, err := localLedgerRuns(repo, head, ahead)
+func (b *Bolt) endedByOrigin(repo *gitrepo.Repo, head, upstream string, local []string, twin string) (*lymcwd.Location, EndedSet, error) {
+	slugs, created, err := localLedgerRuns(repo, head, local)
 	if err != nil || len(slugs) == 0 {
 		return nil, nil, err
 	}
-	ended, err := readEndedSet(repo, upstream, slugs, created)
+	floor, err := endedWalkFloor(repo, local, twin)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the ended set: %w", err)
+	}
+	ended, err := readEndedSet(repo, upstream, slugs, created, floor)
 	if err != nil || len(ended) == 0 {
 		return nil, nil, err
 	}

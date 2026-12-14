@@ -1,4 +1,4 @@
-// endedrun_test.go tests which runs origin has ended and which read that decision asks next.
+// endedrun_test.go tests which runs origin has ended and how its history is read to decide it.
 // It also tests which status rows show a landing past its Finalize merge.
 
 package fabriccore_test
@@ -79,7 +79,12 @@ func TestEndedRuns(t *testing.T) {
 	}
 	inHistory := func(commits []string, runs ...[]fabriclayout.LedgerRun) fabriccore.EndedSetFacts {
 		read := atTip()
-		read.HistoryRead, read.History, read.HistoryRuns = true, commits, runs
+		read.HistoryEnded, read.History, read.HistoryRuns = true, commits, runs
+		return read
+	}
+	inPage := func(commits []string, runs ...[]fabriclayout.LedgerRun) fabriccore.EndedSetFacts {
+		read := inHistory(commits, runs...)
+		read.HistoryEnded = false
 		return read
 	}
 	next := []struct {
@@ -95,6 +100,9 @@ func TestEndedRuns(t *testing.T) {
 		{"AnotherCommitIsAskedWhileASlugIsAbsent", inHistory([]string{"new", "old"}, nil), fabriccore.FieldEndedHistory, nil, false},
 		{"AFoundSlugEndsTheHistoryRead", inHistory([]string{"new", "old"}, []fabriclayout.LedgerRun{live}), "", map[string]string{"a": "removed"}, true},
 		{"NoFurtherCommitIsDoneWithTheSlugAbsent", inHistory([]string{"only"}, nil), "", nil, true},
+		{"AJudgedPageAsksTheNextWhileTheHistoryRunsOn", inPage([]string{"new"}, nil), fabriccore.FieldEndedHistory, nil, false},
+		{"AFoundSlugEndsTheWalkBeforeTheHistoryEnds", inPage([]string{"new", "old"}, []fabriclayout.LedgerRun{ended}), "", map[string]string{"a": "done"}, true},
+		{"AnEmptyLastPageIsDoneWithTheSlugAbsent", inHistory(nil), "", nil, true},
 	}
 	for _, tt := range next {
 		t.Run("Next_"+tt.name, func(t *testing.T) {
@@ -102,6 +110,53 @@ func TestEndedRuns(t *testing.T) {
 			read, gotEnded, done := fabriccore.EndedSetNext(tt.facts)
 			if read != tt.wantRead || !maps.Equal(gotEnded, tt.wantEnded) || done != tt.wantDone {
 				t.Errorf("EndedSetNext() = %q, %v, %v; want %q, %v, %v", read, gotEnded, done, tt.wantRead, tt.wantEnded, tt.wantDone)
+			}
+		})
+	}
+}
+
+func TestEndedWalkFloor(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	chain := map[string]string{"l1": "p", "l2": "l1"}
+	tests := []struct {
+		name         string
+		firstParents map[string]string
+		start        string
+		want         string
+	}{
+		{"AKnownStartWinsOverAParent", chain, "twin", "twin"},
+		{"ALinearChainStopsAtItsOutsideParent", chain, "", "p"},
+		{"LinesFromOneParentStopThere", map[string]string{"l1": "p", "l2": "p"}, "", "p"},
+		{"TwoOutsideParentsGiveNone", map[string]string{"l1": "p", "l2": "q"}, "", ""},
+		{"ARootAndItsChildGiveNone", map[string]string{"l1": "", "l2": "l1"}, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := fabriccore.EndedWalkFloor(tt.firstParents, tt.start); got != tt.want {
+				t.Errorf("EndedWalkFloor() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+
+	history := []struct {
+		name    string
+		created map[string]string
+		tip     []fabriclayout.LedgerRun
+		want    string
+	}{
+		{"AStampedSlugKeepsTheFloor", map[string]string{"a": "2026-01-02T03:04:05Z"}, nil, "f"},
+		{"AStamplessSlugAbsentAtTheTipLiftsIt", nil, nil, ""},
+		{"AStamplessSlugTheTipHoldsKeepsIt", nil, []fabriclayout.LedgerRun{{Slug: "a"}}, "f"},
+	}
+	for _, tt := range history {
+		t.Run("History_"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			facts := fabriccore.EndedSetFacts{Slugs: []string{"a"}, Created: tt.created, TipRuns: tt.tip, TipRead: true, Floor: "f"}
+			if got := fabriccore.EndedHistoryFloor(facts); got != tt.want {
+				t.Errorf("EndedHistoryFloor() = %q; want %q", got, tt.want)
 			}
 		})
 	}

@@ -91,8 +91,9 @@ func ledgerRunsAt(repo *gitrepo.Repo, ledger RunLedger, rev string) ([]fabriclay
 // readEndedSet reads which of slugs origin has ended, as of boltRef, origin's Bolt tip as last fetched in repo.
 // A slug with a stamp in localCreated matches only a run carrying the same stamp,
 // so a pruned slug reused by a run only the local ledger holds is never ended.
+// A non-empty floor bounds the walk of the ledger's history, as fabriccore.EndedSetFacts.Floor states.
 // It runs no network call and returns ErrReplayerMissing when no run ledger is registered.
-func readEndedSet(repo *gitrepo.Repo, boltRef string, slugs []string, localCreated map[string]string) (EndedSet, error) {
+func readEndedSet(repo *gitrepo.Repo, boltRef string, slugs []string, localCreated map[string]string, floor string) (EndedSet, error) {
 	ledger, _, err := runLedger()
 	if err != nil {
 		return nil, err
@@ -101,7 +102,7 @@ func readEndedSet(repo *gitrepo.Repo, boltRef string, slugs []string, localCreat
 	if err != nil {
 		return nil, fmt.Errorf("read the ended set: %w", err)
 	}
-	facts := fabriccore.EndedSetFacts{Slugs: slugs, Created: localCreated, Tip: tip}
+	facts := fabriccore.EndedSetFacts{Slugs: slugs, Created: localCreated, Tip: tip, Floor: floor}
 	for {
 		read, ended, done := fabriccore.EndedSetNext(facts)
 		if done {
@@ -113,6 +114,10 @@ func readEndedSet(repo *gitrepo.Repo, boltRef string, slugs []string, localCreat
 	}
 }
 
+// endedHistoryPageSize is how many commits of the ledger file's history one read of the ended set takes.
+// The walk stops at the first page that decides every slug, however long the board branch has grown.
+const endedHistoryPageSize = 64
+
 // readEndedStep reads into facts the one ledger read the ended-set decision asked for.
 func readEndedStep(repo *gitrepo.Repo, ledger RunLedger, read fabriccore.Field, facts *fabriccore.EndedSetFacts) error {
 	switch {
@@ -122,15 +127,8 @@ func readEndedStep(repo *gitrepo.Repo, ledger RunLedger, read fabriccore.Field, 
 			return fmt.Errorf("read the ended set: %s at %s: %w", ledger.File(), facts.Tip, err)
 		}
 		facts.TipRuns, facts.TipRead = runs, true
-	case !facts.HistoryRead:
-		history, err := repo.Log(facts.Tip, gitrepo.LogQuery{PathPrefix: ledger.File()})
-		if err != nil {
-			return fmt.Errorf("read the ended set: history of %s at %s: %w", ledger.File(), facts.Tip, err)
-		}
-		for _, commit := range history {
-			facts.History = append(facts.History, commit.SHA)
-		}
-		facts.HistoryRead = true
+	case len(facts.HistoryRuns) == len(facts.History):
+		return readEndedHistoryPage(repo, ledger, facts)
 	default:
 		sha := facts.History[len(facts.HistoryRuns)]
 		runs, err := ledgerRunsAt(repo, ledger, sha)
@@ -140,6 +138,42 @@ func readEndedStep(repo *gitrepo.Repo, ledger RunLedger, read fabriccore.Field, 
 		facts.HistoryRuns = append(facts.HistoryRuns, runs)
 	}
 	return nil
+}
+
+// readEndedHistoryPage appends to facts the next page of the commits that changed the ledger's file, newest first.
+// A page shorter than endedHistoryPageSize ends the history, and the floor, when facts names one, is appended last.
+func readEndedHistoryPage(repo *gitrepo.Repo, ledger RunLedger, facts *fabriccore.EndedSetFacts) error {
+	// A later page starts its walk at the last commit read, which changed the file and so heads the page and is dropped.
+	start, limit, overlap := facts.Tip, endedHistoryPageSize, 0
+	if read := len(facts.History); read > 0 {
+		start, limit, overlap = facts.History[read-1], endedHistoryPageSize+1, 1
+	}
+	floor := fabriccore.EndedHistoryFloor(*facts)
+	page, err := repo.FirstParentPathCommits(start, ledger.File(), limit, floor)
+	if err != nil {
+		return fmt.Errorf("read the ended set: history of %s at %s: %w", ledger.File(), start, err)
+	}
+	page = page[overlap:]
+	facts.History = append(facts.History, page...)
+	if facts.HistoryEnded = len(page) < endedHistoryPageSize; facts.HistoryEnded && floor != "" {
+		facts.History = append(facts.History, floor)
+	}
+	return nil
+}
+
+// endedWalkFloor returns the commit of origin's history that the board's own commits, local, start from.
+// It is empty when none is known.
+// start is empty unless that commit is already known.
+func endedWalkFloor(repo *gitrepo.Repo, local []string, start string) (string, error) {
+	firstParents := make(map[string]string, len(local))
+	for _, sha := range local {
+		parent, err := firstParent(repo, sha)
+		if err != nil {
+			return "", err
+		}
+		firstParents[sha] = parent
+	}
+	return fabriccore.EndedWalkFloor(firstParents, start), nil
 }
 
 func warnFinalizeUnread(slug string, err error) {
@@ -416,11 +450,13 @@ func commitLedgerRuns(repo *gitrepo.Repo, ledger RunLedger, sha, parent string, 
 	return slugs, nil
 }
 
-// localLedgerRuns returns the sorted slugs of the runs the local commits ahead change, and the created stamps at head.
+// localLedgerRuns returns the sorted slugs of the runs the local commits ahead change, and their created stamps.
+// A stamp is the one the ledger holds at head; for a run head no longer holds, it is the one a local commit held.
 // With no run ledger registered, a commit that touches a path a registered replayer claims returns ErrReplayerMissing.
 func localLedgerRuns(repo *gitrepo.Repo, head string, ahead []string) (slugs []string, created map[string]string, err error) {
 	ledger, _, ledgerErr := runLedger()
 	seen := map[string]bool{}
+	var ledgerCommits []string
 	for _, sha := range ahead {
 		detail, err := repo.CommitDetail(sha)
 		if err != nil {
@@ -444,6 +480,9 @@ func localLedgerRuns(repo *gitrepo.Repo, head string, ahead []string) (slugs []s
 		for _, slug := range changed {
 			seen[slug] = true
 		}
+		if slices.Contains(claimed, ledger.File()) {
+			ledgerCommits = append(ledgerCommits, sha)
+		}
 	}
 	for slug := range seen {
 		slugs = append(slugs, slug)
@@ -453,9 +492,31 @@ func localLedgerRuns(repo *gitrepo.Repo, head string, ahead []string) (slugs []s
 		return nil, nil, nil
 	}
 
+	headRuns, err := ledgerRunsAt(repo, ledger, head)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s at %s: %w", ledger.File(), head, err)
+	}
 	created = map[string]string{}
-	if err := addLedgerCreatedStamps(repo, ledger, head, created, true, func(slug string) bool { return seen[slug] }); err != nil {
-		return nil, nil, err
+	// A run the local commits created and then removed is stamped only by a commit that held it.
+	// Without a stamp it would match any older run of its slug.
+	var gone []string
+	for _, slug := range slugs {
+		index := slices.IndexFunc(headRuns, func(run fabriclayout.LedgerRun) bool { return run.Slug == slug })
+		switch {
+		case index < 0:
+			gone = append(gone, slug)
+		case !headRuns[index].Created.IsZero():
+			created[slug] = headRuns[index].Created.UTC().Format(time.RFC3339)
+		}
+	}
+	unstamped := func(slug string) bool { _, stamped := created[slug]; return !stamped }
+	for _, sha := range ledgerCommits {
+		if !slices.ContainsFunc(gone, unstamped) {
+			break
+		}
+		if err := addLedgerCreatedStamps(repo, ledger, sha, created, false, func(slug string) bool { return slices.Contains(gone, slug) }); err != nil {
+			return nil, nil, err
+		}
 	}
 	return slugs, created, nil
 }

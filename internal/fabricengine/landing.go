@@ -187,7 +187,7 @@ func landingRunDone(reader *snapshotReader, hubPath, slug string) (bool, error) 
 			}
 		}
 	}
-	ended, err := readEndedSet(reader.repo(boardDir), "HEAD", []string{slug}, nil)
+	ended, err := readEndedSet(reader.repo(boardDir), "HEAD", []string{slug}, nil, "")
 	if err != nil {
 		return false, err
 	}

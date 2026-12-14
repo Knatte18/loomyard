@@ -105,15 +105,16 @@ func TestRealignVerdict(t *testing.T) {
 		wantBase   string
 		wantLocal  []string
 		wantFolded bool
+		wantTwin   string
 	}{
-		{"ASquashWithLocalCommitsReplaysThemFromTheTwin", "L", "Tw", []string{"Tw", "T", "o2"}, fabriccore.RealignReplay, "T", []string{"L"}, false},
-		{"ASquashWithNoLocalCommitAndTheTipsTwinOnOriginMoves", "T", "S2", []string{"S2", "T", "o2"}, fabriccore.RealignMove, "T", nil, false},
-		{"ASquashWithNoLocalCommitAndTheTipsDayFoldedMoves", "T", "N", []string{"N", "T", "o2"}, fabriccore.RealignMove, "T", nil, true},
-		{"TheSquashingMachineRealignsFromTheTipItReadBeforeItsPush", "T", "Tw", []string{"Tw", "T", "o2"}, fabriccore.RealignMove, "T", nil, false},
-		{"AnOrdinaryDivergenceAfterAnEarlierSquashKeepsTheReplay", "L2", "S2", []string{"S2", "Tw", "T", "o2"}, fabriccore.RealignKeep, "", nil, false},
-		{"ARollbackToAnOlderSquashedTipStaysDiverged", "T", "R", []string{"R", "T", "o2"}, fabriccore.RealignKeep, "", nil, false},
-		{"AnAbsentBoltWithCommitsPastTheWindowStaysDiverged", "L", "N", []string{"N", "T", "o2"}, fabriccore.RealignKeep, "", []string{"L"}, false},
-		{"AHeadHoldingNoReflogValueKeepsTheReplay", "L2", "S2", []string{"R", "N"}, fabriccore.RealignKeep, "", nil, false},
+		{"ASquashWithLocalCommitsReplaysThemFromTheTwin", "L", "Tw", []string{"Tw", "T", "o2"}, fabriccore.RealignReplay, "T", []string{"L"}, false, "Tw"},
+		{"ASquashWithNoLocalCommitAndTheTipsTwinOnOriginMoves", "T", "S2", []string{"S2", "T", "o2"}, fabriccore.RealignMove, "T", nil, false, "Tw"},
+		{"ASquashWithNoLocalCommitAndTheTipsDayFoldedMoves", "T", "N", []string{"N", "T", "o2"}, fabriccore.RealignMove, "T", nil, true, ""},
+		{"TheSquashingMachineRealignsFromTheTipItReadBeforeItsPush", "T", "Tw", []string{"Tw", "T", "o2"}, fabriccore.RealignMove, "T", nil, false, "Tw"},
+		{"AnOrdinaryDivergenceAfterAnEarlierSquashKeepsTheReplay", "L2", "S2", []string{"S2", "Tw", "T", "o2"}, fabriccore.RealignKeep, "", nil, false, ""},
+		{"ARollbackToAnOlderSquashedTipStaysDiverged", "T", "R", []string{"R", "T", "o2"}, fabriccore.RealignKeep, "", nil, false, ""},
+		{"AnAbsentBoltWithCommitsPastTheWindowStaysDiverged", "L", "N", []string{"N", "T", "o2"}, fabriccore.RealignKeep, "", []string{"L"}, false, ""},
+		{"AHeadHoldingNoReflogValueKeepsTheReplay", "L2", "S2", []string{"R", "N"}, fabriccore.RealignKeep, "", nil, false, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,6 +134,9 @@ func TestRealignVerdict(t *testing.T) {
 			}
 			if !slices.Equal(facts.Local, tt.wantLocal) {
 				t.Errorf("GatherRealignFacts(%s, %s) Local = %v; want %v", tt.head, tt.origin, facts.Local, tt.wantLocal)
+			}
+			if facts.TwinCommit != tt.wantTwin {
+				t.Errorf("GatherRealignFacts(%s, %s) TwinCommit = %q; want %q", tt.head, tt.origin, facts.TwinCommit, tt.wantTwin)
 			}
 		})
 	}

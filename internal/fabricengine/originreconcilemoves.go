@@ -622,7 +622,7 @@ func readOriginEnded(reader *snapshotReader, l *lymcwd.Location, targets []fabri
 	if err := addLocalCreatedStamps(board, slugs, created); err != nil {
 		return nil, err
 	}
-	ended, err := readEndedSet(board, outcomes[boltIndex].OriginHead, slugs, created)
+	ended, err := readEndedSet(board, outcomes[boltIndex].OriginHead, slugs, created, "")
 	if err != nil {
 		return nil, err
 	}
