@@ -1,18 +1,53 @@
 // scope_test.go covers how a --card scope joins a module's main packages to the cards' packages.
 // It also covers which watched guard tests the guard step drops when the changes leave them alone.
+// It covers which tests the guard step finds replaying a recording too.
 // It needs no process and no hub.
 
 package gatecli
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func TestRecordingTests(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	replaying := fmt.Sprintf("package a\n\nimport (\n\t\"testing\"\n\n\t%q\n\t\"example.com/m/internal/testkit/tmuxrec\"\n)\n\n"+
+		"func TestReplay(t *testing.T) {\n\ttiergate.Require(t, 0)\n\t_ = tmuxrec.Shortname\n}\n\n"+
+		"func TestRecordReal(t *testing.T) {\n\ttiergate.Require(t, 2)\n}\n\n"+
+		"func TestMain(m *testing.M) {}\n", impactset.RequireImportPath)
+	root := t.TempDir()
+	plankit.WriteTree(t, root, map[string]string{
+		"a/replay_test.go": replaying,
+		"a/plain_test.go":  "package a\n\nimport \"testing\"\n\nfunc TestPlain(t *testing.T) {}\n",
+		"b/gh_test.go":     "//go:build tier1\n\npackage b\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/internal/testkit/ghrec\"\n)\n\nfunc TestGitHub(t *testing.T) { _ = ghrec.X }\n",
+		"b/bad_test.go":    "package b\n\nfunc (\n",
+		"c/replay_test.go": replaying,
+		"d/helper_test.go": "package d\n\nimport recording \"example.com/m/internal/testkit/tmuxrec\"\n\nfunc world() { _ = recording.X }\n\nfunc plain() {}\n",
+		"d/mid_test.go":    "package d\n\nfunc fixture() { world() }\n",
+		"d/user_test.go": "package d\n\nimport \"testing\"\n\nfunc TestCallsTheHelper(t *testing.T) { world() }\n\n" +
+			"func TestCallsThroughAnotherHelper(t *testing.T) { fixture() }\n\nfunc TestCallsAPlainHelper(t *testing.T) { plain() }\n",
+	})
+
+	got := recordingTests(root, []string{"./a", "./b", "./d", "./gone"})
+	want := map[string][]gatecore.GuardTest{
+		"a": {{Name: "TestReplay", Tier: 0}},
+		"b": {{Name: "TestGitHub", Tier: 1}},
+		"d": {{Name: "TestCallsTheHelper", Tier: 0}, {Name: "TestCallsThroughAnotherHelper", Tier: 0}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("recordingTests() = %+v; want %+v", got, want)
+	}
+}
 
 func TestDropUnconcernedWatched(t *testing.T) {
 	tiergate.Require(t, 0)

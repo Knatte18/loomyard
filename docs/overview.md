@@ -1261,7 +1261,8 @@ User-facing modules each get one `lym <module>` namespace:
   once a run has ended, a call over a changed tree starts a fresh one;
   `--wait`, and a call with no strand, run in-process and block until the slots free and the tiers end (`internal/gatecli`; `lym gate test [-C <dir>] [--gate <key>] [--tier N]... [--all] [--guards] [--wait] [<targets>...] [-- <args>]`;
   `--gate <key>` runs the tiers and scope `gate.yaml`'s gate key names,
-  and with `--guards` the verb also runs every `//lym:guard` test of the module under the command of the tier its file belongs to).
+  and with `--guards` the verb also runs every `//lym:guard` test of the module under the command of the tier its file belongs to;
+  beside explicit targets, `--guards` also compiles the packages the branch's change reaches and runs their recording replays).
   `lym gate card-verify <card id>` runs a plan card's `**Verify:**` line through the shared `internal/cardverify` runner and exits with the line's code.
   `gate.farm.enabled`, false in the hub's template, lets the hub send tier runs to a farm,
   and `gate.farm.listen` is the machine's farm listener address, which `lym gate farm pair` writes.

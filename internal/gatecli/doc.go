@@ -84,7 +84,7 @@
 // On every key of scope `all`, one touching `gate.risk.high_paths` narrows none.
 // A change of inert files alone leaves every tier of the key that carries nothing to run, this one included.
 // It runs whole with no parent branch, when the share falls back, under `--no-carry` and when it takes no targets.
-// A key of scope `marked` runs only the tests marked for it, as Held tests below says.
+// A key of scope `marked` runs only the tests marked for it, as the Held tests section says.
 // Explicit `<targets>` beside `--gate` replace the key's scope, bar a key of scope `marked`, whose call they narrow.
 // Each run record carries the key as `gate_key`.
 // `--gate` opens no flag combination the manual flags lack, except the key's lint steps.
@@ -185,7 +185,8 @@
 // A command holding neither `{targets}` nor `{test_targets}` runs once, whole, under any scope, and says so on stderr.
 // Explicit targets that no listed tier's command takes are refused before any slot.
 // When every such command holds `{args}`, the refusal also names a filter after `--` as the way to select tests.
-// Beside a `--gate` key of scope `marked`, explicit targets instead narrow its guard step, as Held tests below says.
+// Beside a `--gate` key of scope `marked`, explicit targets instead narrow its guard step.
+// The Held tests section says how.
 // A stderr line or slot label that names a list of targets or packages names a short list whole.
 // A longer one reads as its count and, per directory below the list's common directory, how many lie there,
 // so an agent reading the line over a wide scope pays for a few words, not every target.
@@ -377,109 +378,6 @@
 // so the machine choice weighs that farm run with its build against a local run without it.
 // A run of the build alone, whose scope selected no test class, stays on this machine.
 // A tier rerun on this machine after its farm attempt runs the call's build first, unless the call already ran it.
-//
-// # Vet step
-//
-// Under the `go` scoper a `--card` scope also plans vet runs, after the listed tiers and before the guard step.
-// Each declared tier whose tag `tierN` adds a `.go` file to a card-scope package gets a `go vet -tags tierN` run.
-// The run covers the card scope's packages, once per module.
-// A listed tier and a tier a listed tier covers get none.
-// So a card that breaks the compile under another tier's tag fails at its own gate.
-// The run holds one slot, takes part in the green record under its own fingerprint, and stops no later run.
-// Bound: it does not vet a break visible only under a combination of tags.
-// Nor does it vet one visible only under a tag that adds no file to a package of the card scope;
-// the batch gate finds both.
-//
-// # Edited tiers
-//
-// Under the `go` scoper a `--card` scope also runs tier1 over the packages that hold tier1 tests.
-// Only a package where the change edits a test file counts.
-// So a card that edits a package's tests, support files included, runs the package's tier1 tests at its gate.
-// That holds though the gate lists only tier0, and a tier1 test the card breaks in the package fails there.
-// The change is the diff from the merge base with the parent branch, untracked files included.
-// A call that cannot read it adds no such run.
-// A test file's tiers are those its functions name in an opening `tiergate.Require` call.
-// A file with no such call has the one `tierN` tag its build constraint names.
-// Tier1 is not manual, and no listed tier is or covers it.
-// Its run must narrow to packages, so it is left out when its command takes no targets or it sets `carry: false`.
-// It is also left out under `--no-carry`, and when the call has words after `--` and its command holds no `{args}`.
-// It runs after the listed tiers and before the vet runs.
-// Its packages are those of the scope where the change edits a test file and some test file holds a tier1 test.
-// A stderr line names tier1 and its packages.
-// Bound: a tier1 test in a package where the change edits no test file waits for the batch gate.
-//
-// # Guard step
-//
-// The verb runs the guard step after the listed tiers when given `--guards`.
-// Under the `go` scoper it also runs after any computed, `--base` or `--card` scope.
-// So it does after a `--gate` call of scope `all` that narrows tier0 or a `gate.tiers.<tier>.diff_only` tier.
-// It covers the module's `//lym:guard` tests outside the scope, so a narrower gate keeps full guard coverage.
-// A `--gate card` call without `--guards` takes only the guard tests of the tiers its listed runs are or cover:
-// a card's gate catches a break of a cheap repository-wide guard before its commit,
-// and a higher tier's guard tests, whose runs build and vet the whole module, wait for the `--gate batch` call.
-// It also covers a scope package's guard test whose tier no listed tier is or covers, which the listed runs skip:
-// under `--card` for the cards' scope, and under a computed or `--base` scope for each base's impacted set and tiers.
-// Under `--card` the step also takes a dependent package's guard test.
-// It does so when the listed run of the test's tier holds the cards' packages alone.
-// A guard test's tier comes from its file's `tierN` build tag, a file naming none counting as `tier0`.
-// The step plans one run per tier holding guard tests, ascending.
-// Each run is the tier's command with the group's packages as `{targets}`;
-// `-run '^(<names>)$'` follows any words from `--`, so the guard's own pattern wins.
-// It acquires its slots after the last listed tier and vet run released theirs, and a failed run stops no later run.
-// A group is skipped when the call ran its tier, or a tier covering it, whole.
-// A group whose tier the green record holds green carries.
-// A group is refused before any slot when its tier is undeclared.
-// It is also refused when its command lacks `{args}`, or lacks both `{targets}` and `{test_targets}`.
-// A scan error refuses the call before any slot, naming the file, the line when there is one and a way forward.
-// `--guards` under any scoper but `go` is refused, since the scan is Go's.
-// A module with no marked test runs no guard step and logs so.
-//
-// # Watched tests
-//
-// A top-level test marked `//lym:watch <pattern>...` guards only the files its patterns name.
-// An example is a cross-compile that matters only when a `_linux.go` file changes.
-// Under the `go` scoper a narrowed computed or `--base` share and a `--card` scope skip such a test;
-// it is skipped when no changed file matches a pattern and its own file did not change.
-// A `--card` scope reads its changes as the diff from the merge base with the parent branch, and skips none without one.
-// A listed tier's run gets `-skip '^(<names>)$'` after the words from `--`, and the guard step leaves such a test out.
-// A call whose words after `--` carry a filter flag, and a tier whose command holds no `{args}`, get no skip.
-// A whole scope and explicit targets skip nothing.
-// A misplaced or malformed watch marker refuses the call, as a guard scan error does.
-// Bound: `-skip` matches by name in every package of the run, so a test of the same name elsewhere is skipped too.
-//
-// # Held tests
-//
-// A top-level test marked `//lym:only <key>...` runs only in a `--gate` call whose key the marker names,
-// so a slow whole-repository check runs at the gate key that needs it and leaves the others.
-// Under the `go` scoper every `--gate` call scans the module of its guard step for the markers.
-// A call holds back each marked test whose marker does not name its key, under every scope form.
-// Each listed tier's run gets it in its `-skip` after the words from `--`, beside the watched tests.
-// A line names it, and the guard step leaves it out.
-// A call whose words after `--` carry a filter flag, and a tier whose command holds no `{args}`, hold nothing back.
-// A call without `--gate` holds nothing back, so a hand run reaches every test.
-// A marker that names a key `gate.gates` does not hold refuses the call, naming the test and the key.
-// A directory with no `go.mod` holds nothing back.
-// A module whose packages `go list` cannot list holds nothing back and says so on stderr, so its tiers report the break.
-//
-// A key of scope `marked` runs no package in its listed tiers, under any flag or tier setting.
-// Its guard step runs every test marked for the key under its file's tier, the guard step's way.
-// The key's tiers play no part in that, so no hub sets them to reach its marked tests, except for a manual tier:
-// its marked tests run only when the key lists that tier or one that covers it, and any other call is refused.
-// A marked test of a tier the hub does not declare refuses the call, as a guard test of such a tier does.
-// Explicit targets narrow the call to the marked tests in the packages they name, each still under its file's tier.
-// A target names a package by its path relative to the scanned module.
-// A target ending in `/...` names that package and the packages below it.
-// Targets that name no package holding a test marked for the key refuse the call.
-// The refusal names the call that runs a test the key does not reach:
-// `lym gate test --tier <its tier> <its package> -- -run '^<its name>$'`.
-// A narrowed call names on stderr the tests it keeps and each target that names no package holding one.
-// The guard step's `-run` replaces a `-run` among the words after `--`,
-// and that line then says so and names the same call.
-// `--copies` beside such a key is refused, since the guard step runs no copies.
-// In a hub that declares tiers, a call that would run no test is refused too:
-// no test is marked for the key, or the scanned directory holds no `go.mod`.
-// The scope needs the `go` scoper, and a listing failure refuses the call, since the scope would run nothing.
-// The template's `gateslot.UpkeepGateKey` is such a key.
 //
 // # Farm pairing
 //

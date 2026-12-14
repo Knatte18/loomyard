@@ -591,7 +591,8 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		// The pass above is on this tree, so the next call needs a record of its own to run.
 		f.removeGreen(t)
 		keyed := f.gate(t, f.pair, nil, "--gate", "card", "--card", "1")
-		f.wantArgs(t, keyed, []string{"./lib"}, []string{"."}, []string{"./lib"}, []string{"vet", "-tags", "tier1", "./lib"}, []string{"vet", "-tags", "tier1", "."}, scopesGuardInvocation)
+		// The card key runs the card's packages alone, so a last vet run compiles the package that imports them.
+		f.wantArgs(t, keyed, []string{"./lib"}, []string{"."}, []string{"./lib"}, []string{"vet", "-tags", "tier1", "./lib"}, []string{"vet", "-tags", "tier1", "."}, []string{"vet", "-tags", "tier0", "./user"}, scopesGuardInvocation)
 		if run, _ := runRecordOf(t, keyed.stdout.String(), 0); run.ScopeForm != "card" || run.GateKey != "card" {
 			t.Errorf("tier0 run record = %+v; want the card scope form and gate key card", run)
 		}

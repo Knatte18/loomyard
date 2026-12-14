@@ -60,7 +60,8 @@ type tierRun struct {
 	junitFile string
 	// guardStep marks the run of a tier's command over the guard tests of the files that belong to that tier.
 	guardStep bool
-	// vetStep marks the run of `go vet` under a tier's build tag over a --card scope's packages.
+	// vetStep marks a run of go vet under a tier's build tag.
+	// It runs over a --card scope's packages, or over the packages a change can break that no listed run holds.
 	vetStep bool
 	// buildOnly marks a shared_build tier whose share selected no test: it runs only the build step.
 	buildOnly bool
@@ -117,6 +118,7 @@ func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
 // each runs over its own share of the scope, which a diff scope derives per base.
 // The edited tier of sc.editedTiers follows them, over its own share.
 // For a --card scope under the go scoper, it adds one vet run per tier of sc.tagTiers that no listed tier is or covers.
+// It adds a tier0 vet run over sc.importers when there are any.
 // It adds the guard step when --guards or the scope's form asks for it:
 // one guard run per tier that sc.guards holds guard tests for, ascending.
 // It leaves out a tier the listed tiers already ran whole.
@@ -247,6 +249,13 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			}
 			runs = append(runs, run)
 		}
+	}
+	if len(sc.importers) > 0 {
+		run, err := vetStepRun(cfg, 0, request.goBinary, sc.importers)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
 	}
 
 	if !request.guards && !sc.guardStep {

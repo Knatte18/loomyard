@@ -224,21 +224,30 @@ func TestCounters(t *testing.T) {
 				goEvent("run", "TestE", ""), goEvent("output", "TestE", "    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n"), goEvent("skip", "TestE", ""),
 				goEvent("run", "TestF", ""), goEvent("output", "TestF", "    f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)\n"), goEvent("skip", "TestF", ""),
 				goEvent("run", "TestG", ""), goEvent("output", "TestG", "    g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1\n"), goEvent("skip", "TestG", ""),
+				goEvent("run", "TestH", ""), goEvent("output", "TestH", "    h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-broker-1: read-only file system\n"), goEvent("skip", "TestH", ""),
+				goEvent("run", "TestI", ""), goEvent("output", "TestI", "    i_test.go:10: skipped inside a farm run: the farm run's own namespaces stand between this test and the host\n"), goEvent("skip", "TestI", ""),
+				goEvent("run", "TestJ", ""), goEvent("output", "TestJ", "    j_test.go:11: tenter does not enforce here: namespaces (user namespaces are restricted)\n"), goEvent("skip", "TestJ", ""),
 			}, "\n") + "\n"},
 			wantOut: "    a_test.go:9: dotnet is not on PATH\n--- SKIP: TestA (0.00s)\n    b_test.go:4: needs tier1\n" +
 				"    c_test.go:2: git is not on PATH, falling back\n    c_test.go:3: needs tier1\n" +
 				"    d_test.go:5: tmux not found on PATH; set LYM_LOOM_TMUX to override\n" +
 				"    e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH\n" +
 				"    f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)\n" +
-				"    g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1\n",
-			wantCounts:   tierCounts{discovered: 7, skipped: 7},
-			wantTestsRun: map[string]int{"example.com/p": 7},
+				"    g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1\n" +
+				"    h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-broker-1: read-only file system\n" +
+				"    i_test.go:10: skipped inside a farm run: the farm run's own namespaces stand between this test and the host\n" +
+				"    j_test.go:11: tenter does not enforce here: namespaces (user namespaces are restricted)\n",
+			wantCounts:   tierCounts{discovered: 10, skipped: 10},
+			wantTestsRun: map[string]int{"example.com/p": 10},
 			wantToolSkips: []toolSkip{
 				{pkg: "example.com/p", test: "TestA", reason: "a_test.go:9: dotnet is not on PATH"},
 				{pkg: "example.com/p", test: "TestD", reason: "d_test.go:5: tmux not found on PATH; set LYM_LOOM_TMUX to override"},
 				{pkg: "example.com/p", test: "TestE", reason: "e_test.go:6: tmux not found: exec: \"tmux\": executable file not found in $PATH"},
 				{pkg: "example.com/p", test: "TestF", reason: "f_test.go:7: an area needs Landlock ABI 9, and this kernel answers ABI 3 (<nil>)"},
 				{pkg: "example.com/p", test: "TestG", reason: "g_test.go:8: an area needs the user bus, which busctl --user cannot reach: exit status 1"},
+				{pkg: "example.com/p", test: "TestH", reason: "h_test.go:9: no directory outside lym's temp root to hold the home, the state directory and the approval store: mkdir /var/tmp/lym-broker-1: read-only file system"},
+				{pkg: "example.com/p", test: "TestI", reason: "i_test.go:10: skipped inside a farm run: the farm run's own namespaces stand between this test and the host"},
+				{pkg: "example.com/p", test: "TestJ", reason: "j_test.go:11: tenter does not enforce here: namespaces (user namespaces are restricted)"},
 			},
 		},
 		{

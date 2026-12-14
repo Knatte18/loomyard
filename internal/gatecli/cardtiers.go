@@ -1,6 +1,7 @@
 // cardtiers.go picks the tiers a --card scope's files bring into a call beyond its listed tiers.
 // One kind is the tiers whose build tag adds a file to a scope package, which the vet step compiles.
-// The other is tier1, which runs over the scope packages that hold tier1 tests where the change edits a test file.
+// Another is tier1, which runs over the scope packages that hold tier1 tests where the change edits a test file.
+// The tests of the change's test files that no run of the call reaches are named, with the call that runs them.
 
 package gatecli
 
@@ -10,6 +11,7 @@ import (
 	"go/build"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -104,12 +106,7 @@ func withEditedTiers(cfg gateslot.Config, request testRequest, root string, sc s
 		return sc
 	}
 
-	packages := map[string]scopePackage{}
-	for i, module := range sc.modules {
-		for _, target := range module.targets {
-			packages[path.Join(module.dir, strings.TrimPrefix(target, "./"))] = scopePackage{module: i, target: target}
-		}
-	}
+	packages := scopePackages(sc)
 	edited := map[scopePackage]bool{}
 	visited := map[scopePackage]bool{}
 	for _, changed := range sc.changed {
@@ -147,6 +144,152 @@ func withEditedTiers(cfg gateslot.Config, request testRequest, root string, sc s
 	sc.editedTiers = append(sc.editedTiers, editedTier)
 	printLine(request.stderr, fmt.Sprintf("gate test: the change edits test files in %s, so %s runs over those packages too", renderTargetList(dirs, ", ", "packages"), tierName(editedTier)))
 	return sc
+}
+
+// scopePackages maps the worktree-relative directory of each package of sc's modules to that package.
+func scopePackages(sc scope) map[string]scopePackage {
+	packages := map[string]scopePackage{}
+	for i, module := range sc.modules {
+		for _, target := range module.targets {
+			packages[path.Join(module.dir, strings.TrimPrefix(target, "./"))] = scopePackage{module: i, target: target}
+		}
+	}
+	return packages
+}
+
+// unrunEditedTestLines returns the lines naming the tests the call leaves unrun in the changed test files of sc.
+// sc is a --card scope with its guard tests scanned, and plan holds the runs the call reached.
+// A test counts when neither plan nor the guard step runs it and its tier is declared and not manual.
+// A manual tier is left out since only a call that names it runs it.
+// Only a changed `_test.go` file in a package of the scope counts.
+// One line per tier and package names the tests and the call that runs them through their own tier.
+// It returns none when sc's changes were not read.
+func unrunEditedTestLines(cfg gateslot.Config, root string, sc scope, plan []tierRun) []string {
+	if !sc.changesRead {
+		return nil
+	}
+	packages := scopePackages(sc)
+	unrun := map[int]map[string][]string{}
+	for _, changed := range sc.changed {
+		dir := path.Dir(changed)
+		if _, inScope := packages[dir]; !inScope || !strings.HasSuffix(changed, "_test.go") {
+			continue
+		}
+		for number, names := range testFunctionTiers(filepath.Join(root, filepath.FromSlash(changed))) {
+			if tier, declared := cfg.Tiers[tierName(number)]; !declared || tier.Manual {
+				continue
+			}
+			for _, name := range names {
+				if callRunsTest(plan, sc, number, sc.modules[packages[dir].module].dir, dir, name) {
+					continue
+				}
+				if unrun[number] == nil {
+					unrun[number] = map[string][]string{}
+				}
+				unrun[number][dir] = append(unrun[number][dir], name)
+			}
+		}
+	}
+	var lines []string
+	for _, number := range slices.Sorted(maps.Keys(unrun)) {
+		for _, dir := range slices.Sorted(maps.Keys(unrun[number])) {
+			names := slices.Compact(slices.Sorted(slices.Values(unrun[number][dir])))
+			pkg := packages[dir]
+			lines = append(lines, fmt.Sprintf("gate test: the change adds or edits %s tests in %s that this call does not run: %s; way forward: %s",
+				tierName(number), dir, strings.Join(names, ", "), tierTestsCall(cfg, number, sc.modules[pkg.module].dir, pkg.target, names)))
+		}
+	}
+	return lines
+}
+
+// callRunsTest reports whether the call runs the test name of tier number.
+// The test's package is in the worktree-relative directory dir of the module at moduleDir.
+// A guard run of plan for that tier runs it when the guard tests of sc list it.
+// A listed run of plan does when it is or covers the tier, holds the package and does not skip the test as held.
+func callRunsTest(plan []tierRun, sc scope, number int, moduleDir, dir, name string) bool {
+	guarded := false
+	for guardPackage, names := range sc.guards[number] {
+		guarded = guarded || (path.Join(sc.guardDir, guardPackage) == dir && slices.Contains(names, name))
+	}
+	return slices.ContainsFunc(plan, func(run tierRun) bool {
+		switch {
+		case run.vetStep:
+			return false
+		case run.guardStep:
+			return guarded && run.number == number
+		}
+		return (run.number == number || slices.Contains(run.tier.Covers, number)) && !slices.Contains(run.held, name) &&
+			slices.ContainsFunc(run.invocations, func(call invocation) bool { return invocationHolds(call, moduleDir, dir) })
+	})
+}
+
+// invocationHolds reports whether the targets of call name the package in the directory dir of the module at moduleDir.
+// Both directories are worktree-relative, and an invocation with no targets holds every package.
+// A wildcard holds no package of a module nested below the directory the call runs in.
+func invocationHolds(call invocation, moduleDir, dir string) bool {
+	if len(call.targets) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(call.targets, func(target string) bool {
+		tree, wildcard := strings.CutSuffix(target, "...")
+		if !wildcard {
+			return path.Join(call.dir, target) == dir
+		}
+		return dirWithin(dir, path.Join(call.dir, tree)) && dirWithin(path.Join(call.dir), path.Join(moduleDir))
+	})
+}
+
+// dirWithin reports whether the cleaned relative directory dir is base or lies below it.
+func dirWithin(dir, base string) bool {
+	return base == "." || base == "" || dir == base || strings.HasPrefix(dir, base+"/")
+}
+
+// tierTestsCall returns the `lym gate test` call that runs the tests names through tier number.
+// They are tests of the package target in the module at moduleDir.
+// A tier whose command takes no targets cannot narrow to them, so the call runs the tier whole.
+// One whose command takes targets but no {args} narrows to the package alone.
+func tierTestsCall(cfg gateslot.Config, number int, moduleDir, target string, names []string) string {
+	tier := cfg.Tiers[tierName(number)]
+	if !gateslot.HoldsTargets(tier.Command) {
+		return fmt.Sprintf("lym gate test --tier %d", number)
+	}
+	inModule := ""
+	if moduleDir != "." {
+		inModule = "-C " + moduleDir + " "
+	}
+	call := fmt.Sprintf("lym gate test %s--tier %d %s", inModule, number, target)
+	if !strings.Contains(tier.Command, "{args}") {
+		return call
+	}
+	return fmt.Sprintf("%s -- -run '^(%s)$'", call, strings.Join(names, "|"))
+}
+
+// testFunctionTiers maps each tier to the names of the top-level tests in the test file at file that run in it.
+// A file that is gone or does not parse has none.
+func testFunctionTiers(file string) map[int][]string {
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments)
+	if err != nil {
+		return nil
+	}
+	return parsedTestTiers(parsed)
+}
+
+// parsedTestTiers maps each tier to the names of the top-level tests of the parsed test file that run in it.
+// A test runs in the tier its opening `tiergate.Require` call names, else in the tier the file's build constraint names.
+func parsedTestTiers(parsed *ast.File) map[int][]string {
+	tiers := map[int][]string{}
+	for _, decl := range parsed.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Name.Name == "TestMain" {
+			continue
+		}
+		tier, required := impactset.RequiredTier(parsed, fn)
+		if !required {
+			tier = impactset.FileTier(parsed)
+		}
+		tiers[tier] = append(tiers[tier], fn.Name.Name)
+	}
+	return tiers
 }
 
 // packageTestTiers returns the tiers, ascending, of the `_test.go` files directly in dir.

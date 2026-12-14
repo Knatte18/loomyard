@@ -246,6 +246,8 @@
 // the program of the hub's language, or of another language whose toolchain the farm's run result names the run got.
 // A language `gate.farm.toolchains` names counts only when the listener gave the run its toolchain.
 // A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
-// A host capability is missing when the reason names Landlock or the user bus.
+// A host capability is missing when the reason names Landlock, the user bus or tenter's approval store.
+// It is missing too when the reason says the test was skipped inside a farm run,
+// or that tenter does not enforce one of its layers here.
 // That rerun is the tier's one rerun in the call.
 package gatecli

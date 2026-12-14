@@ -566,7 +566,7 @@ func processGone(pid int) bool {
 	return state == "Z"
 }
 
-// summaryLogPath returns the log path the last summary line of tier in output names, a guard group's line apart.
+// summaryLogPath returns the log path the last summary line of tier in output names, guard and vet lines apart.
 // The gate helper hands the verb's stdout as its error stream, so the summary lines are in stdout.
 func summaryLogPath(t *testing.T, output string, tier int) string {
 	t.Helper()
@@ -578,7 +578,7 @@ func summaryLogPath(t *testing.T, output string, tier int) string {
 type summaryKind int
 
 const (
-	// summaryTier is a tier's own summary line, a guard group's apart.
+	// summaryTier is a tier's own summary line, a guard group's and a vet run's apart.
 	summaryTier summaryKind = iota
 	// summaryGuard is a guard group's summary line.
 	summaryGuard
@@ -603,6 +603,9 @@ func summaryLogPathOf(t *testing.T, output string, tier int, kind summaryKind) s
 		if kind != summaryBuild && strings.HasPrefix(line[len(prefix):], "guard ") != (kind == summaryGuard) {
 			continue
 		}
+		if kind == summaryTier && strings.HasPrefix(line[len(prefix):], "vet ") {
+			continue
+		}
 		summary = line
 	}
 	_, logPath, found := strings.Cut(summary, " log ")
@@ -620,7 +623,7 @@ func buildRunRecordOf(t *testing.T, output string, tier int) (record gateslot.Ru
 }
 
 // runRecordOf reads the run record and log that the last summary line of tier in output names.
-// It skips a guard group's line.
+// It skips a guard group's line and a vet run's.
 func runRecordOf(t *testing.T, output string, tier int) (record gateslot.RunRecord, log string) {
 	t.Helper()
 
@@ -1481,8 +1484,14 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 			OK    bool   `json:"ok"`
 			Error string `json:"error"`
 		}
-		if err := json.Unmarshal(refused.stdout.Bytes(), &envelope); err != nil {
-			t.Fatalf("stdout %q is not a JSON envelope: %v", refused.stdout.String(), err)
+		// The prime has no parent branch, so the call says it widens to no change before it refuses.
+		notice := "gate test: --guards over explicit targets runs no test of the packages the change reaches: the worktree has no parent branch to diff from\n"
+		rest, found := strings.CutPrefix(refused.stdout.String(), notice)
+		if !found {
+			t.Errorf("stdout = %q; want it to open with %q", refused.stdout.String(), notice)
+		}
+		if err := json.Unmarshal([]byte(rest), &envelope); err != nil {
+			t.Fatalf("stdout %q does not hold a JSON envelope after the notice: %v", refused.stdout.String(), err)
 		}
 		if code != 1 || envelope.OK {
 			t.Errorf("gate = exit %d, %+v; want exit 1 and ok false", code, envelope)

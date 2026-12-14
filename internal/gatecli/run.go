@@ -246,6 +246,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	// That holds even when the change under test did not cause the failure.
 	var failed callFailures
 	var budget budgetRuns
+	// reached are the runs of the plan the call got to, which --stop-on-fail cuts short.
+	reached := plan
 	for i, run := range plan {
 		var end runEnd
 		if run.guardStep {
@@ -270,6 +272,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 				failed = "build"
 			}
 			printLine(request.stderr, stopOnFailLine(failed, plan[i+1:]))
+			reached = plan[:i+1]
 			break
 		}
 	}
@@ -288,8 +291,11 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 	budget.printLine(request.stderr)
 	code := failed.code
-	if code == 0 && sc.form == scopeCard {
-		printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
+	if sc.form == scopeCard {
+		printLines(request.stderr, unrunEditedTestLines(cfg, request.root, sc, reached))
+		if code == 0 {
+			printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
+		}
 	}
 	if closingLines := scopeKindOf(cfg).closingLines; closingLines != nil {
 		for _, line := range closingLines(cfg, plan, sc) {

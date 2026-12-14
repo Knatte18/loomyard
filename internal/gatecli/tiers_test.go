@@ -110,6 +110,8 @@ func TestPlanTierRuns(t *testing.T) {
 	edited := cardOfTier0And1
 	edited.editedTiers = []int{1}
 	edited.tiers = map[int]tierScope{1: {modules: []moduleTargets{{dir: ".", targets: []string{"./a"}}}}}
+	importing := narrower
+	importing.importers = []moduleTargets{{dir: ".", targets: []string{"./c"}}}
 	dotnet := func(cfg *gateslot.Config) {
 		cfg.Scoper = "dotnet"
 		t1 := cfg.Tiers["tier1"]
@@ -385,6 +387,11 @@ func TestPlanTierRuns(t *testing.T) {
 			name:  "a --card scope runs an edited tier over its share after the listed tiers and before the vet runs",
 			scope: edited,
 			want:  []string{"tier0 card dir=. ./a ./b share | dir=nested . share", "tier1 card dir=. ./a share", "tier1 vet dir=. ./a ./b | dir=nested .", "tier1 guard dir=. guard"},
+		},
+		{
+			name:  "a scope naming the change's importers vets them under tier0 after the listed tiers and before the guard group",
+			scope: importing,
+			want:  []string{"tier0 computed dir=. ./a ./b share | dir=nested . share", "tier0 vet dir=. ./c", "tier1 guard dir=. guard"},
 		},
 		{
 			name:   "a --card scope under the none scoper plans no vet run",

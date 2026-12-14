@@ -19,7 +19,6 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/dotnetimpact"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -95,6 +94,12 @@ type scope struct {
 	// tagTiers are the declared tiers, ascending, whose build tag adds a file to a --card scope's package.
 	// A build without tags leaves that file out, so the vet step is planned over these tiers.
 	tagTiers []int
+	// importers are the packages per module that the change can break and no listed run holds:
+	// those whose build or tests import the change's packages. A vet run compiles them with their tests.
+	importers []moduleTargets
+	// recordings maps each guard module's package directory to its tests that replay a recording.
+	// The guard step runs them beside the guard tests.
+	recordings map[string][]gatecore.GuardTest
 	// editedTiers holds tier1 when a --card scope runs it beside its listed tiers, over its share in tiers:
 	// no listed tier is or covers tier1, and a package of the scope holds tier1 tests where the change edits a test file.
 	editedTiers []int
@@ -277,6 +282,9 @@ func printLines(w io.Writer, lines []string) {
 // With no parent branch or an unreadable diff it skips none.
 // A narrowed share's guard step also takes each guard test inside its set whose tier no tier of its base is or covers.
 // A --gate key of scope marked takes markedScope instead, whatever the scoper and explicit targets included.
+// A --guards call over explicit targets takes targetsReach's widening to the packages the task's change reaches.
+// A scope that runs the change's packages alone names their importers, which a vet run compiles:
+// a --card scope under the card key, a key of scope own, and a key a low-risk change narrows.
 // A guard or watch scan error refuses with its file, line and way forward.
 // ctx bounds the derivation, so a stalled `go list` is killed when it ends.
 func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, green *greenRun) (scope, error) {
@@ -288,6 +296,9 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 	case len(request.targets) > 0:
 		if request.tier0Base != "" {
 			printLine(request.stderr, fmt.Sprintf("gate test: explicit targets replace the scope of --gate %s, so --%s narrows nothing", request.gate, gateslot.Tier0BaseFlag))
+		}
+		if request.guards {
+			return targetsReach(ctx, cfg, location, root, request)
 		}
 		return scope{form: scopeTargets}, nil
 	case request.all:
@@ -347,6 +358,7 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 		own = withMainPackages(own, mainsDir, mains)
 		sc := scope{form: form, modules: modules, guardStep: true, guardDir: tier0.Dir, tagTiers: tagTiers(cfg, root, modules)}
 		if ownOnly {
+			sc.importers = importersOf(ctx, root, own, request.stderr)
 			guardsRun := "every guard test"
 			if !request.guards {
 				sc.guardTiers = slices.Compact(slices.Sorted(slices.Values(runTiers(cfg, keptTiers(cfg, request)))))
@@ -382,9 +394,11 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green)
 	derive := impactset.DeriveTargets
 	ownScope := request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn && !cfg.Language().Gate.OwnAsDiff && !highRiskChange(ctx, cfg, location, root, request)
-	if ownScope || lowRiskChange(ctx, cfg, location, root, request) {
+	changedOnly := ownScope || lowRiskChange(ctx, cfg, location, root, request)
+	if changedOnly {
 		derive = impactset.DeriveChangedTargets
 	}
+	var changed []moduleTargets
 	ownLinePending := true
 	outcomes := make([]gatecore.GroupOutcome, 0, len(groups))
 	for _, group := range groups {
@@ -400,6 +414,9 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 				return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", group.Base, err)
 			}
 			facts.Derived = coreDerivation(targets, coreGuards(skippedInside(cfg, group.Tiers, targets.InsideGuards)))
+			if changedOnly && !targets.Whole {
+				changed = append(changed, changedModules(targets.Modules)...)
+			}
 		}
 		outcome := gatecore.FoldGroup(facts)
 		printLines(request.stderr, outcome.Lines)
@@ -410,7 +427,11 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 	if fold.Whole {
 		return scope{form: form, whole: true, guardStep: true, guardDir: fold.GuardDir}, nil
 	}
-	return scope{form: form, tiers: scopeShares(fold.Shares), guardStep: true, guardDir: fold.GuardDir, guards: fold.Guards}, nil
+	sc := scope{form: form, tiers: scopeShares(fold.Shares), guardStep: true, guardDir: fold.GuardDir, guards: fold.Guards}
+	if changedOnly {
+		sc.importers = importersOf(ctx, root, changed, request.stderr)
+	}
+	return sc, nil
 }
 
 // highRiskChange reports whether the task's change touches a path a gate.risk.high_paths pattern matches.
@@ -475,20 +496,6 @@ func taskChangePaths(ctx context.Context, location *lymcwd.Location, root string
 		return nil, false
 	}
 	return paths, true
-}
-
-// cardDependents returns module's packages and every package of that module whose build or tests reach one of them.
-// A test outside the cards' packages that asserts on what a card changes then runs in the same call.
-// When the module's packages cannot be listed it returns the cards' packages alone.
-// It then names the narrowing and its cause in the log and on stderr.
-func cardDependents(ctx context.Context, root string, module planparser.ModulePackages, stderr io.Writer) []string {
-	dependents, err := impactset.DependentPackages(ctx, resolveRunDir(root, module.Dir), module.Packages)
-	if err != nil {
-		logger.Warn("gate test: could not list the packages that depend on the cards' packages; the card scope holds the cards' packages alone", "module", module.Dir, "cause", err)
-		printLine(stderr, fmt.Sprintf("gate test: the card scope holds the cards' packages alone: cannot list the packages that depend on them in %s: %v", module.Dir, err))
-		return module.Packages
-	}
-	return dependents
 }
 
 // ownPackageTiers returns the kept listed tiers of a batch key call that run the cards' packages alone, ascending.
@@ -896,27 +903,6 @@ func skipNames(unwatched map[string][]string) []string {
 	return slices.Compact(names)
 }
 
-// cardChanges returns the worktree-relative paths that differ from the parent branch's merge base.
-// The comparison is against the working tree.
-// It reports false when the worktree has no parent branch or the diff cannot be read.
-// Every watched test of the scope then runs.
-func cardChanges(ctx context.Context, location *lymcwd.Location, root string) ([]string, bool) {
-	base, ok, err := parentMergeBase(location)
-	if err != nil {
-		logger.Warn("gate test: could not read the merge base with the parent branch; every watched test of the card scope runs", "cause", err)
-		return nil, false
-	}
-	if !ok {
-		return nil, false
-	}
-	paths, err := impactset.ChangedPaths(ctx, root, base)
-	if err != nil {
-		logger.Warn("gate test: could not read the files changed since the merge base; every watched test of the card scope runs", "base", base, "cause", err)
-		return nil, false
-	}
-	return paths, true
-}
-
 // moduleRelative returns the paths of changed that lie under the module at dir, made relative to it.
 // changed and the result are slash-separated, and dir resolves against root.
 func moduleRelative(root, dir string, changed []string) []string {
@@ -973,26 +959,4 @@ func readCards(location *lymcwd.Location, ids []string) (*planparser.Plan, []pla
 // cardMatches reports whether id names card: its number alone, or its number and slug as `N-slug`, leading zeros ignored.
 func cardMatches(card planparser.Card, id string) bool {
 	return gatecore.CardMatches(card.Number, card.Slug, id)
-}
-
-// parentMergeBase returns the merge base of HEAD with the parent branch the pair's fabric origin record names.
-// A worktree with no origin record or no parent branch, such as the prime on main, reports false.
-func parentMergeBase(location *lymcwd.Location) (string, bool, error) {
-	origin, found, err := fabricengine.ReadOrigin(location)
-	if err != nil {
-		return "", false, err
-	}
-	if !found || origin.ParentBranch == "" {
-		logger.Info("gate test: no parent branch to diff from", "worktree", location.WorktreePath())
-		return "", false, nil
-	}
-	fabric, err := fabricengine.Open(location)
-	if err != nil {
-		return "", false, err
-	}
-	base, err := fabric.MergeBase(origin.ParentBranch)
-	if err != nil {
-		return "", false, fmt.Errorf("merge base with %s: %w", origin.ParentBranch, err)
-	}
-	return base, true, nil
 }

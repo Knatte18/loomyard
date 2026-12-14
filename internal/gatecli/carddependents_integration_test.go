@@ -1,4 +1,6 @@
-// carddependents_integration_test.go covers a --card scope's module whose dependent packages cannot be listed.
+// carddependents_integration_test.go covers what a narrowed call reads of the packages its change reaches:
+// a --card scope's module whose dependent packages cannot be listed, the importers of the change's packages,
+// and the recording tests the guard step runs beside the guard tests.
 // It spawns `go list` in a temp directory, so it is Tier 1.
 
 package gatecli
@@ -6,10 +8,12 @@ package gatecli
 import (
 	"bytes"
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -30,5 +34,50 @@ func TestCardDependents_UnlistableModuleKeepsTheCardsPackagesAndSaysSo(t *testin
 	want := "gate test: the card scope holds the cards' packages alone: cannot list the packages that depend on them in .: "
 	if got := stderr.String(); !strings.HasPrefix(got, want) {
 		t.Errorf("cardDependents() stderr = %q; want it to open with %q", got, want)
+	}
+}
+
+func TestImportersOf_NamesThePackagesWhoseBuildOrTestsImportTheChange(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	root := t.TempDir()
+	plankit.WriteTree(t, root, map[string]string{
+		"go.mod":              "module example.com/m\n\ngo 1.22\n",
+		"lib/lib.go":          "package lib\n\nconst X = 1\n",
+		"user/user.go":        "package user\n\nimport \"example.com/m/lib\"\n\nvar Y = lib.X\n",
+		"other/other.go":      "package other\n",
+		"other/other_test.go": "package other\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/lib\"\n)\n\nfunc TestX(t *testing.T) { _ = lib.X }\n",
+		"alone/alone.go":      "package alone\n",
+	})
+	var stderr bytes.Buffer
+
+	got := importersOf(context.Background(), root, []moduleTargets{{dir: ".", targets: []string{"./lib"}}}, &stderr)
+	if want := []moduleTargets{{dir: ".", targets: []string{"./other", "./user"}}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("importersOf() = %+v; want %+v", got, want)
+	}
+	if got, want := stderr.String(), "gate test: go vet compiles other, user, whose build or tests import the change's packages, with their tests\n"; got != want {
+		t.Errorf("importersOf() stderr = %q; want %q", got, want)
+	}
+}
+
+func TestScanGuards_RunsTheRecordingTestsBesideTheGuardTests(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	root := t.TempDir()
+	plankit.WriteTree(t, root, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.22\n",
+		"a/a_test.go": "package a\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuard(t *testing.T) {}\n",
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestReplay(t *testing.T) {}\n",
+	})
+	sc := scope{form: scopeTargets, guardDir: ".", recordings: map[string][]gatecore.GuardTest{"b": {{Name: "TestReplay", Tier: 0}}}}
+
+	got, err := scanGuards(sc, root)
+	if err != nil {
+		t.Fatalf("scanGuards() error = %v", err)
+	}
+	if want := map[int]map[string][]string{0: {"a": {"TestGuard"}, "b": {"TestReplay"}}}; !reflect.DeepEqual(got.guards, want) {
+		t.Errorf("scanGuards() guards = %v; want %v", got.guards, want)
 	}
 }

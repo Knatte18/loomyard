@@ -355,7 +355,9 @@ A call's own `--host` replaces that placement.
 
 On any other call, a passing farm run whose tests skipped for a program or host capability the farm lacks
 stands for its other tests, and only the skipped tests run again on the hub's machine.
-A skip counts so when its reason says a program is not on PATH, or names Landlock or the user bus.
+A skip counts so when its reason says a program is not on PATH, or names Landlock, the user bus or tenter's approval store.
+It counts too when its reason says the test was skipped inside a farm run, whose sandbox keeps the test from judging its code.
+So does a reason saying that tenter does not enforce one of its layers here.
 The call's output names every test it moved, and the tier fails when one of them fails or cannot run there.
 A tier whose counter cannot select tests by name, or whose command takes no targets or no `{args}`, runs again whole instead.
 Only the `go-json` counter selects tests, with `-run`.

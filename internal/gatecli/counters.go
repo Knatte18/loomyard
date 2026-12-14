@@ -91,7 +91,10 @@ var missingToolSkip = regexp.MustCompile(`\bnot (?:found )?(?:on|in) \$?PATH\b|\
 // missingCapabilitySkip matches the line a test prints when it skips for a host capability the kernel or session lacks.
 // Such a line names Landlock, as `an area needs Landlock ABI 9, and this kernel answers ABI 3`,
 // or the user bus, as `an area needs the user bus, which busctl --user cannot reach`.
-var missingCapabilitySkip = regexp.MustCompile(`\bLandlock\b|\buser bus\b`)
+// It may name tenter's approval store, which the test found no writable directory to hold.
+// It may also say the test was `skipped inside a farm run`, whose sandbox keeps it from judging its code.
+// It may say `tenter does not enforce here`, followed by the layers the host lacks.
+var missingCapabilitySkip = regexp.MustCompile(`\bLandlock\b|\buser bus\b|\bapproval store\b|\bskipped inside a farm run\b|\btenter does not enforce here\b`)
 
 // missingProgramPatterns read the missing program's name out of a line missingToolSkip matches, tried in order.
 // Each one's first group is the name, perhaps quoted.
