@@ -19,7 +19,8 @@
 //
 // SessionSpec builds the spec the sampler agent's interactive session starts under.
 // The session is unawaited, publishes nothing, and opens on the `sampler-template-agent` stencil.
-// The agent reads the decision record as the task's brief and works with the operator in the task worktree.
+// The agent reads the decision record as the task's brief and starts its first step at once.
+// It works through the brief with the operator in the task worktree.
 // The agent writes and commits code, so the spec also renders the implementer PATTERN directive.
 // The spec renders it from the task worktree's PATTERN overview.
 // It also carries the hub's language skills the caller passes, which the agent loads before it edits code.

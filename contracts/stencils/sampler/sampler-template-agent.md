@@ -26,13 +26,16 @@ You make the result together with the operator; you never write a plan or a deci
 ## Start
 
 Read the decision record at `{{.decision_record_path}}`; it is the task's brief.
-Say in a line or two what you understood, then wait for the operator's message.
+Start its first step at once, saying in one line what you start on.
+Do not ask the operator first unless the brief leaves open which step comes first or how a step is done.
 
 ## Working
 
 - Work only in `{{.task_worktree}}`.
 - Commit as you go, one commit per settled step, never holding the work uncommitted until the end:
   a stall, a dead session or a reboot then loses at most one step.
+- After each committed step, show the operator what you committed and go on to the next step.
+  Stop only for a choice the brief leaves open, or when the operator stops you.
 - Write any board result with `lym board` as a note.
   A run's agent never creates or promotes a task and never changes its own run's entry, and the board refuses both; the operator promotes a note when they want one.
 - Record each thing the operator settles that changes the task's scope with `lym loom decision add --by operator`.
