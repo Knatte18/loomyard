@@ -22,6 +22,8 @@ type Broker interface {
 	Start(spec Spec) (BrokerTicket, error)
 	// StartKind asks the broker to start the named gated kind for target; attempt is the arbiter attempt of a loom-step.
 	StartKind(kind, target string, attempt int) (BrokerTicket, error)
+	// StartKindWith asks the broker to start the named gated kind for target with the arguments args carries.
+	StartKindWith(kind, target string, args GatedArgs) (BrokerTicket, error)
 	// StartArbiter asks the broker to start the loom-arbiter kind for target over one stop.
 	// envelopePath is the stop envelope and reportPath the driver's report, empty when there is none.
 	StartArbiter(target, envelopePath, reportPath string) (BrokerTicket, error)
@@ -31,6 +33,17 @@ type Broker interface {
 	End(strand string) error
 	// List answers the strands and runs inside the caller's scope.
 	List() (BrokerListing, error)
+}
+
+// GatedArgs carries what a gated start needs beyond its kind and target.
+// A kind reads only its own fields, and the others stay zero.
+type GatedArgs struct {
+	// Step is the step of a merge the kind runs.
+	Step string
+	// Paths are the paths a stage step stages.
+	Paths []string
+	// Batch is the batch a reset returns to.
+	Batch int
 }
 
 // BrokerTicket is the broker's immediate answer to a start or relaunch.
@@ -172,6 +185,20 @@ func (r *Runner) RunKind(kind, target string, attempt int) (BrokeredResult, erro
 		return BrokeredResult{}, err
 	}
 	ticket, err := r.broker.StartKind(kind, target, attempt)
+	if err != nil {
+		return BrokeredResult{}, err
+	}
+	return r.joinResult(ticket.RunID)
+}
+
+// RunKindWith starts the named gated kind for target with args through the broker.
+// It joins the run until its result is recorded.
+// The answer carries the recorded gate verdict and the kind's own answer, whatever the gate's verdict was.
+func (r *Runner) RunKindWith(kind, target string, args GatedArgs) (BrokeredResult, error) {
+	if err := r.requireBroker("RunKindWith"); err != nil {
+		return BrokeredResult{}, err
+	}
+	ticket, err := r.broker.StartKindWith(kind, target, args)
 	if err != nil {
 		return BrokeredResult{}, err
 	}

@@ -7,10 +7,12 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -48,9 +50,9 @@ func runBrokerRun(t *testing.T, worktree string, request strandbroker.RunRequest
 	return result
 }
 
-// TestBrokerRunCmd_RecordsAKindsRefusal asserts the runner's answer to a loom-step request.
-// The request is for a pair holding no loom run.
-// It reaches the kind's dispatch, and the arm's refusal is recorded as a failed result.
+// TestBrokerRunCmd_RecordsAKindsRefusal asserts that each kind's refusal is recorded as a failed result.
+// The pair holds no loom run and its hub no host git policy.
+// The last row leaves the pair's worktree on another branch.
 // It does not run in parallel since it sets PATH and XDG_STATE_HOME.
 func TestBrokerRunCmd_RecordsAKindsRefusal(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -58,15 +60,48 @@ func TestBrokerRunCmd_RecordsAKindsRefusal(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	putStandInTenterOnPath(t)
 
-	result := runBrokerRun(t, worktree, strandbroker.RunRequest{
-		Worktree: loc.WorktreeName, WorktreePath: worktree, Hub: loc.HubPath,
-		Kind: strandbroker.KindLoomStep,
-	})
-	if result.Outcome != "failed" {
-		t.Errorf("result.Outcome = %q; want %q", result.Outcome, "failed")
+	// The rows share one fixture and run in order, so none is parallel.
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T)
+		request strandbroker.RunRequest
+		// wantAnyOf holds texts of which the recorded error names at least one.
+		wantAnyOf []string
+	}{
+		{
+			name:      "LoomStepWithNoRun",
+			request:   strandbroker.RunRequest{Kind: strandbroker.KindLoomStep},
+			wantAnyOf: []string{"no seed", "lym loom start"},
+		},
+		{
+			name:      "MergeInWithNoHostGitPolicy",
+			request:   strandbroker.RunRequest{Kind: strandbroker.KindFabricMerge, Step: strandbroker.MergeStepIn},
+			wantAnyOf: []string{"copy internal/tenting/hostgitpolicy/"},
+		},
+		{
+			name:      "ResetWithHeadOnAnotherBranch",
+			prepare:   func(t *testing.T) { gitkit.Git(t, worktree, "switch", "-q", "-c", "another-branch") },
+			request:   strandbroker.RunRequest{Kind: strandbroker.KindWebsterReset, Batch: 1},
+			wantAnyOf: []string{"git switch"},
+		},
 	}
-	if !strings.Contains(result.Error, "no seed") && !strings.Contains(result.Error, "lym loom start") {
-		t.Errorf("result.Error = %q; want the arm's refusal of a pair with no loom run", result.Error)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.prepare != nil {
+				tt.prepare(t)
+			}
+			request := tt.request
+			request.Worktree, request.WorktreePath, request.Hub = loc.WorktreeName, worktree, loc.HubPath
+
+			result := runBrokerRun(t, worktree, request)
+			if result.Outcome != "failed" {
+				t.Errorf("result.Outcome = %q; want %q", result.Outcome, "failed")
+			}
+			named := slices.ContainsFunc(tt.wantAnyOf, func(text string) bool { return strings.Contains(result.Error, text) })
+			if !named {
+				t.Errorf("result.Error = %q; want it to name one of %q", result.Error, tt.wantAnyOf)
+			}
+		})
 	}
 }
 

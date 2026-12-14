@@ -1,6 +1,6 @@
 # PATTERN-lym-files
 
-Placing a file, temp dir, lock or link: tracked under `_lym`; a rebuildable cache under `.lym`; machine-wide state and worktree state a confined session must not reach under the user state dir; named only by `lymdirs`; temp via `lymtemp`, locks via `lock`, links via `fslink`.
+Placing a file, temp dir, lock or link: tracked under `_lym`; cache under `.lym`; machine-wide and session-unreachable worktree state under the user state dir; named only by `lymdirs`; temp via `lymtemp` bar host stage dirs in `lym-host`; locks via `lock`, links via `fslink`.
 
 ## Durable and ephemeral state
 
@@ -105,6 +105,12 @@ and its start is refused when a write grant covers the directory that holds that
   The record names the task head whose editor and direnv autorun files the operator approved for landing,
   so a confined session must not forge it.
   No teardown deletes it: it approves only files as the operator saw them, so a later task in the same anchor gains nothing.
+- The host-private directory `lymdirs.LymHostDirName` holds one directory per hub, named by `standalonestate.Hash8` of the hub's path,
+  and in it one private directory per host git operation, such as the index copy of a stage.
+  A confined session does not write it.
+- The host git policy's directory `lymdirs.TenterGitDirName` holds one config directory per hub.
+  A confined session writes neither a config directory nor its parent,
+  so it cannot put another approved policy in its place.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
   Each record there is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
 - Each record's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.
@@ -121,6 +127,9 @@ A temp file or directory that lym or its tests create lives in the process run d
 or in a session directory when its process outlives its starter.
 It never lives directly in the system temp directory.
 
+- The one exception is the per-operation directories of host git runs under `lymdirs.LymHostDirName`,
+  since the run directories lie under the temp root that a confined session writes.
+  Creel's daemon removes its hub's leftover stage directories at its start.
 - The root is `<system temp>/lym-<uid>` off Windows and `<system temp>\lym` on Windows.
   On Windows the system temp directory is already per user.
   The root is created 0700 and refused unless it is a real directory owned by the user; a refused root creates nothing.

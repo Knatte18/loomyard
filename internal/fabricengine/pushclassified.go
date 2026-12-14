@@ -251,9 +251,12 @@ func (j *pushJob) readSide() {
 		SingleAttempt: j.opts.SingleAttempt,
 	}
 
-	branch, err := j.repo.CurrentBranch()
-	if err != nil {
-		return
+	branch := j.opts.branch
+	if branch == "" {
+		var err error
+		if branch, err = j.repo.CurrentBranch(); err != nil {
+			return
+		}
 	}
 	j.branch, j.facts.Branch = branch, branch
 	if j.side == fabriclayout.RepoCode {
@@ -267,22 +270,8 @@ func (j *pushJob) readSide() {
 	if _, j.facts.NamespaceErr = originNamespaceAt(j.repo, j.path); j.facts.NamespaceErr != nil {
 		return
 	}
-	_, err = j.repo.UpstreamSHA()
+	_, err := j.repo.UpstreamSHA()
 	j.facts.Upstream, j.facts.UpstreamErr = upstreamStateOf(err)
-}
-
-// pushCheckout runs the rebase-free push of the checkout at path, under the namespace of its repository.
-// A non-empty ceiling sends branch no commit past it.
-func pushCheckout(repo *gitrepo.Repo, path, branch, ceiling string) error {
-	ns, err := originNamespaceAt(repo, path)
-	if err != nil {
-		return err
-	}
-	if ceiling != "" {
-		// The empty remote makes it the default push, which gives a branch with no upstream its upstream.
-		return repo.PushCommit("", ceiling, branch, ns)
-	}
-	return repo.PushRebaseFree(ns)
 }
 
 // refuseUnseededBoard reads what the refusal of an unseeded board rests on:

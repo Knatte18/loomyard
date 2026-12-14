@@ -80,26 +80,26 @@ func (e *FreezeRefusedError) Error() string {
 	return msg
 }
 
-// gitCommandLine returns the program and arguments that run git with argv.
-// It is git itself, or the lym binary running tenter's freeze verb over git, with frozen set.
+// gitCommandLine returns the program and arguments that start a git child, which program runs with argv.
+// It is program itself, or the lym binary running tenter's freeze verb over program, with frozen set.
 // A child runs through the verb on Linux while a start is registered, unless this process runs inside a tent:
 // a tented process cannot hold a start, and its own git is confined with it.
-// Under go test the lym binary is the test binary, so the child runs git itself.
+// Under go test the lym binary is the test binary, so the child runs without the verb.
 // It fails when the lym binary cannot be found while a start is registered.
 // git run then could meet what a start's program wrote unchecked.
-func gitCommandLine(argv []string) (program string, args []string, frozen bool, err error) {
+func gitCommandLine(program string, argv []string) (startProgram string, args []string, frozen bool, err error) {
 	if runtime.GOOS != freezeHostOS || tenting.Inside() || !startRegistered() {
-		return "git", argv, false, nil
+		return program, argv, false, nil
 	}
 	lym, err := lymBinary()
 	if errors.Is(err, selfexec.ErrTestBinary) {
-		return "git", argv, false, nil
+		return program, argv, false, nil
 	}
 	if err != nil {
 		return "", nil, false, fmt.Errorf("gitexec: find the lym binary that runs git under `%s %s %s`: %w",
 			tenting.HostCommand, tenting.Program, freezeVerb, err)
 	}
-	return lym, append([]string{tenting.Program, freezeVerb, "--", "git"}, argv...), true, nil
+	return lym, append([]string{tenting.Program, freezeVerb, "--", program}, argv...), true, nil
 }
 
 // freezeStartRefusedForEAGAIN reports whether the verb's exit code and stderr say git's start was refused for EAGAIN.

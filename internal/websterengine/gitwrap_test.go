@@ -110,7 +110,7 @@ func TestRepositoryProbes(t *testing.T) {
 	})
 
 	t.Run("dirty is false right after a commit", func(t *testing.T) {
-		isDirty, err := dirty(dir)
+		isDirty, err := dirty(directGit, dir)
 		if err != nil {
 			t.Fatalf("dirty() error = %v; want nil", err)
 		}
@@ -130,7 +130,7 @@ func TestRepositoryProbes(t *testing.T) {
 			{"a prefix of a blob id names no commit", blob[:9], nil},
 			{"a prefix naming no object names no commit", "0000000", nil},
 		} {
-			got, err := commitsNamedBy(dir, tt.prefix)
+			got, err := commitsNamedBy(directGit, dir, tt.prefix)
 			if err != nil {
 				t.Fatalf("%s: commitsNamedBy(%q) error = %v; want nil", tt.name, tt.prefix, err)
 			}
@@ -163,7 +163,7 @@ func TestRepositoryProbes(t *testing.T) {
 			{name: "an empty range is false", base: ownHead, head: ownHead},
 			{name: "a start absent from the store is an error", base: strings.Repeat("0", 40), head: ownHead, wantErr: true},
 		} {
-			got, err := nonMergeCommitsBetween(repo, tt.base, tt.head)
+			got, err := nonMergeCommitsBetween(directGit, repo, tt.base, tt.head)
 			if (err != nil) != tt.wantErr || got != tt.want {
 				t.Errorf("%s: nonMergeCommitsBetween() = (%v, %v); want (%v, error %v)", tt.name, got, err, tt.want, tt.wantErr)
 			}
@@ -237,7 +237,7 @@ func TestRepositoryProbes(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "untracked.txt"), []byte("x"), 0o644); err != nil {
 			t.Fatalf("write untracked file: %v", err)
 		}
-		isDirty, err := dirty(dir)
+		isDirty, err := dirty(directGit, dir)
 		if err != nil {
 			t.Fatalf("dirty() error = %v; want nil", err)
 		}

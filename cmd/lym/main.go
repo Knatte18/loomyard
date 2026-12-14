@@ -248,6 +248,8 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				orchcli.InstallReconcileNotifier(cmd.Context())
 				// Fabric takes the run records' paths, the run locks and the status codec only through these seams.
 				fabriccli.InstallRequiredSeams()
+				// A tented merge step runs on the host through the strand broker, which fabric's command does not import.
+				fabriccli.InstallHostMergeRunner(creelcli.RunHostMerge)
 				// A pair's teardown drops the unread creel mail about its run, so no orch reads it as live.
 				orchcli.InstallRunMailDropper()
 				// A shared account link a tented session changed is mailed to an orch even by a runner with no notifier of its own.

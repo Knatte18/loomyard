@@ -17,6 +17,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
+// SetHostStageHook sets the function a host stage calls with its directory once its add has run; nil clears it.
+func SetHostStageHook(hook func(stageDir string)) {
+	if hook == nil {
+		hostStageHook.Store(nil)
+		return
+	}
+	hostStageHook.Store(&hook)
+}
+
 // SnapshotReaderForTest is a snapshot reader of no hub and no store, with its ref and HEAD reads exposed.
 type SnapshotReaderForTest struct{ reader *snapshotReader }
 

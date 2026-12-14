@@ -24,6 +24,13 @@ type brokerKindCall struct {
 	attempt int
 }
 
+// brokerArgsCall is one StartKindWith request a fakeBroker received.
+type brokerArgsCall struct {
+	kind   string
+	target string
+	args   GatedArgs
+}
+
 // fakeBroker is a Broker double that answers each List call from the next scripted listing.
 // The last scripted listing repeats, and every request the double received is recorded.
 type fakeBroker struct {
@@ -35,6 +42,7 @@ type fakeBroker struct {
 	listCalls  int
 	starts     []Spec
 	kindStarts []brokerKindCall
+	argsStarts []brokerArgsCall
 	relaunches []brokerKindCall
 	ends       []string
 }
@@ -57,6 +65,13 @@ func (b *fakeBroker) StartKind(kind, target string, attempt int) (BrokerTicket, 
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.kindStarts = append(b.kindStarts, brokerKindCall{kind, target, attempt})
+	return b.ticket, nil
+}
+
+func (b *fakeBroker) StartKindWith(kind, target string, args GatedArgs) (BrokerTicket, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.argsStarts = append(b.argsStarts, brokerArgsCall{kind, target, args})
 	return b.ticket, nil
 }
 
@@ -93,11 +108,11 @@ func (b *fakeBroker) List() (BrokerListing, error) {
 	return listing, nil
 }
 
-// requests reports how many Start, StartKind, End and Relaunch requests the broker received.
+// requests reports how many Start, StartKind, StartKindWith, End and Relaunch requests the broker received.
 func (b *fakeBroker) requests() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return len(b.starts) + len(b.kindStarts) + len(b.ends) + len(b.relaunches)
+	return len(b.starts) + len(b.kindStarts) + len(b.argsStarts) + len(b.ends) + len(b.relaunches)
 }
 
 // brokeredFixture returns a brokered Runner over a fakeBroker scripted with listings, its clock and its worktree.
@@ -256,6 +271,23 @@ func TestRunner_Brokered(t *testing.T) {
 			}
 			if got, want := len(clock.sleeps), 3; got != want {
 				t.Errorf("polls slept = %d; want %d", got, want)
+			}
+		}},
+		{"RunKindWithHandsTheBrokerItsArgsAndAnswersTheJoinedResult", func(t *testing.T) {
+			done := BrokeredRun{ID: "r1", Result: doneBrokerResult("/rd")}
+			runner, broker, _, _ := brokeredFixture(t, BrokerListing{Runs: []BrokeredRun{done}})
+			broker.ticket = BrokerTicket{RunID: "r1"}
+			args := GatedArgs{Step: "merge-stage", Paths: []string{"a.go"}, Batch: 3}
+
+			result, err := runner.RunKindWith("fabric-merge", "wt", args)
+			if err != nil {
+				t.Fatalf("RunKindWith() error = %v; want nil", err)
+			}
+			if want := []brokerArgsCall{{"fabric-merge", "wt", args}}; !reflect.DeepEqual(broker.argsStarts, want) {
+				t.Errorf("StartKindWith requests = %v; want %v", broker.argsStarts, want)
+			}
+			if result.Outcome != OutcomeDone || result.RunDir != "/rd" {
+				t.Errorf("RunKindWith() = outcome %q, run dir %q; want done, /rd", result.Outcome, result.RunDir)
 			}
 		}},
 		{"RunKindOfAnEndedRunFailsNamingItsID", func(t *testing.T) {

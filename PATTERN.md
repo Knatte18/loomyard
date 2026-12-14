@@ -13,7 +13,7 @@
 ## Paths and geometry
 
 - `PATTERN-cwd-resolution` — Resolving a cwd, worktree root or anchor: only `lymcwd`, from the worktree's weft-root `.lym-anchor`; only `fabricengine` writes or git-reads it; engines get absolute paths, never import lymcwd; hub containers and workspace files stay hub-reachable only. (test) — [background](pattern/PATTERN-cwd-resolution.md)
-- `PATTERN-lym-files` — Placing a file, temp dir, lock or link: tracked under `_lym`; a rebuildable cache under `.lym`; machine-wide state and worktree state a confined session must not reach under the user state dir; named only by `lymdirs`; temp via `lymtemp`, locks via `lock`, links via `fslink`. (test) — [background](pattern/PATTERN-lym-files.md)
+- `PATTERN-lym-files` — Placing a file, temp dir, lock or link: tracked under `_lym`; cache under `.lym`; machine-wide and session-unreachable worktree state under the user state dir; named only by `lymdirs`; temp via `lymtemp` bar host stage dirs in `lym-host`; locks via `lock`, links via `fslink`. (test) — [background](pattern/PATTERN-lym-files.md)
 - `PATTERN-leaf-packages` — Importing into a leaf package: only closed import set; `fabriccore` and `fabriclayout` run no git and do no I/O. — [background](pattern/PATTERN-leaf-packages.md)
 
 ## CLI and config
@@ -63,8 +63,8 @@
 ## Processes and waits
 
 - `PATTERN-child-processes` — Starting or ending a process: logged via `internal/logger`; its starter waits on it, bar a double fork's middle; a run's processes register in and end only via `internal/runproc`, orphans via `EndProcess`; lym named via `selfexec.LymBinary`. — [background](pattern/PATTERN-child-processes.md)
-- `PATTERN-tent-exits` — Reaching outside from a tent: network only via tenter's proxy, routes holding the credentials; no lym credential readable in a tent but one an older lym writes mid-session; Slack posts within creel's daily budget and no mail to an untented strand; no GitHub write from a tent. (test) — [background](pattern/PATTERN-tent-exits.md)
-- `PATTERN-strand-broker` — Reaching reed's tmux server from a tent: via creel daemon's strand broker, for the caller its pane's identity record names; start, list, end or relaunch in scope; no caller text, keys or command line; a tent reaching a tmux socket or writing its guard directories is refused. (test) — [background](pattern/PATTERN-strand-broker.md)
+- `PATTERN-tent-exits` — Reaching outside from a tent: network only via tenter's proxy, routes holding credentials; no lym credential readable but one an older lym writes mid-session; Slack within creel's daily budget, no mail to untented strands; no GitHub write but the host's `webster-reset` push. (test) — [background](pattern/PATTERN-tent-exits.md)
+- `PATTERN-strand-broker` — No request carries a key, a command line, an argv or an environment, or caller text bar what its kind states: fabric-merge's step and merge-stage's paths, checked against facts read on the host. None starts an orchestrator. (test) — [background](pattern/PATTERN-strand-broker.md)
 - `PATTERN-daemon-wakeups` — Waiting: an unbounded wait wakes at most once a second and backs off while idle; a wait an agent blocks on takes its cap from the keep-warm resolver. (test) — [background](pattern/PATTERN-daemon-wakeups.md)
 
 ## Testing

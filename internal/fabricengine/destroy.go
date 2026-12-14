@@ -1,4 +1,4 @@
-// destroy.go holds every destructive primitive of package fabricengine and the gate each executor runs first.
+// destroy.go holds every destructive primitive of package fabricengine and the gate's checks, run by each gated one.
 // Each executor appends its entry to rec *Mutations only after its primitive took effect.
 
 package fabricengine
@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	pathpkg "path"
@@ -18,12 +19,12 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/fslink"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
 // originRemoteName is the remote name every remote operation of the package targets.
@@ -472,305 +473,6 @@ func dirtyUnlandedRemoteTip(repo *gitrepo.Repo, parentBranch string) branchDirti
 // dirtyCheckedOutBranch declares a probe that refuses a branch checked out at any worktree.
 func dirtyCheckedOutBranch() branchDirtiness {
 	return branchDirtiness{kind: branchDirtinessCheckedOutBranch}
-}
-
-// resolvePathOwnership reports whether target satisfies own.
-// Every predicate answers false when an enumeration fails, the conservative direction.
-func resolvePathOwnership(own pathOwnership, target string) (ok bool, reason string) {
-	switch own.kind {
-	case pathOwnershipRegisteredLinkedWorktree:
-		if !isRegisteredLinkedWorktreeIn(own.repoDir, target) {
-			return false, fmt.Sprintf("%s is not a registered linked worktree of %s", target, own.repoDir)
-		}
-		return true, ""
-
-	case pathOwnershipWarpCheckout:
-		if !isAnyWorktreeOf(own.repoDir, target) {
-			return false, fmt.Sprintf("%s is not a worktree of the warp repo at %s", target, own.repoDir)
-		}
-		return true, ""
-
-	case pathOwnershipPairWarpCheckout:
-		return resolvePairWarpCheckout(own, target)
-
-	case pathOwnershipBoardWorktree:
-		if !isHubBoardWorktree(target) {
-			return false, fmt.Sprintf("%s is not the %s worktree of a weft repo in its hub", target, fabriclayout.BoltDirName)
-		}
-		return true, ""
-
-	case pathOwnershipMovePathspecs:
-		rel, err := filepath.Rel(filepath.Clean(own.root), filepath.Clean(target))
-		if err != nil {
-			return false, fmt.Sprintf("relate %s to the weft worktree %s: %v", target, own.root, err)
-		}
-		rel = filepath.ToSlash(rel)
-		for _, spec := range own.pathspecs {
-			spec = pathpkg.Clean(spec)
-			if rel == spec || strings.HasPrefix(rel, spec+"/") {
-				return true, ""
-			}
-		}
-		return false, fmt.Sprintf("%s lies under none of the paths the anchor move rewrites", target)
-
-	case pathOwnershipUntrackedTrackedAt:
-		rel, err := filepath.Rel(filepath.Clean(own.root), filepath.Clean(target))
-		if err != nil {
-			return false, fmt.Sprintf("relate %s to the worktree %s: %v", target, own.root, err)
-		}
-		rel = filepath.ToSlash(rel)
-		tracked, err := pathTracked(own.repo, own.root, rel)
-		if err != nil {
-			return false, err.Error()
-		}
-		if tracked {
-			return false, fmt.Sprintf("%s is tracked in %s", target, own.root)
-		}
-		if _, err := own.repo.FileAtRevision(own.sha, rel); err != nil {
-			return false, fmt.Sprintf("%s is not tracked at %s: %v", rel, own.sha, err)
-		}
-		return true, ""
-
-	case pathOwnershipIgnoredLeftover:
-		if !containsCleanPath(own.ignored, target) {
-			return false, fmt.Sprintf("%s is not a path git reported ignored", target)
-		}
-		rel, err := filepath.Rel(filepath.Clean(own.root), filepath.Clean(target))
-		if err != nil {
-			return false, fmt.Sprintf("relate %s to the worktree %s: %v", target, own.root, err)
-		}
-		tracked, err := pathTracked(own.repo, own.root, filepath.ToSlash(rel))
-		if err != nil {
-			return false, err.Error()
-		}
-		if tracked {
-			return false, fmt.Sprintf("%s is tracked in %s", target, own.root)
-		}
-		return true, ""
-
-	case pathOwnershipHubScratch:
-		// The base-name test runs against the resolved root, so a link standing where the scratch directory belongs refuses.
-		resolvedRoot := resolveAncestorSymlinks(own.root)
-		if base := filepath.Base(resolvedRoot); base != lymdirs.DotLymDirName {
-			return false, fmt.Sprintf("%s is not a hub scratch directory", own.root)
-		}
-		if !pathAtOrBelow(own.root, target) {
-			return false, fmt.Sprintf("%s does not resolve at or below the hub scratch directory %s", target, own.root)
-		}
-		return true, ""
-
-	case pathOwnershipFabricHub:
-		if !looksLikeHub(target) {
-			return false, fmt.Sprintf("%s does not look like a fabric hub (no %s entry and no weft sibling)", target, fabriclayout.BoltDirName)
-		}
-		return true, ""
-
-	case pathOwnershipFreshlyCreatedPath:
-		if own.tok.worktree || filepath.Clean(target) != own.tok.path {
-			return false, "target does not match a token createExclusiveDir minted for it"
-		}
-		return true, ""
-
-	case pathOwnershipFreshlyCreatedWorktree:
-		if !own.tok.worktree || filepath.Clean(target) != own.tok.path {
-			return false, "target does not match a token createGitWorktree minted for it"
-		}
-		return true, ""
-
-	case pathOwnershipWiredJunction:
-		if !containsCleanPath(own.wiredLinks, target) {
-			return false, fmt.Sprintf("%s is not one of fabric's wired junction paths", target)
-		}
-		isLink, err := fslink.IsLink(target)
-		if err != nil || !isLink {
-			return false, fmt.Sprintf("%s is not a link", target)
-		}
-		// RawTarget compares the one hop a wiring call recorded.
-		// PointsTo resolves the whole chain, which fails when a later segment is gone and walks past symlinked targets.
-		rawTarget, err := fslink.RawTarget(target)
-		if err != nil {
-			return false, fmt.Sprintf("read link target of %s: %v", target, err)
-		}
-		if filepath.Clean(rawTarget) != filepath.Clean(own.expectedTarget) {
-			return false, fmt.Sprintf("%s points to %s, not the expected %s", target, rawTarget, own.expectedTarget)
-		}
-		return true, ""
-
-	case pathOwnershipDriftedWiredJunction:
-		if !containsCleanPath(own.wiredLinks, target) {
-			return false, fmt.Sprintf("%s is not one of fabric's wired junction paths", target)
-		}
-		isLink, err := fslink.IsLink(target)
-		if err != nil || !isLink {
-			return false, fmt.Sprintf("%s is not a link", target)
-		}
-		return true, ""
-
-	default:
-		return false, "no ownership kind declared"
-	}
-}
-
-// resolvePairWarpCheckout reports whether target is the pair's own warp checkout, with a reason when it is not.
-// A failed branch read, a detached HEAD included, refuses.
-func resolvePairWarpCheckout(own pathOwnership, target string) (bool, string) {
-	if !isRegisteredLinkedWorktreeIn(own.repoDir, target) {
-		return false, fmt.Sprintf("%s is not a registered linked worktree of %s", target, own.repoDir)
-	}
-	branch, err := own.repo.CurrentBranch()
-	if err != nil {
-		return false, fmt.Sprintf("cannot read the branch checked out at %s: %v", target, err)
-	}
-	if ok, reason := resolvePairWarpBranch(branch, own.parentBranch, branch); !ok {
-		return false, reason
-	}
-	weftBranch, err := own.weftRepo.CurrentBranch()
-	if err != nil {
-		return false, fmt.Sprintf("cannot read the branch checked out at the pair's weft %s: %v", own.weftDir, err)
-	}
-	if weftBranch != fabriclayout.RecordsBranchName(branch) {
-		return false, fmt.Sprintf("the pair's weft %s has %q checked out, not %q, so %s is not the pair's own warp branch", own.weftDir, weftBranch, fabriclayout.RecordsBranchName(branch), branch)
-	}
-	return true, ""
-}
-
-// isHubBoardWorktree reports whether target is the board worktree of a weft repo in its hub.
-// An unreadable hub directory answers false.
-func isHubBoardWorktree(target string) bool {
-	if filepath.Base(target) != fabriclayout.BoltDirName {
-		return false
-	}
-	hub := filepath.Dir(target)
-	entries, err := os.ReadDir(hub)
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		if _, ok := fabriclayout.WeftWarpSlug(entry.Name()); !ok {
-			continue
-		}
-		if isRegisteredLinkedWorktreeIn(filepath.Join(hub, entry.Name()), target) {
-			return true
-		}
-	}
-	return false
-}
-
-// isAnyWorktreeOf reports whether target is any worktree of the repo at repoDir, the main entry included.
-// An unenumerable repo answers false.
-func isAnyWorktreeOf(repoDir, target string) bool {
-	entries, err := List(repoDir)
-	if err != nil {
-		return false
-	}
-	cleanTarget := filepath.Clean(target)
-	for _, entry := range entries {
-		if filepath.Clean(filepath.FromSlash(entry.Path)) == cleanTarget {
-			return true
-		}
-	}
-	return false
-}
-
-// pathAtOrBelow reports whether target resolves at or below root.
-// Both paths are resolved first, because this ownership kind has no record to cross-check against:
-// a symlink planted in an intermediate component must not let a target outside root compare as inside it.
-func pathAtOrBelow(root, target string) bool {
-	rel, err := filepath.Rel(resolveAncestorSymlinks(root), containmentPath(target))
-	if err != nil {
-		return false
-	}
-	if rel == "." {
-		return true
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-func containsCleanPath(paths []string, target string) bool {
-	cleanTarget := filepath.Clean(target)
-	for _, p := range paths {
-		if filepath.Clean(p) == cleanTarget {
-			return true
-		}
-	}
-	return false
-}
-
-func resolveBranchOwnership(own branchOwnership, branch string) (ok bool, reason string) {
-	switch own.kind {
-	case branchOwnershipManaged:
-		return resolveManagedBranch(own.reads, own.location, branch)
-	case branchOwnershipPairWarp:
-		return resolvePairWarpBranch(own.warpBranch, own.parentBranch, branch)
-	case branchOwnershipPairWeft:
-		return resolvePairWeftBranch(own.reads, own.location, own.warpBranch, branch)
-	case branchOwnershipCreatedBranch:
-		if own.createdBranch == "" || branch != own.createdBranch {
-			return false, fmt.Sprintf("%s is not the branch this call created (%q)", branch, own.createdBranch)
-		}
-		return true, ""
-	default:
-		return false, "no ownership kind declared"
-	}
-}
-
-func resolvePairWarpBranch(warpBranch, parentBranch, branch string) (bool, string) {
-	if warpBranch == "" || branch != warpBranch {
-		return false, fmt.Sprintf("%s is not the pair's own warp branch %q", branch, warpBranch)
-	}
-	if parentBranch != "" && warpBranch == parentBranch {
-		return false, fmt.Sprintf("%s is the branch the pair lands on", branch)
-	}
-	return true, ""
-}
-
-// resolvePairWeftBranch runs the pure name checks first, so a mismatched name refuses without spawning git.
-// An unreadable primary weft branch refuses, since a branch deletion is irreversible.
-func resolvePairWeftBranch(reader *snapshotReader, l *lymcwd.Location, warpBranch, branch string) (bool, string) {
-	if warpBranch == "" || branch != fabriclayout.RecordsBranchName(warpBranch) {
-		return false, fmt.Sprintf("%s is not the pair's own weft branch for %q", branch, warpBranch)
-	}
-	if _, ok := fabriclayout.WeftWarpSlug(branch); !ok {
-		return false, fmt.Sprintf("%s is not a name fabric's own scheme constructs", branch)
-	}
-	primary, err := primaryWeftBranch(reader, l)
-	if err != nil {
-		return false, fmt.Sprintf("cannot determine the repo's primary weft branch: %v", err)
-	}
-	if branch == primary {
-		return false, fmt.Sprintf("%s is the repo's primary weft branch", branch)
-	}
-	return true, ""
-}
-
-// resolveManagedBranch reports whether branch may be deleted as a fabric-managed weft branch.
-// An unreadable primary refuses rather than proceeds, since every branch deletion is irreversible.
-func resolveManagedBranch(reader *snapshotReader, l *lymcwd.Location, branch string) (bool, string) {
-	if _, weftManaged := fabriclayout.WeftWarpSlug(branch); !weftManaged {
-		return false, fmt.Sprintf("%s is not a name fabric's own scheme constructs", branch)
-	}
-
-	primary, err := primaryWeftBranch(reader, l)
-	if err != nil {
-		return false, fmt.Sprintf("cannot determine the repo's primary weft branch: %v", err)
-	}
-	if branch == primary {
-		return false, fmt.Sprintf("%s is the repo's primary weft branch", branch)
-	}
-
-	branches, err := listWeftBranches(reader, l)
-	if err != nil {
-		return false, fmt.Sprintf("cannot enumerate weft branches: %v", err)
-	}
-	for _, b := range branches {
-		if b.Name == branch && b.WorktreePath != "" {
-			return false, fmt.Sprintf("%s is checked out at %s", branch, b.WorktreePath)
-		}
-	}
-	return true, ""
 }
 
 // checkPathRequest runs the gate's checks against req and returns the first refusal.
@@ -1921,6 +1623,201 @@ func updateRemoteBranch(rec *Mutations, req remoteBranchUpdateRequest) error {
 	return nil
 }
 
+// moveOwnRef moves own's branch from own.Tip to target by compare-and-swap, with reason in its reflog.
+// The ref lies in the common git dir that store names.
+// It refuses a ref or a reflog of the branch that is a link.
+// A branch that no longer holds own.Tip is gitrepo.ErrRefMoved, with nothing changed.
+func moveOwnRef(rec *Mutations, store *gitrepo.Repo, own OwnBranch, target, reason string) error {
+	commonDir, err := store.CommonDir()
+	if err != nil {
+		return err
+	}
+	if err := refuseLinkedGitFiles(commonDir, "refs/heads/"+own.Name, "logs/refs/heads/"+own.Name); err != nil {
+		return err
+	}
+	if err := store.UpdateRefFrom(own.Ref, target, own.Tip, reason); err != nil {
+		return err
+	}
+	rec.AppendRef(fabriclayout.KindRepoAdvanced, own.Ref, target)
+	return nil
+}
+
+// resetIndexAndWorktree makes the index of the worktree at worktreePath hold tree.
+// With worktree set, the worktree holds it too.
+// Its guard is confined, that worktree's handle, whose git writes only what the host git policy grants.
+func resetIndexAndWorktree(rec *Mutations, confined *gitrepo.Repo, worktreePath, tree string, worktree bool) error {
+	if err := confined.ReadTreeReset(tree, worktree); err != nil {
+		return err
+	}
+	rec.Append(fabriclayout.KindWorktreeReset, worktreePath, tree)
+	return nil
+}
+
+// removeMergeState removes the merge state files of gitDir, which the host resolved, following no symlink below it.
+func removeMergeState(rec *Mutations, gitDir string) error {
+	for _, name := range mergeStateFiles {
+		if err := removeTentFile(rec, gitDir, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeTentFile removes the file name below dir, following no symlink, and tolerates its absence.
+func removeTentFile(rec *Mutations, dir, name string) error {
+	file, err := fsx.OpenBelow(dir, name, os.O_RDONLY, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("remove %s: %w", file.Name(), err)
+	}
+	if err := fsx.RemoveBelow(dir, name); err != nil {
+		return err
+	}
+	rec.Append(fabriclayout.KindPathRemoved, filepath.Join(dir, name), "single")
+	return nil
+}
+
+// WriteTentFile replaces the file name below dir, a directory the host resolved itself, with data.
+// It writes a sibling and renames it over name, so it follows no symlink and a reader never sees a partial file.
+func WriteTentFile(dir, name string, data []byte) error {
+	var random [8]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return fmt.Errorf("write %s: %w", filepath.Join(dir, name), err)
+	}
+	sibling := name + ".tmp-" + hex.EncodeToString(random[:])
+	file, err := fsx.OpenBelow(dir, sibling, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", filepath.Join(dir, name), err)
+	}
+	_, err = file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
+	err = errors.Join(err, file.Close())
+	if err == nil {
+		err = fsx.RenameBelow(dir, sibling, name)
+	}
+	if err != nil {
+		return errors.Join(fmt.Errorf("write %s: %w", filepath.Join(dir, name), err), fsx.RemoveBelow(dir, sibling))
+	}
+	return nil
+}
+
+// writeDetachedHead writes sha as the detached HEAD of gitDir, which the host resolved, following no symlink below it.
+func writeDetachedHead(rec *Mutations, gitDir, sha string) error {
+	if err := WriteTentFile(gitDir, headFileName, []byte(sha+"\n")); err != nil {
+		return err
+	}
+	rec.Append(fabriclayout.KindFileWritten, filepath.Join(gitDir, headFileName), sha)
+	return nil
+}
+
+// replaceIndex writes the index copy at copyPath into lock and renames it over the index of gitDir.
+// The caller created lock as the index.lock of gitDir.
+// The index keeps the copy's modification time.
+func replaceIndex(rec *Mutations, gitDir string, lock *os.File, copyPath string) error {
+	indexCopy, err := fsx.OpenBelow(filepath.Dir(copyPath), filepath.Base(copyPath), os.O_RDONLY, 0)
+	if err != nil {
+		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
+	}
+	defer indexCopy.Close()
+	info, err := indexCopy.Stat()
+	if err != nil {
+		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
+	}
+	if _, err := io.Copy(lock, indexCopy); err != nil {
+		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
+	}
+	if err := fsx.SetModTime(lock, info.ModTime()); err != nil {
+		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
+	}
+	if err := lock.Sync(); err != nil {
+		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
+	}
+	if err := fsx.RenameBelow(gitDir, indexLockFileName, indexFileName); err != nil {
+		return fmt.Errorf("replace the index of %s: %w", gitDir, err)
+	}
+	rec.Append(fabriclayout.KindFileWritten, filepath.Join(gitDir, indexFileName), "")
+	return nil
+}
+
+// removeStageIndex removes what stands at the index's name in the stage directory dir, a link included.
+func removeStageIndex(dir string) error {
+	return fsx.RemoveBelow(dir, indexFileName)
+}
+
+// releaseIndexLock closes and removes lock, the index.lock of gitDir that the caller created and did not rename.
+func releaseIndexLock(gitDir string, lock *os.File) error {
+	return errors.Join(lock.Close(), fsx.RemoveBelow(gitDir, indexLockFileName))
+}
+
+// removeStageDir removes the stage directory dir and its lock file; the caller holds that lock.
+func removeStageDir(rec *Mutations, dir string) error {
+	_, statErr := os.Lstat(dir)
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("remove %s: %w", dir, err)
+	}
+	if statErr == nil {
+		rec.Append(fabriclayout.KindPathRemoved, dir, "recursive")
+	}
+	if err := os.Remove(dir + hostStageLockSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove the lock of %s: %w", dir, err)
+	}
+	return nil
+}
+
+// SweepHostStageDirs removes the stage directories of the hub at hubPath that no live host git run holds.
+func SweepHostStageDirs(hubPath string) error {
+	root, err := hostStageRoot(hubPath)
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("sweep %s: %w", root, err)
+	}
+	var failures []error
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, entry.Name())
+		stageLock, free, err := lock.TryAcquireWriteLock(dir + hostStageLockSuffix)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if !free {
+			continue
+		}
+		failures = append(failures, removeStageDir(nil, dir), stageLock.Release())
+	}
+	return errors.Join(failures...)
+}
+
+// pushOwnBranchLeased moves origin's branch of own to target, leased on leaseSHA, from the common git dir store names.
+// The caller holds the repository's push round lock and remote-refs lock.
+// A lease that no longer holds returns a *leaseLostError.
+func pushOwnBranchLeased(rec *Mutations, store *gitrepo.Repo, own OwnBranch, target, leaseSHA string) error {
+	err := store.UpdateRemoteBranchLeasedUnderHeldLocks(originRemoteName, own.Name, target, leaseSHA, gitrepo.RefNamespace{})
+	switch {
+	case errors.Is(err, gitrepo.ErrLeaseRejected):
+		return &leaseLostError{message: fmt.Sprintf("the remote task branch %s moved while this reset ran, so it may now hold commits this checkout lacks; %s", own.Name, fabriccore.RemoteDivergenceWayForward(originRemoteName, own.Name))}
+	case err != nil:
+		return fmt.Errorf("moving the remote task branch %s to %s failed: %w; way forward: re-run this reset once the remote is reachable", own.Name, target, err)
+	}
+	rec.AppendRef(fabriclayout.KindRemoteBranchUpdated, originRemoteName+"/"+own.Name, target)
+	return nil
+}
+
 // leaseLostError is updateRemoteBranch's refusal for a lease that no longer holds.
 // It wraps gitrepo.ErrLeaseRejected so a caller tells it from a failed move.
 type leaseLostError struct {
@@ -2920,19 +2817,6 @@ func (f *Fabric) moveRemoteTaskBranch(rec *Mutations, req pathRequest, sha, pare
 		leaseSHA:     facts.OriginTip,
 	})
 	return err == nil, err
-}
-
-// describeCommits renders each commit as an indented `<short sha> <subject>` line.
-// It renders the bare SHA when the log cannot be read.
-func (f *Fabric) describeCommits(shas []string) string {
-	lines := shas
-	if subjects, err := f.code.CommitSubjects(shas); err == nil && len(subjects) == len(shas) {
-		lines = make([]string, len(subjects))
-		for i, commit := range subjects {
-			lines[i] = commit.ShortSHA + " " + commit.Subject
-		}
-	}
-	return "  " + strings.Join(lines, "\n  ")
 }
 
 // resetMergeSides restores the warp checkout to warpSHA, the SHA it had before the merge started.

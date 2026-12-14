@@ -124,7 +124,7 @@ const (
 	// Record and NoFastForward.
 	// It produces Attempt.
 	ActionMergeStart ActionKind = "merge_start"
-	// ActionMergeConclude commits the started merge on the code side: Message, empty for git's own.
+	// ActionMergeConclude commits the started merge on the code side: Record, and Message, empty for git's own.
 	// It produces Commit.
 	ActionMergeConclude ActionKind = "merge_conclude"
 	// ActionMergeReset resets the code checkout to its commit before the merge, through the engine's gate: SHA.

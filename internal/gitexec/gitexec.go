@@ -275,7 +275,7 @@ func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline
 		return "", "", -1, floorErr
 	}
 	if !remoteSubcommands[subcommand(args)] {
-		stdout, stderr, exitCode, _, err = runSpawning(args, cwd, stdin, extraEnv, false, deadline)
+		stdout, stderr, exitCode, _, err = runSpawning(nil, args, cwd, stdin, extraEnv, false, deadline)
 		return stdout, stderr, exitCode, err
 	}
 
@@ -313,12 +313,12 @@ func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline
 // runRemote runs the remote command args under deadline and the stall bound, once more after a first stall.
 // A second stall returns a *GitError whose Stalled is set.
 func runRemote(args []string, cwd, stdin string, extraEnv []string, deadline time.Duration) (stdout, stderr string, exitCode int, err error) {
-	stdout, stderr, exitCode, stalled, err := runSpawning(args, cwd, stdin, extraEnv, true, deadline)
+	stdout, stderr, exitCode, stalled, err := runSpawning(nil, args, cwd, stdin, extraEnv, true, deadline)
 	if !stalled {
 		return stdout, stderr, exitCode, err
 	}
 	logger.Warn("gitexec: remote sent no answer, retrying once", "subcommand", subcommand(args), "dir", cwd, "stall_bound", stallBound)
-	stdout, stderr, exitCode, stalled, err = runSpawning(args, cwd, stdin, extraEnv, true, deadline)
+	stdout, stderr, exitCode, stalled, err = runSpawning(nil, args, cwd, stdin, extraEnv, true, deadline)
 	if stalled {
 		return stdout, stderr, -1, &GitError{Args: args, Dir: cwd, ExitCode: -1, Stderr: stderr, Timeout: stallBound, Stalled: true}
 	}
@@ -330,10 +330,10 @@ func runRemote(args []string, cwd, stdin string, extraEnv []string, deadline tim
 // It returns the first attempt that is not such a failure, or the last one.
 // Each EAGAIN failure is noted in proc's spawn-refusal record, and each retry is logged at Warn;
 // git never ran on such a failure, so a retry repeats no side effect, local or remote.
-func runSpawning(args []string, cwd, stdin string, extraEnv []string, remote bool, deadline time.Duration) (stdout, stderr string, exitCode int, stalled bool, err error) {
+func runSpawning(wrap Wrap, args []string, cwd, stdin string, extraEnv []string, remote bool, deadline time.Duration) (stdout, stderr string, exitCode int, stalled bool, err error) {
 	delay := spawnAgainFirstDelay
 	for try := 1; ; try++ {
-		stdout, stderr, exitCode, stalled, err = runAttempt(args, cwd, stdin, extraEnv, remote, deadline)
+		stdout, stderr, exitCode, stalled, err = runAttempt(wrap, args, cwd, stdin, extraEnv, remote, deadline)
 		if !proc.NoteSpawnAgain(err) || try == spawnAgainAttempts {
 			return stdout, stderr, exitCode, stalled, err
 		}
@@ -350,18 +350,25 @@ func runSpawning(args []string, cwd, stdin string, extraEnv []string, remote boo
 // the attempt is killed and reports stalled, with a nil err and exit code -1.
 // git starts with the overrides that keep the repository's hooks and program-running config from running;
 // an attempt that cannot build them starts no git and returns the failure as its err.
+// A non-nil wrap, of a local attempt, starts git through the program it answers.
+// The wrapper's variables are added to the environment.
 // While a tenter start that checks git trees is registered, git runs under tenter's freeze verb, as doc.go says.
 // There stallBound runs from git's own start, which a second trace file reports.
 // A refusal of the verb returns a *FreezeRefusedError as err, with exit code -1.
 // A git the verb could not start for EAGAIN returns an err that wraps syscall.EAGAIN, with exit code -1.
 // Under the verb, a git ended by a signal returns 128 plus the signal's number, as tenter's verb reports it, and not -1.
-func runAttempt(args []string, cwd, stdin string, extraEnv []string, remote bool, deadline time.Duration) (stdout, stderr string, exitCode int, stalled bool, err error) {
+func runAttempt(wrap Wrap, args []string, cwd, stdin string, extraEnv []string, remote bool, deadline time.Duration) (stdout, stderr string, exitCode int, stalled bool, err error) {
 	logger.Debug("gitexec: spawn", "subcommand", subcommand(args), "dir", cwd)
 	argv, err := confinedArgs(args, cwd)
 	if err != nil {
 		return "", "", -1, false, err
 	}
-	program, programArgs, frozen, err := gitCommandLine(argv)
+	program := "git"
+	var wrapperEnv []string
+	if wrap != nil {
+		program, argv, wrapperEnv = wrap(program, argv)
+	}
+	program, programArgs, frozen, err := gitCommandLine(program, argv)
 	if err != nil {
 		return "", "", -1, false, err
 	}
@@ -416,7 +423,7 @@ func runAttempt(args []string, cwd, stdin string, extraEnv []string, remote bool
 		}
 	} else {
 		cmd = exec.Command(program, programArgs...)
-		cmd.Env = childEnv(extraEnv)
+		cmd.Env = append(childEnv(extraEnv), wrapperEnv...)
 	}
 	cmd.Dir = cwd
 	if stdin != "" {
@@ -450,6 +457,7 @@ func runAttempt(args []string, cwd, stdin string, extraEnv []string, remote bool
 			tenting.HostCommand, tenting.Program, freezeVerb, strings.TrimSpace(errBuf.String()), syscall.EAGAIN)
 	}
 	// git exits with the verb's refusal status for no command lym runs.
+	// A wrapper that refuses with that status reads as the verb's refusal, and Stderr holds its lines.
 	if frozen && exitCode == freezeRefusedStatus {
 		return "", "", -1, false, &FreezeRefusedError{Args: args, Dir: cwd, Stderr: errBuf.String()}
 	}
@@ -524,13 +532,7 @@ func Run(args []string, cwd string) (string, error) {
 // A non-zero exit is returned as a *GitError beside the stdout git wrote.
 func RunWithin(args []string, cwd string, deadline time.Duration) (string, error) {
 	stdout, stderr, exitCode, err := runCoreWithin(args, cwd, "", nil, deadline)
-	if err != nil {
-		return "", err
-	}
-	if exitCode != 0 {
-		return stdout, &GitError{Args: args, Dir: cwd, ExitCode: exitCode, Stderr: stderr}
-	}
-	return stdout, nil
+	return checkedResult(args, cwd, stdout, stderr, exitCode, err)
 }
 
 // RunStdin runs a git command with stdin fed to git's standard input.
@@ -556,6 +558,12 @@ func RunWithEnv(args []string, cwd string, extraEnv []string) (string, error) {
 // a non-zero exit is returned as a *GitError beside the stdout git wrote.
 func runWithStdinAndEnv(args []string, cwd, stdin string, extraEnv []string) (string, error) {
 	stdout, stderr, exitCode, err := runCore(args, cwd, stdin, extraEnv)
+	return checkedResult(args, cwd, stdout, stderr, exitCode, err)
+}
+
+// checkedResult turns one run's outcome into the checked form's answer:
+// the raw error of a git that could not run, or a *GitError beside the stdout for a non-zero exit.
+func checkedResult(args []string, cwd, stdout, stderr string, exitCode int, err error) (string, error) {
 	if err != nil {
 		return "", err
 	}

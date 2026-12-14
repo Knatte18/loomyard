@@ -5,6 +5,7 @@ package strandbroker_test
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -52,6 +53,7 @@ func baseFacts() strandbroker.Facts {
 			{Name: "a", Path: "/hub/a", Slug: "a", Parent: "main"},
 			{Name: "b", Path: "/hub/b", Slug: "b", Parent: "elsewhere"},
 			{Name: "o", Path: "/hub/o", Slug: "o"},
+			{Name: "a-merge-in", Path: "/hub/a-merge-in", Slug: "a-merge-in", Parent: "elsewhere"},
 		},
 		Runs: []strandbroker.BrokeredRun{
 			{ID: "run-webster", Kind: strandbroker.KindWebster, Target: "a", RunnerLive: true},
@@ -83,6 +85,9 @@ type wantAction struct {
 	owner    string
 	target   strandbroker.StrandTarget
 	join     string
+	step     string
+	paths    []string
+	batch    int
 	strands  []string
 	listed   []string
 	runs     []string
@@ -128,6 +133,29 @@ func TestDecide(t *testing.T) {
 	}
 	placePanes := []strandbroker.Pane{{ID: "%2", PID: 102}}
 	placeRecord := record("ly:a:impl", "/hub/a", "", "%2", 102)
+	mergeWriter := record("ly:a-merge-in:darn", "/hub/a-merge-in", "", "", 0)
+	mergeHelper := record("ly:a-merge-in:helper", "/hub/a-merge-in", "", "", 0)
+	masterA := record("ly:a:webster", "/hub/a", "ly:a:orch", "", 0)
+	writerA := record("ly:a:darn", "/hub/a", "ly:a:orch", "", 0)
+	merge := func(step string, paths ...string) strandbroker.Request {
+		return strandbroker.Request{Gated: strandbroker.KindFabricMerge, Step: step, Paths: paths}
+	}
+	reset := func(batch int) strandbroker.Request {
+		return strandbroker.Request{Gated: strandbroker.KindWebsterReset, Batch: batch}
+	}
+	servedMerge := func(step string, paths ...string) wantAction {
+		return wantAction{worktree: "a-merge-in", starter: "ly:a-merge-in:darn", owner: "a-merge-in", step: step, paths: paths}
+	}
+	liveMerge := func(f *strandbroker.Facts) {
+		f.Runs = append(f.Runs,
+			strandbroker.BrokeredRun{ID: "run-merge-in", Kind: strandbroker.KindFabricMerge, Target: "a-merge-in", Step: "merge-in", RunnerLive: true},
+			strandbroker.BrokeredRun{ID: "run-stage", Kind: strandbroker.KindFabricMerge, Target: "a-merge-in", Step: "merge-stage", Paths: []string{"a.txt"}, RunnerLive: true})
+	}
+	liveReset := func(f *strandbroker.Facts) {
+		f.Runs = append(f.Runs, strandbroker.BrokeredRun{ID: "run-reset", Kind: strandbroker.KindWebsterReset, Target: "a", Batch: 1, RunnerLive: true})
+	}
+	joinedMerge := servedMerge("merge-in")
+	joinedMerge.join = "run-merge-in"
 
 	tests := []struct {
 		name     string
@@ -213,6 +241,41 @@ func TestDecide(t *testing.T) {
 			req: gated(strandbroker.KindLoomStep, "", 2), want: wantAction{worktree: "a", starter: "ly:a:orch", owner: "a", join: "run-step-2"}},
 		{name: "LoomStepOfAnotherAttemptStartsARunOfItsOwn", verb: strandbroker.VerbStart, caller: orchA,
 			req: gated(strandbroker.KindLoomStep, "", 3), want: wantAction{worktree: "a", starter: "ly:a:orch", owner: "a"}},
+
+		{name: "MergeTaskWriterMergeInServed", verb: strandbroker.VerbStart, caller: mergeWriter,
+			req: merge(strandbroker.MergeStepIn), want: servedMerge("merge-in")},
+		{name: "MergeTaskWriterStageServed", verb: strandbroker.VerbStart, caller: mergeWriter,
+			req: merge(strandbroker.MergeStepStage, "a.txt", "dir/b.txt"), want: servedMerge("merge-stage", "a.txt", "dir/b.txt")},
+		{name: "MergeTaskWriterContinueServed", verb: strandbroker.VerbStart, caller: mergeWriter,
+			req: merge(strandbroker.MergeStepContinue), want: servedMerge("continue")},
+		{name: "MergeTaskWriterAbortServed", verb: strandbroker.VerbStart, caller: mergeWriter,
+			req: merge(strandbroker.MergeStepAbort), want: servedMerge("abort")},
+		{name: "StageOfNoPathsRefused", verb: strandbroker.VerbStart, caller: mergeWriter,
+			req: merge(strandbroker.MergeStepStage), wantRule: strandbroker.RuleGatedBody},
+		{name: "StageOfAnAbsolutePathRefused", verb: strandbroker.VerbStart, caller: mergeWriter,
+			req: merge(strandbroker.MergeStepStage, "/hub/a-merge-in/a.txt"), wantRule: strandbroker.RuleGatedBody},
+		{name: "StageOfAPathEscapingByDotsRefused", verb: strandbroker.VerbStart, caller: mergeWriter,
+			req: merge(strandbroker.MergeStepStage, "a.txt", "../b.txt"), wantRule: strandbroker.RuleGatedBody},
+		{name: "UnknownMergeStepRefused", verb: strandbroker.VerbStart, caller: mergeWriter,
+			req: merge("rebase"), wantRule: strandbroker.RuleGatedBody},
+		{name: "MergeFromAnotherStrandRefused", verb: strandbroker.VerbStart, caller: mergeHelper,
+			req: merge(strandbroker.MergeStepIn), wantRule: strandbroker.RuleGatedCaller},
+		{name: "MasterResetServed", verb: strandbroker.VerbStart, caller: masterA, req: reset(2),
+			want: wantAction{worktree: "a", starter: "ly:a:webster", owner: "a", batch: 2}},
+		{name: "ResetFromADarnWriterRefused", verb: strandbroker.VerbStart, caller: writerA, req: reset(2),
+			wantRule: strandbroker.RuleGatedCaller},
+		{name: "ResetOfNoBatchRefused", verb: strandbroker.VerbStart, caller: masterA, req: reset(0),
+			wantRule: strandbroker.RuleGatedBody},
+		{name: "BatchOnAnotherGatedKindRefused", verb: strandbroker.VerbStart, caller: orchA,
+			req: strandbroker.Request{Gated: strandbroker.KindWebster, Batch: 1}, wantRule: strandbroker.RuleGatedBody},
+		{name: "MergeStepOfALiveRunJoinsIt", verb: strandbroker.VerbStart, caller: mergeWriter, facts: liveMerge,
+			req: merge(strandbroker.MergeStepIn), want: joinedMerge},
+		{name: "AnotherMergeStepStartsARunOfItsOwn", verb: strandbroker.VerbStart, caller: mergeWriter, facts: liveMerge,
+			req: merge(strandbroker.MergeStepContinue), want: servedMerge("continue")},
+		{name: "StageOfOtherPathsStartsARunOfItsOwn", verb: strandbroker.VerbStart, caller: mergeWriter, facts: liveMerge,
+			req: merge(strandbroker.MergeStepStage, "b.txt"), want: servedMerge("merge-stage", "b.txt")},
+		{name: "ResetOfAnotherBatchStartsARunOfItsOwn", verb: strandbroker.VerbStart, caller: masterA, facts: liveReset, req: reset(2),
+			want: wantAction{worktree: "a", starter: "ly:a:webster", owner: "a", batch: 2}},
 
 		{name: "TaskListsItsSlugAndItsRuns", verb: strandbroker.VerbList, caller: taskA, want: wantAction{
 			worktree: "a", starter: "ly:a:impl", owner: "a",
@@ -350,6 +413,9 @@ func assertAction(t *testing.T, got strandbroker.Action, want wantAction, placeO
 	if got.Join != want.join {
 		t.Errorf("join = %q; want %q", got.Join, want.join)
 	}
+	if got.Step != want.step || !slices.Equal(got.Paths, want.paths) || got.Batch != want.batch {
+		t.Errorf("step, paths, batch = %q, %v, %d; want %q, %v, %d", got.Step, got.Paths, got.Batch, want.step, want.paths, want.batch)
+	}
 	var strands, listed, runs, ended []string
 	for _, strand := range got.Strands {
 		strands = append(strands, strand.Name)
@@ -379,12 +445,13 @@ func TestRunFiles(t *testing.T) {
 	dir := t.TempDir()
 	request := strandbroker.RunRequest{
 		Worktree: "a", WorktreePath: "/hub/a", Starter: "ly:a:impl", Owner: "a", Kind: strandbroker.KindLoomStep, Attempt: 2, Hub: "/hub",
+		Step: strandbroker.MergeStepStage, Paths: []string{"a.txt"}, Batch: 3,
 	}
 	if err := strandbroker.WriteRunRequest(dir, request, "do the work\n"); err != nil {
 		t.Fatalf("WriteRunRequest() = %v", err)
 	}
 	gotRequest, gotPrompt, err := strandbroker.ReadRunRequest(dir)
-	if err != nil || gotRequest != request || gotPrompt != "do the work\n" {
+	if err != nil || !reflect.DeepEqual(gotRequest, request) || gotPrompt != "do the work\n" {
 		t.Errorf("ReadRunRequest() = %+v, %q, %v; want %+v, %q, nil", gotRequest, gotPrompt, err, request, "do the work\n")
 	}
 	if _, found, err := strandbroker.ReadRunResult(dir); found || err != nil {

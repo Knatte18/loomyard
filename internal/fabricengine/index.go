@@ -67,12 +67,16 @@ func (f *Fabric) RecordCorrespondence(warpSHA, weftSHA string) error {
 	if err != nil {
 		return err
 	}
+	entry := corrEntry{WarpSHA: warpSHA, WeftSHA: weftSHA, WarpSeq: seq}
+	if f.hostRecords {
+		return recordHostCorrespondence(path, entry)
+	}
 	ix, err := loadCorrIndex(path)
 	if err != nil {
 		return err
 	}
 
-	return ix.record(corrEntry{WarpSHA: warpSHA, WeftSHA: weftSHA, WarpSeq: seq})
+	return ix.record(entry)
 }
 
 // WeftSHAForWarpSHA returns the weft SHA recorded as corresponding to warpSHA.

@@ -171,6 +171,26 @@ func FindRoot(start string) (root string, g Geometry, err error) {
 	}
 }
 
+// ParseHead reads the content of a HEAD file.
+// A symbolic ref to a branch answers that branch's short name, and one to any other ref an empty branch.
+// Content that is no symbolic ref is a detached HEAD: detached is true and branch is empty.
+func ParseHead(content []byte) (branch string, detached bool) {
+	target, symbolic := strings.CutPrefix(strings.TrimSpace(string(content)), "ref:")
+	if !symbolic {
+		return "", true
+	}
+	name, isBranch := strings.CutPrefix(strings.TrimSpace(target), "refs/heads/")
+	if !isBranch {
+		return "", false
+	}
+	return name, false
+}
+
+// ParseMergeHead returns the commits the content of a MERGE_HEAD file names, in its order.
+func ParseMergeHead(content []byte) []string {
+	return strings.Fields(string(content))
+}
+
 // readGitFile returns the path on the `gitdir:` line of the gitfile at path, as written.
 func readGitFile(path string) (string, error) {
 	content, err := os.ReadFile(path)

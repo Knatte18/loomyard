@@ -143,6 +143,13 @@ func TestClient_SpeaksTheBrokerVerbs(t *testing.T) {
 				strandbroker.Request{Gated: strandbroker.KindLoomStep, Target: "w", Attempt: 2},
 			},
 			{
+				"StartKindWith", func() error {
+					_, err := client.StartKindWith("fabric-merge", "w", shuttleengine.GatedArgs{Step: "merge-stage", Paths: []string{"a.go"}, Batch: 3})
+					return err
+				}, creelengine.VerbBrokerStart,
+				strandbroker.Request{Gated: "fabric-merge", Target: "w", Step: "merge-stage", Paths: []string{"a.go"}, Batch: 3},
+			},
+			{
 				"StartArbiter", func() error { _, err := client.StartArbiter("w", "/w/step.json", "/w/report.md"); return err }, creelengine.VerbBrokerStart,
 				strandbroker.Request{Gated: strandbroker.KindLoomArbiter, Target: "w", Envelope: "/w/step.json", Report: "/w/report.md"},
 			},

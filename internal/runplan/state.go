@@ -47,6 +47,19 @@ func AcquireStateMutation(scratchDir string) (*lock.FileLock, error) {
 	return l, nil
 }
 
+// AcquireStateMutationNoFollow is AcquireStateMutation for a scratch directory another process writes:
+// it opens the lease file without following a link.
+func AcquireStateMutationNoFollow(scratchDir string) (*lock.FileLock, error) {
+	if err := os.MkdirAll(scratchDir, 0o755); err != nil {
+		return nil, fmt.Errorf("runplan: create scratch dir %s: %w", scratchDir, err)
+	}
+	l, err := lock.AcquireWriteLockNoFollow(scratchDir, stateMutateLockName)
+	if err != nil {
+		return nil, fmt.Errorf("runplan: acquire state-mutation lease in %s: %w", scratchDir, err)
+	}
+	return l, nil
+}
+
 // State is the run-plan part of an implementer's durable run state.
 // An implementer's state type embeds it, so its keys sit beside the implementer's own in one JSON object.
 type State struct {

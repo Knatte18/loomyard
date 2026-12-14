@@ -114,12 +114,28 @@ func newBroadOneRepoHub(t *testing.T) *hubforge.Hub {
 // It returns the location of the pair's code worktree and the pair's code branch.
 func addBroadPair(t *testing.T, h *hubforge.Hub, slug string) (*lymcwd.Location, string) {
 	t.Helper()
-	added := hubforge.AddPair(t, h, slug)
+	return addBroadPairWith(t, h, slug, fabricengine.AddOptions{})
+}
+
+// addBroadPairWith is addBroadPair with the options of the add.
+func addBroadPairWith(t *testing.T, h *hubforge.Hub, slug string, opts fabricengine.AddOptions) (*lymcwd.Location, string) {
+	t.Helper()
+	added := hubforge.AddPairWith(t, h, slug, opts)
 	l, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 	if err != nil {
 		t.Fatalf("ResolveWorktree(%s): %v", h.PairCodeWorktree(slug), err)
 	}
 	return l, added.Branch
+}
+
+// addBroadMergeTask adds the pair beam and, forked from it, the pair of the task merging the beam's parent.
+// It returns the task's slug.
+func addBroadMergeTask(t *testing.T, h *hubforge.Hub, beam string) string {
+	t.Helper()
+	addBroadPair(t, h, beam)
+	task := beam + "-merge-in"
+	addBroadPairWith(t, h, task, fabricengine.AddOptions{Parent: beam})
+	return task
 }
 
 // commitFile commits content at the slash-separated path rel of the checkout at dir and returns the new HEAD.
@@ -156,7 +172,7 @@ func setupConflictingDivergence(t *testing.T, dir, branch, filename string) {
 func removedPair(t *testing.T, slug string) *hubforge.Hub {
 	t.Helper()
 	h := newBroadHub(t)
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
+	addBroadPair(t, h, slug)
 	if _, err := h.Topology.Remove(h.Location, slug, false, false, ""); err != nil {
 		t.Fatalf("setup Remove(%q): %v", slug, err)
 	}

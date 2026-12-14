@@ -2,6 +2,9 @@
 
 A tented process never reaches reed's tmux server.
 It asks creel's daemon, which runs outside every tent, to start, list, end or relaunch strands for the caller its pane's identity record names.
+No request carries a key, a command line, an argv or an environment,
+or caller text bar what its kind states: `fabric-merge`'s step and `merge-stage`'s paths, checked against facts read on the host.
+None starts an orchestrator.
 
 ## The seam
 
@@ -19,7 +22,11 @@ Rule: The broker answers four requests, `start`, `list`, `end` and `relaunch`, f
 
 - A task strand lists the strands of its own slug and starts strands only in its own worktree; it ends or relaunches only strands it started.
 - An orchestrator lists, ends and relaunches the strands of its own worktree and of every worktree it parents.
-- No request carries caller text, a key, a command line, an argv or an environment, and none starts a strand in the orchestrator role.
+- No request carries a key, a command line, an argv or an environment,
+  or caller text bar what its kind states: `fabric-merge`'s step and `merge-stage`'s paths, checked against facts read on the host.
+- None starts a strand in the orchestrator role.
+- The identity record's `Name` admits a `fabric-merge` only from a merge task's writer,
+  and a `webster-reset` only from the worktree's Master strand.
 - An `end` acts on the pane its target's identity record binds, and a relaunch replaces the pane that record binds, never one `reed.json` names.
 
 Held by `TestDecide` in `internal/strandbroker/decide_test.go`.

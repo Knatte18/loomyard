@@ -85,21 +85,22 @@ var (
 
 // Webster's names for the run-plan functions that take no webster state.
 var (
-	ReportFileName        = runplan.ReportFileName
-	ParseReport           = runplan.ParseReport
-	WriteReport           = runplan.WriteReport
-	Fingerprint           = runplan.Fingerprint
-	AcquireStateMutation  = runplan.AcquireStateMutation
-	ConflictRecordPath    = runplan.ConflictRecordPath
-	RoutedConflictPath    = runplan.RoutedConflictPath
-	WriteConflictRecord   = runplan.WriteConflictRecord
-	ReadConflictRecord    = runplan.ReadConflictRecord
-	RemoveConflictRecord  = runplan.RemoveConflictRecord
-	RemoveRoutedConflict  = runplan.RemoveRoutedConflict
-	ClaimConflictRoute    = runplan.ClaimConflictRoute
-	ParseVerifyFailures   = runplan.ParseVerifyFailures
-	VerifyGateReportPath  = runplan.VerifyGateReportPath
-	WriteVerifyGateReport = runplan.WriteVerifyGateReport
+	ReportFileName               = runplan.ReportFileName
+	ParseReport                  = runplan.ParseReport
+	WriteReport                  = runplan.WriteReport
+	Fingerprint                  = runplan.Fingerprint
+	AcquireStateMutation         = runplan.AcquireStateMutation
+	AcquireStateMutationNoFollow = runplan.AcquireStateMutationNoFollow
+	ConflictRecordPath           = runplan.ConflictRecordPath
+	RoutedConflictPath           = runplan.RoutedConflictPath
+	WriteConflictRecord          = runplan.WriteConflictRecord
+	ReadConflictRecord           = runplan.ReadConflictRecord
+	RemoveConflictRecord         = runplan.RemoveConflictRecord
+	RemoveRoutedConflict         = runplan.RemoveRoutedConflict
+	ClaimConflictRoute           = runplan.ClaimConflictRoute
+	ParseVerifyFailures          = runplan.ParseVerifyFailures
+	VerifyGateReportPath         = runplan.VerifyGateReportPath
+	WriteVerifyGateReport        = runplan.WriteVerifyGateReport
 )
 
 // findBatchWayForward is webster's way to list the run's batches, named when a batch number matches none.

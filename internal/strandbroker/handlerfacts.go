@@ -165,7 +165,7 @@ func (h *Handler) brokeredRuns() ([]BrokeredRun, error) {
 		}
 		run := BrokeredRun{
 			ID: entry.Name(), Kind: request.Kind, Target: request.Worktree, Attempt: request.Attempt, Starter: request.Starter,
-			Envelope: request.Envelope,
+			Step: request.Step, Paths: request.Paths, Batch: request.Batch, Envelope: request.Envelope,
 		}
 		if request.Spec != nil {
 			run.OutputFiles = request.Spec.OutputFiles

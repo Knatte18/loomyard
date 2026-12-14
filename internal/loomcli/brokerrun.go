@@ -19,6 +19,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -116,6 +118,14 @@ func (c *loomCLI) runBrokered(ctx context.Context, dir string, request strandbro
 		return c.runBrokeredLoomArbiter(location, request.Envelope, request.Report)
 	case request.Kind == strandbroker.KindLoomDriver:
 		return c.runBrokeredLoomDriver(quiet, location)
+	case request.Kind == strandbroker.KindFabricMerge:
+		result := runBrokeredFabricMerge(location, request.Step, request.Paths)
+		logHostOperation(request, "step", request.Step, result)
+		return result
+	case request.Kind == strandbroker.KindWebsterReset:
+		result := runBrokeredWebsterReset(location, request.Batch)
+		logHostOperation(request, "batch", request.Batch, result)
+		return result
 	case request.Kind != "":
 		return failedRun("the gated kind %q is not one the runner knows; way forward: start the run again with a kind the broker lists", request.Kind)
 	case request.Relaunch == strandbroker.RelaunchLoomResume:
@@ -146,6 +156,78 @@ func runBrokeredWebster(location *lymcwd.Location) strandbroker.RunResult {
 		return failedRun("encode webster's result: %v", err)
 	}
 	return websterRunResult(result, answer)
+}
+
+// runBrokeredFabricMerge runs one step of a merge in the target worktree for a confined session.
+// The step is one of the broker's merge steps, and paths are those of a stage step.
+// The answer carries the merge envelope's fields, and a merge that conflicts is a done run that names its conflicts.
+// Its git creates no reflog, since it writes a tree the confined session can plant a link in.
+func runBrokeredFabricMerge(location *lymcwd.Location, step string, paths []string) strandbroker.RunResult {
+	restore := gitexec.StopReflogs()
+	defer restore()
+
+	var merge func(*lymcwd.Location) (fabriclayout.MergeResult, error)
+	switch step {
+	case strandbroker.MergeStepStage:
+		if _, err := fabricengine.HostMergeStage(location, paths); err != nil {
+			return failedRun("%v", err)
+		}
+		return answeredRun(map[string]any{"staged": paths})
+	case strandbroker.MergeStepIn:
+		merge = fabricengine.HostMergeIn
+	case strandbroker.MergeStepContinue:
+		merge = fabricengine.HostMergeContinue
+	case strandbroker.MergeStepAbort:
+		merge = fabricengine.HostMergeAbort
+	default:
+		return failedRun("the merge step %q is not one the runner knows; way forward: start the run again with merge-in, merge-stage, merge --continue or merge --abort", step)
+	}
+	merged, err := merge(location)
+	if err != nil {
+		failure := failedRun("%v", err)
+		// A refused continue still knows its unresolved paths, which the tented verb prints as the in-process one does.
+		if len(merged.Conflicts) > 0 {
+			failure.Answer = answeredRun(map[string]any{"unresolved": merged.Conflicts}).Answer
+		}
+		return failure
+	}
+	return answeredRun(map[string]any{
+		"conflicts":          merged.Conflicts,
+		"committed":          merged.Committed,
+		"already_up_to_date": merged.AlreadyUpToDate,
+	})
+}
+
+// answeredRun builds the result of a done run whose answer is fields.
+func answeredRun(fields map[string]any) strandbroker.RunResult {
+	answer, err := json.Marshal(fields)
+	if err != nil {
+		return failedRun("encode the run's answer: %v", err)
+	}
+	return strandbroker.RunResult{Outcome: brokerOutcomeDone, Answer: answer}
+}
+
+// runBrokeredWebsterReset resets the target worktree's webster run to the report head of batch for a confined session.
+// The answer is the reset's envelope, on a failed reset too.
+// Its git creates no reflog, since it writes a tree the confined session can plant a link in.
+func runBrokeredWebsterReset(location *lymcwd.Location, batch int) strandbroker.RunResult {
+	restore := gitexec.StopReflogs()
+	defer restore()
+
+	envelope, err := webstercli.ResetForTent(location, batch)
+	if err != nil {
+		failure := failedRun("%v", err)
+		failure.Answer = envelope
+		return failure
+	}
+	return strandbroker.RunResult{Outcome: brokerOutcomeDone, Answer: envelope}
+}
+
+// logHostOperation logs the one line that names an operation served on the host and how it ended.
+// detailKey and detail name what the request's kind was asked to do.
+func logHostOperation(request strandbroker.RunRequest, detailKey string, detail any, result strandbroker.RunResult) {
+	logger.Info("loom: served a confined session's operation on the host",
+		"starter", request.Starter, "kind", request.Kind, detailKey, detail, "outcome", result.Outcome, "error", result.Error)
 }
 
 // websterRunResult builds the result of a webster run from its outcome and its encoded answer.

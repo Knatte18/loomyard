@@ -1,6 +1,7 @@
 // remoterefslock.go holds the remote-refs lock: one lock per repository, in its common git dir.
 // Every lym git call that writes the repository's remote-tracking refs holds it while git runs.
 // A push's transfer writes none and runs outside it; only the push's tracking-ref write that follows takes it.
+// The one exception is UpdateRemoteBranchLeasedUnderHeldLocks, whose caller holds the lock across its transfer.
 
 package gitrepo
 
@@ -44,6 +45,7 @@ func SetRemoteRefsWaitHook(hook func(lockPath string)) {
 // A holder that reads origin and then judges the tracking refs sees no fetch and no push's tracking-ref write in between.
 // The lock is not reentrant, since each pull or push through this package takes it itself.
 // So a holder runs neither, and fetches only through FetchUnderHeldRemoteRefs.
+// The one push a holder of this lock and the push round lock may run is UpdateRemoteBranchLeasedUnderHeldLocks.
 func (r *Repo) HoldRemoteRefs() (release func() error, err error) {
 	commonDir, err := r.CommonDir()
 	if err != nil {
@@ -64,6 +66,36 @@ func (r *Repo) HoldRemoteRefs() (release func() error, err error) {
 		leaveGate()
 		return err
 	}, nil
+}
+
+// TryHoldRemoteRefs takes the remote-refs lock of the repository this checkout belongs to, without waiting for it.
+// It reports held false, with nothing taken, while another holder has the lock.
+// It passes the process's pause gate before it takes the lock and stays admitted until the release.
+func (r *Repo) TryHoldRemoteRefs() (release func() error, held bool, err error) {
+	return r.tryHoldCommonDirLock(RemoteRefsLockFileName, remoteRefsGateOp)
+}
+
+// tryHoldCommonDirLock takes the lock file name of the common git dir without waiting.
+// The caller is admitted through the pause gate as gateOp until the release.
+func (r *Repo) tryHoldCommonDirLock(name, gateOp string) (release func() error, held bool, err error) {
+	commonDir, err := r.CommonDir()
+	if err != nil {
+		return nil, false, fmt.Errorf("gitrepo: take %s of %s: %w", name, r.path, err)
+	}
+	leaveGate := pauserecord.Admit(gateOp)
+	fileLock, held, err := lock.TryAcquireWriteLock(filepath.Join(commonDir, name))
+	if err != nil || !held {
+		leaveGate()
+		if err != nil {
+			err = fmt.Errorf("gitrepo: take %s of %s: %w", name, r.path, err)
+		}
+		return nil, false, err
+	}
+	return func() error {
+		err := fileLock.Release()
+		leaveGate()
+		return err
+	}, true, nil
 }
 
 // withRemoteRefs runs call under the remote-refs lock, releasing it once call returns.

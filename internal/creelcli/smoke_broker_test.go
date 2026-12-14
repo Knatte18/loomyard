@@ -99,6 +99,8 @@ type brokerHub struct {
 	orchGUID   string
 	callerName string
 	callerGUID string
+	// otherReeds holds the reed engine of each further pair a strand was added to, by slug.
+	otherReeds map[string]*reedengine.Engine
 	// approvalStore is the directory in which the built binary keeps tenter's approvals.
 	approvalStore string
 }

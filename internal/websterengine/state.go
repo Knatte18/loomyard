@@ -1,7 +1,7 @@
 // state.go holds the durable run state webster keeps at _lym/webster/state.json:
 // the run identity, the shared run-plan state and the current-batch cursor.
 // It also holds Master's strand and session, and the audit and fixer records.
-// LoadState and SaveState are the only readers and writers of the live state.json;
+// LoadState and SaveState, and their no-follow forms, are the only readers and writers of the live state.json;
 // a committed copy's run-plan part is read through runplan.ParseState.
 // Dir, ReportsDir, ScratchDir and PromptsDir build webster's paths from the told anchor root.
 // No other package declares any part of them.
@@ -9,12 +9,16 @@
 package websterengine
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -233,11 +237,62 @@ func LoadState(websterDir, scratchDir string) (*State, error) {
 	if !found {
 		return nil, nil
 	}
+	return upgradedState(st), nil
+}
+
+// upgradedState returns st with a single Master note path an earlier state file recorded moved into the list.
+func upgradedState(st State) *State {
 	if st.MasterNotePath != "" && !slices.Contains(st.MasterNotePaths, st.MasterNotePath) {
 		st.MasterNotePaths = append(st.MasterNotePaths, st.MasterNotePath)
 	}
 	st.MasterNotePath = ""
-	return &st, nil
+	return &st
+}
+
+// belowState names state.json of websterDir as the directory above the last two of websterDir and the path below it,
+// so a no-follow access of that path follows no link standing at either of them.
+func belowState(websterDir string) (dir, rel string) {
+	dir = filepath.Dir(filepath.Dir(websterDir))
+	return dir, filepath.Join(filepath.Base(filepath.Dir(websterDir)), filepath.Base(websterDir), stateFileName)
+}
+
+// LoadStateNoFollow is LoadState for a state directory another process writes.
+// websterDir must be a directory the caller resolved itself.
+// It follows no link at websterDir, at its parent or at state.json.
+// It takes no lock, since every writer replaces the file by a rename.
+func LoadStateNoFollow(websterDir string) (*State, error) {
+	dir, rel := belowState(websterDir)
+	data, err := fabricengine.ReadTentFile(dir, rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("webster: load state in %s: %w", websterDir, err)
+	}
+	var st State
+	if err := json.Unmarshal(data, &st); err != nil {
+		return nil, fmt.Errorf("webster: decode state in %s: %w", websterDir, err)
+	}
+	return upgradedState(st), nil
+}
+
+// SaveStateNoFollow is SaveState for a state directory another process writes, resolved as LoadStateNoFollow takes it.
+// It keeps the keys of the file it replaces that State does not declare.
+// The caller holds the state-mutation lease, and no lock is taken on the file.
+func SaveStateNoFollow(websterDir string, st *State) error {
+	dir, rel := belowState(websterDir)
+	replaced, err := fabricengine.ReadTentFile(dir, rel)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("webster: save state in %s: %w", websterDir, err)
+	}
+	data, err := state.EncodeOver(replaced, *st)
+	if err != nil {
+		return fmt.Errorf("webster: encode state for %s: %w", websterDir, err)
+	}
+	if err := fabricengine.WriteTentFile(dir, rel, data); err != nil {
+		return fmt.Errorf("webster: save state in %s: %w", websterDir, err)
+	}
+	return nil
 }
 
 // SaveState writes st to <websterDir>/state.json under an exclusive lock at <scratchDir>/state.json.lock.

@@ -120,7 +120,7 @@ func init() {
 		fabriccore.ActionMergeRecordWrite:  runMergeRecordWrite,
 		fabriccore.ActionMergeStart:        runMergeStart,
 		fabriccore.ActionMergeConclude:     runMergeConclude,
-		fabriccore.ActionMergeReset:        runMergeReset,
+		fabriccore.ActionMergeReset:        runMergeResetFor,
 		fabriccore.ActionMergeRecordDelete: runMergeRecordDelete,
 		fabriccore.ActionStageResolved:     runStageResolved,
 		fabriccore.ActionStageTracked:      runStageTracked,

@@ -5,6 +5,8 @@ package strandbroker
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
 // The broker's verbs, as Decide takes them.
@@ -31,6 +33,22 @@ const (
 	KindLoomArbiter GatedKind = "loom-arbiter"
 	// KindLoomDriver is the start of the target run's driver session.
 	KindLoomDriver GatedKind = "loom-driver"
+	// KindFabricMerge is one step of a merge in the target worktree.
+	KindFabricMerge GatedKind = "fabric-merge"
+	// KindWebsterReset is the reset of the target worktree's webster run to a batch's report head.
+	KindWebsterReset GatedKind = "webster-reset"
+)
+
+// The steps a KindFabricMerge start names.
+const (
+	// MergeStepIn starts the merge of the parent branch.
+	MergeStepIn = fabriclayout.MergeStepIn
+	// MergeStepStage stages the resolved paths the request names.
+	MergeStepStage = fabriclayout.MergeStepStage
+	// MergeStepContinue concludes the merge.
+	MergeStepContinue = fabriclayout.MergeStepContinue
+	// MergeStepAbort gives the merge up.
+	MergeStepAbort = fabriclayout.MergeStepAbort
 )
 
 // RelaunchKind names one of the closed set of ways a strand is started again, each with a line the host composes.
@@ -59,6 +77,11 @@ type Request struct {
 	All bool `json:"all,omitempty"`
 	// Attempt is the arbiter attempt a loom-step consumes.
 	Attempt int `json:"attempt,omitempty"`
+	// Step, Paths and Batch are what a gated start carries for its kind: a merge's step, the paths a stage step stages,
+	// and the batch a reset returns to.
+	Step  string   `json:"step,omitempty"`
+	Paths []string `json:"paths,omitempty"`
+	Batch int      `json:"batch,omitempty"`
 	// Envelope and Report are the stop envelope and the driver's report a loom-arbiter judges.
 	// Each is a path inside the target worktree.
 	Envelope string `json:"envelope,omitempty"`

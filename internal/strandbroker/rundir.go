@@ -44,6 +44,10 @@ type RunRequest struct {
 	Kind    GatedKind `json:"kind,omitempty"`
 	Spec    *Spec     `json:"spec,omitempty"`
 	Attempt int       `json:"attempt,omitempty"`
+	// Step and Paths are a fabric-merge run's, and Batch a webster-reset run's.
+	Step  string   `json:"step,omitempty"`
+	Paths []string `json:"paths,omitempty"`
+	Batch int      `json:"batch,omitempty"`
 	// Envelope and Report are the stop envelope and the driver's report of a loom-arbiter run.
 	Envelope string       `json:"envelope,omitempty"`
 	Report   string       `json:"report,omitempty"`

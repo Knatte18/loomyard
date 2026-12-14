@@ -93,7 +93,7 @@ func TestMergeLifecycleFlows(t *testing.T) {
 		heads := func(f *fabriccore.MergeFacts) { f.HeadsRead, f.CodeHead, f.RecordsHead = true, "head", "rhead" }
 		conclude := func(message string) fabriccore.Answer {
 			return fabriccore.Answer{
-				Actions: []fabriccore.Action{{Kind: fabriccore.ActionMergeConclude, Message: message}},
+				Actions: []fabriccore.Action{{Kind: fabriccore.ActionMergeConclude, Message: message, Record: record(nil)}},
 				Reread:  []fabriccore.Field{fabriccore.FieldMergeConclude},
 			}
 		}
@@ -396,7 +396,7 @@ func TestMergeFlows(t *testing.T) {
 	}
 	unlanded := fabriccore.ConcludeSideFacts{Start: "start", Source: "src", Head: "start"}
 	conclude := fabriccore.Answer{
-		Actions: []fabriccore.Action{{Kind: fabriccore.ActionMergeConclude}},
+		Actions: []fabriccore.Action{{Kind: fabriccore.ActionMergeConclude, Record: record(in, fabriccore.MergeOutcomeStaged, "")}},
 		Reread:  []fabriccore.Field{fabriccore.FieldMergeConclude},
 	}
 	concludedRun := started(in, fabriccore.MergeOutcomeStaged, fabriccore.Action{Kind: fabriccore.ActionMergeConclude})

@@ -42,6 +42,8 @@ type RunPush struct {
 	// CodeCeiling is the newest code commit the push may send.
 	// Empty derives it: a pair whose branch carries unpushed landings, recorded or not, stops below the oldest one's commit.
 	CodeCeiling string
+	// RecordsBranch, when set, pushes that records branch alone: no code side goes out and no code ceiling is derived.
+	RecordsBranch string
 	// BackoffSleep sleeps one delay of the push's backoff; nil sleeps for real.
 	BackoffSleep func(time.Duration)
 	// Notifier posts a failed push's notice and a hand-over's notice; nil posts through the process's installed one.
@@ -107,7 +109,8 @@ func PushRun(prime, l *lymcwd.Location, slug string, push RunPush) (fabriclayout
 		return fabriclayout.PushResult{}, err
 	}
 	codeCeiling := push.CodeCeiling
-	if codeCeiling == "" {
+	// The derivation reads the code worktree, which a push of the records branch alone leaves alone.
+	if codeCeiling == "" && push.RecordsBranch == "" {
 		if codeCeiling, err = landingCodeCeiling(prime.HubPath, l); err != nil {
 			return fabriclayout.PushResult{}, err
 		}
@@ -124,6 +127,7 @@ func PushRun(prime, l *lymcwd.Location, slug string, push RunPush) (fabriclayout
 			OwedUnrecorded: push.OwedUnrecorded,
 			SingleAttempt:  push.SingleAttempt,
 			CodeCeiling:    codeCeiling,
+			RecordsBranch:  push.RecordsBranch,
 		})
 	}
 	result, err := pushPair()

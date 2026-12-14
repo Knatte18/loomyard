@@ -1,0 +1,115 @@
+// hostgit.go builds the Confinement of a host git child.
+// Such a git runs outside every session and reads or writes a worktree a confined session writes, or its index.
+
+package tenting
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/Knatte18/loomyard/internal/dotgit"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
+)
+
+// PlaceholderStageDir is the private directory of one host git operation.
+const PlaceholderStageDir = "stage_dir"
+
+// RefusedExitStatus is tenter's exit status for a start it refuses.
+// It tells a refusal from the started program's failure.
+const RefusedExitStatus = refusedStatus
+
+// hostGitPolicyFile is the shipped host git policy, relative to the root of lym's repository.
+const hostGitPolicyFile = "internal/tenting/hostgitpolicy/" + grantsFileName
+
+// The variables an agent session started inside tenter carries about the checkout it starts from.
+const (
+	// CodeStoreEnv names the git common dir of the session's worktree; a worktree with no git data sets none.
+	CodeStoreEnv = "LYM_CODE_STORE"
+	// WorktreeEnv names the root of the session's worktree.
+	WorktreeEnv = "LYM_WORKTREE"
+)
+
+// InCodeStore reports whether this process runs inside a tent, in a checkout of the store CodeStoreEnv names.
+// The checkout is the one at dir, and its store is its git common dir.
+// dir must be absolute.
+// It answers false for an unset CodeStoreEnv and for a dir whose git data cannot be read.
+func InCodeStore(dir string) bool {
+	store := os.Getenv(CodeStoreEnv)
+	if !Inside() || store == "" {
+		return false
+	}
+	geometry, err := dotgit.Read(dir)
+	return err == nil && filepath.Clean(geometry.CommonDir) == filepath.Clean(store)
+}
+
+// HostGitConfigDir returns the config directory the host git policy of the hub at hubPath is read from.
+// It sits under the per-user lym state directory, one per hub, so no confined session can replace it.
+func HostGitConfigDir(hubPath string) (string, error) {
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return "", fmt.Errorf("tenting: resolve the host git config directory: %w", err)
+	}
+	hash, err := standalonestate.Hash8(hubPath)
+	if err != nil {
+		return "", fmt.Errorf("tenting: name the host git config directory of the hub at %s: %w", hubPath, err)
+	}
+	return filepath.Join(stateDir, lymdirs.TenterGitDirName, hash), nil
+}
+
+// ForHostGit returns the Confinement a host git child of the worktree at worktreeRoot runs in.
+// The child runs under the tenter at tenterPath and the policy in configDir.
+// stageDir is the operation's private directory.
+// The Confinement starts no session, so its child carries no tent mark.
+// It fails when configDir holds no grants file, with the refusal of a missing policy.
+// It also fails when the worktree's git data cannot be found.
+func ForHostGit(tenterPath, configDir, worktreeRoot, stageDir string) (Confinement, error) {
+	// An empty path would answer a Confinement that starts git outside tenter.
+	if tenterPath == "" {
+		return Confinement{}, errors.New("tenting: a host git confinement needs the path of the binary that runs tenter")
+	}
+	_, err := os.Stat(filepath.Join(configDir, grantsFileName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return Confinement{}, HostGitRefusal(configDir)
+	}
+	if err != nil {
+		return Confinement{}, fmt.Errorf("tenting: look for the host git policy: %w; way forward: make %s readable", err, configDir)
+	}
+	geometry, err := dotgit.Read(worktreeRoot)
+	if err != nil {
+		return Confinement{}, fmt.Errorf("tenting: find the git data of %s: %w; way forward: repair the .git entry of %s", worktreeRoot, err, worktreeRoot)
+	}
+	return Confinement{
+		Tenter:    tenterPath,
+		ConfigDir: configDir,
+		Values: map[string]string{
+			PlaceholderWorktree:     worktreeRoot,
+			PlaceholderGitDir:       geometry.GitDir,
+			PlaceholderGitCommonDir: geometry.CommonDir,
+			PlaceholderStageDir:     stageDir,
+		},
+	}, nil
+}
+
+// HostGitRefusal returns the refusal of a host git operation while the policy in configDir is missing or not approved.
+// Its way forward installs and approves the shipped policy.
+func HostGitRefusal(configDir string) error {
+	return fmt.Errorf("tenting: the host git policy in %s is missing or not approved, so nothing was changed; "+
+		"way forward: from a host shell, copy %s of the loomyard repository, at the commit the running lym was built from, "+
+		"into %s, then approve it with %s",
+		configDir, hostGitPolicyFile, configDir, Confinement{ConfigDir: configDir}.ApproveLine())
+}
+
+// Wrap returns the program and arguments that run program with args inside c,
+// and the NAME=value entries of tenter's own environment, which name c's ConfigDir.
+// The zero Confinement returns program and args unchanged and no entry.
+func (c Confinement) Wrap(program string, args []string) (string, []string, []string) {
+	program, args = c.Argv(program, args, nil)
+	if c.ConfigDir == "" {
+		return program, args, nil
+	}
+	return program, args, []string{ConfigDirEnv + "=" + c.ConfigDir}
+}

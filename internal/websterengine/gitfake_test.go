@@ -61,6 +61,8 @@ type fakeGit struct {
 	// added maps a base and head commit pair to the paths AddedPaths reports for that range.
 	// A pair not listed adds none.
 	added map[addedRange][]string
+	// trackedChanges is what TrackedChangesFromHead returns.
+	trackedChanges []string
 	// commitLogCalls counts the CommitLog calls.
 	commitLogCalls int
 	// registered counts the SHAs minted so far.
@@ -359,6 +361,8 @@ func (g *fakeGit) EnclosingCommit(_, rev string) (string, error) {
 }
 
 func (g *fakeGit) OtherWorktrees(string) ([]string, error) { return g.others, nil }
+
+func (g *fakeGit) TrackedChangesFromHead(string) ([]string, error) { return g.trackedChanges, nil }
 
 func (g *fakeGit) AddedPaths(_, base, head string) ([]string, error) {
 	return g.added[addedRange{base: base, head: head}], nil

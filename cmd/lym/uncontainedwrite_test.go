@@ -50,6 +50,9 @@ var uncontainedWriteBannedTokens = []string{
 // A write into it is race-only: a same-UID race after creation could redirect it, never a static pre-plant.
 // Writers that route through an os.Root carry no banned token and need no entry.
 var uncontainedWriteAllowlist = []scankit.Entry{
+	{Key: "internal/fabricengine/hostgit.go", Why: "makeStageDir's os.MkdirAll creates a host-private stage directory under the per-user " +
+		"lym state directory before any confined child starts; its path is a hash of the hub's path and a fresh os.MkdirTemp name, " +
+		"never derived from an operator slug or a path inside a worktree"},
 	{Key: "internal/fabricengine/hook.go", Why: "InstallPostCheckoutHook creates lym's own git hooks directory under the per-user " +
 		"lym state directory, a path never derived from an operator slug or a hub, and replaces the hook there through a " +
 		"same-directory CreateTemp+Rename; redirecting it would require " +

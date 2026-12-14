@@ -9,6 +9,7 @@ import (
 	"maps"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -153,6 +154,7 @@ func codeRunTentAccount(reader TentAccountReader, root, anchorPath, strandName s
 // The start runs on the account resolve names, nil for none; resolve is called only when the policy declares the account.
 // The program inside tenter gets the variables reader's engine gives every start, then those of the account resolved;
 // a nil reader adds none of the engine's.
+// It also gets the worktree root and, when the worktree's git data resolves, the git common dir it belongs to.
 // Its temp directory lasts as long as sessionOwner.
 func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, resolve func() (TentAccount, error)) (tenting.Confinement, error) {
 	var account TentAccount
@@ -173,8 +175,10 @@ func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner s
 		maps.Copy(env, reader.TentEnv())
 	}
 	maps.Copy(env, account.Env)
-	if len(env) > 0 {
-		confinement.Env = env
+	env[tenting.WorktreeEnv] = worktreeRoot
+	if geometry, err := dotgit.Read(worktreeRoot); err == nil {
+		env[tenting.CodeStoreEnv] = filepath.Clean(geometry.CommonDir)
 	}
+	confinement.Env = env
 	return confinement, nil
 }

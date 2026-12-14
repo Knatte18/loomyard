@@ -53,6 +53,10 @@ type BrokeredRun struct {
 	Strand RunStrand `json:"strand"`
 	// Envelope is the stop envelope a loom-arbiter run judges.
 	Envelope string `json:"envelope,omitempty"`
+	// Step and Paths are a fabric-merge run's, and Batch a webster-reset run's.
+	Step  string   `json:"step,omitempty"`
+	Paths []string `json:"paths,omitempty"`
+	Batch int      `json:"batch,omitempty"`
 }
 
 // Facts is everything the rules read besides the request and the caller.
@@ -127,6 +131,9 @@ type Action struct {
 	Prompt   string
 	Gated    GatedKind
 	Attempt  int
+	Step     string
+	Paths    []string
+	Batch    int
 	Envelope string
 	Report   string
 	Relaunch RelaunchKind

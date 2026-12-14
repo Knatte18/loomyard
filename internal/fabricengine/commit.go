@@ -130,7 +130,9 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 		rec.Append(fabriclayout.KindCommitCreated, f.weftPath, result.WeftSHA)
 	}
 
-	if outcome.Landed {
+	// A run on the host starts no push.
+	// The detached pusher sends the branch the code worktree's HEAD names, and a confined session chooses that HEAD.
+	if outcome.Landed && !f.hostRecords {
 		// The push is fire-and-forget: a child that cannot start leaves the commits local for the next push.
 		_ = spawnDetachedPushFn(read.pushRequest)
 	}
@@ -190,6 +192,13 @@ func runCorrespondenceWrite(env *runEnv, action fabriccore.Action) (fabriccore.P
 func (s *commitRead) lock(phase fabriccore.Phase) (func(), error) {
 	if phase != fabriccore.PhaseUnderLock {
 		return func() {}, nil
+	}
+	if s.f.hostRecords {
+		held, err := s.f.lockHostRecords()
+		if err != nil {
+			return nil, err
+		}
+		return func() { _ = held.Release() }, nil
 	}
 	lockDir, err := s.f.ensureWeftLockDir()
 	if err != nil {
@@ -266,7 +275,13 @@ func (s *commitRead) readSecrets() error {
 
 // An unborn warp HEAD is no error.
 func (s *commitRead) readWarpHead(reader *snapshotReader) {
-	sha, err := reader.headCommit(s.f.warpPath)
+	var sha string
+	var err error
+	if s.f.host != nil {
+		sha, err = s.f.hostOwnHead()
+	} else {
+		sha, err = reader.headCommit(s.f.warpPath)
+	}
 	switch {
 	case errors.Is(err, gitrepo.ErrNoCommits):
 		s.facts.WarpHead, s.facts.WarpUnborn = "", true

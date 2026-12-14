@@ -17,6 +17,7 @@
 // An operator copies that grants file into a hub's `_tenter/`.
 // A test holds it to tenter's lym-agent test data at the tenter version go.mod requires.
 // tenter's escape tests then prove the policy lym ships.
+// Its hostgitpolicy directory holds lym's policy for a git it runs outside every session on a worktree a session writes.
 package tenting
 
 import (

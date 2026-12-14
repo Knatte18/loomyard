@@ -195,6 +195,8 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 	// beamParentTips opens the beam's pair and returns it with its HEAD and the parent branch's tips.
 	// Origin decides: the upstream tip is read after a fetch under the remote-refs lock if upstream is set and pushes run.
 	// The tips are the local tip and that upstream tip, each left out when absent.
+	// A tent gets no fetch, which would write the code store:
+	// a tented `ready` or `merge-parent` judges on tracking refs as old as the last fetch outside the tent.
 	beamParentTips := func(slug string) (*fabricengine.Fabric, string, []string, error) {
 		beam, parentBranch, err := beamAndParent(slug)
 		if err != nil {
@@ -208,7 +210,7 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 		if err != nil {
 			return nil, "", nil, err
 		}
-		if tips.Upstream != "" && !fabricengine.EnvSyncOptions().SkipPush {
+		if tips.Upstream != "" && !fabricengine.EnvSyncOptions().SkipPush && !tenting.Inside() {
 			if tips, err = pair.ReadParentTips(parentBranch, true); err != nil {
 				return nil, "", nil, err
 			}

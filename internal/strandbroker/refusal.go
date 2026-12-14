@@ -32,8 +32,10 @@ const (
 	RuleEngine Rule = "engine"
 	// RuleGatedKind refuses a gated start of a kind outside the closed set.
 	RuleGatedKind Rule = "gated-kind"
-	// RuleGatedBody refuses a gated start that carries a spec or a prompt.
+	// RuleGatedBody refuses a gated start whose body holds what its kind does not take.
 	RuleGatedBody Rule = "gated-body"
+	// RuleGatedCaller refuses a gated start of a kind another session of the worktree runs.
+	RuleGatedCaller Rule = "gated-caller"
 	// RuleTenting refuses a start or relaunch while the hub's tenting switch is off.
 	RuleTenting Rule = "tenting-off"
 	// RuleTenter refuses a start or relaunch while the host finds no tenter.

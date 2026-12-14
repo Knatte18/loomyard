@@ -66,11 +66,12 @@ func (f *Fabric) BuildLandingChain(base string, links []ChainLink) (ChainResult,
 			result.Held = append(result.Held, link.Slug)
 			continue
 		}
-		tree, clean, err := f.code.MergeTree(previous, heads[i])
+		// The merged tree has to stay in the repository's store, where the commit over it needs it.
+		merged, err := f.code.MergeTreeStages(previous, heads[i])
 		if err != nil {
 			return fail(err)
 		}
-		if !clean {
+		if !merged.Clean {
 			result.Conflicted = append(result.Conflicted, link.Slug)
 			continue
 		}
@@ -78,7 +79,7 @@ func (f *Fabric) BuildLandingChain(base string, links []ChainLink) (ChainResult,
 		if link.TrueMerge {
 			parents = append(parents, heads[i])
 		}
-		commit, err := f.code.WriteCommitTree(tree, parents, link.Message)
+		commit, err := f.code.WriteCommitTree(merged.Tree, parents, link.Message)
 		if err != nil {
 			return fail(err)
 		}

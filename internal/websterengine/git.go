@@ -41,6 +41,9 @@ type Git interface {
 	// dir may be a subdirectory of that repository.
 	// It returns "" when git resolves no such commit there.
 	EnclosingCommit(dir, rev string) (string, error)
+	// TrackedChangesFromHead returns the tracked files whose content differs from HEAD, staged or not.
+	// The paths are worktree-relative, sorted and slash-separated.
+	TrackedChangesFromHead(worktree string) ([]string, error)
 }
 
 // realGit implements Git over the repository on disk;
@@ -51,7 +54,7 @@ var _ Git = realGit{}
 
 func (realGit) HeadSHA(worktree string) (string, error) { return headSHA(worktree) }
 
-func (realGit) Dirty(worktree string) (bool, error) { return dirty(worktree) }
+func (realGit) Dirty(worktree string) (bool, error) { return dirty(directGit, worktree) }
 
 func (realGit) DirtyPaths(worktree string) ([]string, error) { return verifytree.DirtyPaths(worktree) }
 
@@ -68,7 +71,7 @@ func (realGit) MergeRejection(worktree, commit string, parents []string, parentB
 func (realGit) SHAExists(worktree, sha string) bool { return shaExists(worktree, sha) }
 
 func (realGit) CommitsNamedBy(worktree, prefix string) ([]string, error) {
-	return commitsNamedBy(worktree, prefix)
+	return commitsNamedBy(directGit, worktree, prefix)
 }
 
 func (realGit) IsAncestor(worktree, sha, ref string) (bool, error) {
@@ -76,10 +79,12 @@ func (realGit) IsAncestor(worktree, sha, ref string) (bool, error) {
 }
 
 func (realGit) NonMergeCommitsBetween(worktree, base, head string) (bool, error) {
-	return nonMergeCommitsBetween(worktree, base, head)
+	return nonMergeCommitsBetween(directGit, worktree, base, head)
 }
 
-func (realGit) IgnoredPath(worktree, path string) (bool, error) { return ignoredPath(worktree, path) }
+func (realGit) IgnoredPath(worktree, path string) (bool, error) {
+	return ignoredPath(directGit, worktree, path)
+}
 
 func (realGit) OtherWorktrees(worktree string) ([]string, error) { return otherWorktrees(worktree) }
 
@@ -87,22 +92,28 @@ func (realGit) AddedPaths(worktree, base, head string) ([]string, error) {
 	return addedPaths(worktree, base, head)
 }
 
-func (realGit) EnclosingCommit(dir, rev string) (string, error) { return enclosingCommit(dir, rev) }
+func (realGit) EnclosingCommit(dir, rev string) (string, error) {
+	return enclosingCommit(directGit, dir, rev)
+}
 
 func (realGit) PathDiffers(worktree, base, path string) (bool, error) {
-	return worktreePathDiffers(worktree, base, path)
+	return worktreePathDiffers(directGit, worktree, base, path)
 }
 
 func (realGit) WorktreeBlob(worktree, path string) (string, error) {
-	return worktreeBlob(worktree, path)
+	return worktreeBlob(directGit, worktree, path)
 }
 
 func (realGit) CommitBlob(worktree, commit, path string) (string, error) {
-	return commitBlob(worktree, commit, path)
+	return commitBlob(directGit, worktree, commit, path)
 }
 
 func (realGit) TreePathsWithBlob(worktree, commit, blob string) ([]string, error) {
-	return treePathsWithBlob(worktree, commit, blob)
+	return treePathsWithBlob(directGit, worktree, commit, blob)
+}
+
+func (realGit) TrackedChangesFromHead(worktree string) ([]string, error) {
+	return trackedChangesFromHead(directGit, worktree)
 }
 
 func (realGit) CommitLog(worktree, base, head string) ([]CommitLogEntry, error) {

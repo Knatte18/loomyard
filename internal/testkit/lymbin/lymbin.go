@@ -1,10 +1,12 @@
 // Package lymbin builds the `lym` binary from `./cmd/lym` for `integration`, `tmux` and `llm` tests.
 // It also builds and starts the farm server `lymfarm` for tests.
 //
-// It is exempt from the Testkit Invariant's spawn-import rule, within this bound:
-// the `go build` of ./cmd/lym and of ./cmd/lymfarm, the built `lym` run under group kill,
-// and the start of a built `lymfarm` or its start script, ended at cleanup:
-// in an unprivileged user and mount namespace, or as the test's own user with no capability.
+// It is exempt from the Testkit Invariant's spawn-import rule, within these bounds.
+// It runs the `go build` of ./cmd/lym and of ./cmd/lymfarm.
+// It runs the built `lym` under group kill.
+// It approves a tenter config directory with a copy of `lym` named `tenter`, on a pseudo-terminal and under group kill.
+// It starts a built `lymfarm` or its start script and ends it at cleanup.
+// That start runs in an unprivileged user and mount namespace, or as the test's own user with no capability.
 // A test binary builds `lym` at most once.
 // Without ldflags it skips the build when `gateslot.PrebuiltLymEnv` names a gate-run binary built from the same tree.
 // Only tagged test files may call it; Test Tier Purity bans the `lymbin.` token elsewhere.

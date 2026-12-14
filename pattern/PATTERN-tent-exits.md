@@ -1,7 +1,7 @@
 # PATTERN-tent-exits
 
 A tented program reaches outside only through tenter's proxy, holds no lym credential, spends a budget on what it posts to Slack,
-and writes to no GitHub repository.
+and writes to no GitHub repository, with one exception: the host's push of the caller's own branch for a `webster-reset` run.
 
 ## Network
 
@@ -48,9 +48,13 @@ and the tests `PATTERN-agent-addressing` names for mail to an untented strand.
 
 ## GitHub writes
 
-Rule: Writing to GitHub from a tent: none;
+Rule: Writing to GitHub from a tent: none but the host's `webster-reset` push;
 the `github` route allows no `git-receive-pack` and the `github-api` route allows only `GET`,
 and the verbs that would push or write refuse inside a tent: `lym board intake close`, the close of `lym board intake import`, Finalize's push and pull-request writes, and `lym selfreport create`.
+
+The one exception is the host's leased push of the caller's own branch in a `webster-reset` run, which `lym webster reset --to report-head` asks for inside a tent.
+It is the one push a tent requests and the one that can rewind origin's branch.
+The host refuses it while origin's branch holds commits that the local branch lacks.
 
 - `lym board intake close` refuses before any GitHub call; `import` writes the board and leaves the comment and close to a host shell, with the `close` payload in its error.
 - Finalize halts the run `blocked` before it pushes or writes a pull request; a local landing with no GitHub call still lands.
@@ -61,4 +65,5 @@ and the verbs that would push or write refuse inside a tent: `lym board intake c
 Held by `TestDocPolicyLoads` in `internal/tenternetdoc/tenternetdoc_test.go`,
 `TestIntakeClose` and `TestIntakeImport_UnclosedIssueReportsShortResultAndClosePayload` in `internal/boardcli/intake_test.go`,
 `TestFinalize_PullRequest` in `internal/landingshed/finalize_pr_test.go`,
-and `TestCommand_RefusedBeforeTransport` in `internal/selfreportcli/cli_test.go`.
+`TestCommand_RefusedBeforeTransport` in `internal/selfreportcli/cli_test.go`,
+and `TestResetForTent_MovesOnlyTheOwnBranch` in `internal/webstercli/hostreset_test.go`.

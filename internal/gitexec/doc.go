@@ -100,6 +100,17 @@
 // Bound: a file rewritten in place within one tick of the file system's clock, at its old size, keeps the kept answer.
 // Bound: a global config file created after a read is missed until a file the read depends on changes.
 //
+// # Wrapped runs
+//
+// RunWrapped starts a local git child through a program its caller's Wrap answers, such as a confinement.
+// The wrapper is handed git's whole argument list, so lym's hooks directory and overrides reach git.
+// The wrapper's variables are added to the child's environment.
+// A remote subcommand is refused there.
+// Tenter's freeze verb goes around the wrapper, since tenter refuses a hold from inside a confinement,
+// and the verb hands the wrapper its own environment.
+// Under the verb, the wrapper's own refusal with the verb's refusal status reads as the verb's.
+// StopReflogs makes every git child, wrapped or not, create no reflog while it is on.
+//
 // # Tented starts
 //
 // A tenter start whose policy holds a `git_check` section registers in tenter's directory under the runtime directory.

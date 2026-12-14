@@ -52,7 +52,13 @@ func (f *Fabric) loadMergeState() (*fabriccore.MergeRecord, error) {
 		return nil, err
 	}
 
-	st, found, err := state.ReadJSON[fabriccore.MergeRecord](path, path+".lock")
+	var st fabriccore.MergeRecord
+	var found bool
+	if f.hostRecords {
+		st, found, err = readTentJSON[fabriccore.MergeRecord](filepath.Dir(path), mergeStateFileName)
+	} else {
+		st, found, err = state.ReadJSON[fabriccore.MergeRecord](path, path+".lock")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: read merge state %s: %w", path, err)
 	}
@@ -67,7 +73,12 @@ func (f *Fabric) saveMergeState(st *fabriccore.MergeRecord) error {
 	if err != nil {
 		return err
 	}
-	if err := state.WriteJSON(path, path+".lock", *st); err != nil {
+	if f.hostRecords {
+		err = writeTentJSON(filepath.Dir(path), mergeStateFileName, *st)
+	} else {
+		err = state.WriteJSON(path, path+".lock", *st)
+	}
+	if err != nil {
 		return fmt.Errorf("fabricengine: write merge state %s: %w", path, err)
 	}
 	return nil
@@ -145,7 +156,14 @@ func mergeSourceInFlight(l *lymcwd.Location, warpBranch string) (bool, error) {
 func (f *Fabric) readForeignProbes() (fabriccore.ForeignProbes, error) {
 	var r fabriccore.ForeignProbes
 	var err error
-	if r.CodeMergeHead, err = f.code.MergeHeadPresent(); err != nil {
+	if f.host != nil {
+		var heads []string
+		heads, err = f.hostMergeHeads()
+		r.CodeMergeHead = len(heads) > 0
+	} else {
+		r.CodeMergeHead, err = f.code.MergeHeadPresent()
+	}
+	if err != nil {
 		return fabriccore.ForeignProbes{}, fmt.Errorf("fabricengine: check merge head: %w", err)
 	}
 	if r.CodeConflicted, err = f.code.ConflictedFiles(); err != nil {

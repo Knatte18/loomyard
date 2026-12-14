@@ -167,6 +167,13 @@ func (m *mergeRun) lock(phase fabriccore.Phase) (func(), error) {
 	if phase != fabriccore.PhaseUnderLock {
 		return func() {}, nil
 	}
+	if m.f.hostRecords {
+		held, err := m.f.lockHostRecords()
+		if err != nil {
+			return nil, err
+		}
+		return func() { _ = held.Release() }, nil
+	}
 	lockDir, err := m.f.ensureWeftLockDir()
 	if err != nil {
 		return nil, err
@@ -184,6 +191,10 @@ func (m *mergeRun) lock(phase fabriccore.Phase) (func(), error) {
 // The conclude and the lost-merge probes are cursors, since each ask reads the next answer a judgement needs.
 func (m *mergeRun) reader() *snapshotReader {
 	reader := newSnapshotReader("", nil)
+	if m.f.host != nil {
+		// The code checkout's reads go through the confined handle the pair holds.
+		reader = sharedSnapshotReader("", &RepoHandles{repos: map[string]*gitrepo.Repo{m.f.warpPath: m.f.code}})
+	}
 	pair := func() *fabriccore.MergePairFacts {
 		if reader.phase == fabriccore.PhaseUnderLock {
 			return &m.facts.Locked
@@ -191,8 +202,13 @@ func (m *mergeRun) reader() *snapshotReader {
 		return &m.facts.Early
 	}
 	reads := map[fabriccore.Field]func() error{
-		fabriccore.FieldMergeGeometry:      m.readGeometry,
-		fabriccore.FieldMergeRecord:        func() error { return m.readRecord(pair()) },
+		fabriccore.FieldMergeGeometry: m.readGeometry,
+		fabriccore.FieldMergeRecord: func() error {
+			if err := m.readRecord(pair()); err != nil {
+				return err
+			}
+			return m.checkHostRecord(pair().Record)
+		},
 		fabriccore.FieldMergeForeign:       func() error { return m.readForeign(pair()) },
 		fabriccore.FieldMergeDirty:         func() error { return m.readDirty(reader, pair()) },
 		fabriccore.FieldMergeGuards:        func() error { return m.readGuards(reader) },
@@ -258,6 +274,16 @@ func (m *mergeRun) readForeign(pair *fabriccore.MergePairFacts) error {
 }
 
 func (m *mergeRun) readDirty(reader *snapshotReader, pair *fabriccore.MergePairFacts) error {
+	// The dirt is judged against HEAD while a host merge moves the index from the own tip, so the two must agree.
+	if host := m.f.host; host != nil {
+		head, err := m.f.code.VerifyCommit("HEAD")
+		if err != nil {
+			return host.asRefusal(err)
+		}
+		if refusal := fabriccore.HostMergeHeadRefusal(head, m.f.own.Tip, m.f.own.Name); refusal != "" {
+			return newMergeGuardError([]string{refusal})
+		}
+	}
 	_, paths, err := pairDirtyReasonThrough(reader, m.f)
 	if err != nil {
 		return err
@@ -270,7 +296,11 @@ func (m *mergeRun) readDirty(reader *snapshotReader, pair *fabriccore.MergePairF
 // The head is the one read before the merge, or the checkout's own when none was read yet.
 func (m *mergeRun) readUpToDate(reader *snapshotReader) error {
 	head := m.facts.CodeStart
-	if !m.facts.StartsRead {
+	switch {
+	case m.facts.StartsRead:
+	case m.f.host != nil:
+		head = m.f.own.Tip
+	default:
 		var err error
 		if head, err = reader.headCommit(m.f.warpPath); err != nil {
 			return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
@@ -285,8 +315,11 @@ func (m *mergeRun) readUpToDate(reader *snapshotReader) error {
 }
 
 func (m *mergeRun) readStarts(reader *snapshotReader) error {
-	codeStart, err := reader.headCommit(m.f.warpPath)
-	if err != nil {
+	var codeStart string
+	var err error
+	if m.f.host != nil {
+		codeStart = m.f.own.Tip
+	} else if codeStart, err = reader.headCommit(m.f.warpPath); err != nil {
 		return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
 	}
 	recordsStart, err := reader.headCommit(m.f.weftPath)
@@ -322,10 +355,14 @@ func (m *mergeRun) readConclude(reader *snapshotReader) error {
 	} else {
 		side.Start, side.Source, side.Squash = m.facts.CodeStart, m.facts.CodeSource, m.facts.Squash
 	}
-	if _, _, ask := fabriccore.JudgeConcludeAdoption(*side); ask != fabriccore.MergeAskNone {
-		return readConcludeAnswer(reader, m.f.warpPath, ask, side)
+	_, _, ask := fabriccore.JudgeConcludeAdoption(*side)
+	switch {
+	case ask == fabriccore.MergeAskNone:
+		return nil
+	case m.f.host != nil:
+		return m.hostConcludeAnswer(ask, side)
 	}
-	return nil
+	return readConcludeAnswer(reader, m.f.warpPath, ask, side)
 }
 
 func (m *mergeRun) readHeads(reader *snapshotReader) error {
@@ -335,7 +372,13 @@ func (m *mergeRun) readHeads(reader *snapshotReader) error {
 		}
 		return err
 	}
-	codeHead, err := reader.headCommit(m.f.warpPath)
+	var codeHead string
+	var err error
+	if m.f.host != nil {
+		codeHead, err = m.f.hostOwnHead()
+	} else {
+		codeHead, err = reader.headCommit(m.f.warpPath)
+	}
 	if err != nil {
 		return wrap(err)
 	}
@@ -369,12 +412,18 @@ func (m *mergeRun) readBothConflicts() error {
 func (m *mergeRun) readRecorded(reader *snapshotReader) error {
 	m.facts.Recorded = m.facts.Locked.Record.CodeSide(m.facts.Recorded)
 	_, ask := fabriccore.JudgeRecordedMergeGone(m.facts.Recorded)
+	if m.f.host != nil {
+		return m.hostConcludeAnswer(ask, &m.facts.Recorded)
+	}
 	return readRecordedMergeAnswer(reader, m.f.warpPath, ask, &m.facts.Recorded)
 }
 
 func (m *mergeRun) readLanded(reader *snapshotReader) error {
 	m.facts.Conclude = m.facts.Locked.Record.CodeSide(m.facts.Conclude)
 	_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.Conclude)
+	if m.f.host != nil {
+		return m.hostConcludeAnswer(ask, &m.facts.Conclude)
+	}
 	return readConcludeAnswer(reader, m.f.warpPath, ask, &m.facts.Conclude)
 }
 
@@ -388,6 +437,18 @@ func (m *mergeRun) readRecordsLanded(reader *snapshotReader) error {
 // A merge into a target reads the pre-fetch sync state between the two.
 func (m *mergeRun) readGuards(reader *snapshotReader) error {
 	f := m.f
+	if f.host != nil {
+		// The own branch is named, so no HEAD attachment matters.
+		// The records sources are not resolved: their fetch writes into a git dir the confined session writes.
+		local, remote, err := f.hostParentTips()
+		if err != nil {
+			return err
+		}
+		source, found := pickMergeSourceSHA(f.host.store, local, local != "", remote, remote != "")
+		m.facts.GuardsRead, m.facts.Detached = true, false
+		m.facts.SourceFound, m.facts.CodeSource, m.facts.RecordsSource = found, source, ""
+		return nil
+	}
 	detached, err := detachedHeadReasonThrough(reader, f)
 	if err != nil {
 		return err
@@ -460,6 +521,9 @@ func runMergeRecordWrite(env *runEnv, action fabriccore.Action) (fabriccore.Prod
 // It produces the MergeOutcome string the start ended in; a failed start is logged, since the flow then undoes it.
 func runMergeStart(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	f := env.fabric
+	if f.host != nil {
+		return runHostMergeStart(env, action)
+	}
 	source := action.Record.WarpSource
 	var outcome gitrepo.MergeOutcome
 	var err error
@@ -482,6 +546,9 @@ func runMergeStart(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 // A failed conclude rolls nothing back and fails with *ErrMergeIncomplete; the record stays for a continue.
 func runMergeConclude(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	f := env.fabric
+	if f.host != nil {
+		return runHostMergeConclude(env, action)
+	}
 	if err := f.code.MergeConclude(action.Message); err != nil {
 		logger.Warn("fabricengine: merge conclude failed", "side", "warp", "error", err)
 		return fabriccore.Produced{}, &ErrMergeIncomplete{}
@@ -495,14 +562,25 @@ func runMergeConclude(env *runEnv, action fabriccore.Action) (fabriccore.Produce
 }
 
 func runMergeRecordDelete(env *runEnv, _ fabriccore.Action) (fabriccore.Produced, error) {
-	return fabriccore.Produced{}, env.fabric.deleteMergeState()
+	f := env.fabric
+	if !f.hostRecords {
+		return fabriccore.Produced{}, f.deleteMergeState()
+	}
+	path, err := f.mergeStatePath()
+	if err != nil {
+		return fabriccore.Produced{}, err
+	}
+	return fabriccore.Produced{}, removeTentFile(env.rec, filepath.Dir(path), mergeStateFileName)
 }
 
 func runStageResolved(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	f := env.fabric
 	repo, checkout := f.code, f.warpPath
-	if action.Store == fabriccore.StoreRecords {
+	switch {
+	case action.Store == fabriccore.StoreRecords:
 		repo, checkout = f.records, f.weftPath
+	case f.host != nil:
+		return stageHostResolved(env, action.Paths)
 	}
 	if err := repo.StageResolved(action.Paths); err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("fabricengine: stage resolved paths: %w", err)

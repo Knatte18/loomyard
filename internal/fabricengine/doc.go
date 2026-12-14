@@ -71,6 +71,22 @@
 // A run keeps the ownership token of each path and branch it creates in `createdTokens`.
 // An inverse action that undoes a creation presents that token to the gate.
 //
+// # Host git
+//
+// A pair's own branch is the one name of the pair with a local code branch, found without reading any HEAD.
+// `HostGit` commits, resets and stages on it for a confined session, whose worktree, index and admin dir it writes.
+// What reads or writes the worktree or its index runs confined under the hub's host git policy.
+// Ref moves and commit objects are made outside it, on the common git dir.
+// Each move is a compare-and-swap from the tip read.
+// Every file the session can write is opened without following a symlink, and a linked git file of the branch refuses.
+//
+// `HostMergeIn`, `HostMergeStage`, `HostMergeContinue` and `HostMergeAbort` run the merge flows for such a session.
+// The code side acts on the own branch as above, and checks the merge record against what the host reads itself.
+// The records side runs its git as any merge does, with these differences.
+// It fetches nothing and opens its files without following a link.
+// It refuses a linked git file when the run takes up the pair, and again before its write lock.
+// Bound: the objects directories are not checked for links, so git writes loose objects through a planted one.
+//
 // # Locks
 //
 // The engine takes and holds every lock a verb needs; the core never does.

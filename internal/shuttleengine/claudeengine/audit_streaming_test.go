@@ -29,6 +29,11 @@ func writeTranscript(t *testing.T, body string) (path string, sizeBytes int64) {
 	return path, info.Size()
 }
 
+// forEachTranscriptLine walks the transcript at path as the audit does, over the plain file.
+func forEachTranscriptLine(path string, visit func(transcriptLine)) error {
+	return forEachTranscriptLineThrough(os.Open, path, visit)
+}
+
 // assistantBashLine renders one assistant tool_use line carrying a Bash command of the given size.
 func assistantBashLine(commandBody string) string {
 	return fmt.Sprintf(`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","id":"t1","input":{"command":"%s"}}]}}`, commandBody)
@@ -144,7 +149,7 @@ func TestAuditForkTranscript_UnterminatedFinalLineStillCounted(t *testing.T) {
 	tiergate.Require(t, 0)
 	path, _ := writeTranscript(t, assistantBashLine("git status")+"\n"+assistantBashLine("git push"))
 
-	report, err := auditForkTranscript(path, subagentMeta{}, false, nil)
+	report, err := auditForkTranscript(os.Open, path, subagentMeta{}, false, nil)
 	if err != nil {
 		t.Fatalf("auditForkTranscript() error: %v", err)
 	}

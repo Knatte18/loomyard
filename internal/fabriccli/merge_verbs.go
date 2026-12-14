@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/spf13/cobra"
@@ -127,6 +128,9 @@ surfaces any conflicts here for resolution.
 Reach for it in the task worktree, before "lym fabric merge", to bring the
 parent branch in and resolve its conflicts where the work lives.
 
+Inside a tent the host runs the merge steps, and merge-in merges the task's
+parent branch whatever <branch> names.
+
 A conflict leaves the pair mid-merge. Resolve it in three steps, none optional:
 
   1. edit each path the "conflicts" array listed, removing its markers
@@ -149,6 +153,9 @@ Example:
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
+			}
+			if tenting.InCodeStore(loc().WorktreePath()) {
+				return runMergeStepTented(cmd, loc(), fabriclayout.MergeStepIn, nil)
 			}
 			out := cmd.OutOrStdout()
 			hubgeom.ReconcileBeforeLoad(loc())
@@ -229,6 +236,19 @@ Example:
 				return nil
 			}
 
+			if (continueFlag || abortFlag) && tenting.InCodeStore(loc().WorktreePath()) {
+				step := fabriclayout.MergeStepAbort
+				if continueFlag {
+					step = fabriclayout.MergeStepContinue
+				}
+				// The request to the host carries no message, and dropping one silently would look like it landed.
+				if message != "" {
+					clihelp.SetExit(cmd.Context(), output.Err(out, "usage: -m cannot be carried to the host inside a tent; way forward: run `lym fabric merge --continue` without -m"))
+					return nil
+				}
+				return runMergeStepTented(cmd, loc(), step, nil)
+			}
+
 			var res fabriclayout.MergeResult
 			var err error
 			switch {
@@ -275,6 +295,9 @@ Example:
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
+			}
+			if tenting.InCodeStore(loc().WorktreePath()) {
+				return runMergeStepTented(cmd, loc(), fabriclayout.MergeStepStage, args)
 			}
 			out := cmd.OutOrStdout()
 

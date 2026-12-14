@@ -123,6 +123,7 @@ func (h *Handler) spawnRunner(action Action, prompt string) (Answer, error) {
 	request := RunRequest{
 		Worktree: action.Worktree.Name, WorktreePath: action.Worktree.Path, Starter: action.Starter, Owner: action.Owner,
 		Kind: action.Gated, Spec: action.Spec, Attempt: action.Attempt, Relaunch: action.Relaunch,
+		Step: action.Step, Paths: action.Paths, Batch: action.Batch,
 		Envelope: action.Envelope, Report: action.Report,
 		TargetGUID: action.Target.GUID, Hub: h.deps.HubPath,
 	}

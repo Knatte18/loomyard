@@ -13,7 +13,11 @@
 //   - end removes one strand, or, for an orchestrator, every strand of a run it parents;
 //   - relaunch starts one strand again, in one of the RelaunchKind values.
 //
-// No request carries a command line, an argv, an environment, a key to send or text to type.
+// No request carries a command line, an argv, an environment or a key.
+// The only caller text is what a kind states: fabric-merge's step and merge-stage's paths.
+// Both are checked against facts read on the host.
+// A fabric-merge start is admitted only from a merge task's writer,
+// and a webster-reset start only from the worktree's Master strand, each by the name of the caller's identity record.
 // A Spec holds the fields of a shuttle run a request may set, and also the fields it may not,
 // so a request that sets one is seen and refused instead of dropped as an unknown key.
 //

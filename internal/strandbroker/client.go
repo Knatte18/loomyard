@@ -44,6 +44,13 @@ func (c *Client) StartKind(kind, target string, attempt int) (shuttleengine.Brok
 	return ticketOf(answer), err
 }
 
+// StartKindWith asks the broker to start the gated kind for target with the arguments args carries.
+func (c *Client) StartKindWith(kind, target string, args shuttleengine.GatedArgs) (shuttleengine.BrokerTicket, error) {
+	request := Request{Gated: GatedKind(kind), Target: target, Step: args.Step, Paths: args.Paths, Batch: args.Batch}
+	answer, err := c.call(creelengine.VerbBrokerStart, request)
+	return ticketOf(answer), err
+}
+
 // StartArbiter asks the broker to start the loom-arbiter kind for target over the stop the two files record.
 func (c *Client) StartArbiter(target, envelopePath, reportPath string) (shuttleengine.BrokerTicket, error) {
 	answer, err := c.call(creelengine.VerbBrokerStart, Request{Gated: KindLoomArbiter, Target: target, Envelope: envelopePath, Report: reportPath})

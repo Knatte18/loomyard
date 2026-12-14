@@ -66,6 +66,7 @@
 //   - HoldRemoteRefs takes the remote-refs lock, a file in the common git dir that every worktree shares.
 //     Fetch, FetchWithArgs, Pull, DropRemoteTracking and DeleteRemoteTrackingRef run under it and wait while it is held.
 //     Push methods transfer outside the lock and take it only to write the tracking ref or upstream afterwards.
+//     The one exception is UpdateRemoteBranchLeasedUnderHeldLocks, which transfers under the lock its caller holds.
 //     A caller that reads origin and then judges the tracking refs holds the lock across both.
 //     It passes the process's pause gate before taking the lock, so a pause never holds a lock others wait on.
 //   - A push goes out in the repository's push round.
@@ -78,6 +79,8 @@
 //     a larger batch for one URL goes out in several pushes.
 //     A ref the remote refused in a push of several is pushed again alone, so it fails no other ref.
 //     SetPushRoundWindow sets how long a process holding the lock waits for more pushes to queue; at zero it pushes at once.
+//     UpdateRemoteBranchLeasedUnderHeldLocks is the one push outside the round,
+//     for a caller that holds the round lock and the remote-refs lock.
 //   - UpdateRemoteBranchLeased and DeleteRemoteBranchLeased act only while the remote branch sits at the expected SHA;
 //     a moved branch is ErrLeaseRejected, distinct from any other push failure,
 //     and an update refused for want of authentication or permission matches ErrPushAuthRefused.
@@ -92,6 +95,18 @@
 // Caller-supplied SHA arguments are validated as plain hex object names before they reach git.
 // An option-shaped value such as "--hard" is never parsed as a git flag.
 // An invalid SHA surfaces as ErrInvalidSHA, or as false from SHAExists.
+//
+// # Confined and git-dir handles, and plumbing writes
+//
+// NewConfined returns a handle whose every local git starts through a wrapper program.
+// The wrapper can, for one, confine git to a worktree and its index.
+// NewAtGitDir returns a handle on a git directory, named with --git-dir on every run;
+// on a common git dir, HEAD is the main worktree's, and no linked worktree's reflog is written.
+// The plumbing writes follow no HEAD.
+// UpdateRefFrom moves a ref by compare-and-swap and answers ErrRefMoved when the old value is stale.
+// ReadTreeReset, ReadTreeMove, StageIntoIndex and UpdateIndexInfo write an index and, for the first two, a worktree.
+// MergeTreeStages computes a merge and its conflict entries touching neither.
+// TryHoldPushRound and TryHoldRemoteRefs take the two locks of a push without waiting.
 //
 // # Commits and the never-sweep norm
 //

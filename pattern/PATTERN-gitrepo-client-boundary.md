@@ -111,6 +111,8 @@ It waits while another process holds the lock.
   Once the transfer succeeded, the push takes the lock.
   Under it, the push writes the branch's tracking ref and, on a first push, the upstream setting.
   A tracking ref a later fetch already moved past the pushed commit stays where it is.
+- The one exception is `UpdateRemoteBranchLeasedUnderHeldLocks`:
+  it transfers under the remote-refs lock its caller holds, together with the push round lock.
 - A tag push, a `--refmap=` fetch and a probe-clone fetch write no remote-tracking ref and take no lock.
 - A judge of origin against tracking refs holds the lock from reading origin to its verdict,
   so no tracking-ref write lands between the read and the verdict.

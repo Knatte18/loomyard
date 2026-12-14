@@ -44,6 +44,35 @@ func linkedWorktree(t *testing.T, dir, gitdirLine, adminDir, commondirLine strin
 	writeFile(t, filepath.Join(adminDir, "commondir"), commondirLine+"\n")
 }
 
+func TestParseHeadAndMergeHead(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		content  string
+		branch   string
+		detached bool
+	}{
+		{"Branch", "ref: refs/heads/me/task\n", "me/task", false},
+		{"RefOutsideTheBranches", "ref: refs/tags/me/task\n", "", false},
+		{"RefNamedLikeABranch", "ref: me/task\n", "", false},
+		{"Detached", "0123456789012345678901234567890123456789\n", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			branch, detached := ParseHead([]byte(tt.content))
+			if branch != tt.branch || detached != tt.detached {
+				t.Errorf("ParseHead(%q) = %q, %v; want %q, %v", tt.content, branch, detached, tt.branch, tt.detached)
+			}
+		})
+	}
+	if got := ParseMergeHead([]byte("aaa\nbbb\n")); !slices.Equal(got, []string{"aaa", "bbb"}) {
+		t.Errorf("ParseMergeHead() = %v; want aaa and bbb", got)
+	}
+}
+
 // TestGeometry_ProgramPaths pins which worktree configs are named: an existing one always,
 // and a missing one only once the repository's config turns `extensions.worktreeConfig` on.
 func TestGeometry_ProgramPaths(t *testing.T) {

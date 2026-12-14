@@ -18,6 +18,8 @@
 // ReedLaunchDirName sits there too and holds reed's launch scripts, one directory per anchor.
 // ReedIdentityDirName sits there too and holds reed's strand identity records, one directory per anchor.
 // BrokerRunDirName sits there too and holds the strand broker's runs, one directory per run.
+// LymHostDirName sits there too and holds the private directories of host git operations, one directory per hub.
+// TenterGitDirName sits there too and holds the host git policy's tenter config directories, one per hub.
 // AutorunApprovalDirName sits there too and holds the operator's autorun approvals, one directory per anchor.
 // FarmDirName sits there too and, with the other `Farm` constants, names the gate farm's files:
 // the listener's side under the hub's directory, and the install, memory and Go directories on the farm machine.

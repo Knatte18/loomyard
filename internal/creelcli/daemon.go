@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -85,6 +86,10 @@ func serveDaemon(ctx context.Context, hubPath string) error {
 	}
 	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
 		return err
+	}
+	// A leftover stage directory holds only a copy of an index a session writes anyway, so a failed sweep stops nothing.
+	if err := fabricengine.SweepHostStageDirs(hubPath); err != nil {
+		logger.Warn("creel: leftover host stage directories could not be removed", "error", err)
 	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()

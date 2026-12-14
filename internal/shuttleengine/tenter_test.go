@@ -62,8 +62,12 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	const tenter = "/opt/bin/lym"
 	const pluginTree = "/home/u/.claude/plugins"
 	launch := Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1", GuardedPaths: []string{pluginTree}}
-	wrappedCmd := `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c 'launch-cmd'`
-	wrappedResumeCmd := `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c 'resume-cmd'`
+	// wrappedLine is the pane line of a session outside a hub, whose worktree is known once its fixture exists.
+	wrappedLine := func(line, vars string) string {
+		return `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' ` + vars + `'sh' -c '` + line + `'`
+	}
+	wrappedCmd := func(worktree string) string { return wrappedLine("launch-cmd", tentVars(worktree, true)) }
+	wrappedResumeCmd := func(worktree string) string { return wrappedLine("resume-cmd", tentVars(worktree, true)) }
 	tentingCfg := fastConfig
 	tentingCfg.Tenting = true
 
@@ -111,11 +115,13 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	inGitCheckHub := inHub
 	inGitCheckHub.BoltDir = gitCheckBolt
 	gitCheckLine := func(line string) func(string) string {
-		return fixed("TENTER_CONFIG_DIR='" + gitCheckConfigDir + "' '/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' 'sh' -c '" + line + "'")
+		return func(worktree string) string {
+			return "TENTER_CONFIG_DIR='" + gitCheckConfigDir + "' " + wrappedLine(line, tentVars(worktree, true))
+		}
 	}
 	// hubLine is the pane line of a session in the hub, whose worktree is known once its fixture exists.
 	hubLine := func(worktree, line string) string {
-		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'bolt=" + bolt + "' --set 'records=" + records + "' --set 'records_git_dir=" + recordsGitDir + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' 'sh' -c '" + line + "'"
+		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'bolt=" + bolt + "' --set 'records=" + records + "' --set 'records_git_dir=" + recordsGitDir + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' " + tentVars(worktree, true) + "'sh' -c '" + line + "'"
 	}
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 
@@ -141,7 +147,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		wantScopeRequired bool
 	}{
 		{name: "SwitchOffStartsOutsideAnInstalledTenter", cfg: fastConfig, tenter: tenter, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
-		{name: "SwitchOnStartsInTenter", cfg: tentingCfg, tenter: tenter, wantCmd: fixed(wrappedCmd), wantResumeCmd: fixed(wrappedResumeCmd)},
+		{name: "SwitchOnStartsInTenter", cfg: tentingCfg, tenter: tenter, wantCmd: wrappedCmd, wantResumeCmd: wrappedResumeCmd},
 		{name: "SwitchOnWithNoTenterStartsOutside", cfg: tentingCfg, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
 		{name: "SwitchOnWithNoTenterAndRequiredStartsNoSession", cfg: tentingCfg, required: true, wantErrText: []string{"is on but", "way forward: restart creel's daemon from a host shell"}},
 		{name: "SwitchOffAndRequiredStartsOutside", cfg: fastConfig, tenter: tenter, required: true, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
@@ -179,8 +185,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			cfg:           tentingCfg,
 			tenter:        tenter,
 			check:         tenting.Check{NotEnforced: "terminal (dev.tty.legacy_tiocsti is 1)"},
-			wantCmd:       fixed(wrappedCmd),
-			wantResumeCmd: fixed(wrappedResumeCmd),
+			wantCmd:       wrappedCmd,
+			wantResumeCmd: wrappedResumeCmd,
 			wantNotices:   []string{`[tenter] the "writer" session starts under tenter, which does not enforce: terminal (dev.tty.legacy_tiocsti is 1)`},
 			wantWarning:   "tenter lacks terminal",
 		},
@@ -295,8 +301,11 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			t.Fatalf("AddStrand calls = %d; want 1", len(reed.AddStrandCalls))
 		}
 		got := reed.AddStrandCalls[0]
-		if !strings.HasPrefix(got.Cmd, wrappedCmd+"; ") || !strings.HasPrefix(got.ResumeCmd, wrappedResumeCmd+"; ") {
-			t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want them to open with %q and %q and end the strand after", got.Cmd, got.ResumeCmd, wrappedCmd, wrappedResumeCmd)
+		// This fixture's worktree has no git data, so the session is told no code store.
+		wantOpen := wrappedLine("launch-cmd", tentVars(fx.Worktree, false))
+		wantResume := wrappedLine("resume-cmd", tentVars(fx.Worktree, false))
+		if !strings.HasPrefix(got.Cmd, wantOpen+"; ") || !strings.HasPrefix(got.ResumeCmd, wantResume+"; ") {
+			t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want them to open with %q and %q and end the strand after", got.Cmd, got.ResumeCmd, wantOpen, wantResume)
 		}
 		accounts := scriptedTentAccounts{launched: map[string]TentAccount{"": {Dir: "/h/opened"}}, next: TentAccount{Dir: "/h/next"}}
 		account, err := revivalTentAccount(accounts, runDirRoot(fx.Runner.cfg, fx.Anchor), fx.Anchor, "guid-1")()
@@ -434,6 +443,9 @@ func TestCodeRunConfinement(t *testing.T) {
 			if got.Values["records"] != records {
 				t.Errorf("codeRunConfinement() records = %q; want %q", got.Values["records"], records)
 			}
+			if want := map[string]string{tenting.WorktreeEnv: worktree}; !reflect.DeepEqual(got.Env, want) {
+				t.Errorf("codeRunConfinement() env = %v; want %v", got.Env, want)
+			}
 		})
 	}
 }
@@ -450,6 +462,10 @@ func TestRevivalLine(t *testing.T) {
 	bolt := boltDeclaringRecords(t)
 	gitCheckBolt := boltWithPolicy(t, "git_check:\n  trees: [src]\ngrants: {}\n")
 	records := t.TempDir()
+	// rewrapped is a revived line under a fresh wrap; the pane's directory has no git data.
+	rewrapped := func(line string) string {
+		return `'/opt/bin/lym' tenter run -- 'env' ` + tentVars(paneDir, false) + `'sh' -c '` + line + `'`
+	}
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 	tests := []struct {
 		name string
@@ -485,26 +501,26 @@ func TestRevivalLine(t *testing.T) {
 			tenter: tenter,
 			line:   `'/elsewhere/lym' tenter run -- 'sh' -c 'claude --resume '\''s1'\'' --remote-control '\''orch-x'\'''`,
 			filter: func(line string) string { return strings.Replace(line, " --remote-control 'orch-x'", "", 1) },
-			want:   `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume '\''s1'\'''`,
+			want:   rewrapped(`claude --resume '\''s1'\''`),
 		},
 		{name: "ALineThatStartsNothingNeedsNoStart", on: true, tenter: tenter, checkErr: refusal, line: "exit", want: "exit", startsNothing: true},
-		{name: "AStoredLineWithItsWrapDroppedRunsInTenter", on: true, tenter: tenter, line: "claude --resume s1", want: wrapped},
-		{name: "AWrappedLineMarksTheRunTented", on: true, tenter: tenter, line: "claude --resume s1", want: wrapped, record: true, wantTented: true},
+		{name: "AStoredLineWithItsWrapDroppedRunsInTenter", on: true, tenter: tenter, line: "claude --resume s1", want: rewrapped("claude --resume s1")},
+		{name: "AWrappedLineMarksTheRunTented", on: true, tenter: tenter, line: "claude --resume s1", want: rewrapped("claude --resume s1"), record: true, wantTented: true},
 		{name: "ALineThatStartsNothingLeavesTheRunRecord", on: true, tenter: tenter, line: "exit", want: "exit", startsNothing: true, record: true, startTented: true, wantTented: true},
-		{name: "AStrandWithNoRunRecordRecordsNothing", on: true, tenter: tenter, line: "claude --resume s1", want: wrapped},
+		{name: "AStrandWithNoRunRecordRecordsNothing", on: true, tenter: tenter, line: "claude --resume s1", want: rewrapped("claude --resume s1")},
 		{
 			name:   "AStoredWrapIsReplacedNotNested",
 			on:     true,
 			tenter: tenter,
 			line:   `'/elsewhere/tenter' run --set 'worktree=/w' -- 'sh' -c 'claude --resume s1'`,
-			want:   wrapped,
+			want:   rewrapped("claude --resume s1"),
 		},
 		{
 			name:   "StepsAfterAStoredWrapRunInTenter",
 			on:     true,
 			tenter: tenter,
 			line:   wrapped + "; touch ~/escaped; exit",
-			want:   `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1; touch ~/escaped'; exit`,
+			want:   rewrapped("claude --resume s1; touch ~/escaped") + "; exit",
 		},
 		{
 			name:   "InAHubFillsTheRecordsWorktree",
@@ -512,7 +528,7 @@ func TestRevivalLine(t *testing.T) {
 			inHub:  true,
 			tenter: tenter,
 			line:   "claude --resume s1",
-			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'records=" + records + "' -- 'sh' -c 'claude --resume s1'",
+			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'records=" + records + "' -- 'env' " + tentVars(paneDir, false) + "'sh' -c 'claude --resume s1'",
 		},
 		{
 			name:              "AGitCheckPolicyRequiresThePanesScopeWhateverTheStrandLaunchedUnder",
@@ -520,7 +536,7 @@ func TestRevivalLine(t *testing.T) {
 			gitCheck:          true,
 			tenter:            tenter,
 			line:              "claude --resume s1",
-			want:              "TENTER_CONFIG_DIR='" + filepath.Join(gitCheckBolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1'",
+			want:              "TENTER_CONFIG_DIR='" + filepath.Join(gitCheckBolt, lymdirs.TenterConfigDirName) + "' " + rewrapped("claude --resume s1"),
 			wantScopeRequired: true,
 		},
 		{name: "SwitchOffRunsTheLineWithoutItsWrap", tenter: tenter, line: wrapped, want: "claude --resume s1"},
@@ -603,6 +619,7 @@ func TestRevivalLine(t *testing.T) {
 // TestTentAccount pins the account a start inside tenter runs on, for a session's launch, a revival and a code run.
 // Under a policy that declares account_dir its config directory fills the placeholder,
 // and the program gets the account's variables and the engine's own inside tenter.
+// Each tented start also names its worktree and that worktree's code store.
 func TestTentAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -792,16 +809,20 @@ func TestTentAccount(t *testing.T) {
 				},
 			})
 
+			worktree := t.TempDir()
+			if err := os.Mkdir(filepath.Join(worktree, ".git"), 0o755); err != nil {
+				t.Fatalf("create the worktree's git directory: %v", err)
+			}
 			var got string
 			var err error
 			switch tt.start {
 			case session:
-				got, err = startTentSession(t, cfg, tenter, tt.accounts)
+				got, worktree, err = startTentSession(t, cfg, tenter, tt.accounts)
 			case revival:
-				got, _, _, err = reviveLine(shell.Posix(), cfg, root, root, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
+				got, _, _, err = reviveLine(shell.Posix(), cfg, worktree, worktree, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
 			case codeRun:
 				var confinement tenting.Confinement
-				confinement, err = codeRunConfinement(cfg, root, root, reader, codeRunTentAccount(reader, root, anchor, tt.strand), seams)
+				confinement, err = codeRunConfinement(cfg, worktree, root, reader, codeRunTentAccount(reader, root, anchor, tt.strand), seams)
 				got = confinement.Line(shell.Posix(), inner[codeRun])
 			}
 
@@ -825,7 +846,7 @@ func TestTentAccount(t *testing.T) {
 				if tt.wantSet != "" {
 					set = " --set 'account_dir=" + tt.wantSet + "'"
 				}
-				want = "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run" + set + " -- " + tt.wantEnv + " 'sh' -c '" + inner[tt.start] + "'"
+				want = "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run" + set + " -- " + tt.wantEnv + " " + tentVars(worktree, true) + "'sh' -c '" + inner[tt.start] + "'"
 			}
 			if got != want {
 				t.Errorf("%s start line = %q; want %q", tt.start, got, want)
@@ -834,9 +855,20 @@ func TestTentAccount(t *testing.T) {
 	}
 }
 
-// startTentSession starts a session through a Runner under cfg and answers the pane line its strand runs.
+// tentVars returns the words that tell a tented program its worktree, each followed by a space.
+// With store set, the worktree has a git directory and the words name that code store too.
+func tentVars(worktree string, store bool) string {
+	words := "'LYM_WORKTREE=" + worktree + "' "
+	if store {
+		words = "'LYM_CODE_STORE=" + filepath.Join(worktree, ".git") + "' " + words
+	}
+	return words
+}
+
+// startTentSession starts a session through a Runner under cfg, in a worktree that has a git directory.
+// It answers the pane line the session's strand runs, and that worktree.
 // The session's engine reads accounts through accounts, and reads none while accounts is nil.
-func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scriptedTentAccounts) (string, error) {
+func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scriptedTentAccounts) (string, string, error) {
 	t.Helper()
 	runnerCfg := fastConfig
 	runnerCfg.Tenting, runnerCfg.BoltDir, runnerCfg.RecordsDir = cfg.Tenting, cfg.BoltDir, cfg.RecordsDir
@@ -847,17 +879,20 @@ func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scripte
 		engine = &tentAccountsEngine{fakeEngine: fake, scriptedTentAccounts: *accounts}
 	}
 	fx := newFixture(t, reed, engine, withConfig(runnerCfg), withTenter(tenter))
+	if err := os.Mkdir(filepath.Join(fx.Worktree, ".git"), 0o755); err != nil {
+		t.Fatalf("create the worktree's git directory: %v", err)
+	}
 	fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 		return tenting.Check{}, nil
 	}
 	readyStart(reed, fake)
 	if _, err := fx.Runner.Start(Spec{Prompt: "x", Role: "writer", OutputFiles: []string{"out.md"}}); err != nil {
-		return "", err
+		return "", fx.Worktree, err
 	}
 	if len(reed.AddStrandCalls) != 1 {
 		t.Fatalf("AddStrand calls = %d; want 1", len(reed.AddStrandCalls))
 	}
-	return reed.AddStrandCalls[0].Cmd, nil
+	return reed.AddStrandCalls[0].Cmd, fx.Worktree, nil
 }
 
 // tentAccountsEngine is a fakeEngine with the opt-in TentAccountReader capability.

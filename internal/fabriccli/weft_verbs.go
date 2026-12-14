@@ -60,10 +60,15 @@ func addWeftVerbs(cmd *cobra.Command) {
 
 	fabricCmd := cmd
 	cmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		// The role guard runs before the early return for non-weft verbs, so it covers every subcommand.
-		// It runs only under a parent: configcli's in-process sync runs `Command()` as its own root and passes.
+		// Both guards run before the early return for non-weft verbs, so they cover every subcommand.
+		// They run only under a parent: configcli's in-process sync runs `Command()` as its own root and passes.
 		if fabricCmd.HasParent() && cmd != fabricCmd {
-			if refusal := sandboxedRoleRefusal(cmd, os.Getenv(agentname.StrandNameEnv)); refusal != "" {
+			// The tent's guard runs first, since the role guard's bench-pair check reads the repository.
+			refusal := tentedCodeStoreRefusal(cmd)
+			if refusal == "" {
+				refusal = sandboxedRoleRefusal(cmd, os.Getenv(agentname.StrandNameEnv))
+			}
+			if refusal != "" {
 				output.Err(cmd.OutOrStdout(), refusal)
 				clihelp.Abort(cmd.Context(), 1)
 				return nil

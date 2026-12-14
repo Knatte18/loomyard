@@ -320,7 +320,7 @@ func concludeAnswer(concluded string, side ConcludeSideFacts, record MergeRecord
 			return Answer{Phase: PhaseUnderLock, Read: []Field{FieldMergeConclude}}
 		case !adopt:
 			return Answer{
-				Actions: []Action{{Kind: ActionMergeConclude, Message: message}},
+				Actions: []Action{{Kind: ActionMergeConclude, Message: message, Record: &record}},
 				Reread:  []Field{FieldMergeConclude},
 			}
 		}

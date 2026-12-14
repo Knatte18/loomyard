@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
@@ -26,6 +27,20 @@ var fixedOverrides = []string{
 	"-c", "safe.bareRepository=explicit",
 	"-c", "submodule.recurse=false",
 	"-c", "diff.ignoreSubmodules=all",
+}
+
+// reflogsStopped is set while every git child is told to create no reflog.
+var reflogsStopped atomic.Bool
+
+// noReflogOverride stops git from creating a reflog; git still appends to one that exists.
+var noReflogOverride = []string{"-c", "core.logAllRefUpdates=false"}
+
+// StopReflogs makes every git child the process starts from now on create no reflog, until restore is called.
+// git appends to a reflog through a link planted in its place, so a run over a tree another may write stops them.
+// The switch is process-wide.
+func StopReflogs() (restore func()) {
+	previous := reflogsStopped.Swap(true)
+	return func() { reflogsStopped.Store(previous) }
 }
 
 // noDiffProgramFlags are the flags, per subcommand, that turn off a diff's external diff program and textconv filter.
@@ -88,6 +103,7 @@ func HooksDir() (string, error) {
 // They take a bare repository only when --git-dir names it and keep git out of submodules.
 // They override the ssh command, signing programs, filters, merge drivers and credential helpers a repository sets.
 // They also turn off the external diff and textconv of a diff subcommand.
+// While reflogs are stopped, they tell git to create none.
 // A `git config` call is returned unchanged.
 // It fails when the hooks directory cannot be resolved or the config cannot be read.
 func confinedArgs(args []string, cwd string) ([]string, error) {
@@ -102,7 +118,11 @@ func confinedArgs(args []string, cwd string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat([]string{"-c", "core.hooksPath=" + hooksDir}, fixedOverrides, overrides, withNoDiffPrograms(args)), nil
+	var reflogs []string
+	if reflogsStopped.Load() {
+		reflogs = noReflogOverride
+	}
+	return slices.Concat([]string{"-c", "core.hooksPath=" + hooksDir}, fixedOverrides, reflogs, overrides, withNoDiffPrograms(args)), nil
 }
 
 // withNoDiffPrograms returns args with the flags that turn off a diff subcommand's external diff and textconv.

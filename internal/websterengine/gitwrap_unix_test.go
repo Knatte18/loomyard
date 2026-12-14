@@ -66,7 +66,7 @@ func TestCommitsNamedBy_OneBatchCheck(t *testing.T) {
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	got, err := commitsNamedBy(dir, prefix)
+	got, err := commitsNamedBy(directGit, dir, prefix)
 	if err != nil {
 		t.Fatalf("commitsNamedBy(%q) error = %v; want nil", prefix, err)
 	}

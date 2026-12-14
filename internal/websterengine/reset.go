@@ -14,7 +14,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -122,6 +124,20 @@ func resetRefusal(to ResetTarget, reason, wayForward string) error {
 	return fmt.Errorf("webster: reset --to %s refused: %s; %s", to, reason, wayForward)
 }
 
+// runActiveNoFollow reports whether a live `lym webster run` holds scratchDir's run.lock.
+// It opens the lock file without following a link, for a scratch directory a confined session can write.
+func runActiveNoFollow(scratchDir string) (bool, error) {
+	fl, acquired, err := lock.TryAcquireWriteLockNoFollow(scratchDir, runLockName)
+	if err != nil {
+		return false, fmt.Errorf("webster: probe run.lock in %s: %w", scratchDir, err)
+	}
+	if acquired {
+		_ = fl.Release()
+		return false, nil
+	}
+	return true, nil
+}
+
 // PlanReset resolves to against the run's record and refuses, read-only, when a reset would be unsafe.
 // batch is the --batch number, zero when none.
 // The report-head and batch-start targets require it; every other target refuses it.
@@ -139,7 +155,11 @@ func PlanReset(deps ResetDeps, to ResetTarget, batch int) (ResetPlan, error) {
 	}
 	rerun := fmt.Sprintf("re-run `%s`", resetVerb(to, batch))
 
-	active, err := RunActive(geom.ScratchDir)
+	probe := RunActive
+	if geom.NoFollow {
+		probe = runActiveNoFollow
+	}
+	active, err := probe(geom.ScratchDir)
 	if err != nil {
 		return ResetPlan{}, err
 	}
@@ -235,7 +255,7 @@ func PlanReset(deps ResetDeps, to ResetTarget, batch int) (ResetPlan, error) {
 	if deps.Standalone {
 		return ResetPlan{Target: to, SHA: sha, OwnPaths: own}, nil
 	}
-	dirty, err := dirtyTrackedPaths(geom.WorktreeRoot)
+	dirty, err := dirtyTrackedPaths(geom.git(), geom.WorktreeRoot)
 	if err != nil {
 		return ResetPlan{}, err
 	}
@@ -377,13 +397,13 @@ func refuseReportHeadBatch(deps ResetDeps, batch int) error {
 func reportHeadSHA(geom Geometry, st *State, batch int) (string, error) {
 	to := ResetToReportHead
 	bs := st.Batches[batch]
-	report, err := ParseReport(filepath.Join(geom.ReportsDir, ReportFileName(batch, bs.Slug)))
+	reportPath := filepath.Join(geom.ReportsDir, ReportFileName(batch, bs.Slug))
+	report, err := readResetReport(geom, reportPath)
 	if err != nil {
 		return "", resetRefusal(to, fmt.Sprintf("batch %d has no readable report (%v)", batch, err),
 			wayForwardSteps(fmt.Sprintf("wait for the fork's report, or run `lym webster recover-batch %02d`", batch)))
 	}
 	git := geom.git()
-	reportPath := filepath.Join(geom.ReportsDir, ReportFileName(batch, bs.Slug))
 	headSHA, err := resolveReportHead(git, geom.WorktreeRoot, reportPath, report.HeadSHA)
 	if errors.Is(err, ErrHeadSHAUnresolved) {
 		return "", fmt.Errorf("webster: reset --to %s refused: %w", to, err)
@@ -405,6 +425,18 @@ func reportHeadSHA(geom Geometry, st *State, batch int) (string, error) {
 		return "", resetRefusal(to, fmt.Sprintf("the report head %s does not descend from batch %d's start %s", report.HeadSHA, batch, bs.StartSHA), wayForwardSteps(resetToStartStep))
 	}
 	return report.HeadSHA, nil
+}
+
+// readResetReport parses the batch report at path, following no link to it when geom says so.
+func readResetReport(geom Geometry, path string) (*Report, error) {
+	if !geom.NoFollow {
+		return ParseReport(path)
+	}
+	data, err := fabricengine.ReadTentFile(filepath.Dir(path), filepath.Base(path))
+	if err != nil {
+		return nil, err
+	}
+	return runplan.ParseReportData(path, data)
 }
 
 // resolveResetSHA returns the commit to reset to.

@@ -2,6 +2,8 @@
 // Each push sends to the remote's push URL outside the remote-refs lock.
 // Every push goes out in the repository's push round, with the other pushes queued for the same URL.
 // That covers a tag push, a remote-branch delete and a leased update.
+// The one exception is UpdateRemoteBranchLeasedUnderHeldLocks, for a caller that holds both locks.
+// It transfers under the remote-refs lock and outside the push round.
 // Git writes no remote-tracking ref while the transfer runs.
 // Once the transfer succeeded, the push records the result in the tracking ref under the lock.
 // The tracking-ref drop runs wholly under the lock.
@@ -174,15 +176,20 @@ func (r *Repo) pushPlainWithRetry(remote, source, branch string, ns RefNamespace
 	return nil
 }
 
-// recordLandedPush records a push whose transfer already landed, sha being the remote ref's new tip, "" for a delete.
-// It first leaves a trace line naming the checkout, the remote ref and its new tip,
+// traceLandedPush leaves a trace line naming the checkout, the remote ref a push moved and its new tip, "" for a delete,
 // so the process that moved a remote ref can be found from the logs.
+func (r *Repo) traceLandedPush(dest pushDestination, sha string) {
+	logger.Info("gitrepo: push landed", "repo", r.path, "remote", dest.remote, "ref", dest.namespace.Branch(dest.branch), "tip", sha)
+}
+
+// recordLandedPush records a push whose transfer already landed, sha being the remote ref's new tip, "" for a delete.
+// It first leaves the push's trace line.
 // It logs a failure of the record instead of returning it.
 // The remote has changed, so reporting the push as failed would be wrong.
 // A fetch corrects a tracking ref that the push moved.
 // A ref that a delete left behind stays until something drops it, so the warning names that ref.
 func (r *Repo) recordLandedPush(dest pushDestination, sha string, keepNewer bool) {
-	logger.Info("gitrepo: push landed", "repo", r.path, "remote", dest.remote, "ref", dest.namespace.Branch(dest.branch), "tip", sha)
+	r.traceLandedPush(dest, sha)
 	if err := r.recordPush(dest, sha, keepNewer); err != nil {
 		logger.Warn("gitrepo: push landed but its tracking ref was not recorded", "branch", dest.branch, "trackingRef", dest.trackingRef, "error", err)
 	}
@@ -412,7 +419,7 @@ func (r *Repo) DeleteRemoteBranchLeased(remote, branch, expectSHA string, ns Ref
 // A branch that moved or vanished since expectSHA was read is a failed lease, returned bare as ErrLeaseRejected;
 // every other failure (network, authentication, a hook rejection) returns the wrapped git error and never the sentinel.
 // A refusal for want of authentication or permission also wraps ErrPushAuthRefused with git's refusal line.
-// It is the package's only force-shaped push, and it never takes a lease it did not read itself.
+// It takes its lease from expectSHA alone.
 // The transfer runs outside the remote-refs lock,
 // and the branch's remote-tracking ref moves to sha under it afterwards.
 func (r *Repo) UpdateRemoteBranchLeased(remote, branch, sha, expectSHA string, ns RefNamespace) error {
@@ -431,6 +438,11 @@ func (r *Repo) UpdateRemoteBranchLeased(remote, branch, sha, expectSHA string, n
 		r.recordLandedPush(dest, sha, false)
 		return nil
 	}
+	return leasedPushError(err, expectSHA)
+}
+
+// leasedPushError maps the error of a push leased on expectSHA to the errors a leased update answers.
+func leasedPushError(err error, expectSHA string) error {
 	// ErrLeaseRejected is a sentinel consumers match with errors.Is, so it is returned bare.
 	var gitErr *gitexec.GitError
 	if errors.As(err, &gitErr) && strings.Contains(gitErr.Stderr, leaseRejectedTrigger) {

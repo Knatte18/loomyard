@@ -30,6 +30,7 @@ Repairs act through `lym`'s own verbs, plus read-only git for diagnosis:
 
 Never: `lym shed pause` as a repair, hand-edit a status file or `seed.json`, re-seed, force-push, or delete a branch or worktree the trace does not name as created by the failed step.
 A crash window outside this list, or one no `lym` verb can repair, escalates by design.
+Inside a tent the repairs above that write the code store (`lym fabric remove`, `prune --apply`, `cleanup --apply`, `reconcile`) and a mid-run `merge-in` refuse, so such a repair escalates the same way and the operator runs it from a host shell.
 
 Prefer not to merge the parent into a task worktree while its in-flight producer is still running;
 when a parent fix is needed mid-run, `lym fabric merge-in` is survivable and will warn.

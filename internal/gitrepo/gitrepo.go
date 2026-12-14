@@ -64,6 +64,10 @@ type Repo struct {
 	// pushSleep replaces the production backoff sleep of the plain push primitives;
 	// it is nil in every handle New and NewBare return and set only by this package's tests.
 	pushSleep func(time.Duration)
+
+	// wrap, when set, is the program every local git run of this handle starts through, such as a confinement.
+	// It is nil in every handle New and NewBare return.
+	wrap gitexec.Wrap
 }
 
 // bareGitDirArgs name the directory git runs in as the repository, which every git run in a bare repository needs.
@@ -81,28 +85,68 @@ func NewBare(path string) *Repo {
 	return &Repo{path: path, gitDirArgs: bareGitDirArgs}
 }
 
+// NewConfined returns a Repo wrapping the git checkout at path whose every local git run starts through wrap.
+// It performs no I/O.
+func NewConfined(path string, wrap gitexec.Wrap) *Repo {
+	return &Repo{path: path, wrap: wrap}
+}
+
+// NewAtGitDir returns a Repo on the git directory gitDir, which every git run names with --git-dir and runs in.
+// Its git dir and common dir are both gitDir, so it serves a common git dir, whose HEAD is the main worktree's.
+// It performs no I/O.
+func NewAtGitDir(gitDir string) *Repo {
+	r := &Repo{path: gitDir, gitDirArgs: []string{"--git-dir=" + gitDir}}
+	// A git dir holds no .git entry for the geometry read to start from.
+	r.geometryOnce.Do(func() {
+		r.geometryValue = dotgit.Geometry{GitDir: gitDir, CommonDir: gitDir}
+	})
+	return r
+}
+
 // run executes a git subcommand against this Repo's checkout.
+// Through a wrapper, a successful run answers no stderr.
 func (r *Repo) run(args ...string) (stdout, stderr string, code int, err error) {
-	//gitexec:raw — the raw half of the gitrepo checked/raw pair, by design; each of its callers carries its own justification
-	return gitexec.RunGit(slices.Concat(r.gitDirArgs, args), r.path)
+	if r.wrap == nil {
+		//gitexec:raw — the raw half of the gitrepo checked/raw pair, by design; each of its callers carries its own justification
+		return gitexec.RunGit(slices.Concat(r.gitDirArgs, args), r.path)
+	}
+	stdout, err = gitexec.RunWrapped(r.wrap, slices.Concat(r.gitDirArgs, args), r.path, "", nil)
+	var gitErr *gitexec.GitError
+	switch {
+	case err == nil:
+		return stdout, "", 0, nil
+	case errors.As(err, &gitErr):
+		return stdout, gitErr.Stderr, gitErr.ExitCode, nil
+	default:
+		return "", "", -1, err
+	}
 }
 
 // runChecked executes a git subcommand against this Repo's checkout.
 // A non-zero exit is a failure;
 // it returns *gitexec.GitError, recoverable via errors.As, when git ran and rejected the command.
 func (r *Repo) runChecked(args ...string) (string, error) {
+	if r.wrap != nil {
+		return gitexec.RunWrapped(r.wrap, slices.Concat(r.gitDirArgs, args), r.path, "", nil)
+	}
 	return gitexec.Run(slices.Concat(r.gitDirArgs, args), r.path)
 }
 
 // runCheckedStdin executes a git subcommand against this Repo's checkout with stdin on its standard input.
 // It fails as runChecked does.
 func (r *Repo) runCheckedStdin(stdin string, args ...string) (string, error) {
+	if r.wrap != nil {
+		return gitexec.RunWrapped(r.wrap, slices.Concat(r.gitDirArgs, args), r.path, stdin, nil)
+	}
 	return gitexec.RunStdin(slices.Concat(r.gitDirArgs, args), r.path, stdin)
 }
 
 // runCheckedEnv executes a git subcommand against this Repo's checkout with env added to its environment.
 // It fails as runChecked does.
 func (r *Repo) runCheckedEnv(env []string, args ...string) (string, error) {
+	if r.wrap != nil {
+		return gitexec.RunWrapped(r.wrap, slices.Concat(r.gitDirArgs, args), r.path, "", env)
+	}
 	return gitexec.RunWithEnv(slices.Concat(r.gitDirArgs, args), r.path, env)
 }
 
