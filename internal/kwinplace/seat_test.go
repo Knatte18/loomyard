@@ -65,6 +65,34 @@ func TestFlow_SeatUntiled(t *testing.T) {
 			lastDesktop: map[string]string{"t2": "d2"},
 		},
 		{
+			name: "AnUntiledWindowTakesTheTileItCoversButNotOneAnotherWindowCovers",
+			setup: func(h *flowHarness) {
+				h.hubWindow(2, "d2")
+				h.windows[0].Frame = Rect{X: 100, Width: 100, Height: 100}
+				// Window 7 is no window of the hub, and it stands over the first tile of d2.
+				other := planWindow(7, "d2")
+				other.Frame = Rect{Width: 100, Height: 100}
+				h.windows = append(h.windows, other)
+			},
+			want:        []ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{}, Snaps: []Snap{{"w2", 1}}}},
+			lastDesktop: map[string]string{"t2": "d2"},
+		},
+		{
+			name: "NoWindowFromAFullDesktopIsPutOverOneThatStandsOnTheOnlyFreeTile",
+			setup: func(h *flowHarness) {
+				h.hubWindow(2, "d1")
+				h.hubWindow(4, "d2")
+				h.windows[1].Frame = Rect{Width: 100, Height: 100}
+				h.hubWindow(10, "d1")
+				h.hubWindow(11, "d3")
+				h.tiles["d1"] = tilesHolding("w10")
+				h.tiles["d2"] = tilesHolding("")
+				h.tiles["d3"] = tilesHolding("w11")
+			},
+			want:        []ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{}, Snaps: []Snap{{"w4", 0}}}},
+			lastDesktop: map[string]string{"t2": "d1", "t4": "d2"},
+		},
+		{
 			name: "AnUntiledWindowOnAFullDesktopGoesToALaterDesktopsFreeTile",
 			setup: func(h *flowHarness) {
 				for n := 2; n <= 5; n++ {

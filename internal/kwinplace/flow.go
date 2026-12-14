@@ -327,6 +327,7 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun) error {
 		Mode:         req.Mode,
 		TilingOutput: run.tilingOutput,
 		Worktree:     req.Worktree,
+		Window:       window.InternalID,
 		Prime:        req.Prime,
 		Anchor:       anchor,
 	})

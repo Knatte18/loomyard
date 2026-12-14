@@ -100,11 +100,14 @@ const (
 	recordedLooseFirst  = "{009bd3c7-4da5-43cf-a0b5-51c1d1730db8}"
 	recordedLooseSecond = "{a00b4684-2d2b-40aa-9003-c245cf22a323}"
 	recordedLooseThird  = "{10c0eee5-1345-4fcc-80d1-f71c63da5deb}"
+	// recordedPlaced is the window of the worktree kwinplace-shared-desktop-hubs, the one the tests place.
+	recordedPlaced = "{f485327c-de7e-4910-b038-470f594f95e0}"
 )
 
 // TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop plans a placement over three recorded states of desktop B3.
 // The tiling stands as the operator set it: four tiles with the last free, then eight and ten with the first row held.
-// A window that sits in no tile holds none, so the plan takes the first tile that no window holds.
+// A window that sits in no tile takes up the tile it covers, unless it is the placed window itself.
+// Of eight tiles, one such window covers the first of the second row, and the placed window covers the next.
 func TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -115,7 +118,7 @@ func TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop(t *testing.T) {
 		tile  int
 	}{
 		{"TheLastOfFourTilesIsFree", "488818c1ef66", 3},
-		{"TheSecondRowOfEightTilesIsFree", "f62ded807de3", 4},
+		{"TheTileThePlacedWindowCoversIsFree", "f62ded807de3", 5},
 		{"TheLastTileOfTheFirstRowOfTenIsFree", "fdba7f37b488", 4},
 	}
 	for _, tt := range tests {
@@ -129,6 +132,7 @@ func TestRecordings_PlanTakesTheFirstFreeTileOfARecordedDesktop(t *testing.T) {
 				Mode:         "same",
 				TilingOutput: "DP-2",
 				Worktree:     "kwinplace-shared-desktop-hubs",
+				Window:       recordedPlaced,
 				Anchor:       recordedB3,
 			})
 
@@ -152,7 +156,6 @@ func TestRecordings_PlaceCountsFromTheRetitledOrchWindow(t *testing.T) {
 	t.Parallel()
 
 	const (
-		placed = "{f485327c-de7e-4910-b038-470f594f95e0}"
 		// orchTerminal is the recorded process of the window captioned "loomyard : tmux: client — Konsole".
 		orchTerminal = 3500502
 		orchClient   = 3500600
@@ -187,7 +190,7 @@ func TestRecordings_PlaceCountsFromTheRetitledOrchWindow(t *testing.T) {
 	if err := h.place(); err != nil {
 		t.Fatalf("Place() error = %v", err)
 	}
-	h.wantApplies([]ApplyOrder{{TilingOutput: "DP-2", Desktop: recordedB3, Moved: []string{placed}, Snaps: []Snap{{placed, 3}}}})
+	h.wantApplies([]ApplyOrder{{TilingOutput: "DP-2", Desktop: recordedB3, Moved: []string{recordedPlaced}, Snaps: []Snap{{recordedPlaced, 3}}}})
 }
 
 // TestRecordings_SeatPutsTheLooseWindowsOfARecordedDesktopIntoItsFreeTiles seats the windows of a recorded state of B3.

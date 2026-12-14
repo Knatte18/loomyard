@@ -98,6 +98,8 @@ type PlanInput struct {
 	TilingOutput string
 	// Worktree names the placed window's worktree.
 	Worktree string
+	// Window is the placed window's internal id, "" before it shows; it takes up no tile it covers.
+	Window string
 	// Prime reports that the placed window is the prime worktree's own, which has no parent to start after.
 	Prime bool
 	// Anchor is the desktop the mode counts from, read only for a window with no home among the desktops.
@@ -155,9 +157,10 @@ func Plan(in PlanInput) Placement {
 		}
 	}
 
+	moving := map[string]bool{in.Window: true}
 	for i := start; i < len(desktops); i++ {
 		target := desktops[i].ID
-		free := in.Snapshot.freeTiles(target, nil)
+		free := in.Snapshot.freeTiles(target, in.TilingOutput, nil, moving)
 		if len(free) == 0 {
 			reason += fmt.Sprintf("; passed %s, whose %d tiles are full", in.Snapshot.desktopLabel(target), len(in.Snapshot.Tiles[target]))
 			continue

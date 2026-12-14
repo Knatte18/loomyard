@@ -111,6 +111,8 @@ func (f Flow) queryTiling(ctx context.Context, tilingOutput string) (Snapshot, e
 // No tiling is changed, and no window but the hub's own is moved.
 // A window is not taken home when its placement is still running or its worktree's mode is off or cannot be read.
 // Nor is one that is minimized, has no home that is still a desktop, or has a home with no free tile left for it.
+// No window is put into a tile covered by one that stays for want of a free tile,
+// so a window takes the tile it stands over ahead of an earlier key when no other is left for it.
 // Then the hub's windows that sit in no tile are put into the first free tile of the desktop they sit on or a later one.
 // An error from the screen, the lock or a query means no window was placed on its home.
 // Such an error, and a ctx that ends during the applies, is returned with the report of what was done until then.
@@ -209,6 +211,7 @@ func planRetile(snap Snapshot, places Places, tilingOutput string, mode func(str
 	unplaced = []UnplacedWindow{}
 	desktops := snap.orderedDesktops()
 	byHome := map[string][]homeGoing{}
+	moving := map[string]bool{}
 	for _, worktree := range slices.Sorted(maps.Keys(places)) {
 		entry := places[worktree]
 		window, open := windowIn(snap, entry.PID, entry.Title)
@@ -226,24 +229,45 @@ func planRetile(snap Snapshot, places Places, tilingOutput string, mode func(str
 			continue
 		}
 		byHome[home] = append(byHome[home], homeGoing{worktree: worktree, entry: entry, window: window, home: desktop})
+		moving[window.InternalID] = true
 	}
 
-	for _, desktop := range desktops {
-		members := byHome[desktop.ID]
-		slices.SortFunc(members, func(a, b homeGoing) int {
-			return cmp.Or(cmp.Compare(a.entry.OrderKey, b.entry.OrderKey), cmp.Compare(a.worktree, b.worktree))
-		})
-		free := snap.freeTiles(desktop.ID, nil)
-		for i, member := range members {
-			if i >= len(free) {
-				unplaced = append(unplaced, UnplacedWindow{Worktree: member.worktree, Reason: reasonFull})
-				continue
+	for {
+		going = nil
+		var full []homeGoing
+		// A window with no tile covers tiles where it stands, so the tiles are planned again with it out of moving.
+		// moving only shrinks, so the replanning ends.
+		replan := false
+		for _, desktop := range desktops {
+			members := byHome[desktop.ID]
+			slices.SortFunc(members, func(a, b homeGoing) int {
+				return cmp.Or(cmp.Compare(a.entry.OrderKey, b.entry.OrderKey), cmp.Compare(a.worktree, b.worktree))
+			})
+			taken := map[int]bool{}
+			for _, member := range members {
+				id := member.window.InternalID
+				tile, free := snap.firstFreeTileFor(id, desktop.ID, tilingOutput, taken, moving)
+				if !free {
+					full = append(full, member)
+					if moving[id] {
+						delete(moving, id)
+						replan = true
+					}
+					continue
+				}
+				taken[tile] = true
+				member.tile = tile
+				going = append(going, member)
 			}
-			member.tile = free[i]
-			going = append(going, member)
 		}
+		if replan {
+			continue
+		}
+		for _, member := range full {
+			unplaced = append(unplaced, UnplacedWindow{Worktree: member.worktree, Reason: reasonFull})
+		}
+		return inPlace, going, unplaced
 	}
-	return inPlace, going, unplaced
 }
 
 // sitsOn reports whether the window is on the tiling output and on desktop alone.

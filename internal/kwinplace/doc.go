@@ -28,6 +28,11 @@
 // The operator sets each desktop's tiling in KWin.
 // A desktop's tiles are the leaves of its root tile, or the root tile alone when it is not split.
 // A tile is free when it holds no open window that is not minimized, whoever's the window is.
+// Nor may an open window that is not minimized and that no tile holds stand over more than half of it.
+// Such a window counts when it is on the tile's desktop and the tiling output; one on every desktop is on each.
+// KWin may stop holding a window in a tile when its desktop's tiling changes, and the window still covers that tile.
+// The windows a placement or retile is about to put into tiles cover no tile.
+// A retile finding no tile for one of them plans again, with that window covering tiles for every window but itself.
 // A window goes into the first free tile, in reading order, of the tiling that stands on its target desktop.
 // A desktop with no free tile is full, and the window passes on to the next desktop.
 // When every desktop from the window's start on is full, the window goes untiled onto the last desktop,
@@ -99,6 +104,7 @@
 // A retile, run by hand, puts the hub's open windows back on their home desktops under the same placement lock.
 // A window already in a tile of its home stays in it.
 // The others homed on a desktop take its free tiles in order-key order while there are free tiles.
+// A window takes the tile it stands over ahead of an earlier key when no other is left for it.
 // It does not take a window home while its placement runs or when its worktree's mode is off or cannot be read.
 // Nor does it take one that is minimized, has no home that is still a desktop, or whose home has no free tile left.
 // It then puts each of the hub's untiled windows into the first free tile of the desktop it sits on or a later one,

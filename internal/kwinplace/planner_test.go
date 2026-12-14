@@ -159,6 +159,18 @@ func TestPlan(t *testing.T) {
 	laterWindows, laterFull := fullOn(2, "d2", "d3")
 	minimized := planWindow(3, "d1")
 	minimized.Minimized = true
+	// covering returns window n on desktop, in no tile, its frame the size of a tile and starting at x.
+	covering := func(n int, desktop string, x float64) Window {
+		window := planWindow(n, desktop)
+		window.Frame = Rect{X: x, Width: 100, Height: 100}
+		return window
+	}
+	minimizedCovering := covering(2, "d1", 0)
+	minimizedCovering.Minimized = true
+	onEveryDesktop := covering(2, "d1", 0)
+	onEveryDesktop.Desktops = nil
+	onAnotherScreen := covering(2, "d1", 0)
+	onAnotherScreen.Output = "HDMI"
 	// formerHome is the placed window's home on a desktop whose id KWin has since given up.
 	formerHome := func(name string, number int) Entry {
 		entry := homed(1, "gone", 0)
@@ -177,6 +189,8 @@ func TestPlan(t *testing.T) {
 		anchor     string
 		output     string
 		noDesktops bool
+		// windowID is the placed window's internal id.
+		windowID string
 
 		target     string
 		tile       int
@@ -195,6 +209,56 @@ func TestPlan(t *testing.T) {
 			windows: []Window{minimized, planWindow(4, "d1"), planWindow(5, "d1")},
 			tiles:   map[string][]Tile{"d1": tilesHolding("w3", "w4", "w5")},
 			mode:    "same", anchor: "d1",
+			target: "d1", tile: 0,
+		},
+		{
+			name:    "ATileAnUntiledWindowCoversIsTaken",
+			windows: []Window{covering(2, "d1", 0)},
+			mode:    "same", anchor: "d1",
+			target: "d1", tile: 1,
+		},
+		{
+			name:    "AnUntiledWindowOnEveryDesktopCoversATileHere",
+			windows: []Window{onEveryDesktop},
+			mode:    "same", anchor: "d1",
+			target: "d1", tile: 1,
+		},
+		{
+			name:    "AnUntiledWindowOnAnotherScreenCoversNoTile",
+			windows: []Window{onAnotherScreen},
+			mode:    "same", anchor: "d1",
+			target: "d1", tile: 0,
+		},
+		{
+			name:    "AWindowOverHalfOfTwoTilesLeavesBothFree",
+			windows: []Window{covering(2, "d1", 50)},
+			mode:    "same", anchor: "d1",
+			target: "d1", tile: 0,
+		},
+		{
+			name:    "AMinimizedUntiledWindowCoversNoTile",
+			windows: []Window{minimizedCovering},
+			mode:    "same", anchor: "d1",
+			target: "d1", tile: 0,
+		},
+		{
+			name:    "AnUntiledWindowOnAnotherDesktopCoversNoTileHere",
+			windows: []Window{covering(2, "d2", 0)},
+			mode:    "same", anchor: "d1",
+			target: "d1", tile: 0,
+		},
+		{
+			name:    "AWindowATileHoldsCoversNoOtherTile",
+			windows: []Window{covering(2, "d1", 0)},
+			tiles:   map[string][]Tile{"d1": tilesHolding("", "", "w2")},
+			mode:    "same", anchor: "d1",
+			target: "d1", tile: 0,
+		},
+		{
+			name:     "ThePlacedWindowCoversNoTile",
+			windows:  []Window{covering(1, "d1", 0)},
+			windowID: "w1",
+			mode:     "same", anchor: "d1",
 			target: "d1", tile: 0,
 		},
 		{
@@ -334,6 +398,7 @@ func TestPlan(t *testing.T) {
 				Mode:         tt.mode,
 				TilingOutput: tilingOutput,
 				Worktree:     "t1",
+				Window:       tt.windowID,
 				Prime:        tt.prime,
 				Anchor:       tt.anchor,
 			})

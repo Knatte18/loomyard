@@ -4,6 +4,7 @@ package kwinplace
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -97,23 +98,65 @@ func zoneHolding(tiles []Tile, windowID string) (int, bool) {
 	return 0, false
 }
 
-// freeTiles returns the indexes, in reading order, of the tiles of desktop that hold no window taking up room.
-// A window takes up room when the snapshot shows it open and not minimized.
+// freeTiles returns the indexes, in reading order, of the tiles of desktop that no window takes up.
+// A window takes up a tile when the snapshot shows it open and not minimized, and the tile holds it.
+// A window that no tile holds takes up each tile of desktop its frame overlaps more than half of.
+// It does so only while it is on desktop and on tilingOutput.
+// A window on every desktop, for which KWin lists none, is on desktop too.
 // taken names tile indexes already promised to other windows, which are left out too.
-func (s Snapshot) freeTiles(desktop string, taken map[int]bool) []int {
+// moving names the windows the caller is about to put into a tile, which cover no tile.
+func (s Snapshot) freeTiles(desktop, tilingOutput string, taken map[int]bool, moving map[string]bool) []int {
+	held := map[string]bool{}
+	for _, tiles := range s.Tiles {
+		for _, tile := range tiles {
+			for _, id := range tile.Windows {
+				held[id] = true
+			}
+		}
+	}
 	open := map[string]bool{}
+	var covering []Rect
 	for _, window := range s.Windows {
-		if !window.Minimized {
-			open[window.InternalID] = true
+		if window.Minimized {
+			continue
+		}
+		open[window.InternalID] = true
+		onDesktop := len(window.Desktops) == 0 || slices.Contains(window.Desktops, desktop)
+		if !held[window.InternalID] && !moving[window.InternalID] && onDesktop && window.Output == tilingOutput {
+			covering = append(covering, window.Frame)
 		}
 	}
 	var free []int
 	for i, tile := range s.Tiles[desktop] {
-		if !taken[i] && !slices.ContainsFunc(tile.Windows, func(id string) bool { return open[id] }) {
-			free = append(free, i)
+		if taken[i] || slices.ContainsFunc(tile.Windows, func(id string) bool { return open[id] }) {
+			continue
 		}
+		if slices.ContainsFunc(covering, func(frame Rect) bool { return coversMoreThanHalf(frame, tile.AbsoluteGeometry) }) {
+			continue
+		}
+		free = append(free, i)
 	}
 	return free
+}
+
+// firstFreeTileFor returns the first tile in reading order that is free on desktop for the window id.
+// It returns false when none is.
+// The window covers no tile for itself, as it leaves its place for the tile it gets.
+func (s Snapshot) firstFreeTileFor(id, desktop, tilingOutput string, taken map[int]bool, moving map[string]bool) (int, bool) {
+	others := maps.Clone(moving)
+	others[id] = true
+	free := s.freeTiles(desktop, tilingOutput, taken, others)
+	if len(free) == 0 {
+		return 0, false
+	}
+	return free[0], true
+}
+
+// coversMoreThanHalf reports whether frame overlaps more than half of the area of tile.
+func coversMoreThanHalf(frame, tile Rect) bool {
+	width := min(frame.X+frame.Width, tile.X+tile.Width) - max(frame.X, tile.X)
+	height := min(frame.Y+frame.Height, tile.Y+tile.Height) - max(frame.Y, tile.Y)
+	return width > 0 && height > 0 && width*height > tile.Width*tile.Height/2
 }
 
 // Snap puts a window into a tile of the apply's desktop: Tile indexes that desktop's tiles in reading order.

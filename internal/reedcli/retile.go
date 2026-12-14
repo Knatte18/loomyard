@@ -91,10 +91,13 @@ stands there, and returns once KWin has been told. It never changes a
 desktop's tiling, which is set in KWin, and never creates a desktop. It
 takes the lock window placement takes, so it waits for a placement that
 is under way. A window already in a tile of its home stays in it; the
-others homed on a desktop take its free tiles in their remembered order.
-A tile is free when no open window that is not minimized sits in it. A
-home is found by its desktop's name, or else its position, once its
-desktop's id is gone.
+others homed on a desktop take its free tiles in their remembered order,
+but a window takes the tile it stands over when no other is left for it.
+A tile is free when no open window that is not minimized sits in it. Nor
+is it free while an open window that is not minimized and that no tile
+holds stands over more than half of it, unless retile is about to put
+that window into a tile. A home is found by its desktop's name, or else
+its position, once its desktop's id is gone.
 
 A window is not taken home while its placement still runs, when window
 placement is off for its worktree, when it is minimized, when it has no

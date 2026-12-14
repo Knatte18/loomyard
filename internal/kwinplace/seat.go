@@ -25,10 +25,12 @@ type seat struct {
 // A window counts when a settled entry of places names it and its worktree's mode is read and is not off.
 // It must sit on the tiling output, on one desktop alone, not minimized and in no tile of that desktop.
 // The windows are taken in desktop order, and on one desktop as they stand.
-// A window that no desktop from its own on has a free tile for stays where it is.
+// A window that no desktop from its own on has a free tile for stays where it is,
+// and no other window is put into a tile it covers.
 func planSeats(snap Snapshot, places Places, tilingOutput string, mode func(string) (string, error)) []seat {
 	untiled := map[string][]Window{}
 	owner := map[string]string{}
+	moving := map[string]bool{}
 	for worktree, entry := range places {
 		window, open := windowIn(snap, entry.PID, entry.Title)
 		desktop := desktopOf(window)
@@ -44,29 +46,43 @@ func planSeats(snap Snapshot, places Places, tilingOutput string, mode func(stri
 		}
 		untiled[desktop] = append(untiled[desktop], window)
 		owner[window.InternalID] = worktree
+		moving[window.InternalID] = true
 	}
 
 	desktops := snap.orderedDesktops()
-	taken := map[string]map[int]bool{}
-	var seats []seat
-	for i, desktop := range desktops {
-		for _, id := range CurrentOrder(snap.Tiles[desktop.ID], untiled[desktop.ID]) {
-			for _, to := range desktops[i:] {
-				if taken[to.ID] == nil {
-					taken[to.ID] = map[int]bool{}
+	for {
+		taken := map[string]map[int]bool{}
+		var seats []seat
+		// A window with no seat covers tiles where it stands, so the seats are planned again with it out of moving.
+		// moving only shrinks, so the replanning ends.
+		replan := false
+		for i, desktop := range desktops {
+			for _, id := range CurrentOrder(snap.Tiles[desktop.ID], untiled[desktop.ID]) {
+				seated := false
+				for _, to := range desktops[i:] {
+					if taken[to.ID] == nil {
+						taken[to.ID] = map[int]bool{}
+					}
+					tile, free := snap.firstFreeTileFor(id, to.ID, tilingOutput, taken[to.ID], moving)
+					if !free {
+						continue
+					}
+					taken[to.ID][tile] = true
+					worktree := owner[id]
+					seats = append(seats, seat{worktree: worktree, pid: places[worktree].PID, id: id, from: desktop.ID, to: to, tile: tile})
+					seated = true
+					break
 				}
-				free := snap.freeTiles(to.ID, taken[to.ID])
-				if len(free) == 0 {
-					continue
+				if !seated && moving[id] {
+					delete(moving, id)
+					replan = true
 				}
-				taken[to.ID][free[0]] = true
-				worktree := owner[id]
-				seats = append(seats, seat{worktree: worktree, pid: places[worktree].PID, id: id, from: desktop.ID, to: to, tile: free[0]})
-				break
 			}
 		}
+		if !replan {
+			return seats
+		}
 	}
-	return seats
 }
 
 // seatUntiled puts the hub's untiled windows into free tiles, for a caller holding the placement lock.

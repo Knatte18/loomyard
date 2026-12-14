@@ -93,6 +93,41 @@ func TestFlow_Retile(t *testing.T) {
 		}
 	})
 
+	run("AWindowGoingHomeTakesTheTileItCoversButNotOneAnotherWindowCovers", func(t *testing.T, h *flowHarness) {
+		// Window 1 stands untiled over the second tile of its home d2;
+		// window 100 is no window of the hub and stands over the first.
+		home, other := planWindow(1, "d2"), planWindow(100, "d2")
+		home.Frame = Rect{X: 100, Width: 100, Height: 100}
+		other.Frame = Rect{Width: 100, Height: 100}
+		h.windows = []Window{home, other}
+		h.seed(homed(1, "d2", 0))
+		got, err := h.retile(nil)
+		h.wantReport(got, err,
+			RetileReport{Retiled: []RetiledWindow{{"t1", "B1"}}},
+			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Moved: []string{"w1"}, Snaps: []Snap{{"w1", 1}}}})
+	})
+
+	run("AWindowStandingOnTheOnlyTileOfItsHomeTakesItOverAnEarlierKey", func(t *testing.T, h *flowHarness) {
+		// Window 2 stands untiled over the one tile of d2, and window 1, ahead of it in key order, sits on d1.
+		standing := planWindow(2, "d2")
+		standing.Frame = Rect{Width: 100, Height: 100}
+		h.windows = []Window{planWindow(1, "d1"), standing}
+		h.tiles["d2"] = tilesHolding("")
+		h.seed(homed(1, "d2", 0))
+		h.seed(homed(2, "d2", 1))
+		got, err := h.retile(nil)
+		h.wantReport(got, err,
+			RetileReport{
+				Seated:    []RetiledWindow{{"t1", "B0"}},
+				Retiled:   []RetiledWindow{{"t2", "B1"}},
+				NotPlaced: []UnplacedWindow{{"t1", reasonFull}},
+			},
+			[]ApplyOrder{
+				{TilingOutput: "DP", Desktop: "d2", Moved: []string{"w2"}, Snaps: []Snap{{"w2", 0}}},
+				{TilingOutput: "DP", Desktop: "d1", Moved: []string{}, Snaps: []Snap{{"w1", 0}}},
+			})
+	})
+
 	run("AHomeWhoseIDIsGoneIsFoundByNameAndRecordedAnew", func(t *testing.T, h *flowHarness) {
 		h.windows = []Window{planWindow(1, "d1")}
 		entry := homed(1, "gone", 0)
