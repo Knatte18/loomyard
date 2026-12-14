@@ -457,6 +457,7 @@ github.com/Knatte18/loomyard/
 ├── internal/importimpact/       the import closure every import-reading scope kind shares: a diff's or seeds' test files by the hub's row and a language's import reader, the drops of tool output and the whole fallbacks
 ├── internal/pythonimpact/       the `python` scoper's import reader over `internal/importimpact`: the modules a Python file imports, read with its own lexer, and the pytest test functions a diff changes
 ├── internal/typescriptimpact/   the `typescript` scoper's import reader over `internal/importimpact`: the specifiers a TypeScript file imports, read with its own lexer, resolved as TypeScript's bundler resolution does through the tier's tsconfig paths, and the tree settings that run a derivation whole
+├── internal/rustimpact/         the `rust` scoper's derivation: the Cargo workspace members a Rust diff or a card's files touch and the members depending on them, read from `cargo metadata`, or a fallback reason to run the tier whole
 ├── internal/runplan/            the run-plan state and batch machinery an implementer embeds and calls: plan fingerprint and file hashes, recorded partition, batch records, the batch report contract, dispatch re-resolution and plan-conflict record, post-batch checks, suspect-path checks, digest, card gates, report await and verify-failure record, told its paths and each refusal's way forward by the implementer
 ├── internal/weaverengine/       Weaver, the cold-start implementer with model escalation
 ├── internal/weavercli/          Weaver's cobra module, mounted on the root: `lym weaver reset`
@@ -1342,6 +1343,7 @@ User-facing modules each get one `lym <module>` namespace:
   The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes to the test projects and classes that name a changed type, rendered into the tier's `{filter}` placeholder (`internal/dotnetimpact`),
   the `python` scoper narrows a computed, `--base` or `--card` scope to the pytest test files the diff's imports reach, a `--card` scope starting from the cards' Python files and modules (`internal/pythonimpact` over `internal/importimpact`),
   the `typescript` scoper narrows them to the vitest test files the diff's imports reach, a `--card` scope starting from the files the cards name (`internal/typescriptimpact` over `internal/importimpact`),
+  the `rust` scoper narrows them to the Cargo workspace crates the change touches and the crates depending on them, read from `cargo metadata` (`internal/rustimpact`),
   and a hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`, with its own summary line and run record,
   and once per call on the farm, as the first command of the call's first such tier run sent there, whose built tree the farm keeps for the call's later runs.
   A build on this machine that crashes runs once more.

@@ -62,6 +62,7 @@ var scopeKinds = map[langtable.ScopeKind]scopeKind{
 	langtable.ScopeDotnetProjects:      {derive: deriveDotnetScope, diffShare: dotnetDiffShare, wholeAcrossProjects: true, closingLines: unrunProjectLines},
 	langtable.ScopePythonTestFiles:     importScopeKind(importDerivations{cards: pythonimpact.DeriveCards, diff: pythonimpact.DeriveDiff}),
 	langtable.ScopeTypeScriptTestFiles: importScopeKind(importDerivations{cards: typescriptimpact.DeriveCards, diff: typescriptimpact.DeriveDiff}),
+	langtable.ScopeRustCrates:          {derive: deriveRustScope, diffShare: rustDiffShare},
 }
 
 // importScopeKind returns the gate's code for a scope kind that narrows by import closure through derivations.

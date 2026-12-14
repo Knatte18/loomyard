@@ -299,6 +299,14 @@
 // Its shares, fallbacks and refusals are those of the `python` scoper.
 // A `--card` scope starts the import closure from the files the cards name by path.
 //
+// Under the `rust` scoper the forms are derived through `rustimpact` over the crates of a Cargo workspace.
+// It reads the workspace from `cargo metadata`.
+// A share holds the members owning a changed file and every member depending on one of them.
+// A narrowed share runs each tier once in its `dir`, its `{targets}` one `--package=<name>@<version>` word per crate.
+// A derivation that falls back gives its tiers a whole share and prints the reason.
+// A `--card` scope starts from the files the cards name by path.
+// The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
+//
 // Each scoper is a row of the language table in `internal/langtable`.
 // Every choice above that differs by scoper reads that row and the code kept here behind the kinds it names.
 //

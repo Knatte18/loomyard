@@ -19,9 +19,39 @@ Each key the preset names replaces the value the hub file held, and each module'
 
 ## The rust scoper
 
-`gate.scoper: rust` names the `whole` scope kind, which narrows nothing.
-A computed, `--base` or `--card` scope runs every tier whole, bar a diff of inert paths alone, which runs nothing.
+`gate.scoper: rust` names the `rust-crates` scope kind,
+which narrows a computed, `--base` or `--card` scope to the crates of the workspace a change reaches.
+The gate reads the workspace from `cargo metadata --no-deps`, run in the tier's directory, `gate.tiers.<tier>.dir`,
+and runs a tier over the members that own a changed file and every member that depends on one of them,
+through a path dependency of any kind, dev and build dependencies included.
+A dependency that names a member without a path, as one redirected by `[patch]` does, counts too.
+A member owns the files under its manifest's directory, and of several the deepest one owns a file.
+A package at the workspace root owns only the directories of its targets' source files,
+and a target file beside its manifest, such as `build.rs`.
+A target's source file selects its member wherever it lies, along with the member whose directory holds it.
+The tier's `{targets}` takes one `--package=<name>@<version>` word per crate,
+and a whole run takes `gate.tiers.<tier>.all_targets`, `--workspace`.
+A `--card` scope starts from the files the cards name by path.
+
+A change runs every tier whole, naming the reason, in these cases:
+it touches `Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml` at the workspace root;
+it touches a file no member owns, such as one under `.cargo`;
+a card target names no file;
+or `cargo metadata` fails.
+A diff of inert paths and files under the root's `target` directory alone runs nothing.
+A key of scope `all` narrows a tier that sets `gate.tiers.<tier>.diff_only` the same way,
+as it does every tier of `gate.gates.finalize` for a change `gate.risk` ranks low.
 The scope `own` runs as scope `diff`.
+A tier whose command holds no `{targets}` runs whole under every scope.
+
+Bound: the scope selects crates, not tests,
+and misses a crate that reads another crate's files by path outside its dependencies.
+A module file beside a target source kept outside its member's directory goes to the member whose directory holds it.
+The keys of scope `all` catch both.
+A member that shares both name and version with another package of the resolved graph makes cargo refuse the selection.
+
+A hub set up before the scoper narrowed keeps a tier command with `--workspace` and no `{targets}`, which runs whole;
+the reconcile that brings the change names each such tier and the way to narrow it.
 
 ## The build step
 
@@ -42,7 +72,7 @@ Keep the build output out of git:
 target/
 ```
 
-The rust row's `tool_paths` name `target` too, so a change inside it is no change of the scope.
+The rust row's `tool_paths` name `target` too, so a change inside that directory at the root is no change of the scope.
 
 ## Tiers
 
@@ -51,8 +81,9 @@ A tier runs cargo-nextest, with `gate.tiers.<tier>.counter` nextest and `gate.ti
 ```yaml
 tiers:
   tier0:
-    about: the workspace's tests under cargo-nextest
-    command: cargo nextest run --workspace --locked {args}
+    about: the tests of the crates a change reaches under cargo-nextest
+    command: cargo nextest run --locked {targets} {args}
+    all_targets: "--workspace"
     counter: nextest
     results: junit
     shared_build: true
@@ -118,7 +149,7 @@ gates:
   adopt: {tiers: [0], scope: all}
 ```
 
-Under the whole scope every key but a diff of inert paths runs the whole tier.
+The keys of scope `card`, `diff` and `own` run the crates a change reaches, and those of scope `all` the whole tier.
 
 ## Refusing raw test runs
 

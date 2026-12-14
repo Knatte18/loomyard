@@ -40,7 +40,7 @@ func TestShipped_RowsKeepTheGateFactsOfEachLanguage(t *testing.T) {
 			Scope: langtable.ScopeTypeScriptTestFiles, OwnAsDiff: true, TestUnit: "test file", RedFirst: langtable.RedFirstTypeScriptCheckout,
 			FarmLanguage: "typescript",
 		}},
-		{"rust", langtable.Gate{Scope: langtable.ScopeWhole, OwnAsDiff: true, RedFirst: langtable.RedFirstNone, FarmLanguage: "rust"}},
+		{"rust", langtable.Gate{Scope: langtable.ScopeRustCrates, OwnAsDiff: true, RedFirst: langtable.RedFirstNone, FarmLanguage: "rust"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -436,7 +436,7 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"ARowKeyNamingACounter", "languages:\n" + validRow + "      counter: go-json\n", "field counter not found"},
 		{"ARowKeyNamingAResultFormat", "languages:\n" + validRow + "      results: junit\n", "field results not found"},
 		{"ADuplicateRowName", "languages:\n" + validRow + strings.ReplaceAll(validRow, ".ex", ".ey"), `row "extra" appears twice`},
-		{"AnUndeclaredScopeKind", "languages:\n" + strings.Replace(validRow, "scope: whole", "scope: rust-crates", 1), `its scope kind "rust-crates" is no kind lym declares`},
+		{"AnUndeclaredScopeKind", "languages:\n" + strings.Replace(validRow, "scope: whole", "scope: zig-modules", 1), `its scope kind "zig-modules" is no kind lym declares`},
 		{"AnUndeclaredRedFirstKind", "languages:\n" + strings.Replace(validRow, "red_first: none", "red_first: overlay", 1), `its red_first kind "overlay"`},
 		{"AnUndeclaredBuildCacheKind", "languages:\n" + strings.Replace(validRow, "build_cache: none", "build_cache: cargo", 1), `its build_cache kind "cargo"`},
 		{"AnUndeclaredExtrasKind", "languages:\n" + strings.Replace(validRow, "extras: none", "extras: rust", 1), `its extras kind "rust"`},

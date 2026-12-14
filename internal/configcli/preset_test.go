@@ -74,7 +74,7 @@ func TestApplyPreset(t *testing.T) {
 			wantCommits: 2,
 			wantWritten: []string{"gate", "lenses"},
 			wantBuild:   "cargo test --workspace --locked --no-run",
-			wantTier0:   "cargo nextest run --workspace --locked {args}",
+			wantTier0:   "cargo nextest run --locked {targets} {args}",
 		},
 		{name: "a row with no preset is refused naming the languages that have one", language: "go", wantCode: 1, wantErr: "one of python, typescript, rust"},
 		{name: "a language the table lacks is refused", language: "zig", wantCode: 1, wantErr: `the language "zig" has no preset`},

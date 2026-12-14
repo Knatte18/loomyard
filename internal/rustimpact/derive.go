@@ -1,0 +1,190 @@
+// derive.go derives the crates a diff or a plan's seeds reach over a Cargo workspace's member graph.
+
+package rustimpact
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/planparser"
+)
+
+// Scope is the crates a tier narrowed to a change runs.
+// The zero Scope is the empty scope: nothing testable changed, so the tier runs nothing.
+type Scope struct {
+	// Whole means the tier runs whole, for the reason Fallback names.
+	Whole    bool
+	Fallback string
+	// Packages are the workspace members the change reaches, sorted.
+	// Each is the `name@version` spec cargo's `--package` selects it by.
+	Packages []string
+}
+
+// packageOption is cargo's option that selects one package by its spec, written joined to the spec.
+const packageOption = "--package="
+
+// Targets returns the words that select the Scope's packages on a cargo or cargo-nextest command line, one per package.
+func (s Scope) Targets() []string {
+	targets := make([]string, len(s.Packages))
+	for i, spec := range s.Packages {
+		targets[i] = packageOption + spec
+	}
+	return targets
+}
+
+// DeriveDiff derives the Scope of the diff between base and the working tree in worktree, untracked files included.
+// dir is the tier's directory, relative to worktree, and row the hub's language row.
+// inert reports whether a worktree-relative path is inert.
+// A fallback is the Whole Scope with its reason and is no error; the one error is a cancelled context.
+func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.Row, inert func(rel string) bool) (Scope, error) {
+	if base == "" {
+		return wholeScope("no base commit to diff from"), nil
+	}
+	if err := ctx.Err(); err != nil {
+		return Scope{}, err
+	}
+	resolved, ancestor := impactset.AncestorBase(worktree, base)
+	if !ancestor {
+		return wholeScope(fmt.Sprintf("base %s is not an ancestor of HEAD", base)), nil
+	}
+	changed, err := impactset.ChangedPaths(ctx, worktree, resolved)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return Scope{}, ctxErr
+		}
+		return wholeScope(fmt.Sprintf("read failed: %v", err)), nil
+	}
+	return deriveFromWorkspace(ctx, worktree, dir, changed, row, inert)
+}
+
+// DeriveCards derives the Scope of a plan's seeds, each a file a card names, as DeriveDiff does a diff's files.
+// It reads no git, and a seed that names no file runs whole.
+// The one error is a cancelled context.
+func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.Seed, row langtable.Row, inert func(rel string) bool) (Scope, error) {
+	if err := ctx.Err(); err != nil {
+		return Scope{}, err
+	}
+	var files []string
+	for _, seed := range seeds {
+		if seed.File == "" {
+			return wholeScope(fmt.Sprintf("%s names no file", seed.Ref)), nil
+		}
+		files = append(files, seed.File)
+	}
+	return deriveFromWorkspace(ctx, worktree, dir, files, row, inert)
+}
+
+// deriveFromWorkspace derives the Scope of the changed worktree-relative paths over the workspace cargo reads in dir.
+// A change left empty by the drops is the empty scope, and cargo does not run.
+func deriveFromWorkspace(ctx context.Context, worktree, dir string, changed []string, row langtable.Row, inert func(rel string) bool) (Scope, error) {
+	// The workspace root is unread until cargo runs, so the tier's dir stands for it here.
+	if len(keptPaths(changed, dir, row, inert)) == 0 {
+		return Scope{}, nil
+	}
+	workspace, err := ReadWorkspace(ctx, worktree, dir)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return Scope{}, ctxErr
+		}
+		return wholeScope(fmt.Sprintf("cargo metadata failed: %v", err)), nil
+	}
+	return DeriveChanges(workspace, changed, row, inert), nil
+}
+
+// DeriveChanges derives the Scope of the changed worktree-relative paths over workspace.
+// It drops the inert paths and those under a tool path of the row at the worktree root or the workspace root;
+// a change left empty is the empty scope.
+// The Scope holds each member that owns a changed file, and every member that depends on one of them, transitively.
+// It is Whole, naming the reason, when a changed file lies in no member.
+// It is Whole too when a changed file is one of the row's build configuration files at the workspace root.
+func DeriveChanges(workspace Workspace, changed []string, row langtable.Row, inert func(rel string) bool) Scope {
+	reached := map[string]bool{}
+	for _, changedPath := range keptPaths(changed, workspace.Root, row, inert) {
+		if path.Dir(changedPath) == workspace.Root && slices.Contains(row.Files.BuildConfig.BaseNames, path.Base(changedPath)) {
+			return wholeScope(fmt.Sprintf("%s configures the whole workspace", changedPath))
+		}
+		owners := workspace.owners(changedPath)
+		if len(owners) == 0 {
+			return wholeScope(fmt.Sprintf("%s lies in no workspace member", changedPath))
+		}
+		for _, owner := range owners {
+			reached[owner] = true
+		}
+	}
+	if len(reached) == 0 {
+		return Scope{}
+	}
+	dependents := map[string][]string{}
+	for _, member := range workspace.Members {
+		for _, dependency := range member.Dependencies {
+			dependents[dependency] = append(dependents[dependency], member.Name)
+		}
+	}
+	pending := slices.Collect(maps.Keys(reached))
+	for len(pending) > 0 {
+		name := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		for _, dependent := range dependents[name] {
+			if !reached[dependent] {
+				reached[dependent] = true
+				pending = append(pending, dependent)
+			}
+		}
+	}
+	var packages []string
+	for _, member := range workspace.Members {
+		if reached[member.Name] {
+			packages = append(packages, member.Name+"@"+member.Version)
+		}
+	}
+	slices.Sort(packages)
+	return Scope{Packages: packages}
+}
+
+// owners returns the names of the members that own the worktree-relative path rel, none when no claim holds it.
+// Every member claiming rel itself owns it, and so does the member with the longest claim on a directory above it.
+func (w Workspace) owners(rel string) []string {
+	var owners []string
+	deepest, longest := "", -1
+	for _, member := range w.Members {
+		for _, claim := range member.Claims {
+			switch {
+			case rel == claim:
+				owners = append(owners, member.Name)
+			case strings.HasPrefix(rel, claim+"/") && len(claim) > longest:
+				deepest, longest = member.Name, len(claim)
+			}
+		}
+	}
+	if longest >= 0 {
+		owners = append(owners, deepest)
+	}
+	return owners
+}
+
+// keptPaths returns the changed paths that are not inert and lie under no tool path of the row.
+// A tool path counts at the worktree root and at buildRoot alone: a directory of that name elsewhere is source.
+func keptPaths(changed []string, buildRoot string, row langtable.Row, inert func(rel string) bool) []string {
+	var kept []string
+	for _, changedPath := range changed {
+		isToolOutput := slices.ContainsFunc(row.Files.ToolPaths, func(tool string) bool {
+			return strings.HasPrefix(changedPath, tool+"/") || strings.HasPrefix(changedPath, path.Join(buildRoot, tool)+"/")
+		})
+		if isToolOutput || inert(changedPath) {
+			continue
+		}
+		kept = append(kept, changedPath)
+	}
+	return kept
+}
+
+// wholeScope returns the Whole Scope with its reason.
+func wholeScope(reason string) Scope {
+	return Scope{Whole: true, Fallback: reason}
+}

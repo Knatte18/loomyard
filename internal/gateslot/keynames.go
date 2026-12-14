@@ -19,6 +19,12 @@ const tiersKey = "tiers"
 // TierDiffOnlyLeaf is the key of one tier's mapping that narrows the tier to its change under a gate key of scope all.
 const TierDiffOnlyLeaf = "diff_only"
 
+// tierCommandLeaf is the key of one tier's mapping that holds the tier's command.
+const tierCommandLeaf = "command"
+
+// tierAllTargetsLeaf is the key of one tier's mapping that holds the targets of a whole run.
+const tierAllTargetsLeaf = "all_targets"
+
 // GatesKey is the gate.yaml key that holds the gate keys.
 const GatesKey = "gates"
 

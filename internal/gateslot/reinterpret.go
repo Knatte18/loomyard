@@ -3,6 +3,7 @@
 // It also carries the file across the widening of the risk profile keys from the bounce budget to every loom.code key.
 // It also flags a farm tier_parallel entry left in the shape that keyed counts by tier alone.
 // It also flags the risk paths and gate.tiers.<tier>.diff_only tiers whose narrowing of a gate key of scope all grew.
+// It also flags the tiers of a hub under the rust scoper, which began to narrow to the crates a change reaches.
 
 package gateslot
 
@@ -278,6 +279,10 @@ func FlagDiffOnlyNarrowing(existing []byte, _ []configengine.HubWorktree) (rewri
 	if tiers == nil || tiers.Kind != yaml.MappingNode || row.Gate.Scope == langtable.ScopeGoPackages {
 		return existing, nil, flagged, nil
 	}
+	reached := "tests"
+	if row.Gate.Scope == langtable.ScopeRustCrates {
+		reached = "crates"
+	}
 	for i := 0; i+1 < len(tiers.Content); i += 2 {
 		name, tier := tiers.Content[i].Value, tiers.Content[i+1]
 		var diffOnly bool
@@ -286,9 +291,67 @@ func FlagDiffOnlyNarrowing(existing []byte, _ []configengine.HubWorktree) (rewri
 		}
 		path := tiersKey + "." + name + "." + TierDiffOnlyLeaf
 		flagged = append(flagged, fmt.Sprintf(
-			"%s is true, and under the %s scoper a gate key of scope all now runs the tier over the tests the diff from the merge base reaches, no longer whole; "+
+			"%s is true, and under the %s scoper a gate key of scope all now runs the tier over the %s the diff from the merge base reaches, no longer whole; "+
 				"way forward: when the tier should run whole, unset it with `lym config gate --unset %s` from the prime",
-			keyName(path), row.Name, path))
+			keyName(path), row.Name, reached, path))
+	}
+	return existing, nil, flagged, nil
+}
+
+// RustCratesNarrowingReinterpretationID names the change that made the rust scoper narrow a tier to crates.
+const RustCratesNarrowingReinterpretationID = "gate-rust-scoper-narrows-to-crates"
+
+// FlagRustCratesNarrowing flags the values of a hub gate.yaml whose meaning changed when its scoper began to narrow.
+// It acts under a scoper whose row names the rust-crates scope kind, which used to run every tier whole.
+// That scoper now narrows a computed, --base or --card call to the crates the change reaches;
+// a tier whose command takes no targets still runs whole.
+// It flags each tier with a command: a tier that takes targets as now narrowed, any other as still whole.
+// It also flags the risk paths and the gate.tiers.<tier>.diff_only tiers.
+// Their narrowing of a gate key of scope all now reaches the scoper's tiers too.
+// The file is never rewritten, since each value is a valid choice under the new meaning.
+// A file under any other scoper is returned unchanged with nothing flagged.
+func FlagRustCratesNarrowing(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the gate config: %w", err)
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	root := document.Content[0]
+	scoper := mappingValue(root, ScoperKey)
+	if scoper == nil {
+		return existing, nil, nil, nil
+	}
+	row, known := langtable.Shipped().Lookup(scoper.Value)
+	if !known || row.Gate.Scope != langtable.ScopeRustCrates {
+		return existing, nil, nil, nil
+	}
+	if _, _, flagged, err = FlagDiffOnlyNarrowing(existing, worktrees); err != nil {
+		return nil, nil, nil, err
+	}
+	tiers := mappingValue(root, tiersKey)
+	if tiers == nil || tiers.Kind != yaml.MappingNode {
+		return existing, nil, flagged, nil
+	}
+	for i := 0; i+1 < len(tiers.Content); i += 2 {
+		name, tier := tiers.Content[i].Value, tiers.Content[i+1]
+		var command string
+		if tier.Kind != yaml.MappingNode || mappingValue(tier, tierCommandLeaf) == nil || mappingValue(tier, tierCommandLeaf).Decode(&command) != nil {
+			continue
+		}
+		commandKey := keyName(tiersKey + "." + name + "." + tierCommandLeaf)
+		if HoldsTargets(command) {
+			flagged = append(flagged, fmt.Sprintf(
+				"%s takes targets, and under the %s scoper a computed, --base or --card call now runs the tier over the crates the change reaches, no longer whole; "+
+					"way forward: when the tier should run whole, put the value of %s in place of its targets placeholder with `lym config gate` from the prime",
+				commandKey, row.Name, keyName(tiersKey+"."+name+"."+tierAllTargetsLeaf)))
+			continue
+		}
+		flagged = append(flagged, fmt.Sprintf(
+			"%s takes no targets, so under the %s scoper the tier still runs whole where a computed, --base or --card call now narrows to the crates the change reaches; "+
+				"way forward: to narrow it, put {targets} in place of --workspace in the command and set %s to --workspace with `lym config gate` from the prime",
+			commandKey, row.Name, keyName(tiersKey+"."+name+"."+tierAllTargetsLeaf)))
 	}
 	return existing, nil, flagged, nil
 }

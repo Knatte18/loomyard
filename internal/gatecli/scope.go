@@ -37,11 +37,12 @@ const (
 
 // moduleTargets holds the targets one module runs in a narrower scope.
 // They are its Go package arguments, or what a derivation that selects tests names.
-// That is the test project of a dotnet share, or the test files of a python share.
+// That is the test project of a dotnet share, the test files of a python share, or the crates of a rust share.
 type moduleTargets struct {
 	// dir is the module directory relative to the worktree root, "." for the root module.
 	dir string
 	// targets are relative to dir: package arguments, a dotnet share's one project path, or a python share's test files.
+	// A rust share's targets are cargo's `--package=<name>@<version>` words.
 	targets []string
 	// terms are the class filter terms of a dotnet share's project; nil under every other scoper.
 	terms []string
@@ -255,6 +256,7 @@ func printLines(w io.Writer, lines []string) {
 // There, the tiers of a computed or --base group whose diff is inert-only get the empty share.
 // That share plans no guard step.
 // Under the dotnet scoper dotnetScope derives them, and under a scoper that narrows by import closure importScope does.
+// Under the rust scoper they are the crates of a Cargo workspace a change reaches.
 // Under the go scoper a computed or --base scope is the impacted set of the diff from its base.
 // The set is derived once per base and shared by the tiers that land on it.
 // Under a --gate key of scope own the set is the changed packages alone, and request.stderr says so;

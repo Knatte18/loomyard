@@ -1,0 +1,35 @@
+// Package rustimpact derives the crates of a Cargo workspace that a `lym gate test` run over a Rust tier must cover.
+// It serves the `rust` scoper, is told absolute paths and resolves no cwd.
+//
+// It reads the workspace from `cargo metadata --no-deps`, which it runs in the tier's directory.
+// That lists the workspace's members with no registry read and no lock resolution.
+// A member's dependencies on other members are its path dependencies of every kind, dev and build ones included,
+// and every dependency that names a member without a path, as one redirected by `[patch]` does.
+// A member owns the files under its manifest's directory.
+// A member at the workspace root owns only the directories of its targets' source files,
+// and a target file in the member's own directory, such as `build.rs`, alone.
+// A file under several members belongs to the one whose directory lies deepest.
+// A target's source file selects its member wherever it lies, along with the member whose directory holds it.
+//
+// DeriveDiff diffs a base to the working tree, untracked files included;
+// DeriveCards takes the files a plan's card seeds name.
+// Both drop the inert paths and those under one of the row's tool paths, such as cargo's `target`, at the root.
+// A change left with no path is the empty scope, read before cargo runs.
+// Otherwise the Scope's packages are the members that own a changed file.
+// Every member depending on one of them joins them, transitively.
+// Its Targets are the cargo `--package=<name>@<version>` words that select them.
+// A tier command's `{targets}` takes those words.
+// The Scope is Whole, with the reason, when:
+// the base is empty or is not an ancestor of HEAD;
+// a changed file is one of the row's build configuration files at the workspace root, such as `Cargo.lock`;
+// a changed file lies in no member, such as a file of `.cargo` at a workspace root;
+// a seed names no file;
+// or a git read, cargo or the parse of its output fails.
+// A cancelled ctx is the one error.
+//
+// Bound: the scope selects crates, not tests, so it never reports a change that selects no test.
+// A member that reads a file of another member by path, outside the dependency graph, is missed.
+// A module file beside a target source kept outside its member's directory goes to the member whose directory holds it.
+// The whole gates catch both.
+// A member that shares both name and version with another package of the resolved graph makes cargo refuse the selection.
+package rustimpact

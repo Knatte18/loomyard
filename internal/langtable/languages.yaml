@@ -324,7 +324,7 @@ languages:
         base_names: [Cargo.toml, Cargo.lock, rust-toolchain.toml]
         extensions: []
     gate:
-      scope: whole
+      scope: rust-crates
       own_as_diff: true
       card_as_diff: false
       test_unit: ""
@@ -369,7 +369,8 @@ languages:
         docs: https://nexte.st/docs/installation/from-source/
         install: cargo install --locked cargo-nextest
         bin_dir: .cargo/bin
-    # docs/rust-hub.md's setup: the workspace's tests built from Cargo.lock and run by cargo-nextest in one tier.
+    # docs/rust-hub.md's setup: the workspace's tests built from Cargo.lock and run by cargo-nextest in one tier,
+    # over the crates a change reaches or, run whole, the workspace.
     preset:
       gate:
         scoper: rust
@@ -378,8 +379,9 @@ languages:
           command: cargo test --workspace --locked --no-run
           timeout_min: 20
         tiers.tier0:
-          about: the workspace's tests under cargo-nextest
-          command: cargo nextest run --workspace --locked {args}
+          about: the tests of the crates a change reaches under cargo-nextest
+          command: cargo nextest run --locked {targets} {args}
+          all_targets: "--workspace"
           counter: nextest
           results: junit
           shared_build: true

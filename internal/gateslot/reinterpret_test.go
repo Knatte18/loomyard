@@ -276,6 +276,59 @@ func TestFlagDiffOnlyNarrowing(t *testing.T) {
 	}
 }
 
+// TestFlagRustCratesNarrowing pins which tiers, risk paths and diff_only tiers of a rust hub the reinterpretation flags.
+// It also pins that the file is never rewritten, and that a hub under another scoper is not flagged again.
+func TestFlagRustCratesNarrowing(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const narrowedLine = "gate.tiers.tier0.command takes targets, and under the rust scoper a computed, --base or --card call now runs the tier over the crates the change reaches, " +
+		"no longer whole; way forward: when the tier should run whole, put the value of gate.tiers.tier0.all_targets in place of its targets placeholder"
+	const wholeLine = "gate.tiers.tier0.command takes no targets, so under the rust scoper the tier still runs whole " +
+		"where a computed, --base or --card call now narrows to the crates the change reaches; way forward: to narrow it, " +
+		"put {targets} in place of --workspace in the command and set gate.tiers.tier0.all_targets to --workspace"
+	tests := []struct {
+		name        string
+		input       string
+		wantFlagged []string
+	}{
+		{"ATierTakingTargetsIsFlaggedAsNarrowed", "scoper: rust\ntiers:\n  tier0: {command: \"cargo nextest run --locked {targets} {args}\", all_targets: \"--workspace\"}\n", []string{narrowedLine}},
+		{"ATierTakingNoTargetsIsFlaggedAsWhole", "scoper: rust\ntiers:\n  tier0: {command: \"cargo nextest run --workspace --locked {args}\"}\n", []string{wholeLine}},
+		{
+			"RiskPathsAndADiffOnlyTierAreFlagged", "scoper: rust\nrisk:\n  low_paths: [\"docs/*\"]\ntiers:\n  tier0: {command: \"x {targets}\", diff_only: true}\n",
+			[]string{
+				"gate.risk.low_paths now also makes gate.gates.finalize run every tier over the diff",
+				"gate.tiers.tier0.diff_only is true, and under the rust scoper a gate key of scope all now runs the tier over the crates",
+				narrowedLine,
+			},
+		},
+		{"AnotherScopersDiffOnlyTierIsUnflagged", "scoper: python\ntiers:\n  tier1: {command: x, diff_only: true}\n", nil},
+		{"NoScoperIsUnflagged", "tiers:\n  tier0: {command: x}\n", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, rewrote, flagged, err := gateslot.FlagRustCratesNarrowing([]byte(tt.input), nil)
+			if err != nil {
+				t.Fatalf("FlagRustCratesNarrowing() error = %v; want nil", err)
+			}
+			if string(got) != tt.input {
+				t.Errorf("FlagRustCratesNarrowing() rewrote the file to %q; want it unchanged", got)
+			}
+			if len(rewrote) != 0 {
+				t.Errorf("FlagRustCratesNarrowing() rewrote %q; want none", rewrote)
+			}
+			if len(flagged) != len(tt.wantFlagged) {
+				t.Fatalf("FlagRustCratesNarrowing() flagged %d lines; want %d: %v", len(flagged), len(tt.wantFlagged), flagged)
+			}
+			for i, want := range tt.wantFlagged {
+				if !strings.Contains(flagged[i], want) {
+					t.Errorf("flagged line = %q; want it to hold %q", flagged[i], want)
+				}
+			}
+		})
+	}
+}
+
 // TestMoveWriterKeysToOwnScope pins which darn-write and code-burler-fix entries the rewrite moves to scope own.
 func TestMoveWriterKeysToOwnScope(t *testing.T) {
 	tiergate.Require(t, 0)
