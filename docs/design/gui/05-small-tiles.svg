@@ -1,0 +1,246 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1408" height="1256" viewBox="0 0 1408 1256" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .bg    { fill: #0d1117; }
+      .hdr   { fill: #161b22; }
+      .htl   { font-size: 16px; font-weight: 700; fill: #e6edf3; }
+      .hsub  { font-size: 12.5px; fill: #8b949e; }
+      .panel { fill: #161b22; stroke: #30363d; }
+      .ptl   { font-size: 14px; font-weight: 700; fill: #e6edf3; }
+      .sec   { font-size: 11px; font-weight: 700; fill: #c9d1d9; }
+      .col   { font-size: 10px; font-weight: 700; fill: #8b949e; }
+      .b     { font-size: 12px; font-weight: 700; fill: #e6edf3; }
+      .bm    { font-size: 12px; font-weight: 700; fill: #6e7681; }
+      .ts    { font-size: 12px; fill: #c9d1d9; }
+      .tn    { font-size: 12px; fill: #c9d1d9; font-variant-numeric: tabular-nums; }
+      .m     { font-size: 11.5px; fill: #8b949e; }
+      .ms    { font-size: 11px; fill: #6e7681; }
+      .ax    { font-size: 10px; fill: #6e7681; }
+      .size  { font-size: 10.5px; fill: #6e7681; }
+      .lnk   { font-size: 12px; fill: #58a6ff; }
+      .red   { font-size: 12px; fill: #f87171; font-weight: 700; }
+      .chip  { font-size: 10.5px; fill: #c9d1d9; }
+      .lab   { font-size: 10px; fill: #c9d1d9; }
+      .btn   { fill: #21262d; stroke: #484f58; }
+      .btnp  { fill: #2b6cb0; stroke: #2b6cb0; }
+      .bt    { font-size: 11px; fill: #c9d1d9; }
+      .btp   { font-size: 11px; font-weight: 700; fill: #ffffff; }
+      .rl    { stroke: #21262d; }
+      .done  { stroke: #68d391; stroke-width: 10; stroke-dasharray: 5 2; }
+      .todo  { stroke: #30363d; stroke-width: 10; stroke-dasharray: 5 2; }
+      .op    { fill: #805ad5; }
+      .so    { fill: #3182ce; }
+      .ha    { fill: #38b2ac; }
+      .live  { fill: #b794f4; }
+      .cost  { fill: #2b6cb0; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1408" height="1256"/>
+
+  <!-- ===== Sheet title ===== -->
+  <rect class="hdr" x="0" y="0" width="1408" height="80"/>
+  <text x="16" y="34" class="htl">Smallest tiles</text>
+  <text x="16" y="58" class="hsub">Each panel at the smallest tile it renders in, with what it drops named under it. The inbox and the farm are drawn small on the Now sheet.</text>
+
+  <!-- ===== runs · 6×2 ===== -->
+  <rect class="panel" x="16" y="96" width="680" height="216" rx="8"/>
+  <text x="32" y="118"><tspan class="ptl">Runs</tspan><tspan class="m" dx="8">11 in flight</tspan></text>
+  <rect class="btn" x="590" y="104" width="90" height="20" rx="4"/><text x="600" y="118" class="bt">in flight ▾</text>
+  <line class="rl" x1="16" y1="130" x2="696" y2="130"/>
+  <circle cx="36" cy="144" r="4" fill="#4299e1"/><text x="48" y="148" class="b">reed-pane-guards</text>
+  <line class="done" x1="220" y1="144" x2="374" y2="144"/><rect x="374" y="139" width="5" height="10" fill="#4299e1"/><line class="todo" x1="381" y1="144" x2="388" y2="144"/>
+  <text x="400" y="148" class="ts">PR-Review</text><text x="680" y="148" text-anchor="end" class="ts">3 h 02</text>
+  <circle cx="36" cy="162" r="4" fill="#e53e3e"/><text x="48" y="166" class="b">slack-relay-backoff</text>
+  <line class="done" x1="220" y1="162" x2="381" y2="162"/><rect x="381" y="157" width="5" height="10" fill="#e53e3e"/>
+  <text x="400" y="166" class="ts">Finalize</text><text x="680" y="166" text-anchor="end" class="ts">2 h 10</text>
+  <circle cx="36" cy="180" r="4" fill="#ecc94b"/><text x="48" y="184" class="b">config-move-tables</text>
+  <line class="done" x1="220" y1="180" x2="297" y2="180"/><rect x="297" y="175" width="5" height="10" fill="#ecc94b"/><line class="todo" x1="304" y1="180" x2="318" y2="180"/>
+  <text x="400" y="184" class="ts">Describe</text><text x="680" y="184" text-anchor="end" class="ts">1 h 40</text>
+  <circle cx="36" cy="198" r="4" fill="#e53e3e"/><text x="48" y="202" class="b">report-weekly-buckets</text>
+  <line class="done" x1="220" y1="198" x2="346" y2="198"/><rect x="346" y="193" width="5" height="10" fill="#e53e3e"/><line class="todo" x1="353" y1="198" x2="388" y2="198"/>
+  <text x="400" y="202" class="ts">Code-Burler-Review</text><text x="680" y="202" text-anchor="end" class="ts">1 h 05</text>
+  <circle cx="36" cy="216" r="4" fill="#4299e1"/><text x="48" y="220" class="b">hubgeom-parent-cache</text>
+  <line class="done" x1="220" y1="216" x2="353" y2="216"/><rect x="353" y="211" width="5" height="10" fill="#4299e1"/><line class="todo" x1="360" y1="216" x2="388" y2="216"/>
+  <text x="400" y="220" class="ts">Code-Burler-Fix</text><text x="680" y="220" text-anchor="end" class="ts">58 min</text>
+  <circle cx="36" cy="234" r="4" fill="#e53e3e"/><text x="48" y="238" class="b">gate-farm-throttle</text>
+  <line class="done" x1="220" y1="234" x2="318" y2="234"/><rect x="318" y="229" width="5" height="10" fill="#e53e3e"/><line class="todo" x1="325" y1="234" x2="388" y2="234"/>
+  <text x="400" y="238" class="ts">Weave</text><text x="680" y="238" text-anchor="end" class="ts">44 min</text>
+  <circle cx="36" cy="252" r="4" fill="#4299e1"/><text x="48" y="256" class="b">creel-digest-trim</text>
+  <line class="done" x1="220" y1="252" x2="318" y2="252"/><rect x="318" y="247" width="5" height="10" fill="#4299e1"/><line class="todo" x1="325" y1="252" x2="388" y2="252"/>
+  <text x="400" y="256" class="ts">Weave</text><text x="680" y="256" text-anchor="end" class="ts">31 min</text>
+  <circle cx="36" cy="270" r="4" fill="#4299e1"/><text x="48" y="274" class="b">farm-vsock-guard</text>
+  <line class="done" x1="220" y1="270" x2="346" y2="270"/><rect x="346" y="265" width="5" height="10" fill="#4299e1"/><line class="todo" x1="353" y1="270" x2="388" y2="270"/>
+  <text x="400" y="274" class="ts">Code-Burler-Review</text><text x="680" y="274" text-anchor="end" class="ts">26 min</text>
+  <text x="48" y="294" class="m">3 more</text>
+  <text x="680" y="304" text-anchor="end" class="size">runs · 6×2 · drops title, beam, machine; state chips fold into a picker</text>
+
+  <!-- ===== run-records · 3×2 ===== -->
+  <rect class="panel" x="712" y="96" width="332" height="216" rx="8"/>
+  <text x="728" y="118" class="ptl">Records</text>
+  <line class="rl" x1="712" y1="130" x2="1044" y2="130"/>
+  <text x="728" y="150" class="lnk">Decision record</text><text x="1028" y="150" text-anchor="end" class="m">10:02</text>
+  <text x="728" y="172" class="lnk">Plan</text><text x="1028" y="172" text-anchor="end" class="m">10:24</text>
+  <text x="728" y="194" class="lnk">Review findings</text><text x="1028" y="194" text-anchor="end" class="m">13:52</text>
+  <text x="728" y="216" class="lnk">Friction notes</text><text x="1028" y="216" text-anchor="end" class="m">13:54</text>
+  <text x="728" y="238" class="ms" font-size="12">Change description</text><text x="1028" y="238" text-anchor="end" class="ms">at Describe</text>
+  <text x="1028" y="304" text-anchor="end" class="size">run-records · 3×2 · drops part and round counts</text>
+
+  <!-- ===== cost-live · 3×2 ===== -->
+  <rect class="panel" x="1060" y="96" width="332" height="216" rx="8"/>
+  <text x="1076" y="118"><tspan class="ptl">In flight</tspan><tspan class="m" dx="8">$193 so far</tspan></text>
+  <line class="rl" x1="1060" y1="130" x2="1392" y2="130"/>
+  <text x="1076" y="150" class="ts">reed-pane-guards</text><rect x="1240" y="142" width="70" height="9" rx="2" class="live"/><text x="1376" y="150" text-anchor="end" class="tn">$41.20</text>
+  <text x="1076" y="168" class="ts">report-weekly-buckets</text><rect x="1240" y="160" width="57" height="9" rx="2" class="live"/><text x="1376" y="168" text-anchor="end" class="tn">$33.80</text>
+  <text x="1076" y="186" class="ts">slack-relay-backoff</text><rect x="1240" y="178" width="49" height="9" rx="2" class="live"/><text x="1376" y="186" text-anchor="end" class="tn">$29.10</text>
+  <text x="1076" y="204" class="ts">hubgeom-parent-cache</text><rect x="1240" y="196" width="42" height="9" rx="2" class="live"/><text x="1376" y="204" text-anchor="end" class="tn">$24.60</text>
+  <text x="1076" y="222" class="ts">gate-farm-throttle</text><rect x="1240" y="214" width="31" height="9" rx="2" class="live"/><text x="1376" y="222" text-anchor="end" class="tn">$18.40</text>
+  <text x="1076" y="240" class="ts">farm-vsock-guard</text><rect x="1240" y="232" width="27" height="9" rx="2" class="live"/><text x="1376" y="240" text-anchor="end" class="tn">$15.70</text>
+  <text x="1076" y="258" class="ts">config-move-tables</text><rect x="1240" y="250" width="21" height="9" rx="2" class="live"/><text x="1376" y="258" text-anchor="end" class="tn">$12.30</text>
+  <text x="1076" y="280" class="m">4 more · 12 sessions of unknown cost</text>
+  <text x="1376" y="304" text-anchor="end" class="size">cost-live · 3×2 · drops the unknown-cost list</text>
+
+  <!-- ===== run-rows · 6×3 ===== -->
+  <rect class="panel" x="16" y="328" width="680" height="332" rx="8"/>
+  <text x="32" y="350"><tspan class="ptl">report-weekly-buckets</tspan><tspan class="m" dx="8">rows</tspan></text>
+  <rect class="btnp" x="584" y="336" width="64" height="20" rx="4"/><text x="616" y="350" text-anchor="middle" class="btp">resume</text>
+  <rect class="btn" x="654" y="336" width="26" height="20" rx="4"/><text x="667" y="350" text-anchor="middle" class="bt">⋯</text>
+  <line class="rl" x1="16" y1="362" x2="696" y2="362"/>
+  <text x="32" y="378" class="col">ROW</text><text x="200" y="378" class="col">STARTED</text><text x="262" y="378" class="col">TOOK</text><text x="330" y="378" class="col">OUTCOME</text><text x="420" y="378" class="col">REPEATS</text><text x="490" y="378" class="col">GATE</text><text x="600" y="378" class="col">ROUND</text>
+  <text x="32" y="396" class="m">▸ 7 earlier rows, all done or skipped</text>
+  <text x="32" y="414" class="ts">Plan-Write</text><text x="200" y="414" class="m">10:15</text><text x="262" y="414" class="m">9 min</text><text x="330" y="414" class="m">done</text>
+  <text x="32" y="431" class="ts">Plan-Bouncer</text><text x="200" y="431" class="m">10:24</text><text x="262" y="431" class="m">1 min</text><text x="330" y="431" class="m">done</text>
+  <text x="32" y="448" class="ts">Plan-Burler-Review</text><text x="200" y="448" class="m">10:25</text><text x="262" y="448" class="m">14 min</text><text x="330" y="448" class="m">done</text><text x="600" y="448" class="ts">2</text>
+  <text x="32" y="465" class="ts">Plan-Burler-Fix</text><text x="200" y="465" class="m">10:39</text><text x="262" y="465" class="m">5 min</text><text x="330" y="465" class="m">done</text>
+  <text x="32" y="482" class="ts">Dependency-Await</text><text x="200" y="482" class="m">10:44</text><text x="262" y="482" class="m">—</text><text x="330" y="482" class="ms">skipped</text>
+  <text x="32" y="499" class="ts">Drift-Await</text><text x="200" y="499" class="m">10:44</text><text x="262" y="499" class="m">5 s</text><text x="330" y="499" class="m">done</text>
+  <text x="32" y="516" class="ts">Drift-Expect</text><text x="200" y="516" class="m">10:44</text><text x="262" y="516" class="m">3 min</text><text x="330" y="516" class="m">done</text>
+  <text x="32" y="533" class="ts">Weave</text><text x="200" y="533" class="m">10:47</text><text x="262" y="533" class="m">1 h 53</text><text x="330" y="533" class="m">done</text><text x="420" y="533" class="ts">1</text><text x="490" y="533" class="ts">3 · <tspan fill="#f87171">2 failed</tspan></text>
+  <text x="32" y="550" class="ts">Parent-Align</text><text x="200" y="550" class="m">12:40</text><text x="262" y="550" class="m">1 min</text><text x="330" y="550" class="m">done</text>
+  <text x="32" y="567" class="ts">Drift-Verify</text><text x="200" y="567" class="m">12:41</text><text x="262" y="567" class="m">6 min</text><text x="330" y="567" class="m">done</text>
+  <text x="32" y="584" class="ts">Code-Bouncer</text><text x="200" y="584" class="m">12:47</text><text x="262" y="584" class="m">44 min</text><text x="330" y="584" class="m">done</text><text x="420" y="584" class="ts">1</text>
+  <rect x="24" y="589" width="664" height="16" rx="3" fill="#2a1a1c"/>
+  <text x="32" y="601" class="b">Code-Burler-Review</text><text x="200" y="601" class="m">13:31</text><text x="262" y="601" class="m">1 h 05</text><text x="330" y="601" class="red">halted ×3</text><text x="600" y="601" class="ts">3</text>
+  <text x="32" y="626" class="m">5 rows not reached</text>
+  <text x="680" y="652" text-anchor="end" class="size">run-rows · 6×3 · drops the time axis; earlier rows fold; actions fold into ⋯ beside the main one</text>
+
+  <!-- ===== run-halts · 4×2 ===== -->
+  <rect class="panel" x="712" y="328" width="448" height="216" rx="8"/>
+  <text x="728" y="350"><tspan class="ptl">Halts</tspan><tspan class="m" dx="8">4</tspan></text>
+  <line class="rl" x1="712" y1="362" x2="1160" y2="362"/>
+  <text x="728" y="380" class="ts"><tspan class="b">13:54</tspan><tspan dx="8">Code-Burler-Review</tspan></text>
+  <rect x="1040" y="369" width="104" height="15" rx="7" fill="#5c2626"/><text x="1092" y="380" text-anchor="middle" class="chip">review-escalation</text>
+  <text x="770" y="396" class="m">circling · settler <tspan fill="#f87171" font-weight="700">operator</tspan> · open</text>
+  <text x="728" y="418" class="ts"><tspan class="b">13:48</tspan><tspan dx="8">Code-Burler-Review</tspan></text>
+  <rect x="1040" y="407" width="104" height="15" rx="7" fill="#21262d"/><text x="1092" y="418" text-anchor="middle" class="chip">review-escalation</text>
+  <text x="770" y="434" class="m">circling · settler orch · circling continue, 13:50</text>
+  <text x="728" y="456" class="ts"><tspan class="b">13:40</tspan><tspan dx="8">Code-Burler-Review</tspan></text>
+  <rect x="1040" y="445" width="104" height="15" rx="7" fill="#21262d"/><text x="1092" y="456" text-anchor="middle" class="chip">review-escalation</text>
+  <text x="770" y="472" class="m">circling · settler orch · circling continue, 13:44</text>
+  <text x="728" y="494" class="ts"><tspan class="b">11:58</tspan><tspan dx="8">Weave</tspan></text>
+  <rect x="1060" y="483" width="84" height="15" rx="7" fill="#21262d"/><text x="1102" y="494" text-anchor="middle" class="chip">gate-attempts</text>
+  <text x="770" y="510" class="m">tier1 failed twice · settler lym · goto Weave, 12:01</text>
+  <text x="1144" y="536" text-anchor="end" class="size">run-halts · 4×2 · its only size, drops nothing</text>
+
+  <!-- ===== cost-landed · 5×2 ===== -->
+  <rect class="panel" x="712" y="560" width="564" height="216" rx="8"/>
+  <text x="728" y="582"><tspan class="ptl">Landed runs</tspan><tspan class="m" dx="8">31 · $1,104</tspan></text>
+  <line class="rl" x1="712" y1="594" x2="1276" y2="594"/>
+  <text x="728" y="610" class="col">RUN</text><text x="900" y="610" class="col">LANDED ▼</text><text x="1060" y="610" text-anchor="end" class="col">COST</text><text x="1140" y="610" text-anchor="end" class="col">ACTIVE</text><text x="1260" y="610" text-anchor="end" class="col">$ / 100 LINES</text>
+  <text x="728" y="628" class="ts">board-release-queue</text><text x="900" y="628" class="m">Dec 13 16:40</text><text x="1060" y="628" text-anchor="end" class="tn">$58.40</text><text x="1140" y="628" text-anchor="end" class="tn">3.1 h</text><text x="1260" y="628" text-anchor="end" class="tn">$11.68</text>
+  <text x="728" y="646" class="ts">gate-slot-waiters</text><text x="900" y="646" class="m">Dec 13 11:05</text><text x="1060" y="646" text-anchor="end" class="tn">$46.10</text><text x="1140" y="646" text-anchor="end" class="tn">2.4 h</text><text x="1260" y="646" text-anchor="end" class="tn">$14.87</text>
+  <text x="728" y="664" class="ts">creel-log-filter</text><text x="900" y="664" class="m">Dec 13 09:22</text><text x="1060" y="664" text-anchor="end" class="tn">$12.70</text><text x="1140" y="664" text-anchor="end" class="tn">0.9 h</text><text x="1260" y="664" text-anchor="end" class="tn">$9.07</text>
+  <text x="728" y="682" class="ts">report-timing-phases</text><text x="900" y="682" class="m">Dec 12 18:51</text><text x="1060" y="682" text-anchor="end" class="tn">$71.90</text><text x="1140" y="682" text-anchor="end" class="tn">4.2 h</text><text x="1260" y="682" text-anchor="end" class="tn">$11.60</text>
+  <text x="728" y="700" class="ts">tenter-landlock-probe</text><text x="900" y="700" class="m">Dec 12 14:30</text><text x="1060" y="700" text-anchor="end" class="tn">$39.50</text><text x="1140" y="700" text-anchor="end" class="tn">2.0 h</text><text x="1260" y="700" text-anchor="end" class="tn" style="fill:#f0883e;font-weight:700">$21.94</text>
+  <text x="728" y="718" class="ts">hubevents-retention</text><text x="900" y="718" class="m">Dec 12 10:12</text><text x="1060" y="718" text-anchor="end" class="tn">$9.80</text><text x="1140" y="718" text-anchor="end" class="tn">0.6 h</text><text x="1260" y="718" text-anchor="end" class="tn">$10.32</text>
+  <text x="728" y="736" class="ts">dobby-quiet-notice</text><text x="900" y="736" class="m">Dec 11 17:48</text><text x="1060" y="736" text-anchor="end" class="tn">$6.20</text><text x="1140" y="736" text-anchor="end" class="tn">0.4 h</text><text x="1260" y="736" text-anchor="end" class="tn">$10.33</text>
+  <text x="728" y="756" class="m">24 more</text>
+  <text x="1260" y="768" text-anchor="end" class="size">cost-landed · 5×2 · drops recipe and lines; the recipe picker folds away</text>
+
+  <!-- ===== board · 6×4 ===== -->
+  <rect class="panel" x="16" y="676" width="680" height="448" rx="8"/>
+  <text x="32" y="698"><tspan class="ptl">Board</tspan><tspan class="m" dx="8">26 entries</tspan></text>
+  <rect class="btnp" x="620" y="684" width="60" height="20" rx="4"/><text x="650" y="698" text-anchor="middle" class="btp">+ New</text>
+  <line class="rl" x1="16" y1="710" x2="696" y2="710"/>
+  <text x="32" y="728"><tspan class="ptl" font-size="13">▾ P0 Root</tspan><tspan class="m" dx="6">(13) · P3, P5 and P6 below</tspan></text>
+
+  <text x="32" y="748" class="sec">Running (4)</text>
+  <text x="32" y="766" class="ms">T1</text><text x="56" y="766" class="b">Bucket the timing report by ISO week</text><text x="392" y="766" class="lnk">report-weekly-buckets</text><circle cx="534" cy="762" r="3.5" fill="#e53e3e"/><text x="542" y="766" class="ts">Code-Burler-Review</text>
+  <rect class="btn" x="656" y="756" width="24" height="15" rx="3"/><text x="668" y="767" text-anchor="middle" class="bt">⋯</text>
+  <text x="32" y="784" class="ms">T2</text><text x="56" y="784" class="b">Back off Slack posts on a 429</text><text x="392" y="784" class="lnk">slack-relay-backoff</text><circle cx="534" cy="780" r="3.5" fill="#e53e3e"/><text x="542" y="784" class="ts">Finalize</text>
+  <rect class="btn" x="656" y="774" width="24" height="15" rx="3"/><text x="668" y="785" text-anchor="middle" class="bt">⋯</text>
+  <text x="32" y="802" class="ms">T3</text><text x="56" y="802" class="b">Trim the digest to unread mail</text><text x="392" y="802" class="lnk">creel-digest-trim</text><circle cx="534" cy="798" r="3.5" fill="#4299e1"/><text x="542" y="802" class="ts">Weave</text>
+  <rect class="btn" x="656" y="792" width="24" height="15" rx="3"/><text x="668" y="803" text-anchor="middle" class="bt">⋯</text>
+  <text x="32" y="820" class="ms">T4</text><text x="56" y="820" class="b">Move a task in its release queue</text><text x="392" y="820" class="lnk">board-queue-move</text><circle cx="534" cy="816" r="3.5" fill="#e53e3e"/><text x="542" y="820" class="ts">Plan-Write</text>
+  <rect class="btn" x="656" y="810" width="24" height="15" rx="3"/><text x="668" y="821" text-anchor="middle" class="bt">⋯</text>
+
+  <text x="32" y="842" class="sec">Layer A (2)</text>
+  <text x="32" y="860" class="ms">T5</text><text x="56" y="860" class="b">Sort board sections by age and revision</text><text x="392" y="860" class="lnk">board-section-sort</text><text x="534" y="860" class="m">queue 1</text>
+  <rect class="btn" x="596" y="850" width="56" height="15" rx="3"/><text x="624" y="861" text-anchor="middle" class="bt">Draft</text><rect class="btn" x="656" y="850" width="24" height="15" rx="3"/><text x="668" y="861" text-anchor="middle" class="bt">⋯</text>
+  <text x="32" y="878" class="ms">T6</text><text x="56" y="878" class="b">Price cached tokens per provider</text><text x="392" y="878" class="lnk">usage-cache-pricing</text><text x="534" y="878" class="m">queue 2</text>
+  <rect class="btn" x="596" y="868" width="56" height="15" rx="3"/><text x="624" y="879" text-anchor="middle" class="bt">Draft</text><rect class="btn" x="656" y="868" width="24" height="15" rx="3"/><text x="668" y="879" text-anchor="middle" class="bt">⋯</text>
+
+  <text x="32" y="900" class="sec">Layer B (2)</text>
+  <text x="32" y="918" class="ms">T7</text><rect x="56" y="908" width="32" height="14" rx="7" fill="#4a4419"/><text x="72" y="919" text-anchor="middle" class="lab">draft</text><text x="94" y="918" class="b">Show a run's gate spans in the timing report</text><text x="392" y="918" class="lnk">timing-gate-spans</text>
+  <rect class="btnp" x="596" y="908" width="56" height="15" rx="3"/><text x="624" y="919" text-anchor="middle" class="btp">Release</text><rect class="btn" x="656" y="908" width="24" height="15" rx="3"/><text x="668" y="919" text-anchor="middle" class="bt">⋯</text>
+  <text x="32" y="936" class="ms">T11</text><text x="56" y="936" class="b">Link each running task to its run page</text><text x="392" y="936" class="lnk">board-run-links</text><text x="534" y="936" class="m">queue 3</text>
+  <rect class="btn" x="596" y="926" width="56" height="15" rx="3"/><text x="624" y="937" text-anchor="middle" class="bt">Draft</text><rect class="btn" x="656" y="926" width="24" height="15" rx="3"/><text x="668" y="937" text-anchor="middle" class="bt">⋯</text>
+
+  <text x="32" y="958" class="sec">Research (1)</text>
+  <text x="32" y="976" class="ms">R1</text><rect x="56" y="966" width="16" height="14" rx="3" fill="#5c2626"/><text x="64" y="977" text-anchor="middle" class="lab">H</text><text x="78" y="976" class="b">Measure how long a halt waits for its settler</text><text x="392" y="976" class="lnk">halt-wait-survey</text>
+  <rect class="btn" x="596" y="966" width="56" height="15" rx="3"/><text x="624" y="977" text-anchor="middle" class="bt">Promote</text><rect class="btn" x="656" y="966" width="24" height="15" rx="3"/><text x="668" y="977" text-anchor="middle" class="bt">⋯</text>
+
+  <text x="32" y="998" class="sec">Enhancements (2)</text>
+  <text x="32" y="1016" class="ms">E1</text><text x="78" y="1016" class="b">Mark a stale account window in the header</text><text x="392" y="1016" class="lnk">header-stale-window</text>
+  <rect class="btn" x="596" y="1006" width="56" height="15" rx="3"/><text x="624" y="1017" text-anchor="middle" class="bt">Promote</text><rect class="btn" x="656" y="1006" width="24" height="15" rx="3"/><text x="668" y="1017" text-anchor="middle" class="bt">⋯</text>
+  <text x="32" y="1034" class="ms">E2</text><rect x="56" y="1024" width="40" height="14" rx="7" fill="#3c2a5e"/><text x="76" y="1035" text-anchor="middle" class="lab">parked</text><text x="102" y="1034" class="bm">Stream a session's pane into the run page</text><text x="392" y="1034" class="lnk">run-pane-stream</text>
+  <rect class="btn" x="596" y="1024" width="56" height="15" rx="3"/><text x="624" y="1035" text-anchor="middle" class="bt">Unpark</text><rect class="btn" x="656" y="1024" width="24" height="15" rx="3"/><text x="668" y="1035" text-anchor="middle" class="bt">⋯</text>
+
+  <text x="32" y="1056" class="sec">Features (1)</text>
+  <text x="32" y="1074" class="ms">F1</text><rect x="56" y="1064" width="16" height="14" rx="3" fill="#21262d"/><text x="64" y="1075" text-anchor="middle" class="lab">L</text><text x="78" y="1074" class="b">Budget dollars per day with a warning past it</text><text x="392" y="1074" class="lnk">cost-daily-budget</text><text x="534" y="1074" class="m">after T6</text>
+  <rect class="btn" x="596" y="1064" width="56" height="15" rx="3"/><text x="624" y="1075" text-anchor="middle" class="bt">Promote</text><rect class="btn" x="656" y="1064" width="24" height="15" rx="3"/><text x="668" y="1075" text-anchor="middle" class="bt">⋯</text>
+
+  <text x="32" y="1096" class="sec">Operator steps (1)</text>
+  <text x="32" y="1114" class="ms">U1</text><text x="78" y="1114" class="b">Reboot the farm host onto its new kernel</text><text x="392" y="1114" class="lnk">farm-host-kernel</text><text x="534" y="1114" class="m">after F2</text>
+  <rect class="btn" x="656" y="1104" width="24" height="15" rx="3"/><text x="668" y="1115" text-anchor="middle" class="bt">⋯</text>
+  <text x="608" y="698" text-anchor="end" class="size">board · 6×4 · drops labels, recipe, owner, account, age, briefs; scrolls</text>
+
+  <!-- ===== cost-daily · 4×2 ===== -->
+  <rect class="panel" x="712" y="792" width="448" height="216" rx="8"/>
+  <text x="728" y="814"><tspan class="ptl">Cost by day</tspan><tspan class="m" dx="8">$3,351 · 14d</tspan></text>
+  <line class="rl" x1="712" y1="826" x2="1160" y2="826"/>
+  <line class="rl" x1="760" y1="840" x2="1144" y2="840"/><text x="754" y="843" text-anchor="end" class="ax">$400</text>
+  <line class="rl" x1="760" y1="912" x2="1144" y2="912"/><text x="754" y="915" text-anchor="end" class="ax">$200</text>
+  <line x1="760" y1="984" x2="1144" y2="984" stroke="#484f58"/><text x="754" y="987" text-anchor="end" class="ax">$0</text>
+  <rect x="762" y="919" width="18" height="65" class="op"/><rect x="762" y="905" width="18" height="14" class="so"/><rect x="762" y="903" width="18" height="2" class="ha"/>
+  <rect x="789" y="908" width="18" height="76" class="op"/><rect x="789" y="888" width="18" height="20" class="so"/><rect x="789" y="885" width="18" height="3" class="ha"/>
+  <rect x="817" y="950" width="18" height="34" class="op"/><rect x="817" y="943" width="18" height="7" class="so"/><rect x="817" y="942" width="18" height="1" class="ha"/>
+  <rect x="844" y="962" width="18" height="22" class="op"/><rect x="844" y="958" width="18" height="4" class="so"/><rect x="844" y="957" width="18" height="1" class="ha"/>
+  <rect x="872" y="898" width="18" height="86" class="op"/><rect x="872" y="873" width="18" height="25" class="so"/><rect x="872" y="870" width="18" height="3" class="ha"/>
+  <rect x="899" y="890" width="18" height="94" class="op"/><rect x="899" y="867" width="18" height="23" class="so"/><rect x="899" y="863" width="18" height="4" class="ha"/>
+  <rect x="926" y="903" width="18" height="81" class="op"/><rect x="926" y="882" width="18" height="21" class="so"/><rect x="926" y="879" width="18" height="3" class="ha"/>
+  <rect x="954" y="876" width="18" height="108" class="op"/><rect x="954" y="850" width="18" height="26" class="so"/><rect x="954" y="846" width="18" height="4" class="ha"/>
+  <rect x="981" y="916" width="18" height="68" class="op"/><rect x="981" y="899" width="18" height="17" class="so"/><rect x="981" y="897" width="18" height="2" class="ha"/>
+  <rect x="1009" y="941" width="18" height="43" class="op"/><rect x="1009" y="930" width="18" height="11" class="so"/><rect x="1009" y="929" width="18" height="1" class="ha"/>
+  <rect x="1036" y="959" width="18" height="25" class="op"/><rect x="1036" y="954" width="18" height="5" class="so"/><rect x="1036" y="953" width="18" height="1" class="ha"/>
+  <rect x="1063" y="883" width="18" height="101" class="op"/><rect x="1063" y="859" width="18" height="24" class="so"/><rect x="1063" y="856" width="18" height="3" class="ha"/>
+  <rect x="1091" y="896" width="18" height="88" class="op"/><rect x="1091" y="874" width="18" height="22" class="so"/><rect x="1091" y="871" width="18" height="3" class="ha"/>
+  <g opacity="0.55"><rect x="1118" y="934" width="18" height="50" class="op"/><rect x="1118" y="921" width="18" height="13" class="so"/><rect x="1118" y="919" width="18" height="2" class="ha"/></g>
+  <rect x="1118" y="919" width="18" height="65" fill="none" stroke="#8b949e" stroke-dasharray="3 2"/>
+  <text x="771" y="997" text-anchor="middle" class="ax">Dec 1</text><text x="935" y="997" text-anchor="middle" class="ax">7</text><text x="1127" y="997" text-anchor="middle" class="ax">today</text>
+  <text x="1144" y="814" text-anchor="end" class="size">cost-daily · 4×2 · drops totals and legend</text>
+
+  <!-- ===== cost-run · 4×2 ===== -->
+  <rect class="panel" x="712" y="1024" width="448" height="216" rx="8"/>
+  <text x="728" y="1046"><tspan class="ptl">board-release-queue</tspan><tspan class="m" dx="8">$58.40</tspan></text>
+  <line class="rl" x1="712" y1="1058" x2="1160" y2="1058"/>
+  <text x="728" y="1078" class="ts">Plan-Write</text><rect x="960" y="1070" width="34" height="9" rx="2" class="cost"/><text x="1144" y="1078" text-anchor="end" class="tn">$6.10</text>
+  <text x="728" y="1096" class="ts">Plan-Burler-Review</text><rect x="960" y="1088" width="55" height="9" rx="2" class="cost"/><text x="1144" y="1096" text-anchor="end" class="tn">$9.80</text>
+  <text x="728" y="1114" class="ts">Weave</text><rect x="960" y="1106" width="120" height="9" rx="2" class="cost"/><text x="1144" y="1114" text-anchor="end" class="tn">$21.30</text>
+  <text x="728" y="1132" class="ts">Code-Burler-Review</text><rect x="960" y="1124" width="64" height="9" rx="2" class="cost"/><text x="1144" y="1132" text-anchor="end" class="tn">$11.40</text>
+  <text x="728" y="1150" class="ts">Code-Burler-Fix</text><rect x="960" y="1142" width="28" height="9" rx="2" class="cost"/><text x="1144" y="1150" text-anchor="end" class="tn">$4.90</text>
+  <text x="728" y="1168" class="ts">Drift rows · 4</text><rect x="960" y="1160" width="12" height="9" rx="2" class="cost"/><text x="1144" y="1168" text-anchor="end" class="tn">$2.10</text>
+  <text x="728" y="1186" class="ts">Describe</text><rect x="960" y="1178" width="7" height="9" rx="2" class="cost"/><text x="1144" y="1186" text-anchor="end" class="tn">$1.20</text>
+  <text x="728" y="1204" class="ts">Other rows · 6</text><rect x="960" y="1196" width="9" height="9" rx="2" class="cost"/><text x="1144" y="1204" text-anchor="end" class="tn">$1.60</text>
+  <text x="1144" y="1232" text-anchor="end" class="size">cost-run · 4×2 · drops the token split and the session rows</text>
+</svg>

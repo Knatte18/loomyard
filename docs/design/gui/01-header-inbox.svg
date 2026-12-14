@@ -1,0 +1,318 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1408" height="908" viewBox="0 0 1408 908" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .bg    { fill: #f4f3ef; }
+      .hdr   { fill: #1f2933; }
+      .brand { font-size: 18px; font-weight: 700; fill: #ffffff; }
+      .hub   { font-size: 14px; fill: #cbd2d9; }
+      .tab   { font-size: 13px; fill: #cbd2d9; }
+      .tabon { font-size: 13px; font-weight: 700; fill: #ffffff; }
+      .hl    { font-size: 12px; fill: #9aa5b1; }
+      .hv    { font-size: 12.5px; fill: #e4e7eb; }
+      .hb    { font-size: 12.5px; font-weight: 700; fill: #ffffff; }
+      .panel { fill: #ffffff; stroke: #d9d6cf; }
+      .ptl   { font-size: 15px; font-weight: 700; fill: #1a202c; }
+      .sec   { font-size: 11px; font-weight: 700; fill: #4a5568; letter-spacing: 0.4px; }
+      .secm  { font-size: 11px; font-weight: 700; fill: #a0aec0; letter-spacing: 0.4px; }
+      .b     { font-size: 13px; font-weight: 700; fill: #1a202c; }
+      .t     { font-size: 12.5px; fill: #2d3748; }
+      .m     { font-size: 12px; fill: #718096; }
+      .i     { font-size: 11.5px; fill: #4a5568; font-style: italic; }
+      .chip  { font-size: 11px; fill: #2d3748; }
+      .chipon { font-size: 11px; fill: #ffffff; }
+      .btn   { fill: #ffffff; stroke: #a0aec0; }
+      .btnp  { fill: #2b6cb0; stroke: #2b6cb0; }
+      .bt    { font-size: 12px; fill: #2d3748; }
+      .btp   { font-size: 12px; font-weight: 700; fill: #ffffff; }
+      .lnk   { font-size: 12px; fill: #2b6cb0; }
+      .id    { font-size: 10px; fill: #a0aec0; font-weight: 700; }
+      .size  { font-size: 10.5px; fill: #a0aec0; }
+      /* dark palette: overrides the light colours above and the light fills drawn inline */
+      .bg { fill: #0d1117; }
+      .hdr { fill: #161b22; }
+      .panel { fill: #161b22; stroke: #30363d; }
+      .ptl, .proj, .b { fill: #e6edf3; }
+      .t, .ts, .tn, .bt, .bts, .mi, .chip, .lab, .sec, .hd, .br, .i { fill: #c9d1d9; }
+      .m, .col { fill: #8b949e; }
+      .ms, .ax, .size, .id, .secm, .bm { fill: #6e7681; }
+      .lnk, .lks { fill: #58a6ff; }
+      .red, .btx { fill: #f87171; }
+      .chipon { fill: #ffffff; }
+      .btn { fill: #21262d; stroke: #484f58; }
+      .btnx { fill: #21262d; stroke: #f87171; }
+      .fld { fill: #0d1117; stroke: #30363d; }
+      .th { fill: #1c2128; }
+      .rl, .grid { stroke: #21262d; }
+      .lb { fill: #21262d; }
+      .mh { fill: #1f3048; }
+      .todo { stroke: #30363d; }
+      rect[fill="#ffffff"], rect[fill="#f7fafc"] { fill: #1c2128; }
+      rect[fill="#edf2f7"] { fill: #21262d; }
+      rect[fill="#ebf4ff"] { fill: #1f3048; }
+      rect[fill="#fffafa"], rect[fill="#fff5f5"] { fill: #2a1a1c; }
+      rect[fill="#fffdf5"] { fill: #2a2416; }
+      rect[fill="#fed7d7"] { fill: #5c2626; }
+      rect[fill="#feebc8"] { fill: #5a3d1a; }
+      rect[fill="#fefcbf"] { fill: #4a4419; }
+      rect[fill="#bee3f8"] { fill: #1e3a5f; }
+      rect[fill="#c6f6d5"] { fill: #1c4532; }
+      rect[fill="#e9d8fd"] { fill: #3c2a5e; }
+      rect[fill="#cbd5e0"] { fill: #484f58; }
+      rect[fill="#2d3748"] { fill: #388bfd; stroke: #388bfd; }
+      rect[stroke="#f3d4d4"] { stroke: #5c2626; }
+      rect[stroke="#f0e2b6"] { stroke: #5a3d1a; }
+      rect[stroke="#e2e8f0"], rect[stroke="#cbd5e0"], rect[stroke="#c9c5bb"] { stroke: #30363d; }
+      rect[stroke="#a0aec0"] { stroke: #484f58; }
+      rect[stroke="#3182ce"] { stroke: #58a6ff; }
+      line[stroke="#e2e8f0"], line[stroke="#edf2f7"] { stroke: #21262d; }
+      [fill="#c53030"] { fill: #f87171; }
+      [fill="#b7791f"], [style*="#b7791f"] { fill: #e3b341 !important; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1408" height="908"/>
+
+  <!-- ===== Header, fixed strip on every page (H1–H5, tenting) ===== -->
+  <rect class="hdr" x="0" y="0" width="1408" height="80"/>
+  <text x="16" y="30" class="brand">lym</text>
+  <text x="56" y="30" class="hub">LYMHUB · knatte-xps</text>
+
+  <!-- layout tabs: plain links to /l/now, /l/runs, /l/board, /l/cost -->
+  <text x="260" y="30" class="tabon">Now</text>
+  <rect x="256" y="36" width="34" height="2" fill="#63b3ed"/>
+  <text x="312" y="30" class="tab">Runs</text>
+  <text x="366" y="30" class="tab">Board</text>
+  <text x="426" y="30" class="tab">Cost</text>
+
+  <!-- autonomy level and the tenting switch -->
+  <text x="940" y="30" class="hl">autonomy</text>
+  <rect x="998" y="16" width="30" height="20" rx="3" fill="none" stroke="#52606d"/><text x="1013" y="30" text-anchor="middle" style="font-size:11.5px;fill:#cbd2d9">off</text>
+  <rect x="1028" y="16" width="40" height="20" rx="3" fill="#e4e7eb" stroke="#e4e7eb"/><text x="1048" y="30" text-anchor="middle" style="font-size:11.5px;font-weight:700;fill:#1f2933">halts</text>
+  <rect x="1068" y="16" width="32" height="20" rx="3" fill="none" stroke="#52606d"/><text x="1084" y="30" text-anchor="middle" style="font-size:11.5px;fill:#cbd2d9">full</text>
+  <text x="1110" y="30" class="hl">tenting</text>
+  <g><title>tenting on: click to turn it off</title><rect x="1160" y="17" width="34" height="18" rx="9" fill="#48bb78"/><circle cx="1185" cy="26" r="7" fill="#ffffff"/></g>
+  <text x="1200" y="30" class="hb">on</text>
+
+  <!-- H5 attention count -->
+  <rect x="1268" y="12" width="124" height="28" rx="14" fill="#e53e3e"/>
+  <text x="1330" y="31" text-anchor="middle" class="hb">Attention 7</text>
+  <text x="1254" y="30" text-anchor="end" class="id">H5</text>
+
+  <!-- H1 run counts by state, each linked to the run list filtered to it -->
+  <text x="16" y="64" class="id">H1</text>
+  <circle cx="42" cy="60" r="5" fill="#4299e1"/><text x="51" y="64" class="hv">running <tspan class="hb">5</tspan></text>
+  <circle cx="132" cy="60" r="5" fill="#f56565"/><text x="141" y="64" class="hv">halted <tspan class="hb">4</tspan></text>
+  <circle cx="214" cy="60" r="5" fill="#ecc94b"/><text x="223" y="64" class="hv">paused <tspan class="hb">1</tspan></text>
+  <circle cx="298" cy="60" r="5" fill="#9aa5b1"/><text x="307" y="64" class="hv">queued <tspan class="hb">4</tspan></text>
+  <circle cx="384" cy="60" r="5" fill="#48bb78"/><text x="393" y="64" class="hv">landing <tspan class="hb">1</tspan></text>
+  <circle cx="472" cy="60" r="5" fill="#9f7aea"/><text x="481" y="64" class="hv">parked <tspan class="hb">2</tspan></text>
+
+  <!-- H2 gate slots -->
+  <rect x="560" y="48" width="1" height="22" fill="#3e4c59"/>
+  <text x="574" y="64" class="id">H2</text>
+  <text x="596" y="64" class="hl">gate</text>
+  <rect x="626" y="54" width="12" height="12" rx="2" fill="#4299e1"/>
+  <rect x="641" y="54" width="12" height="12" rx="2" fill="#4299e1"/>
+  <rect x="656" y="54" width="12" height="12" rx="2" fill="none" stroke="#9aa5b1"/>
+  <text x="676" y="64" class="hv">2/3 · 2 waiting · farm <tspan fill="#68d391">up</tspan></text>
+
+  <!-- H3 dobby and orch liveness -->
+  <rect x="822" y="48" width="1" height="22" fill="#3e4c59"/>
+  <text x="836" y="64" class="id">H3</text>
+  <circle cx="864" cy="60" r="4" fill="#68d391"/><text x="872" y="64" class="hv">dobby</text>
+  <circle cx="922" cy="60" r="4" fill="#68d391"/><text x="930" y="64" class="hv">orch</text>
+  <text x="968" y="64" class="hv">beams 2/2</text>
+
+  <!-- H4 Claude account usage windows -->
+  <rect x="1150" y="48" width="1" height="22" fill="#3e4c59"/>
+  <text x="1164" y="58" class="id">H4</text>
+  <text x="1186" y="56" class="hl">account1</text>
+  <text x="1244" y="56" class="hl">5h</text>
+  <g><title>account1 · 5h 62%, resets 15:40</title><rect x="1262" y="49" width="60" height="7" rx="2" fill="#3e4c59"/><rect x="1262" y="49" width="37" height="7" rx="2" fill="#63b3ed"/></g>
+  <text x="1328" y="56" class="hl">7d</text>
+  <g><title>account1 · 7d 48%, resets Thu 09:00</title><rect x="1344" y="49" width="48" height="7" rx="2" fill="#3e4c59"/><rect x="1344" y="49" width="23" height="7" rx="2" fill="#63b3ed"/></g>
+  <text x="1186" y="74" class="hl">account2</text>
+  <text x="1244" y="74" class="hl">5h</text>
+  <g><title>account2 · 5h 100%, blocked until 15:00</title><rect x="1262" y="67" width="60" height="7" rx="2" fill="#3e4c59"/><rect x="1262" y="67" width="60" height="7" rx="2" fill="#f56565"/></g>
+  <text x="1328" y="74" class="hl">7d</text>
+  <g><title>account2 · 7d 83%, resets Fri 11:00</title><rect x="1344" y="67" width="48" height="7" rx="2" fill="#3e4c59"/><rect x="1344" y="67" width="40" height="7" rx="2" fill="#ecc94b"/></g>
+
+  <!-- ===== Tile: attention inbox, 8×4 ===== -->
+  <rect class="panel" x="16" y="96" width="912" height="448" rx="8"/>
+  <text x="32" y="120" class="ptl">Attention</text>
+  <text x="112" y="120" class="m">7 waiting on you</text>
+  <text x="912" y="120" text-anchor="end" class="size">inbox · 8×4</text>
+  <!-- kind filter, kept in the URL -->
+  <rect x="520" y="105" width="40" height="20" rx="10" fill="#2d3748"/><text x="540" y="119" text-anchor="middle" class="chipon">all</text>
+  <rect x="566" y="105" width="48" height="20" rx="10" fill="#edf2f7"/><text x="590" y="119" text-anchor="middle" class="chip">halts</text>
+  <rect x="620" y="105" width="44" height="20" rx="10" fill="#edf2f7"/><text x="642" y="119" text-anchor="middle" class="chip">asks</text>
+  <rect x="670" y="105" width="40" height="20" rx="10" fill="#edf2f7"/><text x="690" y="119" text-anchor="middle" class="chip">PRs</text>
+  <rect x="716" y="105" width="60" height="20" rx="10" fill="#edf2f7"/><text x="746" y="119" text-anchor="middle" class="chip">notices</text>
+  <rect x="782" y="105" width="64" height="20" rx="10" fill="#edf2f7"/><text x="814" y="119" text-anchor="middle" class="chip">sessions</text>
+  <line x1="16" y1="132" x2="928" y2="132" stroke="#e2e8f0"/>
+
+  <!-- A1 halts the operator settles: two lines, buttons on the first -->
+  <text x="32" y="150" class="sec">HALTS YOU SETTLE · 2</text>
+  <text x="912" y="150" text-anchor="end" class="id">A1</text>
+
+  <rect x="32" y="156" width="880" height="42" rx="5" fill="#fffafa" stroke="#f3d4d4"/>
+  <rect x="32" y="156" width="4" height="42" fill="#e53e3e"/>
+  <text x="44" y="173"><tspan class="b">report-weekly-buckets</tspan><tspan class="m" dx="10">at</tspan><tspan class="t" dx="4" font-weight="700">Code-Burler-Review</tspan><tspan class="m" dx="8">3rd halt at row · 42 min</tspan></text>
+  <rect x="44" y="181" width="104" height="14" rx="7" fill="#fed7d7"/><text x="96" y="192" text-anchor="middle" class="chip">review-escalation</text>
+  <text x="156" y="192" class="i">circling: finding F4 reopened in rounds 2 and 3</text>
+  <rect class="btnp" x="650" y="160" width="70" height="22" rx="4"/><text x="685" y="175" text-anchor="middle" class="btp">continue</text>
+  <rect class="btn" x="726" y="160" width="56" height="22" rx="4"/><text x="754" y="175" text-anchor="middle" class="bt">accept</text>
+  <rect class="btn" x="788" y="160" width="58" height="22" rx="4"/><text x="817" y="175" text-anchor="middle" class="bt">goto ▾</text>
+  <text x="900" y="175" text-anchor="end" class="lnk">run →</text>
+
+  <rect x="32" y="202" width="880" height="42" rx="5" fill="#fffafa" stroke="#f3d4d4"/>
+  <rect x="32" y="202" width="4" height="42" fill="#e53e3e"/>
+  <text x="44" y="219"><tspan class="b">slack-relay-backoff</tspan><tspan class="m" dx="10">at</tspan><tspan class="t" dx="4" font-weight="700">Finalize</tspan><tspan class="m" dx="8">1st halt at row · 2 h 10 min</tspan></text>
+  <rect x="44" y="227" width="84" height="14" rx="7" fill="#fed7d7"/><text x="86" y="238" text-anchor="middle" class="chip">operator-step</text>
+  <text x="136" y="238" class="i">no settling action open: the parent branch protects internal/creel/relay.go</text>
+  <rect class="btnp" x="724" y="206" width="58" height="22" rx="4"/><text x="753" y="221" text-anchor="middle" class="btp">resume</text>
+  <rect class="btn" x="788" y="206" width="58" height="22" rx="4"/><text x="817" y="221" text-anchor="middle" class="bt">goto ▾</text>
+  <text x="900" y="221" text-anchor="end" class="lnk">run →</text>
+
+  <!-- A3 parent asks: two lines, the findings form opens below on click -->
+  <text x="32" y="262" class="sec">ASKS AWAITING AN ANSWER · 1</text>
+  <text x="912" y="262" text-anchor="end" class="id">A3</text>
+
+  <rect x="32" y="268" width="880" height="42" rx="5" fill="#fffdf5" stroke="#f0e2b6"/>
+  <rect x="32" y="268" width="4" height="42" fill="#d69e2e"/>
+  <text x="44" y="285"><tspan class="b">farm-vsock-guard</tspan><tspan class="m" dx="10">ask 2 · Code-Review round 2 · 18 min ·</tspan><tspan dx="4" font-size="12" font-weight="700" fill="#b7791f">answer by 15:20</tspan></text>
+  <text x="44" y="303" class="t">the fix adds a host probe outside farmwire</text>
+  <rect class="btnp" x="682" y="272" width="72" height="22" rx="4"/><text x="718" y="287" text-anchor="middle" class="btp">satisfied</text>
+  <rect class="btn" x="760" y="272" width="86" height="22" rx="4"/><text x="803" y="287" text-anchor="middle" class="bt">findings…</text>
+  <text x="900" y="287" text-anchor="end" class="lnk">report →</text>
+
+  <!-- A5 pull requests on the operator's word: one line -->
+  <text x="32" y="328" class="sec">PULL REQUESTS ON YOUR WORD · 1</text>
+  <text x="912" y="328" text-anchor="end" class="id">A5</text>
+  <rect x="32" y="334" width="880" height="26" rx="5" fill="#f7fafc" stroke="#e2e8f0"/>
+  <rect x="32" y="334" width="4" height="26" fill="#3182ce"/>
+  <text x="44" y="351"><tspan class="b">reed-pane-guards</tspan><tspan class="m" dx="10">#412 Guard the pane text paths · PR-Review · checks green · 3 h</tspan></text>
+  <rect class="btnp" x="750" y="336" width="88" height="22" rx="4"/><text x="794" y="351" text-anchor="middle" class="btp">pr-continue</text>
+  <text x="900" y="351" text-anchor="end" class="lnk">PR ↗</text>
+
+  <!-- A4 dobby notices: one line each -->
+  <text x="32" y="378" class="sec">NOTICES · 2</text>
+  <text x="912" y="378" text-anchor="end" class="id">A4</text>
+  <rect x="32" y="384" width="880" height="26" rx="5" fill="#f7fafc" stroke="#e2e8f0"/>
+  <rect x="44" y="389" width="74" height="16" rx="8" fill="#fed7d7"/><text x="81" y="401" text-anchor="middle" class="chip">driver-dead</text>
+  <text x="128" y="401"><tspan class="b">tenter-proxy-routes</tspan><tspan class="m" dx="10">at Weave · driver gone 6 min</tspan></text>
+  <text x="900" y="401" text-anchor="end" class="lnk">run →</text>
+  <rect x="32" y="414" width="880" height="26" rx="5" fill="#f7fafc" stroke="#e2e8f0"/>
+  <rect x="44" y="419" width="74" height="16" rx="8" fill="#feebc8"/><text x="81" y="431" text-anchor="middle" class="chip">usage-limit</text>
+  <text x="128" y="431"><tspan class="b">hubgeom-parent-cache</tspan><tspan class="m" dx="10">at Code-Burler-Fix · account2 blocked until 15:00</tspan></text>
+  <text x="900" y="431" text-anchor="end" class="lnk">run →</text>
+
+  <!-- A6 sessions asking: one line -->
+  <text x="32" y="458" class="sec">SESSIONS ASKING · 1</text>
+  <text x="912" y="458" text-anchor="end" class="id">A6</text>
+  <rect x="32" y="464" width="880" height="26" rx="5" fill="#f7fafc" stroke="#e2e8f0"/>
+  <rect x="44" y="469" width="52" height="16" rx="8" fill="#feebc8"/><text x="70" y="481" text-anchor="middle" class="chip">asking</text>
+  <text x="106" y="481"><tspan class="b">ly:creel-digest-trim.implementer</tspan><tspan class="m" dx="10">claude-opus-5-5 · asking 9 min</tspan></text>
+  <text x="900" y="481" text-anchor="end" class="lnk">run →</text>
+
+  <!-- A2 halts others settle: shown, not counted -->
+  <text x="32" y="510" class="secm">BEING SETTLED BY OTHERS · 2</text>
+  <text x="222" y="510" class="m">not counted</text>
+  <text x="912" y="510" text-anchor="end" class="id">A2</text>
+  <text x="44" y="530"><tspan class="t">gate-farm-throttle</tspan><tspan class="m" dx="6">gate-attempts · orch</tspan></text>
+  <rect x="300" y="522" width="80" height="7" rx="3" fill="#edf2f7"/><rect x="300" y="522" width="32" height="7" rx="3" fill="#a0aec0"/>
+  <text x="388" y="530" class="m">12/30 min</text>
+  <text x="484" y="530"><tspan class="t">board-queue-move</tspan><tspan class="m" dx="6">agent-failure · lym</tspan></text>
+  <rect x="730" y="522" width="80" height="7" rx="3" fill="#edf2f7"/><rect x="730" y="522" width="8" height="7" rx="3" fill="#a0aec0"/>
+  <text x="818" y="530" class="m">3/30 min</text>
+
+  <!-- ===== Tile: the same inbox panel at its smallest size, 4×2 ===== -->
+  <rect class="panel" x="944" y="96" width="448" height="216" rx="8"/>
+  <text x="960" y="120" class="ptl">Attention</text>
+  <text x="1040" y="120" class="m">7</text>
+  <text x="1376" y="120" text-anchor="end" class="size">inbox · 4×2, smallest</text>
+  <line x1="944" y1="132" x2="1392" y2="132" stroke="#e2e8f0"/>
+  <circle cx="964" cy="146" r="4" fill="#e53e3e"/><text x="976" y="150" class="b" font-size="12">report-weekly-buckets</text><text x="1376" y="150" text-anchor="end" class="m">halt · 42 min</text>
+  <circle cx="964" cy="166" r="4" fill="#e53e3e"/><text x="976" y="170" class="b" font-size="12">slack-relay-backoff</text><text x="1376" y="170" text-anchor="end" class="m">halt · 2 h</text>
+  <circle cx="964" cy="186" r="4" fill="#d69e2e"/><text x="976" y="190" class="b" font-size="12">farm-vsock-guard</text><text x="1376" y="190" text-anchor="end" class="m">ask · <tspan font-weight="700" fill="#b7791f">by 15:20</tspan></text>
+  <circle cx="964" cy="206" r="4" fill="#3182ce"/><text x="976" y="210" class="b" font-size="12">reed-pane-guards</text><text x="1376" y="210" text-anchor="end" class="m">PR · 3 h</text>
+  <circle cx="964" cy="226" r="4" fill="#e53e3e"/><text x="976" y="230" class="b" font-size="12">tenter-proxy-routes</text><text x="1376" y="230" text-anchor="end" class="m">driver-dead · 6 min</text>
+  <circle cx="964" cy="246" r="4" fill="#d69e2e"/><text x="976" y="250" class="b" font-size="12">hubgeom-parent-cache</text><text x="1376" y="250" text-anchor="end" class="m">usage-limit · 15:00</text>
+  <circle cx="964" cy="266" r="4" fill="#d69e2e"/><text x="976" y="270" class="b" font-size="12">creel-digest-trim</text><text x="1376" y="270" text-anchor="end" class="m">asking · 9 min</text>
+  <line x1="944" y1="282" x2="1392" y2="282" stroke="#e2e8f0"/>
+  <text x="960" y="301" class="m">2 being settled by others</text>
+  <text x="1376" y="301" text-anchor="end" class="lnk">full inbox →</text>
+
+  <!-- ===== Tile: farm at its smallest size, 4×2 ===== -->
+  <rect class="panel" x="944" y="328" width="448" height="216" rx="8"/>
+  <text x="960" y="352" class="ptl">Farm</text>
+  <rect x="1002" y="340" width="30" height="16" rx="8" fill="#48bb78"/><circle cx="1024" cy="348" r="6" fill="#ffffff"/>
+  <text x="1040" y="352" class="m">on · farm-first</text>
+  <text x="1376" y="352" text-anchor="end" class="size">farm · 4×2, smallest</text>
+  <line x1="944" y1="364" x2="1392" y2="364" stroke="#e2e8f0"/>
+  <text x="960" y="386" class="b" font-size="12">farm-ryzen</text>
+  <rect x="1050" y="376" width="11" height="11" rx="2" fill="#4299e1"/><rect x="1064" y="376" width="11" height="11" rx="2" fill="#4299e1"/><rect x="1078" y="376" width="11" height="11" rx="2" fill="#4299e1"/><rect x="1092" y="376" width="11" height="11" rx="2" fill="none" stroke="#a0aec0"/>
+  <text x="1112" y="386" class="m">3/4 · -p=32</text>
+  <rect x="1300" y="376" width="26" height="14" rx="7" fill="#cbd5e0"/><circle cx="1307" cy="383" r="5" fill="#ffffff"/>
+  <text x="1376" y="387" text-anchor="end" class="m" font-size="10.5">throttle</text>
+  <text x="960" y="410" class="b" font-size="12">farm-nuc</text>
+  <rect x="1050" y="400" width="11" height="11" rx="2" fill="none" stroke="#a0aec0"/><rect x="1064" y="400" width="11" height="11" rx="2" fill="none" stroke="#a0aec0"/>
+  <text x="1084" y="410" style="fill:#b7791f" font-size="12">0/2 · throttled until 16:00</text>
+  <rect x="1300" y="400" width="26" height="14" rx="7" fill="#ed8936"/><circle cx="1319" cy="407" r="5" fill="#ffffff"/>
+  <text x="1376" y="411" text-anchor="end" class="m" font-size="10.5">throttle</text>
+  <line x1="944" y1="424" x2="1392" y2="424" stroke="#e2e8f0"/>
+  <text x="960" y="444" class="sec">QUEUE · 2</text>
+  <text x="960" y="464" class="t">creel-digest-trim</text><text x="1376" y="464" text-anchor="end" class="m">tier1 · 40 s</text>
+  <text x="960" y="484" class="t">farm-vsock-guard</text><text x="1376" y="484" text-anchor="end" class="m">tier2 · 2 min</text>
+  <text x="1376" y="528" text-anchor="end" class="lnk">full farm →</text>
+
+  <!-- ===== Tile: farm, 8×3 ===== -->
+  <rect class="panel" x="16" y="560" width="912" height="332" rx="8"/>
+  <text x="32" y="584" class="ptl">Farm</text>
+  <g><title>farm on: click to send every tier run to this machine</title><rect x="78" y="572" width="34" height="18" rx="9" fill="#48bb78"/><circle cx="103" cy="581" r="7" fill="#ffffff"/></g>
+  <text x="118" y="585" class="b">on</text>
+  <text x="160" y="585" class="m">placement</text>
+  <rect x="226" y="571" width="52" height="20" rx="4" fill="#ffffff" stroke="#a0aec0"/><text x="252" y="585" text-anchor="middle" class="bt">auto</text>
+  <rect x="278" y="571" width="76" height="20" rx="4" fill="#2d3748" stroke="#2d3748"/><text x="316" y="585" text-anchor="middle" class="btp">farm-first</text>
+  <text x="370" y="585" class="m">2 farm machines · 3 of 6 slots held · 2 throttled · listener up</text>
+  <text x="912" y="584" text-anchor="end" class="size">farm · 8×3</text>
+  <line x1="16" y1="598" x2="928" y2="598" stroke="#e2e8f0"/>
+
+  <text x="32" y="614" class="sec" font-size="10" fill="#a0aec0">MACHINE</text>
+  <text x="160" y="614" class="sec" font-size="10" fill="#a0aec0">STATE</text>
+  <text x="250" y="614" class="sec" font-size="10" fill="#a0aec0">SLOTS</text>
+  <text x="370" y="614" class="sec" font-size="10" fill="#a0aec0">PARALLEL</text>
+  <text x="600" y="614" class="sec" font-size="10" fill="#a0aec0">THROTTLE</text>
+
+  <!-- farm-ryzen: three of four slots held -->
+  <text x="32" y="634" class="b">farm-ryzen</text>
+  <circle cx="164" cy="630" r="4" fill="#48bb78"/><text x="174" y="634" class="m">up · 32 thr</text>
+  <rect x="250" y="624" width="12" height="12" rx="2" fill="#4299e1"/><rect x="265" y="624" width="12" height="12" rx="2" fill="#4299e1"/><rect x="280" y="624" width="12" height="12" rx="2" fill="#4299e1"/><rect x="295" y="624" width="12" height="12" rx="2" fill="none" stroke="#a0aec0"/>
+  <text x="314" y="634" class="m">3/4</text>
+  <text x="370" y="634" class="t">tier1 -p=32 · tier2 -p=16</text>
+  <g><title>throttle farm-ryzen: no new runs for the picked while</title><rect x="600" y="623" width="30" height="16" rx="8" fill="#cbd5e0"/><circle cx="608" cy="631" r="6" fill="#ffffff"/></g>
+  <text x="638" y="635" class="m">off</text>
+  <rect class="btn" x="664" y="622" width="66" height="20" rx="4"/><text x="697" y="636" text-anchor="middle" class="bt">for 1 h ▾</text>
+  <text x="250" y="652" class="i">tenter-proxy-routes · tier1 · 4 min</text>
+  <text x="250" y="668" class="i">hubgeom-parent-cache · tier2 · 9 min · from bolt-mini</text>
+  <text x="250" y="684" class="i">a run of another hub · tier1 · 2 min</text>
+
+  <!-- farm-nuc: throttled -->
+  <text x="32" y="710" class="b">farm-nuc</text>
+  <circle cx="164" cy="706" r="4" fill="#48bb78"/><text x="174" y="710" class="m">up · 16 thr</text>
+  <rect x="250" y="700" width="12" height="12" rx="2" fill="none" stroke="#a0aec0"/><rect x="265" y="700" width="12" height="12" rx="2" fill="none" stroke="#a0aec0"/>
+  <text x="284" y="710" class="m">0/2</text>
+  <text x="370" y="710" class="t">-p=16</text>
+  <g><title>farm-nuc throttled until 16:00: click to end it now</title><rect x="600" y="699" width="30" height="16" rx="8" fill="#ed8936"/><circle cx="622" cy="707" r="6" fill="#ffffff"/></g>
+  <text x="638" y="711" style="fill:#b7791f;font-weight:700" font-size="12.5">until 16:00</text>
+  <text x="716" y="711" class="m">1 h 24 left · takes no new runs</text>
+
+  <line x1="16" y1="728" x2="928" y2="728" stroke="#edf2f7"/>
+  <text x="32" y="748" class="sec">QUEUE · 2</text>
+  <text x="32" y="770" class="m">1</text><text x="50" y="770" class="b">creel-digest-trim</text><text x="250" y="770" class="t">tier1</text><text x="370" y="770" class="m">waiting 40 s · next free farm slot</text>
+  <text x="32" y="792" class="m">2</text><text x="50" y="792" class="b">farm-vsock-guard</text><text x="250" y="792" class="t">tier2</text><text x="370" y="792" class="m">waiting 2 min · farm or this machine, whichever frees first</text>
+
+  <!-- ===== Free tile: the layout names no panel here ===== -->
+  <rect x="944" y="560" width="448" height="332" rx="8" fill="none" stroke="#c9c5bb" stroke-dasharray="6 5"/>
+  <text x="1168" y="730" text-anchor="middle" class="size">empty tile, 4×3</text>
+</svg>

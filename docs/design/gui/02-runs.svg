@@ -1,0 +1,311 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1408" height="908" viewBox="0 0 1408 908" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <style>
+      .bg    { fill: #f4f3ef; }
+      .hdr   { fill: #1f2933; }
+      .brand { font-size: 18px; font-weight: 700; fill: #ffffff; }
+      .hub   { font-size: 14px; fill: #cbd2d9; }
+      .tab   { font-size: 13px; fill: #cbd2d9; }
+      .tabon { font-size: 13px; font-weight: 700; fill: #ffffff; }
+      .hl    { font-size: 12px; fill: #9aa5b1; }
+      .hv    { font-size: 12.5px; fill: #e4e7eb; }
+      .hb    { font-size: 12.5px; font-weight: 700; fill: #ffffff; }
+      .panel { fill: #ffffff; stroke: #d9d6cf; }
+      .ptl   { font-size: 15px; font-weight: 700; fill: #1a202c; }
+      .col   { font-size: 10.5px; font-weight: 700; fill: #a0aec0; letter-spacing: 0.3px; }
+      .b     { font-size: 12.5px; font-weight: 700; fill: #1a202c; }
+      .ts    { font-size: 12px; fill: #2d3748; }
+      .m     { font-size: 12px; fill: #718096; }
+      .ms    { font-size: 11px; fill: #a0aec0; }
+      .chip  { font-size: 10.5px; fill: #2d3748; }
+      .chipon { font-size: 11px; fill: #ffffff; }
+      .btn   { fill: #ffffff; stroke: #a0aec0; }
+      .btnp  { fill: #2b6cb0; stroke: #2b6cb0; }
+      .btnx  { fill: #ffffff; stroke: #e53e3e; }
+      .bt    { font-size: 12px; fill: #2d3748; }
+      .btp   { font-size: 12px; font-weight: 700; fill: #ffffff; }
+      .btx   { font-size: 12px; fill: #c53030; }
+      .lnk   { font-size: 12px; fill: #2b6cb0; }
+      .id    { font-size: 10px; fill: #a0aec0; font-weight: 700; }
+      .size  { font-size: 10.5px; fill: #a0aec0; }
+      .done  { stroke: #68d391; stroke-width: 12; stroke-dasharray: 10 2; }
+      .todo  { stroke: #e2e8f0; stroke-width: 12; stroke-dasharray: 10 2; }
+      .red   { font-size: 12px; fill: #c53030; font-weight: 700; }
+      .bar   { fill: #90cdf4; }
+      /* dark palette: overrides the light colours above and the light fills drawn inline */
+      .bg { fill: #0d1117; }
+      .hdr { fill: #161b22; }
+      .panel { fill: #161b22; stroke: #30363d; }
+      .ptl, .proj, .b { fill: #e6edf3; }
+      .t, .ts, .tn, .bt, .bts, .mi, .chip, .lab, .sec, .hd, .br, .i { fill: #c9d1d9; }
+      .m, .col { fill: #8b949e; }
+      .ms, .ax, .size, .id, .secm, .bm { fill: #6e7681; }
+      .lnk, .lks { fill: #58a6ff; }
+      .red, .btx { fill: #f87171; }
+      .chipon { fill: #ffffff; }
+      .btn { fill: #21262d; stroke: #484f58; }
+      .btnx { fill: #21262d; stroke: #f87171; }
+      .fld { fill: #0d1117; stroke: #30363d; }
+      .th { fill: #1c2128; }
+      .rl, .grid { stroke: #21262d; }
+      .lb { fill: #21262d; }
+      .mh { fill: #1f3048; }
+      .todo { stroke: #30363d; }
+      rect[fill="#ffffff"], rect[fill="#f7fafc"] { fill: #1c2128; }
+      rect[fill="#edf2f7"] { fill: #21262d; }
+      rect[fill="#ebf4ff"] { fill: #1f3048; }
+      rect[fill="#fffafa"], rect[fill="#fff5f5"] { fill: #2a1a1c; }
+      rect[fill="#fffdf5"] { fill: #2a2416; }
+      rect[fill="#fed7d7"] { fill: #5c2626; }
+      rect[fill="#feebc8"] { fill: #5a3d1a; }
+      rect[fill="#fefcbf"] { fill: #4a4419; }
+      rect[fill="#bee3f8"] { fill: #1e3a5f; }
+      rect[fill="#c6f6d5"] { fill: #1c4532; }
+      rect[fill="#e9d8fd"] { fill: #3c2a5e; }
+      rect[fill="#cbd5e0"] { fill: #484f58; }
+      rect[fill="#2d3748"] { fill: #388bfd; stroke: #388bfd; }
+      rect[stroke="#f3d4d4"] { stroke: #5c2626; }
+      rect[stroke="#f0e2b6"] { stroke: #5a3d1a; }
+      rect[stroke="#e2e8f0"], rect[stroke="#cbd5e0"], rect[stroke="#c9c5bb"] { stroke: #30363d; }
+      rect[stroke="#a0aec0"] { stroke: #484f58; }
+      rect[stroke="#3182ce"] { stroke: #58a6ff; }
+      line[stroke="#e2e8f0"], line[stroke="#edf2f7"] { stroke: #21262d; }
+      [fill="#c53030"] { fill: #f87171; }
+      [fill="#b7791f"], [style*="#b7791f"] { fill: #e3b341 !important; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1408" height="908"/>
+
+  <!-- ===== Header, as on every page ===== -->
+  <rect class="hdr" x="0" y="0" width="1408" height="80"/>
+  <text x="16" y="30" class="brand">lym</text>
+  <text x="56" y="30" class="hub">LYMHUB · knatte-xps</text>
+  <text x="260" y="30" class="tab">Now</text>
+  <text x="312" y="30" class="tabon">Runs</text>
+  <rect x="308" y="36" width="38" height="2" fill="#63b3ed"/>
+  <text x="366" y="30" class="tab">Board</text>
+  <text x="426" y="30" class="tab">Cost</text>
+  <text x="940" y="30" class="hl">autonomy</text>
+  <rect x="998" y="16" width="30" height="20" rx="3" fill="none" stroke="#52606d"/><text x="1013" y="30" text-anchor="middle" style="font-size:11.5px;fill:#cbd2d9">off</text>
+  <rect x="1028" y="16" width="40" height="20" rx="3" fill="#e4e7eb" stroke="#e4e7eb"/><text x="1048" y="30" text-anchor="middle" style="font-size:11.5px;font-weight:700;fill:#1f2933">halts</text>
+  <rect x="1068" y="16" width="32" height="20" rx="3" fill="none" stroke="#52606d"/><text x="1084" y="30" text-anchor="middle" style="font-size:11.5px;fill:#cbd2d9">full</text>
+  <text x="1110" y="30" class="hl">tenting</text>
+  <g><title>tenting on: click to turn it off</title><rect x="1160" y="17" width="34" height="18" rx="9" fill="#48bb78"/><circle cx="1185" cy="26" r="7" fill="#ffffff"/></g>
+  <text x="1200" y="30" class="hb">on</text>
+  <rect x="1268" y="12" width="124" height="28" rx="14" fill="#e53e3e"/>
+  <text x="1330" y="31" text-anchor="middle" class="hb">Attention 7</text>
+  <circle cx="42" cy="60" r="5" fill="#4299e1"/><text x="51" y="64" class="hv">running <tspan class="hb">5</tspan></text>
+  <circle cx="132" cy="60" r="5" fill="#f56565"/><text x="141" y="64" class="hv">halted <tspan class="hb">4</tspan></text>
+  <circle cx="214" cy="60" r="5" fill="#ecc94b"/><text x="223" y="64" class="hv">paused <tspan class="hb">1</tspan></text>
+  <circle cx="298" cy="60" r="5" fill="#9aa5b1"/><text x="307" y="64" class="hv">queued <tspan class="hb">4</tspan></text>
+  <circle cx="384" cy="60" r="5" fill="#48bb78"/><text x="393" y="64" class="hv">landing <tspan class="hb">1</tspan></text>
+  <circle cx="472" cy="60" r="5" fill="#9f7aea"/><text x="481" y="64" class="hv">parked <tspan class="hb">2</tspan></text>
+  <rect x="560" y="48" width="1" height="22" fill="#3e4c59"/>
+  <text x="596" y="64" class="hl">gate</text>
+  <rect x="626" y="54" width="12" height="12" rx="2" fill="#4299e1"/>
+  <rect x="641" y="54" width="12" height="12" rx="2" fill="#4299e1"/>
+  <rect x="656" y="54" width="12" height="12" rx="2" fill="none" stroke="#9aa5b1"/>
+  <text x="676" y="64" class="hv">2/3 · 2 waiting · farm <tspan fill="#68d391">up</tspan></text>
+  <rect x="822" y="48" width="1" height="22" fill="#3e4c59"/>
+  <circle cx="864" cy="60" r="4" fill="#68d391"/><text x="872" y="64" class="hv">dobby</text>
+  <circle cx="922" cy="60" r="4" fill="#68d391"/><text x="930" y="64" class="hv">orch</text>
+  <text x="968" y="64" class="hv">beams 2/2</text>
+  <rect x="1150" y="48" width="1" height="22" fill="#3e4c59"/>
+  <text x="1186" y="56" class="hl">account1</text>
+  <text x="1244" y="56" class="hl">5h</text>
+  <rect x="1262" y="49" width="60" height="7" rx="2" fill="#3e4c59"/><rect x="1262" y="49" width="37" height="7" rx="2" fill="#63b3ed"/>
+  <text x="1328" y="56" class="hl">7d</text>
+  <rect x="1344" y="49" width="48" height="7" rx="2" fill="#3e4c59"/><rect x="1344" y="49" width="23" height="7" rx="2" fill="#63b3ed"/>
+  <text x="1186" y="74" class="hl">account2</text>
+  <text x="1244" y="74" class="hl">5h</text>
+  <rect x="1262" y="67" width="60" height="7" rx="2" fill="#3e4c59"/><rect x="1262" y="67" width="60" height="7" rx="2" fill="#f56565"/>
+  <text x="1328" y="74" class="hl">7d</text>
+  <rect x="1344" y="67" width="48" height="7" rx="2" fill="#3e4c59"/><rect x="1344" y="67" width="40" height="7" rx="2" fill="#ecc94b"/>
+
+  <!-- ===== Tile: run list with row strips, 12×3 (R1, R2) ===== -->
+  <rect class="panel" x="16" y="96" width="1376" height="332" rx="8"/>
+  <text x="32" y="120" class="ptl">Runs</text>
+  <text x="80" y="120" class="m">11 in flight</text>
+  <text x="160" y="120" class="id">R1 R2</text>
+  <rect x="736" y="105" width="84" height="20" rx="10" fill="#2d3748"/><text x="778" y="119" text-anchor="middle" class="chipon">in flight 11</text>
+  <rect x="826" y="105" width="72" height="20" rx="10" fill="#edf2f7"/><text x="862" y="119" text-anchor="middle" class="chip">queued 4</text>
+  <rect x="904" y="105" width="68" height="20" rx="10" fill="#edf2f7"/><text x="938" y="119" text-anchor="middle" class="chip">parked 2</text>
+  <rect x="978" y="105" width="100" height="20" rx="10" fill="#edf2f7"/><text x="1028" y="119" text-anchor="middle" class="chip">landed today 3</text>
+  <rect class="btn" x="1092" y="104" width="96" height="22" rx="4"/><text x="1102" y="119" class="bt">recipe: all ▾</text>
+  <rect class="btn" x="1194" y="104" width="90" height="22" rx="4"/><text x="1204" y="119" class="bt">beam: all ▾</text>
+  <text x="1376" y="120" text-anchor="end" class="size">runs · 12×3</text>
+  <line x1="16" y1="132" x2="1392" y2="132" stroke="#e2e8f0"/>
+
+  <text x="32" y="148" class="col">STATE</text>
+  <text x="100" y="148" class="col">RUN</text>
+  <text x="280" y="148" class="col">TITLE</text>
+  <text x="540" y="148" class="col">RECIPE</text>
+  <text x="600" y="148" class="col">BEAM</text>
+  <text x="690" y="148" class="col">ROWS</text>
+  <text x="994" y="148" class="col">AT ROW</text>
+  <text x="1196" y="148" text-anchor="end" class="col">TIME AT ROW ▼</text>
+  <text x="1214" y="148" class="col">MACHINE</text>
+
+  <!-- rows: baseline 168 + 22 per row -->
+  <rect x="32" y="157" width="56" height="15" rx="7" fill="#bee3f8"/><text x="60" y="168" text-anchor="middle" class="chip">running</text>
+  <text x="100" y="168" class="b">reed-pane-guards</text><text x="280" y="168" class="m">Guard the pane text paths</text><text x="540" y="168" class="ts">arras</text><text x="600" y="168" class="ts">reed-panes</text>
+  <line class="done" x1="690" y1="163" x2="954" y2="163"/><rect x="954" y="157" width="10" height="12" fill="#4299e1"/><line class="todo" x1="966" y1="163" x2="978" y2="163"/>
+  <text x="994" y="168" class="ts">PR-Review</text><text x="1196" y="168" text-anchor="end" class="ts">3 h 02</text><text x="1214" y="168" class="m">knatte-xps</text>
+
+  <rect x="32" y="179" width="56" height="15" rx="7" fill="#fed7d7"/><text x="60" y="190" text-anchor="middle" class="chip">halted</text>
+  <text x="100" y="190" class="b">slack-relay-backoff</text><text x="280" y="190" class="m">Back off Slack posts on a 429</text><text x="540" y="190" class="ts">arras</text><text x="600" y="190" class="m">—</text>
+  <line class="done" x1="690" y1="185" x2="966" y2="185"/><rect x="966" y="179" width="10" height="12" fill="#e53e3e"/>
+  <text x="994" y="190" class="ts">Finalize</text><text x="1196" y="190" text-anchor="end" class="ts">2 h 10</text><text x="1214" y="190" class="m">knatte-xps</text>
+
+  <rect x="32" y="201" width="56" height="15" rx="7" fill="#fefcbf"/><text x="60" y="212" text-anchor="middle" class="chip">paused</text>
+  <text x="100" y="212" class="b">config-move-tables</text><text x="280" y="212" class="m">Ship move tables across modules</text><text x="540" y="212" class="ts">sampler</text><text x="600" y="212" class="m">—</text>
+  <line class="done" x1="690" y1="207" x2="822" y2="207"/><rect x="822" y="201" width="10" height="12" fill="#ecc94b"/><line class="todo" x1="834" y1="207" x2="858" y2="207"/>
+  <text x="994" y="212" class="ts">Describe</text><text x="1196" y="212" text-anchor="end" class="ts">1 h 40</text><text x="1214" y="212" class="m">knatte-xps</text>
+
+  <!-- selected: its detail fills the tiles below -->
+  <rect x="24" y="220" width="1360" height="21" rx="3" fill="#ebf4ff"/>
+  <rect x="24" y="220" width="3" height="21" fill="#3182ce"/>
+  <rect x="32" y="223" width="56" height="15" rx="7" fill="#fed7d7"/><text x="60" y="234" text-anchor="middle" class="chip">halted</text>
+  <text x="100" y="234" class="b">report-weekly-buckets</text><text x="280" y="234" class="m">Bucket the timing report by ISO week</text><text x="540" y="234" class="ts">arras</text><text x="600" y="234" class="m">—</text>
+  <line class="done" x1="690" y1="229" x2="906" y2="229"/><rect x="906" y="223" width="10" height="12" fill="#e53e3e"/><line class="todo" x1="918" y1="229" x2="978" y2="229"/>
+  <text x="994" y="234" class="ts">Code-Burler-Review</text><text x="1196" y="234" text-anchor="end" class="ts">1 h 05</text><text x="1214" y="234" class="m">knatte-xps</text>
+
+  <!-- owned by another machine: only its pushed records show -->
+  <rect x="32" y="245" width="56" height="15" rx="7" fill="#bee3f8"/><text x="60" y="256" text-anchor="middle" class="chip">running</text>
+  <text x="100" y="256" class="b">hubgeom-parent-cache</text><text x="280" y="256" class="m">Cache ParentOf per hub round</text><text x="540" y="256" class="ts">arras</text><text x="600" y="256" class="m">—</text>
+  <line class="done" x1="690" y1="251" x2="918" y2="251"/><rect x="918" y="245" width="10" height="12" fill="#4299e1"/><line class="todo" x1="930" y1="251" x2="978" y2="251"/>
+  <text x="994" y="256" class="ts">Code-Burler-Fix</text><text x="1196" y="256" text-anchor="end" class="ts">58 min</text><text x="1214" y="256" class="m">bolt-mini</text><text x="1290" y="256" class="ms">pushed 4 min ago</text>
+
+  <rect x="32" y="267" width="56" height="15" rx="7" fill="#fed7d7"/><text x="60" y="278" text-anchor="middle" class="chip">halted</text>
+  <text x="100" y="278" class="b">gate-farm-throttle</text><text x="280" y="278" class="m">Throttle farm runs by host load</text><text x="540" y="278" class="ts">arras</text><text x="600" y="278" class="ts">gate-farm</text>
+  <line class="done" x1="690" y1="273" x2="858" y2="273"/><rect x="858" y="267" width="10" height="12" fill="#e53e3e"/><line class="todo" x1="870" y1="273" x2="978" y2="273"/>
+  <text x="994" y="278" class="ts">Weave</text><text x="1196" y="278" text-anchor="end" class="ts">44 min</text><text x="1214" y="278" class="m">knatte-xps</text>
+
+  <rect x="32" y="289" width="56" height="15" rx="7" fill="#bee3f8"/><text x="60" y="300" text-anchor="middle" class="chip">running</text>
+  <text x="100" y="300" class="b">creel-digest-trim</text><text x="280" y="300" class="m">Trim the digest to unread mail</text><text x="540" y="300" class="ts">arras</text><text x="600" y="300" class="m">—</text>
+  <line class="done" x1="690" y1="295" x2="858" y2="295"/><rect x="858" y="289" width="10" height="12" fill="#4299e1"/><line class="todo" x1="870" y1="295" x2="978" y2="295"/>
+  <text x="994" y="300" class="ts">Weave</text><text x="1196" y="300" text-anchor="end" class="ts">31 min</text><text x="1214" y="300" class="m">knatte-xps</text>
+
+  <rect x="32" y="311" width="56" height="15" rx="7" fill="#bee3f8"/><text x="60" y="322" text-anchor="middle" class="chip">running</text>
+  <text x="100" y="322" class="b">farm-vsock-guard</text><text x="280" y="322" class="m">Refuse vsock in farm runs</text><text x="540" y="322" class="ts">arras</text><text x="600" y="322" class="ts">gate-farm</text>
+  <line class="done" x1="690" y1="317" x2="906" y2="317"/><rect x="906" y="311" width="10" height="12" fill="#4299e1"/><line class="todo" x1="918" y1="317" x2="978" y2="317"/>
+  <text x="994" y="322" class="ts">Code-Burler-Review</text><text x="1196" y="322" text-anchor="end" class="ts">26 min</text><text x="1214" y="322" class="m">knatte-xps</text>
+
+  <rect x="32" y="333" width="56" height="15" rx="7" fill="#fed7d7"/><text x="60" y="344" text-anchor="middle" class="chip">halted</text>
+  <text x="100" y="344" class="b">board-queue-move</text><text x="280" y="344" class="m">Move a task in its release queue</text><text x="540" y="344" class="ts">arras</text><text x="600" y="344" class="m">—</text>
+  <line class="done" x1="690" y1="339" x2="774" y2="339"/><rect x="774" y="333" width="10" height="12" fill="#e53e3e"/><line class="todo" x1="786" y1="339" x2="978" y2="339"/>
+  <text x="994" y="344" class="ts">Plan-Write</text><text x="1196" y="344" text-anchor="end" class="ts">14 min</text><text x="1214" y="344" class="m">knatte-xps</text>
+
+  <rect x="32" y="355" width="56" height="15" rx="7" fill="#bee3f8"/><text x="60" y="366" text-anchor="middle" class="chip">running</text>
+  <text x="100" y="366" class="b">tenter-proxy-routes</text><text x="280" y="366" class="m">Route proxy credentials per host</text><text x="540" y="366" class="ts">arras</text><text x="600" y="366" class="ts">reed-panes</text>
+  <line class="done" x1="690" y1="361" x2="858" y2="361"/><rect x="858" y="355" width="10" height="12" fill="#4299e1"/><line class="todo" x1="870" y1="361" x2="978" y2="361"/>
+  <text x="994" y="366" class="ts">Weave</text><text x="1196" y="366" text-anchor="end" class="ts">12 min</text><text x="1214" y="366" class="m">knatte-xps</text>
+
+  <rect x="32" y="377" width="56" height="15" rx="7" fill="#c6f6d5"/><text x="60" y="388" text-anchor="middle" class="chip">landing</text>
+  <text x="100" y="388" class="b">shuttle-codex-pricer</text><text x="280" y="388" class="m">Price Codex sessions</text><text x="540" y="388" class="ts">arras</text><text x="600" y="388" class="m">—</text>
+  <line class="done" x1="690" y1="383" x2="966" y2="383"/><rect x="966" y="377" width="10" height="12" fill="#48bb78"/>
+  <text x="994" y="388" class="ts">Finalize</text><text x="1196" y="388" text-anchor="end" class="ts">3 min</text><text x="1214" y="388" class="m">bolt-mini</text><text x="1290" y="388" class="ms">pushed 1 min ago</text>
+
+  <!-- strip legend -->
+  <rect x="690" y="406" width="10" height="10" fill="#68d391"/><text x="706" y="415" class="ms">done</text>
+  <rect x="740" y="406" width="10" height="10" fill="#4299e1"/><text x="756" y="415" class="ms">current</text>
+  <rect x="804" y="406" width="10" height="10" fill="#e53e3e"/><text x="820" y="415" class="ms">halted</text>
+  <rect x="862" y="406" width="10" height="10" fill="#30363d"/><text x="878" y="415" class="ms">not reached</text>
+
+  <!-- ===== Tile: run rows with a time axis, 8×4 (R3, R8) ===== -->
+  <rect class="panel" x="16" y="444" width="912" height="448" rx="8"/>
+  <text x="32" y="468"><tspan class="ptl">report-weekly-buckets</tspan><tspan class="m" dx="10">arras · started 10:02</tspan></text>
+  <rect class="btn" x="590" y="453" width="62" height="22" rx="4"/><text x="621" y="468" text-anchor="middle" class="bt">pause ▾</text>
+  <rect class="btnp" x="658" y="453" width="64" height="22" rx="4"/><text x="690" y="468" text-anchor="middle" class="btp">resume</text>
+  <rect class="btn" x="728" y="453" width="58" height="22" rx="4"/><text x="757" y="468" text-anchor="middle" class="bt">goto ▾</text>
+  <rect class="btn" x="792" y="453" width="62" height="22" rx="4"/><text x="823" y="468" text-anchor="middle" class="bt">decision</text>
+  <rect class="btnx" x="860" y="453" width="52" height="22" rx="4"/><text x="886" y="468" text-anchor="middle" class="btx">cancel</text>
+  <text x="440" y="468" class="id">R3 R8</text>
+  <line x1="16" y1="480" x2="928" y2="480" stroke="#e2e8f0"/>
+
+  <text x="32" y="496" class="col">ROW</text>
+  <text x="196" y="496" class="col">STARTED</text>
+  <text x="262" y="496" class="col">TOOK</text>
+  <text x="318" y="496" class="ms">10:00</text>
+  <text x="438" y="496" class="ms">12:00</text>
+  <text x="592" y="496" text-anchor="end" class="ms">now 14:36</text>
+  <line x1="438" y1="502" x2="438" y2="826" stroke="#edf2f7"/>
+  <line x1="558" y1="502" x2="558" y2="826" stroke="#edf2f7"/>
+  <line x1="594" y1="502" x2="594" y2="826" stroke="#e53e3e" stroke-dasharray="2 2"/>
+  <text x="616" y="496" class="col">OUTCOME</text>
+  <text x="700" y="496" class="col">REPEATS</text>
+  <text x="762" y="496" class="col">GATE</text>
+  <text x="846" y="496" class="col">ROUND</text>
+
+  <!-- rows: baseline 514 + 17 per row -->
+  <text x="32" y="514" class="ts">Preflight</text><text x="196" y="514" class="m">10:02</text><text x="262" y="514" class="m">20 s</text><rect x="320" y="505" width="2" height="10" class="bar"/><text x="616" y="514" class="m">done</text>
+  <text x="32" y="531" class="ts">Record-Seed</text><text x="196" y="531" class="m">10:02</text><text x="262" y="531" class="m">1 min</text><rect x="320" y="522" width="2" height="10" class="bar"/><text x="616" y="531" class="m">done</text>
+  <text x="32" y="548" class="ts">Ahead-Check</text><text x="196" y="548" class="m">10:03</text><text x="262" y="548" class="m">5 s</text><rect x="321" y="539" width="2" height="10" class="bar"/><text x="616" y="548" class="m">done</text>
+  <text x="32" y="565" class="ts">Ahead-Await</text><text x="196" y="565" class="m">10:03</text><text x="262" y="565" class="m">—</text><text x="616" y="565" class="ms">skipped</text>
+  <text x="32" y="582" class="ts">Drift-Baseline</text><text x="196" y="582" class="m">10:03</text><text x="262" y="582" class="m">2 min</text><rect x="321" y="573" width="2" height="10" class="bar"/><text x="616" y="582" class="m">done</text>
+  <text x="32" y="599" class="ts">Parts-Write</text><text x="196" y="599" class="m">10:05</text><text x="262" y="599" class="m">4 min</text><rect x="323" y="590" width="4" height="10" class="bar"/><text x="616" y="599" class="m">done</text>
+  <text x="32" y="616" class="ts">Parts-Plan-Write</text><text x="196" y="616" class="m">10:09</text><text x="262" y="616" class="m">6 min</text><rect x="327" y="607" width="6" height="10" class="bar"/><text x="616" y="616" class="m">done</text>
+  <text x="32" y="633" class="ts">Plan-Write</text><text x="196" y="633" class="m">10:15</text><text x="262" y="633" class="m">9 min</text><rect x="333" y="624" width="9" height="10" class="bar"/><text x="616" y="633" class="m">done</text>
+  <text x="32" y="650" class="ts">Plan-Bouncer</text><text x="196" y="650" class="m">10:24</text><text x="262" y="650" class="m">1 min</text><rect x="342" y="641" width="2" height="10" class="bar"/><text x="616" y="650" class="m">done</text>
+  <text x="32" y="667" class="ts">Plan-Burler-Review</text><text x="196" y="667" class="m">10:25</text><text x="262" y="667" class="m">14 min</text><rect x="343" y="658" width="14" height="10" class="bar"/><text x="616" y="667" class="m">done</text><text x="846" y="667" class="ts">2</text>
+  <text x="32" y="684" class="ts">Plan-Burler-Fix</text><text x="196" y="684" class="m">10:39</text><text x="262" y="684" class="m">5 min</text><rect x="357" y="675" width="5" height="10" class="bar"/><text x="616" y="684" class="m">done</text>
+  <text x="32" y="701" class="ts">Dependency-Await</text><text x="196" y="701" class="m">10:44</text><text x="262" y="701" class="m">—</text><text x="616" y="701" class="ms">skipped</text>
+  <text x="32" y="718" class="ts">Drift-Await</text><text x="196" y="718" class="m">10:44</text><text x="262" y="718" class="m">5 s</text><rect x="362" y="709" width="2" height="10" class="bar"/><text x="616" y="718" class="m">done</text>
+  <text x="32" y="735" class="ts">Drift-Expect</text><text x="196" y="735" class="m">10:44</text><text x="262" y="735" class="m">3 min</text><rect x="362" y="726" width="3" height="10" class="bar"/><text x="616" y="735" class="m">done</text>
+  <text x="32" y="752" class="ts">Weave</text><text x="196" y="752" class="m">10:47</text><text x="262" y="752" class="m">1 h 53</text>
+  <rect x="365" y="743" width="113" height="10" class="bar"/>
+  <rect x="418" y="743" width="7" height="10" fill="#2c5282"><title>gate tier1 · 6 min · failed</title></rect>
+  <rect x="428" y="743" width="6" height="10" fill="#2c5282"><title>gate tier1 · 6 min · failed</title></rect>
+  <rect x="466" y="743" width="8" height="10" fill="#2c5282"><title>gate tier1 · 7 min · passed</title></rect>
+  <line x1="436" y1="741" x2="436" y2="755" stroke="#e53e3e" stroke-width="2"><title>halt 11:58 · gate-attempts</title></line>
+  <text x="616" y="752" class="m">done</text><text x="700" y="752" class="ts">1</text><text x="762" y="752" class="ts">3 · <tspan fill="#c53030">2 failed</tspan></text>
+  <text x="32" y="769" class="ts">Parent-Align</text><text x="196" y="769" class="m">12:40</text><text x="262" y="769" class="m">1 min</text><rect x="478" y="760" width="2" height="10" class="bar"/><text x="616" y="769" class="m">done</text>
+  <text x="32" y="786" class="ts">Drift-Verify</text><text x="196" y="786" class="m">12:41</text><text x="262" y="786" class="m">6 min</text><rect x="479" y="777" width="6" height="10" class="bar"/><text x="616" y="786" class="m">done</text>
+  <text x="32" y="803" class="ts">Code-Bouncer</text><text x="196" y="803" class="m">12:47</text><text x="262" y="803" class="m">44 min</text><rect x="485" y="794" width="44" height="10" class="bar"/><text x="616" y="803" class="m">done</text><text x="700" y="803" class="ts">1</text>
+  <rect x="24" y="808" width="896" height="17" rx="3" fill="#fff5f5"/>
+  <text x="32" y="820" class="b" font-size="12">Code-Burler-Review</text><text x="196" y="820" class="m">13:31</text><text x="262" y="820" class="m">1 h 05</text>
+  <rect x="529" y="811" width="65" height="10" fill="#feb2b2"/>
+  <line x1="538" y1="809" x2="538" y2="823" stroke="#e53e3e" stroke-width="2"><title>halt 13:40 · review-escalation</title></line>
+  <line x1="546" y1="809" x2="546" y2="823" stroke="#e53e3e" stroke-width="2"><title>halt 13:48 · review-escalation</title></line>
+  <line x1="552" y1="809" x2="552" y2="823" stroke="#e53e3e" stroke-width="2"><title>halt 13:54 · review-escalation</title></line>
+  <text x="616" y="820" class="red">halted ×3</text><text x="846" y="820" class="ts">3</text>
+
+  <text x="32" y="848" class="m">5 rows not reached: Code-Burler-Fix, Drift-Recheck, Describe, PR-Review, Finalize</text>
+  <rect x="616" y="840" width="8" height="10" fill="#2c5282"/><text x="630" y="848" class="ms">gate span</text>
+  <rect x="696" y="840" width="2" height="10" fill="#e53e3e"/><text x="704" y="848" class="ms">halt</text>
+  <text x="912" y="876" text-anchor="end" class="size">run-rows · 8×4</text>
+
+  <!-- ===== Tile: run halts, 4×2 (R4) ===== -->
+  <rect class="panel" x="944" y="444" width="448" height="216" rx="8"/>
+  <text x="960" y="468" class="ptl">Halts</text>
+  <text x="1010" y="468" class="m">4</text>
+  <text x="1030" y="468" class="id">R4</text>
+  <text x="1376" y="468" text-anchor="end" class="size">run-halts · 4×2</text>
+  <line x1="944" y1="480" x2="1392" y2="480" stroke="#e2e8f0"/>
+
+  <text x="960" y="500" class="ts"><tspan class="b" font-size="12">13:54</tspan><tspan dx="8">Code-Burler-Review</tspan></text>
+  <rect x="1274" y="489" width="104" height="15" rx="7" fill="#fed7d7"/><text x="1326" y="500" text-anchor="middle" class="chip">review-escalation</text>
+  <text x="1002" y="516" class="m">circling · settler <tspan class="red">operator</tspan> · open</text>
+  <text x="960" y="540" class="ts"><tspan class="b" font-size="12">13:48</tspan><tspan dx="8">Code-Burler-Review</tspan></text>
+  <rect x="1274" y="529" width="104" height="15" rx="7" fill="#edf2f7"/><text x="1326" y="540" text-anchor="middle" class="chip">review-escalation</text>
+  <text x="1002" y="556" class="m">circling · settler orch · circling continue, 13:50</text>
+  <text x="960" y="580" class="ts"><tspan class="b" font-size="12">13:40</tspan><tspan dx="8">Code-Burler-Review</tspan></text>
+  <rect x="1274" y="569" width="104" height="15" rx="7" fill="#edf2f7"/><text x="1326" y="580" text-anchor="middle" class="chip">review-escalation</text>
+  <text x="1002" y="596" class="m">circling · settler orch · circling continue, 13:44</text>
+  <text x="960" y="620" class="ts"><tspan class="b" font-size="12">11:58</tspan><tspan dx="8">Weave</tspan></text>
+  <rect x="1294" y="609" width="84" height="15" rx="7" fill="#edf2f7"/><text x="1336" y="620" text-anchor="middle" class="chip">gate-attempts</text>
+  <text x="1002" y="636" class="m">tier1 failed twice · settler lym · goto Weave, 12:01</text>
+
+  <!-- ===== Tile: run records, 4×2 (R5) ===== -->
+  <rect class="panel" x="944" y="676" width="448" height="216" rx="8"/>
+  <text x="960" y="700" class="ptl">Records</text>
+  <text x="1030" y="700" class="id">R5</text>
+  <text x="1376" y="700" text-anchor="end" class="size">run-records · 4×2</text>
+  <line x1="944" y1="712" x2="1392" y2="712" stroke="#e2e8f0"/>
+  <text x="960" y="732" class="lnk">Decision record</text><text x="1376" y="732" text-anchor="end" class="m">10:02</text>
+  <text x="960" y="754" class="lnk">Plan</text><text x="996" y="754" class="m">· 3 parts</text><text x="1376" y="754" text-anchor="end" class="m">10:24</text>
+  <text x="960" y="776" class="lnk">Review findings</text><text x="1062" y="776" class="m">· plan 2 rounds, code 3 rounds</text><text x="1376" y="776" text-anchor="end" class="m">13:52</text>
+  <text x="960" y="798" class="lnk">Friction notes</text><text x="1052" y="798" class="m">· 2</text><text x="1376" y="798" text-anchor="end" class="m">13:54</text>
+  <text x="960" y="820" class="ms" font-size="12">Change description</text><text x="1376" y="820" text-anchor="end" class="ms">at Describe</text>
+</svg>
