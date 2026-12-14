@@ -20,6 +20,9 @@ const (
 	StateBelowFloor = "below floor"
 	// StateRefused is a setting or check its owner refuses, with the way forward the owner names.
 	StateRefused = "refused"
+	// StateNotApplicable is a kernel item on a kernel that cannot enforce tenter.
+	// Sessions there start outside tenter whatever the hubs' switches say, so lym needs nothing more of it.
+	StateNotApplicable = "n/a"
 )
 
 // LanguageFlag is the name of the flag that adds a language row's programs to the report.
@@ -104,7 +107,7 @@ type Request struct {
 type Item struct {
 	// Name names the program, credential or setting.
 	Name string `json:"name"`
-	// State is one of StatePresent, StateMissing, StateBelowFloor and StateRefused.
+	// State is one of StatePresent, StateMissing, StateBelowFloor, StateRefused and StateNotApplicable.
 	State string `json:"state"`
 	// NeededBy names lym, each hub by its shortname, or the --language flag that adds the item.
 	NeededBy []string `json:"needed_by"`
@@ -169,9 +172,11 @@ type Result struct {
 	InstallProblems []InstallProblem `json:"install_problems,omitempty"`
 }
 
-// Complete reports whether every item is present and every live hub's config loaded.
+// Complete reports whether every item is present or not applicable, and every live hub's config loaded.
 func (r Result) Complete() bool {
-	return len(r.UncheckedHubs) == 0 && !slices.ContainsFunc(r.Items, func(item Item) bool { return item.State != StatePresent })
+	return len(r.UncheckedHubs) == 0 && !slices.ContainsFunc(r.Items, func(item Item) bool {
+		return item.State != StatePresent && item.State != StateNotApplicable
+	})
 }
 
 // programNeed is one program of a row's machine block with everyone who needs it.

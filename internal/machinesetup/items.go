@@ -228,14 +228,18 @@ func (c checker) accountItems() []Item {
 }
 
 // kernelItems judges the kernel settings tenter needs, for the hubs that turn tenting on.
+// A kernel whose Landlock tenter refuses puts tenting in state n/a, so both items read not applicable:
+// sessions there start outside tenter, and tenter's terminal setting goes unjudged.
 func (c checker) kernelItems(tented []string) []Item {
 	landlock := Item{Name: landlockItemName, NeededBy: tented, State: StatePresent}
 	abi, abiErr := c.d.LandlockABI()
 	if err := tenter.CheckKernel(abi, abiErr); err != nil {
-		landlock.State, landlock.Detail = StateRefused, err.Error()
-	} else {
-		landlock.Detail = fmt.Sprintf("ABI %d", abi)
+		landlock.State, landlock.Detail = StateNotApplicable, err.Error()+"; sessions start outside tenter, and tenting reads n/a"
+		tiocsti := Item{Name: tiocstiItemName, NeededBy: tented, State: StateNotApplicable,
+			Detail: "tenter starts no session on this kernel, so the setting goes unjudged"}
+		return []Item{landlock, tiocsti}
 	}
+	landlock.Detail = fmt.Sprintf("ABI %d", abi)
 	tiocsti := Item{Name: tiocstiItemName, NeededBy: tented, State: StatePresent}
 	value, err := c.d.LegacyTIOCSTI()
 	if err == nil {
