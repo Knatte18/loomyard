@@ -107,17 +107,26 @@ var gitPushValuedOptions = map[string]bool{"-o": true, "--push-option": true, "-
 // gitRemoteChangingVerbs holds the git remote verbs that add, re-point, rename or remove a remote.
 var gitRemoteChangingVerbs = map[string]bool{"add": true, "set-url": true, "rename": true, "remove": true, "rm": true}
 
+// The advice an audit error gives for a call under --git-dir or --work-tree.
+// afterBareCdAdvice extends repositoryAdvice for a call a bare cd or cd - may precede.
+const (
+	repositoryAdvice  = "a fork reaches a repository it created only through git -C <dir>"
+	afterBareCdAdvice = ", and after a bare cd or cd - only once a cd to a path starting at / or ~ precedes it"
+)
+
 // The fork-audit rules a state-changing git invocation can break, each worded as the violation message names it.
 const (
-	ruleOutsideCreated               = "a state-changing git command outside every repository the fork created"
-	rulePushAfterLink                = "a push after ln, since a link may lead out of every repository the fork created"
-	rulePushAfterRedirectKey         = "a push under or after a git config key, or unexpanded text that may hold one, that may redirect it"
-	rulePushAfterUnknownRemoteChange = "a push after a git remote change in a directory the audit cannot resolve"
-	rulePushWithRepo                 = "a push with --repo"
-	rulePushSetsUpstreamOutside      = "a push with -u, --set-upstream or --recurse-submodules from outside every repository the fork created"
-	rulePushNoDestination            = "a push with no destination"
-	rulePushToRemoteOutside          = "a push to a remote the fork did not point into a repository it created"
-	rulePushToPathOutside            = "a push to a URL or path outside every repository the fork created"
+	ruleOutsideCreated                        = "a state-changing git command outside every repository the fork created"
+	rulePushAfterLink                         = "a push after ln, since a link may lead out of every repository the fork created"
+	rulePushAfterRedirectKey                  = "a push under or after a git config key, or unexpanded text that may hold one, that may redirect it"
+	rulePushAfterUnknownRemoteChange          = "a push after a git remote change in a directory the audit cannot resolve"
+	rulePushUnderRepositoryOption             = "a push under --git-dir or --work-tree, which the audit never places; " + repositoryAdvice + afterBareCdAdvice
+	rulePushAfterRepositoryOptionRemoteChange = "a push after a git remote change under --git-dir or --work-tree, which the audit never places; " + repositoryAdvice + afterBareCdAdvice
+	rulePushWithRepo                          = "a push with --repo"
+	rulePushSetsUpstreamOutside               = "a push with -u, --set-upstream or --recurse-submodules from outside every repository the fork created"
+	rulePushNoDestination                     = "a push with no destination"
+	rulePushToRemoteOutside                   = "a push to a remote the fork did not point into a repository it created"
+	rulePushToPathOutside                     = "a push to a URL or path outside every repository the fork created"
 )
 
 // mutatingGitCommand is a fork's Bash command that runs a state-mutating git invocation.
@@ -162,7 +171,9 @@ type mutatingGitCommand struct {
 // So does an unquoted reference to a value holding whitespace or a glob character.
 // A path that still holds a $ matches no created repository.
 // Any invocation with --git-dir or --work-tree counts, as does one after a bare cd or cd -.
-// Their target is not the resolved directory.
+// Their target is not the resolved directory:
+// under --git-dir alone git takes the directory it runs in as the working tree, wherever the repository lies.
+// Under --work-tree alone it finds the repository from that directory but works on the files of the named tree.
 // A git init or git clone whose relative path is the starting directory or an ancestor of it records no repository.
 // The same holds for a path that leaves the directory through .., since it may reinitialize the target.
 // Nor does one whose path is or encloses a directory an earlier git call ran in outside every created repository.
@@ -175,7 +186,7 @@ type mutatingGitCommand struct {
 // git remote add, git remote set-url and git clone point a remote; git remote rename and git remote remove forget one.
 // A remote that stopped leading into a created repository never leads into one again.
 // A git worktree shares the remotes of the repository it was added from.
-// A push with no destination or with --repo counts.
+// A push with no destination, with --repo or under --git-dir or --work-tree counts.
 // So does a push from outside every created repository with -u, --set-upstream or --recurse-submodules.
 // So does every push after a config key that may redirect it.
 // Such a key starts with remote., url., branch., include. or includeif.
@@ -184,7 +195,7 @@ type mutatingGitCommand struct {
 // So does such a text the shell may split into more words, a key among them, wherever it stands in:
 // a git config option or option value, a word before the subcommand, or a git clone -c or --config setting.
 // A double-quoted value stays one word, a list such as "$@" apart, and a backquote counts as splitting.
-// The same holds after a git remote change whose directory is unknown.
+// The same holds after a git remote change under --git-dir or --work-tree, or after a bare cd or cd -.
 // It holds after any ln too, since the link may lead out.
 func mutatingGitCommands(commands []string) []mutatingGitCommand {
 	var repos forkRepositories
@@ -266,10 +277,17 @@ func (repos *forkRepositories) runsMutatingGit(cmd string) mutatingGitCommand {
 
 // describeGitDirectory words the directory invocation acted on for an audit error.
 // It says why the audit could not place a directory it cannot resolve.
+// For a repository named by --git-dir or --work-tree it names git -C, the form a fork's own repository passes in.
 func describeGitDirectory(invocation gitInvocation) string {
 	switch {
+	case invocation.repositoryApart:
+		worded := "the repository or working tree --git-dir or --work-tree names, which the audit never places; " + repositoryAdvice
+		if invocation.startUnknown {
+			worded += afterBareCdAdvice
+		}
+		return worded
 	case !invocation.dirKnown:
-		return "a directory the audit cannot resolve, after --git-dir, --work-tree, a bare cd or cd -"
+		return "a directory the audit cannot resolve, after a bare cd or cd -"
 	case invocation.dir == ".":
 		return "the command's starting directory"
 	}
@@ -356,6 +374,9 @@ func (repos *forkRepositories) pushMutates(invocation gitInvocation) (pushFrom, 
 	if repos.pushRedirect != "" {
 		return from, repos.pushRedirect
 	}
+	if invocation.repositoryApart {
+		return from, rulePushUnderRepositoryOption
+	}
 	for _, arg := range invocation.args {
 		if arg == "--repo" || strings.HasPrefix(arg, "--repo=") {
 			return from, rulePushWithRepo
@@ -439,7 +460,11 @@ func (repos *forkRepositories) recordRemote(invocation gitInvocation) {
 		return
 	}
 	if !invocation.dirKnown {
-		repos.redirectPushes(rulePushAfterUnknownRemoteChange)
+		rule := rulePushAfterUnknownRemoteChange
+		if invocation.repositoryApart {
+			rule = rulePushAfterRepositoryOptionRemoteChange
+		}
+		repos.redirectPushes(rule)
 		return
 	}
 	root, inside := repos.rootOf(invocation)
@@ -608,6 +633,10 @@ type gitInvocation struct {
 	dir string
 	// dirKnown reports whether dir names the repository git acts on.
 	dirKnown bool
+	// repositoryApart reports whether --git-dir or --work-tree names the repository or working tree apart from dir.
+	repositoryApart bool
+	// startUnknown reports whether the directory the command runs git from is unknown, after a bare cd or cd -.
+	startUnknown bool
 }
 
 // parseGitInvocation parses args, the words after git, for a command run from dir.
@@ -616,7 +645,7 @@ type gitInvocation struct {
 // The result's dirKnown reports whether dir is known,
 // and it is cleared when --git-dir or --work-tree names the repository apart from the directory.
 func parseGitInvocation(args []string, splitting splittingWords, dir string, dirKnown bool) gitInvocation {
-	invocation := gitInvocation{splitting: splitting, dir: dir, dirKnown: dirKnown}
+	invocation := gitInvocation{splitting: splitting, dir: dir, dirKnown: dirKnown, startUnknown: !dirKnown}
 	globalWords := args
 words:
 	for i := 0; i < len(args); i++ {
@@ -626,7 +655,7 @@ words:
 			i++
 			invocation.dir = resolveShellPath(invocation.dir, args[i])
 		case gitRepositoryOptions[name]:
-			invocation.dirKnown = false
+			invocation.dirKnown, invocation.repositoryApart = false, true
 			if name == args[i] {
 				i++
 			}

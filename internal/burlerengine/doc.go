@@ -290,12 +290,15 @@
 // A later word that is the variable's name alone or starts with NAME= forgets it.
 // So `d=.scratch/x; git init $d; git -C $d commit` passes.
 // --git-dir, --work-tree and an unresolvable directory never pass that way.
+// Under --git-dir alone git takes the directory it runs in as the working tree.
+// Under --work-tree alone it finds the repository from that directory but works on the files of the named tree.
+// So the audit never places such a call, and its error names git -C as the form that passes.
 // A variable set any other way is unresolvable: in another command, by a loop or read, or from a command substitution.
 // So is a value built from a variable the command never set.
 // The same holds for an unquoted reference to a value holding whitespace or a glob character.
 // A `git push` passes when its destination leads into such a repository:
 // a remote that git remote add, git remote set-url or git clone pointed into one, or a path into one.
-// A push with no destination never passes.
+// A push with no destination never passes, and neither does one under --git-dir or --work-tree.
 // Nor does one after a config key that may redirect it.
 // Such a key starts with remote., url., branch., include. or includeif.
 // A key still holding a $ or a backquote after the audit's variable expansion counts too, since it may name any key.
@@ -303,7 +306,7 @@
 // a git config option or option value, a word before the subcommand, or a git clone -c or --config setting.
 // A double-quoted value stays one word, a list such as "$@" apart, and a backquote counts as splitting.
 // Nor does a push after any ln, since the link may lead out.
-// Nor does a push after a git remote change in a directory the audit cannot resolve.
+// Nor does a push after a git remote change under --git-dir or --work-tree, or after a bare cd or cd -.
 //
 // Forks run in the handler's own session under the handler's own model; there is no model-per-fork axis.
 // Named forks silently lose their inherited context in Claude Code releases up to and including 2.1.206.

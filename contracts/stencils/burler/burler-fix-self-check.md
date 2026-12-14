@@ -65,6 +65,10 @@ Copy these lines verbatim into every fork's prompt, ahead of its lens text.
   and ahead of any loop, `if`, `case`, `{` group, function, here-document or new `IFS` value.
   A later word of the command that is the variable's name alone or starts with `NAME=` forgets it,
   so pick a name no later word uses.
+  Reach a throwaway repository only through `git -C`:
+  a git write under `--git-dir` or `--work-tree` breaks this rule even when it names a throwaway repository,
+  since under `--git-dir` alone git takes the directory it runs in as the working tree,
+  and under `--work-tree` alone it finds the repository from that directory but works on the files of the named tree.
 - Before you return, remove each throwaway repository you created with `rm -r` on its literal path, since an `rm` on a path built from a variable is refused,
   and name each one you created in your report.
 - Return your findings only as your final message, each with a severity (`BLOCKING`, `MEDIUM` or `LOW`, as the rubric defines them), the changed text it concerns, a one-line summary and the evidence, and start it with the list your lens asks for, if it asks for one; return "no findings" when you have none.

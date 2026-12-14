@@ -323,6 +323,71 @@ func TestAuditClusterRound(t *testing.T) {
 			wantWayForward: revertWayForward,
 		},
 		{
+			name: "a reset under --git-dir on a fork-made repository names git -C as the form that passes",
+			audit: &shuttleengine.ForkAudit{
+				Forks: []shuttleengine.ForkReport{
+					cleanFork("a"),
+					{TranscriptPath: "b", ReportReturned: true, BashCommands: []string{
+						"d=.scratch/gitcheck-fix-claims; git init -q $d; git -C $d commit -q --allow-empty -m c; a=$d/.git; git --git-dir=$a reset --soft HEAD~1",
+					}},
+				},
+			},
+			wantN:   2,
+			wantErr: true,
+			errSubstr: "counted as a state-changing git command outside every repository the fork created, " +
+				"run in the repository or working tree --git-dir or --work-tree names, which the audit never places; " +
+				"a fork reaches a repository it created only through git -C <dir> — ",
+			wantWayForward: revertWayForward,
+		},
+		{
+			name: "a commit under --git-dir after a bare cd also names the cd that git -C needs",
+			audit: &shuttleengine.ForkAudit{
+				Forks: []shuttleengine.ForkReport{
+					cleanFork("a"),
+					{TranscriptPath: "b", ReportReturned: true, BashCommands: []string{"cd; git --git-dir=x commit -m x"}},
+				},
+			},
+			wantN:   2,
+			wantErr: true,
+			errSubstr: "only through git -C <dir>, " +
+				"and after a bare cd or cd - only once a cd to a path starting at / or ~ precedes it — ",
+			wantWayForward: revertWayForward,
+		},
+		{
+			name: "a push under --git-dir names git -C as the form that passes",
+			audit: &shuttleengine.ForkAudit{
+				Forks: []shuttleengine.ForkReport{
+					cleanFork("a"),
+					{TranscriptPath: "b", ReportReturned: true, BashCommands: []string{
+						"git init /tmp/r; git init /tmp/s; git -C /tmp/r remote add o /tmp/s; git --git-dir=/tmp/r/.git push o main",
+					}},
+				},
+			},
+			wantN:   2,
+			wantErr: true,
+			errSubstr: "counted as a push under --git-dir or --work-tree, which the audit never places; " +
+				"a fork reaches a repository it created only through git -C <dir>, " +
+				"and after a bare cd or cd - only once a cd to a path starting at / or ~ precedes it — ",
+			wantWayForward: revertWayForward,
+		},
+		{
+			name: "a push after a remote change under --git-dir names git -C as the form that passes",
+			audit: &shuttleengine.ForkAudit{
+				Forks: []shuttleengine.ForkReport{
+					cleanFork("a"),
+					{TranscriptPath: "b", ReportReturned: true, BashCommands: []string{
+						"git init /tmp/r; git init /tmp/s; git --git-dir=/tmp/r/.git remote add o /tmp/s; git -C /tmp/r push o main",
+					}},
+				},
+			},
+			wantN:   2,
+			wantErr: true,
+			errSubstr: "counted as a push after a git remote change under --git-dir or --work-tree, which the audit never places; " +
+				"a fork reaches a repository it created only through git -C <dir>, " +
+				"and after a bare cd or cd - only once a cd to a path starting at / or ~ precedes it — ",
+			wantWayForward: "no target change was found: the audit found no write or edit call and no state-changing git command outside a repository a fork created, and the push from /tmp/r went to a destination the audit could not place; way forward: check that destination is neither the target's repository nor one of its remotes, and resume the run",
+		},
+		{
 			name: "a push after ln from a fork-made repository names the ln rule and finds no target change",
 			audit: &shuttleengine.ForkAudit{
 				Forks: []shuttleengine.ForkReport{
@@ -584,6 +649,7 @@ func TestFirstMutatingGitCommand(t *testing.T) {
 // TestFirstMutatingGitCommandScopesToForkRepositories pins that a mutating git call in a fork-made repository passes.
 // This holds whether the call reaches that repository by -C, by cd, or as a worktree or clone made from it.
 // A push passes when its destination leads into a fork-made repository, by a remote the fork pointed there or by a path.
+// A push under --git-dir or --work-tree never passes.
 // A call that may reach any other repository is the first one returned.
 func TestFirstMutatingGitCommandScopesToForkRepositories(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -902,7 +968,9 @@ func TestMutatingGitCommandsNameTheBrokenRule(t *testing.T) {
 		{"commit outside every created repository", []string{"git commit -am x"}, ruleOutsideCreated},
 		{"push after ln", []string{"git init /tmp/r", "ln -s /srv/t.git /tmp/l.git", "git -C /tmp/r push /tmp/r main"}, rulePushAfterLink},
 		{"push after a config key and a later ln", []string{"git init /tmp/r && git -C /tmp/r config url.x.insteadOf y && ln -s a b && git -C /tmp/r push /tmp/r main"}, rulePushAfterRedirectKey},
-		{"push after a remote change in an unknown directory", []string{"git init /tmp/r", "git --git-dir=/tmp/x remote add o /x", "git -C /tmp/r push /tmp/r main"}, rulePushAfterUnknownRemoteChange},
+		{"push after a remote change in an unknown directory", []string{"git init /tmp/r", "cd && git remote add o /x", "git -C /tmp/r push /tmp/r main"}, rulePushAfterUnknownRemoteChange},
+		{"push after a remote change under --git-dir", []string{"git init /tmp/r", "git --git-dir=/tmp/x remote add o /x", "git -C /tmp/r push /tmp/r main"}, rulePushAfterRepositoryOptionRemoteChange},
+		{"push under --git-dir to a path inside a created repository", []string{"git init /tmp/r", "git --git-dir=/tmp/r/.git push /tmp/r main"}, rulePushUnderRepositoryOption},
 		{"push with --repo", []string{"git init /tmp/r", "git -C /tmp/r push --repo=/tmp/r"}, rulePushWithRepo},
 		{"push with -u from outside", []string{"git init --bare /tmp/b.git", "git push -u /tmp/b.git main"}, rulePushSetsUpstreamOutside},
 		{"push with no destination", []string{"git init /tmp/r", "git -C /tmp/r push"}, rulePushNoDestination},
