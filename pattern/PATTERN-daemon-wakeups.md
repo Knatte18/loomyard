@@ -176,6 +176,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the wait for a replaced farm listener's drain in `internal/gatecli/pair.go`:
   it wakes only while that listener drains,
   from one second doubling to eight seconds while the listener's lock stays held;
+  it spawns nothing,
+- the hub view's watch loop in `internal/hubview`:
+  it wakes from one second, doubling to eight while no authorized request comes,
+  and each wake checks whether the binary was replaced and whether the idle bound passed;
   it spawns nothing.
 
 A bounded wait that ends within a minute is outside the rule.

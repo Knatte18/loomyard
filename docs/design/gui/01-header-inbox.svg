@@ -77,7 +77,8 @@
   <text x="16" y="30" class="brand">lym</text>
   <text x="56" y="30" class="hub">LYMHUB · knatte-xps</text>
 
-  <!-- layout tabs: plain links to /l/now, /l/runs, /l/board, /l/cost -->
+  <!-- layout tabs: plain links to /h/<shortname>/l/now, /h/<shortname>/l/runs,
+       /h/<shortname>/l/board and /h/<shortname>/l/cost -->
   <text x="260" y="30" class="tabon">Now</text>
   <rect x="256" y="36" width="34" height="2" fill="#63b3ed"/>
   <text x="312" y="30" class="tab">Runs</text>

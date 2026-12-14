@@ -91,6 +91,10 @@ var excludedModules = []scankit.Entry{
 		Key: "gitshim",
 		Why: "a tented session's shim script is its one caller and a forwarded call needs a tent and a creel daemon, which no sandbox scenario builds; exercised by internal/gitshim's and internal/creelcli's own tests instead",
 	},
+	{
+		Key: "view",
+		Why: "open starts a machine-wide server and a browser and serve binds a loopback port for the whole machine, which no sandbox scenario may do; exercised by internal/viewcli's and internal/hubview's own tests instead",
+	},
 }
 
 // TestSandboxCoverage_AllModulesCoveredOrExcluded asserts every module is covered or excluded.

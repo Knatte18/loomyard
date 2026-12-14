@@ -425,6 +425,9 @@ github.com/Knatte18/loomyard/
 ├── internal/hibernatecli/        the `lym hibernate` commands (`request`, `cancel`, `status`), their hub wiring, the prime dobby's carrier, the `systemctl` spawn, and the hub pause and confirmation `lym beam stop --all` runs
 ├── internal/hibernateengine/     the hibernate request file, the submit, cancel and status sequences, and the carrier the prime's dobby runs the request with, over seams
 ├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
+├── internal/viewconfig/          the hub-wide `view.yaml` config: the hub view's layouts
+├── internal/hubview/             the hub view's loopback server, its trust checks, layouts and panels
+├── internal/viewcli/             the `lym view` CLI command (`open`, `serve`) and the hubs it hands the hub view
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs in the hub directory under the per-user state directory, which maps a hub's shortname to its path, creel socket and repository, over `internal/state` and the Bolt shortname record
 ├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config or create tasks on its board, from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record
@@ -593,6 +596,11 @@ User-facing modules each get one `lym <module>` namespace:
   A session keeping it for the operator follows the `board-policy` skill:
   every role that works on the board's entries, the orch among them, and the board agent the prime's `board` status-bar button opens for a short talk about one or a few entries.
   Heddle renders that skill into every worktree from lym's own policy and the rules the hub adds with `lym heddle set`.
+  ✅ Implemented.
+- **view** — every hub of the machine on one page in the browser (`internal/viewcli` + `internal/hubview`).
+  `lym view open`, run from a hub's worktree, starts the machine's server when none runs and opens that hub's page;
+  `lym view serve` is that server.
+  See [the hub view](hub-view.md).
   ✅ Implemented.
 - **config** — bare `lym config` lists modules and verbs.
   `lym config menu` picks a module to edit interactively, and `lym config <module>` edits that module's config.

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -15,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
@@ -174,7 +172,7 @@ func hubReferences(hub, name string) ([]formerReference, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the board's owners: %w", err)
 	}
-	prime, err := primeOfHub(hub)
+	prime, err := hubgeom.PrimeOfHub(hub)
 	if err != nil {
 		return nil, err
 	}
@@ -206,30 +204,6 @@ func hubReferences(hub, name string) ([]formerReference, error) {
 	}
 	parentOf := func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) }
 	return collectReferences(hub, name, owners, parentOf, runs)
-}
-
-// primeOfHub returns the location of the prime worktree of the hub at hub.
-// It asks the first worktree of the hub that resolves which worktree is the main one.
-func primeOfHub(hub string) (*lymcwd.Location, error) {
-	children, err := os.ReadDir(hub)
-	if err != nil {
-		return nil, fmt.Errorf("read the hub %s: %w", hub, err)
-	}
-	for _, child := range children {
-		if !child.IsDir() || child.Name() == fabriclayout.BoltDirName {
-			continue
-		}
-		location, err := lymcwd.ResolveWorktree(filepath.Join(hub, child.Name()))
-		if err != nil {
-			continue
-		}
-		primeName, err := fabricengine.PrimeName(location)
-		if err != nil {
-			continue
-		}
-		return lymcwd.NamedWorktree(hub, primeName)
-	}
-	return nil, fmt.Errorf("no worktree of the hub %s resolves, so its prime is unknown", hub)
 }
 
 // collectReferences returns the references to name in owners and in the claims of the runs, by slug.

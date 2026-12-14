@@ -1,0 +1,363 @@
+// pages.go serves the pages of one hub: the lookup of the hub a URL names, its layout frame, stylesheet and panels.
+
+package hubview
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"html/template"
+	"maps"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/viewconfig"
+)
+
+//go:embed templates/frame.html templates/auth.html templates/refusal.html
+var pageFiles embed.FS
+
+var pageTemplates = template.Must(template.ParseFS(pageFiles, "templates/*.html"))
+
+// The parameters of a panel's route that describe its tile; every other one is the page's own.
+const (
+	panelLayoutParam = "l"
+	panelWidthParam  = "w"
+	panelHeightParam = "h"
+)
+
+// refusalPage is a page that says why the one asked for cannot be shown.
+type refusalPage struct {
+	Title string
+	Lines []string
+	// Hubs links to the other hubs, on the refusal of one hub.
+	Hubs []pageLink
+}
+
+// framePage is the page of one layout: its header and the tiles that load their panels.
+type framePage struct {
+	Hub        string
+	Layout     string
+	Stylesheet string
+	Trigger    string
+	Tabs       []pageLink
+	Hubs       []pageLink
+	// Refused holds one line for each layout of the hub that has no tab because its name is refused.
+	Refused []string
+	Tiles   []frameTile
+}
+
+// pageLink is one link of the header, to a layout of the page's hub or to another hub.
+type pageLink struct {
+	Label string
+	URL   string
+	// Path tells apart two hubs of one label, and is empty otherwise.
+	Path    string
+	Current bool
+}
+
+// frameTile is one tile of a frame, which loads its panel from URL.
+type frameTile struct {
+	Index int
+	URL   string
+}
+
+// hubURL returns the URL of the hub that reads shortname.
+func hubURL(shortname string) string {
+	return "/h/" + url.PathEscape(shortname)
+}
+
+// layoutURL returns the URL of a layout's page of the hub that reads shortname.
+func layoutURL(shortname string, layout viewconfig.Layout) string {
+	return layoutPageURL(shortname, layoutSegment(layout))
+}
+
+// layoutPageURL returns the URL of the page served under a layout's segment, of the hub that reads shortname.
+func layoutPageURL(shortname, segment string) string {
+	return hubURL(shortname) + "/l/" + url.PathEscape(segment)
+}
+
+// writePage answers status with the page that the template of the given name renders from data.
+func writePage(w http.ResponseWriter, status int, name string, data any) {
+	var page bytes.Buffer
+	if err := pageTemplates.ExecuteTemplate(&page, name, data); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeHTML(w, status, page.Bytes())
+}
+
+// writeHTML answers status with markup.
+func writeHTML(w http.ResponseWriter, status int, markup []byte) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	// A failed write means the client went away, which the server cannot act on.
+	_, _ = w.Write(markup)
+}
+
+// serveRoot redirects to the first hub that reads, or lists why none does.
+func (s *Server) serveRoot(w http.ResponseWriter, r *http.Request) {
+	var causes []string
+	for _, hub := range s.cfg.ListHubs(s.handed()) {
+		if hub.Shortname != "" && hub.Cause == "" {
+			http.Redirect(w, r, hubURL(hub.Shortname), http.StatusFound)
+			return
+		}
+		if hub.Cause != "" {
+			causes = append(causes, strings.TrimSpace(hub.Path+" "+hub.Cause))
+		}
+	}
+	writePage(w, http.StatusOK, "refusal.html", refusalPage{
+		Title: "No hub to show",
+		Lines: append(causes, "Way forward: run `lym view open` from a hub's worktree."),
+	})
+}
+
+// lookupHub returns the hub the request's URL names, along with every hub of the machine.
+// It reports false after answering the request itself:
+// no hub reads the shortname, several do, or the one that does cannot be read.
+func (s *Server) lookupHub(w http.ResponseWriter, r *http.Request) (Hub, []Hub, bool) {
+	shortname := r.PathValue("shortname")
+	hubs := s.cfg.ListHubs(s.handed())
+	var named []Hub
+	for _, hub := range hubs {
+		if hub.Shortname == shortname {
+			named = append(named, hub)
+		}
+	}
+	switch {
+	case len(named) == 0:
+		http.Error(w, fmt.Sprintf("no hub of this machine reads the shortname %q; open / for the hubs", shortname),
+			http.StatusNotFound)
+	case len(named) > 1:
+		lines := []string{fmt.Sprintf("%d hubs on this machine read the shortname %q:", len(named), shortname)}
+		for _, hub := range named {
+			lines = append(lines, hub.Path)
+		}
+		writePage(w, http.StatusConflict, "refusal.html", refusalPage{
+			Title: "Two hubs of one shortname",
+			Lines: append(lines, "Way forward: remove the extra clone, since a recorded shortname never changes."),
+			Hubs:  otherHubLinks(hubs, shortname),
+		})
+	case named[0].Cause != "":
+		writePage(w, http.StatusUnprocessableEntity, "refusal.html", refusalPage{
+			Title: "The hub " + shortname + " cannot be read",
+			Lines: []string{named[0].Cause, "Way forward: clear this cause in " + named[0].Path + ", then reload."},
+			Hubs:  otherHubLinks(hubs, shortname),
+		})
+	default:
+		return named[0], hubs, true
+	}
+	return Hub{}, nil, false
+}
+
+// loadLayouts returns the layouts of hub, one of hubs, read as they stand now.
+// It reports false after answering the request itself, when they do not read or there is none.
+func loadLayouts(w http.ResponseWriter, hubs []Hub, hub Hub) (viewconfig.Config, bool) {
+	cfg, err := viewconfig.LoadConfig(hub.ConfigDirs)
+	if err == nil && len(cfg.Layouts) == 0 {
+		err = fmt.Errorf("it holds no layout")
+	}
+	if err != nil {
+		writePage(w, http.StatusUnprocessableEntity, "refusal.html", refusalPage{
+			Title: "The layouts cannot be read",
+			Lines: []string{
+				fmt.Sprintf("%s: %v", configengine.KeyName(viewconfig.ModuleName, viewconfig.LayoutsKey), err),
+				"Way forward: change it with `lym config view` from the prime.",
+			},
+			Hubs: otherHubLinks(hubs, hub.Shortname),
+		})
+		return viewconfig.Config{}, false
+	}
+	return cfg, true
+}
+
+// findLayout returns the index of the layout of cfg served under segment, or -1.
+func findLayout(cfg viewconfig.Config, segment string) int {
+	return slices.IndexFunc(cfg.Layouts, func(layout viewconfig.Layout) bool { return layoutSegment(layout) == segment })
+}
+
+// refuseLayout answers a request for a layout the hub does not have, naming where its first one is reached.
+func refuseLayout(w http.ResponseWriter, hub Hub) {
+	http.Error(w, "no such layout; the hub's first layout is at "+hubURL(hub.Shortname), http.StatusNotFound)
+}
+
+// serveHub redirects to the hub's first layout whose name is not refused.
+func (s *Server) serveHub(w http.ResponseWriter, r *http.Request) {
+	hub, hubs, ok := s.lookupHub(w, r)
+	if !ok {
+		return
+	}
+	cfg, ok := loadLayouts(w, hubs, hub)
+	if !ok {
+		return
+	}
+	for index, layout := range cfg.Layouts {
+		if validateLayoutName(cfg, index) == nil {
+			http.Redirect(w, r, layoutURL(hub.Shortname, layout), http.StatusFound)
+			return
+		}
+	}
+	writePage(w, http.StatusUnprocessableEntity, "refusal.html", refusalPage{
+		Title: "This layout is refused",
+		Lines: []string{validateLayoutName(cfg, 0).Error()},
+		Hubs:  otherHubLinks(hubs, hub.Shortname),
+	})
+}
+
+// serveLayout answers the frame of one layout, or the refusal of a layout that does not validate.
+func (s *Server) serveLayout(w http.ResponseWriter, r *http.Request) {
+	hub, hubs, ok := s.lookupHub(w, r)
+	if !ok {
+		return
+	}
+	cfg, ok := loadLayouts(w, hubs, hub)
+	if !ok {
+		return
+	}
+	index := findLayout(cfg, r.PathValue("layout"))
+	if index < 0 {
+		refuseLayout(w, hub)
+		return
+	}
+	if err := validateLayout(cfg, index); err != nil {
+		writePage(w, http.StatusUnprocessableEntity, "refusal.html", refusalPage{
+			Title: "This layout is refused",
+			Lines: []string{err.Error()},
+			Hubs:  otherHubLinks(hubs, hub.Shortname),
+		})
+		return
+	}
+
+	layout := cfg.Layouts[index]
+	segment := layoutSegment(layout)
+	page := framePage{
+		Hub:        hub.Shortname,
+		Layout:     layout.Name,
+		Stylesheet: hubURL(hub.Shortname) + "/s/" + segment + ".css",
+		Trigger:    fmt.Sprintf("load, every %ds", int(panelRefresh/time.Second)),
+		Hubs:       hubLinks(hubs, hub),
+	}
+	for other, tab := range cfg.Layouts {
+		if err := validateLayoutName(cfg, other); err != nil {
+			page.Refused = append(page.Refused, err.Error())
+			continue
+		}
+		page.Tabs = append(page.Tabs, pageLink{Label: tab.Name, URL: layoutURL(hub.Shortname, tab), Current: other == index})
+	}
+	pageQuery := r.URL.Query().Encode()
+	for tileIndex, tile := range layout.Tiles {
+		panelURL := fmt.Sprintf("%s/p/%s?%s=%s&%s=%d&%s=%d", hubURL(hub.Shortname), tile.Panel,
+			panelLayoutParam, segment, panelWidthParam, tile.Width, panelHeightParam, tile.Height)
+		if pageQuery != "" {
+			panelURL += "&" + pageQuery
+		}
+		page.Tiles = append(page.Tiles, frameTile{Index: tileIndex, URL: panelURL})
+	}
+	writePage(w, http.StatusOK, "frame.html", page)
+}
+
+// hubLinks returns the hub picker's links: every hub with a shortname, two of one shortname each with its path.
+func hubLinks(hubs []Hub, current Hub) []pageLink {
+	shared := map[string]int{}
+	for _, hub := range hubs {
+		shared[hub.Shortname]++
+	}
+	var links []pageLink
+	for _, hub := range hubs {
+		if hub.Shortname == "" {
+			continue
+		}
+		link := pageLink{Label: hub.Shortname, URL: hubURL(hub.Shortname), Current: hub.Path == current.Path}
+		if shared[hub.Shortname] > 1 {
+			link.Path = hub.Path
+		}
+		links = append(links, link)
+	}
+	return links
+}
+
+// otherHubLinks returns one link for each shortname of hubs other than refused.
+// Hubs that share a shortname share its one URL, so they get one link.
+func otherHubLinks(hubs []Hub, refused string) []pageLink {
+	linked := map[string]bool{"": true, refused: true}
+	var links []pageLink
+	for _, hub := range hubs {
+		if linked[hub.Shortname] {
+			continue
+		}
+		linked[hub.Shortname] = true
+		links = append(links, pageLink{Label: hub.Shortname, URL: hubURL(hub.Shortname)})
+	}
+	return links
+}
+
+// serveStylesheet answers the stylesheet that places the tiles of one layout.
+func (s *Server) serveStylesheet(w http.ResponseWriter, r *http.Request) {
+	hub, hubs, ok := s.lookupHub(w, r)
+	if !ok {
+		return
+	}
+	cfg, ok := loadLayouts(w, hubs, hub)
+	if !ok {
+		return
+	}
+	segment, isStylesheet := strings.CutSuffix(r.PathValue("file"), ".css")
+	index := findLayout(cfg, segment)
+	if !isStylesheet || index < 0 {
+		refuseLayout(w, hub)
+		return
+	}
+	w.Header().Set("Content-Type", staticContentTypes[".css"])
+	// A failed write means the client went away, which the server cannot act on.
+	_, _ = w.Write(layoutStylesheet(cfg.Layouts[index]))
+}
+
+// servePanel renders one panel at the size of its tile.
+func (s *Server) servePanel(w http.ResponseWriter, r *http.Request) {
+	hub, hubs, ok := s.lookupHub(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("panel")
+	registry := panels()
+	panel, known := registry[name]
+	if !known {
+		http.Error(w, fmt.Sprintf("there is no panel %q; the panels are: %s",
+			name, strings.Join(slices.Sorted(maps.Keys(registry)), ", ")), http.StatusUnprocessableEntity)
+		return
+	}
+	query := r.URL.Query()
+	// A size that is no number reads as 0, which is below every smallest size.
+	width, _ := strconv.Atoi(query.Get(panelWidthParam))
+	height, _ := strconv.Atoi(query.Get(panelHeightParam))
+	smallest := panel.Smallest()
+	if width < smallest.Width || height < smallest.Height {
+		http.Error(w, fmt.Sprintf("panel %q needs a width of at least %d and a height of at least %d",
+			name, smallest.Width, smallest.Height), http.StatusUnprocessableEntity)
+		return
+	}
+	layout := query.Get(panelLayoutParam)
+	query.Del(panelLayoutParam)
+	query.Del(panelWidthParam)
+	query.Del(panelHeightParam)
+
+	var markup bytes.Buffer
+	err := panel.Render(&markup, PanelRequest{
+		Hub:    hub,
+		Hubs:   hubs,
+		Layout: layout,
+		Size:   Size{Width: width, Height: height},
+		Query:  query,
+	})
+	if err != nil {
+		http.Error(w, fmt.Sprintf("render panel %q: %v", name, err), http.StatusInternalServerError)
+		return
+	}
+	writeHTML(w, http.StatusOK, markup.Bytes())
+}

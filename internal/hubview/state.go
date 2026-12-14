@@ -1,0 +1,134 @@
+// state.go holds the hub view server's files and the reads that describe a running server:
+// the state record, the liveness test and the launcher page.
+
+package hubview
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/state"
+)
+
+// File names under the server's directory.
+const (
+	stateFileName    = "state.json"
+	stateLockName    = "state.lock"
+	serverLockName   = "server.lock"
+	launcherFileName = "launcher.html"
+	serverLogName    = "server.log"
+)
+
+// stateDirPerm keeps the server's directory, which holds its token, to its owner.
+const stateDirPerm = 0o700
+
+// StatePaths holds where the hub view server keeps its files.
+type StatePaths struct {
+	// Dir is the server's directory.
+	Dir string
+	// State is the server's state record.
+	State string
+	// StateLock guards State; it is never the server's own lock.
+	StateLock string
+	// Lock is held for as long as a server runs.
+	Lock string
+	// Launcher is the page that sends the browser to the server with its token.
+	Launcher string
+	// Log is the server's log.
+	Log string
+}
+
+// Paths returns the hub view server's files under stateDir, the per-user lym state directory.
+func Paths(stateDir string) StatePaths {
+	dir := filepath.Join(stateDir, lymdirs.HubViewDirName)
+	return StatePaths{
+		Dir:       dir,
+		State:     filepath.Join(dir, stateFileName),
+		StateLock: filepath.Join(dir, stateLockName),
+		Lock:      filepath.Join(dir, serverLockName),
+		Launcher:  filepath.Join(dir, launcherFileName),
+		Log:       filepath.Join(dir, serverLogName),
+	}
+}
+
+// State is the record a hub view server leaves for the commands and the servers after it.
+// The token is the server's credential, so the file holding it is readable by its owner alone.
+type State struct {
+	PID   int    `json:"pid"`
+	Token string `json:"token"`
+	// Port is the port of a server without dev mode.
+	Port int `json:"port"`
+	// DevDir is the directory of a server in dev mode.
+	DevDir string `json:"dev_dir,omitempty"`
+	// DevPorts holds every port a dev-mode server has bound, which a server without dev mode never binds.
+	DevPorts []int `json:"dev_ports,omitempty"`
+	// Hubs holds the hubs handed to the server by path.
+	Hubs []HandedHub `json:"hubs,omitempty"`
+}
+
+// HandedHub is one hub handed to the server by its path.
+type HandedHub struct {
+	Path string `json:"path"`
+	// Dev marks a path a dev-mode server took.
+	Dev bool `json:"dev,omitempty"`
+}
+
+// ReadState reads the state record.
+// It reports false, with no error, when none exists.
+func ReadState(paths StatePaths) (State, bool, error) {
+	return state.ReadJSON[State](paths.State, paths.StateLock)
+}
+
+// writeState writes the state record readable by its owner alone.
+func writeState(paths StatePaths, st State) error {
+	if err := state.WriteJSON(paths.State, paths.StateLock, st); err != nil {
+		return fmt.Errorf("write the hub view state: %w", err)
+	}
+	return hardenFile(paths.State)
+}
+
+// Live reports whether a server holds the server lock, which is a serving or a starting server.
+// The lock is tried without blocking and released at once when it was free.
+// A directory that does not exist reads as no server and is not created.
+func Live(paths StatePaths) (bool, error) {
+	if _, err := os.Stat(paths.Dir); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	held, acquired, err := lock.TryAcquireWriteLock(paths.Lock)
+	if err != nil {
+		return false, err
+	}
+	if !acquired {
+		return true, nil
+	}
+	return false, held.Release()
+}
+
+// WriteLauncher writes the page that sends the browser to the server st describes, at the hub shortname names.
+// It returns the page's path.
+// The file is readable by its owner alone, since it holds the token.
+func WriteLauncher(paths StatePaths, st State, shortname string) (string, error) {
+	address := fmt.Sprintf("%s%s?token=%s&hub=%s",
+		Origin(st.Port), authRoute, url.QueryEscape(st.Token), url.QueryEscape(shortname))
+	target, err := json.Marshal(address)
+	if err != nil {
+		return "", fmt.Errorf("encode the launcher address: %w", err)
+	}
+	page := "<!doctype html>\n<meta charset=\"utf-8\">\n<title>lym view</title>\n<script>location.replace(" + string(target) + ")</script>\n"
+	if err := os.MkdirAll(paths.Dir, stateDirPerm); err != nil {
+		return "", fmt.Errorf("create the hub view state directory: %w", err)
+	}
+	if err := os.WriteFile(paths.Launcher, []byte(page), 0o600); err != nil {
+		return "", fmt.Errorf("write the launcher page: %w", err)
+	}
+	if err := hardenFile(paths.Launcher); err != nil {
+		return "", err
+	}
+	return paths.Launcher, nil
+}

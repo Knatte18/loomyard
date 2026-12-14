@@ -71,7 +71,7 @@ func setupDeps() machinesetup.Deps {
 
 // hubSetupNeeds loads the gate and shuttle config of the prime of the hub at hub, from the prime's own config dirs.
 func hubSetupNeeds(hub string) (machinesetup.HubNeeds, error) {
-	prime, err := primeOfHub(hub)
+	prime, err := hubgeom.PrimeOfHub(hub)
 	if err != nil {
 		return machinesetup.HubNeeds{}, err
 	}

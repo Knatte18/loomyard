@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"ignoreTitle":true,"responseHandling":[{"code":"409","swap":true,"error":false},{"code":"422","swap":true,"error":false},{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
+<title>{{.Hub}} · {{.Layout}}</title>
+<link rel="stylesheet" href="/static/view.css">
+<link rel="stylesheet" href="{{.Stylesheet}}">
+<script src="/static/htmx.min.js"></script>
+<script src="/static/view.js"></script>
+</head>
+<body>
+<header>
+<nav class="tabs">
+{{- range .Tabs}}
+<a href="{{.URL}}"{{if .Current}} class="current"{{end}}>{{.Label}}</a>
+{{- end}}
+</nav>
+<details class="picker">
+<summary>{{.Hub}}</summary>
+<ul>
+{{- range .Hubs}}
+<li><a href="{{.URL}}"{{if .Current}} class="current"{{end}}>{{.Label}}</a>{{with .Path}} <span>{{.}}</span>{{end}}</li>
+{{- end}}
+</ul>
+</details>
+</header>
+<p id="gone" hidden>The server does not answer. Run <code>lym view open</code> for a fresh page.</p>
+{{- range .Refused}}
+<p>{{.}}</p>
+{{- end}}
+<main class="grid">
+{{- range .Tiles}}
+<section class="panel tile-{{.Index}}" hx-get="{{.URL}}" hx-trigger="{{$.Trigger}}"></section>
+{{- end}}
+</main>
+</body>
+</html>

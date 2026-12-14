@@ -304,6 +304,11 @@ const CreelSlackBudgetDirName = "creel-slack-budget"
 // It holds the records' locks too.
 const HostWaitDirName = "host-wait"
 
+// HubViewDirName is the directory under the per-user lym state directory of the machine-wide hub view server.
+// It holds the server's state record, locks, launcher page and log.
+// The record holds the server's token, so the files are its owner's alone.
+const HubViewDirName = "hub-view"
+
 // ParentReviewDirName is the directory under a worktree's `.lym` that holds a run's parent-review asks.
 // It holds the ask record and the parent orch's report for each answered ask.
 const ParentReviewDirName = "parent-review"

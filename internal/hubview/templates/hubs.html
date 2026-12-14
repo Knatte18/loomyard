@@ -1,0 +1,16 @@
+<nav>
+{{- range .Filters}}
+<a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true">{{.Label}}</a>
+{{- end}}
+</nav>
+{{- range .Hubs}}
+<article>
+{{- if .Shortname}}
+<h3>{{.Shortname}}</h3>
+<p>{{.Path}}</p>
+{{- end}}
+{{- with .Cause}}
+<p class="cause">{{.}}</p>
+{{- end}}
+</article>
+{{- end}}

@@ -4,9 +4,9 @@
 date: 2026-12-13
 commit: 3f489b06d
 by: gui-contents-research, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  `lym view` and `docs/hub-view.md` are the frame built on the study; its panels are to follow.
 ```
 
 A study of code and docs on 2026-12-13, with a web search of comparable tools.

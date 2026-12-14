@@ -1,0 +1,76 @@
+/* The dark frame of the hub view: a header over a grid of 12 columns and rows of 100 px. */
+
+body {
+  margin: 0;
+  background: #0d1117;
+  color: #e6edf3;
+  font: 13px Inter, "Segoe UI", Helvetica, Arial, sans-serif;
+}
+
+a {
+  color: #58a6ff;
+  text-decoration: none;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 16px;
+  background: #161b22;
+  border-bottom: 1px solid #30363d;
+}
+
+nav {
+  display: flex;
+  gap: 16px;
+}
+
+.current {
+  color: #e6edf3;
+  font-weight: 700;
+}
+
+.picker ul {
+  position: absolute;
+  right: 16px;
+  margin: 8px 0 0;
+  padding: 8px 16px;
+  list-style: none;
+  background: #161b22;
+  border: 1px solid #30363d;
+}
+
+.picker span,
+article p {
+  color: #8b949e;
+}
+
+#gone,
+article .cause {
+  color: #f87171;
+}
+
+#gone {
+  margin: 8px 16px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: 100px;
+  gap: 8px;
+  padding: 8px;
+}
+
+.panel {
+  overflow: auto;
+  padding: 8px 12px;
+  background: #161b22;
+  border: 1px solid #30363d;
+  color: #c9d1d9;
+}
+
+.refusal {
+  padding: 16px;
+}

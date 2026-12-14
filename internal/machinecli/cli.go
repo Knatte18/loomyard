@@ -115,7 +115,7 @@ func productionDeps() deps {
 		},
 		lookupHub: lookupHub,
 		hubStart: func(hub string) (*lymcwd.Location, dobbyengine.StartDeps, error) {
-			prime, err := primeOfHub(hub)
+			prime, err := hubgeom.PrimeOfHub(hub)
 			if err != nil {
 				return nil, dobbyengine.StartDeps{}, err
 			}

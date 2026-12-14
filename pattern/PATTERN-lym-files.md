@@ -80,6 +80,8 @@ and its start is refused when a write grant covers the directory that holds that
 - The per-user lym state directory is `standalonestate.UserStateDir`.
   Its subdirectories are named only by `internal/lymdirs`, beside the worktree and hub names.
 - The hub directory `lymdirs.HubsDirName` holds the machine record of hubs.
+- The hub view's directory `lymdirs.HubViewDirName` holds the machine-wide server's owner-only state file with its token,
+  its locks, launcher page and log.
 - The machine-wide Claude account directory `lymdirs.ClaudeRegistryDirName` holds the account registry,
   each account's usage record, the session ledger, each account's sample log,
   and the cached status lines, one per launch under `lymdirs.ClaudeStatusLineDirName`.

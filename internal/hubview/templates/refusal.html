@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/static/view.css">
+</head>
+<body>
+<main class="refusal">
+<h1>{{.Title}}</h1>
+{{- range .Lines}}
+<p>{{.}}</p>
+{{- end}}
+{{- with .Hubs}}
+<ul>
+{{- range .}}
+<li><a href="{{.URL}}">{{.Label}}</a></li>
+{{- end}}
+</ul>
+{{- end}}
+<p><a href="/">All hubs</a></p>
+</main>
+</body>
+</html>

@@ -27,6 +27,8 @@
 // A worktree's revival in the spawn order refuses inside a tent too, naming the host shell as the way forward.
 //
 // The tellers do I/O only for Board and run state that no Location carries, and spawn nothing.
+// PrimeOfHub is the resolver from a hub path to its prime's location, which the hub-wide verbs share.
+// It is no teller: it reads the hub directory and its worktrees.
 // ReconcileBeforeLoad is no teller: it serves a verb about to load a reconciled config.
 // It runs the hub reconcile over ReconcileGeometry, and that reconcile writes, commits and spawns.
 // BurlerGeometry tells the shortname and slug as ReedGeometry does, from the same prime test.

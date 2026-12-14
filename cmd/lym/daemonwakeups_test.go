@@ -31,6 +31,7 @@ var unboundedWaitFiles = []string{
 	"internal/orchengine/watchloop.go",
 	"internal/dobbyengine/loop.go",
 	"internal/boardserve/run.go",
+	"internal/hubview/run.go",
 	"internal/battenshed/land.go",
 	"internal/battenshed/primelockwait.go",
 	"internal/pawlengine/beamawait.go",

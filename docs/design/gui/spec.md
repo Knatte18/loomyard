@@ -27,7 +27,8 @@ served as plain files with no Node build step.
   A fixed strip on every page, outside the tile grid.
   It holds the layout tabs and the hub-wide figures H1–H5.
 - **Layouts.**
-  A page is a named layout, and each layout has its own URL, such as `/l/now` or `/l/cost`.
+  A page is a named layout, and each layout has its own URL, `/h/<shortname>/l/<layout>`;
+  [the hub view](../../hub-view.md#urls) holds the URL scheme.
   The header shows one tab per layout, and each tab is a plain link to that URL.
   So two browser windows on one server can each show a layout of their own,
   and nothing in one window's state follows the other.
@@ -221,6 +222,7 @@ The landed-runs panel selects a run into the URL, and the breakdown panel reads 
 
 | Panel | Smallest tile | Sketched at |
 |---|---|---|
+| hubs | 3×2 | not sketched |
 | inbox | 4×2 | 8×4, 4×2 |
 | farm | 4×2 | 8×3, 4×2 |
 | runs | 6×2, without title, beam and machine; the state chips fold into a picker | 12×3, 6×2 |
