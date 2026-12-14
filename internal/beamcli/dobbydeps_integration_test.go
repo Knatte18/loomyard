@@ -365,8 +365,8 @@ func TestHubDobbyDeps_TicksStartThePrimesPushersAndRunEveryModule(t *testing.T) 
 // TestHubDobbyDeps_PrimeTickEnsuresRelay pins that the prime's tick starts the Slack relay.
 // It does so while the presence is slack and the relay is down.
 // It starts nothing in the states `lym slack stop` and a gave-up relay leave.
-// It also pins that the tick starts creel's daemon only while tenting is on,
-// which the switch alone does not make it on a kernel that cannot enforce tenter's grants.
+// It also pins that the tick starts creel's daemon only while tenting is on.
+// The switch alone does not turn tenting on where the kernel cannot enforce tenter's grants.
 // It redirects the credential directory with t.Setenv, which is process-global state, so it does not run in parallel.
 func TestHubDobbyDeps_PrimeTickEnsuresRelay(t *testing.T) {
 	tiergate.Require(t, 1)

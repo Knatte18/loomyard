@@ -215,8 +215,8 @@ func TestAttachArgv_PreflightOnAKnownGoodSession(t *testing.T) {
 	// They also include the window marker and the strand pane's four options:
 	// @strand, @lym_strand_name, @lym_warn and @strand_color.
 	// They also include the status interval.
-	// They also unset the Slack toggle pin, the RC pin, the autonomy buttons' pin, the farm field's pin
-	// and the tenting buttons' pin.
+	// They also unset the Slack toggle pin, the RC pin and the autonomy buttons' pin.
+	// The farm field's pin and the tenting buttons' pin are unset too.
 	// The console marker goes on the recorded Selvage pane.
 	wantSetOptionCalls := 24 + wantShellPins
 	if setOptions := fake.ArgvFor("set-option"); len(setOptions) != wantSetOptionCalls {
