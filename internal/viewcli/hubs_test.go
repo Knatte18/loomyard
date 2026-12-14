@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/testkit/prkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
@@ -68,7 +69,16 @@ func TestListHubs(t *testing.T) {
 	two := newForgedHub("two")
 	hubB := two.Path
 	record(hubB, "two")
-	haltedName := seedHaltedRun(t, two, "halted-run")
+	haltedName, haltedPair := seedHaltedRun(t, two, "halted-run")
+	reviewName, reviewPair := seedRun(t, two, "review-run", "Review run", loomshed.NamePRReview, shedengine.Yield)
+	seedPullRequest := func(pair *lymcwd.Location, seed prkit.RecordSeed) {
+		t.Helper()
+		prkit.SeedRecord(t, shedrun.PullRequestRecord(pair, shedrun.SelfRunID), shedrun.PullRequestRecordLock(pair, shedrun.SelfRunID), seed)
+	}
+	const pullRequestURL = "https://github.com/o/r/pull/7"
+	// The halted run stands at Code-Review, so its record gives no item.
+	seedPullRequest(haltedPair, prkit.RecordSeed{Number: 6, URL: "https://github.com/o/r/pull/6"})
+	seedPullRequest(reviewPair, prkit.RecordSeed{Number: 7, URL: pullRequestURL})
 	noPrime := t.TempDir()
 	if err := os.Mkdir(fabriclayout.BoltDir(noPrime), 0o755); err != nil {
 		t.Fatal(err)
@@ -125,7 +135,7 @@ func TestListHubs(t *testing.T) {
 		t.Errorf("the hubs panel = %s; want it to hold the cause %q", panel, cause)
 	}
 	for _, want := range []string{
-		`<a class="inbox-count due" href="/h/two/l/now">inbox 1</a>`,
+		`<a class="inbox-count due" href="/h/two/l/now">inbox 2</a>`,
 		`<span class="state-halted">halted 1</span>`,
 		`<p class="run halted"><b>` + haltedName + `</b> Halted run · Code-Review · halted</p>`,
 		`<a class="inbox-count" href="/h/one/l/now">inbox 0</a>`,
@@ -133,6 +143,19 @@ func TestListHubs(t *testing.T) {
 		if !strings.Contains(panel, want) {
 			t.Errorf("the hubs panel = %s; want it to hold %q", panel, want)
 		}
+	}
+
+	const inboxPanel = "/h/two/p/inbox?l=now&w=8&h=4"
+	inbox := get(inboxPanel, http.StatusOK)
+	pullRequestItem := `<b>` + reviewName + `</b> Review run · pull request #7 waits for your word at PR-Review` +
+		` <a href="` + pullRequestURL + `" target="_blank" rel="noopener">open</a>`
+	if !strings.Contains(inbox, pullRequestItem) || strings.Contains(inbox, "pull request #6") {
+		t.Errorf("the inbox panel = %s; want it to hold %q and no pull request of the halted run", inbox, pullRequestItem)
+	}
+	seedPullRequest(reviewPair, prkit.RecordSeed{Number: 7, URL: pullRequestURL, ReviewEnded: true})
+	inbox = get(inboxPanel, http.StatusOK)
+	if !strings.Contains(inbox, "<b>"+haltedName+"</b>") || strings.Contains(inbox, "pull request #7") {
+		t.Errorf("the inbox panel = %s; want the halted run's item and none for a pull request whose review ended", inbox)
 	}
 
 	wantPaths("the picker", get("/h/two/l/now", http.StatusOK), []string{hubA, hubD}, nil)
@@ -152,18 +175,36 @@ func (p verdictProducer) Call(context.Context) (shedengine.Outcome, shedengine.O
 
 // seedHaltedRun gives h a batten run of slug whose child halted at Code-Review on a step only the operator takes.
 // The hub's autonomy level is halts, so the operator settles the halt.
-// It returns the name the run shows under: its board entry's handle, or its slug when the entry has none.
-func seedHaltedRun(t *testing.T, h *hubforge.Hub, slug string) string {
+// It returns the name the run shows under and the run's task worktree.
+func seedHaltedRun(t *testing.T, h *hubforge.Hub, slug string) (string, *lymcwd.Location) {
 	t.Helper()
 	level := []yamlengine.KV{{Key: dobbyengine.AutonomyKey, Value: beamsetting.AutonomyHalts}}
 	if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), dobbyengine.ConfigSpec(), configengine.LayerDefault, level); err != nil {
 		t.Fatal(err)
 	}
+	name, pair := seedRun(t, h, slug, "Halted run", "Code-Review", shedengine.Stuck)
+	facts := shedengine.HaltFacts{
+		Class: string(stopclass.ClassOperatorStep), Settle: string(stopclass.VerdictOperator), HaltsAtRow: 1, Halt: "halt-1",
+	}
+	recorded, err := shedengine.RecordHaltFacts(
+		shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), 0, "Code-Review", facts)
+	if err != nil || !recorded {
+		t.Fatalf("RecordHaltFacts() = %v, %v; want the facts on the halt's entry", recorded, err)
+	}
+	return name, pair
+}
+
+// seedRun gives h a batten run of slug, titled title, whose child stopped at row on verdict.
+// A yield records no verdict, so the child stays running at row, and a stuck verdict blocks it there.
+// It returns the run's name and task worktree.
+// The name is the board entry's handle, or the slug when the entry has none.
+func seedRun(t *testing.T, h *hubforge.Hub, slug, title, row string, verdict shedengine.Outcome) (string, *lymcwd.Location) {
+	t.Helper()
 	board, err := boardengine.OpenHub(h.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Halted run", "kind": "task", "labels": []string{"bug"}})
+	task, err := board.UpsertTask(map[string]any{"slug": slug, "title": title, "kind": "task", "labels": []string{"bug"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,19 +231,11 @@ func seedHaltedRun(t *testing.T, h *hubforge.Hub, slug string) string {
 			t.Fatal(err)
 		}
 	}
-	// A yield records no verdict, so batten's run stays running at its row, and a stuck one blocks the child at its own.
+	// A yield records no verdict, so batten's run stays running at its row.
 	runRow(h.Location, slug, "Run-Shed", shedengine.Yield)
-	runRow(pair, shedrun.SelfRunID, "Code-Review", shedengine.Stuck)
-	facts := shedengine.HaltFacts{
-		Class: string(stopclass.ClassOperatorStep), Settle: string(stopclass.VerdictOperator), HaltsAtRow: 1, Halt: "halt-1",
-	}
-	recorded, err := shedengine.RecordHaltFacts(
-		shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), 0, "Code-Review", facts)
-	if err != nil || !recorded {
-		t.Fatalf("RecordHaltFacts() = %v, %v; want the facts on the halt's entry", recorded, err)
-	}
+	runRow(pair, shedrun.SelfRunID, row, verdict)
 	if task.Handle != "" {
-		return task.Handle
+		return task.Handle, pair
 	}
-	return slug
+	return slug, pair
 }

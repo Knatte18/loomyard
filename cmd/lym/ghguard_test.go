@@ -115,7 +115,7 @@ var pullRequestImportAllowlist = []scankit.Entry{
 	{Key: "internal/loomcli/", Why: "wires the producers' seams and owns the pr-continue verb"},
 	{Key: "internal/beamcli/", Why: "`lym beam pr`, and `lym beam ready` under a review pull request mode, open, edit and reopen a beam's pull request and never merge one"},
 	{Key: "internal/testkit/envkit/", Why: "its LandingDeps stub names pullrequest.API in the API seam's func literal"},
-	{Key: "internal/testkit/prkit/", Why: "the shared fake of pullrequest.API"},
+	{Key: "internal/testkit/prkit/", Why: "the shared fake of pullrequest.API and the seed of a run's pull-request record for a reader's tests"},
 }
 
 // pullRequestImportLine is the import line of internal/pullrequest.

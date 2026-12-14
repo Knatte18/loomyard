@@ -65,7 +65,7 @@ Each per-area file gives every stand-in found one verdict.
 | `shuttlefake` | Provider engines and `reedengine` | `real`; the golden `TokencountRunReads` moves to `claudeengine` |
 | `shedfake` | The shuttle, burler, seat, merge and webster run seams | The fakes go; `CallOK` and `RequireOutcome` stay |
 | `creelfake` | `creelcli`'s delivery, hub directory and Slack bridge | `real`; its `Clock` stays |
-| `prkit` | `pullrequest.API` | `goes`: callers drive the real client over recorded GitHub answers |
+| `prkit` | `pullrequest.API` | `goes`: callers drive the real client over recorded GitHub answers; the record seed stays |
 | `indexkit` | `planglyph` | `goes` |
 | `envkit` | Every seam of the recipe `Env` and landing deps | `real`; `NilSeams` stays |
 | `boardkit` | `WriteBoard` frames `board.json` itself | `WriteBoard` writes through `boardengine`; the rest stays |

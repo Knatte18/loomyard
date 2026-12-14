@@ -18,6 +18,10 @@ Rule: Opening, reopening, editing, merging or closing a pull request: only PR-Re
 - Closing an issue through go-github appears only there and in `internal/hubissues`,
   since closing a pull request's issue closes the pull request.
 
-Rule: Importing `internal/pullrequest`: only the packages behind those callers, with the wiring and the test fakes that serve them, whatever the call, a read-only one included.
+Rule: Importing `internal/pullrequest`: only the packages behind those callers, with the wiring and the test fakes that serve them, whatever the call, a read-only one included;
+the rule holds for tests too.
+The guard in `cmd/lym/ghguard_test.go` reads production files alone, so review holds a test to the rule.
 
 - A read-only pull request call anywhere else, such as a head lookup, reads GitHub through `githubclient` directly.
+- A package that reads the run's pull-request record through `landingshed`, such as the hub view, seeds it in its tests through `prkit`'s record seed,
+  which writes through the record's own writer, and never imports `internal/pullrequest`.
