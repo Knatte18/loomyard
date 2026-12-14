@@ -17,7 +17,7 @@ import (
 // With no session-switch command and no follow jump, that is every binding argv.
 func bindKeyArgvCount() int {
 	count := 0
-	for _, argv := range bindingArgvs("", "", false, false, false, false, false, false) {
+	for _, argv := range bindingArgvs("", "", false, false, false, false, false, false, false) {
 		if argv[0] == "bind-key" {
 			count++
 		}
@@ -177,7 +177,7 @@ func TestPinGeometryOptionsLocked(t *testing.T) {
 		}
 		// The follow branch lives inside the one click argv, so only the argv itself shows that no jump is bound.
 		var wantClick []string
-		for _, argv := range bindingArgvs("", "", false, false, false, false, false, false) {
+		for _, argv := range bindingArgvs("", "", false, false, false, false, false, false, false) {
 			if argv[2] == "MouseDown1Status" {
 				wantClick = argv
 			}

@@ -1,5 +1,5 @@
 // barstate.go sets the status bar fields that the hub's watchdog computes and pushes into tmux user options:
-// the hub's sync and farm fields and each session's Slack and autonomy state lines.
+// the hub's sync and farm fields and tenting state line, and each session's Slack and autonomy state lines.
 // It also holds the signal that has the watchdog compute them again at once.
 
 package reedengine
@@ -25,6 +25,9 @@ type BarState struct {
 	Sync string
 	// Farm is the hub's farm field; empty draws none.
 	Farm string
+	// Tenting is the hub's tenting state line: TentingButtonOn, TentingButtonOff or TentingNotApplicableWord.
+	// Empty draws none.
+	Tenting string
 	// Sessions maps the name of each session on the hub's server to its toggles' state lines.
 	Sessions map[string]SessionBarState
 }
@@ -41,7 +44,7 @@ type SessionBarState struct {
 
 // barPush is one tmux invocation of a bar push: the fields of the server or of one session.
 type barPush struct {
-	// session names the session whose options argv sets, and is empty for the server-global sync and farm fields.
+	// session names the session whose options argv sets, and is empty for the server-global fields.
 	session string
 	argv    []string
 }
@@ -54,14 +57,23 @@ type barPush struct {
 func barStatePushes(pushed *BarState, next BarState) []barPush {
 	var pushes []barPush
 	var global []string
-	if pushed == nil || pushed.Sync != next.Sync {
-		global = append(global, "set-option", "-g", syncStatusOption, next.Sync)
+	var before BarState
+	if pushed != nil {
+		before = *pushed
 	}
-	if pushed == nil || pushed.Farm != next.Farm {
+	fields := []struct{ option, last, next string }{
+		{syncStatusOption, before.Sync, next.Sync},
+		{farmStatusOption, before.Farm, next.Farm},
+		{tentingStateOption, before.Tenting, next.Tenting},
+	}
+	for _, field := range fields {
+		if pushed != nil && field.last == field.next {
+			continue
+		}
 		if global != nil {
 			global = append(global, ";")
 		}
-		global = append(global, "set-option", "-g", farmStatusOption, next.Farm)
+		global = append(global, "set-option", "-g", field.option, field.next)
 	}
 	if global != nil {
 		pushes = append(pushes, barPush{argv: global})
@@ -100,7 +112,7 @@ func barStatePushes(pushed *BarState, next BarState) []barPush {
 func PushBarState(tmuxPath, socketKey string, pushed *BarState, next BarState) BarState {
 	held := BarState{Sessions: make(map[string]SessionBarState, len(next.Sessions))}
 	if pushed != nil {
-		held.Sync, held.Farm = pushed.Sync, pushed.Farm
+		held.Sync, held.Farm, held.Tenting = pushed.Sync, pushed.Farm, pushed.Tenting
 		for name, state := range pushed.Sessions {
 			if _, live := next.Sessions[name]; live {
 				held.Sessions[name] = state
@@ -114,7 +126,7 @@ func PushBarState(tmuxPath, socketKey string, pushed *BarState, next BarState) B
 			continue
 		}
 		if push.session == "" {
-			held.Sync, held.Farm = next.Sync, next.Farm
+			held.Sync, held.Farm, held.Tenting = next.Sync, next.Farm, next.Tenting
 			continue
 		}
 		held.Sessions[push.session] = next.Sessions[push.session]

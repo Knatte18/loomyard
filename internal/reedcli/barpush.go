@@ -12,12 +12,14 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabriccli"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackcli"
 )
 
@@ -47,6 +49,8 @@ type barSources struct {
 	sync func(hubPath string, now time.Time) string
 	// farm returns the farm field of the hub at hubPath at now.
 	farm func(hubPath string, now time.Time) string
+	// tenting returns the tenting state line of the hub at hubPath, empty when it cannot be read.
+	tenting func(hubPath string) string
 	// slack returns the Slack state line of a session whose orch runs in the worktree at orchDir.
 	// An empty orchDir is a session with no orch.
 	slack func(orchDir string) string
@@ -56,7 +60,35 @@ type barSources struct {
 
 // productionBarSources returns the sources that read the hub's own records.
 func productionBarSources() barSources {
-	return barSources{sync: fabriccli.SyncStatusLine, farm: gatecli.FarmBarLine, slack: slackcli.BarLine, autonomy: autonomyStateLine}
+	return barSources{sync: fabriccli.SyncStatusLine, farm: gatecli.FarmBarLine, tenting: tentingStateLine, slack: slackcli.BarLine, autonomy: autonomyStateLine}
+}
+
+// tentingStateWords maps each tenting state to the word of the tenting state line that draws it.
+var tentingStateWords = map[shuttleengine.TentingState]string{
+	shuttleengine.TentingOn:            reedengine.TentingButtonOn,
+	shuttleengine.TentingOff:           reedengine.TentingButtonOff,
+	shuttleengine.TentingNotApplicable: reedengine.TentingNotApplicableWord,
+}
+
+// tentingStateLine returns the word of the tenting state the shuttle config of the hub at hubPath resolves to.
+// The config is the prime's, since the tenting switch is hub-wide.
+// It returns the empty line, which draws no tenting switch, when the prime or its config cannot be read.
+// That failure is logged at Debug, since the bar is display only.
+func tentingStateLine(hubPath string) string {
+	bolt, err := lymcwd.ResolveWorktree(fabriclayout.BoltDir(hubPath))
+	var prime *lymcwd.Location
+	if err == nil {
+		prime, err = hubgeom.PrimeWithoutGit(bolt)
+	}
+	var config shuttleengine.Config
+	if err == nil {
+		config, err = shuttleengine.LoadConfig(fabricengine.ConfigDirs(prime), shuttleengine.ConfigSpec().Name)
+	}
+	if err != nil {
+		logger.Debug("reed: the hub's tenting state cannot be read, so the bar shows no tenting switch", "hub", hubPath, "err", err)
+		return ""
+	}
+	return tentingStateWords[config.TentingState()]
 }
 
 // autonomyButtonWords maps each beam.autonomy level to the word of the autonomy state line that lights its button.
@@ -135,10 +167,11 @@ func (r *barRoster) snapshot() (orchDirs map[string]string, entries map[string]i
 	return maps.Clone(r.orchDirs), maps.Clone(r.entries)
 }
 
-// composeBarState computes the bar's fields of the hub at hub at now from sources:
-// the sync and farm fields, and each session's Slack and autonomy lines from the orch directory sessions maps it to.
+// composeBarState computes the bar's fields of the hub at hub at now from sources.
+// They are the sync and farm fields, the tenting line,
+// and each session's Slack and autonomy lines from the orch directory sessions maps it to.
 func composeBarState(hub string, now time.Time, sessions map[string]string, sources barSources) reedengine.BarState {
-	state := reedengine.BarState{Sync: sources.sync(hub, now), Farm: sources.farm(hub, now), Sessions: make(map[string]reedengine.SessionBarState, len(sessions))}
+	state := reedengine.BarState{Sync: sources.sync(hub, now), Farm: sources.farm(hub, now), Tenting: sources.tenting(hub), Sessions: make(map[string]reedengine.SessionBarState, len(sessions))}
 	for name, orchDir := range sessions {
 		state.Sessions[name] = reedengine.SessionBarState{Slack: sources.slack(orchDir), Autonomy: sources.autonomy(orchDir)}
 	}
@@ -147,7 +180,7 @@ func composeBarState(hub string, now time.Time, sessions map[string]string, sour
 
 // sameBarState reports whether a and b hold the same fields.
 func sameBarState(a, b reedengine.BarState) bool {
-	return a.Sync == b.Sync && a.Farm == b.Farm && maps.Equal(a.Sessions, b.Sessions)
+	return a.Sync == b.Sync && a.Farm == b.Farm && a.Tenting == b.Tenting && maps.Equal(a.Sessions, b.Sessions)
 }
 
 // barPusher is what the bar push runs on besides its hub and roster.

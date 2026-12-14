@@ -763,7 +763,7 @@ User-facing modules each get one `lym <module>` namespace:
   `attach` hands the operator's stdio to a `tmux attach-session` child in place, pre-flighting through checking tmux's floor version,
   booting the session if cold and checking server/session liveness,
   and `watchdog` is the detached per-hub name-repair and reap daemon that blocks for its process lifetime.
-  The watchdog also computes the status bar's sync and farm fields and each session's Slack and autonomy state in its own process,
+  The watchdog also computes the status bar's sync and farm fields, the hub's tenting state and each session's Slack and autonomy state in its own process,
   and sets each in tmux user options when it changes or a fresh session may lack it;
   the bar draws only those options, so a redraw starts no process.
   In both cases every fallible step runs pre-flight, on the envelope, and only the terminal-handover/daemon tail itself is exempt from emitting JSON.
@@ -798,6 +798,13 @@ User-facing modules each get one `lym <module>` namespace:
   and the output names the engine, model and effort the session got.
   Every session shuttle launches, run or opened, starts in its engine's bypass mode unless the caller passes `prompt`, which an interactive session accepts.
   While `shuttle.tenting` is on, off by default, every such session, the orch's included, starts inside `lym tenter run` on Linux.
+  Tenting has three states: `on`, the switch on and a kernel that enforces tenter; `off`, the switch off;
+  and `n/a`, a kernel without the Landlock ABI tenter needs, older than Linux 7.1, or a host tenter does not run on.
+  lym asks the kernel once per process, and in state `n/a` every session and code run starts untented whatever the switch says,
+  with no check start, guard, refusal or warning.
+  Reed's status bar shows the state after the autonomy buttons: an `on` and an `off` button, the current one lit, or a plain `n/a`;
+  a click on a button runs the hidden `lym shuttle tenting-set`, which writes `shuttle.tenting` in the hub's default layer, and does nothing in state `n/a`.
+  The hub view's tenting switch writes the same layer and shows `n/a` the same way.
   tenter is part of the lym binary: `main` runs tenter's own command for a first argument `tenter`, before lym's root is built,
   so none of lym's hooks, flags or exit steps run in the processes that start the session.
   The worktree its pane runs in is tenter's start root.
@@ -1191,6 +1198,8 @@ User-facing modules each get one `lym <module>` namespace:
   shows the commands that install what has a route, and runs them only at a terminal after the operator answers y or yes.
   After an install it checks every item again,
   and it exits non-zero while an item of its last check is missing, below its floor or refused (`internal/machinesetup`).
+  For a hub with `shuttle.tenting` on, a kernel without the Landlock ABI tenter needs reads its kernel items `n/a`, not refused,
+  since tenting is `n/a` there and sessions start untented.
   `lym machine release key` creates this machine's release key when it has none and prints its public key,
   and `lym machine release trust <machine> <public-key>` pins another machine's key, which `--clear` removes;
   both refuse inside a tent (`internal/lymrelease`).
