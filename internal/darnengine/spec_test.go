@@ -109,6 +109,15 @@ const (
 	step4Marker = "## Step 4"
 )
 
+// Two task slugs at the board's slug length that differ only past the cut for the follow-up note's slug.
+// That cut ends in a hyphen.
+// The note slug of the first follows them.
+const (
+	longSlug         = "measure-timing-per-package-of-ab"
+	siblingLongSlug  = "measure-timing-per-package-of-cd"
+	longSlugNoteSlug = "`measure-timing-254595-decisions`"
+)
+
 // TestDarnSpec covers the table's lead and settings.
 // It checks the rendered tokens for a first spawn, where the optional prior-work token renders to none.
 // It also checks a spawn that carries prior work, a parent and a friction directory.
@@ -158,9 +167,28 @@ func TestDarnSpec(t *testing.T) {
 			configure:      func(in *DarnInputs) {},
 			reportDir:      reportDir,
 			wantInPrompt:   func(in DarnInputs) []string { return nil },
-			wantAfterStep4: []string{reportPath, reportIndex},
+			wantAfterStep4: []string{reportPath, reportIndex, "`fix-the-thing-decisions`"},
 			wantNone:       1,
 			wantNoParent:   true,
+		},
+		{
+			name:           "a slug at the board's limit has its follow-up note slug cut to fit and hashed, with no doubled hyphen",
+			configure:      func(in *DarnInputs) { in.Slug = longSlug },
+			reportDir:      reportDir,
+			wantInPrompt:   func(in DarnInputs) []string { return nil },
+			wantAfterStep4: []string{reportDir + "/" + longSlug + ".md", longSlugNoteSlug},
+			wantNone:       1,
+			wantNoParent:   true,
+		},
+		{
+			name:            "a slug sharing another's cut names its own follow-up note",
+			configure:       func(in *DarnInputs) { in.Slug = siblingLongSlug },
+			reportDir:       reportDir,
+			wantInPrompt:    func(in DarnInputs) []string { return nil },
+			wantAfterStep4:  []string{"`measure-timing-e18d8a-decisions`"},
+			wantNotInPrompt: []string{longSlugNoteSlug},
+			wantNone:        1,
+			wantNoParent:    true,
 		},
 		{
 			name:      "an ungated writer builds with no measuring call",

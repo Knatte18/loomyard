@@ -1,5 +1,5 @@
 <!-- This is the darn writer's report passage, for a run whose darn.report_dir is set.
-     internal/darnengine's DarnTable reads it for the writer's engine, fills report_dir, report_path and report_index,
+     internal/darnengine's DarnTable reads it for the writer's engine, fills report_dir, report_path, report_index and followup_slug,
      and appends it to the writer prompt's Step 4 list; an empty darn.report_dir leaves it out. -->
 
 ## The report this run commits
@@ -13,7 +13,7 @@ The change description summarizes the report and names its path.
 
 When the task carries the `research` type label, file one follow-up note on the board once the report is committed,
 so its result reaches the operator instead of drowning among the run lines.
-The note carries the type label `feature`, and its slug is this task's slug followed by `-decisions`,
+The note carries the type label `feature`, and its slug is `{{.followup_slug}}`, exactly as written here,
 so a later spawn rewrites the same note.
 Its body names the report's path and each of its findings that asks for a decision.
 Make it wait on this task with `lym board set-deps`, so it waits until the report lands.

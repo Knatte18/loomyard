@@ -48,7 +48,8 @@ import (
 const (
 	// brokerHelperEnv names the request the test binary runs as an in-pane broker client, before any test starts.
 	brokerHelperEnv = "LYM_TEST_BROKER_HELPER"
-	// brokerKeepWarmCap is the default keep-warm cap of a tented call, short so a test that waits out the cap stays fast.
+	// brokerKeepWarmCap is the keep-warm cap a broker hub starts with, the default of every tented call.
+	// It is short so a test whose tented call waits out the cap stays fast.
 	// The built binary is stamped with it as its keep-warm floor, since an unstamped build refuses a cap this short.
 	brokerKeepWarmCap = 5 * time.Second
 	// brokerLoadedCap is the keep-warm cap of a role whose tented calls must end on the host's answer, never at a cap.

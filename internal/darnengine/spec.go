@@ -5,12 +5,16 @@
 package darnengine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -51,6 +55,14 @@ func ConditionalPassageStencils() []string {
 // reportIndexName is the file name of the index in the report directory.
 // An index that defines a report preamble has every report open with it.
 const reportIndexName = "README.md"
+
+// The parts of the slug of a research task's follow-up note.
+const (
+	// followupNoteSuffix ends the slug.
+	followupNoteSuffix = "-decisions"
+	// followupNoteHashDigits is the count of hex digits of the task slug's SHA-256 a cut slug carries.
+	followupNoteHashDigits = 6
+)
 
 // darnRole is the agent-name role the darn writer's spawn carries.
 const darnRole = "darn"
@@ -240,6 +252,7 @@ func makeChangeList(stencilsDir, engine string, gateFixed bool, subagentModel, m
 // The passage leads with a blank line, so it follows the Step 4 list on that list's line,
 // and it names `<reportDir>/<slug>.md` as the report's path when the task names none.
 // When `<reportDir>/README.md` defines a report preamble, it has the report open with it, with an open status.
+// It names the slug of a research task's follow-up note, which the board accepts whatever the task slug's length.
 // An empty reportDir returns "".
 func reportPassage(stencilsDir, engine, reportDir, slug string) (string, error) {
 	if reportDir == "" {
@@ -250,14 +263,33 @@ func reportPassage(stencilsDir, engine, reportDir, slug string) (string, error) 
 		return "", err
 	}
 	filled, err := stencil.Fill(content, map[string]string{
-		"report_dir":   reportDir,
-		"report_path":  path.Join(reportDir, slug+".md"),
-		"report_index": path.Join(reportDir, reportIndexName),
+		"report_dir":    reportDir,
+		"report_path":   path.Join(reportDir, slug+".md"),
+		"report_index":  path.Join(reportDir, reportIndexName),
+		"followup_slug": followupNoteSlug(slug),
 	})
 	if err != nil {
 		return "", fmt.Errorf("fill stencil %s: %w", reportStencil, err)
 	}
 	return "\n\n" + strings.TrimSpace(string(filled)), nil
+}
+
+// followupNoteSlug returns the slug of the follow-up note a research task with slug files.
+// It is slug then followupNoteSuffix when that fits the board's slug length.
+// Otherwise slug is cut at a rune boundary, with no trailing hyphen,
+// and a hash of the whole slug goes before the suffix, so two task slugs sharing their cut name two notes.
+// Every spawn of the task names the same note.
+func followupNoteSlug(slug string) string {
+	if len(slug)+len(followupNoteSuffix) <= boardengine.MaxSlugLength {
+		return slug + followupNoteSuffix
+	}
+	sum := sha256.Sum256([]byte(slug))
+	tail := "-" + hex.EncodeToString(sum[:])[:followupNoteHashDigits] + followupNoteSuffix
+	room := boardengine.MaxSlugLength - len(tail)
+	for room > 0 && !utf8.RuneStart(slug[room]) {
+		room--
+	}
+	return strings.TrimRight(slug[:room], "-") + tail
 }
 
 // conditionalPassage returns the marker-free passage stencilsDir holds under name, led by a blank line, when on is set.
