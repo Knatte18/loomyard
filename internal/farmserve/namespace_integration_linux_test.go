@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -108,7 +109,7 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	} else {
 		t.Log("no directory looked in holds a root-owned file this test may read, so no owned copy is checked")
 	}
-	binary := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
+	binary := lymbin.InstallFarm(t, lymbin.Build(t))
 	farm := farmkit.ConnectFarm(t, binary, 1, func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
 		return lymbin.StartFarm(tb, append(argv, farmArgs...), stdin, stderr)
 	})
@@ -151,8 +152,9 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 			facts[key] = value
 		}
 	}
-	if !strings.HasPrefix(facts["init"], binary+" "+RunnerMode+" ") {
-		t.Errorf("init = %q; want the runner, %s %s, as its PID namespace's init", facts["init"], binary, RunnerMode)
+	if !strings.HasPrefix(facts["init"], binary+" "+farmwire.FarmCommand+" "+RunnerMode+" ") {
+		t.Errorf("init = %q; want the runner, %s %s %s, as its PID namespace's init",
+			facts["init"], binary, farmwire.FarmCommand, RunnerMode)
 	}
 	links := strings.Split(strings.TrimSuffix(facts["links"], "|"), "|")
 	if len(links) != 1 || !strings.Contains(links[0], " lo: ") || !strings.Contains(links[0], ",UP") {

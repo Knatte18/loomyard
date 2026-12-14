@@ -36,7 +36,7 @@ func TestRunnerCopiesTheCrashReportOfACrashedDotnetRuntime(t *testing.T) {
 		t.Fatalf("dotnet --version: %v", err)
 	}
 	major, _, _ := strings.Cut(strings.TrimSpace(string(version)), ".")
-	bin := lymbin.BuildFarm(t)
+	bin := lymbin.Build(t)
 	runDir := newRunDirectory(t, t.TempDir(), "ab12")
 	for file, content := range map[string]string{
 		".gitignore":   "bin/\nobj/\nout/\n",

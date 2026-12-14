@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -41,13 +42,13 @@ func exitStatus(t *testing.T, cmd *exec.Cmd) int {
 // Its start probes pass.
 func serveArgv(t *testing.T, binary string) []string {
 	t.Helper()
-	return append([]string{binary, "serve", "-test-root", t.TempDir()}, farmkit.ProbeFlags(t)...)
+	return append([]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", t.TempDir()}, farmkit.ProbeFlags(t)...)
 }
 
 func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	binary := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
+	binary := lymbin.InstallFarm(t, lymbin.Build(t))
 	closed := freeAddress(t)
 	pathsA, pathsB := farmlisten.NewPaths(t.TempDir()), farmlisten.NewPaths(t.TempDir())
 	// The second listener starts first, since the first one's candidates name its address.
@@ -90,13 +91,13 @@ func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	waitState(t, pathsC, held)
 
 	var unknownStderr bytes.Buffer
-	unknown := lymbin.StartFarm(t, []string{binary, "nonsense"}, nil, &unknownStderr)
+	unknown := lymbin.StartFarm(t, []string{binary, farmwire.FarmCommand, "nonsense"}, nil, &unknownStderr)
 	if status := exitStatus(t, unknown); status != 2 || !strings.Contains(unknownStderr.String(), "serve") {
-		t.Errorf("lymfarm nonsense = exit %d, stderr %q; want exit 2 naming serve", status, unknownStderr.String())
+		t.Errorf("lym farm nonsense = exit %d, stderr %q; want exit 2 naming serve", status, unknownStderr.String())
 	}
 
 	// An install directory of its own, since the first server holds the lock of its own.
-	other := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
+	other := lymbin.InstallFarm(t, lymbin.Build(t))
 	var malformedStderr bytes.Buffer
 	malformed := lymbin.StartFarm(t, serveArgv(t, other), []byte("{"), &malformedStderr)
 	if status := exitStatus(t, malformed); status != 1 {

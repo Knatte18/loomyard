@@ -22,12 +22,11 @@ type Manifest struct {
 	Commit string `json:"commit"`
 	// Serial orders releases, a higher one being newer.
 	Serial uint64 `json:"serial"`
-	// Platform is the GOOS/GOARCH the binaries are built for.
+	// Platform is the GOOS/GOARCH lym is built for.
 	Platform string    `json:"platform"`
 	Plugin   PluginRef `json:"plugin"`
-	// LymSHA256 and LymfarmSHA256 are the binaries' SHA-256 in hex.
-	LymSHA256     string `json:"lym_sha256"`
-	LymfarmSHA256 string `json:"lymfarm_sha256"`
+	// LymSHA256 is the lym binary's SHA-256 in hex.
+	LymSHA256 string `json:"lym_sha256"`
 	// PluginTreeHash covers the plugin's tracked files: their paths, git modes and contents.
 	PluginTreeHash string `json:"plugin_tree_hash"`
 }

@@ -1,4 +1,4 @@
-// update_test.go covers what the listener sends a farm whose build differs from the farm server binary beside its lym.
+// update_test.go covers what the listener sends a farm whose build differs from the hub's own lym.
 // The farm end is in the test.
 
 package farmlisten_test
@@ -75,7 +75,7 @@ func receiveBinary(t *testing.T, conn *farmwire.Conn) (string, []byte) {
 	}
 }
 
-func TestAFarmIsSentTheFarmServerBinaryBesideLymWhenItsBuildDiffers(t *testing.T) {
+func TestAFarmIsSentThisHubsLymWhenItsBuildDiffers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	// Two whole chunks and a part of a third, so the chunks' offsets and the last one's mark are each read.
@@ -132,6 +132,6 @@ func TestAFarmIsSentTheFarmServerBinaryBesideLymWhenItsBuildDiffers(t *testing.T
 
 		greetAs(t, address, helloOf(build))
 
-		waitState(t, paths, downWith("cannot read the lymfarm installed beside its lym"))
+		waitState(t, paths, downWith("cannot read its own lym binary"))
 	})
 }

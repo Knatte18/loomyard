@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -258,7 +259,7 @@ func RunInit(opts InitOptions) (int, error) {
 	if opts.Probe {
 		return 0, nil
 	}
-	cmd := exec.Command(selfExecutable, CommandsMode, opts.RunDir, opts.ToolchainParent)
+	cmd := exec.Command(selfExecutable, farmwire.FarmCommand, CommandsMode, opts.RunDir, opts.ToolchainParent)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = opts.Input, opts.Output, os.Stderr
 	// A pid repeats across PID namespaces, so an inherited run marker could name the commands process's own pid,
 	// and the process cap of its run would then count and kill it.

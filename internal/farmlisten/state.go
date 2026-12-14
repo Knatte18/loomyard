@@ -145,7 +145,7 @@ func (s State) DownReason(live bool) string {
 	case len(s.Farms) == 0:
 		return "no farm is connected; way forward: it connects once `lym gate farm start`, or a gate call while the farm machine answers over SSH, starts its server; " +
 			"when the start's log on the farm machine names a failed start probe, fix the cause it names, " +
-			"and `lymfarm --probe` on the farm lists every cause"
+			"and the installed `lym farm --probe` on the farm lists every cause"
 	case s.Farms[0].ReleaseDown != "":
 		return fmt.Sprintf("the farm on %s takes no run of this hub: %s", s.Farms[0].Machine, s.Farms[0].ReleaseDown)
 	// A farm that takes no run, as one that updates, names its own cause, whatever protocol it speaks.

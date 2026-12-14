@@ -417,7 +417,7 @@ const FarmDirName = "farm"
 // The token is this machine's alone and the file has mode 0600.
 const FarmTokenFileName = "token"
 
-// FarmServerBinDirName is the directory under the farm directory that holds the kept farm server binaries.
+// FarmServerBinDirName is the directory under the farm directory that holds the lym binaries kept for the farm's server.
 // It sits on the calling machine, and each binary is named by its SHA-256.
 const FarmServerBinDirName = "lymfarm-bin"
 
@@ -528,6 +528,10 @@ const FarmServerPidName = "lymfarm.pid"
 // FarmHandoffSocketName is the unix socket under the farm's install directory.
 // A newly started farm server reaches the running one over it.
 const FarmHandoffSocketName = "handoff.sock"
+
+// FarmServerName is the file under the farm's install directory that holds the installed farm server, a lym binary.
+// The server and each run's runner are its farm modes.
+const FarmServerName = "lym"
 
 // FarmPreviousServerName is the file under the farm's install directory.
 // It keeps the farm server an update or a start's install replaced.

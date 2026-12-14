@@ -1,4 +1,4 @@
-// main.go builds and installs the binaries, mirrors the plugins and gates a production deploy.
+// main.go builds and installs lym, mirrors the plugins and gates a production deploy.
 
 package main
 
@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/lymrelease"
-	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/tools/internal/devbin"
 )
 
@@ -81,8 +80,10 @@ func run(dev bool) error {
 	if dev {
 		ldflags = "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev"
 	}
-	err = installPrograms(destDir, programs(dev), func(program buildProgram, out string) error {
-		fmt.Printf("Building %s @ %s -> %s\n", program.name, tag, filepath.Join(destDir, program.name))
+	program := lymProgram(dev)
+	dest := filepath.Join(destDir, program.name)
+	err = installBinary(dest, func(out string) error {
+		fmt.Printf("Building %s @ %s -> %s\n", program.name, tag, dest)
 		build := buildCommand(root, out, ldflags, program)
 		build.Stdout, build.Stderr = os.Stdout, os.Stderr
 		if err := build.Run(); err != nil {
@@ -93,15 +94,11 @@ func run(dev bool) error {
 	if err != nil {
 		return err
 	}
-
-	for _, program := range programs(dev) {
-		dest := filepath.Join(destDir, program.name)
-		info, err := os.Stat(dest)
-		if err != nil {
-			return fmt.Errorf("stat built binary: %w", err)
-		}
-		fmt.Printf("Deployed %s @ %s  (%d KB)  %s\n", program.name, tag, info.Size()/1024, dest)
+	info, err := os.Stat(dest)
+	if err != nil {
+		return fmt.Errorf("stat built binary: %w", err)
 	}
+	fmt.Printf("Deployed %s @ %s  (%d KB)  %s\n", program.name, tag, info.Size()/1024, dest)
 
 	if dev {
 		return nil
@@ -119,7 +116,7 @@ func run(dev bool) error {
 		return nil
 	}
 	if err := writeRelease(root, releaseDirs, destDir, hubs); err != nil {
-		return fmt.Errorf("the binaries are installed and no release is written: %w", err)
+		return fmt.Errorf("lym is installed and no release is written: %w", err)
 	}
 	startListeners(os.Stdout, hubs, func(dir string, argv []string) (string, error) {
 		start := exec.Command(filepath.Join(destDir, name), argv...)
@@ -130,7 +127,7 @@ func run(dev bool) error {
 	return nil
 }
 
-// buildProgram is one program the deploy installs: its main package, installed file name and CGO_ENABLED value.
+// buildProgram is the program the deploy installs: its main package, installed file name and CGO_ENABLED value.
 // A program with build tags is built with them and with -trimpath, and its link flags follow the deploy's own.
 type buildProgram struct {
 	pkg        string
@@ -147,9 +144,9 @@ const (
 	staticLinkFlags = "-linkmode external -extldflags -static"
 )
 
-// programs returns the programs a deploy installs, in install order; dev selects the dev build of each.
-// The farm server comes first, so an installed lym never finds an older farm server beside it.
-func programs(dev bool) []buildProgram {
+// lymProgram returns the lym build a deploy installs; dev selects the dev build.
+// The production build also serves as the gate farm's server, which runs it on a machine whose C library may differ.
+func lymProgram(dev bool) buildProgram {
 	// lym links quarry's tree-sitter grammars through cgo, so cgo is pinned on:
 	// an environment that has disabled it must fail at the compiler, not produce a binary silently missing that linkage.
 	lym := buildProgram{pkg: "./cmd/lym", name: binaryName(), cgoEnabled: "1"}
@@ -157,11 +154,7 @@ func programs(dev bool) []buildProgram {
 	if !dev && runtime.GOOS != "darwin" {
 		lym.buildTags, lym.linkFlags = staticBuildTags, staticLinkFlags
 	}
-	return []buildProgram{
-		// The farm server is static, so it needs no C library on the farm machine.
-		{pkg: "./cmd/lymfarm", name: farmBinaryName(), cgoEnabled: "0"},
-		lym,
-	}
+	return lym
 }
 
 // buildCommand returns the `go build` of program in the module at root, writing the binary to out.
@@ -177,19 +170,6 @@ func buildCommand(root, out, ldflags string, program buildProgram) *exec.Cmd {
 	build.Dir = root
 	build.Env = append(os.Environ(), "CGO_ENABLED="+program.cgoEnabled)
 	return build
-}
-
-// installPrograms installs each of progs into destDir in order, and stops at the first one that fails.
-func installPrograms(destDir string, progs []buildProgram, build func(program buildProgram, out string) error) error {
-	for _, program := range progs {
-		err := installBinary(filepath.Join(destDir, program.name), func(out string) error {
-			return build(program, out)
-		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // installBinary has build write the binary to a temporary file beside dest and renames it over dest,
@@ -215,13 +195,6 @@ func binaryName() string {
 		return "lym.exe"
 	}
 	return "lym"
-}
-
-func farmBinaryName() string {
-	if runtime.GOOS == "windows" {
-		return selfexec.FarmBinaryName + ".exe"
-	}
-	return selfexec.FarmBinaryName
 }
 
 // dirtyError refuses a production deploy from a working tree with any change git reports:

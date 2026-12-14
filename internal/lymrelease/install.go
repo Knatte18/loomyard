@@ -19,8 +19,7 @@ import (
 
 // Parts names the files that hold the fetched parts of a release.
 type Parts struct {
-	Lym     string
-	Lymfarm string
+	Lym string
 	// Plugin is the tar of the plugin's tracked files.
 	Plugin string
 }
@@ -80,9 +79,6 @@ func installParts(ctx context.Context, machine Machine, manifest Manifest, signe
 	}
 	// Removing fails harmlessly once the rename has moved the file.
 	defer os.Remove(stagedLym)
-	if err := checkPart(parts.Lymfarm, manifest.LymfarmSHA256); err != nil {
-		return err
-	}
 	extracted, err := lymtemp.MkdirTemp("lym-release-plugin-*")
 	if err != nil {
 		return err
@@ -103,9 +99,6 @@ func installParts(ctx context.Context, machine Machine, manifest Manifest, signe
 		}
 	}
 	if err := mirrorPlugin(machine.Home, manifest, extracted, pluginFiles); err != nil {
-		return err
-	}
-	if err := replaceLymfarm(machine.Lymfarm, parts.Lymfarm, manifest.LymfarmSHA256); err != nil {
 		return err
 	}
 	if err := storeRelease(machine.Dirs.ReleaseDir(), signed, parts.Plugin); err != nil {
@@ -218,23 +211,6 @@ func mirrorPlugin(home string, manifest Manifest, extracted string, files []stri
 	}
 	if err := MirrorFiles(filepath.Dir(extracted), base, sources, cache); err != nil {
 		return fmt.Errorf("mirror the release plugin: %w", err)
-	}
-	return nil
-}
-
-// replaceLymfarm renames a checked copy of the part over dest, unless dest already hashes to want.
-func replaceLymfarm(dest, part, want string) error {
-	matches, err := fileHashesTo(dest, want)
-	if err != nil || matches {
-		return err
-	}
-	staged, err := stageBinary(part, dest, want)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(staged)
-	if err := os.Rename(staged, dest); err != nil {
-		return fmt.Errorf("install lymfarm: %w", err)
 	}
 	return nil
 }

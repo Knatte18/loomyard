@@ -27,7 +27,6 @@ const UpdateProbeBound = 2 * time.Minute
 // The parts of a release, as a ReleaseChunk names them.
 const (
 	ReleasePartLym    = "lym"
-	ReleasePartFarm   = "lymfarm"
 	ReleasePartPlugin = "plugin"
 )
 

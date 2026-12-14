@@ -228,7 +228,6 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	t.Parallel()
 	holdHeavyTree(t, lightTreeUnits)
 	lym := lymbin.Build(t)
-	built := lymbin.BuildFarm(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	tmuxkit.KillPushersOnCleanup(t, h.Path)
 	prime := h.PrimeWorktree()
@@ -271,7 +270,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		return cmd, read
 	}
 	startServer := func(value string) (*exec.Cmd, string, func() string) {
-		binary := lymbin.InstallFarm(t, built)
+		binary := lymbin.InstallFarm(t, lym)
 		key, err := hex.DecodeString(value)
 		if err != nil {
 			t.Fatal(err)
@@ -280,7 +279,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		stderr, read := captureStderr(t)
 		root := t.TempDir()
 		argv := slices.Concat(
-			[]string{binary, "serve", "-test-root", root, "-test-backoff", farmTestWait},
+			[]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", root, "-test-backoff", farmTestWait},
 			sharedFarmFlags(t, false), farmkit.ProbeFlags(t),
 		)
 		server := lymbin.StartFarm(t, argv, pairing, stderr)

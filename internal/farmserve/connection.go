@@ -162,7 +162,7 @@ func (c *connection) requestUpdate(body []byte) {
 		return
 	}
 	c.mu.Lock()
-	c.mismatch = fmt.Sprintf("the farm runs lymfarm build %s and the caller's is build %s, so it grants the caller no run; "+
+	c.mismatch = fmt.Sprintf("the farm runs lym build %s and the caller's is build %s, so it grants the caller no run; "+
 		"way forward: the farm takes the caller's build once its active runs end", shortBuild(own), shortBuild(request.SHA256))
 	c.mu.Unlock()
 	incoming, refusal := c.dialer.updates.begin(c, request.SHA256)

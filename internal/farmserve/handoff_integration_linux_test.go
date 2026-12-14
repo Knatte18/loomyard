@@ -39,7 +39,7 @@ func startSecond(t *testing.T, binary string, version int, flags ...string) (far
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { stderr.Close() })
-	argv := append(append([]string{binary, "serve", "-test-root", farmkit.ShortDir(t)}, farmkit.ProbeFlags(t)...), flags...)
+	argv := append(append([]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", farmkit.ShortDir(t)}, farmkit.ProbeFlags(t)...), flags...)
 	server := lymbin.StartFarm(t, argv, pairing, stderr)
 	return second.Paths, server, func() string {
 		data, err := os.ReadFile(stderr.Name())
@@ -75,7 +75,7 @@ func exitCode(t *testing.T, cmd *exec.Cmd) int {
 func TestHandoff(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	bin := lymbin.BuildFarm(t)
+	bin := lymbin.Build(t)
 	connected := func(s farmlisten.State) bool { return len(s.Farms) == 1 }
 
 	t.Run("ASecondStartJoinsItsPairingToTheRunningServerAndExitsLeavingItsLiveRun", func(t *testing.T) {

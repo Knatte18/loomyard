@@ -71,7 +71,7 @@
 //
 // # Update
 //
-// At each connection the listener reads the SHA-256 of the farm server binary installed beside this hub's lym.
+// At each connection the listener reads the SHA-256 of this hub's own lym binary, which the farm runs as its server.
 // A farm whose Hello names another build id is sent that binary in place of a Provision, and is down for the hub,
 // so no run is leased of it.
 // The farm takes the binary once its active runs end, restarts as it and connects again.

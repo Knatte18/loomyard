@@ -125,7 +125,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 	t.Run("ARefusedUpdateRefusesTheCallersLeasesAndSaysWhy", func(t *testing.T) {
 		t.Parallel()
 		installDir := t.TempDir()
-		cause := "the farm refused lymfarm build bbbbbbbbbbbb: its probe failed"
+		cause := "the farm refused lym build bbbbbbbbbbbb: its probe failed"
 		changeUpdateRecord(installDir, func(record *updateRecord) { record.refuse(other, cause) })
 		farmEnd, callerEnd := callerPair(t)
 		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
@@ -144,7 +144,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		var state farmwire.ProvisionState
 		mustDo(t, json.Unmarshal(frames[farmwire.FrameLeaseAnswer].Body, &answer))
 		mustDo(t, json.Unmarshal(frames[farmwire.FrameProvisionState].Body, &state))
-		if answer.Granted || answer.RunID != 7 || !strings.Contains(answer.Refusal, "lymfarm build") {
+		if answer.Granted || answer.RunID != 7 || !strings.Contains(answer.Refusal, "lym build") {
 			t.Errorf("lease answer = %+v; want run 7 refused for the caller's build", answer)
 		}
 		if state.Ready || state.Down != cause {

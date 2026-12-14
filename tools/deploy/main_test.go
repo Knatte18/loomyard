@@ -237,66 +237,8 @@ func declaresExportedVar(file *ast.File, name string) bool {
 	return false
 }
 
-// TestInstallPrograms_WritesTheFarmFirstAndStopsOnAFailedBuild verifies the programs a deploy installs and their order.
-// A failed farm build leaves lym unbuilt.
-func TestInstallPrograms_WritesTheFarmFirstAndStopsOnAFailedBuild(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	farm, lym := "lymfarm", "lym"
-	if runtime.GOOS == "windows" {
-		farm, lym = "lymfarm.exe", "lym.exe"
-	}
-	buildErr := errors.New("build failed")
-	tests := []struct {
-		name      string
-		farmErr   error
-		wantErr   error
-		wantBuilt []string
-		wantFiles []string
-	}{
-		{"BothBuild", nil, nil, []string{farm + " 0", lym + " 1"}, []string{lym, farm}},
-		{"TheFarmBuildFails", buildErr, buildErr, []string{farm + " 0"}, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			var built []string
-
-			err := installPrograms(dir, programs(false), func(program buildProgram, out string) error {
-				built = append(built, program.name+" "+program.cgoEnabled)
-				if err := os.WriteFile(out, []byte("new"), 0o755); err != nil {
-					return err
-				}
-				if program.name == farm {
-					return tt.farmErr
-				}
-				return nil
-			})
-
-			if !errors.Is(err, tt.wantErr) {
-				t.Errorf("installPrograms() error = %v; want %v", err, tt.wantErr)
-			}
-			if !slices.Equal(built, tt.wantBuilt) {
-				t.Errorf("built = %q; want %q", built, tt.wantBuilt)
-			}
-			entries, err := os.ReadDir(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var files []string
-			for _, entry := range entries {
-				files = append(files, entry.Name())
-			}
-			if !slices.Equal(files, tt.wantFiles) {
-				t.Errorf("destination = %q; want %q", files, tt.wantFiles)
-			}
-		})
-	}
-}
-
 // TestBuildCommand_ProductionLymLinksStatically verifies the build flags that link the production lym statically.
-// It also verifies that the dev lym and the farm server carry none of them.
+// It also verifies that the dev lym carries none of them.
 // It checks the flags only: that the static lym parses source on an older userland is checked by hand.
 // That check runs on a machine with a container tool, in the image buildpack-deps:bullseye-scm.
 // The image is an older userland that holds the git the query needs.
@@ -319,26 +261,17 @@ func TestBuildCommand_ProductionLymLinksStatically(t *testing.T) {
 	tests := []struct {
 		name     string
 		dev      bool
-		pkg      string
 		wantArgs []string
 		wantCgo  string
 	}{
-		{"ProductionLym", false, "./cmd/lym", productionArgs, "CGO_ENABLED=1"},
-		{"DevLym", true, "./cmd/lym",
-			[]string{"go", "build", "-o", "out", "-ldflags", stamp, "./cmd/lym"}, "CGO_ENABLED=1"},
-		{"ProductionFarm", false, "./cmd/lymfarm",
-			[]string{"go", "build", "-o", "out", "-ldflags", stamp, "./cmd/lymfarm"}, "CGO_ENABLED=0"},
+		{"ProductionLym", false, productionArgs, "CGO_ENABLED=1"},
+		{"DevLym", true, []string{"go", "build", "-o", "out", "-ldflags", stamp, "./cmd/lym"}, "CGO_ENABLED=1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			progs := programs(tt.dev)
-			i := slices.IndexFunc(progs, func(p buildProgram) bool { return p.pkg == tt.pkg })
-			if i < 0 {
-				t.Fatalf("programs(%t) holds no %s", tt.dev, tt.pkg)
-			}
 
-			build := buildCommand("", "out", stamp, progs[i])
+			build := buildCommand("", "out", stamp, lymProgram(tt.dev))
 
 			if !slices.Equal(build.Args, tt.wantArgs) {
 				t.Errorf("argv = %q; want %q", build.Args, tt.wantArgs)

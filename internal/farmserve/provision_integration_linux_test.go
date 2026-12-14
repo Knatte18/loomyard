@@ -34,7 +34,7 @@ func provisioned(t *testing.T, paths farmlisten.Paths) farmlisten.Farm {
 func TestProvisionSendsTheCallersGoAndTheNextRunUsesIt(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	bin := lymbin.BuildFarm(t)
+	bin := lymbin.Build(t)
 	dir := t.TempDir()
 	goRoot := filepath.Join(dir, "goroot")
 	mustDo(t, os.MkdirAll(filepath.Join(goRoot, "bin"), 0o755))

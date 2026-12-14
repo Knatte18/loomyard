@@ -285,7 +285,7 @@ func exists(path string) bool {
 func TestRunSession(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	bin := lymbin.BuildFarm(t)
+	bin := lymbin.Build(t)
 
 	outside := func(t *testing.T) (dir, file string) {
 		t.Helper()
@@ -728,7 +728,7 @@ func checkLostClientsRunEndsBeforeTheNextGrant(t *testing.T, bin string) {
 	stray := startedAs(readMarker(t, marker))
 	waitUntil(t, "the stray's start", func() bool { return len(farmkit.ProcessesWhere(t, stray)) > 0 })
 	runner := func(argv []string) bool {
-		return len(argv) > 2 && argv[1] == RunnerMode && argv[len(argv)-1] == runDir
+		return len(argv) > 3 && argv[2] == RunnerMode && argv[len(argv)-1] == runDir
 	}
 	if pids := farmkit.ProcessesWhere(t, runner); len(pids) != 1 {
 		t.Fatalf("runners over %s = %v; want one", runDir, pids)

@@ -98,9 +98,6 @@ func TestAProbedReleaseIsInstalled(t *testing.T) {
 				t.Fatal("the release's lym was never installed")
 			}
 		}
-		if got, err := os.ReadFile(receiving.machine.Lymfarm); err != nil || string(got) != "new lymfarm" {
-			t.Errorf("the installed lymfarm holds %q, %v; want the release's", got, err)
-		}
 	})
 
 	t.Run("AFailedProbeRefusesTheReleaseForThisAndLaterConnections", func(t *testing.T) {

@@ -2,9 +2,9 @@
 
 A gate farm is a second machine that runs the hub's gate tier runs.
 This page is the one-time setup of a farm that is a Windows machine running WSL2 with an Ubuntu distribution.
-The farm server, `lymfarm`, runs inside that distribution as the unprivileged farm user `lymfarm`.
+The farm server is `lym` itself, as `lym farm serve`, and runs inside that distribution as the unprivileged farm user `lymfarm`.
 The operator runs one script on the farm machine, and lym on the hub's machine does the rest over SSH as that user:
-it installs or updates `lymfarm` in the distribution and starts it there, and the server dials the hub's listener.
+it installs or updates `lym` in the distribution and starts its farm server there, and the server dials the hub's listener.
 
 The hub never logs in as root.
 Root in a WSL2 distribution can mount any Windows drive and turn interop back on, so root there reaches the Windows host's files,
@@ -24,7 +24,7 @@ lym gate farm pair --ssh ssh://lymfarm@<farm machine>:2222
 `--ssh` writes `gate.farm.ssh` to the machine layer: the destination the hub's machine reaches the distribution at, as the farm user.
 It refuses a destination that logs in as any other user, root above all, and names `ssh://lymfarm@...` as the way forward.
 The port is the one the distribution's sshd is to take; it must not be one Windows itself serves.
-The verb creates the hub's farm token when there is none, keeps the `lymfarm` installed beside `lym`,
+The verb creates the hub's farm token when there is none, keeps its own `lym` as the farm's server,
 starts the hub's listener and writes the farm machine's setup script, whose path it prints.
 The hub's machine pairs with a farm machine once: the setup script is one per farm machine,
 shared by every hub on the hub's machine that reaches the farm machine at that SSH host and port.
@@ -88,14 +88,14 @@ Once the farm machine answers `ssh <destination>`, `lym gate farm pair` or `lym 
 and so does any gate call that may send tier runs to the farm while no farm is connected, at most once a minute.
 A changed host key, a refused key or a failed start on the farm machine is a refusal naming its cause.
 A start writes the hub's start script into `/var/lib/lymfarm` in the distribution and starts it in a session of its own, as the farm user.
-While no farm server runs there, an installed `lymfarm` of another build than the hub's makes the script fetch the hub's first,
+While no farm server runs there, an installed `lym` of another build than the hub's makes the script fetch the hub's first,
 from the hub's listener by its SHA-256, unless the farm refused that build.
 Once its probe passes, it takes the installed one's place, which is kept as `lymfarm.previous`,
 so a farm whose installed server fails its probe takes a fixed build with no step on the farm machine.
-Otherwise the script runs the installed `lymfarm`, or else the kept previous one, once its probe passes,
+Otherwise the script runs the installed `lym`, or else the kept previous one, once its probe passes,
 and otherwise fetches the server from the hub's listener.
 A fetched build whose probe fails on the machine stops the script when no installed or previous server exists.
-Each start keeps the hub's `lymfarm` in `.lym/farm/lymfarm-bin/` and removes the builds there that no connected farm runs.
+Each start keeps the hub's `lym` in `.lym/farm/lymfarm-bin/` and removes the builds there that no connected farm runs.
 A start that finds a farm server running hands it the pairing.
 The start's output goes to `/var/lib/lymfarm/start-<hub>.log` in the distribution,
 and a gate call's background start logs to `.lym/farm/start.log` in the hub.
@@ -391,7 +391,9 @@ A `shared_build` tier's run goes to the farm.
 The call's first such run there runs the hub's build first, and the farm keeps the tree a passing build left,
 so the call's later runs there skip the build,
 while a run of the build alone, whose scope selected no test class, stays on the hub's machine.
-It updates its own server: a farm of another build than the hub's takes the hub's `lymfarm` once its active runs end and the binary's probe passes.
+It updates its own server: a farm of another build than the hub's takes the hub's `lym` once its active runs end and the binary's probe passes.
+A farm that still runs the separate `lymfarm` program of an earlier pairing takes the hub's `lym` the same way at its next update,
+with no step on the farm machine.
 
 ## Parallel settings on the farm
 

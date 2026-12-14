@@ -91,7 +91,7 @@ It refuses a destination that logs in as any other user, root above all.
 The farm is told to dial that address alone.
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh a first pairing serves this machine's loopback alone, which the SSH forward reaches.
-It creates the hub's farm token when there is none, keeps the lymfarm installed beside lym, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
+It creates the hub's farm token when there is none, keeps this lym as the farm's server, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
 It writes the farm machine's setup script, one per farm machine for every hub on this machine, into the per-user lym state directory and names it.
 The script does every step there that needs root.
 pair then logs in to the farm machine over SSH as the farm user and asks which of this hub's packages it holds.
@@ -126,7 +126,7 @@ type pairSeams struct {
 	random io.Reader
 	// bind opens a listener on an address, to try whether its port is free.
 	bind func(address string) (net.Listener, error)
-	// farmBinary returns the path of the farm server binary to keep.
+	// farmBinary returns the path of the lym binary to keep as the farm's server.
 	farmBinary func() (string, error)
 	// startListener starts the hub's farm listener.
 	startListener func(location *lymcwd.Location) error
@@ -146,7 +146,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		seams.bind = func(address string) (net.Listener, error) { return net.Listen("tcp", address) }
 	}
 	if seams.farmBinary == nil {
-		seams.farmBinary = selfexec.FarmBinary
+		seams.farmBinary = selfexec.LymBinary
 	}
 	if seams.startBound == 0 {
 		seams.startBound = listenerStartBound
@@ -188,10 +188,10 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	const deploy = "; way forward: run `go run ./tools/deploy` in lym's repository, then re-run the same command"
 	binary, err := seams.farmBinary()
 	if err != nil {
-		return refuse("cannot locate %s: %v%s", selfexec.FarmBinaryName, err, deploy)
+		return refuse("cannot locate the running lym: %v%s", err, deploy)
 	}
 	if _, err := os.Stat(binary); err != nil {
-		return refuse("no farm server at %s: %v%s", binary, err, deploy)
+		return refuse("no lym at %s: %v%s", binary, err, deploy)
 	}
 	hubName, found := fabricengine.ReadShortname(dirs.Board)
 	if !found {
@@ -669,7 +669,7 @@ trap '[ -z "$partial" ] || rm -f "$partial"' EXIT
 
 # stop prints its cause and exits with the code $2.
 stop() {
-	echo "lymfarm: $1" >&2
+	echo "lym farm: $1" >&2
 	exit "$2"
 }
 
@@ -678,7 +678,7 @@ stop() {
 # It returns 2 when the probe fails on the machine, and 1 when it fails otherwise.
 probe() {
 	local printed
-	printed=$("$1" "$probe_mode" "${args[@]}")
+	printed=$("$1" "$farm_command" "$probe_mode" "${args[@]}")
 	case $? in
 	0) [ "$printed" = "$version" ] ;;
 	"$machine_exit") return 2 ;;
@@ -757,11 +757,11 @@ if [ "$installed" != "$sha256" ] && [ -z "$refused" ] && unlocked true; then
 		probed=$?
 		if [ "$probed" = 0 ]; then
 			if unlocked install_fetched; then
-				exec "$server" "$serve_mode" "${args[@]}" <<<"$pairing"
+				exec "$server" "$farm_command" "$serve_mode" "${args[@]}" <<<"$pairing"
 			fi
 			uninstalled=1
 		elif [ -x "$server" ] || [ -x "$previous" ]; then
-			echo "lymfarm: the farm server of SHA-256 $sha256 failed its start probe, so an installed one starts instead" >&2
+			echo "lym farm: the farm server of SHA-256 $sha256 failed its start probe, so an installed one starts instead" >&2
 		elif [ "$probed" = 2 ]; then
 			stop "the machine failed a start probe of $partial; way forward: fix each cause named above, then start the farm again" "$machine_exit"
 		fi
@@ -772,12 +772,12 @@ fi
 
 for binary in "$server" "$previous"; do
 	if [ -x "$binary" ] && probe_or_stop "$binary"; then
-		exec "$binary" "$serve_mode" "${args[@]}" <<<"$pairing"
+		exec "$binary" "$farm_command" "$serve_mode" "${args[@]}" <<<"$pairing"
 	fi
 done
 
 if [ -z "$tried" ] && fetch && probe_or_stop "$partial"; then
-	mv -f "$partial" "$server" && exec "$server" "$serve_mode" "${args[@]}" <<<"$pairing"
+	mv -f "$partial" "$server" && exec "$server" "$farm_command" "$serve_mode" "${args[@]}" <<<"$pairing"
 fi
 [ -z "$uninstalled" ] || stop "the fetched farm server of SHA-256 $sha256 could not be put in place, and the installed one fails its start probe; way forward: free the install directory of whatever blocks the install, then start the farm again" 1
 [ -z "$fetched" ] || stop "neither the farm server of SHA-256 $sha256 nor an installed one passes its start probe; way forward: fix each cause named above, then start the farm again" 1
@@ -808,13 +808,14 @@ func renderStartScript(pairing farmwire.Pairing, slots int) string {
 		"# and otherwise fetching it when no installed one passes its probe.",
 		"set -u",
 		"dir=" + quote(pairing.InstallDir),
-		"server=" + quote(path.Join(pairing.InstallDir, selfexec.FarmBinaryName)),
+		"server=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmServerName)),
 		"previous=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmPreviousServerName)),
 		"record=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmUpdateRecordName)),
 		"lock=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmServerLockName)),
 		"sha256=" + quote(pairing.SHA256),
 		"version=" + strconv.Itoa(pairing.HandshakeVersion),
 		"request=" + quote(farmwire.BootstrapRequest),
+		"farm_command=" + quote(farmwire.FarmCommand),
 		"serve_mode=" + quote(farmwire.ServeMode),
 		"probe_mode=" + quote(farmwire.ProbeMode),
 		"machine_exit=" + strconv.Itoa(farmwire.ProbeMachineExit),

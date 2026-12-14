@@ -26,7 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// receiver is a machine holding old binaries that pins the key of signer.
+// receiver is a machine holding an old lym that pins the key of signer.
 type receiver struct {
 	machine lymrelease.Machine
 	signer  ed25519.PrivateKey
@@ -40,15 +40,12 @@ func newReceiver(t *testing.T) receiver {
 		machine: lymrelease.Machine{
 			Dirs:       lymrelease.Dirs{State: state, Credential: filepath.Join(state, lymdirs.CredentialDirName)},
 			Lym:        filepath.Join(bin, "lym"),
-			Lymfarm:    filepath.Join(bin, "lymfarm"),
 			Home:       t.TempDir(),
 			Production: true,
 		},
 	}
-	for path, content := range map[string]string{r.machine.Lym: "old lym", r.machine.Lymfarm: "old lymfarm"} {
-		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(r.machine.Lym, []byte("old lym"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	pin := lymrelease.Pin{Machine: "signer", PublicKey: r.signer.Public().(ed25519.PublicKey)}
 	if err := lymrelease.WritePin(r.machine.Dirs, pin); err != nil {
@@ -67,7 +64,6 @@ func releaseOf(t *testing.T, serial uint64, commit string, lym []byte) (lymrelea
 	}
 	parts := map[string][]byte{
 		farmwire.ReleasePartLym:    lym,
-		farmwire.ReleasePartFarm:   []byte("new lymfarm"),
 		farmwire.ReleasePartPlugin: plugin.Bytes(),
 	}
 	digest := func(part string) string {
@@ -76,7 +72,7 @@ func releaseOf(t *testing.T, serial uint64, commit string, lym []byte) (lymrelea
 	}
 	return lymrelease.Manifest{
 		Commit: commit, Serial: serial, Platform: lymrelease.ThisPlatform(), PluginTreeHash: lymrelease.TreeHash(nil),
-		LymSHA256: digest(farmwire.ReleasePartLym), LymfarmSHA256: digest(farmwire.ReleasePartFarm),
+		LymSHA256: digest(farmwire.ReleasePartLym),
 	}, parts
 }
 

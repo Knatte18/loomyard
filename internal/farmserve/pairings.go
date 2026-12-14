@@ -30,8 +30,8 @@ func readNewPairing(r io.Reader, version int) (farmwire.Pairing, error) {
 // checkServable returns an error naming the field of pairing that a server of handshake version cannot serve.
 func checkServable(pairing farmwire.Pairing, version int) error {
 	if pairing.HandshakeVersion != version {
-		return fmt.Errorf("farmserve: pairing field handshake_version is %d, and this lymfarm speaks %d; "+
-			"way forward: run `lym gate farm pair` on the hub's machine from a lym installed beside this lymfarm",
+		return fmt.Errorf("farmserve: pairing field handshake_version is %d, and this farm server speaks %d; "+
+			"way forward: run `lym gate farm pair` on the hub's machine from a lym of this farm server's build",
 			pairing.HandshakeVersion, version)
 	}
 	// The hub name becomes a file name, so it must not reach outside the pairings directory.

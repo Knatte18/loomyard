@@ -135,8 +135,8 @@ func TestDecodePairing(t *testing.T) {
 	// A start script written by an earlier build calls a later one, so what it relies on is fixed.
 	t.Run("StartScriptContract", func(t *testing.T) {
 		t.Parallel()
-		got := []any{farmwire.ServeMode, farmwire.ProbeMode, farmwire.ProbeMachineExit, farmwire.ProbeBinaryExit, farmwire.BootstrapRequest}
-		if want := []any{"serve", "--probe", 4, 5, "lymfarm-bootstrap "}; !slices.Equal(got, want) {
+		got := []any{farmwire.FarmCommand, farmwire.ServeMode, farmwire.ProbeMode, farmwire.ProbeMachineExit, farmwire.ProbeBinaryExit, farmwire.BootstrapRequest}
+		if want := []any{"farm", "serve", "--probe", 4, 5, "lymfarm-bootstrap "}; !slices.Equal(got, want) {
 			t.Errorf("start script contract = %v; want %v", got, want)
 		}
 	})

@@ -36,7 +36,7 @@ type startedFarm = farmkit.Farm[*exec.Cmd]
 // startFarm starts a listener and a built farm server of slots run slots.
 func startFarm(t *testing.T, slots int, configure ...func(*farmlisten.Options)) startedFarm {
 	t.Helper()
-	binary := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
+	binary := lymbin.InstallFarm(t, lymbin.Build(t))
 	return farmkit.ConnectFarm(t, binary, slots, lymbin.StartFarm, configure...)
 }
 

@@ -45,14 +45,13 @@ func newOffer(t *testing.T) *offer {
 	bin, home, spool := t.TempDir(), t.TempDir(), t.TempDir()
 	o := &offer{
 		signer:      ed25519.NewKeyFromSeed(bytes.Repeat([]byte{2}, ed25519.SeedSize)),
-		parts:       lymrelease.Parts{Lym: filepath.Join(spool, "lym"), Lymfarm: filepath.Join(spool, "lymfarm"), Plugin: filepath.Join(spool, "plugin.tar")},
+		parts:       lymrelease.Parts{Lym: filepath.Join(spool, "lym"), Plugin: filepath.Join(spool, "plugin.tar")},
 		archive:     archive,
 		probeCommit: offeredCommit,
 	}
 	o.machine = lymrelease.Machine{
 		Dirs:       tempDirs(t),
 		Lym:        filepath.Join(bin, "lym"),
-		Lymfarm:    filepath.Join(bin, "lymfarm"),
 		Home:       home,
 		Production: true,
 		Probe: func(context.Context, string) (string, error) {
@@ -61,11 +60,9 @@ func newOffer(t *testing.T) *offer {
 		},
 	}
 	writeFile(t, o.machine.Lym, "old lym", 0o755)
-	writeFile(t, o.machine.Lymfarm, "old lymfarm", 0o755)
 	writeFile(t, filepath.Join(home, lymrelease.InstalledPluginsPath), installedRecord, 0o644)
 	writeFile(t, filepath.Join(lymrelease.PluginCacheDir(home, pluginRef), "old.md"), "old\n", 0o644)
 	writeFile(t, o.parts.Lym, "lym build", 0o644)
-	writeFile(t, o.parts.Lymfarm, "lymfarm build", 0o644)
 	writeFile(t, o.parts.Plugin, string(archive), 0o644)
 	o.manifest = lymrelease.Manifest{
 		Commit:         offeredCommit,
@@ -74,7 +71,6 @@ func newOffer(t *testing.T) *offer {
 		Plugin:         pluginRef,
 		PluginTreeHash: lymrelease.TreeHash(hashed),
 		LymSHA256:      lymBuildSHA256,
-		LymfarmSHA256:  lymfarmBuildSHA256,
 	}
 	o.signed = o.sign(t, o.manifest)
 	o.pin(t, o.signer.Public().(ed25519.PublicKey))
@@ -121,11 +117,11 @@ func (o *offer) install() error {
 	return lymrelease.Install(context.Background(), o.machine, o.signed, o.parts)
 }
 
-// installedFiles stats the installed binaries and a file of the plugin's cache, to tell a replaced file from a kept one.
+// installedFiles stats the installed lym and a file of the plugin's cache, to tell a replaced file from a kept one.
 func (o *offer) installedFiles(t *testing.T, more ...string) map[string]fs.FileInfo {
 	t.Helper()
 	files := map[string]fs.FileInfo{}
-	for _, file := range append([]string{o.machine.Lym, o.machine.Lymfarm}, more...) {
+	for _, file := range append([]string{o.machine.Lym}, more...) {
 		info, err := os.Stat(file)
 		if err != nil {
 			t.Fatal(err)
@@ -168,12 +164,12 @@ func assertNoRefusal(t *testing.T, o *offer) {
 	}
 }
 
-// assertNoStagedFile fails when anything but the two installed binaries is left beside them.
+// assertNoStagedFile fails when anything but the installed lym is left beside it.
 func assertNoStagedFile(t *testing.T, o *offer) {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Dir(o.machine.Lym))
-	if err != nil || len(entries) != 2 {
-		t.Errorf("the install directory holds %v, %v; want lym and lymfarm alone", entries, err)
+	if err != nil || len(entries) != 1 {
+		t.Errorf("the install directory holds %v, %v; want lym alone", entries, err)
 	}
 }
 
@@ -216,7 +212,6 @@ func TestDecide(t *testing.T) {
 		{"DevBuild", func(_ *testing.T, o *offer) { o.machine.Production = false }, lymrelease.DecisionDev, "production deploy"},
 		{"Current", func(t *testing.T, o *offer) {
 			writeFile(t, o.machine.Lym, "lym build", 0o755)
-			writeFile(t, o.machine.Lymfarm, "lymfarm build", 0o755)
 			mirrorTar(t, o.archive, o.machine.Home)
 		}, lymrelease.DecisionCurrent, ""},
 		{"Install", func(*testing.T, *offer) {}, lymrelease.DecisionInstall, ""},
@@ -252,7 +247,6 @@ func TestInstall(t *testing.T) {
 		}
 		assertHolds(t, o)
 		assertContent(t, o.machine.Lym, "lym build")
-		assertContent(t, o.machine.Lymfarm, "lymfarm build")
 		cache := lymrelease.PluginCacheDir(o.machine.Home, pluginRef)
 		assertContent(t, filepath.Join(cache, "SKILL.md"), "skill\n")
 		stored, found, err := lymrelease.ReadRelease(o.machine.Dirs.ReleaseDir())
@@ -275,7 +269,6 @@ func TestInstall(t *testing.T) {
 		t.Parallel()
 		o := newOffer(t)
 		o.storeSerial(t, offeredSerial-1)
-		writeFile(t, o.machine.Lymfarm, "lymfarm build", 0o755)
 		mirrorTar(t, o.archive, o.machine.Home)
 		kept := o.installedFiles(t, filepath.Join(lymrelease.PluginCacheDir(o.machine.Home, pluginRef), "SKILL.md"))
 		delete(kept, o.machine.Lym)
@@ -378,7 +371,6 @@ func TestInstall(t *testing.T) {
 		content string
 	}{
 		{"LymDiffers", func(parts lymrelease.Parts) string { return parts.Lym }, "another build"},
-		{"LymfarmDiffers", func(parts lymrelease.Parts) string { return parts.Lymfarm }, "another build"},
 		// An empty tar unpacks to a tree with no file.
 		{"PluginDiffers", func(parts lymrelease.Parts) string { return parts.Plugin }, string(make([]byte, 1024))},
 		{"PluginEntryLeavesItsDirectory", func(parts lymrelease.Parts) string { return parts.Plugin }, escaping.String()},

@@ -7,14 +7,15 @@
 // A bare call prints help.
 //
 // `lym gate farm pair [--ssh <destination>]` pairs a farm machine with the hub over SSH.
-// It refuses outside every hub, with `gate.farm.enabled` false and with no `lymfarm` beside `lym`.
+// It refuses outside every hub and with `gate.farm.enabled` false.
 // `--ssh` writes `gate.farm.ssh`, the farm machine's SSH destination, to the machine layer.
 // It writes it only once the two checks below pass.
 // It refuses while `gate.farm.ssh` is empty.
 // It refuses when `ssh -G` resolves it to a user other than the farm user `lymfarm`, root above all.
 // It also refuses when no identity file ssh offers there has a public key file beside it.
 // It refuses a package the setup script is to install that has no Debian package name.
-// It creates the hub's token once, and keeps that `lymfarm` in the hub's farm directory under its SHA-256.
+// It creates the hub's token once.
+// It keeps the running `lym` in the hub's farm directory under its SHA-256, as the farm's server.
 // It keeps the host `--listen` names, or else the host of a written `gate.farm.listen`.
 // It uses the wildcard host only when neither names one.
 // Under `gate.farm.transport` ssh it uses this machine's loopback instead, which the listener's SSH session forwards to.

@@ -78,12 +78,12 @@ func handOff(ctx context.Context, opts Options, pairing farmwire.Pairing, lockPa
 		holder := describeHolder(lockPath, pidPath)
 		switch {
 		case answer.Joined:
-			fmt.Fprintf(opts.Notices, "lymfarm: the farm server already running here, %s, serves the pairing of hub %s from now on\n",
+			fmt.Fprintf(opts.Notices, "lym farm: the farm server already running here, %s, serves the pairing of hub %s from now on\n",
 				holder, pairing.Hub)
 			return nil, nil
 		case answer.Draining:
 			if !draining {
-				fmt.Fprintf(opts.Notices, "lymfarm: the farm server already running here, %s, speaks another handshake version "+
+				fmt.Fprintf(opts.Notices, "lym farm: the farm server already running here, %s, speaks another handshake version "+
 					"or offers fewer slots, so it drains; this server starts once that one has ended its active runs and exited\n", holder)
 				draining = true
 			} else {

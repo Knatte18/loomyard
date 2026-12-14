@@ -1,10 +1,14 @@
-// main.go holds the lym process entry point and its dispatch of tenter's command.
+// main.go holds the lym process entry point and its dispatch of tenter's command and of the farm server's modes.
 // It also holds the run function the entry point and the tests share, and the cobra root builder.
 
 // Package main is the cobra root for the lym CLI.
 // It assembles each module's Command() into a single root and mounts the shortcuts of internal/shortcutcli on it.
 // It installs --json help and delegates execution to cobra via clihelp.RunRoot.
 // A first argument `tenter` runs tenter's own command in place of that root, so none of the root's wiring runs.
+// A first argument `farm` runs the gate farm server's modes on the farm machine in the same way.
+// So does a bare first argument `serve` or `--probe`.
+// A farm server of the separate lymfarm program runs an update in those forms.
+// A farm server of lym restarts in the bare `serve` form too.
 package main
 
 import (
@@ -79,6 +83,11 @@ func main() {
 	// so it runs ahead of the root's hooks, flags, log setup and exit steps; only package initialisers run before it.
 	if len(os.Args) > 1 && os.Args[1] == tenting.Program {
 		os.Exit(runTenter(os.Args[1:], os.Stderr))
+	}
+	// The farm modes run on a farm machine with no hub, and the run mode runs as the init of a PID namespace.
+	// So none of the root's hooks, flags, log setup or exit steps run for them either.
+	if args, ok := farmModeArgs(os.Args[1:]); ok {
+		runFarm(args)
 	}
 	gitexec.SetKillReporter(logGitKill)
 	// Callers of the production binary expect stdout and stderr split.

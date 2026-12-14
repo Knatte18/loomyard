@@ -298,8 +298,8 @@ Records paths are computed on demand from geometry and do not require a registry
 ```
 github.com/Knatte18/loomyard/
 ├── cmd/lym/
-│   └── main.go                   entrypoint: routes the <module> argument to a module
-├── cmd/lymfarm/                  the farm server binary, whose `serve` mode runs on the farm machine and whose `run` mode runs one attempt of a tier there
+│   ├── main.go                   entrypoint: routes the <module> argument to a module
+│   └── farm.go                   the gate farm server's modes, run ahead of the root: `lym farm serve` on the farm machine and `lym farm run` for one attempt of a tier there
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
@@ -1297,9 +1297,9 @@ User-facing modules each get one `lym <module>` namespace:
   and authorizes the paired hubs' public keys for the farm user alone; the farm server runs as that user and refuses to start as root.
   `lym gate farm start`, which a gate call runs in the background while no farm is connected, writes the hub's start script on the farm machine over SSH and starts it.
   A gate call inside a tent runs none, and logs a warning when one was due.
-  The start script runs the installed `lymfarm` once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
+  The start script runs the installed `lym` farm server once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
   a start that finds a farm server running hands that server its pairing.
-  At each connection the listener sends a farm of another build the `lymfarm` beside `lym`,
+  At each connection the listener sends a farm of another build the hub's own `lym`,
   and the farm puts it in place once its active runs end and its probe passes, keeping its own binary as the previous one until it has connected again.
   `lym gate farm listen` serves the hub's farm on the `gate.farm.listen` address, holding the connection of one farm that proves it holds the hub's token
   and relaying gate calls' runs to it over a unix socket in the hub,

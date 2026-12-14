@@ -263,7 +263,7 @@ func newReleaseFetch(held *heldFarm) (*releaseFetch, error) {
 		return nil, fmt.Errorf("farmlisten: make the release spool: %w", err)
 	}
 	fetch := &releaseFetch{held: held, dir: dir, outcome: make(chan error, 1), pending: map[string]*partSpool{}}
-	for _, part := range []string{farmwire.ReleasePartLym, farmwire.ReleasePartFarm, farmwire.ReleasePartPlugin} {
+	for _, part := range []string{farmwire.ReleasePartLym, farmwire.ReleasePartPlugin} {
 		file, err := os.OpenFile(filepath.Join(dir, part), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
 			fetch.discard()
@@ -277,9 +277,8 @@ func newReleaseFetch(held *heldFarm) (*releaseFetch, error) {
 // parts names the spooled files.
 func (f *releaseFetch) parts() lymrelease.Parts {
 	return lymrelease.Parts{
-		Lym:     filepath.Join(f.dir, farmwire.ReleasePartLym),
-		Lymfarm: filepath.Join(f.dir, farmwire.ReleasePartFarm),
-		Plugin:  filepath.Join(f.dir, farmwire.ReleasePartPlugin),
+		Lym:    filepath.Join(f.dir, farmwire.ReleasePartLym),
+		Plugin: filepath.Join(f.dir, farmwire.ReleasePartPlugin),
 	}
 }
 

@@ -444,9 +444,9 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 	if err != nil {
 		return "", err
 	}
-	binary, err := selfexec.FarmBinary()
+	binary, err := selfexec.LymBinary()
 	if err != nil {
-		return "", fmt.Errorf("locate %s: %w", selfexec.FarmBinaryName, err)
+		return "", fmt.Errorf("locate the running lym: %w", err)
 	}
 	digest, err := keepFarmServer(binary, farmServerBinDir(location))
 	if err != nil {
@@ -513,10 +513,10 @@ func farmStartCmd() *cobra.Command {
 		Short:       "start the farm's server over SSH unless a farm is connected",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `start reaches the farm machine at ` + keyName(gateslot.FarmSSHKey) + ` over SSH as the farm user, writes this hub's start script there and starts it.
-While no farm server runs there, the script first fetches this hub's lymfarm from the listener by its SHA-256
+While no farm server runs there, the script first fetches this hub's lym from the listener by its SHA-256
 when the installed one is another build the farm did not refuse, and runs it once its probe passes.
-Otherwise it runs the installed lymfarm once its probe passes, and otherwise fetches this hub's.
-start keeps this hub's lymfarm build, and removes the kept builds that no connected farm runs.
+Otherwise it runs the installed lym once its probe passes, and otherwise fetches this hub's.
+start keeps this hub's lym build, and removes the kept builds that no connected farm runs.
 A farm server already running there takes the pairing beside the ones it serves.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh, start first waits for the listener's SSH forward to hold,
 since the farm dials and fetches through it; a forward that does not hold is a refusal naming its cause.

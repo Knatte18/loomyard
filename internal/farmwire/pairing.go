@@ -1,5 +1,6 @@
 // pairing.go declares a farm's stored pairing with one hub, with its sole parser and the parser of a handoff.
-// It also declares what a start script relies on too: the server's modes, probe exit codes and the bootstrap request.
+// It also declares what a start script relies on: the server's command word, modes and probe exit codes.
+// The bootstrap request is one of them too.
 // A test flag of the serve mode, which only a test binary passes, is declared here too.
 
 package farmwire
@@ -12,9 +13,11 @@ import (
 	"path"
 )
 
-// The farm server's modes and probe exit codes that a start script relies on.
+// The farm server's command word, modes and probe exit codes that a start script relies on.
 // A start script stays on the farm machine across builds, so none of them changes in a later build.
 const (
+	// FarmCommand is the lym command word ahead of a farm server mode, as in `lym farm serve`.
+	FarmCommand = "farm"
 	// ServeMode starts the server, which reads its pairing from stdin.
 	ServeMode = "serve"
 	// ProbeMode checks the binary and the machine, and prints the binary's handshake version once both pass.

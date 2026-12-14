@@ -117,7 +117,7 @@ const farmFixturePackage = "github.com/Knatte18/loomyard/pkg"
 // farmPassingTest is the fixture package's one passing test.
 const farmPassingTest = "package pkg\n\nimport \"testing\"\n\nfunc TestPasses(t *testing.T) {}\n"
 
-// farmRig is a hub, the `lym` and `lymfarm` its calls run, and the directory its farm server keeps runs in.
+// farmRig is a hub, the `lym` its calls run and its farm server runs as, and the directory its farm server keeps runs in.
 type farmRig struct {
 	hub              *hubforge.Hub
 	prime, lym, farm string
@@ -170,9 +170,7 @@ func newShortHub(t *testing.T) *hubforge.Hub {
 func newFarmRig(t *testing.T) *farmRig {
 	t.Helper()
 	holdHeavyTree(t, farmTreeUnits)
-	farm := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
-	lym := filepath.Join(filepath.Dir(farm), "lym")
-	lymbin.CopyExecutable(t, lymbin.Build(t), lym)
+	farm := lymbin.InstallFarm(t, lymbin.Build(t))
 	h := newShortHub(t)
 	testRoot := newFarmTestRoot(t)
 	machine, err := machinename.Name()
@@ -180,7 +178,7 @@ func newFarmRig(t *testing.T) *farmRig {
 		t.Fatal(err)
 	}
 	rig := &farmRig{
-		hub: h, prime: h.PrimeWorktree(), lym: lym, farm: farm, testRoot: testRoot,
+		hub: h, prime: h.PrimeWorktree(), lym: farm, farm: farm, testRoot: testRoot,
 		ramRoot: filepath.Join(testRoot, "ram"), paths: farmPaths(h.Location), machine: machine,
 	}
 	if len(rig.paths.Socket) > farmSocketLimit {
@@ -313,7 +311,7 @@ func (r *farmRig) startServer(t *testing.T, binary, testRoot string, port int, f
 	t.Helper()
 	pairing, stderr := r.serverInput(t, binary, port)
 	argv := slices.Concat(
-		[]string{binary, "serve", "-test-root", testRoot, "-test-backoff", farmTestWait},
+		[]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", testRoot, "-test-backoff", farmTestWait},
 		sharedFarmFlags(t, r.ownCaches), farmkit.ProbeFlags(t), flags,
 	)
 	if r.serverUmask != "" {

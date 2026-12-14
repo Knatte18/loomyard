@@ -12,9 +12,8 @@ import (
 // Machine holds the facts of a machine that signs or receives releases.
 type Machine struct {
 	Dirs Dirs
-	// Lym and Lymfarm are the paths of the installed binaries.
-	Lym     string
-	Lymfarm string
+	// Lym is the path of the installed lym binary.
+	Lym string
 	// Home is the home directory that holds Claude Code's files.
 	Home string
 	// Production says the receiving lym is production-stamped, and only such a machine installs releases.
@@ -28,19 +27,13 @@ type Machine struct {
 
 // Holds reports whether machine has the release of manifest installed.
 // The manifest must already be verified.
-// Both installed binaries must hash to the manifest's values.
+// The installed lym must hash to the manifest's value.
 // The plugin must match its tree hash when Claude Code's record names it, and counts as matching when it does not.
 // A missing binary or plugin directory is a mismatch, not an error.
 func Holds(machine Machine, manifest Manifest) (bool, error) {
-	binaries := []struct{ path, sha256 string }{
-		{machine.Lym, manifest.LymSHA256},
-		{machine.Lymfarm, manifest.LymfarmSHA256},
-	}
-	for _, binary := range binaries {
-		matches, err := fileHashesTo(binary.path, binary.sha256)
-		if err != nil || !matches {
-			return false, err
-		}
+	matches, err := fileHashesTo(machine.Lym, manifest.LymSHA256)
+	if err != nil || !matches {
+		return false, err
 	}
 	installed, err := PluginInstalled(machine.Home, manifest.Plugin)
 	if err != nil || !installed {

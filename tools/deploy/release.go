@@ -98,7 +98,6 @@ type releaseInput struct {
 	platform       string
 	plugin         lymrelease.PluginRef
 	lymSHA256      string
-	lymfarmSHA256  string
 	pluginTreeHash string
 	// releaseSerial is the serial the release directory's manifest names, 0 when it holds none.
 	releaseSerial uint64
@@ -140,12 +139,11 @@ func signRelease(in releaseInput) (lymrelease.Signed, error) {
 		Platform:       in.platform,
 		Plugin:         in.plugin,
 		LymSHA256:      in.lymSHA256,
-		LymfarmSHA256:  in.lymfarmSHA256,
 		PluginTreeHash: in.pluginTreeHash,
 	}, in.key)
 }
 
-// writeRelease signs a release of the commit checked out at root and of the binaries installed in destDir.
+// writeRelease signs a release of the commit checked out at root and of the lym installed in destDir.
 // It writes the release into the release directory of dirs.
 func writeRelease(root string, dirs lymrelease.Dirs, destDir string, hubs []hubFarm) error {
 	in := releaseInput{now: time.Now(), platform: lymrelease.ThisPlatform(), hubs: hubs}
@@ -198,9 +196,6 @@ func writeRelease(root string, dirs lymrelease.Dirs, destDir string, hubs []hubF
 	in.builtRevision = stamp.Revision
 	if in.lymSHA256, err = lymrelease.FileSHA256(lym); err != nil {
 		return fmt.Errorf("hash the installed lym: %w", err)
-	}
-	if in.lymfarmSHA256, err = lymrelease.FileSHA256(filepath.Join(destDir, farmBinaryName())); err != nil {
-		return fmt.Errorf("hash the installed lymfarm: %w", err)
 	}
 	if in.releaseSerial, _, err = lymrelease.ReleaseSerial(dirs.ReleaseDir()); err != nil {
 		return err

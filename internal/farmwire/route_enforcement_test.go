@@ -17,10 +17,10 @@ import (
 const farmwirePackage = "internal/farmwire"
 
 // farmRoutePackages are the packages whose production files may import the protocol:
-// the farm's server and its program, and the hub's listener;
+// the farm's server, lym's main package that runs its modes, and the hub's listener;
 // the gate that asks for a farm run and its lease, and their test kit.
 var farmRoutePackages = []string{
-	"cmd/lymfarm",
+	"cmd/lym",
 	"internal/farmlisten",
 	"internal/farmserve",
 	"internal/gatecli",

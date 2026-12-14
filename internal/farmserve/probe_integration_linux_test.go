@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/Knatte18/loomyard/internal/farmserve"
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -87,7 +88,7 @@ func farmExit(t *testing.T, cmd *exec.Cmd) int {
 func TestStartProbes(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	binary := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
+	binary := lymbin.InstallFarm(t, lymbin.Build(t))
 	recordings := farmkit.Probes(t)
 	pairing := farmkit.Pairing(t, farmkit.Token, filepath.Dir(binary), farmkit.FreeAddress(t))
 	tests := []struct {
@@ -143,24 +144,24 @@ func TestStartProbes(t *testing.T) {
 			var probeOutput bytes.Buffer
 			// The shell sends the probe mode's standard output to its standard error, which the buffer takes.
 			probe := start(t,
-				append([]string{"bash", "-c", `exec "$@" >&2`, "bash", binary, "--probe"}, testFlags...), nil, &probeOutput)
+				append([]string{"bash", "-c", `exec "$@" >&2`, "bash", binary, farmwire.FarmCommand, farmwire.ProbeMode}, testFlags...), nil, &probeOutput)
 			code := farmExit(t, probe)
 
 			if tt.wantCause == "" {
 				lines := strings.Split(probeOutput.String(), "\n")
 				if code != 0 || !slices.Contains(lines, "1") {
-					t.Errorf("lymfarm --probe = exit %d, output %q; want exit 0 and the handshake version 1 on a line",
+					t.Errorf("lym farm --probe = exit %d, output %q; want exit 0 and the handshake version 1 on a line",
 						code, probeOutput.String())
 				}
 				return
 			}
 			if code != 4 || !strings.Contains(probeOutput.String(), tt.wantCause) {
-				t.Errorf("lymfarm --probe = exit %d, output %q; want exit 4 naming %q", code, probeOutput.String(), tt.wantCause)
+				t.Errorf("lym farm --probe = exit %d, output %q; want exit 4 naming %q", code, probeOutput.String(), tt.wantCause)
 			}
 			var serveOutput bytes.Buffer
-			server := lymbin.StartFarm(t, append([]string{binary, "serve"}, testFlags...), pairing, &serveOutput)
+			server := lymbin.StartFarm(t, append([]string{binary, farmwire.FarmCommand, farmwire.ServeMode}, testFlags...), pairing, &serveOutput)
 			if code := farmExit(t, server); code != 4 || !strings.Contains(serveOutput.String(), tt.wantCause) {
-				t.Errorf("lymfarm serve = exit %d, stderr %q; want exit 4 naming %q", code, serveOutput.String(), tt.wantCause)
+				t.Errorf("lym farm serve = exit %d, stderr %q; want exit 4 naming %q", code, serveOutput.String(), tt.wantCause)
 			}
 		})
 	}
@@ -170,14 +171,16 @@ func TestStartProbes(t *testing.T) {
 func TestProbeSelfCheckThatFailsExitsFive(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	binary := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
+	binary := lymbin.InstallFarm(t, lymbin.Build(t))
 	var probeOutput bytes.Buffer
 	probe := lymbin.StartFarm(t,
-		append([]string{"bash", "-c", `exec "$@" >&2`, "bash", binary, "--probe", "-test-root", t.TempDir(), "-test-self-check-mismatch"},
-			farmkit.ProbeFlags(t)...), nil, &probeOutput)
+		append([]string{
+			"bash", "-c", `exec "$@" >&2`, "bash", binary, farmwire.FarmCommand, farmwire.ProbeMode,
+			"-test-root", t.TempDir(), "-test-self-check-mismatch",
+		}, farmkit.ProbeFlags(t)...), nil, &probeOutput)
 	const wantLine = "the farm server binary failed its handshake self-check"
 	if code := farmExit(t, probe); code != 5 || !strings.Contains(probeOutput.String(), wantLine) {
-		t.Errorf("lymfarm --probe -test-self-check-mismatch = exit %d, output %q; want exit 5 naming %q",
+		t.Errorf("lym farm --probe -test-self-check-mismatch = exit %d, output %q; want exit 5 naming %q",
 			code, probeOutput.String(), wantLine)
 	}
 }

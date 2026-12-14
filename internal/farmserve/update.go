@@ -27,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -53,7 +52,7 @@ const shortBuildDigits = 12
 // refusedWayForward is the way forward of a refused build.
 // The farm takes that build again only once the caller's build changes.
 const refusedWayForward = "the farm takes this build again only once the caller's build changes: " +
-	"fix each cause it names, then deploy a new lym and lymfarm"
+	"fix each cause it names, then deploy a new lym"
 
 // maxRefusedBuilds bounds how many refused builds the update record keeps; a further refusal drops the oldest.
 const maxRefusedBuilds = 8
@@ -210,7 +209,7 @@ func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 	}
 	if u.pending != nil {
 		u.blocked = append(u.blocked, c)
-		return nil, fmt.Sprintf("the farm takes lymfarm build %s from another caller; "+
+		return nil, fmt.Sprintf("the farm takes lym build %s from another caller; "+
 			"way forward: this caller asks for its build again at its next connection, once that update has ended",
 			shortBuild(u.pending.build))
 	}
@@ -225,7 +224,7 @@ func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 		whole: make(chan struct{}), over: make(chan struct{}),
 	}
 	u.pending = p
-	idle := u.sched.holdForUpdate("update: the farm takes lymfarm build " + shortBuild(build) +
+	idle := u.sched.holdForUpdate("update: the farm takes lym build " + shortBuild(build) +
 		" once its active runs end; new runs wait for it")
 	logger.Info("farmserve: taking an update", "hub", c.dialer.hub, "build", build)
 	u.goroutines.Go(func() { u.await(p, idle) })
@@ -260,7 +259,7 @@ func (u *updater) receive(p *incomingUpdate, body []byte) {
 	if cause != "" {
 		logger.Warn("farmserve: gave up an update", "build", p.build, "cause", cause)
 		p.conn.dialer.running.Go(func() {
-			u.giveUp(p, "the farm received no whole lymfarm build "+shortBuild(p.build)+": "+cause+
+			u.giveUp(p, "the farm received no whole lym build "+shortBuild(p.build)+": "+cause+
 				"; way forward: the caller's next connection sends it again")
 			p.conn.conn.Close()
 		})
@@ -391,13 +390,13 @@ func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.
 		if u.ctx.Err() != nil {
 			return "", "", time.Time{}
 		}
-		refusal = "the farm refused lymfarm build " + shortBuild(p.build) + ": " + cause
+		refusal = "the farm refused lym build " + shortBuild(p.build) + ": " + cause
 		changeUpdateRecord(u.opts.InstallDir, func(record *updateRecord) { record.refuse(p.build, refusal) })
 		logger.Warn("farmserve: refused an update", "build", p.build, "cause", cause)
 		return "", refusal, time.Time{}
 	}
 	own := u.opts.RunnerBinary
-	installed := filepath.Join(u.opts.InstallDir, selfexec.FarmBinaryName)
+	installed := filepath.Join(u.opts.InstallDir, lymdirs.FarmServerName)
 	previous := filepath.Join(u.opts.InstallDir, lymdirs.FarmPreviousServerName)
 	// A server that the start script started as the previous binary is that binary already.
 	keepsOwn := own != previous
@@ -415,7 +414,7 @@ func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.
 			}
 		}
 		clause, at := u.retryClause()
-		return "", fmt.Sprintf("the farm could not put lymfarm build %s in place: %v; "+
+		return "", fmt.Sprintf("the farm could not put lym build %s in place: %v; "+
 			"way forward: fix the cause on the farm machine; %s", shortBuild(p.build), err, clause), at
 	}
 	logger.Info("farmserve: put an update in place", "build", p.build, "previous", previous)
@@ -443,8 +442,8 @@ func (u *updater) probe(path string) string {
 		return fmt.Sprintf("its start probes fail on this machine: %s; way forward: %s", output, refusedWayForward)
 	}
 	return fmt.Sprintf("its probe failed: %v: %s; "+
-		"way forward: deploy a lym and lymfarm whose `lymfarm %s` passes, and the caller's next connection sends it",
-		err, output, farmwire.ProbeMode)
+		"way forward: deploy a lym whose `lym %s %s` passes, and the caller's next connection sends it",
+		err, output, farmwire.FarmCommand, farmwire.ProbeMode)
 }
 
 // runProbeUntilStarted runs the probe mode of the binary at path, and returns what it printed on stdout and stderr.
@@ -457,7 +456,8 @@ func (u *updater) runProbeUntilStarted(ctx context.Context, path string) (printe
 	delay := probeBusyFirstDelay
 	for attempt := 1; ; attempt++ {
 		var stdout, stderr bytes.Buffer
-		cmd := exec.CommandContext(ctx, path, append([]string{farmwire.ProbeMode}, withoutFlag(u.opts.Args, farmwire.SwappedFlag)...)...)
+		cmd := exec.CommandContext(ctx, path,
+			append([]string{farmwire.FarmCommand, farmwire.ProbeMode}, withoutFlag(u.opts.Args, farmwire.SwappedFlag)...)...)
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		cmd.WaitDelay = updateProbeOutputDelay
 		logger.Info("farmserve: spawn the probe of an update", "binary", path, "attempt", attempt)
@@ -484,7 +484,7 @@ func restorePrevious(opts Options, cause error) (string, error) {
 	if _, err := os.Stat(previous); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
-	refusal := fmt.Sprintf("the farm refused lymfarm build %s: its start probes failed once it was put in place: %v; "+
+	refusal := fmt.Sprintf("the farm refused lym build %s: its start probes failed once it was put in place: %v; "+
 		"way forward: %s", shortBuild(opts.BuildID), cause, refusedWayForward)
 	changeUpdateRecord(opts.InstallDir, func(record *updateRecord) { record.refuse(opts.BuildID, refusal) })
 	if err := os.Rename(previous, opts.RunnerBinary); err != nil {

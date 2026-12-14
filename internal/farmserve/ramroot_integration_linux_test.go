@@ -43,7 +43,7 @@ log=$testroot/server.log
 trap 'kill -9 $(jobs -p) 2>/dev/null || true' EXIT
 
 start() {
-	"$server" serve -test-root "$testroot" "${probes[@]}" "$@" <"$pairing" 2>"$log" &
+	"$server" ` + farmwire.FarmCommand + ` ` + farmwire.ServeMode + ` -test-root "$testroot" "${probes[@]}" "$@" <"$pairing" 2>"$log" &
 	pid=$!
 	tries=0
 	# A killed server's pid file stays behind, so only the new pid says the new server is up.
@@ -82,7 +82,7 @@ stop
 func TestServerReusesItsRAMRoot(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	server := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
+	server := lymbin.InstallFarm(t, lymbin.Build(t))
 	// The mount table names resolved paths, which the script compares against.
 	testRoot, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -143,7 +143,7 @@ func TestServerReusesItsRAMRoot(t *testing.T) {
 func TestServerLogsToItsRAMRoot(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	bin := lymbin.BuildFarm(t)
+	bin := lymbin.Build(t)
 	var standardError bytes.Buffer
 	farm := farmkit.ConnectFarm(t, lymbin.InstallFarm(t, bin), 1,
 		func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
@@ -214,7 +214,7 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 // connectWithFlags connects a built farm server of slots run slots, started with flags beside the kit's own.
 func connectWithFlags(t *testing.T, slots int, flags ...string) farmkit.Farm[*exec.Cmd] {
 	t.Helper()
-	return farmkit.ConnectFarm(t, lymbin.InstallFarm(t, lymbin.BuildFarm(t)), slots,
+	return farmkit.ConnectFarm(t, lymbin.InstallFarm(t, lymbin.Build(t)), slots,
 		func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
 			return lymbin.StartFarm(tb, append(argv, flags...), stdin, stderr)
 		})

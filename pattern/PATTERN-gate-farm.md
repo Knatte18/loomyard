@@ -10,7 +10,7 @@ Rule: Sending a gate tier run to a farm: only via `farmlisten` and `farmserve` o
 Each clause below names what holds it.
 
 - Only via `farmlisten` and `farmserve` over `farmwire`: `TestFarmRunRoute` in `internal/farmwire` holds it.
-  Besides the two ends and the farm's program, its allowed list admits the packages that take part in the route:
+  Besides the two ends and `cmd/lym`, which runs the farm's modes, its allowed list admits the packages that take part in the route:
   `internal/gatecli` asks for a run, `internal/gateslot` holds the lease and talks to the listener,
   and `internal/testkit/farmkit` drives both ends in tests.
 - `/run` masked: `TestFarmRunRoute` also holds that the runner's default mount steps mask `/run`.

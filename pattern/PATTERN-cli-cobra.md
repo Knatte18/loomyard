@@ -1,6 +1,6 @@
 # PATTERN-cli-cobra
 
-Adding or wiring a CLI module: a cobra subtree under one root in `cmd/lym/main.go`; standalone wiring only through `internal/cliwire`; the farm server `cmd/lymfarm` (new) is the one other program.
+Adding or wiring a CLI module: a cobra subtree under one root in `cmd/lym/main.go`; standalone wiring only through `internal/cliwire`; the gate farm server's modes, `lym farm` (new), run ahead of that root.
 
 ## Cobra subtree
 
@@ -38,10 +38,15 @@ Every lym CLI module is a cobra subtree assembled under one root in `cmd/lym/mai
   Without it, an operator verb on a terminal prints its readable summary.
   A command's own local `--envelope` flag, such as `lym creel read`, shadows it.
 
-`cmd/lymfarm` is the farm server's own program.
-It parses its own flags and mounts no cobra tree,
-so `newRoot`'s checks do not walk it and `cmd/lym/registration_test.go` names no package of it.
-The rule's set of programs is held by review; no test enforces it.
+`lym farm <mode>` runs the gate farm server's modes, such as `lym farm serve`, on the farm machine.
+`main` in `cmd/lym/main.go` runs them from `cmd/lym/farm.go` for a first argument `farm`, before `newRoot` is built:
+the farm machine holds no hub, and the run mode runs as the init of a PID namespace.
+The modes parse their own flags and mount no cobra tree,
+so none of the root's hooks, flags, log setup or exit steps run there, and `newRoot`'s checks do not walk them.
+`main` runs the bare `serve` and `--probe` modes the same way,
+since a farm server of the separate `lymfarm` program lym replaced probes and restarts a lym it takes as an update so.
+A farm server of lym restarts in the bare `serve` form too, so a `lymfarm` binary it puts back still starts.
+That lym is the one program is held by review; no test enforces it.
 
 `lym tenter` is tenter's own command, from the tenter module's `cli` package, and no lym module.
 `main` in `cmd/lym/main.go` runs it for a first argument `tenter`, before `newRoot` is built,

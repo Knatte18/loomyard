@@ -33,7 +33,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
-	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
@@ -95,7 +94,7 @@ type startScriptRig struct {
 func newStartScriptRig(t *testing.T) startScriptRig {
 	t.Helper()
 	holdHeavyTree(t, lightTreeUnits)
-	built, err := os.ReadFile(lymbin.BuildFarm(t))
+	built, err := os.ReadFile(lymbin.Build(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +133,7 @@ func (r startScriptRig) start(t *testing.T, flags ...string) (*exec.Cmd, func() 
 
 // installed returns the path of the server the script installs.
 func (r startScriptRig) installed() string {
-	return filepath.Join(r.pairing.InstallDir, selfexec.FarmBinaryName)
+	return filepath.Join(r.pairing.InstallDir, lymdirs.FarmServerName)
 }
 
 // requireInstalled checks that the installed server is the built one and no fetched file is left beside it.
@@ -526,14 +525,9 @@ func TestFarmPair(t *testing.T) {
 	t.Parallel()
 	// No farm server answers the pairings, so no run builds anything.
 	holdHeavyTree(t, lightTreeUnits)
-	installLym := func(dir string) string {
-		path := filepath.Join(dir, "lym")
-		lymbin.CopyExecutable(t, lymbin.Build(t), path)
-		return path
-	}
-	farm := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
-	lym := installLym(filepath.Dir(farm))
-	lymAlone := installLym(t.TempDir())
+	// The pairing sends the running lym as the farm server, so the installed copy is both.
+	farm := lymbin.InstallFarm(t, lymbin.Build(t))
+	lym := farm
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	tmuxkit.KillPushersOnCleanup(t, h.Path)
@@ -548,7 +542,6 @@ func TestFarmPair(t *testing.T) {
 	requireRefusal(t, lym, t.TempDir(), "pair", "from a directory inside the hub's worktrees")
 	requireRefusal(t, lym, prime, "pair", "lym config gate --set farm.enabled=true")
 	setGateKey(t, h, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
-	requireRefusal(t, lymAlone, prime, "pair", "go run ./tools/deploy")
 	// The envelope escapes the angle brackets of the destination's placeholder, so the text before it is matched.
 	requireRefusal(t, lym, prime, "pair", "gate.farm.ssh is empty; way forward: run `lym gate farm pair --ssh ssh://lymfarm@")
 	// A destination that logs in as root is refused before pair writes anything, whatever the operator's ssh config says.

@@ -23,10 +23,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// RunnerMode is the argument that starts the runner binary on one run directory, as its PID namespace's init.
+// RunnerMode is the farm mode word that starts the runner binary on one run directory, as its PID namespace's init.
 const RunnerMode = "run"
 
-// CommandsMode is the argument with which a runner's init starts the process that runs the run's commands.
+// CommandsMode is the farm mode word with which a runner's init starts the process that runs the run's commands.
 const CommandsMode = "commands"
 
 // junitFileName is the name of a run's JUnit results file in the run's temporary directory.

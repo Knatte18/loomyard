@@ -70,14 +70,14 @@ func TestLeaseOfAFarmThatIsDownNamesItsCauseBeforeTheProtocol(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	farms := newHub(Options{}, State{})
-	farms.held = &heldFarm{farm: Farm{Machine: "septim", Protocol: 1, Down: "the farm runs lymfarm build aaaa"}}
+	farms.held = &heldFarm{farm: Farm{Machine: "septim", Protocol: 1, Down: "the farm runs lym build aaaa"}}
 
 	relay, _, err := farms.lease(context.Background(), farmwire.LeaseRequest{Slots: 1}, io.Discard)
 
 	if relay != nil || err == nil {
 		t.Fatalf("lease() = %+v, %v; want a refusal", relay, err)
 	}
-	if !strings.Contains(err.Error(), "the farm runs lymfarm build aaaa") || strings.Contains(err.Error(), "speaks protocol") {
+	if !strings.Contains(err.Error(), "the farm runs lym build aaaa") || strings.Contains(err.Error(), "speaks protocol") {
 		t.Errorf("lease() error = %q; want it to name the down cause and not the protocol", err)
 	}
 }

@@ -33,14 +33,14 @@ func (h *hub) update(held *heldFarm, hello farmwire.Hello) bool {
 		build, err = digestOf(binary)
 	}
 	if err != nil {
-		h.markDown(held, fmt.Sprintf("this hub cannot read the lymfarm installed beside its lym: %v; "+
+		h.markDown(held, fmt.Sprintf("this hub cannot read its own lym binary: %v; "+
 			"way forward: run `go run ./tools/deploy` in lym's repository", err))
 		return true
 	}
 	if build == hello.BuildID {
 		return false
 	}
-	h.markDown(held, fmt.Sprintf("the farm runs lymfarm build %s and this hub's is build %s; "+
+	h.markDown(held, fmt.Sprintf("the farm runs lym build %s and this hub's is build %s; "+
 		"way forward: the farm takes this hub's build once its active runs end, and then connects again",
 		shortBuild(hello.BuildID), shortBuild(build)))
 	logger.Info("farmlisten: sending a farm this hub's farm server binary", "machine", held.farm.Machine, "build", build)

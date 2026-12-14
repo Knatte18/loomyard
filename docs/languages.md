@@ -173,7 +173,7 @@ a `run_settings` entry that sets cargo offline, and the C compiler and library a
 [rust-hub.md](rust-hub.md) sets up a hub of the `rust` row, its gate and farm.
 
 The farm server reads the table built into its own binary and runs exactly the rows that own a block.
-A `lymfarm` older than its `lym` refuses a language its table lacks, naming the language.
+A farm server of an older `lym` than the hub's refuses a language its table lacks, naming the language.
 
 ## Kinds
 

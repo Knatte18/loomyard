@@ -88,7 +88,7 @@ func serveUpdatingFarm(t *testing.T, opts farmlisten.Options, stop func(), insta
 			t.Logf("farm server stderr:\n%s", stderr)
 		}
 	})
-	argv := append(append([]string{installed, "serve", "-test-root", farmkit.ShortDir(t), farmwire.SlotsFlag, "1"},
+	argv := append(append([]string{installed, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", farmkit.ShortDir(t), farmwire.SlotsFlag, "1"},
 		farmkit.ProbeFlags(t)...), flags...)
 	server := lymbin.StartFarm(t, argv, farmkit.Pairing(t, farmkit.Token, filepath.Dir(installed), opts.Addr), stderr)
 	return updatingFarm{listener: opts, stopListener: stop, server: server, installed: installed}
@@ -145,7 +145,7 @@ func joinHub(t *testing.T, installed, callerBinary string) farmlisten.Paths {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	argv := append([]string{installed, "serve", "-test-root", farmkit.ShortDir(t)}, farmkit.ProbeFlags(t)...)
+	argv := append([]string{installed, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", farmkit.ShortDir(t)}, farmkit.ProbeFlags(t)...)
 	if code := exitCode(t, lymbin.StartFarm(t, argv, pairing, &stderr)); code != 0 {
 		t.Fatalf("the handing start = exit %d, stderr %q; want exit 0", code, stderr.String())
 	}
@@ -266,7 +266,7 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 func TestUpdate(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	bin := lymbin.BuildFarm(t)
+	bin := lymbin.Build(t)
 	built := buildIDOf(t, bin)
 
 	t.Run("ACallerOfAnotherBuildUpdatesTheFarmOnceItsActiveRunEndsAndHoldsEveryNewGrantTillThen", func(t *testing.T) {
@@ -290,7 +290,7 @@ func TestUpdate(t *testing.T) {
 
 		farmkit.WaitState(t, second, farmOf(built, "takes this hub's build once its active runs end"))
 		held := farmkit.WaitState(t, first.listener.Paths, func(s farmlisten.State) bool { return s.Queue != nil && s.Queue.Hold != "" })
-		if !strings.HasPrefix(held.Queue.Hold, "update: the farm takes lymfarm build "+dirtyBuild[:12]) {
+		if !strings.HasPrefix(held.Queue.Hold, "update: the farm takes lym build "+dirtyBuild[:12]) {
 			t.Errorf("queue report hold = %q; want the update", held.Queue.Hold)
 		}
 		type answered struct {
@@ -343,7 +343,7 @@ func TestUpdate(t *testing.T) {
 
 		farm := startUpdatingFarm(t, installed, broken)
 
-		record := farmkit.WaitState(t, farm.listener.Paths, farmOf(built, "the farm refused lymfarm build"))
+		record := farmkit.WaitState(t, farm.listener.Paths, farmOf(built, "the farm refused lym build"))
 		for _, want := range []string{"its probe failed: exit status 5: the binary is broken", "way forward"} {
 			if !strings.Contains(record.Farms[0].Down, want) {
 				t.Errorf("down cause = %q; want it to name %q", record.Farms[0].Down, want)
@@ -404,6 +404,14 @@ func TestUpdate(t *testing.T) {
 		farmkit.WaitState(t, farm.listener.Paths, farmOf(built, "its start probes failed once it was put in place"))
 
 		checkInstalled(t, installed, built)
+		// The restored binary may be of the separate lymfarm program, which takes the serve mode only as its first argument.
+		cmdline, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(farm.server.Process.Pid), "cmdline"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if argv := strings.Split(string(cmdline), "\x00"); len(argv) < 2 || argv[1] != farmwire.ServeMode {
+			t.Errorf("restored server command line = %q; want %q as its first argument", argv, farmwire.ServeMode)
+		}
 		// The caller's build changes back to the farm's, as a deploy of another build does.
 		farm.stopListener()
 		opts := farm.listener

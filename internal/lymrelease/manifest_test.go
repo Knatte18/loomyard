@@ -32,7 +32,6 @@ func TestSignAndVerify(t *testing.T) {
 		Platform:       lymrelease.ThisPlatform(),
 		Plugin:         lymrelease.PluginRef{Marketplace: "market", Name: "plugin", Version: "1.2.3"},
 		LymSHA256:      "1111",
-		LymfarmSHA256:  "2222",
 		PluginTreeHash: "3333",
 	}
 	signed, err := lymrelease.Sign(manifest, private)

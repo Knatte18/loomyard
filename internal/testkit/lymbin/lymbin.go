@@ -1,11 +1,11 @@
 // Package lymbin builds the `lym` binary from `./cmd/lym` for `integration`, `tmux` and `llm` tests.
-// It also builds and starts the farm server `lymfarm` for tests.
+// It also installs and starts that binary as the farm server, `lym farm serve`, for tests.
 //
 // It is exempt from the Testkit Invariant's spawn-import rule, within these bounds.
-// It runs the `go build` of ./cmd/lym and of ./cmd/lymfarm.
+// It runs the `go build` of ./cmd/lym.
 // It runs the built `lym` under group kill.
 // It approves a tenter config directory with a copy of `lym` named `tenter`, on a pseudo-terminal and under group kill.
-// It starts a built `lymfarm` or its start script and ends it at cleanup.
+// It starts an installed farm server or its start script and ends it at cleanup.
 // That start runs in an unprivileged user and mount namespace, or as the test's own user with no capability.
 // A test binary builds `lym` at most once.
 // Without ldflags it skips the build when `gateslot.PrebuiltLymEnv` names a gate-run binary built from the same tree.
@@ -29,9 +29,9 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 )
 
@@ -249,43 +249,8 @@ func PutFirstOnPath(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-// farmBuild is the one cached build of the farm server, for the life of the test binary.
-var farmBuild buildResult
-
-// BuildFarm returns the farm server binary, built static from `./cmd/lymfarm` at most once per test binary.
-// The binary outlives the calling test.
-func BuildFarm(tb testing.TB) string {
-	tb.Helper()
-	farmBuild.once.Do(func() {
-		farmBuild.path, farmBuild.err = compileFarm()
-	})
-	if farmBuild.err != nil {
-		tb.Fatalf("%v", farmBuild.err)
-	}
-	return farmBuild.path
-}
-
-// compileFarm builds the farm server into a fresh temp directory, with CGO_ENABLED=0 and -trimpath.
-func compileFarm() (string, error) {
-	dir, err := lymtemp.MkdirTemp("lymbin-")
-	if err != nil {
-		return "", err
-	}
-	root, err := scankit.ModuleRoot()
-	if err != nil {
-		return "", fmt.Errorf("lymbin: locate the module root: %w", err)
-	}
-	bin := filepath.Join(dir, selfexec.FarmBinaryName)
-	cmd := exec.Command("go", "build", "-trimpath", "-o", bin, "./cmd/lymfarm")
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("go build ./cmd/lymfarm: %w\n%s", err, out)
-	}
-	return bin, nil
-}
-
-// InstallFarm copies the farm server binary bin into a fresh temp install directory and returns the installed path.
+// InstallFarm copies the lym binary bin into a fresh temp install directory as the farm server and returns its path.
+// The copy takes the name a farm's install directory gives the server.
 // The directory's path is short, so the server's handoff socket in it stays within the system's limit.
 func InstallFarm(tb testing.TB, bin string) string {
 	tb.Helper()
@@ -294,7 +259,7 @@ func InstallFarm(tb testing.TB, bin string) string {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() { os.RemoveAll(dir) })
-	installed := filepath.Join(dir, filepath.Base(bin))
+	installed := filepath.Join(dir, lymdirs.FarmServerName)
 	CopyExecutable(tb, bin, installed)
 	return installed
 }

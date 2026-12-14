@@ -35,7 +35,7 @@ import (
 // runnerDeadline bounds a runner that hangs; no passing run comes near it.
 const runnerDeadline = 3 * time.Minute
 
-// runnerProcess is one started `lymfarm run` and its ends of the process's pipes.
+// runnerProcess is one started `lym farm run` and its ends of the process's pipes.
 type runnerProcess struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
@@ -67,7 +67,7 @@ func startRunner(t *testing.T, bin, runDir string, env ...string) *runnerProcess
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runnerDeadline)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, bin, farmserve.RunnerMode, farmserve.StandInsRunnerFlag, runDir)
+	cmd := exec.CommandContext(ctx, bin, farmwire.FarmCommand, farmserve.RunnerMode, farmserve.StandInsRunnerFlag, runDir)
 	cmd.SysProcAttr = farmserve.RunnerAttributes()
 	cmd.Env = append(os.Environ(), env...)
 	log := &bytes.Buffer{}
@@ -200,7 +200,7 @@ func killExecutablesUnder(t *testing.T, dir string) {
 func TestRunnerMode(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	bin := lymbin.BuildFarm(t)
+	bin := lymbin.Build(t)
 
 	t.Run("ACommandGetsTheRunsEnvironmentOverTheSentOne", func(t *testing.T) {
 		t.Parallel()

@@ -224,16 +224,12 @@ func farmReleaseMachine() (*lymrelease.Machine, error) {
 	if err != nil {
 		return nil, err
 	}
-	lymfarm, err := selfexec.FarmBinary()
-	if err != nil {
-		return nil, err
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
 	machine := &lymrelease.Machine{
-		Dirs: dirs, Lym: lym, Lymfarm: lymfarm, Home: home,
+		Dirs: dirs, Lym: lym, Home: home,
 		Production: buildinfo.IsProduction(),
 		ProbeBound: farmwire.UpdateProbeBound,
 	}
@@ -397,9 +393,9 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		}
 		return listenerDrainCause(binary.Replaced(), latest, cfg.Farm.Listen, farmForwardDestination(cfg.Farm), boundDigest, latestDigest, toolchain, anchor)
 	}
-	farmBinary, err := selfexec.FarmBinary()
+	farmBinary, err := selfexec.LymBinary()
 	if err != nil {
-		logger.Warn("gate farm listen: the farm is not brought up to this build, since the lymfarm beside lym is not found", "err", err)
+		logger.Warn("gate farm listen: the farm is not brought up to this build, since this lym binary's path does not resolve", "err", err)
 	}
 	release, err := farmReleaseMachine()
 	if err != nil {

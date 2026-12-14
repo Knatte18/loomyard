@@ -122,7 +122,7 @@
 // A farm offers a signed release to its caller in a FrameReleaseOffer holding a ReleaseOffer.
 // A caller that wants it sends a FrameReleaseFetch holding a ReleaseFetch, which names the offered serial.
 // The farm answers with FrameReleaseChunk frames, each a ReleaseChunk of at most MaxChunkBytes of one part.
-// The parts are ReleasePartLym, ReleasePartFarm and ReleasePartPlugin.
+// The parts are ReleasePartLym and ReleasePartPlugin.
 // Every part travels in order from offset 0, and its last chunk is marked.
 // A part holds at most MaxReleasePartBytes, and a caller ends the fetch of a longer one.
 // These frames carry no run id and are frozen, so a farm of a later build offers a release to any caller that knows them.

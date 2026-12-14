@@ -1,6 +1,6 @@
 //go:build !windows
 
-// cloexec_unix.go keeps a file descriptor from passing to the programs this process starts.
+// cloexec_unix.go keeps a file descriptor from passing to the programs a farm mode starts.
 
 package main
 

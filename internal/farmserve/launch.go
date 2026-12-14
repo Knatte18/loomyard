@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -145,9 +146,9 @@ func (l launch) startInNamespaces(start func(nested bool) error) error {
 	return nil
 }
 
-// modeArgs returns the mode word and the flags of the runner mode, which name the mount steps.
+// modeArgs returns the farm command word, the runner mode's word and its flags, which name the mount steps.
 func (l launch) modeArgs() []string {
-	args := []string{RunnerMode}
+	args := []string{farmwire.FarmCommand, RunnerMode}
 	for _, path := range l.steps.Masks {
 		args = append(args, "-"+runnerFlagMask, path)
 	}

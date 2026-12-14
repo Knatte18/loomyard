@@ -18,11 +18,8 @@ var pluginRef = lymrelease.PluginRef{Marketplace: "loomyard", Name: "ly", Versio
 
 const installedRecord = `{"version":2,"plugins":{"ly@loomyard":[{"version":"1.0.0"}]}}`
 
-// The SHA-256 of the binary contents "lym build" and "lymfarm build".
-const (
-	lymBuildSHA256     = "4ba46e3c4bd68fc1c446030f93320a1be83259203b173bd64ea4b3fd785f53ce"
-	lymfarmBuildSHA256 = "161cdd59aa2530039ae96413333cc275e4771aa9206becff46d806585a594315"
-)
+// lymBuildSHA256 is the SHA-256 of the binary contents "lym build".
+const lymBuildSHA256 = "4ba46e3c4bd68fc1c446030f93320a1be83259203b173bd64ea4b3fd785f53ce"
 
 func writeFile(t *testing.T, file, content string, mode os.FileMode) {
 	t.Helper()
@@ -81,14 +78,12 @@ func installRelease(t *testing.T) (lymrelease.Machine, lymrelease.Manifest) {
 	mirrorTar(t, archive, home)
 	writeFile(t, filepath.Join(home, lymrelease.InstalledPluginsPath), installedRecord, 0o644)
 
-	machine := lymrelease.Machine{Lym: filepath.Join(bin, "lym"), Lymfarm: filepath.Join(bin, "lymfarm"), Home: home}
+	machine := lymrelease.Machine{Lym: filepath.Join(bin, "lym"), Home: home}
 	writeFile(t, machine.Lym, "lym build", 0o755)
-	writeFile(t, machine.Lymfarm, "lymfarm build", 0o755)
 	manifest := lymrelease.Manifest{
 		Plugin:         pluginRef,
 		PluginTreeHash: lymrelease.TreeHash(hashed),
 		LymSHA256:      lymBuildSHA256,
-		LymfarmSHA256:  lymfarmBuildSHA256,
 	}
 	return machine, manifest
 }
