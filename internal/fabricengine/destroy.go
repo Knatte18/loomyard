@@ -1103,7 +1103,7 @@ func pruneWorktreeRegistrations(repoDir string) error {
 
 // unstageTree removes every index entry under root, a repository-relative slash path, of the checkout at repoDir.
 // It leaves the files on disk.
-// Its caller holds the weft write lock and checks nothing more.
+// Its caller holds the weft write lock, or runs it on a worktree it just added with no checkout.
 func unstageTree(repoDir, root string) error {
 	_, err := gitexec.Run([]string{"rm", "-r", "--cached", "-q", "--", root}, repoDir)
 	return err
@@ -1111,7 +1111,7 @@ func unstageTree(repoDir, root string) error {
 
 // readHeadIntoIndex replaces the index of the checkout at dir with HEAD's tree, leaving the working tree alone.
 // With merge, entries whose stat data still matches keep it, as `read-tree -m` does.
-// Its caller runs it on a worktree with nothing staged.
+// Its caller runs it on a worktree it just added with no checkout.
 func readHeadIntoIndex(dir string, merge bool) error {
 	args := []string{"read-tree", "HEAD"}
 	if merge {
@@ -1663,7 +1663,7 @@ func removeMergeState(rec *Mutations, gitDir string) error {
 	return nil
 }
 
-// removeTentFile removes the file name below dir, following no symlink, and tolerates its absence.
+// removeTentFile removes the file name, if present, below dir, a directory the host resolved, following no symlink.
 func removeTentFile(rec *Mutations, dir, name string) error {
 	file, err := fsx.OpenBelow(dir, name, os.O_RDONLY, 0)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -1746,7 +1746,7 @@ func replaceIndex(rec *Mutations, gitDir string, lock *os.File, copyPath string)
 	return nil
 }
 
-// removeStageIndex removes what stands at the index's name in the stage directory dir, a link included.
+// removeStageIndex removes the index's name, a link included, from stage directory dir, whose lock its caller holds.
 func removeStageIndex(dir string) error {
 	return fsx.RemoveBelow(dir, indexFileName)
 }
@@ -1756,7 +1756,7 @@ func releaseIndexLock(gitDir string, lock *os.File) error {
 	return errors.Join(lock.Close(), fsx.RemoveBelow(gitDir, indexLockFileName))
 }
 
-// removeStageDir removes the stage directory dir and its lock file; the caller holds that lock.
+// removeStageDir removes stage directory dir and its lock; the caller holds that lock, or made dir and failed to take it.
 func removeStageDir(rec *Mutations, dir string) error {
 	_, statErr := os.Lstat(dir)
 	if err := os.RemoveAll(dir); err != nil {

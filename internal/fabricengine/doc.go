@@ -50,8 +50,9 @@
 // a removal of a path, a worktree, a link or a branch;
 // a branch delete or leased force push on a remote;
 // a hard reset of a checkout.
-// Each executor there checks containment, ownership, dirtiness and force against live state, then acts itself,
-// so a raw primitive is bannable everywhere else.
+// Each executor there either runs the gate or meets a guard its doc comment names.
+// The gate checks containment, ownership, dirtiness and force against live state.
+// The executor then acts itself, so a raw primitive is bannable everywhere else.
 // Another file may remove fabric's own bookkeeping, scratch or generated files, or a directory it has just emptied.
 // A local archive tag that origin holds at the same commit is no primitive: its tip stays fetchable from origin.
 // A local copy of a tag origin's expiry already deleted follows that expiry.

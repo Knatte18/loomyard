@@ -101,7 +101,10 @@ The allowlisted leased push of `boltsquash.go` rewrites the board branch's histo
 The leased delete of the records store's archive tags on origin in `housekeeping.go` passes the destructive guard
 through a token-scoped exemption, which admits that one call and no other banned token.
 
-- Every executor checks, in order, stopping at the first failure: containment, ownership, dirtiness, force.
+- The gate binds the deletion of a path or a branch:
+  a worktree, a pair's directory, link or leftover, and a branch, locally or on a remote.
+  Every executor of such a deletion checks, in order, stopping at the first failure:
+  containment, ownership, dirtiness, force.
   There are three exceptions.
   `removeWorktreeLeftover` keeps containment through `os.Root`,
   and it takes ownership and dirtiness from the gated `git worktree remove` its caller just ran on the same target.
@@ -118,6 +121,22 @@ through a token-scoped exemption, which admits that one call and no other banned
   the proof is `git check-ignore` ignoring every file under it;
   the function refuses a registered linked worktree and a directory holding a `.git` entry at any depth,
   and `--force` and dirtiness do not apply.
+- Some primitives that move or delete a ref, reset an index or a worktree,
+  or write or remove a file below a directory the host resolved itself, such as a git dir, run outside the gate.
+  So do the prune of a worktree registration and the removal of a host stage directory or of a file in one,
+  none of which holds work.
+  Each such primitive meets a guard of its own in the gate's place, and its doc comment names that guard.
+  The guard is one of these:
+  - a compare-and-swap of a branch from the tip its caller read;
+  - a lease on the remote tip, for a push of the run's own branch;
+  - a caller that writes or deletes only a ref lym owns, such as a run's held-records ref;
+  - a state of its target that its caller ensures,
+    such as no files yet, no uncommitted file or a directory the caller just made;
+  - git's own refusal to lose a tracked change, or its rule that prunes only a registration whose directory is gone;
+  - no-follow access below a directory the host resolved itself;
+  - the git dir's index lock, created exclusively;
+  - a confined handle, whose git writes only what the host git policy grants;
+  - a lock its caller holds, such as the records store's write lock or the stage directory's lock.
 - `--force` answers dirtiness only, never containment or ownership.
 - A gate refusal is never silently discarded.
 - The executor records in `fabricengine.Mutations` the entries today's code records for the same effect, kind for kind,

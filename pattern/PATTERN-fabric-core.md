@@ -43,7 +43,7 @@ Rule: The core's output is an action list of typed effects, and the list ends at
 Rule: Guards, locks and the mutation record sit in the engine, at execution.
 
 - A destructive action runs only through `internal/fabricengine/destroy.go`,
-  which checks containment, ownership, dirtiness and force against live state.
+  which runs the gate, or meets a guard of a kind `PATTERN-fabric-boundary` lists, named in the executor's doc comment.
   The one exception is the board branch's leased history push in `internal/fabricengine/boltsquash.go`,
   as the declared `PATTERN-fabric-boundary` text states it.
   The core's action never replaces a probe made just before acting.
