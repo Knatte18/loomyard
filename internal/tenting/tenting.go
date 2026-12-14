@@ -701,6 +701,30 @@ func (c Confinement) GrantsFile() string {
 	return filepath.Join(c.ConfigDir, grantsFileName)
 }
 
+// agentPolicyFile is the shipped agent policy, relative to the root of lym's repository.
+const agentPolicyFile = "internal/tenting/agentpolicy/" + grantsFileName
+
+// OutdatedAgentPolicyWayForward returns the way forward of a start under c whose policy is older than the shipped one.
+// It installs the shipped agent policy over the start's grants file and approves it.
+// The grants file is named as the hub's when c has a config directory.
+func (c Confinement) OutdatedAgentPolicyWayForward() string {
+	target := c.GrantsFile()
+	if c.ConfigDir != "" {
+		target = "the hub's " + lymdirs.TenterConfigDirName + "/" + grantsFileName + ", " + target
+	}
+	return "from a host shell, copy " + agentPolicyFile + " of the loomyard repository, at the commit the running lym was built from, " +
+		"to " + target + ", then approve it with " + c.ApproveLine()
+}
+
+// layerLandlock is the layer tenter's `not enforced` line names when the kernel cannot restrict file access.
+const layerLandlock = "landlock"
+
+// LandlockMissing reports whether tenter's `not enforced` line names its landlock layer.
+// Without it the started program writes whatever the user writes, whatever the policy grants.
+func (c Check) LandlockMissing() bool {
+	return slices.Contains(LayerNames(c.NotEnforced), layerLandlock)
+}
+
 // Check starts tenter under c once from dir, as a session's start from dir would.
 // It probes guarded and readGuarded from inside it.
 // A relative path of guarded starts at dir, and each path of readGuarded is absolute.

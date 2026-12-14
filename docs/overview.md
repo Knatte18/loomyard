@@ -811,6 +811,7 @@ User-facing modules each get one `lym <module>` namespace:
   The launch is refused when the session could write lym's per-user state directory, which holds lym's git hooks and launch scripts.
   A check start of tenter comes before each launch:
   a start tenter refuses, such as one on a policy a pull changed and no one approved yet, fails the launch with `lym tenter approve` as its way forward,
+  except in the prime, where no session starts tented and the way forward is a host shell or the switch off,
   and one tenter lets go on without some layers warns, tells the run's parent where the launching program sends it notices,
   and names the layers on the strand's status bar button.
   The prime's dobby also tells the orch when the policy's content changes.

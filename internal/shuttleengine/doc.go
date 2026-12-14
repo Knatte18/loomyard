@@ -85,6 +85,15 @@
 // A path the session could write or redirect fails the launch, and no session starts.
 // It can redirect a path reached through a symbolic link in a directory it could write.
 // The error names each such path and the grants file to change.
+// The probed paths also hold the git shim root and the root of the host git policies.
+// For a linked worktree they hold its code store's `objects`, `refs` and `logs` too.
+// Only the host writes these for a tented session.
+// A policy that lets a session write one is older than the shipped agent policy,
+// so the error names that policy's copy over the start's grants file and `lym tenter approve` as the way forward.
+// A launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails:
+// the prime's git dir is the code store's common dir, which the policy's grant on a checkout's git dir writes.
+// That error names the host shell or `shuttle.tenting` off as the way forward.
+// Where tenter reports its landlock layer not enforced, neither the prime nor these paths refuse a start.
 // A directory also counts when a directory or regular file at any depth beneath it could be written,
 // so a write grant on one plugin's install directory or on `hooks/pre-commit` fails the launch too.
 // A link the engine shares into the account's directory, such as a Claude account's plugin tree, is no such path:

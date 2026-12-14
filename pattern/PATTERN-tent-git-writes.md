@@ -1,0 +1,153 @@
+# PATTERN-tent-git-writes
+
+A tented session writes the code store's git only through lym:
+a typed operation lym's git shim sends through the strand broker, run on the host in the caller's worktree
+on its own branch above its pushed tip, or a gated lym run of a merge step or Master's report-head reset.
+The tent holds no write grant on the store's `objects`, `refs` or `logs`, so the real git called past the shim fails there.
+The records store, Bolt's common dir, keeps its write grants.
+
+## The shim
+
+Rule: Every LLM session a tented start or revival launches finds lym's git shim first on its PATH;
+code lym runs gets a PATH without it.
+
+- The shim directory lies under the git shim root in lym's per-user state directory, one per lym binary, keyed by its path.
+  Its one script `git` runs that binary's hidden `gitshim` verb.
+  lym writes the script by rename before each tented start, and leaves an equal one in place.
+- The agent policy grants the directory `[read, exec]` through its `git_shim_dir` placeholder, and no grant writes it.
+- Gate tiers, `lym gate test` and `lym gate card-verify` children, verify lines and every other code-run confinement
+  run with each shim directory taken off PATH.
+- The shim is a convenience, never the boundary:
+  a session that calls the real git by its full path skips it, and the grants refuse that git's writes.
+
+Held by `TestGitShimDirs` in `internal/tenting/gitshim_test.go`, `TestForAgent_FillsTheGitShimDir` in `internal/tenting/tenting_test.go`
+and `TestTentAccount` in `internal/shuttleengine/tenter_test.go`.
+
+## The real git
+
+Rule: lym's own git inside a tent is the real git, the first `git` on PATH outside the shim root;
+no `gitexec` spawn reaches a shim.
+
+- The resolver skips every directory under the shim root, whichever binary keys it,
+  and every directory whose `git` opens with the shim script's header.
+- The shim runs the real git through the same resolver.
+
+Held by `TestRealGit_SkipsEveryShimDirectory` in `internal/gitexec/realgit_test.go`
+and `TestRun_NeverStartsAShimDirectorysGit` in `internal/gitexec/realgit_spawn_test.go`.
+
+## Routing and the shim's table
+
+Rule: The shim routes only the session's code store, the common dir `LYM_CODE_STORE` names, compared by resolved real path.
+There it forwards `add`, `commit` and `reset` in closed forms, refuses a closed list of other write forms with a way forward,
+and passes every other subcommand to the real git.
+
+- Every other repository passes through untouched: the records worktree, Bolt, `.scratch/` repositories and test repositories.
+- Forwarded: `add` with pathspecs, `-A` or `-u`;
+  `commit` with `-m` or `-F`, optionally with `-a`, `--allow-empty` or `--no-verify`;
+  `reset` with `--soft`, `--mixed` or `--hard` and an optional commit.
+- Refused on a forwarded subcommand: any other flag, `commit --amend`, a commit with no message or with pathspecs,
+  a pathspec with git's `:` magic, a location option or variable, and an effective directory outside `LYM_WORKTREE`.
+  A hook's `add` into the caller's own admin dir and index is forwarded.
+- Refused outright: the write forms of `branch`, `tag`, `stash`, `worktree`, `notes`, `reflog`, `symbolic-ref`,
+  and of `checkout` or `switch` that create a branch;
+  and `update-ref`, `merge`, `rebase`, `cherry-pick`, `revert`, `am`, `fetch`, `pull`, `push`, `gc`, `repack`, `prune`,
+  and the other writers of objects and refs.
+  The list is a message aid: a write form it misses fails on the grants.
+- The shim rewrites each pathspec relative to the worktree root, reads a `-F` file or standard input itself,
+  and forwards `commit -a` as a stage and then a commit.
+- Before it forwards a commit, it runs the repository's `pre-commit`, `prepare-commit-msg` and `commit-msg` hooks inside the tent;
+  the host runs no hook, and `post-commit` does not run.
+- A `reset` given paths, and every other form that writes only the worktree, the index and the worktree's admin dir, passes through.
+
+Held by `TestRead` in `internal/gitshim/read_test.go` and `TestRun_RunsTheHooksAndForwardsOrPasses` in `internal/gitshim/run_test.go`.
+
+## Placement and rules
+
+Rule: The broker acts only in the worktree the caller's pane identity record names,
+on the pair's own branch read from its slug and the code store's local branches, never from HEAD;
+it refuses every operation in the prime.
+
+- A commit or a ref-moving reset refuses while HEAD is not a symbolic ref to the own branch,
+  or while a merge, rebase, cherry-pick or revert is in progress.
+- A ref-moving reset refuses below the floor: the tip of the branch's origin tracking ref,
+  or its merge base with the parent branch when there is none.
+  It refuses a target that is neither an ancestor of the branch's tip nor in a reflog entry the host wrote under the broker's mark.
+- A reset that moves no ref refuses while HEAD is a symbolic ref to another commit, and a `--soft` reset refuses during a merge.
+- A stage refuses a path that reaches an embedded repository or a gitlink, and a pathspec outside the worktree.
+- A session with no pane identity record, such as an operator's `lym claude run` or `lym claude login` under tenter, is not placed;
+  the broker refuses it, and such a session commits from a host shell.
+
+Held by `TestDecide` in `internal/strandbroker/decide_test.go`.
+
+## Host execution
+
+Rule: The host runs each operation through `fabricengine`'s verbs on the own branch, named with its old tip;
+no host git follows the worktree's HEAD.
+
+- Commits and ref moves are plumbing outside every confinement:
+  `commit-tree` with its parents named, and `update-ref` by compare-and-swap with the common dir as git dir.
+  Each move writes a reflog entry under the broker's mark.
+- Git that reads or writes the worktree or its index runs under the host git policy, `internal/tenting/hostgitpolicy/grants.yaml`,
+  read from its config directory under `tenter-git` in lym's per-user state directory, one per hub.
+  It grants no write on the store's `refs` or `logs`, and no network.
+  While that policy is missing or not approved, each operation refuses with nothing changed, naming the copy and `lym tenter approve`.
+- A stage runs `git add` against a private copy of the index in a stage directory under `lym-host`,
+  and refuses a gitlink under its pathspecs before and after the add.
+- The host opens a file the tent can write without following a link, and takes only a regular file.
+- A ref-moving reset takes the push round lock and the remote-refs lock without waiting,
+  then reads the floor and origin's tip of the branch again before its swap.
+
+Held by `TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts` in `internal/fabricengine/broadhostgitrequest_linux_test.go`,
+`TestHostGit_RunsEachOperationOnTheOwnBranchUnderThePolicy` in `internal/fabricengine/broadhostgit_linux_test.go`,
+`TestOwnBranchPlumbing` in `internal/gitrepo/ownbranch_integration_test.go`
+and `TestForHostGit` in `internal/tenting/hostgit_test.go`.
+
+## The grants
+
+Rule: The shipped agent policy, `internal/tenting/agentpolicy/grants.yaml`, grants no write on the code store's `objects`, `refs` or `logs`;
+the worktree's own admin dir stays writable, so the index and HEAD stay the session's.
+
+- The policy parses to the same policy as tenter's `cli/testdata/lym-agent/grants.yaml` at the tenter version `go.mod` requires,
+  so tenter's escape tests prove it.
+- The records store keeps its write grants.
+- In the prime the grant on the checkout's git dir covers the common dir, which is why no session starts tented there.
+
+Held by `TestAgentPolicy_GrantsNoWriteOnTheCodeStore` and `TestAgentPolicy_MatchesTenterLymAgentTestData`
+in `internal/tenting/agentpolicy_test.go`,
+and `TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfTheCodeStore` in `internal/tenting/agentpolicy_hub_linux_test.go`.
+
+## The start check
+
+Rule: A tented launch, revival or code run is refused while its tent can write the code store's `objects`, `refs` or `logs`,
+the git shim root or the root of the host git policies;
+the refusal names the shipped agent policy's copy over the start's grants file and `lym tenter approve` as the way forward.
+A tented launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails,
+naming the host shell or `shuttle.tenting` off.
+
+- Where tenter reports its landlock layer not enforced, neither refusal applies.
+- A code run in the prime starts no session and is not refused.
+
+Held by `TestTentReach` in `internal/shuttleengine/tenterreach_test.go`.
+
+## lym's own writes
+
+Rule: A lym verb that writes the code store inside a tent refuses before any code-store write, naming the host shell,
+reaches the host as a gated run, or writes none.
+
+- A merge task writer's `lym fabric merge-in`, `merge-stage`, `merge --continue` and `merge --abort` run as the gated kind `fabric-merge`,
+  and Master's `lym webster reset --to report-head` as `webster-reset`; each acts on the own branch alone.
+- Every other `lym fabric` verb that writes the code store refuses when the repository it acts on is `LYM_CODE_STORE`,
+  whatever the role, so a hardener's sandbox hubs still run.
+- A tented `MergeTree` writes its trees into a private object directory,
+  and `lym beam ready` and `lym beam merge-parent` take no fetch.
+
+Held by `TestSandboxedRoleGuard` in `internal/fabriccli/roleguard_test.go`,
+`TestHostMerge_StepsActOnTheOwnBranchOnly` in `internal/fabricengine/broadhostmerge_linux_test.go`,
+`TestResetForTent_MovesOnlyTheOwnBranch` in `internal/webstercli/hostreset_test.go`
+and `TestMergeTree_InsideATentLeavesTheStoreUnchanged` in `internal/gitrepo/merge_integration_test.go`.
+
+## End to end
+
+`TestSmokeTentedGitReachesTheHostThroughTheShim` in `internal/creelcli/smoke_broker_gitshim_test.go` holds a tented session's git
+on a real reed server and creel daemon,
+and `TestSmokeTentedMergeTaskRunsItsStepsOnTheHost` in `internal/creelcli/smoke_broker_hostruns_test.go` holds the two gated kinds.

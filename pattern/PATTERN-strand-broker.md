@@ -1,6 +1,6 @@
 # PATTERN-strand-broker
 
-A tented process never reaches reed's tmux server.
+A tented process never reaches reed's tmux server, and never writes the code store's git itself.
 It asks creel's daemon, which runs outside every tent, to start, list, end or relaunch strands, or to run one git operation,
 for the caller its pane's identity record names.
 No request carries a key, a command line, an argv or an environment,
@@ -36,6 +36,27 @@ Rule: The broker answers five requests, `start`, `list`, `end`, `relaunch` and `
 - An `end` acts on the pane its target's identity record binds, and a relaunch replaces the pane that record binds, never one `reed.json` names.
 
 Held by `TestDecide` in `internal/strandbroker/decide_test.go`.
+
+## The git request
+
+Rule: A `git` request carries one typed operation of a closed set;
+the daemon runs it on the host and answers with git's exit status, standard output and standard error.
+
+- The operations are a stage, with pathspecs relative to the worktree root and all or update mode;
+  a commit, with the message text and the allow-empty switch;
+  and a reset, with the mode and the target commit id the shim resolved.
+- The request carries no argv, environment, config, directory or file name.
+- Its caller text is the commit message and the pathspecs.
+  lym writes the message into a commit object, and hands the pathspecs to `git add` after `--`, run from the worktree root;
+  neither reaches a pane, a shell or a config key.
+- The gated `fabric-merge` kind carries the step and, for `merge-stage`, the paths, which the host stages as a git request's stage;
+  `merge-in` takes no branch from the caller.
+- An exchange that passes the keep-warm cap after the daemon accepted it fails naming `git log` and `git status`
+  to check whether the operation landed before a retry.
+  The shim never falls back to the real git for an operation it forwards.
+- The rules the host applies to an operation, and how it runs it, are `PATTERN-tent-git-writes`'s.
+
+Held by `TestDecide` in `internal/strandbroker/decide_test.go` and `TestClient_SpeaksTheBrokerVerbs` in `internal/strandbroker/client_test.go`.
 
 ## The join
 
@@ -76,6 +97,7 @@ Held by the tmux-tier test below, which drives `lym reed attach` from a tented p
 Rule: A tent that can reach a tmux socket, reed's socket, or write the broker's guard directories is refused at each launch, revival and code-run confinement.
 
 - The guard directories are creel's hub socket directory, reed's strand identity records and the broker's run directories.
+- The same check refuses a tent that can write the code store, as `PATTERN-tent-git-writes`'s start check states.
 - A tented process that clears the tent mark reaches for a socket directly and fails on the grant the check refuses.
 
 Held by `TestTentReach` in `internal/shuttleengine/tenterreach_test.go` and `TestConfinement_CheckSockets` in `internal/tenting/sockets_test.go`.

@@ -66,8 +66,12 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	wrappedLine := func(line, vars string) string {
 		return `'/opt/bin/lym' tenter run -- 'env' 'LYM_TENTED=1' ` + vars + `'sh' -c '` + line + `'`
 	}
-	wrappedCmd := func(worktree string) string { return wrappedLine("launch-cmd", tentVars(worktree, true)) }
-	wrappedResumeCmd := func(worktree string) string { return wrappedLine("resume-cmd", tentVars(worktree, true)) }
+	wrappedCmd := func(worktree, codeStore string) string {
+		return wrappedLine("launch-cmd", tentVars(worktree, codeStore))
+	}
+	wrappedResumeCmd := func(worktree, codeStore string) string {
+		return wrappedLine("resume-cmd", tentVars(worktree, codeStore))
+	}
 	tentingCfg := fastConfig
 	tentingCfg.Tenting = true
 
@@ -114,15 +118,18 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	}
 	inGitCheckHub := inHub
 	inGitCheckHub.BoltDir = gitCheckBolt
-	gitCheckLine := func(line string) func(string) string {
-		return func(worktree string) string {
-			return "TENTER_CONFIG_DIR='" + gitCheckConfigDir + "' " + wrappedLine(line, tentVars(worktree, true))
+	gitCheckLine := func(line string) func(string, string) string {
+		return func(worktree, codeStore string) string {
+			return "TENTER_CONFIG_DIR='" + gitCheckConfigDir + "' " + wrappedLine(line, tentVars(worktree, codeStore))
 		}
 	}
 	// hubLine is the pane line of a session in the hub, whose worktree is known once its fixture exists.
-	hubLine := func(worktree, line string) string {
-		return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'bolt=" + bolt + "' --set 'records=" + records + "' --set 'records_git_dir=" + recordsGitDir + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' " + tentVars(worktree, true) + "'sh' -c '" + line + "'"
+	hubLine := func(line string) func(string, string) string {
+		return func(worktree, codeStore string) string {
+			return "TENTER_CONFIG_DIR='" + configDir + "' '/opt/bin/lym' tenter run --set 'bolt=" + bolt + "' --set 'records=" + records + "' --set 'records_git_dir=" + recordsGitDir + "' --set 'worktree=" + worktree + "' -- 'env' 'LYM_TENTED=1' " + tentVars(worktree, codeStore) + "'sh' -c '" + line + "'"
+		}
 	}
+	userStateDir := filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym")
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 
 	tests := []struct {
@@ -133,11 +140,11 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		required      bool
 		check         tenting.Check
 		checkErr      error
-		wantCmd       func(worktree string) string
-		wantResumeCmd func(worktree string) string
+		wantCmd       func(worktree, codeStore string) string
+		wantResumeCmd func(worktree, codeStore string) string
 		// wantGuarded answers the paths the check start probes, sorted, beside the user's tmux socket directories;
 		// nil asserts none.
-		wantGuarded func(worktree string, tmuxDirs []string) []string
+		wantGuarded func(codeStore string, tmuxDirs []string) []string
 		wantErr     error
 		// wantErrText holds the texts a refusal names; empty means the session starts.
 		wantErrText []string
@@ -155,16 +162,18 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			name:          "InAHubReadsBoltsConfigWithThisMachinesPathsAndProbesTheGuardedPaths",
 			cfg:           inHub,
 			tenter:        tenter,
-			wantCmd:       func(worktree string) string { return hubLine(worktree, "launch-cmd") },
-			wantResumeCmd: func(worktree string) string { return hubLine(worktree, "resume-cmd") },
-			wantGuarded: func(worktree string, tmuxDirs []string) []string {
+			wantCmd:       hubLine("launch-cmd"),
+			wantResumeCmd: hubLine("resume-cmd"),
+			wantGuarded: func(codeStore string, tmuxDirs []string) []string {
 				// The reed server's socket lies in the first tmux socket directory.
 				want := append(slices.Clone(tmuxDirs),
 					pluginTree,
 					"/opt/lym/bin",
-					filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym"),
-					filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym", lymdirs.ReedIdentityDirName),
-					filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym", lymdirs.BrokerRunDirName),
+					userStateDir,
+					filepath.Join(userStateDir, lymdirs.ReedIdentityDirName),
+					filepath.Join(userStateDir, lymdirs.BrokerRunDirName),
+					filepath.Join(userStateDir, lymdirs.GitShimDirName),
+					filepath.Join(userStateDir, lymdirs.TenterGitDirName),
 					filepath.Join(bolt, "_lym", "config"),
 					filepath.Join(bolt, ".lym", "config"),
 					filepath.Join(bolt, ".lym", "gate", "prebuilt"),
@@ -173,8 +182,11 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 					filepath.Join(store, "hooks"),
 					filepath.Join(taskGitDir, "config.worktree"),
 					// The worktree has no worktree config and its repository turns none on, so none is probed.
-					filepath.Join(worktree, ".git", "config"),
-					filepath.Join(worktree, ".git", "hooks"),
+					filepath.Join(codeStore, "config"),
+					filepath.Join(codeStore, "hooks"),
+					filepath.Join(codeStore, "objects"),
+					filepath.Join(codeStore, "refs"),
+					filepath.Join(codeStore, "logs"),
 				)
 				slices.Sort(want)
 				return want
@@ -213,9 +225,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
 			engine := &fakeEngine{PrepareLaunch: launch}
 			fx := newFixture(t, reed, engine, withConfig(tt.cfg), withTenter(tt.tenter))
-			if err := os.Mkdir(filepath.Join(fx.Worktree, ".git"), 0o755); err != nil {
-				t.Fatalf("create the worktree's git directory: %v", err)
-			}
+			codeStore := linkedCheckout(t, fx.Worktree)
 			if tt.required {
 				fx.Runner.RequireTenter()
 			}
@@ -253,7 +263,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 				t.Fatalf("AddStrand calls = %d; want 1", len(reed.AddStrandCalls))
 			}
 			got := reed.AddStrandCalls[0]
-			wantCmd, wantResumeCmd := tt.wantCmd(fx.Worktree), tt.wantResumeCmd(fx.Worktree)
+			wantCmd, wantResumeCmd := tt.wantCmd(fx.Worktree, codeStore), tt.wantResumeCmd(fx.Worktree, codeStore)
 			if got.Cmd != wantCmd || got.ResumeCmd != wantResumeCmd {
 				t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want %q and %q", got.Cmd, got.ResumeCmd, wantCmd, wantResumeCmd)
 			}
@@ -272,7 +282,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			}
 			if tt.wantGuarded != nil {
 				tmuxDirs, _ := fx.Runner.tenter.tmuxSockets("")
-				if want := tt.wantGuarded(fx.Worktree, tmuxDirs); !slices.Equal(guarded, want) {
+				if want := tt.wantGuarded(codeStore, tmuxDirs); !slices.Equal(guarded, want) {
 					t.Errorf("guarded paths = %q; want %q", guarded, want)
 				}
 			}
@@ -302,8 +312,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		}
 		got := reed.AddStrandCalls[0]
 		// This fixture's worktree has no git data, so the session is told no code store.
-		wantOpen := wrappedLine("launch-cmd", tentVars(fx.Worktree, false))
-		wantResume := wrappedLine("resume-cmd", tentVars(fx.Worktree, false))
+		wantOpen := wrappedLine("launch-cmd", tentVars(fx.Worktree, ""))
+		wantResume := wrappedLine("resume-cmd", tentVars(fx.Worktree, ""))
 		if !strings.HasPrefix(got.Cmd, wantOpen+"; ") || !strings.HasPrefix(got.ResumeCmd, wantResume+"; ") {
 			t.Errorf("AddStrand Cmd = %q and ResumeCmd = %q; want them to open with %q and %q and end the strand after", got.Cmd, got.ResumeCmd, wantOpen, wantResume)
 		}
@@ -464,7 +474,7 @@ func TestRevivalLine(t *testing.T) {
 	records := t.TempDir()
 	// rewrapped is a revived line under a fresh wrap; the pane's directory has no git data.
 	rewrapped := func(line string) string {
-		return `'/opt/bin/lym' tenter run -- 'env' ` + tentVars(paneDir, false) + `'sh' -c '` + line + `'`
+		return `'/opt/bin/lym' tenter run -- 'env' ` + tentVars(paneDir, "") + `'sh' -c '` + line + `'`
 	}
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 	tests := []struct {
@@ -535,7 +545,7 @@ func TestRevivalLine(t *testing.T) {
 			inHub:  true,
 			tenter: tenter,
 			line:   "claude --resume s1",
-			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'records=" + records + "' -- 'env' " + tentVars(paneDir, false) + "'sh' -c 'claude --resume s1'",
+			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'records=" + records + "' -- 'env' " + tentVars(paneDir, "") + "'sh' -c 'claude --resume s1'",
 		},
 		{
 			name:              "AGitCheckPolicyRequiresThePanesScopeWhateverTheStrandLaunchedUnder",
@@ -838,14 +848,12 @@ func TestTentAccount(t *testing.T) {
 			}
 
 			worktree := t.TempDir()
-			if err := os.Mkdir(filepath.Join(worktree, ".git"), 0o755); err != nil {
-				t.Fatalf("create the worktree's git directory: %v", err)
-			}
+			codeStore := linkedCheckout(t, worktree)
 			var got string
 			var err error
 			switch tt.start {
 			case session:
-				got, worktree, err = startTentSession(t, cfg, tenter, tt.accounts)
+				got, worktree, codeStore, err = startTentSession(t, cfg, tenter, tt.accounts)
 			case revival:
 				got, _, _, err = reviveLine(shell.Posix(), cfg, worktree, worktree, root, inner[revival], nil, reader, revivalTentAccount(reader, root, anchor, tt.strand), seams)
 			case codeRun:
@@ -874,9 +882,9 @@ func TestTentAccount(t *testing.T) {
 				if tt.wantSet != "" {
 					set = " --set 'account_dir=" + tt.wantSet + "'"
 				}
-				vars := tentVars(worktree, true)
+				vars := tentVars(worktree, codeStore)
 				if tt.start == codeRun {
-					vars = codeRunVars(worktree)
+					vars = codeRunVars(worktree, codeStore)
 				}
 				want = "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run" + set + " -- " + tt.wantEnv + " " + vars + "'sh' -c '" + inner[tt.start] + "'"
 			}
@@ -888,24 +896,24 @@ func TestTentAccount(t *testing.T) {
 }
 
 // tentVars returns the words a tented session gets for its worktree, shim directory and PATH, each followed by a space.
-// With store set, the worktree has a git directory and the words name that code store too.
-func tentVars(worktree string, store bool) string {
+// A worktree with git data names its code store in codeStore, and the words name it too; "" is a worktree with none.
+func tentVars(worktree, codeStore string) string {
 	words := "'LYM_GIT_SHIM_DIR=/shim/x' 'LYM_WORKTREE=" + worktree + "' 'PATH=/shim/x':\"$PATH\" "
-	if store {
-		words = "'LYM_CODE_STORE=" + filepath.Join(worktree, ".git") + "' " + words
+	if codeStore != "" {
+		words = "'LYM_CODE_STORE=" + codeStore + "' " + words
 	}
 	return words
 }
 
 // codeRunVars returns the words a tented code run gets for its worktree, code store and PATH, each followed by a space.
-func codeRunVars(worktree string) string {
-	return "'LYM_CODE_STORE=" + filepath.Join(worktree, ".git") + "' 'LYM_WORKTREE=" + worktree + "' 'PATH=/usr/bin:/bin' "
+func codeRunVars(worktree, codeStore string) string {
+	return "'LYM_CODE_STORE=" + codeStore + "' 'LYM_WORKTREE=" + worktree + "' 'PATH=/usr/bin:/bin' "
 }
 
-// startTentSession starts a session through a Runner under cfg, in a worktree that has a git directory.
-// It answers the pane line the session's strand runs, and that worktree.
+// startTentSession starts a session through a Runner under cfg, in a linked worktree.
+// It answers the pane line the session's strand runs, that worktree and its code store.
 // The session's engine reads accounts through accounts, and reads none while accounts is nil.
-func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scriptedTentAccounts) (string, string, error) {
+func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scriptedTentAccounts) (string, string, string, error) {
 	t.Helper()
 	runnerCfg := fastConfig
 	runnerCfg.Tenting, runnerCfg.BoltDir, runnerCfg.RecordsDir = cfg.Tenting, cfg.BoltDir, cfg.RecordsDir
@@ -916,20 +924,18 @@ func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scripte
 		engine = &tentAccountsEngine{fakeEngine: fake, scriptedTentAccounts: *accounts}
 	}
 	fx := newFixture(t, reed, engine, withConfig(runnerCfg), withTenter(tenter))
-	if err := os.Mkdir(filepath.Join(fx.Worktree, ".git"), 0o755); err != nil {
-		t.Fatalf("create the worktree's git directory: %v", err)
-	}
+	codeStore := linkedCheckout(t, fx.Worktree)
 	fx.Runner.tenter.check = func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 		return tenting.Check{}, nil
 	}
 	readyStart(reed, fake)
 	if _, err := fx.Runner.Start(Spec{Prompt: "x", Role: "writer", OutputFiles: []string{"out.md"}}); err != nil {
-		return "", fx.Worktree, err
+		return "", fx.Worktree, codeStore, err
 	}
 	if len(reed.AddStrandCalls) != 1 {
 		t.Fatalf("AddStrand calls = %d; want 1", len(reed.AddStrandCalls))
 	}
-	return reed.AddStrandCalls[0].Cmd, fx.Worktree, nil
+	return reed.AddStrandCalls[0].Cmd, fx.Worktree, codeStore, nil
 }
 
 // tentAccountsEngine is a fakeEngine with the opt-in TentAccountReader capability.
@@ -990,6 +996,29 @@ func boltWithPolicy(t *testing.T, grants string) string {
 }
 
 // fixed returns a pane line that does not depend on the session's worktree.
-func fixed(line string) func(string) string {
-	return func(string) string { return line }
+func fixed(line string) func(string, string) string {
+	return func(string, string) string { return line }
+}
+
+// linkedCheckout gives dir the git data of a linked worktree of a fresh common dir, and answers that common dir.
+func linkedCheckout(t *testing.T, dir string) string {
+	t.Helper()
+	common := t.TempDir()
+	admin := filepath.Join(common, "worktrees", "wt")
+	for _, sub := range []string{filepath.Join(common, "objects"), filepath.Join(common, "refs"), filepath.Join(common, "logs"), admin} {
+		if err := os.MkdirAll(sub, 0o755); err != nil {
+			t.Fatalf("create %s: %v", sub, err)
+		}
+	}
+	writeTestFile(t, filepath.Join(admin, "commondir"), "../..\n")
+	writeTestFile(t, filepath.Join(dir, ".git"), "gitdir: "+admin+"\n")
+	return common
+}
+
+// writeTestFile writes content to path.
+func writeTestFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
 }

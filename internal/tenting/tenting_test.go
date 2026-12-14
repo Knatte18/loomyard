@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +97,37 @@ func TestPolicyFingerprint(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestConfinement_OutdatedAgentPolicyWayForward(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const hubFile = "the hub's _tenter/grants.yaml"
+	tests := []struct {
+		name      string
+		configDir string
+		wantHub   bool
+	}{
+		{"InAHubItNamesTheHubsGrantsFile", "/hub/_board/_tenter", true},
+		{"OutsideAHubItNamesNoHubFile", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			confinement := tenting.Confinement{ConfigDir: tt.configDir}
+
+			got := confinement.OutdatedAgentPolicyWayForward()
+
+			if strings.Contains(got, hubFile) != tt.wantHub {
+				t.Errorf("OutdatedAgentPolicyWayForward() = %q; want it to name %q: %v", got, hubFile, tt.wantHub)
+			}
+			for _, part := range []string{confinement.GrantsFile(), confinement.ApproveLine()} {
+				if !strings.Contains(got, part) {
+					t.Errorf("OutdatedAgentPolicyWayForward() = %q; want it to hold %q", got, part)
+				}
+			}
+		})
+	}
 }
 
 func TestConfinement_Line(t *testing.T) {

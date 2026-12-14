@@ -26,9 +26,18 @@ import (
 type tentGuard struct {
 	// paths are the paths the start must not write or redirect, sorted.
 	paths []string
+	// gitWrites are the paths among paths that only an agent policy older than the read-only code store writes:
+	// the code store's objects, refs and logs, the git shim root and the root of the host git policies.
+	gitWrites []string
+	// primeGitDir is the git dir of a worktree that is its repository's prime checkout, which is the common dir;
+	// "" for a linked worktree or a directory that holds no git checkout.
+	primeGitDir string
 	// sockets is the socket check the start must pass; nil makes none.
 	sockets *tenting.SocketProbe
 }
+
+// codeStoreWriteDirs are the directories of a git common dir that a commit, a stage or a ref-moving reset writes.
+var codeStoreWriteDirs = []string{"objects", "refs", "logs"}
 
 // reachFunc makes a socket check of a start under a confinement from a directory.
 // It answers each canary directory, socket and directory the start reaches.
@@ -47,6 +56,10 @@ type reachFunc func(confinement tenting.Confinement, dir string, probe tenting.S
 // It adds that store's config and hooks, with the worktree config of every checkout of the store.
 // A missing worktree config counts only where its repository's config turns worktree configs on.
 // A directory that holds no git checkout adds no git path.
+// They hold the git shim root and the root of the host git policies.
+// A linked worktree at the worktree root adds its common dir's objects, refs and logs;
+// these and the two roots are the guard's git writes.
+// A prime checkout at the worktree root, whose git dir is the common dir, adds none and is named as the guard's prime.
 // The socket check makes a canary in each tmux socket directory and in reed's, and lists the sockets each holds.
 // It connects to each of them and to reed's server socket, and binds a socket in each socket and state directory named.
 // A start made inside a tent makes no socket check.
@@ -79,6 +92,16 @@ func tentGuards(cfg Config, worktreeRoot, tenterPath string, extra []string, sea
 	}
 	bindDirs = append(bindDirs, filepath.Join(userStateDir, lymdirs.ReedIdentityDirName), filepath.Join(userStateDir, lymdirs.BrokerRunDirName))
 
+	shimRoot, err := tenting.GitShimRoot()
+	if err != nil {
+		return tentGuard{}, fmt.Errorf("shuttle: resolve the git shim root, which a session inside %s must not write: %w", tenting.Program, err)
+	}
+	hostGitRoot, err := tenting.HostGitConfigRoot()
+	if err != nil {
+		return tentGuard{}, fmt.Errorf("shuttle: resolve the root of the host git policies, which a session inside %s must not write: %w", tenting.Program, err)
+	}
+	guard := tentGuard{gitWrites: []string{shimRoot, hostGitRoot}}
+
 	paths := append(slices.Clone(extra), filepath.Dir(seams.lymPath(tenterPath)), userStateDir)
 	paths = append(paths, bindDirs...)
 	checkouts := []string{worktreeRoot}
@@ -104,9 +127,20 @@ func tentGuards(cfg Config, worktreeRoot, tenterPath string, extra []string, sea
 			return tentGuard{}, fmt.Errorf("shuttle: read the git data of %s, whose config and hooks a session inside %s must not write: %w", dir, tenting.Program, err)
 		}
 		paths = append(paths, gitPaths...)
+		if dir != worktreeRoot {
+			continue
+		}
+		if geometry.GitDir == geometry.CommonDir {
+			guard.primeGitDir = geometry.GitDir
+			continue
+		}
+		for _, name := range codeStoreWriteDirs {
+			guard.gitWrites = append(guard.gitWrites, filepath.Join(geometry.CommonDir, name))
+		}
 	}
+	paths = append(paths, guard.gitWrites...)
 	slices.Sort(paths)
-	guard := tentGuard{paths: slices.Compact(paths)}
+	guard.paths = slices.Compact(paths)
 	if !seams.insideTent() {
 		guard.sockets = &tenting.SocketProbe{Canaries: socketDirs, Listed: socketDirs, Connect: connect, Bind: bindDirs}
 	}

@@ -46,18 +46,28 @@ func InCodeStore(dir string) bool {
 	return err == nil && filepath.Clean(geometry.CommonDir) == filepath.Clean(store)
 }
 
+// HostGitConfigRoot returns the root of every hub's host git config directory, in the per-user lym state directory.
+// It creates nothing.
+func HostGitConfigRoot() (string, error) {
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return "", fmt.Errorf("tenting: resolve the host git config root: %w", err)
+	}
+	return filepath.Join(stateDir, lymdirs.TenterGitDirName), nil
+}
+
 // HostGitConfigDir returns the config directory the host git policy of the hub at hubPath is read from.
 // It sits under the per-user lym state directory, one per hub, so no confined session can replace it.
 func HostGitConfigDir(hubPath string) (string, error) {
-	stateDir, err := standalonestate.UserStateDir()
+	root, err := HostGitConfigRoot()
 	if err != nil {
-		return "", fmt.Errorf("tenting: resolve the host git config directory: %w", err)
+		return "", err
 	}
 	hash, err := standalonestate.Hash8(hubPath)
 	if err != nil {
 		return "", fmt.Errorf("tenting: name the host git config directory of the hub at %s: %w", hubPath, err)
 	}
-	return filepath.Join(stateDir, lymdirs.TenterGitDirName, hash), nil
+	return filepath.Join(root, hash), nil
 }
 
 // ForHostGit returns the Confinement a host git child of the worktree at worktreeRoot runs in.

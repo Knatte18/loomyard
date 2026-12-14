@@ -1,5 +1,6 @@
 // agentpolicy_test.go checks that lym's agent policy parses to the same policy as tenter's lym-agent test data.
 // It reads that data from the tenter module the build requires, so tenter's escape tests prove lym's policy.
+// It also checks that the policy grants no write on the code store.
 
 package tenting_test
 
@@ -8,8 +9,10 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,6 +70,30 @@ func TestAgentPolicy_MatchesTenterLymAgentTestData(t *testing.T) {
 	if !namedDifference {
 		t.Errorf("%s differs from tenter's %s at %s in a field the section list does not name",
 			agentPolicyPath, tenterAgentPolicyPath, moduleDir)
+	}
+}
+
+// TestAgentPolicy_GrantsNoWriteOnTheCodeStore pins that no grant writes the code store's objects, refs or logs,
+// nor the common dir that holds them, and that the git shim directory is read and run alone.
+func TestAgentPolicy_GrantsNoWriteOnTheCodeStore(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	const commonDir = "${" + tenting.PlaceholderGitCommonDir + "}"
+	policy := parsePolicyFile(t, agentPolicyPath)
+
+	for name, grant := range policy.Grants {
+		if !slices.Contains(grant.Access, "write") {
+			continue
+		}
+		granted := path.Clean(grant.Path)
+		for _, store := range []string{commonDir + "/objects", commonDir + "/refs", commonDir + "/logs"} {
+			if granted == commonDir || granted == store || strings.HasPrefix(granted, store+"/") {
+				t.Errorf("grant %s of %s writes %s; want no write grant reaching %s", name, agentPolicyPath, grant.Path, store)
+			}
+		}
+	}
+	if got, want := policy.Grants["git-shim-dir"].Access, []string{"read", "exec"}; !slices.Equal(got, want) {
+		t.Errorf("grant git-shim-dir of %s has access %q; want %q", agentPolicyPath, got, want)
 	}
 }
 

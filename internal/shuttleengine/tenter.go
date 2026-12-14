@@ -2,6 +2,7 @@
 // It refuses a launch, a code run or a revival whose tent could write a path lym runs or trusts outside every tent.
 // It refuses one whose tent could reach a tmux server's socket of the user's, or bind a socket in a directory lym guards.
 // It refuses a launch, a code run or a revival whose tent could read lym's or gh's credentials.
+// It refuses one whose tent could write the code store's objects, refs or logs, and a session's start in the prime.
 // It also resolves the tenter lym's own programs run a worktree's code inside.
 // Every start creates the hub directories a policy names read-only before tenter reads the policy.
 // The shuttle config's tenting switch turns the sessions' tenter and the code's tenter on alike.
@@ -14,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -151,6 +153,8 @@ func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader Te
 	if err != nil {
 		return tenting.Confinement{}, err
 	}
+	// Only a session refuses the prime: code lym runs there, such as a gate's tier commands, starts no session.
+	guard.primeGitDir = ""
 	report, err := checkStart(confinement, worktreeRoot, guard, seams, codeRunRefused)
 	if err != nil {
 		return tenting.Confinement{}, err
@@ -173,6 +177,10 @@ func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader Te
 // That error names no approval: its way forward is to fix what the wrapped tenter output names.
 // A start whose tent could read a credential path is an error naming each such path and its way forward.
 // So is one whose tent could write or redirect a guarded path, or reach a socket the socket check names.
+// A guard's git write the tent could write names the shipped agent policy and its approval as the way forward.
+// A guard that names a prime is refused whatever the probes find, naming the host shell or the switch off.
+// A failed check start of such a guard names that way forward too, in place of the approval.
+// Where tenter reports its landlock layer not enforced, neither the prime nor a git write refuses the start.
 // A check that cannot start tenter, or cannot resolve the credential paths, is an error too.
 func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, seams tenterSeams, stopped string) (tenting.Check, error) {
 	check := seams.check
@@ -184,17 +192,36 @@ func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, se
 		return tenting.Check{}, err
 	}
 	report, err := check(confinement, dir, guard.paths, credentials.paths())
+	// A failed check carries no report of the missing layers,
+	// so a start in the prime names the prime's way forward, which clears it on every host.
+	// A check that passes is judged below, where its report says whether landlock is missing.
+	if err != nil && guard.primeGitDir != "" {
+		return tenting.Check{}, fmt.Errorf("shuttle: %w; %s", err, primeRefusal(guard.primeGitDir, stopped))
+	}
 	if errors.Is(err, tenting.ErrRefused) {
 		return tenting.Check{}, refusedStart(confinement, err, stopped)
 	}
 	if err != nil {
 		return tenting.Check{}, fmt.Errorf("shuttle: check the tenter start: %w; way forward: make the lym binary %s runnable", err, confinement.Tenter)
 	}
+	// Without landlock no grant decides what the start writes, so neither the prime nor the git writes refuse it.
+	enforced := !report.LandlockMissing()
+	if guard.primeGitDir != "" && enforced {
+		return tenting.Check{}, fmt.Errorf("shuttle: %s", primeRefusal(guard.primeGitDir, stopped))
+	}
 	if len(report.Readable) > 0 {
 		return tenting.Check{}, credentials.refusal(confinement, report.Readable, stopped)
 	}
-	if len(report.Writable) > 0 {
-		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start write or redirect %s, or a file or directory beneath, which lym runs or trusts outside every tent, so %s; way forward: list each under read_only in %s, creating first any that does not exist, or narrow the grant that reaches it; a link in a directory the policy writes cannot be made read-only, so narrow the write grant over that directory, or replace the link with the file or directory it names and list that under read_only; then approve the policy with %s from your own terminal, outside tenter", tenting.Program, strings.Join(report.Writable, ", "), stopped, confinement.GrantsFile(), confinement.ApproveLine())
+	writable := slices.Clone(report.Writable)
+	if !enforced {
+		writable = slices.DeleteFunc(writable, func(path string) bool { return slices.Contains(guard.gitWrites, path) })
+	}
+	gitWritable := slices.DeleteFunc(slices.Clone(writable), func(path string) bool { return !slices.Contains(guard.gitWrites, path) })
+	if len(gitWritable) > 0 {
+		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start write %s, which only the host writes for a session inside %s, so %s; the approved policy is older than the shipped agent policy, which grants no such write; way forward: %s", tenting.Program, strings.Join(gitWritable, ", "), tenting.Program, stopped, confinement.OutdatedAgentPolicyWayForward())
+	}
+	if len(writable) > 0 {
+		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start write or redirect %s, or a file or directory beneath, which lym runs or trusts outside every tent, so %s; way forward: list each under read_only in %s, creating first any that does not exist, or narrow the grant that reaches it; a link in a directory the policy writes cannot be made read-only, so narrow the write grant over that directory, or replace the link with the file or directory it names and list that under read_only; then approve the policy with %s from your own terminal, outside tenter", tenting.Program, strings.Join(writable, ", "), stopped, confinement.GrantsFile(), confinement.ApproveLine())
 	}
 	if guard.sockets == nil {
 		return report, nil
@@ -210,6 +237,12 @@ func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, se
 		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start connect to or bind a socket in %s, which reaches a tmux server or lym's guarded state outside every tent, so %s; way forward: narrow the grant in %s that reaches each, since a read-only grant does not stop a connect; then approve the policy with %s from your own terminal, outside tenter", tenting.Program, strings.Join(reached, ", "), stopped, confinement.GrantsFile(), confinement.ApproveLine())
 	}
 	return report, nil
+}
+
+// primeRefusal says why a session's start in the prime, whose git dir is gitDir, is refused, and the way forward.
+// stopped names what the refusal stops.
+func primeRefusal(gitDir, stopped string) string {
+	return fmt.Sprintf("the git dir %s of this checkout is the code store's common dir, whose objects, refs and logs the %s policy's grant on a checkout's git dir writes, so %s; way forward: do the prime's work from a host shell, or turn %s off", gitDir, tenting.Program, stopped, keyName(TentingKey))
 }
 
 // refusedStart returns the error of a check start tenter refused with err; stopped names what the refusal stops.
@@ -555,6 +588,7 @@ func (r *Runner) createGoCachesAhead() {
 // It gets the variables engine gives every start inside tenter, and that account's own.
 // A check start of tenter comes first.
 // A start it refuses, such as one on a config not approved, is an error naming the operator's approval.
+// In the prime that error names the host shell or the switch off instead.
 // So is a start whose program could write or redirect a path lym runs or trusts outside every tent.
 // So is one whose program could reach a guarded socket.
 // That error names each such path or socket.
@@ -626,7 +660,7 @@ func (r *Runner) checkSessionStart(tenterPath string, launch Launch, engine Engi
 // It then makes a check start of tenter under it from the pane's working directory, probing guard from inside.
 // It answers the confinement and what the check reported.
 // A start tenter refuses, such as one on a config not approved, is an error matching tenting.ErrRefused.
-// That error names the operator's approval as the way forward.
+// That error names the operator's approval as the way forward, or in the prime the host shell or the switch off.
 // A confinement that cannot be resolved, or a check that cannot start tenter, is an error too.
 // So is every refusal of checkStart.
 func (r *Runner) checkTenterStart(tenterPath string, guard tentGuard, engine Engine, recordDir string) (tenting.Confinement, tenting.Check, error) {

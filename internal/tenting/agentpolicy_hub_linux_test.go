@@ -1,10 +1,12 @@
-// agentpolicy_hub_linux_test.go starts a check under lym's shipped agent policy from a task worktree of a real hub.
-// It pins what that start reads and writes in the hub's other worktrees.
+// agentpolicy_hub_linux_test.go starts a tented process under lym's shipped agent policy in a real hub's task worktree.
+// It pins what that start reads and writes in the hub's other worktrees, and in the code store.
 
 package tenting_test
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -29,12 +32,82 @@ func TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree(t *testing.
 	const task, sibling = "task", "sibling"
 	hubforge.AddPair(t, h, task)
 	hubforge.AddPair(t, h, sibling)
-	worktree, records, bolt := h.PairCodeWorktree(task), h.PairRecordsSibling(task), h.BoardDir()
+	worktree := h.PairCodeWorktree(task)
 	primeSettings := filepath.Join(h.PrimeWorktree(), ".claude", "settings.local.json")
 	siblingFile := filepath.Join(h.PairCodeWorktree(sibling), "notes.txt")
 	writeTestFile(t, primeSettings, "{}\n")
 	writeTestFile(t, siblingFile, "notes\n")
+	confinement := confineTaskStart(t, h, task)
+	if hub := confinement.Values[tenting.PlaceholderHubDir]; hub != h.Path {
+		t.Fatalf("ForAgent() fills %s with %q; want the hub %q", tenting.PlaceholderHubDir, hub, h.Path)
+	}
 
+	paths := []string{primeSettings, siblingFile}
+	got, err := confinement.Check(worktree, paths, paths)
+
+	if err != nil {
+		t.Fatalf("Check() = %v", err)
+	}
+	skipUnenforced(t, got)
+	if !slices.Equal(got.Readable, paths) {
+		t.Errorf("Check().Readable = %q; want %q", got.Readable, paths)
+	}
+	if len(got.Writable) > 0 {
+		t.Errorf("Check().Writable = %q; want none", got.Writable)
+	}
+}
+
+// TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfTheCodeStore is not parallel:
+// it sets HOME, XDG_STATE_HOME and PATH, which are process-wide.
+// It runs the real git by its full path, past any shim, so the grants alone decide what that git writes.
+func TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfTheCodeStore(t *testing.T) {
+	tiergate.Require(t, 1)
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	const task, tracked, branch = "task", "tracked.txt", "tent-probe"
+	hubforge.AddPair(t, h, task)
+	worktree := h.PairCodeWorktree(task)
+	gitkit.CommitFile(t, worktree, tracked, "tracked\n", "add a tracked file")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatalf("LookPath(git) = %v", err)
+	}
+	confinement := confineTaskStart(t, h, task)
+	started, err := confinement.CheckLine(worktree, "true")
+	if err != nil {
+		t.Fatalf("CheckLine(true) = %v", err)
+	}
+	skipUnenforced(t, started)
+
+	_, err = confinement.CheckLine(worktree, git+" update-ref refs/heads/"+branch+" HEAD")
+
+	if !errors.Is(err, tenting.ErrRefused) || !strings.Contains(err.Error(), "refs/heads/"+branch) {
+		t.Errorf("CheckLine(git update-ref) = %v; want git's failure to write refs/heads/%s", err, branch)
+	}
+	if gitkit.BranchExists(t, worktree, branch) {
+		t.Errorf("the code store holds the branch %s after a tented update-ref; want none", branch)
+	}
+
+	if _, err := confinement.CheckLine(worktree, git+" rm --cached --quiet "+tracked); err != nil {
+		t.Fatalf("CheckLine(git rm --cached) = %v; want the worktree's own index written", err)
+	}
+	if staged := gitkit.Git(t, worktree, "diff", "--cached", "--name-status"); !strings.Contains(staged, tracked) {
+		t.Errorf("the staged changes after a tented git rm --cached = %q; want %s among them", staged, tracked)
+	}
+}
+
+// skipUnenforced skips the test where check says tenter enforces no confinement of file access.
+func skipUnenforced(t *testing.T, check tenting.Check) {
+	t.Helper()
+	if strings.Contains(check.NotEnforced, "namespaces") || strings.Contains(check.NotEnforced, "landlock") {
+		t.Skipf("tenter does not enforce here: %s", check.NotEnforced)
+	}
+}
+
+// confineTaskStart installs tenter and approves the shipped agent policy in h's Bolt checkout, under a test home.
+// It answers the confinement of a start in the code worktree of the pair task.
+func confineTaskStart(t *testing.T, h *hubforge.Hub, task string) tenting.Confinement {
+	t.Helper()
+	worktree, records, bolt := h.PairCodeWorktree(task), h.PairRecordsSibling(task), h.BoardDir()
 	// The build of tenter needs the real HOME, so it comes before the test's own.
 	tenterPath := lymbin.InstallTenter(t)
 	home := t.TempDir()
@@ -69,25 +142,7 @@ func TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree(t *testing.
 	if err != nil {
 		t.Fatalf("ForAgent() = %v", err)
 	}
-	if hub := confinement.Values[tenting.PlaceholderHubDir]; hub != h.Path {
-		t.Fatalf("ForAgent() fills %s with %q; want the hub %q", tenting.PlaceholderHubDir, hub, h.Path)
-	}
-
-	paths := []string{primeSettings, siblingFile}
-	got, err := confinement.Check(worktree, paths, paths)
-
-	if err != nil {
-		t.Fatalf("Check() = %v", err)
-	}
-	if strings.Contains(got.NotEnforced, "namespaces") || strings.Contains(got.NotEnforced, "landlock") {
-		t.Skipf("tenter does not enforce here: %s", got.NotEnforced)
-	}
-	if !slices.Equal(got.Readable, paths) {
-		t.Errorf("Check().Readable = %q; want %q", got.Readable, paths)
-	}
-	if len(got.Writable) > 0 {
-		t.Errorf("Check().Writable = %q; want none", got.Writable)
-	}
+	return confinement
 }
 
 // writeTestFile writes content to path, creating its directory first.
