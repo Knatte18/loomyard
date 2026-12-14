@@ -29,6 +29,7 @@ var scannedAlphabets = map[string]glyph.Language{
 	"CSharp":     glyph.CSharp,
 	"Python":     glyph.Python,
 	"TypeScript": glyph.TypeScript,
+	"Rust":       glyph.Rust,
 }
 
 // alphabetExemptions are the files that may name a scanned alphabet constant.

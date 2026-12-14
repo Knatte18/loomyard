@@ -140,7 +140,7 @@ func goRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym
 // It reports ok false with a rename-old-unresolved Finding when the new handle carries no member name.
 // It does the same when sym's head does not hold sym's identifier.
 func headRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
-	return renameHeadFrom(card, oldRef, newHandle, sym, 0)
+	return renameHeadFrom(card, oldRef, newHandle, sym, 0, "")
 }
 
 // typeScriptRenameDeclaration derives the to-side declaration of a TypeScript Rename pair from sym, its old side.
@@ -149,18 +149,36 @@ func headRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, s
 // It reports ok false with a rename-old-unresolved Finding when the new handle carries no member name.
 // It does the same when sym's head does not hold sym's identifier past its decorators.
 func typeScriptRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
-	return renameHeadFrom(card, oldRef, newHandle, sym, typeScriptDecoratorsEnd(sym.Signature))
+	return renameHeadFrom(card, oldRef, newHandle, sym, typeScriptDecoratorsEnd(sym.Signature), "")
+}
+
+// rustMacroNameSuffix ends the glyph name of a Rust macro, which its `macro_rules!` head does not write after the name.
+const rustMacroNameSuffix = "!"
+
+// rustRenameDeclaration derives the to-side declaration of a Rust Rename pair from sym, its old side.
+// It takes sym's head verbatim, with its declared identifier swapped for the new handle's.
+// A head opens at its first outer attribute,
+// so the identifier is searched past the leading attributes and a restricted visibility, which may hold it too.
+// A macro's head holds its name without the glyph's trailing `!`.
+// It reports ok false with a rename-old-unresolved Finding when the new handle carries no member name.
+// It does the same when sym's head does not hold sym's identifier past its attributes and visibility.
+func rustRenameDeclaration(_ *planparser.Plan, card, oldRef, newHandle string, sym quarry.Symbol) (quarry.Declaration, Finding, bool) {
+	searchFrom := rustVisibilityEnd(sym.Signature, rustAttributesEnd(sym.Signature))
+	return renameHeadFrom(card, oldRef, newHandle, sym, searchFrom, rustMacroNameSuffix)
 }
 
 // renameHeadFrom derives a Rename pair's to-side declaration by swapping sym's identifier in sym's head.
 // The identifier is searched from the offset searchFrom, and the head before it is kept as it is.
+// nameSuffix is cut from the end of both names before the swap.
+// It serves a glyph name that carries a suffix its head does not write.
 // The declaration sits under sym's own unit and the declarations sym sits in.
-func renameHeadFrom(card, oldRef, newHandle string, sym quarry.Symbol, searchFrom int) (quarry.Declaration, Finding, bool) {
+func renameHeadFrom(card, oldRef, newHandle string, sym quarry.Symbol, searchFrom int, nameSuffix string) (quarry.Declaration, Finding, bool) {
 	identifier, finding, ok := renameIdentifier(card, newHandle)
 	if !ok {
 		return quarry.Declaration{}, finding, false
 	}
-	tail, renamed := renameSignature(sym.Signature[searchFrom:], sym.Glyph.Name, identifier)
+	oldName, newName := strings.TrimSuffix(sym.Glyph.Name, nameSuffix), strings.TrimSuffix(identifier, nameSuffix)
+	tail, renamed := renameSignature(sym.Signature[searchFrom:], oldName, newName)
 	if !renamed {
 		return quarry.Declaration{}, renameSignatureUnrenamed(card, oldRef, sym), false
 	}

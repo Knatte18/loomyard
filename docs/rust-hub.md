@@ -31,7 +31,7 @@ and a target file beside its manifest, such as `build.rs`.
 A target's source file selects its member wherever it lies, along with the member whose directory holds it.
 The tier's `{targets}` takes one `--package=<name>@<version>` word per crate,
 and a whole run takes `gate.tiers.<tier>.all_targets`, `--workspace`.
-A `--card` scope starts from the files the cards name by path.
+A `--card` scope starts from the files the cards name by path or by a glyph, whose unit is the file's path.
 
 A change runs every tier whole, naming the reason, in these cases:
 it touches `Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml` at the workspace root;
@@ -173,8 +173,13 @@ No rename tool ships for Rust.
 
 ## Plans
 
-The rust row names no glyph alphabet, since quarry parses no Rust, so a plan of the row runs no glyph check.
-It names no test-file patterns either, since a Rust unit test sits in the source file it tests,
+The rust row names quarry's `rust` glyph alphabet, so a plan of the row runs the glyph checks every alphabet shares.
+A Rust glyph's unit is a file's repository-relative path, and `src/ring.rs#` is the file itself.
+Its member is an item's name, owned by the inline modules, traits and `impl` blocks it sits in:
+`src/ring.rs#Ring.push` is the method `push` of an `impl Ring` block,
+`src/token.rs#Token.Display.fmt` the method `fmt` of `impl Display for Token`, and `src/lib.rs#vec_of!` a `macro_rules!` macro.
+The row's plan kind is `none`, so a plan runs no check of its own beside them.
+The row names no test-file patterns, since a Rust unit test sits in the source file it tests,
 so the landing's fixer cap reads every path of a Rust plan as a test file.
 
 ## The farm

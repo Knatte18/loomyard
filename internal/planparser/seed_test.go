@@ -161,6 +161,18 @@ func TestCardSeeds(t *testing.T) {
 				{Ref: "src/lib#"},
 			},
 		},
+		{
+			name: "ARustPlanSeedsTheFileOfAPathOrAGlyphOnARustHub", hub: "rust", language: "rust",
+			cards: edit("src/ring.rs", "src/ring.rs#Ring.push", "src/token.rs#Token.Display.fmt", "src/lib.rs#", "plan:src/ring.rs#draft", "crates/ring/src#"),
+			want: []planparser.Seed{
+				{Ref: "src/ring.rs", File: "src/ring.rs"},
+				{Ref: "src/ring.rs#Ring.push", File: "src/ring.rs"},
+				{Ref: "src/token.rs#Token.Display.fmt", File: "src/token.rs"},
+				{Ref: "src/lib.rs#", File: "src/lib.rs"},
+				{Ref: "plan:src/ring.rs#draft", File: "src/ring.rs"},
+				{Ref: "crates/ring/src#"},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

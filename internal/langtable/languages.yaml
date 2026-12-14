@@ -333,8 +333,11 @@ languages:
       build_cache: none
       extras: none
     plan:
-      # No glyph alphabet, since quarry parses no Rust,
-      # and no test-file patterns, since a Rust unit test sits in the source file it tests.
+      # quarry's Rust alphabet, whose unit is a file's path, so a file's self glyph is the file.
+      glyph_alphabet: rust
+      # No test-file patterns, since a Rust unit test sits in the source file it tests.
+      # A card names a Rust file by its path or by a glyph whose unit is that path; the none kind seeds that file.
+      kind: none
       formatter: rustfmt
     farm:
       toolchain: rustup

@@ -62,6 +62,8 @@ The `plan` group, each key absent for a language whose plans have none:
   A row without one turns a plan's glyph checks off.
   The `typescript` row names quarry's `typescript` alphabet, whose unit is a file's repository-relative path:
   a file's self glyph is the file, and a member glyph such as `src/shop/cart.ts#Cart.add` names a declaration in it.
+  The `rust` row names quarry's `rust` alphabet, whose unit is a file's repository-relative path too:
+  `src/ring.rs#Ring.push` names the method `push` of an `impl Ring` block in `src/ring.rs`.
 - `test_files` names the language's test files by `name_suffixes`, suffixes of a file's base name,
   `name_prefixes`, prefixes of a source file's base name,
   and `dir_suffixes`, suffixes of a directory a source file of the language sits under.
@@ -73,7 +75,7 @@ The `plan` group, each key absent for a language whose plans have none:
   Before a run's verify gate, and once a build row is done,
   lym formats each file the task branch changed with the kind of the row whose source extensions hold the file's extension,
   and commits the rewrite.
-  That step leaves a Go file under a `testdata` directory as it is.
+  That step leaves a file of any language under a `testdata` directory as it is.
   A hub turns the step off with `gate.format: false`, set by `lym config gate --set format=false`;
   it is on by default.
   lym ships no verb that formats files on demand:

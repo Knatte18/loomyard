@@ -17,7 +17,7 @@
 //
 // A program comes from the worktree's own environment or, for `dotnet` and `rustfmt`, from PATH; nothing is downloaded.
 // The repository's own formatter config decides the style.
-// A Go file under a `testdata` directory is a fixture a test reads, so it is never rewritten.
+// A file of any language under a `testdata` directory is a fixture a test reads, so it is never rewritten.
 // A missing program skips its language, and the outcome names the skip.
 // A program that fails leaves its files as it left them and adds a note; formatting never fails its caller.
 // Each program runs from the worktree root inside the tenter the caller names, bounded by a timeout.

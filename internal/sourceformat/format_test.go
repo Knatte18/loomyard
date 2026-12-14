@@ -49,10 +49,10 @@ func TestFormat(t *testing.T) {
 			wantFiles:     map[string]string{"a.go": formattedGo, "sub/b.go": formattedGo},
 		},
 		{
-			name:      "GoFileUnderTestdata_IsAFixtureLeftAsItIs",
-			files:     map[string]string{"sub/testdata/a.go": misformattedGo},
-			request:   []string{"sub/testdata/a.go"},
-			wantFiles: map[string]string{"sub/testdata/a.go": misformattedGo},
+			name:      "FilesUnderTestdata_AreFixturesLeftAsTheyAre",
+			files:     map[string]string{"sub/testdata/a.go": misformattedGo, "sub/testdata/a.rs": "fn  f( ) {}\n"},
+			request:   []string{"sub/testdata/a.go", "sub/testdata/a.rs"},
+			wantFiles: map[string]string{"sub/testdata/a.go": misformattedGo, "sub/testdata/a.rs": "fn  f( ) {}\n"},
 		},
 		{
 			name:             "GoFileThatDoesNotParse_IsLeftWithANote",

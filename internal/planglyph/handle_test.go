@@ -331,6 +331,54 @@ func TestTypeScriptDecoratorsEnd(t *testing.T) {
 	}
 }
 
+// TestRustAttributesEnd pins where a Rust head's leading outer attributes end.
+// Each row's want is the head from that offset on.
+func TestRustAttributesEnd(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		head string
+		want string
+	}{
+		{"no attribute", "pub fn clear(&mut self)", "pub fn clear(&mut self)"},
+		{"a macro head", "macro_rules! cart_of", "macro_rules! cart_of"},
+		{"several attributes and comments", "#[inline]\n// clear\n#[cfg_attr(test, allow(clear))] /* clear */ pub fn clear(&mut self)", "pub fn clear(&mut self)"},
+		{"brackets inside a string", "#[doc = \"]\\\"]\"] fn clear()", "fn clear()"},
+		{"brackets and quotes inside a raw string", "#[doc = r#\"a\"]\"#] fn clear()", "fn clear()"},
+		{"a bracket in a character literal", "#[x(']', '\\'')] fn clear()", "fn clear()"},
+		{"a lifetime is no character literal", "#[x(for<'a> Fn(&'a [u8]))] fn clear()", "fn clear()"},
+		{"unclosed attribute", "#[a(", ""},
+		{"nested block comments in and between attributes", "#[a(/* /* */ ] */ x)] /* x /* ] */ z */ fn clear()", "fn clear()"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tt.head[rustAttributesEnd(tt.head):]; got != tt.want {
+				t.Errorf("rustAttributesEnd(%q) leaves %q; want %q", tt.head, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestRustRenameDeclaration_KeepsAVisibilityPathHoldingTheName covers a visibility that holds the old name.
+// The rename swaps the declared identifier and leaves the path.
+func TestRustRenameDeclaration_KeepsAVisibilityPathHoldingTheName(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	sym := quarry.Symbol{
+		Signature: "#[inline] pub(in crate::add) fn add(&self)",
+		Glyph:     glyph.Glyph{Lang: glyph.Rust, Unit: "src/add.rs", Name: "add"},
+	}
+	decl, finding, ok := rustRenameDeclaration(nil, "card1", "src/add.rs#add", "plan:src/add.rs#put", sym)
+	if !ok {
+		t.Fatalf("rustRenameDeclaration(%q) finding = %+v; want a declaration", sym.Signature, finding)
+	}
+	if want := "#[inline] pub(in crate::add) fn put(&self)"; decl.Decl != want {
+		t.Errorf("rustRenameDeclaration(%q).Decl = %q; want %q", sym.Signature, decl.Decl, want)
+	}
+}
+
 // TestRenameCSharpDecl pins the exact heads a C# rename derives.
 // The glyph-chain rows see those heads only through the minted id.
 func TestRenameCSharpDecl(t *testing.T) {

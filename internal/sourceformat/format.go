@@ -41,14 +41,12 @@ type formatter struct {
 	// runs splits files into the runs of tool's program, each with the arguments it adds ahead of its files;
 	// nil runs the program once over all of them.
 	runs func(root string, files []string) []toolRun
-	// skip reports whether the kind leaves the file at the slash path alone; nil skips none.
-	skip func(file string) bool
 }
 
 // formatters maps each formatter kind to the code that formats a source file of it.
 var formatters = map[langtable.FormatterKind]formatter{
 	langtable.FormatterNone:             {},
-	langtable.FormatterGoFormat:         {source: format.Source, skip: underTestdata},
+	langtable.FormatterGoFormat:         {source: format.Source},
 	langtable.FormatterRuffFormat:       {tool: ruffTool},
 	langtable.FormatterNodePackage:      {tool: nodePackageTool},
 	langtable.FormatterDotnetWhitespace: {tool: dotnetWhitespaceTool},
@@ -101,7 +99,7 @@ type languageFiles struct {
 
 // Format rewrites each file of request in place to its language's canonical formatting and reports what changed.
 // A file whose extension no row holds, or whose row ships no formatter, is left alone.
-// So is a Go file under a `testdata` directory.
+// So is a file of any language under a `testdata` directory.
 // A file an in-process formatter cannot parse is left alone with a note.
 // A language whose program is missing or fails gets a note; a failed program's rewrites so far stand.
 // Format returns no error: formatting never fails its caller.
@@ -111,10 +109,7 @@ func Format(ctx context.Context, request Request) Outcome {
 	byRow := map[string]*languageFiles{}
 	for _, file := range request.Files {
 		row, ok := request.Languages.RowOfSourceExtension(path.Ext(file))
-		if !ok || row.Plan.Formatter == langtable.FormatterNone {
-			continue
-		}
-		if skip := formatters[row.Plan.Formatter].skip; skip != nil && skip(file) {
+		if !ok || row.Plan.Formatter == langtable.FormatterNone || underTestdata(file) {
 			continue
 		}
 		source, ok := readRegular(filepath.Join(request.Root, filepath.FromSlash(file)))

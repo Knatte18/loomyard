@@ -10,7 +10,9 @@ outcome: >-
   the whole scope, the nextest counter, the rustfmt formatter, a preset, a lens set and docs/rust-hub.md;
   gap 5 was acted on: `lym machine setup` reports what a machine lacks
   and installs what has a route, through apt or the language table's install commands, after the operator's yes at a terminal;
-  the other ranked gaps and the Rust farm and narrowing are still open.
+  Rust plans now cite code by glyph through quarry v0.8.0's rust alphabet, and a Rust `--card` scope follows them,
+  narrowed to the crates a change reaches;
+  the other ranked gaps and the Rust farm are still open.
 ```
 
 A comparison of lym with five coding-agent harnesses in ten areas:

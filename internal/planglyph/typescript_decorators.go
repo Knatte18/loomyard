@@ -18,7 +18,7 @@ var exportBeforeDecorator = regexp.MustCompile(`^export\s+(default\s+)?@`)
 func typeScriptDecoratorsEnd(head string) int {
 	at := 0
 	for {
-		at = skipTypeScriptTrivia(head, at)
+		at = skipSpaceAndComments(head, at)
 		if keywords := exportBeforeDecorator.FindString(head[at:]); keywords != "" {
 			at += len(keywords) - 1
 		}
@@ -29,8 +29,8 @@ func typeScriptDecoratorsEnd(head string) int {
 	}
 }
 
-// skipTypeScriptTrivia returns the offset of the first byte at or after at that is neither whitespace nor in a comment.
-func skipTypeScriptTrivia(source string, at int) int {
+// skipSpaceAndComments returns the offset of the first byte at or after at that is neither whitespace nor in a comment.
+func skipSpaceAndComments(source string, at int) int {
 	for at < len(source) {
 		r, size := utf8.DecodeRuneInString(source[at:])
 		switch {
@@ -69,7 +69,7 @@ func skipTypeScriptDecorator(source string, at int) int {
 		at += size
 	}
 	for {
-		next := skipTypeScriptTrivia(source, at)
+		next := skipSpaceAndComments(source, at)
 		switch {
 		case strings.HasPrefix(source[next:], "("):
 			at = skipTypeScriptList(source, next, '(', ')')
@@ -88,7 +88,7 @@ func skipTypeScriptList(source string, at int, opening, closing byte) int {
 	// previous is the last byte of code read, which tells a regular expression's `/` from a division.
 	var previous byte
 	for at < len(source) {
-		at = skipTypeScriptTrivia(source, at)
+		at = skipSpaceAndComments(source, at)
 		if at == len(source) {
 			break
 		}

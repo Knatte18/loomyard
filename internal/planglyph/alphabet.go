@@ -93,6 +93,17 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		rejectedBodyWay:   "spell the handle plan:<file path>#<owner.member> in the TypeScript alphabet, with no parameter list",
 		selfGlyphHolds:    noUnitHold,
 	},
+	glyph.Rust: {
+		displayName:       "Rust",
+		declarationOwner:  dottedOwner,
+		renameDeclaration: rustRenameDeclaration,
+		interfaceMethod:   noInterfaceMethod,
+		resignAccepted:    resignNamesTarget,
+		resignWay:         rustResignWay,
+		nameFailureWay:    noNameFailureWay,
+		rejectedBodyWay:   "spell the handle plan:<file path>#<owner.member> in the Rust alphabet, with no parameter list",
+		selfGlyphHolds:    noUnitHold,
+	},
 }
 
 // codeOf returns the code of the glyph alphabet lang.
@@ -110,7 +121,8 @@ func noDeclarationOwner(glyph.Glyph, string) string {
 	return ""
 }
 
-// dottedOwner returns g's owner chain dotted, the declarations a head sits in, such as Python or TypeScript classes.
+// dottedOwner returns g's owner chain dotted: the declarations a head sits in, such as Python classes.
+// Rust impl blocks are owners too.
 // It serves an alphabet whose head never states its own owner.
 func dottedOwner(g glyph.Glyph, _ string) string {
 	return strings.Join(g.Owner, ".")
@@ -150,7 +162,12 @@ func typeScriptResignWay(*planparser.Plan, glyph.Glyph, string, quarry.NameResul
 	return "write the member's new declaration head, without its class, which the member's glyph supplies"
 }
 
-// noUnitHold reports false: a Go or TypeScript unit is a path, which a file scope covers,
+// rustResignWay is the way forward for a Rust re-sign head that does not name its member.
+func rustResignWay(*planparser.Plan, glyph.Glyph, string, quarry.NameResult) string {
+	return "write the member's new declaration head, without its impl or trait block, which the member's glyph supplies"
+}
+
+// noUnitHold reports false: a Go, TypeScript or Rust unit is a path, which a file scope covers,
 // and a C# namespace spans files across directories, so it holds no member by its unit.
 func noUnitHold(glyph.Glyph, glyph.Glyph) bool {
 	return false

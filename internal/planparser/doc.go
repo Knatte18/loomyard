@@ -127,7 +127,7 @@
 // The row's plan kind picks the code a plan runs beside the shared glyph checks.
 // That code sits in this package's registry of plan kinds.
 //
-// Under csharp, python and typescript, ParseRef returns a ref the plan's alphabet accepts as that alphabet's glyph.
+// Under csharp, python, typescript and rust, ParseRef returns a ref the plan's alphabet accepts as that alphabet's glyph.
 // It returns a ref only the Go alphabet accepts only when it is a self glyph.
 // It returns any other ref as the plan alphabet's parse error.
 // A slash-free self glyph such as `Glyphchain.Sharp#` reads as a namespace under csharp and as a module under python.
