@@ -36,7 +36,7 @@ const (
 	RuleGatedBody Rule = "gated-body"
 	// RuleGatedCaller refuses a gated start of a kind another session of the worktree runs.
 	RuleGatedCaller Rule = "gated-caller"
-	// RuleTenting refuses a start or relaunch while the hub's tenting switch is off.
+	// RuleTenting refuses a start or relaunch while the hub's tenting is off or n/a.
 	RuleTenting Rule = "tenting-off"
 	// RuleTenter refuses a start or relaunch while the host finds no tenter.
 	RuleTenter Rule = "no-tenter"
