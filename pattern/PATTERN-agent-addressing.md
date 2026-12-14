@@ -22,7 +22,7 @@ Held by the tests in `internal/creelengine` and `internal/slackengine`.
 ## Tented to untented
 
 Rule: Mail from a tented strand to an untented one: creel carries none, as a post, a reply, an inject or a forward, in one hub, across hubs or across machines, bar a post, reply or forward to an orch of the sender's own hub;
-a sender is tented when its hub has `shuttle.tenting` on or its process lives in another network namespace than creel's daemon, read beside `SO_PEERCRED`,
+a sender is tented when its hub's tenting is on (`shuttle.tenting` on, on a kernel that enforces tenter) or its process lives in another network namespace than creel's daemon, read beside `SO_PEERCRED`,
 and a program or EXTERNAL sender is tented when its peer process is or it runs in a pane whose session's last launch was tented, so a program claim exempts nothing;
 a sender whose tenting cannot be read counts as tented, and a receiver whose launch record cannot be read counts as untented.
 
