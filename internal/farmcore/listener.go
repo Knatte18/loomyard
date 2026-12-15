@@ -1,5 +1,6 @@
 // listener.go decides the farm listener's life.
 // It decides whether a gate call may start the listener or the farm's server.
+// It decides too whether a gate call pairs its hub with the farm machine the calling machine is paired with.
 // It also decides whether the listen verb serves and whether a running listener drains.
 // It decides as well what a replacing start does with the listener.
 
@@ -26,6 +27,30 @@ type ListenerFacts struct {
 // Only a call in a hub's own worktree with the farm turned on and paired may.
 func MayStartListener(facts ListenerFacts) bool {
 	return facts.InHub && !facts.Plain && facts.FarmEnabled && facts.ListenSet
+}
+
+// JoinRetry is how long a gate call leaves its hub unpaired after an earlier gate call started the hub's pairing.
+const JoinRetry = 10 * time.Minute
+
+// MayJoinFarm reports whether a gate call may pair its hub with the farm machine the calling machine is paired with.
+// Only a call in a hub's own worktree with the farm turned on and no listen address, which a pairing writes, may.
+func MayJoinFarm(facts ListenerFacts) bool {
+	return facts.InHub && !facts.Plain && facts.FarmEnabled && !facts.ListenSet
+}
+
+// JoinFacts are the facts about the calling machine's farm pairing and the hub's last pairing that JoinDue reads.
+type JoinFacts struct {
+	// MachinePaired says one farm machine paired with the calling machine keeps its SSH destination and lists a paired hub.
+	MachinePaired bool
+	// SinceLastJoin is how long ago a gate call last started the hub's pairing.
+	SinceLastJoin time.Duration
+}
+
+// JoinDue reports whether a gate call that MayJoinFarm admits starts its hub's pairing.
+// The calling machine must be paired with one farm machine that keeps its SSH destination and lists a paired hub,
+// and the last pairing a gate call started must lie JoinRetry or more back.
+func JoinDue(facts JoinFacts) bool {
+	return facts.MachinePaired && facts.SinceLastJoin >= JoinRetry
 }
 
 // StartFacts are the facts about the farm listener and the last start of the farm's server that StartDue reads.

@@ -694,6 +694,7 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const keyA, keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIQxPcMQU8khzI"
+	const destination, otherDestination = "ssh://lymfarm@[fe80::1]:2222", "ssh://lymfarm@septim:2223"
 	stateDir, hubs := t.TempDir(), t.TempDir()
 	hubA, hubB := filepath.Join(hubs, "a"), filepath.Join(hubs, "b")
 	for _, hub := range []string{hubA, hubB} {
@@ -704,7 +705,7 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 	target := sshTarget{user: "lymfarm", host: "fe80::1", port: "2222"}
 	write := func(hub, key string, packages ...string) (string, []string) {
 		t.Helper()
-		script, installed, err := writeFarmMachineSetup(stateDir, hub, target, key, packages)
+		script, installed, err := writeFarmMachineSetup(stateDir, hub, target, destination, key, packages)
 		if err != nil {
 			t.Fatalf("writeFarmMachineSetup(%s) error = %v", hub, err)
 		}
@@ -719,8 +720,12 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 		return strings.Contains(string(data), "echo 'restrict,port-forwarding "+key+" lymfarm'")
 	}
 
+	if _, err := pairedFarmDestination(stateDir); err == nil || !strings.Contains(err.Error(), "no farm machine this machine is paired with records its SSH destination") {
+		t.Errorf("pairedFarmDestination() with no farm machine = %v; want a refusal that none records a destination", err)
+	}
+
 	write(hubA, keyA, "git", "tmux", "jq")
-	script, installed := write(hubB, keyB, "git", "tmux", "libunwind8")
+	script, installed := write(hubB, keyA, "git", "tmux", "libunwind8")
 
 	wantScript := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, "fe80__1-2222", lymdirs.FarmSetupScriptName)
 	if want := []string{"git", "tmux", "jq", "libunwind8"}; script != wantScript || !slices.Equal(installed, want) {
@@ -729,9 +734,12 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 	if data, err := os.ReadFile(script); err != nil || !strings.Contains(string(data), "for p in git tmux jq libunwind8; do") {
 		t.Errorf("setup script = %q, %v; want it to install every paired hub's packages", data, err)
 	}
-
-	if !authorizes(script, keyA) || !authorizes(script, keyB) {
-		t.Errorf("setup script does not authorize both hubs' keys")
+	if !authorizes(script, keyA) {
+		t.Errorf("setup script does not authorize this machine's key")
+	}
+	// The pairing is this machine's, so every hub on it takes the farm machine's destination from the record.
+	if got, err := pairedFarmDestination(stateDir); err != nil || got != destination {
+		t.Errorf("pairedFarmDestination() = %q, %v; want %s", got, err, destination)
 	}
 
 	// A hub's later pairing replaces its own packages and keeps the other hub's.
@@ -742,30 +750,76 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 	if err := os.Remove(hubB); err != nil {
 		t.Fatal(err)
 	}
-	if _, installed := write(hubA, keyA, "git", "tmux"); !slices.Equal(installed, []string{"git", "tmux"}) || authorizes(script, keyB) {
-		t.Errorf("writeFarmMachineSetup() after hub b was removed installs %q; want git and tmux alone, and no key of hub b", installed)
+	if _, installed := write(hubA, keyA, "git", "tmux"); !slices.Equal(installed, []string{"git", "tmux"}) {
+		t.Errorf("writeFarmMachineSetup() after hub b was removed installs %q; want git and tmux alone", installed)
 	}
 
-	// A hub that pairs with another farm machine leaves the first one's record and script.
+	// A new key of this machine replaces the one the record held.
+	if write(hubA, keyB, "git", "tmux"); !authorizes(script, keyB) || authorizes(script, keyA) {
+		t.Errorf("setup script after a pairing with a new key does not authorize that key alone")
+	}
+
+	// A hub that pairs with another farm machine leaves the first one's packages.
+	// This machine's key stays authorized on the first one.
 	other := sshTarget{user: "lymfarm", host: "septim", port: "2223"}
-	if _, _, err := writeFarmMachineSetup(stateDir, hubA, other, keyA, []string{"git", "tmux"}); err != nil {
+	if _, _, err := writeFarmMachineSetup(stateDir, hubA, other, otherDestination, keyB, []string{"git", "tmux"}); err != nil {
 		t.Fatalf("writeFarmMachineSetup(%s) with another farm machine error = %v", hubA, err)
 	}
 	machines, err := listPairedFarmMachines(stateDir)
-	if paired := hubFarmMachines(machines, hubA); err != nil || len(paired) != 1 || paired[0].name != "septim-2223" || authorizes(script, keyA) {
-		t.Errorf("hubFarmMachines() after a re-pair = %+v, %v; want septim alone, and no key of the hub in the first script", paired, err)
+	if paired := hubFarmMachines(machines, hubA); err != nil || len(paired) != 1 || paired[0].name != "septim-2223" || !authorizes(script, keyB) {
+		t.Errorf("hubFarmMachines() after a re-pair = %+v, %v; want septim alone, and this machine's key in the first script", paired, err)
+	}
+	// The first record keeps its destination but lists no hub, so it no longer counts as a pairing.
+	if got, err := pairedFarmDestination(stateDir); err != nil || got != otherDestination {
+		t.Errorf("pairedFarmDestination() after every hub left the first farm machine = %q, %v; want %s", got, err, otherDestination)
+	}
+	if err := os.Mkdir(hubB, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(hubB, keyB, "git", "tmux")
+	if _, err := pairedFarmDestination(stateDir); err == nil || !strings.Contains(err.Error(), "2 farm machines are paired with this machine") {
+		t.Errorf("pairedFarmDestination() with two farm machines that list a hub = %v; want a refusal naming both", err)
+	}
+
+	// A hub whose directory is gone no longer keeps its farm machine's pairing.
+	if err := os.Remove(hubA); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pairedFarmDestination(stateDir); err != nil || got != destination {
+		t.Errorf("pairedFarmDestination() after the only hub of the second farm machine was removed = %q, %v; want %s", got, err, destination)
+	}
+
+	// A record that cannot be read is named when it is the only one.
+	brokenState := t.TempDir()
+	brokenRecord := filepath.Join(farmMachineDir(brokenState, target), lymdirs.FarmMachineRecordName)
+	if err := os.MkdirAll(filepath.Dir(brokenRecord), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(brokenRecord, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pairedFarmDestination(brokenState); err == nil || !strings.Contains(err.Error(), brokenRecord+" cannot be read") {
+		t.Errorf("pairedFarmDestination() over an unreadable record = %v; want a refusal naming %s", err, brokenRecord)
+	}
+
+	// A record kept before the key was this machine's authorizes each hub's key beside it, and refuses one that is no key.
+	older := farmMachine{Key: keyA, Keys: map[string]string{hubB: keyB, hubA: keyA}}
+	if keys, err := machineSetupKeys(older); err != nil || !slices.Equal(keys, []string{keyA, keyB}) {
+		t.Errorf("machineSetupKeys(%+v) = %q, %v; want %q", older, keys, err, []string{keyA, keyB})
+	}
+	if _, err := machineSetupKeys(farmMachine{Keys: map[string]string{hubA: "ssh-ed25519 x'; rm -rf /"}}); err == nil || !strings.Contains(err.Error(), "no SSH public key") {
+		t.Errorf("machineSetupKeys() over a hub key that is no key = %v; want a refusal", err)
 	}
 
 	record := filepath.Join(filepath.Dir(script), lymdirs.FarmMachineRecordName)
 	for _, tt := range []struct{ name, record, want string }{
 		{"NoDebianPackageName", fmt.Sprintf(`{"packages":{%q:["gcc; rm -rf /"]}}`, hubs), `names "gcc; rm -rf /"`},
-		{"NoPublicKey", fmt.Sprintf(`{"packages":{%q:[]},"keys":{%q:"ssh-ed25519 x'; rm -rf /"}}`, hubs, hubs), "no SSH public key"},
 		{"NoRecord", "not json", "way forward: remove " + record},
 	} {
 		if err := os.WriteFile(record, []byte(tt.record), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := writeFarmMachineSetup(stateDir, hubA, target, keyA, []string{"git", "tmux"}); err == nil || !strings.Contains(err.Error(), tt.want) {
+		if _, _, err := writeFarmMachineSetup(stateDir, hubA, target, destination, keyA, []string{"git", "tmux"}); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("writeFarmMachineSetup() over the record of %s = %v; want a refusal holding %q", tt.name, err, tt.want)
 		}
 	}

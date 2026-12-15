@@ -61,7 +61,7 @@ It asks for administrator rights, and then:
 - adds to `/etc/fstab` the farm's RAM root: a 16 GB tmpfs at `/srv/lf`, owned by the farm user and mounted at every start of the distribution, and mounts it;
 - stops a farm server still running as root from an earlier setup, drops the RAM root it mounted, and hands its install directory to the farm user;
 - runs sshd on the port with root login off,
-  authorizes each public key the paired hubs' `ssh` offers there for `lymfarm` alone,
+  authorizes this machine's one public key, plus any per-hub key an older record still holds, there for `lymfarm` alone,
   under `restrict,port-forwarding`, which allows no terminal and no agent but allows port forwarding for the SSH transport,
   replacing the line an earlier setup wrote for that key,
   and removes the key an earlier setup authorized for root;
@@ -107,16 +107,18 @@ Each start keeps the hub's `lym` in `.lym/farm/lymfarm-bin/` and removes the bui
 A start that finds a farm server running hands it the pairing.
 The start's output goes to `/var/lib/lymfarm/start-<hub>.log` in the distribution,
 and a gate call's background start logs to `.lym/farm/start.log` in the hub.
-Pairing a second hub on the same machine with the farm machine runs `lym gate farm pair` from that hub.
+A second hub on the same machine needs no operator step.
+`lym gate farm pair` with no `--ssh` and an empty `gate.farm.ssh` takes the destination of the one farm machine whose record lists a paired hub.
+A gate call in a hub with `gate.farm.enabled` true and `gate.farm.listen` empty runs that pairing detached,
+at most once per `farmcore.JoinRetry`, and logs its output to `.lym/farm/join.log` beside `start.log`.
 The farm machine already trusts the machine's key, so the second hub sets up its own token, listener and start script over SSH,
 with no step on the farm machine unless the farm machine lacks one of its packages.
 The farm user cannot install a package, since that needs root, so a lacking package is the one case that runs the setup script again.
 A hub that reaches the farm machine at another SSH host or port pairs with it as with another farm machine, under a script of its own.
 A hub pairs with one farm machine at a time:
 pairing it with another drops it from the first one's record and rewrites that machine's script without it.
-The script authorizes the key each hub offered at its last pairing.
-After replacing a key, run `lym gate farm pair` from every paired hub before the script runs again,
-so that it does not authorize the old key once more.
+A pairing records this machine's current key, which replaces the one the record held.
+A hub that moves to another farm machine leaves this machine's key authorized on the first.
 
 ## Moving a root-paired farm to the farm user
 

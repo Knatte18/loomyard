@@ -10,7 +10,10 @@
 // It refuses outside every hub and with `gate.farm.enabled` false.
 // `--ssh` writes `gate.farm.ssh`, the farm machine's SSH destination, to the machine layer.
 // It writes it only once the two checks below pass.
-// It refuses while `gate.farm.ssh` is empty.
+// A pairing holds for every hub on this machine, which reaches the farm machine at one destination with one key.
+// So while `gate.farm.ssh` is empty and no `--ssh` is given, pair takes the destination the farm machine's record keeps.
+// It refuses when no record, or more than one, keeps a destination.
+// A record counts only while it lists a paired hub whose path still exists.
 // It refuses when `ssh -G` resolves it to a user other than the farm user `lymfarm`, root above all.
 // It also refuses when no identity file ssh offers there has a public key file beside it.
 // It refuses a package the setup script is to install that has no Debian package name.
@@ -30,8 +33,11 @@
 // The script is one per farm machine, in a directory under the per-user lym state directory.
 // That directory is named by the farm machine's SSH host and port.
 // Every hub on this machine that pairs with that farm machine shares it.
-// The directory's record holds each such hub's packages and public key under its path.
-// The script installs every hub's packages and authorizes every hub's key.
+// The directory's record holds the farm machine's SSH destination and this machine's public key,
+// and each such hub's packages under its path.
+// The script installs every hub's packages and authorizes this machine's key.
+// It also authorizes each hub's key that a record written before the key was this machine's still holds.
+// A pairing replaces those keys with this machine's.
 // A pairing drops from the record each hub whose path no longer exists.
 // A record naming a package that is no Debian package name, or a key that is no SSH public key, is a refusal.
 // The operator runs that script on the farm machine, and again after a reboot or a closed keeper window.
@@ -81,6 +87,12 @@
 // A farm server already running takes a handed pairing beside its others.
 // It drains instead for a server of another handshake version or of more slots.
 // So hubs that name different slot counts never replace each other's server, and the larger count holds.
+// A gate call in a hub's own worktree with the farm on and `gate.farm.listen` empty runs pair detached, with no `--ssh`.
+// It does so once one farm machine's record keeps its SSH destination and lists a paired hub.
+// It starts none while a gate call started a pairing of the hub less than `farmcore.JoinRetry` ago.
+// The farm directory's join stamp records the last such start.
+// The detached pairing's output goes to the farm directory's join log; that call's tier runs stay on this machine.
+// A gate call inside a tent starts none, and logs a warning when one was due.
 // Bound: pair writes the machine layer's address and SSH destination, the token, the kept binary,
 // and the farm machine's record and setup script.
 // It starts only the listener on this machine.

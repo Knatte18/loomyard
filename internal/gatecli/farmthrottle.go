@@ -156,7 +156,7 @@ func (m pairedFarmMachine) listsHub(hubPath string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	_, listed := record.Keys[hubPath]
+	_, listed := record.Packages[hubPath]
 	return listed, nil
 }
 
@@ -618,7 +618,7 @@ func requestPairedBarRefreshes(machine pairedFarmMachine) {
 		logger.Debug("gate farm: a farm machine record cannot be read, so no hub's bar is refreshed", "path", path, "err", err)
 		return
 	}
-	for hub := range record.Keys {
+	for hub := range record.Packages {
 		reedengine.RequestBarRefresh(hub)
 	}
 }

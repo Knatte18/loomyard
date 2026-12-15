@@ -535,8 +535,21 @@ func TestFarmListenerLifeCycle(t *testing.T) {
 }
 
 // checkNoListenerStartsWithoutBothFarmKeys checks that a call starts no listener with no listen address or the farm off.
+// A join stamp dated a day ahead keeps a call with no listen address from pairing the hub in the background.
+// Such a pairing would take the farm machine another test's pairing records in the shared state directory.
 func (r *farmRig) checkNoListenerStartsWithoutBothFarmKeys(t *testing.T) {
 	t.Helper()
+	stamp := filepath.Join(filepath.Dir(r.paths.Lock), lymdirs.FarmJoinStampName)
+	if err := os.MkdirAll(filepath.Dir(stamp), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ahead := time.Now().Add(24 * time.Hour)
+	if err := os.Chtimes(stamp, ahead, ahead); err != nil {
+		t.Fatal(err)
+	}
 	requireNoListener := func(when string) {
 		t.Helper()
 		r.mustGate(t, 0, "--tier", "6")

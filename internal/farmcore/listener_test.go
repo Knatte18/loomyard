@@ -1,4 +1,4 @@
-// listener_test.go covers when a gate call starts the farm listener or the farm's server.
+// listener_test.go covers when a gate call starts the farm listener or the farm's server, or pairs its hub.
 // It also covers when the listen verb serves, when a running listener drains and what a replacing start does.
 
 package farmcore_test
@@ -11,20 +11,24 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestMayStartListener(t *testing.T) {
+func TestMayStartListenerOrJoinFarm(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	paired := farmcore.ListenerFacts{InHub: true, FarmEnabled: true, ListenSet: true}
 	tests := []struct {
-		name   string
-		change func(*farmcore.ListenerFacts)
-		want   bool
+		name      string
+		change    func(*farmcore.ListenerFacts)
+		wantStart bool
+		wantJoin  bool
 	}{
-		{"ACallInAPairedHubMayStartIt", func(*farmcore.ListenerFacts) {}, true},
-		{"ACallWithNoListenAddressStartsNone", func(f *farmcore.ListenerFacts) { f.ListenSet = false }, false},
-		{"ACallWithTheFarmOffStartsNone", func(f *farmcore.ListenerFacts) { f.FarmEnabled = false }, false},
-		{"ACallInAPlainWorktreeStartsNone", func(f *farmcore.ListenerFacts) { f.Plain = true }, false},
-		{"ACallOutsideAHubStartsNone", func(f *farmcore.ListenerFacts) { f.InHub = false }, false},
+		{"ACallInAPairedHubMayStartIt", func(*farmcore.ListenerFacts) {}, true, false},
+		{"ACallWithNoListenAddressMayPairTheHub", func(f *farmcore.ListenerFacts) { f.ListenSet = false }, false, true},
+		{"ACallWithTheFarmOffStartsNone", func(f *farmcore.ListenerFacts) { f.FarmEnabled = false }, false, false},
+		{"ACallWithTheFarmOffAndNoListenAddressPairsNone", func(f *farmcore.ListenerFacts) { f.FarmEnabled, f.ListenSet = false, false }, false, false},
+		{"ACallInAPlainWorktreeStartsNone", func(f *farmcore.ListenerFacts) { f.Plain = true }, false, false},
+		{"ACallInAPlainWorktreeWithNoListenAddressPairsNone", func(f *farmcore.ListenerFacts) { f.Plain, f.ListenSet = true, false }, false, false},
+		{"ACallOutsideAHubStartsNone", func(f *farmcore.ListenerFacts) { f.InHub = false }, false, false},
+		{"ACallOutsideAHubWithNoListenAddressPairsNone", func(f *farmcore.ListenerFacts) { f.InHub, f.ListenSet = false, false }, false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -32,8 +36,39 @@ func TestMayStartListener(t *testing.T) {
 			facts := paired
 			tt.change(&facts)
 
-			if got := farmcore.MayStartListener(facts); got != tt.want {
-				t.Errorf("MayStartListener(%+v) = %v; want %v", facts, got, tt.want)
+			if got := farmcore.MayStartListener(facts); got != tt.wantStart {
+				t.Errorf("MayStartListener(%+v) = %v; want %v", facts, got, tt.wantStart)
+			}
+			if got := farmcore.MayJoinFarm(facts); got != tt.wantJoin {
+				t.Errorf("MayJoinFarm(%+v) = %v; want %v", facts, got, tt.wantJoin)
+			}
+		})
+	}
+}
+
+func TestJoinDue(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	// A paired machine and a hub no gate call ever paired: the longest possible span back.
+	waiting := farmcore.JoinFacts{MachinePaired: true, SinceLastJoin: time.Duration(1<<63 - 1)}
+	tests := []struct {
+		name   string
+		change func(*farmcore.JoinFacts)
+		want   bool
+	}{
+		{"APairedMachineAndNoEarlierPairing", func(*farmcore.JoinFacts) {}, true},
+		{"APairedMachineAndAPairingARetryAgo", func(f *farmcore.JoinFacts) { f.SinceLastJoin = farmcore.JoinRetry }, true},
+		{"APairedMachineAndARecentPairing", func(f *farmcore.JoinFacts) { f.SinceLastJoin = time.Minute }, false},
+		{"NoPairedFarmMachine", func(f *farmcore.JoinFacts) { f.MachinePaired = false }, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			facts := waiting
+			tt.change(&facts)
+
+			if got := farmcore.JoinDue(facts); got != tt.want {
+				t.Errorf("JoinDue(%+v) = %v; want %v", facts, got, tt.want)
 			}
 		})
 	}

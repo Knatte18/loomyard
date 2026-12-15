@@ -1,6 +1,7 @@
-// farmmachine.go keeps what every hub on this machine shares of one farm machine:
-// the record of each paired hub's packages and public key, the one setup script rendered from it,
-// and the SSH check of whether the farm machine trusts this machine and holds a hub's packages.
+// farmmachine.go keeps what every hub on this machine shares of one farm machine.
+// Its record holds the farm machine's SSH destination, this machine's public key and each paired hub's packages.
+// The one setup script is rendered from that record.
+// An SSH check tells whether the farm machine trusts this machine and holds a hub's packages.
 
 package gatecli
 
@@ -27,11 +28,17 @@ import (
 )
 
 // farmMachine is the machine-wide record of one farm machine that hubs on this machine pair with.
+// The pairing is this machine's: every hub on it reaches the farm machine at one destination with one key.
 type farmMachine struct {
+	// SSH is the farm machine's SSH destination as the last pairing named it, empty in a record written before it was kept.
+	SSH string `json:"ssh,omitempty"`
+	// Key is the public key this machine's ssh offers the farm machine.
+	Key string `json:"key,omitempty"`
 	// Packages maps the path of each hub paired with the farm machine to the OS packages its runs need there.
 	Packages map[string][]string `json:"packages"`
-	// Keys maps the path of each such hub to the public key its ssh offers the farm machine.
-	Keys map[string]string `json:"keys"`
+	// Keys maps a hub's path to the public key it offered, as a record kept them before the key was this machine's.
+	// The setup script authorizes them beside Key until a pairing writes Key, which drops them.
+	Keys map[string]string `json:"keys,omitempty"`
 }
 
 // farmMachineDirChars matches each character a farm machine's directory name replaces.
@@ -65,42 +72,52 @@ func machineSetupPackages(machine farmMachine) ([]string, error) {
 	return packages, nil
 }
 
-// machineSetupKeys returns the public keys of the hubs machine records, which the setup script authorizes.
-// They come in the order of the hubs' paths, each once.
+// machineSetupKeys returns the public keys machine records, which the setup script authorizes:
+// this machine's key, then each key a hub offered in an older record, in the order of the hubs' paths, each once.
 // It refuses an entry that is not a key type and base64 text alone.
 // The record is a file outside every hub, and each key is written into a script that runs as root.
 func machineSetupKeys(machine farmMachine) ([]string, error) {
 	var keys []string
-	for _, hub := range slices.Sorted(maps.Keys(machine.Keys)) {
-		key := machine.Keys[hub]
+	add := func(key, owner string) error {
 		kind, data, _ := strings.Cut(key, " ")
 		if !sshKeyTypePattern.MatchString(kind) || !sshKeyDataPattern.MatchString(data) {
-			return nil, fmt.Errorf("the farm machine's record names %q for the hub at %s, which is no SSH public key", key, hub)
+			return fmt.Errorf("the farm machine's record names %q for %s, which is no SSH public key", key, owner)
 		}
 		if !slices.Contains(keys, key) {
 			keys = append(keys, key)
+		}
+		return nil
+	}
+	if machine.Key != "" {
+		if err := add(machine.Key, "this machine"); err != nil {
+			return nil, err
+		}
+	}
+	for _, hub := range slices.Sorted(maps.Keys(machine.Keys)) {
+		if err := add(machine.Keys[hub], "the hub at "+hub); err != nil {
+			return nil, err
 		}
 	}
 	return keys, nil
 }
 
-// writeFarmMachineSetup records packages and publicKey for the hub at hubPath, as one that pairs with target.
+// writeFarmMachineSetup records the pairing of the hub at hubPath with the farm machine target names.
+// The record keeps destination and publicKey as this machine's, for every hub on it, and packages as the hub's own.
 // It drops each recorded hub whose path no longer exists.
-// It then rewrites that farm machine's setup script, with the keys and packages of every hub the record holds.
+// It then rewrites that farm machine's setup script from this machine's key and every recorded hub's packages.
 // A hub pairs with one farm machine at a time.
-// So it also drops the hub from every other farm machine's record and rewrites that machine's script.
+// So it also drops the hub's packages from every other farm machine's record and rewrites that machine's script.
 // It returns target's script path and the packages that script installs.
-func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, publicKey string, packages []string) (string, []string, error) {
+func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, destination, publicKey string, packages []string) (string, []string, error) {
 	dir := farmMachineDir(stateDir, target)
 	script, installed, err := updateFarmMachine(dir, target.port, func(machine *farmMachine) {
 		for hub := range machine.Packages {
 			if _, err := os.Stat(hub); hub != hubPath && errors.Is(err, fs.ErrNotExist) {
 				delete(machine.Packages, hub)
-				delete(machine.Keys, hub)
 			}
 		}
+		machine.SSH, machine.Key, machine.Keys = destination, publicKey, nil
 		machine.Packages[hubPath] = packages
-		machine.Keys[hubPath] = publicKey
 	})
 	if err != nil {
 		return script, installed, err
@@ -123,8 +140,59 @@ func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, publicKey
 	return script, installed, nil
 }
 
+// pairedFarmDestination returns the SSH destination of the one farm machine paired with this machine.
+// It reads the records under the per-user lym state directory stateDir.
+// A record names a destination only while it keeps one and lists a paired hub whose path still exists.
+// A record that cannot be read names none.
+// It fails, naming the way forward, when no record or several records name one.
+func pairedFarmDestination(stateDir string) (string, error) {
+	machines, err := listPairedFarmMachines(stateDir)
+	if err != nil {
+		return "", err
+	}
+	var destinations, unreadable []string
+	for _, machine := range machines {
+		path := filepath.Join(machine.dir, lymdirs.FarmMachineRecordName)
+		record, _, err := state.ReadJSON[farmMachine](path, path+".lock")
+		if err != nil {
+			logger.Debug("gate farm: a farm machine record cannot be read, so it names no destination", "machine", machine.name, "err", err)
+			unreadable = append(unreadable, path)
+			continue
+		}
+		if record.SSH != "" && listsExistingHub(record) {
+			destinations = append(destinations, record.SSH)
+		}
+	}
+	switch len(destinations) {
+	case 1:
+		return destinations[0], nil
+	case 0:
+		if len(unreadable) > 0 {
+			return "", fmt.Errorf("no farm machine this machine is paired with records its SSH destination, and %s cannot be read; "+
+				"way forward: remove each that holds no valid record, then run `lym gate farm pair --%s ssh://%s@<farm machine>:2222` from the prime",
+				strings.Join(unreadable, ", "), sshFlag, lymdirs.FarmUserName)
+		}
+		return "", fmt.Errorf("no farm machine this machine is paired with records its SSH destination; "+
+			"way forward: run `lym gate farm pair --%s ssh://%s@<farm machine>:2222` from the prime, naming the farm machine and the port its sshd is to take",
+			sshFlag, lymdirs.FarmUserName)
+	}
+	return "", fmt.Errorf("%d farm machines are paired with this machine: %s; way forward: run `lym gate farm pair --%s <destination>` from the prime, naming one of them",
+		len(destinations), strings.Join(destinations, ", "), sshFlag)
+}
+
+// listsExistingHub reports whether machine lists a paired hub whose path still exists on this machine.
+// A hub whose path cannot be read for another cause than its absence counts as existing.
+func listsExistingHub(machine farmMachine) bool {
+	for hub := range machine.Packages {
+		if _, err := os.Stat(hub); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}
+
 // updateFarmMachine applies change to the record of the farm machine whose directory is dir.
-// It then rewrites that machine's setup script, for an sshd on port, from the keys and packages of each recorded hub.
+// It then rewrites that machine's setup script, for an sshd on port, from the keys and the packages of each recorded hub.
 // It returns the script's path and the packages it installs.
 // The record and the script are written under one lock, so concurrent pairings leave a script that matches the record.
 func updateFarmMachine(dir, port string, change func(*farmMachine)) (string, []string, error) {
@@ -135,9 +203,6 @@ func updateFarmMachine(dir, port string, change func(*farmMachine)) (string, []s
 	err := state.UpdateJSON(record, record+".lock", func(machine farmMachine, _ bool) (farmMachine, error) {
 		if machine.Packages == nil {
 			machine.Packages = map[string][]string{}
-		}
-		if machine.Keys == nil {
-			machine.Keys = map[string]string{}
 		}
 		change(&machine)
 		var keys []string

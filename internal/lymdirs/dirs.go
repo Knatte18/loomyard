@@ -453,6 +453,21 @@ const FarmStartStampName = "start.at"
 // It sits on the calling machine.
 const FarmStartLogName = "start.log"
 
+// FarmJoinStampName is the file under the farm directory that a gate call touches when it starts a pairing of its hub.
+// Its modification time is the last such pairing.
+// It sits on the calling machine.
+const FarmJoinStampName = "join.at"
+
+// FarmJoinLockName is the file under the farm directory that a gate call holds locked.
+// It holds it while it decides on and starts a pairing of its hub.
+// The lock makes concurrent gate calls start one pairing.
+// It sits on the calling machine.
+const FarmJoinLockName = "join.lock"
+
+// FarmJoinLogName is the file under the farm directory that logs the pairings gate calls run in the background.
+// It sits on the calling machine.
+const FarmJoinLogName = "join.log"
+
 // FarmSetupScriptName is the file under a farm machine's directory that holds that farm machine's setup script.
 // The operator runs it on the farm machine, and again after a reboot or a closed keeper window.
 // It sits on the calling machine.
@@ -463,7 +478,8 @@ const FarmSetupScriptName = "lymfarm-setup.cmd"
 // It holds what every hub on the calling machine shares of that farm machine.
 const FarmMachinesDirName = "farm-machines"
 
-// FarmMachineRecordName is the file in a farm machine's directory that records each paired hub's packages and public key.
+// FarmMachineRecordName is the file in a farm machine's directory that records that farm machine's pairing.
+// It holds the farm machine's SSH destination, the calling machine's public key and each paired hub's packages.
 // Its lock sits beside it.
 const FarmMachineRecordName = "machine.json"
 

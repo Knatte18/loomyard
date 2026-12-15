@@ -221,7 +221,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	exe.request.runsLive = gatecore.RunsLive(gatecore.LiveFacts{NoCarry: request.noCarry, Copies: request.copies, GateKeySet: request.gate != "", KeyReuses: cfg.Gates[request.gate].Reuses()})
 
 	// A plain worktree's tiers run on this machine, so its call starts no farm listener.
-	if farmcore.MayStartListener(farmcore.ListenerFacts{InHub: inHub, Plain: plainRoot != "", FarmEnabled: cfg.Farm.Enabled, ListenSet: cfg.Farm.Listen != ""}) {
+	listener := farmcore.ListenerFacts{InHub: inHub, Plain: plainRoot != "", FarmEnabled: cfg.Farm.Enabled, ListenSet: cfg.Farm.Listen != ""}
+	if farmcore.MayStartListener(listener) {
 		exe.placeOn = gateHost(location, request)
 		if exe.placeOn != beamsetting.GateHostLocal {
 			if err := ensureFarmListener(location); err != nil {
@@ -229,6 +230,10 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 			} else if err := startFarmInBackground(location, cfg); err != nil {
 				logger.Warn("gate test: cannot start the farm's server over SSH", "cause", err)
 			}
+		}
+	} else if farmcore.MayJoinFarm(listener) {
+		if err := joinFarmInBackground(location); err != nil {
+			logger.Warn("gate test: cannot pair the hub with the farm machine this machine is paired with", "cause", err)
 		}
 	}
 

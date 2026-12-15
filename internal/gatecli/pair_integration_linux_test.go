@@ -744,8 +744,19 @@ func TestFarmPair(t *testing.T) {
 	requireRefusal(t, lym, t.TempDir(), "pair", "from a directory inside the hub's worktrees")
 	requireRefusal(t, lym, prime, "pair", "lym config gate --set farm.enabled=true")
 	setGateKey(t, h, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
+	// An empty state directory holds no farm machine record, so a hub that names no farm machine has no destination to take.
+	// Other tests' pairings write records into the shared one.
+	emptyState := []string{standalonestate.StateHomeEnv + "=" + t.TempDir()}
+	unnamedOut, unnamedCode, err := lymbin.RunWithEnv(lym, prime, emptyState, time.Minute, "gate", "farm", "pair")
+	if err != nil {
+		t.Fatal(err)
+	}
 	// The envelope escapes the angle brackets of the destination's placeholder, so the text before it is matched.
-	requireRefusal(t, lym, prime, "pair", "gate.farm.ssh is empty; way forward: run `lym gate farm pair --ssh ssh://lymfarm@")
+	unnamed := "gate.farm.ssh is empty, and no farm machine this machine is paired with records its SSH destination; " +
+		"way forward: run `lym gate farm pair --ssh ssh://lymfarm@"
+	if unnamedCode == 0 || !strings.Contains(unnamedOut, unnamed) {
+		t.Errorf("gate farm pair with no destination = exit %d, %s; want a refusal naming %q", unnamedCode, unnamedOut, unnamed)
+	}
 	// A destination that logs in as root is refused before pair writes anything, whatever the operator's ssh config says.
 	_, rootPathEntry := isolatedSSH(t)
 	rootOut, rootCode, rootErr := lymbin.RunWithEnv(lym, prime, []string{rootPathEntry}, time.Minute, "gate", "farm", "pair", "--ssh", "ssh://root@127.0.0.1:1")

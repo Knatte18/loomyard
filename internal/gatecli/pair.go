@@ -1,4 +1,5 @@
 // pair.go implements `lym gate farm pair`, which pairs a farm machine with this hub.
+// A hub that names no farm machine takes the one this machine is paired with.
 // It keeps the hub's token and farm server binary and starts the listener.
 // It writes the farm machine's one setup script and asks the farm machine over SSH whether it needs running.
 // It then starts the farm.
@@ -87,23 +88,21 @@ func farmPairCmd() *cobra.Command {
 		Long: `pair readies this hub's side of the farm and starts the farm's server over SSH.
 --ssh writes ` + keyName(gateslot.FarmSSHKey) + `, the farm machine's SSH destination as the farm user ` + lymdirs.FarmUserName + `, such as ssh://` + lymdirs.FarmUserName + `@farm.lan:2222.
 It refuses a destination that logs in as any other user, root above all.
+A pairing holds for every hub on this machine: without --ssh, a hub whose ` + keyName(gateslot.FarmSSHKey) + ` is empty
+takes the destination of the one farm machine this machine is paired with.
 --listen names the address of this machine the hub's listener serves, such as its address on a private network.
 The farm is told to dial that address alone.
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh a first pairing serves this machine's loopback alone, which the SSH forward reaches.
 It creates the hub's farm token when there is none, keeps this lym as the farm's server, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
-It writes the farm machine's setup script, one per farm machine for every hub on this machine, into the per-user lym state directory and names it.
-The script does every step there that needs root.
+It writes the farm machine's setup script, one per farm machine, into the per-user lym state directory and names it.
+The script authorizes this machine's key and installs the packages of every hub on this machine paired with that farm machine.
 pair then logs in to the farm machine over SSH as the farm user and asks which of this hub's packages it holds.
 A farm machine that refuses this machine's key or does not answer needs the script run there.
 One that trusts the key needs nothing more for this hub, or the script run once more when it lacks a package this hub names.
-Run the script again after the farm machine reboots or the script's keeper window closes.
 pair then starts the farm's server over SSH as lym gate farm start does, handing a running farm server the pairing again.
-It says which run slot count holds: a running farm server keeps the larger of its own count and the one ` + keyName(gateslot.FarmSlotsKey) + ` names.
-A farm machine that does not answer yet is started by the hub's gate calls once it does.
-A start that fails for another cause is a refusal naming it.
-When the hub's anchor worktree holds no readable toolchain of the hub's farm language, such as a Python hub's .venv,
-pair says so and names the way forward.`,
+It says which run slot count holds.
+A start that fails for another cause is a refusal naming it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -198,6 +197,16 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		return refuse("the hub has no short name; way forward: record one with `lym fabric shortname <shortname>` from the prime, then re-run the same command")
 	}
 
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return refuse("locate the per-user lym state directory: %v; way forward: set HOME, or on Windows LOCALAPPDATA, to an absolute path, then re-run the same command", err)
+	}
+	// A pairing is this machine's, so a hub that names no farm machine takes the one this machine is paired with.
+	if destination == "" && cfg.Farm.SSH == "" {
+		if destination, err = pairedFarmDestination(stateDir); err != nil {
+			return refuse("%s is empty, and %v", keyName(gateslot.FarmSSHKey), err)
+		}
+	}
 	if destination != "" {
 		if err := gateslot.CheckFarmSSH(destination); err != nil {
 			return refuse("--%s %q is no SSH destination; way forward: pass one such as ssh://%s@farm.lan:2222", sshFlag, destination, lymdirs.FarmUserName)
@@ -213,10 +222,6 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 			return refuse("--%s %q names a port; way forward: pass the host alone, such as this machine's private network address, and pair picks the port",
 				listenFlag, listenHost)
 		}
-	}
-	if cfg.Farm.SSH == "" {
-		return refuse("%s is empty; way forward: run `lym gate farm pair --%s ssh://%s@<farm machine>:2222` from the prime, naming the farm machine and the port its sshd is to take",
-			keyName(gateslot.FarmSSHKey), sshFlag, lymdirs.FarmUserName)
 	}
 	packages, err := farmSetupPackages(cfg)
 	if err != nil {
@@ -279,11 +284,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		return refuse("start the farm listener: %v; way forward: re-run the same command", err)
 	}
 
-	stateDir, err := standalonestate.UserStateDir()
-	if err != nil {
-		return refuse("locate the per-user lym state directory: %v; way forward: set HOME, or on Windows LOCALAPPDATA, to an absolute path, then re-run the same command", err)
-	}
-	setupScript, setupPackages, err := writeFarmMachineSetup(stateDir, location.HubPath, target, publicKey, packages)
+	setupScript, setupPackages, err := writeFarmMachineSetup(stateDir, location.HubPath, target, cfg.Farm.SSH, publicKey, packages)
 	if err != nil {
 		return refuse("write the farm machine's setup script: %v", err)
 	}

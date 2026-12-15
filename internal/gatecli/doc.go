@@ -396,6 +396,8 @@
 // which installs the OS packages of every hub on this machine paired with that farm machine.
 // It does every step there that needs root: OS packages, the farm user, its directories and RAM root,
 // and SSH access for this machine as that user alone, never as root.
+// A pairing holds for every hub on this machine, which offers the farm machine one key, this machine's.
+// A hub that names no farm machine takes the one this machine is paired with, through pair or on its first gate call.
 //
 // When this machine's toolchain of the hub's farm language cannot be read in the hub's anchor worktree,
 // as a Python hub's with no `.venv`, pair says so and names the way forward,

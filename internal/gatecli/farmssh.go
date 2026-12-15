@@ -1,4 +1,5 @@
 // farmssh.go starts the farm's server over SSH: `lym gate farm start` and the start a gate call runs in the background.
+// It also starts the pairing a gate call runs in the background for a hub not yet paired with this machine's farm.
 // It also renders the setup script the farm machine runs once, which gives this machine that SSH access.
 
 package gatecli
@@ -43,6 +44,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // sshProgram is the client that reaches the farm machine.
@@ -73,7 +75,7 @@ const loopbackHost = "127.0.0.1"
 // forwardUpBound bounds a start's wait for the listener's SSH forward to hold.
 const forwardUpBound = 2 * sshConnectSeconds * time.Second
 
-// farmStartLogCap is the size in bytes past which a background start empties the start log before it writes to it.
+// farmStartLogCap is the size in bytes past which a background start or pairing empties its log before it writes to it.
 const farmStartLogCap int64 = 1 << 20
 
 // errFarmUnreachable says the farm machine did not answer over SSH.
@@ -654,11 +656,97 @@ func farmStartStamp(paths farmlisten.Paths) string {
 // lastFarmStart returns when a gate call last started the farm's server of the listener of paths.
 // It returns the zero time when none did.
 func lastFarmStart(paths farmlisten.Paths) time.Time {
-	info, err := os.Stat(farmStartStamp(paths))
+	return stampTime(farmStartStamp(paths))
+}
+
+// stampTime returns the modification time of the stamp file at path, the zero time when there is none.
+func stampTime(path string) time.Time {
+	info, err := os.Stat(path)
 	if err != nil {
 		return time.Time{}
 	}
 	return info.ModTime()
+}
+
+// touchStamp writes the stamp file at path and dates it now.
+func touchStamp(path string, now time.Time) error {
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		return err
+	}
+	return os.Chtimes(path, now, now)
+}
+
+// startDetachedFarmVerb starts `lym gate farm` with args, detached, in the anchor worktree of location.
+// Its output goes to the log logName names in the hub's farm directory, emptied first once it passes farmStartLogCap.
+func startDetachedFarmVerb(location *lymcwd.Location, logName string, args ...string) error {
+	lym, err := selfexec.LymBinary()
+	if err != nil {
+		return err
+	}
+	logPath := filepath.Join(filepath.Dir(farmPaths(location).Lock), logName)
+	flags := os.O_WRONLY | os.O_CREATE | os.O_APPEND
+	if info, err := os.Stat(logPath); err == nil && info.Size() > farmStartLogCap {
+		flags |= os.O_TRUNC
+	}
+	log, err := os.OpenFile(logPath, flags, 0o600)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	cmd := exec.Command(lym, append([]string{"gate", "farm"}, args...)...)
+	cmd.Dir = location.AnchorPath()
+	cmd.Stdout = log
+	cmd.Stderr = log
+	proc.Detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	logger.Info("gate farm: started a detached farm verb", "args", args, "pid", cmd.Process.Pid, "log", logPath)
+	proc.Reap(cmd)
+	return nil
+}
+
+// joinFarmInBackground starts `lym gate farm pair` detached in the hub of location when a pairing of the hub is due.
+// One is due once the one farm machine paired with this machine keeps its SSH destination and lists a paired hub.
+// It is not due while the join stamp dates a pairing a gate call started less than the join retry span ago.
+// The pairing takes that destination, so the hub's later calls use the farm this machine is paired with.
+// It touches the join stamp first, so the gate calls of the next retry span start none.
+// A call that finds a pairing due decides again under the farm directory's join lock, so concurrent calls start one.
+// The pairing's output goes to the join log in the hub's farm directory.
+// Inside a tent it refuses a due pairing, since the listener the pairing starts would end with the tent's session.
+func joinFarmInBackground(location *lymcwd.Location) error {
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return err
+	}
+	_, unpaired := pairedFarmDestination(stateDir)
+	farmDir := filepath.Dir(farmPaths(location).Lock)
+	stamp := filepath.Join(farmDir, lymdirs.FarmJoinStampName)
+	due := func(now time.Time) bool {
+		return farmcore.JoinDue(farmcore.JoinFacts{MachinePaired: unpaired == nil, SinceLastJoin: now.Sub(stampTime(stamp))})
+	}
+	if !due(time.Now()) {
+		return nil
+	}
+	if err := hubgeom.RefuseHubDaemonInTent("farm pairing", "run `lym gate farm pair` from a host shell outside any tent"); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(farmDir, 0o700); err != nil {
+		return err
+	}
+	held, err := lock.AcquireWriteLock(filepath.Join(farmDir, lymdirs.FarmJoinLockName))
+	if err != nil {
+		return err
+	}
+	defer held.Release()
+	now := time.Now()
+	if !due(now) {
+		return nil
+	}
+	if err := touchStamp(stamp, now); err != nil {
+		return err
+	}
+	return startDetachedFarmVerb(location, lymdirs.FarmJoinLogName, "pair")
 }
 
 // startFarmInBackground starts `lym gate farm start` detached when cfg names an SSH destination and a start is due.
@@ -676,7 +764,6 @@ func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config) error
 	if err != nil {
 		return err
 	}
-	farmDir := filepath.Dir(paths.Lock)
 	stamp := farmStartStamp(paths)
 	now := time.Now()
 	due := farmcore.StartDue(farmcore.StartFacts{
@@ -689,35 +776,8 @@ func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config) error
 	if err := hubgeom.RefuseHubDaemonInTent("farm start", farmStartFromHost); err != nil {
 		return err
 	}
-	if err := os.WriteFile(stamp, nil, 0o600); err != nil {
+	if err := touchStamp(stamp, now); err != nil {
 		return err
 	}
-	if err := os.Chtimes(stamp, now, now); err != nil {
-		return err
-	}
-	lym, err := selfexec.LymBinary()
-	if err != nil {
-		return err
-	}
-	logPath := filepath.Join(farmDir, lymdirs.FarmStartLogName)
-	flags := os.O_WRONLY | os.O_CREATE | os.O_APPEND
-	if info, err := os.Stat(logPath); err == nil && info.Size() > farmStartLogCap {
-		flags |= os.O_TRUNC
-	}
-	log, err := os.OpenFile(logPath, flags, 0o600)
-	if err != nil {
-		return err
-	}
-	defer log.Close()
-	cmd := exec.Command(lym, "gate", "farm", "start")
-	cmd.Dir = location.AnchorPath()
-	cmd.Stdout = log
-	cmd.Stderr = log
-	proc.Detach(cmd)
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	logger.Info("gate farm: started a start of the farm's server over SSH", "pid", cmd.Process.Pid, "log", logPath)
-	proc.Reap(cmd)
-	return nil
+	return startDetachedFarmVerb(location, lymdirs.FarmStartLogName, "start")
 }
