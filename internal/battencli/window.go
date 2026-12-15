@@ -1,5 +1,6 @@
 // window.go reopens the terminal window of a resumed run, and holds the predicates that decide whether it may:
 // the run is past Open-Window, and its window is not closed for good at Close-Window or a later row.
+// It also holds the rows' setting lookup, which turns the window off for a root-driven beam.
 
 package battencli
 
@@ -9,13 +10,45 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/configreg"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
 // openWindowTimeout is the time the reopened Open-Window command may run, the default of any Command row.
 const openWindowTimeout = 30 * time.Second
+
+// openWindowKey is the batten.yaml key that switches a run's terminal window on.
+const openWindowKey = "open_window"
+
+// rowSettings returns the setting lookup of the rows of slug's run, over the hub of prime.
+// Each setting is read when its row is reached, over the task worktree locateTask finds then,
+// so a task's run_settings in that worktree's local layer switch a row for that task alone.
+// batten.open_window reads as false for a root-driven beam, whatever its layers hold:
+// such a beam has no orch or dobby of its own, so nobody works in its session.
+// The board is read at each lookup, so a beam made self-driven since the run started reads its layers again.
+func rowSettings(prime *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error)) func(module, key string) (any, error) {
+	return func(module, key string) (any, error) {
+		if module == "batten" && key == openWindowKey {
+			rootDriven, err := hubgeom.RootDriven(prime, slug)
+			if err != nil {
+				return nil, err
+			}
+			if rootDriven {
+				return false, nil
+			}
+		}
+		taskLocation, err := locateTask()
+		if err != nil {
+			return nil, err
+		}
+		return configreg.SettingLookup(fabricengine.ConfigDirs(taskLocation))(module, key)
+	}
+}
 
 // reopenWindow runs the Open-Window row's command once for a resumed run past the row.
 // It does so only when no client is attached to the task worktree's reed session:
@@ -46,7 +79,7 @@ func (c *battenCLI) reopenWindow(ctx context.Context, status shedengine.Status) 
 	if err != nil || closed {
 		return err
 	}
-	enabled, err := c.battenSwitch("open_window")
+	enabled, err := c.battenSwitch(openWindowKey)
 	if err != nil || !enabled {
 		return err
 	}

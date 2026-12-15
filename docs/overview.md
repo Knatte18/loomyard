@@ -2209,6 +2209,8 @@ User-facing modules each get one `lym <module>` namespace:
   Each runs only when its entry gate's `batten.yaml` setting is on, and a task's `run_settings` may set that setting.
   `Open-Window` (`batten.open_window`, on by default, command `batten.open_window_command`) opens one desktop terminal window.
   The window opens on the task worktree through `lym reed window`.
+  A root-driven beam's own run opens none, at the row or at a resume, whatever `batten.open_window` holds;
+  `lym reed window` and `lym reed attach` still open one there.
   The window is titled with the task's console title, `<T#> [<hub shortname>:<P#>] <slug>`, through the command's `{title}` placeholder.
   A part the hub or board does not give is left out.
   `Seed-IDE` (`batten.seed_ide`, on, command `batten.seed_ide_command`) runs `lym ide seed`.

@@ -1622,15 +1622,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		},
 	}
 
-	// Each setting is read when its row is reached, over the task worktree located then,
-	// so a task's run_settings in that worktree's local layer switch a row for that task alone.
-	env.Setting = func(module, key string) (any, error) {
-		taskLocation, err := locateTask()
-		if err != nil {
-			return nil, err
-		}
-		return configreg.SettingLookup(fabricengine.ConfigDirs(taskLocation))(module, key)
-	}
+	env.Setting = rowSettings(location, slug, locateTask)
 	// A Command row's command is read from the template and the board default layer only.
 	// That is unlike `landing.deploy` and darn's verify.
 	env.ExecutableSetting = configreg.SettingLookup(configengine.Dirs{Board: fabricengine.ConfigDirs(location).Board})

@@ -38,6 +38,7 @@
 // Each runs only when its setting (batten.open_window, batten.seed_ide, batten.open_ide) is on, and is Done either way;
 // a failed command only warns.
 // The settings are read from the pair's own config stack, so a task's run_settings sets them per task.
+// batten.open_window reads as off for a root-driven beam's own run, since nobody works in that beam's session.
 // Close-Window is a Command row too, between Run-Shed and Land, run only when batten.close_window is on.
 // Its default command, `lym reed detach`, detaches every client of the task worktree's reed session,
 // so the task's window closes once the task's own run is done, while Land still runs.
