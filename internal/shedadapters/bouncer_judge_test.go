@@ -900,6 +900,7 @@ func TestBouncer_JudgeCall_ADiedJudgeIsAnInfrastructureFailure(t *testing.T) {
 		{"NeverStarted", shuttleengine.Result{Outcome: shuttleengine.OutcomeDied, NotStarted: true, StartError: "provider never became ready"}, nil, shuttleengine.ErrNotStarted, shuttleengine.ErrAgentDied, "provider never became ready", false},
 		{"NeverStartedWithNoStartError", shuttleengine.Result{Outcome: shuttleengine.OutcomeDied, NotStarted: true}, nil, shuttleengine.ErrNotStarted, shuttleengine.ErrAgentDied, "", false},
 		{"DiedAfterStarting", shuttleengine.Result{Outcome: shuttleengine.OutcomeDied}, nil, shuttleengine.ErrAgentDied, shuttleengine.ErrNotStarted, "", false},
+		{"DiedOnLoginReplaced", shuttleengine.Result{Outcome: shuttleengine.OutcomeDied, DeathCause: shuttleengine.DeathCauseLoginReplaced}, nil, shuttleengine.ErrAgentDiedOnLoginReplaced, shuttleengine.ErrNotStarted, "lym loom resume", false},
 		{"RunErrored", shuttleengine.Result{}, startRefused, startRefused, shuttleengine.ErrAgentDied, "resource temporarily unavailable", false},
 		{"AttachedRunErrored", shuttleengine.Result{}, startRefused, startRefused, shuttleengine.ErrAgentDied, "resource temporarily unavailable", true},
 	}

@@ -181,6 +181,7 @@ func (p *MultiLLMProducer) errorExit(ctx context.Context, what string, err error
 // that error carries the chair's start error text when shuttle reported one;
 // a chair that started and died is an engine-level error wrapping shuttleengine.ErrAgentDied.
 // A chair whose session died stalled on an API error also wraps shuttleengine.ErrAgentDiedOnAPIError and its text.
+// A chair that tenter ended over a login renewed outside it also wraps shuttleengine.ErrAgentDiedOnLoginReplaced.
 // A genuine success survives cancellation, the one exception cancelErr never applies to.
 func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Table, result seatengine.Result) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	for _, advisor := range result.Advisors {
@@ -236,11 +237,14 @@ func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Tabl
 
 // diedError returns the error a died run's mapping wraps, which is shuttleengine.ErrAgentDied.
 // A run whose session died stalled on an API error also gets shuttleengine.ErrAgentDiedOnAPIError and its text.
+// A run that tenter ended over a login renewed outside it also gets shuttleengine.ErrAgentDiedOnLoginReplaced.
 func diedError(run shuttleengine.Result) error {
-	if run.DeathCause != shuttleengine.SessionCauseAPIError {
+	switch {
+	case run.DeathCause == shuttleengine.DeathCauseLoginReplaced:
+		return fmt.Errorf("%w (%w)", shuttleengine.ErrAgentDied, shuttleengine.ErrAgentDiedOnLoginReplaced)
+	case run.DeathCause != shuttleengine.SessionCauseAPIError:
 		return shuttleengine.ErrAgentDied
-	}
-	if run.APIError == "" {
+	case run.APIError == "":
 		return fmt.Errorf("%w (%w)", shuttleengine.ErrAgentDied, shuttleengine.ErrAgentDiedOnAPIError)
 	}
 	return fmt.Errorf("%w (%w: %s)", shuttleengine.ErrAgentDied, shuttleengine.ErrAgentDiedOnAPIError, run.APIError)
@@ -287,6 +291,7 @@ func timeoutDetail(run shuttleengine.Result, seatTimeout, tableTimeout time.Dura
 // It wraps shuttleengine.ErrSetupScreen too when the provider showed its setup screen.
 // A died run or a wait error wraps shuttleengine.ErrAgentDied and names the writer;
 // a run whose session died stalled on an API error also wraps shuttleengine.ErrAgentDiedOnAPIError with the error's text.
+// A run that tenter ended over a login renewed outside it wraps shuttleengine.ErrAgentDiedOnLoginReplaced.
 // A timeout, a failed gate, an Accept error, and a writer lost at resume with its outputs missing are Stuck.
 // The pointer is the seat's first output, so the part's files are committed.
 // The reason names the seat and its part; a timeout's reason adds the elapsed time, the limit and the last session state.

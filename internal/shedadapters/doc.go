@@ -38,6 +38,8 @@
 //     wrapping shuttleengine.ErrNotStarted or ErrAgentDied.
 //     A death in an API-error stall also wraps shuttleengine.ErrAgentDiedOnAPIError and names the error,
 //     so the step's failure classes as transient and the step loop re-steps it.
+//     A session tenter ended because another session on its account renewed the login also wraps
+//     shuttleengine.ErrAgentDiedOnLoginReplaced, which names `lym loom resume` as the way forward.
 //     A writer seat that ended the step decides it instead of the chair.
 //     Every such Stuck reason ends with the way forward of running `lym loom resume`.
 //   - Bouncer: the judge's verdict is CONVERGED, CONTINUE or CIRCLING.
@@ -45,6 +47,9 @@
 //     CONTINUE maps to Stuck, and CIRCLING to Awaiting.
 //     All three report the round's ledger path.
 //     Every other path reports an empty Path.
+//     A judge that died with no verdict is an engine-level error wrapping shuttleengine.ErrNotStarted or ErrAgentDied.
+//     One whose session tenter ended over a login renewed outside it also wraps
+//     shuttleengine.ErrAgentDiedOnLoginReplaced.
 //
 // A pointer is either an existing file or empty, because Shed never stats a pointer.
 // A gated producer is a gate carrier: its pointers carry the gate count and spans of the run.

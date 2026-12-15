@@ -227,6 +227,8 @@
 // A run ends only as done, died, timeout, api-error or a mechanism failure.
 // A died run whose session stood stalled on an API error when it died says so on Result.DeathCause.
 // Result.APIError carries that error's text.
+// A died tented run whose pane shows tenter ending it over its login file, replaced from outside, says so there too:
+// any other session on the same account replaces that file when it renews the login.
 // A hold never extends the run's deadline, and each Attach starts a fresh deadline.
 // RunState.Outcome records whether a run ever ended, so "has this run already ended?" is a fact on disk.
 // The run deadline counts awake, unpaused time.

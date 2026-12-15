@@ -47,11 +47,11 @@ var fileLengthRatchet = map[string]int{
 	"internal/orchengine/watcher.go":          1221,
 	"internal/planparser/validate.go":         1425,
 	"internal/reedengine/lifecycle.go":        1063,
-	"internal/shedadapters/bouncer.go":        2412,
+	"internal/shedadapters/bouncer.go":        2398,
 	"internal/sheddriver/drive.go":            1148,
 	"internal/shuttleengine/run.go":           1852,
 	"internal/shuttleengine/send.go":          1037,
-	"internal/shuttleengine/wait.go":          2155,
+	"internal/shuttleengine/wait.go":          2153,
 	"internal/websterengine/recoverbatch.go":  1037,
 	"internal/websterengine/runlevel.go":      1494,
 }

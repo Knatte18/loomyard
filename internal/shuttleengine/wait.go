@@ -2030,11 +2030,9 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	if saveErr != nil {
 		logger.Warn("shuttle: persist run outcome failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "outcome", recorded, "error", saveErr)
 	}
-	// A run its own Stop ended died of the stop, whatever stall its session stood in.
+	// A run its own Stop ended died of the stop, whatever its session stood in.
 	if outcome == OutcomeDied && !stopped {
-		if stall, ok := apiErrorStallBeforeDeath(run.shadow.states); ok {
-			result.DeathCause, result.APIError = stall.Cause, stall.Detail
-		}
+		result.DeathCause, result.APIError = run.deathCause()
 	}
 	// Stamped before the cleanup below removes the run directory;
 	// a reader that finds no running run still sees this one has just ended.

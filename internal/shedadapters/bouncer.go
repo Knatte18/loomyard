@@ -1050,20 +1050,6 @@ func (b *Bouncer) recordPass(round int, seed bool, result shuttleengine.Result) 
 	}
 }
 
-// judgeDiedError is the error of producer's judge run result, which died with no verdict written.
-// It wraps shuttleengine.ErrNotStarted for a judge that never came up.
-// The driver re-steps that error as a transient agent start.
-// It wraps shuttleengine.ErrAgentDied for a judge that died after it started.
-func judgeDiedError(producer string, result shuttleengine.Result) error {
-	switch {
-	case result.NotStarted && result.StartError != "":
-		return fmt.Errorf("shedadapters: %s (%s): judge run outcome %s: %w: %s", producer, bouncerEngineLabel, result.Outcome, result.NotStartedCause(), result.StartError)
-	case result.NotStarted:
-		return fmt.Errorf("shedadapters: %s (%s): judge run outcome %s: %w", producer, bouncerEngineLabel, result.Outcome, result.NotStartedCause())
-	}
-	return fmt.Errorf("shedadapters: %s (%s): judge run outcome %s: %w", producer, bouncerEngineLabel, result.Outcome, shuttleengine.ErrAgentDied)
-}
-
 // degrade is the single exit for every judge-call failure that degrades the round rather than failing the call.
 // It first returns a cancellation error for ctx, if there is one, with an empty outcome and pointer.
 // Otherwise it logs args via logger.Warn and returns shedengine.Stuck with the Reason set to msg and a nil error.

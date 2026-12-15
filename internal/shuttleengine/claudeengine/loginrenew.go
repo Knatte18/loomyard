@@ -29,8 +29,9 @@ import (
 )
 
 var (
-	_ shuttleengine.LoginRenewer = (*Claude)(nil)
-	_ shuttleengine.LoginKeeper  = (*Claude)(nil)
+	_ shuttleengine.LoginRenewer    = (*Claude)(nil)
+	_ shuttleengine.LoginKeeper     = (*Claude)(nil)
+	_ shuttleengine.LoginFileReader = (*Claude)(nil)
 )
 
 // loginRenewalArgs are the arguments of the Claude Code command a renewal runs.
@@ -185,6 +186,17 @@ func (c *Claude) RenewLogin(runDir string, again bool) error {
 	}
 	rememberHeldLogin(runDir, after)
 	return nil
+}
+
+// LoginFile implements shuttleengine.LoginFileReader.
+// It returns the credentials file of the config directory the run's account record names.
+// found is false for a run whose record is unreadable or names no config directory.
+func (c *Claude) LoginFile(runDir string) (path string, found bool) {
+	launched, found, err := readLaunchedAccount(runDir)
+	if err != nil || !found || launched.ConfigDir == "" {
+		return "", false
+	}
+	return filepath.Join(launched.ConfigDir, credentialsFileName), true
 }
 
 // HeldLoginExpiry implements shuttleengine.LoginRenewer from the run directory's record of the token its session holds.

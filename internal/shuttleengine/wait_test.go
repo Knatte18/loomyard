@@ -222,6 +222,10 @@ func TestRun_Wait_Classification(t *testing.T) {
 		// wantDeathCause and wantAPIError are the Result's stall report; empty means the run reports none.
 		wantDeathCause string
 		wantAPIError   string
+		// tented says the record reads the session inside tenter.
+		// loginFile, when set, is the login file the engine names for the run's account.
+		tented    bool
+		loginFile string
 	}{
 		{
 			name: "a session that stalled on an API error and then died reports the stall", status: liveStrands, startup: ready,
@@ -319,6 +323,20 @@ func TestRun_Wait_Classification(t *testing.T) {
 			wantOutcome: OutcomeDied, wantCleanup: cleanupDiedCaptureKept,
 		},
 		{
+			// The pane wraps tenter's line mid-word.
+			name: "a tented session tenter ended over its login replaced from outside reports that cause", status: deadPane,
+			tented: true, loginFile: "/home/u/.claude-account2/.credentials.json",
+			capture: "lym tenter: a process outside the start replaced, removed or renamed /home/u/.claude-acco\n" +
+				"unt2/.credentials.json, a read-only path or pin, so its mount no longer holds; the start is ended; check the entry\n",
+			wantOutcome: OutcomeDied, wantCleanup: cleanupSkipped, wantDeathCause: "login-replaced",
+		},
+		{
+			name: "a tented session tenter ended over another read-only path reports no cause", status: deadPane,
+			tented: true, loginFile: "/home/u/.claude-account2/.credentials.json",
+			capture:     "lym tenter: a process outside the start replaced, removed or renamed /work/.git/config, a read-only path or pin, so its mount no longer holds; the start is ended\n",
+			wantOutcome: OutcomeDied, wantCleanup: cleanupSkipped,
+		},
+		{
 			name:   "a timed-out own-window run keeps its strand",
 			status: []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%0", OwnWindow: true, Present: true, Live: true}}}}, startup: ready, timeout: heldTestTimeout,
 			wantOutcome: OutcomeTimeout, wantCleanup: cleanupSkipped,
@@ -405,6 +423,9 @@ func TestRun_Wait_Classification(t *testing.T) {
 				reed.CaptureQueue = []string{tt.capture}
 			}
 			var engine Engine = &fakeEngine{StartupScript: tt.startup, ParseEventsErr: tt.parseEventsErr}
+			if tt.loginFile != "" {
+				engine = loginFileEngine{fakeEngine: engine.(*fakeEngine), loginFile: tt.loginFile}
+			}
 			fc := newFakeClock(time.Now())
 			var runClock Clock = fc
 			if tt.death != nil {
@@ -416,7 +437,7 @@ func TestRun_Wait_Classification(t *testing.T) {
 			fx := newFixture(t, reed, engine, withConfig(cfg))
 			run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: timeout, KeepPane: tt.keepPane, Display: render.Display{Anchor: tt.anchor}},
 				withRunDir(runDir),
-				withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath}),
+				withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath, Tented: tt.tented}),
 				withRunClock(runClock, fc.Now().Add(timeout)))
 
 			buf := logcapture.CaptureVerbose(t)

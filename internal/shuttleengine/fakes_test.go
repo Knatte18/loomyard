@@ -900,6 +900,16 @@ func (r *skillReed) CapturePane(guid string) (string, error) {
 
 var _ ReedOps = (*skillReed)(nil)
 
+// loginFileEngine is a fakeEngine whose sessions read their login from loginFile, whatever the run.
+type loginFileEngine struct {
+	*fakeEngine
+	loginFile string
+}
+
+func (e loginFileEngine) LoginFile(string) (string, bool) {
+	return e.loginFile, true
+}
+
 // sessionFakeEngine is a test engine that parses session signals and answers liveness, interrupts, activity, progress.
 // ParseSessionSignals reads "START" as a turn start and "START:<text>" as one carrying <text> as its instruction.
 // "APIERR" and "APIERR:<text>" are API-error turn ends, the second carrying <text> as its error.

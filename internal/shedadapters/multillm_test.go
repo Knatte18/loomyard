@@ -383,6 +383,12 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantDiedOnAPIError: true,
 		},
 		{
+			name:     "a death on a login replaced from outside names the renewal and lym loom resume",
+			result:   shuttleengine.Result{Outcome: shuttleengine.OutcomeDied, DeathCause: shuttleengine.DeathCauseLoginReplaced},
+			wantErr:  "another session on the same account renewed the login this session holds read-only; way forward: run lym loom resume, which starts a fresh session on the renewed login",
+			wantDied: true,
+		},
+		{
 			name: "a timeout reads the elapsed time, the table's limit and the last session state",
 			result: shuttleengine.Result{
 				Outcome:       shuttleengine.OutcomeTimeout,
