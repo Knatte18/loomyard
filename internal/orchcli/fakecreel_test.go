@@ -29,6 +29,10 @@ func (f *fakeCreel) MailReadAt(int64) (time.Time, error) {
 	return time.Time{}, nil
 }
 
+func (f *fakeCreel) MailWithdrawn(int64) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeCreel) ReadMailbox(func([]orchengine.CreelMessage) error) error {
 	f.calls = append(f.calls, "read-mailbox")
 	return nil

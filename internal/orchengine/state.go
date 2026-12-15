@@ -79,6 +79,19 @@ const (
 	TriggerRequested = "requested" // An operator or session asked for a cycle.
 )
 
+// DeferRefusal is where the refusal of a `defer` reply to a cycle that cannot be declined stands.
+type DeferRefusal string
+
+// The standings of a refusal.
+const (
+	// DeferRefusalNone means no refusal is owed or outstanding.
+	DeferRefusalNone DeferRefusal = ""
+	// DeferRefusalOwed means a `defer` was read and its refusal is not yet posted.
+	DeferRefusalOwed DeferRefusal = "owed"
+	// DeferRefusalSent means the refusal was handed to creel.
+	DeferRefusalSent DeferRefusal = "sent"
+)
+
 // State is the persisted orch record.
 type State struct {
 	Strand string `json:"strand"` // Guid of the orch strand, written by start.
@@ -114,12 +127,15 @@ type State struct {
 	// Pending is the step the watcher has persisted to send to the orch and not yet settled; nil when none.
 	// Its ID is zero from the moment it is persisted until creel answers the call that sent it.
 	Pending *PendingStep `json:"pending_step"`
-	// RequestID is the id creel gave the posted note request; zero while none was posted.
-	// Only a reply to this id passes the note gate.
+	// RequestID is the id creel gave the newest mail asking for the note: the note request, or a refusal posted after it.
+	// It is zero while none was posted.
+	// Only a reply to this id is acted on.
 	RequestID int64 `json:"request_id"`
-	// RequestReadAt is when the orch read the note request RequestID names; zero while it is unread or none was posted.
-	// The handoff timeout counts from it.
+	// RequestReadAt is when the orch read the cycle's note request; zero while it is unread or none was posted.
+	// The handoff timeout counts from it, and a refusal posted later does not move it.
 	RequestReadAt time.Time `json:"request_read_at"`
+	// DeferRefusal is where the refusal of the orch's `defer` reply stands in the handoff-requested phase.
+	DeferRefusal DeferRefusal `json:"defer_refusal"`
 
 	PendingHandoff string `json:"pending_handoff"` // Handoff path the handoff-requested phase asked for.
 	PendingResume  string `json:"pending_resume"`  // Resume prompt rendered for PendingHandoff, sent verbatim by resuming.
@@ -493,7 +509,7 @@ func NewHandoffPath(p Paths, now time.Time) string {
 // ResetForFreshLaunch returns s prepared for a newly launched session on strand.
 // A non-idle phase is recorded in LastAbortReason as abandoned;
 // the offsets are zeroed because a new run has a new events file.
-// The pending step, the pointer mark bound and the note request's id are cleared too.
+// The pending step, the pointer mark bound, the note request's id and a refusal's standing are cleared too.
 // The stuck reason and the recorded fresh-launch failure are cleared as well:
 // they belong to the abandoned phase or an earlier launch.
 // A usage limit is cleared, and the new session's first usage-limited turn end records it again.
@@ -524,6 +540,7 @@ func ResetForFreshLaunch(s State, strand string, launchedAt time.Time) State {
 	s.PendingResume = ""
 	s.PointerMarkSince = time.Time{}
 	s.Pending, s.RequestID, s.RequestReadAt = nil, 0, time.Time{}
+	s.DeferRefusal = DeferRefusalNone
 	s.Stuck, s.StuckByCreel = "", false
 	s.FreshLaunchFailure, s.ResumeLineWithdrawn = "", false
 	s.UsageLimitAt, s.UsageLimitResetsAt, s.UsageLimitWakeAt = time.Time{}, time.Time{}, time.Time{}

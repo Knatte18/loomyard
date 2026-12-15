@@ -20,6 +20,8 @@ type Creel interface {
 	Post(receiver, body string) (int64, error)
 	// MailReadAt returns when the receiver holding mail id read it, zero while it is unread.
 	MailReadAt(id int64) (time.Time, error)
+	// MailWithdrawn reports whether the watcher's mail id was removed unread by a withdraw.
+	MailWithdrawn(id int64) (bool, error)
 	// ReadMailbox hands every unread message of the watcher's mailbox to handle without waiting;
 	// they are marked read only once handle returns nil.
 	// With nothing unread handle is not called.

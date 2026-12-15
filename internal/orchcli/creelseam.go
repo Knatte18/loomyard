@@ -18,6 +18,7 @@ const orchWatchProgram = "ORCHWATCH"
 const (
 	eventPosted      = "posted"
 	eventRead        = "read"
+	eventUndelivered = "undelivered"
 	eventSending     = "sending"
 	eventInjected    = "injected"
 	eventUnconfirmed = "unconfirmed"
@@ -59,6 +60,15 @@ func (s creelSeam) MailReadAt(id int64) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return readAtOf(id, entries), nil
+}
+
+// MailWithdrawn folds the journal entries of mail id into whether a withdraw returned it undelivered.
+func (s creelSeam) MailWithdrawn(id int64) (bool, error) {
+	entries, err := s.client.Log(creelengine.LogFilter{ID: id})
+	if err != nil {
+		return false, err
+	}
+	return withdrawnOf(id, entries), nil
 }
 
 // ReadMailbox hands the watcher's unread messages to handle.
@@ -168,6 +178,16 @@ func readAtOf(id int64, entries []creelengine.LogEntry) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+// withdrawnOf reports whether entries hold an undelivered entry of mail id with the withdrawn reason.
+func withdrawnOf(id int64, entries []creelengine.LogEntry) bool {
+	for _, entry := range entries {
+		if entry.ID == id && entry.Event == eventUndelivered && entry.Reason == creelengine.WithdrawnReason {
+			return true
+		}
+	}
+	return false
 }
 
 // sentOf folds entries, oldest first, into the posts and injects they record.

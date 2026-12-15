@@ -181,6 +181,41 @@ func TestCreelSeam_FoldsTheJournal(t *testing.T) {
 		})
 	}
 
+	withdrawals := []struct {
+		name    string
+		entries []creelengine.LogEntry
+		want    bool
+	}{
+		{
+			"a mail returned undelivered by a withdraw reads as withdrawn",
+			[]creelengine.LogEntry{{Event: "posted", ID: 7, At: at(0), Kind: "mail"}, {Event: "undelivered", ID: 7, At: at(2), Reason: creelengine.WithdrawnReason}},
+			true,
+		},
+		{
+			"a mail returned undelivered for another reason is not withdrawn",
+			[]creelengine.LogEntry{{Event: "posted", ID: 7, At: at(0), Kind: "mail"}, {Event: "undelivered", ID: 7, At: at(2), Reason: "no-such-strand"}},
+			false,
+		},
+		{"an unread mail is not withdrawn", []creelengine.LogEntry{{Event: "posted", ID: 7, At: at(0), Kind: "mail"}}, false},
+		{"another mail's withdrawal is ignored", []creelengine.LogEntry{{Event: "undelivered", ID: 8, At: at(2), Reason: creelengine.WithdrawnReason}}, false},
+	}
+	for _, tt := range withdrawals {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			client := &fakeCreelClient{entries: tt.entries}
+			got, err := creelSeam{client: client}.MailWithdrawn(7)
+			if err != nil {
+				t.Fatalf("MailWithdrawn(7) error = %v; want nil", err)
+			}
+			if got != tt.want {
+				t.Errorf("MailWithdrawn(7) = %v; want %v", got, tt.want)
+			}
+			if want := []creelengine.LogFilter{{ID: 7}}; !reflect.DeepEqual(client.filters, want) {
+				t.Errorf("Log filters = %+v; want %+v", client.filters, want)
+			}
+		})
+	}
+
 	t.Run("Sent lists each post and inject the watcher sent with its step and subject", func(t *testing.T) {
 		t.Parallel()
 		client := &fakeCreelClient{shortname: "tst", entries: []creelengine.LogEntry{

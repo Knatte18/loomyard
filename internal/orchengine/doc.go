@@ -160,7 +160,11 @@
 //     The gate passes at a turn end, read since the phase began, with the requested note file existing and non-empty.
 //     A note the orch extends later is cycled on the version present at the first qualifying turn end.
 //     A `defer` reply declines a soft cycle whose note is still unwritten and sets State.LastDeferral.
-//     The phase times out at the handoff timeout, counted from the orch's read of the note request.
+//     In a hard or requested cycle it is refused by mail that asks for the note again (State.DeferRefusal).
+//     The gate then waits for a turn end after the orch read that mail, since the mail starts or continues a turn.
+//     A refusal still unread when the gate passes is withdrawn, so it never reaches the cleared or compacted session.
+//     The phase times out at the handoff timeout, counted from the orch's read of the note request;
+//     a refusal does not restart that clock.
 //   - clearing: `/clear` is injected once the resume prompt has rendered; creel types it at the orch's next idle.
 //   - compacting: LastHandoff moves to the note, and `/compact` is injected with a focus stencil as its argument.
 //     A compaction ends without a turn end, so the phase searches the transcript for a compaction boundary.

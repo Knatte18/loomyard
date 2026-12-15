@@ -52,18 +52,6 @@ const (
 	commandLoadSkills    = "load-skills"
 )
 
-// The two bodies of a reply to the note request the watcher recognises.
-const (
-	// replyWritten marks a reply the watcher ignores, since the note gate reads the note itself.
-	replyWritten = "written"
-	// replyDefer declines a soft cycle.
-	replyDefer = "defer"
-)
-
-// errNotBound reports that the watcher has not yet set its events cursor for the recorded strand.
-// It cannot act on a reply until then.
-var errNotBound = errors.New("orch: the watcher is not bound to the recorded strand yet")
-
 // errCompactWithdrawHeld reports that withdrawing the still-queued `/compact` was held by a creel failure.
 // The compacting phase keeps its boundary for the next tick.
 var errCompactWithdrawHeld = errors.New("orch: withdrawing the queued compact is held by a creel failure")
@@ -582,65 +570,9 @@ func (w *Watcher) readMailbox(st State) (State, error) {
 	return LoadState(w.paths)
 }
 
-// readReplies handles the messages of the watcher's creel mailbox before the client acknowledges the read.
-// A failure leaves the messages unread.
-// Only a reply from the orch strand whose `reply_to` is the pending note request counts;
-// every other message is logged and dropped.
-// A `defer` body declines a soft cycle whose note is still unwritten.
-// It is ignored in every other case.
-// A body starting with `written` is logged and dropped, since the note gate reads the note itself.
-// Any other body is logged and dropped too.
-func (w *Watcher) readReplies(messages []CreelMessage) error {
-	st, err := LoadState(w.paths)
-	if err != nil {
-		return err
-	}
-	if !w.started || w.strand != st.Strand {
-		return errNotBound
-	}
-	now := w.clock.Now()
-	for _, message := range messages {
-		if st.Phase != PhaseHandoffRequested || st.RequestID == 0 || message.ReplyTo != st.RequestID {
-			logger.Info("orch: creel message dropped, it answers no pending request", "messageID", message.ID, "from", message.From, "replyTo", message.ReplyTo)
-			continue
-		}
-		name, err := w.orchName(st)
-		if err != nil {
-			return err
-		}
-		if message.From != name {
-			logger.Info("orch: creel message dropped, it is not from the orch strand", "messageID", message.ID, "from", message.From, "orch", name)
-			continue
-		}
-		body := strings.TrimSpace(message.Body)
-		if body == replyDefer {
-			if st.CycleTrigger != TriggerSoft {
-				logger.Info("orch: defer ignored, only a soft cycle may be declined", "messageID", message.ID, "trigger", st.CycleTrigger)
-				continue
-			}
-			written, err := handoffWritten(st.PendingHandoff)
-			if err != nil {
-				return err
-			}
-			if written {
-				logger.Info("orch: defer ignored, the note is already written", "messageID", message.ID)
-				continue
-			}
-			st.LastDeferral = now
-			return w.toIdle(st, "deferred")
-		}
-		if strings.HasPrefix(body, replyWritten) {
-			logger.Info("orch: a written reply is ignored, the note gate reads the note itself", "messageID", message.ID)
-			continue
-		}
-		logger.Info("orch: reply dropped, only `defer` is acted on", "messageID", message.ID)
-	}
-	return nil
-}
-
 // sendStep persists the step as `State.Pending` with no id, then posts it as mail or injects it into the orch strand.
 // A mail posts `body`, and an inject sends `step`; the id creel answers is saved either way.
-// A mail ends as the note request: its id becomes `State.RequestID` and nothing stays pending.
+// A mail asks for the note: its id becomes `State.RequestID` and nothing stays pending.
 // A step is sent only after a re-read of the state file finds its phase still non-idle on its strand;
 // otherwise nothing is persisted or sent and the tick ends.
 // A failed call is recorded through `creelFailed` and leaves the step pending with no id;
@@ -871,6 +803,7 @@ func (w *Watcher) toIdle(st State, abortReason string) error {
 	st.Phase = PhaseIdle
 	st.PhaseInjected = false
 	st.Pending, st.RequestID, st.RequestReadAt = nil, 0, time.Time{}
+	st.DeferRefusal = DeferRefusalNone
 	st.PendingHandoff, st.PendingResume = "", ""
 	st.PointerMarkSince = time.Time{}
 	st.ReloadStep, st.ReloadTypedAt, st.ReloadRetry = ReloadStepSkills, time.Time{}, nil
@@ -1070,9 +1003,10 @@ func (w *Watcher) notePassed(st State) (bool, error) {
 
 // tickHandoff passes the note gate once the orch ends a turn with the requested note written, and times the phase out.
 // A request not yet posted, because a restart came before the post was persisted, is posted again.
+// A refusal owed to the orch is posted once creel answered when the request was read, and only while the gate is shut.
 func (w *Watcher) tickHandoff(st State, now time.Time) error {
 	if w.seen.ask {
-		return w.toIdle(st, "session asked a question during the handoff")
+		return w.abortHandoff(st, "session asked a question during the handoff")
 	}
 	readAt, err := w.requestReadAt(&st)
 	if err != nil {
@@ -1080,13 +1014,16 @@ func (w *Watcher) tickHandoff(st State, now time.Time) error {
 	}
 	// The clock starts when the orch read the request, so a request creel held behind a long turn still gets the full time.
 	if !readAt.IsZero() && w.unpausedSince(readAt, now) >= w.cfg.HandoffTimeout() {
-		return w.toIdle(st, "handoff timed out")
+		return w.abortHandoff(st, "handoff timed out")
 	}
 	passed, err := w.notePassed(st)
 	if err != nil {
 		return err
 	}
 	if passed {
+		if settled, err := w.settleDeferRefusal(&st); err != nil || !settled {
+			return err
+		}
 		// The new phase's first tick runs in this call, so entering the phase and its first tick happen in one step.
 		start := w.startClearing
 		if st.CycleMode == CycleCompact {
@@ -1106,6 +1043,9 @@ func (w *Watcher) tickHandoff(st State, now time.Time) error {
 			return w.tickCompacting(st, now)
 		}
 		return nil
+	}
+	if st.DeferRefusal == DeferRefusalOwed && !readAt.IsZero() {
+		return w.postDeferRefusal(&st, now)
 	}
 	if st.Pending != nil || st.RequestID != 0 {
 		return nil

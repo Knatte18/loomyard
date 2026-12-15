@@ -2285,13 +2285,16 @@ func TestWatcher_SoftDeferWithHandoffWrittenProceedsToClearing(t *testing.T) {
 	}
 }
 
-func TestWatcher_DeferIgnoredInHardAndRequestedCycles(t *testing.T) {
+// TestWatcher_DeferRefusedInHardAndRequestedCycles pins that the orch hears by mail that its defer was refused,
+// and that the refusal neither ends the cycle nor restarts the handoff timeout.
+func TestWatcher_DeferRefusedInHardAndRequestedCycles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("hard", func(t *testing.T) {
 		e := newWatchEnv(t)
 		e.injectHandoff()
 		e.reply("defer")
 		e.tick()
+		e.assertRefusals(1)
 		if st := e.state(); st.Phase != PhaseHandoffRequested || st.CycleTrigger != TriggerHard {
 			t.Fatalf("state = %+v", st)
 		}
@@ -2313,6 +2316,7 @@ func TestWatcher_DeferIgnoredInHardAndRequestedCycles(t *testing.T) {
 		e.tick()
 		e.reply("defer")
 		e.tick()
+		e.assertRefusals(1)
 		if st := e.state(); st.Phase != PhaseHandoffRequested || st.CycleTrigger != TriggerRequested {
 			t.Fatalf("state = %+v", st)
 		}

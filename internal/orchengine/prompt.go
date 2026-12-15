@@ -3,7 +3,7 @@
 // Every other stencil is read at call time from the caller's stencils directory, per the Stencil Ownership Invariant.
 // Each text is filled with stencil.Fill, which drops the leading comment of the stencil.
 // The role, its on-demand files and the note template render to files a session reads;
-// the two note requests render to the mail body creel posts.
+// the note requests and the refusal of a `defer` render to the mail body creel posts.
 // Every other render is one creel text line or a shuttle launch pointer, so it must render to one line;
 // an operator override that breaks that fails here, naming the stencil to fix.
 // WithPresence appends the presence line to a pointer while the machine's presence is slack.
@@ -99,6 +99,7 @@ const (
 	resumeStencilName  = "orch-template-resume"
 
 	softHandoffStencilName = "orch-template-handoff-soft"
+	deferRefusedStencil    = "orch-template-defer-refused"
 	compactStencilName     = "orch-template-compact"
 	reloadStencilName      = "orch-template-reload"
 	restartStencilName     = "orch-template-restart"
@@ -269,6 +270,12 @@ func RenderResumePrompt(stencilsDir, rolePath, handoffPath string) (string, erro
 // RenderSoftHandoffInstruction renders the soft-trigger note request mail body, with handoffPath and noteTemplatePath filled in.
 func RenderSoftHandoffInstruction(stencilsDir, handoffPath, noteTemplatePath string) (string, error) {
 	return renderMailBody(stencilsDir, softHandoffStencilName, map[string]string{"handoff_path": handoffPath, "note_template_path": noteTemplatePath})
+}
+
+// RenderDeferRefusal renders the mail body telling the orch that its `defer` was refused and the note is still due.
+// It fills in handoffPath and noteTemplatePath, so the mail is enough to write the note from.
+func RenderDeferRefusal(stencilsDir, handoffPath, noteTemplatePath string) (string, error) {
+	return renderMailBody(stencilsDir, deferRefusedStencil, map[string]string{"handoff_path": handoffPath, "note_template_path": noteTemplatePath})
 }
 
 // renderMailBody renders one stencil with values to a mail body:

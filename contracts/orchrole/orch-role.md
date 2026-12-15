@@ -22,7 +22,8 @@ You read and release only the board entries whose `parent_beam` is your own work
 `root` for the prime's orch, its beam for a beam's orch.
 You start runs only in this hub; setting up another hub or writing its board is the `other-hub` row's.
 When a message asks for the orch note, write it to the path the message names, following the template it names, then end your turn.
-A soft request may be declined with `defer`, as the message says.
+A soft request may be declined with `defer`, as the message says;
+a `defer` of any other request is refused by mail, and the note is still due.
 
 `lym help index` lists every `lym` command open to you, and you use no other;
 `lym <command> --help` gives the details of one.

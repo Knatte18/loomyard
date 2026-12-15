@@ -37,8 +37,10 @@ type fakeCreel struct {
 	outcomes map[int64]CreelOutcome
 	// sent is the list Sent answers for every receiver and time.
 	sent []CreelSent
-	// withdrawn is what Withdraw answers.
+	// withdrawn is what Withdraw answers beside the unread posts it removes.
 	withdrawn []CreelWithdrawn
+	// withdrawnPosts holds the ids of the unread posts a Withdraw removed.
+	withdrawnPosts map[int64]bool
 	// reads is the time MailReadAt answers by mail id; an id with none answers unread.
 	// Every post is read at the clock's time of its post unless unreadPosts is set.
 	reads       map[int64]time.Time
@@ -133,6 +135,13 @@ func (f *fakeCreel) MailReadAt(id int64) (time.Time, error) {
 	return f.reads[id], nil
 }
 
+func (f *fakeCreel) MailWithdrawn(id int64) (bool, error) {
+	if err := f.fail("mailwithdrawn"); err != nil {
+		return false, err
+	}
+	return f.withdrawnPosts[id], nil
+}
+
 func (f *fakeCreel) ReadMailbox(handle func([]CreelMessage) error) error {
 	f.calls = append(f.calls, "read-mailbox")
 	f.mailboxReads++
@@ -209,6 +218,7 @@ func (f *fakeCreel) Release(receiver string) error {
 }
 
 // Withdraw settles every inject to receiver that reads queued as withdrawn, and leaves one creel is sending, as creel's withdraw leaves an inject a delivery attempt holds.
+// It removes every unread post to receiver and answers it once.
 func (f *fakeCreel) Withdraw(receiver string) ([]CreelWithdrawn, error) {
 	f.calls = append(f.calls, "withdraw:"+receiver)
 	if err := f.fail("withdraw"); err != nil {
@@ -223,7 +233,23 @@ func (f *fakeCreel) Withdraw(receiver string) ([]CreelWithdrawn, error) {
 		}
 		f.outcomes[inject.ID] = CreelOutcome{State: CreelWithdrawnState}
 	}
-	return append([]CreelWithdrawn(nil), f.withdrawn...), nil
+	withdrawn := append([]CreelWithdrawn(nil), f.withdrawn...)
+	for _, post := range f.posts {
+		if post.Receiver != receiver || !f.reads[post.ID].IsZero() || f.withdrawnPosts[post.ID] {
+			continue
+		}
+		if f.withdrawnPosts == nil {
+			f.withdrawnPosts = map[int64]bool{}
+		}
+		f.withdrawnPosts[post.ID] = true
+		firstLine, _, _ := strings.Cut(post.Body, "\n")
+		withdrawn = append(withdrawn, CreelWithdrawn{ID: post.ID, Subject: firstLine})
+	}
+	// A scripted "withdrawlost" failure answers the error after the withdraw took effect, as a dropped connection does.
+	if err := f.fail("withdrawlost"); err != nil {
+		return nil, err
+	}
+	return withdrawn, nil
 }
 
 // count returns how many recorded calls start with prefix.
