@@ -100,6 +100,7 @@ The script authorizes this machine's key and installs the packages of every hub 
 pair then logs in to the farm machine over SSH as the farm user and asks which of this hub's packages it holds.
 A farm machine that refuses this machine's key or does not answer needs the script run there.
 One that trusts the key needs nothing more for this hub, or the script run once more when it lacks a package this hub names.
+pair records the packages it lacks, and the hub's gate calls warn of them until a pairing finds none lacking.
 pair then starts the farm's server over SSH as lym gate farm start does, handing a running farm server the pairing again.
 It says which run slot count holds.
 A start that fails for another cause is a refusal naming it.`,
@@ -320,6 +321,11 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 			"%s, the farm machine's one setup script, runs there again after a reboot or a closed %s window.", cfg.Farm.SSH, setupScript, farmSetupTitle)
 	}
 	if probeErr == nil {
+		notice := farmLackingNotice{SSH: cfg.Farm.SSH, SetupScript: setupScript, Packages: lacking}
+		// The notice reaches the operator through later gate calls, which a background pairing's output never does.
+		if err := recordFarmLacking(farmLackingPath(location), notice); err != nil {
+			logger.Warn("gate farm pair: gate calls cannot warn of the packages the farm machine lacks", "err", err)
+		}
 		starting, err := lock.AcquireWriteLock(filepath.Join(filepath.Dir(paths.Lock), lymdirs.FarmStartLockName))
 		if err != nil {
 			return refuse("lock the farm's start: %v; way forward: re-run the same command", err)

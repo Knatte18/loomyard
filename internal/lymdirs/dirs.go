@@ -468,6 +468,11 @@ const FarmJoinLockName = "join.lock"
 // It sits on the calling machine.
 const FarmJoinLogName = "join.log"
 
+// FarmLackingName is the file under the farm directory that names the packages the hub's farm machine lacks.
+// A pairing that reaches the farm machine writes it, and a gate call warns from it.
+// It sits on the calling machine.
+const FarmLackingName = "lacking.json"
+
 // FarmSetupScriptName is the file under a farm machine's directory that holds that farm machine's setup script.
 // The operator runs it on the farm machine, and again after a reboot or a closed keeper window.
 // It sits on the calling machine.

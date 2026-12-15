@@ -851,6 +851,50 @@ func TestLackingPackages(t *testing.T) {
 	}
 }
 
+func TestFarmLackingWarning(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const lackingLine = "gate test: the farm machine at ssh://lymfarm@farm.lan:2222 lacks tmux, libicu-dev, which this hub's runs need; " +
+		"way forward: run /state/lymfarm-setup.cmd on it once more, which installs them, then run `lym gate farm pair`, which clears this warning"
+	lacking := farmLackingNotice{SSH: "ssh://lymfarm@farm.lan:2222", SetupScript: "/state/lymfarm-setup.cmd", Packages: []string{"tmux", "libicu-dev"}}
+	tests := []struct {
+		name     string
+		recorded []farmLackingNotice
+		// current is the SSH destination the hub is paired with now.
+		current string
+		want    string
+	}{
+		{"NoNoticeWarnsOfNothing", nil, lacking.SSH, ""},
+		{"ANoticeNamingPackagesWarnsOfThemAndTheSetupScript", []farmLackingNotice{lacking}, lacking.SSH, lackingLine},
+		{"APairingThatFindsNothingLackingClearsTheWarning", []farmLackingNotice{lacking, {SSH: lacking.SSH, SetupScript: lacking.SetupScript}}, lacking.SSH, ""},
+		{"ANoticeOfAFarmMachineTheHubNoLongerUsesWarnsOfNothing", []farmLackingNotice{lacking}, "ssh://lymfarm@other.lan:2222", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), lymdirs.FarmLackingName)
+			for _, notice := range tt.recorded {
+				if err := recordFarmLacking(path, notice); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := farmLackingWarning(path, tt.current); got != tt.want {
+				t.Errorf("farmLackingWarning() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+	t.Run("AnUnreadableNoticeWarnsOfNothing", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), lymdirs.FarmLackingName)
+		if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := farmLackingWarning(path, lacking.SSH); got != "" {
+			t.Errorf("farmLackingWarning() of a malformed notice = %q; want \"\"", got)
+		}
+	})
+}
+
 func TestOffersSlots(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

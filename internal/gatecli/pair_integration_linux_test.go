@@ -884,10 +884,18 @@ func TestFarmPair(t *testing.T) {
 	if _, _, lacking := pair(); !strings.Contains(lacking, "already trusts this machine's key, but lacks tmux") || !strings.Contains(lacking, "run "+setupScript+" on it once more") {
 		t.Errorf("gate farm pair with tmux lacking printed %q; want the lacking tmux and the setup script named", lacking)
 	}
+	// The hub's gate calls warn of the lacking package until a pairing finds it held.
+	notice := farmLackingPath(h.Location)
+	if warning := farmLackingWarning(notice, destination); !strings.Contains(warning, "lacks tmux,") || !strings.Contains(warning, "run "+setupScript+" on it once more") {
+		t.Errorf("farmLackingWarning() after a pairing with tmux lacking = %q; want the lacking tmux and the setup script named", warning)
+	}
 	if err := os.WriteFile(answer, []byte("git installed\ntmux installed\ngcc installed\njq installed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, held := pair(); !strings.Contains(held, "holds this hub's packages, so this hub needs no setup step there") {
 		t.Errorf("gate farm pair with every package held printed %q; want no setup step asked for", held)
+	}
+	if warning := farmLackingWarning(notice, destination); warning != "" {
+		t.Errorf("farmLackingWarning() after a pairing with every package held = %q; want \"\"", warning)
 	}
 }

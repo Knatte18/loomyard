@@ -114,6 +114,10 @@ at most once per `farmcore.JoinRetry`, and logs its output to `.lym/farm/join.lo
 The farm machine already trusts the machine's key, so the second hub sets up its own token, listener and start script over SSH,
 with no step on the farm machine unless the farm machine lacks one of its packages.
 The farm user cannot install a package, since that needs root, so a lacking package is the one case that runs the setup script again.
+A pairing that reaches the farm machine records the packages it lacks in `.lym/farm/lacking.json`,
+and every gate call that may send tier runs to the farm prints a line naming them and the setup script,
+so the notice of a detached pairing reaches the operator, not only `join.log`.
+The line stays until a pairing finds nothing lacking: run the setup script, then `lym gate farm pair`.
 A hub that reaches the farm machine at another SSH host or port pairs with it as with another farm machine, under a script of its own.
 A hub pairs with one farm machine at a time:
 pairing it with another drops it from the first one's record and rewrites that machine's script without it.

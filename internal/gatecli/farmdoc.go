@@ -58,6 +58,11 @@
 // A farm machine that does not answer or refuses this machine's key is no refusal:
 // pair asks for the setup script to run there, starts nothing, and the hub's gate calls start the farm later.
 // One that trusts the key needs no setup step for this hub, unless it lacks a package, which pair names.
+// pair records the lacking packages in the farm directory's lacking-package notice,
+// and a pairing that finds none lacking clears it.
+// While the notice names a package, a gate call that may send tier runs to the farm prints a line.
+// The line names the packages and the setup script.
+// So the packages a detached pairing finds lacking reach the operator, though its output goes to the join log alone.
 // Any other failure of that login is a refusal, which names the written setup script.
 // Once the farm machine trusts the key, pair starts the farm over SSH as `lym gate farm start` does.
 // While another start holds the start lock, pair waits for it.
