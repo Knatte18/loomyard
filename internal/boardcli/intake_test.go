@@ -617,6 +617,7 @@ func TestIntakeImport_RefusedBeforeAnyWrite(t *testing.T) {
 
 // TestIntakeOutsiderIssue_StaysOffTheBoardUntilVetted pins an issue an outsider commented on, for the operator.
 // A start over it alone starts no agent and names it waiting, and an import writes nothing until it is vetted.
+// A vetting of another number of comments than the issue now holds writes nothing either.
 // The vetted import makes an ordinary note, with no outsider mark, and closes the issue.
 func TestIntakeOutsiderIssue_StaysOffTheBoardUntilVetted(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -633,22 +634,37 @@ func TestIntakeOutsiderIssue_StaysOffTheBoardUntilVetted(t *testing.T) {
 	code, envelope = runHandler(t, func(out *bytes.Buffer) int {
 		return intakeImport(out, b, inbox.repo, `{"issue":19,"slug":"theirs"}`, intakeCaller{})
 	})
-	if code != 1 || !strings.Contains(fmt.Sprint(envelope["error"]), `"vetted":true`) {
-		t.Errorf("unvetted import: exit %d, %v; want a refusal naming vetted", code, envelope)
+	if code != 1 || !strings.Contains(fmt.Sprint(envelope["error"]), `"vetted_comments"`) {
+		t.Errorf("unvetted import: exit %d, %v; want a refusal naming vetted_comments", code, envelope)
+	}
+
+	// The operator read the issue with one comment, and the stranger then added another.
+	inbox.issues[0].thread = []string{"Mine too.", "Added later."}
+	inbox.issues[0].threadAuthors = []string{"stranger", "stranger"}
+	for payload, want := range map[string]string{
+		`{"issue":19,"slug":"theirs","vetted_comments":1}`: "the newest 1 came after the vetting",
+		`{"issue":19,"slug":"theirs","vetted_comments":3}`: "some were deleted since the vetting",
+	} {
+		code, envelope = runHandler(t, func(out *bytes.Buffer) int {
+			return intakeImport(out, b, inbox.repo, payload, intakeCaller{})
+		})
+		if msg := fmt.Sprint(envelope["error"]); code != 1 || !strings.Contains(msg, want) || !strings.Contains(msg, "way forward: the operator reads") {
+			t.Errorf("import %s: exit %d, %v; want a refusal saying %q and its way forward", payload, code, envelope, want)
+		}
 	}
 	if got := inbox.mutations(); len(got) != 0 || readBoard(t, path) != "" {
-		t.Errorf("after the refusal: GitHub mutations %v, board %q; want none and no board written", got, readBoard(t, path))
+		t.Errorf("after the refusals: GitHub mutations %v, board %q; want none and no board written", got, readBoard(t, path))
 	}
 
 	code, envelope = runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":19,"slug":"theirs","vetted":true}`, intakeCaller{})
+		return intakeImport(out, b, inbox.repo, `{"issue":19,"slug":"theirs","vetted_comments":2}`, intakeCaller{})
 	})
 	if code != 0 {
 		t.Fatalf("vetted import: exit %d, %v; want it imported", code, envelope)
 	}
 	entry, found, err := b.GetTask("theirs")
-	if err != nil || !found || entry.Kind != "note" || entry.OutsiderText || !strings.Contains(entry.Body, "Mine too.") {
-		t.Errorf("GetTask(theirs) = %+v, %v, %v; want an unmarked note holding the comment", entry, found, err)
+	if err != nil || !found || entry.Kind != "note" || entry.OutsiderText || !strings.Contains(entry.Body, "Mine too.") || !strings.Contains(entry.Body, "Added later.") {
+		t.Errorf("GetTask(theirs) = %+v, %v, %v; want an unmarked note holding both comments", entry, found, err)
 	}
 	if got := fmt.Sprint(inbox.closes); got != "[19: completed]" {
 		t.Errorf("closes = %s; want issue 19 completed", got)

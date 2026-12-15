@@ -79,11 +79,13 @@ func TestUnrecordedOpenIssuesOf_RealGitHub(t *testing.T) {
 	}
 	cfg.Path = h.BoardDir()
 	record := boardengine.ImportRequest{
-		Issue:     boardengine.InboxIssue{Number: realPinnedIssue, Title: pinned.Issue.Title, URL: pinned.Issue.URL, Open: true},
-		Slug:      "pinned-issue",
-		Labels:    []string{"enhancement"},
-		Untrusted: wantPinned.Untrusted,
-		Vetted:    true,
+		Issue: boardengine.InboxIssue{
+			Number: realPinnedIssue, Title: pinned.Issue.Title, URL: pinned.Issue.URL, Open: true, CommentCount: len(pinned.Comments),
+		},
+		Slug:           "pinned-issue",
+		Labels:         []string{"enhancement"},
+		Untrusted:      wantPinned.Untrusted,
+		VettedComments: new(1),
 	}
 	if _, err := boardengine.New(cfg).ImportIssue(record); err != nil {
 		t.Fatalf("ImportIssue(#%d) = %v; want nil", realPinnedIssue, err)

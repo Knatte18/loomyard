@@ -103,8 +103,12 @@
 // The intake verbs work on the hub's own GitHub repository, read through `internal/hubissues`.
 // The repository is resolved by `fabricengine.HubRepoURL`.
 // Only an intake verb resolves that repository, so every other verb works offline.
+// `intake import` prints the slug of the entry it wrote, which for a fold is the entry folded into.
 // `intake import` judges the issue's authors from the read that fetched its text and passes the verdict to the board.
-// The board refuses an issue an outsider wrote to until the payload's `vetted` says the operator vetted it.
+// The board refuses an issue an outsider wrote to until the payload's `vetted_comments` says the operator vetted it.
+// That is the number of comments the operator read, and the board refuses an issue that now holds another number,
+// so a comment added after the vetting is read before it is imported.
+// An edit of the issue body or of an existing comment is not seen.
 // Only the operator's or an orch's session may say so, and a read that cannot judge the authors writes nothing.
 // `intake start` starts the intake agent through `internal/intakeagent` over every open issue no entry records.
 // It starts only on the prime's owner machine and never beside a live intake strand.

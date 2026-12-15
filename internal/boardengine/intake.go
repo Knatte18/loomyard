@@ -27,6 +27,8 @@ type InboxIssue struct {
 	PullRequest bool
 	// Comments are the issue's comments to carry onto the board, already filtered and ordered oldest first.
 	Comments []IssueComment
+	// CommentCount is the number of comments the issue held when it was read, those filtered out of Comments included.
+	CommentCount int
 }
 
 // IssueComment is one comment on a GitHub issue, its author not recorded.
@@ -45,11 +47,13 @@ type ImportRequest struct {
 	Labels []string
 	Into   string
 	// Untrusted reports that an account other than the hub's own wrote to Issue.
-	// It refuses the import unless Vetted is set.
+	// It refuses the import unless VettedComments is set.
 	// The caller judges it from the same read that fetched Issue, so the verdict always covers the text written.
 	Untrusted bool
-	// Vetted reports that the operator vetted Issue's text, which only the operator's or an orch's session may say.
-	Vetted bool
+	// VettedComments is the number of comments Issue held when the operator vetted its text; nil means not vetted.
+	// Only the operator's or an orch's session may set it.
+	// A count other than Issue's own refuses the import, since the operator then read another thread than the one written.
+	VettedComments *int
 }
 
 // ImportResult reports what an import did.
@@ -105,9 +109,10 @@ func (b *Board) RecordedIssues() (map[int][]string, error) {
 
 // ImportIssue records req.Issue on the board under the write lock.
 // An issue that an entry already records is a no-op that returns the recording slugs.
-// An untrusted issue is refused unless the operator vetted it, and so is a vetting from a session that may not state one.
+// An untrusted issue is refused unless the operator vetted it with the comments it holds now.
+// A vetting from a session that may not state one is refused too.
 func (b *Board) ImportIssue(req ImportRequest) (ImportResult, error) {
-	if req.Vetted && !isOperatorOrOrchSession(b.strandName) {
+	if req.VettedComments != nil && !isOperatorOrOrchSession(b.strandName) {
 		return ImportResult{}, fmt.Errorf("the session %s cannot vet issue #%d: only the operator vets an issue, and only the operator's or an orch's session says so; "+
 			"way forward: leave the issue open and report it `waiting`", b.strandName, req.Issue.Number)
 	}
@@ -135,12 +140,26 @@ func WaitsForVetting(number int) error {
 	return fmt.Errorf("issue #%d holds text from an account other than the hub's own GitHub account, "+
 		"so it stays open and off the board until the operator vets it; "+
 		"way forward: leave it open and report it `waiting`, and once the operator has vetted it, "+
-		"the operator or an orch runs `lym board intake import` with \"vetted\":true", number)
+		"the operator or an orch runs `lym board intake import` with \"vetted_comments\" set to the number of comments the operator read", number)
+}
+
+// vettingOutdated returns the refusal of an import of issue, which the operator vetted when it held vetted comments.
+// The issue now holds another number of them, so the operator has not read it as it stands.
+func vettingOutdated(issue InboxIssue, vetted int) error {
+	change, reread := "some were deleted since the vetting", "the issue again"
+	if added := issue.CommentCount - vetted; added > 0 {
+		change, reread = fmt.Sprintf("at least the newest %d came after the vetting", added), "the new comments"
+	}
+	return fmt.Errorf("issue #%d holds %d comments and the operator vetted it with %d, so %s and nothing is written; "+
+		"way forward: the operator reads %s, and once the operator has vetted the issue as it now stands, "+
+		"the operator or an orch runs the import again with \"vetted_comments\" set to the number of comments the operator then read",
+		issue.Number, issue.CommentCount, vetted, change, reread)
 }
 
 // importIssue applies req to the store and checks it in a fixed order.
 // A pull request is refused first; an already recorded issue is a no-op;
-// a closed issue is refused, then an untrusted one that is not vetted; the into and slug choice is checked last.
+// a closed issue is refused, then an untrusted one that is not vetted, then one vetted with another number of comments;
+// the into and slug choice is checked last.
 func (s *Store) importIssue(req ImportRequest) (ImportResult, error) {
 	issue := req.Issue
 	if issue.PullRequest {
@@ -152,8 +171,11 @@ func (s *Store) importIssue(req ImportRequest) (ImportResult, error) {
 	if !issue.Open {
 		return ImportResult{}, fmt.Errorf("issue #%d is closed and no entry records it: reopen it on GitHub to import it, or leave it closed", issue.Number)
 	}
-	if req.Untrusted && !req.Vetted {
+	if req.Untrusted && req.VettedComments == nil {
 		return ImportResult{}, WaitsForVetting(issue.Number)
+	}
+	if req.VettedComments != nil && *req.VettedComments != issue.CommentCount {
+		return ImportResult{}, vettingOutdated(issue, *req.VettedComments)
 	}
 
 	var res ImportResult

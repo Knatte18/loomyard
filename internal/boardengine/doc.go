@@ -273,7 +273,10 @@
 // The caller converts a fetched issue into InboxIssue and makes every network call outside the board lock.
 // An issue an account other than the hub's own wrote to is refused with WaitsForVetting until the operator vets it.
 // The caller passes the trust verdict in from the read that fetched the text.
-// Only the operator's or an orch's session may pass ImportRequest.Vetted, and the import is then an ordinary one.
+// Only the operator's or an orch's session may pass ImportRequest.VettedComments, and the import is then an ordinary one.
+// It is the number of comments the operator read, and an issue that now holds another number is refused,
+// so a comment added after the vetting never reaches the board unread.
+// An edit of the issue's body or of an existing comment goes unseen.
 // ImportResult reports an issue with a blank body and an issue naming paths under a worktree's `.lym` directory,
 // so the caller can flag them.
 //

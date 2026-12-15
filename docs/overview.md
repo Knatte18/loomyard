@@ -538,7 +538,9 @@ User-facing modules each get one `lym <module>` namespace:
   The board bounds that agent's strand to its listing's four outcomes.
   An issue an account other than the hub's own wrote to stays open on GitHub and off the board:
   the agent sees only its number and reports it, and the `[dobby intake]` line names it as waiting for the operator's vetting.
-  Once the operator has vetted it, the operator or the orch imports it with `"vetted":true`, as an ordinary note.
+  Once the operator has vetted it, the operator or the orch imports it as an ordinary note,
+  with `"vetted_comments"` set to the number of comments the operator read.
+  The import is refused when the issue now holds another number, so a comment added after the vetting is read first.
   While the prime's `beam.autonomy` is full, the prime's dobby lists the open issues every `beam.intake_interval_min`
   and starts the agent when one was written wholly by the hub's own token; at every level it concludes the agent.
   A note whose `recur` names a period, `daily`, `weekly` or `monthly`, is a recurring note.

@@ -188,7 +188,7 @@ func TestIntakeImport_FromTheStrand(t *testing.T) {
 				return intakeImport(out, b, inbox.repo, `{"issue":1,"slug":"late-finding"}`, caller)
 			},
 			"vetted import": func(out *bytes.Buffer, b *boardengine.Board, inbox *fakeInbox, caller intakeCaller) int {
-				return intakeImport(out, b, inbox.repo, `{"issue":1,"slug":"late-finding","vetted":true}`, caller)
+				return intakeImport(out, b, inbox.repo, `{"issue":1,"slug":"late-finding","vetted_comments":1}`, caller)
 			},
 			"close": func(out *bytes.Buffer, b *boardengine.Board, inbox *fakeInbox, caller intakeCaller) int {
 				return intakeClose(out, b, inbox.repo, `{"issue":1,"reason":"Noise."}`, caller)

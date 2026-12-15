@@ -163,10 +163,10 @@ func TestOutsiderTextMark(t *testing.T) {
 		marked string
 	}{
 		{name: "VettedImportByTheOperator", act: func(t *testing.T, b *boardengine.Board) {
-			mustImport(t, b, boardengine.ImportRequest{Issue: issue, Slug: "from-issue", Untrusted: true, Vetted: true})
+			mustImport(t, b, boardengine.ImportRequest{Issue: issue, Slug: "from-issue", Untrusted: true, VettedComments: new(0)})
 		}, marked: "marked-note"},
 		{name: "VettedFoldByTheOperator", act: func(t *testing.T, b *boardengine.Board) {
-			mustImport(t, b, boardengine.ImportRequest{Issue: issue, Into: "idea", Untrusted: true, Vetted: true})
+			mustImport(t, b, boardengine.ImportRequest{Issue: issue, Into: "idea", Untrusted: true, VettedComments: new(0)})
 		}, marked: "marked-note"},
 		{name: "StrandOverAMixedListingNamingOnlyTheTrustedIssue", listing: mixed, act: func(t *testing.T, b *boardengine.Board) {
 			mustUpsert(t, b, trustedNote)

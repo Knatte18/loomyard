@@ -26,8 +26,13 @@ or when a listing finds only issues that wait for the operator's vetting.
 - An issue named as waiting for the operator's vetting holds text from an account other than the hub's own.
   It stays open on GitHub and off the board until the operator vets it, which is the `vet-issue` row's step in `lym beam autonomy`.
   Tell the operator its number and that it waits, and never vet it yourself.
-  Once the operator says it is vetted, import it with `lym board intake import '{"issue":<n>,"slug":"<slug>","vetted":true}'`,
+  Ask the operator to give, with the vetting, the number of comments the issue held when they read it;
+  never count them yourself, since a comment added after the reading would then pass as vetted.
+  Once the operator says it is vetted,
+  import it with `lym board intake import '{"issue":<n>,"slug":"<slug>","vetted_comments":<comments>}'`,
   its `labels` naming one type label when the issue carries none.
   It is then an ordinary note, which triage covers.
+  A refusal saying the issue now holds another number of comments goes to the operator, who reads the issue again:
+  import it again only with the number the operator then gives.
 - A `failed` line in that report is handled as a lym bug under Where a finding goes in `role-findings.md`;
   the handling names the issue and, for a failed close, the `close` payload.

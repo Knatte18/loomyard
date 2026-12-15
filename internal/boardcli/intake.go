@@ -30,7 +30,7 @@ import (
 // intakeImportPayload is the payload of `intake import`.
 var intakeImportPayload = payloadKeys{
 	required:  []string{"issue"},
-	optional:  []string{"title", "brief", "labels", "vetted"},
+	optional:  []string{"title", "brief", "labels", "vetted_comments"},
 	exclusive: [][]string{{"slug", "into"}},
 }
 
@@ -103,7 +103,7 @@ Examples:
 	listCmd.Flags().BoolVar(&listFull, "full", false, "print body, labels, url, the comments and created_at too")
 
 	importCmd := &cobra.Command{
-		Use:         "import {issue, slug|into, title?, brief?, labels?, vetted?}",
+		Use:         "import {issue, slug|into, title?, brief?, labels?, vetted_comments?}",
 		Short:       "import a hub repository issue as a note or fold it into an entry, then close it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Record an open issue of the hub's repository on the board, then comment on it and close it as completed.
@@ -115,24 +115,25 @@ Fields:
   "brief"  string  — note brief (with slug only)
   "labels" array   — note labels replacing the carried-over ones (with slug only)
   "into"   string  — fold the issue into this existing entry instead
-  "vetted" bool    — the operator has read and vetted the issue and its comments
+  "vetted_comments" integer — comments the operator vetted, 0 for none
 
 A new note carries the issue's configured labels and needs exactly one type label. A fold appends the
 issue to the entry's body and issues list. Either way the issue's comments, oldest first and without
 lym's own import pointers, are carried in the body. An issue an entry already records is a no-op that prints the
-recording entries and touches nothing on GitHub. A success prints slug, issue, labels and dropped,
-the slug being the entry folded into for a fold. The board is written before GitHub is touched; when
-the comment or close then fails, the error carries the slug, issue, labels and dropped it would have printed, and the "close" payload to run.
+recording entries and touches nothing on GitHub. A success prints slug, issue, labels and dropped.
+The board is written before GitHub; when the comment or close then fails, the error carries the
+printout and the "close" payload to run.
 An issue whose body is blank adds "empty_body": true, and one that names files under ` + lymdirs.DotLymDirName + `/ adds
 "local_paths"; the entry body carries an import note for each.
 An issue that an account other than the hub's own opened or commented on is refused and stays open until the
-operator vets it: then "vetted":true imports it. Only the operator passes it, or an orch on the operator's word.
+operator vets it: then "vetted_comments", the number of comments the operator read, imports it. Only the operator
+passes it, or an orch on the operator's word. Another number of comments on the issue refuses the import.
 From the intake agent's strand only an issue of the strand's listing is imported, into a note.
 
 Examples:
   lym board intake import '{"issue":12,"slug":"retry-backoff"}'
   lym board intake import '{"issue":13,"into":"retry-backoff"}'
-  lym board intake import '{"issue":16,"slug":"outside-report","vetted":true}'` + slugLimitNote(),
+  lym board intake import '{"issue":16,"slug":"outside-report","vetted_comments":2}'` + slugLimitNote(),
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
@@ -435,27 +436,29 @@ func carriedComments(comments []hubissues.IssueComment) []hubissues.IssueComment
 }
 
 // inboxIssue converts a fetched issue and its comments, oldest first, to the boardengine view of it.
-// Import pointers are dropped.
+// Import pointers are dropped from the comments and still counted.
 func inboxIssue(issue hubissues.Issue, comments []hubissues.IssueComment) boardengine.InboxIssue {
 	var carried []boardengine.IssueComment
 	for _, comment := range carriedComments(comments) {
 		carried = append(carried, boardengine.IssueComment{Body: comment.Body, CreatedAt: comment.CreatedAt})
 	}
 	return boardengine.InboxIssue{
-		Comments:    carried,
-		Number:      issue.Number,
-		Title:       issue.Title,
-		Body:        issue.Body,
-		URL:         issue.URL,
-		Labels:      issue.Labels,
-		Open:        issue.State == "open",
-		PullRequest: issue.PullRequest,
+		Comments:     carried,
+		CommentCount: len(comments),
+		Number:       issue.Number,
+		Title:        issue.Title,
+		Body:         issue.Body,
+		URL:          issue.URL,
+		Labels:       issue.Labels,
+		Open:         issue.State == "open",
+		PullRequest:  issue.PullRequest,
 	}
 }
 
 // intakeImport records the issue of repo named by payload on the board, then comments on it and closes it as completed.
 // One fresh read fetches the issue's text and judges its authors.
-// An issue an outsider wrote to is refused unless the payload says the operator vetted it.
+// An issue an outsider wrote to is refused unless the payload carries the number of comments the operator vetted.
+// A number other than the fresh read's is refused too.
 // For an intake strand the issue must be in its listing, and the read's verdict is written into the intake record first.
 // A tented caller's import skips the comment and close, and answers the refusal with the close payload.
 func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payload string, caller intakeCaller) int {
@@ -469,7 +472,8 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 	}
 	req := boardengine.ImportRequest{}
 	for key, target := range map[string]any{
-		"slug": &req.Slug, "title": &req.Title, "brief": &req.Brief, "labels": &req.Labels, "into": &req.Into, "vetted": &req.Vetted,
+		"slug": &req.Slug, "title": &req.Title, "brief": &req.Brief, "labels": &req.Labels, "into": &req.Into,
+		"vetted_comments": &req.VettedComments,
 	} {
 		if err := decodeIntakeField(fields, key, target); err != nil {
 			return outputError(out, err.Error())

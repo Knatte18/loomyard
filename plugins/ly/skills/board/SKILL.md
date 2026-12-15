@@ -285,8 +285,10 @@ lym board intake close '{"issue":15,"reason":"Already fixed by 6fa7f1740 on main
   It stays open and off the board: `import` refuses it, and from the intake agent's strand `close` does too.
   That strand's `list` prints only its number, under `waiting`, and `start` names it there as well.
   Vetting it is the `vet-issue` row's step in `lym beam autonomy`.
-  Once the operator has vetted it, the operator, or the orch on the operator's word, imports it with `"vetted":true`,
-  and it becomes an ordinary note.
+  Once the operator has vetted it, the operator, or the orch on the operator's word, imports it with `"vetted_comments":<n>`,
+  the number of comments the operator read, and it becomes an ordinary note.
+  That number is every comment GitHub shows on the issue, lym's own pointer comments included, which `list --full` leaves out.
+  `import` refuses it when the issue now holds another number, and the operator then reads the issue again.
 - `close` ends a noise issue with a stated `reason` and writes nothing to the board.
   An issue the main branch already fixed is closed with `"completed":true`, its `reason` naming the fixing commit.
 
