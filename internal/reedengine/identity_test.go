@@ -56,6 +56,13 @@ func writeIdentity(t *testing.T, e *Engine, record StrandIdentity) {
 	}
 }
 
+// recordPanePID and namedPanePID are the pids of the panes a strand's identity record binds and its reed.json names.
+// Removing a strand waits for its pane's process and then kills it, so both lie above the largest pid Linux assigns.
+const (
+	recordPanePID = 1<<22 + 555
+	namedPanePID  = 1<<22 + 999
+)
+
 // TestStrandIdentityRecords pins the life of a strand's identity record on its engine's server.
 // The add writes it with the strand's name, worktree anchor, starter and server, and no binding.
 // A launch binds it, a hold clears the binding, and the removal deletes it.
@@ -146,7 +153,7 @@ func TestStrandIdentityRecords(t *testing.T) {
 		pe := newTestEngine(t)
 		fake := installFakeTmux(t, pe)
 		fake.answer("display-message", "$0|4321|1787000000", nil)
-		serverPanes := []LivePane{{ID: "%2", PID: 555}, {ID: "%9", PID: 999}}
+		serverPanes := []LivePane{{ID: "%2", PID: recordPanePID}, {ID: "%9", PID: namedPanePID}}
 		windowOf := map[string]string{"%2": "@3", "%9": "@4"}
 		survivors := func() []LivePane {
 			killed := map[string]bool{}
@@ -181,7 +188,7 @@ func TestStrandIdentityRecords(t *testing.T) {
 			t.Fatalf("SaveState: %v", err)
 		}
 		writeIdentity(t, pe, StrandIdentity{GUID: "g-rec", Name: "tc:rec", Worktree: pe.geom.AnchorPath,
-			Socket: ServerSocketPath(pe.Socket()), Binding: &PaneBinding{PaneID: "%2", PanePID: 555}})
+			Socket: ServerSocketPath(pe.Socket()), Binding: &PaneBinding{PaneID: "%2", PanePID: recordPanePID}})
 		if recordMode {
 			pe.TakePanesFromRecords()
 		}
@@ -228,7 +235,7 @@ func TestStrandIdentityRecords(t *testing.T) {
 	t.Run("RecordPaneOfAHeldStrandIsEmpty", func(t *testing.T) {
 		pe, _ := recordPaneEngine(t, true)
 		pe.clearIdentityBindingsLocked([]string{"g-rec"})
-		live := []LivePane{{ID: "%2", PID: 555}, {ID: "%9", PID: 999}}
+		live := []LivePane{{ID: "%2", PID: recordPanePID}, {ID: "%9", PID: namedPanePID}}
 		if got := pe.recordPaneLocked(Strand{GUID: "g-rec", PaneID: "%9"}, live); got != "" {
 			t.Errorf("recordPaneLocked(held strand, reed.json names %%9) = %q; want none", got)
 		}
