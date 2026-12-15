@@ -237,50 +237,37 @@ func declaresExportedVar(file *ast.File, name string) bool {
 	return false
 }
 
-// TestBuildCommand_ProductionLymLinksStatically verifies the build flags that link the production lym statically.
-// It also verifies that the dev lym carries none of them.
+// TestBuildCommand_LymLinksStatically verifies the build flags that link lym statically outside macOS.
+// A production and a dev deploy build lym alike,
+// so a dev lym serving the gate farm needs no C library on the farm machine.
 // It checks the flags only: that the static lym parses source on an older userland is checked by hand.
 // That check runs on a machine with a container tool, in the image buildpack-deps:bullseye-scm.
 // The image is an older userland that holds the git the query needs.
-// In the command, <checkout> is a plain clone of the repository and <lym> is the production lym:
+// In the command, <checkout> is a plain clone of the repository and <lym> is the deployed lym:
 //
 //	docker run --rm -v <checkout>:/src -v <lym>:/usr/local/bin/lym:ro -w /src \
 //		buildpack-deps:bullseye-scm \
 //		sh -c 'git config --global --add safe.directory /src && lym quarry toc internal/lymdirs/dirs.go'
-func TestBuildCommand_ProductionLymLinksStatically(t *testing.T) {
+func TestBuildCommand_LymLinksStatically(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const stamp = "-X example.Channel=stamp"
-	productionArgs := []string{"go", "build", "-o", "out",
+	wantArgs := []string{"go", "build", "-o", "out",
 		"-trimpath", "-tags", "netgo,osusergo",
 		"-ldflags", stamp + " -linkmode external -extldflags -static", "./cmd/lym"}
 	// macOS links no static executable.
 	if runtime.GOOS == "darwin" {
-		productionArgs = []string{"go", "build", "-o", "out", "-ldflags", stamp, "./cmd/lym"}
+		wantArgs = []string{"go", "build", "-o", "out", "-ldflags", stamp, "./cmd/lym"}
 	}
-	tests := []struct {
-		name     string
-		dev      bool
-		wantArgs []string
-		wantCgo  string
-	}{
-		{"ProductionLym", false, productionArgs, "CGO_ENABLED=1"},
-		{"DevLym", true, []string{"go", "build", "-o", "out", "-ldflags", stamp, "./cmd/lym"}, "CGO_ENABLED=1"},
+
+	build := buildCommand("", "out", stamp, lymProgram())
+
+	if !slices.Equal(build.Args, wantArgs) {
+		t.Errorf("argv = %q; want %q", build.Args, wantArgs)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			build := buildCommand("", "out", stamp, lymProgram(tt.dev))
-
-			if !slices.Equal(build.Args, tt.wantArgs) {
-				t.Errorf("argv = %q; want %q", build.Args, tt.wantArgs)
-			}
-			// The last entry of a repeated variable is the one the child sees.
-			if got := build.Env[len(build.Env)-1]; got != tt.wantCgo {
-				t.Errorf("last environment entry = %q; want %q", got, tt.wantCgo)
-			}
-		})
+	// The last entry of a repeated variable is the one the child sees.
+	if got := build.Env[len(build.Env)-1]; got != "CGO_ENABLED=1" {
+		t.Errorf("last environment entry = %q; want %q", got, "CGO_ENABLED=1")
 	}
 }
 

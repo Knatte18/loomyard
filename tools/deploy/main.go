@@ -80,7 +80,7 @@ func run(dev bool) error {
 	if dev {
 		ldflags = "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev"
 	}
-	program := lymProgram(dev)
+	program := lymProgram()
 	dest := filepath.Join(destDir, program.name)
 	err = installBinary(dest, func(out string) error {
 		fmt.Printf("Building %s @ %s -> %s\n", program.name, tag, dest)
@@ -144,14 +144,14 @@ const (
 	staticLinkFlags = "-linkmode external -extldflags -static"
 )
 
-// lymProgram returns the lym build a deploy installs; dev selects the dev build.
-// The production build also serves as the gate farm's server, which runs it on a machine whose C library may differ.
-func lymProgram(dev bool) buildProgram {
+// lymProgram returns the lym build a deploy installs, the same for a production and a dev deploy.
+// Either build also serves as the gate farm's server, which runs it on a machine whose C library may differ.
+func lymProgram() buildProgram {
 	// lym links quarry's tree-sitter grammars through cgo, so cgo is pinned on:
 	// an environment that has disabled it must fail at the compiler, not produce a binary silently missing that linkage.
 	lym := buildProgram{pkg: "./cmd/lym", name: binaryName(), cgoEnabled: "1"}
 	// Apple's linker links no static executable, so a macOS lym links its C library dynamically.
-	if !dev && runtime.GOOS != "darwin" {
+	if runtime.GOOS != "darwin" {
 		lym.buildTags, lym.linkFlags = staticBuildTags, staticLinkFlags
 	}
 	return lym

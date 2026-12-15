@@ -5,9 +5,9 @@
 // It refuses a dirty working tree or a HEAD that is not pushed to origin/main;
 // it mirrors every installed loomyard plugin's git-tracked files into the Claude Code plugin cache,
 // and it builds lym into the Go bin dir (`go env GOBIN`, else GOPATH/bin).
-// Outside macOS the production lym is linked statically,
+// Outside macOS every lym it builds, production or dev, is linked statically,
 // so it runs on a machine whose C library differs from the builder's.
-// A gate farm machine runs it as its farm server.
+// A gate farm machine runs a hub's lym as its farm server, and a dev hub's lym is a dev build.
 // Every deploy installs lym by building it beside its target and renaming it over the target,
 // so a process starting it while it deploys never finds the file open for writing.
 // No pointer on origin records the deployed commit, since machines take a new build at different times.
