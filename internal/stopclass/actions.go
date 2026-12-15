@@ -111,6 +111,8 @@ const (
 	ActionIntake Action = "intake"
 	// ActionIntakeByOrch is the orch starting the intake agent over the hub repository's open issues.
 	ActionIntakeByOrch Action = "intake-by-orch"
+	// ActionVetIssue is vetting an issue an account other than the hub's own wrote to, which lets intake import it.
+	ActionVetIssue Action = "vet-issue"
 	// ActionDriftJudge is a Drift judge ruling with the run's parent and never an operator interview.
 	ActionDriftJudge Action = "drift-judge"
 	// ActionBeamDrained is posting `[beam drained]` to the orch once a beam's work is done.
@@ -249,6 +251,7 @@ var actionOrder = []Action{
 	ActionProfileOrProject,
 	ActionProfileTriageKeys, ActionSetAutonomy, ActionSetTriageKeys, ActionSetOtherKey, ActionSetCapacity, ActionSetHubWideKey, ActionHeddleRule,
 	ActionEndReview, ActionAdopt, ActionOtherHub, ActionOrchChoice, ActionChase, ActionKnockOff, ActionIntake, ActionIntakeByOrch,
+	ActionVetIssue,
 	ActionDriftJudge, ActionBeamDrained, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
 	ActionTacklerHandBack, ActionLandingRerun, ActionNudgeAwait, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
 	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
@@ -471,6 +474,11 @@ var actionTable = map[Action]actionRow{
 	ActionIntakeByOrch: {
 		text: "the orch starts the intake agent over the hub's open issues",
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
+		enforcedBy: enforcedByRoleIntake,
+	},
+	ActionVetIssue: {
+		text: "vet an issue an account other than the hub's own wrote to, which lets intake import it",
+		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByRoleIntake,
 	},
 	ActionDriftJudge: {

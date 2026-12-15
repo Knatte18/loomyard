@@ -45,6 +45,13 @@ func hubIntakeDeps(prime *lymcwd.Location, boardDir string) (dobbyengine.IntakeD
 			}
 			return created, nil
 		},
+		RecordedIssues: func() (map[int][]string, error) {
+			store := boardengine.NewStore(boardDir)
+			if err := store.Load(); err != nil {
+				return nil, err
+			}
+			return store.RecordedIssues(), nil
+		},
 		Post: func(_ context.Context, line string, level dobbyengine.AutonomyLevel) error {
 			return requirePosted(orchcli.NotifyFromScoped(prime, "", dobbyProgram, orchcli.StampAutonomy(line, level)))
 		},

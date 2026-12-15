@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubissues"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -611,6 +612,46 @@ func TestIntakeImport_RefusedBeforeAnyWrite(t *testing.T) {
 				t.Error("board.json changed on a refused import")
 			}
 		})
+	}
+}
+
+// TestIntakeOutsiderIssue_StaysOffTheBoardUntilVetted pins an issue an outsider commented on, for the operator.
+// A start over it alone starts no agent and names it waiting, and an import writes nothing until it is vetted.
+// The vetted import makes an ordinary note, with no outsider mark, and closes the issue.
+func TestIntakeOutsiderIssue_StaysOffTheBoardUntilVetted(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	inbox := newFakeInbox(t, fakeIssue{number: 19, state: "open", labels: []string{"bug"}, thread: []string{"Mine too."}, threadAuthors: []string{"stranger"}})
+	b, path := newIntakeBoard(t)
+
+	places := intakeGeometry{prime: &lymcwd.Location{HubPath: t.TempDir()}}
+	code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places) })
+	if code != 0 || fmt.Sprint(envelope["issues"]) != "[]" || fmt.Sprint(envelope["waiting"]) != "[19]" || envelope["strand"] != nil {
+		t.Errorf("start: exit %d, %v; want no agent started and issue 19 waiting", code, envelope)
+	}
+
+	code, envelope = runHandler(t, func(out *bytes.Buffer) int {
+		return intakeImport(out, b, inbox.repo, `{"issue":19,"slug":"theirs"}`, intakeCaller{})
+	})
+	if code != 1 || !strings.Contains(fmt.Sprint(envelope["error"]), `"vetted":true`) {
+		t.Errorf("unvetted import: exit %d, %v; want a refusal naming vetted", code, envelope)
+	}
+	if got := inbox.mutations(); len(got) != 0 || readBoard(t, path) != "" {
+		t.Errorf("after the refusal: GitHub mutations %v, board %q; want none and no board written", got, readBoard(t, path))
+	}
+
+	code, envelope = runHandler(t, func(out *bytes.Buffer) int {
+		return intakeImport(out, b, inbox.repo, `{"issue":19,"slug":"theirs","vetted":true}`, intakeCaller{})
+	})
+	if code != 0 {
+		t.Fatalf("vetted import: exit %d, %v; want it imported", code, envelope)
+	}
+	entry, found, err := b.GetTask("theirs")
+	if err != nil || !found || entry.Kind != "note" || entry.OutsiderText || !strings.Contains(entry.Body, "Mine too.") {
+		t.Errorf("GetTask(theirs) = %+v, %v, %v; want an unmarked note holding the comment", entry, found, err)
+	}
+	if got := fmt.Sprint(inbox.closes); got != "[19: completed]" {
+		t.Errorf("closes = %s; want issue 19 completed", got)
 	}
 }
 

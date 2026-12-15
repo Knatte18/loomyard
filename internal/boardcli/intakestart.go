@@ -83,7 +83,8 @@ func (c intakeCaller) unnamed() error {
 		"way forward: end this strand, since its intake has been concluded", c.strandName)
 }
 
-// checkListed refuses an issue outside the caller's listing, and a caller the record does not name.
+// checkListed refuses an issue outside the caller's listing and one a read saw untrusted.
+// It also refuses a caller the record does not name.
 func (c intakeCaller) checkListed(number int) error {
 	record, err := c.record()
 	if err != nil {
@@ -92,6 +93,9 @@ func (c intakeCaller) checkListed(number int) error {
 	if !record.Listed(number) {
 		return fmt.Errorf("issue #%d is not in the intake strand %s's listing (%s); way forward: import or close only an issue of the listing",
 			number, c.strandName, record.Numbers())
+	}
+	if record.Untrusted()[number] {
+		return boardengine.WaitsForVetting(number)
 	}
 	return nil
 }
@@ -110,6 +114,7 @@ func (c intakeCaller) recordVerdicts(verdicts map[int]bool) error {
 }
 
 // intakeStart starts the intake agent over every open issue of repo that no entry of b records.
+// It names the issues that wait for the operator's vetting apart, and starts no agent over such issues alone.
 // It refuses on any machine but the prime's owner, and while the intake record names a live strand.
 func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, places intakeGeometry) int {
 	if err := refuseOffPrimeOwner(places.prime); err != nil {
@@ -124,16 +129,20 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 		return outputError(out, err.Error())
 	}
 	var issues []intakeagent.ListedIssue
-	numbers := []int{}
+	trusted, waiting := []int{}, []int{}
 	for _, read := range reads {
 		if _, done := recorded[read.Issue.Number]; done {
 			continue
 		}
 		issues = append(issues, intakeagent.ListedIssue{Number: read.Issue.Number, Untrusted: read.Untrusted})
-		numbers = append(numbers, read.Issue.Number)
+		if read.Untrusted {
+			waiting = append(waiting, read.Issue.Number)
+		} else {
+			trusted = append(trusted, read.Issue.Number)
+		}
 	}
-	if len(issues) == 0 {
-		return output.Ok(out, map[string]any{"issues": numbers})
+	if len(trusted) == 0 {
+		return output.Ok(out, map[string]any{"issues": trusted, "waiting": waiting})
 	}
 
 	model, err := resolveIntakeModel(fabricengine.ConfigDirs(places.prime))
@@ -165,7 +174,7 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 	if err != nil {
 		return outputError(out, err.Error())
 	}
-	return output.Ok(out, map[string]any{"strand": record.AgentName, "report": record.ReportPath, "issues": numbers})
+	return output.Ok(out, map[string]any{"strand": record.AgentName, "report": record.ReportPath, "issues": trusted, "waiting": waiting})
 }
 
 // refuseOffPrimeOwner refuses when another machine owns the hub's prime, naming it and the prime's orch there.

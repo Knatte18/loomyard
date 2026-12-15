@@ -40,6 +40,8 @@ type IntakeDeps struct {
 	List func() ([]intakeagent.ListedIssue, error)
 	// EntriesCreated reads when each board entry was created, by slug.
 	EntriesCreated func() (map[string]time.Time, error)
+	// RecordedIssues reads the issue numbers the board's entries record, each mapped to the slugs of its entries.
+	RecordedIssues func() (map[int][]string, error)
 	// Post carries one line for the nearest live orch, stamped with level as the line's autonomy.
 	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
@@ -56,6 +58,9 @@ type IntakeState struct {
 	// Failed holds the issues an intake agent reported failed.
 	// The dobby's listing leaves them out until a listing no longer shows them open.
 	Failed []int `json:"failed,omitempty"`
+	// Waiting holds the issues a line has named as waiting for the operator's vetting, so each is named once.
+	// An issue leaves it once a listing no longer shows it open and untrusted.
+	Waiting []int `json:"waiting,omitempty"`
 }
 
 // intakeStep runs one tick of the prime's dobby's intake.
@@ -78,7 +83,7 @@ func (d *daemon) intakeStep(ctx context.Context, now time.Time, scheduling bool)
 		if err != nil {
 			return fmt.Errorf("load beam.yaml: %w", err)
 		}
-		listedWithoutStart := d.listIntake(now, time.Duration(cfg.IntakeIntervalMin)*time.Minute)
+		listedWithoutStart := d.listIntake(ctx, now, time.Duration(cfg.IntakeIntervalMin)*time.Minute, level)
 		owesLine = owesLine || listedWithoutStart
 	}
 	if !owesLine {
@@ -89,7 +94,8 @@ func (d *daemon) intakeStep(ctx context.Context, now time.Time, scheduling bool)
 
 // concludeIntake concludes the intake agent the record names, and reports whether it concluded one.
 // It concludes once the agent's report ends with the completion line, its strand has ended or its deadline has passed.
-// It posts the `[dobby intake]` line, stamped with the prime's level, and records the failed issues.
+// It posts the `[dobby intake]` line, stamped with the prime's level, and records the failed and the waiting issues.
+// The waiting issues it names are those of the agent's listing that no board entry records by now.
 // It does both before it clears the record and stops the strand.
 // So a line that fails to post is posted again on the next tick.
 // An agent still running keeps the loop out of its idle backoff.
@@ -123,21 +129,31 @@ func (d *daemon) concludeIntake(ctx context.Context, now time.Time, level Autono
 		}
 		outcomes = readIntakeOutcomes(report, record.StartedAt, created)
 	}
-	line := intakeLine(record, done, outcomes)
+	recorded, err := d.deps.Intake.RecordedIssues()
+	if err != nil {
+		failed("read the board's recorded issues for the intake line", err)
+		return false
+	}
+	waiting := slices.DeleteFunc(record.Waiting(), func(number int) bool {
+		_, isRecorded := recorded[number]
+		return isRecorded
+	})
+	line := intakeLine(record, done, outcomes, waiting)
 	if err := d.deps.Intake.Post(ctx, line, level); err != nil {
 		failed("post the intake line", err)
 		return false
 	}
 	err = UpdateState(d.geom.StatePath, func(s *State) error {
 		for _, number := range outcomes.FailedIssues {
-			if !slices.Contains(s.Intake.Failed, number) {
-				s.Intake.Failed = append(s.Intake.Failed, number)
-			}
+			s.Intake.Failed = appendNew(s.Intake.Failed, number)
+		}
+		for _, number := range waiting {
+			s.Intake.Waiting = appendNew(s.Intake.Waiting, number)
 		}
 		return nil
 	})
 	if err != nil {
-		failed("record the intake agent's failed issues", err)
+		failed("record the intake agent's failed and waiting issues", err)
 		return false
 	}
 	if _, _, err := intakeagent.Conclude(d.deps.Intake.Shuttle, d.geom.IntakeRecord); err != nil {
@@ -165,11 +181,14 @@ func (d *daemon) intakeRunning(record intakeagent.Record, now time.Time) (bool, 
 
 // listIntake lists the open issues once beam.intake_interval_min has passed since the last listing.
 // It does nothing while an intake agent's record stands.
-// It starts the intake agent over the trusted issues alone.
+// It starts the intake agent when the listing holds a trusted issue.
+// The agent's listing then also holds each untrusted issue no line has named, which the agent reports as waiting.
+// With no trusted issue it posts the line naming those itself, stamped with level, and starts no agent.
+// When the agent fails to start, it posts that line for the new untrusted issues all the same.
 // It reports whether a listing was read and started no agent, which owes the triage line.
 // The listing's time is recorded whatever the listing gives, so an error is retried at the next interval.
 // A failure is logged once per episode.
-func (d *daemon) listIntake(now time.Time, interval time.Duration) (listedWithoutStart bool) {
+func (d *daemon) listIntake(ctx context.Context, now time.Time, interval time.Duration, level AutonomyLevel) (listedWithoutStart bool) {
 	failed := func(what string, err error) { stepFailed(&d.listFailures, d.geom.WorktreeName, what, err) }
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
@@ -184,7 +203,8 @@ func (d *daemon) listIntake(now time.Time, interval time.Duration) (listedWithou
 		return false
 	}
 	issues, listErr := d.deps.Intake.List()
-	var trusted []intakeagent.ListedIssue
+	var listing []intakeagent.ListedIssue
+	var waiting []int
 	err = UpdateState(d.geom.StatePath, func(s *State) error {
 		s.Intake.ListedAt = now
 		if listErr != nil {
@@ -193,9 +213,16 @@ func (d *daemon) listIntake(now time.Time, interval time.Duration) (listedWithou
 		s.Intake.Failed = slices.DeleteFunc(s.Intake.Failed, func(number int) bool {
 			return !slices.ContainsFunc(issues, func(issue intakeagent.ListedIssue) bool { return issue.Number == number })
 		})
+		s.Intake.Waiting = slices.DeleteFunc(s.Intake.Waiting, func(number int) bool {
+			return !slices.Contains(issues, intakeagent.ListedIssue{Number: number, Untrusted: true})
+		})
 		for _, issue := range issues {
-			if !issue.Untrusted && !slices.Contains(s.Intake.Failed, issue.Number) {
-				trusted = append(trusted, issue)
+			switch {
+			case issue.Untrusted && !slices.Contains(s.Intake.Waiting, issue.Number):
+				waiting = append(waiting, issue.Number)
+				listing = append(listing, issue)
+			case !issue.Untrusted && !slices.Contains(s.Intake.Failed, issue.Number):
+				listing = append(listing, issue)
 			}
 		}
 		return nil
@@ -204,16 +231,37 @@ func (d *daemon) listIntake(now time.Time, interval time.Duration) (listedWithou
 		failed("list the open issues", err)
 		return false
 	}
-	if len(trusted) == 0 {
-		failed("", nil)
+	if len(listing) == len(waiting) {
+		failed("post the line of the issues waiting for vetting", d.reportWaiting(ctx, now, waiting, level))
 		return true
 	}
-	if err := d.startIntake(now, trusted); err != nil {
-		failed("start the intake agent", err)
+	if err := d.startIntake(now, listing); err != nil {
+		failed("start the intake agent", errors.Join(err, d.reportWaiting(ctx, now, waiting, level)))
 		return true
 	}
 	failed("", nil)
 	return false
+}
+
+// reportWaiting posts the `[dobby intake]` line naming waiting, the issues that wait for the operator's vetting.
+// It then records them as named, so a line that fails to post goes with the next listing.
+// With none waiting it posts nothing.
+func (d *daemon) reportWaiting(ctx context.Context, now time.Time, waiting []int, level AutonomyLevel) error {
+	if len(waiting) == 0 {
+		return nil
+	}
+	line := intakeLinePrefix + waitingClause(waiting)
+	if err := d.deps.Intake.Post(ctx, line, level); err != nil {
+		return err
+	}
+	d.logLine(now, line)
+	d.recordEvent(hubevents.KindIntakeConclusion, "", eventText(line))
+	return UpdateState(d.geom.StatePath, func(s *State) error {
+		for _, number := range waiting {
+			s.Intake.Waiting = appendNew(s.Intake.Waiting, number)
+		}
+		return nil
+	})
 }
 
 // startIntake starts the intake agent over issues, with the nearest live orch as its parent.
@@ -284,6 +332,7 @@ const intakeWordCutset = "`'\".:()"
 
 // readIntakeOutcomes reads a finished report's lines, one per issue: the number, then the outcome and its details.
 // An outcome of `closed` or `failed` says so.
+// An outcome of `waiting` is passed over, since the intake record's verdicts name the issues that wait for vetting.
 // Any word after the number that is the slug of an entry created at or after startedAt names a note filed.
 // The outcome word alone, when it is the slug of an older entry, names an entry folded into.
 // created maps each board entry's slug to when it was created.
@@ -308,6 +357,8 @@ func readIntakeOutcomes(report string, startedAt time.Time, created map[string]t
 			outcomes.Failed = append(outcomes.Failed, line)
 			outcomes.FailedIssues = append(outcomes.FailedIssues, number)
 			continue
+		case "waiting":
+			continue
 		}
 		for i, word := range words[1:] {
 			slug := strings.Trim(word, intakeWordCutset)
@@ -325,7 +376,7 @@ func readIntakeOutcomes(report string, startedAt time.Time, created map[string]t
 }
 
 // appendNew appends value to values unless values holds it.
-func appendNew(values []string, value string) []string {
+func appendNew[T comparable](values []T, value T) []T {
 	if slices.Contains(values, value) {
 		return values
 	}
@@ -335,22 +386,38 @@ func appendNew(values []string, value string) []string {
 // intakeLine is the `[dobby intake]` line of a concluded agent.
 // A finished report's line names the notes filed, the entries folded into, the issues closed and each failed line.
 // Without one, the line names the agent's start time and the verb that starts an agent again.
-func intakeLine(record intakeagent.Record, done bool, outcomes intakeOutcomes) string {
+// Either line names the issues numbered waiting as waiting for the operator's vetting, when there are any.
+func intakeLine(record intakeagent.Record, done bool, outcomes intakeOutcomes, waiting []int) string {
+	waitingText := ""
+	if len(waiting) > 0 {
+		waitingText = "; " + waitingClause(waiting)
+	}
 	if !done {
 		return fmt.Sprintf("%sthe intake agent %s, started at %s over %s, ended with no finished report; "+
 			"way forward: take its issues in again with `%s`",
-			intakeLinePrefix, record.AgentName, record.StartedAt.UTC().Format(time.RFC3339), record.Numbers(), intakeStartVerb)
+			intakeLinePrefix, record.AgentName, record.StartedAt.UTC().Format(time.RFC3339), record.Numbers(), intakeStartVerb) + waitingText
 	}
-	closed := make([]string, len(outcomes.Closed))
-	for i, number := range outcomes.Closed {
-		closed[i] = "#" + strconv.Itoa(number)
-	}
-	line := fmt.Sprintf("%sthe intake agent %s took in %s: notes filed: %s; folded into: %s; issues closed: %s",
-		intakeLinePrefix, record.AgentName, record.Numbers(), listOrNone(codeSpans(outcomes.Filed)), listOrNone(codeSpans(outcomes.Folded)), listOrNone(closed))
+	line := fmt.Sprintf("%sthe intake agent %s worked %s: notes filed: %s; folded into: %s; issues closed: %s",
+		intakeLinePrefix, record.AgentName, record.Numbers(), listOrNone(codeSpans(outcomes.Filed)), listOrNone(codeSpans(outcomes.Folded)),
+		listOrNone(issueRefs(outcomes.Closed))) + waitingText
 	for _, failed := range outcomes.Failed {
 		line += "; failed: " + failed
 	}
 	return line
+}
+
+// waitingClause names the issues numbered numbers as waiting for the operator's vetting.
+func waitingClause(numbers []int) string {
+	return "waiting for the operator's vetting, left open on GitHub and off the board: " + listOrNone(issueRefs(numbers))
+}
+
+// issueRefs renders each of numbers as a GitHub issue reference, such as "#7".
+func issueRefs(numbers []int) []string {
+	refs := make([]string, len(numbers))
+	for i, number := range numbers {
+		refs[i] = "#" + strconv.Itoa(number)
+	}
+	return refs
 }
 
 // codeSpans renders each of values in backticks.

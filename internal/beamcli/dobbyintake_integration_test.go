@@ -38,7 +38,7 @@ import (
 // A released task that waits on the note or on its project is not named.
 // Each note carries the reading of the project bundled fixes go to, at the level that project sets.
 // A setting is inherited from the prime, set on the note, or unread for a value a key does not take.
-// An imported outsider issue's note carries its outsider mark.
+// A note an older build imported from an outsider's issue carries its outsider mark.
 // A note a driver run's agent filed while that run's task holds a run status reads as filed by a run in flight.
 // The task takes the driver profile by its own field or by its recipe's default.
 // One whose run's records read halted or paused does not, though its board status still reads running.
@@ -65,9 +65,11 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		t.Fatalf("set the run profiles' %s: %v", runprofile.DefaultsEntry, err)
 	}
 
-	// A board write cannot make a beam, so the beam project is in the board file before the writers run.
-	beamEntry := `{"version":1,"entries":[{"id":0,"slug":"` + beam + `","title":"Beam","kind":"project","labels":["bug"],"beam":true}]}`
-	if err := os.WriteFile(filepath.Join(h.BoardDir(), "board.json"), []byte(beamEntry), 0o644); err != nil {
+	// A board write can neither make a beam nor set the outsider mark,
+	// so the beam project and the marked note are in the board file before the writers run.
+	seeded := `{"version":1,"entries":[{"id":0,"slug":"` + beam + `","title":"Beam","kind":"project","labels":["bug"],"beam":true},` +
+		`{"id":1,"slug":"outsider-bug","title":"Outsider report","kind":"note","labels":["bug"],"issues":[7],"outsider_text":true,"created":"2026-12-02T12:00:00Z"}]}`
+	if err := os.WriteFile(filepath.Join(h.BoardDir(), "board.json"), []byte(seeded), 0o644); err != nil {
 		t.Fatalf("write the board file: %v", err)
 	}
 	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
@@ -173,14 +175,6 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	}
 	if err := board.SetStatus("landed-task", &done); err != nil {
 		t.Fatalf("SetStatus(landed-task, done) = %v; want nil", err)
-	}
-	outsider := boardengine.ImportRequest{
-		Issue:     boardengine.InboxIssue{Number: 7, Title: "Outsider report", Body: "It breaks.", Open: true, Labels: []string{"bug"}},
-		Slug:      "outsider-bug",
-		Untrusted: true,
-	}
-	if _, err := board.ImportIssue(outsider); err != nil {
-		t.Fatalf("ImportIssue(#%d) = %v; want nil", outsider.Issue.Number, err)
 	}
 
 	deps, err := hubIntakeDeps(prime, h.BoardDir())

@@ -535,10 +535,12 @@ User-facing modules each get one `lym <module>` namespace:
   Intake never goes through selfreport.
   Inside a tent `lym board intake close` refuses, and `import` writes the board and leaves the issue's comment and close to a host shell.
   `lym board intake start` starts the intake agent, which triages every open issue in its own window.
-  The board bounds that agent's strand to its listing's four outcomes,
-  and marks `outsider_text` on an entry holding text from an issue an outsider wrote to.
+  The board bounds that agent's strand to its listing's four outcomes.
+  An issue an account other than the hub's own wrote to stays open on GitHub and off the board:
+  the agent sees only its number and reports it, and the `[dobby intake]` line names it as waiting for the operator's vetting.
+  Once the operator has vetted it, the operator or the orch imports it with `"vetted":true`, as an ordinary note.
   While the prime's `beam.autonomy` is full, the prime's dobby lists the open issues every `beam.intake_interval_min`
-  and starts the agent over the issues written wholly by the hub's own token; at every level it concludes the agent.
+  and starts the agent when one was written wholly by the hub's own token; at every level it concludes the agent.
   A note whose `recur` names a period, `daily`, `weekly` or `monthly`, is a recurring note.
   At every level the prime's dobby has the board file one released task from it for each UTC period,
   a week being an ISO week, and the task's slug is the note's with the period's key appended, such as `upkeep-2026w51`.
@@ -1081,6 +1083,7 @@ User-facing modules each get one `lym <module>` namespace:
   alive or not, the runs it drives with their state, stage, time in stage and last pass, under a run at the implementer row its batches, and each released task it has not started with what the task waits on, and the beam's orch: strand live, watcher live and the recorded session, then the same accounts block the window draws, then one adopt check item per subject, shown only when the hub holds a record of it: the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
   Dobby starts the beam's released tasks from an empty status, drives their batten runs in short passes, sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, its own notices, the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents) and the `[run watch]` lines of every run it drives, one per stop or, under `beam.run_watch: rows`, one per change, a landing excepted and a stop told only once the run's arbiter no longer holds it and a stop of batten's own only once its live batten driver lets go of the run, unless a pause or a cancel covers it, and a `[dobby notice]` for a gate slot a driven run holds past its bound, spawns the board-tidy agent every few landings, and, while a beam's pull request is recorded, spawns a describer agent after each member landing to rewrite the beam's change description.
   The prime's dobby also concludes the intake agent with a `[dobby intake]` line and, under full autonomy, starts it on its timer.
+  It posts that line as well when a listing finds only issues that wait for the operator's vetting.
   The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
   The prime's dobby also squashes the board branch's history once a day, behind the default-off `fabric.bolt_squash`, where this machine does not read the root as owned elsewhere and no hub pause stands, and records each changed outcome as a hub event.
   The prime's dobby also expires the records store's archive tags on origin once a day past the default-off `fabric.origin_archive_tag_retention_days`, under the same owner and pause gates, and records each changed outcome as a hub event.
@@ -2656,6 +2659,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `knock-off` | post a stall still standing after its chase to Slack as a knock-off | none | none | lym | code |
 | `intake` | list the hub's open issues and start the intake agent on a timer | none | none | lym | code |
 | `intake-by-orch` | the orch starts the intake agent over the hub's open issues | operator | operator | orch, reports | text: contracts/orchrole/role-intake.md |
+| `vet-issue` | vet an issue an account other than the hub's own wrote to, which lets intake import it | operator | operator | operator | text: contracts/orchrole/role-intake.md |
 | `drift-judge` | a Drift judge rules with the run's parent and never an operator interview; drift.judge_ask_parent decides at the level off | setting: drift.judge_ask_parent | lym | lym | code |
 | `beam-drained` | post `[beam drained]` to the orch once a beam's work is done | none | lym | lym | code |
 | `orch-wake` | deliver a run event of a batchable class to the orch: at once, or in the batched report when beam.orch_wake_batched lists its class | orch | orch | setting: beam.orch_wake_batched | code |

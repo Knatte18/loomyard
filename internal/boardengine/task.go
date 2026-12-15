@@ -93,9 +93,10 @@ type Task struct {
 	// empty when no write has stamped it.
 	// Only a write that stores the record sets it, and a payload naming it is refused as an unknown field.
 	RecordBodySHA256 string `json:"record_body_sha256,omitempty"`
-	// OutsiderText marks an entry holding text from a GitHub issue whose author, or a commenter, is not the hub's own token.
-	// Only an intake import, an intake strand's write, a merge and a recurring filing set it; no write clears it,
-	// and a payload naming it is refused as an unknown field.
+	// OutsiderText marks an entry holding unvetted text from a GitHub issue an account other than the hub's own wrote to.
+	// An import refuses such an issue until the operator vets it and sets no mark, so only an older build's entry holds one.
+	// A merge and a recurring filing carry it over, and no write clears it.
+	// A payload naming it is refused as an unknown field.
 	OutsiderText bool `json:"outsider_text,omitempty"`
 	// Parked is the operator's reason for parking the entry, empty when it is not parked.
 	// No write releases a parked task or a task of a parked project, and no run of one starts;

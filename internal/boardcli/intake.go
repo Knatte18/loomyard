@@ -30,7 +30,7 @@ import (
 // intakeImportPayload is the payload of `intake import`.
 var intakeImportPayload = payloadKeys{
 	required:  []string{"issue"},
-	optional:  []string{"title", "brief", "labels"},
+	optional:  []string{"title", "brief", "labels", "vetted"},
 	exclusive: [][]string{{"slug", "into"}},
 }
 
@@ -81,6 +81,8 @@ the comments import carries into the entry's body.
 The filtering is the same in both modes.
 From the intake agent's strand it lists only the issues of the strand's listing,
 and only once the read's trust verdicts are written into the intake record.
+There an issue an account other than the hub's own GitHub account wrote to prints no text:
+its number stands in "waiting", since it waits for the operator's vetting.
 
 Examples:
   lym board intake list
@@ -101,7 +103,7 @@ Examples:
 	listCmd.Flags().BoolVar(&listFull, "full", false, "print body, labels, url, the comments and created_at too")
 
 	importCmd := &cobra.Command{
-		Use:         "import {issue, slug|into, title?, brief?, labels?}",
+		Use:         "import {issue, slug|into, title?, brief?, labels?, vetted?}",
 		Short:       "import a hub repository issue as a note or fold it into an entry, then close it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Record an open issue of the hub's repository on the board, then comment on it and close it as completed.
@@ -113,6 +115,7 @@ Fields:
   "brief"  string  — note brief (with slug only)
   "labels" array   — note labels replacing the carried-over ones (with slug only)
   "into"   string  — fold the issue into this existing entry instead
+  "vetted" bool    — the operator has read and vetted the issue and its comments
 
 A new note carries the issue's configured labels and needs exactly one type label. A fold appends the
 issue to the entry's body and issues list. Either way the issue's comments, oldest first and without
@@ -121,15 +124,15 @@ recording entries and touches nothing on GitHub. A success prints slug, issue, l
 the slug being the entry folded into for a fold. The board is written before GitHub is touched; when
 the comment or close then fails, the error carries the slug, issue, labels and dropped it would have printed, and the "close" payload to run.
 An issue whose body is blank adds "empty_body": true, and one that names files under ` + lymdirs.DotLymDirName + `/ adds
-"local_paths"; the entry body carries an import note for each. The named files are deleted with their worktree, so do not
-search for them: only what the entry body quotes or attaches of them is available.
-An issue that the issue's author or a commenter other than the hub's own GitHub account wrote to marks the entry
-"outsider_text", judged from the same read that fetched the text; a read that cannot judge it writes nothing.
+"local_paths"; the entry body carries an import note for each.
+An issue that an account other than the hub's own opened or commented on is refused and stays open until the
+operator vets it: then "vetted":true imports it. Only the operator passes it, or an orch on the operator's word.
 From the intake agent's strand only an issue of the strand's listing is imported, into a note.
 
 Examples:
   lym board intake import '{"issue":12,"slug":"retry-backoff"}'
-  lym board intake import '{"issue":13,"into":"retry-backoff"}'` + slugLimitNote(),
+  lym board intake import '{"issue":13,"into":"retry-backoff"}'
+  lym board intake import '{"issue":16,"slug":"outside-report","vetted":true}'` + slugLimitNote(),
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
@@ -153,7 +156,8 @@ Examples:
 		Long: `Comment on an open issue of the hub's repository with the reason and close it.
 It writes nothing to the board and never edits the issue's content. A pull request and an
 already closed issue are refused. It also closes an issue left open by a failed import close.
-From the intake agent's strand only an issue of the strand's listing is closed.
+From the intake agent's strand only an issue of the strand's listing is closed,
+and none that waits for the operator's vetting.
 Inside a tent it refuses before any GitHub call:
 the operator runs the same close from a host shell.
 
@@ -194,9 +198,12 @@ The agent takes each issue to a new note, a fold into a note, a close as noise o
 writes its report under the prime's ` + lymdirs.DotLymDirName + `/` + lymdirs.BeamDirName + `/` + lymdirs.IntakeReportDirName + `/ directory, its last line done,
 and sends no message. The intake record names its strand and its issues while it runs,
 and the board refuses every write of the strand those outcomes do not need.
+An issue an account other than the hub's own GitHub account wrote to is left open, kept off the board
+and reported as waiting for the operator's vetting.
 Refused while the record names a live strand, and on any machine but the one that owns the prime.
 
-Prints {"strand":...,"report":...,"issues":[...]}; with no issue to take in it prints {"issues":[]} and starts nothing.
+Prints {"strand":...,"report":...,"issues":[...],"waiting":[...]}, "waiting" naming the issues that wait for vetting.
+With no issue to take in it prints {"issues":[],"waiting":[...]} and starts nothing.
 
 Example:
   lym board intake start`,
@@ -270,14 +277,18 @@ type intakeCommentView struct {
 // intakeList prints the open issues of repo that no board entry records, as number and title unless full is set.
 // With full set it also prints each issue's comments, fetching them only for an issue GitHub counts comments on.
 // For an intake strand it prints only the issues of the strand's listing, once their verdicts are in the intake record.
+// It then names the issues that wait for the operator's vetting by number alone.
 func intakeList(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, full bool, caller intakeCaller) int {
 	recorded, err := b.RecordedIssues()
 	if err != nil {
 		return outputError(out, err.Error())
 	}
+	fields := map[string]any{}
 	var reads []hubissues.IssueRead
 	if caller.isIntakeStrand() {
-		reads, err = strandListing(repo, caller, recorded)
+		var waiting []int
+		reads, waiting, err = strandListing(repo, caller, recorded)
+		fields["waiting"] = waiting
 	} else {
 		reads, err = unrecordedOpenIssues(repo, recorded, full)
 	}
@@ -306,10 +317,11 @@ func intakeList(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, full 
 			CreatedAt: issue.CreatedAt,
 		})
 	}
+	fields["issues"] = views
 	if !full {
-		return output.Ok(out, map[string]any{"issues": summaries})
+		fields["issues"] = summaries
 	}
-	return output.Ok(out, map[string]any{"issues": views})
+	return output.Ok(out, fields)
 }
 
 // unrecordedOpenIssues reads the open issues of repo that no entry in recorded records.
@@ -337,32 +349,41 @@ func unrecordedOpenIssues(repo *hubissues.Repo, recorded map[int][]string, withC
 
 // strandListing reads the open issues of the intake strand's listing that no entry in recorded records.
 // Each issue comes with its comments.
+// An issue this read or an earlier one saw untrusted is returned in waiting, as its number alone,
+// so the strand never sees an outsider's text.
 // It writes the read's trust verdicts into the intake record before it returns any issue,
 // so the strand never sees text whose verdict the record lacks.
-func strandListing(repo *hubissues.Repo, caller intakeCaller, recorded map[int][]string) ([]hubissues.IssueRead, error) {
+func strandListing(repo *hubissues.Repo, caller intakeCaller, recorded map[int][]string) (reads []hubissues.IssueRead, waiting []int, err error) {
 	record, err := caller.record()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	open, err := repo.ReadOpenIssues()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	seenUntrusted := record.Untrusted()
 	verdicts := map[int]bool{}
-	var reads []hubissues.IssueRead
+	waiting = []int{}
 	for _, read := range open {
-		if !record.Listed(read.Issue.Number) {
+		number := read.Issue.Number
+		if !record.Listed(number) {
 			continue
 		}
-		verdicts[read.Issue.Number] = read.Untrusted
-		if _, done := recorded[read.Issue.Number]; !done {
-			reads = append(reads, read)
+		verdicts[number] = read.Untrusted
+		if _, done := recorded[number]; done {
+			continue
 		}
+		if read.Untrusted || seenUntrusted[number] {
+			waiting = append(waiting, number)
+			continue
+		}
+		reads = append(reads, read)
 	}
 	if err := caller.recordVerdicts(verdicts); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return reads, nil
+	return reads, waiting, nil
 }
 
 // decodeIntakePayload decodes payload into a map, refusing any key keys does not declare.
@@ -433,7 +454,8 @@ func inboxIssue(issue hubissues.Issue, comments []hubissues.IssueComment) boarde
 }
 
 // intakeImport records the issue of repo named by payload on the board, then comments on it and closes it as completed.
-// One fresh read fetches the issue's text and judges its authors, and the verdict marks the entry the import writes.
+// One fresh read fetches the issue's text and judges its authors.
+// An issue an outsider wrote to is refused unless the payload says the operator vetted it.
 // For an intake strand the issue must be in its listing, and the read's verdict is written into the intake record first.
 // A tented caller's import skips the comment and close, and answers the refusal with the close payload.
 func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payload string, caller intakeCaller) int {
@@ -447,7 +469,7 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 	}
 	req := boardengine.ImportRequest{}
 	for key, target := range map[string]any{
-		"slug": &req.Slug, "title": &req.Title, "brief": &req.Brief, "labels": &req.Labels, "into": &req.Into,
+		"slug": &req.Slug, "title": &req.Title, "brief": &req.Brief, "labels": &req.Labels, "into": &req.Into, "vetted": &req.Vetted,
 	} {
 		if err := decodeIntakeField(fields, key, target); err != nil {
 			return outputError(out, err.Error())
@@ -512,7 +534,7 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 }
 
 // intakeClose comments on the open issue of repo named by payload with the reason and closes it.
-// For an intake strand the issue must be in its listing.
+// For an intake strand the issue must be in its listing and wait for no vetting.
 // A tented caller's close refuses before any GitHub call.
 // A close records one event in the hub's event record of b's board, with the reason as its why.
 func intakeClose(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payload string, caller intakeCaller) int {
@@ -544,7 +566,7 @@ func intakeClose(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payl
 		return outputError(out, tentedCloseRefusal(map[string]any{"issue": number, "reason": reason, "completed": completed}))
 	}
 
-	issue, err := repo.GetIssue(number)
+	issue, err := issueToClose(repo, number, caller)
 	if err != nil {
 		return outputError(out, err.Error())
 	}
@@ -559,4 +581,24 @@ func intakeClose(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payl
 	}
 	b.RecordIntakeClose(number, completed, reason)
 	return output.Ok(out, map[string]any{"issue": number, "completed": completed})
+}
+
+// issueToClose reads the issue of repo a close by caller names.
+// For an intake strand the read judges the issue's authors too and writes the verdict into the intake record.
+// It then refuses an issue an outsider has written to since the listing.
+func issueToClose(repo *hubissues.Repo, number int, caller intakeCaller) (hubissues.Issue, error) {
+	if !caller.isIntakeStrand() {
+		return repo.GetIssue(number)
+	}
+	read, err := repo.ReadIssue(number)
+	if err != nil {
+		return hubissues.Issue{}, err
+	}
+	if err := caller.recordVerdicts(map[int]bool{number: read.Untrusted}); err != nil {
+		return hubissues.Issue{}, err
+	}
+	if read.Untrusted {
+		return hubissues.Issue{}, boardengine.WaitsForVetting(number)
+	}
+	return read.Issue, nil
 }

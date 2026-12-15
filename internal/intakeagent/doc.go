@@ -5,6 +5,7 @@
 // and a time limit that Deadline moves later by the strand's waits at usage limits.
 // The agent takes each issue to one of four outcomes:
 // a new note, a fold into a note, a close as noise or a close as already fixed.
+// It leaves an issue an outsider wrote to open and off the board, and reports it as waiting for the operator's vetting.
 // It ends its report with the line `done` and sends no message.
 // Conclude ends the agent: it stops the strand, reads the report and clears the record.
 // ReadReport reads a report without ending the agent, so a caller can act on it before the record clears.
@@ -12,7 +13,7 @@
 // The record stands from the start until the conclusion, written under its lock.
 // It names the strand by GUID and full agent name, the start time, the report path and the starter,
 // and the issues the agent works, each with whether any read during the strand's life saw an outsider's text.
-// The board reads it to bound the strand's writes and to mark what the strand writes.
+// The board reads it to bound the strand's writes and to keep an issue that waits for vetting out of them.
 // Every read the strand makes writes its verdicts into it through RecordVerdicts before the strand sees any issue text.
 //
 // The caller tells every path, the record's and the report directory's, and builds the Shuttle the agent runs through.

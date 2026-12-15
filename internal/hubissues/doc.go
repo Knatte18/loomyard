@@ -9,7 +9,7 @@
 // ReadIssue and ReadOpenIssues read issues with their comments and a trust verdict.
 // An issue is untrusted when the issue or a comment has an author other than the token's own login.
 // githubclient reads that login fresh; an author GitHub does not name counts as other.
-// Intake marks the board text it writes from an untrusted issue.
+// Intake keeps an untrusted issue open and off the board until the operator vets it.
 // The verdict always comes from the read that fetched the text.
 //
 // The package never files an issue: filing LoomYard bugs belongs to selfreportengine, and intake never goes through it.

@@ -421,7 +421,7 @@ type MergeStatusUpdate struct {
 // "record_body_sha256" is output only in the same way: a write that stores the entry's decision record stamps it.
 // "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
-// "outsider_text" is output only too: an intake import, an intake strand's write, a merge and a recurring filing set it.
+// "outsider_text" is output only too: a merge and a recurring filing carry it over from an entry that holds it.
 // "filed_by" is output only as well: the write that adds a note from one of the hub's own run agents stamps it.
 // "parked" is accepted; the write critical section lets only the operator's or an orch's session change it.
 // "triage_skip" is accepted from any session: a note's reason full autonomy's triage leaves it out, "" clearing it.

@@ -194,6 +194,7 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionKnockOff, none, none, lym, none, closedCells, false},
 		{stopclass.ActionIntake, none, none, lym, none, closedCells, false},
 		{stopclass.ActionIntakeByOrch, operator, operator, orch, operator, openCells, true},
+		{stopclass.ActionVetIssue, operator, operator, operator, operator, closedCells, false},
 		{stopclass.ActionDriftJudge, setting, lym, lym, setting, closedCells, false},
 		{stopclass.ActionBeamDrained, none, lym, lym, none, closedCells, false},
 		{stopclass.ActionOrchWake, orch, orch, setting, orch, closedCells, false},

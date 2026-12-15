@@ -16,13 +16,16 @@ import (
 // intakeStrand is the agent name the intake strand writes under in these tests.
 const intakeStrand = "ly:intake"
 
-// newGuardedBoard seeds a board with a task, a note and a draft task as the operator.
+// newGuardedBoard seeds a board with a task, two notes and a draft task as the operator.
+// The board also holds marked-note, a note carrying the outsider mark as an older build left it.
 // It returns the board.json path and a config that writes as an intake strand reading listing.
 // A nil listing reads as no record standing.
 func newGuardedBoard(t *testing.T, listing *boardengine.IntakeListing) (boardengine.Config, string) {
 	t.Helper()
 	boardPath := t.TempDir()
 	config := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true}
+	// No board write sets the outsider mark, so the marked note is in the board file before the writers run.
+	seedBoardJSON(t, boardPath, `{"id":0,"slug":"marked-note","title":"Marked note","kind":"note","labels":["bug"],"outsider_text":true}`)
 	seeder := boardengine.New(config)
 	for _, seed := range []map[string]any{
 		{"slug": "existing", "title": "Existing", "kind": "task", "labels": []string{"bug"}},
@@ -52,6 +55,7 @@ func TestIntakeStrandGuard(t *testing.T) {
 	t.Parallel()
 
 	trusted := &boardengine.IntakeListing{AgentName: intakeStrand, Untrusted: map[int]bool{1: false, 2: false}}
+	mixed := &boardengine.IntakeListing{AgentName: intakeStrand, Untrusted: map[int]bool{1: false, 2: true}}
 	importIssue := func(number int, slug, into string) func(b *boardengine.Board) error {
 		return func(b *boardengine.Board) error {
 			issue := boardengine.InboxIssue{Number: number, Title: "Issue", Body: "Body.", URL: "https://example.test/issues/1", Labels: []string{"bug"}, Open: true}
@@ -94,6 +98,10 @@ func TestIntakeStrandGuard(t *testing.T) {
 			wayForward: "priority"},
 		{name: "BodyEdit", act: upsert(map[string]any{"slug": "idea", "body": "rewritten"}), wayForward: "lym board intake close"},
 		{name: "ImportOutsideTheListing", act: importIssue(9, "stray", ""), wayForward: "only an issue of the listing"},
+		{name: "ImportOfAnIssueWaitingForVetting", listing: mixed, act: importIssue(2, "theirs", ""), wayForward: "report it `waiting`"},
+		{name: "FoldOfAnIssueWaitingForVetting", listing: mixed, act: importIssue(2, "", "idea"), wayForward: "report it `waiting`"},
+		{name: "NewNoteNamingAnIssueWaitingForVetting", listing: mixed, act: upsert(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}, "issues": []int{1, 2}}),
+			wayForward: "report it `waiting`"},
 		{name: "RecordGone", noRecord: true, act: upsert(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}, "issues": []int{1}}),
 			wayForward: "end this strand"},
 		{name: "RecordNamesAnotherStrand", listing: &boardengine.IntakeListing{AgentName: "ly:intake-2", Untrusted: map[int]bool{1: false}},
@@ -135,17 +143,14 @@ func TestIntakeStrandGuard(t *testing.T) {
 	}
 }
 
-// TestOutsiderTextMark pins where the outsider mark is set.
-// An untrusted import sets it, by any caller.
-// An intake strand sets it on every entry it writes while its listing holds an untrusted issue.
-// A merge sets it on the kept entry when a merged entry carries it.
-// A trusted write sets none, and no payload sets it.
+// TestOutsiderTextMark pins that no intake write sets the outsider mark:
+// neither the import of a vetted issue nor a strand's write beside an issue that waits for vetting.
+// A merge carries it to the kept entry when a merged entry holds it, and no payload sets it.
 func TestOutsiderTextMark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	mixed := &boardengine.IntakeListing{AgentName: intakeStrand, Untrusted: map[int]bool{1: false, 2: true}}
-	trusted := &boardengine.IntakeListing{AgentName: intakeStrand, Untrusted: map[int]bool{1: false}}
 	issue := boardengine.InboxIssue{Number: 1, Title: "Issue", Body: "Body.", URL: "https://example.test/issues/1", Labels: []string{"bug"}, Open: true}
 	trustedNote := map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}, "issues": []int{1}}
 
@@ -157,27 +162,17 @@ func TestOutsiderTextMark(t *testing.T) {
 		// marked is the slug that must carry the mark; every other slug must not.
 		marked string
 	}{
-		{name: "UntrustedImportByTheOperator", act: func(t *testing.T, b *boardengine.Board) {
-			mustImport(t, b, boardengine.ImportRequest{Issue: issue, Slug: "from-issue", Untrusted: true})
-		}, marked: "from-issue"},
-		{name: "UntrustedFoldByTheOperator", act: func(t *testing.T, b *boardengine.Board) {
-			mustImport(t, b, boardengine.ImportRequest{Issue: issue, Into: "idea", Untrusted: true})
-		}, marked: "idea"},
-		{name: "TrustedImportByTheOperator", act: func(t *testing.T, b *boardengine.Board) {
-			mustImport(t, b, boardengine.ImportRequest{Issue: issue, Slug: "from-issue"})
-		}},
+		{name: "VettedImportByTheOperator", act: func(t *testing.T, b *boardengine.Board) {
+			mustImport(t, b, boardengine.ImportRequest{Issue: issue, Slug: "from-issue", Untrusted: true, Vetted: true})
+		}, marked: "marked-note"},
+		{name: "VettedFoldByTheOperator", act: func(t *testing.T, b *boardengine.Board) {
+			mustImport(t, b, boardengine.ImportRequest{Issue: issue, Into: "idea", Untrusted: true, Vetted: true})
+		}, marked: "marked-note"},
 		{name: "StrandOverAMixedListingNamingOnlyTheTrustedIssue", listing: mixed, act: func(t *testing.T, b *boardengine.Board) {
 			mustUpsert(t, b, trustedNote)
-		}, marked: "finding"},
-		{name: "StrandOverAMixedListingAddingAModuleLabel", listing: mixed, act: func(t *testing.T, b *boardengine.Board) {
-			mustUpsert(t, b, map[string]any{"slug": "idea", "labels": []string{"bug", "undecided"}})
-		}, marked: "idea"},
-		{name: "StrandOverATrustedListing", listing: trusted, act: func(t *testing.T, b *boardengine.Board) {
-			mustUpsert(t, b, trustedNote)
-		}},
+		}, marked: "marked-note"},
 		{name: "MergeCarriesTheMarkToTheKeptEntry", act: func(t *testing.T, b *boardengine.Board) {
-			mustImport(t, b, boardengine.ImportRequest{Issue: issue, Into: "other-idea", Untrusted: true})
-			if _, _, err := b.MergeTasks([]string{"other-idea"}, map[string]any{"slug": "idea", "body": "both"}, nil); err != nil {
+			if _, _, err := b.MergeTasks([]string{"marked-note"}, map[string]any{"slug": "idea", "body": "both"}, nil); err != nil {
 				t.Fatalf("MergeTasks: %v", err)
 			}
 		}, marked: "idea"},
@@ -186,7 +181,7 @@ func TestOutsiderTextMark(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), `unknown field: "outsider_text"`) {
 				t.Fatalf("UpsertTask naming outsider_text error = %v; want an unknown-field refusal", err)
 			}
-		}},
+		}, marked: "marked-note"},
 	}
 
 	for _, tt := range tests {

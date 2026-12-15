@@ -1,6 +1,6 @@
 // intakestrand_test.go covers the intake verbs run from the intake agent's strand.
 // It pins the listing they are bounded to and the trust verdicts each read writes into the intake record.
-// It pins the mark an import sets too.
+// It pins that an issue an outsider wrote to stays open and off the board.
 // The record is written by the intake agent's own start.
 // That start runs over a real shuttle runner with the shuttlefake kit's engine and reed.
 // GitHub is the fake inbox.
@@ -86,6 +86,7 @@ func verdicts(t *testing.T, caller intakeCaller) map[int]bool {
 
 // TestIntakeList_FromTheStrandShowsOnlyItsListingOnceVerdictsAreRecorded pins the strand's list.
 // It prints only the listed issues and records each one's verdict.
+// An issue an outsider wrote to prints its number alone, as waiting.
 // With a record it cannot write it prints no issue text at all, and an import writes nothing.
 func TestIntakeList_FromTheStrandShowsOnlyItsListingOnceVerdictsAreRecorded(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -102,13 +103,24 @@ func TestIntakeList_FromTheStrandShowsOnlyItsListingOnceVerdictsAreRecorded(t *t
 		caller, _ := newIntakeStrand(t, 1, 2)
 		b, _ := newIntakeBoard(t)
 
-		code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeList(out, b, inbox.repo, false, caller) })
+		var out bytes.Buffer
+		code := intakeList(&out, b, inbox.repo, true, caller)
+		printed := out.String()
+		envelope := decodeEnvelope(t, &out)
 
 		if code != 0 {
 			t.Fatalf("exit %d: %v", code, envelope)
 		}
-		if got := issueNumbers(envelope); !reflect.DeepEqual(got, []float64{1, 2}) {
-			t.Errorf("listed issues = %v; want [1 2]", got)
+		if got := issueNumbers(envelope); !reflect.DeepEqual(got, []float64{1}) {
+			t.Errorf("listed issues = %v; want [1]", got)
+		}
+		if got := envelope["waiting"]; !reflect.DeepEqual(got, []any{2.0}) {
+			t.Errorf("waiting issues = %v; want [2]", got)
+		}
+		for _, text := range []string{"Issue 2", "Body 2.", "Theirs."} {
+			if strings.Contains(printed, text) {
+				t.Errorf("output %q holds %q; want no text of the waiting issue", printed, text)
+			}
 		}
 		if got, want := verdicts(t, caller), map[int]bool{1: false, 2: true}; !reflect.DeepEqual(got, want) {
 			t.Errorf("recorded verdicts = %v; want %v", got, want)
@@ -161,32 +173,45 @@ func issueNumbers(envelope map[string]any) []float64 {
 	return numbers
 }
 
-// TestIntakeImport_FromTheStrand pins the strand's import:
-// an outsider comment that arrived after the listing marks the note and the record,
-// and an issue outside the listing is refused before GitHub is read, as a close of one is.
+// TestIntakeImport_FromTheStrand pins the strand's import and close.
+// Both are refused for an issue an outsider commented on after the listing, and the record takes the verdict.
+// The strand cannot vet the issue itself.
+// An issue outside the listing is refused before GitHub is read, as a close of one is.
 func TestIntakeImport_FromTheStrand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("OutsiderCommentAfterTheListingMarksTheNote", func(t *testing.T) {
+	t.Run("OutsiderCommentAfterTheListingLeavesTheIssueWaiting", func(t *testing.T) {
 		t.Parallel()
-		inbox := newFakeInbox(t, fakeIssue{number: 1, state: "open", labels: []string{"bug"}, thread: []string{"Late."}, threadAuthors: []string{"stranger"}})
-		caller, _ := newIntakeStrand(t, 1)
-		b := newStrandBoard(t, caller)
+		for name, run := range map[string]func(out *bytes.Buffer, b *boardengine.Board, inbox *fakeInbox, caller intakeCaller) int{
+			"import": func(out *bytes.Buffer, b *boardengine.Board, inbox *fakeInbox, caller intakeCaller) int {
+				return intakeImport(out, b, inbox.repo, `{"issue":1,"slug":"late-finding"}`, caller)
+			},
+			"vetted import": func(out *bytes.Buffer, b *boardengine.Board, inbox *fakeInbox, caller intakeCaller) int {
+				return intakeImport(out, b, inbox.repo, `{"issue":1,"slug":"late-finding","vetted":true}`, caller)
+			},
+			"close": func(out *bytes.Buffer, b *boardengine.Board, inbox *fakeInbox, caller intakeCaller) int {
+				return intakeClose(out, b, inbox.repo, `{"issue":1,"reason":"Noise."}`, caller)
+			},
+		} {
+			inbox := newFakeInbox(t, fakeIssue{number: 1, state: "open", labels: []string{"bug"}, thread: []string{"Late."}, threadAuthors: []string{"stranger"}})
+			caller, _ := newIntakeStrand(t, 1)
+			b := newStrandBoard(t, caller)
 
-		code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-			return intakeImport(out, b, inbox.repo, `{"issue":1,"slug":"late-finding"}`, caller)
-		})
+			code, envelope := runHandler(t, func(out *bytes.Buffer) int { return run(out, b, inbox, caller) })
 
-		if code != 0 {
-			t.Fatalf("exit %d: %v", code, envelope)
-		}
-		entry, found, err := b.GetTask("late-finding")
-		if err != nil || !found || !entry.OutsiderText {
-			t.Errorf("GetTask(late-finding) = %+v, %v, %v; want the note marked outsider_text", entry, found, err)
-		}
-		if got := verdicts(t, caller); !got[1] {
-			t.Errorf("recorded verdicts = %v; want issue 1 untrusted", got)
+			if msg, _ := envelope["error"].(string); code == 0 || !strings.Contains(msg, "report it `waiting`") {
+				t.Errorf("%s: exit %d, %v; want a refusal that has the issue reported waiting", name, code, envelope)
+			}
+			if _, found, err := b.GetTask("late-finding"); err != nil || found {
+				t.Errorf("%s: GetTask(late-finding) = %v, %v; want no entry written", name, found, err)
+			}
+			if got := inbox.mutations(); len(got) != 0 {
+				t.Errorf("%s: GitHub mutations %v; want none", name, got)
+			}
+			if got := verdicts(t, caller); !got[1] {
+				t.Errorf("%s: recorded verdicts = %v; want issue 1 untrusted", name, got)
+			}
 		}
 	})
 

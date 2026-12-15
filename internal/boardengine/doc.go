@@ -271,6 +271,9 @@
 // An entry records the issues it came from in its issues field, and an issue already recorded is never imported twice.
 // boardengine imports nothing GitHub-specific.
 // The caller converts a fetched issue into InboxIssue and makes every network call outside the board lock.
+// An issue an account other than the hub's own wrote to is refused with WaitsForVetting until the operator vets it.
+// The caller passes the trust verdict in from the read that fetched the text.
+// Only the operator's or an orch's session may pass ImportRequest.Vetted, and the import is then an ordinary one.
 // ImportResult reports an issue with a blank body and an issue naming paths under a worktree's `.lym` directory,
 // so the caller can flag them.
 //
@@ -437,13 +440,13 @@
 // The first is a new note naming only issues of the listing.
 // The second is a label-only change that adds module labels to a note.
 // The third is an import of an issue of the listing as a new note or folded into a note.
+// An issue of the listing a read saw untrusted passes neither the first nor the third.
 // Every other change is refused naming its way forward, and so is every write once the record no longer names the strand.
 // The guard trusts the strand name its caller passes,
 // so it bounds an agent steered through lym's verbs, not a process that forges its name.
 //
-// An entry holding text from an issue with an author other than the hub's own token carries `outsider_text`.
-// An import sets it from the read that fetched the text, the caller passing the verdict in.
-// Every entry an intake strand writes takes it while the strand's listing holds an untrusted issue.
+// An entry an older build imported unvetted from an issue an outsider wrote to carries `outsider_text`.
+// No import sets it, and the triage leaves an entry that carries it out.
 // A merge sets it on the kept entry when any merged entry carries it.
 // A recurring filing sets it on the task when its note carries it.
 // No write clears it, and a payload naming it is refused as an unknown field.

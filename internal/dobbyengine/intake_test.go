@@ -50,7 +50,9 @@ type intakeHarness struct {
 	notes []NoteView
 	// entries maps each board entry other than the notes to when it was created.
 	entries map[string]time.Time
-	posts   []intakePost
+	// recorded maps each issue number the board's entries record to their slugs.
+	recorded map[int][]string
+	posts    []intakePost
 	// failPosts is how many of the next posts fail, recording nothing.
 	failPosts int
 	// orchDown makes every post fail, as when the dobby's own orch is not live.
@@ -127,6 +129,7 @@ func (h *intakeHarness) daemonOver(geom Geometry, stencils string) *daemon {
 					}
 					return created, nil
 				},
+				RecordedIssues: func() (map[int][]string, error) { return h.recorded, nil },
 				Post: func(_ context.Context, line string, level AutonomyLevel) error {
 					return h.post(line, level)
 				},
@@ -230,30 +233,33 @@ var intakeStart = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 
 // TestIntakeStep_UnderFull pins the prime's dobby under full autonomy.
 // The listing holds one trusted issue and one an outsider commented on.
-// The agent starts over the trusted issue alone, and no second agent starts inside the interval.
-// A report ending done yields one intake line, which names what the report's lines say,
-// and a failed issue stays out of later listings.
+// The agent starts over both, and no second agent starts inside the interval.
+// A report ending done yields one intake line.
+// It names what the report's lines say, and the outsider's issue as waiting for vetting.
+// It leaves out a second outsider's issue that the board records by the time the agent concludes.
+// A failed issue stays out of later listings.
 // A line that fails to post leaves the record standing and is posted again on the next tick.
+// A later listing with no trusted issue starts no agent.
+// It posts a line for a waiting issue no line has named, and none for one a line has.
 func TestIntakeStep_UnderFull(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	h := newIntakeHarness(t, 60)
 	h.level = AutonomyFull
-	h.issues = []intakeagent.ListedIssue{{Number: 1}, {Number: 2, Untrusted: true}}
+	h.issues = []intakeagent.ListedIssue{{Number: 1}, {Number: 2, Untrusted: true}, {Number: 7, Untrusted: true}}
 	h.entries["older-entry"] = intakeStart.Add(-time.Hour)
 	h.entries["old-label"] = intakeStart.Add(-2 * time.Hour)
+	h.entries["waiting"] = intakeStart.Add(-2 * time.Hour)
 
 	h.tick(intakeStart, true)
 
-	if got, want := h.record().Issues, []intakeagent.ListedIssue{{Number: 1}}; !reflect.DeepEqual(got, want) {
+	if got, want := h.record().Issues, h.issues; !reflect.DeepEqual(got, want) {
 		t.Errorf("started agent's issues = %+v; want %+v", got, want)
 	}
-	if !strings.Contains(h.engine.LastPrompt, "- #1") || strings.Contains(h.engine.LastPrompt, "#2") {
-		t.Errorf("prompt = %q; want it to list #1 alone", h.engine.LastPrompt)
-	}
 
-	h.writeReport("#1 new-bug bug old-label\n#3 closed already fixed\n#4 `failed` close refused\n#5 older-entry dobby\nnotes on the run\ndone\n")
+	h.writeReport("#1 new-bug bug old-label\n#2 waiting\n#3 closed already fixed\n#4 `failed` close refused\n#5 older-entry dobby\nnotes on the run\ndone\n")
 	h.entries["new-bug"] = intakeStart.Add(30 * time.Second)
+	h.recorded = map[int][]string{7: {"vetted-note"}}
 	h.issues = []intakeagent.ListedIssue{{Number: 2, Untrusted: true}}
 
 	h.failPosts = 1
@@ -267,7 +273,8 @@ func TestIntakeStep_UnderFull(t *testing.T) {
 	h.tick(intakeStart.Add(90*time.Second), false)
 
 	intake := h.postsWith(intakeLinePrefix)
-	wantTail := "notes filed: `new-bug`; folded into: `older-entry`; issues closed: #3; failed: #4 `failed` close refused"
+	wantTail := "notes filed: `new-bug`; folded into: `older-entry`; issues closed: #3; " +
+		"waiting for the operator's vetting, left open on GitHub and off the board: #2; failed: #4 `failed` close refused"
 	if len(intake) != 1 || !strings.HasSuffix(intake[0].line, wantTail) || intake[0].level != AutonomyFull {
 		t.Errorf("intake lines = %+v; want one ending %q, stamped full", intake, wantTail)
 	}
@@ -288,6 +295,24 @@ func TestIntakeStep_UnderFull(t *testing.T) {
 
 	if h.listings != 2 || h.engine.PrepareCalls != 1 {
 		t.Errorf("after the interval: %d listings, %d agents; want 2 and 1, since the listing holds no trusted issue and the failed one stays out", h.listings, h.engine.PrepareCalls)
+	}
+	if lines := h.postsWith(intakeLinePrefix); len(lines) != 1 {
+		t.Errorf("intake lines = %+v; want no second line, since the first named #2", lines)
+	}
+
+	h.issues = []intakeagent.ListedIssue{{Number: 2, Untrusted: true}, {Number: 6, Untrusted: true}}
+	h.failPosts = 1
+	h.tick(intakeStart.Add(27*time.Hour), true)
+	h.tick(intakeStart.Add(29*time.Hour), true)
+	h.tick(intakeStart.Add(31*time.Hour), true)
+
+	lines := h.postsWith(intakeLinePrefix)
+	wantLine := intakeLinePrefix + "waiting for the operator's vetting, left open on GitHub and off the board: #6"
+	if len(lines) != 2 || lines[1].line != wantLine || lines[1].level != AutonomyFull || h.engine.PrepareCalls != 1 {
+		t.Errorf("intake lines = %+v, %d agents; want one more line, %q, after its failed post, and no further agent", lines, h.engine.PrepareCalls, wantLine)
+	}
+	if waiting := h.state().Intake.Waiting; !reflect.DeepEqual(waiting, []int{2, 6}) {
+		t.Errorf("waiting issues = %v; want [2 6]", waiting)
 	}
 }
 

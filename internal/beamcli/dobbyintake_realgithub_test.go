@@ -83,6 +83,7 @@ func TestUnrecordedOpenIssuesOf_RealGitHub(t *testing.T) {
 		Slug:      "pinned-issue",
 		Labels:    []string{"enhancement"},
 		Untrusted: wantPinned.Untrusted,
+		Vetted:    true,
 	}
 	if _, err := boardengine.New(cfg).ImportIssue(record); err != nil {
 		t.Fatalf("ImportIssue(#%d) = %v; want nil", realPinnedIssue, err)

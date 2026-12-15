@@ -57,6 +57,18 @@ func (r Record) Untrusted() map[int]bool {
 	return verdicts
 }
 
+// Waiting returns the numbers of the listing's untrusted issues in its order.
+// Those issues wait for the operator's vetting.
+func (r Record) Waiting() []int {
+	var waiting []int
+	for _, issue := range r.Issues {
+		if issue.Untrusted {
+			waiting = append(waiting, issue.Number)
+		}
+	}
+	return waiting
+}
+
 // Numbers renders the listing's issue numbers in its order, as "#3, #7".
 func (r Record) Numbers() string {
 	rendered := make([]string, len(r.Issues))

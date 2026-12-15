@@ -1,5 +1,5 @@
 // intakeguard.go bounds the board writes of the intake agent's strand to its listing's four outcomes.
-// It marks the entries that strand writes when its listing holds outsider text.
+// It keeps every issue of the listing that waits for the operator's vetting off the board.
 
 package boardengine
 
@@ -15,16 +15,6 @@ type IntakeListing struct {
 	AgentName string
 	// Untrusted maps each issue number of the strand's listing to whether a read saw an author other than the hub's token.
 	Untrusted map[int]bool
-}
-
-// anyUntrusted reports whether a read saw any issue of the listing untrusted.
-func (l IntakeListing) anyUntrusted() bool {
-	for _, untrusted := range l.Untrusted {
-		if untrusted {
-			return true
-		}
-	}
-	return false
 }
 
 // numbers renders the listing's issue numbers in order, as "#3, #7".
@@ -46,12 +36,12 @@ const intakeOutcomes = "way forward: take each issue of the listing to one of it
 	"a new note or a fold into a note with `lym board intake import`, or a close as noise or as already fixed with `lym board intake close`"
 
 // checkIntakeStrand refuses a net change from the intake strand that its listing does not allow.
-// It then marks every entry the change writes when the listing holds an issue a read saw untrusted.
 // A board with no intake listing reader judges nothing, which is every board but an intake strand's.
 // The strand passes only while the record names it, and then only with three changes.
 // It may add a new note naming issues of its listing.
 // It may add module labels to a note and change nothing else.
 // It may import an issue of its listing as a new note or a fold into a note.
+// An issue of the listing a read saw untrusted passes none of them.
 // importedIssue is the issue the write imports, 0 for a write that imports none.
 // renamedFrom is the slug a rename moved, empty for a write that renames none.
 // The net change runs from loaded to the store's entries, so the order of a write's steps cannot hide a change.
@@ -70,16 +60,19 @@ func (b *Board) checkIntakeStrand(loaded []Task, store *Store, importedIssue int
 	if renamedFrom != "" {
 		return fmt.Errorf("the intake strand %s cannot rename %q; %s", b.strandName, renamedFrom, intakeOutcomes)
 	}
-	if _, listed := listing.Untrusted[importedIssue]; importedIssue != 0 && !listed {
+	untrusted, listed := listing.Untrusted[importedIssue]
+	if importedIssue != 0 && !listed {
 		return fmt.Errorf("issue #%d is not in the intake strand %s's listing (%s); way forward: import or close only an issue of the listing",
 			importedIssue, b.strandName, listing.numbers())
+	}
+	if untrusted {
+		return WaitsForVetting(importedIssue)
 	}
 
 	before := make(map[string]Task, len(loaded))
 	for _, task := range loaded {
 		before[task.Slug] = task
 	}
-	written := map[string]bool{}
 	for _, task := range store.tasks {
 		prior, existed := before[task.Slug]
 		delete(before, task.Slug)
@@ -93,32 +86,28 @@ func (b *Board) checkIntakeStrand(loaded []Task, store *Store, importedIssue int
 		} else if err := b.judgeIntakeAdd(task, listing); err != nil {
 			return err
 		}
-		written[task.Slug] = true
 	}
 	for _, task := range loaded {
 		if _, removed := before[task.Slug]; removed {
 			return fmt.Errorf("the intake strand %s cannot remove %q, as a remove, a merge or a prune does; %s", b.strandName, task.Slug, intakeOutcomes)
 		}
 	}
-
-	if listing.anyUntrusted() {
-		for i := range store.tasks {
-			if written[store.tasks[i].Slug] {
-				store.tasks[i].OutsiderText = true
-			}
-		}
-	}
 	return nil
 }
 
 // judgeIntakeAdd refuses an entry the intake strand adds unless it is a note naming only issues of the listing.
+// It also refuses a note that names an issue a read saw untrusted.
 func (b *Board) judgeIntakeAdd(task Task, listing IntakeListing) error {
 	if task.Kind != KindNote {
 		return b.intakeTaskRefusal(task.Slug)
 	}
 	listed := len(task.Issues) > 0
 	for _, number := range task.Issues {
-		if _, ok := listing.Untrusted[number]; !ok {
+		untrusted, ok := listing.Untrusted[number]
+		if untrusted {
+			return WaitsForVetting(number)
+		}
+		if !ok {
 			listed = false
 		}
 	}
@@ -181,7 +170,7 @@ func (b *Board) intakeTaskRefusal(slug string) error {
 }
 
 // changedFields returns the names of the fields a replay merges whose values differ between prior and task.
-// It leaves out the outsider mark, which the intake guard itself sets.
+// It leaves out the outsider mark, which no payload sets, so a caller that judges the mark reads it itself.
 func changedFields(prior, task Task) []string {
 	var names []string
 	for _, field := range replayFields.Changed(prior, task) {

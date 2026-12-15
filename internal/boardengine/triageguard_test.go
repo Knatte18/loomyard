@@ -30,6 +30,8 @@ func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine
 	t.Helper()
 	boardPath := t.TempDir()
 	config := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true}
+	// No board write sets the outsider mark, so the marked note is in the board file before the writers run.
+	seedBoardJSON(t, boardPath, `{"id":0,"slug":"outsider","title":"Issue","kind":"note","labels":["bug"],"issues":[5],"outsider_text":true}`)
 	seeder := boardengine.New(config)
 	note := func(slug string, extra map[string]any) map[string]any {
 		fields := map[string]any{"slug": slug, "title": slug, "kind": "note", "labels": []string{"bug"}}
@@ -55,8 +57,6 @@ func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine
 			t.Fatalf("seed %v: %v", seed["slug"], err)
 		}
 	}
-	issue := boardengine.InboxIssue{Number: 5, Title: "Issue", Body: "Body.", URL: "https://example.test/issues/5", Labels: []string{"bug"}, Open: true}
-	mustImport(t, seeder, boardengine.ImportRequest{Issue: issue, Slug: "outsider", Untrusted: true})
 
 	config.StrandName = triageStrand
 	config.TriageListing = func() (boardengine.TriageRecord, bool, error) {

@@ -44,9 +44,12 @@ type ImportRequest struct {
 	Brief  string
 	Labels []string
 	Into   string
-	// Untrusted marks the entry the import writes as holding outsider text.
-	// The caller judges it from the same read that fetched Issue, so the mark always covers the text written.
+	// Untrusted reports that an account other than the hub's own wrote to Issue.
+	// It refuses the import unless Vetted is set.
+	// The caller judges it from the same read that fetched Issue, so the verdict always covers the text written.
 	Untrusted bool
+	// Vetted reports that the operator vetted Issue's text, which only the operator's or an orch's session may say.
+	Vetted bool
 }
 
 // ImportResult reports what an import did.
@@ -102,7 +105,12 @@ func (b *Board) RecordedIssues() (map[int][]string, error) {
 
 // ImportIssue records req.Issue on the board under the write lock.
 // An issue that an entry already records is a no-op that returns the recording slugs.
+// An untrusted issue is refused unless the operator vetted it, and so is a vetting from a session that may not state one.
 func (b *Board) ImportIssue(req ImportRequest) (ImportResult, error) {
+	if req.Vetted && !isOperatorOrOrchSession(b.strandName) {
+		return ImportResult{}, fmt.Errorf("the session %s cannot vet issue #%d: only the operator vets an issue, and only the operator's or an orch's session says so; "+
+			"way forward: leave the issue open and report it `waiting`", b.strandName, req.Issue.Number)
+	}
 	result, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		res, err := store.importIssue(req)
 		if err != nil {
@@ -121,9 +129,18 @@ func (b *Board) ImportIssue(req ImportRequest) (ImportResult, error) {
 	return imported, nil
 }
 
+// WaitsForVetting returns the refusal of an import or close of the issue numbered number.
+// An account other than the hub's own wrote to that issue, and the operator has not vetted it.
+func WaitsForVetting(number int) error {
+	return fmt.Errorf("issue #%d holds text from an account other than the hub's own GitHub account, "+
+		"so it stays open and off the board until the operator vets it; "+
+		"way forward: leave it open and report it `waiting`, and once the operator has vetted it, "+
+		"the operator or an orch runs `lym board intake import` with \"vetted\":true", number)
+}
+
 // importIssue applies req to the store and checks it in a fixed order.
 // A pull request is refused first; an already recorded issue is a no-op;
-// a closed issue is refused; the into and slug choice is checked last.
+// a closed issue is refused, then an untrusted one that is not vetted; the into and slug choice is checked last.
 func (s *Store) importIssue(req ImportRequest) (ImportResult, error) {
 	issue := req.Issue
 	if issue.PullRequest {
@@ -134,6 +151,9 @@ func (s *Store) importIssue(req ImportRequest) (ImportResult, error) {
 	}
 	if !issue.Open {
 		return ImportResult{}, fmt.Errorf("issue #%d is closed and no entry records it: reopen it on GitHub to import it, or leave it closed", issue.Number)
+	}
+	if req.Untrusted && !req.Vetted {
+		return ImportResult{}, WaitsForVetting(issue.Number)
 	}
 
 	var res ImportResult
@@ -154,11 +174,6 @@ func (s *Store) importIssue(req ImportRequest) (ImportResult, error) {
 	}
 	if err != nil {
 		return ImportResult{}, err
-	}
-	if req.Untrusted {
-		i, _ := s.index(res.Entry.Slug)
-		s.tasks[i].OutsiderText = true
-		res.Entry.OutsiderText = true
 	}
 	res.EmptyBody = issueBodyEmpty(issue)
 	res.LocalPaths = localPathsNamed(issue)

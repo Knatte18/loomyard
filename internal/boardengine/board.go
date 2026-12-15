@@ -135,7 +135,6 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It refuses the release of an arras task with no stored decision record.
 // From any such session it also refuses making a note recur, reopening a done recurring note and changing what one files.
 // It refuses an intake strand's net change its listing does not allow.
-// It marks what that strand writes when its listing holds outsider text.
 // It refuses a triage strand's net change its record does not allow.
 // The strand its record names may then make the one task of its create write.
 // It refuses a write whose entries the board cannot render, so nothing is saved for it.

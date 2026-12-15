@@ -49,6 +49,7 @@ const (
 	// KindIntakeStart is the start of an intake.
 	KindIntakeStart = "intake-start"
 	// KindIntakeConclusion is the end of an intake.
+	// It also covers a listing that started no agent because every new issue waits for vetting.
 	KindIntakeConclusion = "intake-conclusion"
 	// KindTriage is the orch's triage of a bug note.
 	KindTriage = "triage"

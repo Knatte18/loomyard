@@ -842,17 +842,17 @@
 //
 // The intake:
 //
-//   - Only the prime's dobby, the one wired with Deps.Intake, runs it, and only while no adopt hold stands.
-//     A dobby runs only on its worktree's owner machine, so it runs on the prime's owner machine.
+//   - Only the dobby wired with Deps.Intake, the prime's, runs it, on its owner machine and only while no adopt hold stands.
 //   - At every level it concludes the intake agent its record names once the report ends with `done`,
 //     its strand has ended or its deadline has passed, whoever started it.
 //     It posts one `[dobby intake]` line to the nearest live orch naming the notes filed, the entries folded into,
-//     the issues closed and each failed line, records the failed issues and then clears the record and stops the strand,
-//     so a line that fails to post is posted again on the next tick.
+//     the issues closed, the issues that wait for the operator's vetting and each failed line,
+//     records the failed and waiting issues, clears the record, stops the strand and retries a failed post next tick.
 //     A report without `done` counts as none, and the line names the agent's start time and `lym board intake start`.
 //   - While the prime's `beam.autonomy` is full and the tick schedules, it lists the hub repository's open issues
 //     no entry records once per `beam.intake_interval_min`, keeping the listing's time in State.Intake.
-//     A listing that holds an issue written wholly by the hub's own token starts the intake agent over those alone.
+//     A listing that holds an issue written wholly by the hub's own token starts the intake agent.
+//     An issue any other account wrote to stays open, off the board, until the operator vets it, and one line names it once.
 //     No listing goes while an agent's record stands, and a listing error is retried at the next interval.
 //     An issue an agent reported failed is left out until a listing no longer shows it open.
 //   - A conclusion, and a listing that started no agent, owes the triage a line, at every level.
