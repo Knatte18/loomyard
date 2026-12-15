@@ -802,6 +802,29 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 		t.Errorf("pairedFarmDestination() over an unreadable record = %v; want a refusal naming %s", err, brokenRecord)
 	}
 
+	// A record written before the destination was kept names the one its directory name carries.
+	// A name that replaced characters of the host names none.
+	writeOlderRecord := func(stateDir, name string) {
+		t.Helper()
+		dir := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, lymdirs.FarmMachineRecordName), fmt.Appendf(nil, `{"packages":{%q:["git"]}}`, hubs), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	olderState := t.TempDir()
+	writeOlderRecord(olderState, "100.106.191.82-2222")
+	if got, err := pairedFarmDestination(olderState); err != nil || got != "ssh://lymfarm@100.106.191.82:2222" {
+		t.Errorf("pairedFarmDestination() over a record that keeps no destination = %q, %v; want ssh://lymfarm@100.106.191.82:2222", got, err)
+	}
+	olderIPv6State := t.TempDir()
+	writeOlderRecord(olderIPv6State, "fe80__1-2222")
+	if _, err := pairedFarmDestination(olderIPv6State); err == nil || !strings.Contains(err.Error(), "no farm machine this machine is paired with records its SSH destination") {
+		t.Errorf("pairedFarmDestination() over an IPv6 record that keeps no destination = %v; want a refusal that none records a destination", err)
+	}
+
 	// A record kept before the key was this machine's authorizes each hub's key beside it, and refuses one that is no key.
 	older := farmMachine{Key: keyA, Keys: map[string]string{hubB: keyB, hubA: keyA}}
 	if keys, err := machineSetupKeys(older); err != nil || !slices.Equal(keys, []string{keyA, keyB}) {

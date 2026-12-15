@@ -11,8 +11,9 @@
 // `--ssh` writes `gate.farm.ssh`, the farm machine's SSH destination, to the machine layer.
 // It writes it only once the two checks below pass.
 // A pairing holds for every hub on this machine, which reaches the farm machine at one destination with one key.
-// So while `gate.farm.ssh` is empty and no `--ssh` is given, pair takes the destination the farm machine's record keeps.
-// It refuses when no record, or more than one, keeps a destination.
+// So while `gate.farm.ssh` is empty and no `--ssh` is given, pair takes the destination the farm machine's record names:
+// the one it keeps, or for a record that keeps none, the one its directory name carries.
+// It refuses when no record, or more than one, names a destination.
 // A record counts only while it lists a paired hub whose path still exists.
 // It refuses when `ssh -G` resolves it to a user other than the farm user `lymfarm`, root above all.
 // It also refuses when no identity file ssh offers there has a public key file beside it.
@@ -93,7 +94,7 @@
 // It drains instead for a server of another handshake version or of more slots.
 // So hubs that name different slot counts never replace each other's server, and the larger count holds.
 // A gate call in a hub's own worktree with the farm on and `gate.farm.listen` empty runs pair detached, with no `--ssh`.
-// It does so once one farm machine's record keeps its SSH destination and lists a paired hub.
+// It does so once one farm machine's record names its SSH destination and lists a paired hub.
 // It starts none while a gate call started a pairing of the hub less than `farmcore.JoinRetry` ago.
 // The farm directory's join stamp records the last such start.
 // The detached pairing's output goes to the farm directory's join log; that call's tier runs stay on this machine.

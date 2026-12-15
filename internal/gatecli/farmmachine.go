@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -140,9 +141,27 @@ func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, destinati
 	return script, installed, nil
 }
 
+// farmMachineNamePattern matches a farm machine's directory name whose host is a host name or an IPv4 address.
+// Such a host kept every character in the name.
+// Its groups are the host and the port.
+var farmMachineNamePattern = regexp.MustCompile(`^([A-Za-z0-9.-]+)-([0-9]+)$`)
+
+// nameDestination returns the SSH destination that machine's directory name carries, logging in as the farm user.
+// It returns "" for a name whose host had characters replaced, such as an IPv6 address.
+// That host cannot be read back from the name.
+func nameDestination(machine pairedFarmMachine) string {
+	parts := farmMachineNamePattern.FindStringSubmatch(machine.name)
+	if parts == nil {
+		return ""
+	}
+	return "ssh://" + lymdirs.FarmUserName + "@" + net.JoinHostPort(parts[1], parts[2])
+}
+
 // pairedFarmDestination returns the SSH destination of the one farm machine paired with this machine.
 // It reads the records under the per-user lym state directory stateDir.
-// A record names a destination only while it keeps one and lists a paired hub whose path still exists.
+// A record names a destination only while it lists a paired hub whose path still exists.
+// The destination is the one the record keeps.
+// A record written before it was kept names the one its directory name carries.
 // A record that cannot be read names none.
 // It fails, naming the way forward, when no record or several records name one.
 func pairedFarmDestination(stateDir string) (string, error) {
@@ -159,8 +178,9 @@ func pairedFarmDestination(stateDir string) (string, error) {
 			unreadable = append(unreadable, path)
 			continue
 		}
-		if record.SSH != "" && listsExistingHub(record) {
-			destinations = append(destinations, record.SSH)
+		destination := cmp.Or(record.SSH, nameDestination(machine))
+		if destination != "" && listsExistingHub(record) {
+			destinations = append(destinations, destination)
 		}
 	}
 	switch len(destinations) {

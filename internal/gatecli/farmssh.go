@@ -707,7 +707,7 @@ func startDetachedFarmVerb(location *lymcwd.Location, logName string, args ...st
 }
 
 // joinFarmInBackground starts `lym gate farm pair` detached in the hub of location when a pairing of the hub is due.
-// One is due once the one farm machine paired with this machine keeps its SSH destination and lists a paired hub.
+// One is due once the one farm machine paired with this machine names its SSH destination and lists a paired hub.
 // It is not due while the join stamp dates a pairing a gate call started less than the join retry span ago.
 // The pairing takes that destination, so the hub's later calls use the farm this machine is paired with.
 // It touches the join stamp first, so the gate calls of the next retry span start none.

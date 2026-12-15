@@ -40,14 +40,14 @@ func MayJoinFarm(facts ListenerFacts) bool {
 
 // JoinFacts are the facts about the calling machine's farm pairing and the hub's last pairing that JoinDue reads.
 type JoinFacts struct {
-	// MachinePaired says one farm machine paired with the calling machine keeps its SSH destination and lists a paired hub.
+	// MachinePaired says one farm machine paired with the calling machine names its SSH destination and lists a paired hub.
 	MachinePaired bool
 	// SinceLastJoin is how long ago a gate call last started the hub's pairing.
 	SinceLastJoin time.Duration
 }
 
 // JoinDue reports whether a gate call that MayJoinFarm admits starts its hub's pairing.
-// The calling machine must be paired with one farm machine that keeps its SSH destination and lists a paired hub,
+// The calling machine must be paired with one farm machine that names its SSH destination and lists a paired hub,
 // and the last pairing a gate call started must lie JoinRetry or more back.
 func JoinDue(facts JoinFacts) bool {
 	return facts.MachinePaired && facts.SinceLastJoin >= JoinRetry
