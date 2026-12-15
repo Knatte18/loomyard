@@ -564,7 +564,7 @@ func recordSeedDeps(l *lymcwd.Location, record runRecord, runID, discussionRow s
 		SeedPath:       shedrun.SeedFile(l, runID),
 		ReadSeed: func() (loomshed.ReseedValues, error) {
 			seed, _, err := shedrun.ReadSeed(l, runID)
-			return loomshed.ReseedValues{Recipe: shedrun.RecipeTapestry, Driver: seed.Driver, Parent: seed.Params[loomshed.SeedParentParam]}, err
+			return loomshed.ReseedValues{Recipe: shedrun.RecipeMotif, Driver: seed.Driver, Parent: seed.Params[loomshed.SeedParentParam]}, err
 		},
 	}
 }

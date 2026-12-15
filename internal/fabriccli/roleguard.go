@@ -167,7 +167,8 @@ var benchPairProfiles = []string{runprofile.ResearchProfile, runprofile.DriverPr
 // benchPairAdmitted reports whether the run of the task worktree at task may touch the bench pair benchSlug.
 // It may when the run's identity record there names the darn recipe and the research or driver profile,
 // and no batten run directory on the prime names benchSlug, which would make the pair another run's.
-// The run's seed writes the record with the profile the run took, the entry's own or the recipe's default.
+// The run's seed writes the record with the profile the run took.
+// That is the entry's own, else light for a discussed entry, else the recipe's default.
 // The board is not read, so a slug that only a board entry names is not caught.
 // A non-nil error says why an otherwise admitted run is barred from the pair, or which read failed.
 func benchPairAdmitted(task *lymcwd.Location, benchSlug string) (bool, error) {

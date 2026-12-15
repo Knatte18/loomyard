@@ -278,10 +278,10 @@ func readStoredRecordStartRefusal(location *lymcwd.Location, slug string) error 
 }
 
 // storedRecordStartRefusal refuses the start of slug, whose recipe builds from a stored decision record its entry lacks.
-// Its way forward sets the entry's recipe to tapestry, which discusses the entry first, and runs it again.
+// Its way forward sets the entry's recipe to motif, whose Discussion stores the record, and runs it again.
 func storedRecordStartRefusal(slug string) error {
 	return startRefusal{fmt.Sprintf("%s; way forward: run its Discussion first as %s: `lym board upsert '{\"slug\":\"%s\",\"recipe\":\"%s\"}'`, then `lym batten run %s`",
-		loomrecipe.NoStoredRecordRefusal(slug), shedrun.RecipeTapestry, slug, shedrun.RecipeTapestry, slug)}
+		loomrecipe.NoStoredRecordRefusal(slug), shedrun.RecipeMotif, slug, shedrun.RecipeMotif, slug)}
 }
 
 // raddleStartRefusal judges the start of a raddle entry.

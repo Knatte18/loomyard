@@ -811,7 +811,7 @@ func TestRaddleStartRefusal(t *testing.T) {
 
 // Over a fixture board, readStoredRecordStartRefusal refuses an arras entry that holds no stored record.
 // The recipe may be the entry's own or the board's default.
-// The refusal names the upsert to tapestry and the re-run.
+// The refusal names the upsert to motif and the re-run.
 // An entry flagged discussed with its record file passes.
 // A tapestry entry, an absent entry and a recipe no task worktree runs pass too.
 // A board that does not read is a probe error.
@@ -824,8 +824,8 @@ func TestReadStoredRecordStartRefusal(t *testing.T) {
 		return fmt.Sprintf(`{"id":0,"slug":%q,"title":"J","kind":"task","labels":["bug"],"recipe":%q,"discussed":%v}`, name, recipe, discussed)
 	}
 	refusal := "some-slug runs the arras recipe, which builds from a stored decision record, and it holds none; " +
-		"way forward: run its Discussion first as tapestry: " +
-		"`lym board upsert '{\"slug\":\"some-slug\",\"recipe\":\"tapestry\"}'`, then `lym batten run some-slug`"
+		"way forward: run its Discussion first as motif: " +
+		"`lym board upsert '{\"slug\":\"some-slug\",\"recipe\":\"motif\"}'`, then `lym batten run some-slug`"
 	tests := []struct {
 		name string
 		// board is the entry list of board.json, or the whole file when rawBoard is set.

@@ -29,6 +29,40 @@ func boardWithProfiles(t *testing.T, contents string) string {
 	return board
 }
 
+// TestTaskProfile pins the profile a task's run takes.
+// A named profile wins, a discussed task naming none takes light when light holds the recipe's block,
+// and any other task takes the recipe's default.
+func TestTaskProfile(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	profiles, err := runprofile.Load(configengine.Dirs{Board: boardWithProfiles(t, "defaults: {arras: solid, darn: docs}\n"+
+		"light:\n  arras:\n    arras: {plan: {max_bounces: 1}}\n"+
+		"solid:\n  arras:\n    arras: {plan: {max_bounces: 2}}\n"+
+		"docs:\n  darn:\n    darn: {writer: opus}\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name, named, recipe string
+		discussed           bool
+		want                string
+	}{
+		{"NamedProfileWins", "solid", "arras", true, "solid"},
+		{"DiscussedTaskTakesLight", "", "arras", true, "light"},
+		{"UndiscussedTaskTakesTheDefault", "", "arras", false, "solid"},
+		{"DiscussedTaskWhoseRecipeLightLacksTakesTheDefault", "", "darn", true, "docs"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got, err := profiles.TaskProfile(tt.named, tt.recipe, tt.discussed); got != tt.want || err != nil {
+				t.Errorf("TaskProfile(%q, %q, %v) = %q, %v; want %q", tt.named, tt.recipe, tt.discussed, got, err, tt.want)
+			}
+		})
+	}
+}
+
 // TestLoad pins what Load reads: the hub file as it stands, never filled from the template;
 // the template when no file is present;
 // a refusal naming the entry for a wrong shape or a default that names no fitting profile.

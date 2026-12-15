@@ -128,6 +128,7 @@ func TestCheck(t *testing.T) {
 			addParts(p, 2)
 			p.Cost.Line = "four arras parts"
 			p.Parts[0].CostLine = "about 12 changed lines"
+			p.Parts[1].Profile = "solid"
 			b.Entries = append(b.Entries, BoardEntry{Slug: "draft-elsewhere", Kind: KindTask, Labels: []string{"mod-z"}, Open: true, Paths: []string{"internal/b"}})
 			p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "done-task")
 			b.Filing = true
@@ -140,20 +141,31 @@ func TestCheck(t *testing.T) {
 		{"TapestryPartIsRecipeInvalid", func(p *Proposal, _ *BoardContext) { p.Parts[0].Recipe = "tapestry" }, []string{CheckRecipeInvalid}},
 		{"DarnPartPasses", func(p *Proposal, _ *BoardContext) {
 			p.Parts[0].Recipe = RecipeDarn
-			p.Parts[0].Profile = "quick"
+			p.Parts[0].CostLine = "10 changed lines"
 		}, nil},
+		{"DarnPartTakingTheBoundaryProfile", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Recipe = RecipeDarn
+			p.Parts[0].Profile = "solid"
+			p.Parts[0].CostLine = "10 changed lines; crosses the broker boundary"
+		}, []string{CheckProfileNotAllowed}},
+		{"ArrasPartTakingTheBoundaryProfileAcrossANamedBoundaryPasses", func(p *Proposal, _ *BoardContext) {
+			p.Parts[0].Profile = "solid"
+			p.Parts[0].CostLine += "; crosses the tenting boundary"
+		}, nil},
+		{"ArrasPartTakingTheBoundaryProfileWithNoBoundary", func(p *Proposal, _ *BoardContext) { p.Parts[0].Profile = "solid" }, []string{CheckProfileBoundaryUnnamed}},
+		{"ArrasPartTakingAThirdProfile", func(p *Proposal, _ *BoardContext) { p.Parts[0].Profile = "wide" }, []string{CheckProfileNotAllowed}},
+		{"ArrasPartWithNoReasonItCannotRunAsDarns", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "10 changed lines" }, []string{CheckArrasUnreasoned}},
 		{"DarnPartPastTheSizeCut", func(p *Proposal, _ *BoardContext) {
 			p.Parts[0].Recipe = RecipeDarn
-			p.Parts[0].Profile = "quick"
 			p.Parts[0].Packages = []Package{{Path: "internal/a", Size: 1500}, {Path: "internal/a2", Size: 501}}
 			p.Parts[0].CostLine = "2,001 changed lines"
 		}, []string{CheckDarnOverSize}},
 		{"ArrasPartPastTheDarnCutPasses", func(p *Proposal, _ *BoardContext) {
 			p.Parts[0].Packages = []Package{{Path: "internal/a", Size: 3000}}
-			p.Parts[0].CostLine = "3000 changed lines"
+			p.Parts[0].CostLine = "3000 changed lines; " + arrasReason
 		}, nil},
-		{"CostLineStatesAnotherSum", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "about 12 changed lines" }, []string{CheckCostLineSum}},
-		{"CostLineStatesNoLineCount", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "0.1 hundred lines" }, []string{CheckCostLineSum}},
+		{"CostLineStatesAnotherSum", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "about 12 changed lines; " + arrasReason }, []string{CheckCostLineSum}},
+		{"CostLineStatesNoLineCount", func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "0.1 hundred lines; " + arrasReason }, []string{CheckCostLineSum}},
 		{"ProposalCostLineMisstatesTheRunCount", func(p *Proposal, _ *BoardContext) { p.Cost.Line = "3 runs of two arras parts" }, []string{CheckCostRuns}},
 		{"ProposalCostLineMisstatesTheRunCountBeforeACellsSampleCount", func(p *Proposal, _ *BoardContext) {
 			p.Cost.Line = "5 runs; the cell rests on 2 runs"
@@ -163,7 +175,7 @@ func TestCheck(t *testing.T) {
 			addParts(p, 2)
 			p.PartsReason = "each extra part changes a module of its own and runs beside the others"
 		}, nil},
-		{"ProfileUnknown", func(p *Proposal, _ *BoardContext) { p.Parts[0].Profile = "ghost" }, []string{CheckProfileUnknown}},
+		{"ProfileUnknown", func(p *Proposal, _ *BoardContext) { p.Parts[0].Profile = "ghost" }, []string{CheckProfileNotAllowed, CheckProfileUnknown}},
 		{"PartTypedSketch", func(p *Proposal, _ *BoardContext) { p.Parts[0].Type = TypeSketch }, []string{CheckTypeInvalid}},
 		{"PartWithNoModuleLabel", func(p *Proposal, _ *BoardContext) { p.Parts[0].Labels = nil }, []string{CheckLabelsMissing}},
 		{"PartLabelOutsideTheBoardsVocabulary", func(p *Proposal, _ *BoardContext) { p.Parts[0].Labels = []string{"mod-a", "ghost"} }, []string{CheckLabelUnknown}},
@@ -180,7 +192,7 @@ func TestCheck(t *testing.T) {
 		}, []string{CheckSlugTaken}},
 		{"SlugEqualToTheSketchs", func(p *Proposal, _ *BoardContext) { p.Parts[1].Slug = "sketch-x" }, []string{CheckSlugSketch}},
 		{"SlugFiledTwice", func(p *Proposal, _ *BoardContext) {
-			p.Parts = append(p.Parts, Part{Slug: "part-b", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "standard", Packages: []Package{{Path: "internal/c", Size: 1}}, CostLine: "1 changed lines"})
+			p.Parts = append(p.Parts, Part{Slug: "part-b", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "light", Packages: []Package{{Path: "internal/c", Size: 1}}, CostLine: "1 changed lines; " + arrasReason})
 			p.Cost.Line = "3 runs"
 		}, []string{CheckSlugDuplicate}},
 		{"SlugTheBoardRefuses", func(p *Proposal, _ *BoardContext) { p.Parts[1].Slug = refusedSlug }, []string{CheckSlugInvalid}},
@@ -238,6 +250,12 @@ func TestCheck_DetailNamesTheWayForward(t *testing.T) {
 			`recipe "tapestry" is neither arras nor darn`, "a part filed from a Sketch is filed with its decision record",
 			"arras is the recipe that builds from it", "set the part's recipe to arras or darn", "lym loom raddle-propose",
 		}},
+		{"ArrasPartGivesNoReason", CheckArrasUnreasoned, func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "10 changed lines" }, []string{
+			"at most four chained darn parts", `"not four darns: <why>"`, "lym loom raddle-propose",
+		}},
+		{"BoundaryProfileNamesNoBoundary", CheckProfileBoundaryUnnamed, func(p *Proposal, _ *BoardContext) { p.Parts[0].Profile = "solid" }, []string{
+			"takes the solid profile", `"crosses the <name> boundary"`, "set the part's profile to light", "lym loom raddle-propose",
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -275,7 +293,7 @@ func settleRiskOnDoneTask(p *Proposal) {
 func addParts(p *Proposal, count int) {
 	for i := range count {
 		slug := fmt.Sprintf("part-extra-%d", i)
-		p.Parts = append(p.Parts, Part{Slug: slug, Title: "Extra", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "standard", Packages: []Package{{Path: "internal/" + slug, Size: 1}}, CostLine: "1 changed lines"})
+		p.Parts = append(p.Parts, Part{Slug: slug, Title: "Extra", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "light", Packages: []Package{{Path: "internal/" + slug, Size: 1}}, CostLine: "1 changed lines; " + arrasReason})
 	}
 	p.Cost.Line = fmt.Sprintf("%d runs", len(p.Parts))
 }

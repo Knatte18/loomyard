@@ -331,6 +331,9 @@
 // No other write releases a member.
 // A write may release the tasks it makes: the draft rule skips the slugs it is told.
 // The owner write and the replay of a local commit run no draft rule.
+// A write that releases an arras task with no stored decision record is refused.
+// The recipe is the task's own or the board's default.
+// Arras runs only after a motif run has discussed the work and stored its record, and the refusal names that run.
 //
 // # Park
 //

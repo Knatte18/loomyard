@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/runprofile"
@@ -98,7 +99,9 @@ func releasedRunSettingsAt(location *lymcwd.Location, lookup func(module, key st
 // A task's orch is that of the beam or prime that drives it, past each root-driven beam above it.
 // The empty beam names the prime.
 // A released task is one past draft that is neither done nor abandoned, so its run may still send mail.
-// Its profile is the one it names, else the one profiles name as the default of its recipe.
+// Its profile is the one it names.
+// Naming none, a discussed task whose recipe holds no Discussion of its own takes light.
+// Any other task takes the one profiles name as its recipe's default.
 // A recipe-less task runs defaultRecipe.
 // The old key names of both settings are moved to their current names.
 // A task's driver is driverOf's answer, "" for the prime, for a task with a status, since its run has a pair.
@@ -149,12 +152,18 @@ func profileRunSettings(task boardengine.Task, defaultRecipe string, profiles ru
 	if recipe == "" {
 		recipe = defaultRecipe
 	}
-	name := task.Profile
-	if name == "" {
-		var err error
-		if name, err = profiles.Default(recipe); err != nil || name == "" {
+	discussed := task.Discussed
+	if discussed {
+		// A recipe with a Discussion of its own sets the flag mid-run, after the run was seeded with its default.
+		_, hasOwnDiscussion, err := loomrecipe.DiscussionApprovalRow(recipe)
+		if err != nil {
 			return nil, err
 		}
+		discussed = !hasOwnDiscussion
+	}
+	name, err := profiles.TaskProfile(task.Profile, recipe, discussed)
+	if err != nil || name == "" {
+		return nil, err
 	}
 	settings, err := profiles.Settings(name, recipe)
 	if err != nil {

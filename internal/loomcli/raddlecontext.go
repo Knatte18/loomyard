@@ -35,6 +35,8 @@ import (
 // A run whose changes cannot be read, such as one on another machine, adds no paths and is logged.
 // TypeLabels holds the board config's type labels, and LabelVocabulary its module labels.
 // Profiles names the profiles that hold a block for each recipe a part may name.
+// SketchProfile is the light profile every part takes.
+// BoundaryProfile is the solid one an arras part crossing a trust or process boundary takes instead.
 // LivePattern answers from the worktree's PATTERN.md, and a worktree with none holds no live entry.
 // ValidateSlug applies the board's length and root rules and the pair slug rule with the hub's junction names.
 // The pair rule is the one that `lym board` writes and pair creation refuse a slug by.
@@ -77,6 +79,8 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 		TypeLabels:      vocabulary.Types,
 		LabelVocabulary: vocabulary.Labels,
 		Profiles:        map[string][]string{},
+		SketchProfile:   runprofile.LightProfile,
+		BoundaryProfile: runprofile.SolidProfile,
 		Filing:          filing,
 		LivePattern: func(id string) bool {
 			_, live := pattern.EntryBullet(overview, id)

@@ -72,7 +72,7 @@ and leaves the rest of the report as it was.
 - [arras-code-perch-yield](arras-code-perch-yield.md) — what the Code-Review perch found on 35 plan-reviewed arras runs and 40 darn runs of the same weeks: defects against test, docs, convention and scope findings, by round and lens, its cost, and a cheaper perch per recipe.
   Outcome: the code-tests lens left the review-code fans (`492ad0530`), and every starting profile runs the Code-Review perch for one round (`324ef1cda`); the reviewer models are unchanged.
 - [arras-second-plan-review-worth](arras-second-plan-review-worth.md) — what the second Plan-Review round that `solid` gives arras found on the 10 runs that had one, sorted against the gates and Code-Review, its price, and whether to keep it.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: parts filed from a Sketch run light, and only an arras part whose change crosses a trust or process boundary (tenting, the broker, release, the farm) keeps solid, the second Plan-Review round it buys.
 - [sonnet-fan-bench](sonnet-fan-bench.md) — six first rounds of Discussion, Plan and Code-Review replayed with their full lens fans on Sonnet, against the recorded Opus rounds: defects each found, cost and time, and a model per perch.
   Outcome: open; nothing has yet acted on the study.
 - [burler-fan-tuning-bench-2026-10-16](burler/burler-fan-tuning-bench-2026-10-16/report.md) — whether a tuned lens fan broadens a Burler review.

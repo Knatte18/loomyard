@@ -1524,7 +1524,7 @@ func TestRecordSeedDeps_ReadsTheRunsSeed(t *testing.T) {
 	deps := recordSeedDeps(loc, runRecord{}, shedrun.SelfRunID, "")
 
 	got, err := deps.ReadSeed()
-	want := loomshed.ReseedValues{Recipe: "tapestry", Driver: "llm", Parent: "feature-x"}
+	want := loomshed.ReseedValues{Recipe: "motif", Driver: "llm", Parent: "feature-x"}
 	if err != nil || got != want {
 		t.Errorf("ReadSeed() = %+v, %v; want %+v, nil", got, err, want)
 	}

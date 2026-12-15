@@ -160,7 +160,8 @@ func bundledFixesReading(prime *lymcwd.Location, tasks []boardengine.Task, slug 
 }
 
 // driverRunMatcher returns a report of whether the run of a task takes the driver run profile.
-// A task naming no profile takes the default of its recipe, and a task naming no recipe runs defaultRecipe.
+// A task naming no profile takes light when it is discussed, else the default of its recipe.
+// A task naming no recipe runs defaultRecipe.
 // The run profiles under dirs are read once, at the first task that names no profile.
 func driverRunMatcher(dirs configengine.Dirs, defaultRecipe string) func(boardengine.Task) (bool, error) {
 	loadProfiles := sync.OnceValues(func() (runprofile.Profiles, error) { return runprofile.Load(dirs) })
@@ -172,7 +173,7 @@ func driverRunMatcher(dirs configengine.Dirs, defaultRecipe string) func(boarden
 		if err != nil {
 			return false, err
 		}
-		name, err := profiles.Default(cmp.Or(task.Recipe, defaultRecipe))
+		name, err := profiles.TaskProfile(task.Profile, cmp.Or(task.Recipe, defaultRecipe), task.Discussed)
 		return name == runprofile.DriverProfile, err
 	}
 }

@@ -1527,7 +1527,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				if !found {
 					return battenshed.RunSettings{}, fmt.Errorf("battencli: board task %q not found", slug)
 				}
-				return battenshed.RunSettings{Profile: task.Profile, Settings: task.RunSettings}, nil
+				return battenshed.RunSettings{Profile: task.Profile, Discussed: task.Discussed, Settings: task.RunSettings}, nil
 			},
 			// PrepareRunSettings reads the named profile from the hub's profiles.yaml.
 			// It lays the task's settings over that profile through configreg.

@@ -4,9 +4,10 @@
 date: 2026-12-15
 commit: 3f71fd290
 by: arras-second-plan-review-worth, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  parts filed from a Sketch run light, and only an arras part whose change crosses a trust or process boundary
+  (tenting, the broker, release, the farm) keeps solid, the second Plan-Review round it buys.
 ```
 
 Does the second Plan-Review round that the `solid` profile gives an `arras` run pay for itself?

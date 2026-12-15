@@ -234,16 +234,16 @@ func (c *loomCLI) writeRunUsage(recipe, slug string) bool {
 		logger.Warn("loom: could not read the run's board entry for its usage record; recording it without the entry", "slug", slug, "error", err)
 		entry, found = boardengine.Task{}, false
 	}
-	defaultProfile := ""
+	profile := entry.Profile
 	profiles, err := runprofile.Load(fabricengine.ConfigDirs(c.location))
 	if err == nil {
-		defaultProfile, err = profiles.Default(recipe)
+		profile, err = profiles.TaskProfile(entry.Profile, recipe, entry.Discussed)
 	}
 	if err != nil {
-		logger.Warn("loom: could not read the run profiles for its usage record; recording it without the default profile", "recipe", recipe, "error", err)
-		defaultProfile = ""
+		logger.Warn("loom: could not read the run profiles for its usage record; recording it with the entry's own profile", "recipe", recipe, "error", err)
+		profile = entry.Profile
 	}
-	if err := shedrun.WriteRunUsage(shedrun.UsageDir(c.location), runUsageRecord(recipe, entry, found, defaultProfile)); err != nil {
+	if err := shedrun.WriteRunUsage(shedrun.UsageDir(c.location), runUsageRecord(recipe, entry, found, profile)); err != nil {
 		logger.Warn("loom: could not write the run's usage record", "slug", slug, "error", err)
 		return false
 	}
@@ -251,18 +251,15 @@ func (c *loomCLI) writeRunUsage(recipe, slug string) bool {
 }
 
 // runUsageRecord builds the run's identity record for its cost report.
-// The profile is the entry's own, else defaultProfile, the one the recipe takes when an entry names none.
+// profile is the one the run takes, resolved from the entry and the run profiles.
 // stored_record is true when the entry is flagged discussed, so the run starts from a stored record.
 // An absent entry records an empty profile and no stored record.
-func runUsageRecord(recipe string, entry boardengine.Task, found bool, defaultProfile string) shedrun.RunUsageRecord {
+func runUsageRecord(recipe string, entry boardengine.Task, found bool, profile string) shedrun.RunUsageRecord {
 	record := shedrun.RunUsageRecord{Recipe: recipe}
 	if !found {
 		return record
 	}
-	record.Profile = entry.Profile
-	if record.Profile == "" {
-		record.Profile = defaultProfile
-	}
+	record.Profile = profile
 	record.StoredRecord = entry.Discussed
 	return record
 }
@@ -297,9 +294,9 @@ func (c *loomCLI) refuseMissingStoredRecord(slug, recipe, driver, parent string)
 // noStoredRecordStartRefusal renders the refusal of a first start that lacks a stored record.
 // The recipe needs that record and the entry slug holds none.
 // The run's recipe comes from the seed at seedPath, which a board edit does not change,
-// so the way forward runs the task as tapestry in both of its cases:
-// a pair batten made is cancelled and run again from the prime with its entry's recipe set to tapestry;
-// any other pair re-seeds as tapestry, keeping its driver and parent, and starts again.
+// so the way forward runs the task as motif, whose Discussion stores the record, in both of its cases:
+// a pair batten made is cancelled and run again from the prime with its entry's recipe set to motif;
+// any other pair re-seeds as motif, keeping its driver and parent, and starts again.
 func noStoredRecordStartRefusal(slug, seedPath, driver, parent string) error {
 	return fmt.Errorf("loom: %s; way forward: run the task as %s, which discusses it first. "+
 		"For a pair batten made, from the hub's prime worktree: \"lym batten cancel %s --remove\", "+
@@ -307,9 +304,9 @@ func noStoredRecordStartRefusal(slug, seedPath, driver, parent string) error {
 		"\"lym board set-status '{\"slug\":\"%s\",\"status\":null}'\", then \"lym batten run %s\". "+
 		"For any other pair, from its task worktree: \"rm '%s'\", "+
 		"\"lym shed seed self --recipe %s --driver %s --param %s=%s\", then \"lym loom start\"",
-		loomrecipe.NoStoredRecordRefusal(slug), shedrun.RecipeTapestry,
-		slug, slug, shedrun.RecipeTapestry, slug, slug,
-		seedPath, shedrun.RecipeTapestry, driver, loomshed.SeedParentParam, parent)
+		loomrecipe.NoStoredRecordRefusal(slug), shedrun.RecipeMotif,
+		slug, slug, shedrun.RecipeMotif, slug, slug,
+		seedPath, shedrun.RecipeMotif, driver, loomshed.SeedParentParam, parent)
 }
 
 // resolveSeedDriver returns the driver a run records when it is seeded.

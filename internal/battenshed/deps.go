@@ -33,12 +33,14 @@ var ErrInvalidRunSettings = errors.New("battenshed: the board task's run setting
 
 // RunSettings is a Board task's run settings as the seed step reads them.
 // Recipe is the recipe the task runs; its block of the run profile lies under Settings.
-// Profile names that run profile, empty for the recipe's default.
+// Profile names that run profile, empty for the one the task takes when it names none.
+// Discussed reports whether the task's Discussion was approved, which makes a task naming no profile take the light one.
 // Settings maps a module name to that module's keys.
 type RunSettings struct {
-	Recipe   string
-	Profile  string
-	Settings map[string]any
+	Recipe    string
+	Profile   string
+	Discussed bool
+	Settings  map[string]any
 }
 
 // ErrDisagreeingChildSeed is the sentinel a seed writer wraps when the task worktree's seed already exists.
@@ -365,7 +367,8 @@ type SeedChildDeps struct {
 	// ReadRunSettings returns the Board task's run profile and settings, read afresh each call; SeedChild sets the Recipe.
 	ReadRunSettings func(ctx context.Context) (RunSettings, error)
 	// PrepareRunSettings returns each module's local-layer document, the task's keys laid over the profile's block.
-	// An empty profile takes the recipe's default profile, and a recipe with none takes the task's settings alone.
+	// An empty profile takes light for a discussed task when light holds a block for the recipe.
+	// Any other task takes the recipe's default profile, and a recipe with none takes the task's settings alone.
 	// An error wrapping ErrInvalidRunSettings (unknown profile, no block, bad key) goes to Stuck; other errors are hard.
 	PrepareRunSettings func(settings RunSettings) (map[string][]byte, error)
 	// LayLocalOverride returns document with the keys of the module's local-layer file in the task worktree laid over it.

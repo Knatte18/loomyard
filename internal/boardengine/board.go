@@ -131,6 +131,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It refuses a new wait on a raddle task, and a new wait on another hub's entry of a hub `lym creel hubs` does not list.
 // It records what that hub's board holds of each new wait it passes.
 // It refuses a change to a park from any session but the operator's or an orch's, and the release of a task under a park.
+// It refuses the release of an arras task with no stored decision record.
 // From any such session it also refuses making a note recur, reopening a done recurring note and changing what one files.
 // It refuses an intake strand's net change its listing does not allow.
 // It marks what that strand writes when its listing holds outsider text.
@@ -287,6 +288,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 	if err := checkParkedReleases(loaded, store.Tasks()); err != nil {
+		return nil, "", err
+	}
+	if err := checkArrasReleases(loaded, store.Tasks(), b.out.recipeOf, b.recordStored); err != nil {
 		return nil, "", err
 	}
 	if err := checkRenders(store.Tasks(), store.primeOwner, store.holds, b.out, now); err != nil {

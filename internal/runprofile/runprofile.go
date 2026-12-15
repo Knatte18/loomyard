@@ -48,6 +48,15 @@ func RefuseAccountSetting(module string, keys map[string]any) error {
 // It maps a recipe name to the profile a task of that recipe takes when it names none.
 const DefaultsEntry = "defaults"
 
+// LightProfile names the template's profile of an ordinary change.
+// A part filed from a Sketch takes it, and so does a discussed task that names no profile.
+// Their Discussion already reviewed the design.
+const LightProfile = "light"
+
+// SolidProfile names the template's profile of a change that needs more review.
+// A part filed from a Sketch takes it only as an arras part whose change crosses a trust or process boundary.
+const SolidProfile = "solid"
+
 // DocsProfile names the template's darn-only profile for documentation changes and config value edits.
 // Its writer writes no report.
 const DocsProfile = "docs"
@@ -198,6 +207,26 @@ func (p Profiles) Default(recipe string) (string, error) {
 		return "", fmt.Errorf("the run profiles' %s hold no %s entry but a %s entry, the recipe's former name; way forward: %s", configengine.KeyName(ModuleName, DefaultsEntry), recipe, former, renameWayForward)
 	}
 	return "", nil
+}
+
+// TaskProfile returns the profile name a task's run takes: named, when the task names one.
+// A discussed task that names none takes LightProfile when that profile holds a block for recipe.
+// Its Discussion already reviewed the design, so the extra review a heavier default buys is spent twice.
+// Any other task takes recipe's default, as Default returns it.
+func (p Profiles) TaskProfile(named, recipe string, discussed bool) (string, error) {
+	if named != "" {
+		return named, nil
+	}
+	if discussed {
+		_, held, err := p.Block(LightProfile, recipe)
+		if err != nil {
+			return "", err
+		}
+		if held {
+			return LightProfile, nil
+		}
+	}
+	return p.Default(recipe)
 }
 
 // Load reads the hub's run profiles through the layer stack under dirs.

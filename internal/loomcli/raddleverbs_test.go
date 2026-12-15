@@ -37,9 +37,9 @@ func raddleTestProposal(t *testing.T, costLine string, checked ...raddleparser.B
 		Shape:        raddleparser.ShapeTapestry,
 		BoardChecked: checked,
 		Parts: []raddleparser.Part{{
-			Slug: "part-a", Title: "Part A", Type: "enhancement", Labels: []string{"mod-a"}, Recipe: raddleparser.RecipeArras, Profile: "standard",
+			Slug: "part-a", Title: "Part A", Type: "enhancement", Labels: []string{"mod-a"}, Recipe: raddleparser.RecipeArras, Profile: "light",
 			Decisions: []string{"D1"}, Packages: []raddleparser.Package{{Path: "internal/a", Size: 10}},
-			Criteria: []string{"D1: first holds."}, CostLine: "10 changed lines",
+			Criteria: []string{"D1: first holds."}, CostLine: "10 changed lines; not four darns: one record shape",
 		}},
 		Cost: raddleparser.Cost{Line: "1 run: " + costLine, NextBest: raddleparser.NextBest{Split: "two parts", Line: "two tapestry parts"}},
 	})
@@ -61,7 +61,9 @@ func raddleTestBoard() raddleparser.BoardContext {
 		},
 		TypeLabels:      []string{"bug", "enhancement", "sketch"},
 		LabelVocabulary: []string{"mod-a"},
-		Profiles:        map[string][]string{raddleparser.RecipeArras: {"standard"}},
+		Profiles:        map[string][]string{raddleparser.RecipeArras: {"light"}},
+		SketchProfile:   "light",
+		BoundaryProfile: "solid",
 	}
 }
 

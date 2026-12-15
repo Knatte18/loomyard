@@ -153,7 +153,7 @@ func TestArmAt_StartGuardRefusesBeforeAnyWrite(t *testing.T) {
 
 // TestArmAt_ArrasEntryWithNoStoredRecordRefusesBeforeAnyWrite runs an arras entry that holds no stored record.
 // The guard refuses before any write: no board pull or claim, no seed, no status file and no task worktree.
-// The refusal names the upsert that runs the entry as tapestry.
+// The refusal names the upsert that runs the entry as motif.
 func TestArmAt_ArrasEntryWithNoStoredRecordRefusesBeforeAnyWrite(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -166,12 +166,16 @@ func TestArmAt_ArrasEntryWithNoStoredRecordRefusesBeforeAnyWrite(t *testing.T) {
 	}
 	cfg.Path = h.BoardDir()
 	board := boardengine.New(cfg)
-	if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}, "recipe": shedrun.RecipeArras}); err != nil {
+	if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}}); err != nil {
 		t.Fatalf("seed board entry %s: %v", slug, err)
 	}
 	// A new task is a draft, which a fresh run refuses before this check.
 	if err := board.SetStatus(slug, nil); err != nil {
 		t.Fatalf("release board task %s: %v", slug, err)
+	}
+	// The board refuses to release an arras task with no stored record, so the recipe is set after the release.
+	if _, err := board.UpsertTask(map[string]any{"slug": slug, "recipe": shedrun.RecipeArras}); err != nil {
+		t.Fatalf("set the arras recipe of %s: %v", slug, err)
 	}
 	fake := &fakeOwners{machine: "here", owners: boardengine.Owners{Prime: "here", Entries: map[string]boardengine.OwnerEntry{}}}
 	c := &battenCLI{owner: fake.seams()}
@@ -181,7 +185,7 @@ func TestArmAt_ArrasEntryWithNoStoredRecordRefusesBeforeAnyWrite(t *testing.T) {
 	if err == nil {
 		t.Fatal("armAt(run) of an arras entry with no stored record = nil; want a refusal")
 	}
-	for _, want := range []string{loomrecipe.NoStoredRecordRefusal(slug), `lym board upsert '{"slug":"` + slug + `","recipe":"tapestry"}'`} {
+	for _, want := range []string{loomrecipe.NoStoredRecordRefusal(slug), `lym board upsert '{"slug":"` + slug + `","recipe":"motif"}'`} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("armAt(run) error = %q; want it to carry %q", err.Error(), want)
 		}

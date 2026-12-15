@@ -52,16 +52,16 @@ func validRaddleProposal() raddleparser.Proposal {
 		BoardChecked: []raddleparser.BoardCheck{{Slug: "other-open", Revised: "2026-11-01T10:00:00Z"}},
 		Parts: []raddleparser.Part{
 			{
-				Slug: "part-a", Title: "Part A", Type: "feature", Labels: []string{"mod-a"}, Recipe: raddleparser.RecipeArras, Profile: "standard",
+				Slug: "part-a", Title: "Part A", Type: "feature", Labels: []string{"mod-a"}, Recipe: raddleparser.RecipeArras, Profile: "light",
 				Decisions: []string{"D1"}, Packages: []raddleparser.Package{{Path: "internal/a", Size: 10}},
 				OpenRisks: []string{"Risk one"}, Criteria: []string{"D1: first holds."}, PatternChanges: []string{"PATTERN-a"},
-				CostLine: "10 changed lines",
+				CostLine: "10 changed lines; not four darns: one record shape",
 			},
 			{
-				Slug: "part-b", Title: "Part B", Type: "feature", Labels: []string{"mod-a", "mod-b"}, Recipe: raddleparser.RecipeArras, Profile: "standard",
+				Slug: "part-b", Title: "Part B", Type: "feature", Labels: []string{"mod-a", "mod-b"}, Recipe: raddleparser.RecipeArras, Profile: "light",
 				Decisions: []string{"D2"}, Packages: []raddleparser.Package{{Path: "internal/b", Size: 10}}, DependsOn: []string{"part-a"},
 				OpenRisks: []string{"Risk two"}, Criteria: []string{"D2: second holds."}, PatternChanges: []string{"PATTERN-b"},
-				CostLine: "10 changed lines",
+				CostLine: "10 changed lines; not four darns: one record shape",
 			},
 		},
 		Cost: raddleparser.Cost{Line: "2 runs of two arras parts", NextBest: raddleparser.NextBest{Split: "one part", Line: "one tapestry part"}},
@@ -80,7 +80,9 @@ func validRaddleBoard() raddleparser.BoardContext {
 		},
 		TypeLabels:      []string{"feature", "fix", "sketch"},
 		LabelVocabulary: []string{"mod-a", "mod-b", "mod-z"},
-		Profiles:        map[string][]string{raddleparser.RecipeArras: {"standard"}, raddleparser.RecipeDarn: {"quick"}},
+		Profiles:        map[string][]string{raddleparser.RecipeArras: {"light"}, raddleparser.RecipeDarn: {"light"}},
+		SketchProfile:   "light",
+		BoundaryProfile: "solid",
 	}
 }
 

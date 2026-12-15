@@ -50,7 +50,9 @@ A part holds:
   Raddle-File files the part with its `type` and these labels, and the project with its `type` and every label its parts carry.
 - `recipe` — `arras` or `darn`.
   A part is filed with its decision record, so a part that needs a plan names `arras`, which builds from that record, and never `tapestry`.
-- `profile` — a profile of `profiles.yaml` that holds a block for that recipe.
+- `profile` — a profile of `profiles.yaml` that holds a block for that recipe: `light`, since the Sketch's Discussion already reviewed the design.
+  An `arras` part whose change crosses a trust or process boundary, such as tenting, the broker, release or the farm, takes `solid` instead,
+  and its `cost_line` names the boundary as `crosses the <name> boundary`.
 - `decisions` — the Sketch decision ids the part builds, such as `D3`.
 - `packages` — a list of `{path, size}`, `size` the rough number of changed lines.
 - `contract` — `{takes, delivers, exports}`, each a text.
@@ -63,6 +65,7 @@ A part holds:
 - `expected_cost_usd` — a number, or null when a cell the figure rests on reads "too few runs".
 - `cost_line` — one line saying what the figure rests on and why the part's split stands.
   It states the sum of the part's package sizes as `<N> changed lines`, `N` in digits with or without thousands commas.
+  An `arras` part's line states why the part cannot be cut into at most four chained `darn` parts, as `not four darns: <why>`.
 
 `cost` holds:
 
@@ -113,6 +116,9 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `packages-shared` — two parts with no `depends_on` path between them that list a common package.
 - `recipe-invalid` — a recipe that is neither `arras` nor `darn`; for a part naming `tapestry` the finding names `arras` as the recipe of a part filed from a Sketch.
 - `profile-unknown` — a profile that `profiles.yaml` does not hold, or holds without a block for the part's recipe.
+- `profile-not-allowed` — a `darn` part's profile other than `light`, or an `arras` part's profile other than `light` and `solid`.
+- `profile-boundary-unnamed` — an `arras` part with profile `solid` whose `cost_line` names no boundary as `crosses the <name> boundary`.
+- `arras-unreasoned` — an `arras` part whose `cost_line` states no `not four darns: <why>`.
 - `type-invalid` — a part's or the project's type that is not in the board's vocabulary, or is `sketch`.
 - `labels-missing` — a part with no module label.
 - `label-unknown` — a part label that is not a module label of the board's vocabulary, a type label included.
@@ -128,8 +134,9 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `parts-over-bound` — a proposal of more than three parts with no `parts_reason`.
 - `darn-over-size` — a `darn` part whose package sizes sum past 2,000 changed lines.
 
-Raddle-File runs every check but `depends-landed`, `depends-missing`, `cost-line-sum`,
-`cost-runs` and `parts-over-bound`, which weigh the board, the cost lines and the part count as the approval saw them.
+Raddle-File runs every check but `depends-landed`, `depends-missing`, `cost-line-sum`, `cost-runs`, `parts-over-bound`,
+`profile-not-allowed`, `profile-boundary-unnamed` and `arras-unreasoned`,
+which weigh the board, the cost lines, the part count and the profiles as the approval saw them.
 
 The re-check against the board runs at `raddle-approve` and in Raddle-File, which runs it before its first step and again inside its board write.
 It passes only when it names none of these failures:
@@ -164,7 +171,7 @@ Auto mode files with no approval match.
       "type": "feature",
       "labels": ["shed"],
       "recipe": "arras",
-      "profile": "standard",
+      "profile": "light",
       "decisions": ["D1", "D2"],
       "packages": [{"path": "internal/shedrun", "size": 120}],
       "contract": {"takes": "a session's usage reading", "delivers": "one record file per session", "exports": "WriteSessionUsage"},
@@ -173,14 +180,14 @@ Auto mode files with no approval match.
       "criteria": ["D1 and D2: every session leaves one record file"],
       "pattern_changes": [],
       "expected_cost_usd": null,
-      "cost_line": "the arras cell reads too few runs; 120 changed lines in one part, since the work changes a single package"
+      "cost_line": "the arras cell reads too few runs; 120 changed lines in one part, since the work changes a single package; not four darns: the writer and the cost report share the record's shape, which one plan fixes"
     }
   ],
   "cost": {
     "expected_usd": null,
     "line": "1 run of one arras part; its cell reads too few runs",
     "next_best": {"split": "two parts", "expected_usd": null, "line": "two arras parts; the same cell reads too few runs"},
-    "cells": [{"recipe": "arras", "profile": "standard", "stored_record": true}]
+    "cells": [{"recipe": "arras", "profile": "light", "stored_record": true}]
   }
 }
 ```

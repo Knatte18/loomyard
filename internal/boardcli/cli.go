@@ -488,7 +488,7 @@ Example:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Print every run profile in the hub's profiles.yaml, in name order, with its settings:
 one block per recipe, each module name to config keys, the shape of a task's run_settings. An empty list prints as [].
-Seed-Child writes only the task recipe's block; defaults maps a recipe to the profile its task takes naming none.
+Seed-Child writes only the task recipe's block; defaults maps a recipe to the profile its task takes naming none, a discussed task taking light instead.
 Darn-only: docs for documentation, research for studies, driver for trials, walks and test drives against a real hub.
 Takes no payload. Edit the profiles with "lym config profiles".
 

@@ -270,7 +270,7 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 		for _, want := range []string{
 			`"lym batten cancel ` + slug + ` --remove"`,
 			`"rm '` + shedrun.SeedFile(loc, shedrun.SelfRunID) + `'"`,
-			`"lym shed seed self --recipe tapestry --driver go --param parent=` + parent + `"`,
+			`"lym shed seed self --recipe motif --driver go --param parent=` + parent + `"`,
 		} {
 			if !strings.Contains(message, want) {
 				t.Errorf("lym loom start error lacks %q; error: %s", want, message)

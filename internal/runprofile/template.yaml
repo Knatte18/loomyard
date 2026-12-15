@@ -4,7 +4,7 @@
 # a block has the shape of a board task's run_settings: module name to that module's config keys;
 # a tapestry block sets the plan perch's keys under the arras module, the discussion perch's keys under the motif module and the other perches' keys under loom;
 # an arras block holds its profile's tapestry block but the motif module, since an arras run has no Discussion.
-# A task names a profile in its board entry's profile field, or takes its recipe's entry under defaults when it names none;
+# A task names a profile in its board entry's profile field, or takes its recipe's entry under defaults when it names none, a discussed task taking light instead when light holds a block for its recipe;
 # batten's Seed-Child writes the block of the recipe the task runs into the pair's local config, with the task's own run_settings layered on top.
 # Each perch's hard cap is its rounds plus one, so `lym loom circling continue` can grant one more round.
 # The Code-Review perch runs at most one round in every profile, since a second round found almost no defect.

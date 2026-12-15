@@ -59,8 +59,10 @@ Any other session follows the rules below at every level.
 
 ## Recipes
 
-- Propose a motif only when the work is expected to split into three or more tasks, or its design needs a Discussion with the operator;
-  otherwise darn, with profile `solid` when it needs more review.
+- Propose a motif only for building something new whose scope needs real planning, or whose design needs a Discussion with the operator;
+  never for a bug fix or a light enhancement inside the frames and patterns the code already has.
+  Such work runs darn with no motif first, with profile `solid` when it needs more review.
+- Never set `recipe: arras` on an entry: arras runs only on a part a raddle run files from a motif's stored record.
   Never set `recipe: tapestry`.
 - Never change raddle's choice of a part's recipe, arras or darn, on your own judgment; the operator may name darn.
 

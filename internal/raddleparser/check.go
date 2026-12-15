@@ -41,6 +41,9 @@ const (
 	CheckPackagesShared         = "packages-shared"
 	CheckRecipeInvalid          = "recipe-invalid"
 	CheckProfileUnknown         = "profile-unknown"
+	CheckProfileNotAllowed      = "profile-not-allowed"
+	CheckProfileBoundaryUnnamed = "profile-boundary-unnamed"
+	CheckArrasUnreasoned        = "arras-unreasoned"
 	CheckTypeInvalid            = "type-invalid"
 	CheckLabelsMissing          = "labels-missing"
 	CheckLabelUnknown           = "label-unknown"
@@ -70,6 +73,14 @@ const partsBound = 3
 
 // runCountPattern matches a run count a cost line states, such as `2 runs` or `1 run`.
 var runCountPattern = regexp.MustCompile(`\b(\d+)\s+runs?\b`)
+
+// arrasReasonPattern matches the reason an arras part's cost_line gives for needing a plan.
+// An example is `not four darns: the writer and the reader share one record shape`.
+// A part that can be cut into at most four chained darn parts runs as darns.
+var arrasReasonPattern = regexp.MustCompile(`\bnot four darns:\s*\S`)
+
+// boundaryPattern matches the trust or process boundary a cost_line names, such as `crosses the broker boundary`.
+var boundaryPattern = regexp.MustCompile(`\bcrosses the \S[^;.]*? boundary\b`)
 
 // The board entry kinds the checks count as work another proposal could collide with.
 const (
@@ -118,8 +129,11 @@ type BoardEntry struct {
 // TypeLabels are the board's type labels.
 // LabelVocabulary holds the board's module labels, the configured labels that are not type labels.
 // Profiles maps each part recipe to the profiles of `profiles.yaml` that hold a block for it.
+// SketchProfile is the profile every part takes, since the Sketch's Discussion already reviewed its design.
+// BoundaryProfile is the one an arras part takes instead when its change crosses a trust or process boundary.
 // Filing is true at Raddle-File's run, where a dependency on an entry gone from the board is dropped.
 // A filing run skips the edge checks, the cost-line sum and run count checks and the parts bound check.
+// It also skips the checks of the parts' profiles and arras reasons.
 // The approval already weighed them.
 // LivePattern reports whether the run's PATTERN.md holds the entry id.
 // ValidateSlug returns the refusal of a filed slug by the board's slug rules and the pair slug rule.
@@ -133,6 +147,8 @@ type BoardContext struct {
 	TypeLabels      []string
 	LabelVocabulary []string
 	Profiles        map[string][]string
+	SketchProfile   string
+	BoundaryProfile string
 	Filing          bool
 	LivePattern     func(id string) bool
 	ValidateSlug    func(slug string) error
@@ -162,6 +178,7 @@ func Check(p Proposal, record []byte, board BoardContext) []Finding {
 	findings = append(findings, c.missingDependencies()...)
 	findings = append(findings, c.sharedPackages()...)
 	findings = append(findings, c.vocabulary()...)
+	findings = append(findings, c.sketchProfiles()...)
 	findings = append(findings, c.slugs()...)
 	findings = append(findings, c.shape()...)
 	findings = append(findings, c.partCount()...)
@@ -610,6 +627,41 @@ func (c *checker) vocabulary() []Finding {
 	}
 	if project := c.proposal.Project; project != nil && !validType(project.Type, c.board) {
 		findings = append(findings, Finding{Check: CheckTypeInvalid, Part: project.Slug, Detail: fmt.Sprintf("the project's type %q is not a type label of the board other than %s", project.Type, TypeSketch)})
+	}
+	return findings
+}
+
+// sketchProfiles reports a part whose profile a split of a Sketch does not allow,
+// and an arras part whose cost_line gives no reason it cannot run as chained darns.
+// Every part takes the board's SketchProfile.
+// An arras part may take its BoundaryProfile instead when its cost_line names the boundary its change crosses.
+// A part whose recipe is neither arras nor darn is left to the recipe check.
+// A filing run reports nothing, since the approval already weighed the profiles and the reasons.
+func (c *checker) sketchProfiles() []Finding {
+	if c.board.Filing {
+		return nil
+	}
+	sketch, boundary := c.board.SketchProfile, c.board.BoundaryProfile
+	var findings []Finding
+	for _, part := range c.proposal.Parts {
+		arras := part.Recipe == RecipeArras
+		if !arras && part.Recipe != RecipeDarn {
+			continue
+		}
+		switch {
+		case part.Profile == sketch:
+		case arras && part.Profile == boundary:
+			if !boundaryPattern.MatchString(part.CostLine) {
+				findings = append(findings, Finding{Check: CheckProfileBoundaryUnnamed, Part: part.Slug, Detail: fmt.Sprintf("the arras part takes the %s profile, and its cost_line names no trust or process boundary its change crosses; way forward: name it in the cost_line as \"crosses the <name> boundary\", such as the tenting, broker, release or farm boundary, or set the part's profile to %s, then run lym loom raddle-propose again", boundary, sketch)})
+			}
+		case arras:
+			findings = append(findings, Finding{Check: CheckProfileNotAllowed, Part: part.Slug, Detail: fmt.Sprintf("profile %q is neither %s nor %s; a part filed from a Sketch takes %s, since the Sketch's Discussion already reviewed its design, and an arras part takes %s only when its change crosses a trust or process boundary; way forward: set the part's profile to %s, then run lym loom raddle-propose again", part.Profile, sketch, boundary, sketch, boundary, sketch)})
+		default:
+			findings = append(findings, Finding{Check: CheckProfileNotAllowed, Part: part.Slug, Detail: fmt.Sprintf("profile %q is not %s; a darn part filed from a Sketch takes %s, since the Sketch's Discussion already reviewed its design; way forward: set the part's profile to %s, then run lym loom raddle-propose again", part.Profile, sketch, sketch, sketch)})
+		}
+		if arras && !arrasReasonPattern.MatchString(part.CostLine) {
+			findings = append(findings, Finding{Check: CheckArrasUnreasoned, Part: part.Slug, Detail: "the arras part's cost_line gives no reason it cannot be cut into at most four chained darn parts; way forward: state the reason in the cost_line as \"not four darns: <why>\", or cut the part into chained darn parts, then run lym loom raddle-propose again"})
+		}
 	}
 	return findings
 }

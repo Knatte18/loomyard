@@ -44,8 +44,16 @@ func TestReleasedRunSettings_TurnARequestOnOnlyForAReleasedTaskOfTheOrchsBeam(t 
 	profiles := runprofile.Profiles{
 		ByName: map[string]runprofile.Profile{
 			"reviewed": {"darn": {"loom": map[string]any{"code": map[string]any{"review_ask_parent": true}}}},
+			"light": {
+				"motif": {"loom": map[string]any{"code": map[string]any{"review_ask_parent": false}}},
+				"arras": {"loom": map[string]any{"code": map[string]any{"review_ask_parent": false}}},
+			},
+			"heavy": {
+				"motif": {"loom": map[string]any{"code": map[string]any{"review_ask_parent": true}}},
+				"arras": {"loom": map[string]any{"code": map[string]any{"review_ask_parent": true}}},
+			},
 		},
-		Defaults: map[string]string{"darn": "reviewed"},
+		Defaults: map[string]string{"darn": "reviewed", "motif": "heavy", "arras": "heavy"},
 	}
 	beamProject := boardengine.Task{Slug: "payments", Kind: boardengine.KindProject, Beam: true}
 	codeReview := roleRequestKeys[orchengine.RequestCodeReview]
@@ -74,6 +82,8 @@ func TestReleasedRunSettings_TurnARequestOnOnlyForAReleasedTaskOfTheOrchsBeam(t 
 		{name: "NamedProfileSetsTheKey", tasks: []boardengine.Task{{Slug: "a", Kind: boardengine.KindTask, Recipe: "darn", Profile: "reviewed"}}, key: codeReview, want: true},
 		{name: "DefaultProfileOfTheDefaultRecipe", tasks: []boardengine.Task{{Slug: "a", Kind: boardengine.KindTask}}, defaultRecipe: "darn", key: codeReview, want: true},
 		{name: "OwnSettingOverTheProfile", tasks: []boardengine.Task{{Slug: "a", Kind: boardengine.KindTask, Recipe: "darn", RunSettings: codeReviewOff}}, key: codeReview},
+		{name: "RunningDiscussedMotifTaskKeepsItsSeededDefault", tasks: []boardengine.Task{{Slug: "a", Kind: boardengine.KindTask, Recipe: "motif", Status: status("running · Darn-Write"), Discussed: true}}, key: codeReview, want: true},
+		{name: "DiscussedArrasTaskTakesLight", tasks: []boardengine.Task{{Slug: "a", Kind: boardengine.KindTask, Recipe: "arras", Status: status("running · Darn-Write"), Discussed: true}}, key: codeReview},
 		{name: "UnknownProfile", tasks: []boardengine.Task{{Slug: "a", Kind: boardengine.KindTask, Recipe: "darn", Profile: "missing"}}, key: codeReview, wantErr: true},
 	}
 	for _, tt := range tests {

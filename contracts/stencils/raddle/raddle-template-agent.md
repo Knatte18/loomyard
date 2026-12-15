@@ -75,24 +75,26 @@ Put no design question to the operator before the proposal passes the spec's che
   and the fixed cost each run pays whatever its size, from `lym report cost` and `lym report timing`,
   so the approver sees what each part adds.
   The checks read the first `<N> runs` the line states, and refuse it when it differs from the number of parts.
-- Keep work in one `arras` part only when it shares one interface or data shape that a single plan must fix,
-  and name that interface in the part's `cost_line`.
+- `darn` is the recipe of every part that can run as darns.
+  A bug fix, or an enhancement inside frames and patterns the code already has, is a `darn` part.
+  Choose `arras` for a part only when it cannot be cut into at most four chained `darn` parts,
+  and state why in its `cost_line` as `not four darns: <why>`, naming the interface or data shape a single plan must fix.
+  The checks refuse an `arras` part whose `cost_line` states no such reason.
   A part is filed with its decision record, so a part that needs a plan names `arras`, never `tapestry`.
   Cut an `arras` part past about 4,000 changed lines, tests included and deleted lines left out,
   at a seam into chained parts; when no seam holds, say why in its `cost_line` and price the cut in `next_best`.
 - A split with more than two `arras` parts is expensive.
   For each, say why it needs its own plan and cannot run as darns,
   and put the cheaper split and its price in `next_best`.
-- `darn` is the default recipe.
-  Give a darn part the profile `light`, and `solid` only when it risks data;
-  in the text around the table, name each `solid` part and the data it risks.
-  A part's size, the packages it touches or the lines it changes are no reason for `solid`:
-  the Sketch's Discussion already reviewed its design.
+- Give every part the profile `light`, `darn` and `arras` alike:
+  the Sketch's Discussion already reviewed its design, so the extra review `solid` buys is spent twice.
+  The one exception is an `arras` part whose change crosses a trust or process boundary, such as tenting, the broker, release or the farm:
+  give it `solid`, and name the boundary in its `cost_line` as `crosses the <name> boundary`.
+  The checks refuse any other profile.
+  A part's size, the packages it touches or the lines it changes are no reason for `solid`.
   Split a part that bundles unrelated changes on different packages instead of raising it to `solid`.
 - Put the docs a part's change makes stale in that part, and the docs on the split's work as a whole in its last code part.
   File a part that only writes docs only for docs no code part of the split touches.
-  A part that only writes docs takes `docs`, and one that only measures or studies takes `research`.
-  A part that only runs things, such as a trial, walk or test drive against a real hub, takes `driver`.
 - Order the parts by what each takes from the others, and keep two parts with no order between them off the same package.
 - Compare each part's packages with the changed paths of every run in flight, with every released task,
   and with the packages of every open task another raddle run filed, which `lym board raddle <slug>` prints.

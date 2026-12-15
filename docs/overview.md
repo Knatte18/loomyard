@@ -647,7 +647,7 @@ User-facing modules each get one `lym <module>` namespace:
   `configreg`'s `LocalKeys` and `LocalDenied` bound them.
   A task's `profile` names a run profile in the hub-wide, seed-only `profiles.yaml`.
   Seed-Child writes the profile's block for the task's recipe under the task's `run_settings`.
-  A task naming no profile takes its recipe's default profile.
+  A task naming no profile takes its recipe's default profile, or `light` when its Discussion was approved and `light` holds a block for the recipe.
   The starting profiles are the ladder `speed`, `light`, `solid` and `wide`, plus the darn-only `docs` for documentation changes, `research` for studies, whose writer commits a report under `docs/research`, and `driver` for trials, walks and test drives against a real hub, whose Sonnet writer commits a report of what it ran and recorded there.
   No starting profile or default covers `pawl`, a beam's run, whose rows hold no review perch a block could tune.
   `lym config profiles --set <name>='<json object>'` adds or replaces one whole profile,

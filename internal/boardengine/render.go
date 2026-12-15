@@ -1006,7 +1006,7 @@ func codeSpan(s string) string {
 
 // recipeCell is the recipe the task runs, followed by the run profile it names, if any.
 // An empty recipe field falls back to the default recipe of out.
-// A task naming no profile takes its recipe's default profile, so the cell shows the recipe alone.
+// A task naming no profile takes the profile its run resolves for it, so the cell shows the recipe alone.
 func recipeCell(t Task, out Outputs) string {
 	recipe := cellText(out.recipeOf(t))
 	if t.Profile == "" {

@@ -77,8 +77,9 @@ func layLocalOverride(anchor, module string, document []byte, added [][]byte) (l
 // prepareRunSettings returns the local-layer document of each module for a board task's run settings.
 // Each document lays the task's keys over the block its run profile holds for the task's recipe.
 // An old key name in either is moved in memory before any check, and nothing is written back.
-// The profile is the task's own, else that recipe's default from the run profiles under dirs;
-// with neither, the task's settings stand alone.
+// The profile is the one the run profiles under dirs give the task:
+// its own, else light for a discussed task, else its recipe's default.
+// With none, the task's settings stand alone.
 // A refusal wraps battenshed.ErrInvalidRunSettings.
 // It covers an unknown profile, a profile with no block for the recipe, or a profiles file that does not decode.
 // So is a refusal of the profile's or the task's settings.
@@ -92,12 +93,9 @@ func prepareRunSettings(dirs configengine.Dirs, settings battenshed.RunSettings)
 		return nil, err
 	}
 	recipe := settings.Recipe
-	name := settings.Profile
-	if name == "" {
-		name, err = profiles.Default(recipe)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %s", battenshed.ErrInvalidRunSettings, err.Error())
-		}
+	name, err := profiles.TaskProfile(settings.Profile, recipe, settings.Discussed)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", battenshed.ErrInvalidRunSettings, err.Error())
 	}
 	// The old names of the task's settings and the profile's block move in memory.
 	// An entry or profile an older build wrote still seeds its run under the new names.

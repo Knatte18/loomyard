@@ -132,7 +132,7 @@ func firstSessionKindAndModel(prime *lymcwd.Location, slug string) (kind, model 
 	}
 	recipe := boardRecipe(board, task)
 	documents, err := prepareRunSettings(configengine.Dirs{Board: fabriclayout.BoltDir(prime.HubPath)},
-		battenshed.RunSettings{Recipe: recipe, Profile: task.Profile, Settings: task.RunSettings})
+		battenshed.RunSettings{Recipe: recipe, Profile: task.Profile, Discussed: task.Discussed, Settings: task.RunSettings})
 	if err != nil {
 		return "", "", err
 	}

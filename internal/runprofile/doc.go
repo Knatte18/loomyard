@@ -11,9 +11,12 @@
 // so a profile holding either key does not load, and an entry's `run_settings` refuse it too.
 // The reserved top-level `defaults` entry maps a recipe name to the profile a task of that recipe takes.
 // A task takes it when it names no profile.
+// A discussed task naming no profile takes `light` instead when `light` holds a block for its recipe:
+// its Discussion already reviewed the design.
 // A board task names a profile in its `profile` field.
 // Batten's Seed-Child writes the block of the recipe the task runs into the pair's local config layers.
-// The block comes from the task's profile or else the recipe's default;
+// The block comes from the profile the task resolves to:
+// the one it names, else `light` for a discussed task, else the recipe's default;
 // the task's own `run_settings` are layered on top.
 // A later change of the profile never reaches a run already seeded.
 // The exception is the Code-Review settings of a profile picked by risk level.

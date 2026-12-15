@@ -41,14 +41,14 @@ func holdDiscussionWriteRunning(t *testing.T, loc *lymcwd.Location) {
 	}
 }
 
-// reseedAsTapestry replaces loc's seed with a go-driven tapestry seed.
+// reseedAsMotif replaces loc's seed with a go-driven motif seed.
 // It does what an operator does to re-seed a pair batten did not make.
-func reseedAsTapestry(t *testing.T, loc *lymcwd.Location) {
+func reseedAsMotif(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
 	if err := os.Remove(shedrun.SeedFile(loc, shedrun.SelfRunID)); err != nil {
 		t.Fatalf("remove the seed: %v", err)
 	}
-	seedGoRun(t, loc, shedrun.RecipeTapestry)
+	seedGoRun(t, loc, shedrun.RecipeMotif)
 }
 
 // recordSeedWayForward is one way forward of a run Stuck at Record-Seed.
@@ -123,13 +123,13 @@ func runRecordSeedResume(t *testing.T, exe string, loc *lymcwd.Location, worktre
 }
 
 // runReseededArrasResume follows the way forward of an arras run Stuck at Record-Seed in a pair batten did not make.
-// The run is re-seeded as tapestry and started, which puts the driver to work on Discussion-Write,
+// The run is re-seeded as motif and started, which puts the driver to work on Discussion-Write,
 // so the resume is a no-op success over a running run.
 func runReseededArrasResume(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
 	recordSeedWayForward{
 		slug:              flowRecordSeedArrasSlug,
 		recipe:            shedrun.RecipeArras,
-		reseed:            reseedAsTapestry,
+		reseed:            reseedAsMotif,
 		beforeResume:      []string{"start"},
 		wantResumeMessage: "the run is already running",
 	}.follow(t, exe, loc, worktree)

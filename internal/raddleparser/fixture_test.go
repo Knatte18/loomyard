@@ -46,21 +46,24 @@ func validProposal() Proposal {
 		BoardChecked: []BoardCheck{{Slug: "other-open", Revised: "2026-11-01T10:00:00Z"}},
 		Parts: []Part{
 			{
-				Slug: "part-a", Title: "Part A", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "standard",
+				Slug: "part-a", Title: "Part A", Type: "feature", Labels: []string{"mod-a"}, Recipe: RecipeArras, Profile: "light",
 				Decisions: []string{"D1"}, Packages: []Package{{Path: "internal/a", Size: 10}},
 				OpenRisks: []string{"Risk one"}, Criteria: []string{"D1: first holds."}, PatternChanges: []string{"PATTERN-a"},
-				CostLine: "about 10 changed lines in one package",
+				CostLine: "about 10 changed lines in one package; " + arrasReason,
 			},
 			{
-				Slug: "part-b", Title: "Part B", Type: "feature", Labels: []string{"mod-b"}, Recipe: RecipeArras, Profile: "standard",
+				Slug: "part-b", Title: "Part B", Type: "feature", Labels: []string{"mod-b"}, Recipe: RecipeArras, Profile: "light",
 				Decisions: []string{"D2"}, Packages: []Package{{Path: "internal/b", Size: 10}}, DependsOn: []string{"part-a"},
 				OpenRisks: []string{riskOnDoneTask}, Criteria: []string{"D2: second holds."}, PatternChanges: []string{"PATTERN-b"},
-				CostLine: "about 10 changed lines in one package",
+				CostLine: "about 10 changed lines in one package; " + arrasReason,
 			},
 		},
 		Cost: Cost{Line: "2 runs of two arras parts", NextBest: NextBest{Split: "one part", Line: "one tapestry part"}},
 	}
 }
+
+// arrasReason is the reason an arras part's cost line gives for needing a plan.
+const arrasReason = "not four darns: both packages read one record shape a single plan fixes"
 
 // riskOnDoneTask is the fixture record's Open risks bullet that names the landed task done-task.
 const riskOnDoneTask = "Risk two waits on `done-task`."
@@ -81,7 +84,9 @@ func validBoard() BoardContext {
 		},
 		TypeLabels:      []string{"feature", "fix", "sketch"},
 		LabelVocabulary: []string{"mod-a", "mod-b", "mod-z"},
-		Profiles:        map[string][]string{RecipeArras: {"standard"}, RecipeDarn: {"quick"}},
+		Profiles:        map[string][]string{RecipeArras: {"light", "solid", "wide"}, RecipeDarn: {"light", "solid"}},
+		SketchProfile:   "light",
+		BoundaryProfile: "solid",
 		LivePattern:     func(id string) bool { return id == "PATTERN-live" },
 		ValidateSlug: func(slug string) error {
 			if slug == refusedSlug {

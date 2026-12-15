@@ -58,7 +58,7 @@ const noStoredRecordReason = "the decision record is missing and the board entry
 // A file that exists is never overwritten, so an approved record and every entry added to it survive.
 // With the record missing and no stored record, the row is Stuck with nothing written.
 // The reason's way forward takes a run with a Discussion row back to it.
-// For a run with none it names the re-run as tapestry.
+// For a run with none it names the re-run as motif, whose Discussion stores the record.
 // It gives the steps for a pair batten made and for any other pair, with the seed's path, driver and parent filled in.
 func NewRecordSeed(name string, deps RecordSeedDeps) shedengine.ShedProducer {
 	return &recordWrite{

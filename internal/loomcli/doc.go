@@ -96,7 +96,7 @@
 // A first start is one with no status file.
 // Some recipes build only from a stored decision record.
 // A first start of such a recipe refuses an entry that holds none.
-// It refuses before the status file is seeded, naming the re-run as tapestry.
+// It refuses before the status file is seeded, naming the re-run as motif.
 // A resume, and a start over an existing status file, pass over that check.
 // It brings up the worktree's tmux session, ensures the status strand and spawns the per-hub watchdog best-effort.
 // A failure of the follow-state and window selection is logged and never fails the start.

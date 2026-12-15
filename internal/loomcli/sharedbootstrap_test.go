@@ -95,12 +95,12 @@ func TestNoStoredRecordStartRefusal(t *testing.T) {
 	got := noStoredRecordStartRefusal("t1", "/hub/t1/_lym/shed/self/seed.json", "go", "main").Error()
 
 	want := `loom: t1 runs the arras recipe, which builds from a stored decision record, and it holds none; ` +
-		`way forward: run the task as tapestry, which discusses it first. ` +
+		`way forward: run the task as motif, which discusses it first. ` +
 		`For a pair batten made, from the hub's prime worktree: "lym batten cancel t1 --remove", ` +
-		`"lym board upsert '{"slug":"t1","recipe":"tapestry"}'", "lym board set-status '{"slug":"t1","status":null}'", ` +
+		`"lym board upsert '{"slug":"t1","recipe":"motif"}'", "lym board set-status '{"slug":"t1","status":null}'", ` +
 		`then "lym batten run t1". ` +
 		`For any other pair, from its task worktree: "rm '/hub/t1/_lym/shed/self/seed.json'", ` +
-		`"lym shed seed self --recipe tapestry --driver go --param parent=main", then "lym loom start"`
+		`"lym shed seed self --recipe motif --driver go --param parent=main", then "lym loom start"`
 	if got != want {
 		t.Errorf("noStoredRecordStartRefusal() = %q; want %q", got, want)
 	}
@@ -250,29 +250,28 @@ func TestBootstrapCommitPaths(t *testing.T) {
 }
 
 // TestRunUsageRecord asserts the identity record of a run.
-// An entry's own profile wins; an entry naming none takes the recipe's default.
+// A found entry records the profile its run takes.
 // A discussed entry starts from its stored record, and an absent entry records neither profile nor stored record.
 func TestRunUsageRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		name           string
-		entry          boardengine.Task
-		found          bool
-		defaultProfile string
-		want           shedrun.RunUsageRecord
+		name    string
+		entry   boardengine.Task
+		found   bool
+		profile string
+		want    shedrun.RunUsageRecord
 	}{
-		{"EntryWithItsOwnProfile", boardengine.Task{Profile: "fast"}, true, "careful", shedrun.RunUsageRecord{Recipe: "tapestry", Profile: "fast"}},
-		{"EntryWithNoProfileTakesTheDefault", boardengine.Task{}, true, "careful", shedrun.RunUsageRecord{Recipe: "tapestry", Profile: "careful"}},
-		{"DiscussedEntryStartsFromAStoredRecord", boardengine.Task{Discussed: true}, true, "", shedrun.RunUsageRecord{Recipe: "tapestry", StoredRecord: true}},
-		{"AbsentEntryRecordsNoProfile", boardengine.Task{Profile: "fast", Discussed: true}, false, "careful", shedrun.RunUsageRecord{Recipe: "tapestry"}},
+		{"EntryRecordsTheProfileItsRunTakes", boardengine.Task{}, true, "careful", shedrun.RunUsageRecord{Recipe: "tapestry", Profile: "careful"}},
+		{"DiscussedEntryStartsFromAStoredRecord", boardengine.Task{Discussed: true}, true, "light", shedrun.RunUsageRecord{Recipe: "tapestry", Profile: "light", StoredRecord: true}},
+		{"AbsentEntryRecordsNoProfile", boardengine.Task{Profile: "fast", Discussed: true}, false, "fast", shedrun.RunUsageRecord{Recipe: "tapestry"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := runUsageRecord("tapestry", tt.entry, tt.found, tt.defaultProfile); got != tt.want {
-				t.Errorf("runUsageRecord(%+v, %v, %q) = %+v; want %+v", tt.entry, tt.found, tt.defaultProfile, got, tt.want)
+			if got := runUsageRecord("tapestry", tt.entry, tt.found, tt.profile); got != tt.want {
+				t.Errorf("runUsageRecord(%+v, %v, %q) = %+v; want %+v", tt.entry, tt.found, tt.profile, got, tt.want)
 			}
 		})
 	}

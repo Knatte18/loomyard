@@ -81,6 +81,12 @@ func TestPrepareRunSettings(t *testing.T) {
 			wantDocs:    map[string]string{"darn": "verify_attempts: 1\n"},
 		},
 		{
+			name:        "a discussed task naming no profile takes light's block where the recipe has no default",
+			profilesYML: profiles,
+			settings:    battenshed.RunSettings{Recipe: "tapestry", Discussed: true},
+			wantDocs:    map[string]string{"arras": "plan:\n    max_bounces: 1\n", "loom": "code:\n    max_bounces: 1\n"},
+		},
+		{
 			name:        "no profile takes the recipe's default profile",
 			profilesYML: profiles,
 			settings:    battenshed.RunSettings{Recipe: "darn"},
