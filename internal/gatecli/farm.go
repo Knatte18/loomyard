@@ -395,7 +395,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	}
 	farmBinary, err := selfexec.LymBinary()
 	if err != nil {
-		logger.Warn("gate farm listen: the farm is not brought up to this build, since this lym binary's path does not resolve", "err", err)
+		logger.Warn("gate farm listen: the farm's build is not compared with this lym's, since this lym binary's path does not resolve", "err", err)
 	}
 	release, err := farmReleaseMachine()
 	if err != nil {

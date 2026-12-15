@@ -4,6 +4,7 @@ package farmserve
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -43,14 +44,24 @@ type connection struct {
 	// whether the caller asked for an update, and the update it sends, nil while it sends none.
 	updateSeen bool
 	incoming   *incomingUpdate
+	// pushSeen and release are that goroutine's as well:
+	// whether the caller pushed a release, and that release while its plugin tar arrives, nil otherwise.
+	pushSeen bool
+	release  *incomingRelease
+	// pinFailure belongs to that goroutine too: why the farm could not pin the caller's release key, nil when it could.
+	pinFailure error
 
-	// mu guards runs, waiting, mismatch and the fields of each run.
-	mu   sync.Mutex
+	// mu guards held, runs, waiting, mismatch, keyRefused and the fields of each run.
+	mu sync.Mutex
+	// held is the caller's last report of the release its machine holds, nil before the first.
+	held *farmwire.ReleaseHeld
 	runs map[uint32]*callerRun
 	// waiting are the lease requests that arrived before provisioned closed and are not yet queued, in arrival order.
 	waiting []waitingLease
-	// mismatch says why the farm grants no run of the caller, whose build differs from the farm's; empty while it may.
+	// mismatch says why the farm grants no run of the caller, whose build or release it does not take; empty while it may.
 	mismatch string
+	// keyRefused is set once the caller was refused runs for a release key other than the farm's pin.
+	keyRefused bool
 }
 
 // waitingLease is a lease request that waits for the caller's Provision to end, and the run it makes.
@@ -75,6 +86,7 @@ type callerRun struct {
 // A lease waits until the caller's Provision is met, and is refused when it failed.
 // It then cancels every run and queued request of the connection, without waiting for the runs to end.
 // It sends the queue report at once and again whenever the scheduler's holders or queue change.
+// A release the farm stores and a pin it replaces meanwhile have a caller that reported what it holds judged anew.
 func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	d.connections++
 	serverCtx := ctx
@@ -88,7 +100,10 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	}
 	changed, unwatch := d.sched.watch()
 	defer unwatch()
+	stored, unwatchStored := d.updates.releases.watch()
+	defer unwatchStored()
 	var reporting sync.WaitGroup
+	reporting.Go(func() { c.followRecords(stored) })
 	reporting.Go(func() {
 		for {
 			c.send(farmwire.FrameQueueReport, 0, d.sched.report())
@@ -110,8 +125,54 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	for _, id := range ids {
 		c.cancelRun(id)
 	}
+	c.dropRelease()
 	d.updates.leave(c)
 	return err
+}
+
+// followRecords judges the caller's last release report anew each time changed signals, until the connection ends.
+func (c *connection) followRecords(changed <-chan struct{}) {
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-changed:
+		}
+		c.judgeAgain()
+	}
+}
+
+// judgeAgain holds the caller's last release report against the farm's pin and release as they are now.
+// A caller whose key now differs from the pin is refused runs.
+// A caller refused for its key that now matches is closed, so it connects again.
+// Any other is offered the farm's release.
+func (c *connection) judgeAgain() {
+	c.mu.Lock()
+	held, keyRefused, mismatch := c.held, c.keyRefused, c.mismatch
+	c.mu.Unlock()
+	if held == nil {
+		return
+	}
+	refusal, err := c.dialer.updates.releases.take(*held)
+	switch {
+	case err != nil:
+		logger.Warn("farmserve: the caller's release key is not judged", "hub", c.dialer.hub, "err", err)
+	case refusal == "" && keyRefused:
+		c.conn.Close()
+	case refusal != "" && refusal != mismatch:
+		c.refuseForKey(refusal)
+	default:
+		c.offerRelease(*held)
+	}
+}
+
+// refuseForKey makes the farm grant no run of the caller, whose release key differs from the pin, for cause.
+func (c *connection) refuseForKey(cause string) {
+	logger.Warn("farmserve: a caller of another release key is refused runs", "hub", c.dialer.hub, "cause", cause)
+	c.mu.Lock()
+	c.keyRefused = true
+	c.mu.Unlock()
+	c.refuseRunsAside(cause)
 }
 
 // control takes a frame that belongs to no run's receiver.
@@ -141,12 +202,79 @@ func (c *connection) control(frame farmwire.Frame) {
 		if c.incoming != nil {
 			c.dialer.updates.receive(c.incoming, frame.Body)
 		}
+	case farmwire.FrameReleaseHeld:
+		c.takeReleaseHeld(frame.Body)
+	case farmwire.FrameReleasePush:
+		c.takeReleasePush(frame.Body)
+	case farmwire.FrameReleasePushChunk:
+		c.receivePlugin(frame.Body)
+	case farmwire.FrameReleaseFetch:
+		c.sendRelease(frame.Body)
+	case farmwire.FrameRepin:
+		c.takeRepin(frame.Body)
+	}
+}
+
+// takeReleaseHeld takes the caller's report of the release its machine holds, named in body.
+// A caller whose release key differs from the farm's pin is granted no run from then on.
+// A caller whose release the farm's is newer than is offered the farm's.
+func (c *connection) takeReleaseHeld(body []byte) {
+	var held farmwire.ReleaseHeld
+	err := json.Unmarshal(body, &held)
+	if err == nil && held.PublicKey != "" {
+		_, err = releaseKey(held.PublicKey)
+	}
+	if err != nil {
+		logger.Warn("farmserve: ignored a release report", "hub", c.dialer.hub, "err", err)
+		return
+	}
+	// Recorded ahead of the judgment, so a pin replaced meanwhile is judged against this report.
+	c.mu.Lock()
+	c.held = &held
+	c.mu.Unlock()
+	refusal, err := c.dialer.updates.releases.take(held)
+	if err != nil {
+		c.mu.Lock()
+		c.held = nil
+		c.mu.Unlock()
+		c.pinFailure = err
+		logger.Warn("farmserve: the caller's release key is not pinned", "hub", c.dialer.hub, "err", err)
+		return
+	}
+	if refusal != "" {
+		c.refuseForKey(refusal)
+	}
+	c.offerRelease(held)
+}
+
+// takeRepin replaces the farm's pin with the key body names.
+// When the pin changed, it gives up a pending update of the old key whose swap has not begun.
+// It then closes the connection, so the caller connects again and is told the new pin.
+func (c *connection) takeRepin(body []byte) {
+	var repin farmwire.Repin
+	var key ed25519.PublicKey
+	err := json.Unmarshal(body, &repin)
+	if err == nil {
+		key, err = releaseKey(repin.PublicKey)
+	}
+	if err != nil {
+		logger.Warn("farmserve: ignored a repin", "hub", c.dialer.hub, "err", err)
+		return
+	}
+	changed, err := c.dialer.updates.releases.repin(repin)
+	if err != nil {
+		logger.Warn("farmserve: the release pin is not replaced", "hub", c.dialer.hub, "err", err)
+		return
+	}
+	if changed {
+		c.dialer.updates.dropUnpinned(key)
+		c.conn.Close()
 	}
 }
 
 // requestUpdate takes the caller's request to update the farm to the build its body names; a later one is ignored.
-// A caller of another build than the farm's is granted no run from then on.
-// The farm takes its binary when it can, and otherwise tells the caller why it takes no run of it.
+// A request of another build than the farm's is refused, since the farm changes its binary only by a pushed release.
+// Its caller is granted no run from then on, and is told why.
 func (c *connection) requestUpdate(body []byte) {
 	if c.updateSeen {
 		return
@@ -161,18 +289,21 @@ func (c *connection) requestUpdate(body []byte) {
 	if request.SHA256 == own {
 		return
 	}
+	refusal := fmt.Sprintf("the farm runs lym build %s and the caller's is build %s, "+
+		"and it takes a new lym only as a release signed by the key it pins and newer than the one it runs, "+
+		"so it grants the caller no run; way forward: deploy a signed lym, or this hub's gate runs stay on its machine",
+		shortBuild(own), shortBuild(request.SHA256))
+	logger.Warn("farmserve: a caller of another build is refused its update", "hub", c.dialer.hub, "cause", refusal)
+	c.refuseRunsAside(refusal)
+}
+
+// refuseRunsAside makes the farm grant no run of the caller from now on, for cause.
+// It tells the caller why on another goroutine, since a send can block on the peer.
+func (c *connection) refuseRunsAside(cause string) {
 	c.mu.Lock()
-	c.mismatch = fmt.Sprintf("the farm runs lym build %s and the caller's is build %s, so it grants the caller no run; "+
-		"way forward: the farm takes the caller's build once its active runs end", shortBuild(own), shortBuild(request.SHA256))
+	c.mismatch = cause
 	c.mu.Unlock()
-	incoming, refusal := c.dialer.updates.begin(c, request.SHA256)
-	if refusal != "" {
-		logger.Warn("farmserve: a caller of another build is refused its update", "hub", c.dialer.hub, "cause", refusal)
-		// Sent aside, since a send can block on the peer.
-		c.dialer.running.Go(func() { c.refuseRuns(refusal) })
-		return
-	}
-	c.incoming = incoming
+	c.dialer.running.Go(func() { c.refuseRuns(cause) })
 }
 
 // refuseRuns makes the farm grant no run of the caller from now on, for cause, and tells the caller why.
@@ -270,7 +401,8 @@ func (c *connection) finishProvision(down string) {
 
 // requestLease queues the lease request in body once the caller's Provision has ended.
 // A request that arrives while earlier ones still wait joins them, so requests are queued in arrival order.
-// A caller of another build than the farm's is refused at once.
+// A caller the farm refused runs is refused at once.
+// The refusal follows an update request of another build, a release key other than the pin or a refused push.
 func (c *connection) requestLease(body []byte) {
 	var request farmwire.LeaseRequest
 	if err := json.Unmarshal(body, &request); err != nil {

@@ -1,4 +1,5 @@
-// update.go sends a held farm this hub's farm server binary when the farm runs another build.
+// update.go decides what a held farm that runs another build, or takes releases, is sent of this machine's release.
+// It holds the push of a release, the repin a farm start asked for and the causes that keep such a farm from runs.
 
 package farmlisten
 
@@ -6,45 +7,77 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/loomyard/internal/machinename"
 )
 
 // shortBuildDigits is how many hex digits of a build id a message names.
 const shortBuildDigits = 12
 
-// update sends held's farm the farm server binary FarmBinary names when hello names another build id.
-// It reads that binary's build id at each call, so a rebuilt one is sent at the farm's next connection.
-// It reports whether the farm is then sent no Provision: it is updated, or the binary cannot be read.
-// The held farm is down for this hub meanwhile, with the cause.
+// noHeldRelease names a machine as the side that lacks a verified release.
+const noHeldRelease = "this machine holds no verified release"
+
+// update compares the build id hello names with the one of the lym binary FarmBinary names.
+// It reads that binary at each call, so a rebuilt one counts at the farm's next connection.
+// A farm that takes releases is told what this machine holds.
+// A farm that takes none, of another build, is sent the lym of the release this machine holds.
+// It is sent nothing without one, or from a dev build.
+// It reports whether the farm is then sent no Provision,
+// and the held farm is down for this hub meanwhile, with the cause.
 // An empty FarmBinary sends nothing.
 func (h *hub) update(held *heldFarm, hello farmwire.Hello) bool {
 	if h.opts.FarmBinary == "" {
 		return false
 	}
-	binary, err := os.Open(h.opts.FarmBinary)
-	build := ""
-	if err == nil {
-		defer binary.Close()
-		build, err = digestOf(binary)
-	}
+	own, err := digestOfPath(h.opts.FarmBinary)
 	if err != nil {
 		h.markDown(held, fmt.Sprintf("this hub cannot read its own lym binary: %v; "+
 			"way forward: run `go run ./tools/deploy` in lym's repository", err))
 		return true
 	}
-	if build == hello.BuildID {
+	if hello.Releases {
+		return h.report(held, hello, own)
+	}
+	if own == hello.BuildID {
 		return false
 	}
+	if h.opts.Release != nil && !h.opts.Release.Production {
+		h.markBuildDown(held, buildCause(hello.BuildID, own, lymrelease.DevBuildCause))
+		return true
+	}
+	var manifest lymrelease.Manifest
+	holds := false
+	if h.opts.Release != nil {
+		if _, manifest, holds, err = heldRelease(*h.opts.Release); err != nil {
+			logger.Warn("farmlisten: the held release is not read", "err", err)
+		}
+	}
+	if !holds || manifest.LymSHA256 == hello.BuildID {
+		h.markBuildDown(held, buildCause(hello.BuildID, own, noHeldRelease))
+		return true
+	}
 	h.markDown(held, fmt.Sprintf("the farm runs lym build %s and this hub's is build %s; "+
-		"way forward: the farm takes this hub's build once its active runs end, and then connects again",
-		shortBuild(hello.BuildID), shortBuild(build)))
-	logger.Info("farmlisten: sending a farm this hub's farm server binary", "machine", held.farm.Machine, "build", build)
-	if err := sendBinary(held.conn, binary, build); err != nil {
+		"way forward: the farm takes build %s of this machine's release once its active runs end, and then connects again",
+		shortBuild(hello.BuildID), shortBuild(own), shortBuild(manifest.LymSHA256)))
+	logger.Info("farmlisten: sending a farm the lym of this machine's release",
+		"machine", held.farm.Machine, "build", manifest.LymSHA256)
+	lym, err := os.Open(h.opts.Release.Lym)
+	if err == nil {
+		defer lym.Close()
+		err = sendBinary(held.conn, lym, manifest.LymSHA256)
+	}
+	if err != nil {
 		logger.Warn("farmlisten: a farm got no whole farm server binary, and its connection is closed",
 			"machine", held.farm.Machine, "err", err)
 		held.conn.Close()
@@ -52,19 +85,200 @@ func (h *hub) update(held *heldFarm, hello farmwire.Hello) bool {
 	return true
 }
 
+// heldRelease returns the verified release machine holds, as its signed manifest and the manifest it encodes.
+// It reports false for a machine that trusts no key and for a missing or unverifiable release.
+// It also reports false for a release whose installed lym or plugin no longer matches.
+func heldRelease(machine lymrelease.Machine) (lymrelease.Signed, lymrelease.Manifest, bool, error) {
+	none := func(err error) (lymrelease.Signed, lymrelease.Manifest, bool, error) {
+		return lymrelease.Signed{}, lymrelease.Manifest{}, false, err
+	}
+	trust, linked, err := lymrelease.Trusted(machine.Dirs)
+	if err != nil || !linked {
+		return none(err)
+	}
+	signed, found, err := lymrelease.ReadRelease(machine.Dirs.ReleaseDir())
+	if err != nil || !found {
+		return none(err)
+	}
+	manifest, err := lymrelease.Verify(signed, trust.Key, lymrelease.ThisPlatform())
+	if err != nil {
+		logger.Info("farmlisten: the release in the release directory does not verify", "cause", err)
+		return none(nil)
+	}
+	holds, err := lymrelease.Holds(machine, manifest)
+	if err != nil || !holds {
+		return none(err)
+	}
+	return signed, manifest, true, nil
+}
+
+// report tells held's farm, which takes releases, which release this machine holds.
+// It pushes that release when the farm is to take it.
+// It first sends the repin a start of the farm asked for.
+// own is the build id of this hub's lym.
+// It reports whether the farm is then sent no Provision: it is pushed a release, or its build differs from own.
+func (h *hub) report(held *heldFarm, hello farmwire.Hello, own string) bool {
+	var signed lymrelease.Signed
+	var manifest lymrelease.Manifest
+	holds, linked, key := false, false, ""
+	machine := h.opts.Release
+	if machine != nil {
+		trust, trusted, err := lymrelease.Trusted(machine.Dirs)
+		if err != nil {
+			logger.Warn("farmlisten: the release trust is not read", "err", err)
+		}
+		if trusted {
+			linked, key = true, lymrelease.EncodeKey(trust.Key)
+		}
+		if signed, manifest, holds, err = heldRelease(*machine); err != nil {
+			logger.Warn("farmlisten: the held release is not read", "err", err)
+		}
+	}
+	name, err := machinename.Name()
+	if err != nil {
+		logger.Warn("farmlisten: this machine's name is not read", "err", err)
+	}
+	if linked {
+		h.repin(held, hello.ReleasePin, farmwire.Repin{Machine: name, PublicKey: key})
+	}
+
+	refused := holds && slices.Contains(hello.ReleaseRefused, manifest.Serial)
+	otherPin := linked && hello.ReleasePin != "" && hello.ReleasePin != key
+	// The cause is recorded ahead of the report, so the offer a farm answers the report with cannot run before it.
+	switch {
+	case otherPin:
+		h.setPinDown(held, fmt.Sprintf("the farm pins the release key %s of machine %s and this machine trusts %s; "+
+			"way forward: run `lym gate farm start --repin` from a machine whose key the farm is to pin, "+
+			"or trust the farm's key on this machine with `lym machine release trust`",
+			hello.ReleasePin, hello.ReleasePinMachine, key))
+	case refused:
+		cause := ""
+		for _, refusal := range hello.ReleaseRefusals {
+			if refusal.Serial == manifest.Serial {
+				cause = refusal.Cause
+			}
+		}
+		h.setReleaseDown(held, farmRefusedCause(hello.Machine, manifest.Serial, cause))
+	}
+	report := farmwire.ReleaseHeld{Machine: name, PublicKey: key, Serial: manifest.Serial}
+	if err := sendMessage(held.conn, farmwire.FrameReleaseHeld, report); err != nil {
+		logger.Warn("farmlisten: a farm got no report of the held release, and its connection is closed",
+			"machine", held.farm.Machine, "err", err)
+		held.conn.Close()
+		return true
+	}
+
+	if holds && machine.Production && !refused && !otherPin &&
+		manifest.Serial > hello.ReleaseRunning && manifest.Serial > hello.ReleasePending {
+		h.markDown(held, fmt.Sprintf("the farm takes this machine's release %d once its active runs end; "+
+			"way forward: wait for it to connect again", manifest.Serial))
+		lym := machine.Lym
+		// A farm that already runs the release's lym is sent the release without it.
+		if manifest.LymSHA256 == hello.BuildID {
+			lym = ""
+		}
+		pluginTar := filepath.Join(machine.Dirs.ReleaseDir(), lymdirs.ReleasePluginTarFileName)
+		logger.Info("farmlisten: pushing a farm this machine's release",
+			"machine", held.farm.Machine, "serial", manifest.Serial)
+		if err := sendRelease(held.conn, signed, pluginTar, lym); err != nil {
+			logger.Warn("farmlisten: a farm got no whole release, and its connection is closed",
+				"machine", held.farm.Machine, "err", err)
+			held.conn.Close()
+		}
+		return true
+	}
+	if own == hello.BuildID {
+		return false
+	}
+	lacking := "this machine's release is not newer than the farm's"
+	switch {
+	case machine != nil && !machine.Production:
+		lacking = lymrelease.DevBuildCause
+	case !holds:
+		lacking = noHeldRelease
+	case hello.ReleaseRunning == 0:
+		lacking = "the farm runs no verified release"
+	}
+	h.markBuildDown(held, buildCause(hello.BuildID, own, lacking))
+	return true
+}
+
+// repin sends held's farm the repin asked, when a start of the hub's farm left the mark that asks for one.
+// pinned is the key the farm names as pinned; once it is the asked one, the mark is removed instead.
+// It reports whether it sent the repin.
+func (h *hub) repin(held *heldFarm, pinned string, asked farmwire.Repin) bool {
+	if _, err := os.Stat(h.opts.Paths.Repin); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			logger.Warn("farmlisten: the repin mark is not read", "err", err)
+		}
+		return false
+	}
+	if pinned == asked.PublicKey {
+		h.removeRepinMark()
+		return false
+	}
+	if err := sendMessage(held.conn, farmwire.FrameRepin, asked); err != nil {
+		logger.Warn("farmlisten: a farm got no repin", "machine", held.farm.Machine, "err", err)
+		return false
+	}
+	return true
+}
+
+// removeRepinMark removes the mark that asks for a repin.
+func (h *hub) removeRepinMark() {
+	if err := os.Remove(h.opts.Paths.Repin); err != nil {
+		logger.Warn("farmlisten: the repin mark is not removed", "err", err)
+	}
+}
+
+// buildCause returns why a farm of build farm takes no run of a hub whose lym is build own.
+// lacking says which side lacks a verified release the farm could take, and why.
+func buildCause(farm, own, lacking string) string {
+	return fmt.Sprintf("the farm runs lym build %s and this hub's is build %s, and %s; "+
+		"way forward: the hub's gate runs stay on this machine until the farm offers a release this machine installs "+
+		"or a newer signed deploy reaches it; the farm's offer installs its release here when this machine may take it",
+		shortBuild(farm), shortBuild(own), lacking)
+}
+
+// farmRefusedCause returns why a machine that holds the release of serial takes no run of the farm on machine.
+// The farm's machine refused that release for cause.
+func farmRefusedCause(machine string, serial uint64, cause string) string {
+	return fmt.Sprintf("the farm's machine %s refused release %d: %s; "+
+		"way forward: a newer signed deploy whose `lym` passes the farm's probe, "+
+		"until which the hub's gate runs stay on this machine", machine, serial, cause)
+}
+
 // markDown records cause as why held's farm takes no run of this hub.
 func (h *hub) markDown(held *heldFarm, cause string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	held.farm.Down = cause
+	h.recordHeld(held)
+}
+
+// markBuildDown records cause as why held's farm, of another build, takes no run of this hub.
+func (h *hub) markBuildDown(held *heldFarm, cause string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	held.farm.BuildDown = cause
+	h.recordHeld(held)
+}
+
+// recordHeld writes held's farm to the state record while it is the held one; the caller holds mu.
+func (h *hub) recordHeld(held *heldFarm) {
 	if h.held == held {
 		h.record.Farms = []Farm{held.farm}
 		h.writeRecord()
 	}
 }
 
-// digestOf returns the SHA-256 in hex of what file holds from its current offset on.
-func digestOf(file *os.File) (string, error) {
+// digestOfPath returns the SHA-256 in hex of the file at path.
+func digestOfPath(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
 	digest := sha256.New()
 	if _, err := io.Copy(digest, file); err != nil {
 		return "", fmt.Errorf("farmlisten: read the farm server binary: %w", err)
@@ -72,28 +286,67 @@ func digestOf(file *os.File) (string, error) {
 	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
+// sendRelease pushes conn the release signed: its manifest, the plugin tar at pluginTar and then the lym at lym.
+// An empty lym sends no chunk of it.
+func sendRelease(conn *farmwire.Conn, signed lymrelease.Signed, pluginTar, lym string) error {
+	push := farmwire.ReleasePush{Manifest: signed.Manifest, Signature: signed.Signature}
+	if err := sendMessage(conn, farmwire.FrameReleasePush, push); err != nil {
+		return err
+	}
+	tar, err := os.Open(pluginTar)
+	if err != nil {
+		return fmt.Errorf("farmlisten: read the release: %w", err)
+	}
+	defer tar.Close()
+	err = sendChunks(tar, func(offset int64, data []byte, last bool) error {
+		chunk := farmwire.ReleaseChunk{Part: farmwire.ReleasePartPlugin, Offset: offset, Data: data, Last: last}
+		return sendMessage(conn, farmwire.FrameReleasePushChunk, chunk)
+	})
+	if err != nil || lym == "" {
+		return err
+	}
+	binary, err := os.Open(lym)
+	if err != nil {
+		return fmt.Errorf("farmlisten: read the release: %w", err)
+	}
+	defer binary.Close()
+	return sendUpdateChunks(conn, binary)
+}
+
 // sendBinary sends conn an UpdateRequest naming build, and then binary from its start in UpdateChunk frames.
-// The last chunk is marked; an empty binary is one empty chunk.
 func sendBinary(conn *farmwire.Conn, binary *os.File, build string) error {
 	if err := sendMessage(conn, farmwire.FrameUpdateRequest, farmwire.UpdateRequest{SHA256: build}); err != nil {
 		return err
 	}
-	info, err := binary.Stat()
+	return sendUpdateChunks(conn, binary)
+}
+
+// sendUpdateChunks sends conn binary from its start in UpdateChunk frames.
+func sendUpdateChunks(conn *farmwire.Conn, binary *os.File) error {
+	return sendChunks(binary, func(offset int64, data []byte, last bool) error {
+		return sendMessage(conn, farmwire.FrameUpdateChunk, farmwire.UpdateChunk{Offset: offset, Data: data, Last: last})
+	})
+}
+
+// sendChunks hands send the pieces of file from its start, each of at most farmwire.MaxChunkBytes.
+// The last piece is marked; an empty file is one empty piece.
+func sendChunks(file *os.File, send func(offset int64, data []byte, last bool) error) error {
+	info, err := file.Stat()
 	if err != nil {
-		return fmt.Errorf("farmlisten: read the farm server binary: %w", err)
+		return fmt.Errorf("farmlisten: read a file to send: %w", err)
 	}
-	if _, err := binary.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("farmlisten: read the farm server binary: %w", err)
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("farmlisten: read a file to send: %w", err)
 	}
 	size := info.Size()
 	piece := make([]byte, farmwire.MaxChunkBytes)
 	for offset := int64(0); ; {
-		n, err := io.ReadFull(binary, piece[:min(int64(len(piece)), size-offset)])
+		n, err := io.ReadFull(file, piece[:min(int64(len(piece)), size-offset)])
 		if err != nil {
-			return fmt.Errorf("farmlisten: read the farm server binary: %w", err)
+			return fmt.Errorf("farmlisten: read a file to send: %w", err)
 		}
 		last := offset+int64(n) == size
-		if err := sendMessage(conn, farmwire.FrameUpdateChunk, farmwire.UpdateChunk{Offset: offset, Data: piece[:n], Last: last}); err != nil {
+		if err := send(offset, piece[:n], last); err != nil {
 			return err
 		}
 		if last {

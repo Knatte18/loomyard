@@ -6,11 +6,13 @@ package farmserve
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +21,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -63,11 +67,13 @@ func updaterIn(t *testing.T, installDir string) *updater {
 		cancel()
 		goroutines.Wait()
 	})
+	opts := Options{InstallDir: installDir, Now: time.Now, After: time.After}
 	return &updater{
-		opts:    Options{InstallDir: installDir, Now: time.Now, After: time.After},
-		sched:   newScheduler(1, &fakeRoot{free: 8000}, time.Now),
-		machine: &machine{toolchains: t.TempDir()},
-		ctx:     ctx,
+		opts:     opts,
+		releases: newReleaseStore(opts.InstallDir, opts.BuildID),
+		sched:    newScheduler(1, &fakeRoot{free: 8000}, time.Now),
+		machine:  &machine{toolchains: t.TempDir()},
+		ctx:      ctx,
 		restart: func(binary string) {
 			t.Errorf("restart(%q); want no restart", binary)
 		},
@@ -121,19 +127,34 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	t.Run("ARefusedUpdateRefusesTheCallersLeasesAndSaysWhy", func(t *testing.T) {
-		t.Parallel()
+	// farm returns a connection, with the caller's end, of a farm that pins signer's key and runs its release of serial 20.
+	signer := releasekit.Signer(1)
+	farm := func(t *testing.T) (*connection, *farmwire.Conn, *updater) {
+		t.Helper()
 		installDir := t.TempDir()
-		cause := "the farm refused lym build bbbbbbbbbbbb: its probe failed"
-		changeUpdateRecord(installDir, func(record *updateRecord) { record.refuse(other, cause) })
+		u := updaterIn(t, installDir)
+		pinRelease(t, installDir, signer)
+		running := storeRelease(t, releaseDirs(installDir).ReleaseDir(), signer, 20, "own lym")
+		u.releases = newReleaseStore(installDir, running)
 		farmEnd, callerEnd := callerPair(t)
 		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-		c.dialer.opts.BuildID = own
-		c.dialer.updates = &updater{
-			opts:  Options{InstallDir: installDir, Now: time.Now},
-			sched: newScheduler(1, &fakeRoot{free: 8000}, time.Now),
-		}
+		c.dialer.opts.BuildID = running
+		c.dialer.updates = u
+		return c, callerEnd, u
+	}
+	// push returns the push of signed by key of a release with serial, and the release's plugin tar.
+	push := func(t *testing.T, key ed25519.PrivateKey, serial uint64) (farmwire.ReleasePush, []byte) {
+		t.Helper()
+		lym := filepath.Join(t.TempDir(), "lym")
+		mustDo(t, os.WriteFile(lym, []byte("pushed lym"), 0o600))
+		ref, tar := releasekit.Plugin(t, "plugin")
+		signed := releasekit.Release(t, key, serial, "commit", lym, ref, tar)
+		return farmwire.ReleasePush{Manifest: signed.Manifest, Signature: signed.Signature}, tar
+	}
+
+	t.Run("AnUpdateRequestOfAnotherBuildIsRefusedAndNamesTheRelease", func(t *testing.T) {
+		t.Parallel()
+		c, callerEnd, u := farm(t)
 
 		c.requestUpdate(updateRequestBody(t, other))
 		c.requestLease(lease)
@@ -147,9 +168,95 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		if answer.Granted || answer.RunID != 7 || !strings.Contains(answer.Refusal, "lym build") {
 			t.Errorf("lease answer = %+v; want run 7 refused for the caller's build", answer)
 		}
-		if state.Ready || state.Down != cause {
-			t.Errorf("provision state = %+v; want it down with the refusal %q", state, cause)
+		if state.Ready || !strings.Contains(state.Down, "release signed by the key it pins") {
+			t.Errorf("provision state = %+v; want it down with the release way forward", state)
 		}
+		if refused := readUpdateRecord(u.opts.InstallDir).Refused; len(refused) != 0 {
+			t.Errorf("refused builds = %v; want none recorded", refused)
+		}
+	})
+
+	refusedPushes := []struct {
+		name   string
+		key    ed25519.PrivateKey
+		serial uint64
+		// refused is the serial the update record refuses, 0 for none.
+		refused uint64
+		want    string
+	}{
+		{"APushSignedByAnotherKeyThanThePinIsRefused", releasekit.Signer(2), 30, 0, "does not verify"},
+		{"APushWhoseSerialIsBelowTheRunningOneIsRefused", signer, 10, 0, "is not above"},
+		{"APushOfARefusedSerialIsRefused", signer, 30, 30, "its probe failed on serial 30"},
+	}
+	for _, tt := range refusedPushes {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c, callerEnd, u := farm(t)
+			if tt.refused != 0 {
+				changeUpdateRecord(u.opts.InstallDir, func(record *updateRecord) {
+					record.refuseRelease(other, tt.refused, "its probe failed on serial 30")
+				})
+			}
+			message, _ := push(t, tt.key, tt.serial)
+
+			farmFrame(t, c, farmwire.FrameReleasePush, message)
+
+			var state farmwire.ProvisionState
+			frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
+			mustDo(t, json.Unmarshal(frame.Body, &state))
+			c.dialer.running.Wait()
+			if state.Ready || !strings.Contains(state.Down, tt.want) {
+				t.Errorf("provision state = %+v; want it down with a cause naming %q", state, tt.want)
+			}
+			if pending := u.pendingSerial(); pending != 0 || c.release != nil || c.incoming != nil {
+				t.Errorf("pending serial %d, release %v, update %v; want none taken", pending, c.release, c.incoming)
+			}
+		})
+	}
+
+	t.Run("APushWhosePluginTarDoesNotMatchTheTreeHashClosesTheConnection", func(t *testing.T) {
+		t.Parallel()
+		c, callerEnd, u := farm(t)
+		message, _ := push(t, signer, 30)
+		_, otherTar := releasekit.Plugin(t, "another plugin")
+		closed := closedBy(callerEnd)
+
+		farmFrame(t, c, farmwire.FrameReleasePush, message)
+		farmFrame(t, c, farmwire.FrameReleasePushChunk,
+			farmwire.ReleaseChunk{Part: farmwire.ReleasePartPlugin, Data: otherTar, Last: true})
+
+		awaited(t, closed, "close of the caller's connection")
+		if pending := u.pendingSerial(); pending != 0 || c.incoming != nil {
+			t.Errorf("pending serial %d, update %v; want no update begun", pending, c.incoming)
+		}
+		if got := storedSerial(t, releaseDirs(u.opts.InstallDir).ReleaseDir()); got != 20 {
+			t.Errorf("stored serial = %d; want the running release's 20", got)
+		}
+	})
+
+	t.Run("APushOfTheReleaseTakenFromAnotherCallerIsClosedOnceThatUpdateEnds", func(t *testing.T) {
+		t.Parallel()
+		first, _, u := farm(t)
+		message, tar := push(t, signer, 30)
+		farmFrame(t, first, farmwire.FrameReleasePush, message)
+		farmFrame(t, first, farmwire.FrameReleasePushChunk,
+			farmwire.ReleaseChunk{Part: farmwire.ReleasePartPlugin, Data: tar, Last: true})
+		farmEnd, callerEnd := callerPair(t)
+		second := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
+		second.dialer.opts.BuildID, second.dialer.updates = first.dialer.opts.BuildID, u
+
+		farmFrame(t, second, farmwire.FrameReleasePush, message)
+
+		var state farmwire.ProvisionState
+		frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
+		mustDo(t, json.Unmarshal(frame.Body, &state))
+		second.dialer.running.Wait()
+		if state.Ready || !strings.Contains(state.Down, "from another caller") {
+			t.Errorf("provision state = %+v; want it down while the other caller's update is taken", state)
+		}
+		closed := closedBy(callerEnd)
+		u.leave(first)
+		awaited(t, closed, "close of the second caller's connection")
 	})
 
 	t.Run("ACallerOfTheFarmsBuildLeasesOnceItsProvisionIsMet", func(t *testing.T) {
@@ -277,7 +384,6 @@ func TestACallerWhoseUpdateTheFarmCannotReceiveIsClosedWhenTheRetrySpanPasses(t 
 	farmEnd, callerEnd := callerPair(t)
 	c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 	c.dialer.updates = u
-	c.dialer.opts.BuildID = strings.Repeat("a", 64)
 	c.dialer.opts.Now = u.opts.Now
 	lifted, waits := make(chan time.Time), make(chan time.Duration, 1)
 	c.dialer.opts.After = func(wait time.Duration) <-chan time.Time {
@@ -286,7 +392,9 @@ func TestACallerWhoseUpdateTheFarmCannotReceiveIsClosedWhenTheRetrySpanPasses(t 
 	}
 	closed := closedBy(callerEnd)
 
-	c.requestUpdate(updateRequestBody(t, strings.Repeat("b", 64)))
+	if p, refusal := u.begin(c, strings.Repeat("b", 64)); p != nil {
+		t.Fatalf("begin() = %v, %q; want a refusal", p, refusal)
+	}
 
 	if wait := awaited(t, waits, "wait for the retry span"); wait != updateRetryAfter {
 		t.Errorf("wait for the retry span = %v; want %v", wait, updateRetryAfter)
@@ -318,18 +426,45 @@ func TestBeginRefusesWhileTheFarmDrains(t *testing.T) {
 func TestRestorePreviousWithNoPreviousBinaryRestoresNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	installDir := t.TempDir()
-	opts := Options{
-		InstallDir: installDir, RunnerBinary: filepath.Join(installDir, "lymfarm"), BuildID: strings.Repeat("b", 64),
+	tests := []struct {
+		name string
+		// storesOwn stores a pinned release whose lym is the start's own build.
+		storesOwn bool
+	}{
+		{"NoStoredRelease", false},
+		{"TheStartRunsTheStoredRelease", true},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			installDir := t.TempDir()
+			opts := Options{
+				InstallDir: installDir, RunnerBinary: filepath.Join(installDir, "lymfarm"), BuildID: strings.Repeat("b", 64),
+			}
+			var want []refusedBuild
+			if tt.storesOwn {
+				signer := releasekit.Signer(1)
+				pinRelease(t, installDir, signer)
+				opts.BuildID = storeRelease(t, releaseDirs(installDir).ReleaseDir(), signer, 20, "own lym")
+				want = []refusedBuild{{Build: opts.BuildID, Serial: 20}}
+			}
 
-	binary, err := restorePrevious(opts, errors.New("a probe failed"))
+			binary, err := restorePrevious(opts, errors.New("a probe failed"))
 
-	if binary != "" || err != nil {
-		t.Errorf("restorePrevious() = %q, %v; want no binary and no error", binary, err)
-	}
-	if refused := readUpdateRecord(installDir).Refused; len(refused) != 0 {
-		t.Errorf("refused builds = %v; want none recorded", refused)
+			if binary != "" || err != nil {
+				t.Errorf("restorePrevious() = %q, %v; want no binary and no error", binary, err)
+			}
+			refused := readUpdateRecord(installDir).Refused
+			for i := range refused {
+				refused[i].Cause = ""
+			}
+			if !slices.Equal(refused, want) {
+				t.Errorf("refused builds = %v; want %v", refused, want)
+			}
+			if _, found, err := lymrelease.ReadRelease(releaseDirs(installDir).ReleaseDir()); found || err != nil {
+				t.Errorf("ReadRelease() = found %v, %v; want no release", found, err)
+			}
+		})
 	}
 }
 

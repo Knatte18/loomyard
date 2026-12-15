@@ -49,8 +49,9 @@ type Options struct {
 	// Each is kept under its SHA-256 in hex.
 	// The bootstrap request is answered from it; empty answers none.
 	Binaries string
-	// FarmBinary is this hub's own lym binary, which a farm runs as its server.
-	// A farm whose Hello names another build id is sent it; empty sends none.
+	// FarmBinary is this hub's own lym binary, whose build the listener compares with the farm's.
+	// A farm of another build that takes no releases is sent the lym of the release this machine holds.
+	// Empty compares and sends nothing.
 	FarmBinary string
 	// Register records the running listener process; it is called once the lock is held.
 	Register func() error
@@ -72,7 +73,8 @@ type Options struct {
 	PeerWorktree func(pid int) (string, error)
 	// BinarySHA256 is the SHA-256 in hex of the lym binary the listener runs, which the state record keeps.
 	BinarySHA256 string
-	// Release holds this machine's facts for installing a release a farm offers; nil ignores every offer.
+	// Release holds this machine's facts about releases, the one it holds and those a farm offers.
+	// Nil ignores every offer and reads as a machine that holds none.
 	Release *lymrelease.Machine
 	// RecordEvent records what happened to an offered release; nil records none.
 	RecordEvent func(what string)

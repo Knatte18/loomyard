@@ -36,6 +36,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -410,8 +411,9 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 
 // startFarmOverSSH starts the farm's server of the hub of location on the farm machine at cfg's SSH destination.
 // It writes the hub's start script there and starts it.
-// The script first installs this hub's farm server from the listener when the installed one is of another build.
+// While the farm holds no release, the script first fetches this hub's server if the installed one is another build.
 // It skips that for a build the farm refused, and otherwise runs the installed one or fetches this hub's.
+// While it holds one, the script runs the installed or previous release and fetches nothing.
 // The server it runs dials the listener.
 // A farm server already running there takes the pairing instead, and the started script ends.
 // It removes the hub's kept farm server builds that neither the start nor a connected farm uses.
@@ -508,14 +510,15 @@ const farmStartFromHost = "run `lym gate farm start` from a host shell outside a
 
 // farmStartCmd builds `lym gate farm start`.
 func farmStartCmd() *cobra.Command {
-	return &cobra.Command{
+	var repin bool
+	cmd := &cobra.Command{
 		Use:         "start",
 		Short:       "start the farm's server over SSH unless a farm is connected",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `start reaches the farm machine at ` + keyName(gateslot.FarmSSHKey) + ` over SSH as the farm user, writes this hub's start script there and starts it.
-While no farm server runs there, the script first fetches this hub's lym from the listener by its SHA-256
-when the installed one is another build the farm did not refuse, and runs it once its probe passes.
-Otherwise it runs the installed lym once its probe passes, and otherwise fetches this hub's.
+A farm that holds a release swaps to another only by update, and the script fetches nothing there.
+Otherwise the script fetches this hub's lym from the listener when it needs it, and never a build the farm refused.
+It runs a lym only once its probe passes.
 start keeps this hub's lym build, and removes the kept builds that no connected farm runs.
 A farm server already running there takes the pairing beside the ones it serves.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh, start first waits for the listener's SSH forward to hold,
@@ -527,22 +530,47 @@ A farm's server keeps the larger count, so hubs that name different counts never
 A lower count holds once the running server is stopped as the farm user on the farm machine and started again.
 Concurrent starts run one, and a later one answers that a start runs.
 A gate call that may send tier runs to the farm runs start in the background while no farm is connected, at most once a minute.
-A gate call inside a tent runs none, and logs a warning when one was due.`,
+A gate call inside a tent runs none, and logs a warning when one was due.
+--repin makes the listener send the farm a repin naming the release key this machine trusts,
+which is the only way the farm's release pin is replaced.
+It refuses inside a tent and on a machine that trusts no release key,
+and the farm takes the repin only on a connection whose hub's token passed the handshake.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			clihelp.SetExit(cmd.Context(), runFarmStart(cmd.Context(), cmd.OutOrStdout()))
+			clihelp.SetExit(cmd.Context(), runFarmStart(cmd.Context(), cmd.OutOrStdout(), repin))
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&repin, "repin", false, "replace the farm's release pin with the key this machine trusts")
+	return cmd
 }
 
 // runFarmStart starts the farm's server of the hub that contains the seam cwd over SSH, and returns the verb's exit code.
-func runFarmStart(ctx context.Context, out io.Writer) int {
+// With repin it also has the hub's listener send the farm this machine's release key to pin.
+// A tented process and a machine that trusts no release key are refused that before anything else is read.
+func runFarmStart(ctx context.Context, out io.Writer, repin bool) int {
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, "gate farm start: "+fmt.Sprintf(format, args...))
+	}
+	if repin {
+		if err := hubgeom.RefuseHubDaemonInTent("farm repin", farmStartFromHost); err != nil {
+			return refuse("%v", err)
+		}
+		dirs, err := lymrelease.UserDirs()
+		if err != nil {
+			return refuse("resolve this machine's state directory: %v; way forward: take the step it names, then re-run the same command", err)
+		}
+		_, linked, err := lymrelease.Trusted(dirs)
+		if err != nil {
+			return refuse("read this machine's release trust: %v; way forward: take the step it names, then re-run the same command", err)
+		}
+		if !linked {
+			return refuse("--repin pins the release key this machine trusts, and it trusts none; way forward: run `lym machine release key` " +
+				"on the machine that signs releases or `lym machine release trust` on a receiver, then the same command again")
+		}
 	}
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -579,11 +607,21 @@ func runFarmStart(ctx context.Context, out io.Writer) int {
 	if err := os.MkdirAll(farmDir, 0o700); err != nil {
 		return refuse("create the farm directory: %v; way forward: re-run the same command", err)
 	}
+	// Marked ahead of the start lock, so the farm a running start brings up is sent the repin.
+	if repin {
+		if err := farmlisten.MarkRepin(farmPaths(location)); err != nil {
+			return refuse("%v; way forward: re-run the same command", err)
+		}
+	}
 	held, acquired, err := lock.TryAcquireWriteLock(filepath.Join(farmDir, lymdirs.FarmStartLockName))
 	if err != nil {
 		return refuse("lock the farm's start: %v; way forward: re-run the same command", err)
 	}
 	if !acquired {
+		if repin {
+			return refuse("another start of the farm's server runs, so the listener is not asked for the repin; " +
+				"way forward: run the same command again once that start ends")
+		}
 		return output.Ok(out, map[string]any{"started": false, "outcome": "another start of the farm's server runs"})
 	}
 	defer held.Release()
@@ -597,6 +635,12 @@ func runFarmStart(ctx context.Context, out io.Writer) int {
 		return refuse("%v; way forward: check that the farm machine is on and has run the setup script `lym gate farm pair` writes, then re-run the same command", err)
 	case err != nil:
 		return refuse("%v", err)
+	}
+	if repin {
+		if err := farmlisten.AskRepin(ctx, farmPaths(location)); err != nil {
+			return refuse("the farm's listener did not take the repin: %v; "+
+				"way forward: run the same command again; the next farm connection sends the repin anyway", err)
+		}
 	}
 	return output.Ok(out, map[string]any{"started": true, "outcome": outcome})
 }

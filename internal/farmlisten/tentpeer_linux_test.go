@@ -211,6 +211,13 @@ func TestSocket_TentedPeer(t *testing.T) {
 			false,
 		},
 		{
+			"ARepinRequestIsRefused",
+			placing.Socket,
+			jsonLine(farmwire.SocketMessage{Kind: farmwire.FrameRepin, Protocol: farmwire.ProtocolVersion}),
+			[]string{"inside a tent", "lym gate farm start --repin", "host shell"},
+			false,
+		},
+		{
 			"ARunRequestWithNoLeaseIsClosed",
 			placing.Socket,
 			jsonLine(farmwire.SocketMessage{

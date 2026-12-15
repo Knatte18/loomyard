@@ -108,16 +108,36 @@
 //
 // # Update
 //
-// A caller whose farm server binary has another SHA-256 than the Hello's build id sends an UpdateRequest naming it.
+// A farm whose Hello sets Releases refuses every UpdateRequest.
+// A caller of a farm whose Hello sets no Releases compares its farm server binary's SHA-256 with the Hello's build id.
+// When they differ, it sends an UpdateRequest naming its binary.
 // It sends that in place of a Provision.
 // The binary follows in UpdateChunk frames, in order from offset 0, and the last chunk is marked.
 // A farm that takes no run of the caller answers with a ProvisionState that is down.
 // It takes none when its build differs or its update is refused.
-// The update's frames and their order are frozen with the handshake, so a farm of any build takes an update.
+// The update's frames and their order are frozen with the handshake, so every farm that sets no Releases takes an update.
 // SwappedFlag starts a farm server that a server of another build put in place, so it is frozen too.
 // SlotsFlag names that server's run slots, so it is frozen with it.
 //
 // # Release
+//
+// A farm whose Hello sets Releases takes releases from its caller.
+// Its Hello also names the key it pins and the machine that key came from, both empty while it holds no pin.
+// It names the serials of the releases the farm runs, holds pending and refused,
+// and a ReleaseRefusal gives the build and cause of each refused release above the running one.
+// The caller of such a farm sends a FrameReleaseHeld holding a ReleaseHeld once after the Hello.
+// It names the caller's machine, the release key it trusts and the serial of the verified release it holds.
+//
+// A caller pushes a release with a FrameReleasePush holding a ReleasePush, which carries the signed manifest.
+// The plugin tar follows in FrameReleasePushChunk frames, each a ReleaseChunk of part ReleasePartPlugin.
+// The release's lym binary follows the tar in FrameUpdateChunk frames holding an UpdateChunk, as an update's binary does.
+// Each of the two travels in order from offset 0, and its last chunk is marked.
+// A push of a release whose lym is the build the Hello names sends no chunk of lym.
+//
+// A FrameRepin holding a Repin asks the farm to replace its pin with the key it names.
+// A start asks its listener for that repin over the unix socket, in a SocketMessage of kind FrameRepin.
+// The listener answers in a SocketMessage of that kind holding a LeaseAnswer.
+// The answer's Refusal is empty once the repin is taken.
 //
 // A farm offers a signed release to its caller in a FrameReleaseOffer holding a ReleaseOffer.
 // A caller that wants it sends a FrameReleaseFetch holding a ReleaseFetch, which names the offered serial.
@@ -125,7 +145,8 @@
 // The parts are ReleasePartLym and ReleasePartPlugin.
 // Every part travels in order from offset 0, and its last chunk is marked.
 // A part holds at most MaxReleasePartBytes, and a caller ends the fetch of a longer one.
-// These frames carry no run id and are frozen, so a farm of a later build offers a release to any caller that knows them.
+// The release frames carry no run id and are frozen.
+// A farm of a later build therefore offers a release to any caller that knows them.
 // An end that predates them drops them, so they bump no ProtocolVersion.
 //
 // # Frozen messages
@@ -134,6 +155,7 @@
 // Hello is the farm's first frame after the proofs, and Candidates is the caller's address list, sent on every connect.
 // UpdateRequest names a farm server binary by its SHA-256, and UpdateChunk carries one piece of it.
 // ReleaseOffer carries a release's signed manifest, ReleaseFetch asks for its parts, and ReleaseChunk carries one piece.
+// ReleaseHeld reports the release a caller holds, ReleasePush opens a push of one, and Repin names a key to pin.
 // Pairing is what a farm stores of one hub, and Handoff hands a pairing to a server that already runs.
 // HandoffAnswer says whether that server joined the pairing or drains.
 // It drains for a server of another handshake version or of more slots.
@@ -142,7 +164,7 @@
 // # Start script
 //
 // A start script stays on the farm machine across builds, so what it relies on is frozen too:
-// the server's modes, the probe mode's exit codes and the bootstrap request.
+// the server's modes, among them refuse-release and its flag, the probe mode's exit codes and the bootstrap request.
 // The bootstrap request is one text line on the listener's address, which carries no token,
 // and its answer is the raw bytes of the farm server binary it names by SHA-256.
 //

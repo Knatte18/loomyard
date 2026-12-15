@@ -1306,10 +1306,10 @@ User-facing modules each get one `lym <module>` namespace:
   and authorizes the paired hubs' public keys for the farm user alone; the farm server runs as that user and refuses to start as root.
   `lym gate farm start`, which a gate call runs in the background while no farm is connected, writes the hub's start script on the farm machine over SSH and starts it.
   A gate call inside a tent runs none, and logs a warning when one was due.
-  The start script runs the installed `lym` farm server once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
-  a start that finds a farm server running hands that server its pairing.
-  At each connection the listener sends a farm of another build the hub's own `lym`,
-  and the farm puts it in place once its active runs end and its probe passes, keeping its own binary as the previous one until it has connected again.
+  A start that finds a farm server running hands that server its pairing.
+  The farm swaps its server only to a release verified against its pinned key and newer than the one it runs, probed before it runs;
+  a start fetches the hub's build only while the farm holds no release.
+  [gate-farm.md](gate-farm.md) states the swap rule in full.
   `lym gate farm listen` serves the hub's farm on the `gate.farm.listen` address, holding the connection of one farm that proves it holds the hub's token
   and relaying gate calls' runs to it over a unix socket in the hub,
   and `lym gate status` shows each held slot's host and whether that farm is up.

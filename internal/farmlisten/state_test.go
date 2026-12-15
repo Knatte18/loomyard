@@ -23,6 +23,8 @@ func TestDownReason(t *testing.T) {
 	down := []farmlisten.Farm{{Machine: "septim", Protocol: farmwire.ProtocolVersion, Down: "the farm could not install jq"}}
 	updating := []farmlisten.Farm{{Machine: "septim", Protocol: 1, Down: "the farm runs lym build aaaa"}}
 	releaseDown := []farmlisten.Farm{{Machine: "septim", Protocol: farmwire.ProtocolVersion, ReleaseDown: "this lym is a dev build"}}
+	buildDown := []farmlisten.Farm{{Machine: "septim", Protocol: farmwire.ProtocolVersion, BuildDown: "another build", Down: "no jq"}}
+	bothDown := []farmlisten.Farm{{Machine: "septim", Protocol: farmwire.ProtocolVersion, ReleaseDown: "another key", BuildDown: "another build"}}
 	tests := []struct {
 		name   string
 		record farmlisten.State
@@ -46,6 +48,8 @@ func TestDownReason(t *testing.T) {
 		{"AFailedInstall", farmlisten.State{Farms: down}, true, "the farm on septim takes no run of this hub: the farm could not install jq"},
 		{"AnUpdateOfAFarmOfAnotherProtocol", farmlisten.State{Farms: updating}, true, "takes no run of this hub: the farm runs lym build aaaa"},
 		{"AReleaseCause", farmlisten.State{Farms: releaseDown}, true, "the farm on septim takes no run of this hub: this lym is a dev build"},
+		{"ABuildCauseGoesAheadOfDown", farmlisten.State{Farms: buildDown}, true, "takes no run of this hub: another build"},
+		{"AReleaseCauseGoesAheadOfABuildCause", farmlisten.State{Farms: bothDown}, true, "takes no run of this hub: another key"},
 		{"Up", farmlisten.State{Farms: connected}, true, ""},
 	}
 	for _, tt := range tests {

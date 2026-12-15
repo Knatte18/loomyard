@@ -71,15 +71,31 @@
 //
 // # Update
 //
-// At each connection the listener reads the SHA-256 of this hub's own lym binary, which the farm runs as its server.
-// A farm whose Hello names another build id is sent that binary in place of a Provision, and is down for the hub,
-// so no run is leased of it.
-// The farm takes the binary once its active runs end, restarts as it and connects again.
+// At each connection the listener reads the SHA-256 of this hub's own lym binary.
+// It compares that hash with the Hello's build id.
+// It never sends a farm that binary for being another build.
+// A farm that takes no releases, of another build, is sent the lym of the verified release this machine holds.
+// That lym is sent in place of a Provision, and only when the farm does not already run it.
+// Such a farm takes the binary once its active runs end, restarts as it and connects again.
 // A farm that refuses the update says why, and that cause is the record's down reason.
+// With no such release, or from a dev build, the farm is sent nothing, and its build down cause names both builds.
+// A farm of another build that is sent nothing takes no lease, so the gate call runs on its own machine.
 // A binary that cannot be read keeps the farm down with the cause, and the farm is sent nothing.
 // The down reason of a farm that is down names its cause even when the farm speaks another protocol version.
 //
 // # Release
+//
+// A farm that takes releases is told the key this machine trusts and the serial of the verified release it holds.
+// A held release is one signed by the trusted key, whose lym and plugin this machine has installed.
+// The listener pushes it, the plugin tar and then lym, when every check here passes.
+// The lym is production-stamped.
+// The release's serial is above those the farm runs and holds pending.
+// The farm has not refused the release, and the farm pins no other key.
+// A farm that already runs the release's lym is sent the release without it.
+// A release the farm refused, and a farm that pins another key, keep the farm from taking runs, with the way forward.
+// A farm of another build that is pushed nothing has a build down cause naming which side lacks a verified release.
+// A mark in the farm directory asks for a repin: the listener sends it to the farm until a Hello names the key as pinned.
+// An asked repin of a farm whose Hello named that key or no key is sent once, and removes the mark.
 //
 // The state record keeps the SHA-256 of the lym binary the listener runs, from Options.BinarySHA256.
 // The connected farm's record holds the release serials its Hello names as running, pending and refused.
@@ -177,7 +193,11 @@
 // Gate calls reach the farm only through the listener's unix socket, in the farm directory.
 // The socket carries farmwire.SocketMessage values as JSON, one lease per connection and its runs one after another.
 // A call whose protocol version differs is refused, as is one with no farm that can take it.
-// A connection whose first message is no lease request is closed with no answer.
+// A connection whose first message is of kind farmwire.FrameRepin asks for a repin in place of a lease.
+// The listener sends the held farm a repin when the farm directory holds the mark.
+// It answers the request with a message of the same kind, whose refusal is empty once the request is taken.
+// A tented process is refused it.
+// A connection whose first message is neither a lease request nor a repin request is closed with no answer.
 // So is one whose message after its grant is no run request.
 // A tented session reaches the socket like any other process of the user.
 // The listener reads the connecting process with SO_PEERCRED and holds it by its SO_PEERPIDFD.

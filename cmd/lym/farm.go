@@ -95,9 +95,6 @@ func farmModeArgs(args []string) ([]string, bool) {
 // It exits 3 when the running server's handoff socket does not answer.
 // It exits 4 when the machine fails a start probe, and 1 on any other failure.
 // It also exits 0 once it has drained for a later start.
-// A caller of another build updates it.
-// The server probes the caller's binary and puts it in place, keeping its own as the previous binary.
-// It then restarts as the new binary with `-swapped`.
 // `-swapped` starts a server that reads no pairing and serves the stored ones.
 // When its start probes fail it puts the previous binary back and restarts as it.
 //
@@ -120,6 +117,12 @@ func farmModeArgs(args []string) ([]string, bool) {
 // Stdin that ends once the request is read ends the run, which then writes no result.
 // Both modes exit 0 once the run is over, a failing command's run included, and 1 when they cannot run the request;
 // `run` also exits 1 when a mount step or the filter fails.
+//
+// `lym farm refuse-release [-previous] <cause>` records the release the install directory stores as refused for cause.
+// The directory of its own executable is that install directory.
+// With `-previous` the recorded earlier release then becomes the stored one; without it both are removed.
+// It runs no start probe, so a binary whose probe failed still runs it.
+// It exits 0 once the record is written, and 1 when it cannot write it.
 //
 // Every mode exits 2 on a command line it does not know.
 //
@@ -160,6 +163,8 @@ func runFarm(args []string) {
 		farmInitCommand(args)
 	case len(args) == 3 && args[0] == farmCommandsMode:
 		farmCommandsCommand(args[1], args[2])
+	case len(args) > 1 && args[0] == farmwire.RefuseReleaseMode:
+		farmRefuseReleaseCommand(args)
 	default:
 		farmExitUnknown(args)
 	}
@@ -175,9 +180,25 @@ func farmFail(code int, err ...any) {
 // farmExitUnknown ends the process on a farm command line it does not know.
 func farmExitUnknown(args []string) {
 	fmt.Fprintf(os.Stderr, "lym farm: unknown mode %q; way forward: run `lym farm %s`, `lym farm %s`, "+
-		"`lym farm %s <run directory>` or `lym farm %s <run directory> <toolchain parent>`\n",
-		args, farmServeMode, farmProbeMode, farmRunMode, farmCommandsMode)
+		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>` or `lym farm %s [%s] <cause>`\n",
+		args, farmServeMode, farmProbeMode, farmRunMode, farmCommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag)
 	os.Exit(farmExitUsage)
+}
+
+// farmRefuseReleaseCommand runs the refuse mode over args: the mode word, an optional flag and the cause.
+// It gives up the release stored beside this executable, and ends the process when it cannot.
+func farmRefuseReleaseCommand(args []string) {
+	promote := len(args) == 3 && args[1] == farmwire.RefusePreviousFlag
+	if !promote && len(args) != 2 {
+		farmExitUnknown(args)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		farmFail(farmExitFailure, "find the executable:", err)
+	}
+	if err := farmserve.RefuseStoredRelease(filepath.Dir(executable), args[len(args)-1], promote); err != nil {
+		farmFail(farmExitFailure, err)
+	}
 }
 
 // farmServeCommand runs the serve mode over args, whose first element is the mode word.

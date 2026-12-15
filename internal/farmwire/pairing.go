@@ -1,5 +1,5 @@
 // pairing.go declares a farm's stored pairing with one hub, with its sole parser and the parser of a handoff.
-// It also declares what a start script relies on: the server's command word, modes and probe exit codes.
+// It also declares what a start script relies on: the server's command word, modes, mode flag and probe exit codes.
 // The bootstrap request is one of them too.
 // A test flag of the serve mode, which only a test binary passes, is declared here too.
 
@@ -13,7 +13,7 @@ import (
 	"path"
 )
 
-// The farm server's command word, modes and probe exit codes that a start script relies on.
+// The farm server's command word, modes, mode flag and probe exit codes that a start script relies on.
 // A start script stays on the farm machine across builds, so none of them changes in a later build.
 const (
 	// FarmCommand is the lym command word ahead of a farm server mode, as in `lym farm serve`.
@@ -26,6 +26,10 @@ const (
 	ProbeMachineExit = 4
 	// ProbeBinaryExit is the probe mode's exit code when the binary fails its own self-check.
 	ProbeBinaryExit = 5
+	// RefuseReleaseMode records the stored release as refused and drops it, for the cause its argument gives.
+	RefuseReleaseMode = "refuse-release"
+	// RefusePreviousFlag is the refuse mode's flag that makes the refused release's previous release the stored one.
+	RefusePreviousFlag = "-previous"
 )
 
 // SwappedFlag is the serve mode's flag with which a farm server restarts as the binary an update put in place.

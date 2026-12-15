@@ -136,18 +136,28 @@ func (h *hub) claimOffer() bool {
 	return true
 }
 
-// setReleaseDown makes cause why held's farm takes no run of this hub on a release's account; empty clears it.
+// setReleaseDown makes cause why held's farm takes no run of this hub on a release's account.
+// An empty cause clears it, down to the cause of a farm that pins another key.
 func (h *hub) setReleaseDown(held *heldFarm, cause string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if cause == "" {
+		cause = held.pinDown
+	}
 	if held.farm.ReleaseDown == cause {
 		return
 	}
 	held.farm.ReleaseDown = cause
-	if h.held == held {
-		h.record.Farms = []Farm{held.farm}
-		h.writeRecord()
-	}
+	h.recordHeld(held)
+}
+
+// setPinDown records cause as why held's farm, which pins another key than this machine trusts, takes no run.
+// No later offer of the connection clears it.
+func (h *hub) setPinDown(held *heldFarm, cause string) {
+	h.mu.Lock()
+	held.pinDown = cause
+	h.mu.Unlock()
+	h.setReleaseDown(held, cause)
 }
 
 // awaitParts asks the farm for the release of serial and waits until fetch holds every part of it.
