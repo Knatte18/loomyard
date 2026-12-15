@@ -190,11 +190,11 @@ func (s callerScope) outOfScope(subject string) error {
 		"ask from the orchestrator of the run that holds it")
 }
 
-// requireTenting refuses a start or relaunch while tenting is off or the host finds no tenter.
+// requireTenting refuses a start or relaunch while tenting is off or n/a, or the host finds no tenter.
 func (s callerScope) requireTenting() error {
 	if !s.facts.Tenting {
 		return refuse(RuleTenting,
-			fmt.Sprintf("%s is off, so a tented caller lives only until the switch restart reaches it", s.facts.TentingKeyName),
+			fmt.Sprintf("tenting is not on: %s is off, or this machine's kernel cannot enforce tenter; a tented caller lives only until the switch restart reaches it", s.facts.TentingKeyName),
 			"restart the session, or run the verb from a host shell")
 	}
 	if !s.facts.TenterFound {

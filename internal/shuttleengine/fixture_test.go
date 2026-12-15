@@ -101,8 +101,12 @@ func withTenterCheck(check tenting.Check, err error) fixtureOpt {
 // The socket check reaches nothing, and this process runs outside every tent.
 // The reed server's socket lies in the first tmux socket directory.
 // This process's PATH is /usr/bin:/bin, and every lym binary's git shim directory is /shim/x.
+// The kernel enforces tenter's grants, whatever the host's kernel does.
 func quietTentSockets(t *testing.T, seams tenterSeams) tenterSeams {
 	t.Helper()
+	if seams.kernel == nil {
+		seams.kernel = func() bool { return true }
+	}
 	if seams.path == nil {
 		seams.path = func() string { return "/usr/bin:/bin" }
 	}

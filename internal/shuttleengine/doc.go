@@ -45,7 +45,7 @@
 //
 // # Confinement
 //
-// While `shuttle.tenting` is on, every session a Runner launches, started, relaunched or opened, runs inside tenter.
+// While tenting is on, every session a Runner launches, started, relaunched or opened, runs inside tenter.
 // tenter runs as the lym binary's own `lym tenter` verb, on Linux alone.
 // The session's launch and resume lines run as `lym tenter run -- sh -c '<line>'` from the pane's working directory.
 // In a hub every session reads the one policy in `_tenter/` in the hub's Bolt checkout, named by `TENTER_CONFIG_DIR`,
@@ -93,7 +93,6 @@
 // A launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails:
 // the prime's git dir is the code store's common dir, which the policy's grant on a checkout's git dir writes.
 // That error names the host shell or `shuttle.tenting` off as the way forward.
-// Where tenter reports its landlock layer not enforced, neither the prime nor these paths refuse a start.
 // A directory also counts when a directory or regular file at any depth beneath it could be written,
 // so a write grant on one plugin's install directory or on `hooks/pre-commit` fails the launch too.
 // A link the engine shares into the account's directory, such as a Claude account's plugin tree, is no such path:
@@ -118,8 +117,13 @@
 // tenter freezes and kills such a session through a child cgroup of that scope;
 // reed refuses the launch when the scope cannot be started, and the session never starts uncapped.
 // A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
-// With the switch on and no lym binary to run tenter, as off Linux, the session starts without tenter after a warning.
+// With the switch on and no lym binary to run tenter, the session starts without tenter after a warning.
 // With the switch off, every session starts unconfined.
+// Tenting has three states, which Config.TentingState answers: on, off and n/a.
+// State n/a is a kernel that cannot enforce tenter's file grants, one without Landlock at the ABI tenter needs,
+// or a host tenter does not run on.
+// There every session, revival and code run starts unconfined whatever the switch says.
+// No check start, guard, prime refusal or warning applies, and a change of the switch restarts no session.
 // The switch is read again at each launch, and the run record keeps whether the session's launch ran inside tenter.
 // A waiting run compares that with the switch at most once per half minute.
 // When they differ, it resumes the session in its strand once the session is idle, under the switch's new value;
@@ -156,10 +160,10 @@
 // a wrap it opens with is removed, and the line is wrapped again under the switch and the policy read at that moment.
 // The caller's filter edits the line between the two, where no wrap's quoting holds it.
 // An empty line, or one that only exits the pane's shell, is replayed with no check start and no wrap.
-// While the switch is on, the whole replayed line runs inside tenter.
+// While tenting is on, the whole replayed line runs inside tenter.
 // That includes the lines that end an opened session's strand; only a trailing exit of the pane's shell stays outside.
 // A shuttle config that does not load, or a check start tenter refuses, replays nothing.
-// A shared account link that cannot be put back replays nothing while the switch is on.
+// A shared account link that cannot be put back replays nothing while tenting is on.
 // The rewrite also answers whether the strand's pane must run in a scope of its own, from the policy read at that moment.
 // A revival that starts a session also records in the strand's run record whether that session runs inside tenter.
 // A strand with no run record records it in its opened session's record, when it has one.
@@ -194,7 +198,7 @@
 // CodeRunConfinement answers the tenter that lym's own programs run a worktree's code inside, under the same switch.
 // That code is an LLM's even when a program outside every tent starts it.
 // The code reads the same `_tenter/` policy with the same placeholder values, after a check start from the worktree root.
-// With the switch on and no lym binary to run tenter, as off Linux, or a check start tenter refuses, it is an error.
+// With the switch on and no lym binary to run tenter, or a check start tenter refuses, it is an error.
 // The error names the way forward, and the caller runs nothing: such code never falls back to running outside tenter.
 // Without tenter's namespaces layer, tenter starts the program in a process group of its own,
 // so a timeout or cancel that kills the caller's shell leaves that group running.

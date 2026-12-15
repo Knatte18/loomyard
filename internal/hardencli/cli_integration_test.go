@@ -34,6 +34,7 @@ import (
 )
 
 // TestSandboxNew_DeploysInsideTenter pins the deploy's confinement while `shuttle.tenting` is on.
+// On a kernel that cannot enforce tenter's grants tenting is n/a, and the deploy runs outside tenter.
 // A stub tenter is first on PATH, which t.Setenv sets, so it is not parallel.
 func TestSandboxNew_DeploysInsideTenter(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -73,6 +74,13 @@ func TestSandboxNew_DeploysInsideTenter(t *testing.T) {
 		return code, out.String()
 	}
 
+	if !tenting.KernelEnforces() {
+		if code, out := newSandbox(125); code != 0 || len(deployed) != 1 || deployed[0].Tenter != "" {
+			t.Errorf("`harden sandbox new` in tenting state n/a = exit %d, %q, deploys %+v; want one deploy outside tenter",
+				code, out, deployed)
+		}
+		return
+	}
 	if code, out := newSandbox(125); code == 0 || !strings.Contains(out, "tenter refused the start") || len(deployed) != 0 {
 		t.Errorf("`harden sandbox new` under a refusing tenter = exit %d, %q, %d deploys; want the refusal and no deploy", code, out, len(deployed))
 	}

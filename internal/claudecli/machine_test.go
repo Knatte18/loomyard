@@ -21,6 +21,7 @@ import (
 
 // TestOperatorLaunchInTenter pins the records worktree a confined start fills in a hub,
 // and a refusal in place of an unconfined start once the config fails to load.
+// On a kernel that cannot enforce tenter's grants it pins the unchanged launch with no warning instead.
 // It is not parallel: it puts a stand-in for tenter on PATH.
 func TestOperatorLaunchInTenter(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -43,9 +44,14 @@ func TestOperatorLaunchInTenter(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte("placeholders:\n  records: {kind: dir}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	confined, err := operatorLaunchInTenter(shuttleengine.OperatorLaunch{Binary: "claude"}, h.Location, &bytes.Buffer{})
-	if want := "records=" + fabricengine.RecordsWorktree(h.Location); err != nil || !slices.Contains(confined.Args, want) {
-		t.Errorf("operatorLaunchInTenter() = %+v, %v; want the argument %q", confined, err, want)
+	var startWarnings bytes.Buffer
+	confined, err := operatorLaunchInTenter(shuttleengine.OperatorLaunch{Binary: "claude"}, h.Location, &startWarnings)
+	if tenting.KernelEnforces() {
+		if want := "records=" + fabricengine.RecordsWorktree(h.Location); err != nil || !slices.Contains(confined.Args, want) {
+			t.Errorf("operatorLaunchInTenter() = %+v, %v; want the argument %q", confined, err, want)
+		}
+	} else if err != nil || confined.Binary != "claude" || len(confined.Args) != 0 || startWarnings.Len() != 0 {
+		t.Errorf("operatorLaunchInTenter() = %+v, %v, stderr %q; want the launch unchanged and no warning", confined, err, startWarnings.String())
 	}
 
 	// Only the hub's default layer may set the switch, so the load refuses a local file that turns it off.

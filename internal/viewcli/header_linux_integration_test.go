@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -47,6 +48,8 @@ func pollUntil(t *testing.T, what string, done func() bool) {
 
 // TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec flips both switches of the header.
 // It then replaces the server's binary while each switch's write waits on the hub's board lock.
+// On a kernel that cannot enforce tenter's grants the header shows tenting n/a with no button to write it,
+// and a posted write of the tenting switch is refused.
 func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -165,7 +168,18 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 	}
 
 	for _, value := range []string{"true", "false"} {
-		if status, body := setTenting(value); status != http.StatusOK {
+		status, body := setTenting(value)
+		if !tenting.KernelEnforces() {
+			if status != http.StatusUnprocessableEntity || !strings.Contains(body, "n/a") {
+				t.Errorf("tenting %s in state n/a = %d, %s; want 422 naming n/a", value, status, body)
+			}
+			settled("tenting n/a")
+			if body := header(); strings.Contains(body, `name="tenting"`) {
+				t.Errorf("header in tenting state n/a = %s; want no tenting button", body)
+			}
+			continue
+		}
+		if status != http.StatusOK {
 			t.Fatalf("tenting %s = %d, %s", value, status, body)
 		}
 		settled(`value="` + value + `" class="current"`)
@@ -204,34 +218,38 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 		}
 	}
 
-	release := holdBoardLock()
-	if status, body := setTenting("true"); status != http.StatusOK || !strings.Contains(body, "running tenting since") {
-		t.Fatalf("tenting under the held lock = %d, %s; want 200, still running", status, body)
-	}
-	replaceBinary()
-	pollUntil(t, "closing refusal", func() bool {
-		status, body := setTenting("true")
-		return status == http.StatusConflict && strings.Contains(body, "restart")
-	})
-	heldAcrossWakes(1)
-	if body := header(); !strings.Contains(body, "running since") || !strings.Contains(body, `hx-post="/h/headed/end"`) {
-		t.Errorf("header while the switch runs = %s; want it running with its end action", body)
-	}
-	permkit.Chmod(t, shuttleFile, 0)
-	release()
-	sameServer(2)
-	header()
-	permkit.Chmod(t, shuttleFile, 0o644)
-	outcomes := record().Outcomes
-	at := slices.IndexFunc(outcomes, func(outcome hubview.ActionOutcome) bool { return outcome.Key == "tenting" })
-	if at < 0 || outcomes[at].Refusal == "" {
-		t.Fatalf("outcomes = %+v; want the tenting child's refusal", outcomes)
-	}
-	if body := header(); !strings.Contains(body, outcomes[at].Refusal) {
-		t.Errorf("header after the re-exec = %s; want %q under the switch", body, outcomes[at].Refusal)
+	// A tenting write runs only where tenting applies.
+	if tenting.KernelEnforces() {
+		release := holdBoardLock()
+		if status, body := setTenting("true"); status != http.StatusOK || !strings.Contains(body, "running tenting since") {
+			t.Fatalf("tenting under the held lock = %d, %s; want 200, still running", status, body)
+		}
+		replaceBinary()
+		pollUntil(t, "closing refusal", func() bool {
+			status, body := setTenting("true")
+			return status == http.StatusConflict && strings.Contains(body, "restart")
+		})
+		heldAcrossWakes(1)
+		if body := header(); !strings.Contains(body, "running since") || !strings.Contains(body, `hx-post="/h/headed/end"`) {
+			t.Errorf("header while the switch runs = %s; want it running with its end action", body)
+		}
+		permkit.Chmod(t, shuttleFile, 0)
+		release()
+		sameServer(2)
+		header()
+		permkit.Chmod(t, shuttleFile, 0o644)
+		outcomes := record().Outcomes
+		at := slices.IndexFunc(outcomes, func(outcome hubview.ActionOutcome) bool { return outcome.Key == "tenting" })
+		if at < 0 || outcomes[at].Refusal == "" {
+			t.Fatalf("outcomes = %+v; want the tenting child's refusal", outcomes)
+		}
+		if body := header(); !strings.Contains(body, outcomes[at].Refusal) {
+			t.Errorf("header after the re-exec = %s; want %q under the switch", body, outcomes[at].Refusal)
+		}
 	}
 
-	release = holdBoardLock()
+	started := serves()
+	release := holdBoardLock()
 	status, body := setLevel("halts")
 	named := regexp.MustCompile(`as pid (\d+)`).FindStringSubmatch(body)
 	if status != http.StatusOK || named == nil {
@@ -250,9 +268,9 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 		status, body := setLevel("off")
 		return status == http.StatusConflict && strings.Contains(body, pid)
 	})
-	heldAcrossWakes(2)
+	heldAcrossWakes(started)
 	release()
-	sameServer(3)
+	sameServer(started + 1)
 	if got := hubgeom.Autonomy(hub.Location, hub.Location.WorktreeName); got != stopclass.LevelHalts {
 		t.Errorf("Autonomy() = %s; want halts", got)
 	}

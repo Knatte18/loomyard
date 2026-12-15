@@ -19,7 +19,7 @@ func TestBarStatePushes_SetOnlyTheFieldsThatChanged(t *testing.T) {
 
 	prime := SessionBarState{Slack: "slack-on away-off", Autonomy: "autonomy-full"}
 	task := SessionBarState{Slack: "away-off"}
-	known := BarState{Sync: "sync: 2m · 60s", Farm: "farm up · auto", Sessions: map[string]SessionBarState{"loomyard": prime, "task-a": task}}
+	known := BarState{Sync: "sync: 2m · 60s", Farm: "farm up · auto", Tenting: "tenting-on", Sessions: map[string]SessionBarState{"loomyard": prime, "task-a": task}}
 	primeArgv := []string{
 		"set-option", "-t", "=loomyard:", "@lym_slack_state", "slack-on away-off", ";",
 		"set-option", "-t", "=loomyard:", "@lym_autonomy_state", "autonomy-full",
@@ -39,7 +39,7 @@ func TestBarStatePushes_SetOnlyTheFieldsThatChanged(t *testing.T) {
 			pushed: nil,
 			next:   known,
 			want: []barPush{
-				{argv: []string{"set-option", "-g", "@lym_sync_status", "sync: 2m · 60s", ";", "set-option", "-g", "@lym_farm_status", "farm up · auto"}},
+				{argv: []string{"set-option", "-g", "@lym_sync_status", "sync: 2m · 60s", ";", "set-option", "-g", "@lym_farm_status", "farm up · auto", ";", "set-option", "-g", "@lym_tenting_state", "tenting-on"}},
 				{session: "loomyard", argv: primeArgv},
 				{session: "task-a", argv: taskArgv},
 			},
@@ -53,19 +53,25 @@ func TestBarStatePushes_SetOnlyTheFieldsThatChanged(t *testing.T) {
 		{
 			name:   "AChangedSyncFieldSetsItAlone",
 			pushed: &known,
-			next:   BarState{Sync: "sync: 3m · 60s", Farm: known.Farm, Sessions: known.Sessions},
+			next:   BarState{Sync: "sync: 3m · 60s", Farm: known.Farm, Tenting: known.Tenting, Sessions: known.Sessions},
 			want:   []barPush{{argv: []string{"set-option", "-g", "@lym_sync_status", "sync: 3m · 60s"}}},
 		},
 		{
 			name:   "AChangedFarmFieldSetsItAlone",
 			pushed: &known,
-			next:   BarState{Sync: known.Sync, Farm: "farm up · auto · throttled to 14:00", Sessions: known.Sessions},
+			next:   BarState{Sync: known.Sync, Farm: "farm up · auto · throttled to 14:00", Tenting: known.Tenting, Sessions: known.Sessions},
 			want:   []barPush{{argv: []string{"set-option", "-g", "@lym_farm_status", "farm up · auto · throttled to 14:00"}}},
+		},
+		{
+			name:   "AChangedTentingFieldSetsItAlone",
+			pushed: &known,
+			next:   BarState{Sync: known.Sync, Farm: known.Farm, Tenting: "tenting-n/a", Sessions: known.Sessions},
+			want:   []barPush{{argv: []string{"set-option", "-g", "@lym_tenting_state", "tenting-n/a"}}},
 		},
 		{
 			name:   "AChangedAutonomyLineSetsItAlone",
 			pushed: &known,
-			next: BarState{Sync: known.Sync, Farm: known.Farm, Sessions: map[string]SessionBarState{
+			next: BarState{Sync: known.Sync, Farm: known.Farm, Tenting: known.Tenting, Sessions: map[string]SessionBarState{
 				"loomyard": {Slack: prime.Slack, Autonomy: "autonomy-off"},
 				"task-a":   task,
 			}},
@@ -73,7 +79,7 @@ func TestBarStatePushes_SetOnlyTheFieldsThatChanged(t *testing.T) {
 		},
 		{
 			name:   "ANewSessionGetsBothLinesAndALeftOneNone",
-			pushed: &BarState{Sync: known.Sync, Farm: known.Farm, Sessions: map[string]SessionBarState{"loomyard": prime, "gone": task}},
+			pushed: &BarState{Sync: known.Sync, Farm: known.Farm, Tenting: known.Tenting, Sessions: map[string]SessionBarState{"loomyard": prime, "gone": task}},
 			next:   known,
 			want:   []barPush{{session: "task-a", argv: taskArgv}},
 		},

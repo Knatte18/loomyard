@@ -36,10 +36,13 @@ still running since {{.Age}}{{with .PID}} as pid {{.}}; end that process if it h
 </form>
 <span class="status">{{template "autonomy-status" .Autonomy}}</span></span>
 <span class="switch">tenting
+{{- if .Facts.TentingNotApplicable}} n/a
+{{- else}}
 <form hx-post="{{.TentingURL}}" hx-target="next .status">
 <button name="tenting" value="true"{{if .Facts.Tenting}} class="current"{{end}}{{if .Tenting.Running}} disabled{{end}}>on</button>
 <button name="tenting" value="false"{{if not .Facts.Tenting}} class="current"{{end}}{{if .Tenting.Running}} disabled{{end}}>off</button>
 </form>
+{{- end}}
 <span class="status">
 {{- if .Tenting.Running -}}
 running since {{.Tenting.Age}}

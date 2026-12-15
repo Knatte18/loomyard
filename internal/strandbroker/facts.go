@@ -66,7 +66,7 @@ type Facts struct {
 	GOOS string
 	// Program reports whether the request carries a program claim.
 	Program bool
-	// Tenting reports whether the hub's tenting switch is on.
+	// Tenting reports whether tenting is on for the hub: its switch on, on a kernel that enforces tenter.
 	Tenting bool
 	// TenterFound reports whether the host runner finds a tenter.
 	TenterFound bool

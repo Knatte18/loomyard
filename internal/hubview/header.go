@@ -40,8 +40,11 @@ type HeaderFacts struct {
 	AccountsKept bool
 	// Autonomy is the prime's autonomy level.
 	Autonomy stopclass.Level
-	// Tenting reports that sessions start inside tenter.
+	// Tenting reports that sessions start inside tenter: the switch is on, on a kernel that enforces tenter.
 	Tenting bool
+	// TentingNotApplicable reports that the kernel cannot enforce tenter.
+	// Sessions then start outside it whatever the switch says, and the tenting switch shows n/a and offers no write.
+	TentingNotApplicable bool
 }
 
 // AccountWindow is one usage window of one account.

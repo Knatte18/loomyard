@@ -43,6 +43,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
@@ -1809,6 +1810,8 @@ func TestGateTest_CheckoutRootMovesTheBuildAndTierDirs(t *testing.T) {
 
 // TestGate_ARefusedTenterStartRunsNothing pins that `test` and `red-first` refuse when tenter refuses the check start.
 // A stub tenter that refuses is first on PATH, which t.Setenv sets, so it is not parallel.
+// TestGate_ARefusedTenterStartRunsNothing runs both gate verbs under a tenter that refuses every start.
+// On a kernel that cannot enforce tenter's grants tenting is n/a, and a test run goes on outside tenter.
 func TestGate_ARefusedTenterStartRunsNothing(t *testing.T) {
 	tiergate.Require(t, 1)
 	if runtime.GOOS != "linux" {
@@ -1846,6 +1849,15 @@ func TestGate_ARefusedTenterStartRunsNothing(t *testing.T) {
 	}
 	run := request
 	run.tiers, run.targets = []int{0}, []string{"./pkg"}
+	ranStandIn := func() int { return len((&runningGate{record: record}).records(t)) }
+	if !tenting.KernelEnforces() {
+		var out bytes.Buffer
+		if code := runTest(ctx, &out, run); code != 0 || ranStandIn() != 1 {
+			t.Errorf("gate test in tenting state n/a = exit %d, %q, %d stand-in runs; want exit 0 and one run",
+				code, out.String(), ranStandIn())
+		}
+		return
+	}
 	calls := map[string]func(out *bytes.Buffer) int{
 		"gate test": func(out *bytes.Buffer) int { return runTest(ctx, out, run) },
 		"gate red-first": func(out *bytes.Buffer) int {
@@ -1859,8 +1871,8 @@ func TestGate_ARefusedTenterStartRunsNothing(t *testing.T) {
 			t.Errorf("%s = exit %d, %q; want exit 1 and the refused start", verb, code, out.String())
 		}
 	}
-	if ran := (&runningGate{record: record}).records(t); len(ran) != 0 {
-		t.Errorf("the stand-in ran %d times; want no tier command run", len(ran))
+	if ran := ranStandIn(); ran != 0 {
+		t.Errorf("the stand-in ran %d times; want no tier command run", ran)
 	}
 }
 

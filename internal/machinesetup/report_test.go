@@ -316,9 +316,23 @@ func TestReport(t *testing.T) {
 			},
 		},
 		{
-			// The kernel's answers would refuse both items, so a report that checked them would be incomplete.
+			name: "AKernelBelowTentersLandlockABIReadsNotApplicable",
+			machine: func(f *fakeMachine) {
+				f.needs["/hubs/pyt"] = machinesetup.HubNeeds{Scoper: "beta", Tenting: true}
+				f.abi, f.tiocsti = 8, "1"
+			},
+			wantItems: map[string]wantItem{
+				"landlock": {state: machinesetup.StateNotApplicable, neededBy: []string{"pyt"},
+					lineHas: []string{"Landlock ABI 8", "tenting reads n/a"}},
+				"dev.tty.legacy_tiocsti": {state: machinesetup.StateNotApplicable, neededBy: []string{"pyt"},
+					lineHas: []string{"goes unjudged"}, lineLacks: "way forward"},
+			},
+			wantComplete: true,
+		},
+		{
+			// The kernel's answers would refuse the terminal setting, so a report that checked it would be incomplete.
 			name:         "NoKernelItemsWithoutATentedHub",
-			machine:      func(f *fakeMachine) { f.abi, f.tiocsti = 0, "1" },
+			machine:      func(f *fakeMachine) { f.tiocsti = "1" },
 			wantAbsent:   []string{"landlock", "dev.tty.legacy_tiocsti"},
 			wantComplete: true,
 		},

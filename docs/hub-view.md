@@ -156,6 +156,8 @@ While it runs, a second write of the hub answers 422 naming the process id.
 
 The tenting switch shows `shuttle.tenting`, `on` or `off`, and writes it in the hub's default layer,
 so it is the whole hub's.
+On a machine whose kernel cannot enforce tenter it shows a plain `n/a` and offers no write,
+and a write posted from a page drawn earlier is refused.
 While its write runs, the switch is disabled and offers the end action.
 
 Both switches redraw from the setting, and a refusal shows under the switch.

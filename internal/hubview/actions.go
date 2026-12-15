@@ -197,6 +197,21 @@ func checkMachine(hub Hub, machine string) error {
 	return nil
 }
 
+// checkTentingApplies refuses a write of the tenting switch of hub while its tenting state is n/a.
+// The switch is read by every machine of the hub, so a write from here would reach the machines that enforce tenter.
+func checkTentingApplies(hub Hub) error {
+	facts, err := hub.ReadHeader()
+	if err != nil {
+		return fmt.Errorf("the tenting state of this hub cannot be read, so nothing was written; "+
+			"way forward: clear this cause, then reload: %w", err)
+	}
+	if facts.TentingNotApplicable {
+		return errors.New("tenting is n/a on this machine, whose kernel cannot enforce tenter, so nothing was written; " +
+			"way forward: set the switch from a machine whose kernel enforces tenter")
+	}
+	return nil
+}
+
 // tentingArgs takes the value the tenting switch is set to.
 func tentingArgs(_ InboxItem, form url.Values) (actionArgs, error) {
 	value := form.Get("tenting")
@@ -306,6 +321,11 @@ func checkAction(name string, hub Hub, form url.Values) (actionRequest, error) {
 			return actionRequest{}, err
 		}
 		key, words := name, args.words
+		if name == actionTenting {
+			if err := checkTentingApplies(hub); err != nil {
+				return actionRequest{}, err
+			}
+		}
 		if spec.onMachine {
 			machine := form.Get("machine")
 			if err := checkMachine(hub, machine); err != nil {

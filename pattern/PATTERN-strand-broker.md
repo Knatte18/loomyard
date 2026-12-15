@@ -74,7 +74,7 @@ Held by `TestRunner_Brokered` in `internal/shuttleengine/brokered_test.go`.
 Rule: A tented verb that finds no daemon answering, or one that answers a broker verb as unknown, retries under its keep-warm cap and then fails naming the dobby and the host shell's creel start.
 
 - The cap bounds the retries, and separately each exchange with a daemon that accepted.
-- A tent starts no daemon; the dobby starts it while `shuttle.tenting` is on.
+- A tent starts no daemon; the dobby starts it while tenting is on: `shuttle.tenting` on, on a kernel that enforces tenter.
 
 Held by `TestDaemon_Lifecycle` in `internal/creelengine/server_test.go`.
 

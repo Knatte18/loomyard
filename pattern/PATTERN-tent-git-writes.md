@@ -124,7 +124,8 @@ the refusal names the shipped agent policy's copy over the start's grants file a
 A tented launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails,
 naming the host shell or `shuttle.tenting` off.
 
-- Where tenter reports its landlock layer not enforced, neither refusal applies.
+- In tenting state n/a, on a kernel that cannot enforce tenter's file grants, no start makes a check start,
+  so neither refusal applies.
 - A code run in the prime starts no session and is not refused.
 
 Held by `TestTentReach` in `internal/shuttleengine/tenterreach_test.go`.

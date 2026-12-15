@@ -33,7 +33,7 @@ import (
 
 // hubLogins returns the keep of the logins of prime's hub, through the engine registry's account keeper.
 // It reads the accounts at each keep.
-// It renews logins only while the tenting switch is on, since a session outside tenter stores the logins it renews.
+// It renews logins only while tenting is on, since a session outside tenter stores the logins it renews.
 // With no engine keeping accounts it keeps nothing, and with one that keeps no logins it renews nothing.
 func hubLogins(prime *lymcwd.Location) dobbyengine.LoginDeps {
 	dirs := fabricengine.ConfigDirs(prime)
@@ -50,7 +50,7 @@ func hubLogins(prime *lymcwd.Location) dobbyengine.LoginDeps {
 			if err != nil {
 				return shuttleengine.TentingUnreadable(err)
 			}
-			if !cfg.Tenting {
+			if cfg.TentingState() != shuttleengine.TentingOn {
 				return nil
 			}
 			keeper, _ := shuttleengines.AccountKeeper(dirs, hubgeom.EngineWorktree(prime))
@@ -64,7 +64,7 @@ func hubLogins(prime *lymcwd.Location) dobbyengine.LoginDeps {
 }
 
 // hubTenterPolicy returns the watch of the tenter policy in the Bolt checkout of prime's hub.
-// It reads the tenting switch at each read and watches nothing while the switch is off.
+// It reads the tenting switch at each read and watches nothing while tenting is off or n/a.
 // tenter then confines no session, so no approval is due.
 func hubTenterPolicy(prime *lymcwd.Location) dobbyengine.TenterPolicyDeps {
 	confinement := tenting.Confinement{ConfigDir: tenting.ConfigDirOf(fabriclayout.BoltDir(prime.HubPath))}
@@ -74,7 +74,7 @@ func hubTenterPolicy(prime *lymcwd.Location) dobbyengine.TenterPolicyDeps {
 			if err != nil {
 				return "", shuttleengine.TentingUnreadable(err)
 			}
-			if !cfg.Tenting {
+			if cfg.TentingState() != shuttleengine.TentingOn {
 				return "", nil
 			}
 			return tenting.PolicyFingerprint(confinement.ConfigDir)
@@ -85,7 +85,7 @@ func hubTenterPolicy(prime *lymcwd.Location) dobbyengine.TenterPolicyDeps {
 }
 
 // hubTenterBudget returns the alerts on the budget events of the tenter policy in the Bolt checkout of prime's hub.
-// It reads the tenting switch at each read and alerts on nothing while the switch is off.
+// It reads the tenting switch at each read and alerts on nothing while tenting is off or n/a.
 // tenter then runs no proxy for the hub's sessions.
 func hubTenterBudget(prime *lymcwd.Location) dobbyengine.TenterBudgetDeps {
 	configDir := tenting.ConfigDirOf(fabriclayout.BoltDir(prime.HubPath))
@@ -95,7 +95,7 @@ func hubTenterBudget(prime *lymcwd.Location) dobbyengine.TenterBudgetDeps {
 			if err != nil {
 				return "", shuttleengine.TentingUnreadable(err)
 			}
-			if !cfg.Tenting {
+			if cfg.TentingState() != shuttleengine.TentingOn {
 				return "", nil
 			}
 			return tenting.EventsPath(configDir)
@@ -103,16 +103,16 @@ func hubTenterBudget(prime *lymcwd.Location) dobbyengine.TenterBudgetDeps {
 	}
 }
 
-// ensureCreelWhileTenting starts creel's daemon for prime's hub when none answers, while the tenting switch is on.
+// ensureCreelWhileTenting starts creel's daemon for prime's hub when none answers, while tenting is on.
 // A tented session reaches creel's daemon for the strand broker.
 // A daemon that exited on a binary replace must therefore come back.
-// With the switch off it starts nothing, and a switch that does not read returns its error and starts nothing.
+// With tenting off or n/a it starts nothing, and a switch that does not read returns its error and starts nothing.
 func ensureCreelWhileTenting(prime *lymcwd.Location) error {
 	cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(prime), shuttleengine.ConfigSpec().Name)
 	if err != nil {
 		return shuttleengine.TentingUnreadable(err)
 	}
-	if !cfg.Tenting {
+	if cfg.TentingState() != shuttleengine.TentingOn {
 		return nil
 	}
 	return creelcli.StartHubDaemon(prime)
@@ -123,7 +123,7 @@ func ensureCreelWhileTenting(prime *lymcwd.Location) error {
 // It runs the autonomy module's tick.
 // It also reads where the hub's terminal windows stand, at most every few minutes and off the tick.
 // It carries the hub's hibernate request and keeps the Slack relay up.
-// While the tenting switch is on it also keeps creel's daemon up.
+// While tenting is on it also keeps creel's daemon up.
 // It returns their errors joined.
 func primeTick(prime *lymcwd.Location, module *autonomyengine.Module, carrier *hibernateengine.Carrier, startPusher func(runpusher.Target) (bool, error)) func(context.Context, dobbyengine.TickInput) (bool, error) {
 	var relayEpisodes logger.EpisodeSet
