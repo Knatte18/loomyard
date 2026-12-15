@@ -574,20 +574,16 @@ func endOnOrigin(t *testing.T, h *hubforge.Hub, board *boardengine.Board, slug s
 	if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}}); err != nil {
 		t.Fatalf("seed the board entry %s: %v", slug, err)
 	}
-	// Board writes stay uncommitted in the Bolt checkout until its sync.
-	// A test binary never spawns that sync, so the test commits them itself.
+	// Each board write commits its files in the Bolt checkout, and the Bolt's sync pushes them.
+	// A test binary never spawns that sync, so the test pushes them itself.
 	boardDir := h.BoardDir()
-	commitBoard := func(message string) {
-		gitkit.Git(t, boardDir, "add", "board.json")
-		gitkit.Git(t, boardDir, "commit", "-m", message)
-		gitkit.Git(t, boardDir, "push", "origin", "main")
-	}
-	commitBoard("board: " + slug + " live")
+	pushBoard := func() { gitkit.Git(t, boardDir, "push", "origin", "main") }
+	pushBoard()
 	live := gitkit.RevParse(t, boardDir, "HEAD")
 	done := "done"
 	if err := board.SetStatus(slug, &done); err != nil {
 		t.Fatalf("mark the board entry %s done: %v", slug, err)
 	}
-	commitBoard("board: " + slug + " done")
+	pushBoard()
 	gitkit.Git(t, boardDir, "reset", "--hard", live)
 }

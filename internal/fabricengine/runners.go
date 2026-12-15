@@ -541,6 +541,8 @@ func wireNewPair(env *runEnv, action fabriccore.Action) error {
 // With Fork it commits Paths in the records worktree at Path, scoped to the new pair's anchor.
 // With neither it commits Paths in the verb's records worktree, scoped to the verb's anchor.
 // Of the code store it stages and commits Paths in the run's code worktree, and produces the commit.
+// Of the board checkout it commits Paths in the checkout at Path and produces the commit.
+// The verb holds its board write lock.
 // It produces whether a commit landed.
 func runCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	switch {
@@ -550,6 +552,15 @@ func runCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, erro
 	case action.Store == fabriccore.StoreCode:
 		sha, committed, err := env.fabric.code.StageAndCommit(action.Message, action.Paths)
 		return fabriccore.Produced{Commit: sha, Committed: committed}, err
+	case action.Store == fabriccore.StoreBolt:
+		sha, committed, err := NewBolt(action.Path).CommitPathsHeld(action.Message, action.Paths)
+		if err != nil {
+			return fabriccore.Produced{}, fmt.Errorf("commit %s in the board checkout %s: %w", strings.Join(action.Paths, ", "), action.Path, err)
+		}
+		if committed {
+			env.rec.Append(fabriclayout.KindCommitCreated, action.Path, sha)
+		}
+		return fabriccore.Produced{Commit: sha, Committed: committed}, nil
 	case action.Fork != "":
 		at, err := env.pairAt(action)
 		if err == nil {

@@ -20,6 +20,8 @@ const (
 	FieldBoltEarly Field = "bolt_early"
 	// FieldBoltUpstream is the board branch's upstream.
 	FieldBoltUpstream Field = "bolt_upstream"
+	// FieldBoltLeftover is the board checkout's files with an uncommitted change that a registered Bolt replayer claims.
+	FieldBoltLeftover Field = "bolt_leftover"
 	// FieldBoltSides is the board's head and the commits each side lacks.
 	FieldBoltSides Field = "bolt_sides"
 	// FieldBoltRealign is what the realign verdict reads of the board branch against its upstream.
@@ -52,6 +54,12 @@ type BoltPullFacts struct {
 	HasUpstream  bool
 	Upstream     string
 	UpstreamErr  error
+
+	LeftoverRead bool
+	// Leftover are the board's own files that hold an uncommitted change, Bolt-root-relative slash paths:
+	// a board write that ended between its write and its commit leaves them.
+	Leftover    []string
+	LeftoverErr error
 
 	SidesRead bool
 	Head      string
@@ -104,8 +112,13 @@ type BoltPullOutcome struct {
 	Stale bool
 }
 
+// BoltLeftoverCommitMessage is the message of the commit a Bolt pull makes of the board's own uncommitted files.
+const BoltLeftoverCommitMessage = "board: commit the files a board write left uncommitted"
+
 // BoltPullRule answers the next step of a Bolt pull.
 // The fetch is judged once the upstream is read under the locks.
+// The board's own files a write left uncommitted are then committed under the locks,
+// so they never keep the board from being brought up to date.
 // A board only behind is fast-forwarded, and one with local commits has them replayed onto its upstream.
 // A board whose upstream does not descend from the upstream tip it last held is realigned.
 // The realign verdict says whether it moves or replays from that tip.
@@ -129,6 +142,25 @@ func BoltPullRule(snapshot Snapshot) Answer {
 		return askPull(PhaseUnderLock, FieldBoltUpstream)
 	case facts.FetchErr != nil || facts.UpstreamErr != nil || !facts.HasUpstream:
 		return Answer{}
+	case !facts.LeftoverRead:
+		return askPull(PhaseUnderLock, FieldBoltLeftover)
+	case facts.LeftoverErr != nil:
+		return Answer{}
+	}
+
+	if len(facts.Leftover) > 0 {
+		committed, ran := ranKind(snapshot, ActionCommit)
+		if !ran {
+			return Answer{Actions: []Action{{
+				Kind: ActionCommit, Store: StoreBolt, Path: facts.Path, Paths: facts.Leftover, Message: BoltLeftoverCommitMessage,
+			}}}
+		}
+		if committed.Class != OutcomeDone {
+			return Answer{}
+		}
+	}
+
+	switch {
 	case !facts.SidesRead:
 		return askPull(PhaseUnderLock, FieldBoltSides)
 	case facts.SidesErr != nil || len(facts.Behind) == 0:
@@ -180,10 +212,13 @@ func BoltPullVerdict(snapshot Snapshot) BoltPullOutcome {
 		}
 		return BoltPullOutcome{Skip: fabriclayout.BoltSkipFetchFailed, Cause: facts.FetchErr}
 	}
-	for _, err := range []error{facts.EarlyErr, facts.UpstreamErr, facts.SidesErr, facts.RealignErr, facts.EndedErr} {
+	for _, err := range []error{facts.EarlyErr, facts.UpstreamErr, facts.LeftoverErr, facts.SidesErr, facts.RealignErr, facts.EndedErr} {
 		if err != nil {
 			return BoltPullOutcome{Err: err}
 		}
+	}
+	if committed, ran := ranKind(snapshot, ActionCommit); ran && committed.Class != OutcomeDone {
+		return BoltPullOutcome{Err: committed.Err}
 	}
 	if moved, ran := ranKind(snapshot, ActionUpstreamFastForward); ran && moved.Class != OutcomeDone {
 		return BoltPullOutcome{Skip: fabriclayout.BoltSkipDirty, Cause: moved.Err}

@@ -99,7 +99,9 @@ const (
 	// With Slug it commits that pair's pending records instead: Slug, Ref, the pair's task branch, and Local.
 	// Local makes one attempt at the records write lock.
 	// Of StoreCode it stages and commits Paths in the code worktree of the verb's pair instead: Store, Paths and Message.
-	// A commit with Slug or with no Fork produces Committed, and one of StoreCode produces Commit too.
+	// Of StoreBolt it commits Paths in the board checkout at Path, whose board write lock the verb holds:
+	// Store, Path, Paths and Message.
+	// A commit with Slug or with no Fork produces Committed, and one of StoreCode or StoreBolt produces Commit too.
 	ActionCommit ActionKind = "commit"
 	// ActionPendingWrite writes the pending record at Path: Path and Message, the record's content.
 	ActionPendingWrite ActionKind = "pending_write"

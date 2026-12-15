@@ -106,7 +106,8 @@
 // So is the flow of the Bolt pull.
 // It fetches with no lock, reads under the push and board write locks, and fast-forwards or replays.
 // A board whose upstream does not descend from the upstream tip it last held is realigned from that tip.
-// It skips a failed fetch, a dirty board and a diverged one.
+// Under the locks it first commits the uncommitted files a registered Bolt replayer claims.
+// It skips a failed fetch, a board dirty with a file no replayer claims, and a diverged board.
 //
 // So is the flow of the hub pull.
 // It pulls the board, the prime and each local beam in turn.

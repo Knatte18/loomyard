@@ -321,11 +321,21 @@ func TestEnsure_FailedPairCommitKeepsAConfigFileWrittenBesideTheWalk(t *testing.
 	}
 }
 
-// lastWriteCommitFiles returns the paths of the board repo's newest commit that is not an append to the event record.
+// walkCommitFilter limits a git log of the board repo to the commits that are neither an append to the event record
+// nor a board write's commit of its own files.
+var walkCommitFilter = []string{"--invert-grep", "--grep=^hub events: append$", "--grep=^board write$"}
+
+// walkLog returns a git log of the board repo at board over the commits walkCommitFilter keeps, with the given log arguments.
+func walkLog(t *testing.T, board string, args ...string) string {
+	t.Helper()
+	return gitkit.Git(t, board, append(append([]string{"log"}, args...), walkCommitFilter...)...)
+}
+
+// lastWriteCommitFiles returns the paths of the board repo's newest commit that walkCommitFilter keeps.
 // board is the board repo's path.
 func lastWriteCommitFiles(t *testing.T, board string) []string {
 	t.Helper()
-	return strings.Fields(gitkit.Git(t, board, "log", "-1", "--name-only", "--format=", "--invert-grep", "--grep=^hub events: append$"))
+	return strings.Fields(walkLog(t, board, "-1", "--name-only", "--format="))
 }
 
 // linesHolding returns the lines mailed to board's orch that hold text.
@@ -524,13 +534,14 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		t.Errorf("origin board branch %q -> %q; want no synchronous push", originBoardBefore, got)
 	}
 	wantSubject := "lym: reconcile hub-wide config for build " + fabricengine.BinaryLabel()
-	if got := gitkit.Git(t, board, "log", "-1", "--format=%s", "--invert-grep", "--grep=^hub events: append$"); got != wantSubject {
+	// The carry of the entries' run_settings is a board write, and it commits board.json on top of the hub-wide commit.
+	if got := walkLog(t, board, "-1", "--format=%s"); got != wantSubject {
 		t.Errorf("hub-wide commit subject = %q; want %q", got, wantSubject)
 	}
 	if _, err := os.Stat(filepath.Join(board, "moved-upstream.txt")); err != nil {
 		t.Errorf("the pulled upstream file moved-upstream.txt is missing: %v", err)
 	}
-	if got := gitkit.Git(t, board, "log", "-2", "--format=%s", "--invert-grep", "--grep=^hub events: append$"); !strings.Contains(got, "fixture: upstream moves") {
+	if got := walkLog(t, board, "-2", "--format=%s"); !strings.Contains(got, "fixture: upstream moves") {
 		t.Errorf("hub-wide commit is not on top of the pulled upstream commit; log:\n%s", got)
 	}
 	committed := lastWriteCommitFiles(t, board)

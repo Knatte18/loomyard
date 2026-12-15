@@ -1,5 +1,6 @@
 // statuspushed_integration_test.go covers Board.SetStatusPushed against a real board repository and a bare origin.
-// It also covers the board writes BOARD_SKIP_GIT and BOARD_SKIP_PUSH cut short.
+// It also covers the board writes BOARD_SKIP_GIT and BOARD_SKIP_PUSH cut short,
+// and a done mark written after other writes, with origin moved meanwhile.
 // It reuses the owner write's fixture, whose Bolt checkout sits beside the hub's records repository.
 
 package boardengine
@@ -7,6 +8,7 @@ package boardengine
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,6 +114,86 @@ func TestBoard_SetStatusPushed(t *testing.T) {
 			}
 			if head := gitkit.RevParse(t, f.boardDir, "HEAD"); head == f.seedHead {
 				t.Errorf("local head = %s; want the status commit on top of the seed", head)
+			}
+		})
+	}
+}
+
+// uncommittedBoardFiles returns the board's own files in the checkout at dir that hold an uncommitted change.
+func uncommittedBoardFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	changed := strings.Fields(gitkit.Git(t, dir, "diff", "--name-only", "HEAD"))
+	changed = append(changed, strings.Fields(gitkit.Git(t, dir, "ls-files", "--others", "--exclude-standard"))...)
+	return slices.DeleteFunc(changed, func(path string) bool { return !(FabricReplay{}).Claims(path) })
+}
+
+// TestBoard_DoneMarkLandsAfterEarlierWritesOnAMovedOrigin asserts a done mark reaches origin after origin moved.
+// It does so whatever board files the writes before it left, and the board is left with none of its files uncommitted.
+// A run status write commits the files it saved and rendered.
+// A board.json left uncommitted, as by a write that ended before its commit, is committed by the done mark's pull.
+func TestBoard_DoneMarkLandsAfterEarlierWritesOnAMovedOrigin(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	installReplayers()
+
+	rows := []struct {
+		name string
+		// before writes the board ahead of the done mark.
+		before func(t *testing.T, f *ownerFixture, board *Board)
+	}{
+		{
+			name: "AfterARunStatusWrite",
+			before: func(t *testing.T, f *ownerFixture, board *Board) {
+				if err := board.SetRunStatus(statusSlug, RunStatus("running", "Darn-Write")); err != nil {
+					t.Fatalf("SetRunStatus() error = %v", err)
+				}
+				if left := uncommittedBoardFiles(t, f.boardDir); len(left) > 0 {
+					t.Errorf("board files left uncommitted after SetRunStatus = %v; want none", left)
+				}
+				subjects := strings.Split(gitkit.Git(t, f.boardDir, "log", "--format=%s", f.seedHead+"..HEAD"), "\n")
+				if !slices.Contains(subjects, boardWriteCommitMessage) {
+					t.Errorf("commit subjects after SetRunStatus = %q; want one %q", subjects, boardWriteCommitMessage)
+				}
+			},
+		},
+		{
+			name: "AfterAWriteLeftBoardJSONUncommitted",
+			before: func(t *testing.T, f *ownerFixture, _ *Board) {
+				store := NewStore(f.boardDir)
+				if err := store.Load(); err != nil {
+					t.Fatalf("load the board: %v", err)
+				}
+				if _, err := store.UpsertTask(map[string]any{"slug": "beta", "title": "Beta retitled"}); err != nil {
+					t.Fatalf("retitle beta: %v", err)
+				}
+				if err := store.Save(); err != nil {
+					t.Fatalf("save the board: %v", err)
+				}
+			},
+		},
+	}
+	for _, tt := range rows {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newOwnerFixture(t, "neve")
+			board := openStatusBoard(t, f, nil)
+			tt.before(t, f, board)
+			f.pushFromOther(t, func(store *Store) {
+				if _, err := store.UpsertTask(map[string]any{"slug": "grouping", "title": "Grouping retitled"}); err != nil {
+					t.Fatalf("retitle grouping on the second clone: %v", err)
+				}
+			})
+			done := StatusDone
+
+			if err := board.SetStatusPushed(statusSlug, &done); err != nil {
+				t.Fatalf("SetStatusPushed() error = %v; want nil", err)
+			}
+
+			if got := originStatus(t, f); got != StatusDone {
+				t.Errorf("origin status of %s = %q; want %q", statusSlug, got, StatusDone)
+			}
+			if left := uncommittedBoardFiles(t, f.boardDir); len(left) > 0 {
+				t.Errorf("board files left uncommitted = %v; want none", left)
 			}
 		})
 	}

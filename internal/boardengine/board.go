@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -19,8 +20,8 @@ import (
 )
 
 // Board is the high-level facade over a board directory.
-// Every mutating method acquires an exclusive file lock, mutates the store, and renders output files;
-// the remote backup (commit + push) is left to the board's background pusher.
+// Every mutating method acquires an exclusive file lock, mutates the store, renders output files and commits them;
+// the push is left to the board's background pusher.
 type Board struct {
 	boardPath string
 	out       Outputs
@@ -141,6 +142,8 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It saves board.json and runs afterSave when non-nil.
 // It then moves or removes the decision record files of the entries the write renamed or removed,
 // and it renders the outputs.
+// It commits, still under the lock, every file of the board that holds an uncommitted change,
+// so the checkout never holds a render that a later pull of the board trips on.
 // A write that changed an entry appends one event to the hub's event record, with the board's why, and commits it;
 // it then starts the board's background pusher.
 // A fn returning a RenameResult has its dates and run lock judged against the loaded entries with that rename applied.
@@ -330,6 +333,10 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		renderWarning = fmt.Sprintf("%s (cause: %v)", renderFailedWarning, err)
 	}
 
+	if !b.skipGit {
+		b.commitBoardFiles()
+	}
+
 	if !b.noEvent {
 		if draft, changed := b.boardWriteDraft(loaded, store.Tasks(), result, renamedFrom, renamedTo); changed {
 			// The pusher start below pushes the event's commit, so the append starts none.
@@ -342,6 +349,27 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	}
 
 	return result, renderWarning, recordErr
+}
+
+// boardWriteCommitMessage is the message of the commit a board write makes of the board's files.
+const boardWriteCommitMessage = "board write"
+
+// commitBoardFiles commits every file of the board that holds an uncommitted change.
+// Its caller is a write that holds the board write lock.
+// Those are the files the write saved, moved, removed or rendered, and any an earlier write left uncommitted.
+// A failed commit is logged and fails no write, since board.json already holds it;
+// the next board write or sync commits the files.
+func (b *Board) commitBoardFiles() {
+	bolt := fabricengine.NewBolt(b.boardPath)
+	changed, err := bolt.UncommittedFiles()
+	if err == nil {
+		owned := slices.DeleteFunc(changed, func(path string) bool { return !(FabricReplay{}).Claims(path) })
+		_, _, err = bolt.CommitPathsHeld(boardWriteCommitMessage, owned)
+	}
+	if err != nil {
+		logger.Warn("boardengine: the board write is saved, but committing its files failed; the next board write or sync commits them",
+			"path", b.boardPath, "cause", err)
+	}
 }
 
 // checkRenders refuses entries the board cannot render into files in its directory:

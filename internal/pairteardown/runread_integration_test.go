@@ -49,25 +49,18 @@ func TestReadRunPulled(t *testing.T) {
 	}
 
 	t.Run("ADirtyBoltReturnsTheWayForwardAndReadsNothing", func(t *testing.T) {
-		// The pull only skips as dirty when origin moved a file the local change touches.
-		boardFile := filepath.Join(h.BoardDir(), boardengine.BoardFileRel())
-		original, readErr := os.ReadFile(boardFile)
-		if readErr != nil && !os.IsNotExist(readErr) {
-			t.Fatalf("read %s: %v", boardFile, readErr)
+		// The pull commits the uncommitted files a board replayer claims, so only a file none claims keeps it dirty.
+		// It skips as dirty only when origin moved that file too.
+		const unclaimedRel = "notes.md"
+		gitkit.CommitFile(t, second.BoardDir(), unclaimedRel, "origin\n", "origin "+unclaimedRel)
+		gitkit.Git(t, second.BoardDir(), "push", "origin", "HEAD")
+		unclaimed := filepath.Join(h.BoardDir(), unclaimedRel)
+		if err := os.WriteFile(unclaimed, []byte("uncommitted\n"), 0o644); err != nil {
+			t.Fatalf("dirty %s: %v", unclaimed, err)
 		}
-		if err := os.WriteFile(boardFile, []byte("uncommitted\n"), 0o644); err != nil {
-			t.Fatalf("dirty %s: %v", boardFile, err)
-		}
-		// The board file may be untracked, so the cleanup puts back what stood there rather than asking git.
 		t.Cleanup(func() {
-			var err error
-			if readErr != nil {
-				err = os.Remove(boardFile)
-			} else {
-				err = os.WriteFile(boardFile, original, 0o644)
-			}
-			if err != nil {
-				t.Errorf("restore %s: %v", boardFile, err)
+			if err := os.Remove(unclaimed); err != nil {
+				t.Errorf("restore %s: %v", unclaimed, err)
 			}
 		})
 

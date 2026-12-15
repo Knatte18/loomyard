@@ -594,7 +594,8 @@
 // # Concurrency and sync
 //
 // Board sequences all mutating operations with a file lock:
-// lock → load → mutate → save board.json → move or remove decision record files → render → write files.
+// lock → load → mutate → save board.json → move or remove decision record files → render → write files → commit.
+// The commit holds every file of the board with an uncommitted change, so no render is left for a later pull to trip on.
 // A render that fails after the save fails no write, since board.json already holds it:
 // the write returns its result and logs a warning naming `lym board rerender`.
 // The writes the board CLI and the hub view report on return that warning with the render's cause.
@@ -602,7 +603,8 @@
 // so are SetStatusReleasingProject, RemoveTaskReporting, Rename, Prune, ImportIssue and MoveInQueue.
 // The run claim, the owner write, a landing's `done` and the plan-ahead mark are exceptions to the background push.
 // After every other write, spawn.go starts the board's pusher.
-// That process commits and pushes the changes to the remote, and the write returns without waiting for it.
+// That process pushes the write's commit to the remote, and the write returns without waiting for it.
+// A pull of the board commits first each board file a write left uncommitted, as one that ended before its commit does.
 // Those exceptions each pull the Bolt first, commit, wait for their push and spawn no sync.
 // The one exception to that wait is a run claim whose push is still deferred after its retry:
 // the claim stands committed, and the write starts the board's pusher to carry it.
@@ -617,7 +619,8 @@
 // The check covers only the entry it names.
 //
 // The push path talks to git through fabricengine.Bolt, never hand-rolled gitexec calls.
-// The write starts `lym loom pusher --board`, whose Board.PusherSync commits and pushes once per interval in force.
+// The write starts `lym loom pusher --board`, whose Board.PusherSync pushes once per interval in force.
+// It also commits what other writers of the Bolt checkout left uncommitted.
 // It waits for the board's push lock only for a bounded time,
 // and a lock still held leaves the push owed for its next attempt.
 // Its network gate is held under the hub scope, and under a pause it yields, leaving the change for the next start.

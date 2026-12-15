@@ -179,6 +179,18 @@ func (b *Bolt) HasUncommitted() (bool, error) {
 	return len(changed) > 0, err
 }
 
+// UncommittedFiles returns the files of the Bolt's worktree with an uncommitted change, untracked included.
+// It reads them from local state.
+// Each is a slash-separated path relative to the checkout root, and they are sorted.
+func (b *Bolt) UncommittedFiles() ([]string, error) {
+	changed, err := newSnapshotReader("", nil).repo(b.path).WorktreeChangedFiles()
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: board checkout worktree changes: %w", err)
+	}
+	slices.Sort(changed)
+	return changed, nil
+}
+
 // FileUncommitted reports whether the Bolt's worktree holds an uncommitted change to file, untracked included.
 // file is relative to the checkout root.
 func (b *Bolt) FileUncommitted(file string) (bool, error) {
@@ -200,6 +212,8 @@ type BoltWrite struct {
 // It then runs each write in order and commits each one's paths as its own commit.
 // When Bolt cannot be brought up to date, nothing is written and the result's Skipped says why.
 // With no upstream there is nothing to pull, and the writes run.
+// Before the pull moves the board, it commits each uncommitted file that a registered Bolt replayer claims.
+// A board write that ended before its commit then never keeps the board from being brought up to date.
 //
 // It passes the process's pause gate before it fetches and stays admitted until it returns.
 // It fetches holding no lock and never holds the board write lock while it waits on the push lock.
@@ -258,7 +272,8 @@ func (b *Bolt) PullThenCommitWritten(writes []BoltWrite, rec *Mutations) (res fa
 
 // Pull brings Bolt up to date with its upstream, replaying under the board write lock.
 // It records in rec what moved.
-// A dirty or diverged Bolt cannot be brought up to date:
+// It first commits each file with an uncommitted change that a registered Bolt replayer claims.
+// A Bolt dirty with any other file, or diverged, cannot be brought up to date:
 // it returns a non-empty skip with a detail naming the way forward.
 // A Bolt with no upstream, and a pull honoring SkipGit, does nothing.
 // It passes the process's pause gate before it fetches and stays admitted until it returns.
@@ -419,6 +434,11 @@ func (s *boltPullRead) register(reader *snapshotReader) {
 		s.readUpstream(reader)
 		return nil
 	})
+	reader.field(fabriccore.FieldBoltLeftover, func(*fabriccore.Snapshot) error {
+		s.facts.LeftoverRead = true
+		s.facts.Leftover, s.facts.LeftoverErr = claimedUncommitted(reader.repo(s.b.path))
+		return nil
+	})
 	reader.field(fabriccore.FieldBoltSides, func(*fabriccore.Snapshot) error {
 		s.facts.SidesRead = true
 		s.facts.SidesErr = s.readSides(reader)
@@ -459,6 +479,23 @@ func (s *boltPullRead) readUpstream(reader *snapshotReader) {
 	default:
 		s.facts.HasUpstream, s.facts.Upstream = true, upstream
 	}
+}
+
+// claimedUncommitted returns the uncommitted files of the board checkout repo that a registered Bolt replayer claims.
+// They are sorted, and nil when there are none.
+func claimedUncommitted(repo *gitrepo.Repo) ([]string, error) {
+	changed, err := repo.WorktreeChangedFiles()
+	if err != nil {
+		return nil, fmt.Errorf("read the uncommitted files of the board checkout: %w", err)
+	}
+	var claimed []string
+	for _, path := range changed {
+		if _, held := claimantOf(path); held {
+			claimed = append(claimed, path)
+		}
+	}
+	slices.Sort(claimed)
+	return claimed, nil
 }
 
 func (s *boltPullRead) readSides(reader *snapshotReader) (err error) {

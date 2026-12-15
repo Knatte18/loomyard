@@ -20,7 +20,7 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 	bolt := func(change func(*fabriccore.BoltPullFacts), outcomes []fabriccore.Outcome) fabriccore.Snapshot {
 		facts := fabriccore.BoltPullFacts{
 			Path: "/bolt", NamespaceRead: true, FetchRead: true, EarlyRead: true,
-			UpstreamRead: true, HasUpstream: true, Upstream: "up",
+			UpstreamRead: true, HasUpstream: true, Upstream: "up", LeftoverRead: true,
 			SidesRead: true, Head: "head", Behind: []string{"up"}, Ahead: []string{"head"},
 			RealignRead: true, EndedRead: true,
 		}
@@ -74,6 +74,12 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 	conflicted[0].Produced.Paths = []string{"c"}
 	branchRead := func(f *fabriccore.BoltPullFacts) { f.BranchRead, f.Branch = true, "main" }
 	fastForwardFailed := []fabriccore.Outcome{{Action: fastForward, Class: fabriccore.OutcomeFailed, Err: failure}}
+	// leftover is a board a write left README.md uncommitted in, with its sides not yet read.
+	leftover := func(f *fabriccore.BoltPullFacts) { f.Leftover, f.SidesRead = []string{"README.md"}, false }
+	leftoverCommit := fabriccore.Action{
+		Kind: fabriccore.ActionCommit, Store: fabriccore.StoreBolt, Path: "/bolt", Paths: []string{"README.md"}, Message: fabriccore.BoltLeftoverCommitMessage,
+	}
+	leftoverCommitFailed := []fabriccore.Outcome{{Action: leftoverCommit, Class: fabriccore.OutcomeFailed, Err: failure}}
 	under := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhaseUnderLock, field) }
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
 
@@ -88,6 +94,12 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		{"AFailedFetchWithNoUpstreamReadsNothingMore", bolt(func(f *fabriccore.BoltPullFacts) { noUpstream(f); f.FetchErr = failure }, nil), fabriccore.Answer{}},
 		{"AFailedFetchWithAnUpstreamReadsNothingMore", bolt(unfetched, nil), fabriccore.Answer{}},
 		{"AFailedFetchWithAnUpstreamReadErrorReadsNothingMore", bolt(func(f *fabriccore.BoltPullFacts) { unfetched(f); f.UpstreamErr = failure }, nil), fabriccore.Answer{}},
+		{"TheLeftoverFilesAreAskedBeforeTheSides", bolt(func(f *fabriccore.BoltPullFacts) { f.LeftoverRead, f.SidesRead = false, false }, nil),
+			under(fabriccore.FieldBoltLeftover)},
+		{"AnUnreadableLeftoverEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.LeftoverErr, f.SidesRead = failure, false }, nil), fabriccore.Answer{}},
+		{"LeftoverFilesAreCommittedBeforeTheSides", bolt(leftover, nil), list(leftoverCommit)},
+		{"CommittedLeftoverFilesGoOnToTheSides", bolt(leftover, ranActions(false, leftoverCommit)), under(fabriccore.FieldBoltSides)},
+		{"AFailedLeftoverCommitEnds", bolt(leftover, leftoverCommitFailed), fabriccore.Answer{}},
 		{"TheSidesAreAskedAfterAFetch", bolt(func(f *fabriccore.BoltPullFacts) { f.SidesRead = false }, nil), under(fabriccore.FieldBoltSides)},
 		{"NoUpstreamEnds", bolt(noUpstream, nil), fabriccore.Answer{}},
 		{"NothingBehindEnds", bolt(func(f *fabriccore.BoltPullFacts) { f.Behind = nil }, nil), fabriccore.Answer{}},
@@ -131,6 +143,8 @@ func TestBoltAndHubPullFlows(t *testing.T) {
 		{"EarlyJudgmentError", bolt(func(f *fabriccore.BoltPullFacts) { f.EarlyErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
 		{"MovedSinceTheJudgment", bolt(upstreamMoved, nil), fabriccore.BoltPullOutcome{Stale: true}},
 		{"UpstreamReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.UpstreamErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
+		{"LeftoverReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.LeftoverErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
+		{"FailedLeftoverCommit", bolt(leftover, leftoverCommitFailed), fabriccore.BoltPullOutcome{Err: failure}},
 		{"SidesReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.SidesErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
 		{"RealignReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.RealignErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
 		{"EndedReadError", bolt(func(f *fabriccore.BoltPullFacts) { f.EndedErr = failure }, nil), fabriccore.BoltPullOutcome{Err: failure}},
