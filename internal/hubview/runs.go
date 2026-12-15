@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -47,8 +48,24 @@ type HubRun struct {
 	PullRequest *PullRequest
 	// Asking are the run's sessions that wait on a dialog.
 	Asking []AskingSession
-	// Rows are the rows of a halted run's recipe, empty when its task worktree does not stand on this machine.
-	Rows []string
+	// Recipe is the recipe of the run's task worktree, and Rows its rows in recipe order.
+	// Both are empty when the task worktree does not stand on this machine.
+	Recipe string
+	Rows   []string
+	// Beam is the slug of the beam whose queue the run belongs to, the root subject for the hub's prime.
+	Beam string
+	// History is the history of the run's current step, oldest first: its task worktree's run, or batten's before it.
+	History []shedengine.HistoryEntry
+	// ResumeRefusal is why the act rule refuses a resume of the run, empty when it lets one act.
+	ResumeRefusal string
+	// PauseRefusal, GotoRefusal and DecisionRefusal are why the run's state refuses each verb, empty when it acts.
+	PauseRefusal    string
+	GotoRefusal     string
+	DecisionRefusal string
+	// WorktreeHere reports, for a run this machine owns, that its task worktree stands here.
+	WorktreeHere bool
+	// Running reports that the status History belongs to reads running, whatever State derives to.
+	Running bool
 }
 
 // Halt is what a halted run's records say about its halt.

@@ -1,4 +1,4 @@
-// runs_test.go covers which circling actions a halt takes.
+// runs_test.go covers which circling actions a halt takes and which verbs a run's state refuses.
 
 package viewcli
 
@@ -11,6 +11,43 @@ import (
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func TestVerbRefusals(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const running = "goto moves only a halted run, and this run is running; pause it at a row first"
+	tests := []struct {
+		name                            string
+		parked, childFound              bool
+		child                           shedengine.State
+		row                             string
+		wantPause, wantGoto, wantDecide string
+	}{
+		{"Halted", false, true, shedengine.StateBlocked, "Code-Review", "", "", ""},
+		{"Running", false, true, shedengine.StateRunning, "Code-Review", "", running, ""},
+		{"ParkedReadsRunning", true, true, shedengine.StateRunning, "Code-Review", "", "", ""},
+		{
+			"DiscussionWriteRunning", false, true, shedengine.StateRunning, loomshed.NameDiscussionWrite,
+			"", running, "Discussion-Write is running and owns the decision record",
+		},
+		{"LoomRunDone", false, true, shedengine.StateDone, "Finalize", "", "goto never re-opens a finished run", ""},
+		{
+			"NoLoomRun", false, false, "", "",
+			"the run has no loom run yet, so there is nothing to pause", "the run has no loom run yet, so goto has no row to move", "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pause, goTo, decide := verbRefusals(tt.parked, tt.childFound, shedengine.Status{State: tt.child, CurrentProducer: tt.row})
+			if pause != tt.wantPause || goTo != tt.wantGoto || decide != tt.wantDecide {
+				t.Errorf("verbRefusals(%s) = %q, %q, %q; want %q, %q, %q",
+					tt.name, pause, goTo, decide, tt.wantPause, tt.wantGoto, tt.wantDecide)
+			}
+		})
+	}
+}
 
 func TestCirclingActions(t *testing.T) {
 	tiergate.Require(t, 0)

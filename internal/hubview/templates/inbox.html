@@ -30,7 +30,7 @@ running {{.Action}} since {{.Age}}
 {{- if $.Compact}}
 <li><a href="{{.Open}}"><span class="dot k-{{.Kind}}"></span> {{.Run}} {{.Detail}}</a></li>
 {{- else}}
-<li><span class="dot k-{{.Kind}}"></span> <b>{{.Run}}</b> {{.Title}} · {{.Detail}}
+<li><span class="dot k-{{.Kind}}"></span> {{if .RunURL}}<a href="{{.RunURL}}"><b>{{.Run}}</b></a>{{else}}<b>{{.Run}}</b>{{end}} {{.Title}} · {{.Detail}}
 {{- with .URL}} <a href="{{.}}" target="_blank" rel="noopener">open</a>{{end}}
 {{- with .Age}} <span class="age">{{.}} ago</span>{{end}}
 {{- if .Due}} <span class="deadline{{if .DueNear}} near{{end}}">{{.Due}}</span>{{end}}

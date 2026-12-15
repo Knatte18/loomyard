@@ -231,8 +231,11 @@ type inboxGroup struct {
 
 // inboxLine is one item as the panel shows it.
 type inboxLine struct {
-	Kind   InboxKind
-	Run    string
+	Kind InboxKind
+	Run  string
+	// RunURL opens the run on the Runs layout, for a dobby notice or a session asking of a run.
+	// It is empty otherwise, and on a hub with no Runs layout.
+	RunURL string
 	Title  string
 	Detail string
 	Age    string
@@ -281,6 +284,7 @@ func (inboxPanel) Render(w io.Writer, request PanelRequest) error {
 		filters = append(filters, hubsFilterLink{Label: entry.label, URL: kindURL(entry.kind)})
 	}
 	var groups []inboxGroup
+	linksRuns := hasRunsLayout(request.dev, request.Hub)
 	for _, item := range InboxItems(runs) {
 		if filter != "" && item.Kind != filter {
 			continue
@@ -296,6 +300,9 @@ func (inboxPanel) Render(w io.Writer, request PanelRequest) error {
 			CirclingAccept:   slices.Contains(item.Circling, ActionCirclingAccept),
 			Rows:             item.Rows, Slug: item.Slug, Ask: item.Ask,
 			OwnerRefusal: item.ownerRefusal(),
+		}
+		if linksRuns && (item.Kind == KindNotice || item.Kind == KindAsking) && item.Slug != "" {
+			line.RunURL = runsPageURL(request.Hub.Shortname, runParam, item.Slug)
 		}
 		if item.Owner != "" {
 			line.OwnedBy = "owned by " + item.Owner

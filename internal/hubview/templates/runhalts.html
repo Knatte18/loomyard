@@ -1,0 +1,12 @@
+{{- with .Notice}}
+<p class="quiet">{{.}}</p>
+{{- else}}
+{{- if not .Halts}}
+<p class="quiet">No halt.</p>
+{{- end}}
+<ul class="halts">
+{{- range .Halts}}
+<li{{if .Open}} class="open"{{end}}>{{.At}} <b>{{.Row}}</b> {{.Class}} · settler {{.Settler}} · {{if .Open}}open{{else}}{{.Ended}}{{end}}</li>
+{{- end}}
+</ul>
+{{- end}}

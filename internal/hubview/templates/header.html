@@ -7,7 +7,7 @@ still running since {{.Age}}{{with .PID}} as pid {{.}}; end that process if it h
 {{- end -}}
 {{- if .Dev}}<span class="cause">dev mode: no action runs</span>{{end -}}
 <span class="counts">
-{{- range .Block.Counts}}<span class="state-{{.State}}">{{.State}} {{.Count}}</span>{{else}}<span class="quiet">no runs</span>{{end -}}
+{{- range .Block.Counts}}{{if .URL}}<a class="state-{{.State}}" href="{{.URL}}">{{.State}} {{.Count}}</a>{{else}}<span class="state-{{.State}}">{{.State}} {{.Count}}</span>{{end}}{{else}}<span class="quiet">no runs</span>{{end -}}
 </span>
 {{- with .Block.RunsCause}}<span class="cause">{{.}}</span>{{end}}
 <span>gate slots <span title="{{.Held}} held">{{range .Slots}}<span class="slot{{if .}} held{{end}}"></span>{{end}}</span> {{.Waiting}} waiting · farm {{if .FarmUp}}up{{else}}down{{end}}</span>

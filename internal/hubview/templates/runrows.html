@@ -1,0 +1,48 @@
+{{- define "row-line"}}
+<tr{{if .Halted}} class="halted"{{end}}><td>{{.Row}}</td><td>{{.Started}}</td><td>{{.Took}}</td><td>{{.Outcome}}</td><td>{{with .Repeats}}{{.}}{{end}}</td><td>{{.Gate}}</td><td>{{.Round}}</td>
+{{- if .Bar.Width}}<td class="axis"><svg viewBox="0 0 1000 10" preserveAspectRatio="none"><rect class="span" x="{{.Bar.X}}" width="{{.Bar.Width}}" height="10"><title>{{.Bar.Title}}</title></rect>
+{{- range .Bar.Marks}}<rect class="{{.Class}}" x="{{.X}}" width="{{.Width}}" height="10"><title>{{.Title}}</title></rect>{{end -}}
+</svg></td>{{end}}</tr>
+{{- end}}
+{{- define "run-actions"}}
+<fieldset class="run-actions"{{if or .Status.Running .Refusal}} disabled{{end}}{{with .Refusal}} title="{{.}}"{{end}}>
+<form hx-post="{{.ActionURL}}/run-pause" hx-target="next .status"><input type="hidden" name="slug" value="{{.Slug}}">
+<select name="when" aria-label="when"><option>before</option><option>after</option></select>
+<select name="row" aria-label="row">{{range .Rows}}<option>{{.}}</option>{{end}}</select>
+<button{{with or .RowsRefusal .PauseRefusal}} disabled title="{{.}}"{{end}}>pause</button></form>
+<form hx-post="{{.ActionURL}}/run-resume" hx-target="next .status"><input type="hidden" name="slug" value="{{.Slug}}"><button{{with or .RowsRefusal .ResumeRefusal}} disabled title="{{.}}"{{end}}>resume</button></form>
+<form hx-post="{{.ActionURL}}/run-goto" hx-target="next .status"><input type="hidden" name="slug" value="{{.Slug}}">
+<select name="to" aria-label="row">{{range .Rows}}<option>{{.}}</option>{{end}}</select>
+<button{{with or .RowsRefusal .GotoRefusal}} disabled title="{{.}}"{{end}}>goto</button></form>
+<details><summary>decision</summary>
+<form hx-post="{{.ActionURL}}/run-decision" hx-target="next .status"><input type="hidden" name="slug" value="{{.Slug}}">
+<input type="text" name="title" placeholder="title"> <input type="text" name="decision" placeholder="decision"> <input type="text" name="rationale" placeholder="rationale">
+<button{{with or .RowsRefusal .DecisionRefusal}} disabled title="{{.}}"{{end}}>add</button></form></details>
+<form hx-post="{{.ActionURL}}/run-cancel" hx-target="next .status" hx-confirm="Cancel the run {{.Slug}}?"><input type="hidden" name="slug" value="{{.Slug}}"><button>cancel</button></form>
+</fieldset>
+{{- end}}
+{{- with .Notice}}
+<p class="quiet">{{.}}</p>
+{{- else}}
+<div class="run-title"><b>{{.Name}}</b> {{.Title}} <span class="age">{{.Meta}}</span>
+{{- if .InFlight}}
+{{- if .Compact}}
+<details class="picker"><summary>⋯</summary><div>{{template "run-actions" .Actions}}</div></details>
+{{- else}}
+{{template "run-actions" .Actions}}
+{{- end}}
+{{- end}}
+</div>
+<div class="status">{{template "status" .Actions.Status}}</div>
+<p>{{template "strip" .Strip}}</p>
+<table class="run-rows">
+<tr><th>Row</th><th>Started</th><th>Took</th><th>Outcome</th><th>Repeats</th><th>Gate</th><th>Round</th>{{if not .Compact}}<th class="axis">{{.AxisFrom}} to now</th>{{end}}</tr>
+{{- with .Earlier}}
+<tr><td colspan="7"><details><summary>{{len .}} earlier rows</summary><table class="run-rows">{{range .}}{{template "row-line" .}}{{end}}</table></details></td></tr>
+{{- end}}
+{{- range .Lines}}{{template "row-line" .}}{{end}}
+</table>
+{{- with .NotReached}}
+<p class="quiet">Not reached: {{.}}</p>
+{{- end}}
+{{- end}}

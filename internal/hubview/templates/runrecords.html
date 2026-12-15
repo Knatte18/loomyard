@@ -1,0 +1,15 @@
+{{- with .Notice}}
+<p class="quiet">{{.}}</p>
+{{- else}}
+<ul class="records">
+{{- range .Groups}}
+{{- if .URL}}
+<li><a href="{{.URL}}" target="_blank" rel="noopener">{{.Group}}</a>
+{{- if not $.Compact}}{{range .Records}} · {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener">{{.Label}}</a>{{else}}<span class="pending">{{.Label}} at {{.Row}}</span>{{end}}{{end}}{{end}}
+ <span class="age">{{.Written}}</span></li>
+{{- else}}
+<li class="pending">{{.Group}} <span>at {{.Row}}</span></li>
+{{- end}}
+{{- end}}
+</ul>
+{{- end}}

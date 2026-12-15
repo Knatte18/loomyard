@@ -15,13 +15,20 @@
 // A Hub carries a reader of its farm settings and machines, which the CLI layer builds.
 // The panel's switches throttle a machine, turn the farm on or off and pick where tier runs go.
 //
+// The Runs layout's run list lists the page hub's runs, filtered by state, recipe and beam and sorted by a column.
+// The run panels show the run the page's run parameter selects.
+// They show its row strip, its rows on a time axis with its actions, its halts and its tracked records.
+// A Hub carries a reader of a run's records, which the CLI layer builds.
+// A written record opens as a page of its own, rendered from its markdown with no raw HTML let through.
+//
 // Every layout's page has a header with the hub's run counts, gate slots and farm, dobbies and orchs.
+// Each run count links to the run list filtered to its state.
 // It also shows the account windows, the inbox count and the autonomy and tenting switches.
 // A Hub carries a reader of the header's facts of its prime and a setter of its autonomy level.
 // The CLI layer builds both.
 // The autonomy switch is the one write the server makes by calling its Hub rather than the action table.
 //
-// The inbox's items, the tenting switch and the farm panel's switches offer actions from a fixed table.
+// The inbox's items, the selected run, the tenting switch and the farm panel's switches offer actions from a fixed table.
 // Each action runs one lym verb as a child process, in the run's task worktree or the hub's prime.
 // Every argument is checked against the hub's records,
 // and every session variable is dropped from the child's environment.

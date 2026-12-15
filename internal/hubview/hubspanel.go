@@ -57,6 +57,8 @@ type hubBlock struct {
 type stateCount struct {
 	State runfsm.State
 	Count int
+	// URL is the run list of the hub's Runs layout, filtered to the state, and empty where the count is no link.
+	URL string
 }
 
 // runLine is one run in flight as the panel shows it.
@@ -124,7 +126,9 @@ func readHubBlock(hub Hub) hubBlock {
 	}
 	for _, state := range countedStates {
 		if byState[state] > 0 {
-			block.Counts = append(block.Counts, stateCount{State: state, Count: byState[state]})
+			block.Counts = append(block.Counts, stateCount{
+				State: state, Count: byState[state], URL: runsPageURL(hub.Shortname, runsStateParam, string(state)),
+			})
 		}
 	}
 	block.Inbox = OperatorCount(InboxItems(runs))

@@ -40,7 +40,7 @@ func listHubs(stateDir string, handed []string) []hubview.Hub {
 		}
 		hubs = append(hubs, hubview.Hub{
 			Shortname: shortname, Path: path, Handed: true, ConfigDirs: fabricengine.ConfigDirs(prime), ReadRuns: runsOf(prime),
-			Prime: prime.AnchorPath(), WorktreeOf: worktreesOf(prime),
+			Prime: prime.AnchorPath(), WorktreeOf: worktreesOf(prime), ReadRecords: recordsOf(prime),
 			ReadHeader: headerOf(prime), SetAutonomy: autonomySetter(prime), ReadFarm: farmOf(prime, stateDir),
 		})
 		listed[path] = true
@@ -62,7 +62,7 @@ func readHub(path, shortname, stateDir string) hubview.Hub {
 		return hub
 	}
 	hub.ConfigDirs, hub.ReadRuns = fabricengine.ConfigDirs(prime), runsOf(prime)
-	hub.Prime, hub.WorktreeOf = prime.AnchorPath(), worktreesOf(prime)
+	hub.Prime, hub.WorktreeOf, hub.ReadRecords = prime.AnchorPath(), worktreesOf(prime), recordsOf(prime)
 	hub.ReadHeader, hub.SetAutonomy = headerOf(prime), autonomySetter(prime)
 	hub.ReadFarm = farmOf(prime, stateDir)
 	return hub

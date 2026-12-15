@@ -1,10 +1,11 @@
-// runs.go reads the runs of one hub for the hub view: each batten run's state and row.
+// runs.go reads the runs of one hub for the hub view: each batten run's state, row, history, recipe and beam.
 // It also reads the halt, parent asks, dobby notices, pull request and asking sessions a run's inbox items show,
 // and the asking sessions of the hub's prime.
 
 package viewcli
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"strings"
@@ -40,6 +41,8 @@ func runsOf(prime *lymcwd.Location) func() ([]hubview.HubRun, error) {
 }
 
 // readRuns reads every batten run the prime records, at now.
+// A run this machine owns also carries why its state refuses a resume, a pause, a goto or a decision.
+// Its recipe's rows are read where its task worktree stands here.
 // A run another machine owns is read from its pushed records, with the time of their last push.
 // Nothing only its task worktree or this machine's notice file holds is read for such a run.
 // A run whose records do not read is left out with a warning, so one broken run hides no other.
@@ -84,13 +87,15 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 		run := hubview.HubRun{
 			Slug: slug, Handle: entry.Handle, Title: entry.Title, State: reading.State,
 			OwnedElsewhere: inputs.OwnedElsewhere, Owner: inputs.Owner, AdoptSubject: inputs.AdoptSubject,
+			Beam: cmp.Or(boardengine.ParentBeam(tasks, slug), boardengine.RootSubject),
 		}
 		// The child's row names the run's step, and batten's only its own row, such as Run-Shed.
 		status := records.Batten
 		if records.ChildFound {
 			status = records.Child
 		}
-		run.Row = status.CurrentProducer
+		run.Row, run.History = status.CurrentProducer, status.History
+		run.Running = status.State == shedengine.StateRunning
 		if newest, found := newestEntry(status); found {
 			run.RowSince = entryTime(newest)
 		}
@@ -102,13 +107,18 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 			runs = append(runs, run)
 			continue
 		}
+		// A resume sets the child's shed pause aside, as the verb does.
+		_, resume := runfsm.Judge(records, inputs, runfsm.Aside{ShedPause: true})
+		if refusal := resume.Refusal(slug, "`lym loom resume`"); refusal != nil {
+			run.ResumeRefusal = refusal.Error()
+		}
+		run.PauseRefusal, run.GotoRefusal, run.DecisionRefusal = verbRefusals(records.ParkedAt != "", records.ChildFound, records.Child)
 		for _, notice := range dobbyengine.LiveNotices(shedrun.NoticeEpisodeFile(prime, slug), string(records.Child.State)) {
 			run.Notices = append(run.Notices, hubview.Notice{Condition: notice.Condition, Since: notice.Since})
 		}
 		if pair := pairOf(prime, slug); pair != nil {
-			if run.Halt != nil {
-				run.Rows = readRows(pair, slug)
-			}
+			run.WorktreeHere = true
+			run.Recipe, run.Rows = readRecipe(pair, slug)
 			run.Asks = readAsks(pair, slug)
 			run.PullRequest = readPullRequest(pair, slug, status)
 			run.Asking = readAsking(pair, now)
@@ -119,6 +129,28 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 		runs = append(runs, hubview.HubRun{Asking: asking})
 	}
 	return runs, nil
+}
+
+// verbRefusals returns why the state of a run refuses a pause, a goto and a decision, each empty for a verb that acts.
+// The run holds a park mark when parked, and child is the status of its loom run, read only when childFound.
+func verbRefusals(parked, childFound bool, child shedengine.Status) (pause, goTo, decision string) {
+	if !childFound {
+		return "the run has no loom run yet, so there is nothing to pause",
+			"the run has no loom run yet, so goto has no row to move", ""
+	}
+	switch child.State {
+	case shedengine.StateDone:
+		goTo = "goto never re-opens a finished run"
+	case shedengine.StateRunning:
+		// A goto also moves a run parked on a pending dependency, whose status still reads running.
+		if !parked {
+			goTo = "goto moves only a halted run, and this run is running; pause it at a row first"
+		}
+		if child.CurrentProducer == loomshed.NameDiscussionWrite {
+			decision = loomshed.NameDiscussionWrite + " is running and owns the decision record"
+		}
+	}
+	return "", goTo, decision
 }
 
 // pushedRecords returns the records of slug as its owner last pushed them.
@@ -196,12 +228,13 @@ func circlingActions(class stopclass.Class, child shedengine.Status) []string {
 	return nil
 }
 
-// readRows returns the rows of the recipe of the run in pair, none when they do not read.
-func readRows(pair *lymcwd.Location, slug string) []string {
+// readRecipe returns the recipe of the run in pair and its rows in recipe order.
+// It returns no rows when they do not read, and no recipe either when the run's seed does not read.
+func readRecipe(pair *lymcwd.Location, slug string) (string, []string) {
 	seed, found, err := shedrun.ReadSeed(pair, shedrun.SelfRunID)
 	if err != nil {
 		logger.Warn("view: a run's recipe does not read, so no row is offered", "slug", slug, "error", err)
-		return nil
+		return "", nil
 	}
 	recipe := shedrun.RecipeTapestry
 	if found && seed.Recipe != "" {
@@ -210,9 +243,9 @@ func readRows(pair *lymcwd.Location, slug string) []string {
 	rows, err := loomrecipe.RowNames(recipe)
 	if err != nil {
 		logger.Warn("view: a run's recipe does not read, so no row is offered", "slug", slug, "recipe", recipe, "error", err)
-		return nil
+		return recipe, nil
 	}
-	return rows
+	return recipe, rows
 }
 
 // haltEntry returns the history entry the current halt of a run's child left, and whether it left one.

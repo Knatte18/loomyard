@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/static/view.css">
+{{- with .DevEvery}}
+<script src="/static/dev.js" data-every="{{.}}" defer></script>
+{{- end}}
+</head>
+<body>
+<header><span>{{.Title}}</span></header>
+<main class="markdown">
+{{.Body}}
+</main>
+</body>
+</html>

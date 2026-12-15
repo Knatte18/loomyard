@@ -141,6 +141,7 @@ func NewServer(cfg ServerConfig) *Server {
 	s.routes.HandleFunc("GET /h/{shortname}/s/{file}", s.serveStylesheet)
 	s.routes.HandleFunc("GET /h/{shortname}/p/{panel}", s.servePanel)
 	s.routes.HandleFunc("GET /h/{shortname}/header", s.serveHeader)
+	s.routes.HandleFunc("GET /h/{shortname}/r/{slug}/{record...}", s.serveRecord)
 	s.routes.HandleFunc("POST /h/{shortname}/autonomy", s.serveAutonomy)
 	s.routes.HandleFunc("GET /static/{file}", serveStatic(s.dev))
 	s.routes.HandleFunc("POST "+HubsRoute, s.serveHandedHub)

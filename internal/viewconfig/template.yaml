@@ -5,3 +5,9 @@ layouts:  # the pages of the hub view: a layout is a name and its tiles, and a t
       - {panel: hubs, col: 8, row: 0, width: 4, height: 4}
       - {panel: gate-runs, col: 0, row: 4, width: 8, height: 3}
       - {panel: farm, col: 8, row: 4, width: 4, height: 3}
+  - name: Runs
+    tiles:
+      - {panel: runs, col: 0, row: 0, width: 12, height: 3}
+      - {panel: run-rows, col: 0, row: 3, width: 8, height: 4}
+      - {panel: run-halts, col: 8, row: 3, width: 4, height: 2}
+      - {panel: run-records, col: 8, row: 5, width: 4, height: 2}
