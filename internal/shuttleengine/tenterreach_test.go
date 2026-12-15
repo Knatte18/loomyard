@@ -24,7 +24,7 @@ import (
 // TestTentReach pins that a launch, a replayed line and a code run outside every tent pass a socket check.
 // Under a policy granting the user's tmux socket directory, or one socket file in it, the start is refused naming it.
 // So is a start under a write grant over the strand identity or broker run directory.
-// So is one that can write the code store's refs, the git shim root or the host git policies' root.
+// So is one that can write either store's refs, the git shim root or the host git policies' root.
 // Those refusals name the shipped agent policy and its approval.
 // A launch or replay in the prime is refused, naming the switch, also when tenter refuses the check start.
 // In tenting state n/a, on a kernel that cannot enforce tenter's grants, every start goes on outside tenter:
@@ -41,6 +41,8 @@ func TestTentReach(t *testing.T) {
 		// The checkouts a start's worktree holds; none holds no git data.
 		linked = "linked"
 		prime  = "prime"
+		// linkedBolt gives the start's hub a Bolt checkout linked to the records store, and its worktree no git data.
+		linkedBolt = "linked Bolt"
 		// noNamespaces is tenter's not-enforced line without its namespaces layer.
 		noNamespaces = "namespaces (user namespaces are restricted)"
 	)
@@ -54,12 +56,14 @@ func TestTentReach(t *testing.T) {
 	hostGitRoot := filepath.Join(userStateDir, lymdirs.TenterGitDirName)
 	// The keys below and the state directories stand for the paths the fake policy grants or the refusal names.
 	const (
-		grantedTmuxDir = "tmux directory"
-		grantedSocket  = "socket"
-		codeStoreRefs  = "code store refs"
-		primeGitDir    = "prime git dir"
+		grantedTmuxDir   = "tmux directory"
+		grantedSocket    = "socket"
+		codeStoreRefs    = "code store refs"
+		recordsStoreRefs = "records store refs"
+		primeGitDir      = "prime git dir"
 	)
 	outdatedPolicy := []string{"internal/tenting/agentpolicy/grants.yaml", "the grants.yaml tenter finds from the start's worktree", "lym tenter approve"}
+	outdatedHubPolicy := []string{"internal/tenting/agentpolicy/grants.yaml", "the hub's _tenter/grants.yaml", "lym tenter approve"}
 	primeWayForward := []string{"code store's common dir", "host shell", "shuttle.tenting off"}
 	notApproved := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 	tests := []struct {
@@ -84,6 +88,7 @@ func TestTentReach(t *testing.T) {
 		{name: "ALaunchThatCanWriteTheCodeStoresRefsIsRefused", start: launch, checkout: linked, grants: codeStoreRefs, wantRefused: codeStoreRefs, wantTexts: outdatedPolicy},
 		{name: "AReplayThatCanWriteTheGitShimRootIsRefused", start: revival, grants: shimRoot, wantRefused: shimRoot, wantTexts: outdatedPolicy},
 		{name: "ACodeRunThatCanWriteTheHostGitPoliciesIsRefused", start: codeRun, grants: hostGitRoot, wantRefused: hostGitRoot, wantTexts: outdatedPolicy},
+		{name: "ACodeRunThatCanWriteTheRecordsStoresRefsIsRefused", start: codeRun, checkout: linkedBolt, grants: recordsStoreRefs, wantRefused: recordsStoreRefs, wantTexts: outdatedHubPolicy},
 		{name: "ALaunchThatCanWriteTheCodeStoresRefsInStateNotApplicableStarts", start: launch, checkout: linked, grants: codeStoreRefs, notApplicable: true},
 		{name: "ALaunchUnderAWriteGrantOverTheIdentityDirectoryInStateNotApplicableStarts", start: launch, grants: identityDir, notApplicable: true},
 		{name: "ALaunchInThePrimeIsRefused", start: launch, checkout: prime, wantRefused: primeGitDir, wantTexts: primeWayForward},
@@ -179,6 +184,11 @@ func TestTentReach(t *testing.T) {
 				},
 			}
 			root := t.TempDir()
+			boltDir := ""
+			if tt.checkout == linkedBolt {
+				boltDir = t.TempDir()
+				names[recordsStoreRefs] = filepath.Join(linkedCheckout(t, boltDir), "refs")
+			}
 
 			var err error
 			switch tt.start {
@@ -197,7 +207,7 @@ func TestTentReach(t *testing.T) {
 				_, _, _, err = reviveLine(shell.Posix(), Config{Tenting: true}, root, root, root, "claude --resume s1", nil, nil, nil, seams)
 			case codeRun:
 				checkoutIn(root)
-				_, err = codeRunConfinement(Config{Tenting: true}, root, root, nil, nil, seams)
+				_, err = codeRunConfinement(Config{Tenting: true, BoltDir: boltDir}, root, root, nil, nil, seams)
 			}
 
 			if tt.wantRefused != "" {

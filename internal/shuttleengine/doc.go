@@ -87,6 +87,7 @@
 // The error names each such path and the grants file to change.
 // The probed paths also hold the git shim root and the root of the host git policies.
 // For a linked worktree they hold its code store's `objects`, `refs` and `logs` too.
+// In a hub they hold the records store's, which Bolt is a checkout of.
 // Only the host writes these for a tented session.
 // A policy that lets a session write one is older than the shipped agent policy,
 // so the error names that policy's copy over the start's grants file and `lym tenter approve` as the way forward.

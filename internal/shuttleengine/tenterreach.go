@@ -26,8 +26,8 @@ import (
 type tentGuard struct {
 	// paths are the paths the start must not write or redirect, sorted.
 	paths []string
-	// gitWrites are the paths among paths that only an agent policy older than the read-only code store writes:
-	// the code store's objects, refs and logs, the git shim root and the root of the host git policies.
+	// gitWrites are the paths among paths that only an agent policy older than the read-only stores writes:
+	// the objects, refs and logs of the code store and the records store, the git shim root and the host git policies' root.
 	gitWrites []string
 	// primeGitDir is the git dir of a worktree that is its repository's prime checkout, which is the common dir;
 	// "" for a linked worktree or a directory that holds no git checkout.
@@ -36,8 +36,8 @@ type tentGuard struct {
 	sockets *tenting.SocketProbe
 }
 
-// codeStoreWriteDirs are the directories of a git common dir that a commit, a stage or a ref-moving reset writes.
-var codeStoreWriteDirs = []string{"objects", "refs", "logs"}
+// storeWriteDirs are the directories of a git common dir that a commit, a stage, a fetch or a ref-moving reset writes.
+var storeWriteDirs = []string{"objects", "refs", "logs"}
 
 // reachFunc makes a socket check of a start under a confinement from a directory.
 // It answers each canary directory, socket and directory the start reaches.
@@ -53,12 +53,13 @@ type reachFunc func(confinement tenting.Confinement, dir string, probe tenting.S
 // In a hub they hold Bolt's tracked and untracked config directories, and the gate's prebuilt lym binaries.
 // A git checkout at the worktree root adds the config, worktree config and hooks of its git data.
 // Bolt is a checkout of the records store.
-// It adds that store's config and hooks, with the worktree config of every checkout of the store.
+// It adds that store's config and hooks, with the worktree config of every checkout of the store,
+// and that store's objects, refs and logs.
 // A missing worktree config counts only where its repository's config turns worktree configs on.
 // A directory that holds no git checkout adds no git path.
 // They hold the git shim root and the root of the host git policies.
 // A linked worktree at the worktree root adds its common dir's objects, refs and logs;
-// these and the two roots are the guard's git writes.
+// these, the records store's and the two roots are the guard's git writes.
 // A prime checkout at the worktree root, whose git dir is the common dir, adds none and is named as the guard's prime.
 // The socket check makes a canary in each tmux socket directory and in reed's, and lists the sockets each holds.
 // It connects to each of them and to reed's server socket, and binds a socket in each socket and state directory named.
@@ -127,14 +128,11 @@ func tentGuards(cfg Config, worktreeRoot, tenterPath string, extra []string, sea
 			return tentGuard{}, fmt.Errorf("shuttle: read the git data of %s, whose config and hooks a session inside %s must not write: %w", dir, tenting.Program, err)
 		}
 		paths = append(paths, gitPaths...)
-		if dir != worktreeRoot {
-			continue
-		}
-		if geometry.GitDir == geometry.CommonDir {
+		if dir == worktreeRoot && geometry.GitDir == geometry.CommonDir {
 			guard.primeGitDir = geometry.GitDir
 			continue
 		}
-		for _, name := range codeStoreWriteDirs {
+		for _, name := range storeWriteDirs {
 			guard.gitWrites = append(guard.gitWrites, filepath.Join(geometry.CommonDir, name))
 		}
 	}

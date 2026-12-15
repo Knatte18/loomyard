@@ -1,5 +1,5 @@
 // agentpolicy_hub_linux_test.go starts a tented process under lym's shipped agent policy in a real hub's task worktree.
-// It pins what that start reads and writes in the hub's other worktrees, and in the code store.
+// It pins what that start reads and writes in the hub's other worktrees, and in the code store and the records store.
 
 package tenting_test
 
@@ -57,15 +57,15 @@ func TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree(t *testing.
 	}
 }
 
-// TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfTheCodeStore is not parallel:
+// TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfEitherStore is not parallel:
 // it sets HOME, XDG_STATE_HOME and PATH, which are process-wide.
 // It runs the real git by its full path, past any shim, so the grants alone decide what that git writes.
-func TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfTheCodeStore(t *testing.T) {
+func TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfEitherStore(t *testing.T) {
 	tiergate.Require(t, 1)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	const task, tracked, branch = "task", "tracked.txt", "tent-probe"
 	hubforge.AddPair(t, h, task)
-	worktree := h.PairCodeWorktree(task)
+	worktree, records := h.PairCodeWorktree(task), h.PairRecordsSibling(task)
 	gitkit.CommitFile(t, worktree, tracked, "tracked\n", "add a tracked file")
 	git, err := exec.LookPath("git")
 	if err != nil {
@@ -78,13 +78,15 @@ func TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfTheCodeStore(t *testing
 	}
 	skipUnenforced(t, started)
 
-	_, err = confinement.CheckLine(worktree, git+" update-ref refs/heads/"+branch+" HEAD")
+	for store, checkout := range map[string]string{"code store": worktree, "records store": records} {
+		_, err = confinement.CheckLine(worktree, git+" -C "+checkout+" update-ref refs/heads/"+branch+" HEAD")
 
-	if !errors.Is(err, tenting.ErrRefused) || !strings.Contains(err.Error(), "refs/heads/"+branch) {
-		t.Errorf("CheckLine(git update-ref) = %v; want git's failure to write refs/heads/%s", err, branch)
-	}
-	if gitkit.BranchExists(t, worktree, branch) {
-		t.Errorf("the code store holds the branch %s after a tented update-ref; want none", branch)
+		if !errors.Is(err, tenting.ErrRefused) || !strings.Contains(err.Error(), "refs/heads/"+branch) {
+			t.Errorf("CheckLine(git update-ref) in the %s = %v; want git's failure to write refs/heads/%s", store, err, branch)
+		}
+		if gitkit.BranchExists(t, checkout, branch) {
+			t.Errorf("the %s holds the branch %s after a tented update-ref; want none", store, branch)
+		}
 	}
 
 	if _, err := confinement.CheckLine(worktree, git+" rm --cached --quiet "+tracked); err != nil {

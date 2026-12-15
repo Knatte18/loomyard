@@ -180,6 +180,9 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 					filepath.Join(store, "config"),
 					filepath.Join(store, "config.worktree"),
 					filepath.Join(store, "hooks"),
+					filepath.Join(store, "objects"),
+					filepath.Join(store, "refs"),
+					filepath.Join(store, "logs"),
 					filepath.Join(taskGitDir, "config.worktree"),
 					// The worktree has no worktree config and its repository turns none on, so none is probed.
 					filepath.Join(codeStore, "config"),

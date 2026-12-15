@@ -3,9 +3,9 @@
 A tented session writes the code store's git only through lym:
 a typed operation lym's git shim sends through the strand broker, run on the host in the caller's worktree
 on its own branch above its pushed tip, or a gated lym run of a merge step or Master's report-head reset.
-The tent holds no write grant on the store's `objects`, `refs` or `logs`, so the real git called past the shim fails there.
-The records store, Bolt's common dir, keeps its write grants,
-and a lym verb's commits and pulls of the session's own pair's records and of its hub's Bolt checkout reach the host through the broker.
+The tent holds no write grant on the `objects`, `refs` or `logs` of the code store or of the records store, Bolt's common dir,
+so the real git called past the shim fails there.
+A lym verb's commits and pulls of the session's own pair's records and of its hub's Bolt checkout reach the host through the broker.
 
 ## The shim
 
@@ -109,22 +109,23 @@ and `TestForHostGit` in `internal/tenting/hostgit_test.go`.
 
 ## The grants
 
-Rule: The shipped agent policy, `internal/tenting/agentpolicy/grants.yaml`, grants no write on the code store's `objects`, `refs` or `logs`;
-the worktree's own admin dir stays writable, so the index and HEAD stay the session's.
+Rule: The shipped agent policy, `internal/tenting/agentpolicy/grants.yaml`,
+grants no write on the `objects`, `refs` or `logs` of the code store or the records store;
+the worktree's and the records worktree's own admin dirs stay writable, so their index and HEAD stay the session's.
 
 - The policy parses to the same policy as tenter's `cli/testdata/lym-agent/grants.yaml` at the tenter version `go.mod` requires,
   so tenter's escape tests prove it.
-- The records store keeps its write grants.
+- No grant writes another worktree's admin dir of either store.
 - In the prime the grant on the checkout's git dir covers the common dir, which is why no session starts tented there.
 
-Held by `TestAgentPolicy_GrantsNoWriteOnTheCodeStore` and `TestAgentPolicy_MatchesTenterLymAgentTestData`
+Held by `TestAgentPolicy_GrantsNoWriteOnEitherStore` and `TestAgentPolicy_MatchesTenterLymAgentTestData`
 in `internal/tenting/agentpolicy_test.go`,
-and `TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfTheCodeStore` in `internal/tenting/agentpolicy_hub_linux_test.go`.
+and `TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfEitherStore` in `internal/tenting/agentpolicy_hub_linux_test.go`.
 
 ## The start check
 
-Rule: A tented launch, revival or code run is refused while its tent can write the code store's `objects`, `refs` or `logs`,
-the git shim root or the root of the host git policies;
+Rule: A tented launch, revival or code run is refused while its tent can write the `objects`, `refs` or `logs`
+of the code store or, in a hub, of the records store, the git shim root or the root of the host git policies;
 the refusal names the shipped agent policy's copy over the start's grants file and `lym tenter approve` as the way forward.
 A tented launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails,
 naming the host shell or `shuttle.tenting` off.
@@ -155,7 +156,7 @@ and `TestMergeTree_InsideATentLeavesTheStoreUnchanged` in `internal/gitrepo/merg
 ## The own records commits
 
 Rule: Inside a tent, lym's commit of the own pair's records worktree runs on the host as the broker's records commit;
-the verb commits every other records worktree in process, on the records store's write grants.
+the verb commits every other records worktree in process, which the grants refuse inside a tent.
 The own pair is the one `LYM_WORKTREE` names.
 
 - The commits that go this way are `CommitRecordsPaths`, `CommitAnchoredPaths` and its trailers form,
@@ -177,7 +178,8 @@ and `TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts` in `internal/fabricengin
 
 Rule: Inside a tent, lym's commit of paths in its hub's Bolt checkout runs on the host as the broker's board commit,
 its pull of that checkout as the board pull, and its fast-forward of the own pair's records worktree as the records pull.
-The verb writes every other Bolt checkout and records worktree in process.
+The verb writes every other Bolt checkout and records worktree in process;
+inside a tent the grants refuse each such write that reaches the hub's records store.
 
 - The commits that go this way are `Bolt.Commit`, `Bolt.CommitWritten`, `Bolt.CommitPathsHeld`
   and the commits of `Bolt.PullThenCommitWritten`.

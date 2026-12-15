@@ -1,6 +1,6 @@
 // agentpolicy_test.go checks that lym's agent policy parses to the same policy as tenter's lym-agent test data.
 // It reads that data from the tenter module the build requires, so tenter's escape tests prove lym's policy.
-// It also checks that the policy grants no write on the code store.
+// It also checks that the policy grants no write on the code store or the records store.
 
 package tenting_test
 
@@ -73,12 +73,12 @@ func TestAgentPolicy_MatchesTenterLymAgentTestData(t *testing.T) {
 	}
 }
 
-// TestAgentPolicy_GrantsNoWriteOnTheCodeStore pins that no grant writes the code store's objects, refs or logs,
-// nor the common dir that holds them, and that the git shim directory is read and run alone.
-func TestAgentPolicy_GrantsNoWriteOnTheCodeStore(t *testing.T) {
+// TestAgentPolicy_GrantsNoWriteOnEitherStore pins that no grant writes the code or records store's objects, refs or logs.
+// Nor does one write the common dir that holds them, and the git shim directory is read and run alone.
+func TestAgentPolicy_GrantsNoWriteOnEitherStore(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	const commonDir = "${" + tenting.PlaceholderGitCommonDir + "}"
+	commonDirs := []string{"${" + tenting.PlaceholderGitCommonDir + "}", "${" + tenting.PlaceholderBoltGitCommonDir + "}"}
 	policy := parsePolicyFile(t, agentPolicyPath)
 
 	for name, grant := range policy.Grants {
@@ -86,9 +86,11 @@ func TestAgentPolicy_GrantsNoWriteOnTheCodeStore(t *testing.T) {
 			continue
 		}
 		granted := path.Clean(grant.Path)
-		for _, store := range []string{commonDir + "/objects", commonDir + "/refs", commonDir + "/logs"} {
-			if granted == commonDir || granted == store || strings.HasPrefix(granted, store+"/") {
-				t.Errorf("grant %s of %s writes %s; want no write grant reaching %s", name, agentPolicyPath, grant.Path, store)
+		for _, commonDir := range commonDirs {
+			for _, store := range []string{commonDir + "/objects", commonDir + "/refs", commonDir + "/logs"} {
+				if granted == commonDir || granted == store || strings.HasPrefix(granted, store+"/") {
+					t.Errorf("grant %s of %s writes %s; want no write grant reaching %s", name, agentPolicyPath, grant.Path, store)
+				}
 			}
 		}
 	}
