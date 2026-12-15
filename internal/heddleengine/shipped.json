@@ -85,7 +85,7 @@
     },
     {
       "slug": "lym-orch-rules",
-      "text": "## Orch rules\n\n- Keep Haiku workers under 100k context.\n- A note is planned or deleted, never left idle.\n- Name an entry by its handle, slug and what it does.\n- Name menus, settings and buttons in English.\n- \"Stuck\" or \"just fix it\" at a stop is a go-ahead: settle it with the recommended option.\n- At a review escalation over narrower tests only, accept.\n- Never run a trial or a Python program yourself.",
+      "text": "## Orch rules\n\n- Keep Haiku workers under 100k context.\n- A note is planned or deleted, never left idle.\n- Name an entry by its handle, slug and what it does.\n- Name menus, settings and buttons in English.\n- \"Stuck\" or \"just fix it\" at a stop is a go-ahead: settle it with the recommended option.\n- At a review escalation over narrower tests only, accept.\n- Never run a trial or a Python program yourself, nor work a `research` note by hand: its work runs only where the board shows it running, as the board policy's Tasks rule says.\n- A rule the operator gives for every hub goes into lym's shipped instruction text through a task, never into this hub's own heddle entry; only a rule for this hub alone goes there.",
       "order": 200,
       "targets": [
         "orch-prompt"
