@@ -31,12 +31,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
 	"github.com/Knatte18/loomyard/internal/testkit/sshkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
@@ -143,9 +145,68 @@ func (r startScriptRig) requireInstalled(t *testing.T) {
 	if data, err := os.ReadFile(r.installed()); err != nil || !bytes.Equal(data, r.built) {
 		t.Errorf("installed server = %d bytes, %v; want the %d bytes of the built one", len(data), err, len(r.built))
 	}
-	if fetched, _ := filepath.Glob(filepath.Join(r.pairing.InstallDir, lymdirs.FarmFetchPrefix+"*")); len(fetched) != 0 {
+	requireNoFetch(t, r.pairing.InstallDir)
+}
+
+// requireNoFetch checks that no fetched file is left in installDir.
+func requireNoFetch(t *testing.T, installDir string) {
+	t.Helper()
+	if fetched, _ := filepath.Glob(filepath.Join(installDir, lymdirs.FarmFetchPrefix+"*")); len(fetched) != 0 {
 		t.Errorf("files left of a fetch = %q; want none", fetched)
 	}
+}
+
+// holdRelease writes into dir a release with serial whose lym is the file at path lym, and returns that lym's SHA-256.
+func holdRelease(t *testing.T, dir string, serial uint64, lym string) string {
+	t.Helper()
+	ref, pluginTar := releasekit.Plugin(t, "plugin")
+	signed := releasekit.Release(t, releasekit.Signer(1), serial, "commit", lym, ref, pluginTar)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := lymrelease.WriteRelease(dir, signed, bytes.NewReader(pluginTar)); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := lymrelease.FileSHA256(lym)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sum
+}
+
+// releaseSerial returns the serial of the release in dir, 0 when it holds none.
+func releaseSerial(t *testing.T, dir string) uint64 {
+	t.Helper()
+	serial, _, err := lymrelease.ReleaseSerial(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return serial
+}
+
+// refusedRelease is one entry of the farm's update record, without its cause.
+type refusedRelease struct {
+	Build  string `json:"build"`
+	Serial uint64 `json:"serial"`
+}
+
+// refusedReleases returns what the update record of installDir names as refused.
+func refusedReleases(t *testing.T, installDir string) []refusedRelease {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(installDir, lymdirs.FarmUpdateRecordName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	var record struct {
+		Refused []refusedRelease `json:"refused_builds"`
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &record)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record.Refused
 }
 
 // waitExit waits for cmd, bounded at a minute, and returns its exit code.
@@ -346,6 +407,154 @@ func TestStartScript(t *testing.T) {
 			t.Errorf("previous server = %q, %v; want the older build still kept", data, err)
 		}
 		stop(t, started)
+	})
+
+	install := rig.pairing.InstallDir
+	storedDir := filepath.Join(install, lymdirs.ReleaseDirName)
+	previousDir := filepath.Join(install, lymdirs.FarmPreviousReleaseDirName)
+	previousServer := filepath.Join(install, lymdirs.FarmPreviousServerName)
+	// failingRelease installs and stores a release of that serial, and returns its build id.
+	// The release's probe fails, and its refuse mode is the built server's.
+	failingRelease := func(t *testing.T, serial uint64) string {
+		t.Helper()
+		refusing := filepath.Join(install, "refusing-lym")
+		writeExecutable(t, refusing, rig.built)
+		writeExecutable(t, rig.installed(), []byte("#!/bin/sh\n[ \"$2\" = "+farmwire.RefuseReleaseMode+" ] && exec '"+
+			refusing+"' \"$@\"\nexit 1\n"))
+		return holdRelease(t, storedDir, serial, rig.installed())
+	}
+
+	t.Run("AnInstalledReleaseWhoseProbePrintsAnotherHandshakeVersionStopsAndRecordsNothing", func(t *testing.T) {
+		reset(t)
+		other := []byte("#!/bin/sh\necho " + strconv.Itoa(farmwire.HandshakeVersion+1) + "\n")
+		writeExecutable(t, rig.installed(), other)
+		holdRelease(t, storedDir, 1, rig.installed())
+
+		script, read := rig.start(t)
+
+		code, text := waitExit(t, script), read()
+		want := "speaks handshake version " + strconv.Itoa(farmwire.HandshakeVersion)
+		if code != 1 || !strings.Contains(text, want) {
+			t.Errorf("start script = exit %d, stderr %q; want exit 1 naming %q", code, text, want)
+		}
+		if data, err := os.ReadFile(rig.installed()); err != nil || !bytes.Equal(data, other) {
+			t.Errorf("installed server = %q, %v; want it unchanged", data, err)
+		}
+		if got := releaseSerial(t, storedDir); got != 1 {
+			t.Errorf("stored release serial = %d; want 1", got)
+		}
+		if got := refusedReleases(t, install); len(got) != 0 {
+			t.Errorf("refused builds = %v; want none", got)
+		}
+		requireNoFetch(t, install)
+	})
+
+	t.Run("AFarmHoldingAReleaseRunsItsInstalledServerAndFetchesNothing", func(t *testing.T) {
+		reset(t)
+		// Bytes past the program change the build id and nothing else.
+		own := append(slices.Clone(rig.built), "own"...)
+		writeExecutable(t, rig.installed(), own)
+		holdRelease(t, storedDir, 1, rig.installed())
+
+		started, _ := rig.start(t)
+
+		farmkit.WaitState(t, rig.paths, connected)
+		if data, err := os.ReadFile(rig.installed()); err != nil || !bytes.Equal(data, own) {
+			t.Errorf("installed server = %d bytes, %v; want the release's kept", len(data), err)
+		}
+		requireNoFetch(t, install)
+		stop(t, started)
+	})
+
+	t.Run("AnInstalledReleaseThatFailsItsProbeStartsThePreviousReleaseAndRecordsTheFailure", func(t *testing.T) {
+		reset(t)
+		failed := failingRelease(t, 2)
+		writeExecutable(t, previousServer, rig.built)
+		holdRelease(t, previousDir, 1, previousServer)
+		want := []refusedRelease{{Build: failed, Serial: 2}}
+
+		// The second start finds the earlier release stored and installed.
+		for range 2 {
+			started, _ := rig.start(t)
+			farmkit.WaitState(t, rig.paths, connected)
+
+			rig.requireInstalled(t)
+			if _, err := os.Stat(previousServer); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("stat of the previous server = %v; want it put at the installed path", err)
+			}
+			if got := releaseSerial(t, storedDir); got != 1 {
+				t.Errorf("stored release serial = %d; want the previous release's 1", got)
+			}
+			if got := refusedReleases(t, install); !slices.Equal(got, want) {
+				t.Errorf("refused builds = %v; want %v", got, want)
+			}
+			stop(t, started)
+		}
+	})
+
+	notTheStoredLym := []struct {
+		name string
+		// installed is the installed server, nil for none.
+		installed []byte
+		// previousIsStored says the previous server is the stored release's lym, and not the previous release's.
+		previousIsStored bool
+	}{
+		// A swap cut between its two renames leaves the running release's lym as the previous server alone.
+		{"AStartWithNoInstalledServerRunsTheStoredReleasesLymAndRecordsNothing", nil, true},
+		{"AStartWithADamagedServerRunsThePreviousReleasesLymAndRecordsNothing", cut, false},
+	}
+	for _, tt := range notTheStoredLym {
+		t.Run(tt.name, func(t *testing.T) {
+			reset(t)
+			if tt.installed != nil {
+				writeExecutable(t, rig.installed(), tt.installed)
+			}
+			writeExecutable(t, previousServer, rig.built)
+			other := filepath.Join(t.TempDir(), "lym")
+			writeExecutable(t, other, []byte("another lym"))
+			stored, earlier := previousServer, other
+			if !tt.previousIsStored {
+				stored, earlier = other, previousServer
+			}
+			holdRelease(t, storedDir, 2, stored)
+			holdRelease(t, previousDir, 1, earlier)
+
+			started, _ := rig.start(t)
+
+			farmkit.WaitState(t, rig.paths, connected)
+			rig.requireInstalled(t)
+			if got := releaseSerial(t, storedDir); got != 2 {
+				t.Errorf("stored release serial = %d; want the 2 it held", got)
+			}
+			if got := refusedReleases(t, install); len(got) != 0 {
+				t.Errorf("refused builds = %v; want none", got)
+			}
+			stop(t, started)
+		})
+	}
+
+	t.Run("AnInstalledReleaseThatFailsWithNoPreviousIsRecordedAndItsBuildNotFetched", func(t *testing.T) {
+		reset(t)
+		failed := failingRelease(t, 1)
+		pairing := rig.pairing
+		pairing.SHA256 = failed
+		// The script path derives from the hub and the install directory, so the new script replaces the rig's.
+		runInstallProgram(t, pairing)
+		t.Cleanup(func() { runInstallProgram(t, rig.pairing) })
+
+		script, read := rig.start(t)
+
+		code, text := waitExit(t, script), read()
+		if code != 1 || !strings.Contains(text, "a newer signed deploy on the key-holding machine") {
+			t.Errorf("start script = exit %d, stderr %q; want exit 1 naming a newer signed deploy", code, text)
+		}
+		if got, want := refusedReleases(t, install), []refusedRelease{{Build: failed, Serial: 1}}; !slices.Equal(got, want) {
+			t.Errorf("refused builds = %v; want %v", got, want)
+		}
+		if got := releaseSerial(t, storedDir); got != 0 {
+			t.Errorf("stored release serial = %d; want no release", got)
+		}
+		requireNoFetch(t, install)
 	})
 
 	t.Run("ABootstrapAnswerOfAnotherDigestIsDeletedAndNeverExecuted", func(t *testing.T) {

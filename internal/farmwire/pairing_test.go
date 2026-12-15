@@ -57,6 +57,10 @@ func handoffJSON(t *testing.T, version int, pairing farmwire.Pairing) string {
 //lym:seam internal/farmwire#ReleaseOffer
 //lym:seam internal/farmwire#ReleaseFetch
 //lym:seam internal/farmwire#ReleaseChunk
+//lym:seam internal/farmwire#ReleaseHeld
+//lym:seam internal/farmwire#ReleasePush
+//lym:seam internal/farmwire#Repin
+//lym:seam internal/farmwire#ReleaseRefusal
 func TestDecodePairing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -135,8 +139,12 @@ func TestDecodePairing(t *testing.T) {
 	// A start script written by an earlier build calls a later one, so what it relies on is fixed.
 	t.Run("StartScriptContract", func(t *testing.T) {
 		t.Parallel()
-		got := []any{farmwire.FarmCommand, farmwire.ServeMode, farmwire.ProbeMode, farmwire.ProbeMachineExit, farmwire.ProbeBinaryExit, farmwire.BootstrapRequest}
-		if want := []any{"farm", "serve", "--probe", 4, 5, "lymfarm-bootstrap "}; !slices.Equal(got, want) {
+		got := []any{
+			farmwire.FarmCommand, farmwire.ServeMode, farmwire.ProbeMode, farmwire.ProbeMachineExit, farmwire.ProbeBinaryExit,
+			farmwire.BootstrapRequest, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
+		}
+		want := []any{"farm", "serve", "--probe", 4, 5, "lymfarm-bootstrap ", "refuse-release", "-previous"}
+		if !slices.Equal(got, want) {
 			t.Errorf("start script contract = %v; want %v", got, want)
 		}
 	})
@@ -159,8 +167,9 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameQueueReport, farmwire.FrameRunStart, farmwire.FrameProvision, farmwire.FrameToolchainData,
 			farmwire.FrameToolchainEnd, farmwire.FrameProvisionState,
 			farmwire.FrameResultsChunk, farmwire.FrameReleaseOffer, farmwire.FrameReleaseFetch, farmwire.FrameReleaseChunk,
+			farmwire.FrameReleaseHeld, farmwire.FrameReleasePush, farmwire.FrameReleasePushChunk, farmwire.FrameRepin,
 		}
-		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}
+		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24}
 		if !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
 		}
@@ -177,7 +186,12 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.Hello{}, []string{
 				"build_id", "protocol_version", "slots", "machine", "go_versions", "git_version", "tmux_version", "packages", "threads",
 				"toolchains", "release_running,omitempty", "release_pending,omitempty", "release_refused,omitempty",
+				"releases,omitempty", "release_pin,omitempty", "release_pin_machine,omitempty", "release_refusals,omitempty",
 			}},
+			{farmwire.ReleaseHeld{}, []string{"machine", "public_key", "serial"}},
+			{farmwire.ReleasePush{}, []string{"manifest", "signature"}},
+			{farmwire.Repin{}, []string{"machine", "public_key"}},
+			{farmwire.ReleaseRefusal{}, []string{"serial", "build", "cause"}},
 			{farmwire.ReleaseOffer{}, []string{"manifest", "signature"}},
 			{farmwire.ReleaseFetch{}, []string{"serial"}},
 			{farmwire.ReleaseChunk{}, []string{"part", "offset", "data", "last"}},

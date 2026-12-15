@@ -333,6 +333,7 @@ func TestRun(t *testing.T) {
 		want := farmwire.Hello{
 			BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim",
 			GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{},
+			Releases: true,
 		}
 		for hub, hellos := range map[string]chan farmwire.Hello{"one": hellosOne, "two": hellosTwo} {
 			if got := <-hellos; !reflect.DeepEqual(got, want) {

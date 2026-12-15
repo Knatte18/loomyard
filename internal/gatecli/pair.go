@@ -653,8 +653,17 @@ func awaitFarmListener(paths farmlisten.Paths, pid int, exited <-chan error, bou
 const startFetchSeconds = 300
 
 // startScriptRun is the start script's logic past the values a pairing fills in.
-// It first fetches the pairing's build when the installed server is of another build.
-// It does so only while no server runs, and never for a build the farm's update record refused.
+// While the farm holds a release, it runs the installed server once its probe passes, and fetches nothing.
+// An installed server that is absent or not the stored release's lym may fail that probe.
+// A previous server that is that lym, or the previous release's, then takes its place and runs once its probe passes.
+// Nothing is recorded as refused, and without such a server the script stops.
+// An installed release whose probe fails otherwise is first recorded as refused by the farm's refuse mode.
+// The previous release's lym then takes its place and runs, once its probe passes.
+// Without one, the farm holds no release, and the rest applies.
+// A probe that passes with another handshake version than the pairing's records and runs nothing.
+// While the farm holds no release, it first fetches the pairing's build when the installed server is of another build.
+// It does so only while no server runs.
+// It never fetches a build the farm's update record refused.
 // A fetched build whose probe passes takes the installed server's place, which is kept as the previous one, and runs.
 // Otherwise it runs the installed server, or else the previous one, once its probe passes.
 // That probe must print the pairing's handshake version.
@@ -675,15 +684,20 @@ stop() {
 
 # probe runs the probe of the binary $1 with the script's arguments.
 # It succeeds when the probe passes and prints the pairing's handshake version.
-# It returns 2 when the probe fails on the machine, and 1 when it fails otherwise.
+# It returns 2 when the probe fails on the machine, 3 when it passes with another version, and 1 when it fails otherwise.
 probe() {
 	local printed
 	printed=$("$1" "$farm_command" "$probe_mode" "${args[@]}")
 	case $? in
-	0) [ "$printed" = "$version" ] ;;
+	0) [ "$printed" = "$version" ] || return 3 ;;
 	"$machine_exit") return 2 ;;
 	*) return 1 ;;
 	esac
+}
+
+# stop_on_machine stops the script, since the machine failed a start probe of the binary $1.
+stop_on_machine() {
+	stop "the machine failed a start probe of $1; way forward: fix each cause named above, then start the farm again" "$machine_exit"
 }
 
 # probe_or_stop runs probe on the binary $1, and stops the script when the probe fails on the machine.
@@ -691,9 +705,26 @@ probe_or_stop() {
 	probe "$1"
 	case $? in
 	0) return 0 ;;
-	2) stop "the machine failed a start probe of $1; way forward: fix each cause named above, then start the farm again" "$machine_exit" ;;
+	2) stop_on_machine "$1" ;;
 	*) return 1 ;;
 	esac
+}
+
+# probe_release runs probe on the release's binary $1.
+# It stops the script when the probe fails on the machine, and when it passes with another handshake version.
+probe_release() {
+	probe "$1"
+	case $? in
+	0) return 0 ;;
+	2) stop_on_machine "$1" ;;
+	3) stop "the start probe of $1 passes with another handshake version than $version; way forward: a signed deploy whose lym speaks handshake version $version" 1 ;;
+	*) return 1 ;;
+	esac
+}
+
+# serve replaces the script with the serve mode of the binary $1.
+serve() {
+	exec "$1" "$farm_command" "$serve_mode" "${args[@]}" <<<"$pairing"
 }
 
 # fetch fetches the server of the pairing's SHA-256 into the file $partial names, from the first candidate that answers with it.
@@ -738,14 +769,77 @@ install_fetched() {
 	mv -f "$partial" "$server" && partial=
 }
 
-refused=
-if [ -f "$record" ] && grep -qF "$sha256" "$record"; then
-	refused=1
-fi
+# remove_stored stops the script for the cause $1, whose way out is to remove the stored release.
+remove_stored() {
+	local stored=${release_sig%/*}
+	[ -f "$release_sig" ] || stored=${previous_sig%/*}
+	stop "$1; way forward: remove the stored release, $stored, on the farm machine as the farm user, then start the farm again" 1
+}
+
+# refuse_release runs the refuse mode with the arguments $@, which records the stored release as refused.
+# It asks the installed server, and the previous one when that cannot run it.
+# While a server holds the lock, it records nothing and hands the pairing to that server.
+refuse_release() {
+	local binary blocked=
+	unlocked true || serve "$server"
+	for binary in "$server" "$previous"; do
+		[ -x "$binary" ] || continue
+		unlocked "$binary" "$farm_command" "$refuse_mode" "$@"
+		case $? in
+		0) return 0 ;;
+		1) blocked=1 ;;
+		esac
+	done
+	[ -z "$blocked" ] || stop "the release could not be recorded as refused; way forward: free the install directory of whatever blocks the write, then start the farm again" 1
+	remove_stored "no farm server here can record the release as refused"
+}
+
+# run_previous puts the previous server at the installed path and runs it.
+run_previous() {
+	unlocked mv -f "$previous" "$server" ||
+		stop "the previous farm server could not be put at $server; way forward: free the install directory of whatever blocks the write, then start the farm again" 1
+	serve "$server"
+}
+
 installed=
 if [ -f "$server" ]; then
 	read -r installed _ < <(sha256sum "$server")
 fi
+
+no_previous=
+if [ -f "$release_sig" ] || [ -f "$previous_sig" ]; then
+	if [ ! -f "$release_sig" ]; then
+		refuse_release "$refuse_previous" "a start was cut short while it made the previous release the stored one"
+	fi
+	probe_release "$server" && serve "$server"
+	# A server that is not the stored release's lym, or a missing one, says nothing against that release.
+	# A start or an update cut short leaves either.
+	if [ -z "$installed" ] || ! grep -qF "$installed" "$release_manifest" 2>/dev/null; then
+		if [ -x "$previous" ]; then
+			read -r kept _ < <(sha256sum "$previous")
+			grep -qF "$kept" "$release_manifest" "$previous_manifest" 2>/dev/null && probe_release "$previous" && run_previous
+		fi
+		remove_stored "the installed server is not the stored release's lym, and no previous release's server passes its start probe"
+	fi
+	cause="the start probe of the installed release failed; way forward: deploy a newer signed lym"
+	if [ -x "$previous" ] && [ -f "$previous_sig" ]; then
+		read -r kept _ < <(sha256sum "$previous")
+		if grep -qF "$kept" "$previous_manifest" && probe_release "$previous"; then
+			refuse_release "$refuse_previous" "$cause"
+			run_previous
+		fi
+	fi
+	refuse_release "$cause"
+	no_previous=1
+fi
+
+refused=
+if [ -f "$record" ] && grep -qF "$sha256" "$record"; then
+	refused=1
+fi
+fallbacks=("$server" "$previous")
+# A previous binary beside a release that was just dropped is no release that passes.
+[ -z "$no_previous" ] || fallbacks=("$server")
 tried=
 fetched=
 uninstalled=
@@ -757,7 +851,7 @@ if [ "$installed" != "$sha256" ] && [ -z "$refused" ] && unlocked true; then
 		probed=$?
 		if [ "$probed" = 0 ]; then
 			if unlocked install_fetched; then
-				exec "$server" "$farm_command" "$serve_mode" "${args[@]}" <<<"$pairing"
+				serve "$server"
 			fi
 			uninstalled=1
 		elif [ -x "$server" ] || [ -x "$previous" ]; then
@@ -770,14 +864,16 @@ if [ "$installed" != "$sha256" ] && [ -z "$refused" ] && unlocked true; then
 	fi
 fi
 
-for binary in "$server" "$previous"; do
+for binary in "${fallbacks[@]}"; do
 	if [ -x "$binary" ] && probe_or_stop "$binary"; then
-		exec "$binary" "$farm_command" "$serve_mode" "${args[@]}" <<<"$pairing"
+		serve "$binary"
 	fi
 done
 
+[ -z "$refused" ] || stop "the farm refused the farm server of SHA-256 $sha256, and no installed or previous one passes its start probe; way forward: a newer signed deploy on the key-holding machine, whose start then bootstraps its new lym, or, on a hub with no release key, a hand deploy of a new lym on the hub's machine" 1
+
 if [ -z "$tried" ] && fetch && probe_or_stop "$partial"; then
-	mv -f "$partial" "$server" && exec "$server" "$farm_command" "$serve_mode" "${args[@]}" <<<"$pairing"
+	mv -f "$partial" "$server" && serve "$server"
 fi
 [ -z "$uninstalled" ] || stop "the fetched farm server of SHA-256 $sha256 could not be put in place, and the installed one fails its start probe; way forward: free the install directory of whatever blocks the install, then start the farm again" 1
 [ -z "$fetched" ] || stop "neither the farm server of SHA-256 $sha256 nor an installed one passes its start probe; way forward: fix each cause named above, then start the farm again" 1
@@ -806,12 +902,19 @@ func renderStartScript(pairing farmwire.Pairing, slots int) string {
 		"#!/usr/bin/env bash",
 		"# Starts the farm server of hub " + pairing.Hub + ", first fetching the hub's build when the installed one is another build the farm did not refuse,",
 		"# and otherwise fetching it when no installed one passes its probe.",
+		"# A farm that holds a release runs the installed or previous release's lym and fetches nothing.",
 		"set -u",
 		"dir=" + quote(pairing.InstallDir),
 		"server=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmServerName)),
 		"previous=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmPreviousServerName)),
 		"record=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmUpdateRecordName)),
 		"lock=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmServerLockName)),
+		"release_sig=" + quote(path.Join(pairing.InstallDir, lymdirs.ReleaseDirName, lymdirs.ReleaseSignatureFileName)),
+		"release_manifest=" + quote(path.Join(pairing.InstallDir, lymdirs.ReleaseDirName, lymdirs.ReleaseManifestFileName)),
+		"previous_sig=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmPreviousReleaseDirName, lymdirs.ReleaseSignatureFileName)),
+		"previous_manifest=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmPreviousReleaseDirName, lymdirs.ReleaseManifestFileName)),
+		"refuse_mode=" + quote(farmwire.RefuseReleaseMode),
+		"refuse_previous=" + quote(farmwire.RefusePreviousFlag),
 		"sha256=" + quote(pairing.SHA256),
 		"version=" + strconv.Itoa(pairing.HandshakeVersion),
 		"request=" + quote(farmwire.BootstrapRequest),

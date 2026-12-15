@@ -42,6 +42,7 @@ const ReleaseKeyFileName = "release-key"
 // ReleaseDirName is the release directory under the per-user lym state directory.
 // It holds one release, its manifest, signature and plugin tar, and the install lock beside them.
 // A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
+// The farm keeps its stored release under this name in its install directory.
 const ReleaseDirName = "lym-release"
 
 // ReleaseManifestFileName is the file in the release directory that holds the release's manifest.
@@ -58,6 +59,8 @@ const ReleasePluginTarFileName = "plugin.tar"
 
 // ReleaseInstallLockName is the machine-wide lock file in the release directory that an install holds.
 // It makes two hubs' listeners on one machine install once.
+// The farm server takes a lock of this name around every change of its release records.
+// That lock lies in its install directory, beside the release directory.
 const ReleaseInstallLockName = "install.lock"
 
 // ReleasePinDirName is the pin directory under the per-user lym state directory, beside the release directory.
@@ -538,10 +541,21 @@ const FarmServerName = "lym"
 // A start script tries it when the installed server fails its probe.
 const FarmPreviousServerName = "lymfarm.previous"
 
+// FarmPreviousReleaseDirName is the directory under the farm's install directory.
+// It keeps the record of the release whose server the previous server file holds.
+const FarmPreviousReleaseDirName = "lym-release.previous"
+
+// FarmRepinMarkName is the mark in a hub's farm directory that a farm start asking for a new pin leaves.
+// The hub's listener reads it.
+const FarmRepinMarkName = "repin"
+
 // FarmFetchPrefix opens the temporary name a start script fetches the farm server to in the farm's install directory.
 const FarmFetchPrefix = ".fetch-"
 
-// FarmUpdatePrefix opens the temporary name the farm server receives an update's binary under in its install directory.
+// FarmUpdatePrefix opens the temporary name of what the farm server receives or stages in its install directory.
+// Those are an update's binary and a pushed plugin tar.
+// A release directory staged or set aside has such a name too, as has the previous server a swap sets aside.
+// A start of the server removes what is left under such a name.
 const FarmUpdatePrefix = ".update-"
 
 // FarmUpdateRecordName is the file under the farm's install directory that records the farm server's updates:

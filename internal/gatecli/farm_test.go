@@ -4,6 +4,7 @@ package gatecli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -26,10 +27,44 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestFarmStartRepinRefuses pins the refusals of a start asked to repin, which come before any hub is resolved.
+// It sets the process's environment through t.Setenv, so it does not run in parallel.
+func TestFarmStartRepinRefuses(t *testing.T) {
+	tiergate.Require(t, 0)
+	tests := []struct {
+		name    string
+		tentEnv string
+		want    []string
+	}{
+		{"InsideATent", "1", []string{"inside a tent", "host shell"}},
+		{"OnAMachineThatTrustsNoKey", "", []string{"lym machine release key", "lym machine release trust"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(tenting.InsideEnv, tt.tentEnv)
+			t.Setenv(standalonestate.StateHomeEnv, t.TempDir())
+			var out bytes.Buffer
+
+			code := runFarmStart(context.Background(), &out, true)
+
+			if code == 0 {
+				t.Errorf("runFarmStart(repin) = 0; want a refusal, output %q", out.String())
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("runFarmStart(repin) output = %q; want it to name %q", out.String(), want)
+				}
+			}
+		})
+	}
+}
 
 func TestEnsureFarmToken(t *testing.T) {
 	tiergate.Require(t, 0)

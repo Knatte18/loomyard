@@ -125,6 +125,7 @@ func (c *socketClient) finish(result *farmwire.RunResult) {
 
 // serveClient leases slots for the gate call on conn, relays each run the call sends under the lease, and closes conn.
 // A call that closes its end cancels its lease or run.
+// A connection that opens with a repin request is answered and closed instead.
 func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 	var reading sync.WaitGroup
 	defer reading.Wait()
@@ -168,6 +169,10 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		return
 	}
 	client := &socketClient{encoder: json.NewEncoder(conn)}
+	if first.Kind == farmwire.FrameRepin {
+		h.answerRepin(client, peer, first.Protocol)
+		return
+	}
 	if first.Kind != farmwire.FrameLeaseRequest || first.LeaseRequest == nil {
 		logger.Warn("farmlisten: a gate call's first message is no lease request", "kind", first.Kind)
 		return

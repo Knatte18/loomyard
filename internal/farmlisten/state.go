@@ -28,6 +28,8 @@ type Paths struct {
 	Log   string
 	// Socket is the unix socket gate calls reach the listener on.
 	Socket string
+	// Repin is the mark a farm start that asks for a new release pin leaves for the listener.
+	Repin string
 }
 
 // NewPaths returns the listener's files in the farm directory under hubScratchDir.
@@ -38,6 +40,7 @@ func NewPaths(hubScratchDir string) Paths {
 		Lock:   filepath.Join(dir, lymdirs.FarmListenerLockName),
 		Log:    filepath.Join(dir, lymdirs.FarmListenerLogName),
 		Socket: filepath.Join(dir, lymdirs.FarmListenerSocketName),
+		Repin:  filepath.Join(dir, lymdirs.FarmRepinMarkName),
 	}
 }
 
@@ -148,6 +151,8 @@ func (s State) DownReason(live bool) string {
 			"and the installed `lym farm --probe` on the farm lists every cause"
 	case s.Farms[0].ReleaseDown != "":
 		return fmt.Sprintf("the farm on %s takes no run of this hub: %s", s.Farms[0].Machine, s.Farms[0].ReleaseDown)
+	case s.Farms[0].BuildDown != "":
+		return fmt.Sprintf("the farm on %s takes no run of this hub: %s", s.Farms[0].Machine, s.Farms[0].BuildDown)
 	// A farm that takes no run, as one that updates, names its own cause, whatever protocol it speaks.
 	case s.Farms[0].Down != "":
 		return fmt.Sprintf("the farm on %s takes no run of this hub: %s", s.Farms[0].Machine, s.Farms[0].Down)
@@ -211,6 +216,9 @@ type Farm struct {
 	// ReleaseDown says why this machine's release state keeps the farm from taking runs, with the way forward.
 	// It is apart from Down, which every provision state of the farm rewrites.
 	ReleaseDown string `json:"release_down,omitempty"`
+	// BuildDown says why a farm of another build than the hub's lym takes no run, with the way forward.
+	// It is apart from Down, which every provision state of the farm rewrites.
+	BuildDown string `json:"build_down,omitempty"`
 }
 
 // TokenDigest returns the SHA-256 of a farm token in hex.

@@ -63,6 +63,13 @@ const (
 	FrameReleaseOffer FrameType = 18
 	FrameReleaseFetch FrameType = 19
 	FrameReleaseChunk FrameType = 20
+	// FrameReleaseHeld, FrameReleasePush, FrameReleasePushChunk and FrameRepin go from caller to farm.
+	// They carry no run id.
+	// FrameRepin is also the kind of a repin request and of its answer on a listener's unix socket.
+	FrameReleaseHeld      FrameType = 21
+	FrameReleasePush      FrameType = 22
+	FrameReleasePushChunk FrameType = 23
+	FrameRepin            FrameType = 24
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
@@ -91,6 +98,23 @@ type Hello struct {
 	ReleasePending uint64 `json:"release_pending,omitempty"`
 	// ReleaseRefused are the serials of the releases the farm refused.
 	ReleaseRefused []uint64 `json:"release_refused,omitempty"`
+	// Releases says the farm takes releases, so its caller reports the release it holds and sends no update.
+	Releases bool `json:"releases,omitempty"`
+	// ReleasePin is the public key the farm pins, in standard base64, and ReleasePinMachine the machine it came from.
+	// Both are empty while the farm holds no pin.
+	ReleasePin        string `json:"release_pin,omitempty"`
+	ReleasePinMachine string `json:"release_pin_machine,omitempty"`
+	// ReleaseRefusals are the refused releases whose serial is above the running one.
+	ReleaseRefusals []ReleaseRefusal `json:"release_refusals,omitempty"`
+}
+
+// ReleaseRefusal is one release the farm refused.
+type ReleaseRefusal struct {
+	Serial uint64 `json:"serial"`
+	// Build is the SHA-256 of the release's lym binary, in hex.
+	Build string `json:"build"`
+	// Cause says why the farm refused it.
+	Cause string `json:"cause"`
 }
 
 // Candidates is the list of addresses the farm may dial the caller at.
@@ -144,6 +168,32 @@ type ReleaseChunk struct {
 	Data   []byte `json:"data"`
 	// Last marks the part's final piece.
 	Last bool `json:"last"`
+}
+
+// ReleaseHeld tells the farm which verified release the caller's machine holds.
+type ReleaseHeld struct {
+	// Machine is the caller's machine name.
+	Machine string `json:"machine"`
+	// PublicKey is the release key the machine trusts, in standard base64, empty for a machine that is not linked.
+	PublicKey string `json:"public_key"`
+	// Serial is the serial of the verified release the machine holds, 0 for none.
+	Serial uint64 `json:"serial"`
+}
+
+// ReleasePush opens the caller's send of a whole signed release, whose parts follow it.
+type ReleasePush struct {
+	// Manifest is the release manifest's encoded bytes.
+	Manifest []byte `json:"manifest"`
+	// Signature is the signature over exactly those bytes.
+	Signature []byte `json:"signature"`
+}
+
+// Repin asks the farm to replace the release key it pins.
+type Repin struct {
+	// Machine is the name of the machine that asks.
+	Machine string `json:"machine"`
+	// PublicKey is the release key to pin, in standard base64.
+	PublicKey string `json:"public_key"`
 }
 
 // Handoff is what a newly started farm server tells the one already running.

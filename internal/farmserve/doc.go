@@ -38,31 +38,69 @@
 //
 // # Update
 //
-// A caller whose farm server binary is of another build than the server's asks for an update by the binary's SHA-256.
-// The server grants that caller no run from then on.
+// The server changes its binary only by a release a caller pushes: the signed manifest, the plugin tar and the lym.
+// A request to update to another build by its SHA-256 alone is refused, and its caller is granted no run.
+// A push is refused, and its caller granted no run, when its release fails a check.
+// The release must verify against the pin and be of the server's platform.
+// Its serial must be above the running and pending ones, and the release must not be refused for good already.
+// The farm judges the release so again once its plugin tar arrived,
+// and it neither stores nor swaps to a release below the stored one's serial.
+// A push of the release the server runs closes the connection.
+// A push of the release the farm takes from another caller is refused, and its connection closed once that update ends.
+// The plugin tar arrives into a file in the install directory and must unpack to the manifest's tree hash.
+// A release that fails that check, or the pin's once more, is dropped and its connection closed.
+// A release whose lym the server runs already comes without it.
+// The server stores that release at once and closes the connection.
 // It takes one update at a time, and takes the next as soon as the last one ended, with no gap between them.
 // While it takes one, every new grant of every caller waits, and the queue report names the update as its hold.
-// The binary arrives in chunks into a file in the install directory, and must match the SHA-256 asked for.
+// The lym arrives in chunks into a file in the install directory, and must match the manifest's SHA-256.
 // Once no run holds slots and no provision runs, the server runs the binary's probe mode with its own flags.
 // A probe refused at its start because the binary is open for writing is started again until it starts.
 // The restarts stay within the probe's bound, after waits that grow to a second.
 // A child the server forks while it writes the binary holds that file open until the child execs.
 // A probe that passes and prints the server's handshake version puts the binary in place.
-// The new binary takes the installed server's path, the server's own binary is kept as the previous one,
-// and the process restarts as the new one with the swapped flag.
-// A server the start script started as the previous binary keeps it in place.
+// The new binary takes the installed server's path, the pushed release becomes the stored one,
+// and the process restarts as the new binary with the swapped flag.
+// A server that ran a release keeps its own binary as the previous one, with that release's record.
+// One that ran none keeps no previous binary, unless the start script started it as that binary.
+// A release that cannot be put in place or stored leaves the binaries and both releases' records as they were.
 // The restart keeps the pid, the namespaces and the RAM root, reads no pairing and serves the stored ones.
-// It removes the previous binary once it has connected to a caller.
+// Once it has connected to a caller it removes the previous binary, unless that is an earlier release's lym.
 // A swapped start whose start probes fail puts the previous binary back and restarts as it.
-// An update whose probe fails, or whose swapped start failed so, is refused for good, and its caller is told the cause.
-// That refusal lasts until the caller's build changes.
+// A release whose lym fails the probe, or whose swapped start failed so, is refused for good by its build and serial,
+// and its caller is told the cause.
 // An update the farm cannot receive or put in place, for a cause on the farm machine, is refused for a retry span.
-// The farm then closes that caller's connection, so its next one sends the update again.
-// The install directory's update record keeps each build refused for good across restarts.
+// The farm then closes that caller's connection, so its next one pushes again.
+// The install directory's update record keeps each release refused for good across restarts.
 // It keeps the latest refused builds within a bound, each with its own cause, and drops the oldest past it.
-// An update asked for while another is taken is refused, and its connection is closed once that one ends.
+// A release pushed while another is taken is refused, and its connection is closed once that one ends.
 // A lost connection, a chunk out of order or a binary that does not match gives an update up before it arrived whole.
-// A start removes the files of updates an earlier server left in the install directory.
+// A repin to another key gives up a pending update of the old key whose swap has not begun.
+// A start removes what an earlier server left in the install directory of releases it received or stored.
+//
+// # Release
+//
+// The farm keeps a pinned release key and at most one stored release in its install directory.
+// It keeps the record of one earlier release too, the release whose lym is the previous binary.
+// Every change of them runs under a lock file in the install directory, beside the release directory.
+// The first caller that reports a release key has it pinned.
+// A caller of another key is granted no run, and is told both keys.
+// A repin to another key drops the stored and earlier release that do not verify against it.
+// It also clears every refused build and closes its connection, so the caller is told the new pin.
+// Every other connection is judged anew.
+// One whose key now differs is refused runs, and one refused for its key that now matches is closed.
+// A repin to the pinned key changes nothing.
+// The farm runs the stored release when it verifies against the pin and its lym is the server's own build.
+// It offers the release it runs, as the signed manifest alone, to each caller that reports an older one or none.
+// A caller of another release key is offered nothing, and neither is one that holds a newer release.
+// When the farm stores a release, it offers it again to each connected caller.
+// A caller that fetches the offered release is sent its plugin tar and the server's own binary.
+// The Hello names the pin, the running release's serial, the pending one's,
+// and each release refused above the running one with its cause.
+// A release is refused by its lym's build and its serial, in the update record.
+// Giving the stored release up records it so, and then makes the earlier release the stored one or removes both.
+// A swapped start that runs the stored release and fails its start probes gives it up.
+// When that cannot be recorded it puts nothing back and ends with the error.
 //
 // # RAM root
 //

@@ -71,6 +71,12 @@ type heldFarm struct {
 	lost chan struct{}
 	// releaseRunning is the serial of the release the farm's Hello names as running, 0 for none.
 	releaseRunning uint64
+	// takesReleases reports that the farm's Hello sets Releases; the hub's mu guards it.
+	takesReleases bool
+	// releasePin is the key the farm's Hello names as pinned, empty for none; the hub's mu guards it.
+	releasePin string
+	// pinDown says why a farm that pins another key takes no run, empty for any other; the hub's mu guards it.
+	pinDown string
 }
 
 // accept serves every connection listener accepts until ctx ends, and returns once they have all ended.
@@ -136,6 +142,9 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 		return
 	}
 	held.releaseRunning = hello.ReleaseRunning
+	h.mu.Lock()
+	held.takesReleases, held.releasePin = hello.Releases, hello.ReleasePin
+	h.mu.Unlock()
 	logger.Info("farmlisten: a farm connected", "machine", farm.Machine, "remote", remote)
 	// The frames are read while the provision is sent, since a Go distribution takes a while.
 	var provisioning sync.WaitGroup

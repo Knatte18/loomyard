@@ -57,7 +57,7 @@ type Options struct {
 	// When its start probes fail, it puts the previous binary back and restarts as it.
 	Swapped bool
 	// BuildID, Machine, Slots and Threads are what the server tells each caller about itself.
-	// A caller whose build id differs updates the server.
+	// The server changes its build only by a release a caller pushes.
 	BuildID string
 	Machine string
 	Slots   int
@@ -150,7 +150,7 @@ func BuildID(path string) (string, error) {
 // It returns ErrRunning, with the way to stop the holder, when that server's handoff socket answers no try.
 // It returns an error naming the field for a pairing it cannot serve,
 // and an error wrapping ctx's error when ctx ends before the pairing is read.
-// A caller of another build may update the server.
+// A caller may update the server by pushing a release the pinned key signed, newer than the one it runs.
 // Run then replaces the process with a swapped start of the binary the update put in place.
 // It returns only when that fails.
 // A swapped start reads no pairing, and returns ErrRunning when another server holds the lock.
@@ -344,6 +344,7 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 	}
 	s.updates = &updater{
 		opts: opts, sched: s.sched, machine: s.machine, ctx: serving, restart: s.restartInto, goroutines: &s.loops,
+		releases: newReleaseStore(opts.InstallDir, opts.BuildID),
 	}
 	s.mu.Lock()
 	for _, pairing := range stored {

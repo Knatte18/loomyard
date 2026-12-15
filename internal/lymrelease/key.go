@@ -61,13 +61,22 @@ func EnsureKey(dirs Dirs) (ed25519.PublicKey, error) {
 		if _, private, err = ed25519.GenerateKey(nil); err != nil {
 			return nil, fmt.Errorf("generate release key: %w", err)
 		}
-		// The temporary file behind the atomic write is created with mode 0600.
-		encoded := base64.StdEncoding.EncodeToString(private.Seed())
-		if err := fsx.AtomicWriteBytes(path, []byte(encoded)); err != nil {
-			return nil, fmt.Errorf("write release key: %w", err)
+		if err := StoreKey(dirs, private); err != nil {
+			return nil, err
 		}
 	}
 	return private.Public().(ed25519.PublicKey), nil
+}
+
+// StoreKey writes private as this machine's release key, readable by its owner alone, replacing any it holds.
+// The credential directory must exist.
+func StoreKey(dirs Dirs, private ed25519.PrivateKey) error {
+	// The temporary file behind the atomic write is created with mode 0600.
+	encoded := base64.StdEncoding.EncodeToString(private.Seed())
+	if err := fsx.AtomicWriteBytes(keyPath(dirs), []byte(encoded)); err != nil {
+		return fmt.Errorf("write release key: %w", err)
+	}
+	return nil
 }
 
 // PrivateKey reads this machine's release private key.

@@ -1,5 +1,5 @@
 // update.go holds the farm server's self-update.
-// A caller of another build sends its farm server binary, which the server probes, puts in place and restarts as.
+// The server probes the lym of a release a caller pushes, puts it in place and restarts as it.
 // It also holds the record the install directory keeps of the updates across restarts.
 
 package farmserve
@@ -7,6 +7,7 @@ package farmserve
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -26,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -74,6 +76,8 @@ type refusedBuild struct {
 	Build string `json:"build"`
 	// Cause says why the farm refused it, with the way forward.
 	Cause string `json:"cause"`
+	// Serial is the serial of the release the build is the lym of, 0 for a build that came with no release.
+	Serial uint64 `json:"serial,omitempty"`
 }
 
 // refusal returns why the record refuses build for good, "" when it does not.
@@ -89,8 +93,15 @@ func (r updateRecord) refusal(build string) string {
 // refuse records build as refused for good, for cause.
 // A build refused before takes the new cause and becomes the newest; past maxRefusedBuilds the oldest are dropped.
 func (r *updateRecord) refuse(build, cause string) {
+	r.refuseRelease(build, 0, cause)
+}
+
+// refuseRelease records build, the lym of the release with serial, as refused for good, for cause.
+// A build refused before takes the new cause and serial and becomes the newest;
+// past maxRefusedBuilds the oldest are dropped.
+func (r *updateRecord) refuseRelease(build string, serial uint64, cause string) {
 	r.Refused = slices.DeleteFunc(r.Refused, func(refused refusedBuild) bool { return refused.Build == build })
-	r.Refused = append(r.Refused, refusedBuild{Build: build, Cause: cause})
+	r.Refused = append(r.Refused, refusedBuild{Build: build, Cause: cause, Serial: serial})
 	if excess := len(r.Refused) - maxRefusedBuilds; excess > 0 {
 		r.Refused = r.Refused[excess:]
 	}
@@ -115,15 +126,23 @@ func readUpdateRecord(installDir string) updateRecord {
 // changeUpdateRecord applies change to the update record of installDir and writes it.
 // A write that fails is warned about.
 func changeUpdateRecord(installDir string, change func(*updateRecord)) {
+	if err := writeUpdateRecord(installDir, change); err != nil {
+		logger.Warn("farmserve: the update record is not written", "dir", installDir, "err", err)
+	}
+}
+
+// writeUpdateRecord applies change to the update record of installDir and writes it.
+func writeUpdateRecord(installDir string, change func(*updateRecord)) error {
 	record := readUpdateRecord(installDir)
 	change(&record)
 	path := updateRecordPath(installDir)
 	if err := state.WriteJSON(path, path+".lock", record); err != nil {
-		logger.Warn("farmserve: the update record is not written", "path", path, "err", err)
+		return fmt.Errorf("farmserve: write the update record %s: %w", path, err)
 	}
+	return nil
 }
 
-// removeUpdateLeftovers removes the files a server that ended left in installDir while it received an update's binary.
+// removeUpdateLeftovers removes what an ended server left in installDir while it received or stored a release.
 func removeUpdateLeftovers(installDir string) {
 	leftovers, err := filepath.Glob(filepath.Join(installDir, lymdirs.FarmUpdatePrefix+"*"))
 	if err != nil {
@@ -131,7 +150,7 @@ func removeUpdateLeftovers(installDir string) {
 		return
 	}
 	for _, leftover := range leftovers {
-		if err := os.Remove(leftover); err != nil {
+		if err := os.RemoveAll(leftover); err != nil {
 			logger.Warn("farmserve: an update leftover stays", "path", leftover, "err", err)
 		}
 	}
@@ -167,10 +186,12 @@ type updater struct {
 	restart func(binary string)
 	// goroutines counts the waits of the updates, which the server's end waits for.
 	goroutines *sync.WaitGroup
-	// connectedOnce removes the previous binary at a swapped start's first connection.
+	// releases are the release records of the install directory.
+	releases *releaseStore
+	// connectedOnce settles the previous binary at a swapped start's first connection.
 	connectedOnce sync.Once
 
-	// mu guards pending, blocked and the received state of each update.
+	// mu guards pending, blocked and the received state, release and claimed mark of each update.
 	mu      sync.Mutex
 	pending *incomingUpdate
 	// blocked are the connections refused while pending was taken.
@@ -178,12 +199,16 @@ type updater struct {
 	blocked []*connection
 }
 
-// incomingUpdate is the binary one caller sends, from its request until the server put it in place or gave it up.
+// incomingUpdate is the binary one caller sends, from its begin until the server put it in place or gave it up.
 type incomingUpdate struct {
 	build string
 	conn  *connection
 	path  string
 	file  *os.File
+	// release is the pushed release whose lym the binary is.
+	release *incomingRelease
+	// claimed is set by whichever comes first: the swap, or a repin that gives the update up.
+	claimed bool
 	// digest and size are those of what arrived so far.
 	digest hash.Hash
 	size   int64
@@ -209,9 +234,7 @@ func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 	}
 	if u.pending != nil {
 		u.blocked = append(u.blocked, c)
-		return nil, fmt.Sprintf("the farm takes lym build %s from another caller; "+
-			"way forward: this caller asks for its build again at its next connection, once that update has ended",
-			shortBuild(u.pending.build))
+		return nil, takenFromAnother(u.pending.build)
 	}
 	file, err := os.CreateTemp(u.opts.InstallDir, lymdirs.FarmUpdatePrefix+"*")
 	if err != nil {
@@ -229,6 +252,26 @@ func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 	logger.Info("farmserve: taking an update", "hub", c.dialer.hub, "build", build)
 	u.goroutines.Go(func() { u.await(p, idle) })
 	return p, ""
+}
+
+// takenFromAnother returns why a caller is refused while the farm takes lym build from another one.
+func takenFromAnother(build string) string {
+	return fmt.Sprintf("the farm takes lym build %s from another caller; "+
+		"way forward: this caller asks for its build again at its next connection, once that update has ended",
+		shortBuild(build))
+}
+
+// blockBehindPending reports whether the pending update is of the release with serial whose lym is build.
+// When it is, c is closed once that update ends.
+func (u *updater) blockBehindPending(c *connection, serial uint64, build string) bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	p := u.pending
+	if p == nil || p.release == nil || p.release.manifest.Serial != serial || p.build != build {
+		return false
+	}
+	u.blocked = append(u.blocked, c)
+	return true
 }
 
 // receive appends the chunk body carries to p's binary.
@@ -266,7 +309,8 @@ func (u *updater) receive(p *incomingUpdate, body []byte) {
 	}
 }
 
-// add writes chunk to p's file, and marks the binary arrived after the last chunk when it matches p's build.
+// add writes chunk to p's file, and marks the binary arrived after the last chunk.
+// The binary must then match p's build, and the release's plugin tar must have arrived whole and checked.
 // It returns why the binary is given up, "" when it is not; the caller holds the updater's mu.
 func (p *incomingUpdate) add(chunk farmwire.UpdateChunk) string {
 	if _, err := p.file.Write(chunk.Data); err != nil {
@@ -279,6 +323,9 @@ func (p *incomingUpdate) add(chunk farmwire.UpdateChunk) string {
 	}
 	if got := hex.EncodeToString(p.digest.Sum(nil)); got != p.build {
 		return fmt.Sprintf("the binary that arrived has SHA-256 %s, not the %s asked for", shortBuild(got), shortBuild(p.build))
+	}
+	if p.release == nil || !p.release.whole {
+		return "the release's plugin tar has not arrived whole and checked"
 	}
 	if err := p.file.Close(); err != nil {
 		return fmt.Sprintf("the binary cannot be written: %v", err)
@@ -308,6 +355,14 @@ func (u *updater) await(p *incomingUpdate, idle <-chan struct{}) {
 		u.giveUp(p, "")
 		return
 	}
+	u.mu.Lock()
+	dropped := p.claimed
+	p.claimed = true
+	u.mu.Unlock()
+	if dropped {
+		u.machine.releaseProvisions()
+		return
+	}
 	binary, refusal, retryAt := u.swap(p)
 	if binary != "" {
 		u.restart(binary)
@@ -320,8 +375,40 @@ func (u *updater) await(p *incomingUpdate, idle <-chan struct{}) {
 	}
 }
 
+// pendingSerial returns the serial of the release whose lym the farm takes as an update, 0 while it takes none.
+func (u *updater) pendingSerial() uint64 {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.pending == nil || u.pending.release == nil {
+		return 0
+	}
+	return u.pending.release.manifest.Serial
+}
+
+// dropUnpinned gives up the pending update whose release does not verify against key, unless its swap has begun.
+// It closes that caller's connection, so the caller connects again and is told the pin.
+func (u *updater) dropUnpinned(key ed25519.PublicKey) {
+	u.mu.Lock()
+	p := u.pending
+	drop := p != nil && p.release != nil && !p.claimed
+	if drop {
+		_, err := lymrelease.Verify(p.release.signed, key, lymrelease.ThisPlatform())
+		drop = err != nil
+	}
+	if drop {
+		p.claimed = true
+	}
+	u.mu.Unlock()
+	if !drop {
+		return
+	}
+	logger.Warn("farmserve: gave up an update whose release the new pin does not verify", "build", p.build)
+	u.giveUp(p, "")
+	p.conn.conn.Close()
+}
+
 // giveUp ends p without putting it in place.
-// It removes the received file and lifts the hold on new grants.
+// It removes the received file and the release's plugin spool, and lifts the hold on new grants.
 // It closes the connections refused meanwhile, so their callers ask anew.
 // A non-empty refusal is why the farm takes no run of p's caller, and the caller is told it.
 func (u *updater) giveUp(p *incomingUpdate, refusal string) {
@@ -333,8 +420,12 @@ func (u *updater) giveUp(p *incomingUpdate, refusal string) {
 	u.pending = nil
 	blocked := u.blocked
 	u.blocked = nil
+	release := p.release
 	close(p.over)
 	u.mu.Unlock()
+	if release != nil {
+		release.discard()
+	}
 	// A file closed after the last chunk refuses a second close, which removes nothing.
 	_ = p.file.Close()
 	if err := os.Remove(p.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -361,28 +452,39 @@ func (u *updater) leave(c *connection) {
 	}
 }
 
-// connected removes the previous binary once a swapped start has connected to a caller for the first time.
+// connected settles the previous binary once a swapped start has connected to a caller for the first time.
+// The lym of an earlier release stays, so a later failure can return to it; any other binary is removed.
 func (u *updater) connected() {
 	if !u.opts.Swapped {
 		return
 	}
 	u.connectedOnce.Do(func() {
 		previous := filepath.Join(u.opts.InstallDir, lymdirs.FarmPreviousServerName)
+		if keepsPrevious(u.opts.InstallDir) {
+			logger.Info("farmserve: kept the previous binary, an earlier release's lym", "path", previous)
+			return
+		}
 		if err := os.Remove(previous); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			logger.Warn("farmserve: the previous binary stays after the first connection", "path", previous, "err", err)
 			return
 		}
 		logger.Info("farmserve: removed the previous binary after the first connection", "path", previous)
+		if err := u.releases.dropPrevious(); err != nil {
+			logger.Warn("farmserve: the previous release's record stays", "err", err)
+		}
 	})
 }
 
 // swap probes p's binary.
-// Once the probe passes, it puts p's at the installed server's path.
-// It keeps the server's own binary as the previous one, unless that is the binary it runs as already.
+// Once the probe passes, it puts p's at the installed server's path and makes p's release the stored one.
+// It keeps the server's own binary as the previous one, with the record of the release the farm ran.
+// It does not rename a server that runs as the previous binary already.
+// A farm that ran no release keeps neither, except a previous binary the server runs as.
 // It returns the binary to restart as.
 // Otherwise it returns why the farm refused the update, with the way forward.
 // A failed probe's refusal is recorded for good.
-// A failed rename of the server's own binary or of the received one is not.
+// A release below the stored one's serial is refused too, and not recorded.
+// A failed rename or store is not recorded either, and leaves the binaries and both releases' records as they were.
 // Then retryAt is when the caller's connection is to close for a retry.
 // A server that ends during the probe returns neither.
 func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.Time) {
@@ -391,32 +493,82 @@ func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.
 			return "", "", time.Time{}
 		}
 		refusal = "the farm refused lym build " + shortBuild(p.build) + ": " + cause
-		changeUpdateRecord(u.opts.InstallDir, func(record *updateRecord) { record.refuse(p.build, refusal) })
+		changeUpdateRecord(u.opts.InstallDir, func(record *updateRecord) {
+			record.refuseRelease(p.build, p.release.manifest.Serial, refusal)
+		})
 		logger.Warn("farmserve: refused an update", "build", p.build, "cause", cause)
 		return "", refusal, time.Time{}
+	}
+	// A release stored while this one was taken must not be replaced by an older one.
+	if stored, above := u.releases.storedAbove(p.release.manifest.Serial); above {
+		return "", fmt.Sprintf("the farm stores release %d, newer than release %d of lym build %s; "+
+			"way forward: deploy a newer signed lym", stored, p.release.manifest.Serial, shortBuild(p.build)), time.Time{}
 	}
 	own := u.opts.RunnerBinary
 	installed := filepath.Join(u.opts.InstallDir, lymdirs.FarmServerName)
 	previous := filepath.Join(u.opts.InstallDir, lymdirs.FarmPreviousServerName)
 	// A server that the start script started as the previous binary is that binary already.
 	keepsOwn := own != previous
+	_, _, runsRelease := u.releases.running()
+	retry := func(failed string, err error) (string, string, time.Time) {
+		clause, at := u.retryClause()
+		return "", fmt.Sprintf("the farm could not %s: %v; way forward: fix the cause on the farm machine; %s", failed, err, clause), at
+	}
+	// The earlier release's record and binary are set aside where the swap writes, so a failed swap puts them back.
+	var overwritten []string
+	if runsRelease {
+		overwritten = append(overwritten, lymdirs.FarmPreviousReleaseDirName)
+	}
+	if keepsOwn {
+		overwritten = append(overwritten, lymdirs.FarmPreviousServerName)
+	}
+	restoreEarlier, discardEarlier, err := u.releases.setAside(overwritten...)
+	if err != nil {
+		return retry("set the earlier release aside", err)
+	}
+	restoreRecords := func() {
+		if runsRelease {
+			if err := u.releases.dropPrevious(); err != nil {
+				logger.Warn("farmserve: the copied release record stays", "err", err)
+			}
+		}
+		restoreEarlier()
+	}
+	if runsRelease {
+		if err := u.releases.keepStoredAsPrevious(); err != nil {
+			restoreRecords()
+			return retry("keep the record of the release it runs", err)
+		}
+	}
+	restoreOwn := func() {
+		if !keepsOwn {
+			return
+		}
+		if err := os.Rename(previous, own); err != nil {
+			logger.Warn("farmserve: the server's own binary stays as the previous one", "path", previous, "err", err)
+		}
+	}
 	if keepsOwn {
 		if err := os.Rename(own, previous); err != nil {
-			clause, at := u.retryClause()
-			return "", fmt.Sprintf("the farm could not keep its own binary as the previous one: %v; "+
-				"way forward: fix the cause on the farm machine; %s", err, clause), at
+			restoreRecords()
+			return retry("keep its own binary as the previous one", err)
 		}
 	}
 	if err := os.Rename(p.path, installed); err != nil {
-		if keepsOwn {
-			if restoreErr := os.Rename(previous, own); restoreErr != nil {
-				logger.Warn("farmserve: the server's own binary stays as the previous one", "path", previous, "err", restoreErr)
-			}
-		}
-		clause, at := u.retryClause()
-		return "", fmt.Sprintf("the farm could not put lym build %s in place: %v; "+
-			"way forward: fix the cause on the farm machine; %s", shortBuild(p.build), err, clause), at
+		restoreOwn()
+		restoreRecords()
+		return retry("put lym build "+shortBuild(p.build)+" in place", err)
 	}
+	if err := u.releases.store(p.release, runsRelease || !keepsOwn); err != nil {
+		if backErr := os.Rename(installed, p.path); backErr != nil {
+			logger.Warn("farmserve: the update's binary stays in the installed server's place", "path", installed, "err", backErr)
+		}
+		restoreOwn()
+		restoreRecords()
+		return retry("store the release of lym build "+shortBuild(p.build), err)
+	}
+	discardEarlier()
+	p.release.discard()
 	logger.Info("farmserve: put an update in place", "build", p.build, "previous", previous)
 	return installed, "", time.Time{}
 }
@@ -478,15 +630,38 @@ func (u *updater) runProbeUntilStarted(ctx context.Context, path string) (printe
 
 // restorePrevious puts the previous binary back in the server's place once a swapped start's probes failed with cause.
 // It records the start's own build as refused for good, so no caller of that build updates the farm again.
+// A start that runs the stored release also gives that release up, previous binary or not.
+// It puts nothing back and returns an error when the release cannot be given up.
 // It returns the binary to restart as, or "" when there is no previous binary.
 func restorePrevious(opts Options, cause error) (string, error) {
 	previous := filepath.Join(opts.InstallDir, lymdirs.FarmPreviousServerName)
-	if _, err := os.Stat(previous); errors.Is(err, fs.ErrNotExist) {
+	_, statErr := os.Stat(previous)
+	hasPrevious := !errors.Is(statErr, fs.ErrNotExist)
+	_, _, runsRelease := newReleaseStore(opts.InstallDir, opts.BuildID).running()
+	if !hasPrevious && !runsRelease {
 		return "", nil
 	}
 	refusal := fmt.Sprintf("the farm refused lym build %s: its start probes failed once it was put in place: %v; "+
 		"way forward: %s", shortBuild(opts.BuildID), cause, refusedWayForward)
-	changeUpdateRecord(opts.InstallDir, func(record *updateRecord) { record.refuse(opts.BuildID, refusal) })
+	if runsRelease {
+		if err := RefuseStoredRelease(opts.InstallDir, refusal, hasPrevious); err != nil {
+			return "", fmt.Errorf("farmserve: give up the release whose start probes failed; way forward: "+
+				"free the install directory %s of whatever blocks the write, then start the farm again: %w", opts.InstallDir, err)
+		}
+	} else {
+		changeUpdateRecord(opts.InstallDir, func(record *updateRecord) {
+			// An entry that names a release's serial stays as it is.
+			recorded := slices.ContainsFunc(record.Refused, func(refused refusedBuild) bool {
+				return refused.Build == opts.BuildID && refused.Serial != 0
+			})
+			if !recorded {
+				record.refuse(opts.BuildID, refusal)
+			}
+		})
+	}
+	if !hasPrevious {
+		return "", nil
+	}
 	if err := os.Rename(previous, opts.RunnerBinary); err != nil {
 		return "", fmt.Errorf("farmserve: put the previous binary back: %w", err)
 	}

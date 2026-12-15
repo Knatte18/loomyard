@@ -63,9 +63,15 @@
 // The token, the digest and the candidate addresses travel only on the SSH connection's stdin, into that start script.
 // The script hands the pairing to the server on stdin.
 // It hands `gate.farm.slots` and its own arguments to the server's probe and serve modes.
-// It first fetches the hub's server when the installed one is of another build.
+// A farm that holds a release swaps to another only by update.
+// While it holds one, the script runs the installed or previous release and fetches nothing.
+// It records an installed release whose probe fails as refused before it runs the previous one.
+// An installed server that fails its probe and is not the stored release's lym, or a missing one, records nothing.
+// The script then runs the kept previous server, when it is that release's or the previous release's.
+// Otherwise it stops, naming the stored release to remove.
+// While the farm holds no release, it first fetches the hub's server when the installed one is of another build.
 // It does so only while no server holds the install directory's lock.
-// It never fetches first a build that the farm's update record refused.
+// It never fetches a build that the farm's update record refused.
 // The fetched server must pass its digest check and its probe.
 // It then takes the installed one's place, and the installed one is kept as the previous one.
 // So a farm whose installed server fails its probe takes a fixed build with no step on the farm machine.
@@ -90,6 +96,10 @@
 // It holds the farm directory's start lock, registered as the hub's farm starter.
 // It keeps the hub's farm server build and removes every other kept build but those the connected farms run.
 // A start that finds the lock held answers that another start runs and starts nothing.
+// `lym gate farm start --repin` also marks the listener to send the farm a repin.
+// The repin replaces the release key the farm pins with the one this machine trusts, and nothing else replaces that pin.
+// It refuses inside a tent and on a machine that trusts no release key.
+// The farm takes the repin only on a connection whose hub's token passed the handshake.
 // ssh runs in batch mode with a connect bound, and accepts a host key it has not seen before.
 // A farm machine that does not answer over SSH is a refusal naming the setup script.
 // A changed host key and a refused key are refusals that each name their own way forward.

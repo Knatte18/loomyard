@@ -138,7 +138,8 @@ func sendsToolchain(hello farmwire.Hello, toolchain farmwire.Toolchain) bool {
 }
 
 // provision sends held's farm the Provision of this hub's runs, whose Hello was hello.
-// A farm of another build is sent this hub's farm server binary instead.
+// A farm that is pushed a release, or whose build differs from this hub's lym, is sent no Provision,
+// and the leases that wait on it are refused with the cause it names.
 // A farm of another protocol version is sent nothing, since every run on it is refused.
 // When the farm lacks the toolchain, this machine's distribution of it follows, ended by an end frame.
 // The distribution of each extra toolchain the farm lacks follows in turn, each ended by its own end frame.
@@ -146,7 +147,23 @@ func sendsToolchain(hello farmwire.Hello, toolchain farmwire.Toolchain) bool {
 // A failure within a distribution closes the connection and sends no end frame.
 // A stream cut at an entry boundary would read to the farm as a whole one.
 func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
-	if h.update(held, hello) || hello.Protocol != farmwire.ProtocolVersion {
+	if h.update(held, hello) {
+		// A lease relayed before the cause was recorded waits on a farm that grants nothing without a Provision.
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		refusal := causeRefusal(held.farm)
+		if refusal == "" {
+			return
+		}
+		for _, relay := range held.relays {
+			select {
+			case relay.answer <- farmwire.LeaseAnswer{RunID: relay.id, Machine: held.farm.Machine, Refusal: refusal}:
+			default:
+			}
+		}
+		return
+	}
+	if hello.Protocol != farmwire.ProtocolVersion {
 		return
 	}
 	want := h.opts.Provision

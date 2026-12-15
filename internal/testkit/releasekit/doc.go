@@ -1,0 +1,10 @@
+// doc.go carries the package-level doc comment for internal/testkit/releasekit and the source of its recording.
+
+// Package releasekit makes releases, and the machines that sign or receive them, for tests.
+// Every record it writes goes through the release package's own writers, the release key of a fixed seed included.
+//
+// installed_plugins.json is a recording of Claude Code's installed-plugins record.
+// It holds the record's `version` and its user-scope `ly@loomyard` entry, less the entry's path fields.
+// It was cut on 2026-12-14 from the `plugins/installed_plugins.json` of a Claude Code config directory.
+// The Claude Code version was 2.1.346.
+package releasekit

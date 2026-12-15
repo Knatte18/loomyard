@@ -88,8 +88,16 @@ Once the farm machine answers `ssh <destination>`, `lym gate farm pair` or `lym 
 and so does any gate call that may send tier runs to the farm while no farm is connected, at most once a minute.
 A changed host key, a refused key or a failed start on the farm machine is a refusal naming its cause.
 A start writes the hub's start script into `/var/lib/lymfarm` in the distribution and starts it in a session of its own, as the farm user.
-While no farm server runs there, an installed `lym` of another build than the hub's makes the script fetch the hub's first,
-from the hub's listener by its SHA-256, unless the farm refused that build.
+While the farm holds a release, a start runs the installed release's `lym` or the previous one's and fetches nothing.
+An installed `lym` that fails its probe and is not the stored release's, or a missing one, records nothing.
+The start then runs `lymfarm.previous`, when it is that release's or the previous release's `lym`,
+and otherwise stops, naming the stored release to remove.
+An installed release whose probe fails is recorded as refused, and the start then falls back to the previous release.
+With no previous release that passes, the farm holds no release from then on.
+A probe that prints another handshake version is no such failure: the start records nothing and stops.
+The hub's build is fetched only while the farm holds no release, and never a build the farm refused.
+While it holds none and no farm server runs there,
+an installed `lym` of another build than the hub's makes the script fetch the hub's first, from the hub's listener by its SHA-256.
 Once its probe passes, it takes the installed one's place, which is kept as `lymfarm.previous`,
 so a farm whose installed server fails its probe takes a fixed build with no step on the farm machine.
 Otherwise the script runs the installed `lym`, or else the kept previous one, once its probe passes,
@@ -391,9 +399,13 @@ A `shared_build` tier's run goes to the farm.
 The call's first such run there runs the hub's build first, and the farm keeps the tree a passing build left,
 so the call's later runs there skip the build,
 while a run of the build alone, whose scope selected no test class, stays on the hub's machine.
-It updates its own server: a farm of another build than the hub's takes the hub's `lym` once its active runs end and the binary's probe passes.
-A farm that still runs the separate `lymfarm` program of an earlier pairing takes the hub's `lym` the same way at its next update,
-with no step on the farm machine.
+It updates its own server only to a release verified against the farm's pin and newer than the one it runs.
+A listener whose machine holds such a release sends it, and the farm takes its `lym` once its active runs end and the probe passes.
+The pin is the release key the farm takes from the first connected listener of a linked machine;
+`lym gate farm start --repin`, run from a linked machine, replaces it.
+A start fetches another build only while the farm holds no release, and that build is neither verified nor newer.
+A hub whose build differs from the farm's and that holds no verified release runs its gates on its own machine,
+and the farm's down reason names both builds.
 
 ## Parallel settings on the farm
 

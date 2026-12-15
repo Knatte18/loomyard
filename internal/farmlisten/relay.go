@@ -3,6 +3,7 @@
 package farmlisten
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -107,6 +108,17 @@ func (h *hub) lease(ctx context.Context, request farmwire.LeaseRequest, client i
 	}
 }
 
+// causeRefusal returns the refusal of a lease on farm, or "" for a farm that names no cause to take no run.
+// A release cause goes first, since no provision state of the farm clears it.
+func causeRefusal(farm Farm) string {
+	// A farm that takes no run, as one that updates, names its own cause in Down.
+	cause := cmp.Or(farm.ReleaseDown, farm.BuildDown, farm.Down)
+	if cause == "" {
+		return ""
+	}
+	return fmt.Sprintf("farmlisten: the farm on %s takes no run of this hub: %s", farm.Machine, cause)
+}
+
 // newRelay registers a relay of a new run on the held farm.
 func (h *hub) newRelay(client io.Writer) (*runRelay, error) {
 	h.mu.Lock()
@@ -115,13 +127,9 @@ func (h *hub) newRelay(client io.Writer) (*runRelay, error) {
 	if held == nil {
 		return nil, errors.New("farmlisten: no farm is connected")
 	}
-	// A release cause goes first, since no provision state of the farm clears it.
-	if held.farm.ReleaseDown != "" {
-		return nil, fmt.Errorf("farmlisten: the farm on %s takes no run of this hub: %s", held.farm.Machine, held.farm.ReleaseDown)
-	}
-	// A farm that takes no run, as one that updates, names its own cause, whatever protocol it speaks.
-	if held.farm.Down != "" {
-		return nil, fmt.Errorf("farmlisten: the farm on %s takes no run of this hub: %s", held.farm.Machine, held.farm.Down)
+	// The farm's own cause goes ahead of its protocol version, whatever version it speaks.
+	if refusal := causeRefusal(held.farm); refusal != "" {
+		return nil, errors.New(refusal)
 	}
 	if held.farm.Protocol != farmwire.ProtocolVersion {
 		return nil, fmt.Errorf("farmlisten: the farm on %s speaks protocol %d and this listener protocol %d; "+
