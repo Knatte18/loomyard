@@ -600,12 +600,14 @@
 // `comments` through `commentlint.Lint`, `pattern` through `patternlint.Lint` and `tiers` through `tierlint.Lint`.
 // `comments` reads the source files of a hub whose language row takes Go's gate extras, and none on any other hub.
 // On any other hub a key listing it prints a line saying it read no file.
-// `comments` lints from the darn gate's base, the merge base with the merge record's parent tip or the parent branch;
-// outside a hub or with no parent it lints from HEAD, and a merge base it cannot read prints a line saying so.
-// Its way forward, and a key's line saying it linted no `comments`, name `lym loom lint-comments` with that base.
+// `comments` and `pattern` lint from the darn gate's base.
+// That is the merge base with the merge record's parent tip or the parent branch.
+// Outside a hub or with no parent they lint from HEAD, and a merge base that cannot be read prints a line saying so.
+// Their way forward names the `lym loom lint-<name>` call with that base.
+// So does a key's line saying it linted no `comments`.
 // A step that finds something or cannot run is a failed run `lint <name>`, exiting 1 when no earlier run failed;
 // its findings go into the failure report, and a call with manual flags runs none.
-// Bound: `pattern` and `tiers` lint only changes since HEAD; the round and darn gates lint their range in `loomshed`.
+// Bound: `tiers` lints only changes since HEAD.
 //
 // # Failure report
 //

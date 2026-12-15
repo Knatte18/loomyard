@@ -40,6 +40,7 @@ func lintPatternOverviewOfSize(total int, entry string) string {
 // TestLintVerbs_OverPlainRepositories drives the lint verbs of the loom command over plain git repositories.
 // Each step builds a repository of its own, so no step depends on another's state:
 // the comment and overview verbs over a wrapped comment, a clean tree, a CRLF overview and a base commit;
+// the overview verb over branches that merged their parent;
 // the test-tier verb over an uncommitted break, a committed one and a base git cannot read;
 // and the plan gate and validate-plan agreeing on the overview's headroom.
 func TestLintVerbs_OverPlainRepositories(t *testing.T) {
@@ -47,6 +48,7 @@ func TestLintVerbs_OverPlainRepositories(t *testing.T) {
 	t.Parallel()
 
 	t.Run("CommentsAndOverviewOverARepository", lintStepCommentsAndOverview)
+	t.Run("OverviewOverABranchThatMergedItsParent", lintStepParentMerge)
 	t.Run("TestTiersOverARepository", lintStepTestTiers)
 	t.Run("PlanGateAndValidatePlanAgreeOnHeadroom", lintStepHeadroomParity)
 }
@@ -169,6 +171,92 @@ func lintStepCommentsAndOverview(t *testing.T) {
 			t.Errorf("findings = %v; want %v", findings, want)
 		}
 	})
+}
+
+// lintStepParentMerge lints the overview of a branch from its merge base after it merged its parent.
+// Both sides grow the overview from 200 bytes under the headroom line, the branch in its first line and main in its last.
+func lintStepParentMerge(t *testing.T) {
+	tests := []struct {
+		name string
+		// branchGrowth and parentGrowth are the bytes each side adds before the merge.
+		branchGrowth, parentGrowth int
+		// secondParentGrowth is what main adds before the branch merges it once more; 0 makes no second merge.
+		secondParentGrowth int
+		// laterGrowth is what the branch adds uncommitted after its last merge.
+		laterGrowth int
+		// wantCut is the byte count the finding tells to cut; empty means the lint passes.
+		wantCut string
+	}{
+		{name: "EachSideUnderTheLinePasses", branchGrowth: 150, parentGrowth: 150},
+		{name: "ASecondMergePasses", branchGrowth: 150, parentGrowth: 150, secondParentGrowth: 30},
+		{name: "GrowthAfterTheMergeIsTheBranchsOwn", branchGrowth: 150, parentGrowth: 150, laterGrowth: 20, wantCut: "cut 20 bytes"},
+		{name: "GrowthPastTheLineBeforeTheMergeStaysTheBranchsOwn", branchGrowth: 250, parentGrowth: 150, wantCut: "cut 50 bytes"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			git := func(args ...string) string {
+				t.Helper()
+				return gitkit.Git(t, dir, args...)
+			}
+			commitOverview := func(branchGrowth, parentGrowth int) {
+				t.Helper()
+				writeOverview(t, dir, lintTwoSidedOverview(branchGrowth, parentGrowth))
+				git("add", "--", "PATTERN.md")
+				git("commit", "-q", "-m", "overview", "--", "PATTERN.md")
+			}
+			git("init", "-q", "-b", "main")
+			commitOverview(0, 0)
+			git("checkout", "-q", "-b", "work")
+			commitOverview(tt.branchGrowth, 0)
+			git("checkout", "-q", "main")
+			commitOverview(0, tt.parentGrowth)
+			git("checkout", "-q", "work")
+			git("merge", "-q", "--no-edit", "main")
+			if tt.secondParentGrowth > 0 {
+				git("checkout", "-q", "main")
+				commitOverview(0, tt.parentGrowth+tt.secondParentGrowth)
+				git("checkout", "-q", "work")
+				git("merge", "-q", "--no-edit", "main")
+			}
+			if tt.laterGrowth > 0 {
+				writeOverview(t, dir, lintTwoSidedOverview(tt.branchGrowth+tt.laterGrowth, tt.parentGrowth))
+			}
+
+			c := &loomCLI{env: shedrecipe.Env{WorktreeRoot: dir}}
+			var out bytes.Buffer
+			exitCode := clihelp.Execute(c.lintPatternCmd(), &out, []string{"--base", git("merge-base", "HEAD", "main")})
+			env := envelope.Decode(t, out.String())
+			if tt.wantCut == "" {
+				if exitCode != 0 || !env.OK {
+					t.Errorf("exit code = %d, output %s; want a pass", exitCode, out.String())
+				}
+				return
+			}
+			findings, _ := env.Raw["findings"].([]any)
+			if exitCode != 1 || len(findings) != 1 || !strings.HasSuffix(findings[0].(string), tt.wantCut) {
+				t.Errorf("exit code = %d, findings = %v; want 1 and one finding ending in %q", exitCode, findings, tt.wantCut)
+			}
+		})
+	}
+}
+
+// writeOverview writes content to PATTERN.md in dir.
+func writeOverview(t *testing.T, dir, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "PATTERN.md"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lintTwoSidedOverview returns an overview 200 bytes under the headroom line plus the growth of each side.
+// The lines between the first and the last keep a merge of the two sides free of conflicts.
+func lintTwoSidedOverview(branchGrowth, parentGrowth int) string {
+	const firstLine = 100
+	between := "\n" + strings.Repeat("m\n", 8)
+	lastLine := pattern.HeadroomBytes - 200 - firstLine - len(between) - len("\n")
+	return strings.Repeat("b", firstLine+branchGrowth) + between + strings.Repeat("p", lastLine+parentGrowth) + "\n"
 }
 
 // lintStepTestTiers lints one repository with an uncommitted break, then with that break committed.

@@ -52,6 +52,9 @@ var lintWayForward = map[string]string{
 	gateslot.LintTiers:    tierlint.WayForward,
 }
 
+// branchBaseLints are the lint steps that read everything the branch changed, not only the changes since HEAD.
+var branchBaseLints = []string{gateslot.LintComments, gateslot.LintPattern}
+
 // bareGoFile matches a line that opens with a Go file's bare name and a line number.
 // A test's own error lines print that form, so the report can prefix the package's directory.
 var bareGoFile = regexp.MustCompile(`^[A-Za-z0-9_.\-]+\.go:[0-9]+`)
@@ -149,11 +152,12 @@ func buildFailedRun(code int, timedOut bool, logPath string, output []byte) fail
 }
 
 // runLints runs the lint steps in names over the worktree at root, in order.
-// The comments step lints the working tree from commentBase, HEAD when it is empty, and every other step from HEAD.
-// It reads the source files whose extension is in commentExtensions, and none when that list is empty.
+// The comments and pattern steps lint the working tree from branchBase, or from HEAD when it is empty.
+// The tiers step always lints from HEAD.
+// The comments step reads the source files whose extension is in commentExtensions, and none when that list is empty.
 // It returns the steps that found something or could not run, as failed runs.
-// A comments step's way forward names the `lym loom lint-comments` call that checks a fix from commentBase.
-func runLints(root string, names []string, commentBase string, commentExtensions []string) []failedRun {
+// The way forward of a step that lints from branchBase names the `lym loom` call that checks a fix from there.
+func runLints(root string, names []string, branchBase string, commentExtensions []string) []failedRun {
 	var failed []failedRun
 	for _, name := range names {
 		var findings []string
@@ -161,22 +165,12 @@ func runLints(root string, names []string, commentBase string, commentExtensions
 		switch name {
 		case gateslot.LintComments:
 			var found []commentlint.Finding
-			found, err = commentlint.Lint(root, commentBase, commentExtensions)
+			found, err = commentlint.Lint(root, branchBase, commentExtensions)
 			for _, finding := range found {
 				findings = append(findings, finding.String())
 			}
-			if run, ok := lintFailedRun(name, findings, err); ok {
-				if commentBase != "" {
-					run.recheck = "lym loom lint-comments --base " + commentBase
-					if err == nil {
-						run.wayForward += "; check a fix with `" + run.recheck + "`, the base this step lints from"
-					}
-				}
-				failed = append(failed, run)
-			}
-			continue
 		case gateslot.LintPattern:
-			finding, found, lintErr := patternlint.Lint(root, "")
+			finding, found, lintErr := patternlint.Lint(root, branchBase)
 			err = lintErr
 			if found {
 				findings = []string{"PATTERN.md: " + finding.Message}
@@ -184,9 +178,17 @@ func runLints(root string, names []string, commentBase string, commentExtensions
 		case gateslot.LintTiers:
 			findings, err = tierlint.Lint(root, "")
 		}
-		if run, ok := lintFailedRun(name, findings, err); ok {
-			failed = append(failed, run)
+		run, ok := lintFailedRun(name, findings, err)
+		if !ok {
+			continue
 		}
+		if branchBase != "" && slices.Contains(branchBaseLints, name) {
+			run.recheck = "lym loom lint-" + name + " --base " + branchBase
+			if err == nil {
+				run.wayForward += "; check a fix with `" + run.recheck + "`, the base this step lints from"
+			}
+		}
+		failed = append(failed, run)
 	}
 	return failed
 }
@@ -196,9 +198,16 @@ func runLints(root string, names []string, commentBase string, commentExtensions
 // It returns the steps that found something or could not run, as failed runs.
 // For a key that lists no comments step it prints a line to stderr that says so and names the command that checks them.
 // For a key that lists one while commentExtensions is empty it prints a line saying the step read no file.
-// A merge base that cannot be read is named on stderr too, and comments are then read only against HEAD.
+// A merge base that cannot be read is named on stderr too, and the steps that lint from it then lint only against HEAD.
 func runKeyLints(request testRequest, names []string, location *lymcwd.Location, inHub bool, commentExtensions []string) []failedRun {
-	base, err := commentLintBase(location, inHub)
+	base, err := branchLintBase(location, inHub)
+	if err != nil {
+		for _, name := range names {
+			if slices.Contains(branchBaseLints, name) {
+				printLine(request.stderr, fmt.Sprintf("gate test: lint %s lints only the changes since HEAD, since the merge base with the parent could not be read: %v", name, err))
+			}
+		}
+	}
 	if !slices.Contains(names, gateslot.LintComments) {
 		check := "lym loom lint-comments"
 		if base != "" {
@@ -209,30 +218,25 @@ func runKeyLints(request testRequest, names []string, location *lymcwd.Location,
 			line += fmt.Sprintf(", which reads only the changes since HEAD, since the merge base with the parent could not be read: %v", err)
 		}
 		printLine(request.stderr, line)
-	} else {
-		if err != nil {
-			printLine(request.stderr, fmt.Sprintf("gate test: lint comments lints only the changes since HEAD, since the merge base with the parent could not be read: %v", err))
-		}
-		if len(commentExtensions) == 0 {
-			printLine(request.stderr, fmt.Sprintf("gate test: --gate %q lists the comments lint, but the hub's language row takes no Go gate extras, so it read no file", request.gate))
-		}
+	} else if len(commentExtensions) == 0 {
+		printLine(request.stderr, fmt.Sprintf("gate test: --gate %q lists the comments lint, but the hub's language row takes no Go gate extras, so it read no file", request.gate))
 	}
 	return runLints(request.root, names, base, commentExtensions)
 }
 
-// commentLintBase returns the commit the branch's comments are linted from, so a lint reads every comment it changed.
+// branchLintBase returns the commit the branch's changes are linted from, so a lint reads everything the branch changed.
 // Inside a hub that is the merge base of HEAD with the parent tip the run's merge record names.
 // The record comes first because the local parent branch can lag a tip the task merged.
 // With no such record, or an unreadable one, it is the merge base with the pair's parent branch.
 // It is "" for HEAD outside a hub, where no parent applies and beside an error.
-func commentLintBase(location *lymcwd.Location, inHub bool) (string, error) {
+func branchLintBase(location *lymcwd.Location, inHub bool) (string, error) {
 	if !inHub {
 		return "", nil
 	}
 	recordPath := landingshed.MergeRecordPath(loomengine.LoomScratchDir(location))
 	record, found, err := landingshed.ReadMergeRecord(recordPath)
 	if err != nil {
-		logger.Warn("gate test: could not read the merge record; the comments are linted from the merge base with the parent branch", "path", recordPath, "cause", err)
+		logger.Warn("gate test: could not read the merge record; the branch is linted from the merge base with the parent branch", "path", recordPath, "cause", err)
 	}
 	if !found || record.MergedTip == "" {
 		base, _, err := parentMergeBase(location)

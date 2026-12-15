@@ -68,6 +68,7 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // An empty told command passes with a logged warning.
 // When mergeBase is non-nil, the headroom lint and then the notebook lint also run before the comment lint and any test.
 // Both run from the merge base mergeBase reads to HEAD; nil skips them.
+// The headroom lint reads the working tree, which equals HEAD here since a dirty tree fails before any lint.
 // The notebook lint fails each Jupyter notebook the branch adds or changes that still holds outputs at HEAD,
 // so a notebook the branch leaves alone is never judged.
 //

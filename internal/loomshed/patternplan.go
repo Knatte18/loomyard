@@ -89,14 +89,14 @@ func patternPlanFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 			prescribed = append(prescribed, entry.Line)
 		}
 	}
-	if finding, over := pattern.Headroom(base, pattern.ProjectOverview(overview, prescribed, removed)); over {
+	if finding, over := pattern.Headroom(base.Overview, pattern.ProjectOverview(overview, prescribed, removed), base.MergedBytes); over {
 		findings = append(findings, planindex.Finding{
 			Check:    patternHeadroomCheck,
 			Detail:   finding.Message + "; way forward: " + patternHeadroomWayForward,
 			Severity: planindex.SeverityBlocking,
 		})
 	}
-	findings = append(findings, cardHeadroomFindings(overview, cards, removed)...)
+	findings = append(findings, cardHeadroomFindings(base, overview, cards, removed)...)
 
 	if pc.DecisionRecordPath == "" {
 		return findings, nil
@@ -108,7 +108,7 @@ func patternPlanFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 		if anyCardFencesEntry(plan.Cards, change.ID) {
 			continue
 		}
-		baseBullet, inBase := pattern.EntryBullet(base, change.ID)
+		baseBullet, inBase := pattern.EntryBullet(base.Overview, change.ID)
 		worktreeBullet, inWorktree := pattern.EntryBullet(overview, change.ID)
 		if inBase != inWorktree || baseBullet != worktreeBullet {
 			continue
@@ -123,12 +123,13 @@ func patternPlanFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 }
 
 // cardHeadroomFindings returns a finding for each card whose own step grows the overview past the headroom line.
-// The bound is the one each card's gate applies in its pattern lint against the commit before it.
+// The bound is the one each card's gate applies in its pattern lint, the growth since base.
+// A card that does not grow the overview is never flagged for what an earlier card added.
 // The projection starts at overview and takes cards in order.
 // A card's step applies its fenced entry lines, then drops the removed entries it is the first card to name.
 // A removed entry no card names is dropped before the first card,
 // so the check never flags a step its card gate would pass.
-func cardHeadroomFindings(overview []byte, cards []planparser.Card, removed []string) []planindex.Finding {
+func cardHeadroomFindings(base patternlint.Base, overview []byte, cards []planparser.Card, removed []string) []planindex.Finding {
 	removedByCard := make(map[int][]string)
 	var removedUpfront []string
 	for _, id := range removed {
@@ -148,11 +149,11 @@ func cardHeadroomFindings(overview []byte, cards []planparser.Card, removed []st
 			prescribed = append(prescribed, entry.Line)
 		}
 		next := pattern.ProjectOverview(running, prescribed, removedByCard[index])
-		if finding, over := pattern.Headroom(running, next); over {
+		if finding, over := pattern.Headroom(base.Overview, next, base.MergedBytes); over && len(next) > len(running) {
 			findings = append(findings, planindex.Finding{
 				Check:    patternCardHeadroomCheck,
 				Card:     card.ID(),
-				Detail:   fmt.Sprintf("card %d: %s, so its card gate's pattern lint fails against the overview the cards before it leave; way forward: %s", card.Number, finding.Message, patternHeadroomWayForward),
+				Detail:   fmt.Sprintf("card %d: %s, so its card gate's pattern lint fails; way forward: %s", card.Number, finding.Message, patternHeadroomWayForward),
 				Severity: planindex.SeverityBlocking,
 			})
 		}
@@ -162,21 +163,21 @@ func cardHeadroomFindings(overview []byte, cards []planparser.Card, removed []st
 }
 
 // PatternBaseReader returns the PlanContext.PatternBase reader for worktreeRoot's repository.
-// On each call it reads PATTERN.md at the revision mergeBase answers, or at HEAD when mergeBase is nil;
+// On each call it reads the base at the revision mergeBase answers, or at HEAD when mergeBase is nil;
 // a nil mergeBase is the standalone run with no parent recorded.
 // A mergeBase error is returned wrapped, and an empty answer is the error of reading no revision.
 // Nothing is read until the reader is called.
-func PatternBaseReader(worktreeRoot string, mergeBase func() (string, error)) func() ([]byte, error) {
-	return func() ([]byte, error) {
+func PatternBaseReader(worktreeRoot string, mergeBase func() (string, error)) func() (patternlint.Base, error) {
+	return func() (patternlint.Base, error) {
 		revision := "HEAD"
 		if mergeBase != nil {
 			var err error
 			revision, err = mergeBase()
 			if err != nil {
-				return nil, fmt.Errorf("loomshed: read the merge base for the PATTERN.md base: %w", err)
+				return patternlint.Base{}, fmt.Errorf("loomshed: read the merge base for the PATTERN.md base: %w", err)
 			}
 		}
-		return patternlint.OverviewAt(worktreeRoot, revision)
+		return patternlint.BaseAt(worktreeRoot, revision)
 	}
 }
 

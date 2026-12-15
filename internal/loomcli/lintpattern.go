@@ -21,11 +21,11 @@ func (c *loomCLI) lintPatternCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `lint-pattern runs patternlint.Lint over the current worktree -- the check
 a gate key's pattern lint step also runs inside lym gate test -- and reports the result as one JSON
-envelope. Without --base it compares the working tree's PATTERN.md with
-HEAD's; with --base it compares HEAD's with that commit's. A finding is an
-overview that grew past the headroom line below its size cap; the envelope
-lists it with the bytes to cut. An overview that stays above the line or
-shrinks passes. It takes no arguments.
+envelope. It compares the working tree's PATTERN.md with HEAD's, or with that
+of the --base commit. A finding is an overview that grew past the headroom
+line below its size cap; the envelope lists it with the bytes to cut. An
+overview that stays above the line or shrinks passes. With --base, the size a
+merge of the parent left passes too, up to the size cap. It takes no arguments.
 
 Example:
   lym loom lint-pattern
@@ -56,7 +56,7 @@ Example:
 		},
 	}
 
-	cmd.Flags().StringVar(&base, "base", "", "compare this commit's overview with HEAD's instead of the working tree's with HEAD's")
+	cmd.Flags().StringVar(&base, "base", "", "compare the working tree's overview with this commit's instead of HEAD's")
 
 	return cmd
 }

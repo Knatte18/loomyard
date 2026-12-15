@@ -1702,9 +1702,10 @@ User-facing modules each get one `lym <module>` namespace:
   It reads the source files of a hub whose language row takes Go's gate extras, and none on any other hub.
   It compares the working tree with HEAD, or with `--base` when given.
   `lint-pattern [--base <commit>]` runs `internal/patternlint` over the worktree:
-  it compares `PATTERN.md` at HEAD with the working tree's, or at `--base` with HEAD's.
+  it compares the working tree's `PATTERN.md` with HEAD's, or with that of `--base` when given.
   It fails when the overview grew past its headroom line, naming the bytes to cut.
-  An overview that stays above the line or shrinks passes.
+  An overview that stays above the line or shrinks passes,
+  and so does the size a merge of the parent since `--base` left, up to the hard cap.
   `lint-tiers [--base <commit>]` runs `internal/tierlint` over the worktree:
   it reports each `_test.go` file the working tree changes that breaks the test tier rule, untracked files included.
   It compares the working tree with HEAD, or with `--base` when given.

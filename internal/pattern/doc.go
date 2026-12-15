@@ -61,7 +61,8 @@
 //
 // A format checker in the package's tests enforces the shape; the real file is checked under `go test`.
 // MaxOverviewBytes is a hard cap on any tree.
-// Headroom binds a branch's own growth to the HeadroomBytes line; a merged tree answers only to the cap.
+// Headroom binds a branch's own growth to the HeadroomBytes line.
+// The size a merge of the parent left is not the branch's own growth, so it answers only to the cap.
 // PATTERN text states rules for the code only:
 // it never says how an agent, a run, a stencil or a workflow uses it.
 package pattern

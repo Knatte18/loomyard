@@ -205,7 +205,8 @@ const (
 	// LintComments is the comment line lint.
 	// It flags fixed-column wraps and over-long lines added to `//` blocks versus HEAD.
 	LintComments = "comments"
-	// LintPattern is the PATTERN headroom lint: it flags PATTERN.md growth past its headroom line versus HEAD.
+	// LintPattern is the PATTERN headroom lint.
+	// It flags PATTERN.md growth past its headroom line since the branch's merge base with its parent.
 	LintPattern = "pattern"
 	// LintTiers is the test tier lint: it flags a `_test.go` file changed versus HEAD that breaks the test tier rule.
 	// A hub opts in on a key, since the rule holds only where tests select their tier through `tiergate.Require`.

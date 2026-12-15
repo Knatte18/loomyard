@@ -240,6 +240,7 @@ The overview is read at the task branch's merge base with its parent, or at `HEA
   Way forward: drop the line from the card.
 - `pattern-headroom` — the projected overview grows past the headroom line:
   the projection takes every card's fenced lines and the `removes` entries.
+  Growth is measured from the task's merge base, and the size a merge of the parent left is no growth up to the hard cap.
   Way forward: shorten the prescribed lines or move detail into background files.
   When that is not enough, record a `changes` decision that shortens other entries.
   Record it with `lym loom decision add`, adding `--amends-plan` once the plan is approved.
@@ -247,6 +248,8 @@ The overview is read at the task branch's merge base with its parent, or at `HEA
 - `pattern-card-headroom` — a pending card's own step grows the projected overview past the headroom line.
   The projection takes the cards in plan order.
   Each card applies its fenced lines, then drops the `removes` entries it is first to name.
+  The overview each card leaves is measured as `pattern-headroom` measures it, from the same base and up to the same limit.
+  A card that does not grow the overview is never flagged.
   Way forward: `pattern-headroom`'s, with the shortening on the growing card or before it.
 - `pattern-line-unprescribed` — tapestry runs only:
   an `adds` or `changes` entry no card fences a line for, whose overview bullet still equals the base's.

@@ -36,10 +36,11 @@ func TestFailureReport_ReadsARealRepository(t *testing.T) {
 	pair := h.PairCodeWorktree(hubforge.TemplatePairSlug)
 
 	t.Run("PatternHeadroomLintNamesAnOverviewGrownPastTheHeadroom", func(t *testing.T) {
-		base, err := patternlint.OverviewAt(prime, "HEAD")
+		from, err := patternlint.BaseAt(prime, "HEAD")
 		if err != nil {
 			t.Fatal(err)
 		}
+		base := from.Overview
 		head := bytes.Repeat([]byte("x"), len(base)+pattern.HeadroomBytes+500)
 		if err := os.WriteFile(filepath.Join(prime, "PATTERN.md"), head, 0o644); err != nil {
 			t.Fatal(err)

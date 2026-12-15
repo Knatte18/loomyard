@@ -51,8 +51,8 @@ func TestPatternBaseReader(t *testing.T) {
 			if err != nil {
 				t.Fatalf("PatternBaseReader()() error = %v; want nil", err)
 			}
-			if string(got) != tt.want || (tt.want == "" && got != nil) {
-				t.Errorf("PatternBaseReader()() = %q; want %q", got, tt.want)
+			if string(got.Overview) != tt.want || (tt.want == "" && got.Overview != nil) || got.MergedBytes != 0 {
+				t.Errorf("PatternBaseReader()() = %q, %d merged bytes; want %q and none", got.Overview, got.MergedBytes, tt.want)
 			}
 		})
 	}

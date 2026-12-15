@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -618,13 +619,14 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
-	f.step(t, "a gate key's comments lint reads the branch's committed comments from the parent merge base and names that base", func(t *testing.T) {
+	f.step(t, "a gate key's comments and pattern lints read the branch's commits from the parent merge base and name that base", func(t *testing.T) {
 		f.writeGates(t, "go", func(cfg map[string]any) {
-			cfg["gates"].(map[string]any)["linted"] = map[string]any{"tiers": []int{0}, "scope": "all", "lints": []string{"comments"}}
+			cfg["gates"].(map[string]any)["linted"] = map[string]any{"tiers": []int{0}, "scope": "all", "lints": []string{"comments", "pattern"}}
 		})
+		f.commitChange(t, "PATTERN.md", strings.Repeat("x", pattern.HeadroomBytes+50))
 		merged := f.commitChange(t, "lib/wrapped.go", "package lib\n\n// Wrapped comment that breaks in the\n// middle of a sentence.\nfunc Wrapped() {}\n")
 		g := f.gate(t, f.pair, nil, "--gate", "linted")
-		for _, want := range []string{"lib/wrapped.go:3: wrapped break", "`lym loom lint-comments --base " + f.mergeBase + "`"} {
+		for _, want := range []string{"lib/wrapped.go:3: wrapped break", "`lym loom lint-comments --base " + f.mergeBase + "`", "cut 50 bytes", "`lym loom lint-pattern --base " + f.mergeBase + "`"} {
 			if g.exit != 1 || !strings.Contains(g.stdout.String(), want) {
 				t.Errorf("exit = %d, stdout %q; want exit 1 and %q", g.exit, g.stdout.String(), want)
 			}
@@ -657,8 +659,8 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 				t.Errorf("exit = %d, stdout %q; want exit 1 and %q", afterMerge.exit, output, want)
 			}
 		}
-		if strings.Contains(output, "lib/wrapped.go:3") {
-			t.Errorf("stdout = %q; want no finding in the merged tip's own comments", output)
+		if strings.Contains(output, "lib/wrapped.go:3") || strings.Contains(output, "lint pattern") {
+			t.Errorf("stdout = %q; want no finding in the merged tip's own comments and overview", output)
 		}
 	})
 

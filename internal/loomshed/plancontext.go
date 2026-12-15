@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/patternlint"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
@@ -56,10 +57,10 @@ type PlanContext struct {
 	// DecisionRecordPath is the decision record whose `## PATTERN changes` section the plan must carry.
 	// Empty skips the comparison.
 	DecisionRecordPath string
-	// PatternBase returns the PATTERN.md overview at the task branch's base:
-	// its merge base with the parent, or at HEAD when no parent is recorded; nil bytes mean the file is absent there.
+	// PatternBase returns what the task branch's growth of PATTERN.md is measured from.
+	// Its commit is the merge base with the parent, or HEAD when no parent is recorded.
 	// Nil skips the PATTERN checks.
-	PatternBase func() ([]byte, error)
+	PatternBase func() (patternlint.Base, error)
 	// SkipAheadSnapshots sets aside the exemption for what the dependencies' snapshot plans create,
 	// so the plan is checked against the tree alone while the plan-ahead record still stands unmerged.
 	SkipAheadSnapshots bool

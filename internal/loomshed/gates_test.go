@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pattern"
+	"github.com/Knatte18/loomyard/internal/patternlint"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -930,6 +931,8 @@ func TestNewPlanGate(t *testing.T) {
 		patternOverview string
 		patternBase     string
 		patternBaseErr  bool
+		// patternMerged is the size the closure says merges of the parent left the overview at.
+		patternMerged int
 		// cardFence is fenced text on the sole card, secondFence the Text of a second card added to the parsed plan, and noRecordPath clears the context's decision record path.
 		cardFence, secondFence string
 		noRecordPath           bool
@@ -944,6 +947,8 @@ func TestNewPlanGate(t *testing.T) {
 		{name: "PatternLinesGrowingPastTheLineFromABaseUnderIt", recordSection: "absent", patternOverview: underLine, patternBase: underLine, cardFence: fenceOf(longEntryA), wantHeadroom: 1, wantCardHeadroom: 1, wantCardHeadroomOn: cardOne, wantDetail: headroomWayForward},
 		{name: "PatternLinesReplacingBulletsAtEqualSizePass", recordSection: "absent", patternOverview: underLine, patternBase: underLine, cardFence: fenceOf(sameSizeA)},
 		{name: "PatternOverviewPastTheLineWithNoRemovesIsFlagged", recordSection: "absent", patternOverview: overviewOf(pattern.HeadroomBytes+20, shortEntryA, bigEntryB), patternBase: underLine, wantHeadroom: 1, wantDetail: headroomWayForward},
+		{name: "PatternOverviewAParentMergeLeftPastTheLinePasses", recordSection: "absent", patternOverview: overviewOf(pattern.HeadroomBytes+20, shortEntryA, entryB), patternBase: underLine, patternMerged: pattern.HeadroomBytes + 20, cardFence: fenceOf(sameSizeA)},
+		{name: "PatternLinesGrowingPastTheSizeAParentMergeLeftAreFlagged", recordSection: "absent", patternOverview: overviewOf(pattern.HeadroomBytes+20, shortEntryA, entryB), patternBase: underLine, patternMerged: pattern.HeadroomBytes + 20, cardFence: fenceOf(longEntryA), wantHeadroom: 1, wantCardHeadroom: 1, wantCardHeadroomOn: cardOne, wantDetail: headroomWayForward},
 		{name: "PatternRemovesWithNoFencedLineShrinksTheProjection", planSection: removesB, recordSection: "absent", patternOverview: overviewOf(pattern.HeadroomBytes+20, shortEntryA, bigEntryB), patternBase: underLine},
 		{name: "PatternRemovesFencedLineIsFlagged", planSection: removesA, recordSection: "absent", patternOverview: underLine, patternBase: underLine, cardFence: fenceOf(sameSizeA), wantRemoves: 1, wantDetail: removesWayForward},
 		{name: "PatternRemovesFencedByADoneCardPasses", planSection: removesA, recordSection: "absent", doneCard: true, patternOverview: underLine, patternBase: underLine, cardFence: fenceOf(sameSizeA)},
@@ -1003,15 +1008,15 @@ func TestNewPlanGate(t *testing.T) {
 				}
 			}
 			if tt.patternOverview != "" || tt.patternBaseErr {
-				var base []byte
+				base := patternlint.Base{MergedBytes: tt.patternMerged}
 				if tt.patternBase != "" {
-					base = []byte(tt.patternBase)
+					base.Overview = []byte(tt.patternBase)
 				}
 				var baseErr error
 				if tt.patternBaseErr {
 					baseErr = errors.New("base unavailable")
 				}
-				pc.PatternBase = func() ([]byte, error) { return base, baseErr }
+				pc.PatternBase = func() (patternlint.Base, error) { return base, baseErr }
 			}
 			if tt.doneCard {
 				saveState(t, anchorPath, doneBatchOne)
