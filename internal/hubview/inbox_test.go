@@ -165,12 +165,14 @@ func TestInboxPanel(t *testing.T) {
 			`<textarea name="change"`:             1,
 			`<select name="severity"`:             1,
 			"<option>BLOCKING</option><option>MEDIUM</option><option>LOW</option><option>NIT</option>": 1,
-			`class="add-finding"`:             1,
-			`hx-post="/h/aa/a/pr-continue"`:   1,
-			`<option>Code-Review</option>`:    1,
-			"<fieldset disabled>":             0,
-			`hx-post="/h/aa/end"`:             0,
-			`<input type="hidden" name="key"`: 0,
+			`class="add-finding"`:                    1,
+			`hx-post="/h/aa/a/pr-continue"`:          1,
+			`hx-post="/h/aa/a/open-pane"`:            1,
+			`name="strand" value="ly:delta:webster"`: 1,
+			`<option>Code-Review</option>`:           1,
+			"<fieldset disabled>":                    0,
+			`hx-post="/h/aa/end"`:                    0,
+			`<input type="hidden" name="key"`:        0,
 		} {
 			if got := strings.Count(page, want); got != n {
 				t.Errorf("Render() holds %q %d times; want %d: %s", want, got, n, page)

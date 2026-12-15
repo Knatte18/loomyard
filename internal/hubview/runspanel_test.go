@@ -352,4 +352,16 @@ func TestCheckRunAction(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("OpenThePaneOfAnAskingSessionOfThePrime", func(t *testing.T) {
+		t.Parallel()
+		request, err := checkAction(actionOpenPane, hub, url.Values{"slug": {""}, "strand": {"ly:orch"}})
+		if err != nil || request.dir != "/hubs/aa/prime" || !slices.Equal(request.args, []string{"reed", "window", "."}) ||
+			request.key != "asking//ly:orch" {
+			t.Errorf("checkAction(open-pane) = %+v, %v; want reed window in the prime, keyed by the strand", request, err)
+		}
+		if _, err := checkAction(actionOpenPane, hub, url.Values{"slug": {""}, "strand": {"ly:gone"}}); err == nil {
+			t.Error("checkAction(open-pane) of a strand that asks nothing = nil; want a refusal")
+		}
+	})
 }

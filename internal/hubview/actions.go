@@ -36,6 +36,7 @@ const (
 	actionDecision         = "decision"
 	actionAnswer           = "answer"
 	actionPRContinue       = "pr-continue"
+	actionOpenPane         = "open-pane"
 	actionTenting          = "tenting"
 	actionThrottleOn       = "throttle-on"
 	actionThrottleOff      = "throttle-off"
@@ -134,6 +135,11 @@ func actionTable() map[string]actionSpec {
 			kind: KindPullRequest, verb: []string{"loom", "pr-continue"},
 			args: func(InboxItem, url.Values) (actionArgs, error) { return actionArgs{}, nil },
 		},
+		// The verb runs in the session's worktree, so its window attaches to that worktree's panes.
+		actionOpenPane: {
+			kind: KindAsking, verb: []string{"reed", "window", "."},
+			args: func(InboxItem, url.Values) (actionArgs, error) { return actionArgs{}, nil },
+		},
 		// The key is a confinement key, which only the hub's default layer takes.
 		actionTenting: {
 			verb: []string{"config", "shuttle", "--layer", "default", "--set"}, inPrime: true, args: tentingArgs,
@@ -191,7 +197,7 @@ func checkMachine(hub Hub, machine string) error {
 			return fmt.Errorf("the farm of this hub cannot be read: %w", err)
 		}
 	}
-	if !slices.ContainsFunc(facts.Machines, func(row FarmMachineRow) bool { return row.Name == machine }) {
+	if !slices.ContainsFunc(facts.Machines, func(row FarmMachineRow) bool { return row.Name == machine && row.Paired }) {
 		return fmt.Errorf("no farm machine %q is paired with this hub; refresh the page for the ones that are", machine)
 	}
 	return nil
@@ -298,6 +304,14 @@ func itemKey(kind InboxKind, slug string, ask int) string {
 	return fmt.Sprintf("%s/%s/%d", kind, slug, ask)
 }
 
+// key returns the item's key within its hub, which names an asking session by its run and strand.
+func (i InboxItem) key() string {
+	if i.Kind == KindAsking {
+		return fmt.Sprintf("%s/%s/%s", i.Kind, i.Slug, i.Strand)
+	}
+	return itemKey(i.Kind, i.Slug, i.Ask)
+}
+
 // runActionKey names the actions of the Runs layout on the run of slug within its hub.
 func runActionKey(slug string) string {
 	return "run/" + slug
@@ -344,9 +358,19 @@ func checkAction(name string, hub Hub, form url.Values) (actionRequest, error) {
 	}
 	slug := form.Get("slug")
 	items := slices.DeleteFunc(InboxItems(runs), func(item InboxItem) bool {
-		return item.Kind != spec.kind || item.Slug != slug || slug == ""
+		if item.Kind != spec.kind || item.Slug != slug {
+			return true
+		}
+		// A session of the hub's prime belongs to no run, so its item has no slug and is named by its strand.
+		if spec.kind == KindAsking {
+			return item.Strand != form.Get("strand")
+		}
+		return slug == ""
 	})
 	if len(items) == 0 {
+		if spec.kind == KindAsking {
+			return actionRequest{}, fmt.Errorf("no asking item of the session %s waits now; refresh the page for the items that do", form.Get("strand"))
+		}
 		return actionRequest{}, fmt.Errorf("no %s item of the run %s waits now; refresh the page for the items that do", spec.kind, slug)
 	}
 	item := items[0]
@@ -372,8 +396,12 @@ func checkAction(name string, hub Hub, form url.Values) (actionRequest, error) {
 	if err != nil {
 		return actionRequest{}, err
 	}
+	owner := slug
+	if slug == "" {
+		owner = runproc.HubOwner
+	}
 	return actionRequest{
-		name: name, slug: slug, owner: slug, key: itemKey(item.Kind, item.Slug, item.Ask), dir: dir,
+		name: name, slug: slug, owner: owner, key: item.key(), dir: dir,
 		args: append(slices.Clone(spec.verb), args.words...), findings: args.findings,
 	}, nil
 }
@@ -414,8 +442,9 @@ func checkRunAction(name string, spec actionSpec, hub Hub, form url.Values) (act
 }
 
 // actionDir returns the worktree an action's verb on the run of slug runs in: the hub's prime or the run's task worktree.
+// An empty slug is an item of the hub's prime, whose verb runs there.
 func actionDir(hub Hub, spec actionSpec, slug string) (string, error) {
-	if spec.inPrime {
+	if spec.inPrime || slug == "" {
 		return hub.Prime, nil
 	}
 	if hub.WorktreeOf != nil {

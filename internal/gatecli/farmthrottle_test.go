@@ -68,6 +68,36 @@ func TestPickFarmMachine(t *testing.T) {
 	}
 }
 
+// TestFarmMachines_ListsEveryMachineWithItsPairingOfTheHub lists the farm machines of a temp state directory.
+// A machine whose record does not read is listed with its cause.
+func TestFarmMachines_ListsEveryMachineWithItsPairingOfTheHub(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	stateDir := t.TempDir()
+	if got, err := FarmMachines(stateDir, "/hubs/a"); err != nil || len(got) != 0 {
+		t.Errorf("FarmMachines() with no machine = %+v, %v; want none", got, err)
+	}
+	neve := writeFarmMachineRecord(t, stateDir, "neve.local-2222", "/hubs/a")
+	septim := writeFarmMachineRecord(t, stateDir, "septim-2223", "/hubs/b")
+	unread := writeFarmMachineRecord(t, stateDir, "octavia-2222", "/hubs/a")
+	if err := os.WriteFile(filepath.Join(unread.dir, lymdirs.FarmMachineRecordName), []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := FarmMachines(stateDir, "/hubs/a")
+	if err != nil || len(got) != 3 {
+		t.Fatalf("FarmMachines(a) = %+v, %v; want three machines", got, err)
+	}
+	want := []FarmMachine{
+		{Name: neve.name, Dir: neve.dir, SSHHost: "neve.local", SSHPort: "2222", PairedWithHub: true},
+		{Name: unread.name, Dir: unread.dir, SSHHost: "octavia", SSHPort: "2222", RecordCause: got[1].RecordCause},
+		{Name: septim.name, Dir: septim.dir, SSHHost: "septim", SSHPort: "2223"},
+	}
+	if !reflect.DeepEqual(got, want) || got[1].RecordCause == "" {
+		t.Errorf("FarmMachines(a) = %+v; want %+v, the unread record with its cause", got, want)
+	}
+}
+
 // TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine sets, lists and ends a throttle.
 // It reads and writes the records under a temp state directory.
 // A hub is under its own farm machine's throttle alone, and a throttle past its end holds no more.
@@ -111,13 +141,6 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 	broken := writeFarmMachineRecord(t, stateDir, "0broken-2222", "/hubs/a")
 	if err := os.WriteFile(gateslot.FarmThrottlePath(broken.dir), []byte("not json"), 0o600); err != nil {
 		t.Fatal(err)
-	}
-	wantDirs := map[string]string{neve.name: neve.dir, broken.name: broken.dir}
-	if got, err := FarmMachinesOfHub(stateDir, "/hubs/a"); err != nil || !reflect.DeepEqual(got, wantDirs) {
-		t.Errorf("FarmMachinesOfHub(a) = %v, %v; want %v", got, err, wantDirs)
-	}
-	if got, err := FarmMachinesOfHub(stateDir, "/hubs/c"); err != nil || !reflect.DeepEqual(got, map[string]string{}) {
-		t.Errorf("FarmMachinesOfHub(c) = %v, %v; want an empty map", got, err)
 	}
 	if _, err := setFarmThrottle(stateDir, "", "neve.local", until); err != nil {
 		t.Fatalf("setFarmThrottle() on = %v", err)
@@ -173,20 +196,21 @@ func TestFarmBarText(t *testing.T) {
 	neve := pairedFarmMachine{name: "neve.local-2222", dir: "/state/neve.local-2222"}
 	tests := []struct {
 		name      string
-		connected bool
+		farmState string
 		gateHost  string
 		throttle  activeThrottle
 		want      string
 	}{
-		{"UpWithItsGateHost", true, "farm-first", activeThrottle{}, "farm up · farm-first"},
-		{"DownWithAnUnreadGateHost", false, "", activeThrottle{}, "farm down"},
-		{"AThrottleEndingTodayShowsItsTime", true, "auto", activeThrottle{machine: neve, until: now.Add(4 * time.Hour)}, "farm up · auto · throttled to 14:00"},
-		{"AThrottleEndingLaterShowsItsDay", true, "auto", activeThrottle{machine: neve, until: now.Add(30 * time.Hour)}, "farm up · auto · throttled to Mon 16:00"},
+		{"UpWithItsGateHost", farmBarUp, "farm-first", activeThrottle{}, "farm up · farm-first"},
+		{"DownWithAnUnreadGateHost", farmBarDown, "", activeThrottle{}, "farm down"},
+		{"IdleWhileNoListenerRuns", farmBarIdle, "", activeThrottle{}, "farm idle"},
+		{"AThrottleEndingTodayShowsItsTime", farmBarUp, "auto", activeThrottle{machine: neve, until: now.Add(4 * time.Hour)}, "farm up · auto · throttled to 14:00"},
+		{"AThrottleEndingLaterShowsItsDay", farmBarUp, "auto", activeThrottle{machine: neve, until: now.Add(30 * time.Hour)}, "farm up · auto · throttled to Mon 16:00"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := farmBarText(tt.connected, tt.gateHost, tt.throttle, now); got != tt.want {
+			if got := farmBarText(tt.farmState, tt.gateHost, tt.throttle, now); got != tt.want {
 				t.Errorf("farmBarText() = %q; want %q", got, tt.want)
 			}
 		})

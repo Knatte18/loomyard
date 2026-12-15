@@ -328,7 +328,7 @@ func readPullRequest(pair *lymcwd.Location, slug string, child shedengine.Status
 	return &hubview.PullRequest{Number: facts.Number, URL: facts.URL}
 }
 
-// readAsking returns the sessions of worktree that wait on a dialog, read at now.
+// readAsking returns the sessions of worktree that ask a question, read at now.
 // It also reports whether any session's state is neither dead nor unknown, which is a session that still lives.
 func readAsking(worktree *lymcwd.Location, now time.Time) (asking []hubview.AskingSession, live bool) {
 	path := worktree.AnchorPath()
@@ -348,8 +348,15 @@ func readAsking(worktree *lymcwd.Location, now time.Time) (asking []hubview.Aski
 		logger.Warn("view: a worktree's sessions do not read", "worktree", path, "error", err)
 		return nil, false
 	}
+	return askingSessions(states)
+}
+
+// askingSessions returns the sessions of states that ask a question.
+// It also reports whether any session's state is neither dead nor unknown.
+// A session idle at its prompt after a turn that wrote no output asks nothing, so it is left out.
+func askingSessions(states []shuttleengine.RunSessionState) (asking []hubview.AskingSession, live bool) {
 	for _, session := range states {
-		if session.State.Name == shuttleengine.SessionAsking {
+		if session.State.Name == shuttleengine.SessionAsking && session.State.Cause == shuttleengine.SessionCauseAsk {
 			asking = append(asking, hubview.AskingSession{Strand: session.StrandName, Since: session.State.Since})
 		}
 		if session.State.Name != shuttleengine.SessionDead && session.State.Name != shuttleengine.SessionUnknown {

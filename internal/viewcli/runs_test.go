@@ -1,16 +1,60 @@
 // runs_test.go covers which circling actions a halt takes and which verbs a run's state refuses.
+// It also covers which sessions count as asking.
 
 package viewcli
 
 import (
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/hubview"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func TestAskingSessions(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	at := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	session := func(strand string, name shuttleengine.SessionStateName, cause string) shuttleengine.RunSessionState {
+		return shuttleengine.RunSessionState{StrandName: strand, State: shuttleengine.SessionState{Name: name, Cause: cause, Since: at}}
+	}
+	tests := []struct {
+		name       string
+		states     []shuttleengine.RunSessionState
+		wantAsking []hubview.AskingSession
+		wantLive   bool
+	}{
+		{
+			"AQuestionAsksAndAnIdlePromptDoesNot",
+			[]shuttleengine.RunSessionState{
+				session("ly:orch", shuttleengine.SessionAsking, shuttleengine.SessionCauseAwaitingInput),
+				session("ly:task:webster", shuttleengine.SessionAsking, shuttleengine.SessionCauseAsk),
+			},
+			[]hubview.AskingSession{{Strand: "ly:task:webster", Since: at}},
+			true,
+		},
+		{
+			"DeadSessionsAskNothingAndNoneLives",
+			[]shuttleengine.RunSessionState{session("ly:orch", shuttleengine.SessionDead, "")},
+			nil,
+			false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			asking, live := askingSessions(tt.states)
+			if !slices.Equal(asking, tt.wantAsking) || live != tt.wantLive {
+				t.Errorf("askingSessions() = %+v, %v; want %+v, %v", asking, live, tt.wantAsking, tt.wantLive)
+			}
+		})
+	}
+}
 
 func TestVerbRefusals(t *testing.T) {
 	tiergate.Require(t, 0)

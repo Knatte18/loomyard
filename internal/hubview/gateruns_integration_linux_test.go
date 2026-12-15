@@ -44,7 +44,7 @@ func TestGateRows_ShowTheHubsRunOfItsListenersQueueReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readHubGate() error = %v", err)
 	}
-	rows := gateRows([]hubGate{gate}, "here", time.Now())
+	rows := gateRows(gate, "here", time.Now())
 
 	if len(rows) != 1 {
 		t.Fatalf("gateRows() = %+v; want the run of this hub's worktree alone", rows)

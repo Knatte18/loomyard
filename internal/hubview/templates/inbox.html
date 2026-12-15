@@ -36,10 +36,10 @@ running {{.Action}} since {{.Age}}
 {{- if .Due}} <span class="deadline{{if .DueNear}} near{{end}}">{{.Due}}</span>{{end}}
 {{- with .Chase}} <span class="age">chased after {{.}}</span>{{end}}
 {{- with .OwnedBy}} <span class="age">{{.}}</span>{{end}}
-{{- if or .Halt .Answer .PullRequest .Status.Running .Status.Refusal}}
+{{- if or .Halt .Answer .PullRequest .OpenPane .Status.Running .Status.Refusal}}
 <div class="status">{{template "status" .Status}}</div>
 {{- end}}
-{{- if or .Halt .Answer .PullRequest}}
+{{- if or .Halt .Answer .PullRequest .OpenPane}}
 <fieldset{{if or .Status.Running .OwnerRefusal}} disabled{{end}}{{with .OwnerRefusal}} title="{{.}}"{{end}}>
 {{- $line := .}}
 {{- if .Halt}}
@@ -67,6 +67,9 @@ running {{.Action}} since {{.Age}}
 {{- end}}
 {{- if .PullRequest}}
 <form hx-post="{{$.ActionURL}}/pr-continue" hx-target="previous .status"><input type="hidden" name="slug" value="{{.Slug}}"><button>pr-continue</button></form>
+{{- end}}
+{{- if .OpenPane}}
+<form hx-post="{{$.ActionURL}}/open-pane" hx-target="previous .status"><input type="hidden" name="slug" value="{{.Slug}}"><input type="hidden" name="strand" value="{{.Strand}}"><button>open pane</button></form>
 {{- end}}
 </fieldset>
 {{- end}}</li>

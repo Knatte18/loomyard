@@ -1,6 +1,6 @@
 // farmthrottle.go implements `lym gate farm throttle`, which holds a farm machine at one slot and a parallel of 2.
 // The throttle is machine state in the farm machine's directory under the per-user lym state directory.
-// The file also finds the farm machines a hub is paired with.
+// The file also lists this machine's farm machines with whether each is paired with a hub.
 // It keeps this machine's runs on a throttled one to one at a time, and renders the farm field of reed's status bar.
 
 package gatecli
@@ -137,33 +137,62 @@ func pickFarmMachine(machines []pairedFarmMachine, name string, hubMachines []pa
 func hubFarmMachines(machines []pairedFarmMachine, hubPath string) []pairedFarmMachine {
 	var paired []pairedFarmMachine
 	for _, machine := range machines {
-		path := filepath.Join(machine.dir, lymdirs.FarmMachineRecordName)
-		record, _, err := state.ReadJSON[farmMachine](path, path+".lock")
+		listed, err := machine.listsHub(hubPath)
 		if err != nil {
-			logger.Debug("gate farm: a farm machine record cannot be read, so it lists no hub", "path", path, "err", err)
+			logger.Debug("gate farm: a farm machine record cannot be read, so it lists no hub", "machine", machine.name, "err", err)
 			continue
 		}
-		if _, listed := record.Keys[hubPath]; listed {
+		if listed {
 			paired = append(paired, machine)
 		}
 	}
 	return paired
 }
 
-// FarmMachinesOfHub returns the directory of each farm machine under stateDir that is paired with the hub at hubPath.
-// The map is keyed by farm machine name.
-// The names are the ones `lym gate farm throttle status` lists.
-// The map is empty when no farm machine is paired with the hub.
-func FarmMachinesOfHub(stateDir, hubPath string) (map[string]string, error) {
+// listsHub reports whether the machine's record lists the hub at hubPath among its paired hubs.
+func (m pairedFarmMachine) listsHub(hubPath string) (bool, error) {
+	path := filepath.Join(m.dir, lymdirs.FarmMachineRecordName)
+	record, _, err := state.ReadJSON[farmMachine](path, path+".lock")
+	if err != nil {
+		return false, err
+	}
+	_, listed := record.Keys[hubPath]
+	return listed, nil
+}
+
+// FarmMachine is one farm machine paired with this machine, with whether it is paired with one hub.
+type FarmMachine struct {
+	// Name is the name `lym gate farm throttle status` lists, the SSH host and port joined by a dash.
+	Name string
+	// Dir is the machine's directory under the per-user lym state directory.
+	Dir string
+	// SSHHost and SSHPort are the host and port of the machine's name.
+	SSHHost string
+	SSHPort string
+	// PairedWithHub reports that the machine's record lists the hub.
+	PairedWithHub bool
+	// RecordCause is why the machine's record does not read, and empty when it reads.
+	RecordCause string
+}
+
+// FarmMachines returns every farm machine under stateDir, by name.
+// Each says whether it is paired with the hub at hubPath.
+// A machine whose record does not read carries the cause and is not paired.
+// The list is empty when no farm machine is paired with this machine.
+func FarmMachines(stateDir, hubPath string) ([]FarmMachine, error) {
 	machines, err := listPairedFarmMachines(stateDir)
 	if err != nil {
 		return nil, err
 	}
-	dirs := map[string]string{}
-	for _, machine := range hubFarmMachines(machines, hubPath) {
-		dirs[machine.name] = machine.dir
+	listed := make([]FarmMachine, 0, len(machines))
+	for _, machine := range machines {
+		row := FarmMachine{Name: machine.name, Dir: machine.dir, SSHHost: machine.host(), SSHPort: machine.port()}
+		if row.PairedWithHub, err = machine.listsHub(hubPath); err != nil {
+			row.RecordCause = strings.ReplaceAll(err.Error(), "\n", " ")
+		}
+		listed = append(listed, row)
 	}
-	return dirs, nil
+	return listed, nil
 }
 
 // activeThrottle is a throttle that holds over a hub's farm runs: its farm machine and when it ends.
@@ -303,14 +332,33 @@ func throttleEnd(until, now time.Time) string {
 	return until.Format("Mon 15:04")
 }
 
-// farmBarText returns the farm field of reed's status bar.
-// It says whether a farm is connected, then gateHost, the hub's beam.gate_host, which is empty when unread.
-// A throttle that holds follows, with its end.
-func farmBarText(connected bool, gateHost string, throttle activeThrottle, now time.Time) string {
-	parts := []string{"farm down"}
-	if connected {
-		parts[0] = "farm up"
+// The states the farm field of reed's status bar shows of a hub's farm.
+const (
+	farmBarUp = "up"
+	// farmBarIdle is a farm whose listener does not run, which the hub's next gate call starts.
+	farmBarIdle = "idle"
+	// farmBarDown is a farm that takes no run, or whose state cannot be read.
+	farmBarDown = "down"
+)
+
+// farmBarState returns the state of a hub's farm from its listener's record, liveness and read error.
+func farmBarState(record farmlisten.State, live bool, readErr error) string {
+	switch {
+	case readErr != nil:
+		return farmBarDown
+	case !live && record.BindCause == "":
+		return farmBarIdle
+	case record.DownReason(live) != "":
+		return farmBarDown
 	}
+	return farmBarUp
+}
+
+// farmBarText returns the farm field of reed's status bar.
+// It says farmState, then gateHost, the hub's beam.gate_host, which is empty when unread.
+// A throttle that holds follows, with its end.
+func farmBarText(farmState, gateHost string, throttle activeThrottle, now time.Time) string {
+	parts := []string{"farm " + farmState}
 	if gateHost != "" {
 		parts = append(parts, gateHost)
 	}
@@ -349,7 +397,7 @@ func FarmBarLine(hubPath string, now time.Time) string {
 	if err != nil {
 		logger.Debug("gate farm: the farm listener's state cannot be read, so the bar shows the farm down", "hub", hubPath, "err", err)
 	}
-	return farmBarText(err == nil && record.DownReason(live) == "", primeGateHost(hubPath), throttle, now)
+	return farmBarText(farmBarState(record, live, err), primeGateHost(hubPath), throttle, now)
 }
 
 // primeGateHost returns the beam.gate_host of the prime of the hub at hubPath, empty when it cannot be read.

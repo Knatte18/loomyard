@@ -99,10 +99,12 @@ func TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds(t *testing.T) {
 	stateHome := t.TempDir()
 	machine := pairFarmMachine(t, bin, hub.PrimeWorktree(), stateHome)
 	stateDir := filepath.Join(stateHome, "lym")
-	machines, err := gatecli.FarmMachinesOfHub(stateDir, hub.Location.HubPath)
-	if err != nil || machines[machine] == "" {
-		t.Fatalf("FarmMachinesOfHub() = %v, %v; want the machine %s", machines, err, machine)
+	machines, err := gatecli.FarmMachines(stateDir, hub.Location.HubPath)
+	listedAt := slices.IndexFunc(machines, func(listed gatecli.FarmMachine) bool { return listed.Name == machine })
+	if err != nil || listedAt < 0 || !machines[listedAt].PairedWithHub {
+		t.Fatalf("FarmMachines() = %+v, %v; want the machine %s paired with the hub", machines, err, machine)
 	}
+	machineDir := machines[listedAt].Dir
 
 	st, _ := startBuiltServer(t, bin, stateHome, []string{agentname.StrandNameEnv + "=ly:orch"}, "--action-wait", "1s")
 	if status, body := postAction(t, st, hubview.HubsRoute, url.Values{hubview.HubsPathField: {hub.Path}}); status != http.StatusNoContent {
@@ -154,7 +156,7 @@ func TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds(t *testing.T) {
 
 	before := time.Now()
 	run("throttle-on", url.Values{"machine": {machine}, "for": {"2h"}})
-	throttle, err := gateslot.ReadFarmThrottle(machines[machine])
+	throttle, err := gateslot.ReadFarmThrottle(machineDir)
 	if err != nil {
 		t.Fatal(err)
 	}

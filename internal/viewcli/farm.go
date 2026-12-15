@@ -1,10 +1,10 @@
-// farm.go reads what a hub's farm panel shows: the prime's farm settings and the farm machines paired with the hub.
+// farm.go reads what a hub's farm panel shows: the prime's farm settings and this machine's farm machines.
 
 package viewcli
 
 import (
 	"fmt"
-	"maps"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -26,12 +26,12 @@ func farmOf(prime *lymcwd.Location, stateDir string) func() (hubview.FarmFacts, 
 	return func() (hubview.FarmFacts, error) { return readFarm(prime, stateDir) }
 }
 
-// readFarm reads the farm settings of the hub whose prime is prime and the farm machines under stateDir paired with it.
-// A hub with no paired machine reads as the zero FarmFacts, with nothing else read.
-// A machine whose throttle record does not read carries its cause.
+// readFarm reads the farm settings of the hub whose prime is prime and every farm machine under stateDir.
+// A machine with no farm machine reads as the zero FarmFacts, with nothing else read.
+// A machine whose record or throttle record does not read carries its cause.
 // Overrides that do not read carry their cause too, so the hub's switches still show.
 func readFarm(prime *lymcwd.Location, stateDir string) (hubview.FarmFacts, error) {
-	machines, err := gatecli.FarmMachinesOfHub(stateDir, prime.HubPath)
+	machines, err := gatecli.FarmMachines(stateDir, prime.HubPath)
 	if err != nil || len(machines) == 0 {
 		return hubview.FarmFacts{}, err
 	}
@@ -51,14 +51,19 @@ func readFarm(prime *lymcwd.Location, stateDir string) (hubview.FarmFacts, error
 		facts.OverridesCause = strings.ReplaceAll(err.Error(), "\n", " ")
 	}
 	now := time.Now()
-	for _, name := range slices.Sorted(maps.Keys(machines)) {
-		row := hubview.FarmMachineRow{Name: name}
-		throttle, err := gateslot.ReadFarmThrottle(machines[name])
-		switch {
-		case err != nil:
-			row.Cause = strings.ReplaceAll(err.Error(), "\n", " ")
-		case throttle.On(now):
-			row.ThrottledUntil = throttle.Until
+	for _, machine := range machines {
+		row := hubview.FarmMachineRow{
+			Name: machine.Name, SSHAddress: net.JoinHostPort(machine.SSHHost, machine.SSHPort),
+			Paired: machine.PairedWithHub, RecordCause: machine.RecordCause,
+		}
+		if machine.PairedWithHub {
+			throttle, err := gateslot.ReadFarmThrottle(machine.Dir)
+			switch {
+			case err != nil:
+				row.Cause = strings.ReplaceAll(err.Error(), "\n", " ")
+			case throttle.On(now):
+				row.ThrottledUntil = throttle.Until
+			}
 		}
 		facts.Machines = append(facts.Machines, row)
 	}

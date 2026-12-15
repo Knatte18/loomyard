@@ -1,5 +1,5 @@
-// gateruns_test.go covers the gate-runs panel's rows over a hub's real slot pool and tier-run records,
-// and the progress a row shows.
+// gateruns_test.go covers the gate-runs panel's rows over a hub's real slot pool and tier-run records.
+// It also covers the page hub the panel keeps to and the progress a row shows.
 
 package hubview
 
@@ -7,6 +7,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,7 +44,7 @@ func TestRunProgress(t *testing.T) {
 	}
 }
 
-func TestGateRows_ShowTheHubsRunsInFlightAndOfTheLastDay(t *testing.T) {
+func TestGateRows_ShowTheHubsRunsInFlightAndItsLatestEnded(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -99,14 +102,29 @@ func TestGateRows_ShowTheHubsRunsInFlightAndOfTheLastDay(t *testing.T) {
 
 	base := time.Now()
 	runLog := gateslot.RunLogDir(gateDir)
-	for _, record := range []gateslot.RunRecord{
+	records := []gateslot.RunRecord{
 		{Worktree: worktree("landed"), Slug: "landed", Tier: 1, GateKey: "card", Command: "go test", Outcome: "passed",
 			Start: base.Add(-65 * time.Minute), End: base.Add(-time.Hour), WallSec: 300},
 		{Worktree: worktree("old"), Slug: "old", Tier: 1, Command: "go test", Outcome: "passed",
 			Start: base.Add(-31 * time.Hour), End: base.Add(-30 * time.Hour), WallSec: 3600},
+		{Worktree: worktree("stale"), Slug: "stale", Tier: 0, Command: "go test", Outcome: "passed",
+			Start: base.Add(-181 * time.Minute), End: base.Add(-3 * time.Hour), WallSec: 60},
 		{Worktree: worktree("carried"), Slug: "carried", Tier: 0, Carried: true, Outcome: "passed",
 			Start: base.Add(-2 * time.Hour), End: base.Add(-2 * time.Hour)},
-	} {
+		{Worktree: worktree("broken"), Slug: "broken", Tier: 0, Command: "go test", Outcome: "failed",
+			Start: base.Add(-101 * time.Minute), End: base.Add(-100 * time.Minute), WallSec: 60},
+	}
+	// Ten passed runs newer than the failed one fill the cap together with it.
+	var wantEnded []string
+	for i := range 10 {
+		slug := "recent-" + strconv.Itoa(i)
+		end := base.Add(-time.Duration(10+i) * time.Minute)
+		records = append(records, gateslot.RunRecord{Worktree: worktree(slug), Slug: slug, Tier: 0, Command: "go test",
+			Outcome: "passed", Start: end.Add(-time.Minute), End: end, WallSec: 60})
+		wantEnded = append(wantEnded, slug)
+	}
+	wantEnded = append([]string{"broken"}, wantEnded[:9]...)
+	for _, record := range records {
 		// A record's file is named by its write time, tier and process, so each is written at its own end.
 		if _, err := gateslot.WriteRunRecord(runLog, record, []byte("log\n"), record.End); err != nil {
 			t.Fatal(err)
@@ -130,25 +148,36 @@ func TestGateRows_ShowTheHubsRunsInFlightAndOfTheLastDay(t *testing.T) {
 	}}
 
 	rows := map[string]gateRow{}
-	for _, row := range gateRows([]hubGate{gate}, "here", now) {
-		rows[row.Name] = row
+	endedRows := map[string]gateRow{}
+	var ended []string
+	for _, row := range gateRows(gate, "here", now) {
+		if row.InFlight {
+			rows[row.Name] = row
+		} else {
+			endedRows[row.Name] = row
+			ended = append(ended, row.Name)
+		}
 	}
-	if len(rows) != 4 {
-		t.Errorf("gateRows() = %+v; want the rows held, waiting, onfarm and landed alone", rows)
+	if row := endedRows["broken"]; row.Tier != "tier0" || row.Host != "here" || row.State != gateFailed || row.InFlight {
+		t.Errorf("ended row broken = %+v; want tier tier0, host here, state %s, not in flight", row, gateFailed)
+	}
+	if len(rows) != 3 {
+		t.Errorf("gateRows() in flight = %+v; want the rows held, waiting and onfarm alone", rows)
+	}
+	if !slices.Equal(ended, wantEnded) {
+		t.Errorf("gateRows() ended = %v; want %v, the failed run first and the cap's newest after it", ended, wantEnded)
 	}
 	want := map[string]struct {
 		tier, host, state string
-		inFlight          bool
 	}{
-		"held":    {"tier1", "here", gateRunning, true},
-		"waiting": {"tier2", "here", gateWaiting, true},
-		"onfarm":  {"tier1", "farmbox", gateRunning, true},
-		"landed":  {"tier1", "here", "passed", false},
+		"held":    {"tier1", "here", gateRunning},
+		"waiting": {"tier2", "here", gateWaiting},
+		"onfarm":  {"tier1", "farmbox", gateRunning},
 	}
 	for name, w := range want {
 		row, found := rows[name]
-		if !found || row.Hub != "aa" || row.Tier != w.tier || row.Host != w.host || row.State != w.state || row.InFlight != w.inFlight {
-			t.Errorf("row %s = %+v, found %v; want tier %s, host %s, state %s, in flight %v", name, row, found, w.tier, w.host, w.state, w.inFlight)
+		if !found || row.Tier != w.tier || row.Host != w.host || row.State != w.state {
+			t.Errorf("row %s = %+v, found %v; want tier %s, host %s, state %s", name, row, found, w.tier, w.host, w.state)
 		}
 	}
 	if got := rows["onfarm"].Progress; got != (progress{Text: "1m0s / 2m0s", Bar: true, Fill: 50}) {
@@ -159,5 +188,21 @@ func TestGateRows_ShowTheHubsRunsInFlightAndOfTheLastDay(t *testing.T) {
 	}
 	if got := rows["waiting"].Progress; got.Bar || len(got.Text) < len("waiting ") || got.Text[:len("waiting ")] != "waiting " {
 		t.Errorf("waiting run's progress = %+v; want its wait alone", got)
+	}
+
+	// The panel of this hub leaves out the runs of another hub the page lists.
+	otherPath := t.TempDir()
+	theirs := gateslot.RunRecord{Worktree: filepath.Join(otherPath, "theirs"), Slug: "theirs", Tier: 0, Command: "go test",
+		Outcome: "failed", Start: base.Add(-2 * time.Minute), End: base.Add(-time.Minute), WallSec: 60}
+	if _, err := gateslot.WriteRunRecord(gateslot.RunLogDir(gateslot.Dir(fabriclayout.BoltDir(otherPath))), theirs, []byte("log\n"), theirs.End); err != nil {
+		t.Fatal(err)
+	}
+	var page strings.Builder
+	request := PanelRequest{Hub: hub, Hubs: []Hub{hub, {Shortname: "bb", Path: otherPath}}, Layout: "now", Size: Size{Width: 12, Height: 3}, Now: now}
+	if err := (gateRunsPanel{}).Render(&page, request); err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+	if !strings.Contains(page.String(), "<td>broken</td>") || strings.Contains(page.String(), "theirs") {
+		t.Errorf("Render() = %s; want this hub's broken run and none of the other hub's", page.String())
 	}
 }

@@ -1,5 +1,5 @@
-// gateruns.go implements the panel that lists the tier runs of every live hub:
-// those waiting for or holding a slot here or on the farm, and those that ended in the last day, with their progress.
+// gateruns.go implements the panel that lists the tier runs of the page's hub:
+// those waiting for or holding a slot here or on the farm, and the latest that ended, with their progress.
 
 package hubview
 
@@ -23,11 +23,12 @@ import (
 
 const (
 	gateRunsPanelName = "gate-runs"
-	// gateStatusParam and gateHubParam are the page's query parameters that hold the panel's status and hub filters.
+	// gateStatusParam is the page's query parameter that holds the panel's status filter.
 	gateStatusParam = "gate-status"
-	gateHubParam    = "gate-hub"
 	// gateRunsWindow is how long after its end a tier run stays listed.
-	gateRunsWindow = 24 * time.Hour
+	gateRunsWindow = 2 * time.Hour
+	// gateEndedCap is how many ended tier runs the panel lists at most.
+	gateEndedCap = 10
 )
 
 // The states of a tier run in flight, and the status filter of the runs that ended; an ended run shows its outcome.
@@ -35,6 +36,8 @@ const (
 	gateWaiting = "waiting"
 	gateRunning = "running"
 	gateEnded   = "ended"
+	// gateFailed is the outcome of a tier whose tests failed.
+	gateFailed = "failed"
 	// gateBlocked is the outcome of a tier a failed build kept from running.
 	gateBlocked = "blocked"
 )
@@ -76,7 +79,6 @@ type hubGate struct {
 
 // gateRow is one tier run as the panel shows it.
 type gateRow struct {
-	Hub  string
 	Name string
 	Tier string
 	Host string
@@ -98,7 +100,7 @@ type progress struct {
 	Over bool
 }
 
-// gateRunsPanel lists the tier runs of every live hub.
+// gateRunsPanel lists the tier runs of the page's hub.
 type gateRunsPanel struct{}
 
 // Smallest implements Panel.
@@ -109,30 +111,23 @@ func (gateRunsPanel) Smallest() Size {
 // Render implements Panel.
 // A tile of two rows shows only the runs in flight, with no filter.
 func (gateRunsPanel) Render(w io.Writer, request PanelRequest) error {
-	var gates []hubGate
 	var causes []string
-	for _, hub := range request.Hubs {
-		if hub.Cause != "" || hub.Shortname == "" {
-			continue
-		}
-		gate, err := readHubGate(hub)
-		if err != nil {
-			causes = append(causes, hub.Shortname+": "+err.Error())
-		}
-		gates = append(gates, gate)
+	gate, err := readHubGate(request.Hub)
+	if err != nil {
+		causes = append(causes, err.Error())
 	}
 	localHost, err := machinename.Name()
 	if err != nil {
 		causes = append(causes, "this machine's name cannot be read: "+err.Error())
 	}
 	compact := request.Size.Height <= 2
-	status, hubFilter := request.Query.Get(gateStatusParam), request.Query.Get(gateHubParam)
+	status := request.Query.Get(gateStatusParam)
 	var rows []gateRow
-	for _, row := range gateRows(gates, localHost, request.Now) {
+	for _, row := range gateRows(gate, localHost, request.Now) {
 		if compact && !row.InFlight {
 			continue
 		}
-		if !compact && !gateRowMatches(row, status, hubFilter) {
+		if !compact && !gateRowMatches(row, status) {
 			continue
 		}
 		rows = append(rows, row)
@@ -154,27 +149,17 @@ func (gateRunsPanel) Render(w io.Writer, request PanelRequest) error {
 	})
 }
 
-// gateFilters returns the panel's filter links: every status, then every hub.
+// gateFilters returns the panel's filter links, one per status.
 func gateFilters(request PanelRequest) []hubsFilterLink {
-	all := filterURL(request, map[string]string{gateStatusParam: "", gateHubParam: ""})
-	filters := []hubsFilterLink{{Label: "All runs", URL: all}}
+	filters := []hubsFilterLink{{Label: "All runs", URL: filterURL(request, map[string]string{gateStatusParam: ""})}}
 	for _, status := range []string{gateWaiting, gateRunning, gateEnded} {
 		filters = append(filters, hubsFilterLink{Label: status, URL: filterURL(request, map[string]string{gateStatusParam: status})})
-	}
-	for _, hub := range request.Hubs {
-		if hub.Cause == "" && hub.Shortname != "" {
-			link := filterURL(request, map[string]string{gateHubParam: hub.Shortname})
-			filters = append(filters, hubsFilterLink{Label: hub.Shortname, URL: link})
-		}
 	}
 	return filters
 }
 
-// gateRowMatches reports whether row passes the status and hub filters, each empty for none.
-func gateRowMatches(row gateRow, status, hub string) bool {
-	if hub != "" && row.Hub != hub {
-		return false
-	}
+// gateRowMatches reports whether row passes the status filter, empty for none.
+func gateRowMatches(row gateRow, status string) bool {
 	switch status {
 	case "":
 		return true
@@ -227,93 +212,106 @@ func readFarmQueue(hub Hub) (*farmQueue, error) {
 	return queue, nil
 }
 
-// gateRows returns the rows of gates at now: the runs in flight by their start, then the runs that ended, newest first.
+// gateRows returns the rows of gate at now: the runs in flight by their start, then the runs that ended.
+// The ended runs are at most gateEndedCap of those that ended within gateRunsWindow.
+// Failed and blocked runs come first, and newest first within each.
 // A local holder or waiter of the same worktree root and tier as one of the farm's shows once, as the farm's.
 // A run moving between the two shows in both until the request it leaves is cancelled.
 // A farm entry whose worktree is not the hub's belongs to another hub, which lists it itself.
 // localHost is this machine's name, which a local run and a record that names no host ran on.
-func gateRows(gates []hubGate, localHost string, now time.Time) []gateRow {
+func gateRows(gate hubGate, localHost string, now time.Time) []gateRow {
 	var inFlight, ended []gateRow
-	for _, gate := range gates {
-		hub := gate.hub
-		history := gateslot.RecentRunHistory(gate.records, localHost, now)
-		type runKey struct{ root, tier string }
-		onFarm := map[runKey]bool{}
-		farmHost := ""
-		if gate.farm != nil {
-			farmHost = gate.farm.Host
-			for _, entries := range []struct {
-				state string
-				list  []farmEntry
-			}{{gateRunning, gate.farm.Running}, {gateWaiting, gate.farm.Waiting}} {
-				for _, entry := range entries.list {
-					root, ours := worktreeRoot(hub.Path, entry.Worktree)
-					if !ours {
-						continue
-					}
-					onFarm[runKey{root, entry.Tier}] = true
-					row := gateRow{Hub: hub.Shortname, Name: filepath.Base(root), Tier: entry.Tier, Host: farmHost,
-						State: entries.state, InFlight: true, Start: entry.Since}
-					if entries.state == gateRunning {
-						row.Progress = runProgress(now.Sub(entry.Since), entry.Expected)
-					} else {
-						row.Progress = waitProgress(now.Sub(entry.Since))
-					}
-					inFlight = append(inFlight, row)
-				}
-			}
-		}
-		for _, holder := range gate.holders {
-			root, _ := worktreeRoot(hub.Path, holder.Worktree)
-			if holder.Tier == "" || onFarm[runKey{root, holder.Tier}] {
-				continue
-			}
-			inFlight = append(inFlight, gateRow{
-				Hub: hub.Shortname, Name: filepath.Base(root), Tier: holder.Tier, Host: localHost,
-				State: gateRunning, InFlight: true, Start: holder.Started,
-				Progress: runProgress(now.Sub(holder.Started), history.Expected(localHost, farmHost, holder.Tier, holder.GateKey)),
-			})
-		}
-		for _, waiter := range gate.waiters {
-			name := "pid " + strconv.Itoa(waiter.PID)
-			if waiter.Worktree != "" {
-				root, _ := worktreeRoot(hub.Path, waiter.Worktree)
-				if onFarm[runKey{root, waiter.Tier}] {
+	hub := gate.hub
+	history := gateslot.RecentRunHistory(gate.records, localHost, now)
+	type runKey struct{ root, tier string }
+	onFarm := map[runKey]bool{}
+	farmHost := ""
+	if gate.farm != nil {
+		farmHost = gate.farm.Host
+		for _, entries := range []struct {
+			state string
+			list  []farmEntry
+		}{{gateRunning, gate.farm.Running}, {gateWaiting, gate.farm.Waiting}} {
+			for _, entry := range entries.list {
+				root, ours := worktreeRoot(hub.Path, entry.Worktree)
+				if !ours {
 					continue
 				}
-				name = filepath.Base(root)
+				onFarm[runKey{root, entry.Tier}] = true
+				row := gateRow{Name: filepath.Base(root), Tier: entry.Tier, Host: farmHost,
+					State: entries.state, InFlight: true, Start: entry.Since}
+				if entries.state == gateRunning {
+					row.Progress = runProgress(now.Sub(entry.Since), entry.Expected)
+				} else {
+					row.Progress = waitProgress(now.Sub(entry.Since))
+				}
+				inFlight = append(inFlight, row)
 			}
-			if waiter.Tier == "" {
-				continue
-			}
-			inFlight = append(inFlight, gateRow{
-				Hub: hub.Shortname, Name: name, Tier: waiter.Tier, Host: localHost,
-				State: gateWaiting, InFlight: true, Start: waiter.Started, Progress: waitProgress(now.Sub(waiter.Started)),
-			})
-		}
-		for _, record := range gate.records {
-			if record.Carried || record.Build || record.End.Before(now.Add(-gateRunsWindow)) {
-				continue
-			}
-			name := record.Slug
-			if name == "" {
-				root, _ := worktreeRoot(hub.Path, record.Worktree)
-				name = filepath.Base(root)
-			}
-			outcome := record.Outcome
-			if record.BlockedBy != "" {
-				outcome = gateBlocked
-			}
-			ended = append(ended, gateRow{
-				Hub: hub.Shortname, Name: name, Tier: record.TierKey(), Host: record.HostOr(localHost),
-				State: outcome, Start: record.Start,
-				Progress: progress{Text: formatSpan(time.Duration(record.WallSec * float64(time.Second)))},
-			})
 		}
 	}
+	for _, holder := range gate.holders {
+		root, _ := worktreeRoot(hub.Path, holder.Worktree)
+		if holder.Tier == "" || onFarm[runKey{root, holder.Tier}] {
+			continue
+		}
+		inFlight = append(inFlight, gateRow{
+			Name: filepath.Base(root), Tier: holder.Tier, Host: localHost,
+			State: gateRunning, InFlight: true, Start: holder.Started,
+			Progress: runProgress(now.Sub(holder.Started), history.Expected(localHost, farmHost, holder.Tier, holder.GateKey)),
+		})
+	}
+	for _, waiter := range gate.waiters {
+		name := "pid " + strconv.Itoa(waiter.PID)
+		if waiter.Worktree != "" {
+			root, _ := worktreeRoot(hub.Path, waiter.Worktree)
+			if onFarm[runKey{root, waiter.Tier}] {
+				continue
+			}
+			name = filepath.Base(root)
+		}
+		if waiter.Tier == "" {
+			continue
+		}
+		inFlight = append(inFlight, gateRow{
+			Name: name, Tier: waiter.Tier, Host: localHost,
+			State: gateWaiting, InFlight: true, Start: waiter.Started, Progress: waitProgress(now.Sub(waiter.Started)),
+		})
+	}
+	for _, record := range gate.records {
+		if record.Carried || record.Build || record.End.Before(now.Add(-gateRunsWindow)) {
+			continue
+		}
+		name := record.Slug
+		if name == "" {
+			root, _ := worktreeRoot(hub.Path, record.Worktree)
+			name = filepath.Base(root)
+		}
+		outcome := record.Outcome
+		if record.BlockedBy != "" {
+			outcome = gateBlocked
+		}
+		ended = append(ended, gateRow{
+			Name: name, Tier: record.TierKey(), Host: record.HostOr(localHost),
+			State: outcome, Start: record.Start,
+			Progress: progress{Text: formatSpan(time.Duration(record.WallSec * float64(time.Second)))},
+		})
+	}
 	slices.SortStableFunc(inFlight, func(a, b gateRow) int { return a.Start.Compare(b.Start) })
-	slices.SortStableFunc(ended, func(a, b gateRow) int { return cmp.Compare(b.Start.UnixNano(), a.Start.UnixNano()) })
-	return append(inFlight, ended...)
+	slices.SortStableFunc(ended, func(a, b gateRow) int {
+		if order := cmp.Compare(endedRank(a), endedRank(b)); order != 0 {
+			return order
+		}
+		return cmp.Compare(b.Start.UnixNano(), a.Start.UnixNano())
+	})
+	return append(inFlight, ended[:min(len(ended), gateEndedCap)]...)
+}
+
+// endedRank returns the place of an ended run's outcome in the panel's order: a failed or blocked run before any other.
+func endedRank(row gateRow) int {
+	if row.State == gateFailed || row.State == gateBlocked {
+		return 0
+	}
+	return 1
 }
 
 // worktreeRoot returns the root of the worktree of hubPath that path lies in, and whether it lies in one.

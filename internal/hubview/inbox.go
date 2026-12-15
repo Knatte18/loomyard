@@ -35,7 +35,7 @@ const (
 	KindNotice InboxKind = "notices"
 	// KindPullRequest is a pull request that waits for the operator's word.
 	KindPullRequest InboxKind = "pull-requests"
-	// KindAsking is a session that waits on a dialog no one answers.
+	// KindAsking is a session that asks a question no one has answered.
 	KindAsking InboxKind = "asking"
 	// KindHeldHalt is a halt the operator does not settle: one the orch or lym holds, or a wait by design.
 	KindHeldHalt InboxKind = "held"
@@ -81,6 +81,8 @@ type InboxItem struct {
 	ChaseAfter time.Duration
 	// URL is a pull request's web address, empty for any other kind.
 	URL string
+	// Strand is the strand of an asking session, empty for any other kind.
+	Strand string
 	// Ask is a parent ask's number, 0 for any other kind.
 	// Latest reports that it is the run's latest ask, which alone takes an answer.
 	Ask    int
@@ -146,6 +148,7 @@ func InboxItems(runs []HubRun) []InboxItem {
 		}
 		for _, session := range run.Asking {
 			entry := item(KindAsking, session.Since, session.Strand+" asks")
+			entry.Strand = session.Strand
 			if run.Slug == "" {
 				entry.Name, entry.Detail = session.Strand, "asks"
 			}
@@ -253,14 +256,16 @@ type inboxLine struct {
 	OwnerRefusal string
 	// Open is the inbox filtered to the line's kind, which a line of the smallest tile opens.
 	Open string
-	// Halt, Answer and PullRequest say which forms the line offers.
+	// Halt, Answer, PullRequest and OpenPane say which forms the line offers.
 	Halt             bool
 	Answer           bool
 	PullRequest      bool
+	OpenPane         bool
 	CirclingContinue bool
 	CirclingAccept   bool
 	Rows             []string
 	Slug             string
+	Strand           string
 	Ask              int
 	// Status is the line's latest action, the zero actionStatus when it shows none.
 	Status actionStatus
@@ -296,9 +301,10 @@ func (inboxPanel) Render(w io.Writer, request PanelRequest) error {
 			Kind: item.Kind, Run: item.Name, Title: item.Title, Detail: item.Detail, URL: item.URL, Open: kindURL(item.Kind),
 			Halt: item.Kind == KindOperatorHalt, Answer: item.Kind == KindAsk && item.Latest,
 			PullRequest:      item.Kind == KindPullRequest,
+			OpenPane:         item.Kind == KindAsking,
 			CirclingContinue: slices.Contains(item.Circling, ActionCirclingContinue),
 			CirclingAccept:   slices.Contains(item.Circling, ActionCirclingAccept),
-			Rows:             item.Rows, Slug: item.Slug, Ask: item.Ask,
+			Rows:             item.Rows, Slug: item.Slug, Strand: item.Strand, Ask: item.Ask,
 			OwnerRefusal: item.ownerRefusal(),
 		}
 		if linksRuns && (item.Kind == KindNotice || item.Kind == KindAsking) && item.Slug != "" {
@@ -311,7 +317,7 @@ func (inboxPanel) Render(w io.Writer, request PanelRequest) error {
 			}
 		}
 		if request.Flights != nil {
-			key := itemKey(item.Kind, item.Slug, item.Ask)
+			key := item.key()
 			// An action that ended with no refusal shows nothing; its item leaves once its source record changes.
 			// A refusal from before the item began answered an earlier item of the same key.
 			if run, found := request.Flights(key); found && (!run.done || run.refusal != "" && !run.finished.Before(item.Since)) {

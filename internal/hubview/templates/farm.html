@@ -2,16 +2,20 @@
 <p class="cause">{{.Cause}}</p>
 {{- end}}
 {{- if .Unpaired}}
-<p class="quiet">No farm machine is paired with this hub; way forward: run <code>lym gate farm pair --ssh ssh://{{.PairUser}}@&lt;farm machine&gt;:2222</code> from the hub's prime.</p>
+<p class="quiet">No farm machine is paired with this machine; way forward: run <code>lym gate farm pair --ssh ssh://{{.PairUser}}@&lt;farm machine&gt;:2222</code> from the hub's prime.</p>
 {{- else if .Machines}}
 <div class="farm">
-<span>farm <b>{{if .Up}}up{{else}}down{{end}}</b></span>
+{{- if .HubPaired}}
+<span>farm <b>{{.State}}</b></span>
 <span class="switch">farm switch
 <form hx-post="{{.ActionURL}}/farm" hx-target="next .status">
 <button name="farm" value="true"{{if .Enabled}} class="current"{{end}}{{if .Farm.Running}} disabled{{end}}>on</button>
 <button name="farm" value="false"{{if not .Enabled}} class="current"{{end}}{{if .Farm.Running}} disabled{{end}}>off</button>
 </form>
 <span class="status">{{template "status" .Farm}}</span></span>
+{{- if .Idle}}
+<p class="quiet">The farm listener is not running; the hub's next <code>lym gate test</code> starts it.</p>
+{{- end}}
 {{- with .Down}}
 <p class="cause">{{.}}</p>
 {{- end}}
@@ -32,8 +36,10 @@
 <p class="cause">own placements cannot be read: {{.}}</p>
 {{- end}}
 {{- end}}
+{{- end}}
 <ul class="farm-machines">
 {{- range .Machines}}
+{{- if .Paired}}
 <li><b>{{.Name}}</b> {{if .Until}}throttled until {{.Until}}{{else}}not throttled{{end}}
 {{- if .Connected}} · {{len .Holders}} of {{.Slots}} slots held{{end}}
 {{- with .Cause}} <span class="cause">{{.}}</span>{{end}}
@@ -48,9 +54,12 @@
 <div class="quiet">{{.}}</div>
 {{- end}}
 {{- end}}</li>
+{{- else}}
+<li><b>{{.Name}}</b>{{with .Cause}} <span class="cause">{{.}}</span>{{else}} not paired with this hub; way forward: run <code>lym gate farm pair --ssh ssh://{{$.PairUser}}@{{.SSHAddress}}</code> from the hub's prime{{end}}</li>
+{{- end}}
 {{- end}}
 </ul>
-{{- if not .Compact}}
+{{- if and .HubPaired (not .Compact)}}
 {{- with .Elsewhere}}
 <p>connected farm {{.}} · {{len $.ElsewhereHolders}} of {{$.ElsewhereSlots}} slots held{{range $.ElsewhereHolders}} · {{.}}{{end}}</p>
 {{- end}}

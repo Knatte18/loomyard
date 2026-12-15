@@ -150,8 +150,7 @@ Every layout's page shows its hub's header above the tiles, read again every 5 s
 
 - the hub's run counts by state, each a link to the run list of its `Runs` layout filtered to that state;
   these and the inbox's run links go to the layout named `Runs`, and stay plain text on a hub whose layouts have none;
-- one square per gate slot, filled when held, the runs waiting for one, and whether the farm is up,
-  which it is while the farm listener mirrors a queue;
+- one square per gate slot, filled when held, the runs waiting for one, and the farm's state as the [farm panel](#farm) reads it;
 - a dot for the dobby and for the orch of the prime and of each local beam, lit while it runs, with the beam count;
   a root-driven beam is counted and has no dots;
 - a bar for each usage window of each account, with its used share and reset time, and no bar when no engine keeps accounts;
@@ -185,9 +184,9 @@ A panel refreshes itself every 5 seconds, and its filter is part of the page's U
 | Panel | Smallest tile | Shows |
 |---|---|---|
 | `hubs` | 4×2 | every hub of the machine with its path, its run counts by state, one line per run in flight with halted runs in red, and the count of inbox items the operator settles, linked to the hub's `Now` layout; why a hub cannot be read; filters to the unreadable ones. A tile of two rows keeps one line per hub with its counts, drops the run lines and shows the path only on hover |
-| `gate-runs` | 4×2 | the tier runs of every hub, waiting or running here or on the farm, and those that ended in the last 24 hours, with their progress; filters by state and hub. A tile of two rows shows only the runs in flight |
+| `gate-runs` | 4×2 | the tier runs of the page's hub, waiting or running here or on the farm, and the ten latest that ended in the last two hours, failed and blocked ones first, with their progress; filters by state. A tile of two rows shows only the runs in flight |
 | `inbox` | 4×2 | the attention inbox of the page's hub, grouped by kind, oldest first; filters by kind. A tile smaller than 8×4 shows one line per item, which opens its kind in the full inbox |
-| `farm` | 4×2 | the farm of the page's hub: up or down, its switches, its paired farm machines with their throttles, slots and holders, and its queue. A tile of two rows shows the state, the farm switch and one line per machine |
+| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle, slots and holders when paired with the hub and the pair command when not. A tile of two rows shows the state, the farm switch and one line per machine |
 | `runs` | 6×2 | the runs of the page's hub: state, name, title, recipe, beam, row strip, current row, time at that row and owner machine; filters by state, in flight by default, by recipe and by beam, and sorts by a column, time at row by default. A tile narrower than the grid or of two rows drops title, beam and machine and folds the state filter into a picker |
 | `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
@@ -224,12 +223,18 @@ A waiting run shows how long it has waited.
 
 ### Farm
 
-The panel reads whether the farm is up from the hub's farm listener record.
-While `gate.farm.enabled` is on and the farm is down, it shows why, with the way forward;
-with no listener that is the hub's next `lym gate test`, or why the last listener's bind failed.
-It lists each farm machine paired with the hub by the name `lym gate farm throttle status` lists.
+The panel reads the farm's state from the hub's farm listener record.
+The farm is idle while no listener runs, which the hub's next `lym gate test` starts.
+It is down while a listener runs and its farm takes no run, or when the last listener's bind failed,
+and up otherwise.
+While `gate.farm.enabled` is on, an idle farm says the next `lym gate test` starts its listener,
+and a down farm shows why, with the way forward.
+It lists every farm machine of this machine by the name `lym gate farm throttle status` lists.
+A machine not paired with the hub shows the `lym gate farm pair` command that pairs it,
+and one whose record does not read shows why.
 A run of another hub's worktree, holding or waiting, shows without its name.
-For a hub no farm machine is paired with, the panel says how to pair one and shows nothing else.
+For a hub no farm machine is paired with, the panel shows its machines alone, with no state or switch.
+For a machine with no farm machine, it says how to pair one and shows nothing else.
 
 Each switch runs one `lym` verb in the hub's prime, under the [action](#actions) rules:
 
@@ -402,7 +407,7 @@ A landed, cancelled or queued run gives no item.
 | Parent asks | asks of a run to its parent that wait for an answer, with the deadline, red under ten minutes away |
 | Dobby notices | `driver-dead`, `quiet`, `api-error` and `usage-limit` notices whose episode still lasts, aged by the time since the run's notices last changed |
 | Pull requests | runs whose pull request waits for the operator's word, read from the run's record with no GitHub call |
-| Sessions asking | sessions of a run or of the hub's prime that wait on a dialog no one answers |
+| Sessions asking | sessions of a run or of the hub's prime that ask a question no one has answered; a session idle at its prompt asks nothing |
 | Halts others settle | halted runs the orch or lym settles, in muted type, with `beam.halt_chase_min`; an awaiting run whose halt records no class shows as `waits`, with no chase time |
 
 The count beside a hub in the `hubs` panel counts every item but the halts others settle.
@@ -411,7 +416,7 @@ A panel does not refresh while one of its forms holds something typed or picked.
 
 ## Actions
 
-An inbox tile of at least 8×4 offers the first eight actions on its items, and the `run-rows` panel the `run-` ones on its run.
+An inbox tile of at least 8×4 offers the actions above the `run-` ones on its items, and the `run-rows` panel the `run-` ones on its run.
 Each runs one `lym` verb as a child process.
 
 | Action | Offered on | Verb | Runs in |
@@ -424,6 +429,7 @@ Each runs one `lym` verb as a child process.
 | `decision` | a halt you settle, with a title, decision and rationale | `lym loom decision add --by operator` | the run's task worktree |
 | `answer` | a run's latest parent ask, satisfied or with findings | `lym loom parent-review answer` | the run's task worktree |
 | `pr-continue` | a pull request | `lym loom pr-continue` | the run's task worktree |
+| `open-pane` | a session asking | `lym reed window .`, a terminal window on the session's worktree | the run's task worktree, or the hub's prime for a session of the prime |
 | `run-pause` | the selected run, before or after a row of its recipe | `lym loom pause --by operator --before <row>` or `--after <row>` | the run's task worktree |
 | `run-resume` | the selected run | `lym loom resume` | the run's task worktree |
 | `run-goto` | the selected run, with a row of its recipe | `lym loom goto --to <row>` | the run's task worktree |

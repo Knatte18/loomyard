@@ -10,8 +10,10 @@
 // A Hub carries a reader of its runs, which the CLI layer builds, since a run's records are found from the hub's prime.
 // The hubs panel counts each hub's runs by state and lists those in flight.
 // InboxItems builds a hub's attention inbox from its runs, and OperatorCount counts the items the operator settles.
-// The gate-runs panel reads each hub's slot pool, farm listener record and tier-run records by the hub's path.
-// The farm panel shows the page hub's farm, its paired farm machines and its queue.
+// The gate-runs panel reads the page hub's slot pool, farm listener record and tier-run records by the hub's path.
+// It lists the runs in flight and the latest that ended, failed and blocked ones first.
+// The farm panel shows the page hub's farm: up, idle while no listener runs, or down, and its queue.
+// It lists every farm machine of this machine, with the pair command for the hub on one not paired with it.
 // A Hub carries a reader of its farm settings and machines, which the CLI layer builds.
 // The panel's switches throttle a machine, turn the farm on or off and pick where tier runs go.
 //

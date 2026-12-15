@@ -10,7 +10,7 @@ still running since {{.Age}}{{with .PID}} as pid {{.}}; end that process if it h
 {{- range .Block.Counts}}{{if .URL}}<a class="state-{{.State}}" href="{{.URL}}">{{.State}} {{.Count}}</a>{{else}}<span class="state-{{.State}}">{{.State}} {{.Count}}</span>{{end}}{{else}}<span class="quiet">no runs</span>{{end -}}
 </span>
 {{- with .Block.RunsCause}}<span class="cause">{{.}}</span>{{end}}
-<span>gate slots <span title="{{.Held}} held">{{range .Slots}}<span class="slot{{if .}} held{{end}}"></span>{{end}}</span> {{.Waiting}} waiting · farm {{if .FarmUp}}up{{else}}down{{end}}</span>
+<span>gate slots <span title="{{.Held}} held">{{range .Slots}}<span class="slot{{if .}} held{{end}}"></span>{{end}}</span> {{.Waiting}} waiting · farm {{.FarmState}}</span>
 {{- with .GateCause}}<span class="cause">{{.}}</span>{{end}}
 {{- if .Cause}}
 <span class="cause">{{.Cause}}</span>

@@ -1,5 +1,5 @@
 // farm.go implements the panel of the page hub's farm.
-// The panel shows the farm's listener, the farm machines paired with it and its queue.
+// The panel shows the farm's state, this machine's farm machines with whether each is paired with the hub, and its queue.
 // Its switches throttle a machine, turn the farm on or off and pick where tier runs go.
 
 package hubview
@@ -22,6 +22,15 @@ import (
 
 const farmPanelName = "farm"
 
+// The states the farm panel and the header show of a hub's farm.
+const (
+	farmUp = "up"
+	// farmIdle is a farm whose listener does not run, which the hub's next gate call starts.
+	farmIdle = "idle"
+	// farmDown is a farm whose listener runs and takes no run, or whose last listener failed to bind.
+	farmDown = "down"
+)
+
 // throttleDurations are how long the panel's throttle switch can hold a farm machine.
 var throttleDurations = []time.Duration{time.Hour, 2 * time.Hour, 4 * time.Hour, 8 * time.Hour}
 
@@ -30,8 +39,8 @@ var farmFiles embed.FS
 
 var farmTemplate = template.Must(template.ParseFS(farmFiles, "templates/farm.html", "templates/inbox.html"))
 
-// FarmFacts is what a hub's farm panel shows of the hub's settings and paired farm machines.
-// The zero FarmFacts is that of a hub no farm machine is paired with.
+// FarmFacts is what a hub's farm panel shows of the hub's settings and of this machine's farm machines.
+// The zero FarmFacts is that of a machine no farm machine is paired with.
 type FarmFacts struct {
 	// Enabled reports that the hub sends tier runs to a farm.
 	Enabled bool
@@ -41,14 +50,20 @@ type FarmFacts struct {
 	Overrides map[string]string
 	// OverridesCause is why Overrides cannot be read, and empty when they read.
 	OverridesCause string
-	// Machines holds the farm machines paired with the hub, by name.
+	// Machines holds every farm machine paired with this machine, by name.
 	Machines []FarmMachineRow
 }
 
-// FarmMachineRow is one farm machine paired with a hub.
+// FarmMachineRow is one farm machine paired with this machine, as a hub's farm panel lists it.
 type FarmMachineRow struct {
 	// Name is the farm machine's host and SSH port, joined by a dash.
 	Name string
+	// SSHAddress is the host and port of the machine's SSH destination, as a pairing names them.
+	SSHAddress string
+	// Paired reports that the machine is paired with the hub.
+	Paired bool
+	// RecordCause is why the machine's record does not read, and empty when it reads.
+	RecordCause string
 	// ThrottledUntil is when the machine's throttle ends, zero while none holds.
 	ThrottledUntil time.Time
 	// Cause is why the machine's throttle record does not read, and empty when it reads.
@@ -60,10 +75,13 @@ type farmPanel struct{}
 
 // farmMachineView is one farm machine as the panel shows it.
 type farmMachineView struct {
-	Name     string
-	Until    string
-	Cause    string
-	Throttle actionStatus
+	Name string
+	// Paired reports that the machine is paired with the hub, and SSHAddress is what the pair command names otherwise.
+	Paired     bool
+	SSHAddress string
+	Until      string
+	Cause      string
+	Throttle   actionStatus
 	// Connected reports that the listener's farm is this machine.
 	Connected bool
 	Slots     int
@@ -74,12 +92,16 @@ type farmMachineView struct {
 type farmPage struct {
 	Compact bool
 	// Cause is why the farm's facts cannot be read, and empty when they read.
-	Cause    string
-	Unpaired bool
+	Cause string
+	// Unpaired reports that no farm machine is paired with this machine, and HubPaired that one is paired with the hub.
+	Unpaired  bool
+	HubPaired bool
 	// PairUser is the user a pairing's SSH destination logs in as.
 	PairUser string
-	Up       bool
-	// Down is why the farm takes no run, shown while the farm is on.
+	// State is the farm's state: up, idle or down.
+	State string
+	// Idle and Down, why the farm takes no run, are shown while the farm is on.
+	Idle      bool
 	Down      string
 	Enabled   bool
 	Farm      actionStatus
@@ -107,6 +129,7 @@ func (farmPanel) Smallest() Size {
 
 // Render implements Panel.
 // A tile of two rows shows the farm's state, the farm switch and one line per machine.
+// A hub no farm machine is paired with shows its machines alone, each with the pair command for the hub.
 func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 	page := farmPage{
 		Compact:   request.Size.Height <= 2,
@@ -128,16 +151,34 @@ func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 		page.Unpaired = true
 		return markup.Execute(w, page)
 	}
+	for _, machine := range facts.Machines {
+		view := farmMachineView{Name: machine.Name, Paired: machine.Paired, SSHAddress: machine.SSHAddress, Cause: machine.Cause}
+		if machine.RecordCause != "" {
+			view.Cause = "its record cannot be read: " + machine.RecordCause
+		}
+		if machine.Paired {
+			page.HubPaired = true
+			view.Throttle = switchStatus(request, throttleKey(machine.Name))
+			if !machine.ThrottledUntil.IsZero() {
+				view.Until = machine.ThrottledUntil.Local().Format("Mon 15:04")
+			}
+		}
+		page.Machines = append(page.Machines, view)
+	}
+	if !page.HubPaired {
+		return markup.Execute(w, page)
+	}
 
-	down, queue, err := readFarmState(request.Hub)
+	state, down, queue, err := readFarmState(request.Hub)
 	if err != nil {
 		page.Cause = "the farm's listener cannot be read: " + strings.ReplaceAll(err.Error(), "\n", " ")
+		state = farmDown
 	}
-	page.Up = err == nil && down == ""
+	page.State = state
 	page.Enabled, page.GateHost = facts.Enabled, facts.GateHost
 	page.Overrides, page.OverridesCause = facts.Overrides, facts.OverridesCause
 	if facts.Enabled {
-		page.Down = down
+		page.Idle, page.Down = state == farmIdle, down
 	}
 	page.Placements = []string{beamsetting.GateHostAuto, beamsetting.GateHostFarmFirst}
 	page.PickCurrent = slices.Contains(page.Placements, facts.GateHost)
@@ -158,13 +199,6 @@ func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 	}
 	page.Farm = switchStatus(request, actionFarm)
 	page.Placement = switchStatus(request, actionPlacement)
-	for _, machine := range facts.Machines {
-		view := farmMachineView{Name: machine.Name, Cause: machine.Cause, Throttle: switchStatus(request, throttleKey(machine.Name))}
-		if !machine.ThrottledUntil.IsZero() {
-			view.Until = machine.ThrottledUntil.Local().Format("Mon 15:04")
-		}
-		page.Machines = append(page.Machines, view)
-	}
 	if queue != nil {
 		var holders []string
 		for _, entry := range queue.Running {
@@ -182,32 +216,46 @@ func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 	return markup.Execute(w, page)
 }
 
-// readFarmState returns why hub's farm takes no run, empty while it takes runs, and its queue.
+// readFarmState returns the state of hub's farm, why it takes no run while it is down, and its queue.
+// A farm whose listener does not run, and whose last listener recorded no failed bind, is idle.
 // The queue is nil while the listener does not run or holds no queue report.
-func readFarmState(hub Hub) (down string, queue *farmQueue, err error) {
+func readFarmState(hub Hub) (state, down string, queue *farmQueue, err error) {
 	paths := farmlisten.NewPaths(fabriclayout.HubScratchDir(hub.Path))
 	live, err := farmlisten.Held(paths)
 	if err != nil {
-		return "", nil, err
+		return "", "", nil, err
 	}
 	// The record of a listener that is gone still names why its bind failed.
 	record, _, err := farmlisten.ReadState(paths)
 	if err != nil {
-		return "", nil, err
+		return "", "", nil, err
+	}
+	if !live && record.BindCause == "" {
+		return farmIdle, "", nil, nil
 	}
 	queue, err = readFarmQueue(hub)
-	return record.DownReason(live), queue, err
+	if down = record.DownReason(live); down != "" {
+		return farmDown, down, queue, err
+	}
+	return farmUp, "", queue, err
 }
 
 // connectedRow returns the index of the machine of machines that the connected farm named host is, or -1.
+// Only a machine paired with the hub is a candidate.
 // A hub with one paired machine connects to that one, and any other farm is matched by its host name.
 func connectedRow(machines []FarmMachineRow, host string) int {
-	if len(machines) == 1 {
-		return 0
+	var paired []int
+	for at, machine := range machines {
+		if machine.Paired {
+			paired = append(paired, at)
+		}
+	}
+	if len(paired) == 1 {
+		return paired[0]
 	}
 	return slices.IndexFunc(machines, func(machine FarmMachineRow) bool {
 		at := strings.LastIndex(machine.Name, "-")
-		return at >= 0 && strings.EqualFold(machine.Name[:at], host)
+		return machine.Paired && at >= 0 && strings.EqualFold(machine.Name[:at], host)
 	})
 }
 

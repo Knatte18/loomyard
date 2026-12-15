@@ -127,8 +127,9 @@ type headerPage struct {
 	Held    int
 	Waiting int
 	// Slots holds one entry for each gate slot, true for a held one.
-	Slots     []bool
-	FarmUp    bool
+	Slots []bool
+	// FarmState is the farm's state: up, idle or down.
+	FarmState string
 	GateCause string
 	// Cause is why the facts of the prime cannot be read, and empty when they read.
 	Cause       string
@@ -166,10 +167,19 @@ func (s *Server) serveHeader(w http.ResponseWriter, r *http.Request) {
 	gate, gateErr := readHubGate(hub)
 	// A config that does not read leaves the slot count zero, so only the held slots show.
 	config, configErr := gateslot.LoadConfig(hub.ConfigDirs)
-	if err := errors.Join(gateErr, configErr); err != nil {
+	farmState, _, _, farmErr := readFarmState(hub)
+	if farmErr != nil {
+		farmState = farmDown
+	}
+	// readHubGate reports a failed lock probe and a failed queue read already,
+	// so the farm state's error joins only when the gate's does not hold it.
+	if farmErr != nil && gateErr != nil && strings.Contains(gateErr.Error(), farmErr.Error()) {
+		farmErr = nil
+	}
+	if err := errors.Join(gateErr, configErr, farmErr); err != nil {
 		page.GateCause = strings.ReplaceAll(err.Error(), "\n", " ")
 	}
-	page.Held, page.Waiting, page.FarmUp = len(gate.holders), len(gate.waiters), gate.farm != nil
+	page.Held, page.Waiting, page.FarmState = len(gate.holders), len(gate.waiters), farmState
 	page.Slots = slotSquares(config.Slots, page.Held)
 	facts, err := hub.ReadHeader()
 	if err != nil {
