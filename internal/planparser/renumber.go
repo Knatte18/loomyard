@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,7 +65,7 @@ type MovedCard struct {
 	NewFile   string
 }
 
-// ProseMention is one line left holding a bare card reference a renumber has no faithful rewrite for: one naming the removed card, or a range the inserted or removed card falls inside.
+// ProseMention is one plan line a renumber left holding a card reference it did not rewrite.
 // Text is the line as the renumber leaves it.
 type ProseMention struct {
 	File string
@@ -83,13 +84,18 @@ type RewrittenRef struct {
 
 // RenumberResult is what InsertCard and RemoveCard changed.
 // Created holds the inserted card's file name, and Removed the removed card's.
-// RewrittenRefs holds the references rewritten to a moved card's new number, and ProseMentions the lines left holding a bare reference with no faithful rewrite.
+// RewrittenRefs holds the references rewritten to a moved card's new number.
+// ProseMentions holds the lines left with a bare reference that has no faithful rewrite.
+// FrozenMentions holds the frozen plan lines the call would otherwise have rewritten or reported.
+// A reference there keeps the numbering it was written with, so a line an earlier call left stale can be missing.
+// A line in FrozenMentions is in neither of the other two.
 type RenumberResult struct {
-	Moved         []MovedCard
-	Created       []string
-	Removed       []string
-	RewrittenRefs []RewrittenRef
-	ProseMentions []ProseMention
+	Moved          []MovedCard
+	Created        []string
+	Removed        []string
+	RewrittenRefs  []RewrittenRef
+	ProseMentions  []ProseMention
+	FrozenMentions []ProseMention
 }
 
 var (
@@ -120,10 +126,13 @@ type renumberJournal struct {
 	Created []string          `json:"created"`
 }
 
-// InsertCard adds an empty card numbered number with the given slug, moves every card from number up one place, and adds the card's line to the overview's Card Index.
+// InsertCard adds an empty card numbered number with the given slug and moves every card from number up one place.
+// It adds the card's line to the overview's Card Index.
 // number runs from the plan's first card to one past its last; intent is the new card's Card Index text.
+// frozen names the plan files whose references stay as written, the overview's outside its Card Index only.
+// The caller freezes no card file the call moves.
 // journalPath receives the journal for the duration of the call, and a call that fails is undone before it returns.
-func InsertCard(ops RenumberIO, planDir, journalPath string, number int, slug, intent string) (*RenumberResult, error) {
+func InsertCard(ops RenumberIO, planDir, journalPath string, frozen []string, number int, slug, intent string) (*RenumberResult, error) {
 	plan, err := renumberPrecheck(ops, planDir, journalPath)
 	if err != nil {
 		return nil, err
@@ -155,13 +164,17 @@ func InsertCard(ops RenumberIO, planDir, journalPath string, number int, slug, i
 		createdNew: fmt.Sprintf("# Card %d — %s\n", number, slug),
 		indexLine:  fmt.Sprintf("%d — %s — %s", number, slug, intent),
 		position:   number,
+		frozen:     frozen,
 	})
 }
 
-// RemoveCard deletes the card numbered number, moves every later card down one place, and drops the card's line from the overview's Card Index.
+// RemoveCard deletes the card numbered number and moves every later card down one place.
+// It drops the card's line from the overview's Card Index.
 // number runs from the plan's first card to its last, and a plan with one card cannot lose it.
+// frozen names the plan files whose references stay as written, the overview's outside its Card Index only.
+// The caller freezes no card file the call moves or removes.
 // journalPath receives the journal for the duration of the call, and a call that fails is undone before it returns.
-func RemoveCard(ops RenumberIO, planDir, journalPath string, number int) (*RenumberResult, error) {
+func RemoveCard(ops RenumberIO, planDir, journalPath string, frozen []string, number int) (*RenumberResult, error) {
 	plan, err := renumberPrecheck(ops, planDir, journalPath)
 	if err != nil {
 		return nil, err
@@ -190,11 +203,14 @@ func RemoveCard(ops RenumberIO, planDir, journalPath string, number int) (*Renum
 		moved:    moved,
 		removed:  removed,
 		position: number,
+		frozen:   frozen,
 	})
 }
 
 // renumberEdit is one renumber computed from the plan before any file is touched.
-// A non-empty removed drops that card's file and its Card Index line at position; a non-empty created adds the file with createdNew's bytes and indexLine at position.
+// A non-empty removed drops that card's file and its Card Index line at position.
+// A non-empty created adds the file with createdNew's bytes and indexLine at position.
+// frozen names the plan files whose references stay as written.
 type renumberEdit struct {
 	moved      []MovedCard
 	removed    string
@@ -202,6 +218,7 @@ type renumberEdit struct {
 	createdNew string
 	indexLine  string
 	position   int
+	frozen     []string
 }
 
 // cardRange returns the lowest and highest card number of a consistent plan.
@@ -269,7 +286,7 @@ func applyRenumber(ops RenumberIO, planDir, journalPath string, plan *Plan, edit
 	headingLine := func(i int, _ string) bool { return i == 0 }
 
 	var rewritten []RewrittenRef
-	var kept []ProseMention
+	var kept, stale []ProseMention
 	journal := renumberJournal{Files: map[string][]byte{}}
 	newBytes := make(map[string][]byte, len(edit.moved))
 	for _, m := range edit.moved {
@@ -297,6 +314,11 @@ func applyRenumber(ops RenumberIO, planDir, journalPath string, plan *Plan, edit
 			return nil, err
 		}
 		after, refs, left := renumberReferences(string(data), name, refEdit, headingLine)
+		if slices.Contains(edit.frozen, name) {
+			var held []ProseMention
+			_, refs, left, held = keepFrozenLines(string(data), after, name, refs, left, func(int) bool { return true })
+			stale = append(stale, held...)
+		}
 		kept = append(kept, left...)
 		if len(refs) == 0 {
 			continue
@@ -322,11 +344,17 @@ func applyRenumber(ops RenumberIO, planDir, journalPath string, plan *Plan, edit
 		return nil, err
 	}
 	journal.Files[overviewFileName] = overview
-	newOverview, err := renumberCardIndex(string(overview), edit)
+	reindexed, err := renumberCardIndex(string(overview), edit)
 	if err != nil {
 		return nil, err
 	}
-	newOverview, overviewRefs, overviewLeft := renumberReferences(newOverview, overviewFileName, refEdit, cardIndexLines(newOverview))
+	newOverview, overviewRefs, overviewLeft := renumberReferences(reindexed, overviewFileName, refEdit, cardIndexLines(reindexed))
+	if slices.Contains(edit.frozen, overviewFileName) {
+		first, end := cardIndexSpan(reindexed)
+		var held []ProseMention
+		newOverview, overviewRefs, overviewLeft, held = keepFrozenLines(reindexed, newOverview, overviewFileName, overviewRefs, overviewLeft, func(i int) bool { return i < first || i >= end })
+		stale = append(stale, held...)
+	}
 	rewritten = append(rewritten, overviewRefs...)
 	kept = append(kept, overviewLeft...)
 	sort.SliceStable(rewritten, func(i, j int) bool {
@@ -335,18 +363,14 @@ func applyRenumber(ops RenumberIO, planDir, journalPath string, plan *Plan, edit
 		}
 		return rewritten[i].Line < rewritten[j].Line
 	})
-	sort.SliceStable(kept, func(i, j int) bool {
-		if kept[i].File != kept[j].File {
-			return kept[i].File < kept[j].File
-		}
-		return kept[i].Line < kept[j].Line
-	})
+	sortMentions(kept)
+	sortMentions(stale)
 
 	if err := writeRenumberJournal(ops, journalPath, journal); err != nil {
 		return nil, err
 	}
 
-	result := &RenumberResult{Moved: edit.moved, RewrittenRefs: rewritten, ProseMentions: kept}
+	result := &RenumberResult{Moved: edit.moved, RewrittenRefs: rewritten, ProseMentions: kept, FrozenMentions: stale}
 	var steps []func() error
 	if edit.removed != "" {
 		steps = append(steps, func() error { return ops.Remove(filepath.Join(planDir, edit.removed)) })
@@ -384,6 +408,46 @@ func applyRenumber(ops RenumberIO, planDir, journalPath string, plan *Plan, edit
 		}
 	}
 	return result, nil
+}
+
+// sortMentions sorts mentions by file, then by line.
+func sortMentions(mentions []ProseMention) {
+	sort.SliceStable(mentions, func(i, j int) bool {
+		if mentions[i].File != mentions[j].File {
+			return mentions[i].File < mentions[j].File
+		}
+		return mentions[i].Line < mentions[j].Line
+	})
+}
+
+// keepFrozenLines puts each line of after that frozen reports back as it stands in before.
+// after is before with its references rewritten line by line, so both hold the same number of lines.
+// refs and kept are the references rewritten and the mentions kept in after.
+// They come back without those on a frozen line.
+// held is one mention per frozen line that had any, located in file.
+func keepFrozenLines(before, after, file string, refs []RewrittenRef, kept []ProseMention, frozen func(i int) bool) (text string, thawedRefs []RewrittenRef, thawedKept, held []ProseMention) {
+	beforeLines, afterLines := strings.Split(before, "\n"), strings.Split(after, "\n")
+	heldLines := map[int]bool{}
+	for _, ref := range refs {
+		if frozen(ref.Line - 1) {
+			heldLines[ref.Line] = true
+			continue
+		}
+		thawedRefs = append(thawedRefs, ref)
+	}
+	for _, mention := range kept {
+		if frozen(mention.Line - 1) {
+			heldLines[mention.Line] = true
+			continue
+		}
+		thawedKept = append(thawedKept, mention)
+	}
+	for number := range heldLines {
+		line := beforeLines[number-1]
+		afterLines[number-1] = line
+		held = append(held, ProseMention{File: file, Line: number, Text: strings.TrimSpace(line)})
+	}
+	return strings.Join(afterLines, "\n"), thawedRefs, thawedKept, held
 }
 
 // cardIDMove is the slug of a moved card and the number it moves to, keyed by its old number.
@@ -762,13 +826,20 @@ func (e referenceEdit) mapsFaithfully(ref string, tokens [][]int) bool {
 // cardIndexLines returns a skip test that holds for each Card Index line of overview.
 // overview must have a Card Index section; cardIndexLines does not check for one.
 func cardIndexLines(overview string) func(i int, line string) bool {
+	heading, end := cardIndexSpan(overview)
+	return func(i int, line string) bool {
+		return i > heading && i < end && cardIndexLineRe.MatchString(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- ")))
+	}
+}
+
+// cardIndexSpan returns the zero-based line of overview's Card Index heading and the line its section ends before.
+// overview must have a Card Index section; cardIndexSpan does not check for one.
+func cardIndexSpan(overview string) (heading, end int) {
 	_, body, _, _ := splitFrontmatter(overview)
 	bodyLines := strings.Split(body, "\n")
-	headingIdx, end, _ := cardIndexBounds(bodyLines)
+	heading, end, _ = cardIndexBounds(bodyLines)
 	shift := len(strings.Split(overview, "\n")) - len(bodyLines)
-	return func(i int, line string) bool {
-		return i > shift+headingIdx && i < shift+end && cardIndexLineRe.MatchString(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- ")))
-	}
+	return shift + heading, shift + end
 }
 
 // maskCardIDs blanks every card-id token of line for a card slugOf knows,

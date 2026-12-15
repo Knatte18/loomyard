@@ -22,6 +22,34 @@ import (
 // The loom plan gate uses it to scope its tree-dependent checks:
 // a done card's work is already in the tree, so it is history, not a target.
 func DoneCards(plan *planparser.Plan, st *State) []planparser.Card {
+	done := doneCardIDs(st)
+	var cards []planparser.Card
+	for _, c := range plan.Cards {
+		if done[CardID(c)] {
+			cards = append(cards, c)
+		}
+	}
+	return cards
+}
+
+// FrozenPlanFiles returns, sorted, the names of the plan files st freezes, so a plan edit can leave them as they are.
+// The card file of each card in a batch recorded terminal with status done is frozen.
+// The overview is frozen outside its Card Index once st holds a batch record.
+// A nil state, or one with no batch record, freezes nothing.
+func FrozenPlanFiles(st *State) []string {
+	if st == nil || len(st.Batches) == 0 {
+		return nil
+	}
+	files := []string{PlanOverviewFile}
+	for id := range doneCardIDs(st) {
+		files = append(files, id+".md")
+	}
+	sort.Strings(files)
+	return files
+}
+
+// doneCardIDs returns the NN-<slug> ids of the cards st's batch records hold terminal with status done.
+func doneCardIDs(st *State) map[string]bool {
 	if st == nil {
 		return nil
 	}
@@ -39,14 +67,7 @@ func DoneCards(plan *planparser.Plan, st *State) []planparser.Card {
 			done[id] = true
 		}
 	}
-
-	var cards []planparser.Card
-	for _, c := range plan.Cards {
-		if done[CardID(c)] {
-			cards = append(cards, c)
-		}
-	}
-	return cards
+	return done
 }
 
 // LastBegunCard returns the highest card number among the cards of every batch record st holds, terminal or not.

@@ -317,6 +317,13 @@ A card id naming a moved card is rewritten and listed under `rewritten_refs`.
 One naming the removed card is left as it is and is not listed.
 `prose_mentions` holds bare references only.
 
+Once a batch has begun, the verbs leave the references in frozen plan text as they are.
+Frozen are each done card's file (`done-card-edited`) and `00-overview.md` outside its Card Index (`overview-frame-edited`).
+A reference there keeps the numbering it was written with, which is older than the numbering before the call
+when an earlier call already renumbered, so a card id's slug, not its number, names the card.
+The verbs list under `frozen_mentions` each line whose references the call would otherwise have rewritten or reported,
+so a line an earlier call left stale can be missing, and no one edits it.
+
 The default commit subject is `N: <name>`, from the heading.
 An explicit `**Commit:**` must start with the card's `N: ` (`commit-subject-mismatch`).
 The `N:` subjects are the resume trail:

@@ -25,6 +25,8 @@
 // InsertCard and RemoveCard write the renumber journal before they touch the plan directory.
 // They remove it when they finish, so a journal found on disk is an interrupted renumber.
 // RestoreRenumber undoes it, and discards any edit made to the journaled files since.
+// InsertCard and RemoveCard rewrite no reference in a plan file the caller names frozen.
+// A frozen overview still gets its Card Index renumbered.
 // The package never resolves cwd; the caller supplies the anchor path.
 // In a lym worktree that is lymcwd.Location.AnchorPath() and never WorktreePath().
 //

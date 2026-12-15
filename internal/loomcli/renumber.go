@@ -111,21 +111,22 @@ func renumberDepsFor(anchor string, active weaverengine.ActiveDeps) renumberDeps
 // insertCardVerb inserts a heading-only card at position and renumbers the cards from there up.
 // It returns the process exit code and emits exactly one envelope on out.
 func insertCardVerb(out io.Writer, d renumberDeps, position, slug, intent string) int {
-	return runCardVerb(out, d, "insert-card", position, func(number int) (*planparser.RenumberResult, error) {
-		return planparser.InsertCard(d.ops, d.planDir, d.journalPath, number, slug, intent)
+	return runCardVerb(out, d, "insert-card", position, func(number int, frozen []string) (*planparser.RenumberResult, error) {
+		return planparser.InsertCard(d.ops, d.planDir, d.journalPath, frozen, number, slug, intent)
 	})
 }
 
 // removeCardVerb removes the card at position and renumbers the cards after it.
 // It returns the process exit code and emits exactly one envelope on out.
 func removeCardVerb(out io.Writer, d renumberDeps, position string) int {
-	return runCardVerb(out, d, "remove-card", position, func(number int) (*planparser.RenumberResult, error) {
-		return planparser.RemoveCard(d.ops, d.planDir, d.journalPath, number)
+	return runCardVerb(out, d, "remove-card", position, func(number int, frozen []string) (*planparser.RenumberResult, error) {
+		return planparser.RemoveCard(d.ops, d.planDir, d.journalPath, frozen, number)
 	})
 }
 
 // runCardVerb holds the lease around the begun-bound check and the renumber, and releases it before it prints.
-func runCardVerb(out io.Writer, d renumberDeps, verb, position string, renumber func(number int) (*planparser.RenumberResult, error)) int {
+// It hands renumber the plan files the run record freezes, which the plan checks refuse an edit to.
+func runCardVerb(out io.Writer, d renumberDeps, verb, position string, renumber func(number int, frozen []string) (*planparser.RenumberResult, error)) int {
 	release, err := d.acquireLease()
 	if err != nil {
 		return output.Err(out, renumberRefusal(verb, rawIORefusal("take the active implementer's state-mutation lease", err)))
@@ -142,7 +143,7 @@ func runCardVerb(out io.Writer, d renumberDeps, verb, position string, renumber 
 		if bound := runplan.LastBegunCard(st); number <= bound {
 			return nil, begunBoundError{position: number, bound: bound}
 		}
-		return renumber(number)
+		return renumber(number, runplan.FrozenPlanFiles(st))
 	}()
 	// A failed release leaves a lock file the process exit frees,
 	// and the renumber's own outcome is the verb's result.
@@ -227,6 +228,7 @@ func renumberRefusal(verb string, err error) string {
 // renumberEnvelope is the success envelope of insert-card and remove-card.
 // The rewritten refs are the card ids and bare card references that the renumber moved to their new numbers.
 // The prose mentions are lines left with a bare reference and no faithful rewrite; the agent fixes them by hand.
+// The frozen mentions are lines of frozen plan text left with the old numbers; the agent leaves them as they are.
 func renumberEnvelope(planDir string, res *planparser.RenumberResult) map[string]any {
 	moved := make([]map[string]any, 0, len(res.Moved))
 	for _, m := range res.Moved {
@@ -241,16 +243,13 @@ func renumberEnvelope(planDir string, res *planparser.RenumberResult) map[string
 	for _, r := range res.RewrittenRefs {
 		rewritten = append(rewritten, map[string]any{"file": r.File, "line": r.Line, "from": r.From, "to": r.To})
 	}
-	mentions := make([]map[string]any, 0, len(res.ProseMentions))
-	for _, p := range res.ProseMentions {
-		mentions = append(mentions, map[string]any{"file": p.File, "line": p.Line, "text": p.Text})
-	}
 
 	envelope := map[string]any{
-		"plan_dir":       planDir,
-		"moved":          moved,
-		"rewritten_refs": rewritten,
-		"prose_mentions": mentions,
+		"plan_dir":        planDir,
+		"moved":           moved,
+		"rewritten_refs":  rewritten,
+		"prose_mentions":  mentionEntries(res.ProseMentions),
+		"frozen_mentions": mentionEntries(res.FrozenMentions),
 	}
 	if len(res.Created) > 0 {
 		envelope["created"] = res.Created[0]
@@ -259,6 +258,15 @@ func renumberEnvelope(planDir string, res *planparser.RenumberResult) map[string
 		envelope["removed"] = res.Removed[0]
 	}
 	return envelope
+}
+
+// mentionEntries renders mentions as envelope entries, an empty list for none.
+func mentionEntries(mentions []planparser.ProseMention) []map[string]any {
+	entries := make([]map[string]any, 0, len(mentions))
+	for _, m := range mentions {
+		entries = append(entries, map[string]any{"file": m.File, "line": m.Line, "text": m.Text})
+	}
+	return entries
 }
 
 // insertCardCmd builds the `insert-card` subcommand.
@@ -278,6 +286,13 @@ in the overview and every card file and reported under rewritten_refs. Every
 reference is read as the numbering before the call. A bare range the new card
 falls inside is left as is and its line reported under prose_mentions, so fix
 each by hand.
+
+Once a batch has begun, validate-plan refuses an edit to a done card's file or
+to the overview outside its Card Index. A reference there keeps the numbering
+it was written with, which an earlier call may have left behind the plan's.
+The lines this call would otherwise have rewritten or reported appear under
+frozen_mentions, so a line an earlier call left stale can be missing:
+leave those lines as they are.
 
 N runs from first_card to one past the last card, and must come after the last
 card the active implementer has begun. The call is journaled, and an interrupted one is
@@ -313,6 +328,13 @@ rewritten to the new number in the overview and every card file and reported
 under rewritten_refs. Every reference is read as the numbering before the
 call. A bare reference naming card N, or a range card N falls inside, is left
 as is and its line reported under prose_mentions, so fix each by hand.
+
+Once a batch has begun, validate-plan refuses an edit to a done card's file or
+to the overview outside its Card Index. A reference there keeps the numbering
+it was written with, which an earlier call may have left behind the plan's.
+The lines this call would otherwise have rewritten or reported appear under
+frozen_mentions, so a line an earlier call left stale can be missing:
+leave those lines as they are.
 
 N runs from first_card to the last card, must come after the last card the
 active implementer has begun, and cannot be the plan's only card. The call is journaled, and an

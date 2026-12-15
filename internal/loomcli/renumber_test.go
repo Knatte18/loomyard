@@ -1,11 +1,13 @@
 // renumber_test.go pins what loomcli owns of the card verbs:
-// the lease held around every apply step, the begun bound, and the wording of each refusal.
+// the lease held around every apply step, the begun bound, the frozen plan text, and the wording of each refusal.
 // The renumber itself is pinned by internal/planparser's tests.
 
 package loomcli
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,8 +20,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
+	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
@@ -291,6 +297,117 @@ func TestRenumberVerbs(t *testing.T) {
 				t.Errorf("lease acquired %d, released %d, held %v; want one acquisition, one release and not held", watch.acquired, watch.released, watch.held)
 			}
 			tc.check(t, decodeEnvelope(t, out.Bytes()))
+		})
+	}
+}
+
+// TestRenumberVerbs_KeepFrozenPlanText covers a renumber after a batch is done:
+// validate-plan reports no edit of frozen plan text, while pending cards and the Card Index follow the new numbers.
+func TestRenumberVerbs_KeepFrozenPlanText(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		run  cardVerbRun
+		// wantDelta is delta's card id after the call.
+		wantDelta string
+	}{
+		{"insert", runInsert("3"), "5-delta"},
+		{"remove", runRemove("3"), "3-delta"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			anchor := t.TempDir()
+			c := &loomCLI{location: hubLocationAt(t, anchor, ""), env: shedrecipe.Env{
+				PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
+				AnchorPath:   anchor,
+				WorktreeRoot: t.TempDir(),
+			}}
+			c.env.ImplementerSeam.AnchorRoot = anchor
+			d := c.newRenumberDeps()
+			card := func(number int, slug, intent string) plankit.Card {
+				return plankit.Card{
+					Number:  number,
+					Slug:    slug,
+					Summary: intent,
+					Groups:  []plankit.Group{{Label: "Create", Targets: []string{slug + ".txt"}}},
+					Intent:  intent,
+				}
+			}
+			plankit.Write(t, d.planDir, plankit.Plan{
+				Approved: true,
+				Language: "none",
+				Framing:  "Card 4 closes the plan.",
+				Sections: []plankit.Section{{Heading: "Shared Decisions", Body: "- **Applies to:** 4-delta"}},
+				Cards: []plankit.Card{
+					card(1, "alpha", "Feeds card 4 and 4-delta."),
+					card(2, "beta", "Precedes 4-delta."),
+					card(3, "gamma", "Stands apart."),
+					card(4, "delta", "Closes the plan."),
+				},
+			})
+
+			before := planDirTree(t, d.planDir)
+			alphaSum := sha256.Sum256([]byte(before["01-alpha.md"]))
+			frame, err := runplan.OverviewFrameHash(d.planDir)
+			if err != nil {
+				t.Fatalf("OverviewFrameHash: %v", err)
+			}
+			st := &websterengine.State{State: runplan.State{
+				PlanOverviewFrameHash: frame,
+				Batches: map[int]*runplan.BatchState{1: {
+					Slug:       "alpha",
+					Cards:      []string{"01-alpha"},
+					CardHashes: map[string]string{"01-alpha": hex.EncodeToString(alphaSum[:])},
+					Terminal:   true,
+					Status:     websterengine.DigestStatusDone,
+				}},
+			}}
+			if err := websterengine.SaveState(websterengine.Dir(anchor), websterengine.ScratchDir(anchor), st); err != nil {
+				t.Fatalf("SaveState: %v", err)
+			}
+			var baseline bytes.Buffer
+			if code := clihelp.Execute(c.validatePlanCmd(), &baseline, nil); code != 0 {
+				t.Fatalf("validate-plan before the call exit = %d (%s); want 0", code, baseline.String())
+			}
+
+			var out bytes.Buffer
+			if code := tt.run(d, &out); code != 0 {
+				t.Fatalf("exit = %d (%s); want 0", code, out.String())
+			}
+
+			var validated bytes.Buffer
+			clihelp.Execute(c.validatePlanCmd(), &validated, nil)
+			for _, check := range []string{"done-card-edited", "overview-frame-edited"} {
+				if strings.Contains(validated.String(), check) {
+					t.Errorf("validate-plan after the call = %s; want no %s", validated.String(), check)
+				}
+			}
+
+			after := planDirTree(t, d.planDir)
+			if want := "**Intent:** Precedes " + tt.wantDelta + "."; !strings.Contains(after["02-beta.md"], want) {
+				t.Errorf("02-beta.md = %q; want it to hold %q", after["02-beta.md"], want)
+			}
+			if want := "2 — beta — Precedes " + tt.wantDelta + "."; !strings.Contains(after["00-overview.md"], want) {
+				t.Errorf("00-overview.md = %q; want the Card Index line %q", after["00-overview.md"], want)
+			}
+
+			var frozen []string
+			mentions, _ := decodeEnvelope(t, out.Bytes())["frozen_mentions"].([]any)
+			for _, m := range mentions {
+				mention := m.(map[string]any)
+				frozen = append(frozen, fmt.Sprintf("%v: %v", mention["file"], mention["text"]))
+			}
+			want := []string{
+				"00-overview.md: Card 4 closes the plan.",
+				"00-overview.md: - **Applies to:** 4-delta",
+				"01-alpha.md: **Intent:** Feeds card 4 and 4-delta.",
+			}
+			if !slices.Equal(frozen, want) {
+				t.Errorf("frozen_mentions = %q; want %q", frozen, want)
+			}
 		})
 	}
 }

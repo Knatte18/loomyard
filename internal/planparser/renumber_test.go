@@ -33,6 +33,8 @@ type renumberFixture struct {
 	planDir     string
 	journalPath string
 	first       int
+	// frozen names the plan files the call may not rewrite a reference in.
+	frozen []string
 }
 
 // newRenumberFixture writes cards alpha, beta, gamma and delta numbered from first.
@@ -244,13 +246,13 @@ type renumberCall func(ops planparser.RenumberIO, fx renumberFixture) (*planpars
 
 func insertAt(offset int) renumberCall {
 	return func(ops planparser.RenumberIO, fx renumberFixture) (*planparser.RenumberResult, error) {
-		return planparser.InsertCard(ops, fx.planDir, fx.journalPath, fx.first+offset, "new", "a new card")
+		return planparser.InsertCard(ops, fx.planDir, fx.journalPath, fx.frozen, fx.first+offset, "new", "a new card")
 	}
 }
 
 func removeAt(offset int) renumberCall {
 	return func(ops planparser.RenumberIO, fx renumberFixture) (*planparser.RenumberResult, error) {
-		return planparser.RemoveCard(ops, fx.planDir, fx.journalPath, fx.first+offset)
+		return planparser.RemoveCard(ops, fx.planDir, fx.journalPath, fx.frozen, fx.first+offset)
 	}
 }
 
@@ -433,19 +435,30 @@ func newCardIDFixture(t *testing.T) renumberFixture {
 // A token that runs on into a longer slug or word and a removed card's id stay.
 // A card id is never read as a bare reference.
 // A bare reference moves with its card unless it names the removed one, which is reported.
+// A frozen file keeps every reference, and each line holding a stale one is reported once.
 func TestRenumber_RewritesCardIDs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	const (
+		framing     = "Order: 9-beta then 10-gamma; card 9 is bare."
+		alphaIntent = "**Intent:** Feeds `10-gamma` and `09-beta.md`; see 9-beta, not 9-betamax, 9-beta-two or x10-gamma."
+	)
+	frozenFiles := []string{renumberOverview, "08-alpha.md"}
+	frozenLines := []string{renumberOverview + ": " + framing, "08-alpha.md: " + alphaIntent}
+
 	tests := []struct {
-		name string
-		call renumberCall
+		name   string
+		call   renumberCall
+		frozen []string
 		// wantLines are lines each named plan file must hold afterwards.
 		wantLines map[string]string
 		// wantRewritten are the rewritten refs as "file: from -> to", in report order.
 		wantRewritten []string
 		// wantMentions are the prose mentions as "file: text".
 		wantMentions []string
+		// wantFrozen are the frozen mentions as "file: text".
+		wantFrozen []string
 	}{
 		{
 			name: "Insert",
@@ -481,11 +494,39 @@ func TestRenumber_RewritesCardIDs(t *testing.T) {
 			},
 			wantMentions: []string{renumberOverview + ": Order: 9-beta then 9-gamma; card 9 is bare."},
 		},
+		{
+			name:   "Insert_FrozenFiles",
+			call:   insertAt(1),
+			frozen: frozenFiles,
+			wantLines: map[string]string{
+				renumberOverview: framing,
+				"08-alpha.md":    alphaIntent,
+				"12-delta.md":    "**Intent:** Follows 11-gamma, run with `--card 10-beta`.",
+			},
+			wantRewritten: []string{
+				"12-delta.md: 10-gamma -> 11-gamma",
+				"12-delta.md: 9-beta -> 10-beta",
+			},
+			wantFrozen: frozenLines,
+		},
+		{
+			name:   "Remove_FrozenFiles",
+			call:   removeAt(1),
+			frozen: frozenFiles,
+			wantLines: map[string]string{
+				renumberOverview: framing,
+				"08-alpha.md":    alphaIntent,
+				"10-delta.md":    "**Intent:** Follows 9-gamma, run with `--card 9-beta`.",
+			},
+			wantRewritten: []string{"10-delta.md: 10-gamma -> 9-gamma"},
+			wantFrozen:    frozenLines,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fx := newCardIDFixture(t)
+			fx.frozen = tt.frozen
 
 			result, err := tt.call(planparser.OSRenumberIO(), fx)
 			if err != nil {
@@ -518,6 +559,18 @@ func TestRenumber_RewritesCardIDs(t *testing.T) {
 			if !slices.Equal(gotMentions, tt.wantMentions) {
 				t.Errorf("ProseMentions = %q; want %q", gotMentions, tt.wantMentions)
 			}
+
+			var gotFrozen []string
+			for _, p := range result.FrozenMentions {
+				gotFrozen = append(gotFrozen, p.File+": "+p.Text)
+				lines := strings.Split(after[p.File], "\n")
+				if p.Line < 1 || p.Line > len(lines) || strings.TrimSpace(lines[p.Line-1]) != p.Text {
+					t.Errorf("FrozenMention %+v does not point at its line", p)
+				}
+			}
+			if !slices.Equal(gotFrozen, tt.wantFrozen) {
+				t.Errorf("FrozenMentions = %q; want %q", gotFrozen, tt.wantFrozen)
+			}
 		})
 	}
 }
@@ -543,11 +596,11 @@ func TestRenumber_Refusals(t *testing.T) {
 
 	verbs := map[string]func(ops planparser.RenumberIO, fx renumberFixture, position int, slug, intent string) error{
 		"insert": func(ops planparser.RenumberIO, fx renumberFixture, position int, slug, intent string) error {
-			_, err := planparser.InsertCard(ops, fx.planDir, fx.journalPath, position, slug, intent)
+			_, err := planparser.InsertCard(ops, fx.planDir, fx.journalPath, fx.frozen, position, slug, intent)
 			return err
 		},
 		"remove": func(ops planparser.RenumberIO, fx renumberFixture, position int, _, _ string) error {
-			_, err := planparser.RemoveCard(ops, fx.planDir, fx.journalPath, position)
+			_, err := planparser.RemoveCard(ops, fx.planDir, fx.journalPath, fx.frozen, position)
 			return err
 		},
 	}

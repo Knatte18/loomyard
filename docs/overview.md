@@ -1465,6 +1465,7 @@ User-facing modules each get one `lym <module>` namespace:
   They add or drop one card and renumber the cards after it through `internal/planparser`.
   A journal makes an interrupted call restorable.
   They refuse a position at or before the last card the active implementer has begun.
+  They leave card references in done cards, and in the overview outside its Card Index once a batch has begun, as they are.
   They hold the active implementer's state-mutation lease while they run.
   A second embedded recipe, `contracts/recipes/darn-recipe.yaml`, drives a darn run.
   `Record-Write` writes the decision record and support log from the board entry, with no agent.

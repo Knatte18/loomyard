@@ -182,6 +182,10 @@
 // A renumber rewrites card ids, headings, `Commit:` prefixes and the Card Index.
 // The success envelope's `prose_mentions` lists the lines holding a bare card reference with no faithful rewrite.
 // The agent fixes those by hand.
+// Done cards, and the overview outside its Card Index once a batch has begun, are frozen and keep their references.
+// A reference there keeps the numbering it was written with.
+// The envelope's `frozen_mentions` lists the lines there that the call would otherwise have rewritten or reported,
+// so a line an earlier call left stale can be missing.
 // `insert-card` and `remove-card` refuse a position at or before the last card of any batch the implementer has begun.
 // They touch only the current generation's card files and the overview's Card Index, and never commit or approve.
 // Every call writes a journal before it changes the plan directory.
