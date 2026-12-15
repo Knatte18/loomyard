@@ -4,11 +4,11 @@
 
 - `PATTERN-code-conventions` — Writing code: a package's `doc.go` documents only that package; a name or path that can go stale is one named constant; no language, engine or code branch is hard-coded, and a branch lym owns in its records namespace is one named constant in fabric. — [background](pattern/PATTERN-code-conventions.md)
 - `PATTERN-language-table` — Choosing behaviour by a hub's language: only `langtable`'s rows, from one shipped file; code only behind a declared kind, a row's or, for a counter, a tier's; one registry per concern, covering every kind it declares; no row's file-name literal or named glyph alphabet elsewhere. (test) — [background](pattern/PATTERN-language-table.md)
-- `PATTERN-file-length` — Writing a production Go file under `internal/` or `cmd/`: at most 1000 lines; a file the ratchet lists may only shrink, its entry lowered as it does, and leaves the list at the cap. (test) — [background](pattern/PATTERN-file-length.md)
+- `PATTERN-file-length` — Writing a production Go file under `internal/` or `cmd/`: at most 1000 lines; a file the ratchet lists may only shrink. (test) — [background](pattern/PATTERN-file-length.md)
 
 ## Docs
 
-- `PATTERN-research-preamble` — Writing or acting on a study under `docs/research/`: each listed report opens with the index's yaml preamble of date, commit, by, status and outcome; a change that acts on, declines or replaces a study updates its preamble and index entry with it. (test) — [background](pattern/PATTERN-research-preamble.md)
+- `PATTERN-research-preamble` — Writing or acting on a study under `docs/research/`: each listed report opens with the index's yaml preamble; a change that acts on, declines or replaces a study updates its preamble and index entry with it. (test) — [background](pattern/PATTERN-research-preamble.md)
 
 ## Paths and geometry
 
@@ -19,6 +19,7 @@
 ## CLI and config
 
 - `PATTERN-cli-cobra` — Adding or wiring a CLI module: a cobra subtree under one root in `cmd/lym/main.go`; standalone wiring only through `internal/cliwire`; the gate farm server's modes, `lym farm` (new), run ahead of that root. (test) — [background](pattern/PATTERN-cli-cobra.md)
+- `PATTERN-hub-view` — Serving a browser page: only `lym view`'s one machine-wide loopback server, cookie token, own-origin CSP; its actions run lym verbs as children from its action table, board writes in process. (test) — [background](pattern/PATTERN-hub-view.md)
 - `PATTERN-config-layers` — Changing config: layers only via `configengine`; a hub base file holds only tuned units; a meaning change ships a reinterpretation, a key move a move table, across modules too, run by `hubreconcile`; a per-task setting is read only via `dobbyengine`'s lookup up the project chain. — [background](pattern/PATTERN-config-layers.md)
 - `PATTERN-config-key-names` — Naming a config key in a message, comment, doc or stencil: in full, `<module>.<dotted path>`, rendered in Go by `configengine`'s one key-name helper from named constants. (test)
 - `PATTERN-refusal-way-forward` — Adding webster, shed or loom refusal: message names the way forward; broad tests reach refusals, never one test per refusal; no refusal, stencil or spec names a step agents' settings deny. (test) — [background](pattern/PATTERN-refusal-way-forward.md)
@@ -71,7 +72,7 @@
 
 ## Testing
 
-- `PATTERN-test-speed` — Writing or running a test: via `lym gate test` by key; one `tiergate.Require` tier, lowest that fits; few broad tests, none redundant, a case's own only if it broke before or is critical; a package within the gate's time budget; markers per the background. (test) — [background](pattern/PATTERN-test-speed.md)
-- `PATTERN-test-stand-ins` — A stand-in: never for a repository module's state, records, config or output; drive that module or move the test there. Outside: below the one module reaching it, one per boundary, only recordings, held by a contract test; a rebuilt one stays marked; no note asks to re-record it. — [background](pattern/PATTERN-test-stand-ins.md)
-- `PATTERN-test-isolation` — Testing package: hermetic git and `tmuxkit.Main`; shared support in one `internal/testkit/<kit>/`; a read-only or unreadable directory via `permkit.Chmod`; hub fixtures via `hubforge`; a farm server started only through `lymbin.StartFarm` or `lymbin.StartUnprivilegedFarm`. (test) — [background](pattern/PATTERN-test-isolation.md)
-- `PATTERN-test-only-code` — Writing a function only tests call: it lives in a `_test.go` file or a test-support package (`internal/testkit`, `gitkit`, `hubforge`), never a production file; every other function is reachable from a `main` package. (test) — [background](pattern/PATTERN-test-only-code.md)
+- `PATTERN-test-speed` — Writing or running a test: via `lym gate test` by key; one `tiergate.Require` tier, lowest that fits; few broad tests, none redundant, a case's own only if it broke before or is critical; a package within the gate's time budget. (test) — [background](pattern/PATTERN-test-speed.md)
+- `PATTERN-test-stand-ins` — A stand-in: never for a repository module's state, records, config or output; drive that module or move the test there. Outside: below the one module reaching it, one per boundary, only recordings, held by a contract test. — [background](pattern/PATTERN-test-stand-ins.md)
+- `PATTERN-test-isolation` — Testing package: hermetic git and `tmuxkit.Main`; shared support in one `internal/testkit/<kit>/`; a read-only or unreadable directory via `permkit.Chmod`; hub fixtures via `hubforge`; a farm server started only through `lymbin`. (test) — [background](pattern/PATTERN-test-isolation.md)
+- `PATTERN-test-only-code` — Writing a function only tests call: it lives in a `_test.go` file or a test-support package, never a production file; every other function is reachable from a `main` package. (test) — [background](pattern/PATTERN-test-only-code.md)

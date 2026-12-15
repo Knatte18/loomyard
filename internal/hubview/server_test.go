@@ -195,6 +195,10 @@ func TestServer(t *testing.T) {
 		if meta := `<meta name="lym-next" content="/h/aa">`; !strings.Contains(body, meta) {
 			t.Errorf("body = %s; want it to hold %q", body, meta)
 		}
+		_, body = send(t, server, exchange{target: "/auth?token=secret&hub=aa&layout=board", noCookie: true})
+		if meta := `<meta name="lym-next" content="/h/aa/l/board">`; !strings.Contains(body, meta) {
+			t.Errorf("body with a layout = %s; want it to hold %q", body, meta)
+		}
 	})
 
 	t.Run("RootSkipsAHubWithACause", func(t *testing.T) {

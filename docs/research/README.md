@@ -55,7 +55,8 @@ and leaves the rest of the report as it was.
 - [bolt-readme-settings-study](bolt-readme-settings-study.md) — which hub and beam settings the Bolt README should show, where each is read from, and what showing them costs.
   Outcome: the Bolt README got the `## Settings` section, and a `lym config` write that may change a shown value re-renders the board (`62f846495`, `board-readme-views`).
 - [gui-contents-research](gui-contents-research.md) — what an interactive HTML view of a hub should show and let the operator do, by view, where lym holds each item's data, a must, should or later list, and the items the Go-template and htmx stack makes hard.
-  Outcome: `lym view` and `docs/hub-view.md` are the frame built on the study; its panels are to follow.
+  Outcome: `lym view` and `docs/hub-view.md` are built on the study (`hub-view-frame` to `hub-view-runs`, `hub-view-board-cost`);
+  the Now, Runs, Board and Cost layouts are built.
 
 ## bug-hunt — code read for faults no test caught
 

@@ -1,0 +1,30 @@
+<nav>
+{{- range .Chips}}
+<a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Current}} class="current"{{end}}>{{.Label}}</a>
+{{- end}}
+</nav>
+{{- if .Cause}}
+<p class="cause">{{.Cause}}</p>
+{{- else}}
+<p class="quiet">{{.Subtitle}}</p>
+<svg class="cost-chart" width="100%" height="{{.Chart.Height}}" viewBox="0 0 {{.Chart.Width}} {{.Chart.Height}}" preserveAspectRatio="xMinYMax meet">
+{{- range $bar := .Chart.Bars}}
+<a href="{{$bar.URL}}"><g class="day{{if $bar.Today}} today{{end}}{{if $bar.Selected}} selected{{end}}"><title>{{$bar.Title}}</title>
+<rect class="hit" x="{{$bar.X}}" y="0" width="{{$.Chart.BarWidth}}" height="{{$.Chart.Height}}"></rect>
+{{- range $bar.Segments}}<rect class="seg {{.Class}}" x="{{$bar.X}}" y="{{.Y}}" width="{{$.Chart.BarWidth}}" height="{{.Height}}"></rect>{{end}}
+{{- if not $.Compact}}<text class="total" x="{{$bar.TotalX}}" y="{{$bar.TotalY}}" font-size="8" text-anchor="middle">{{$bar.Total}}</text>{{end -}}
+</g></a>
+{{- end}}
+</svg>
+{{- if not .Compact}}
+<ul class="legend">
+{{- range .Chart.Models}}
+<li><svg width="8" height="8" viewBox="0 0 8 8"><rect class="seg {{.Class}}" width="8" height="8"></rect></svg> {{.Name}}</li>
+{{- end}}
+<li class="muted">{{.UnknownLabel}}</li>
+{{- if .UndatedLabel}}
+<li class="muted">{{.UndatedLabel}}</li>
+{{- end}}
+</ul>
+{{- end}}
+{{- end}}

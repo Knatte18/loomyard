@@ -119,8 +119,8 @@ a line opens the item in the full inbox.
 The farm panel shows the gate farm and holds its switches.
 Each switch posts its change and redraws from the setting it wrote, as the tenting switch does.
 
-- The farm switch turns the farm off, which places every tier run on this machine, as `beam.gate_host` `local` does,
-  or on again, to the placement the picker shows.
+- The farm switch writes `gate.farm.enabled`:
+  while it is off every tier run is placed on this machine, and on returns to the placement the picker shows.
 - The placement picker chooses `auto` or `farm-first` for `beam.gate_host`.
 - One row per farm machine: up or down, hardware threads, a square per run slot filled when held,
   and the `{parallel}` count per tier with any `gate.farm.tier_parallel` override.
@@ -196,6 +196,11 @@ It has no filter, search or sort; a project heading folds and unfolds the projec
 - B5: `Park…` asks for a reason or a parking project; a parked entry shows `Unpark` instead.
   A note's priority is a picker in its edit form.
 
+Where the built view differs from the sketch:
+
+- One form is open at a time; opening another closes the first.
+- `Release` covers a draft and an entry whose status was set by hand.
+
 ## Cost
 
 Every dollar figure is priced at API list prices, which the daily chart's subtitle says;
@@ -215,8 +220,11 @@ The landed-runs panel selects a run into the URL, and the breakdown panel reads 
 - C1: landed runs in the window, newest first; each column head sorts and the recipe picker filters.
   Dollars per 100 changed lines is shown in bold orange when it lies above 1.5 times the window's median.
 - C2: the run's cost rolled up by row, each row's bar split by the four token kinds.
-  A row expands to its sessions with role, model, token counts and active time.
+  A row expands to its sessions with role, model, token counts and time from start to end.
   The run's title links to its rows on the Runs page.
+
+A day is a UTC day.
+A session shows its time from start to end in place of its active time, since a usage record holds the two stamps alone.
 
 ## Panel sizes
 

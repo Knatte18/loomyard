@@ -380,6 +380,127 @@ article p,
   color: #6e7681;
 }
 
+.board-project h3 {
+  margin: 12px 0 4px;
+}
+
+.board-project .count,
+.board .parked,
+.board-project.parked {
+  color: #8b949e;
+}
+
+.tag {
+  margin-right: 4px;
+  padding: 0 4px;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.board {
+  width: 100%;
+  margin: 4px 0 8px;
+  border-collapse: collapse;
+}
+
+.board caption {
+  text-align: left;
+  color: #8b949e;
+}
+
+.board th,
+.board td {
+  padding: 2px 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.board .brief {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.board .detail td {
+  border-left: 2px solid #30363d;
+}
+
+/* The Board panel's write controls: the row's actions, its menu, its forms and its messages. */
+.board .actions {
+  white-space: nowrap;
+}
+
+.board .actions form,
+.board td form.write {
+  display: inline;
+}
+
+.board tr[data-written] td {
+  background: #14261a;
+}
+
+.board .menu {
+  display: inline-block;
+  position: relative;
+}
+
+.board .menu > :not(summary) {
+  display: block;
+}
+
+.board-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 640px;
+  margin: 4px 0 8px;
+  padding: 8px;
+  border: 1px solid #30363d;
+}
+
+.board-form h4,
+.board-form p {
+  margin: 0;
+}
+
+.board-form label {
+  display: flex;
+  flex-direction: column;
+}
+
+.board-form .labels {
+  border: 0;
+  padding: 0;
+}
+
+.board-form .chip {
+  display: inline-flex;
+  flex-direction: row;
+  margin-right: 4px;
+  padding: 0 4px;
+  border: 1px solid #30363d;
+  border-radius: 4px;
+}
+
+.board-form .fresh {
+  padding: 4px 8px;
+  border-left: 2px solid #f59e0b;
+}
+
+.board-form .fresh ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.message {
+  margin: 4px 0;
+}
+
+.dismiss {
+  margin-left: 8px;
+  color: #8b949e;
+}
+
 .markdown {
   max-width: 960px;
   margin: 16px auto;
@@ -406,4 +527,139 @@ article p,
 .markdown pre {
   padding: 8px;
   overflow: auto;
+}
+
+.cost-chart .hit {
+  fill: transparent;
+}
+
+.cost-chart a:hover .hit,
+.cost-chart .selected .hit {
+  fill: #161b22;
+  stroke: #58a6ff;
+}
+
+/* Today's bar is still filling, so it fades and carries an outline. */
+.cost-chart .today .seg {
+  opacity: 0.55;
+  stroke: #e6edf3;
+  stroke-width: 1;
+}
+
+.cost-chart .total {
+  fill: #8b949e;
+}
+
+.seg.m0 {
+  fill: #58a6ff;
+}
+
+.seg.m1 {
+  fill: #3fb950;
+}
+
+.seg.m2 {
+  fill: #f59e0b;
+}
+
+.seg.m3 {
+  fill: #a371f7;
+}
+
+.seg.m4 {
+  fill: #f778ba;
+}
+
+.seg.m5 {
+  fill: #39c5cf;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cost-live,
+.unknown {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.cost-live .dot {
+  color: #3fb950;
+}
+
+.cost-live .nodot {
+  display: inline-block;
+  width: 1em;
+}
+
+.live-bar {
+  vertical-align: middle;
+}
+
+.live-bar .live {
+  fill: #58a6ff;
+}
+
+.unknown-sessions th,
+.unknown-sessions td,
+.run-sessions th,
+.run-sessions td {
+  padding: 2px 8px;
+  text-align: left;
+}
+
+.cost-landed {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.cost-landed th,
+.cost-landed td {
+  height: 20px;
+  padding: 0 8px 0 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.cost-landed tr.selected td {
+  background: #1f2937;
+}
+
+/* A run costing well above the window's median per changed line. */
+.cost-landed .hot {
+  color: #f59e0b;
+  font-weight: bold;
+}
+
+.cost-rows {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.split {
+  vertical-align: middle;
+}
+
+.split .tok.input {
+  fill: #58a6ff;
+}
+
+.split .tok.output {
+  fill: #3fb950;
+}
+
+.split .tok.cache-write {
+  fill: #f59e0b;
+}
+
+.split .tok.cache-read {
+  fill: #a371f7;
 }

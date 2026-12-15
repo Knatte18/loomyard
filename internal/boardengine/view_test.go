@@ -1,5 +1,5 @@
 // view_test.go unit-tests the board's view projection in view.go.
-// It covers board-data.js as Render and RenderToDisk write it, the entry and board revisions and Board.View.
+// It covers board-data.js as Render and RenderToDisk write it, the entry revisions and Board.View.
 
 package boardengine_test
 
@@ -40,7 +40,8 @@ const scriptBody = "Closes </script> and <b>bold</b> & more"
 func viewFixture() []boardengine.Task {
 	task, note, project := boardengine.KindTask, boardengine.KindNote, boardengine.KindProject
 	return []boardengine.Task{
-		{ID: 1, Handle: "P1", Slug: "alpha", Title: "Alpha", Kind: project, Labels: []string{"enhancement"}, Brief: "Alpha brief.", Body: "Alpha design."},
+		{ID: 1, Handle: "P1", Slug: "alpha", Title: "Alpha", Kind: project, Labels: []string{"enhancement"}, Brief: "Alpha brief.", Body: "Alpha design.",
+			Beam: true, Lane: boardengine.LaneFast},
 		{ID: 2, Handle: "P2", Slug: "beta", Title: "Beta", Kind: project, Labels: []string{"bug"}, Project: "alpha"},
 		{ID: 3, Handle: "P3", Slug: "gamma", Title: "Gamma", Kind: project, Labels: []string{"bug"}, Status: stringPtr(boardengine.StatusDone)},
 		{ID: 4, Handle: "P4", Slug: "delta", Title: "Delta", Kind: project, Labels: []string{"bug"}, Project: "gamma"},
@@ -48,17 +49,19 @@ func viewFixture() []boardengine.Task {
 			Created: renderTime.AddDate(0, 0, -9), Revised: renderTime.AddDate(0, 0, -2)},
 		{ID: 6, Handle: "T2", Slug: "next", Title: "Next", Kind: task, Labels: []string{"bug"}, DependsOn: []string{"base"}},
 		{ID: 7, Handle: "T3", Slug: "later", Title: "Later", Kind: task, Labels: []string{"bug"}, DependsOn: []string{"next", "ghost"}},
-		{ID: 8, Handle: "T4", Slug: "solo", Title: "Solo", Kind: task, Labels: []string{"bug"}, Isolated: true},
-		{ID: 9, Handle: "T5", Slug: "wip", Title: "Wip", Kind: task, Labels: []string{"bug"}, Status: stringPtr(boardengine.RunStatus("running", "loom"))},
+		{ID: 8, Handle: "T4", Slug: "solo", Title: "Solo", Kind: task, Labels: []string{"bug"}, Isolated: true, Front: true},
+		{ID: 9, Handle: "T5", Slug: "wip", Title: "Wip", Kind: task, Labels: []string{"bug"}, Profile: "fast", Status: stringPtr(boardengine.RunStatus("running", "loom"))},
 		{ID: 10, Handle: "T6", Slug: "drafty", Title: "Drafty", Kind: task, Labels: []string{"enhancement"}, Status: stringPtr(boardengine.StatusDraft)},
 		{ID: 11, Handle: "T7", Slug: "finished", Title: "Finished", Kind: task, Labels: []string{"bug"}, Status: stringPtr(boardengine.StatusDone)},
 		{ID: 12, Handle: "T8", Slug: "decided", Title: "Decided", Kind: task, Labels: []string{"enhancement"}, Body: "Decided design.", Discussed: true},
 		{ID: 13, Handle: "T9", Slug: "alphatask", Title: "Alpha task", Kind: task, Labels: []string{"bug"}, Project: "alpha", DependsOn: []string{"base"}},
 		{ID: 14, Handle: "T10", Slug: "gtask", Title: "Gamma task", Kind: task, Labels: []string{"bug"}, Project: "gamma"},
 		{ID: 15, Handle: "B1", Slug: "bugnote", Title: "Bug note", Kind: note, Labels: []string{"bug", "area"}, Brief: "A bug.", Priority: boardengine.PriorityHigh},
-		{ID: 16, Handle: "E1", Slug: "enhnote", Title: "Enhancement note", Kind: note, Labels: []string{"enhancement"}},
+		{ID: 16, Handle: "E1", Slug: "enhnote", Title: "Enhancement note", Kind: note, Labels: []string{"enhancement"}, Parked: "needs a decision"},
 		{ID: 17, Handle: "T11", Slug: "glanded", Title: "Gamma landed", Kind: task, Labels: []string{"bug"}, Project: "gamma", Status: stringPtr(boardengine.StatusDone)},
 		{ID: 18, Handle: "P5", Slug: "epsilon", Title: "Epsilon", Kind: project, Labels: []string{"bug"}, Project: "gamma", Status: stringPtr(boardengine.StatusDone)},
+		{ID: 19, Handle: "P6", Slug: "hold", Title: "Hold", Kind: project, Labels: []string{"bug"}, Parked: "waits on review", Created: renderTime.AddDate(0, 0, -3)},
+		{ID: 20, Handle: "T12", Slug: "held", Title: "Held", Kind: task, Labels: []string{"bug"}, Project: "hold"},
 	}
 }
 
@@ -86,7 +89,7 @@ type placement struct {
 // TestRenderBoardData pins board-data.js, the view projection Render writes beside the README for board.html.
 // It covers every entry's placement and the project tree.
 // It also covers the sections, the escaping and the revisions.
-// It also covers the render-to-disk copy that clears a missing decision record, BoardRevision and Board.View.
+// It also covers the render-to-disk copy that clears a missing decision record and Board.View.
 func TestRenderBoardData(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -120,6 +123,7 @@ func TestRenderBoardData(t *testing.T) {
 			"T9":  {project: "P1", section: "Layer A", waitsOn: []string{"T1"}},
 			"T10": {project: "P3", section: "Ready"},
 			"T11": {project: "P3", section: "Done"},
+			"T12": {project: "P6", section: "Ready"},
 			"B1":  {project: "P0", section: "Bugs"},
 			"E1":  {project: "P0", section: "Enhancements"},
 		}
@@ -142,15 +146,18 @@ func TestRenderBoardData(t *testing.T) {
 	t.Run("ProjectsListTheRootThenEachOpenThenEachDoneProjectWithItsParent", func(t *testing.T) {
 		t.Parallel()
 		want := []boardengine.ViewProject{
-			{Handle: "P0", Slug: "root", Title: "Root: entries under no project", Labels: []string{}},
-			{Handle: "P1", Slug: "alpha", Title: "Alpha", Brief: "Alpha brief.", Labels: []string{"enhancement"}, Parent: "P0", DesignFile: "design-alpha.md"},
-			{Handle: "P2", Slug: "beta", Title: "Beta", Labels: []string{"bug"}, Parent: "P1"},
+			{Handle: "P0", Slug: "root", Title: "Root: entries under no project", Labels: []string{}, Owner: viewPrimeOwner},
+			{Handle: "P1", Slug: "alpha", Title: "Alpha", Brief: "Alpha brief.", Labels: []string{"enhancement"}, Parent: "P0", DesignFile: "design-alpha.md",
+				Owner: viewPrimeOwner, Beam: true, Lane: boardengine.LaneFast},
+			{Handle: "P2", Slug: "beta", Title: "Beta", Labels: []string{"bug"}, Parent: "P1", Owner: viewPrimeOwner},
 			// The README nests an open project under a done one beneath the root.
-			{Handle: "P4", Slug: "delta", Title: "Delta", Labels: []string{"bug"}, Parent: "P0"},
+			{Handle: "P4", Slug: "delta", Title: "Delta", Labels: []string{"bug"}, Parent: "P0", Owner: viewPrimeOwner},
+			{Handle: "P6", Slug: "hold", Title: "Hold", Labels: []string{"bug"}, Parent: "P0", Owner: viewPrimeOwner,
+				Created: "2026-10-09T09:30:00Z", Parked: "waits on review"},
 			// A done project stays listed, so board.html files its members, done ones included, under it and not under the root.
-			{Handle: "P3", Slug: "gamma", Title: "Gamma", Labels: []string{"bug"}, Parent: "P0", Done: true},
+			{Handle: "P3", Slug: "gamma", Title: "Gamma", Labels: []string{"bug"}, Parent: "P0", Done: true, Owner: viewPrimeOwner},
 			// A done project inside a done project stands under it.
-			{Handle: "P5", Slug: "epsilon", Title: "Epsilon", Labels: []string{"bug"}, Parent: "P3", Done: true},
+			{Handle: "P5", Slug: "epsilon", Title: "Epsilon", Labels: []string{"bug"}, Parent: "P3", Done: true, Owner: viewPrimeOwner},
 		}
 		if !reflect.DeepEqual(view.Projects, want) {
 			t.Errorf("projects = %+v; want %+v", view.Projects, want)
@@ -194,6 +201,29 @@ func TestRenderBoardData(t *testing.T) {
 		}
 		if bug := entries["bugnote"]; !slices.Equal(bug.Types, []string{"bug"}) || !slices.Equal(bug.Areas, []string{"area"}) {
 			t.Errorf("bugnote types, areas = %v, %v; want [bug], [area]", bug.Types, bug.Areas)
+		}
+		type storedValues struct {
+			priority, profile, at, parked, parkedBy, parentBeam string
+			dependsOn                                           []string
+			front                                               bool
+		}
+		wantStored := map[string]storedValues{
+			"bugnote":   {priority: boardengine.PriorityHigh, dependsOn: []string{}},
+			"wip":       {profile: "fast", at: "loom", dependsOn: []string{}},
+			"enhnote":   {parked: "needs a decision", dependsOn: []string{}},
+			"held":      {parked: "waits on review", parkedBy: "P6", dependsOn: []string{}},
+			"later":     {dependsOn: []string{"next", "ghost"}},
+			"alphatask": {parentBeam: "alpha", dependsOn: []string{"base"}},
+			"solo":      {front: true, dependsOn: []string{}},
+			"finished":  {dependsOn: []string{}},
+			"glanded":   {dependsOn: []string{}},
+		}
+		for slug, want := range wantStored {
+			e := entries[slug]
+			got := storedValues{e.Priority, e.Profile, e.At, e.Parked, e.ParkedBy, e.ParentBeam, e.DependsOn, e.Front}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("%s priority, profile, at, parked, parked_by, parent_beam, depends_on, front = %+v; want %+v", slug, got, want)
+			}
 		}
 		for _, entry := range view.Entries {
 			if slices.ContainsFunc(entry.Areas, func(label string) bool { return slices.Contains(view.Types, label) }) {
@@ -241,22 +271,6 @@ func TestRenderBoardData(t *testing.T) {
 		}
 		if want := boardengine.EntryRevision(discussed); written.Entries[0].Revision != want {
 			t.Errorf("revision = %q; want the stored, still-discussed entry's %q", written.Entries[0].Revision, want)
-		}
-	})
-
-	t.Run("BoardRevisionIsTheHashOfBoardJSON", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		if got, err := boardengine.BoardRevision(dir); err != nil || got != "" {
-			t.Errorf("BoardRevision(absent) = %q, %v; want empty and no error", got, err)
-		}
-		content := []byte(`{"version":1,"entries":[]}`)
-		if err := os.WriteFile(filepath.Join(dir, "board.json"), content, 0o644); err != nil {
-			t.Fatalf("seed board.json: %v", err)
-		}
-		sum := sha256.Sum256(content)
-		if got, err := boardengine.BoardRevision(dir); err != nil || got != hex.EncodeToString(sum[:]) {
-			t.Errorf("BoardRevision() = %q, %v; want %q", got, err, hex.EncodeToString(sum[:]))
 		}
 	})
 }

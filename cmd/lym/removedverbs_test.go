@@ -22,6 +22,7 @@ var removedVerbs = []string{
 	"lym adopt --prime",
 	"lym shuttle send",
 	"lym shuttle interrupt",
+	"lym board serve",
 }
 
 // removedVerbHits returns one "line N: verb" entry per line of content that names a removed verb.

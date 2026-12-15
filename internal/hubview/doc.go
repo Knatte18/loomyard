@@ -21,6 +21,31 @@
 // A Hub carries a reader of a run's records, which the CLI layer builds.
 // A written record opens as a page of its own, rendered from its markdown with no raw HTML let through.
 //
+// The Board layout's board panel shows the page hub's open projects and their entries, one table per occupied section.
+// A Hub carries an opener of its board, which the CLI layer builds.
+// Which projects are folded and which entries are expanded is part of the page's query, so a refresh keeps them.
+// A design file or decision record the board's view lists opens as a page of its own, rendered from its markdown.
+//
+// The board panel also writes the board, in the server's own process beside the action table.
+// A write is POST /h/<shortname>/board/<op>.
+// It is one call of the board that expects the entry revision the form was opened on.
+// The board checks that revision under its write lock, and its own rules all run.
+// A write that landed answers the panel drawn anew, a stale refusal answers 409 with the fresh entry beside the edit,
+// and any other refusal answers 422 with the posted text kept in its form.
+// A form posts the opening digest of each field beside it, and only a field changed since the form opened is sent.
+// Which form is open is part of the page's query, and a refresh of the panel waits while a form holds a draft.
+//
+// The Cost layout's daily panel draws the window's cost per UTC day as stacked bars, a model to each segment,
+// and its live panel draws the cost so far of each run in flight beside the sessions of unknown cost.
+// A Hub carries a reader of its costs, which the CLI layer builds, and a panel shows its cause when it does not read.
+// Costs are API list prices, and a session of unknown cost is counted and never drawn.
+// The window and the selected day are part of the page's query.
+//
+// Its landed panel lists the window's landed runs with their cost,
+// and its run panel breaks the selected run's cost down by row.
+// A run is selected by its archive tag, and the sort, recipe and opened row are part of the page's query.
+// A session's time is its span from start to end, as its record holds no active time.
+//
 // Every layout's page has a header with the hub's run counts, gate slots and farm, dobbies and orchs.
 // Each run count links to the run list filtered to its state.
 // It also shows the account windows, the inbox count and the autonomy and tenting switches.
@@ -43,7 +68,10 @@
 //
 // The server answers only the loopback Host of its own port.
 // Its /auth route trades its token for an HttpOnly, Strict cookie that every other route needs.
+// It then moves on to the hub's page, or to the layout its query names.
+// A layout the hub lacks is refused with the hub's first layout and where to add one.
 // A write also needs the Origin of the server's own pages.
+// A holder of the token can therefore change any board entry as the operator.
 // Its Content-Security-Policy admits no inline script or style, so tiles are placed by a generated stylesheet.
 // A browser sends a loopback cookie to every port.
 // A process of the same user that can read the token can therefore act as the operator.

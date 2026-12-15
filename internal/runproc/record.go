@@ -55,8 +55,8 @@ const (
 	// RoleOrch is the provider process of a worktree's orch session.
 	// The orch's start registers it under the beam's slug, or HubOwner for the prime.
 	RoleOrch = "orch"
-	// RoleBoardServer is the hub's board server, registered under HubOwner.
-	// A subject's process end ends it with the hub's other processes.
+	// RoleBoardServer is the role the board server of an older lym registered under HubOwner.
+	// A record of one is still ended and pruned with the hub's other processes at a subject's process end.
 	RoleBoardServer = "board-server"
 	// RolePlacement is the detached child that places a terminal window opened from inside a task's run.
 	RolePlacement = "placement"

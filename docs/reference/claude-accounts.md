@@ -314,8 +314,8 @@ so a beam never launches its first orch on an account that refuses it.
 
 ## What the views show
 
-- `lym board list --text`, the board README's Account column and each entry's head in `board.html`
-  show, for each task whose worktree holds a row on the rendering machine, the account its sessions run on:
+- `lym board list --text`, the board README's Account column, each entry's head in `board.html`
+  and the hub view's Board panel show, for each task whose worktree holds a row on the rendering machine, the account its sessions run on:
   the row's account number with the hub letter that maps to it now, such as `A [1]`,
   or `[1]` when no hub letter maps to it.
   A task with no row there, a note and a project show no account.

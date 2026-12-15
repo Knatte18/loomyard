@@ -1015,18 +1015,9 @@ func recipeCell(t Task, out Outputs) string {
 	return recipe + recipeProfileSeparator + cellText(t.Profile)
 }
 
-// atCell is where t's run stands: the producer alone while it is running, else the whole run status.
-// The plan-ahead text follows it when t has any.
-// t must carry a status.
+// atCell is atText of t as one table cell.
 func atCell(t Task) string {
-	cell := *t.Status
-	if state, producer, _ := strings.Cut(cell, runStatusSeparator); state == runningState {
-		cell = producer
-	}
-	if ahead := aheadText(t); ahead != "" {
-		cell += aheadSeparator + ahead
-	}
-	return cellText(cell)
+	return cellText(atText(t))
 }
 
 // labelsCell lists the labels of t that are not type labels; the section shows a note's type.

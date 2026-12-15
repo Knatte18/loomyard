@@ -1,7 +1,7 @@
-// view.go builds the board's view projection, the data behind board-data.js and the viewer server.
+// view.go builds the board's view projection, the data behind board-data.js and the hub view's Board panel.
 // BoardView is the projection.
 // buildView computes it from the same boardView the README renders from.
-// EntryRevision and BoardRevision are the revisions a page's write is checked against.
+// EntryRevision is the revision a page's write is checked against.
 
 package boardengine
 
@@ -9,12 +9,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -58,6 +55,15 @@ type ViewProject struct {
 	DesignFile string `json:"design_file"`
 	// Done reports whether the project is done, so a page can keep it out of the choices of a project to write.
 	Done bool `json:"done"`
+	// Owner is the effective owner the README shows, the prime owner for the root.
+	Owner   string `json:"owner"`
+	Created string `json:"created"`
+	// Beam reports whether the project is a beam.
+	Beam bool `json:"beam"`
+	// Lane is the lane the project's tasks start in, empty for the plain release queue.
+	Lane string `json:"lane"`
+	// Parked is the project's own park reason or that of a project above it, empty when none holds it.
+	Parked string `json:"parked"`
 }
 
 // ViewEntry is one task or note of a BoardView.
@@ -95,6 +101,24 @@ type ViewEntry struct {
 	DecisionFile string `json:"decision_file"`
 	// Revision is EntryRevision of the stored entry.
 	Revision string `json:"revision"`
+	// Priority is the stored priority, empty for normal.
+	Priority string `json:"priority"`
+	// Profile is the task's run profile, empty for none.
+	Profile string `json:"profile"`
+	// At is where the run of an entry in the Running section stands, as the README's at column shows it in plain text.
+	// It is empty for every other entry.
+	At string `json:"at"`
+	// Parked is the reason of the park the entry stands under, empty when none holds it or the entry is done.
+	Parked string `json:"parked"`
+	// ParkedBy is the handle of the project whose park it is, empty for the entry's own park.
+	ParkedBy string `json:"parked_by"`
+	// DependsOn lists every stored dependency slug, met or not.
+	DependsOn []string `json:"depends_on"`
+	// ParentBeam is the slug of the beam the entry belongs to, empty for the prime.
+	// Entries with the same value share one release queue.
+	ParentBeam string `json:"parent_beam"`
+	// Front is the stored front flag, since a front task takes no queue move.
+	Front bool `json:"front"`
 }
 
 // EntryRevision returns the revision of t: the lowercase hex SHA-256 of its JSON encoding.
@@ -105,20 +129,6 @@ func EntryRevision(t Task) string {
 	data, _ := json.Marshal(t)
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
-}
-
-// BoardRevision returns the lowercase hex SHA-256 of the board.json bytes under boardPath.
-// An absent file gives "" and no error.
-func BoardRevision(boardPath string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(boardPath, boardFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("read the board revision: %w", err)
-	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:]), nil
 }
 
 // buildView projects the board for a viewer.
@@ -136,12 +146,18 @@ func buildView(stored, rendered []Task, primeOwner string, out Outputs, now time
 		storedBySlug[task.Slug] = task
 	}
 
+	renderedTasks := make([]Task, len(ordered))
+	for i, twl := range ordered {
+		renderedTasks[i] = twl.Task
+	}
 	entries := []ViewEntry{}
 	for _, twl := range ordered {
 		if twl.Kind == KindProject {
 			continue
 		}
-		entries = append(entries, board.viewEntry(twl, storedBySlug[twl.Slug]))
+		entry := board.viewEntry(twl, storedBySlug[twl.Slug])
+		entry.ParentBeam = ParentBeam(renderedTasks, twl.Slug)
+		entries = append(entries, entry)
 	}
 	return BoardView{
 		Rendered:   now.UTC().Format(time.RFC3339),
@@ -176,8 +192,11 @@ func nonNil(values []string) []string {
 // Each carries the handle it stands under: an open one its README section's parent,
 // and a done one the project whose Done section lists it.
 func (b boardView) viewProjects() []ViewProject {
-	projects := []ViewProject{{Handle: rootProject.Handle, Slug: RootSubject, Title: rootProject.Title, Labels: []string{}}}
+	projects := []ViewProject{{
+		Handle: rootProject.Handle, Slug: RootSubject, Title: rootProject.Title, Labels: []string{}, Owner: b.primeOwner,
+	}}
 	add := func(project Task, parentHandle string, done bool) {
+		parked, _ := b.parks.Of(project.Slug)
 		projects = append(projects, ViewProject{
 			Handle:     project.Handle,
 			Slug:       project.Slug,
@@ -187,6 +206,11 @@ func (b boardView) viewProjects() []ViewProject {
 			Parent:     parentHandle,
 			DesignFile: b.designFile(project),
 			Done:       done,
+			Owner:      b.ownerOf(project.Slug),
+			Created:    timeText(project.Created),
+			Beam:       project.Beam,
+			Lane:       project.Lane,
+			Parked:     parked,
 		})
 	}
 	var walk func(parent Task)
@@ -227,6 +251,20 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 		Revised:    timeText(twl.Revised),
 		DesignFile: b.designFile(twl.Task),
 		Revision:   EntryRevision(storedEntry),
+		Priority:   twl.Priority,
+		Profile:    twl.Profile,
+		DependsOn:  append([]string{}, twl.DependsOn...),
+		Front:      twl.Front,
+	}
+	if entry.Section == runningHeading && twl.Status != nil {
+		entry.At = atText(twl.Task)
+	}
+	if !isDone(twl.Task) {
+		reason, parkedBy := b.parks.Of(twl.Slug)
+		entry.Parked = reason
+		if parkedBy != twl.Slug {
+			entry.ParkedBy = b.projectHandleOf(parkedBy)
+		}
 	}
 	for _, label := range twl.Labels {
 		if slices.Contains(b.out.Types, label) {
@@ -257,6 +295,25 @@ func (b boardView) projectHandle(t Task) string {
 		return project.Handle
 	}
 	return rootProject.Handle
+}
+
+// projectHandleOf is the handle of the project slug names, empty for none or for one the board does not hold.
+func (b boardView) projectHandleOf(slug string) string {
+	return b.bySlug[slug].Handle
+}
+
+// atText is where t's run stands: the producer alone while it is running, else the whole run status.
+// The plan-ahead text follows it when t has any.
+// t must carry a status.
+func atText(t Task) string {
+	text := *t.Status
+	if state, producer, _ := strings.Cut(text, runStatusSeparator); state == runningState {
+		text = producer
+	}
+	if ahead := aheadText(t); ahead != "" {
+		text += aheadSeparator + ahead
+	}
+	return text
 }
 
 // designFile is the name of t's design file, empty when t has no body and so no file.

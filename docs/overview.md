@@ -306,9 +306,9 @@ github.com/Knatte18/loomyard/
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while tenting is on)
 ├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while tenting is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
 ├── internal/boardcli/            the board CLI command, whose `intake close` refuses inside a tent
+├── internal/hubboard/            a hub's board config: the `board` module's config with the layout and foreign-hub seams set, shared by the board and view CLIs
 ├── internal/boardengine/         the board domain kernel
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark, and the web log beside the record, one line per web search or page fetch an agent asked for
-├── internal/boardserve/          the board's loopback server: the viewer page, the board's view projection, its live changes and the page's writes
 ├── internal/hubissues/           the GitHub issues of the hub's own repository that `lym board intake` lists, reads, comments on and closes, with each issue's trust verdict from its authors
 ├── internal/intakeagent/         the intake agent, which takes the hub repository's open issues onto the board in its own window, and its record of the strand and the issues it works
 ├── internal/pullrequest/         the run's pull-request record and its GitHub calls, for PR-Review, Finalize and pair teardown
@@ -427,7 +427,7 @@ github.com/Knatte18/loomyard/
 ├── internal/hibernateengine/     the hibernate request file, the submit, cancel and status sequences, and the carrier the prime's dobby runs the request with, over seams
 ├── internal/hibernateconfig/     the hub-wide `hibernate.yaml` config: whether the wake from a `lym hibernate request` lifts the hub pause that request added
 ├── internal/viewconfig/          the hub-wide `view.yaml` config: the hub view's layouts
-├── internal/hubview/             the hub view's loopback server, its trust checks, layouts and panels
+├── internal/hubview/             the hub view's loopback server, its trust checks, layouts, panels and board writes
 ├── internal/viewcli/             the `lym view` CLI command (`open`, `serve`) and the hubs it hands the hub view
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs in the hub directory under the per-user state directory, which maps a hub's shortname to its path, creel socket and repository, over `internal/state` and the Bolt shortname record
@@ -602,6 +602,8 @@ User-facing modules each get one `lym <module>` namespace:
 - **view** — every hub of the machine on one page in the browser (`internal/viewcli` + `internal/hubview`).
   `lym view open`, run from a hub's worktree, starts the machine's server when none runs and opens that hub's page;
   `lym view serve` is that server.
+  Its page has four layouts: Now, Runs, Board and Cost.
+  `lym board open` opens the Board layout of that page.
   See [the hub view](hub-view.md).
   ✅ Implemented.
 - **config** — bare `lym config` lists modules and verbs.

@@ -33,6 +33,10 @@ type CostOptions struct {
 
 	// MinRuns is the number of runs a cell needs before it shows its figures.
 	MinRuns int
+
+	// Live lists the slugs of the runs in flight, whose sessions so far enter the by-day aggregate.
+	// Nil reads no branch.
+	Live []string
 }
 
 // CostSelection records what a cost report was computed over.
@@ -75,13 +79,22 @@ type CostCell struct {
 // CostReport is the result of ComputeCost.
 // ByRole, ByModel and ByRoleModel split the landed runs' spend by session role, by model and by both.
 // Each lists the highest cost first.
+// Days is the cost of every session of every run read, landed or not, by UTC day and model, oldest day first.
+// Unpriced lists the sessions of unknown cost the days count, and Undated counts the sessions with no day.
+// Runs is the cost of each landed run, the latest landed first.
+// Live is the cost of each run of CostOptions.Live that has no archive tag in the window, the highest known cost first.
 type CostReport struct {
-	Selection   CostSelection `json:"selection"`
-	Cells       []CostCell    `json:"cells"`
-	ByRole      []CostShare   `json:"by_role"`
-	ByModel     []CostShare   `json:"by_model"`
-	ByRoleModel []CostShare   `json:"by_role_model"`
-	Findings    []Finding     `json:"findings"`
+	Selection   CostSelection     `json:"selection"`
+	Cells       []CostCell        `json:"cells"`
+	ByRole      []CostShare       `json:"by_role"`
+	ByModel     []CostShare       `json:"by_model"`
+	ByRoleModel []CostShare       `json:"by_role_model"`
+	Findings    []Finding         `json:"findings"`
+	Days        []CostDay         `json:"days"`
+	Unpriced    []UnpricedSession `json:"unpriced"`
+	Undated     int               `json:"undated"`
+	Runs        []RunCost         `json:"runs"`
+	Live        []RunCost         `json:"live"`
 }
 
 // costCellKey is what groups runs into a cell.
@@ -119,6 +132,10 @@ type costRun struct {
 // There each fork a session's record lists counts under the fork's own role, and the rest under the session's role;
 // a session whose record lists no forks counts wholly under its role.
 // A session that ran on several models counts each model's cost under that model.
+// The by-day aggregate counts every run whose usage reads, landed or not:
+// each archive tag in the window, and the runs in flight named by opts.Live.
+// A session with no end or start stamp is no finding; Undated counts them.
+// Each landed run, and each live run with no archive tag in the window, also gets a RunCost row.
 // An error is a failed read of the repositories themselves.
 func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	since := opts.Since.UTC()
@@ -126,6 +143,7 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 		Selection: CostSelection{RecordsBranch: src.RecordsBranch, RecordsTip: src.RecordsTip, Since: since, MinRuns: opts.MinRuns, SnapshotAt: src.SnapshotAt},
 		Cells:     []CostCell{},
 		Findings:  []Finding{},
+		Runs:      []RunCost{},
 	}
 
 	timing, err := ComputeTiming(src, TimingOptions{Since: since, By: BucketWeek})
@@ -141,6 +159,8 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 
 	groups := map[costCellKey][]costRun{}
 	split := newCostSplit()
+	days := newCostDays(since)
+	tagged := map[string]bool{}
 	for _, tag := range src.Tags {
 		if tag.Committed.UTC().Before(since) {
 			continue
@@ -150,6 +170,7 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 			report.Findings = append(report.Findings, Finding{Tag: tag.Name, Error: "the tag names no run: expected a slug and a commit segment after the archive prefix"})
 			continue
 		}
+		tagged[slug] = true
 		usage, finding, err := readRunUsage(src.Records, tag)
 		if err != nil {
 			return CostReport{}, err
@@ -158,6 +179,7 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 			report.Findings = append(report.Findings, *finding)
 			continue
 		}
+		report.Undated += days.addRun(slug, usage.Sessions)
 		landed := usage.LandedFound
 		if !landed && !slices.Contains(runRecipes, usage.Run.Recipe) {
 			var statusFinding *Finding
@@ -173,9 +195,25 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 		}
 
 		key := costCellKey{recipe: costCellRecipe(usage.Run), profile: usage.Run.Profile, storedRecord: usage.Run.StoredRecord}
-		groups[key] = append(groups[key], priceRun(usage, activeSeconds, tag.Name))
+		figures := priceRun(usage, activeSeconds, tag.Name)
+		groups[key] = append(groups[key], figures)
 		split.addRun(usage.Sessions)
+		run := runCostOf(slug, tag.Name, usage, figures)
+		run.Landed = tag.Committed.UTC()
+		report.Runs = append(report.Runs, run)
 	}
+	newestFirst(report.Runs)
+	live, liveFindings, err := liveRuns(src, opts.Live)
+	if err != nil {
+		return CostReport{}, err
+	}
+	report.Findings = append(report.Findings, liveFindings...)
+	for _, run := range live {
+		report.Undated += days.addRun(run.slug, run.usage.Sessions)
+	}
+	report.Live = liveRunCosts(live, tagged)
+	report.Days = days.days()
+	report.Unpriced = days.unpriced
 	report.ByRole = split.shares(split.byRole)
 	report.ByModel = split.shares(split.byModel)
 	report.ByRoleModel = split.shares(split.byRoleModel)
@@ -212,27 +250,42 @@ func costCellRecipe(rec shedrun.RunUsageRecord) string {
 // readRunUsage reads the usage directory at tag's commit and parses it.
 // A finding, and no usage, comes back for a file that does not decode and for a directory holding no run record.
 func readRunUsage(records Reader, tag gitrepo.TagRef) (shedrun.RunUsage, *Finding, error) {
-	dir := filepath.ToSlash(shedrun.UsageDirRel())
-	names, err := records.FilesInDirAtRevision(tag.Commit, dir)
+	files, err := readUsageFiles(records, tag)
 	if err != nil {
-		return shedrun.RunUsage{}, nil, fmt.Errorf("reportengine: list %s at %s: %w", dir, tag.Name, err)
-	}
-	files := map[string][]byte{}
-	for _, name := range names {
-		data, err := records.FileAtRevision(tag.Commit, path.Join(dir, name))
-		if err != nil {
-			return shedrun.RunUsage{}, nil, fmt.Errorf("reportengine: read %s at %s: %w", path.Join(dir, name), tag.Name, err)
-		}
-		files[name] = data
+		return shedrun.RunUsage{}, nil, err
 	}
 	usage, err := shedrun.ParseRunUsage(files)
 	if err != nil {
-		return shedrun.RunUsage{}, &Finding{Tag: tag.Name, File: dir, Error: err.Error()}, nil
+		return shedrun.RunUsage{}, &Finding{Tag: tag.Name, File: usageDirectory(), Error: err.Error()}, nil
 	}
 	if !usage.RunFound {
-		return shedrun.RunUsage{}, &Finding{Tag: tag.Name, File: dir, Error: "the usage directory holds no run record: the run is left out"}, nil
+		return shedrun.RunUsage{}, &Finding{Tag: tag.Name, File: usageDirectory(), Error: "the usage directory holds no run record: the run is left out"}, nil
 	}
 	return usage, nil, nil
+}
+
+// usageDirectory is the tree-relative slash path of a run's usage directory.
+func usageDirectory() string {
+	return filepath.ToSlash(shedrun.UsageDirRel())
+}
+
+// readUsageFiles reads the files of the usage directory at ref's commit, keyed by file name.
+// An absent directory gives no files.
+func readUsageFiles(records Reader, ref gitrepo.TagRef) (map[string][]byte, error) {
+	dir := usageDirectory()
+	names, err := records.FilesInDirAtRevision(ref.Commit, dir)
+	if err != nil {
+		return nil, fmt.Errorf("reportengine: list %s at %s: %w", dir, ref.Name, err)
+	}
+	files := map[string][]byte{}
+	for _, name := range names {
+		data, err := records.FileAtRevision(ref.Commit, path.Join(dir, name))
+		if err != nil {
+			return nil, fmt.Errorf("reportengine: read %s at %s: %w", path.Join(dir, name), ref.Name, err)
+		}
+		files[name] = data
+	}
+	return files, nil
 }
 
 // terminalRowDone reports whether the run's status at tag's commit is done.

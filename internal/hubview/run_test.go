@@ -261,7 +261,7 @@ func TestRun(t *testing.T) {
 		}
 		wantOwnerOnly(t, paths.State)
 
-		launcher, err := hubview.WriteLauncher(paths, st, "aa")
+		launcher, err := hubview.WriteLauncher(paths, st, "aa", "")
 		if err != nil {
 			t.Fatalf("WriteLauncher: %v", err)
 		}

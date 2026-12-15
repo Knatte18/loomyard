@@ -20,7 +20,8 @@ import (
 // Each handed path follows when the record does not hold it and it passes the check of a handed path.
 // A recorded hub with no prime carries its cause.
 // A machine record that cannot be read gives one last entry with neither shortname nor path, whose cause names it.
-func listHubs(stateDir string, handed []string) []hubview.Hub {
+// Each hub reads its costs through costs; a nil cache gives hubs whose costs are not read.
+func listHubs(stateDir string, handed []string, costs *costCache) []hubview.Hub {
 	var entries []hubregistry.Entry
 	records, err := hubregistry.Open(stateDir)
 	if err == nil {
@@ -30,7 +31,7 @@ func listHubs(stateDir string, handed []string) []hubview.Hub {
 	var hubs []hubview.Hub
 	listed := map[string]bool{}
 	for _, entry := range entries {
-		hubs = append(hubs, readHub(entry.HubPath, entry.Shortname, stateDir))
+		hubs = append(hubs, readHub(entry.HubPath, entry.Shortname, stateDir, costs))
 		listed[entry.HubPath] = true
 	}
 	for _, handedPath := range handed {
@@ -42,6 +43,7 @@ func listHubs(stateDir string, handed []string) []hubview.Hub {
 			Shortname: shortname, Path: path, Handed: true, ConfigDirs: fabricengine.ConfigDirs(prime), ReadRuns: runsOf(prime),
 			Prime: prime.AnchorPath(), WorktreeOf: worktreesOf(prime), ReadRecords: recordsOf(prime),
 			ReadHeader: headerOf(prime), SetAutonomy: autonomySetter(prime), ReadFarm: farmOf(prime, stateDir),
+			OpenBoard: boardOf(prime), ReadCosts: costs.of(prime),
 		})
 		listed[path] = true
 	}
@@ -54,7 +56,8 @@ func listHubs(stateDir string, handed []string) []hubview.Hub {
 // readHub returns the hub at path under shortname, with the config directories and readers of its prime,
 // or the cause it has none.
 // stateDir is the per-user lym state directory, which holds the farm machine records.
-func readHub(path, shortname, stateDir string) hubview.Hub {
+// The hub reads its costs through costs, and none when costs is nil.
+func readHub(path, shortname, stateDir string, costs *costCache) hubview.Hub {
 	hub := hubview.Hub{Shortname: shortname, Path: path}
 	prime, err := hubgeom.PrimeOfHub(path)
 	if err != nil {
@@ -64,7 +67,8 @@ func readHub(path, shortname, stateDir string) hubview.Hub {
 	hub.ConfigDirs, hub.ReadRuns = fabricengine.ConfigDirs(prime), runsOf(prime)
 	hub.Prime, hub.WorktreeOf, hub.ReadRecords = prime.AnchorPath(), worktreesOf(prime), recordsOf(prime)
 	hub.ReadHeader, hub.SetAutonomy = headerOf(prime), autonomySetter(prime)
-	hub.ReadFarm = farmOf(prime, stateDir)
+	hub.ReadFarm, hub.OpenBoard = farmOf(prime, stateDir), boardOf(prime)
+	hub.ReadCosts = costs.of(prime)
 	return hub
 }
 

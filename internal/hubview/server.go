@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -97,8 +98,10 @@ type Server struct {
 	handing sync.Mutex
 	// recording serializes the writes of the action outcomes.
 	recording sync.Mutex
-	// life holds the actions in flight.
+	// life holds the actions in flight, and the board writes, which end by themselves.
 	life lifecycle
+	// boardWrites counts the board writes begun, so that each holds a key of its own and two never refuse each other.
+	boardWrites atomic.Uint64
 
 	mu             sync.Mutex
 	handedPaths    []string
@@ -142,7 +145,9 @@ func NewServer(cfg ServerConfig) *Server {
 	s.routes.HandleFunc("GET /h/{shortname}/p/{panel}", s.servePanel)
 	s.routes.HandleFunc("GET /h/{shortname}/header", s.serveHeader)
 	s.routes.HandleFunc("GET /h/{shortname}/r/{slug}/{record...}", s.serveRecord)
+	s.routes.HandleFunc("GET /h/{shortname}/b/{file}", s.serveBoardFile)
 	s.routes.HandleFunc("POST /h/{shortname}/autonomy", s.serveAutonomy)
+	s.routes.HandleFunc("POST /h/{shortname}/board/{op}", s.serveBoardWrite)
 	s.routes.HandleFunc("GET /static/{file}", serveStatic(s.dev))
 	s.routes.HandleFunc("POST "+HubsRoute, s.serveHandedHub)
 	s.routes.HandleFunc("POST /h/{shortname}/a/{action}", s.serveAction)
@@ -228,6 +233,7 @@ func (s *Server) handed() []string {
 }
 
 // serveAuth sets the token cookie and answers a page that moves on to the hub the query names.
+// The page moves on to the layout the query names, or to the hub when it names none.
 // The cookie is set on a 200 page rather than a redirect.
 // A browser sends no Strict cookie on a navigation that a file page started, redirects included.
 func (s *Server) serveAuth(w http.ResponseWriter, r *http.Request) {
@@ -244,7 +250,11 @@ func (s *Server) serveAuth(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 	})
-	writePage(w, s.dev, http.StatusOK, "auth.html", hubURL(query.Get("hub")))
+	next := hubURL(query.Get("hub"))
+	if layout := query.Get("layout"); layout != "" {
+		next = layoutPageURL(query.Get("hub"), layout)
+	}
+	writePage(w, s.dev, http.StatusOK, "auth.html", next)
 }
 
 // serveHandedHub adds the posted hub path to the handed ones and persists the list, unless it already holds the path.

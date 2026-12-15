@@ -30,7 +30,6 @@ var unboundedWaitFiles = []string{
 	"internal/reedcli/barpush.go",
 	"internal/orchengine/watchloop.go",
 	"internal/dobbyengine/loop.go",
-	"internal/boardserve/run.go",
 	"internal/hubview/run.go",
 	"internal/battenshed/land.go",
 	"internal/battenshed/primelockwait.go",

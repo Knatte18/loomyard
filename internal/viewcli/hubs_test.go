@@ -135,7 +135,7 @@ func TestListHubs(t *testing.T) {
 		Token:         "secret",
 		Port:          4321,
 		Handed:        []string{hubC, noHub},
-		ListHubs:      func(handed []string) []hubview.Hub { return listHubs(stateDir, handed) },
+		ListHubs:      func(handed []string) []hubview.Hub { return listHubs(stateDir, handed, nil) },
 		CheckHub:      checkHandedHub,
 		HandedChanged: func([]string) error { return nil },
 	})

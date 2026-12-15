@@ -202,6 +202,25 @@
 // The split's window total can therefore include dollars of runs the cells give no dollar figure.
 // No minimum run count hides a group.
 //
+// The report also gives what every session cost per UTC day and model, whether its run landed or not.
+// A cancelled run's sessions cost the same.
+// That aggregate reads each archive tag in the window and the runs in flight named by CostOptions.Live.
+// It reads the usage directory at the tip of each one's records branch.
+// A live run with no branch, no usage directory or no run record adds no session and no finding.
+// A session falls on the day it ended, or started when its record has no end, and one dated before Since is left out.
+// A session with neither stamp has no day and counts in Undated, with no finding.
+// A session id already counted is skipped.
+// A session with any model of unknown cost counts in its day's unpriced sessions and in the report's Unpriced list.
+//
+// The report also gives the cost of each landed run, the latest landed first.
+// It gives the same for each run of CostOptions.Live that has no archive tag in the window, the highest known cost first.
+// A run's dollars and hours are those its cell counts, so the two agree; a live run has no hours.
+// Its dollars are absent when it has no session or any session's cost is unknown, and its known cost sums the rest.
+// It lists one entry for each row that spawned a session, in the order of the row's first session start.
+// An entry gives the row's known cost, its unpriced sessions, its four token sums and its sessions by start.
+// An unknown token count adds zero, and a session with no row stands under an empty row name.
+// A live run with no branch, usage directory or run record has no rows and a known cost of 0.
+//
 // # Raddle
 //
 // ComputeRaddle reports, per Sketch a raddle run filed, its predicted cost against what its filed parts cost.

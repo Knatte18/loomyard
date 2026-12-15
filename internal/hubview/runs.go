@@ -66,6 +66,9 @@ type HubRun struct {
 	WorktreeHere bool
 	// Running reports that the status History belongs to reads running, whatever State derives to.
 	Running bool
+	// LiveSession reports that a session of the run still lives, so its cost is not yet recorded.
+	// Running does not say it, since it also holds while a row runs no session, such as a gate.
+	LiveSession bool
 }
 
 // Halt is what a halted run's records say about its halt.

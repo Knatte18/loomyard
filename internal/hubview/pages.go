@@ -199,23 +199,19 @@ func (s *Server) lookupHub(w http.ResponseWriter, r *http.Request) (Hub, []Hub, 
 func loadLayouts(w http.ResponseWriter, dev *devFiles, hubs []Hub, hub Hub) (viewconfig.Config, bool) {
 	var cfg viewconfig.Config
 	var err error
-	var source, wayForward string
 	if dev == nil {
 		cfg, err = viewconfig.LoadConfig(hub.ConfigDirs)
-		source = configengine.KeyName(viewconfig.ModuleName, viewconfig.LayoutsKey)
-		wayForward = "Way forward: change it with `lym config view` from the prime."
 	} else {
 		cfg, err = dev.layouts()
-		source = dev.layoutsPath()
-		wayForward = "Way forward: change that file, then reload."
 	}
 	if err == nil && len(cfg.Layouts) == 0 {
 		err = fmt.Errorf("it holds no layout")
 	}
 	if err != nil {
+		source, change := layoutsSource(dev)
 		writeRefusal(w, dev, http.StatusUnprocessableEntity, refusalPage{
 			Title: "The layouts cannot be read",
-			Lines: []string{fmt.Sprintf("%s: %v", source, err), wayForward},
+			Lines: []string{fmt.Sprintf("%s: %v", source, err), "Way forward: " + change + "."},
 			Hubs:  otherHubLinks(hubs, hub.Shortname),
 		})
 		return viewconfig.Config{}, false
@@ -228,9 +224,22 @@ func findLayout(cfg viewconfig.Config, segment string) int {
 	return slices.IndexFunc(cfg.Layouts, func(layout viewconfig.Layout) bool { return layoutSegment(layout) == segment })
 }
 
-// refuseLayout answers a request for a layout the hub does not have, naming where its first one is reached.
-func refuseLayout(w http.ResponseWriter, hub Hub) {
-	http.Error(w, "no such layout; the hub's first layout is at "+hubURL(hub.Shortname), http.StatusNotFound)
+// layoutsSource names where the layouts come from and how to change them.
+// The source is the key of the hub's config, or in dev mode the dev directory's file.
+func layoutsSource(dev *devFiles) (source, change string) {
+	if dev == nil {
+		return configengine.KeyName(viewconfig.ModuleName, viewconfig.LayoutsKey), "change it with `lym config view` from the prime"
+	}
+	return dev.layoutsPath(), "change that file, then reload"
+}
+
+// refuseLayout answers a request for a layout the hub does not have.
+// It names where the hub's first layout is reached and where to add one.
+// The layouts are the dev directory's when dev is set.
+func refuseLayout(w http.ResponseWriter, hub Hub, dev *devFiles) {
+	source, change := layoutsSource(dev)
+	http.Error(w, fmt.Sprintf("no such layout; the hub's first layout is at %s; to add one, in %s %s",
+		hubURL(hub.Shortname), source, change), http.StatusNotFound)
 }
 
 // serveHub redirects to the hub's first layout whose name is not refused.
@@ -268,7 +277,7 @@ func (s *Server) serveLayout(w http.ResponseWriter, r *http.Request) {
 	}
 	index := findLayout(cfg, r.PathValue("layout"))
 	if index < 0 {
-		refuseLayout(w, hub)
+		refuseLayout(w, hub, s.dev)
 		return
 	}
 	if err := validateLayout(cfg, index); err != nil {
@@ -360,12 +369,48 @@ func (s *Server) serveStylesheet(w http.ResponseWriter, r *http.Request) {
 	segment, isStylesheet := strings.CutSuffix(r.PathValue("file"), ".css")
 	index := findLayout(cfg, segment)
 	if !isStylesheet || index < 0 {
-		refuseLayout(w, hub)
+		refuseLayout(w, hub, s.dev)
 		return
 	}
 	w.Header().Set("Content-Type", staticContentTypes[".css"])
 	// A failed write means the client went away, which the server cannot act on.
 	_, _ = w.Write(layoutStylesheet(cfg.Layouts[index]))
+}
+
+// panelRequest returns the request a panel of hub renders from, over the query of a panel's route.
+// The tile's own parameters become the layout and size, and every other one stays in the request's query.
+func (s *Server) panelRequest(hub Hub, hubs []Hub, query url.Values) PanelRequest {
+	query = maps.Clone(query)
+	// A size that is no number reads as 0, which is below every smallest size.
+	width, _ := strconv.Atoi(query.Get(panelWidthParam))
+	height, _ := strconv.Atoi(query.Get(panelHeightParam))
+	layout := query.Get(panelLayoutParam)
+	query.Del(panelLayoutParam)
+	query.Del(panelWidthParam)
+	query.Del(panelHeightParam)
+	return PanelRequest{
+		Hub:    hub,
+		Hubs:   hubs,
+		Layout: layout,
+		Size:   Size{Width: width, Height: height},
+		Query:  query,
+		Now:    s.cfg.Now(),
+		Flights: func(key string) (flight, bool) {
+			return s.flight(hub.Shortname + "/" + key)
+		},
+		dev: s.dev,
+	}
+}
+
+// refuseSmallPanel answers 422 and reports true when size is below the smallest tile panel fits.
+func refuseSmallPanel(w http.ResponseWriter, name string, panel Panel, size Size) bool {
+	smallest := panel.Smallest()
+	if size.Width >= smallest.Width && size.Height >= smallest.Height {
+		return false
+	}
+	http.Error(w, fmt.Sprintf("panel %q needs a width of at least %d and a height of at least %d",
+		name, smallest.Width, smallest.Height), http.StatusUnprocessableEntity)
+	return true
 }
 
 // servePanel renders one panel at the size of its tile.
@@ -382,35 +427,12 @@ func (s *Server) servePanel(w http.ResponseWriter, r *http.Request) {
 			name, strings.Join(slices.Sorted(maps.Keys(registry)), ", ")), http.StatusUnprocessableEntity)
 		return
 	}
-	query := r.URL.Query()
-	// A size that is no number reads as 0, which is below every smallest size.
-	width, _ := strconv.Atoi(query.Get(panelWidthParam))
-	height, _ := strconv.Atoi(query.Get(panelHeightParam))
-	smallest := panel.Smallest()
-	if width < smallest.Width || height < smallest.Height {
-		http.Error(w, fmt.Sprintf("panel %q needs a width of at least %d and a height of at least %d",
-			name, smallest.Width, smallest.Height), http.StatusUnprocessableEntity)
+	request := s.panelRequest(hub, hubs, r.URL.Query())
+	if refuseSmallPanel(w, name, panel, request.Size) {
 		return
 	}
-	layout := query.Get(panelLayoutParam)
-	query.Del(panelLayoutParam)
-	query.Del(panelWidthParam)
-	query.Del(panelHeightParam)
-
 	var markup bytes.Buffer
-	err := panel.Render(&markup, PanelRequest{
-		Hub:    hub,
-		Hubs:   hubs,
-		Layout: layout,
-		Size:   Size{Width: width, Height: height},
-		Query:  query,
-		Now:    s.cfg.Now(),
-		Flights: func(key string) (flight, bool) {
-			return s.flight(hub.Shortname + "/" + key)
-		},
-		dev: s.dev,
-	})
-	if err != nil {
+	if err := panel.Render(&markup, request); err != nil {
 		http.Error(w, fmt.Sprintf("render panel %q: %v", name, err), http.StatusInternalServerError)
 		return
 	}

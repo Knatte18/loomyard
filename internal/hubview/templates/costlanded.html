@@ -1,0 +1,28 @@
+{{- if .Cause}}
+<p class="cause">{{.Cause}}</p>
+{{- else}}
+{{- if not .Compact}}
+<details class="picker"><summary>recipe: {{.Recipe}}</summary><ul>
+{{- range .Recipes}}
+<li><a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Current}} class="current"{{end}}>{{.Label}}</a></li>
+{{- end}}
+</ul></details>
+{{- end}}
+<p class="quiet">{{.Subtitle}}{{if .DayURL}} · <a href="{{.DayURL}}" hx-get="{{.DayURL}}" hx-target="body" hx-push-url="true">{{.DayLabel}}</a>{{end}}</p>
+{{- if not .Lines}}
+<p class="quiet">No run landed in this window.</p>
+{{- else}}
+<table class="cost-landed">
+<tr>
+{{- range .Heads}}<th><a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Current}} class="current"{{end}}>{{.Label}}</a></th>{{end -}}
+</tr>
+{{- range .Lines}}
+<tr{{if .Selected}} class="selected"{{end}}><td><a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true">{{.Name}}</a></td>
+{{- if not $.Compact}}<td>{{.Recipe}}</td>{{end}}
+<td>{{.Landed}}</td><td class="usd">{{.Cost}}</td><td>{{.Hours}}</td>
+{{- if not $.Compact}}<td>{{.Lines}}</td>{{end}}
+<td class="per100{{if .Hot}} hot{{end}}">{{.Per100}}</td></tr>
+{{- end}}
+</table>
+{{- end}}
+{{- end}}

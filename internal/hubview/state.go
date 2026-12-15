@@ -137,11 +137,15 @@ func Live(paths StatePaths) (bool, error) {
 }
 
 // WriteLauncher writes the page that sends the browser to the server st describes, at the hub shortname names.
+// The browser lands on the layout whose URL segment is layout, or on the hub's first layout when layout is empty.
 // It returns the page's path.
 // The file is readable by its owner alone, since it holds the token.
-func WriteLauncher(paths StatePaths, st State, shortname string) (string, error) {
+func WriteLauncher(paths StatePaths, st State, shortname, layout string) (string, error) {
 	address := fmt.Sprintf("%s%s?token=%s&hub=%s",
 		Origin(st.ServingPort()), authRoute, url.QueryEscape(st.Token), url.QueryEscape(shortname))
+	if layout != "" {
+		address += "&layout=" + url.QueryEscape(layout)
+	}
 	target, err := json.Marshal(address)
 	if err != nil {
 		return "", fmt.Errorf("encode the launcher address: %w", err)

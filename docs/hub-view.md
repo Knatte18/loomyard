@@ -8,10 +8,13 @@ One server runs per machine and user, whatever number of hubs the machine holds.
 
 - `lym view open`, run from a worktree of a hub, starts the server when none runs,
   hands it that hub's path and opens the browser at the hub's first layout.
+  An open that names a layout, such as the Board's, lands the browser on it instead;
+  a hub whose `view.layouts` lacks that layout gets a refusal naming its first layout and `lym config view` to add one.
 - `lym view serve` is the server.
   `open` starts it, so run it by hand only to watch it.
+- `lym board open` is `lym view open` landing on the Board layout.
 
-Both verbs are refused in a run agent's session.
+All three verbs are refused in a run agent's session.
 
 The server keeps its files in the `hub-view` directory under the per-user lym state directory:
 
@@ -54,6 +57,12 @@ Only tenting keeps a run's agent from the server, since a tented program reaches
 The token also reaches the browser's history through the `/auth` URL.
 A web page of another site cannot act as the operator.
 
+The view writes the board in its own process, beside the action table, through the [Board panel](#board-writes).
+A process that holds the token can so create, change and release any board entry as the operator.
+The bound is the one above: the token cookie, the Host check and the Origin check of every POST,
+which run before the route.
+A [dev-mode](#dev-mode) server answers the route 403.
+
 The view runs only the verbs of its action table, with the arguments its checks let through,
 and each verb keeps every refusal it has.
 A process that holds the token runs each of them as the operator's own unnamed shell,
@@ -71,8 +80,10 @@ since a verb's child is started without the session variables, the strand name a
 | `/h/<shortname>/p/<panel>?l=<layout>&w=<width>&h=<height>` | one panel at its tile's size |
 | `/h/<shortname>/header` | the [header](#header) of the hub's pages |
 | `/h/<shortname>/r/<slug>/<record>` | one record the run of `<slug>` wrote under its tracked `_lym/` directory, rendered from its markdown |
+| `/h/<shortname>/b/<file>` | one design file or decision record the board's view lists, rendered from its markdown; any other name answers 404 and names the `Board` layout |
 | `/static/<file>` | the served scripts and styles |
 | `POST /h/<shortname>/autonomy` | sets the autonomy level of the hub's prime to the form field `level` |
+| `POST /h/<shortname>/board/<op>` | one [board write](#board-writes) of the form posted, answered with the Board panel drawn anew; the query is the panel's own |
 | `POST /hubs` | takes a hub's path in the form field `path` |
 | `POST /h/<shortname>/a/<action>` | runs one action on the item the form names |
 | `POST /h/<shortname>/end` | ends the running action whose key the form field `key` holds |
@@ -128,6 +139,10 @@ The other layouts still open.
 
 The shipped `Now` layout tiles the inbox, the hubs, the gate runs and the farm.
 The shipped `Runs` layout tiles the run list over the selected run's rows, halts and records.
+The shipped `Board` layout tiles the board panel over the whole grid.
+The shipped `Cost` layout tiles the daily cost chart beside the costs of the runs in flight,
+over the landed runs beside the breakdown of the one selected.
+A hub with a `view.yaml` of its own keeps its own list, so it adds `Board` and `Cost` itself.
 
 ## Header
 
@@ -177,6 +192,11 @@ A panel refreshes itself every 5 seconds, and its filter is part of the page's U
 | `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
 | `run-records` | 3×2 | the selected run's tracked records by kind, each opening as rendered markdown, and those a row of its recipe has yet to write, greyed with that row. A tile narrower than four columns shows one line per kind |
+| `board` | 6×4 | the page hub's open projects in README order, each under the project it stands in and the root's own entries last; a heading with the handle and title, the count of open members, the design file link, a beam mark, lane, age, owner and park, and the brief under it; one table per occupied section with that section's columns. A tile narrower than the grid or lower than six rows leaves out labels, recipe, owner, account, age and briefs; it also writes the board, see [Board writes](#board-writes) |
+| `cost-daily` | 4×2 | one stacked bar per UTC day of the window, a model to each segment, a day with no session left empty; each bar's tooltip gives the date, the total and the split, and links to the page with the day selected; today's bar is faded and outlined; chips pick the window; the subtitle gives the sum and says costs are API list prices; the legend names the models, the sessions of unknown cost and the sessions with no day. A tile narrower than eight columns or lower than three rows leaves out the totals over the bars and the legend |
+| `cost-live` | 3×2 | one line per run in flight, longest bar first, with its known cost so far and a dot while a session of the run lives; below them the window's sessions of unknown cost by engine and model, with their count and reason, each opening its sessions by run, row, role and day. A tile narrower than four columns or lower than three rows shows the count alone |
+| `cost-landed` | 5×2 | the window's landed runs, newest first: run, recipe and profile, landing time, cost, active hours, changed lines and dollars per 100 changed lines; a head sorts the table, a picker keeps one recipe, and the selected day keeps the runs landed on it, with a link that clears it; the subtitle gives the count and the sum of the known costs; a run costing more than 1.5 times the window's median per 100 lines is bold orange. A cost with a session of unknown cost shows its known sum with a `+`, and one with no known session a dash. A tile narrower than seven columns or lower than three rows leaves out recipe and lines and the picker |
+| `cost-run` | 4×2 | the run the page selects: its title linking to the run, known cost, sessions, active hours, changed lines and sessions of unknown cost; one line per row with a bar split into input, output, cache write and cache read tokens, each part's tooltip giving its count, the bar's length the row's share of the run's dearest row; a row opens its sessions by role, model, the four counts, cost and time. A tile narrower than five columns or lower than three rows leaves out the split and the sessions |
 
 A run is read from this machine's records.
 A run another machine owns is read from its pushed records only, as this machine last fetched them,
@@ -259,6 +279,118 @@ A refusal that depends on what is entered, such as of a decision once Code-Revie
 shows when the verb answers.
 Every action but `cancel` is disabled while the run's task worktree does not stand on this machine,
 or its recipe rows do not read.
+
+### Board
+
+The panel reads the hub's board as a write would see it, and shows why when it does not read.
+An open project's heading has the handle and title, the count of its open members, the link to its design file,
+a beam mark, its lane, age, owner and park, and its brief under it.
+Under it stands one table for each section that holds an entry, with the columns of that section:
+
+| Section | Columns |
+|---|---|
+| Running | handle, task, labels, slug, recipe and profile, at, owner, account, age and revised |
+| Ready, Layer, Independent, Draft | handle, task, labels, slug, recipe and profile, after, queue, age and revised |
+| note sections | handle, priority, note, labels, slug, after, age and revised |
+| Done | handle, entry, slug, age and revised |
+
+A done project is a row of the Done section of the project it stands under.
+A title leads with `draft` or `parked` as tags, and a parked entry is greyed with its reason or the parking project under the title.
+A note's brief is a bullet under its title, and its priority the letter `H` or `L`.
+The slug links to the design file, and `Sketch` to the decision record, which open at `/h/<shortname>/b/<file>`.
+A running task's `at` cell links to its run on the `Runs` layout when the hub has that layout.
+
+The `board-fold` parameter holds the slugs of the folded projects and `board-open` those of the expanded entries, comma-separated.
+An expanded entry shows its brief, facts, file links and body.
+The links swap the panel alone and push the page's URL, so the scroll place and the state stay.
+
+#### Board writes
+
+The panel writes the board in the server's own process.
+Each write is one call of the board, run on a board that expects the entry revision the form was opened on,
+so the board checks it under its write lock and every rule of its own runs: the run lock, labels, parks and task creation.
+`POST /h/<shortname>/board/<op>` takes a form, and its query is the panel's own,
+so the answer is the panel as the page shows it.
+A form over 1 MiB answers 422 naming the cap.
+
+| Op | Board call | Form |
+|---|---|---|
+| `create` | upsert | kind, type, title, slug, project, brief; labels, body, depends_on |
+| `edit` | upsert | any of title, brief, body, labels, type, project, depends_on, and priority for a note |
+| `release`, `draft` | set status | none |
+| `promote` | promote | none |
+| `queue` | move in queue | `place` of `first`, `last`, `before` or `after`, with `anchor` for the last two |
+| `park` | upsert | `reason`, which parks the entry itself, or `parking`, a parked project to stand under |
+| `unpark` | upsert | none |
+| `priority` | upsert | `priority` |
+
+Every op but `create` carries the entry's `slug` and `revision`.
+A release of a task a run holds, a status write on a note, a draft of a task with a status and a promote of a task are refused.
+A `release` of a task with no status answers that nothing is to be released.
+An edit sends only the fields changed since the form was opened, and refuses an edit that changes none:
+beside each field the form posts `was-<field>`, a digest of the value the field opened with.
+A field absent from the form is not sent, and a field present and empty clears it.
+A `type` swaps the type label and keeps the other labels.
+
+The forms open from the page's `board-form` parameter: `new`, or `<kind>:<slug>` of `edit`, `labels`, `type`, `project`,
+`after`, `park`, `queue` or `priority`.
+A row ends with its next step, `Unpark`, `Release`, `Draft` or `Promote`, and a `⋯` menu with the other forms and steps and `Copy slug`.
+`Release` is disabled while the project the task stands under is parked.
+A task a run holds offers `Edit…`, `Labels…` and `Copy slug`, and a done entry `Copy slug` alone.
+A released task that is no front task has the buttons `first`, `up`, `down` and `last` in its queue cell, and `Queue before…`.
+A [dev-mode](#dev-mode) panel draws no write control.
+
+Answers:
+
+- A write that landed answers 200, with the form closed, a created entry expanded, and the entry marked as just written.
+- A stale refusal answers 409 with the fresh entry beside the edit.
+  The form takes the fresh revision and offers `save over it`, which sends the operator's changed fields alone, and `drop my edit`.
+  An entry removed in the meantime shows the edit with no save.
+- A `create` on a slug an entry holds answers 409 in a create form that asks for another slug and links to the existing entry.
+- Any other refusal answers 422, with the posted text kept under it.
+  A board that cannot be read before the write answers 422 with nothing written and the posted text in a form that sends it again.
+  A board that cannot be read after a landed write answers 200 saying that it landed.
+
+A write runs between the server's begin and end of an action, so no restart, idle exit or stop cuts it.
+A closing server answers 409 and keeps the text in the form.
+
+A refresh of a panel waits while a form of it holds a draft, a message stays, a `⋯` menu is open or a field has the focus.
+A draft is a field that differs from the value it was drawn with, and a form drawn from refused text always counts.
+A link or filter that would replace the panel, or a page that holds it, asks to confirm while a form other than the one sent holds a draft.
+A message has a `dismiss` link.
+The slug of a new entry follows its title until it is edited by hand.
+
+### Costs
+
+The cost panels read the cost report of the hub's prime, as `lym report cost` does, over a window of whole UTC days.
+The page's `cost-days` picks the window, 7, 14, 30 or 90 days, 14 for any other value.
+The window ends with today and opens at midnight UTC, so a window of 7 days is today and the six days before it.
+A session falls on the UTC day it ended, or started when its record has no end, and a session with neither has no day.
+The panels count every session of every run, landed or not, and each run in flight by its sessions so far.
+A run another machine owns is not counted live.
+A run that has its archive tag is not shown as live, so a landing run shows no bar in `cost-live`.
+
+A cost is the API list price of the session's messages.
+A session whose engine prices no message, or whose model is not in the engine's price table, is of unknown cost.
+It is counted with its reason and never drawn, and a run's dollars are then only what is known.
+A dot in `cost-live` marks a run with a session that still lives, whose cost is not yet recorded.
+
+The report asks origin for archive tags, may fetch and walks the window's history, so the server keeps each answer.
+A figure can be up to two minutes old, per hub and window; a failed read is kept for 15 seconds.
+The panels of one page wait for one read, and while it runs an open page keeps what it shows.
+When the costs do not read, each panel shows the cause with no chart.
+`lym report cost` from the prime shows the same cause.
+
+The page's `cost-day` selects a day, and a click on the selected day clears it.
+The page's `cost-unknown` opens the sessions of unknown cost of one engine and model, written `<engine>/<model>`.
+The page's `cost-sort` picks the column the landed runs sort by, `landed` by default, and `cost-recipe` keeps one recipe's runs.
+The page's `cost-day` also keeps the landed runs of that day.
+The page's `cost-run` selects a landed run by its archive tag, since a slug can land more than once,
+and `cost-row` opens the sessions of one of its rows.
+A tag outside the window shows a notice naming the window chips.
+
+A session record holds a start and an end and no active time,
+so a session's time is its span from start to end, and a session with either missing shows a dash.
 
 ### Inbox
 

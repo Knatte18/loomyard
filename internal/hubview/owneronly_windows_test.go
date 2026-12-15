@@ -2,7 +2,7 @@
 
 // owneronly_windows_test.go checks hardenFile's security descriptor, which only Windows has.
 
-package boardserve
+package hubview
 
 import (
 	"os"

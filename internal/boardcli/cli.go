@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/hubissues"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -178,14 +179,12 @@ requiring a git repo.
 			}
 			location = layout
 
-			cfg, err = boardengine.LoadConfig(fabricengine.ConfigDirs(layout), "board")
+			cfg, err = hubboard.Config(layout)
 			if err != nil {
 				output.Err(cmd.OutOrStdout(), err.Error())
 				clihelp.Abort(ctx, 1)
 				return nil
 			}
-			setLayoutSeams(&cfg, layout)
-			setForeignHubSeams(&cfg)
 		}
 
 		cfg = boardengine.ApplySkipEnv(cfg)
@@ -584,7 +583,6 @@ Examples:
 		rerenderCmd,
 		syncCmd,
 		intakeCommand(board, hubRepo, intakePlaces),
-		serveCommand(func() boardengine.Config { return config }, func() *lymcwd.Location { return location }),
 		openCommand(func() *lymcwd.Location { return location }),
 	)
 

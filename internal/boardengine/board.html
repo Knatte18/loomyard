@@ -15,7 +15,6 @@
   --chip: #eaeef2;
   --accent: #0969da;
   --warn: #9a6700;
-  --bad: #cf222e;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -27,7 +26,6 @@
     --chip: #21262d;
     --accent: #4493f8;
     --warn: #d29922;
-    --bad: #f85149;
   }
 }
 * { box-sizing: border-box; }
@@ -43,12 +41,11 @@ h2 { margin: 1.5rem 0 0.25rem; font-size: 1.2rem; border-bottom: 1px solid var(-
 h3 { margin: 1rem 0 0.25rem; font-size: 1rem; color: var(--muted); }
 a { color: var(--accent); }
 .muted { color: var(--muted); }
-.error { color: var(--bad); }
 .notice { border: 1px solid var(--warn); color: var(--warn); border-radius: 6px; padding: 0.5rem 0.75rem; margin: 0.75rem 0; }
 .bar { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: center; margin: 0.75rem 0; }
 .group { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
 .group-name { color: var(--muted); font-size: 0.85rem; margin-right: 0.2rem; }
-button, input, select, textarea { font: inherit; color: inherit; }
+button, input { font: inherit; color: inherit; }
 button {
   background: var(--chip);
   border: 1px solid var(--line);
@@ -57,17 +54,13 @@ button {
   cursor: pointer;
 }
 button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #ffffff; }
-button.action { border-radius: 6px; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; border-radius: 6px; }
-input[type="text"], input[type="search"], select, textarea {
+input[type="search"] {
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 0.25rem 0.5rem;
-  width: 100%;
+  width: 16rem;
 }
-input[type="search"] { width: 16rem; }
-textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; }
 .project { border-left: 3px solid var(--line); padding-left: 0.75rem; margin-top: 1rem; }
 .project-brief { margin: 0.1rem 0 0.5rem; }
 .entry { border: 1px solid var(--line); border-radius: 6px; margin: 0.3rem 0; background: var(--panel); }
@@ -92,12 +85,6 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
 .facts { color: var(--muted); font-size: 0.85rem; margin: 0.4rem 0; }
 .body pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem; overflow-x: auto; }
 .body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
-.actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
-.form { display: grid; gap: 0.5rem; margin: 0.5rem 0; }
-.form label { display: grid; gap: 0.15rem; font-size: 0.85rem; color: var(--muted); }
-.compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 0.75rem; }
-.panel { border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.75rem; background: var(--bg); }
-.panel pre { white-space: pre-wrap; margin: 0.25rem 0; }
 </style>
 <script src="board-data.js"></script>
 </head>
@@ -107,32 +94,12 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
 (function () {
   'use strict';
 
-  var ROUTE_BOARD = '/api/board';
-  var ROUTE_WRITE = '/api/write';
-  var ROUTE_FILE = '/file/';
-  var TOKEN_KEY = 'lym-board-token';
-  var BACKOFF_START_MS = 1000;
-  var BACKOFF_CAP_MS = 8000;
-  var GIVE_UP_MS = 60000;
-  var KEEP_PROJECT = 'keep';
-
-  // The page is read-only at file: and live over http:; the mode is fixed before window.BOARD is read.
-  var live = location.protocol !== 'file:';
-
   var state = {
     view: null,
-    token: '',
     error: '',
     filters: { kind: {}, type: {}, area: {} },
     text: '',
-    expanded: {},
-    forms: {},
-    messages: {},
-    warnings: {},
-    stale: {},
-    removed: {},
-    creating: null,
-    createMessage: ''
+    expanded: {}
   };
 
   function h(tag, props, children) {
@@ -148,8 +115,6 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
         Object.keys(value).forEach(function (name) { element.addEventListener(name, value[name]); });
       } else if (key === 'value') {
         element.value = value;
-      } else if (key === 'checked' || key === 'disabled') {
-        element[key] = Boolean(value);
       } else {
         element.setAttribute(key, value);
       }
@@ -280,15 +245,7 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
     return '0m';
   }
 
-  function isRunStatus(status) {
-    var parts = status.split(' · ');
-    return parts.length >= 2 && parts[0] !== '' && parts[1] !== '';
-  }
-
   function fileHref(name) {
-    if (live) {
-      return ROUTE_FILE + encodeURIComponent(name) + '?t=' + encodeURIComponent(state.token);
-    }
     return './' + encodeURIComponent(name);
   }
 
@@ -318,7 +275,7 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
     return true;
   }
 
-  // Focus survives a re-render, so a long-poll answer never takes the cursor out of a form.
+  // Focus survives a re-render, so typing in the search box never loses the cursor.
   function captureFocus() {
     var element = document.activeElement;
     if (!element || !element.getAttribute) {
@@ -339,11 +296,7 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
     for (var i = 0; i < candidates.length; i++) {
       if (candidates[i].getAttribute('data-focuskey') === saved.key) {
         candidates[i].focus();
-        try {
-          candidates[i].setSelectionRange(saved.start, saved.end);
-        } catch (ignored) {
-          // A select has no selection range.
-        }
+        candidates[i].setSelectionRange(saved.start, saved.end);
         return;
       }
     }
@@ -367,8 +320,7 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
 
   function headerView() {
     var view = state.view;
-    var mode = live ? 'live' : 'read-only';
-    var meta = 'Rendered ' + view.rendered + ' · prime owner ' + (view.prime_owner || 'none recorded') + ' · ' + mode;
+    var meta = 'Rendered ' + view.rendered + ' · prime owner ' + (view.prime_owner || 'none recorded');
     var search = h('input', {
       type: 'search',
       placeholder: 'Search',
@@ -383,22 +335,7 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
       toggleGroup('area', state.filters.area, view.areas),
       search
     ]);
-    var nodes = [h('h1', { text: 'Board' }), h('div', { class: 'muted', text: meta })];
-    if (state.error) {
-      nodes.push(h('div', { class: 'notice', text: state.error }));
-    }
-    nodes.push(bar);
-    if (live) {
-      nodes.push(h('div', { class: 'actions' }, [
-        h('button', {
-          type: 'button',
-          class: 'action',
-          text: state.creating ? 'Cancel new entry' : 'New entry',
-          on: { click: function () { state.creating = state.creating ? null : newCreateForm(); state.createMessage = ''; render(); } }
-        })
-      ]));
-    }
-    return h('header', {}, nodes);
+    return h('header', {}, [h('h1', { text: 'Board' }), h('div', { class: 'muted', text: meta }), bar]);
   }
 
   function buildTree() {
@@ -555,248 +492,7 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
       body.innerHTML = markdownToHtml(entry.body);
       detail.appendChild(body);
     }
-    if (live) {
-      detail.appendChild(writeControls(entry));
-    }
     return detail;
-  }
-
-  // Page writes.
-  function allowedActions(entry) {
-    if (entry.kind === 'note') {
-      return [['promote', 'Promote to task']];
-    }
-    if (entry.kind !== 'task') {
-      return [];
-    }
-    if (entry.status === '') {
-      return [['draft', 'Draft']];
-    }
-    if (entry.status === 'draft') {
-      return [['release', 'Release'], ['undraft', 'Undraft']];
-    }
-    return isRunStatus(entry.status) ? [] : [['release', 'Release']];
-  }
-
-  function fieldRow(form, formKey, name, label, multiline) {
-    var attributes = {
-      'data-focuskey': formKey + ':' + name,
-      value: form.values[name],
-      on: { input: function (event) { form.values[name] = event.target.value; } }
-    };
-    var control = multiline ? h('textarea', attributes) : h('input', Object.assign({ type: 'text' }, attributes));
-    return h('label', {}, [label, control]);
-  }
-
-  function projectSelect(form, formKey, withKeep) {
-    var options = [];
-    if (withKeep) {
-      options.push(h('option', { value: KEEP_PROJECT, text: '(unchanged)' }));
-    }
-    options.push(h('option', { value: '', text: '(no project)' }));
-    state.view.projects.slice(1).forEach(function (project) {
-      if (project.done) {
-        return;
-      }
-      options.push(h('option', { value: project.slug, text: project.handle + ' ' + project.title }));
-    });
-    var select = h('select', {
-      'data-focuskey': formKey + ':project',
-      on: { change: function (event) { form.values.project = event.target.value; } }
-    }, options);
-    select.value = form.values.project;
-    return h('label', {}, ['project', select]);
-  }
-
-  function newEditForm(entry) {
-    var labels = entry.types.concat(entry.areas).join(', ');
-    return {
-      initial: { title: entry.title, labels: labels, brief: entry.brief, body: entry.body },
-      values: { title: entry.title, labels: labels, brief: entry.brief, body: entry.body, project: KEEP_PROJECT, depends_on: '' }
-    };
-  }
-
-  function newCreateForm() {
-    return { values: { slug: '', kind: 'task', title: '', labels: '', brief: '', body: '', project: '', depends_on: '' } };
-  }
-
-  function splitList(text) {
-    return text.split(',').map(function (part) { return part.trim(); }).filter(function (part) { return part !== ''; });
-  }
-
-  function editFields(form) {
-    var fields = {};
-    ['title', 'brief', 'body'].forEach(function (name) {
-      if (form.values[name] !== form.initial[name]) {
-        fields[name] = form.values[name];
-      }
-    });
-    if (form.values.labels !== form.initial.labels) {
-      fields.labels = splitList(form.values.labels);
-    }
-    if (form.values.project !== KEEP_PROJECT) {
-      fields.project = form.values.project;
-    }
-    if (splitList(form.values.depends_on).length > 0) {
-      fields.depends_on = splitList(form.values.depends_on);
-    }
-    return fields;
-  }
-
-  function editFormView(entry, form) {
-    var key = 'edit:' + entry.slug;
-    var nodes = [
-      fieldRow(form, key, 'title', 'title', false),
-      fieldRow(form, key, 'labels', 'labels (comma separated)', false),
-      fieldRow(form, key, 'brief', 'brief', false),
-      fieldRow(form, key, 'body', 'body', true),
-      projectSelect(form, key, true)
-    ];
-    if (entry.kind === 'task') {
-      nodes.push(fieldRow(form, key, 'depends_on', 'depends_on (slugs, comma separated; blank keeps them)', false));
-    }
-    nodes.push(h('div', { class: 'actions' }, [
-      h('button', {
-        type: 'button',
-        class: 'primary',
-        text: 'Save',
-        on: {
-          click: function () {
-            var fields = editFields(form);
-            if (Object.keys(fields).length === 0) {
-              state.messages[entry.slug] = 'Nothing changed, so nothing was sent.';
-              render();
-              return;
-            }
-            send('edit', entry.slug, entry.revision, fields);
-          }
-        }
-      }),
-      h('button', {
-        type: 'button',
-        class: 'action',
-        text: 'Discard edit',
-        on: { click: function () { delete state.forms[entry.slug]; delete state.stale[entry.slug]; render(); } }
-      })
-    ]));
-    return h('div', { class: 'form' }, nodes);
-  }
-
-  function freshEntryPanel(entry) {
-    return h('div', { class: 'panel' }, [
-      h('strong', { text: 'Fresh entry' }),
-      h('pre', { text: [entry.title, '', entry.brief, '', entry.body].join('\n') }),
-      h('div', { class: 'facts', text: factsText(entry) })
-    ]);
-  }
-
-  function writeControls(entry) {
-    var container = h('div', {});
-    if (state.messages[entry.slug]) {
-      container.appendChild(h('div', { class: 'error', text: state.messages[entry.slug] }));
-    }
-    if (state.warnings[entry.slug]) {
-      container.appendChild(h('div', { class: 'notice', text: state.warnings[entry.slug] }));
-    }
-    var buttons = allowedActions(entry).map(function (action) {
-      return h('button', {
-        type: 'button',
-        class: 'action',
-        text: action[1],
-        on: { click: function () { send(action[0], entry.slug, entry.revision, {}); } }
-      });
-    });
-    var form = state.forms[entry.slug];
-    if (!form) {
-      buttons.push(h('button', {
-        type: 'button',
-        class: 'action',
-        text: 'Edit',
-        on: { click: function () { state.forms[entry.slug] = newEditForm(entry); render(); } }
-      }));
-    }
-    container.appendChild(h('div', { class: 'actions' }, buttons));
-    if (form) {
-      var editor = editFormView(entry, form);
-      if (state.stale[entry.slug]) {
-        container.appendChild(h('div', { class: 'compare' }, [editor, freshEntryPanel(entry)]));
-      } else {
-        container.appendChild(editor);
-      }
-    }
-    return container;
-  }
-
-  function createFormView() {
-    var form = state.creating;
-    var key = 'create';
-    var kind = h('select', {
-      'data-focuskey': key + ':kind',
-      on: { change: function (event) { form.values.kind = event.target.value; render(); } }
-    }, [h('option', { value: 'task', text: 'task' }), h('option', { value: 'note', text: 'note' })]);
-    kind.value = form.values.kind;
-    var nodes = [
-      fieldRow(form, key, 'slug', 'slug', false),
-      h('label', {}, ['kind', kind]),
-      fieldRow(form, key, 'title', 'title', false),
-      fieldRow(form, key, 'labels', 'labels (comma separated)', false),
-      fieldRow(form, key, 'brief', 'brief', false),
-      fieldRow(form, key, 'body', 'body', true),
-      projectSelect(form, key, false)
-    ];
-    if (form.values.kind === 'task') {
-      nodes.push(fieldRow(form, key, 'depends_on', 'depends_on (slugs, comma separated)', false));
-    }
-    if (state.createMessage) {
-      nodes.push(h('div', { class: 'error', text: state.createMessage }));
-    }
-    nodes.push(h('div', { class: 'actions' }, [
-      h('button', {
-        type: 'button',
-        class: 'primary',
-        text: 'Create',
-        on: {
-          click: function () {
-            var fields = {
-              kind: form.values.kind,
-              title: form.values.title,
-              labels: splitList(form.values.labels),
-              brief: form.values.brief,
-              body: form.values.body
-            };
-            if (form.values.project !== '') {
-              fields.project = form.values.project;
-            }
-            if (form.values.kind === 'task' && splitList(form.values.depends_on).length > 0) {
-              fields.depends_on = splitList(form.values.depends_on);
-            }
-            send('create', form.values.slug, '', fields);
-          }
-        }
-      })
-    ]));
-    return h('div', { class: 'panel' }, [h('strong', { text: 'New entry' }), h('div', { class: 'form' }, nodes)]);
-  }
-
-  function removedView(slug) {
-    var record = state.removed[slug];
-    var form = state.forms[slug];
-    var nodes = [h('div', { class: 'error', text: record })];
-    if (form) {
-      nodes.push(h('div', { class: 'muted', text: 'Your unsent edit of ' + slug + ':' }));
-      ['title', 'labels', 'brief', 'body'].forEach(function (name) {
-        nodes.push(h('label', {}, [name, h('textarea', { 'data-focuskey': 'removed:' + slug + ':' + name, value: form.values[name], on: { input: function (event) { form.values[name] = event.target.value; } } })]));
-      });
-    }
-    nodes.push(h('div', { class: 'actions' }, [
-      h('button', {
-        type: 'button',
-        class: 'action',
-        text: 'Dismiss',
-        on: { click: function () { delete state.removed[slug]; delete state.forms[slug]; render(); } }
-      })
-    ]));
-    return h('div', { class: 'panel' }, nodes);
   }
 
   function render() {
@@ -805,165 +501,20 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
     app.textContent = '';
     if (!state.view) {
       app.appendChild(h('h1', { text: 'Board' }));
-      app.appendChild(h('div', { class: state.error ? 'notice' : 'muted', text: state.error || 'Loading the board…' }));
+      app.appendChild(h('div', { class: 'notice', text: state.error }));
       return;
     }
     app.appendChild(headerView());
-    if (live && state.creating) {
-      app.appendChild(createFormView());
-    }
-    Object.keys(state.removed).forEach(function (slug) { app.appendChild(removedView(slug)); });
     app.appendChild(projectsView(buildTree()));
     restoreFocus(saved);
   }
 
-  // Writes and the live connection.
-  function request(path, options) {
-    var settings = Object.assign({}, options);
-    settings.headers = Object.assign({ Authorization: 'Bearer ' + state.token }, settings.headers);
-    return fetch(path, settings).then(function (response) {
-      return response.json().then(function (body) { return { status: response.status, body: body }; });
-    });
-  }
-
-  function applyEntry(entry) {
-    var entries = state.view.entries;
-    for (var i = 0; i < entries.length; i++) {
-      if (entries[i].slug === entry.slug) {
-        entries[i] = entry;
-        return;
-      }
-    }
-    entries.push(entry);
-  }
-
-  function removeEntry(slug) {
-    state.view.entries = state.view.entries.filter(function (entry) { return entry.slug !== slug; });
-  }
-
-  function send(op, slug, revision, fields) {
-    var payload = { op: op, slug: slug, fields: fields };
-    if (revision !== '') {
-      payload.revision = revision;
-    }
-    request(ROUTE_WRITE, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }).then(function (result) {
-      var answer = result.body;
-      if (answer.ok) {
-        // A write that landed may come back with a warning in place of its entry; the next board read brings it.
-        if (answer.entry) {
-          applyEntry(answer.entry);
-        }
-        delete state.messages[slug];
-        // A landed write can carry a warning, which stays on the entry until its next landed write.
-        if (answer.warning) {
-          state.warnings[slug] = answer.warning;
-        } else {
-          delete state.warnings[slug];
-        }
-        delete state.stale[slug];
-        delete state.forms[slug];
-        if (op === 'create') {
-          state.creating = null;
-          state.expanded[slug] = true;
-        }
-      } else if (Object.prototype.hasOwnProperty.call(answer, 'entry')) {
-        // A stale refusal: the fresh entry replaces the page's copy, so a resend carries its revision.
-        if (answer.entry) {
-          applyEntry(answer.entry);
-          state.messages[slug] = answer.error;
-          if (state.forms[slug]) {
-            state.stale[slug] = true;
-            state.expanded[slug] = true;
-          }
-        } else {
-          removeEntry(slug);
-          state.removed[slug] = answer.error;
-        }
-        if (op === 'create') {
-          state.createMessage = answer.error;
-        }
-      } else if (op === 'create') {
-        state.createMessage = answer.error || 'The write was refused.';
-      } else {
-        state.messages[slug] = answer.error || 'The write was refused.';
-      }
-      render();
-    }).catch(function (error) {
-      var message = 'The write did not reach the server: ' + error.message;
-      if (op === 'create') {
-        state.createMessage = message;
-      } else {
-        state.messages[slug] = message;
-      }
-      render();
-    });
-  }
-
-  function tokenFromFragment() {
-    var fragment = decodeURIComponent(location.hash.replace(/^#/, ''));
-    try {
-      if (fragment !== '') {
-        sessionStorage.setItem(TOKEN_KEY, fragment);
-        history.replaceState(null, '', location.pathname + location.search);
-      }
-      return sessionStorage.getItem(TOKEN_KEY) || '';
-    } catch (ignored) {
-      return fragment;
-    }
-  }
-
-  function startLive() {
-    state.token = tokenFromFragment();
-    var wait = BACKOFF_START_MS;
-    var failingSince = 0;
-    // after is null on the first request, which the server answers at once.
-    // A later request carries the revision last answered, which is empty for a board with no board.json.
-    function poll(after) {
-      var path = after === null ? ROUTE_BOARD : ROUTE_BOARD + '?after=' + encodeURIComponent(after);
-      request(path, {}).then(function (result) {
-        if (!result.body.ok) {
-          throw new Error(result.body.error || 'the server refused the request');
-        }
-        wait = BACKOFF_START_MS;
-        failingSince = 0;
-        var changed = state.error !== '' || !state.view || !result.body.unchanged;
-        state.error = '';
-        if (!result.body.unchanged) {
-          state.view = result.body.board;
-        }
-        if (changed) {
-          render();
-        }
-        poll(result.body.revision);
-      }).catch(function () {
-        if (failingSince === 0) {
-          failingSince = Date.now();
-        }
-        if (Date.now() - failingSince >= GIVE_UP_MS && state.error === '') {
-          state.error = 'The board server does not answer. Run `lym board open` to open the page again.';
-          render();
-        }
-        setTimeout(function () { poll(after); }, wait);
-        wait = Math.min(wait * 2, BACKOFF_CAP_MS);
-      });
-    }
-    render();
-    poll(null);
-  }
-
-  if (live) {
-    startLive();
-  } else if (typeof window.BOARD === 'undefined') {
+  if (typeof window.BOARD === 'undefined') {
     state.error = 'board-data.js is missing or did not parse. Run `lym board rerender` and reload this page.';
-    render();
   } else {
     state.view = window.BOARD;
-    render();
   }
+  render();
 })();
 </script>
 </body>

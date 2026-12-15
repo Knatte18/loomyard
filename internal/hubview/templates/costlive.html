@@ -1,0 +1,33 @@
+{{- if .Cause}}
+<p class="cause">{{.Cause}}</p>
+{{- else}}
+{{- if .Runs}}
+<ul class="cost-live">
+{{- range .Runs}}
+<li>{{if .Dot}}<span class="dot" title="a session of this run still lives, so its cost is not yet recorded">●</span>{{else}}<span class="nodot"></span>{{end}} <span>{{.Name}}</span> <svg class="live-bar" width="{{.BarBox}}" height="{{.BarRows}}" viewBox="0 0 {{.BarBox}} {{.BarRows}}"><title>{{.Title}}</title><rect class="live" width="{{.BarWidth}}" height="{{.BarRows}}"></rect></svg> <span class="usd">{{.USD}}</span></li>
+{{- end}}
+</ul>
+{{- else}}
+<p class="quiet">No run is live.</p>
+{{- end}}
+{{- if .Compact}}
+<p class="quiet">{{.Count}}</p>
+{{- else if .Groups}}
+<p class="quiet">{{.Count}}</p>
+<ul class="unknown">
+{{- range .Groups}}
+<li><a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Current}} class="current"{{end}}>{{.Label}}</a> {{.Count}} · {{.Reason}}</li>
+{{- end}}
+</ul>
+{{- if .Sessions}}
+<table class="unknown-sessions">
+<tr><th>Run</th><th>Row</th><th>Role</th><th>Day</th></tr>
+{{- range .Sessions}}
+<tr><td>{{.Run}}</td><td>{{.Row}}</td><td>{{.Role}}</td><td>{{.Day}}</td></tr>
+{{- end}}
+</table>
+{{- end}}
+{{- else}}
+<p class="quiet">{{.Count}}</p>
+{{- end}}
+{{- end}}

@@ -1,0 +1,26 @@
+{{- if .Cause}}
+<p class="cause">{{.Cause}}</p>
+{{- else if .Notice}}
+<p class="quiet">{{.Notice}}</p>
+{{- else}}
+<p class="cost-run-title">{{if .NameURL}}<a href="{{.NameURL}}">{{.Name}}</a>{{else}}<b>{{.Name}}</b>{{end}} · {{.Cost}} · {{.Sessions}} · {{.Hours}} · {{.Lines}}{{if .Unknown}} · {{.Unknown}}{{end}}</p>
+<ul class="cost-rows">
+{{- range .Rows}}
+<li>
+{{- if $.Compact}}<span>{{.Name}}</span>
+{{- else}}<a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Open}} class="current"{{end}}>{{.Name}}</a> <svg class="split" width="{{.BarBox}}" height="{{.BarRows}}" viewBox="0 0 {{.BarBox}} {{.BarRows}}">
+{{- range .Parts}}<rect class="{{.Class}}" x="{{.X}}" width="{{.Width}}" height="{{.Height}}"><title>{{.Title}}</title></rect>{{end -}}
+</svg>
+{{- end}} <span class="usd">{{.Cost}}</span></li>
+{{- end}}
+</ul>
+{{- if and (not .Compact) .Opened}}
+<table class="run-sessions">
+<caption>{{.OpenRow}}</caption>
+<tr><th>Role</th><th>Model</th><th>Input</th><th>Output</th><th>Cache write</th><th>Cache read</th><th>Cost</th><th>Time</th></tr>
+{{- range .Opened}}
+<tr><td>{{.Role}}</td><td>{{.Model}}</td><td>{{.Input}}</td><td>{{.Output}}</td><td>{{.CacheWrite}}</td><td>{{.CacheRead}}</td><td>{{.Cost}}</td><td>{{.Span}}</td></tr>
+{{- end}}
+</table>
+{{- end}}
+{{- end}}

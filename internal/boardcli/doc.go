@@ -5,13 +5,11 @@
 // `list` and `find` take `--text` for a compact listing instead; errors stay JSON.
 // Every refusal names its way forward.
 //
-// `open` makes sure the hub's board server runs and opens its page in the default browser.
-// `serve` is its detached child, running `boardserve.Run` over the hub's board with no strand name,
-// so every page write is the operator's.
-// Both refuse a run agent's session and a `--board-path` run.
+// `open` opens the Board layout of the hub view in the default browser, starting the hub view server when none runs.
+// It refuses a run agent's session and a `--board-path` run.
 //
 // A `PersistentPreRunE` resolves configuration once:
-// it loads the Bolt checkout's `_lym/config/board.yaml` through `boardengine.LoadConfig`.
+// it loads the Bolt checkout's `_lym/config/board.yaml` through `hubboard.Config`.
 // It derives the board data dir from the worktree layout through `lymcwd`.
 // The hidden `--board-path` flag overrides the data dir for the detached sync child and skips both,
 // so the config is path-only.

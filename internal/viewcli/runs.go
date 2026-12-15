@@ -121,11 +121,11 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 			run.Recipe, run.Rows = readRecipe(pair, slug)
 			run.Asks = readAsks(pair, slug)
 			run.PullRequest = readPullRequest(pair, slug, status)
-			run.Asking = readAsking(pair, now)
+			run.Asking, run.LiveSession = readAsking(pair, now)
 		}
 		runs = append(runs, run)
 	}
-	if asking := readAsking(prime, now); len(asking) > 0 {
+	if asking, _ := readAsking(prime, now); len(asking) > 0 {
 		runs = append(runs, hubview.HubRun{Asking: asking})
 	}
 	return runs, nil
@@ -329,29 +329,32 @@ func readPullRequest(pair *lymcwd.Location, slug string, child shedengine.Status
 }
 
 // readAsking returns the sessions of worktree that wait on a dialog, read at now.
-func readAsking(worktree *lymcwd.Location, now time.Time) []hubview.AskingSession {
+// It also reports whether any session's state is neither dead nor unknown, which is a session that still lives.
+func readAsking(worktree *lymcwd.Location, now time.Time) (asking []hubview.AskingSession, live bool) {
 	path := worktree.AnchorPath()
 	dirs := fabricengine.ConfigDirs(worktree)
 	cfg, err := shuttleengine.LoadConfig(dirs, shuttleModule)
 	if err != nil {
 		logger.Warn("view: a worktree's shuttle config does not read, so its sessions are not read", "worktree", path, "error", err)
-		return nil
+		return nil, false
 	}
 	engines, err := shuttleengines.New(cfg, dirs)
 	if err != nil {
 		logger.Warn("view: a worktree's session engines do not build, so its sessions are not read", "worktree", path, "error", err)
-		return nil
+		return nil, false
 	}
 	states, err := shuttleengine.ReadSessionStates(cfg, path, engines, now)
 	if err != nil {
 		logger.Warn("view: a worktree's sessions do not read", "worktree", path, "error", err)
-		return nil
+		return nil, false
 	}
-	var asking []hubview.AskingSession
 	for _, session := range states {
 		if session.State.Name == shuttleengine.SessionAsking {
 			asking = append(asking, hubview.AskingSession{Strand: session.StrandName, Since: session.State.Since})
 		}
+		if session.State.Name != shuttleengine.SessionDead && session.State.Name != shuttleengine.SessionUnknown {
+			live = true
+		}
 	}
-	return asking
+	return asking, live
 }

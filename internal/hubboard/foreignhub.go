@@ -1,6 +1,6 @@
 // foreignhub.go resolves the hub that a dependency on another hub's board entry names, and reads its board.
 
-package boardcli
+package hubboard
 
 import (
 	"fmt"

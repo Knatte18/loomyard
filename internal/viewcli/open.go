@@ -77,20 +77,34 @@ Output:
 			if err != nil {
 				return output.Err(out, err.Error())
 			}
-			deps, err := resolveOpenDeps(ctx)
+			fields, err := Open(ctx, "", devDir)
 			if err != nil {
 				return output.Err(out, err.Error())
 			}
-			deps.DevDir = devDir
-			result, err := runOpen(deps)
-			if err != nil {
-				return output.Err(out, err.Error())
-			}
-			return output.Ok(out, map[string]any{"address": result.Address, "launcher": result.Launcher, "started": result.Started})
+			return output.Ok(out, fields)
 		}),
 	}
 	open.Flags().StringVar(&dev, devFlag, "", devFlagHelp)
 	return open
+}
+
+// Open makes sure a hub view server runs, hands it the hub of the working directory and opens the browser on it.
+// The browser lands on the layout whose URL segment is layout, or on the hub's first layout when layout is empty.
+// A server in dev mode on devDir is asked for when devDir is set.
+// It returns the fields of the verb's envelope: address, launcher and started.
+// It does not refuse a run agent's session; its callers do.
+func Open(ctx context.Context, layout, devDir string) (map[string]any, error) {
+	deps, err := resolveOpenDeps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	deps.DevDir = devDir
+	deps.Layout = layout
+	result, err := runOpen(deps)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"address": result.Address, "launcher": result.Launcher, "started": result.Started}, nil
 }
 
 // openDeps is what one run of open works from.
@@ -103,6 +117,8 @@ type openDeps struct {
 	OpenerCap time.Duration
 	// DevDir is the dev directory of the server asked for, empty for a server without dev mode.
 	DevDir string
+	// Layout is the URL segment of the layout the browser lands on, empty for the hub's first layout.
+	Layout string
 	// Note shows the operator one line of what open waits for.
 	Note func(line string)
 }
@@ -174,7 +190,7 @@ func runOpen(deps openDeps) (openResult, error) {
 	}
 	// The server has just taken the hub, which it does only for a hub with a recorded shortname.
 	shortname, _ := fabricengine.ReadShortname(fabriclayout.BoltDir(deps.HubPath))
-	launcher, err := hubview.WriteLauncher(deps.Paths, st, shortname)
+	launcher, err := hubview.WriteLauncher(deps.Paths, st, shortname, deps.Layout)
 	if err != nil {
 		return openResult{}, err
 	}

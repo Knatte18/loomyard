@@ -11,3 +11,12 @@ layouts:  # the pages of the hub view: a layout is a name and its tiles, and a t
       - {panel: run-rows, col: 0, row: 3, width: 8, height: 4}
       - {panel: run-halts, col: 8, row: 3, width: 4, height: 2}
       - {panel: run-records, col: 8, row: 5, width: 4, height: 2}
+  - name: Board
+    tiles:
+      - {panel: board, col: 0, row: 0, width: 12, height: 11}
+  - name: Cost
+    tiles:
+      - {panel: cost-daily, col: 0, row: 0, width: 8, height: 3}
+      - {panel: cost-live, col: 8, row: 0, width: 4, height: 3}
+      - {panel: cost-landed, col: 0, row: 3, width: 7, height: 3}
+      - {panel: cost-run, col: 7, row: 3, width: 5, height: 3}

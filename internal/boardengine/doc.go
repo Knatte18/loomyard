@@ -247,8 +247,11 @@
 // and a hand edit of the file shows at the next board write.
 // The replay claims the page as an overview, so a replayed push of it names no entry change.
 // board-data.js is the board's view projection as `window.BOARD = <JSON>;`.
+// An entry in it also carries its priority, profile, dependencies, front flag and parent beam.
+// It also carries the park it stands under and whose park it is.
+// An entry in the Running section also carries where its run stands.
+// A project also carries its owner, creation time, beam flag, lane and the park it stands under.
 // Each entry in it carries a revision, the SHA-256 of its stored encoding, which Board.View and the render both take.
-// BoardRevision is the SHA-256 of board.json, and "" while the file is absent.
 //
 // ComputeLayers names each task's section, and the same name is the layer field of `lym board list`:
 // Running, Ready, the dependency layers A, B and on, Independent, or Draft.
@@ -591,7 +594,7 @@
 // lock → load → mutate → save board.json → move or remove decision record files → render → write files.
 // A render that fails after the save fails no write, since board.json already holds it:
 // the write returns its result and logs a warning naming `lym board rerender`.
-// The writes the board CLI and the web server report on return that warning with the render's cause.
+// The writes the board CLI and the hub view report on return that warning with the render's cause.
 // Those are the upserts, the batch upsert, the merge, the promote and SetDeps;
 // so are SetStatusReleasingProject, RemoveTaskReporting, Rename, Prune, ImportIssue and MoveInQueue.
 // The run claim, the owner write, a landing's `done` and the plan-ahead mark are exceptions to the background push.

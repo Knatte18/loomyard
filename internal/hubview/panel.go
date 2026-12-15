@@ -44,6 +44,8 @@ type PanelRequest struct {
 	Flights func(key string) (flight, bool)
 	// dev is the server's dev directory, nil outside dev mode.
 	dev *devFiles
+	// board is the answer to the board write the Board panel is drawn after, nil for a plain read.
+	board *boardAnswer
 }
 
 // template returns the template a panel renders name with:
@@ -63,5 +65,12 @@ func panels() map[string]Panel {
 		runRowsPanelName:    runRowsPanel{},
 		runHaltsPanelName:   runHaltsPanel{},
 		runRecordsPanelName: runRecordsPanel{},
+		boardPanelName:      boardPanel{},
+
+		costDailyPanelName: costDailyPanel{},
+		costLivePanelName:  costLivePanel{},
+
+		costLandedPanelName: costLandedPanel{},
+		costRunPanelName:    costRunPanel{},
 	}
 }

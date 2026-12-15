@@ -1,6 +1,6 @@
 // layoutseams.go sets the board config's data dir and the seams that answer from the resolved worktree layout.
 
-package boardcli
+package hubboard
 
 import (
 	"fmt"
@@ -12,6 +12,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
+
+// Config loads the hub's board config for layout, sets the layout and foreign-hub seams and applies the skip environment.
+// It sets no strand name: a caller that writes for a session sets it, and an empty one is the operator.
+func Config(layout *lymcwd.Location) (boardengine.Config, error) {
+	cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(layout), "board")
+	if err != nil {
+		return boardengine.Config{}, err
+	}
+	setLayoutSeams(&cfg, layout)
+	setForeignHubSeams(&cfg)
+	return boardengine.ApplySkipEnv(cfg), nil
+}
 
 // setLayoutSeams gives cfg the board dir of layout's hub and the seams that answer from layout.
 // They name the hub, a slug's parent and pair, the gate's judgement of a task's gate calls and a slug's validity.

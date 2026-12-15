@@ -1,0 +1,158 @@
+{{- define "toggle" -}}
+<a href="{{.URL}}" hx-get="{{.PanelURL}}" hx-target="closest .panel" hx-push-url="{{.URL}}">
+{{- end -}}
+{{- define "write" -}}
+<form class="write" hx-post="{{.URL}}" hx-target="closest .panel" data-page-query>
+{{- range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end -}}
+<button{{if .Disabled}} disabled{{end}}{{with .Tip}} title="{{.}}"{{end}}>{{.Label}}</button></form>
+{{- end -}}
+{{- define "action" -}}
+{{- if .Open}}{{template "toggle" .Open}}{{.Label}}</a>
+{{- else}}{{template "write" .}}{{end -}}
+{{- end -}}
+{{- define "cell" -}}
+<td>
+{{- range .Tags}}<span class="tag {{.}}">{{.}}</span> {{end -}}
+{{- if .Toggle}}{{template "toggle" .Toggle}}{{.Text}}</a>
+{{- else if .URL}}<a href="{{.URL}}"{{if .External}} target="_blank" rel="noopener"{{end}}>{{.Text}}</a>
+{{- else}}{{.Text}}{{end -}}
+{{- with .Sketch}} <a href="{{.}}" target="_blank" rel="noopener">Sketch</a>{{end -}}
+{{- with .Note}}<div class="muted">{{.}}</div>{{end -}}
+{{- with .Brief}}<ul class="brief"><li>{{.}}</li></ul>{{end -}}
+{{- range .Buttons}} {{template "write" .}}{{end -}}
+</td>
+{{- end -}}
+{{- define "actions" -}}
+<td class="actions">
+{{- with .Next}}{{template "action" .}}{{end -}}
+{{- if .Menu}}
+<details class="menu"><summary>⋯</summary>
+{{- range .Menu}}
+{{template "action" .}}
+{{- end}}
+<button type="button" data-copy="{{.Slug}}">Copy slug</button>
+</details>
+{{- else}}
+<button type="button" data-copy="{{.Slug}}">Copy slug</button>
+{{- end}}
+</td>
+{{- end -}}
+{{- define "message" -}}
+<span class="cause" data-hold>{{.}}</span> <a href="#" class="dismiss">dismiss</a>
+{{- end -}}
+{{- define "field" -}}
+{{- if eq .Kind "hidden"}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{- else if eq .Kind "area"}}<label>{{.Label}}
+<textarea name="{{.Name}}" rows="6">
+{{.Value}}</textarea></label>
+{{- else if eq .Kind "select"}}{{$value := .Value}}<label>{{.Label}}
+<select name="{{.Name}}">
+{{- range .Options}}<option value="{{.Value}}"{{if eq .Value $value}} selected{{end}}>{{.Text}}</option>{{end -}}
+</select></label>
+{{- else if eq .Kind "labels"}}<fieldset class="labels"><legend>{{.Label}}</legend>
+<input type="hidden" name="{{.Name}}" value="">
+{{- range .Chips}}<label class="chip"><input type="checkbox" name="labels" value="{{.}}" checked>{{.}} ✕</label>{{end}}
+<input type="text" name="{{.Name}}" value="" list="board-labels" placeholder="add a label">
+<datalist id="board-labels">{{range .Suggest}}<option value="{{.}}">{{end}}</datalist></fieldset>
+{{- else}}<label>{{.Label}}
+<input type="text" name="{{.Name}}" value="{{.Shown}}"{{with .Max}} maxlength="{{.}}"{{end}}{{if .Follows}} data-follows{{end}}></label>
+{{- end}}
+{{- if .Was}}
+<input type="hidden" name="was-{{.Name}}" value="{{.Was}}">
+{{- end}}
+{{- end -}}
+{{- define "form" -}}
+<form class="board-form" hx-post="{{.Action}}" hx-target="closest .panel" data-page-query{{if .Draft}} data-draft{{end}}>
+<h4>{{.Title}}</h4>
+<p class="form-message">{{with .Refusal}}{{template "message" .}}{{end}}</p>
+{{- with .Taken}}
+<p>Another entry holds that slug. Pick another slug, or open <a href="{{.URL}}" hx-get="{{.PanelURL}}" hx-target="closest .panel" hx-push-url="{{.URL}}">the existing entry's edit form</a>.</p>
+{{- end}}
+<input type="hidden" name="board-form" value="{{.Name}}">
+{{- with .Slug}}
+<input type="hidden" name="slug" value="{{.}}">
+{{- end}}
+{{- with .Revision}}
+<input type="hidden" name="revision" value="{{.}}">
+{{- end}}
+{{- with .Fresh}}
+<div class="fresh"><b>On the board now</b><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></div>
+{{- end}}
+{{- range .Fields}}{{if not .Detail}}
+{{template "field" .}}
+{{- end}}{{end}}
+{{- if .HasDetails}}
+<details><summary>more</summary>
+{{- range .Fields}}{{if .Detail}}
+{{template "field" .}}
+{{- end}}{{end}}
+</details>
+{{- end}}
+{{- with .Submit}}
+<button>{{.}}</button>
+{{- end}}
+{{template "toggle" .Cancel}}{{.CancelText}}</a>
+</form>
+{{- end -}}
+{{- with .Warning}}
+<p class="message">{{template "message" .}}</p>
+{{- end}}
+{{- with .Hold}}
+<p class="message">{{template "message" .}}</p>
+{{- end}}
+{{- with .Cause}}
+<p class="cause">{{.}}</p>
+{{- else}}
+{{- if not .Projects}}
+<p class="quiet">No open project to show.</p>
+{{- end}}
+{{- with .NewLink}}
+<p>{{template "toggle" .}}+ New</a></p>
+{{- end}}
+{{- end}}
+{{- with .Draft}}
+{{template "form" .}}
+{{- end}}
+{{- with .Loose}}
+{{template "form" .}}
+{{- end}}
+{{- range .Projects}}
+<section class="board-project{{if .Parked}} parked{{end}}">
+<h3>{{template "toggle" .Fold}}{{if .Folded}}▸{{else}}▾{{end}} {{.Handle}}</a> {{.Title}}
+<span class="count">{{.Open}} open</span>
+{{- if .Beam}} <span class="tag">beam</span>{{end}}
+{{- with .Lane}} <span class="tag">{{.}}</span>{{end}}
+{{- with .DesignURL}} <a href="{{.}}" target="_blank" rel="noopener">design</a>{{end}}
+{{- with .Owner}} <span class="muted">{{.}}</span>{{end}}
+{{- with .Age}} <span class="muted">{{.}}</span>{{end}}
+{{- with .Parked}} <span class="muted">parked: {{.}}</span>{{end}}</h3>
+{{- with .Brief}}
+<p class="muted">{{.}}</p>
+{{- end}}
+{{- range $section := .Sections}}
+<table class="board">
+<caption>{{.Name}}</caption>
+<tr>{{range .Heads}}<th>{{.}}</th>{{end}}</tr>
+{{- range .Rows}}
+<tr{{if .Parked}} class="parked"{{end}}{{if .Written}} data-written{{end}}>{{range .Cells}}{{template "cell" .}}{{end}}{{with .Actions}}{{template "actions" .}}{{end}}</tr>
+{{- with .Hold}}
+<tr class="hold"><td colspan="{{$section.Span}}">{{template "message" .}}</td></tr>
+{{- end}}
+{{- with .Form}}
+<tr class="form"><td colspan="{{$section.Span}}">
+{{template "form" .}}
+</td></tr>
+{{- end}}
+{{- with .Detail}}
+<tr class="detail"><td colspan="{{$section.Span}}">
+{{- with .Brief}}<p>{{.}}</p>{{end}}
+{{- with .Facts}}<ul class="facts">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{- with .Files}}<p>{{range .}}{{template "cell" .}} {{end}}</p>{{end}}
+{{- with .Body}}<div class="markdown">{{.}}</div>{{end}}
+</td></tr>
+{{- end}}
+{{- end}}
+</table>
+{{- end}}
+</section>
+{{- end}}
