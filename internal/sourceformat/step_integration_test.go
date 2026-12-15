@@ -137,6 +137,40 @@ func TestStepRun(t *testing.T) {
 		}
 	})
 
+	// The stand-in formatter is a shell script, so the subtest is not generated on Windows.
+	if runtime.GOOS != "windows" {
+		t.Run("AProjectInASubfolder_IsFormattedByItsOwnRuff", func(t *testing.T) {
+			t.Parallel()
+			root, base, step := newBranch(t)
+			gitkit.CommitFile(t, root, "top.py", "x=1\n", "add top")
+			gitkit.CommitFile(t, root, "app/pyproject.toml", "[project]\nname = \"app\"\n", "add the project")
+			gitkit.CommitFile(t, root, "app/src/a.py", "x=1\n", "add a")
+			program := filepath.Join(root, "app", ".venv", "bin", "ruff")
+			if err := os.MkdirAll(filepath.Dir(program), 0o755); err != nil {
+				t.Fatalf("MkdirAll: %v", err)
+			}
+			// The stand-in rewrites the files it is given after its `format` argument.
+			if err := os.WriteFile(program, []byte("#!/bin/sh\nshift\nfor file in \"$@\"; do echo 'x = 1' > \"$file\"; done\n"), 0o755); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(root, ".git", "info", "exclude"), []byte(".venv/\n"), 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+
+			report, err := step.Run(context.Background(), base)
+
+			if err != nil || !slices.Equal(report.Rewritten, []string{"app/src/a.py"}) {
+				t.Errorf("Run() = rewritten %v, error %v; want [app/src/a.py] and no error", report.Rewritten, err)
+			}
+			if want := []string{"python: .venv/bin/ruff is absent, so 1 of 2 python files were not formatted"}; !slices.Equal(report.Notes, want) {
+				t.Errorf("Run().Notes = %q; want %q", report.Notes, want)
+			}
+			if got := read(t, root, "app/src/a.py"); got != "x = 1\n" {
+				t.Errorf("app/src/a.py = %q; want %q", got, "x = 1\n")
+			}
+		})
+	}
+
 	for _, tt := range []struct {
 		name string
 		// script writes files from the worktree root.

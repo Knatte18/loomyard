@@ -34,30 +34,49 @@ const toolOutputTailBytes = 2048
 type formatter struct {
 	// source formats one file's bytes in-process.
 	source func(source []byte) ([]byte, error)
-	// tool answers the program, from the worktree at root, that rewrites files in place,
-	// and the arguments that come before the files.
-	// An empty program formats nothing, and a non-empty reason then names why the language was skipped.
-	tool func(root string) (program string, args []string, reason string)
-	// runs splits files into the runs of tool's program, each with the arguments it adds ahead of its files;
-	// nil runs the program once over all of them.
-	runs func(root string, files []string) []toolRun
+	// runs splits files, slash paths under root, into the program runs that rewrite them in place.
+	// Each skip names why some of the files are in no run; with neither a run nor a skip, nothing is formatted or noted.
+	runs func(root string, files []string) (runs []toolRun, skips []toolSkip)
 }
 
 // formatters maps each formatter kind to the code that formats a source file of it.
 var formatters = map[langtable.FormatterKind]formatter{
 	langtable.FormatterNone:             {},
 	langtable.FormatterGoFormat:         {source: format.Source},
-	langtable.FormatterRuffFormat:       {tool: ruffTool},
-	langtable.FormatterNodePackage:      {tool: nodePackageTool},
-	langtable.FormatterDotnetWhitespace: {tool: dotnetWhitespaceTool},
-	langtable.FormatterRustfmt:          {tool: rustfmtTool, runs: rustfmtEditionRuns},
+	langtable.FormatterRuffFormat:       {runs: ruffRuns},
+	langtable.FormatterNodePackage:      {runs: singleRun(nodePackageTool)},
+	langtable.FormatterDotnetWhitespace: {runs: singleRun(dotnetWhitespaceTool)},
+	langtable.FormatterRustfmt:          {runs: rustfmtRuns},
 }
 
 // toolRun is one run of a formatting program.
 type toolRun struct {
-	// args come after the program's own arguments and before the files.
+	program string
+	// args come before the files.
 	args  []string
 	files []string
+}
+
+// toolSkip is why a number of files are left unformatted.
+type toolSkip struct {
+	reason string
+	files  int
+}
+
+// singleRun returns the runs function of a kind that formats every file of the worktree at root with one program.
+// tool answers that program and the arguments that come before the files.
+// An empty program formats nothing, and a non-empty reason then names why.
+func singleRun(tool func(root string) (program string, args []string, reason string)) func(string, []string) ([]toolRun, []toolSkip) {
+	return func(root string, files []string) ([]toolRun, []toolSkip) {
+		program, args, reason := tool(root)
+		switch {
+		case program != "":
+			return []toolRun{{program: program, args: args, files: files}}, nil
+		case reason != "":
+			return nil, []toolSkip{{reason: reason, files: len(files)}}
+		}
+		return nil, nil
+	}
 }
 
 // underTestdata reports whether the slash path file has a `testdata` element.
@@ -83,7 +102,7 @@ type Request struct {
 type Outcome struct {
 	// Rewritten are the files of the request whose bytes changed, in request order.
 	Rewritten []string
-	// Notes are one line per language or file whose formatting was skipped or failed, naming why.
+	// Notes are one line per file, group of files or program run whose formatting was skipped or failed, naming why.
 	// A note quotes no parser error or program output, since both can carry a file's text to whoever reads the note;
 	// the log holds them.
 	Notes []string
@@ -101,7 +120,8 @@ type languageFiles struct {
 // A file whose extension no row holds, or whose row ships no formatter, is left alone.
 // So is a file of any language under a `testdata` directory.
 // A file an in-process formatter cannot parse is left alone with a note.
-// A language whose program is missing or fails gets a note; a failed program's rewrites so far stand.
+// Files whose program is missing get one note per reason, and a program run that fails gets one;
+// a failed program's rewrites so far stand.
 // Format returns no error: formatting never fails its caller.
 func Format(ctx context.Context, request Request) Outcome {
 	before := map[string][]byte{}
@@ -184,24 +204,22 @@ func formatInProcess(root string, files []string, before map[string][]byte, form
 	return notes
 }
 
-// runTool runs the program code answers over group's files from request's root, inside request's tenter.
+// runTool makes the program runs code answers for group's files from request's root, inside request's tenter.
 // It returns the notes that name a skip or a failure, none when every run was clean or no program was declared.
 func runTool(ctx context.Context, request Request, group *languageFiles, code formatter) []string {
-	program, args, reason := code.tool(request.Root)
-	if program == "" {
-		if reason == "" {
-			return nil
-		}
-		return []string{fmt.Sprintf("%s: %s, so no %s file was formatted", group.row.Name, reason, group.row.Name)}
-	}
-	runs := []toolRun{{files: group.files}}
-	if code.runs != nil {
-		runs = code.runs(request.Root, group.files)
-	}
+	language := group.row.Name
+	runs, skips := code.runs(request.Root, group.files)
 	var notes []string
+	for _, skip := range skips {
+		unformatted := fmt.Sprintf("no %s file was formatted", language)
+		if skip.files < len(group.files) {
+			unformatted = fmt.Sprintf("%d of %d %s files were not formatted", skip.files, len(group.files), language)
+		}
+		notes = append(notes, fmt.Sprintf("%s: %s, so %s", language, skip.reason, unformatted))
+	}
 	for _, run := range runs {
-		words := slices.Concat([]string{program}, args, run.args, run.files)
-		if note := runProgram(ctx, request, group.row.Name, words, len(run.files)); note != "" {
+		words := slices.Concat([]string{run.program}, run.args, run.files)
+		if note := runProgram(ctx, request, language, words, len(run.files)); note != "" {
 			notes = append(notes, note)
 		}
 	}
@@ -245,25 +263,6 @@ func outputTail(output []byte) string {
 	return strings.TrimSpace(string(output))
 }
 
-// The paths of ruff in a worktree's virtual environment, relative to the worktree root, per venv layout.
-var (
-	ruffPosixProgram   = filepath.Join(".venv", "bin", "ruff")
-	ruffWindowsProgram = filepath.Join(".venv", "Scripts", "ruff.exe")
-)
-
-// ruffTool answers `ruff format` from the worktree's `.venv`.
-func ruffTool(root string) (string, []string, string) {
-	relative := ruffPosixProgram
-	if runtime.GOOS == "windows" {
-		relative = ruffWindowsProgram
-	}
-	program := filepath.Join(root, relative)
-	if !isFile(program) {
-		return "", nil, filepath.ToSlash(relative) + " is absent"
-	}
-	return program, []string{"format"}, ""
-}
-
 // dotnetProgram is the name of the .NET SDK's program.
 const dotnetProgram = "dotnet"
 
@@ -280,4 +279,10 @@ func dotnetWhitespaceTool(string) (string, []string, string) {
 func isFile(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
+}
+
+// isDirectory reports whether path names a directory, following a symlink.
+func isDirectory(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }

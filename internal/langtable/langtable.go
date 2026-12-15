@@ -182,7 +182,7 @@ const (
 	FormatterNone FormatterKind = iota
 	// FormatterGoFormat rewrites a Go source file in-process to its go/format form.
 	FormatterGoFormat
-	// FormatterRuffFormat rewrites Python source files with `ruff format` from the worktree's own environment.
+	// FormatterRuffFormat rewrites Python source files with `ruff format` from the environment of each file's project.
 	FormatterRuffFormat
 	// FormatterNodePackage rewrites source files with the formatter the worktree's package manifest declares:
 	// prettier, else Biome's formatter, else none.

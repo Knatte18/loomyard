@@ -31,16 +31,21 @@ type cargoManifest struct {
 	} `toml:"workspace"`
 }
 
-// rustfmtTool answers `rustfmt` from PATH.
-func rustfmtTool(string) (string, []string, string) {
+// rustfmtRuns splits the slash paths files under root into one run of the `rustfmt` on PATH per crate edition.
+func rustfmtRuns(root string, files []string) ([]toolRun, []toolSkip) {
 	program, err := exec.LookPath(rustfmtProgram)
 	if err != nil {
-		return "", nil, "no " + rustfmtProgram + " program is on PATH"
+		return nil, []toolSkip{{reason: "no " + rustfmtProgram + " program is on PATH", files: len(files)}}
 	}
-	return program, nil, ""
+	runs := rustfmtEditionRuns(root, files)
+	for i := range runs {
+		runs[i].program = program
+	}
+	return runs, nil
 }
 
 // rustfmtEditionRuns groups the slash paths files under root by their crate's edition, one run per edition.
+// It leaves each run's program unset.
 // Run on files alone, rustfmt parses them as the 2015 edition unless a rustfmt.toml names another,
 // so each run passes its edition; files whose manifest names none leave the choice to rustfmt and its config.
 func rustfmtEditionRuns(root string, files []string) []toolRun {

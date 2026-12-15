@@ -39,7 +39,7 @@ type Report struct {
 	Commit string
 	// Rewritten are the files the commit holds.
 	Rewritten []string
-	// Notes name each language or file whose formatting was skipped or failed,
+	// Notes name each file, group of files or program run whose formatting was skipped or failed,
 	// and each source file a program changed without being asked that was not put back.
 	Notes []string
 }

@@ -8,17 +8,21 @@
 // a formatter keeps the code's behaviour, while a lint fix such as import sorting can change it.
 //
 //   - `go-format` rewrites a Go file in-process to its go/format form, with no `gofmt` binary.
-//   - `ruff-format` runs `ruff format` from the worktree's `.venv`.
+//   - `ruff-format` runs `ruff format` once per virtual environment:
+//     each file takes the ruff in the `.venv` beside the nearest `pyproject.toml` above it that has one,
+//     else the one in the worktree root's `.venv`.
+//     A project takes the ruff on PATH when no `pyproject.toml` above the file has a `.venv` beside it.
 //   - `node-package` runs the formatter the worktree's package manifest declares:
 //     prettier, else Biome's formatter, from the worktree's `node_modules`; a manifest that declares neither formats nothing.
 //   - `dotnet-whitespace` runs `dotnet format whitespace` in folder mode, which changes only whitespace.
 //   - `rustfmt` runs `rustfmt` once per crate edition:
 //     each file takes the edition its nearest `Cargo.toml` names, when it names one.
 //
-// A program comes from the worktree's own environment or, for `dotnet` and `rustfmt`, from PATH; nothing is downloaded.
+// A program comes from the worktree's own environments or from PATH, as its kind says; nothing is downloaded.
+// `dotnet` and `rustfmt` always come from PATH.
 // The repository's own formatter config decides the style.
 // A file of any language under a `testdata` directory is a fixture a test reads, so it is never rewritten.
-// A missing program skips its language, and the outcome names the skip.
+// A missing program skips the files it would format, and the outcome names the skip.
 // A program that fails leaves its files as it left them and adds a note; formatting never fails its caller.
 // Each program runs from the worktree root inside the tenter the caller names, bounded by a timeout.
 //
