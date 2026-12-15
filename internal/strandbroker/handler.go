@@ -93,6 +93,9 @@ func (h *Handler) Serve(verb string, peer creelengine.BrokerPeer, request json.R
 			return nil, err
 		}
 		defer func() {
+			if host == nil {
+				return
+			}
 			if err := host.Close(); err != nil {
 				logger.Warn("strand broker: a git operation's private directory could not be removed", "error", err)
 			}
@@ -130,25 +133,34 @@ func brokerVerbOf(verb string) (string, error) {
 	return "", refuse(RuleRequest, fmt.Sprintf("%q is no broker verb", verb), "ask for start, list, end, relaunch or git")
 }
 
-// gitFacts opens the host git of the caller's own worktree, or of its records worktree for a records commit.
+// gitFacts opens the host git of the caller's own worktree, or of its records worktree for a records commit or pull.
 // It fills facts.Git with what judging req takes.
+// A board commit or pull reads its facts of the hub's Bolt checkout and opens no host git, so its HostGit is nil.
 // The caller's worktree is one of the facts' worktrees, and req holds a well-formed git body.
-// The caller of gitFacts closes the returned HostGit; on an error nothing is left open.
+// The caller of gitFacts closes a returned HostGit; on an error nothing is left open.
 func (h *Handler) gitFacts(caller Record, facts *Facts, req Request) (*fabricengine.HostGit, *lymcwd.Location, error) {
 	own := slices.IndexFunc(facts.Worktrees, func(worktree Worktree) bool { return worktree.Path == caller.Worktree })
 	location, err := lymcwd.NamedWorktree(h.deps.HubPath, facts.Worktrees[own].Name)
 	if err != nil {
 		return nil, nil, err
 	}
+	op := hostGitOpOf(req.Git)
+	if op.Kind.OnBolt() {
+		facts.Git, err = fabricengine.ReadHostBoltFacts(h.deps.HubPath, op)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, location, nil
+	}
 	open, read := fabricengine.OpenHostGit, fabricengine.ReadHostGitFacts
-	if req.Git.Op == string(fabricengine.HostGitRecordsCommit) {
+	if op.Kind == fabricengine.HostGitRecordsCommit || op.Kind == fabricengine.HostGitRecordsPull {
 		open, read = fabricengine.OpenHostRecordsGit, fabricengine.ReadHostRecordsFacts
 	}
 	host, err := open(location)
 	if err != nil {
 		return nil, nil, err
 	}
-	facts.Git, err = read(host, location, hostGitOpOf(req.Git))
+	facts.Git, err = read(host, location, op)
 	if err != nil {
 		return nil, nil, errors.Join(err, host.Close())
 	}
@@ -222,9 +234,19 @@ func (h *Handler) carryOut(action Action, host *fabricengine.HostGit, location *
 }
 
 // runGit runs the admitted git operation over the facts it was admitted on and answers as git would.
+// A board commit or pull runs in the hub's Bolt checkout.
 func (h *Handler) runGit(action Action, host *fabricengine.HostGit, location *lymcwd.Location, facts Facts) Answer {
-	result := fabricengine.RunHostGitOperation(host, location, hostGitOpOf(action.Git), facts.Git)
-	return Answer{Git: &GitAnswer{ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Commit: result.Commit}}
+	op := hostGitOpOf(action.Git)
+	var result fabricengine.HostGitResult
+	if op.Kind.OnBolt() {
+		result = fabricengine.RunHostBoltOperation(h.deps.HubPath, op)
+	} else {
+		result = fabricengine.RunHostGitOperation(host, location, op, facts.Git)
+	}
+	return Answer{Git: &GitAnswer{
+		ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Commit: result.Commit,
+		Skip: string(result.Skip), SkipDetail: result.SkipDetail,
+	}}
 }
 
 // joinAnswer answers the run a gated start joins, and starts nothing.

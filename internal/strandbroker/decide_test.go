@@ -164,6 +164,9 @@ func TestDecide(t *testing.T) {
 	hardReset := &strandbroker.GitRequest{Op: "reset", Mode: "hard", Target: other}
 	softReset := &strandbroker.GitRequest{Op: "reset", Mode: "soft", Target: other}
 	recordsCommit := &strandbroker.GitRequest{Op: "records-commit", Pathspecs: []string{"_lym/a.md"}, Message: "records"}
+	recordsPull := &strandbroker.GitRequest{Op: "records-pull"}
+	boardCommit := &strandbroker.GitRequest{Op: "board-commit", Pathspecs: []string{"board.json"}, Message: "board"}
+	boardPull := &strandbroker.GitRequest{Op: "board-pull"}
 	gitReq := func(git *strandbroker.GitRequest) strandbroker.Request { return strandbroker.Request{Git: git} }
 	// onOwn holds HEAD on the own branch of /hub/a, with a reset target that is a commit above the floor in its history.
 	onOwn := func(change func(*fabricengine.HostGitFacts)) func(*strandbroker.Facts) {
@@ -412,6 +415,34 @@ func TestDecide(t *testing.T) {
 			facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
 		{name: "RecordsCommitWithAModeRefused", verb: strandbroker.VerbGit, caller: taskA,
 			req:   gitReq(&strandbroker.GitRequest{Op: "records-commit", Message: "records", AllowEmpty: true, Mode: "hard"}),
+			facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
+		{name: "RecordsPullOnTheOwnRecordsBranchServed", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(recordsPull),
+			facts: onOwn(nil), want: servedGit(recordsPull)},
+		{name: "RecordsPullOffTheOwnRecordsBranchRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(recordsPull),
+			facts: onOwn(detached), wantRule: strandbroker.RuleGitHead, wantWay: "git switch a"},
+		{name: "RecordsPullWithAMessageRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req:   gitReq(&strandbroker.GitRequest{Op: "records-pull", Message: "records"}),
+			facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
+		{name: "BoardCommitOnTheBoltBranchServed", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(boardCommit),
+			facts: onOwn(nil), want: servedGit(boardCommit)},
+		{name: "BoardCommitReachingAnEmbeddedRepositoryRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(boardCommit),
+			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.Embedded = []string{"nested"} }),
+			wantRule: strandbroker.RuleGitEmbedded, wantWay: "remove that repository"},
+		{name: "BoardCommitDuringAMergeRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(boardCommit),
+			facts: onOwn(merging), wantRule: strandbroker.RuleGitInProgress},
+		{name: "BoardCommitWithNoPathspecRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req:   gitReq(&strandbroker.GitRequest{Op: "board-commit", Message: "board"}),
+			facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
+		{name: "BoardCommitWithAllowEmptyRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req:   gitReq(&strandbroker.GitRequest{Op: "board-commit", Pathspecs: []string{"board.json"}, Message: "board", AllowEmpty: true}),
+			facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
+		{name: "BoardPullServed", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(boardPull),
+			facts: onOwn(nil), want: servedGit(boardPull)},
+		{name: "BoardPullWithNoBoltBranchRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(boardPull),
+			facts:    onOwn(func(g *fabricengine.HostGitFacts) { *g = fabricengine.HostGitFacts{OwnRefusal: "no branch"} }),
+			wantRule: strandbroker.RuleGitOwnBranch},
+		{name: "BoardPullWithPathspecsRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req:   gitReq(&strandbroker.GitRequest{Op: "board-pull", Pathspecs: []string{"board.json"}}),
 			facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
 		{name: "ResetBelowTheFloorRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(hardReset),
 			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.TargetHoldsFloor = false }),

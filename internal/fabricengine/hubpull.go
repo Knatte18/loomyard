@@ -95,8 +95,13 @@ func (s *hubPullRead) readBeams() {
 // runBoardPull pulls Bolt at the action's Path with the run's sync options, extending the run's record with what moved.
 func runBoardPull(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	before := env.rec.Len()
+	// A pull the host runs for a tent records nothing in env.rec, so the board's HEAD is compared too.
+	// A HEAD that cannot be read counts as no move, since the pull has its own diagnostics.
+	headBefore, beforeErr := headOrEmpty(newSnapshotReader("", nil), action.Path)
 	skip, detail, err := NewBolt(action.Path).Pull(env.sync, env.rec)
-	pulled := fabriccore.HubSidePull{Skip: skip, SkipDetail: detail, Err: err, Grew: env.rec.Len() > before}
+	headAfter, afterErr := headOrEmpty(newSnapshotReader("", nil), action.Path)
+	headMoved := beforeErr == nil && afterErr == nil && headAfter != headBefore
+	pulled := fabriccore.HubSidePull{Skip: skip, SkipDetail: detail, Err: err, Grew: env.rec.Len() > before || headMoved}
 	return fabriccore.Produced{Pulled: &pulled}, err
 }
 

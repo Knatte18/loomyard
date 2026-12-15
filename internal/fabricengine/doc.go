@@ -89,10 +89,16 @@
 //
 // `OpenHostRecordsGit` and `ReadHostRecordsFacts` do the same for the pair's records worktree.
 // Its own branch is the records branch of the own code branch.
-// There the one operation is a records commit, which commits the worktree content of its pathspecs alone.
-// Inside a tent, a process hands each commit of its own pair's records worktree to an installed committer.
-// `InstallTentRecordsCommitter` installs it, and the committer has the host run a records commit.
-// The process commits every other records worktree itself.
+// There a records commit commits the worktree content of its pathspecs alone.
+// A records pull fast-forwards the branch, its index and its worktree to its upstream.
+// `ReadHostBoltFacts` and `RunHostBoltOperation` serve a board commit and a board pull in the hub's Bolt checkout.
+// That checkout is the records store's main checkout, where no confined host git opens.
+// Their git therefore runs in process, as every host verb's git there does.
+// A board commit takes no board write lock, which the asking verb holds; a board pull takes the board's locks itself.
+// Inside a tent, a process hands each commit and pull of its own pair's records worktree to the host.
+// It does the same with each commit and pull of its hub's Bolt checkout.
+// Both go through the routes `InstallTentHost` installs.
+// The process writes every other records worktree and Bolt checkout itself.
 //
 // `HostMergeIn`, `HostMergeStage`, `HostMergeContinue` and `HostMergeAbort` run the merge flows for such a session.
 // The code side acts on the own branch as above, and checks the merge record against what the host reads itself.

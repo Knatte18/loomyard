@@ -174,7 +174,7 @@ func TestClient_SpeaksTheBrokerVerbs(t *testing.T) {
 	})
 
 	t.Run("GitSendsItsOperationAndAnswersWhatGitAnswered", func(t *testing.T) {
-		wantAnswer := strandbroker.GitAnswer{ExitCode: 1, Stdout: "out\n", Stderr: "err\n", Commit: "landed"}
+		wantAnswer := strandbroker.GitAnswer{ExitCode: 1, Stdout: "out\n", Stderr: "err\n", Commit: "landed", Skip: "dirty", SkipDetail: "detail"}
 		broker.answerWith(t, strandbroker.Answer{Git: &wantAnswer})
 		sent := strandbroker.GitRequest{Op: "reset", Pathspecs: []string{"a.go"}, Message: "a message", Target: "0123"}
 		got, err := client.Git(sent)

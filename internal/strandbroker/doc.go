@@ -13,7 +13,8 @@
 //   - end removes one strand, or, for an orchestrator, every strand of a run it parents;
 //   - relaunch starts one strand again, in one of the RelaunchKind values;
 //   - git runs one typed stage, commit or reset in the caller's own worktree,
-//     or one records commit in the records worktree of the caller's own pair.
+//     one records commit or records pull in the records worktree of the caller's own pair,
+//     or one board commit or board pull in the hub's Bolt checkout.
 //
 // No request carries a command line, an argv, an environment or a key.
 // The only caller text is what a kind states:
@@ -48,6 +49,11 @@
 // No reset goes below what origin holds of it or, with no tracking ref, its merge base with its parent branch.
 // A records commit moves the own branch's records branch forward, in the records worktree of the caller's own pair.
 // It takes the worktree content of its pathspecs alone.
+// A records pull fast-forwards that records branch, its index and its worktree to the branch's upstream.
+// A board commit and a board pull act in the hub's Bolt checkout, on the branch its HEAD names.
+// Every caller placed outside the prime may ask for them.
+// Each of these operations is refused while HEAD is off its branch or a git operation is unfinished there.
+// A commit whose pathspecs reach a nested repository or gitlink is refused.
 //
 // # Handler
 //
@@ -57,10 +63,15 @@
 // It then carries out the Action.
 // For a git request it first runs the caller and request checks, so a refusal there reads nothing of a worktree.
 // It then opens the host git of the worktree the request acts in and reads the git facts Decide takes.
-// That worktree is the caller's own, or its records worktree for a records commit.
+// That worktree is the caller's own, or its records worktree for a records commit or pull.
+// A board commit or pull opens no host git: it reads its facts of the hub's Bolt checkout, and runs there in process.
 // It runs an admitted operation itself and answers git's exit status, stdout and stderr.
-// A records commit also answers the commit it landed.
-// It takes no records write lock for a records commit: the tented verb that asks holds that lock across its request.
+// A records commit and a board commit also answer the commit they landed,
+// and a board pull answers the skip that left the board where it was.
+// It takes no records write lock for a records commit or pull, and no board write lock for a board commit:
+// the tented verb that asks may hold that lock across its request.
+// A board pull takes the board's push lock and write lock itself, as every Bolt pull does,
+// and the tented verb asks for it holding neither.
 // Every git request served, refused or run, leaves one Warn line in the daemon's log.
 // A list answers the strands in scope.
 // An end stops and removes strands through reed and shuttle.

@@ -1,9 +1,11 @@
-// hostrecords.go serves the records commit a confined session asks the host to make on its pair's own records branch:
-// the host git of the records worktree, the facts a records commit is judged by, and its run.
+// hostrecords.go serves the records commit and the records pull a confined session asks the host to make.
+// Each acts on the pair's own records branch.
+// It holds the host git of the records worktree, the facts each is judged by, and their runs.
 
 package fabricengine
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -20,7 +22,8 @@ func OpenHostRecordsGit(l *lymcwd.Location) (*HostGit, error) {
 	return openHostGitAt(l.HubPath, RecordsWorktree(l))
 }
 
-// ReadHostRecordsFacts reads what judging the records commit op takes, with host open on the records worktree of l.
+// ReadHostRecordsFacts reads what judging the records commit or records pull op takes.
+// host is open on the records worktree of l.
 // The own branch is the records branch of the pair's own code branch, found by the pair's name, never by following HEAD.
 // No read runs a filter of the worktree or of a repository nested in it.
 // It refuses the prime worktree, which has no own branch.
@@ -71,6 +74,72 @@ func runHostRecordsCommit(rec *Mutations, host *HostGit, own OwnBranch, op HostG
 		return "", err
 	}
 	return sha, nil
+}
+
+// runHostRecordsPull fast-forwards own, with the records worktree's index and worktree, to the branch's upstream.
+// It first fetches the records store under its remote-refs lock.
+// As `git pull --ff-only` does, it keeps the uncommitted changes the move does not overwrite.
+// It moves nothing for a branch that already holds its upstream's tip, ahead of it or level.
+// It refuses with nothing moved a branch with no upstream, one that has diverged from its upstream,
+// and a move that fails, such as one that would overwrite an uncommitted change.
+// It moves the branch by compare-and-swap before the worktree, and moves it back when the worktree move fails.
+// It takes no records write lock: the confined verb that asks for the pull may hold that lock across its request.
+func runHostRecordsPull(rec *Mutations, host *HostGit, own OwnBranch) error {
+	if err := refuseLinkedRecordsGitFiles(host.worktree); err != nil {
+		return err
+	}
+	if err := host.store.Fetch(); err != nil {
+		return fmt.Errorf("fabricengine: fetch the records store for %s: %w", own.Name, err)
+	}
+	upstreamRef, err := host.store.BranchUpstreamRef(own.Name)
+	if err != nil {
+		return err
+	}
+	if upstreamRef == "" {
+		return fmt.Errorf("fabricengine: %s tracks no upstream, so there is nothing to pull; "+
+			"way forward: push the records branch from a host shell first", own.Name)
+	}
+	upstream, found, err := refTip(host.store, upstreamRef)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("fabricengine: %s, the upstream of %s, does not exist; way forward: pull from a host shell", upstreamRef, own.Name)
+	}
+	if upstream == own.Tip {
+		return nil
+	}
+	upToDate, err := host.store.IsAncestor(upstream, own.Tip)
+	if err != nil {
+		return err
+	}
+	if upToDate {
+		return nil
+	}
+	fastForward, err := host.store.IsAncestor(own.Tip, upstream)
+	if err != nil {
+		return err
+	}
+	if !fastForward {
+		return fmt.Errorf("fabricengine: %s has diverged from its upstream %s, so it does not fast-forward; "+
+			"way forward: push or replay its commits from a host shell", own.Name, upstreamRef)
+	}
+	if err := host.refuseHeldIndex(); err != nil {
+		return err
+	}
+	if err := moveOwnRef(rec, host.store, own, upstream, hostRunReason+"records pull"); err != nil {
+		return err
+	}
+	if err := host.confined.ReadTreeMove(own.Tip, upstream); err != nil {
+		moved := OwnBranch{Name: own.Name, Ref: own.Ref, Tip: upstream}
+		if backErr := moveOwnRef(rec, host.store, moved, own.Tip, hostRunReason+"records pull undo"); backErr != nil {
+			return errors.Join(host.asRefusal(err), backErr)
+		}
+		return fmt.Errorf("fabricengine: the move of the index and worktree of %s to its upstream failed, so nothing moved; "+
+			"way forward: commit or drop an uncommitted change the cause names, or otherwise run the lym verb again: %w",
+			own.Name, host.asRefusal(err))
+	}
+	return nil
 }
 
 // treeOverTip writes the tree tipTree with the worktree content of pathspecs over it, and returns the tree.

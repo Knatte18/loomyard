@@ -26,9 +26,9 @@ const (
 // GitRequest is the git operation a request asks for.
 // It carries no argv, environment, config, directory or file name; a field its Op does not take stays empty.
 type GitRequest struct {
-	// Op is stage, commit, reset or records-commit.
+	// Op is stage, commit, reset, records-commit, records-pull, board-commit or board-pull.
 	Op string `json:"op,omitempty"`
-	// Pathspecs are a stage's or a records commit's pathspecs, relative to the root of the worktree it acts in.
+	// Pathspecs are a stage's, records commit's or board commit's pathspecs, relative to the root it acts in.
 	Pathspecs []string `json:"pathspecs,omitempty"`
 	// All stages the whole worktree, and Update the changes of tracked files alone.
 	All    bool `json:"all,omitempty"`
@@ -46,8 +46,11 @@ type GitAnswer struct {
 	ExitCode int    `json:"exitCode,omitempty"`
 	Stdout   string `json:"stdout,omitempty"`
 	Stderr   string `json:"stderr,omitempty"`
-	// Commit is the commit a records commit landed, empty when it landed none.
+	// Commit is the commit a records commit or a board commit landed, empty when it landed none.
 	Commit string `json:"commit,omitempty"`
+	// Skip and SkipDetail are why a board pull left the board where it was, both empty when it brought the board up to date.
+	Skip       string `json:"skip,omitempty"`
+	SkipDetail string `json:"skipDetail,omitempty"`
 }
 
 // GatedKind names one of the closed set of runs whose lym code the host runner runs whole, gate included.

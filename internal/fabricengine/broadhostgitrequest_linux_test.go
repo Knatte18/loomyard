@@ -1,6 +1,7 @@
 // broadhostgitrequest_linux_test.go pins one git request run on the host under the shipped policy:
-// what its facts hold, what its run moves on the pair's own branch or records branch and what it refuses,
-// and the tented records commit that reaches the host through the installed committer.
+// what its facts hold, what its run moves on the pair's own branch or records branch and what it refuses.
+// It also pins the records pull, the board commit in the hub's Bolt checkout,
+// and the tented records and board writes that reach the host through the installed routes.
 
 package fabricengine_test
 
@@ -410,26 +411,132 @@ func TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts(t *testing.T) {
 		}
 	})
 
-	t.Run("ATentedCommitOfItsOwnRecordsAloneGoesToTheCommitter", func(t *testing.T) {
+	t.Run("ARecordsPullFastForwardsTheRecordsBranchAndKeepsUncommittedFiles", func(t *testing.T) {
+		// The subtest before leaves a path staged, which the commit below would take.
+		syncGit(t, records, "reset", "--hard", "HEAD")
+		before := recordsTip(t, recordsBranch)
+		commitOnBranch(t, records, recordsBranch, "_lym/pulled.md", "pulled\n", "pulled")
+		ahead := recordsTip(t, recordsBranch)
+		syncGit(t, records, "push", "origin", recordsBranch)
+		syncGit(t, records, "reset", "--hard", before)
+		if upstream := recordsTip(t, "@{u}"); upstream != ahead {
+			t.Fatalf("the records branch's upstream = %s; want the pushed %s", upstream, ahead)
+		}
+		writeUntracked(t, records, "_lym/kept.md", "kept\n")
+
+		_, run := readRecords(t, l, fabricengine.HostGitOp{Kind: fabricengine.HostGitRecordsPull})
+		requireRan(t, run())
+
+		if got := recordsTip(t, recordsBranch); got != ahead {
+			t.Errorf("records tip after the pull = %s; want %s", got, ahead)
+		}
+		if status := syncGit(t, records, "status", "--porcelain", "--", "_lym"); status != "?? _lym/kept.md" {
+			t.Errorf("status of _lym after the pull = %q; want the untracked _lym/kept.md alone", status)
+		}
+		if _, err := os.Stat(filepath.Join(records, "_lym", "pulled.md")); err != nil {
+			t.Errorf("the pulled _lym/pulled.md in the worktree: %v; want it present", err)
+		}
+
+		// An uncommitted change to a path the upstream commit also changes refuses the move and leaves the branch where it was.
+		syncGit(t, records, "reset", "--hard", "HEAD")
+		commitOnBranch(t, records, recordsBranch, "_lym/pulled.md", "pulled again\n", "pulled again")
+		syncGit(t, records, "push", "origin", recordsBranch)
+		syncGit(t, records, "reset", "--hard", ahead)
+		writeUntracked(t, records, "_lym/pulled.md", "mine\n")
+		_, run = readRecords(t, l, fabricengine.HostGitOp{Kind: fabricengine.HostGitRecordsPull})
+		if refused := run(); refused.ExitCode == 0 {
+			t.Errorf("a records pull over a conflicting uncommitted change = %+v; want a refusal", refused)
+		}
+		if got := recordsTip(t, recordsBranch); got != ahead {
+			t.Errorf("records tip after the refused pull = %s; want %s, where it was", got, ahead)
+		}
+		if content, err := os.ReadFile(filepath.Join(records, "_lym", "pulled.md")); err != nil || string(content) != "mine\n" {
+			t.Errorf("_lym/pulled.md after the refused pull = %q, %v; want the uncommitted \"mine\\n\" kept", content, err)
+		}
+
+		// A branch ahead of its upstream has nothing to pull.
+		syncGit(t, records, "reset", "--hard", "@{u}")
+		commitOnBranch(t, records, recordsBranch, "_lym/local.md", "local\n", "local")
+		local := recordsTip(t, recordsBranch)
+		_, run = readRecords(t, l, fabricengine.HostGitOp{Kind: fabricengine.HostGitRecordsPull})
+		requireRan(t, run())
+		if got := recordsTip(t, recordsBranch); got != local {
+			t.Errorf("records tip after a pull of a branch ahead of its upstream = %s; want %s, unmoved", got, local)
+		}
+	})
+
+	bolt := fabriclayout.BoltDir(l.HubPath)
+
+	t.Run("ABoardCommitTakesItsPathsAloneOnTheBoltBranch", func(t *testing.T) {
+		writeUntracked(t, bolt, "board-aside.md", "aside\n")
+		writeUntracked(t, bolt, "board-taken.md", "taken\n")
+		before := syncGit(t, bolt, "rev-parse", "HEAD")
+		op := fabricengine.HostGitOp{Kind: fabricengine.HostGitBoardCommit, Pathspecs: []string{"board-taken.md"}, Message: "board commit"}
+
+		facts, err := fabricengine.ReadHostBoltFacts(l.HubPath, op)
+		if err != nil {
+			t.Fatalf("ReadHostBoltFacts(%+v) = %v; want nil", op, err)
+		}
+		branch := syncGit(t, bolt, "rev-parse", "--abbrev-ref", "HEAD")
+		if facts.OwnName != branch || facts.OwnTip != before || facts.HeadRef != branch || facts.OwnRefusal != "" {
+			t.Errorf("facts = %+v; want the own branch %s at %s with HEAD on it", facts, branch, before)
+		}
+		got := fabricengine.RunHostBoltOperation(l.HubPath, op)
+		requireRan(t, got)
+
+		if got.Commit == "" || got.Commit != syncGit(t, bolt, "rev-parse", "HEAD") {
+			t.Errorf("Commit = %q; want the commit HEAD moved to", got.Commit)
+		}
+		if changed := syncGit(t, bolt, "diff-tree", "--no-commit-id", "--name-only", "-r", got.Commit); changed != "board-taken.md" {
+			t.Errorf("the commit changed %q; want board-taken.md alone", changed)
+		}
+		if status := syncGit(t, bolt, "status", "--porcelain", "--", "board-aside.md"); status != "?? board-aside.md" {
+			t.Errorf("status of board-aside.md = %q; want it untracked still", status)
+		}
+	})
+
+	t.Run("ATentedProcessSendsItsOwnRecordsAndItsBoardToTheHost", func(t *testing.T) {
 		aside, asideBranch := addBroadPair(t, h, "records-aside")
 		asideRecords := fabricengine.RecordsWorktree(aside)
 		t.Setenv(tenting.InsideEnv, "1")
 		t.Setenv(tenting.WorktreeEnv, worktree)
 		var sent []fabricengine.TentRecordsCommit
-		restore := fabricengine.InstallTentRecordsCommitter(func(own *lymcwd.Location, commit fabricengine.TentRecordsCommit) (string, error) {
+		var boardSent [][]string
+		var recordsPulls, boardPulls int
+		requireOwn := func(own *lymcwd.Location) {
 			if own.WorktreePath() != worktree {
-				t.Errorf("the committer's own worktree = %s; want %s", own.WorktreePath(), worktree)
+				t.Errorf("the route's own worktree = %s; want %s", own.WorktreePath(), worktree)
 			}
-			sent = append(sent, commit)
-			op := fabricengine.HostGitOp{
-				Kind: fabricengine.HostGitRecordsCommit, Pathspecs: commit.Pathspecs, Message: commit.Message, AllowEmpty: commit.AllowEmpty,
-			}
-			_, run := readRecords(t, own, op)
-			result := run()
-			if result.ExitCode != 0 {
-				return "", errors.New(result.Stderr)
-			}
-			return result.Commit, nil
+		}
+		restore := fabricengine.InstallTentHost(fabricengine.TentHost{
+			CommitRecords: func(own *lymcwd.Location, commit fabricengine.TentRecordsCommit) (string, error) {
+				requireOwn(own)
+				sent = append(sent, commit)
+				op := fabricengine.HostGitOp{
+					Kind: fabricengine.HostGitRecordsCommit, Pathspecs: commit.Pathspecs, Message: commit.Message, AllowEmpty: commit.AllowEmpty,
+				}
+				_, run := readRecords(t, own, op)
+				result := run()
+				if result.ExitCode != 0 {
+					return "", errors.New(result.Stderr)
+				}
+				return result.Commit, nil
+			},
+			PullRecords: func(own *lymcwd.Location) error {
+				requireOwn(own)
+				recordsPulls++
+				return nil
+			},
+			CommitBoard: func(own *lymcwd.Location, message string, paths []string) (string, error) {
+				requireOwn(own)
+				boardSent = append(boardSent, append([]string{message}, paths...))
+				return "board-commit", nil
+			},
+			PullBoard: func(own *lymcwd.Location) (fabriclayout.BoltSkip, string, error) {
+				requireOwn(own)
+				boardPulls++
+				return fabriclayout.BoltSkipDirty, "board pull detail", nil
+			},
 		})
 		t.Cleanup(restore)
 		commit := func(t *testing.T, at *lymcwd.Location, rel string) string {
@@ -455,6 +562,28 @@ func TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts(t *testing.T) {
 		asideTip := syncGit(t, asideRecords, "rev-parse", fabriclayout.RecordsBranchName(asideBranch))
 		if inProcess != asideTip {
 			t.Errorf("another pair's records commit = %s; want its records tip %s", inProcess, asideTip)
+		}
+
+		fab, err := fabricengine.Open(l)
+		if err != nil {
+			t.Fatalf("Open(%s) = %v; want nil", worktree, err)
+		}
+		if err := fab.PullWeft(fabricengine.SyncOptions{}); err != nil || recordsPulls != 1 {
+			t.Errorf("PullWeft() = %v with %d records pulls sent; want nil and 1", err, recordsPulls)
+		}
+
+		writeUntracked(t, bolt, "board-routed.md", "routed\n")
+		board := fabricengine.NewBolt(bolt)
+		sha, committed, err := board.CommitPathsHeld("board routed", []string{"board-routed.md"})
+		if err != nil || !committed || sha != "board-commit" {
+			t.Errorf("CommitPathsHeld() = %q, %v, %v; want the route's board-commit", sha, committed, err)
+		}
+		if want := [][]string{{"board routed", "board-routed.md"}}; !reflect.DeepEqual(boardSent, want) {
+			t.Errorf("the board route was sent %v; want %v", boardSent, want)
+		}
+		skip, detail, err := board.Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(""))
+		if err != nil || skip != fabriclayout.BoltSkipDirty || detail != "board pull detail" || boardPulls != 1 {
+			t.Errorf("Pull() = %q, %q, %v with %d board pulls sent; want the route's skip and detail from 1", skip, detail, err, boardPulls)
 		}
 	})
 }

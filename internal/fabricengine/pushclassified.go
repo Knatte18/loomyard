@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
@@ -1006,51 +1005,6 @@ func fetchBoltBranch(reader *snapshotReader, hubPath string) error {
 		return fmt.Errorf("fabricengine: fetch the board branch in %s: %w", boardDir, err)
 	}
 	return nil
-}
-
-// retryBoltPush replays or realigns the board's local commits onto origin's and pushes again, after a rejected push.
-// It holds the push lock across the replay and the push, and the board write lock across the replay alone,
-// so no board write waits on the fetch or the push.
-// It stays admitted by the process's pause gate until both locks are released.
-// A held write lock or an uncommitted change on a replayed path reports a deferral, with nothing changed.
-// A replay that stops returns ErrReplayConflict, and a second rejection returns gitrepo.ErrPushRejected.
-func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string) (deferred bool, err error) {
-	writeLockPath, err := BoltLockPath(boardDir, fabriclayout.BoardWriteLockFile)
-	if err != nil {
-		return false, err
-	}
-	leaveGate := pauserecord.Admit(pushLockGateOp)
-	defer leaveGate()
-	repo := reader.repo(boardDir)
-	if err := repo.Fetch(); err != nil {
-		return false, fmt.Errorf("fabricengine: fetch the board in %s: %w", boardDir, err)
-	}
-	pushLockPath, err := repo.PushLockPath()
-	if err != nil {
-		return false, err
-	}
-	pushLock, err := acquireHookedLock(pushLockPath)
-	if err != nil {
-		return false, fmt.Errorf("fabricengine: acquire push lock: %w", err)
-	}
-	defer func() { _ = pushLock.Release() }()
-	writeLock, held, err := lock.TryAcquireWriteLock(writeLockPath)
-	if err != nil {
-		return false, fmt.Errorf("fabricengine: acquire board write lock: %w", err)
-	}
-	if !held {
-		return true, nil
-	}
-	deferred, err = realignOrReplayBoltOntoUpstream(rec, repo, boardDir)
-	_ = writeLock.Release()
-	if deferred || err != nil {
-		return deferred, err
-	}
-	ns, err := originNamespaceAt(repo, boardDir)
-	if err != nil {
-		return false, err
-	}
-	return false, repo.PushRebaseFree(ns)
 }
 
 // replayBoltOntoUpstream replays the board's local commits onto its fetched upstream;

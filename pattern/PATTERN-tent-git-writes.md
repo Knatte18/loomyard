@@ -5,7 +5,7 @@ a typed operation lym's git shim sends through the strand broker, run on the hos
 on its own branch above its pushed tip, or a gated lym run of a merge step or Master's report-head reset.
 The tent holds no write grant on the store's `objects`, `refs` or `logs`, so the real git called past the shim fails there.
 The records store, Bolt's common dir, keeps its write grants,
-and a lym verb's commit of the records of the session's own pair reaches the host as the broker's records commit.
+and a lym verb's commits and pulls of the session's own pair's records and of its hub's Bolt checkout reach the host through the broker.
 
 ## The shim
 
@@ -69,6 +69,8 @@ on the pair's own branch read from its slug and the code store's local branches,
 it refuses every operation in the prime.
 A records commit acts in the records worktree of the caller's own pair, on the records branch of that own branch;
 the section `The own records commits` holds its rules.
+A records pull acts there too, and a board commit or board pull in the hub's Bolt checkout, on the branch its HEAD names;
+the section `The board writes and the records pulls` holds their rules.
 
 - A commit or a ref-moving reset refuses while HEAD is not a symbolic ref to the own branch,
   or while a merge, rebase, cherry-pick or revert is in progress.
@@ -158,7 +160,7 @@ The own pair is the one `LYM_WORKTREE` names.
 
 - The commits that go this way are `CommitRecordsPaths`, `CommitAnchoredPaths` and its trailers form,
   `CommitEmptyWithTrailers` and the records side of `Fabric.Commit`.
-- The lym binary installs `creelcli.CommitRecordsOnHost` through `fabricengine.InstallTentRecordsCommitter`.
+- The lym binary installs the routes `creelcli.TentHost` answers through `fabricengine.InstallTentHost`.
   `fabricengine` imports neither creel nor the broker, so the binary wires the two.
 - The broker admits a records commit as it admits a code commit, on the records branch of the own code branch.
   HEAD is the records worktree's, and pathspecs that reach an embedded repository or a gitlink are refused.
@@ -170,6 +172,47 @@ The own pair is the one `LYM_WORKTREE` names.
 
 Held by `TestDecide` in `internal/strandbroker/decide_test.go`
 and `TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts` in `internal/fabricengine/broadhostgitrequest_linux_test.go`.
+
+## The board writes and the records pulls
+
+Rule: Inside a tent, lym's commit of paths in its hub's Bolt checkout runs on the host as the broker's board commit,
+its pull of that checkout as the board pull, and its fast-forward of the own pair's records worktree as the records pull.
+The verb writes every other Bolt checkout and records worktree in process.
+
+- The commits that go this way are `Bolt.Commit`, `Bolt.CommitWritten`, `Bolt.CommitPathsHeld`
+  and the commits of `Bolt.PullThenCommitWritten`.
+  The pulls are `Bolt.Pull`, with the replay and realign it runs, the pull of `Bolt.PullThenCommitWritten`, and `Fabric.PullWeft`.
+  The retry of a rejected `Bolt.Push` asks for the board pull in place of its own fetch and replay, and pushes in process.
+- A board commit carries a message and pathspecs, and a pull carries nothing beside its operation.
+- The broker admits each for any caller outside the prime as it admits a records commit:
+  HEAD on the branch, no unfinished operation, and no pathspec of a commit that reaches an embedded repository or a gitlink.
+  The Bolt checkout's branch is the one its HEAD names, and a records pull's is the records branch of the own code branch.
+- Bolt is the records store's main checkout, where no confined host git opens,
+  so the host runs the board commit and the board pull through fabric's Bolt verbs in its own process,
+  as every host verb that writes the board does.
+- The records pull fetches the store, moves the records branch to its upstream by compare-and-swap,
+  and then moves its index and worktree with a two-tree read under the host git policy, keeping uncommitted changes.
+  A branch already at or ahead of its upstream moves nothing.
+  A branch with no upstream, one diverged from its upstream, and a move that would overwrite a change are refused,
+  with nothing moved.
+
+Held by `TestDecide` in `internal/strandbroker/decide_test.go`
+and `TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts` in `internal/fabricengine/broadhostgitrequest_linux_test.go`.
+
+## The locks across the broker
+
+Rule: The host takes no lock that the asking verb may hold across its request,
+and a verb asks for a host operation that takes a lock while it holds none of that lock.
+
+- A records commit, a records pull and a board commit take no records or board write lock:
+  the verb that asks holds the one it needs.
+- A board pull takes the board checkout's push lock and the board write lock, as every Bolt pull does.
+  `Bolt.Pull` takes neither before it asks.
+  `Bolt.PullThenCommitWritten` asks before it takes the board write lock for its writes,
+  so a write can follow a commit another writer landed after the pull.
+- A records pull takes the store's remote-refs lock for its fetch alone, which no caller of the pull holds.
+
+Held by `TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts` in `internal/fabricengine/broadhostgitrequest_linux_test.go`.
 
 ## End to end
 

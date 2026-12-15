@@ -12,7 +12,10 @@
 // A tented verb reaches the strand broker through the dial `BrokerDial` returns.
 // The dial's client claims nothing and starts no daemon.
 // `GitBroker` returns the same client directly, for its git request.
-// `CommitRecordsOnHost` sends a tented verb's commit of its own pair's records as the broker's records commit.
+// `TentHost` answers the routes a tented verb's writes of the records store's git take to the host.
+// `CommitRecordsOnHost` and `PullRecordsOnHost` send its commit and pull of its own pair's records worktree.
+// `CommitBoardOnHost` and `PullBoardOnHost` send its commit and pull of its hub's board.
+// Each sends the strand broker's git request of the same name.
 // Under go test the spawn starts nothing and returns `ErrDaemonNotSpawnedUnderTest`.
 //
 // `read` prints plain text by default and one JSON envelope line with `--envelope`, for programs.

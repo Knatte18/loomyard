@@ -25,8 +25,8 @@ Rule: The broker answers five requests, `start`, `list`, `end`, `relaunch` and `
 
 - A task strand lists the strands of its own slug and starts strands only in its own worktree; it ends or relaunches only strands it started.
 - An orchestrator lists, ends and relaunches the strands of its own worktree and of every worktree it parents.
-- A `git` request acts only in the caller's own worktree, or for a records commit in its own pair's records worktree,
-  and every one from the prime is refused.
+- A `git` request acts only in the caller's own worktree, for a records commit or pull in its own pair's records worktree,
+  or for a board commit or pull in the hub's Bolt checkout, and every one from the prime is refused.
 - No request carries a key, a command line, an argv or an environment,
   or caller text bar what its kind states:
   `fabric-merge`'s step and `merge-stage`'s paths, and the git request's commit message and pathspecs,
@@ -42,12 +42,14 @@ Held by `TestDecide` in `internal/strandbroker/decide_test.go`.
 
 Rule: A `git` request carries one typed operation of a closed set;
 the daemon runs it on the host and answers with git's exit status, standard output and standard error.
-A records commit also answers the commit it landed.
+A records commit and a board commit also answer the commit they landed, and a board pull the skip that left the board where it was.
 
 - The operations are a stage, with pathspecs relative to the worktree root and all or update mode;
   a commit, with the message text and the allow-empty switch;
   a reset, with the mode and the target commit id the shim resolved;
-  and a records commit, with pathspecs relative to the records worktree's root, the message and the allow-empty switch.
+  a records commit, with pathspecs relative to the records worktree's root, the message and the allow-empty switch;
+  a board commit, with pathspecs relative to the Bolt checkout's root and the message;
+  and a records pull and a board pull, with no field.
 - The request carries no argv, environment, config, directory or file name.
 - Its caller text is the commit message and the pathspecs.
   lym writes the message into a commit object, and hands the pathspecs to `git add` after `--`, run from the worktree root;

@@ -261,8 +261,8 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				fabriccli.InstallRequiredSeams()
 				// A tented merge step runs on the host through the strand broker, which fabric's command does not import.
 				fabriccli.InstallHostMergeRunner(creelcli.RunHostMerge)
-				// A tented verb's commit of its own pair's records runs on the host through the strand broker the same way.
-				fabricengine.InstallTentRecordsCommitter(creelcli.CommitRecordsOnHost)
+				// A tented verb's commits and pulls of its own records and its hub's board reach the host the same way.
+				fabricengine.InstallTentHost(creelcli.TentHost())
 				// A pair's teardown drops the unread creel mail about its run, so no orch reads it as live.
 				orchcli.InstallRunMailDropper()
 				// A shared account link a tented session changed is mailed to an orch even by a runner with no notifier of its own.

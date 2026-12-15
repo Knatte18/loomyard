@@ -1,5 +1,5 @@
 // hostgitrequest.go serves one git operation a confined session asks the host to run on its pair's own branch.
-// It reads the facts an admission rule judges, and runs an admitted stage, commit, reset or records commit.
+// It reads the facts an admission rule judges, and runs an admitted stage, commit, reset, records commit or records pull.
 
 package fabricengine
 
@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -37,12 +38,23 @@ const (
 	HostGitReset HostGitOpKind = "reset"
 	// HostGitRecordsCommit commits the worktree content of its pathspecs alone on the pair's own records branch.
 	HostGitRecordsCommit HostGitOpKind = "records-commit"
+	// HostGitRecordsPull fast-forwards the pair's own records branch, with its index and worktree, to the branch's upstream.
+	HostGitRecordsPull HostGitOpKind = "records-pull"
+	// HostGitBoardCommit commits the worktree content of its pathspecs alone on the branch of the hub's Bolt checkout.
+	HostGitBoardCommit HostGitOpKind = "board-commit"
+	// HostGitBoardPull brings the hub's Bolt checkout up to date with its upstream.
+	HostGitBoardPull HostGitOpKind = "board-pull"
 )
+
+// OnBolt reports whether the operation acts in the hub's Bolt checkout rather than in a worktree of the caller's pair.
+func (k HostGitOpKind) OnBolt() bool {
+	return k == HostGitBoardCommit || k == HostGitBoardPull
+}
 
 // HostGitOp is one git operation asked of the host; only the fields of its Kind are read.
 type HostGitOp struct {
 	Kind HostGitOpKind
-	// Pathspecs are a stage's or a records commit's pathspecs, relative to the worktree root.
+	// Pathspecs are a stage's, a records commit's or a board commit's pathspecs, relative to the worktree root.
 	Pathspecs []string
 	// All stages the whole worktree, as `git add -A` with no pathspec does.
 	All bool
@@ -75,7 +87,7 @@ type HostGitFacts struct {
 	MergeInProgress bool
 	// Unmerged reports whether the index holds an unresolved conflict; it is read for a soft reset alone.
 	Unmerged bool
-	// Embedded lists, for a stage or a records commit, the nested repositories and gitlinks its pathspecs reach.
+	// Embedded lists the nested repositories and gitlinks the pathspecs of a stage, records commit or board commit reach.
 	Embedded []string
 	// TargetIsCommit reports whether a reset's target names a commit; the fields below are read only when it does.
 	TargetIsCommit bool
@@ -95,8 +107,11 @@ type HostGitResult struct {
 	ExitCode int
 	Stdout   string
 	Stderr   string
-	// Commit is the commit a records commit landed, empty when it landed none.
+	// Commit is the commit a records commit or a board commit landed, empty when it landed none.
 	Commit string
+	// Skip and SkipDetail are why a board pull left the board where it was, both empty when it brought the board up to date.
+	Skip       fabriclayout.BoltSkip
+	SkipDetail string
 }
 
 // inProgressEntries are the entries of an admin dir that mark an unfinished git operation.
@@ -169,7 +184,7 @@ func readOwnBranch(l *lymcwd.Location) (own OwnBranch, refusal string, err error
 // readWorktreeFacts adds to facts, whose own branch is read already, what is read of the worktree for op:
 // its HEAD, its unfinished operations, and the repositories a stage or a records commit reaches.
 func (h *HostGit) readWorktreeFacts(facts HostGitFacts, op HostGitOp) (HostGitFacts, error) {
-	if err := h.readHead(&facts); err != nil {
+	if err := readHeadFacts(h.worktree, h.gitDir, h.store, &facts); err != nil {
 		return HostGitFacts{}, err
 	}
 	unfinished, err := ReadUnfinishedOperations(h.gitDir)
@@ -186,11 +201,13 @@ func (h *HostGit) readWorktreeFacts(facts HostGitFacts, op HostGitOp) (HostGitFa
 	return facts, nil
 }
 
-// readHead fills the HEAD fields of facts from the admin dir's HEAD, read without following a link.
-func (h *HostGit) readHead(facts *HostGitFacts) error {
-	head, err := ReadTentFile(h.gitDir, headFileName)
+// readHeadFacts fills the HEAD fields of facts from the HEAD in gitDir, the admin dir of worktree.
+// It reads HEAD without following a link.
+// store is the repository whose refs HEAD names.
+func readHeadFacts(worktree, gitDir string, store *gitrepo.Repo, facts *HostGitFacts) error {
+	head, err := ReadTentFile(gitDir, headFileName)
 	if err != nil {
-		return fmt.Errorf("fabricengine: read HEAD of %s: %w", h.worktree, err)
+		return fmt.Errorf("fabricengine: read HEAD of %s: %w", worktree, err)
 	}
 	branch, detached := dotgit.ParseHead(head)
 	if detached {
@@ -201,7 +218,7 @@ func (h *HostGit) readHead(facts *HostGitFacts) error {
 		return nil
 	}
 	facts.HeadRef = branch
-	tip, err := h.store.RefSHA("refs/heads/" + branch)
+	tip, err := store.RefSHA("refs/heads/" + branch)
 	if errors.Is(err, gitrepo.ErrRefNotFound) {
 		return nil
 	}
@@ -434,12 +451,14 @@ func RunHostGitOperation(host *HostGit, l *lymcwd.Location, op HostGitOp, facts 
 		stdout, err = runHostReset(rec, host, l, own, op, facts)
 	case HostGitRecordsCommit:
 		commit, err = runHostRecordsCommit(rec, host, own, op)
+	case HostGitRecordsPull:
+		err = runHostRecordsPull(rec, host, own)
 	default:
 		err = fmt.Errorf("fabricengine: no host git operation %q", op.Kind)
 	}
 	if errors.Is(err, gitrepo.ErrRefMoved) {
 		retry := "run the git command again"
-		if op.Kind == HostGitRecordsCommit {
+		if op.Kind == HostGitRecordsCommit || op.Kind == HostGitRecordsPull {
 			retry = "run the lym verb again"
 		}
 		err = fmt.Errorf("fabricengine: %s moved since it was read, so it was not moved; way forward: %s: %w", own.Name, retry, err)

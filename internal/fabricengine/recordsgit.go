@@ -252,9 +252,13 @@ func appendBranchPushed(rec *Mutations, repo *gitrepo.Repo, side, repoPath strin
 
 // PullWeft fast-forwards the weft worktree from its upstream.
 // It does nothing when opts.SkipGit is set.
+// Inside a tent, the host runs the pull of the session's own pair's records worktree.
 func (f *Fabric) PullWeft(opts SyncOptions) error {
 	if opts.SkipGit {
 		return nil
+	}
+	if routed, err := pullOwnRecordsOnHost(f.weftPath); routed {
+		return err
 	}
 	return f.records.Pull()
 }
