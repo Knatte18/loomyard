@@ -309,6 +309,8 @@ and leaves the rest of the report as it was.
   Outcome: open; nothing has yet acted on the study.
 - [harness-cost-bench](harness-cost-bench.md) — a darn run with profile `light` against one unreviewed Opus session on two landed tasks: dollars, tokens, changed lines, the plain diff's gate result and which Code-Review findings it still holds.
   Outcome: open; nothing has yet acted on the study.
+- [parent-align-worth](parent-align-worth.md) — what the Parent-Align row's merge, gate and fixer found on 21 arras and 34 tapestry runs, what Finalize met after it and on darn runs without it, its price, and whether to keep it.
+  Outcome: open; nothing has yet acted on the study.
 - [claude-md-rule-map-2026-10-29.md](loom/claude-md-rule-map-2026-10-29.md) — each rule of `CLAUDE.md` mapped to where lym's agents already get it.
   Outcome: the proposed headless-spawn and filesystem-link entries and scans landed (`bbba4ad00`), and `CLAUDE.md` was deleted after the rules only it held got new homes (`8cbd26dd4`).
 - [plan-writer-audit-2026-10-24](loom/plan-writer-audit-2026-10-24/report.md) — the Plan writer's cost, rounds, wall time and `relevant.md` coverage.
