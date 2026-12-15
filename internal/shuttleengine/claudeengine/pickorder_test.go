@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -116,6 +117,103 @@ func TestOrderCandidates(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, tt.want) || !reflect.DeepEqual(refused, tt.wantRefused) {
 				t.Errorf("orderCandidates() = %v, refused %v; want %v, refused %v", got, refused, tt.want, tt.wantRefused)
+			}
+		})
+	}
+}
+
+// TestHoldOrchReserve pins when the account the orchs run on is held from a task session while another account admits it.
+// It is held past 100 less the room the orchs' measured seven-day rate needs to the reset, never under the orch reserve;
+// with no orch rate measured, past the orch reserve alone.
+func TestHoldOrchReserve(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	orch := activeLaunch{Kind: agentname.RoleOrch, Model: "opus"}
+	in := func(d time.Duration) time.Time { return forecastNow.Add(d) }
+	week := func(used float64) map[string]float64 { return map[string]float64{sevenDayWindow: used} }
+	// tenthAnHour has the orchs use one seven-day point over ten hours, which they share with a build session.
+	tenthAnHour := func(reset time.Time) []usageSample {
+		return []usageSample{sampleAt(10*time.Hour, reset, week(80), orch, buildOpus), sampleAt(0, reset, week(82), orch, buildOpus)}
+	}
+	tests := []struct {
+		name string
+		// used and resetsIn are the orchs' account's seven-day use and the time to its reset.
+		used     float64
+		resetsIn time.Duration
+		samples  func(reset time.Time) []usageSample
+		wantHeld bool
+	}{
+		{name: "WithNoOrchRateTheReserveHoldsTheAccount", used: 86, resetsIn: 20 * time.Hour, wantHeld: true},
+		{name: "NearTheResetTheOrchsNeedLessRoomThanTheReserve", used: 86, resetsIn: 20 * time.Hour, samples: tenthAnHour},
+		{name: "UsePastTheRoomTheOrchsNeedIsHeld", used: 99, resetsIn: 20 * time.Hour, samples: tenthAnHour, wantHeld: true},
+		{name: "FarFromTheResetTheReserveIsTheLeastLimit", used: 84.5, resetsIn: 160 * time.Hour, samples: tenthAnHour},
+		{
+			name: "ANumberedOrchStrandCountsAsAnOrch", used: 86, resetsIn: 20 * time.Hour,
+			samples: func(reset time.Time) []usageSample {
+				numbered := activeLaunch{Kind: "orch-2", Model: "opus"}
+				return []usageSample{sampleAt(10*time.Hour, reset, week(80), numbered, buildOpus), sampleAt(0, reset, week(82), numbered, buildOpus)}
+			},
+		},
+		{
+			name: "HoursBeforeTheFirstOrchPairDoNotDiluteTheRate", used: 99, resetsIn: 20 * time.Hour, wantHeld: true,
+			samples: func(reset time.Time) []usageSample {
+				return []usageSample{
+					sampleAt(20*time.Hour, reset, week(80), buildOpus),
+					sampleAt(10*time.Hour, reset, week(80), buildOpus),
+					sampleAt(0, reset, week(82), orch, buildOpus),
+				}
+			},
+		},
+		{
+			name: "AWindowThatNeverRoseCountsOnePointForTheOrchs", used: 99, resetsIn: 20 * time.Hour, wantHeld: true,
+			samples: func(reset time.Time) []usageSample {
+				return []usageSample{sampleAt(10*time.Hour, reset, week(82), orch), sampleAt(0, reset, week(82), orch)}
+			},
+		},
+		{
+			name: "OrchsActiveUnderTheMinimumGiveNoRate", used: 86, resetsIn: 20 * time.Hour, wantHeld: true,
+			samples: func(reset time.Time) []usageSample {
+				return []usageSample{
+					sampleAt(10*time.Hour, reset, week(81), orch),
+					sampleAt(10*time.Hour-10*time.Minute, reset, week(81), orch),
+					sampleAt(0, reset, week(82), buildOpus),
+				}
+			},
+		},
+		{
+			name: "SamplesOfAnEarlierWeekAddNoWallTime", used: 99, resetsIn: 20 * time.Hour, wantHeld: true,
+			samples: func(reset time.Time) []usageSample {
+				earlier := sampleAt(20*time.Hour, in(-time.Hour), week(97), orch)
+				return append([]usageSample{earlier}, tenthAnHour(reset)...)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			pacing := templatePacing(t)
+			reset := in(tt.resetsIn)
+			var samples []usageSample
+			if tt.samples != nil {
+				samples = tt.samples(reset)
+			}
+			forecasts := []accountForecast{
+				forecastAccount(numberedAccount{number: 1}, windowsRecord(reset, week(tt.used)), samples, sessionLedger{}, pacing, forecastNow),
+				forecastAccount(numberedAccount{number: 2}, windowsRecord(in(100*time.Hour), week(90)), nil, sessionLedger{}, pacing, forecastNow),
+			}
+			order := holdOrchReserve(orderCandidates(forecasts, activeLaunch{}, pacing, forecastNow), map[int]bool{1: true}, 0, pacing,
+				func(numberedAccount) bool { return true })
+
+			held := false
+			for _, candidate := range order {
+				if candidate.account.number == 1 {
+					held = candidate.refusal != ""
+				}
+			}
+			if held != tt.wantHeld {
+				t.Errorf("holdOrchReserve() = %+v; want account 1 held %v", order, tt.wantHeld)
 			}
 		})
 	}

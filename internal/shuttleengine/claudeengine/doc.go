@@ -184,7 +184,11 @@
 // then an admitting one first, then the higher weighted total of the named factors, then the lower number.
 // With pacing on, a refusing account whose seven-day window is at its limit comes after the other refusing ones.
 // With pacing on, an account the row of the prime or a beam runs on is kept for the hub's orchs.
-// Once its seven-day window is used past `claude.pacing.orch_reserve`, a task session passes it over.
+// Once its seven-day window is used past its orch limit, a task session passes it over.
+// The limit is 100 less the room the orch sessions on it are forecast to need until the seven-day reset.
+// It is never under `claude.pacing.orch_reserve`, which alone decides while no orch rate is measured.
+// The orchs' rate is their share of the seven-day rise per hour of wall time over the sample log's current period.
+// As the reset nears, the reserve shrinks.
 // That holds for a task's pick, reservation and usage-limit switch while another logged-in account admits the session.
 // With no such account the task session takes it.
 // An orch's own session is never held by the reserve.

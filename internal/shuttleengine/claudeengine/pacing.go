@@ -38,9 +38,11 @@ type PacingConfig struct {
 	// It sits close to the limit and bounds the forecast over the horizon only.
 	// Sessions admitted early keep burning past it and can take the window to its limit before the reset.
 	FiveHourTarget float64 `yaml:"five_hour_target"`
-	// OrchReserve is the seven-day percentage past which an account the hub's orchs run on is kept for them.
-	// A task session takes such an account past it only when no other logged-in account admits the session,
-	// so the orchs keep the rest of its week.
+	// OrchReserve is the least seven-day percentage past which an account the hub's orchs run on is kept for them.
+	// The account is kept past the higher of it and 100 less the room the orch sessions on it are forecast to need.
+	// That room is their measured rate times the time to the seven-day reset, so it shrinks as the reset nears.
+	// With no orch rate measured it alone decides.
+	// A task session takes a kept account only when no other logged-in account admits the session.
 	OrchReserve float64 `yaml:"orch_reserve"`
 	// RateSpan is how far back the measured rates reach, a Go duration no longer than the samples are kept.
 	RateSpan string `yaml:"rate_span"`

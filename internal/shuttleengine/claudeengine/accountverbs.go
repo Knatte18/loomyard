@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -231,8 +232,13 @@ func (c *Claude) ShowAccounts() (string, error) {
 			lines = append(lines, "  reserved: "+kindCountsText(kindCounts(forecast.reserved)))
 		}
 		if pacing.enabled && orchs[forecast.account.number] {
+			basis := keyName(pacingOrchReserveKey)
+			if forecast.orchWeekRated {
+				basis = fmt.Sprintf("the room the orch sessions' measured %s points an hour need to its reset, never under %s%%, %s",
+					strconv.FormatFloat(forecast.orchWeekRate, 'g', 2, 64), percentText(pacing.orchReserve), keyName(pacingOrchReserveKey))
+			}
 			lines = append(lines, fmt.Sprintf("  orch reserve: kept for the hub's orchs past %s%% of its seven-day window, %s; "+
-				"a task session takes it past that only when no other account admits one", percentText(pacing.orchReserve), keyName(pacingOrchReserveKey)))
+				"a task session takes it past that only when no other account admits one", percentText(forecast.orchReserveLimit(pacing)), basis))
 		}
 	}
 	if len(accounts) > 0 {

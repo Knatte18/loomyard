@@ -133,6 +133,8 @@ type pickCandidate struct {
 	weekSpent bool
 	// weekUsed is the percentage of the account's seven-day window used, 0 when its plan lacks that window.
 	weekUsed float64
+	// orchLimit is the seven-day percentage past which the account is kept for the orchs that run on it.
+	orchLimit float64
 	// blockedUntil is the time a usage limit blocks the account until; the zero time means no block.
 	blockedUntil time.Time
 	// factors holds each factor's part in the total, in factor order.
@@ -163,7 +165,7 @@ func orderCandidates(forecasts []accountForecast, session activeLaunch, pacing p
 		candidate := pickCandidate{
 			account: forecast.account, refusal: forecast.refusal(session, pacing, now),
 			weekSpent: pacing.enabled && forecast.weekSpent(), weekUsed: forecast.window(sevenDayWindow).used,
-			blockedUntil: forecast.usage.BlockedUntil,
+			orchLimit: forecast.orchReserveLimit(pacing), blockedUntil: forecast.usage.BlockedUntil,
 		}
 		for _, factor := range factors {
 			score, inputs := factor.score(forecast, session, pacing)
@@ -199,15 +201,17 @@ func fitOrder(order []pickCandidate, forecasts []accountForecast, session active
 
 // holdOrchReserve returns order with the orch reserve held against a task session.
 // orchs holds the numbers of the accounts the hub's orchs run on.
-// An admitting candidate among them whose seven-day window is used past the reserve is refused.
-// It then ranks first of the refusing ones.
+// An admitting candidate among them whose seven-day window is used past its orch limit is refused.
+// That limit leaves the orchs the room they are forecast to need until the window's reset.
+// It is never under the orch reserve.
+// The refused candidate then ranks first of the refusing ones.
 // That happens only while another candidate that holds a login admits the session.
 // The account numbered exclude, which the pick never takes, is no such candidate; 0 excludes none.
 // With no such other candidate, or with pacing off, order is returned as it is,
 // so the session falls back to an account the orchs run on.
 func holdOrchReserve(order []pickCandidate, orchs map[int]bool, exclude int, pacing pacingSettings, holdsLogin func(numberedAccount) bool) []pickCandidate {
 	held := func(candidate pickCandidate) bool {
-		return candidate.refusal == "" && orchs[candidate.account.number] && candidate.weekUsed > pacing.orchReserve
+		return candidate.refusal == "" && orchs[candidate.account.number] && candidate.weekUsed > candidate.orchLimit
 	}
 	otherAdmits := slices.ContainsFunc(order, func(candidate pickCandidate) bool {
 		return candidate.refusal == "" && !held(candidate) && candidate.account.number != exclude && holdsLogin(candidate.account)
@@ -217,8 +221,8 @@ func holdOrchReserve(order []pickCandidate, orchs map[int]bool, exclude int, pac
 	}
 	for i, candidate := range order {
 		if held(candidate) {
-			order[i].refusal = fmt.Sprintf("%s is %s%% used, past the reserve of %s%% kept for the hub's orchs, and another account admits the session",
-				sevenDayWindow, percentText(candidate.weekUsed), percentText(pacing.orchReserve))
+			order[i].refusal = fmt.Sprintf("%s is %s%% used, past the %s%% that leaves the hub's orchs their reserve, and another account admits the session",
+				sevenDayWindow, percentText(candidate.weekUsed), percentText(candidate.orchLimit))
 		}
 	}
 	slices.SortStableFunc(order, func(a, b pickCandidate) int { return falseFirst(a.refusal != "", b.refusal != "") })

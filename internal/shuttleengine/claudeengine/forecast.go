@@ -4,6 +4,7 @@
 // and its seven-day window is below its limit.
 // A session whose expected time is known also needs room in each window to the end of that time.
 // A window the session alone would outrun is exempt.
+// It also forecasts the seven-day room the orch sessions on an account need until that window's reset.
 
 package claudeengine
 
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/durfmt"
 )
 
@@ -172,6 +174,10 @@ type accountForecast struct {
 	rated bool
 	// weekPerWindowPoint is how many seven-day points one five-hour point used over the sample log, 0 when not measured.
 	weekPerWindowPoint float64
+	// orchWeekRate is the seven-day points an hour of wall time the orch sessions on the account used over the sample log.
+	orchWeekRate float64
+	// orchWeekRated reports that the orch sessions ran long enough over the sample log for orchWeekRate to count.
+	orchWeekRated bool
 }
 
 // forecastAccount judges account at now from its usage record, its sample log, oldest first, and the session ledger.
@@ -186,6 +192,7 @@ func forecastAccount(account numberedAccount, usage usageRecord, samples []usage
 		active: activeLaunches(ledger, id, now), reserved: openReservations(ledger, id, now),
 		weekPerWindowPoint: weekPerWindowPoint(samples),
 	}
+	forecast.orchWeekRate, forecast.orchWeekRated = orchWeekRate(samples, pacing.minimumActiveTime, now)
 	burning := slices.Concat(forecast.active, forecast.reserved)
 	for _, name := range accountWindows {
 		window := windowForecast{window: name, resetsIn: statusLineWindowLengths[name], rates: measureRates(samples, name, now.Add(-pacing.rateSpan))}
@@ -230,6 +237,18 @@ func (f accountForecast) fiveHourResetSinceRead(now time.Time) bool {
 func (f accountForecast) weekSpent() bool {
 	week := f.window(sevenDayWindow)
 	return !week.lacking && week.used >= usageLimitPercentage
+}
+
+// orchReserveLimit returns the seven-day percentage past which the account is kept for the orchs that run on it.
+// It is the limit less the room the orch sessions are forecast to use until the window's reset at their measured rate,
+// so the reserve shrinks as the reset nears.
+// It is never under the orch reserve, which is also the whole limit while no orch rate is measured.
+func (f accountForecast) orchReserveLimit(pacing pacingSettings) float64 {
+	if !f.orchWeekRated {
+		return pacing.orchReserve
+	}
+	need := f.orchWeekRate * f.window(sevenDayWindow).resetsIn.Hours()
+	return max(pacing.orchReserve, usageLimitPercentage-need)
 }
 
 // fitRefusal returns why the account has no room for session to run for expected from now; empty when it has room.
@@ -375,6 +394,59 @@ func weekPerWindowPoint(samples []usageSample) float64 {
 		return 0
 	}
 	return week / five
+}
+
+// orchWeekRate returns the seven-day points an hour of wall time the orch sessions used over samples, oldest first.
+// It reads only the samples of the seven-day period the latest sample holding that window lies in.
+// The whole log counts, not the rate span, since the seven-day percentage ticks far more slowly than the five-hour one.
+// A pair of consecutive samples, each holding an active launch, gives the orchs their share of its rise:
+// the rise over the launches active at its later sample, once per orch among them.
+// The rate is the summed share over the time from the earlier sample of the first pair that counts an orch to now,
+// so the hours after an orch first ran in which none ran count as hours the orchs used nothing,
+// and the hours before it do not dilute the rate.
+// A window that never rose over the pairs the orchs ran in counts one point, the tick it lacks.
+// rated is false when the orchs' summed active time falls short of minimumActive.
+func orchWeekRate(samples []usageSample, minimumActive time.Duration, now time.Time) (rate float64, rated bool) {
+	var reset int64
+	for _, sample := range samples {
+		if window, held := sample.Windows[sevenDayWindow]; held {
+			reset = window.ResetsAt
+		}
+	}
+	period := slices.DeleteFunc(slices.Clone(samples), func(sample usageSample) bool {
+		window, held := sample.Windows[sevenDayWindow]
+		return !held || window.ResetsAt != reset
+	})
+	var rise float64
+	var active time.Duration
+	rose := false
+	var orchsFirstRan time.Time
+	for i := 1; i < len(period); i++ {
+		earlier, later := period[i-1], period[i]
+		orchs := 0
+		for _, launch := range later.Active {
+			if agentname.MatchesRole(launch.Kind, agentname.RoleOrch) {
+				orchs++
+			}
+		}
+		if orchs == 0 || len(earlier.Active) == 0 {
+			continue
+		}
+		if orchsFirstRan.IsZero() {
+			orchsFirstRan = earlier.At
+		}
+		step := max(later.Windows[sevenDayWindow].UsedPercentage-earlier.Windows[sevenDayWindow].UsedPercentage, 0)
+		rose = rose || step > 0
+		rise += step * float64(orchs) / float64(len(later.Active))
+		active += later.At.Sub(earlier.At) * time.Duration(orchs)
+	}
+	if active < minimumActive {
+		return 0, false
+	}
+	if !rose {
+		rise = 1
+	}
+	return rise / now.Sub(orchsFirstRan).Hours(), true
 }
 
 // percentText renders a percentage rounded to one decimal, with no trailing zero, such as `82` or `82.5`.

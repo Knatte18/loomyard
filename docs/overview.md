@@ -573,8 +573,9 @@ User-facing modules each get one `lym <module>` namespace:
   Under `auto`, each fresh session picks its account at launch by a forecast of the accounts' usage windows.
   Accounts that admit the session come first.
   The five-hour window's forecast refuses a session close to its limit, and a seven-day window refuses one only at its limit.
-  An account the hub's orchs run on is kept for them past `claude.pacing.orch_reserve` of its seven-day window:
-  a task session takes it then only when no other account admits the session.
+  An account the hub's orchs run on keeps the seven-day room the orch sessions on it are forecast to need until the reset:
+  a task session takes it past that only when no other account admits the session.
+  The kept room shrinks as the reset nears, and `claude.pacing.orch_reserve` is the least percentage the account is kept past.
   The forecast counts the burn over the next hour by default, so a fresh five-hour window is spent from its start.
   Of the admitting accounts, the pick weighs the five-hour room against the weekly headroom per hour to the weekly reset.
   Each scores about 1 at its even reference, so the account with more of its week left takes more sessions.

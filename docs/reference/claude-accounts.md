@@ -141,7 +141,12 @@ A launch whose expected session time is known is also held to the seven-day limi
 as the paragraph on expected session time below describes.
 With pacing on, a seven-day window already at its limit does refuse, until its reset.
 With pacing on, an account the hub's orchs run on is also kept for them
-once its seven-day window is used past `claude.pacing.orch_reserve`, 85 % by default.
+once its seven-day window leaves only the room the orch sessions on it are forecast to need until the seven-day reset.
+That room is their measured rate times the time to the reset, so the reserve shrinks as the reset nears.
+The rate is the orchs' share of the seven-day rise over the samples of the window's period, per hour of wall time from the first samples an orch ran in,
+so hours after that in which no orch ran count as hours they used nothing, and hours before it do not count.
+`claude.pacing.orch_reserve`, 85 % by default, is the least percentage the account is kept past,
+and the whole rule while no orch rate is measured.
 Those accounts are the ones the rows of the prime and of each beam name, as each one's latest fresh launch on the machine wrote it.
 A task session's pick, its run's start, its launch's wait for room and its usage-limit switch then refuse such an account
 while another logged-in account admits the session, and take it when none does.
