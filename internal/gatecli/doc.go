@@ -217,6 +217,8 @@
 // A `--gate` call of `gateslot.FinalizeGateKey` takes the merge base too, never a green ancestor.
 // `--base` names one base for every tier.
 // `--card`, repeatable, reads the plan and takes the packages of the named cards.
+// A package the cards only removed files from, by deleting, moving or renaming, is left out.
+// That holds once it holds no .go file.
 // An id is a card's number or its `N-slug`; an unknown id and a worktree with no plan are refused.
 //
 // Under the `none` scoper each scoped form is whole, so a tier takes its `all_targets`, and no guard step is planned.

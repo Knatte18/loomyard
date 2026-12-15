@@ -41,6 +41,9 @@ func TestCardPackages(t *testing.T) {
 	deleted := func(refs ...string) planparser.TargetGroup {
 		return planparser.TargetGroup{Type: planparser.CardTypeDelete, Refs: refs}
 	}
+	moved := func(refs ...string) planparser.TargetGroup {
+		return planparser.TargetGroup{Type: planparser.CardTypeMove, Refs: refs}
+	}
 
 	tests := []struct {
 		name  string
@@ -64,6 +67,22 @@ func TestCardPackages(t *testing.T) {
 			name:  "a Delete-only directory and a stencil-only directory drop out",
 			cards: []planparser.Card{card(1, deleted("internal/old/old.go"), edit("stencils/x.md"))},
 			want:  nil,
+		},
+		{
+			name:  "a package the cards delete and move out of is dropped once its directory is gone",
+			cards: []planparser.Card{card(1, deleted("internal/gone/gone.go"), moved("internal/gone/gone_test.go"))},
+			want:  nil,
+		},
+		{
+			name: "a package the cards delete from and write a new file into is kept",
+			cards: []planparser.Card{card(1, deleted("internal/redo/old.go"),
+				planparser.TargetGroup{Type: planparser.CardTypeCreate, Refs: []string{"internal/redo/new.go"}})},
+			want: []planparser.ModulePackages{{Dir: ".", Packages: []string{"./internal/redo"}}},
+		},
+		{
+			name:  "a package the cards move out of is kept while its directory stays",
+			cards: []planparser.Card{card(1, moved("internal/disk/disk_test.go"))},
+			want:  []planparser.ModulePackages{{Dir: ".", Packages: []string{"./internal/disk"}}},
 		},
 		{
 			name:  "a directory holding a Go file on disk is kept without naming Go",

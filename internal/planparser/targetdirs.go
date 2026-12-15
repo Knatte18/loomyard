@@ -88,6 +88,9 @@ type ModulePackages struct {
 // CardPackages returns the Go package arguments that the cards' targets live in, grouped per module.
 // The root module comes first when it has any, then each nested module in first-seen order.
 // A directory drops out when every target in it is a Delete.
+// It also drops out when every target the cards place in it is a removal, a Delete, a Move or a Rename's old side,
+// and it directly holds no .go file in worktree.
+// The cards then removed that package.
 // It also drops out when it neither names Go source nor directly holds a .go file in worktree,
 // so a stencil or doc folder never reaches `go test`.
 // A directory belongs to a nested module as the plan stands once the last card in cards has run.
@@ -96,11 +99,28 @@ func CardPackages(plan *Plan, cards []Card, worktree string) []ModulePackages {
 		return nil
 	}
 	modules := NestedModules(plan, cards[len(cards)-1].Number, worktree)
+	removedFrom := map[string]bool{}
+	writtenTo := map[string]bool{}
+	for _, card := range cards {
+		for _, ref := range removedRefs(card) {
+			if dir, _, ok := targetDir(plan, ref); ok {
+				removedFrom[dir] = true
+			}
+		}
+		for _, ref := range writtenRefs(card) {
+			if dir, _, ok := targetDir(plan, ref); ok {
+				writtenTo[dir] = true
+			}
+		}
+	}
 	root := ModulePackages{Dir: "."}
 	var nested []ModulePackages
 	for _, card := range cards {
 		for _, td := range CardTargetDirs(plan, card) {
-			if td.DeleteOnly || !(td.NamesGo || holdsGoFile(filepath.Join(worktree, filepath.FromSlash(td.Dir)))) {
+			dirPath := filepath.Join(worktree, filepath.FromSlash(td.Dir))
+			holdsGo := holdsGoFile(dirPath)
+			removedPackage := removedFrom[td.Dir] && !writtenTo[td.Dir] && !holdsGo
+			if td.DeleteOnly || removedPackage || !(td.NamesGo || holdsGo) {
 				continue
 			}
 			module := ModuleOf(modules, td.Dir)
@@ -136,6 +156,36 @@ func appendPackage(packages []string, dir string) []string {
 		return packages
 	}
 	return append(packages, arg)
+}
+
+// removedRefs returns the refs whose code a card takes out of their place: its covers and its Move sources.
+// A Move group lists the source alone, so the moved code leaves that source's directory.
+func removedRefs(card Card) []string {
+	refs := CardCovers(card)
+	for _, group := range card.TargetGroups {
+		if group.Type == CardTypeMove {
+			refs = append(refs, group.Refs...)
+		}
+	}
+	return refs
+}
+
+// writtenRefs returns the refs a card places code at: every target that is neither a Delete nor a Move source.
+// A Rename group contributes its pairs' New side alone.
+func writtenRefs(card Card) []string {
+	var refs []string
+	for _, group := range card.TargetGroups {
+		switch group.Type {
+		case CardTypeDelete, CardTypeMove:
+		case CardTypeRename:
+			for _, pair := range group.Pairs {
+				refs = append(refs, pair.New)
+			}
+		default:
+			refs = append(refs, group.Refs...)
+		}
+	}
+	return refs
 }
 
 // holdsGoFile reports whether dir directly holds a .go file.
