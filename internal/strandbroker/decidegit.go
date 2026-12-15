@@ -1,5 +1,6 @@
 // decidegit.go decides the git request: who may ask, and which request shape is taken.
 // It also decides which stage, commit and reset the facts of the caller's own worktree admit.
+// It decides which records commit the facts of its records worktree admit too.
 
 package strandbroker
 
@@ -68,6 +69,16 @@ func checkGitRequest(req Request) error {
 		if !isFullCommitID(git.Target) {
 			return malformedGitRequest(fmt.Sprintf("the reset target %q is no full lowercase commit id", git.Target))
 		}
+	case string(fabricengine.HostGitRecordsCommit):
+		if git.All || git.Update || git.Mode != "" || git.Target != "" {
+			return malformedGitRequest("a records commit takes pathspecs, a message and allow-empty alone")
+		}
+		if git.Message == "" {
+			return malformedGitRequest("a records commit takes a message")
+		}
+		if len(git.Pathspecs) == 0 && !git.AllowEmpty {
+			return malformedGitRequest("a records commit takes pathspecs, or allow-empty for a commit that changes no file")
+		}
 	default:
 		return malformedGitRequest(fmt.Sprintf("%q is no git operation", git.Op))
 	}
@@ -83,7 +94,7 @@ func checkGitRequest(req Request) error {
 
 // malformedGitRequest refuses a git request of a shape no operation takes.
 func malformedGitRequest(detail string) error {
-	return refuse(RuleGitRequest, detail, "run the command through the git shim, which sends the request lym takes")
+	return refuse(RuleGitRequest, detail, "run the command through the git shim or a lym verb, which send the requests lym takes")
 }
 
 // isFullCommitID reports whether id is a whole SHA-1 or SHA-256 object id in lowercase hex.
@@ -95,7 +106,8 @@ func isFullCommitID(id string) bool {
 	return err == nil && id == strings.ToLower(id)
 }
 
-// decideGit answers the git operation in the caller's own worktree, over the facts read of that worktree.
+// decideGit answers the git operation over the facts read of the worktree it acts in.
+// That is the caller's own worktree, or its records worktree for a records commit.
 func (s callerScope) decideGit(req Request) (Action, error) {
 	if err := checkGitRequest(req); err != nil {
 		return Action{}, err
@@ -107,20 +119,39 @@ func (s callerScope) decideGit(req Request) (Action, error) {
 	var err error
 	switch git.Op {
 	case string(fabricengine.HostGitStage):
-		if len(facts.Embedded) > 0 {
-			err = refuse(RuleGitEmbedded,
-				fmt.Sprintf("the stage reaches a nested repository or gitlink: %s", strings.Join(facts.Embedded, ", ")),
-				"stage the other paths by name")
-		}
+		err = refuseEmbedded(git.Op, facts)
 	case string(fabricengine.HostGitCommit):
 		err = admitOwnBranchMove(facts)
 	case string(fabricengine.HostGitReset):
 		err = admitReset(fabricengine.ResetMode(git.Mode), facts)
+	case string(fabricengine.HostGitRecordsCommit):
+		if err = refuseEmbedded(git.Op, facts); err == nil {
+			err = admitOwnBranchMove(facts)
+		}
 	}
 	if err != nil {
 		return Action{}, err
 	}
 	return Action{Verb: VerbGit, Worktree: s.own, Starter: s.record.Name, Owner: ownerOf(s.own), Git: git}, nil
+}
+
+// refuseEmbedded refuses the stage or records commit op when it reaches a nested repository or gitlink.
+// A stage's way forward is to stage the other paths by name;
+// a records commit comes from a lym verb whose paths the caller does not choose,
+// so its way forward is removing the repository.
+func refuseEmbedded(op string, facts fabricengine.HostGitFacts) error {
+	if len(facts.Embedded) == 0 {
+		return nil
+	}
+	embedded := strings.Join(facts.Embedded, ", ")
+	if op == string(fabricengine.HostGitRecordsCommit) {
+		return refuse(RuleGitEmbedded,
+			fmt.Sprintf("the records commit reaches a nested repository or gitlink: %s", embedded),
+			"remove that repository or gitlink from the records worktree")
+	}
+	return refuse(RuleGitEmbedded,
+		fmt.Sprintf("the stage reaches a nested repository or gitlink: %s", embedded),
+		"stage the other paths by name")
 }
 
 // admitOwnBranchMove refuses a move of the own branch while the worktree is mid-operation or HEAD is off that branch.

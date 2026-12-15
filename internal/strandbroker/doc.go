@@ -12,7 +12,8 @@
 //   - list answers the strands and brokered runs in the caller's scope;
 //   - end removes one strand, or, for an orchestrator, every strand of a run it parents;
 //   - relaunch starts one strand again, in one of the RelaunchKind values;
-//   - git runs one typed stage, commit or reset in the caller's own worktree.
+//   - git runs one typed stage, commit or reset in the caller's own worktree,
+//     or one records commit in the records worktree of the caller's own pair.
 //
 // No request carries a command line, an argv, an environment or a key.
 // The only caller text is what a kind states:
@@ -45,6 +46,8 @@
 // A git request acts in the caller's own worktree alone, and every one from the prime is refused.
 // A commit moves the own branch forward, and a reset moves it back only to a commit of its own history.
 // No reset goes below what origin holds of it or, with no tracking ref, its merge base with its parent branch.
+// A records commit moves the own branch's records branch forward, in the records worktree of the caller's own pair.
+// It takes the worktree content of its pathspecs alone.
 //
 // # Handler
 //
@@ -53,8 +56,11 @@
 // It places the caller, polls that the peer still runs, and hands everything to Decide.
 // It then carries out the Action.
 // For a git request it first runs the caller and request checks, so a refusal there reads nothing of a worktree.
-// It then opens the host git of the caller's own worktree and reads the git facts Decide takes.
+// It then opens the host git of the worktree the request acts in and reads the git facts Decide takes.
+// That worktree is the caller's own, or its records worktree for a records commit.
 // It runs an admitted operation itself and answers git's exit status, stdout and stderr.
+// A records commit also answers the commit it landed.
+// It takes no records write lock for a records commit: the tented verb that asks holds that lock across its request.
 // Every git request served, refused or run, leaves one Warn line in the daemon's log.
 // A list answers the strands in scope.
 // An end stops and removes strands through reed and shuttle.

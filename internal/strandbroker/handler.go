@@ -130,7 +130,8 @@ func brokerVerbOf(verb string) (string, error) {
 	return "", refuse(RuleRequest, fmt.Sprintf("%q is no broker verb", verb), "ask for start, list, end, relaunch or git")
 }
 
-// gitFacts opens the host git of the caller's own worktree and fills facts.Git with what judging req takes.
+// gitFacts opens the host git of the caller's own worktree, or of its records worktree for a records commit.
+// It fills facts.Git with what judging req takes.
 // The caller's worktree is one of the facts' worktrees, and req holds a well-formed git body.
 // The caller of gitFacts closes the returned HostGit; on an error nothing is left open.
 func (h *Handler) gitFacts(caller Record, facts *Facts, req Request) (*fabricengine.HostGit, *lymcwd.Location, error) {
@@ -139,11 +140,15 @@ func (h *Handler) gitFacts(caller Record, facts *Facts, req Request) (*fabriceng
 	if err != nil {
 		return nil, nil, err
 	}
-	host, err := fabricengine.OpenHostGit(location)
+	open, read := fabricengine.OpenHostGit, fabricengine.ReadHostGitFacts
+	if req.Git.Op == string(fabricengine.HostGitRecordsCommit) {
+		open, read = fabricengine.OpenHostRecordsGit, fabricengine.ReadHostRecordsFacts
+	}
+	host, err := open(location)
 	if err != nil {
 		return nil, nil, err
 	}
-	facts.Git, err = fabricengine.ReadHostGitFacts(host, location, hostGitOpOf(req.Git))
+	facts.Git, err = read(host, location, hostGitOpOf(req.Git))
 	if err != nil {
 		return nil, nil, errors.Join(err, host.Close())
 	}
@@ -219,7 +224,7 @@ func (h *Handler) carryOut(action Action, host *fabricengine.HostGit, location *
 // runGit runs the admitted git operation over the facts it was admitted on and answers as git would.
 func (h *Handler) runGit(action Action, host *fabricengine.HostGit, location *lymcwd.Location, facts Facts) Answer {
 	result := fabricengine.RunHostGitOperation(host, location, hostGitOpOf(action.Git), facts.Git)
-	return Answer{Git: &GitAnswer{ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr}}
+	return Answer{Git: &GitAnswer{ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Commit: result.Commit}}
 }
 
 // joinAnswer answers the run a gated start joins, and starts nothing.

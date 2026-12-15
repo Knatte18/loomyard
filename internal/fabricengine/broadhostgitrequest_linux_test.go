@@ -1,20 +1,25 @@
 // broadhostgitrequest_linux_test.go pins one git request run on the host under the shipped policy:
-// what its facts hold, what its run moves on the pair's own branch and what it refuses.
+// what its facts hold, what its run moves on the pair's own branch or records branch and what it refuses,
+// and the tented records commit that reaches the host through the installed committer.
 
 package fabricengine_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/hostrunkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -336,6 +341,120 @@ func TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts(t *testing.T) {
 		facts, _ := read(t, fabricengine.HostGitOp{Kind: fabricengine.HostGitStage, All: true})
 		if !slices.Equal(facts.Embedded, []string{gitlink}) {
 			t.Errorf("Embedded with the untracked repository ignored = %v; want [%s]", facts.Embedded, gitlink)
+		}
+	})
+
+	records := fabricengine.RecordsWorktree(l)
+	recordsBranch := fabriclayout.RecordsBranchName(branch)
+	recordsTip := func(t *testing.T, ref string) string {
+		t.Helper()
+		return syncGit(t, records, "rev-parse", ref)
+	}
+	// readRecords reads the facts of the records commit op in the records worktree of at.
+	// It returns them with the run of op on them.
+	readRecords := func(t *testing.T, at *lymcwd.Location, op fabricengine.HostGitOp) (fabricengine.HostGitFacts, func() fabricengine.HostGitResult) {
+		t.Helper()
+		host, err := fabricengine.OpenHostRecordsGit(at)
+		if err != nil {
+			t.Fatalf("OpenHostRecordsGit() = %v; want nil", err)
+		}
+		t.Cleanup(func() {
+			if err := host.Close(); err != nil {
+				t.Errorf("Close() = %v; want nil", err)
+			}
+		})
+		facts, err := fabricengine.ReadHostRecordsFacts(host, at, op)
+		if err != nil {
+			t.Fatalf("ReadHostRecordsFacts(%+v) = %v; want nil", op, err)
+		}
+		return facts, func() fabricengine.HostGitResult { return fabricengine.RunHostGitOperation(host, at, op, facts) }
+	}
+
+	t.Run("ARecordsCommitTakesItsPathsAloneOnTheRecordsBranch", func(t *testing.T) {
+		before := recordsTip(t, recordsBranch)
+		writeUntracked(t, records, "_lym/aside.md", "aside\n")
+		syncGit(t, records, "add", "--", "_lym/aside.md")
+		writeUntracked(t, records, "_lym/taken.md", "taken\n")
+		op := fabricengine.HostGitOp{Kind: fabricengine.HostGitRecordsCommit, Pathspecs: []string{"_lym/taken.md"}, Message: "records commit"}
+
+		facts, run := readRecords(t, l, op)
+		got := run()
+		requireRan(t, got)
+
+		if facts.OwnName != recordsBranch || facts.OwnTip != before || facts.HeadRef != recordsBranch {
+			t.Errorf("facts = %+v; want the own branch %s at %s with HEAD on it", facts, recordsBranch, before)
+		}
+		if got.Commit == "" || got.Commit != recordsTip(t, recordsBranch) {
+			t.Errorf("Commit = %q, records tip = %s; want the commit the branch moved to", got.Commit, recordsTip(t, recordsBranch))
+		}
+		if parents := syncGit(t, records, "log", "-1", "--format=%P", recordsBranch); parents != before {
+			t.Errorf("parents = %q; want %s", parents, before)
+		}
+		if changed := syncGit(t, records, "diff-tree", "--no-commit-id", "--name-only", "-r", got.Commit); changed != "_lym/taken.md" {
+			t.Errorf("the commit changed %q; want _lym/taken.md alone", changed)
+		}
+		if staged := syncGit(t, records, "diff", "--cached", "--name-only"); staged != "_lym/aside.md" {
+			t.Errorf("staged after the commit = %q; want _lym/aside.md alone", staged)
+		}
+
+		_, run = readRecords(t, l, op)
+		if unchanged := run(); unchanged.ExitCode != 0 || unchanged.Commit != "" || recordsTip(t, recordsBranch) != got.Commit {
+			t.Errorf("a records commit of unchanged paths = %+v, tip = %s; want no commit and %s", unchanged, recordsTip(t, recordsBranch), got.Commit)
+		}
+		op.AllowEmpty = true
+		_, run = readRecords(t, l, op)
+		empty := run()
+		requireRan(t, empty)
+		if empty.Commit != recordsTip(t, recordsBranch) || recordsTip(t, empty.Commit+"^{tree}") != recordsTip(t, got.Commit+"^{tree}") {
+			t.Errorf("an allow-empty records commit = %+v; want a new tip with the tree of %s", empty, got.Commit)
+		}
+	})
+
+	t.Run("ATentedCommitOfItsOwnRecordsAloneGoesToTheCommitter", func(t *testing.T) {
+		aside, asideBranch := addBroadPair(t, h, "records-aside")
+		asideRecords := fabricengine.RecordsWorktree(aside)
+		t.Setenv(tenting.InsideEnv, "1")
+		t.Setenv(tenting.WorktreeEnv, worktree)
+		var sent []fabricengine.TentRecordsCommit
+		restore := fabricengine.InstallTentRecordsCommitter(func(own *lymcwd.Location, commit fabricengine.TentRecordsCommit) (string, error) {
+			if own.WorktreePath() != worktree {
+				t.Errorf("the committer's own worktree = %s; want %s", own.WorktreePath(), worktree)
+			}
+			sent = append(sent, commit)
+			op := fabricengine.HostGitOp{
+				Kind: fabricengine.HostGitRecordsCommit, Pathspecs: commit.Pathspecs, Message: commit.Message, AllowEmpty: commit.AllowEmpty,
+			}
+			_, run := readRecords(t, own, op)
+			result := run()
+			if result.ExitCode != 0 {
+				return "", errors.New(result.Stderr)
+			}
+			return result.Commit, nil
+		})
+		t.Cleanup(restore)
+		commit := func(t *testing.T, at *lymcwd.Location, rel string) string {
+			t.Helper()
+			writeUntracked(t, fabricengine.RecordsWorktree(at), rel, rel+"\n")
+			sha, committed, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), at, []string{rel}, "commit "+rel, fabricengine.SyncOptions{})
+			if err != nil || !committed {
+				t.Fatalf("CommitAnchoredPaths(%s) = %v, %v; want a commit", rel, committed, err)
+			}
+			return sha
+		}
+
+		routed := commit(t, l, "_lym/routed.md")
+		inProcess := commit(t, aside, "_lym/in-process.md")
+
+		want := []fabricengine.TentRecordsCommit{{Pathspecs: []string{"_lym/routed.md"}, Message: "commit _lym/routed.md"}}
+		if !reflect.DeepEqual(sent, want) {
+			t.Errorf("the committer was sent %+v; want %+v", sent, want)
+		}
+		if routed != recordsTip(t, recordsBranch) {
+			t.Errorf("the own records commit = %s; want the records tip %s", routed, recordsTip(t, recordsBranch))
+		}
+		asideTip := syncGit(t, asideRecords, "rev-parse", fabriclayout.RecordsBranchName(asideBranch))
+		if inProcess != asideTip {
+			t.Errorf("another pair's records commit = %s; want its records tip %s", inProcess, asideTip)
 		}
 	})
 }

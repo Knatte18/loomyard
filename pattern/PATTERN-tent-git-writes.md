@@ -4,7 +4,8 @@ A tented session writes the code store's git only through lym:
 a typed operation lym's git shim sends through the strand broker, run on the host in the caller's worktree
 on its own branch above its pushed tip, or a gated lym run of a merge step or Master's report-head reset.
 The tent holds no write grant on the store's `objects`, `refs` or `logs`, so the real git called past the shim fails there.
-The records store, Bolt's common dir, keeps its write grants.
+The records store, Bolt's common dir, keeps its write grants,
+and a lym verb's commit of the records of the session's own pair reaches the host as the broker's records commit.
 
 ## The shim
 
@@ -66,6 +67,8 @@ Held by `TestRead` in `internal/gitshim/read_test.go` and `TestRun_RunsTheHooksA
 Rule: The broker acts only in the worktree the caller's pane identity record names,
 on the pair's own branch read from its slug and the code store's local branches, never from HEAD;
 it refuses every operation in the prime.
+A records commit acts in the records worktree of the caller's own pair, on the records branch of that own branch;
+the section `The own records commits` holds its rules.
 
 - A commit or a ref-moving reset refuses while HEAD is not a symbolic ref to the own branch,
   or while a merge, rebase, cherry-pick or revert is in progress.
@@ -146,6 +149,27 @@ Held by `TestSandboxedRoleGuard` in `internal/fabriccli/roleguard_test.go`,
 `TestHostMerge_StepsActOnTheOwnBranchOnly` in `internal/fabricengine/broadhostmerge_linux_test.go`,
 `TestResetForTent_MovesOnlyTheOwnBranch` in `internal/webstercli/hostreset_test.go`
 and `TestMergeTree_InsideATentLeavesTheStoreUnchanged` in `internal/gitrepo/merge_integration_test.go`.
+
+## The own records commits
+
+Rule: Inside a tent, lym's commit of the own pair's records worktree runs on the host as the broker's records commit;
+the verb commits every other records worktree in process, on the records store's write grants.
+The own pair is the one `LYM_WORKTREE` names.
+
+- The commits that go this way are `CommitRecordsPaths`, `CommitAnchoredPaths` and its trailers form,
+  `CommitEmptyWithTrailers` and the records side of `Fabric.Commit`.
+- The lym binary installs `creelcli.CommitRecordsOnHost` through `fabricengine.InstallTentRecordsCommitter`.
+  `fabricengine` imports neither creel nor the broker, so the binary wires the two.
+- The broker admits a records commit as it admits a code commit, on the records branch of the own code branch.
+  HEAD is the records worktree's, and pathspecs that reach an embedded repository or a gitlink are refused.
+- The host stages the pathspecs into the records worktree's index.
+  It then builds the commit's tree in an index of its own over the branch's tip,
+  so another staged path stays staged and out of the commit.
+  It runs that git under the host git policy, and moves the branch by compare-and-swap.
+- The host takes no records write lock: the verb that asks holds that lock across its request.
+
+Held by `TestDecide` in `internal/strandbroker/decide_test.go`
+and `TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts` in `internal/fabricengine/broadhostgitrequest_linux_test.go`.
 
 ## End to end
 

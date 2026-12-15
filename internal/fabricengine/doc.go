@@ -87,6 +87,13 @@
 // `ReadHostGitFacts` reads what an admission rule judges one such stage, commit or reset by, running no filter.
 // `RunHostGitOperation` runs the admitted operation and answers as git would, with an exit status and two streams.
 //
+// `OpenHostRecordsGit` and `ReadHostRecordsFacts` do the same for the pair's records worktree.
+// Its own branch is the records branch of the own code branch.
+// There the one operation is a records commit, which commits the worktree content of its pathspecs alone.
+// Inside a tent, a process hands each commit of its own pair's records worktree to an installed committer.
+// `InstallTentRecordsCommitter` installs it, and the committer has the host run a records commit.
+// The process commits every other records worktree itself.
+//
 // `HostMergeIn`, `HostMergeStage`, `HostMergeContinue` and `HostMergeAbort` run the merge flows for such a session.
 // The code side acts on the own branch as above, and checks the merge record against what the host reads itself.
 // The records side runs its git as any merge does, with these differences.

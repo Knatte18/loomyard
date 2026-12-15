@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -36,7 +39,7 @@ func TestSmokeTentedGitReachesTheHostThroughTheShim(t *testing.T) {
 	tiergate.Require(t, 2)
 	hub := newBrokerHub(t)
 	hub.approveHostGitPolicy(t)
-	hub.loadedCapFor(t, brokerWriterRole)
+	hub.loadedCapFor(t, brokerWriterRole, agentname.RoleDriver)
 	hub.startBuiltDaemon(t)
 	shimDir, err := tenting.EnsureGitShimDir(hub.lym)
 	if err != nil {
@@ -163,6 +166,40 @@ func TestSmokeTentedGitReachesTheHostThroughTheShim(t *testing.T) {
 		}
 		if got := subject(t, worktree); got != "rewritten by the hook" {
 			t.Errorf("subject = %q; want %q", got, "rewritten by the hook")
+		}
+	})
+
+	t.Run("ALymVerbsRecordsCommitLandsOnTheRecordsBranch", func(t *testing.T) {
+		records := fabricengine.RecordsWorktree(hub.pair)
+		recordsBranch := fabriclayout.RecordsBranchName(own)
+		recordsTip := func() string { return gitkit.RevParse(t, records, "refs/heads/"+recordsBranch) }
+		codeBefore, recordsBefore, servedBefore := tip(t), recordsTip(), served("records-commit")
+		writeTestFile(t, filepath.Join(records, "_lym", "smoke", "note.md"), "note\n")
+		// A driver's strand name keeps the fabric verbs' sandboxed-role guard from refusing the commit.
+		// It also names a role whose keep-warm cap the hub raised.
+		// The broker places the caller by its pane, not by this variable.
+		shortname, found := fabricengine.ReadShortname(fabriclayout.BoltDir(hub.pair.HubPath))
+		if !found {
+			t.Fatalf("ReadShortname() found no shortname for the hub")
+		}
+		driver, err := agentname.Format(shortname, brokerPairSlug, agentname.RoleDriver)
+		if err != nil {
+			t.Fatalf("Format(%s, %s, driver) = %v", shortname, brokerPairSlug, err)
+		}
+		if code, out := session.run(t, agentname.StrandNameEnv+"="+driver, hub.lym, "fabric", "commit"); code != 0 {
+			t.Fatalf("tented lym fabric commit = %d: %s\ndaemon log:\n%s", code, out, readOrNote(hub.geometry.DaemonLogPath))
+		}
+		if recordsTip() == recordsBefore {
+			t.Errorf("the records branch %s still holds %s; want a new commit", recordsBranch, recordsBefore)
+		}
+		if got := gitkit.Git(t, records, "show", recordsBranch+":_lym/smoke/note.md"); got != "note" {
+			t.Errorf("_lym/smoke/note.md on the records branch = %q; want %q", got, "note")
+		}
+		if got := tip(t); got != codeBefore {
+			t.Errorf("the code branch tip = %s; want %s, unchanged", got, codeBefore)
+		}
+		if got := served("records-commit") - servedBefore; got != 1 {
+			t.Errorf("the daemon served %d records commits; want 1\ndaemon log:\n%s", got, readOrNote(hub.geometry.DaemonLogPath))
 		}
 	})
 

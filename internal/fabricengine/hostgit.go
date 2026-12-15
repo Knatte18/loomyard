@@ -100,7 +100,11 @@ type HostGit struct {
 // It refuses the prime worktree.
 // It refuses with nothing changed while the hub's host git policy is missing or not approved.
 func OpenHostGit(l *lymcwd.Location) (*HostGit, error) {
-	worktree := l.WorktreePath()
+	return openHostGitAt(l.HubPath, l.WorktreePath())
+}
+
+// openHostGitAt prepares a HostGit for the worktree at worktree, which belongs to the hub at hubPath.
+func openHostGitAt(hubPath, worktree string) (*HostGit, error) {
 	geometry, err := dotgit.Read(worktree)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: find the git data of %s: %w", worktree, err)
@@ -108,11 +112,11 @@ func OpenHostGit(l *lymcwd.Location) (*HostGit, error) {
 	if geometry.GitDir == geometry.CommonDir {
 		return nil, fmt.Errorf("fabricengine: %s is the repository's prime worktree, where no host git runs", worktree)
 	}
-	configDir, err := tenting.HostGitConfigDir(l.HubPath)
+	configDir, err := tenting.HostGitConfigDir(hubPath)
 	if err != nil {
 		return nil, err
 	}
-	stageDir, stageLock, err := makeStageDir(l.HubPath)
+	stageDir, stageLock, err := makeStageDir(hubPath)
 	if err != nil {
 		return nil, err
 	}

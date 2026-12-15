@@ -163,6 +163,7 @@ func TestDecide(t *testing.T) {
 	stage := &strandbroker.GitRequest{Op: "stage", Pathspecs: []string{"a.txt"}}
 	hardReset := &strandbroker.GitRequest{Op: "reset", Mode: "hard", Target: other}
 	softReset := &strandbroker.GitRequest{Op: "reset", Mode: "soft", Target: other}
+	recordsCommit := &strandbroker.GitRequest{Op: "records-commit", Pathspecs: []string{"_lym/a.md"}, Message: "records"}
 	gitReq := func(git *strandbroker.GitRequest) strandbroker.Request { return strandbroker.Request{Git: git} }
 	// onOwn holds HEAD on the own branch of /hub/a, with a reset target that is a commit above the floor in its history.
 	onOwn := func(change func(*fabricengine.HostGitFacts)) func(*strandbroker.Facts) {
@@ -396,6 +397,22 @@ func TestDecide(t *testing.T) {
 			wantRule: strandbroker.RuleGitPathspec},
 		{name: "StageWithAMessageRefused", verb: strandbroker.VerbGit, caller: taskA,
 			req: gitReq(&strandbroker.GitRequest{Op: "stage", Message: "work"}), facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
+		{name: "RecordsCommitOnTheOwnRecordsBranchServed", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(recordsCommit),
+			facts: onOwn(nil), want: servedGit(recordsCommit)},
+		{name: "RecordsCommitOffTheOwnRecordsBranchRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(recordsCommit),
+			facts: onOwn(detached), wantRule: strandbroker.RuleGitHead, wantWay: "git switch a"},
+		{name: "RecordsCommitReachingAnEmbeddedRepositoryRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(recordsCommit),
+			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.Embedded = []string{"_lym/nested"} }),
+			wantRule: strandbroker.RuleGitEmbedded},
+		{name: "RecordsCommitWithNoMessageRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req:   gitReq(&strandbroker.GitRequest{Op: "records-commit", Pathspecs: []string{"_lym/a.md"}}),
+			facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
+		{name: "RecordsCommitWithNoPathspecOrAllowEmptyRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req:   gitReq(&strandbroker.GitRequest{Op: "records-commit", Message: "records"}),
+			facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
+		{name: "RecordsCommitWithAModeRefused", verb: strandbroker.VerbGit, caller: taskA,
+			req:   gitReq(&strandbroker.GitRequest{Op: "records-commit", Message: "records", AllowEmpty: true, Mode: "hard"}),
+			facts: onOwn(nil), wantRule: strandbroker.RuleGitRequest},
 		{name: "ResetBelowTheFloorRefused", verb: strandbroker.VerbGit, caller: taskA, req: gitReq(hardReset),
 			facts:    onOwn(func(g *fabricengine.HostGitFacts) { g.TargetHoldsFloor = false }),
 			wantRule: strandbroker.RuleGitFloor},

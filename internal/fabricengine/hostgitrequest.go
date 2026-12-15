@@ -1,5 +1,5 @@
 // hostgitrequest.go serves one git operation a confined session asks the host to run on its pair's own branch.
-// It reads the facts an admission rule judges, and runs an admitted stage, commit or reset.
+// It reads the facts an admission rule judges, and runs an admitted stage, commit, reset or records commit.
 
 package fabricengine
 
@@ -35,12 +35,14 @@ const (
 	HostGitCommit HostGitOpKind = "commit"
 	// HostGitReset resets to a commit.
 	HostGitReset HostGitOpKind = "reset"
+	// HostGitRecordsCommit commits the worktree content of its pathspecs alone on the pair's own records branch.
+	HostGitRecordsCommit HostGitOpKind = "records-commit"
 )
 
 // HostGitOp is one git operation asked of the host; only the fields of its Kind are read.
 type HostGitOp struct {
 	Kind HostGitOpKind
-	// Pathspecs are a stage's pathspecs, relative to the worktree root.
+	// Pathspecs are a stage's or a records commit's pathspecs, relative to the worktree root.
 	Pathspecs []string
 	// All stages the whole worktree, as `git add -A` with no pathspec does.
 	All bool
@@ -73,7 +75,7 @@ type HostGitFacts struct {
 	MergeInProgress bool
 	// Unmerged reports whether the index holds an unresolved conflict; it is read for a soft reset alone.
 	Unmerged bool
-	// Embedded lists, for a stage, the nested repositories and gitlinks its pathspecs reach.
+	// Embedded lists, for a stage or a records commit, the nested repositories and gitlinks its pathspecs reach.
 	Embedded []string
 	// TargetIsCommit reports whether a reset's target names a commit; the fields below are read only when it does.
 	TargetIsCommit bool
@@ -93,6 +95,8 @@ type HostGitResult struct {
 	ExitCode int
 	Stdout   string
 	Stderr   string
+	// Commit is the commit a records commit landed, empty when it landed none.
+	Commit string
 }
 
 // inProgressEntries are the entries of an admin dir that mark an unfinished git operation.
@@ -122,44 +126,62 @@ func ReadUnfinishedOperations(gitDir string) (HostGitFacts, error) {
 // No read runs a filter of the worktree or of a repository nested in it.
 // It refuses the prime worktree, which has no own branch.
 func ReadHostGitFacts(host *HostGit, l *lymcwd.Location, op HostGitOp) (HostGitFacts, error) {
-	prime, err := IsPrimeWorktree(l)
-	if err != nil {
+	own, refusal, err := readOwnBranch(l)
+	if err != nil || refusal != "" {
+		return HostGitFacts{OwnRefusal: refusal}, err
+	}
+	facts, err := host.readWorktreeFacts(HostGitFacts{OwnName: own.Name, OwnTip: own.Tip}, op)
+	if err != nil || op.Kind != HostGitReset {
+		return facts, err
+	}
+	if op.Mode == ResetModeSoft {
+		if facts.Unmerged, err = host.confined.HasUnmergedEntries(); err != nil {
+			return HostGitFacts{}, host.asRefusal(err)
+		}
+	}
+	if err := readTargetFacts(host, l, own, op.Target, &facts); err != nil {
 		return HostGitFacts{}, err
 	}
+	return facts, nil
+}
+
+// readOwnBranch reads the own code branch of the pair at l, or the refusal that says why it cannot be read.
+// It refuses the prime worktree, which has no own branch.
+func readOwnBranch(l *lymcwd.Location) (own OwnBranch, refusal string, err error) {
+	prime, err := IsPrimeWorktree(l)
+	if err != nil {
+		return OwnBranch{}, "", err
+	}
 	if prime {
-		return HostGitFacts{}, fmt.Errorf("fabricengine: %s is the prime worktree, which has no own branch", l.WorktreeName)
+		return OwnBranch{}, "", fmt.Errorf("fabricengine: %s is the prime worktree, which has no own branch", l.WorktreeName)
 	}
 	cfg, err := LoadConfig(ConfigDirs(l))
 	if err != nil {
-		return HostGitFacts{}, err
+		return OwnBranch{}, "", err
 	}
-	own, err := NewTopology(cfg).PairOwnBranch(l, l.WorktreeName)
+	own, err = NewTopology(cfg).PairOwnBranch(l, l.WorktreeName)
 	if err != nil {
-		return HostGitFacts{OwnRefusal: err.Error()}, nil
+		return OwnBranch{}, err.Error(), nil
 	}
-	facts := HostGitFacts{OwnName: own.Name, OwnTip: own.Tip}
-	if err := host.readHead(&facts); err != nil {
+	return own, "", nil
+}
+
+// readWorktreeFacts adds to facts, whose own branch is read already, what is read of the worktree for op:
+// its HEAD, its unfinished operations, and the repositories a stage or a records commit reaches.
+func (h *HostGit) readWorktreeFacts(facts HostGitFacts, op HostGitOp) (HostGitFacts, error) {
+	if err := h.readHead(&facts); err != nil {
 		return HostGitFacts{}, err
 	}
-	unfinished, err := ReadUnfinishedOperations(host.gitDir)
+	unfinished, err := ReadUnfinishedOperations(h.gitDir)
 	if err != nil {
 		return HostGitFacts{}, err
 	}
 	facts.InProgress, facts.MergeInProgress = unfinished.InProgress, unfinished.MergeInProgress
-
-	switch op.Kind {
-	case HostGitStage:
-		facts.Embedded, err = host.embeddedUnder(op)
-	case HostGitReset:
-		if op.Mode == ResetModeSoft {
-			if facts.Unmerged, err = host.confined.HasUnmergedEntries(); err != nil {
-				return HostGitFacts{}, host.asRefusal(err)
-			}
+	// A records commit with no pathspec stages nothing, and an empty pathspecs would reach the whole worktree.
+	if op.Kind == HostGitStage || (op.Kind == HostGitRecordsCommit && len(op.Pathspecs) > 0) {
+		if facts.Embedded, err = h.embeddedUnder(op); err != nil {
+			return HostGitFacts{}, err
 		}
-		err = readTargetFacts(host, l, own, op.Target, &facts)
-	}
-	if err != nil {
-		return HostGitFacts{}, err
 	}
 	return facts, nil
 }
@@ -190,7 +212,7 @@ func (h *HostGit) readHead(facts *HostGitFacts) error {
 	return nil
 }
 
-// embeddedUnder returns, sorted, the nested repositories and index gitlinks the stage op reaches.
+// embeddedUnder returns, sorted, the nested repositories and index gitlinks the stage or records commit op reaches.
 func (h *HostGit) embeddedUnder(op HostGitOp) ([]string, error) {
 	pathspecs := op.Pathspecs
 	if op.All || op.Update {
@@ -401,7 +423,7 @@ func holdsGitEntry(worktree, dir string) (bool, error) {
 func RunHostGitOperation(host *HostGit, l *lymcwd.Location, op HostGitOp, facts HostGitFacts) HostGitResult {
 	rec := NewMutations(l.HubPath)
 	own := OwnBranch{Name: facts.OwnName, Ref: "refs/heads/" + facts.OwnName, Tip: facts.OwnTip}
-	var stdout string
+	var stdout, commit string
 	var err error
 	switch op.Kind {
 	case HostGitStage:
@@ -410,16 +432,22 @@ func RunHostGitOperation(host *HostGit, l *lymcwd.Location, op HostGitOp, facts 
 		stdout, err = runHostCommit(rec, host, own, op)
 	case HostGitReset:
 		stdout, err = runHostReset(rec, host, l, own, op, facts)
+	case HostGitRecordsCommit:
+		commit, err = runHostRecordsCommit(rec, host, own, op)
 	default:
 		err = fmt.Errorf("fabricengine: no host git operation %q", op.Kind)
 	}
 	if errors.Is(err, gitrepo.ErrRefMoved) {
-		err = fmt.Errorf("fabricengine: %s moved since it was read, so it was not moved; way forward: run the git command again: %w", own.Name, err)
+		retry := "run the git command again"
+		if op.Kind == HostGitRecordsCommit {
+			retry = "run the lym verb again"
+		}
+		err = fmt.Errorf("fabricengine: %s moved since it was read, so it was not moved; way forward: %s: %w", own.Name, retry, err)
 	}
 	if err != nil {
 		return HostGitResult{ExitCode: 1, Stderr: err.Error() + "\n"}
 	}
-	return HostGitResult{Stdout: stdout}
+	return HostGitResult{Stdout: stdout, Commit: commit}
 }
 
 // runHostStage stages what op names.

@@ -132,6 +132,7 @@ func (f *Fabric) commitEmptySnapshot(commitMessage, warpSHA string) (sha string,
 // The trailers follow in order.
 // Any other path staged in the weft index stays out of the commit.
 // It takes the weft write lock and never pushes.
+// Inside a tent, the host makes the commit when l's records worktree is that of the session's own pair.
 // A trailer with a key outside [A-Za-z][A-Za-z0-9-]*, or an empty value or one holding a line break, is refused first.
 // git refuses a relPath that matches no tracked or present file.
 // opts.SkipGit returns ("", false, nil).
@@ -162,7 +163,11 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 	}
 	defer func() { _ = writeLock.Release() }()
 
-	sha, err = weft.CommitPathAllowEmpty(message, fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
+	scoped := fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})
+	sha, routed, err := commitOwnRecordsOnHost(weftPath, TentRecordsCommit{Pathspecs: scoped, Message: message, AllowEmpty: true})
+	if !routed {
+		sha, err = weft.CommitPathAllowEmpty(message, scoped[0])
+	}
 	if err != nil {
 		return "", false, err
 	}
@@ -173,12 +178,16 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 // commitWeftLocked stages and commits pathspec-scoped changes in the weft worktree under message.
 // The weft write lock must already be held.
 // With allowEmpty, an empty commit lands when there is nothing to commit.
+// Inside a tent, the host makes the commit when the weft worktree is the records worktree of the session's own pair.
 func (f *Fabric) commitWeftLocked(pathspec []string, message string, allowEmpty bool) (sha string, committed bool, err error) {
 	nothingStaged := func() (string, bool, error) {
 		if !allowEmpty {
 			return "", false, nil
 		}
-		sha, err := f.records.CommitEmpty(message)
+		sha, routed, err := commitOwnRecordsOnHost(f.weftPath, TentRecordsCommit{Message: message, AllowEmpty: true})
+		if !routed {
+			sha, err = f.records.CommitEmpty(message)
+		}
 		if err != nil {
 			return "", false, err
 		}
@@ -193,7 +202,11 @@ func (f *Fabric) commitWeftLocked(pathspec []string, message string, allowEmpty 
 		return nothingStaged()
 	}
 
-	sha, committed, err = f.records.StageAndCommit(message, filteredPathspec)
+	sha, routed, err := commitOwnRecordsOnHost(f.weftPath, TentRecordsCommit{Pathspecs: filteredPathspec, Message: message})
+	committed = sha != ""
+	if !routed {
+		sha, committed, err = f.records.StageAndCommit(message, filteredPathspec)
+	}
 	if err != nil {
 		if strings.Contains(err.Error(), "did not match any files") {
 			return nothingStaged()
