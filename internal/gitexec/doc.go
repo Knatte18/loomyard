@@ -129,6 +129,7 @@
 // The real git is the first git on PATH that is no git shim.
 // Every unwrapped spawn of the package resolves it through RealGit, so none of them reaches the shim.
 // Off Linux, and under go test, git runs itself too.
+// So does every git of a process that called SkipFreeze, one that runs git only on trees no start can write.
 // The check reads the call's directory alone, not a --git-dir the call names.
 // Bound: a start that registers while git runs is not frozen for that git.
 //

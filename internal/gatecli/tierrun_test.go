@@ -26,6 +26,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// runTierUnlisted runs a tier as runTier does, without the stray-file check.
+// A test whose root is no git worktree uses it, so the warning that the run is not checked stays out of its stderr.
+func runTierUnlisted(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest) tierResult {
+	return runTierChecked(ctx, out, run, env, request, nil, false)
+}
+
 // cancelOnWrite cancels a call at its first write.
 // It stands in for a cancellation that arrives while a tier waits to rerun.
 type cancelOnWrite struct {
@@ -431,7 +437,7 @@ func TestRunTierProcessCap(t *testing.T) {
 				invocations: []invocation{{dir: dir}},
 			}
 
-			result := runTier(context.Background(), io.Discard, run, env, request)
+			result := runTierUnlisted(context.Background(), io.Discard, run, env, request)
 
 			if got := starts.Load(); got != tt.wantStarts {
 				t.Errorf("runTier() started the process cap %d times; want %d", got, tt.wantStarts)
@@ -550,7 +556,7 @@ func TestRunTierMemoryGuard(t *testing.T) {
 				invocations: []invocation{{dir: dir}},
 			}
 
-			result := runTier(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
+			result := runTierUnlisted(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
 
 			if got := starts.Load(); got != tt.wantStarts {
 				t.Errorf("runTier() built the memory guard %d times; want %d", got, tt.wantStarts)
@@ -702,7 +708,7 @@ func TestRunTierNoTestNotice(t *testing.T) {
 			request := testRequest{root: dir, stderr: &stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay}
 			run := tierRun{number: 0, tier: gateslot.Tier{Command: command, Counter: tt.counter, TimeoutMin: 1}, invocations: tt.invocations, args: tt.args, otherTiers: tt.otherTiers}
 
-			result := runTier(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
+			result := runTierUnlisted(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
 
 			if result.refusal != "" || result.record.ExitCode != tt.wantExit {
 				t.Fatalf("runTier() = refusal %q, exit %d; want exit %d and no refusal", result.refusal, result.record.ExitCode, tt.wantExit)

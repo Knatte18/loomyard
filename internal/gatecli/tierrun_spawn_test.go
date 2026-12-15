@@ -167,7 +167,7 @@ The test running when the crash occurred: Ns.Tests.Kept</Text></RunInfo>`
 				args:        args,
 			}
 
-			result := runTier(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
+			result := runTierUnlisted(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
 
 			if tt.wantRefusal != "" {
 				if result.refusal != tt.wantRefusal {
@@ -414,7 +414,7 @@ func TestRunTierNamesEnvThatDiffersFromTheSession(t *testing.T) {
 			request := testRequest{root: dir, stderr: &stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay, sessionEnv: session, copiesRun: tt.copies}
 			run := tierRun{number: 1, tier: gateslot.Tier{Command: "true", Env: tt.env, Counter: counterGoJSON, TimeoutMin: 1}, invocations: []invocation{{dir: dir}}}
 
-			result := runTier(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
+			result := runTierUnlisted(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
 
 			if result.refusal != "" || result.record.ExitCode != 0 {
 				t.Fatalf("runTier() = refusal %q, exit %d; want exit 0 and no refusal", result.refusal, result.record.ExitCode)

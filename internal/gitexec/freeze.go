@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -54,6 +55,17 @@ const registrationSuffix = ".json"
 // It is a variable only so a test can run the verb through its own binary.
 var lymBinary = selfexec.LymBinary
 
+// freezeSkipped is set once SkipFreeze is called.
+var freezeSkipped atomic.Bool
+
+// SkipFreeze makes every later git child of this process run without tenter's freeze verb.
+// A process calls it when it runs git only on trees no tenter start can write, such as a gate farm's own copies.
+// The verb may not run in such a process at all.
+// A tenter start registered on the machine then neither holds nor refuses that git.
+func SkipFreeze() {
+	freezeSkipped.Store(true)
+}
+
 // FreezeRefusedError reports that tenter's freeze verb refused a git command, so git did not run.
 // The verb refuses while a start it must hold holds a git lock, and when its hold times out.
 // It also refuses when its check finds a change it cannot settle, and when it cannot make the command's cgroup.
@@ -84,11 +96,12 @@ func (e *FreezeRefusedError) Error() string {
 // It is program itself, or the lym binary running tenter's freeze verb over program, with frozen set.
 // A child runs through the verb on Linux while a start is registered, unless this process runs inside a tent:
 // a tented process cannot hold a start, and its own git is confined with it.
+// It runs without the verb too once SkipFreeze was called.
 // Under go test the lym binary is the test binary, so the child runs without the verb.
 // It fails when the lym binary cannot be found while a start is registered.
 // git run then could meet what a start's program wrote unchecked.
 func gitCommandLine(program string, argv []string) (startProgram string, args []string, frozen bool, err error) {
-	if runtime.GOOS != freezeHostOS || tenting.Inside() || !startRegistered() {
+	if runtime.GOOS != freezeHostOS || tenting.Inside() || freezeSkipped.Load() || !startRegistered() {
 		return program, argv, false, nil
 	}
 	lym, err := lymBinary()

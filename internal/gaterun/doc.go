@@ -29,7 +29,7 @@
 // StrayLine lists them again after it and renders the line naming the new ones.
 // The line's way forward is to move the write under the test's temp directory.
 // The caller fails the run on that line.
-// A worktree git cannot list is not checked.
+// A worktree git cannot list is not checked, and UncheckedLine renders the warning that says so, which fails no run.
 // Bound: a file another process makes in the worktree while the attempt runs is reported as well.
 //
 // # Child lifetime

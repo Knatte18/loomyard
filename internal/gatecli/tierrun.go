@@ -130,23 +130,55 @@ func isDirectoryTarget(target string) bool {
 
 // untrackedBeforeRun returns the listing a tier run is checked against, taken before its first attempt.
 // A run with no invocation runs no command, so it takes no listing and reports false.
-func untrackedBeforeRun(run tierRun, root string) (map[string]bool, bool) {
+// The third value is the warning of a failed listing, empty otherwise.
+func untrackedBeforeRun(run tierRun, request testRequest) (map[string]bool, bool, string) {
 	if len(run.invocations) == 0 {
-		return nil, false
+		return nil, false, ""
 	}
-	return gaterun.UntrackedFiles(root)
+	return listUntrackedOrWarn(gaterun.UntrackedFiles, request, tierName(run.number))
+}
+
+// listUntrackedOrWarn returns the untracked, non-ignored files under the request's root, as list lists them.
+// When list fails it reports false.
+// It then prints to stderr and logs the warning that the tier's run is not checked, and returns the warning.
+// The warning is empty when list succeeds.
+func listUntrackedOrWarn(list func(root string) (map[string]bool, error), request testRequest, tier string) (map[string]bool, bool, string) {
+	files, err := list(request.root)
+	if err != nil {
+		return nil, false, warnUnchecked(request, tier, err)
+	}
+	return files, true, ""
+}
+
+// withUncheckedWarning returns result with the warning line that its run is not checked at the head of its log.
+// An empty warning leaves result as it is.
+func withUncheckedWarning(result tierResult, warning string) tierResult {
+	if warning != "" {
+		result.log = append([]byte(warning+"\n"), result.log...)
+	}
+	return result
+}
+
+// warnUnchecked prints to stderr and logs the warning that the tier's run is not checked for the files it leaves.
+// It returns the warning.
+// cause is why git could not list the untracked files of the request's root.
+func warnUnchecked(request testRequest, tier string, cause error) string {
+	line := gaterun.UncheckedLine(tier, request.root, cause)
+	logger.Warn(line)
+	printLine(request.stderr, line)
+	return line
 }
 
 // runTier runs the tier of run in ctx with its slots held, once or as copies.
 // A request with copiesRun above 0 runs that many copies of the tier side by side, each under the same bounds.
 // A run with an invocation lists the worktree's untracked, non-ignored files before and after it.
 // It fails when the run left a file the first listing lacked.
-// A worktree git cannot list is not checked.
+// A worktree git cannot list is not checked, and a warning that says so goes to stderr.
 // A run with an invocation first prints envOverrideLine for the tier's env against the session's.
 // The line is printed once, whatever the copies, and heads the result's log.
 func runTier(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest) tierResult {
-	before, listed := untrackedBeforeRun(run, request.root)
-	return runTierChecked(ctx, out, run, env, request, before, listed)
+	before, listed, warning := untrackedBeforeRun(run, request)
+	return withUncheckedWarning(runTierChecked(ctx, out, run, env, request, before, listed), warning)
 }
 
 // runTierChecked runs the tier of run in ctx with its slots held, once or as copies, and fails it on a stray file.
@@ -156,8 +188,9 @@ func runTier(ctx context.Context, out io.Writer, run tierRun, env []string, requ
 // so a file an earlier attempt left still fails the run.
 // A stray file is one the listing did not hold.
 // The line naming them goes to stderr and the log, joins the causes and is kept in strayLine.
-// A passing run's exit code turns to 1, a failing run keeps its own code,
-// and a listing that cannot be taken after the run leaves the result as it is.
+// A passing run's exit code turns to 1, and a failing run keeps its own code.
+// A listing that cannot be taken after the run leaves the result's outcome as it is;
+// the warning that the run is not checked then goes to stderr and the log.
 func runTierChecked(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, before map[string]bool, listed bool) tierResult {
 	envLine := ""
 	if len(run.invocations) > 0 {
@@ -178,7 +211,11 @@ func runTierChecked(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if !listed || result.refusal != "" {
 		return result
 	}
-	line := gaterun.StrayLine(before, request.root, tierName(run.number))
+	line, err := gaterun.StrayLine(before, request.root, tierName(run.number))
+	if err != nil {
+		result.log = append(result.log, warnUnchecked(request, tierName(run.number), err)+"\n"...)
+		return result
+	}
 	if line == "" {
 		return result
 	}

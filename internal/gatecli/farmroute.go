@@ -754,8 +754,8 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, line, signal stri
 		}
 	}
 	// The listing is taken with the slots held, so files local work wrote during the farm attempt are not the rerun's.
-	before, listed := e.untrackedFiles(run)
-	retried := e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed)
+	before, listed, warning := e.untrackedFiles(run)
+	retried := withUncheckedWarning(e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed), warning)
 	retried.record.Rerun = true
 	retried.rerunWait = rerunWait
 	retried.shortage = failedOnShortage(retried)
@@ -779,13 +779,14 @@ func (e *execution) attempter() executor {
 
 // untrackedFiles returns the listing a local attempt of run is checked against.
 // A run with no invocation runs no command, so it takes no listing and reports false.
-func (e *execution) untrackedFiles(run tierRun) (map[string]bool, bool) {
+// The third value is the warning of a failed listing, empty otherwise.
+func (e *execution) untrackedFiles(run tierRun) (map[string]bool, bool, string) {
 	if len(run.invocations) == 0 {
-		return nil, false
+		return nil, false, ""
 	}
 	list := gaterun.UntrackedFiles
 	if e.listUntracked != nil {
 		list = e.listUntracked
 	}
-	return list(e.request.root)
+	return listUntrackedOrWarn(list, e.request, tierName(run.number))
 }

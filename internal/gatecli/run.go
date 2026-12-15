@@ -577,7 +577,7 @@ type execution struct {
 	// The run of it on local slots then reports no second start.
 	startReported bool
 	// listUntracked lists the untracked files a local attempt is checked against; nil means gaterun.UntrackedFiles.
-	listUntracked func(root string) (map[string]bool, bool)
+	listUntracked func(root string) (map[string]bool, error)
 	// budget is the call's package time budget.
 	budget budgetPolicy
 	// touched holds the directories of the packages the change under test touches, once a budget check read them.
@@ -686,9 +686,9 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 					return result
 				}
 			}
-			before, listed := e.untrackedFiles(run)
+			before, listed, warning := e.untrackedFiles(run)
 			result := retryTier(e.ctx, e.request.stderr, runLabel(run), e.request.rerunDelay, func() tierResult {
-				return e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed)
+				return withUncheckedWarning(e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed), warning)
 			}, func(first tierResult) {
 				first.record.WaitStart, first.record.SlotsHeld = wait.start, wait.held
 				first.record.ReusedFrom = run.reusedFrom

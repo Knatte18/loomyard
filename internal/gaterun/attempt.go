@@ -82,8 +82,13 @@ type AttemptResult struct {
 // The attempt's final override set applies to each command's environment after that entry.
 // A failed attempt whose prebuilt binary is gone once its commands end writes gateslot.PrebuiltLostNoticeLine to output.
 // A failed build and a shell that could not start are reported as a Refusal.
+// When git cannot list the root's untracked files, before or after the commands, no stray file is checked for.
+// UncheckedLine's warning then goes to output.
 func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptResult {
-	before, listed := UntrackedFiles(attempt.Root)
+	before, listErr := UntrackedFiles(attempt.Root)
+	if listErr != nil {
+		warnUnchecked(output, attempt, listErr)
+	}
 	bounded, cancel := context.WithTimeout(ctx, attempt.Timeout)
 	defer cancel()
 	// timedOut reports that the attempt's own bound ended the context, not the caller.
@@ -173,10 +178,24 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 	if ctx.Err() != nil && unfinished {
 		result.ExitCode = 1
 	}
-	if listed {
-		result.StrayLine = StrayLine(before, attempt.Root, attempt.Tier)
+	if listErr == nil {
+		line, err := StrayLine(before, attempt.Root, attempt.Tier)
+		if err != nil {
+			warnUnchecked(shared, attempt, err)
+		}
+		result.StrayLine = line
 	}
 	return result
+}
+
+// warnUnchecked writes to output, and logs, the warning that attempt is not checked for the files it leaves.
+// cause is why git could not list the untracked files of the attempt's root.
+func warnUnchecked(output io.Writer, attempt Attempt, cause error) {
+	line := UncheckedLine(attempt.Tier, attempt.Root, cause)
+	logger.Warn(line)
+	if _, err := fmt.Fprintln(output, line); err != nil {
+		logger.Warn("gate test: the warning that the run is not checked for stray files did not reach its output", "tier", attempt.Tier, "err", err)
+	}
 }
 
 // CrashSignals names the signals a test runner dies of when it crashes, as opposed to being stopped from outside:

@@ -117,15 +117,20 @@ func TestRunTierStrayFiles(t *testing.T) {
 		})
 	}
 
-	t.Run("ADirectoryOutsideEveryRepositoryIsNotChecked", func(t *testing.T) {
+	t.Run("ADirectoryOutsideEveryRepositoryIsNotCheckedAndSaysSo", func(t *testing.T) {
 		outside := t.TempDir()
 		var stderr bytes.Buffer
 
 		result := runTier(context.Background(), io.Discard, strayRun("touch new.lock", outside), env, strayRequest(outside, &stderr))
 
-		if result.refusal != "" || result.record.ExitCode != 0 || stderr.Len() != 0 || len(result.causes) != 0 {
-			t.Errorf("runTier() = refusal %q, exit %d, stderr %q, causes %q; want a pass with no stray-file line",
-				result.refusal, result.record.ExitCode, stderr.String(), result.causes)
+		if result.refusal != "" || result.record.ExitCode != 0 || len(result.causes) != 0 {
+			t.Errorf("runTier() = refusal %q, exit %d, causes %q; want a pass with no cause",
+				result.refusal, result.record.ExitCode, result.causes)
+		}
+		wantPrefix := "gate test: tier1 is not checked for files it leaves in the worktree " + outside + ", "
+		line, oneLine := strings.CutSuffix(stderr.String(), "\n")
+		if !oneLine || strings.Contains(line, "\n") || !strings.HasPrefix(line, wantPrefix) || !strings.Contains(line, "; way forward: ") {
+			t.Errorf("runTier() stderr = %q; want one line opening %q with a way forward", stderr.String(), wantPrefix)
 		}
 	})
 
@@ -145,14 +150,14 @@ func TestRunTierStrayFiles(t *testing.T) {
 	})
 
 	t.Run("EveryAttemptIsHeldToTheFirstListing", func(t *testing.T) {
-		before, listed := gaterun.UntrackedFiles(root)
-		if !listed {
-			t.Fatal("UntrackedFiles() = not listed; want the repository listed")
+		before, err := gaterun.UntrackedFiles(root)
+		if err != nil {
+			t.Fatalf("UntrackedFiles() = %v; want the repository listed", err)
 		}
 
-		first := runTierChecked(context.Background(), io.Discard, strayRun("touch a1.lock; exit 1", root), env, strayRequest(root, io.Discard), before, listed)
+		first := runTierChecked(context.Background(), io.Discard, strayRun("touch a1.lock; exit 1", root), env, strayRequest(root, io.Discard), before, true)
 		var stderr bytes.Buffer
-		second := runTierChecked(context.Background(), io.Discard, strayRun("true", root), env, strayRequest(root, &stderr), before, listed)
+		second := runTierChecked(context.Background(), io.Discard, strayRun("true", root), env, strayRequest(root, &stderr), before, true)
 
 		if first.record.ExitCode != 1 {
 			t.Fatalf("first attempt exit = %d; want 1", first.record.ExitCode)

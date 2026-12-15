@@ -401,8 +401,8 @@ func narrowToPackages(run tierRun, root string, packages []string) (tierRun, boo
 // rerunInSlots returns the budget rerunner that runs inside slots the caller holds, with env.
 func (e *execution) rerunInSlots(env []string) budgetRerunner {
 	return func(run tierRun) (tierResult, string) {
-		before, listed := e.untrackedFiles(run)
-		return e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed), ""
+		before, listed, warning := e.untrackedFiles(run)
+		return withUncheckedWarning(e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed), warning), ""
 	}
 }
 

@@ -424,7 +424,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 			clock = clock.Add(time.Second)
 			return clock
 		},
-		listUntracked: func(root string) (map[string]bool, bool) {
+		listUntracked: func(root string) (map[string]bool, error) {
 			listedAfterFarm = leaser.ran
 			requireHeldSlot("the untracked listing")
 			return gaterun.UntrackedFiles(root)

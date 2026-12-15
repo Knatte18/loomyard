@@ -65,7 +65,7 @@ It is the only production caller of `goGit()`.
 
 ## Repository programs
 
-Rule: Starting git: every child but the unconfined spawns `gitexec`'s package doc names takes `core.hooksPath` from lym's own hooks directory, runs with the file system monitor off and with no external diff or textconv on a diff, takes a bare repository only when the call names it with `--git-dir`, stays out of submodules, and has the program-running keys `gitexec`'s package doc lists overridden where a repository scope sets them; outside a tent, on Linux and outside a go test binary, while a tenter start with a `git_check` section is registered, it runs under `lym tenter freeze`. (test)
+Rule: Starting git: every child but the unconfined spawns `gitexec`'s package doc names takes `core.hooksPath` from lym's own hooks directory, runs with the file system monitor off and with no external diff or textconv on a diff, takes a bare repository only when the call names it with `--git-dir`, stays out of submodules, and has the program-running keys `gitexec`'s package doc lists overridden where a repository scope sets them; outside a tent, the gate farm server's modes and a go test binary, on Linux, while a tenter start with a `git_check` section is registered, it runs under `lym tenter freeze`. (test)
 
 A hook or a program-running config key an agent writes in a worktree would otherwise run at lym's next git call,
 outside every tent.
@@ -93,6 +93,9 @@ outside every tent.
   A process inside a tent runs git itself, since its git is confined with it.
   That git is the real git, the first `git` on PATH that is no shim, which every `gitexec` spawn resolves through `RealGit`.
   A host off Linux and a go test binary run git itself too.
+  So do the gate farm server's modes, through `gitexec.SkipFreeze`:
+  a farm runs git only on its own copies, which no start can write,
+  and the verb cannot run inside a runner's namespaces.
 - The tent's git shim is the one exception to the rule for a repository's own programs.
   `lym gitshim` passes the agent's own git calls through to the real git, raw,
   and runs the repository's commit hooks inside the tent, while the host runs none.
