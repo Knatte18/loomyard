@@ -29,6 +29,9 @@ func TestClaude_RenewLogin(t *testing.T) {
 		// expiresIn is how long after now the login's token expires.
 		expiresIn time.Duration
 		again     bool
+		// storedLate makes another renewer store token-stored, valid eight hours, while the tent check runs.
+		// The check falls after the renewal read the file and before it takes the renewal lock.
+		storedLate bool
 		// inside makes the process read as running inside a tent.
 		inside bool
 		// confined makes the run a confined launch: its session runs on a stand-in login and the real login sits in configDir.
@@ -40,8 +43,9 @@ func TestClaude_RenewLogin(t *testing.T) {
 	}{
 		{name: "AnUnexpiredLoginCountsAsRenewedWithNoCommandRun", expiresIn: time.Hour},
 		{name: "AConfinedRunsLoginRefusedAgainWhoseRealTokenIsUnchangedIsNotRenewed", expiresIn: time.Hour, again: true, confined: true, wantRuns: 1, wantErr: true},
-		{name: "AConfinedRunsRenewedLoginIsRecordedWithNoExpiry", expiresIn: -time.Minute, again: true, confined: true, renews: true, wantRuns: 1},
+		{name: "AConfinedRunsExpiredLoginIsRenewedInTheAccountsOwnDirectory", expiresIn: -time.Minute, again: true, confined: true, renews: true, wantRuns: 1},
 		{name: "AnExpiredLoginTheCommandRenewsIsRenewed", expiresIn: -time.Minute, renews: true, wantRuns: 1},
+		{name: "ATokenARenewalHoldingTheLockStoredIsTakenUpWithNoCommandRun", expiresIn: -time.Minute, storedLate: true, renews: true},
 		{name: "AnExpiredLoginTheCommandLeavesIsNotRenewed", expiresIn: -time.Minute, wantRuns: 1, wantErr: true},
 		{name: "AnExpiredLoginIsNotRenewedFromInsideATent", expiresIn: -time.Minute, inside: true, renews: true, wantErr: true},
 		{name: "ALoginRefusedAgainIsRenewedByANewToken", expiresIn: time.Hour, again: true, renews: true, wantRuns: 1},
@@ -63,7 +67,13 @@ func TestClaude_RenewLogin(t *testing.T) {
 				t.Fatalf("record the run's account: %v", err)
 			}
 			var runs []string
-			engine := &Claude{now: func() time.Time { return now }, stateDir: t.TempDir(), insideTentCheck: func() bool { return tt.inside }}
+			insideTent := func() bool {
+				if tt.storedLate {
+					writeLogin(t, configDir, "token-stored", now.Add(8*time.Hour))
+				}
+				return tt.inside
+			}
+			engine := &Claude{now: func() time.Time { return now }, stateDir: t.TempDir(), insideTentCheck: insideTent}
 			engine.loginRenewal = func(binary, dir string) error {
 				runs = append(runs, binary+" "+dir)
 				if tt.renews {
@@ -87,90 +97,8 @@ func TestClaude_RenewLogin(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("RenewLogin(again %v) error = %v; want an error %v", tt.again, err, tt.wantErr)
 			}
-			if got, known := engine.HeldLoginExpiry(runDir); tt.confined && known {
-				t.Errorf("HeldLoginExpiry() = %v, true; want a confined run to record no expiry", got)
-			}
 			if err != nil && (!strings.Contains(err.Error(), "`lym claude login 2`") || strings.Contains(err.Error(), "token-old")) {
 				t.Errorf("RenewLogin() error = %q; want it to name `lym claude login 2` and hold no token", err)
-			}
-			if want := slices.Repeat([]string{"claude " + configDir}, tt.wantRuns); !slices.Equal(runs, want) {
-				t.Errorf("Claude Code runs = %q; want %q", runs, want)
-			}
-		})
-	}
-}
-
-// TestClaude_RenewLoginAhead pins the record of the token a launch's session takes up.
-// It also pins when a renewal ahead of that token's expiry runs Claude Code and counts a token as renewed.
-func TestClaude_RenewLoginAhead(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
-	held := now.Add(10 * time.Minute)
-	validPast := now.Add(15 * time.Minute)
-	tests := []struct {
-		name string
-		// stored, when set, is a token another process stored after the launch, expiring in storedIn.
-		stored   string
-		storedIn time.Duration
-		// storedLate makes another renewer store token-stored, valid eight hours, while the tent check runs.
-		// The check falls after the renewal read the file and before it takes the renewal lock.
-		storedLate bool
-		// inside makes the process read as running inside a tent.
-		inside bool
-		// renews makes the stand-in for Claude Code write a new token that expires in eight hours.
-		renews   bool
-		wantRuns int
-		wantErr  bool
-	}{
-		{name: "ATokenAnotherProcessStoredThatOutlastsTheWindowCountsWithNoCommandRun", stored: "token-stored", storedIn: 8 * time.Hour},
-		{name: "ATokenAnotherProcessStoredThatExpiresInsideTheWindowIsRenewedByTheCommand", stored: "token-stored", storedIn: 12 * time.Minute, renews: true, wantRuns: 1},
-		{name: "TheSessionsOwnTokenIsRenewedByTheCommand", renews: true, wantRuns: 1},
-		{name: "TheSessionsOwnTokenTheCommandLeavesIsNotRenewed", wantRuns: 1, wantErr: true},
-		{name: "TheSessionsOwnTokenIsNotRenewedFromInsideATent", inside: true, renews: true, wantErr: true},
-		{name: "ATokenAnotherProcessStoredCountsFromInsideATent", stored: "token-stored", storedIn: 8 * time.Hour, inside: true},
-		{name: "ATokenARenewalHoldingTheLockStoredIsTakenUpWithNoCommandRun", storedLate: true, renews: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			configDir := t.TempDir()
-			runDir := t.TempDir()
-			if err := writeLaunchedAccount(runDir, launchedAccount{ConfigDir: configDir, Account: "2"}); err != nil {
-				t.Fatalf("record the run's account: %v", err)
-			}
-			writeLogin(t, configDir, "token-held", held)
-			recordLaunchLogin(runDir, launchedAccount{ConfigDir: configDir, Account: "2"})
-			if tt.stored != "" {
-				writeLogin(t, configDir, tt.stored, now.Add(tt.storedIn))
-			}
-			var runs []string
-			insideTent := func() bool {
-				if tt.storedLate {
-					writeLogin(t, configDir, "token-stored", now.Add(8*time.Hour))
-				}
-				return tt.inside
-			}
-			engine := &Claude{now: func() time.Time { return now }, stateDir: t.TempDir(), insideTentCheck: insideTent}
-			engine.loginRenewal = func(binary, dir string) error {
-				runs = append(runs, binary+" "+dir)
-				if tt.renews {
-					writeLogin(t, dir, "token-new", now.Add(8*time.Hour))
-				}
-				return nil
-			}
-
-			if got, known := engine.HeldLoginExpiry(runDir); !known || !got.Equal(held) {
-				t.Fatalf("HeldLoginExpiry() = %v, %v; want the launch's token's expiry %v, true", got, known, held)
-			}
-			err := engine.RenewLoginAhead(runDir, validPast)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("RenewLoginAhead() error = %v; want an error %v", err, tt.wantErr)
-			}
-			if err != nil && strings.Contains(err.Error(), "token-held") {
-				t.Errorf("RenewLoginAhead() error = %q; want it to hold no token", err)
 			}
 			if want := slices.Repeat([]string{"claude " + configDir}, tt.wantRuns); !slices.Equal(runs, want) {
 				t.Errorf("Claude Code runs = %q; want %q", runs, want)

@@ -175,7 +175,7 @@ func TestPrepare_AConfinedLaunchRunsOnTheConfinedConfigDirectory(t *testing.T) {
 	checkStandIn(t, filepath.Join(confined, credentialsFileName), now.Add(standInLifetime).UnixMilli())
 	wantHeld := heldLogin{TokenSHA256: loginTokenDigest("real-access")}
 	if got, found := readHeldLogin(runDir); !found || got != wantHeld {
-		t.Errorf("login-held.json = %+v, found %v; want the real token's digest with no expiry %+v", got, found, wantHeld)
+		t.Errorf("login-held.json = %+v, found %v; want the real token's digest %+v", got, found, wantHeld)
 	}
 	wantGuarded := []string{filepath.Join(confined, pluginsDirName), filepath.Join(confined, accountSettingsFileName)}
 	if !slices.Equal(launch.GuardedPaths, wantGuarded) {

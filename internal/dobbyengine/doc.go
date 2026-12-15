@@ -737,7 +737,7 @@
 //   - Deps.Logins.Renew renews, from the dobby outside every tent, the login whose access token expires first.
 //     It renews one account per keep, and only one whose token expires within fifteen minutes.
 //     It renews nothing while sessions start outside tenter, and backs off an account whose renewal keeps failing.
-//     A waiting run inside a tent cannot renew its session's login, and resumes the session on the token the keep stored.
+//     tenter reads the real login at each request, so a running tented session goes on with the token the keep stored.
 //   - An account whose login runs out within two days, or ran out, posts one line to the orch through Deps.Notice,
 //     naming the step that logs it in again.
 //     State.Logins keeps the login end each notice named, so a restarted dobby posts no account twice;

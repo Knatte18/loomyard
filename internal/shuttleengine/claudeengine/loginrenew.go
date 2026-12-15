@@ -1,7 +1,7 @@
 // loginrenew.go renews the Claude login of the account a tented session runs under, from a process outside every tent.
 // A tented session cannot write the account's credentials file, so it cannot store a token it renews.
 // The renewal runs Claude Code itself on the account's config directory and judges by the credentials file it leaves.
-// It renews after a failed login, and ahead of the expiry of the token the session holds.
+// It renews after a failed login.
 // It also renews the hub's account whose token runs out first, one per call, for a caller outside every tent.
 // Every renewal of one config directory holds that directory's lock, so two never spend one refresh token.
 
@@ -29,9 +29,8 @@ import (
 )
 
 var (
-	_ shuttleengine.LoginRenewer    = (*Claude)(nil)
-	_ shuttleengine.LoginKeeper     = (*Claude)(nil)
-	_ shuttleengine.LoginFileReader = (*Claude)(nil)
+	_ shuttleengine.LoginRenewer = (*Claude)(nil)
+	_ shuttleengine.LoginKeeper  = (*Claude)(nil)
 )
 
 // loginRenewalArgs are the arguments of the Claude Code command a renewal runs.
@@ -60,18 +59,15 @@ type loginRenewalBackoff struct {
 	RetryAt int64 `json:"retryAt,omitempty"`
 }
 
-// heldLoginFileName is the record, in a run's directory, of the access token the run's session holds.
+// heldLoginFileName is the record, in a run's directory, of the real access token the run's session runs on.
 // A launch records the token its session takes up as it starts,
 // and a renewal after a failed login records the token it counted as renewed.
-// A run inside tenter records its token with no expiry, since no restart ahead of expiry applies to it.
 // The record lives in the run's directory, so a process that attaches to the run anew reads it too.
 const heldLoginFileName = "login-held.json"
 
-// heldLogin is the record heldLoginFileName holds: the token's SHA-256 digest, never the token, and its expiry.
+// heldLogin is the record heldLoginFileName holds: the token's SHA-256 digest, never the token.
 type heldLogin struct {
 	TokenSHA256 string `json:"tokenSha256"`
-	// ExpiresAt is the token's expiry in Unix milliseconds, 0 for a login that records none.
-	ExpiresAt int64 `json:"expiresAt,omitempty"`
 }
 
 // loginTokenDigest returns the hex SHA-256 digest of token.
@@ -92,27 +88,23 @@ func readHeldLogin(runDir string) (heldLogin, bool) {
 }
 
 // rememberHeldLogin records login as the one the session of the run in runDir holds.
-// confined marks a run inside tenter, whose record keeps no expiry.
 // A failed write is logged at Warn, since the launch or renewal it follows still holds.
-func rememberHeldLogin(runDir string, login loginToken, confined bool) {
+func rememberHeldLogin(runDir string, login loginToken) {
 	path := filepath.Join(runDir, heldLoginFileName)
 	record := heldLogin{TokenSHA256: loginTokenDigest(login.accessToken)}
-	if !confined && !login.expiresAt.IsZero() {
-		record.ExpiresAt = login.expiresAt.UnixMilli()
-	}
 	if err := state.WriteJSON(path, lockPathOf(path), record); err != nil {
 		logger.Warn("claudeengine: record the token a run's session holds failed", "runDir", runDir, "error", err)
 	}
 }
 
 // recordLaunchLogin records the token the launch's session takes up, read from launched's login directory.
-// A session inside tenter takes up the real token tenter injects, so the record holds that token's digest and no expiry.
-// No renewal ahead of expiry so restarts such a session, and a renewal after a failed login compares the real token.
-// A file that holds no readable token drops an earlier launch's record, so no stale expiry stands for the session.
+// A session inside tenter runs on the real token tenter injects, so the record holds that token's digest.
+// A renewal after a failed login so compares the real token, never the stand-in the session holds.
+// A file that holds no readable token drops an earlier launch's record, so no stale token stands for the session.
 func recordLaunchLogin(runDir string, launched launchedAccount) {
 	login, err := readLoginToken(launched.loginDir())
 	if err == nil {
-		rememberHeldLogin(runDir, login, launched.LoginDir != "")
+		rememberHeldLogin(runDir, login)
 		return
 	}
 	if err := os.Remove(filepath.Join(runDir, heldLoginFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -123,18 +115,17 @@ func recordLaunchLogin(runDir string, launched launchedAccount) {
 // renewalAccount returns the config directory that holds the real login of the account the run in runDir launched under,
 // and the way forward that logs its account in again.
 // For a session inside tenter that is the account's own directory, not the confined one the session runs on.
-// confined reports whether the session runs inside tenter.
 // It refuses a run that records no account.
-func (c *Claude) renewalAccount(runDir string) (configDir, wayForward string, confined bool, err error) {
+func (c *Claude) renewalAccount(runDir string) (configDir, wayForward string, err error) {
 	launched, found, err := readLaunchedAccount(runDir)
 	if err != nil {
-		return "", "", false, fmt.Errorf("claudeengine: read the account the run in %s launched under: %w", runDir, err)
+		return "", "", fmt.Errorf("claudeengine: read the account the run in %s launched under: %w", runDir, err)
 	}
 	if !found || launched.ConfigDir == "" {
-		return "", "", false, fmt.Errorf("claudeengine: the run in %s records no account it launched under, so no login is renewed; way forward: log the run's account in again with %s",
+		return "", "", fmt.Errorf("claudeengine: the run in %s records no account it launched under, so no login is renewed; way forward: log the run's account in again with %s",
 			runDir, c.loginStep("<account>"))
 	}
-	return launched.loginDir(), "way forward: log the account in again with " + c.loginStep(cmp.Or(launched.Account, "<account>")), launched.LoginDir != "", nil
+	return launched.loginDir(), "way forward: log the account in again with " + c.loginStep(cmp.Or(launched.Account, "<account>")), nil
 }
 
 // RenewLogin implements shuttleengine.LoginRenewer for the config directory the run's account record names.
@@ -152,7 +143,7 @@ func (c *Claude) renewalAccount(runDir string) (configDir, wayForward string, co
 // The executable is claude.binary when the engine is told a hub's directories, and `claude` on PATH otherwise.
 // An error names `lym claude login` for the account as the way forward, and none holds the file's content.
 func (c *Claude) RenewLogin(runDir string, again bool) error {
-	configDir, wayForward, confined, err := c.renewalAccount(runDir)
+	configDir, wayForward, err := c.renewalAccount(runDir)
 	if err != nil {
 		return err
 	}
@@ -160,7 +151,7 @@ func (c *Claude) RenewLogin(runDir string, again bool) error {
 	held, heldKnown := readHeldLogin(runDir)
 	refused := held.TokenSHA256
 	if beforeErr == nil && before.usableAt(c.now()) && (!again || heldKnown && loginTokenDigest(before.accessToken) != refused) {
-		rememberHeldLogin(runDir, before, confined)
+		rememberHeldLogin(runDir, before)
 		return nil
 	}
 	if c.insideTent() {
@@ -190,69 +181,7 @@ func (c *Claude) RenewLogin(runDir string, again bool) error {
 		return fmt.Errorf("claudeengine: the provider refused the login in %s again, and Claude Code did not replace its access token%s; %s",
 			configDir, causeSuffix(runErr), wayForward)
 	}
-	rememberHeldLogin(runDir, after, confined)
-	return nil
-}
-
-// LoginFile implements shuttleengine.LoginFileReader.
-// It returns the credentials file that holds the real login of the account the run's account record names.
-// found is false for a run whose record is unreadable or names no config directory.
-func (c *Claude) LoginFile(runDir string) (path string, found bool) {
-	launched, found, err := readLaunchedAccount(runDir)
-	if err != nil || !found || launched.ConfigDir == "" {
-		return "", false
-	}
-	return filepath.Join(launched.loginDir(), credentialsFileName), true
-}
-
-// HeldLoginExpiry implements shuttleengine.LoginRenewer from the run directory's record of the token its session holds.
-// known is false for a run that records no token, and for a token that records no expiry.
-func (c *Claude) HeldLoginExpiry(runDir string) (expiresAt time.Time, known bool) {
-	held, found := readHeldLogin(runDir)
-	if !found || held.ExpiresAt == 0 {
-		return time.Time{}, false
-	}
-	return time.UnixMilli(held.ExpiresAt).UTC(), true
-}
-
-// RenewLoginAhead implements shuttleengine.LoginRenewer for the config directory the run's account record names.
-// A token other than the one the run's directory records for its session, valid past validPast, counts as renewed.
-// Another session, a renewal by a process outside every tent, or a login may have stored such a token.
-// Otherwise it runs `claude auth status` with CLAUDE_CONFIG_DIR set to that directory, only outside every tent.
-// It runs it under the directory's renewal lock, and not at all when the file holds such a token once the lock is held.
-// The login is then renewed when the credentials file holds such a token.
-// It records nothing, since the restart that takes up the token records it at its launch.
-// No error it returns holds the file's content.
-func (c *Claude) RenewLoginAhead(runDir string, validPast time.Time) error {
-	configDir, _, _, err := c.renewalAccount(runDir)
-	if err != nil {
-		return err
-	}
-	held, heldKnown := readHeldLogin(runDir)
-	replaces := func(login loginToken) bool {
-		return (!heldKnown || loginTokenDigest(login.accessToken) != held.TokenSHA256) &&
-			(login.expiresAt.IsZero() || login.expiresAt.After(validPast))
-	}
-	if before, err := readLoginToken(configDir); err == nil && replaces(before) {
-		return nil
-	}
-	if c.insideTent() {
-		return fmt.Errorf("claudeengine: the login in %s was not renewed ahead of its expiry, since this process runs inside a tent, where a renewed login cannot be stored",
-			configDir)
-	}
-	binary, err := c.configuredBinary()
-	if err != nil {
-		return err
-	}
-	runErr := c.renewLoginUnderLock(binary, configDir, replaces)
-	after, err := readLoginToken(configDir)
-	switch {
-	case err != nil:
-		return fmt.Errorf("claudeengine: the login in %s was not renewed ahead of its expiry: %w", configDir, errors.Join(runErr, err))
-	case !replaces(after):
-		return fmt.Errorf("claudeengine: the login in %s was not renewed ahead of its expiry: its credentials hold no access token other than the session's valid past %s%s",
-			configDir, validPast.UTC().Format(time.RFC3339), causeSuffix(runErr))
-	}
+	rememberHeldLogin(runDir, after)
 	return nil
 }
 

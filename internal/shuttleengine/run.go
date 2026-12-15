@@ -289,7 +289,7 @@ type Result struct {
 	// It is empty on every other run.
 	APIError string
 	// DeathCause is SessionCauseAPIError on an OutcomeDied run whose session stood stalled on an API error when it died.
-	// It is DeathCauseLoginReplaced when tenter ended it over a login replaced from outside; else empty, a stopped run's too.
+	// It is empty on every other run, a stopped one included.
 	DeathCause string
 	// EndedShells holds each background shell outstanding at the run's end, whatever ended it, in turn-end order.
 	EndedShells []EndedShell

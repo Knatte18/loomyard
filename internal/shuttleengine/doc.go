@@ -138,7 +138,7 @@
 // An account the worktree resolves to since that launch is first probed at the restart's launch.
 // A session opened with no run record is not compared.
 // A session whose record names no session, or whose engine resumes none, is never restarted.
-// A tented session cannot store a login it renews, so its turns end on a failed login once the login it holds lapses.
+// A tented session holds a stand-in login, so its turns end on a failed login once its account's real login lapses.
 // When the engine marks such a turn end AuthFailed and is a LoginRenewer, the run renews the login.
 // The renewal runs only when the waiting process is outside every tent.
 // A login renewed inside one cannot be stored.
@@ -151,11 +151,7 @@
 // The run's record keeps the restart and the notice, so a Wait that attaches anew repeats neither.
 // A tented session that fails its login during a start's load turn is noticed the same way and not renewed;
 // the start retries the turn as it does on any API error.
-// A waiting run also renews the login of its idle tented session ahead of the expiry of the token the session holds.
-// It checks at most once per tentingCheckEvery and acts within loginRenewAhead of that expiry.
-// It asks the engine for a token other than the session's that outlasts the window, and resumes the session on it.
-// A waiting process inside a tent takes up only a token another process stored, such as the prime's dobby.
-// A renewal ahead of expiry that fails is logged once per episode and noticed to nobody.
+// No run renews a login ahead of its expiry: the prime's dobby does that for the real login of each account.
 //
 // RevivalWrap is the rewrite of a stored pane line that a resume or relaunch outside a Runner replays.
 // The stored line lies where the session can edit it, so a tenter wrap read from it is never trusted:
@@ -232,8 +228,6 @@
 // A run ends only as done, died, timeout, api-error or a mechanism failure.
 // A died run whose session stood stalled on an API error when it died says so on Result.DeathCause.
 // Result.APIError carries that error's text.
-// A died tented run whose pane shows tenter ending it over its login file, replaced from outside, says so there too:
-// under a policy that held the login file read-only, any other session on the same account replaced it on a renewal.
 // A hold never extends the run's deadline, and each Attach starts a fresh deadline.
 // RunState.Outcome records whether a run ever ended, so "has this run already ended?" is a fact on disk.
 // The run deadline counts awake, unpaused time.

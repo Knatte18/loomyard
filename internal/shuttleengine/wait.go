@@ -446,7 +446,7 @@ func (run *Run) Wait() (Result, error) {
 			}
 		}
 
-		if result, finished, terr := run.restartIdleSession(); finished {
+		if result, finished, terr := run.restartOnTentingChange(); finished {
 			return result, terr
 		}
 		run.advanceUsageLimitWait()
@@ -2031,8 +2031,8 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 		logger.Warn("shuttle: persist run outcome failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "outcome", recorded, "error", saveErr)
 	}
 	// A run its own Stop ended died of the stop, whatever its session stood in.
-	if outcome == OutcomeDied && !stopped {
-		result.DeathCause, result.APIError = run.deathCause()
+	if stall, stalled := apiErrorStallBeforeDeath(run.shadow.states); stalled && outcome == OutcomeDied && !stopped {
+		result.DeathCause, result.APIError = stall.Cause, stall.Detail
 	}
 	// Stamped before the cleanup below removes the run directory;
 	// a reader that finds no running run still sees this one has just ended.

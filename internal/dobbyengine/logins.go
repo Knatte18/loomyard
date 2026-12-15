@@ -18,8 +18,7 @@ const (
 	// loginKeepInterval is the shortest time the dobby lets pass between two keeps of the hub's logins.
 	loginKeepInterval = time.Minute
 	// loginRenewAhead is how long before an access token expires the keep renews its login.
-	// A waiting run inside a tent renews its idle session's login as late as this before its expiry.
-	// It then finds the token the keep stored by then.
+	// tenter reads the real login at each request of a tented session, so a login renewed in time never lapses under one.
 	loginRenewAhead = 15 * time.Minute
 	// loginNoticeWithin is how long before an account's login runs out the orch is told to have the operator log it in.
 	loginNoticeWithin = 48 * time.Hour
