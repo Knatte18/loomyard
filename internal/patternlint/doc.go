@@ -16,6 +16,8 @@
 // So are the bytes the branch was over its limit before it, as far as the merge still holds them.
 // A merge counts as one of the parent when the base holds the commit it merged.
 // Bound: text a merge's own resolution adds is read as the merge's, not the branch's.
+// Bound: a task that merges its parent branch's own parent must cut the combined growth past its limit itself.
+// Its base lies on the parent branch and lacks the merged commit, so that merge raises no limit.
 //
 // Lint writes nothing.
 package patternlint
