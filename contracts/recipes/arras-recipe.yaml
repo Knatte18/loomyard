@@ -10,7 +10,7 @@
 # Its Record-Seed row stands for the record row, since the recipe writes no record of its own.
 #
 # The main line is Preflight, Record-Seed, Ahead-Check, Ahead-Await, Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write,
-# the Plan-Review ring, Dependency-Await, Drift-Await, Drift-Expect, Weave, Parent-Align, the Drift-Verify, the Code-Review ring, Drift-Recheck, Describe,
+# the Plan-Review ring, Dependency-Await, Drift-Await, Drift-Expect, Weave, the Drift-Verify, the Code-Review ring, Drift-Recheck, Describe,
 # PR-Review and Finalize.
 # Record-Seed writes the board entry's stored decision record when the run has no record,
 # and writes nothing over a record the run's Discussion approved.
@@ -27,7 +27,7 @@
 # guarded artifact is produced by no row in the list escalates instead.
 # Preflight carries no on_stuck for exactly that reason: nothing in the list
 # produces what it gates, so a human is the only thing that can fix it.
-# Parent-Align and Finalize carry none either, because each fixes its own merge and test failures in its
+# Finalize carries none either, because it fixes its own merge and test failures in its
 # merge fixer, and a failure the fixer cannot fix halts the run for the orch instead of routing to another row.
 #
 # Those are not the whole escalate-to-a-human set, and the difference matters when auditing
@@ -50,11 +50,10 @@
 # Finalize declares no on_reroute: it settles a fixer change in place, through its own fix review
 # and the fixer, and never sends the run back to an earlier row.
 #
-# Parent-Align follows Weave and brings the parent's upstream tip into the task branch with no parent
-# lock, then hands to the Code-Review perch.
-# Finalize is the only row that lands on the parent, under the parent lock.
+# Finalize is the only row that merges the parent's upstream tip into the task branch after the plan's build,
+# and the only row that lands on the parent, under the parent lock.
 #
-# Drift-Verify checks the code after Parent-Align, before the Code-Review perch, against the baseline
+# Drift-Verify checks the code after Weave, before the Code-Review perch, against the baseline
 # Drift-Baseline captured on the branch point and the expectation Drift-Expect sealed, and spawns one judge
 # on the expected changes no stored ruling covers; a change nothing expects, and one the judge rules
 # does not match, is a Stuck for the parent.
@@ -361,25 +360,29 @@ producers:
   # implementer builds this row with these edges, as contracts/specs/implementer-spec.md pins.
   - name: Weave
     engine: Implementer
-    on_done: Parent-Align
+    on_done: Drift-Verify
     on_reroute: Plan-Burler-Review
     config:
       implementer_setting: arras.implementer
       # gates holds Merriam's run-level gate entries beside the plan-level verify gate the implementer adds itself.
       # The drift entry runs the drift check at Merriam's turn ends and fails on a change nothing expects
       # or a current capture that did not pass; Drift-Verify repeats the check as the guarantee.
+      # The guards element is the row's own and never reaches the implementer: it is the row's guard pass,
+      # run once the implementer reports Done, before Drift-Verify and the Code-Review perch.
+      # guards names the gate key of the pass, such as the repository-wide guard tests the batches' own calls leave out,
+      # and fixer names the setting holding the model-spec of the cold fixer its failure goes to.
+      # The pass spawns at most attempts plus one fixers; a failure they leave is posted to the run's parent
+      # and left to Finalize's gate. A hub whose gate.yaml declares no such key, and an empty fixer setting,
+      # run no guard pass.
       gates:
         - name: drift
           attempts: 3
+        - name: guards
+          attempts: 1
+          fixer: arras.gate_fixer
+          guards: darn-guards
 
-  # Parent-Align brings the parent's upstream tip into the task branch with no parent lock and runs the
-  # merge fixer on a conflict or a failing merged tree, so the Code-Review perch below reviews code
-  # that already carries the parent. A failure the fixer cannot fix halts the run for the orch.
-  - name: Parent-Align
-    engine: ParentAlign
-    on_done: Drift-Verify
-
-  # Drift-Verify checks the code after Parent-Align against the sealed expectation by code and spawns one
+  # Drift-Verify checks the code after Weave against the sealed expectation by code and spawns one
   # judge on the expected changes whose exact old and new value no stored ruling covers. The judge edits
   # no code, expectation or record; a change nothing expects is a Stuck whose way forward is the parent's
   # amendment or a fix through Weave, whose run-level drift entry meets the cells.

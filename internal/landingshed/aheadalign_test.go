@@ -334,7 +334,7 @@ func TestRunAheadAlign(t *testing.T) {
 	t.Run("another row's attempt record is neither read nor spent", func(t *testing.T) {
 		t.Parallel()
 		f := newAheadAlignFixture(t)
-		other := FixerAttemptsPath(f.deps.RecordsDir, "Parent-Align")
+		other := FixerAttemptsPath(f.deps.RecordsDir, "Finalize")
 		if err := WriteFixerAttempts(other, FixerAttempts{Entry: 1, Spent: 2}); err != nil {
 			t.Fatal(err)
 		}
@@ -346,7 +346,7 @@ func TestRunAheadAlign(t *testing.T) {
 			t.Fatalf("RunAheadAlign() = %+v, %v; want a report from a session of %d turns", outcome, err, aheadAlignTurns)
 		}
 		if rec, err := ReadFixerAttempts(other, 1); err != nil || rec.Spent != 2 {
-			t.Errorf("Parent-Align record = %+v, %v; want it still at 2 spent", rec, err)
+			t.Errorf("Finalize record = %+v, %v; want it still at 2 spent", rec, err)
 		}
 	})
 

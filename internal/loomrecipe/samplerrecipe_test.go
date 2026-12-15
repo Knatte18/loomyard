@@ -1,4 +1,4 @@
-// samplerrecipe_test.go covers New over the sampler recipe: its row path, its entry gate, and its perch-gate accessor.
+// samplerrecipe_test.go covers New over the sampler recipe: its row path and its entry gate.
 // It also covers Finalize's lack of a reroute edge and the engine-row accessor.
 
 package loomrecipe
@@ -16,8 +16,7 @@ import (
 // TestSamplerRecipe asserts the sampler recipe builds under the loom contract;
 // it walks Preflight to Finalize on the Done edges.
 // It also asserts that the three Code-Review rows are left out unless sampler.code_review holds;
-// that Describe always runs; that Finalize declares no reroute; that CodePerchGate answers that gate;
-// and that the session row is found by engine.
+// that Describe always runs; that Finalize declares no reroute; and that the session row is found by engine.
 func TestSamplerRecipe(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -80,32 +79,6 @@ func TestSamplerRecipe(t *testing.T) {
 			if def := producerDef(t, shed, loomshed.NameFinalize); def.OnReroute != "" {
 				t.Errorf("%s OnReroute = %q; want none", loomshed.NameFinalize, def.OnReroute)
 			}
-		}
-	})
-
-	t.Run("code perch gate accessor", func(t *testing.T) {
-		t.Parallel()
-		env, _ := testEnv(t)
-		for _, enabled := range []bool{false, true} {
-			env.Setting = func(module, key string) (any, error) {
-				if module == "sampler" && key == "code_review" {
-					return enabled, nil
-				}
-				return envkit.TemplateSetting(module, key)
-			}
-			gate, err := CodePerchGate(shedrun.RecipeSampler, env)
-			if err != nil || gate == nil {
-				t.Fatalf("CodePerchGate(sampler) = %v, %v; want a gate, nil", gate == nil, err)
-			}
-			if holds, _, err := gate(); err != nil || holds != enabled {
-				t.Errorf("CodePerchGate(sampler) with sampler.code_review %v holds = %v, %v; want %v, nil", enabled, holds, err, enabled)
-			}
-		}
-		if gate, err := CodePerchGate(shedrun.RecipeDarn, env); err != nil || gate != nil {
-			t.Errorf("CodePerchGate(darn) = gate set %v, %v; want nil, nil", gate != nil, err)
-		}
-		if _, err := CodePerchGate("no-such-recipe", env); err == nil {
-			t.Errorf("CodePerchGate(no-such-recipe) error = nil; want a refusal")
 		}
 	})
 

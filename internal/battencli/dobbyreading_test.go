@@ -397,7 +397,7 @@ func TestRunTakesNoSlot(t *testing.T) {
 	}{
 		{"BeamProjectAtBeamAwait", boardengine.Task{Kind: boardengine.KindProject, Beam: true, Status: status("Beam-Await")}, true},
 		{"BeamProjectAtWorktreeCreate", boardengine.Task{Kind: boardengine.KindProject, Beam: true, Status: status("Worktree-Create")}, true},
-		{"BeamProjectAtParentAlign", boardengine.Task{Kind: boardengine.KindProject, Beam: true, Status: status("Parent-Align")}, false},
+		{"BeamProjectAtFinalize", boardengine.Task{Kind: boardengine.KindProject, Beam: true, Status: status("Finalize")}, false},
 		{"BeamProjectWithNoRunStatus", boardengine.Task{Kind: boardengine.KindProject, Beam: true}, false},
 		{"TaskAtBeamAwait", boardengine.Task{Kind: boardengine.KindTask, Status: status("Beam-Await")}, false},
 		{"TaskWithNoRunStatus", boardengine.Task{Kind: boardengine.KindTask}, false},

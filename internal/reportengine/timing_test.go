@@ -306,9 +306,9 @@ var loomRowPhases = []struct{ row, phase string }{
 	{loomshed.NameWeave, PhaseWebster},
 	{loomshed.NameDriftRecheck, PhaseReview},
 	{loomshed.NameDescribe, PhaseDescribe},
-	{loomshed.NameParentAlign, PhaseMerge},
-	{loomshed.NameParentAlign, PhaseMerge},
-	{loomshed.NameParentAlign, PhaseMerge},
+	{legacyParentAlignRow, PhaseMerge},
+	{legacyParentAlignRow, PhaseMerge},
+	{legacyParentAlignRow, PhaseMerge},
 	{loomshed.NamePRReview, PhasePublishFinalize},
 	{loomshed.NameFinalize, PhasePublishFinalize},
 	{legacyFrictionReflectRow, PhasePublishFinalize},
@@ -321,8 +321,8 @@ var loomRowPhases = []struct{ row, phase string }{
 	{loomshed.NamePlanBurlerFix, PhasePlan},
 	{loomshed.NameDriftVerify, PhaseReview},
 	{loomshed.NameDriftRecheck, PhaseReview},
-	{loomshed.NameParentAlign, PhaseMerge},
-	{loomshed.NameParentAlign, PhaseMerge},
+	{legacyParentAlignRow, PhaseMerge},
+	{legacyParentAlignRow, PhaseMerge},
 	{loomshed.NameCodeBouncer, PhaseReview},
 	{loomshed.NameCodeBurlerReview, PhaseReview},
 	{loomshed.NameCodeBurlerFix, PhaseReview},
@@ -402,7 +402,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NameDiscussionWrite, secondsAfter(run, 600)),
 					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1200)),
 					entryAt(loomshed.NameWeave, secondsAfter(run, 1800)),
-					entryAt(loomshed.NameParentAlign, secondsAfter(run, 2040)),
+					entryAt(legacyParentAlignRow, secondsAfter(run, 2040)),
 					entryAt(legacyFrictionReflectRow, secondsAfter(run, 2160)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 2280)),
 				}
@@ -620,7 +620,7 @@ func TestComputeTiming(t *testing.T) {
 				landedRun(w, "newtail", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
 					entryAt(loomshed.NameWeave, secondsAfter(run, 1200)),
-					entryAt(loomshed.NameParentAlign, secondsAfter(run, 1260)),
+					entryAt(legacyParentAlignRow, secondsAfter(run, 1260)),
 					entryAt(loomshed.NameCodeBouncer, secondsAfter(run, 1320)),
 					entryAt(loomshed.NameCodeBurlerReview, secondsAfter(run, 1380)),
 					entryAt(loomshed.NameCodeBurlerFix, secondsAfter(run, 1440)),
@@ -1525,8 +1525,8 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1100)),
 					stuckAt(loomshed.NameWeave, secondsAfter(run, 1990)),
 					entryAt(loomshed.NameWeave, secondsAfter(run, 2100)),
-					stuckAt(loomshed.NameParentAlign, secondsAfter(run, 2990)),
-					entryAt(loomshed.NameParentAlign, secondsAfter(run, 3200)),
+					stuckAt(legacyParentAlignRow, secondsAfter(run, 2990)),
+					entryAt(legacyParentAlignRow, secondsAfter(run, 3200)),
 					stuckAt(loomshed.NamePartsWrite, secondsAfter(run, 3990)),
 					gotoAt(loomshed.NamePartsWrite, secondsAfter(run, 4100), "orch"),
 					stuckAt(loomshed.NamePartsPlanWrite, secondsAfter(run, 4990)),
@@ -1539,10 +1539,10 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NameDescribe, secondsAfter(run, 8100)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 8500)),
 				}
-				halted := []string{loomshed.NamePlanWrite, loomshed.NameWeave, loomshed.NameParentAlign, loomshed.NamePartsWrite, loomshed.NamePartsPlanWrite, loomshed.NamePreflight, loomshed.NameDiscussionWrite, loomshed.NameDescribe}
+				halted := []string{loomshed.NamePlanWrite, loomshed.NameWeave, legacyParentAlignRow, loomshed.NamePartsWrite, loomshed.NamePartsPlanWrite, loomshed.NamePreflight, loomshed.NameDiscussionWrite, loomshed.NameDescribe}
 				batten := []shedengine.HistoryEntry{entryAt(battenrecipe.NameWorktreeCreate, run)}
 				extra := arbiterAttemptFiles(w.t, "settlers", 1, loomengine.ArbiterAttempt{
-					StopKey:   shedrun.StopKey{CurrentProducer: loomshed.NameParentAlign, State: "blocked"},
+					StopKey:   shedrun.StopKey{CurrentProducer: legacyParentAlignRow, State: "blocked"},
 					SpawnedAt: secondsAfter(run, 3100),
 				}, "", true)
 				for k, producer := range halted {

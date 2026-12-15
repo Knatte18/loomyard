@@ -302,9 +302,9 @@ func TestLand(t *testing.T) {
 			name: "RunAwayFromBeamAwaitRefusedNamingStatus",
 			slug: "b",
 			setup: func(w *landWorld) {
-				w.children["b"] = shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Parent-Align"}
+				w.children["b"] = shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Finalize"}
 			},
-			wantErr: []string{"Parent-Align", pawlengine.NameBeamAwait, "lym batten status b"},
+			wantErr: []string{"Finalize", pawlengine.NameBeamAwait, "lym batten status b"},
 		},
 		{
 			name: "PausedRunAtBeamAwaitRefusedNamingStatus",

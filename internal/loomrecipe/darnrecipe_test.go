@@ -139,7 +139,7 @@ func setCodeBudget(env *shedrecipe.Env, budget int) {
 // TestNewDarn_Routing pins the darn tail.
 // The Code-Review perch comes first, then Describe, PR-Review and Finalize after Darn-Write.
 // The review budget applies to all three perch rows.
-// Finalize has no reroute edge and no Merge-In row.
+// Finalize has no reroute edge.
 // A review budget of 0 keeps every edge and gates Describe off.
 func TestNewDarn_Routing(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -201,9 +201,6 @@ func TestNewDarn_Routing(t *testing.T) {
 		}
 		if prReview := rows[loomshed.NamePRReview]; prReview.OnDone != loomshed.NameFinalize || prReview.OnStuck != "" || prReview.Segment != "" || prReview.EntryGate != nil {
 			t.Errorf("PR-Review OnDone/OnStuck/Segment/EntryGate set = %q/%q/%q/%v; want %q/empty/empty/false", prReview.OnDone, prReview.OnStuck, prReview.Segment, prReview.EntryGate != nil, loomshed.NameFinalize)
-		}
-		if _, ok := rows[loomshed.NameParentAlign]; ok {
-			t.Errorf("darn recipe has a %s row; want none", loomshed.NameParentAlign)
 		}
 		if finalize := rows[loomshed.NameFinalize]; finalize.OnReroute != "" || finalize.OnDone != "" || finalize.OnStuck != "" {
 			t.Errorf("Finalize OnDone/OnStuck/OnReroute = %q/%q/%q; want all empty, so its Done ends the run", finalize.OnDone, finalize.OnStuck, finalize.OnReroute)

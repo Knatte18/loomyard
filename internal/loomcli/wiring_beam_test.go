@@ -195,11 +195,6 @@ func TestWire_BeamRecipe(t *testing.T) {
 				if deps.PlanDir != "" {
 					t.Errorf("pawl: PlanDir = %q; want none", deps.PlanDir)
 				}
-				// A pawl run has Parent-Align, so its seam reads the perch's budget from loom.yaml.
-				// The fixture seeds that budget above 0.
-				if off, err := deps.CodeReviewOff(); err != nil || off {
-					t.Errorf("pawl: CodeReviewOff() = %v, %v; want false, nil", off, err)
-				}
 				if !deps.IsTestFile("pkg/widget_test.go") {
 					t.Error("pawl: IsTestFile(pkg/widget_test.go) = false; want a test file of any language")
 				}

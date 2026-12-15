@@ -96,7 +96,6 @@ var wantProducerTable = []wantProducerRow{
 	{loomshed.NameDriftAwait, "DriftAwait", driftAwaitType},
 	{loomshed.NameDriftExpect, "DriftExpect", driftExpectType},
 	{loomshed.NameWeave, "Implementer", reflect.TypeOf(loomshed.NewWeaverProducer("", configengine.Dirs{}, nil, weaverengine.RunDeps{}, weaverengine.ActiveDeps{}))},
-	{loomshed.NameParentAlign, "ParentAlign", reflect.TypeOf(&landingshed.ParentAlign{})},
 	{loomshed.NameDriftVerify, "DriftVerify", driftVerifyType},
 	{loomshed.NameCodeBouncer, "Bouncer", bouncerType},
 	{loomshed.NameCodeBurlerReview, "BurlerReview", burlerReviewType},
@@ -158,10 +157,10 @@ func TestNew_ToldShedFields(t *testing.T) {
 	}
 }
 
-// TestNew_MergeInAndFinalizeAreRealProducers asserts that the Parent-Align and Finalize rows have real producers.
-// Each row's producer is the real landingshed type, not a stub.
-// It also asserts that both rows keep their escalate-on-stuck setting.
-func TestNew_MergeInAndFinalizeAreRealProducers(t *testing.T) {
+// TestNew_FinalizeIsARealProducer asserts that the Finalize row has a real producer.
+// The row's producer is the real landingshed type, not a stub.
+// It also asserts that the row keeps its escalate-on-stuck setting.
+func TestNew_FinalizeIsARealProducer(t *testing.T) {
 	tiergate.Require(t, 0)
 	env, paths := testEnv(t)
 	shed, err := New(shedrun.RecipeTapestry, env, paths)
@@ -169,30 +168,18 @@ func TestNew_MergeInAndFinalizeAreRealProducers(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 
-	var mergeInRow, finalizeRow *shedengine.ProducerDef
+	var finalizeRow *shedengine.ProducerDef
 	for i := range shed.Producers {
-		switch shed.Producers[i].Name {
-		case loomshed.NameParentAlign:
-			mergeInRow = &shed.Producers[i]
-		case loomshed.NameFinalize:
+		if shed.Producers[i].Name == loomshed.NameFinalize {
 			finalizeRow = &shed.Producers[i]
 		}
-	}
-	if mergeInRow == nil {
-		t.Fatalf("New() producer list has no row named %q", loomshed.NameParentAlign)
 	}
 	if finalizeRow == nil {
 		t.Fatalf("New() producer list has no row named %q", loomshed.NameFinalize)
 	}
 
-	if _, ok := mergeInRow.Producer.(*landingshed.ParentAlign); !ok {
-		t.Errorf("row %q Producer = %T; want *landingshed.ParentAlign, not the stub", loomshed.NameParentAlign, mergeInRow.Producer)
-	}
 	if _, ok := finalizeRow.Producer.(*landingshed.Finalize); !ok {
 		t.Errorf("row %q Producer = %T; want *landingshed.Finalize, not the stub", loomshed.NameFinalize, finalizeRow.Producer)
-	}
-	if mergeInRow.OnStuck != "" {
-		t.Errorf("row %q OnStuck = %q; want \"\" (escalate, never bounce)", loomshed.NameParentAlign, mergeInRow.OnStuck)
 	}
 	if finalizeRow.OnStuck != "" {
 		t.Errorf("row %q OnStuck = %q; want \"\" (escalate, never bounce)", loomshed.NameFinalize, finalizeRow.OnStuck)
@@ -201,11 +188,11 @@ func TestNew_MergeInAndFinalizeAreRealProducers(t *testing.T) {
 
 // TestNew_MissingLandingClosureReturnsError asserts that New returns an error when a landing closure is missing.
 // Without that check, New would return a list that panics at call time.
-// New surfaces the construction failure of landingshed.NewParentAlign instead of discarding it.
+// New surfaces the construction failure of landingshed.NewFinalize instead of discarding it.
 func TestNew_MissingLandingClosureReturnsError(t *testing.T) {
 	tiergate.Require(t, 0)
 	env, paths := testEnv(t)
-	env.Landing.MergeBase = nil
+	env.Landing.Lock.Store = nil
 
 	shed, err := New(shedrun.RecipeTapestry, env, paths)
 	if err == nil {
@@ -214,8 +201,8 @@ func TestNew_MissingLandingClosureReturnsError(t *testing.T) {
 	if shed != nil {
 		t.Errorf("New() shed = %+v; want nil alongside a non-nil error", shed)
 	}
-	if !strings.Contains(err.Error(), "ParentAlign") {
-		t.Errorf("New() error = %q; want it to name the offending row %q", err.Error(), "ParentAlign")
+	if !strings.Contains(err.Error(), "Finalize") {
+		t.Errorf("New() error = %q; want it to name the offending row %q", err.Error(), "Finalize")
 	}
 }
 

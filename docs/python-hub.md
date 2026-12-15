@@ -153,7 +153,6 @@ gates:
   darn-write: {tiers: [0], scope: own}
   code-burler-fix: {tiers: [0], scope: own}
   pr-review: {tiers: [0], scope: diff}
-  parent-align: {tiers: [0], scope: all}
   finalize: {tiers: [0], scope: all}
   adopt: {tiers: [0], scope: all}
 ```

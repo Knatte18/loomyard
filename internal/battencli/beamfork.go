@@ -61,7 +61,7 @@ func beamForkParent(prime *lymcwd.Location, slug string, branchOnOrigin func(bea
 // When the beam's pair is not on this machine, the way forward names the command that brings it:
 // `lym adopt` when the beam's branch is on origin, otherwise `lym beam create`.
 // When the beam's own landing run holds its board entry, the way forward names the landing.
-// The hold counts from Finalize on, not from Parent-Align.
+// The hold counts from Finalize on.
 // The way forward also names the cancel of slug, which lets the landing go on.
 // A beam whose ready record reads as flagged takes no member:
 // the record is final, so the member could not land into the beam.

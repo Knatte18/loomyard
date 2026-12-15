@@ -24,7 +24,7 @@ const (
 // ComputeLayers assigns each task a bucket based on topological depth.
 // A task a run holds is runningLayer, by RunHolds as the run lock decides it.
 // An open project a run does not hold is projectLayer, never Ready or a letter.
-// A beam whose pawl run has not reached Parent-Align is projectLayer too.
+// A beam whose pawl run has not reached Finalize is projectLayer too.
 // An open draft task a run does not hold is draftLayer, whatever its dependencies or isolation.
 // Nothing starts a draft until it is released, so a dependency on one weighs as one on a ready task.
 // An open task that is not a draft and has no open dependency is readyLayer.

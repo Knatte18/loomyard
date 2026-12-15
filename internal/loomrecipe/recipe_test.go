@@ -391,10 +391,9 @@ func TestEntryNumbers(t *testing.T) {
 			"Plan-Bouncer": 13, "Plan-Burler-Review": 13, "Plan-Burler-Fix": 13,
 			"Dependency-Await": 14,
 			"Drift-Await":      15, "Drift-Expect": 16,
-			"Weave": 17, "Parent-Align": 18,
-			"Drift-Verify": 19,
-			"Code-Bouncer": 20, "Code-Burler-Review": 20, "Code-Burler-Fix": 20,
-			"Drift-Recheck": 21, "Describe": 22, "PR-Review": 23, "Finalize": 24,
+			"Weave": 17, "Drift-Verify": 18,
+			"Code-Bouncer": 19, "Code-Burler-Review": 19, "Code-Burler-Fix": 19,
+			"Drift-Recheck": 20, "Describe": 21, "PR-Review": 22, "Finalize": 23,
 		}},
 		{"motif", shedrun.RecipeMotif, map[string]int{
 			"Discussion-Write": 1, "Discussion-Bouncer": 2, "Discussion-Burler-Review": 2, "Discussion-Burler-Fix": 2,

@@ -1,4 +1,4 @@
-// subjects_test.go drives the document and merge-in subjects and the review input seams over plain directories, with no git.
+// subjects_test.go drives the document and merge-in subjects over plain directories, with no git.
 
 package loomcli
 
@@ -7,11 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/loomengine"
-	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -127,70 +125,5 @@ func TestDocumentSubject(t *testing.T) {
 		if created := documentSubjectOf(t, location, path); created == absent {
 			t.Error("subject after creating the path = the absent subject; want a changed one")
 		}
-	})
-}
-
-// TestReviewInputSeams asserts each review input seam reports not found while its file is missing.
-// Once the file is in the scratch directory, the seam answers with its path and modification time.
-func TestReviewInputSeams(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name string
-		seam func(scratchDir string) func() (string, time.Time, bool, error)
-		path func(scratchDir string) string
-	}{
-		{"FixerReport", fixerReportInput, func(scratchDir string) string {
-			return filepath.Join(scratchDir, loomshed.NameParentAlign+"-fixer-report.md")
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			scratchDir := t.TempDir()
-			seam := tt.seam(scratchDir)
-			if path, _, found, err := seam(); err != nil || found {
-				t.Fatalf("seam() with no file = %q, %v, %v; want not found, nil", path, found, err)
-			}
-
-			want := tt.path(scratchDir)
-			if err := os.WriteFile(want, []byte("input\n"), 0o644); err != nil {
-				t.Fatalf("WriteFile(%q) = %v; want nil", want, err)
-			}
-			writtenAt := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
-			if err := os.Chtimes(want, writtenAt, writtenAt); err != nil {
-				t.Fatalf("Chtimes(%q) = %v; want nil", want, err)
-			}
-			path, gotAt, found, err := seam()
-			if err != nil || !found || path != want || !gotAt.Equal(writtenAt) {
-				t.Errorf("seam() = %q, %v, %v, %v; want %q, %v, found, nil", path, gotAt, found, err, want, writtenAt)
-			}
-		})
-	}
-
-	t.Run("ReviewInputsAnswerOnlyTheFixerReportAndIgnoreAPRFindingsFile", func(t *testing.T) {
-		t.Parallel()
-		scratchDir := t.TempDir()
-		seam := reviewInputs(scratchDir)
-		check := func(step string, want ...string) {
-			t.Helper()
-			got, err := seam()
-			if err != nil || len(got) != len(want) {
-				t.Fatalf("%s: reviewInputs() = %+v, %v; want %d inputs, nil", step, got, err, len(want))
-			}
-			for i := range want {
-				if got[i].Path != want[i] {
-					t.Errorf("%s: reviewInputs()[%d] = %q; want %q", step, i, got[i].Path, want[i])
-				}
-			}
-		}
-
-		check("no file")
-		writeSubjectFile(t, filepath.Join(scratchDir, "pr-findings-1.md"), "findings\n")
-		check("a pr-findings file")
-
-		fixer := filepath.Join(scratchDir, loomshed.NameParentAlign+"-fixer-report.md")
-		writeSubjectFile(t, fixer, "report\n")
-		check("fixer report beside a pr-findings file", fixer)
 	})
 }

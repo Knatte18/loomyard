@@ -1,24 +1,21 @@
-<!-- This is the orch role's on-demand file for a halt at Parent-Align or Finalize, rendered beside the role by RenderRoleFile (internal/orchengine/prompt.go). It carries no markers. -->
+<!-- This is the orch role's on-demand file for a halt at Finalize, rendered beside the role by RenderRoleFile (internal/orchengine/prompt.go). It carries no markers. -->
 # Landing halts
 
-Parent-Align and Finalize fix their own merge and test failures with the merge fixer.
-A parent that moved since Parent-Align, a conflict or a large merge does not send a task run back:
+Finalize fixes its own merge and test failures with the merge fixer.
+A parent that moved, a conflict or a large merge does not send a task run back:
 Finalize merges the parent in place, resolves a conflict and gates the merged tree.
 
 A landing halt reaches you with the status marked `hand_back`.
 Never answer one with a goto to Plan-Bouncer.
 
 - **A landing-stop halt** has one of these causes.
-  The fixer spent its cap, failed, or made an over-cap change at Parent-Align.
+  The fixer spent its cap or failed.
   On a pawl run, the fixer escalated a decision.
   The fixer's attempt record was undecodable.
   Finalize's fix reviews ran out of rounds without approving the fixer's change.
   The halt's reason says which, and names the commits the fixer kept.
   Read the commits and decide what the run needs.
   Record it with `lym loom decision add <slug> --by parent`, then run `lym loom resume` in the task worktree.
-  Once the task's scope is closed, as for a Parent-Align stop after a Code-Review round has run,
-  record the call as A closed scope in `role-run-calls.md` says, then resume.
-  A Finalize stop is outside the closed span and still records the call.
 - **An undecodable attempt record:** remove that record by the path the reason names, which grants the entry a fresh cap.
 - **Finalize's fix reviews out of rounds:** the reason names the open findings.
   Either accept the change as it stands or have the findings fixed on the task branch by the run's agents.
@@ -27,9 +24,7 @@ Never answer one with a goto to Plan-Bouncer.
 - **A fixer that escalated a decision** on a tapestry, arras, darn or sampler run halts with the landing-escalate prefix instead.
   It reaches you only as the arbiter's hand-on.
   Record the deciding decision with `lym loom decision add`, then `lym loom resume`.
-  Once the task's scope is closed, as for a Parent-Align stop, record the call as a ruling instead,
-  have the conflict settled on the task branch so the record's decisions hold, then resume.
-- **A beam** has no Parent-Align, and its Finalize merges the beam's pull request on GitHub.
+- **A beam** lands through its Finalize, which merges the beam's pull request on GitHub.
   It halts when GitHub refuses:
   a pending check, a dismissed review, a refused merge method or a pull request closed on GitHub.
   Read the pull request with `lym beam pr status <slug>`.

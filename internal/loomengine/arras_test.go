@@ -133,6 +133,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 			},
 			Parts:     PartsConfig{Depth: "light", Max: 6, Model: "opus[medium]", Writer: "opus[medium]", Chair: "opus[medium]"},
 			PlanAhead: PlanAheadConfig{CheckModel: "", SnapshotWaitMin: 60, RealignCap: 8},
+			GateFixer: "opus[high]",
 		}
 		if !reflect.DeepEqual(loaded, want) {
 			t.Errorf("LoadTapestryConfig() = %+v; want %+v", loaded, want)
@@ -324,6 +325,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 		{name: "empty plan.fixer_fan list", key: "plan.fixer_fan", value: "[]", wantIn: []string{"the list is empty", `write ""`}},
 		{name: "mapping inside a plan.reviewer_fan list", key: "plan.reviewer_fan", value: "[full, {model: opus}]", wantIn: []string{"line ", "neither a fan name nor a list of fan names", "a list of fan names"}},
 		{name: "malformed plan.gate_fixer spec", key: "plan.gate_fixer", value: `"opus[effort"`, wantIn: []string{"lym config arras"}},
+		{name: "malformed gate_fixer spec", key: "gate_fixer", value: `"opus[effort"`, wantIn: []string{"arras.gate_fixer", "lym config arras"}},
 		{name: "malformed plan.judge spec", key: "plan.judge", value: `"opus[effort"`},
 		{name: "malformed plan.seed spec", key: "plan.seed", value: `"opus[effort"`},
 		{name: "negative plan.max_bounces", key: "plan.max_bounces", value: "-1", wantIn: []string{"must not be negative", "or to null to take loom.review.max_bounces"}},

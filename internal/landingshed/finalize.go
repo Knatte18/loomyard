@@ -1293,7 +1293,7 @@ func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
 		}
 		rec.Baseline = head
 	}
-	outcome, updated, err := newFixerRun(fz.deps, finalizeName, fz.gate).run(ctx, FixerModeFinalize, rec, fz.deps.Config.FinalizeFixAttempts, [2]string{"", mergeRecord.MergedTip})
+	outcome, updated, err := newFixerRun(fz.deps, finalizeName, fz.gate).run(ctx, FixerModeFinalize, rec, fz.deps.Config.FinalizeFixAttempts, mergeRecord.MergedTip)
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}

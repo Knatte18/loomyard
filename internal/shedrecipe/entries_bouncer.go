@@ -307,10 +307,6 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	default:
 		return nil, fmt.Errorf("shedrecipe: Bouncer: config key %q must be %q or %q, got %q", "subject", shedadapters.SubjectDocument, shedadapters.SubjectCode, subjectKind)
 	}
-	var reviewInputs func() ([]shedadapters.ReviewInput, error)
-	if subject != nil {
-		reviewInputs = env.ReviewInputs
-	}
 
 	// Slug and SegmentBounces are both optional.
 	// A caller that fills neither still gets a working Bouncer.
@@ -363,7 +359,6 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		MergeInOnly:       mergeInOnly,
 		SettledBase:       settledBase,
 		AmendAllowance:    segment.AmendMaxBounces,
-		ReviewInputs:      reviewInputs,
 
 		BlockingEscalates:    blockingEscalates,
 		EscalateDecisions:    escalateDecisions,

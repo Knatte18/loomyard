@@ -15,7 +15,7 @@
 # The session row carries no drift gate: the operator runs lym drift check on demand, and Drift-Verify is the check.
 # A Stuck of Drift-Verify or Drift-Recheck names lym loom goto --to Sampler-Session as the route that fixes code.
 #
-# The recipe has no Parent-Align row: Finalize merges the parent itself, before it takes the parent lock to land.
+# Finalize merges the parent itself, before it takes the parent lock to land.
 # The build row runs no verify gate; Finalize's gate checks any code the run lands.
 #
 # The three Code-Review perch rows carry entry_gate: sampler.code_review, so with that key false each of them is

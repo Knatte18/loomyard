@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
-	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
@@ -104,7 +103,7 @@ func (row *RunRow) classifyBatten(records Reader, rev string) error {
 	}
 	record := battenshed.BattenRecord{Snapshots: row.battenSnapshots, Child: row.childHistory}
 	rules := battenshed.NoticeRules{
-		VerifyRows:  []string{loomshed.NameParentAlign},
+		VerifyRows:  []string{legacyParentAlignRow},
 		EpisodeRows: []string{battenrecipe.NameLand, battenrecipe.NameWorktreeTeardown},
 	}
 

@@ -214,9 +214,17 @@ func TestWebsterRoundCarriesNoGateKey(t *testing.T) {
 			continue
 		}
 		found = true
-		gates, _ := row.Config["gates"].([]any)
+		allGates, _ := row.Config["gates"].([]any)
+		// The guards element is the row's own guard pass: the row takes it out before it builds the implementer,
+		// so it never runs at a turn end.
+		var gates []any
+		for _, gate := range allGates {
+			if fmt.Sprint(gate) != "map[attempts:1 fixer:arras.gate_fixer guards:darn-guards name:guards]" {
+				gates = append(gates, gate)
+			}
+		}
 		if len(gates) != 1 || fmt.Sprint(gates[0]) != "map[attempts:3 name:drift]" {
-			t.Errorf("row %q (engine %q): config[\"gates\"] = %v; want exactly the drift entry with 3 attempts -- %s", row.Name, row.Engine, gates, gateQuiescenceFailureMessage)
+			t.Errorf("row %q (engine %q): config[\"gates\"] = %v; want the drift entry with 3 attempts, besides the guards element -- %s", row.Name, row.Engine, allGates, gateQuiescenceFailureMessage)
 		}
 	}
 	if !found {

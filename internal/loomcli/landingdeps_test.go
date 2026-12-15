@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingshed"
@@ -28,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/reedengine"
-	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -217,15 +215,15 @@ func TestRowEntry(t *testing.T) {
 		want    int
 	}{
 		{"EmptyHistory", nil, 0},
-		{"OwnResumedEntries", []shedengine.HistoryEntry{entry("Weave"), entry("Parent-Align"), entry("Parent-Align")}, 1},
-		{"ReachedAgainFromAnotherRow", []shedengine.HistoryEntry{entry("Parent-Align"), entry("Finalize"), entry("Parent-Align")}, 2},
-		{"OnlyOwnEntries", []shedengine.HistoryEntry{entry("Parent-Align"), entry("Parent-Align")}, 0},
+		{"OwnResumedEntries", []shedengine.HistoryEntry{entry("Weave"), entry("Finalize"), entry("Finalize")}, 1},
+		{"ReachedAgainFromAnotherRow", []shedengine.HistoryEntry{entry("Finalize"), entry("Describe"), entry("Finalize")}, 2},
+		{"OnlyOwnEntries", []shedengine.HistoryEntry{entry("Finalize"), entry("Finalize")}, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := rowEntry(tt.history, "Parent-Align"); got != tt.want {
-				t.Errorf("rowEntry(%v, Parent-Align) = %d; want %d", tt.history, got, tt.want)
+			if got := rowEntry(tt.history, "Finalize"); got != tt.want {
+				t.Errorf("rowEntry(%v, Finalize) = %d; want %d", tt.history, got, tt.want)
 			}
 		})
 	}
@@ -551,70 +549,6 @@ func TestPushRidingOutBusyLock(t *testing.T) {
 			}
 			if !slices.Equal(slept, tt.wantSleeps) {
 				t.Errorf("slept %v; want %v", slept, tt.wantSleeps)
-			}
-		})
-	}
-}
-
-// TestCodeBudgetZero_ReadsTheCodePerchFromLoomYaml pins that the budget-zero seam reads the Code-Review perch at call time:
-// a budget of 0 reports the perch off and a budget above 0 reports it on.
-// A loom.yaml that fails to load is returned as the seam's error.
-// On a sampler run the perch also reads off when sampler.code_review leaves the rows out,
-// and a non-bool value is returned as the gate's error.
-func TestCodeBudgetZero_ReadsTheCodePerchFromLoomYaml(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name         string
-		recipe       string
-		codeBudget   string
-		codeReview   string
-		localSampler string
-		wantOn       bool
-		wantErr      bool
-	}{
-		{name: "a zero budget reads the perch off", recipe: shedrun.RecipeDarn, codeBudget: "0", wantOn: false},
-		{name: "a budget above zero reads the perch on", recipe: shedrun.RecipeDarn, codeBudget: "2", wantOn: true},
-		{name: "a loom.yaml that fails to load is returned as the error", recipe: shedrun.RecipeDarn, codeBudget: "-1", wantErr: true},
-		{name: "a sampler run with code_review false and a budget reads no review", recipe: shedrun.RecipeSampler, codeBudget: "2", codeReview: "false", wantOn: false},
-		{name: "a sampler run with code_review true and a budget reads a review", recipe: shedrun.RecipeSampler, codeBudget: "2", codeReview: "true", wantOn: true},
-		{name: "a sampler run with code_review true and a zero budget reads no review", recipe: shedrun.RecipeSampler, codeBudget: "0", codeReview: "true", wantOn: false},
-		{name: "a sampler run whose local code_review is not a bool returns the gate's error", recipe: shedrun.RecipeSampler, codeBudget: "2", codeReview: "false", localSampler: "code_review: \"yes\"\n", wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			loc := hubLocation(t, "pair", ".")
-			seedLoomConfigWithKeys(t, fabriclayout.BoardDir(loc.HubPath), map[string]string{"code.max_bounces": tt.codeBudget})
-			if tt.codeReview != "" {
-				hubConfig := configengine.ConfigFile(fabriclayout.BoardDir(loc.HubPath), "sampler")
-				contents := strings.Replace(samplerengine.ConfigTemplate(), "code_review: false", "code_review: "+tt.codeReview, 1)
-				if err := os.WriteFile(hubConfig, []byte(contents), 0o644); err != nil {
-					t.Fatalf("WriteFile(%q) = %v; want nil", hubConfig, err)
-				}
-			}
-			if tt.localSampler != "" {
-				localConfig := configengine.LocalFile(loc.AnchorPath(), "sampler")
-				if err := os.MkdirAll(filepath.Dir(localConfig), 0o755); err != nil {
-					t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(localConfig), err)
-				}
-				if err := os.WriteFile(localConfig, []byte(tt.localSampler), 0o644); err != nil {
-					t.Fatalf("WriteFile(%q) = %v; want nil", localConfig, err)
-				}
-			}
-
-			zero, err := codeBudgetZero(loc, tt.recipe)()
-			if tt.wantErr {
-				if err == nil {
-					t.Fatalf("codeBudgetZero() error = nil; want the load error")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("codeBudgetZero() error = %v; want nil", err)
-			}
-			if zero != !tt.wantOn {
-				t.Errorf("codeBudgetZero() = %v; want %v", zero, !tt.wantOn)
 			}
 		})
 	}

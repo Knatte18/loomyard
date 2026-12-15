@@ -73,7 +73,7 @@
 // For one, an empty tree-scoped command runs nothing and passes, so an empty tree scope never falls back.
 // An empty told command is the gate's returned error, and so is a read error of the command, merge base or tree scope.
 // An impact-scoped pass lets through a break only the whole module shows;
-// Parent-Align's whole run catches it for every diff touching production code.
+// Finalize's whole run catches it for every diff touching production code.
 // In the darn form a failed run naming failed tests alone keeps them, and the next arrival runs them alone first.
 // A told VerifyBudget notices the run's parent once the gate has run past its limit, and stops nothing.
 // Bound: the kept tests and the budget's clock live in the gate, so a restarted driver starts both afresh.

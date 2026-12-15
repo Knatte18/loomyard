@@ -109,7 +109,7 @@ var (
 	// darnRows, samplerRows and tapestryRows are the row orders a run of each recipe holds around the Drift rows.
 	darnRows     = []string{"Record-Write", "Drift-Baseline", "Drift-Await", expectRow, darnWriteRow, "Drift-Verify", "Drift-Recheck"}
 	samplerRows  = []string{"Record-Write", "Drift-Baseline", "Drift-Await", expectRow, samplerSessionRow, "Drift-Verify", "Code-Bouncer", "Drift-Recheck"}
-	tapestryRows = []string{"Drift-Baseline", "Drift-Await", expectRow, weaveRow, "Parent-Align", "Drift-Verify", "Code-Bouncer", "Drift-Recheck"}
+	tapestryRows = []string{"Drift-Baseline", "Drift-Await", expectRow, weaveRow, "Drift-Verify", "Code-Bouncer", "Drift-Recheck"}
 
 	passingCompare = CompareResult{Passed: true}
 	failingCompare = CompareResult{ExitCode: 1, Log: "compare-1.log", Reason: "exit 1; log compare-1.log"}

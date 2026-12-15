@@ -83,6 +83,7 @@ func TestStencils_TopLevelMarkers(t *testing.T) {
 		{"webster-fragment-card-fixer", WebsterFragmentCardFixer, nil},
 		{"gatefix-frame-cold", GatefixFrameCold, []string{"edit_directive", "friction_directive", "parent_directive", "pattern_directive", "reply_path", "report_path", "time_budget"}},
 		{"gatefix-body-darn", GatefixBodyDarn, []string{"decision_record_path", "fix_gate", "worktree_root"}},
+		{"gatefix-body-guards", GatefixBodyGuards, []string{"decision_record_path", "guards_gate", "worktree_root"}},
 		{"gatefix-body-plan", GatefixBodyPlan, []string{"lens_review_path", "plan_dir", "recheck_command"}},
 		{"gatefix-body-discussion", GatefixBodyDiscussion, []string{"decision_record_path", "recheck_command", "relevant_path", "support_log_path"}},
 		{"gatefix-body-card", GatefixBodyCard, []string{"card_ids", "earlier_commits", "gate_call", "worktree_root"}},

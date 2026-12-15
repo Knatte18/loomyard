@@ -81,7 +81,7 @@
 // The reason names the child's state, error and producer and gives the resume command ("lym loom resume").
 // A halted or awaiting child whose driver strand is dead has its pair's strands revived once per halt,
 // and the operator's resume then wakes the driver.
-// A run halted at Parent-Align or Finalize gets the same notice and no goto: the recipe's own rows fix those failures.
+// A run halted at Finalize gets the same notice and no goto: the recipe's own rows fix those failures.
 // A halted go child is also re-stepped once per halt and per lym build (innerrun_binaryrestep.go),
 // so a fix deployed after a Go driver handed back lands without a parent turn.
 // A landing halt marked by `InnerRunDeps.HandBack`, and an escalate halt the arbiter judges first, are not re-stepped.

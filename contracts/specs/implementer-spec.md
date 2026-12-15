@@ -58,7 +58,7 @@ The plan writer writes a flat plan and never groups its cards.
 
 | Outcome | Meaning | Route |
 | --- | --- | --- |
-| Done | The plan is built and the plan-level verify passed. | `on_done` to `Parent-Align`. |
+| Done | The plan is built and the plan-level verify passed. | `on_done` to `Drift-Verify`. |
 | Stuck with a reroute | The implementer refused the approved plan with a new plan-conflict record for plan review. | `on_reroute` to `Plan-Burler-Review`, within shed's reroute cap. |
 | Stuck | Any other fault, its reason naming the way forward. | Shed's stop chain: rule table, tackler, arbiter, then parent. |
 

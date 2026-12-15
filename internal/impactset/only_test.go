@@ -33,8 +33,8 @@ func TestFindOnlyTests(t *testing.T) {
 		},
 		{
 			name: "two only lines on one test join their keys without repeats",
-			pkg:  "package p\n\n// TestA runs at two keys.\n//\n//lym:only finalize\n//lym:only parent-align finalize\nfunc TestA(t *testing.T) {}\n",
-			want: []OnlyTest{{Name: "TestA", Tier: 0, Keys: []string{"finalize", "parent-align"}}},
+			pkg:  "package p\n\n// TestA runs at two keys.\n//\n//lym:only finalize\n//lym:only darn-guards finalize\nfunc TestA(t *testing.T) {}\n",
+			want: []OnlyTest{{Name: "TestA", Tier: 0, Keys: []string{"darn-guards", "finalize"}}},
 		},
 		{
 			name: "an only line stacked with guard, watch and keep lines is found",

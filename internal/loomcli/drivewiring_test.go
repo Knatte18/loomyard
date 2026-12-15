@@ -95,7 +95,6 @@ func TestLoomArbiterSeam_JudgesFirst(t *testing.T) {
 		{loomshed.NameWeave, "", true},
 		{loomshed.NameWeave, "stuck: a batch failed", true},
 		{loomshed.NameFinalize, landingshed.EscalateStopPrefix + "the fixer needs a decision", true},
-		{loomshed.NameParentAlign, landingshed.EscalateStopPrefix + "the fixer needs a decision", true},
 		{loomshed.NameFinalize, landingshed.LandingStopPrefix + "a cap was reached", false},
 		{loomshed.NameFinalize, "a plain reason", false},
 		{loomshed.NameDarnWrite, landingshed.EscalateStopPrefix + "the fixer needs a decision", false},

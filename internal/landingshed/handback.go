@@ -10,30 +10,22 @@ package landingshed
 import "strings"
 
 // HandsBack reports whether a blocked stop at producer with the persisted reason is a landing halt for the orch.
-// A stop at Parent-Align or Finalize whose reason opens with LandingStopPrefix is one.
+// A stop at Finalize whose reason opens with LandingStopPrefix is one.
 // The fixer and its caps raise such stops.
 func HandsBack(producer, reason string) bool {
-	switch producer {
-	case parentAlignName, finalizeName:
-		return strings.HasPrefix(reason, LandingStopPrefix)
-	}
-	return false
+	return producer == finalizeName && strings.HasPrefix(reason, LandingStopPrefix)
 }
 
 // EscalateHalt reports whether a blocked stop at producer with the persisted reason is an escalate halt.
 // The tapestry, arras, darn or sampler merge fixer raises such a halt.
-// A stop at Parent-Align or Finalize whose reason opens with EscalateStopPrefix is one.
+// A stop at Finalize whose reason opens with EscalateStopPrefix is one.
 // An escalate halt is no hand-back: the arbiter judges it first, and batten's binary re-step leaves it alone.
 func EscalateHalt(producer, reason string) bool {
-	switch producer {
-	case parentAlignName, finalizeName:
-		return strings.HasPrefix(reason, EscalateStopPrefix)
-	}
-	return false
+	return producer == finalizeName && strings.HasPrefix(reason, EscalateStopPrefix)
 }
 
 // HaltKind names the cause of a landing halt.
-// A landing halt is a blocked stop at Parent-Align or Finalize whose reason opens with LandingStopPrefix.
+// A landing halt is a blocked stop at Finalize whose reason opens with LandingStopPrefix.
 // Its values are the strings a run's status records as its halt kind, so a reader never sorts a halt by its reason text.
 type HaltKind string
 
@@ -51,8 +43,6 @@ const (
 	HaltBudgetOnly HaltKind = "budget-only"
 	// HaltFixerSpent is a landing gate that still fails once the fixer spent every attempt.
 	HaltFixerSpent HaltKind = "fixer-spent"
-	// HaltFixerOverCaps is a fixer change over the caps that no fix review judges.
-	HaltFixerOverCaps HaltKind = "fixer-over-caps"
 	// HaltFixReviewRounds is a fix review that did not approve the fixer's change within its rounds.
 	HaltFixReviewRounds HaltKind = "fix-review-rounds"
 	// HaltFixReviewChanged is a fix review session that changed the task branch.

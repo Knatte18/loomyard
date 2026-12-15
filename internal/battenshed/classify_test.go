@@ -45,13 +45,13 @@ func TestClassifyRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	rules := NoticeRules{
-		VerifyRows:  []string{"Parent-Align", "Publish"},
+		VerifyRows:  []string{"Finalize", "Publish"},
 		EpisodeRows: []string{"Land", "Worktree-Teardown"},
 	}
 	escalating := rules
 	escalating.Escalations = map[string]int{"Plan-Bouncer": 1}
 	retryRecord := func(blocks ...shedengine.HistoryEntry) BattenRecord {
-		return changesRecord([]shedengine.HistoryEntry{childEntry(2, "Parent-Align", shedengine.OutcomeGoto)}, blocks...)
+		return changesRecord([]shedengine.HistoryEntry{childEntry(2, "Finalize", shedengine.OutcomeGoto)}, blocks...)
 	}
 
 	tests := []struct {
@@ -80,8 +80,8 @@ func TestClassifyRecords(t *testing.T) {
 			rules: rules,
 			record: retryRecord(
 				changeEntry(1, "child running → blocked at Publish"),
-				changeEntry(3, "child blocked → paused at Parent-Align"),
-				changeEntry(4, "child paused → running at Parent-Align"),
+				changeEntry(3, "child blocked → paused at Finalize"),
+				changeEntry(4, "child paused → running at Finalize"),
 			),
 			wantAutomatic: []AutomaticStep{{Kind: AutomaticKindVerifyRetry, Producer: "Publish", At: parseEntryTime(minuteText(1))}},
 			wantAccounted: []int{0},
@@ -90,7 +90,7 @@ func TestClassifyRecords(t *testing.T) {
 			name:  "a child skip before the goto is no change and no accounted entry",
 			rules: rules,
 			record: changesRecord(
-				[]shedengine.HistoryEntry{childEntry(2, "Describe", shedengine.OutcomeSkipped), childEntry(3, "Parent-Align", shedengine.OutcomeGoto)},
+				[]shedengine.HistoryEntry{childEntry(2, "Describe", shedengine.OutcomeSkipped), childEntry(3, "Finalize", shedengine.OutcomeGoto)},
 				changeEntry(1, "child running → blocked at Publish"),
 			),
 			wantAutomatic: []AutomaticStep{{Kind: AutomaticKindVerifyRetry, Producer: "Publish", At: parseEntryTime(minuteText(1))}},
@@ -100,13 +100,13 @@ func TestClassifyRecords(t *testing.T) {
 			name:  "a second blocked at the same verify row is a wake",
 			rules: rules,
 			record: retryRecord(
-				changeEntry(1, "child running → blocked at Parent-Align"),
-				changeEntry(3, "child blocked → paused at Parent-Align"),
-				changeEntry(4, "child paused → running at Parent-Align"),
-				changeEntry(6, "child running → blocked at Parent-Align"),
+				changeEntry(1, "child running → blocked at Finalize"),
+				changeEntry(3, "child blocked → paused at Finalize"),
+				changeEntry(4, "child paused → running at Finalize"),
+				changeEntry(6, "child running → blocked at Finalize"),
 			),
-			wantWakes:     []Wake{wantWake("blocked", "Parent-Align", 6)},
-			wantAutomatic: []AutomaticStep{{Kind: AutomaticKindVerifyRetry, Producer: "Parent-Align", At: parseEntryTime(minuteText(1))}},
+			wantWakes:     []Wake{wantWake("blocked", "Finalize", 6)},
+			wantAutomatic: []AutomaticStep{{Kind: AutomaticKindVerifyRetry, Producer: "Finalize", At: parseEntryTime(minuteText(1))}},
 			wantAccounted: []int{0},
 		},
 		{
@@ -150,7 +150,7 @@ func TestClassifyRecords(t *testing.T) {
 		{
 			name:   "no snapshots classify to nothing",
 			rules:  rules,
-			record: BattenRecord{Child: []shedengine.HistoryEntry{childEntry(1, "Parent-Align", shedengine.OutcomeReroute)}},
+			record: BattenRecord{Child: []shedengine.HistoryEntry{childEntry(1, "Finalize", shedengine.OutcomeReroute)}},
 		},
 	}
 	for _, tt := range tests {

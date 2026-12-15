@@ -378,7 +378,7 @@ func TestParentLockWaiting(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{"live record names the branch, holder and elapsed time", writeWait, alive, "Parent-Align: waiting for the parent lock on main held by other-task 6m", false},
+		{"live record names the branch, holder and elapsed time", writeWait, alive, "Finalize: waiting for the parent lock on main held by other-task 6m", false},
 		{"absent record falls through", func(*testing.T, string) {}, alive, "next note", false},
 		{"dead writer falls through", writeWait, dead, "next note", false},
 		{"unreadable record is an error", func(t *testing.T, path string) {
@@ -393,7 +393,7 @@ func TestParentLockWaiting(t *testing.T) {
 			path := parentlock.WaitRecordPath(t.TempDir())
 			tt.prepare(t, path)
 
-			got, err := parentLockWaiting(path, tt.alive, now, next)(shedengine.Status{CurrentProducer: "Parent-Align"})
+			got, err := parentLockWaiting(path, tt.alive, now, next)(shedengine.Status{CurrentProducer: "Finalize"})
 
 			if (err != nil) != tt.wantErr || got.Text != tt.want {
 				t.Errorf("note, err = %q, %v; want %q, error %v", got.Text, err, tt.want, tt.wantErr)

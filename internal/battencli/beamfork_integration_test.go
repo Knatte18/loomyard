@@ -173,7 +173,7 @@ func TestWorktreeCreate_ForksFromTheBeam(t *testing.T) {
 		}
 	})
 
-	heldAtParentAlign := func(string) (string, bool, error) { return "running · Parent-Align", true, nil }
+	heldAtFinalize := func(string) (string, bool, error) { return "running · Finalize", true, nil }
 	wantHeldRefusal := func(t *testing.T, member string, err error) {
 		t.Helper()
 		if err == nil {
@@ -191,7 +191,7 @@ func TestWorktreeCreate_ForksFromTheBeam(t *testing.T) {
 
 	t.Run("MemberWhoseBeamHoldsAfterItsPairIsMadeLosesThePair", func(t *testing.T) {
 		c := wireForHub(t, h, "late", nil)
-		c.beamHold = heldAtParentAlign
+		c.beamHold = heldAtFinalize
 		holds := &countingHold{}
 		wantHeldRefusal(t, "late", c.env.CreateWorktree(context.Background(), holds.hold))
 		// One hold for Add, and one for the removal of the held member's pair.
@@ -205,7 +205,7 @@ func TestWorktreeCreate_ForksFromTheBeam(t *testing.T) {
 		if err := c.env.CreateWorktree(context.Background(), holdNothing); err != nil {
 			t.Fatalf("CreateWorktree(crashed): %v", err)
 		}
-		c.beamHold = heldAtParentAlign
+		c.beamHold = heldAtFinalize
 		holds := &countingHold{}
 		wantHeldRefusal(t, "crashed", c.env.CreateWorktree(context.Background(), holds.hold))
 		// The complete pair skips Add, so the removal takes the only hold.

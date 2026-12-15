@@ -213,7 +213,7 @@ const (
 )
 
 // goReadGates are the gate keys the Go verify sites read, in the order TiersValue lists them.
-var goReadGates = []string{CardGateKey, BatchGateKey, "webster", "parent-align", FinalizeGateKey, AdoptGateKey, "webster-fix", "darn-write", "code-burler-fix", "harden-burler-fix", "harden-live", "pr-review"}
+var goReadGates = []string{CardGateKey, BatchGateKey, "webster", FinalizeGateKey, AdoptGateKey, "webster-fix", "darn-write", "code-burler-fix", "harden-burler-fix", "harden-live", "pr-review"}
 
 var (
 	tierKeyPattern   = regexp.MustCompile(`^tier(0|[1-9][0-9]*)$`)

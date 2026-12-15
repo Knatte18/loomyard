@@ -1,4 +1,4 @@
-// Package landingshed owns landing's general producers: Parent-Align, the PR-Review row and Finalize.
+// Package landingshed owns landing's general producers: the PR-Review row and Finalize.
 // Any producer list may name them, and the engine that drives them special-cases none.
 //
 // ResolvePullRequest is the one decision of whether a landing goes through a pull request.
@@ -28,15 +28,12 @@
 // A transient push or GitHub failure is an error the driver re-steps.
 // Any other failure is Stuck with Halt, and each Halt names its way forward.
 //
-// Parent-Align takes no parent lock across the merge and writes nothing in the parent pair.
-// It merges the parent's upstream tip into the task worktree and gates the merged tree with its own gate key.
-// A failing gate or a merge that brought parent commits runs the merge fixer in parent-align mode.
-// A merge or test failure at Parent-Align or Finalize is owned by the recipe:
-// it ends in the row's fixer or a halt to the orch, and Finalize never sends the run back to an earlier row.
+// A merge or test failure at Finalize is owned by the recipe:
+// it ends in the merge fixer or a halt to the orch, and Finalize never sends the run back to an earlier row.
 // The task worktree must be clean before and after each merge and after the verify;
 // a dirty tree is Stuck naming the paths, so nothing uncommitted is merged over or reviewed.
 //
-// MergeParent is Parent-Align's merge step alone.
+// MergeParent is the parent merge step alone.
 // It serves a row that merges the parent into a task holding no work of its own.
 // It takes the parent's upstream tip, never an owed local one.
 // It runs neither the landing gate nor the merge fixer, and it writes the merge record.
@@ -50,7 +47,7 @@
 // the decision entries it proposes, each naming the cards it changes and the plan gate findings it covers.
 // ParseRealignReport is the report's one parser, and it refuses no unknown key.
 // CheckRealignReport is Go's check that every finding is covered; the session is re-prompted until the report passes.
-// Its turns are kept in the attempt record of the row it serves, never Parent-Align's.
+// Its turns are kept in the attempt record of the row it serves, never Finalize's.
 //
 // Finalize first merges the parent's tip into the task worktree with no parent lock held and runs no gate there.
 // It runs the owner checks before that lock-free merge, and again under the lock.
@@ -190,7 +187,7 @@
 // A fix within the caps lands with no perch, so only the gate it passed stands behind it.
 //
 // HandsBack is the one predicate that names the halts the orch takes over:
-// a blocked stop at Parent-Align or Finalize whose reason opens with LandingStopPrefix.
+// a blocked stop at Finalize whose reason opens with LandingStopPrefix.
 // An escalate report halts under EscalateStopPrefix on a tapestry, arras, darn or sampler run, which is no hand-back.
 // On a pawl run it halts under LandingStopPrefix.
 // Every landing halt also names its cause as a HaltKind, which the run's status records as its halt kind,
@@ -211,7 +208,7 @@
 // It sits outside every worktree, so no confined session forges it.
 //
 // Landing config is hub-wide.
-// Parent-Align and Finalize read it from the board dir, never from a task worktree's `_lym/config/`.
+// Finalize reads it from the board dir, never from a task worktree's `_lym/config/`.
 // A task therefore cannot weaken `landing.deploy`.
 // It cannot set `landing.deploy_branches` or `landing.squash` through its own tree.
 //

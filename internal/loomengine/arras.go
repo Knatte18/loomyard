@@ -29,6 +29,9 @@ type TapestryConfig struct {
 	Plan      PlanConfig      `yaml:"plan"`
 	Parts     PartsConfig     `yaml:"parts"`
 	PlanAhead PlanAheadConfig `yaml:"plan_ahead"`
+	// GateFixer is the model-spec of the cold fixer of Weave's guard pass; empty turns the pass off.
+	// The Weave row reads it through its setting lookup; the load only refuses a bad value early.
+	GateFixer string `yaml:"gate_fixer"`
 }
 
 // PlanAheadConfig is the plan_ahead area of arras.yaml:
@@ -163,6 +166,7 @@ func TapestryConfigSpec() configengine.Spec {
 			"plan.model":          none,
 			"plan.timeout_min":    none,
 			"implementer":         none,
+			weaveGateFixerKey:     none,
 			"plan.lenses":         none,
 			"plan.gate_fixer":     none,
 			"plan.reviewer_model": none,
@@ -239,6 +243,13 @@ func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, 
 	if cfg.Plan.GateFixer != "" {
 		if _, err := modelspec.Parse(cfg.Plan.GateFixer); err != nil {
 			return TapestryConfig{}, fmt.Errorf("config key %q: %w; set a model-spec with \"lym config arras\", or \"\" to turn the fixer off", FullKeyName(planGateFixerKey), err)
+		}
+	}
+
+	// An empty arras.gate_fixer turns Weave's guard pass off and must load cleanly.
+	if cfg.GateFixer != "" {
+		if _, err := modelspec.Parse(cfg.GateFixer); err != nil {
+			return TapestryConfig{}, fmt.Errorf("config key %q: %w; set a model-spec with \"lym config arras\", or \"\" to turn the guard pass off", FullKeyName(weaveGateFixerKey), err)
 		}
 	}
 

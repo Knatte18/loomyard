@@ -35,9 +35,6 @@
 // It finds none past a row whose first session it cannot tell from one setting.
 // For a run with an unlanded dependency the plan-ahead check row is one, since it may or may not launch a session.
 //
-// CodePerchGate answers the entry gate of a recipe's Code-Review Bouncer row, nil when the perch carries none;
-// a reader of whether the perch is off follows that gate as well as the budget.
-//
 // This package sits above internal/loomshed because internal/shedrecipe's registry imports loomshed.
 // Building the recipe inside loomshed would make a loomshed -> shedbuild -> shedrecipe -> loomshed import cycle.
 package loomrecipe

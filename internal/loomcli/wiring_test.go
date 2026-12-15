@@ -631,7 +631,7 @@ func TestWire_DefaultConfig(t *testing.T) {
 			t.Errorf("Routing.Bounces(%q, history) budget = %d; want the configured %d", row, wantBudget, c.cfg.Review.MaxBounces)
 		}
 
-		// The landing deps are filled at arm time, after wire(); the ParentAlign and Finalize rows refuse to build without them.
+		// The landing deps are filled at arm time, after wire(); the Finalize row refuses to build without them.
 		c.env.Landing = envkit.LandingDeps(t, t.TempDir())
 		shed, err := loomrecipe.New(c.recipe, c.env, c.shedPaths)
 		if err != nil {
@@ -1180,10 +1180,6 @@ func TestWire_ReviewKeysReachTheEnv(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotSegments, wantSegments) {
 		t.Errorf("Segments = %+v; want %+v", gotSegments, wantSegments)
-	}
-	// envkit.NilSeams skips ReviewInputs through nilLegal, so a direct check pins that wire tells it.
-	if c.env.ReviewInputs == nil {
-		t.Error("c.env.ReviewInputs = nil; want the review input reader")
 	}
 
 	// Per-round fan lists reach each segment's Bouncer and review row, and the fixer fan lists the review rows alone.

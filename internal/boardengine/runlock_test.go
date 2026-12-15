@@ -139,7 +139,7 @@ func TestRunLock(t *testing.T) {
 		}},
 		{name: "body change on an entry whose status is not a run status", locked: map[string]any{"status": "active"}, act: upsertLocked(map[string]any{"body": "new"})},
 
-		{name: "beam at Parent-Align refuses a title edit as a held entry does", refused: true, unknown: beamKey, locked: heldBeam("running · Parent-Align"), act: upsertLocked(map[string]any{"title": "new"})},
+		{name: "beam at Finalize refuses a title edit as a held entry does", refused: true, unknown: beamKey, locked: heldBeam("running · Finalize"), act: upsertLocked(map[string]any{"title": "new"})},
 		{name: "beam at Beam-Await takes a title edit", unknown: beamKey, locked: heldBeam(awaiting), act: upsertLocked(map[string]any{"title": "new"})},
 		{name: "beam at Beam-Await takes a brief edit", unknown: beamKey, locked: heldBeam(awaiting), act: upsertLocked(map[string]any{"brief": "new"})},
 		{name: "beam at Preflight takes a body edit, before its project record", unknown: beamKey, locked: heldBeam("running · Preflight"), act: upsertLocked(map[string]any{"body": "new"})},
@@ -412,7 +412,6 @@ func TestRunHolds(t *testing.T) {
 		{"BeamAtBeamUp", task(boardengine.KindProject, true, strPtr("running · Beam-Up")), false},
 		{"BeamAtBeamAwaitRunning", task(boardengine.KindProject, true, strPtr("running · Beam-Await")), false},
 		{"BeamAtBeamAwaitBlocked", task(boardengine.KindProject, true, strPtr("blocked · Beam-Await")), false},
-		{"BeamAtParentAlign", task(boardengine.KindProject, true, strPtr("running · Parent-Align")), true},
 		{"BeamAtFinalize", task(boardengine.KindProject, true, strPtr("running · Finalize")), true},
 		{"BeamWithNoStatus", task(boardengine.KindProject, true, nil), false},
 		{"BeamWithADoneStatus", task(boardengine.KindProject, true, strPtr("done")), false},

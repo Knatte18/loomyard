@@ -271,14 +271,6 @@ type BouncerConfig struct {
 	// FullGeneration makes a changed subject start a full generation with the perch's own budget and hard cap, instead of an amendment.
 	// It is true for a segment whose changed subject is a new subject rather than an amended one.
 	FullGeneration bool
-	// ReviewInputs reports every file a re-entry is told to review besides the subject's change.
-	// An input written after the settle re-opens an unchanged subject.
-	// A non-full input re-opens it as an amendment generation, and the amendment note names it.
-	// An input marked Full re-opens it as a full generation, whatever FullGeneration says.
-	// Each kept input's path is recorded in the new generation's record.
-	// An error is returned by the call that reads it, before the run directory is archived.
-	// Nil is the absent value: no input is recorded and an unchanged subject always re-settles.
-	ReviewInputs func() ([]ReviewInput, error)
 	// RoundFacts returns a section the facts file renders under its own heading, after the reviews and ledgers.
 	// An error fails the judge prompt with it.
 	// Nil is the absent value and renders no section.
@@ -771,8 +763,6 @@ const (
 // reenterUnchanged settles a live settle record again without a review when its subject is unchanged against the live one.
 // It reports handled false, reading nothing from disk, when the Subject seam is nil;
 // it also does so when there is no live record, when the seam answers no subject, or when the subject changed.
-// An input written after the record's settle time also yields handled false, unless FullGeneration is set;
-// the Call then starts an amendment generation over it.
 func (b *Bouncer) reenterUnchanged(ctx context.Context) (outcome shedengine.Outcome, ptr shedengine.OutputPointer, handled bool, err error) {
 	if b.cfg.Subject == nil {
 		return "", shedengine.OutputPointer{}, false, nil
@@ -796,13 +786,6 @@ func (b *Bouncer) reenterUnchanged(ctx context.Context) (outcome shedengine.Outc
 		return "", shedengine.OutputPointer{}, true, fmt.Errorf("shedadapters: %s (%s): compare the live subject with the settled one: %w", b.cfg.Name, bouncerEngineLabel, err)
 	}
 	if !unchanged {
-		return "", shedengine.OutputPointer{}, false, nil
-	}
-	kept, err := b.keptReviewInput(record.SettledAt)
-	if err != nil {
-		return "", shedengine.OutputPointer{}, true, err
-	}
-	if len(kept) > 0 && !b.cfg.FullGeneration {
 		return "", shedengine.OutputPointer{}, false, nil
 	}
 	outcome, ptr, err = b.resettle(record)
@@ -1989,7 +1972,7 @@ func (b *Bouncer) seedCall(ctx context.Context) (shedengine.Outcome, shedengine.
 // rubricNotes gathers the notes that fill the rubric's markers.
 // Each note is blank when no function is configured for it.
 func (b *Bouncer) rubricNotes() RubricNotes {
-	notes := RubricNotes{GateTiers: b.cfg.GateTiers, Amendment: AmendmentNote(b.cfg.RunDir), ReviewInput: ReviewInputNote(b.cfg.RunDir)}
+	notes := RubricNotes{GateTiers: b.cfg.GateTiers, Amendment: AmendmentNote(b.cfg.RunDir)}
 	if b.cfg.WebsterRecord != nil {
 		notes.WebsterRecord = b.cfg.WebsterRecord()
 	}

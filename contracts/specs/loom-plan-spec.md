@@ -346,7 +346,7 @@ The `card` key runs per card over the cards' packages alone,
 and the `batch` key per batch, scoped as its bullet below states;
 `webster-fix` in Webster's verify fixers;
 `webster` once for the whole plan;
-`parent-align` and `finalize` at Parent-Align and Finalize.
+`finalize` at Finalize.
 The plan writer and reviewer get the hub's tiers and gate keys in their prompts,
 so a plan names no gate, tier list or target list.
 
@@ -367,9 +367,9 @@ so a plan names no gate, tier list or target list.
 - **Per plan.** The `webster` gate runs once, a must-pass gate on Merriam that sends a failure back to Merriam.
 - Tier 3 tests drive a real LLM or a real desktop session; no gate runs them.
 
-Parent-Align and Finalize run their own gate keys whenever the tree differs from the last verified tree.
+Finalize runs its own gate key whenever the tree differs from the last verified tree.
 `internal/verifytree` records that tree.
-On a failure they run the merge fixer before anything lands.
+On a failure it runs the merge fixer before anything lands.
 Both halt Stuck on a dirty tree.
 
 The per-card **`**Verify:**`** field is the rare escape hatch for a check no gate expresses.

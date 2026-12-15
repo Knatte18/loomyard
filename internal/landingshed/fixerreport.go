@@ -17,7 +17,7 @@ type FixerVerdict string
 const (
 	// FixerFixed is the verdict of a fixer that made every change the failure needed.
 	FixerFixed FixerVerdict = "fixed"
-	// FixerEscalate is the verdict of a fixer that found a parent change conflicting with a decision of the record.
+	// FixerEscalate is the verdict of a fixer whose fix needs a decision the decision record does not make.
 	FixerEscalate FixerVerdict = "escalate"
 )
 

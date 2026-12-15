@@ -367,11 +367,11 @@ github.com/Knatte18/loomyard/
 ├── internal/pushledger/          the machine-local ledger of owed pushes and unpushed landings, one entry per push target
 ├── internal/statuscommit/        the shared per-transition status commit core (skip while mid-merge, commit hard-errors, start the worktree's pusher) that `loomcli` and `battencli` wrap
 ├── internal/statuspane/          the pane mechanics the runs overview and the gate checklist share: a redraw-in-place pane loop and a lock-free status-file reader
-├── internal/landingshed/         landing's general ShedProducers, Parent-Align, the PR-Review row and Finalize, which halts inside a tent before a push or pull-request write, shared by reference across producer lists
+├── internal/landingshed/         landing's general ShedProducers, the PR-Review row and Finalize, which halts inside a tent before a push or pull-request write, shared by reference across producer lists
 ├── internal/landingqueue/        the landing queue of one parent branch: its entries, their outcomes, the move mark and the gate mark
 ├── internal/landingwait/         a run's landing wait record: each batch wait and parent lock wait stretch its Finalize spent on other runs, by kind
 ├── internal/pawlengine/          the pawl recipe's own producers, Beam-Up, Beam-Await and Beam-Down, the land request Beam-Await consumes and the beam's ready record, told their geometry and seams by their caller
-├── internal/failuretrace/        traces a failed Parent-Align or Finalize verify log to the plan cards, batch commit ranges and untraced locations the landing failure record carries
+├── internal/failuretrace/        traces a failed Finalize verify log to the plan cards, batch commit ranges and untraced locations the landing failure record carries
 ├── internal/darnengine/          the darn recipe's hub-wide `darn.yaml` config and the verify command every darn verify reads
 ├── internal/desktophook/         the hub-wide `desktop.yaml` config with its window placement keys, the machine's window command, run after `lym reed window` and `lym ide` open a window and cancellable by its caller, and the machine's added status-bar buttons
 ├── internal/kwinplace/           the KWin and kscreen boundary, the plan that opens a terminal window straight on its KDE Plasma desktop, the flow that puts it into a free tile of the tiling the operator set there, the retile that puts a hub's windows back in their places, and the timed read that homes a window moved by hand where it stands
@@ -1481,7 +1481,7 @@ User-facing modules each get one `lym <module>` namespace:
   It carries its open findings into the record.
   `Drift-Recheck` then checks again, by containment and the judge, the code the perch's fixes committed.
   `Describe` rewrites the change description from the final diff.
-  PR-Review and Finalize follow, with no discussion, plan, webster or Parent-Align rows.
+  PR-Review and Finalize follow, with no discussion, plan or webster rows.
   `Darn-Write` halts Stuck before any session when the record, or the support log beside it, is missing.
   It names the way forward: `lym loom goto --to Record-Write` then `lym loom resume`.
   When the working copy lost the record, the way forward is a restore of the committed record.
@@ -1514,7 +1514,7 @@ User-facing modules each get one `lym <module>` namespace:
   The `Code-Review` perch follows, left out unless `sampler.code_review` holds:
   its rows carry that entry gate, so with it off each is recorded skipped and the run goes on to `Describe`.
   `Describe` always runs, because the agent writes no description.
-  Then PR-Review and Finalize, with no discussion, plan, webster or Parent-Align rows.
+  Then PR-Review and Finalize, with no discussion, plan or webster rows.
   The build row runs no verify gate, and Finalize's gate checks any code the run lands.
   `loomcli` reads the run's seed once at arming and builds, routes and wires the recipe the seed names.
   A run with no seed gets `tapestry`.
@@ -1569,7 +1569,7 @@ User-facing modules each get one `lym <module>` namespace:
   `start` refuses with the non-retryable kind `merge_in_progress` over a pair with an unfinished merge.
   The refusal applies when `start` would spawn or resume a driver.
   It lists the conflicted paths under `conflicts` and names the remedy.
-  A parked fabric `merge-in` of the run's own parent branch does not stop a run at Parent-Align or Finalize.
+  A parked fabric `merge-in` of the run's own parent branch does not stop a run at Finalize.
   That row aborts and redoes the merge.
   `lym loom resume` makes the same exception.
   `start` and `resume` refuse a run a live pause covers with the retryable kind `paused`,
@@ -1756,10 +1756,10 @@ User-facing modules each get one `lym <module>` namespace:
   `lym loom start` writes a handoff voucher before it spawns a driver,
   so a deliberate resume never reads as a crash.
   A tapestry run's tail is:
-  `Weave → Parent-Align → Drift-Verify → Code-Review → Drift-Recheck → Describe → PR-Review → Finalize`.
+  `Weave → Drift-Verify → Code-Review → Drift-Recheck → Describe → PR-Review → Finalize`.
   `Code-Review` is the Code-Perch of `Code-Bouncer`, `Code-Burler-Review` and `Code-Burler-Fix`.
   A darn run's tail is:
-  `Darn-Write → Drift-Verify → Code-Review → Drift-Recheck → Describe → PR-Review → Finalize`, with no `Parent-Align`.
+  `Darn-Write → Drift-Verify → Code-Review → Drift-Recheck → Describe → PR-Review → Finalize`.
   `Drift-Recheck` runs the `DriftVerify` engine again on code committed after `Drift-Verify`'s last check,
   and its Stuck goes through the stop chain to the parent, with no route back to `Drift-Verify`.
   It rules on each loosened check as `Drift-Verify` does, and an uncaused one makes it Stuck the same way.
@@ -1774,11 +1774,7 @@ User-facing modules each get one `lym <module>` namespace:
   It reads the setting from config, including a value in a task's `run_settings`.
   Each Drift producer also reads `drift.enabled` at every pass.
   Switching it off, in the hub or in one task's local layer, lets a resume pass a Drift row the run already entered.
-  `Parent-Align` merges the parent's upstream tip into the task with no parent lock.
-  It verifies the merged tree through the `parent-align` gate key.
-  It runs the merge fixer in parent-align mode.
-  The fixer settles a conflict or a failing tree and aligns the task to what the parent brought in.
-  It writes the merge record with the aligned tip, and the Code-Perch then reviews the task's code against that.
+  `Weave` runs a guard pass on the `darn-guards` gate key before `Code-Review`.
   `PR-Review` lands the task through a GitHub pull request when the resolver says so.
   The resolver decides from the landing run's `beam.pull_request`,
   which the per-task lookup reads up the board's project chain from the run's entry,
@@ -1838,8 +1834,8 @@ User-facing modules each get one `lym <module>` namespace:
   An approval lands the change.
   The last review that does not approve halts for the operator.
   The operator's `lym loom circling accept` lands the change with the open findings in the change description.
-  A halt at `Parent-Align` or `Finalize` is handed back to the orch through every driver.
-  Its causes are a spent or over-cap fixer and fix reviews out of rounds.
+  A halt at `Finalize` is handed back to the orch through every driver.
+  Its causes are a spent or failed fixer and fix reviews out of rounds.
   The status marks the halt `hand_back`.
   On a loom run, tapestry, arras, darn, pawl or sampler, a fixer's escalate halts with `EscalateStopPrefix` instead.
   It is not marked `hand_back`, and it goes to the arbiter first, reaching the orch only as the arbiter's hand-on.
@@ -1870,13 +1866,12 @@ User-facing modules each get one `lym <module>` namespace:
   A run with no `Finalize` row ends by closing its entry.
   A motif run makes the entry a Sketch, a note of the built-in type `sketch` that never runs and waits for triage.
   A raddle run ends the entry done in its own Raddle-File, never as a Sketch.
-  `Parent-Align` and `Finalize` each run the plan's verify command after a parent merge-in that changed the task tree.
+  `Finalize` runs the plan's verify command after a parent merge-in that changed the task tree.
   A failure halts Stuck, with the command's output in the loom verify-output log.
   A pending-verify marker keeps the gate armed across a resume until a verify passes.
   The `landing.fixer` model-spec and `landing.fixer_timeout_min` govern the merge fixer.
   They also govern the fix review session `Finalize` runs over an over-cap fixer change.
-  `landing.parent_align_fix_attempts`, `landing.finalize_fix_attempts` and `landing.finalize_fix_max_lines`
-  are landing keys too.
+  `landing.finalize_fix_attempts` and `landing.finalize_fix_max_lines` are landing keys too.
   `landing.finalize_fix_review_rounds` is a landing key as well.
   `landing.deploy_branches` lists the base branches whose landing runs `landing.deploy`.
   `landing.describe` (the `Describe` row's model), `landing.describe_timeout_min` and the `landing.credit*` keys

@@ -56,7 +56,7 @@ func resetCurrentProducer(t *testing.T, statusPath, statusLockPath, currentProdu
 // The test fixes that on-disk cause.
 // It then asserts that a freshly constructed Shed over the same status file re-calls Weave directly.
 // It does not restart the whole list at Preflight.
-// The fixed second run blocks again at Merge-In, where the fixture's verdict is Stuck.
+// The fixed second run blocks again at PR-Review, where the fixture's verdict is Stuck.
 // Resuming past Weave, not reaching Done, is this test's own point.
 func TestResume_DoesNotRestartAtRowOne(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -86,6 +86,7 @@ func TestResume_DoesNotRestartAtRowOne(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed2, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	haltAtPRReview(t, shed2)
 	result2, err := shed2.Run(context.Background())
 	if err != nil {
 		t.Fatalf("second Run() error = %v; want nil", err)
@@ -93,8 +94,8 @@ func TestResume_DoesNotRestartAtRowOne(t *testing.T) {
 	if result2.Outcome != shedengine.RunBlocked {
 		t.Fatalf("second Run() outcome = %q; want %q (reason: %s)", result2.Outcome, shedengine.RunBlocked, result2.Reason)
 	}
-	if result2.HaltedProducer != loomshed.NameParentAlign {
-		t.Fatalf("second Run() HaltedProducer = %q; want %q", result2.HaltedProducer, loomshed.NameParentAlign)
+	if result2.HaltedProducer != loomshed.NamePRReview {
+		t.Fatalf("second Run() HaltedProducer = %q; want %q", result2.HaltedProducer, loomshed.NamePRReview)
 	}
 
 	// result2.History is the full persisted history: it includes the first run's own entries.
@@ -115,7 +116,7 @@ func TestResume_DoesNotRestartAtRowOne(t *testing.T) {
 // That mimics Preflight's output already existing from the first pass.
 // A fresh Shed still calls Preflight again rather than skipping it.
 //
-// Both runs end at shedengine.RunBlocked at Merge-In, where the fixture's verdict is Stuck.
+// Both runs end at shedengine.RunBlocked at PR-Review, where the fixture's verdict is Stuck.
 // After resetCurrentProducer(..., loomshed.NamePreflight, false), the second run re-calls row 1;
 // it then runs the later rows over the first run's history.
 // This test's own point is the re-call count, not the terminal state.
@@ -133,6 +134,7 @@ func TestResume_CrashRecoveryRecallsUnconditionally(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed1, loomshed.NamePreflight, counting)
+	haltAtPRReview(t, shed1)
 	result1, err := shed1.Run(context.Background())
 	if err != nil {
 		t.Fatalf("first Run() error = %v; want nil", err)
@@ -151,6 +153,7 @@ func TestResume_CrashRecoveryRecallsUnconditionally(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed2, loomshed.NamePreflight, counting)
+	haltAtPRReview(t, shed2)
 	result2, err := shed2.Run(context.Background())
 	if err != nil {
 		t.Fatalf("second Run() error = %v; want nil", err)
@@ -213,17 +216,18 @@ func TestResume_PauseStopsAtBoundaryAndClearsFlag(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed2, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	haltAtPRReview(t, shed2)
 	result2, err := shed2.Run(context.Background())
 	if err != nil {
 		t.Fatalf("second Run() error = %v; want nil", err)
 	}
 	// A subsequent run must resume rather than re-pause on the flag it is resuming from.
-	// It blocks at Merge-In, where the fixture's verdict is Stuck, and never returns shedengine.RunPaused again.
+	// It blocks at PR-Review, where the fixture's verdict is Stuck, and never returns shedengine.RunPaused again.
 	if result2.Outcome != shedengine.RunBlocked {
 		t.Fatalf("second Run() outcome = %q; want %q -- a subsequent run must resume rather than re-pause on the flag it is resuming from", result2.Outcome, shedengine.RunBlocked)
 	}
-	if result2.HaltedProducer != loomshed.NameParentAlign {
-		t.Errorf("second Run() HaltedProducer = %q; want %q", result2.HaltedProducer, loomshed.NameParentAlign)
+	if result2.HaltedProducer != loomshed.NamePRReview {
+		t.Errorf("second Run() HaltedProducer = %q; want %q", result2.HaltedProducer, loomshed.NamePRReview)
 	}
 }
 
@@ -377,6 +381,7 @@ func TestResume_DiscussionWriteRespawnsRatherThanReportDoneOffFileExistence(t *t
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	haltAtPRReview(t, shed)
 	result, err := shed.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v; want nil", err)
@@ -439,6 +444,7 @@ func TestResume_LiveMatchingRunAttachesInsteadOfRespawning(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	haltAtPRReview(t, shed)
 	result, err := shed.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v; want nil", err)

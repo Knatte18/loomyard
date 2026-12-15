@@ -103,9 +103,6 @@ func TestLoadConfig_TemplateDefaults(t *testing.T) {
 	if cfg.FixerTimeoutMin != 60 {
 		t.Errorf("cfg.FixerTimeoutMin = %d; want 60", cfg.FixerTimeoutMin)
 	}
-	if cfg.ParentAlignFixAttempts != 2 {
-		t.Errorf("cfg.ParentAlignFixAttempts = %d; want 2", cfg.ParentAlignFixAttempts)
-	}
 	if cfg.FinalizeFixAttempts != 2 {
 		t.Errorf("cfg.FinalizeFixAttempts = %d; want 2", cfg.FinalizeFixAttempts)
 	}
@@ -124,7 +121,7 @@ func TestLoadConfig_TemplateDefaults(t *testing.T) {
 	if cfg.BatchRestartMin != 3 {
 		t.Errorf("cfg.BatchRestartMin = %d; want 3", cfg.BatchRestartMin)
 	}
-	retiredKeys := []string{"publish_verify", "co_authored_by", "trailer_text", "engine_trailers", "finalize_lost_races"}
+	retiredKeys := []string{"publish_verify", "co_authored_by", "trailer_text", "engine_trailers", "finalize_lost_races", "parent_align_fix_attempts"}
 	for _, key := range retiredKeys {
 		if strings.Contains(ConfigTemplate(), key) {
 			t.Errorf("ConfigTemplate() holds %s; want the retired key gone from the template", key)
@@ -132,7 +129,7 @@ func TestLoadConfig_TemplateDefaults(t *testing.T) {
 	}
 
 	retiredDir := t.TempDir()
-	seedLandingConfig(t, retiredDir, ConfigTemplate()+"publish_verify: go test -tags tmux ./...\nco_authored_by: Someone <s@x>\ntrailer_text: Fixed\nengine_trailers:\n  claude: \"Co-Authored-By: Someone <s@x>\"\nfinalize_lost_races: 2\n")
+	seedLandingConfig(t, retiredDir, ConfigTemplate()+"publish_verify: go test -tags tmux ./...\nco_authored_by: Someone <s@x>\ntrailer_text: Fixed\nengine_trailers:\n  claude: \"Co-Authored-By: Someone <s@x>\"\nfinalize_lost_races: 2\nparent_align_fix_attempts: 2\n")
 	retired, err := LoadConfig(configengine.Dirs{Board: retiredDir}, "landing")
 	if err != nil {
 		t.Fatalf("LoadConfig() over a file holding the retired keys %v = _, %v; want nil error", retiredKeys, err)
@@ -273,7 +270,7 @@ func TestLoadConfig_InvalidKeys(t *testing.T) {
 	t.Parallel()
 
 	const wellFormed = "deploy_branches: [\"main\"]\nsquash: true\nconflict: opus[high]\nconflict_timeout_min: 60\n" +
-		"describe: sonnet[medium]\ndescribe_timeout_min: 30\ndescribe_review_timeout_min: 15\nfixer: opus[high]\nfixer_timeout_min: 60\nparent_align_fix_attempts: 2\n" +
+		"describe: sonnet[medium]\ndescribe_timeout_min: 30\ndescribe_review_timeout_min: 15\nfixer: opus[high]\nfixer_timeout_min: 60\n" +
 		"finalize_fix_attempts: 2\nfinalize_fix_max_lines: 40\nfinalize_fix_review_rounds: 3\ncredit_engines:\n  claude: \"Claude Code <noreply@anthropic.com>\"\n"
 	cases := []struct {
 		name, valid, invalid, key string
@@ -289,7 +286,6 @@ func TestLoadConfig_InvalidKeys(t *testing.T) {
 		{"malformed pr_reviewer", "fixer: opus[high]", "fixer: opus[high]\npr_reviewer: \"opus[high\"", "pr_reviewer"},
 		{"malformed fixer", "fixer: opus[high]", "fixer: \"opus[high\"", "fixer"},
 		{"fixer timeout below 1", "fixer_timeout_min: 60", "fixer_timeout_min: 0", "fixer_timeout_min"},
-		{"parent align fix attempts below 1", "parent_align_fix_attempts: 2", "parent_align_fix_attempts: 0", "parent_align_fix_attempts"},
 		{"finalize fix attempts below 1", "finalize_fix_attempts: 2", "finalize_fix_attempts: 0", "finalize_fix_attempts"},
 		{"finalize fix max lines below 1", "finalize_fix_max_lines: 40", "finalize_fix_max_lines: 0", "finalize_fix_max_lines"},
 		{"finalize fix review rounds below 1", "finalize_fix_review_rounds: 3", "finalize_fix_review_rounds: 0", "finalize_fix_review_rounds"},

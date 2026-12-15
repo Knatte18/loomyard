@@ -302,7 +302,6 @@ type Deps struct {
 	RemoveLeftovers func(base string) ([]string, error)
 
 	// TaskHead returns the task branch's local HEAD SHA.
-	// The Parent-Align row refuses a nil TaskHead when it is built.
 	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	TaskHead func() (string, error)
 
@@ -364,12 +363,12 @@ type Deps struct {
 	Notify func(line string) error
 
 	// GateKey is the key of the hub's gate.yaml the row runs after a merge-in:
-	// `parent-align` for Parent-Align, `finalize` for Finalize.
+	// `finalize` for Finalize.
 	// The row's registry entry sets it on its own copy of Deps.
 	// The producer reads it as set, with no default for an empty one.
 	GateKey string
 	// VerifyCommand returns the call of the named gate key.
-	// The Parent-Align and Finalize rows run it in the task worktree after a merge-in, each with its own gate key.
+	// The Finalize row runs it in the task worktree after a merge-in.
 	// A darn run with a tree-scoped diff returns the tree-scoped command in its place.
 	// The clean-tree checks around the merge-in run whether or not a command is wired.
 	// The caller builds Deps before the command's source exists on a fresh run.
@@ -470,8 +469,6 @@ type Deps struct {
 	Lock ParentLockDeps
 	// ReadParentTips reads the parent branch's local and upstream tips over the task pair, fetching first when fetch is true.
 	ReadParentTips func(fetch bool) (fabriclayout.ParentTips, error)
-	// HoldsWork reports whether merging source into base adds nothing, over the task pair.
-	HoldsWork func(base, source string) (bool, error)
 	// ChangedPaths returns the sorted paths that differ between from and to, over the task pair.
 	ChangedPaths func(from, to string) ([]string, error)
 	// MergeBase returns the best common ancestor of the task pair's HEAD and ref.
@@ -508,11 +505,6 @@ type Deps struct {
 	// IsAncestor reports whether the commit sha is ref or one of its ancestors, over the task pair.
 	// The fixer loop uses it to tell a remote tip the session cannot have added from one it could have.
 	IsAncestor func(sha, ref string) (bool, error)
-	// CodeReviewOff reports whether the Code-Perch reads as off:
-	// its effective review budget is 0, or the Code-Review rows' entry gate leaves them out.
-	// With the perch off no review follows Parent-Align and its fixer's change is judged against the caps instead.
-	// A nil CodeReviewOff reads as the budget being 0, and a returned error is an error stop of the row.
-	CodeReviewOff func() (bool, error)
 
 	// PullRequest is the PR-Review row's told seams.
 	PullRequest PullRequestDeps

@@ -39,10 +39,10 @@
 // Each spawned run writes its own `verify-<n>.log` in the verify directory, named on Result.Log and never overwritten.
 //
 // The landing failure record is the never-tracked file `landing-failure.yaml` in the verify directory.
-// Parent-Align and Finalize leave it when a verify of their own gate key fails.
+// Finalize leaves it when a verify of its own gate key fails.
 // It names the failing gate, tier, tests, log, HEAD and merge-in commit.
 // It adds an optional trace of the failure to the plan.
-// A later verify at either row that writes no record, a passing one included, removes it through RemoveLandingFailure.
+// A later verify at that row that writes no record, a passing one included, removes it through RemoveLandingFailure.
 //
 // The package imports no resolver: the worktree and the directory are told through Paths.
 package verifytree

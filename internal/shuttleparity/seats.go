@@ -253,10 +253,9 @@ func buildFixer(env SeatEnv) ([]seatengine.Table, error) {
 	}
 	table, err := landingshed.FixerTable(landingshed.FixerInputs{
 		StencilsDir:        env.StencilsDir,
-		Mode:               landingshed.FixerModeParentAlign,
+		Mode:               landingshed.FixerModeFinalize,
 		DecisionRecordPath: standInPath(env, "decision-record.md"),
 		MergeRecordPath:    standInPath(env, "merge-record.json"),
-		AlignedTip:         "aligned-tip",
 		MergedTip:          "merged-tip",
 		ReportPath:         standInPath(env, "fixer-report.md"),
 		TaskBranch:         "task",

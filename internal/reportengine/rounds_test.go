@@ -67,12 +67,12 @@ func TestCompute_RepairsAndRounds(t *testing.T) {
 			setup: func(w *world) map[string]roundFigures {
 				w.fullRun("a", "ta", 100,
 					[]shedengine.Status{battenStatusOf(running, "",
-						stateChange(running, blocked, "Parent-Align", 4),
-						stateChange(blocked, running, "Parent-Align", 6),
+						stateChange(running, blocked, legacyParentAlignRow, 4),
+						stateChange(blocked, running, legacyParentAlignRow, 6),
 						stateChange(running, failed, "Plan-Write", 7),
 						stateChange(failed, running, "Plan-Write", 8))},
 					[]shedengine.HistoryEntry{
-						{Producer: "Parent-Align", Outcome: shedengine.OutcomeGoto, At: hourAt(5)},
+						{Producer: legacyParentAlignRow, Outcome: shedengine.OutcomeGoto, At: hourAt(5)},
 						{Producer: "Plan-Write", Outcome: shedengine.OutcomeGoto, At: hourAt(30)},
 						{Producer: "Plan-Review", Outcome: shedengine.OutcomeReroute, At: hourAt(31)},
 					}, nil)

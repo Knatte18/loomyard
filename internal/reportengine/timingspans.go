@@ -50,6 +50,10 @@ const legacyImplementerRow = "Webster"
 // It counts under publish-finalize, so such a run's last stretch still names a phase.
 const legacyFrictionReflectRow = "Friction-Reflect"
 
+// legacyParentAlignRow is the row that merged the parent between Weave and Drift-Verify in older run histories.
+// It counts under merge, so such a run's merge stretch still names a phase.
+const legacyParentAlignRow = "Parent-Align"
+
 // arrasPhaseTable returns the phase table of an arras run, which plans, builds and lands with no Discussion row.
 // The implementer row alone counts under webster, so the review rows after it count apart.
 func arrasPhaseTable() phaseTable {
@@ -60,7 +64,7 @@ func arrasPhaseTable() phaseTable {
 			rowFamily(loomshed.NameWeave):       PhaseWebster,
 			rowFamily(legacyImplementerRow):     PhaseWebster,
 			rowFamily(loomshed.NameCodeBouncer): PhaseReview,
-			rowFamily(loomshed.NameParentAlign): PhaseMerge,
+			rowFamily(legacyParentAlignRow):     PhaseMerge,
 		},
 	}
 }

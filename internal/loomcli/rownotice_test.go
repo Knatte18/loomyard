@@ -185,7 +185,7 @@ func TestNewShed_WrapsTheRowsNotifyParentOnNames(t *testing.T) {
 	if err := c.wire(loc, loc.AnchorPath()); err != nil {
 		t.Fatalf("wire() = %v; want nil", err)
 	}
-	// The landing deps are filled at arm time, after wire(); the ParentAlign and Finalize rows refuse to build without them.
+	// The landing deps are filled at arm time, after wire(); the Finalize row refuses to build without them.
 	c.env.Landing = envkit.LandingDeps(t, t.TempDir())
 	plain, err := c.newShed()
 	if err != nil {

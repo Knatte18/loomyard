@@ -133,6 +133,41 @@ const (
 	rejectedReview = "verdict: rejected\n\n## Findings\n- f1 loosens the assertion in a_test.go\n"
 )
 
+// requireHalt asserts the call ended in a halting Stuck that names a landing-halt kind.
+// Its reason opens with LandingStopPrefix and holds every fragment, and requireHalt returns the reason.
+func requireHalt(t *testing.T, outcome shedengine.Outcome, ptr shedengine.OutputPointer, fragments ...string) string {
+	t.Helper()
+	if outcome != shedengine.Stuck || !ptr.Halt || !strings.HasPrefix(ptr.Reason, LandingStopPrefix) || ptr.HaltKind == "" {
+		t.Fatalf("Call() = %q, %+v; want a halting Stuck opening with %q and naming its halt kind", outcome, ptr, LandingStopPrefix)
+	}
+	for _, want := range fragments {
+		if !strings.Contains(ptr.Reason, want) {
+			t.Errorf("reason = %q; want it to contain %q", ptr.Reason, want)
+		}
+	}
+	return ptr.Reason
+}
+
+// requireEscalateHalt asserts the call ended in a halting Stuck.
+// Its reason opens with EscalateStopPrefix and holds every fragment, and it asserts no hand-back for the orch.
+func requireEscalateHalt(t *testing.T, outcome shedengine.Outcome, ptr shedengine.OutputPointer, producer string, fragments ...string) {
+	t.Helper()
+	if outcome != shedengine.Stuck || !ptr.Halt || !strings.HasPrefix(ptr.Reason, EscalateStopPrefix) {
+		t.Fatalf("Call() = %q, %+v; want a halting Stuck opening with %q", outcome, ptr, EscalateStopPrefix)
+	}
+	for _, want := range fragments {
+		if !strings.Contains(ptr.Reason, want) {
+			t.Errorf("reason = %q; want it to contain %q", ptr.Reason, want)
+		}
+	}
+	if HandsBack(producer, ptr.Reason) || !EscalateHalt(producer, ptr.Reason) {
+		t.Errorf("HandsBack(%q) = %v, EscalateHalt = %v for %q; want false and true", producer, HandsBack(producer, ptr.Reason), EscalateHalt(producer, ptr.Reason), ptr.Reason)
+	}
+	if ptr.HaltKind != "" {
+		t.Errorf("halt kind = %q; want none for an escalate the arbiter judges first", ptr.HaltKind)
+	}
+}
+
 // scriptGate makes the n-th verify from now answer results[n], and every later one the last result.
 func (fx *finalizeGateFixture) scriptGate(results ...verifytree.Result) {
 	already := fx.gate.fake.verifyCalls

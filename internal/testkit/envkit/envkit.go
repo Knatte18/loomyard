@@ -166,7 +166,6 @@ var nilLegal = map[string]bool{
 	"CodeDiff":                            true,
 	"MergeInOnly":                         true,
 	"RecordHead":                          true,
-	"ReviewInputs":                        true,
 	"Harden":                              true,
 	"Teardown.Push":                       true,
 	"Teardown.Level":                      true,
@@ -221,7 +220,7 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 	t.Helper()
 	sessions, sessionLive, registerSession, _ := replayedSessions(t, dir)
 	return landingshed.Deps{
-		GateKey:              "parent-align",
+		GateKey:              "finalize",
 		Reap:                 func() error { return nil },
 		WorktreeRoot:         dir,
 		TaskBranch:           "task-branch",
@@ -253,7 +252,6 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 		ReadParentTips: func(bool) (fabriclayout.ParentTips, error) {
 			return fabriclayout.ParentTips{Local: "tip", Upstream: "tip", Relation: fabriclayout.ParentEqual}, nil
 		},
-		HoldsWork:          func(string, string) (bool, error) { return false, nil },
 		ChangedPaths:       func(string, string) ([]string, error) { return nil, nil },
 		MergeBase:          func(string) (string, error) { return "base", nil },
 		MergeRecordPath:    landingshed.MergeRecordPath(filepath.Join(dir, "landing-scratch")),
@@ -266,7 +264,6 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 		RowEntry:           func(string) (int, error) { return 1, nil },
 		TaskRemoteTip:      func() (string, error) { return "", nil },
 		IsAncestor:         func(string, string) (bool, error) { return false, nil },
-		CodeReviewOff:      func() (bool, error) { return false, nil },
 		Queue:              &landingqueue.Store{Dir: filepath.Join(dir, "landing-queue"), Branch: "fixture-parent"},
 		RecordsHead:        func() (string, error) { return "records-head", nil },
 		NewestLanding:      func() (string, bool, error) { return "", false, nil },
@@ -370,7 +367,6 @@ var fixedGateLists = map[string][]int{
 	"card":            {0, 1},
 	"batch":           {0, 1},
 	"webster":         {0, 1},
-	"parent-align":    {0, 1},
 	"finalize":        {0, 1},
 	"adopt":           {0, 1},
 	"webster-fix":     {0, 1},
@@ -631,7 +627,6 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		CodeDiff:           func() (string, error) { return "", nil },
 		MergeInOnly:        func(string) (bool, error) { return false, nil },
 		RecordHead:         func() (string, error) { return "record-head", nil },
-		ReviewInputs:       func() ([]shedadapters.ReviewInput, error) { return nil, nil },
 		ReviewBase:         func() (string, error) { return "review-base", nil },
 		ReviewTreeID:       func() (string, error) { return "review-tree", nil },
 		ReviewTreeChanges:  func(string, string) ([]string, error) { return nil, nil },

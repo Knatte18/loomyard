@@ -79,7 +79,6 @@ var templateDefaults = Config{
 		"card":            {Tiers: []int{0}, Scope: "card", Lints: []string{"comments", "pattern"}, Fixer: "sonnet[medium]"},
 		"batch":           {Tiers: []int{0}, Scope: "card"},
 		"webster":         {Tiers: []int{0}, Scope: "all"},
-		"parent-align":    {Tiers: []int{0}, Scope: "all"},
 		"finalize":        {Tiers: []int{0}, Scope: "all"},
 		"adopt":           {Tiers: []int{0}, Scope: "all"},
 		"webster-fix":     {Tiers: []int{0}, Scope: "diff"},
@@ -445,18 +444,18 @@ func TestLoadConfig(t *testing.T) {
 				c.Gates["darn-write"] = GateKey{Tiers: []int{0, 1}, Scope: "diff"}
 			}), "",
 		},
-		{"scope card on a key but card and batch", baseKeys + "gates:\n  parent-align: {tiers: [0], scope: card}\n", Config{}, `config key "gate.gates.parent-align": scope card is only for the card and batch keys` + fixIt},
-		{"an unknown scope", baseKeys + "gates:\n  parent-align: {tiers: [0], scope: some}\n", Config{}, `config key "gate.gates.parent-align": scope "some"; want card, diff, own, all or marked` + fixIt},
+		{"scope card on a key but card and batch", baseKeys + "gates:\n  finalize: {tiers: [0], scope: card}\n", Config{}, `config key "gate.gates.finalize": scope card is only for the card and batch keys` + fixIt},
+		{"an unknown scope", baseKeys + "gates:\n  finalize: {tiers: [0], scope: some}\n", Config{}, `config key "gate.gates.finalize": scope "some"; want card, diff, own, all or marked` + fixIt},
 		{
 			"the retired scope coverage names the migrating way forward", baseKeys + "gates:\n  webster-fix: {tiers: [0], scope: coverage}\n", Config{},
 			`config key "gate.gates.webster-fix": scope coverage is retired, since the gate no longer selects tests from the coverage maps; set gate.gates.webster-fix.scope to diff with "lym config gate" from the prime` + roleClause,
 		},
-		{"an unknown lint", baseKeys + "gates:\n  parent-align: {tiers: [0], scope: all, lints: [spelling]}\n", Config{}, `config key "gate.gates.parent-align": lint "spelling"; want comments, pattern or tiers` + fixIt},
+		{"an unknown lint", baseKeys + "gates:\n  finalize: {tiers: [0], scope: all, lints: [spelling]}\n", Config{}, `config key "gate.gates.finalize": lint "spelling"; want comments, pattern or tiers` + fixIt},
 		{
-			"a key's lints load in order", baseKeys + "gates:\n  parent-align: {tiers: [0], scope: all, lints: [pattern, tiers, comments]}\n",
+			"a key's lints load in order", baseKeys + "gates:\n  finalize: {tiers: [0], scope: all, lints: [pattern, tiers, comments]}\n",
 			hubWith(func(c *Config) {
 				c.Gates = maps.Clone(templateDefaults.Gates)
-				c.Gates["parent-align"] = GateKey{Tiers: []int{0}, Scope: "all", Lints: []string{"pattern", "tiers", "comments"}}
+				c.Gates["finalize"] = GateKey{Tiers: []int{0}, Scope: "all", Lints: []string{"pattern", "tiers", "comments"}}
 			}), "",
 		},
 		{"a key in the retired list shape", baseKeys + "gates:\n  card: [0]\n", Config{}, `config key "gate.gates.card": the retired list shape; write it as a mapping with tiers and scope, such as {tiers: [0], scope: diff}, with "lym config gate" from the prime` + roleClause},

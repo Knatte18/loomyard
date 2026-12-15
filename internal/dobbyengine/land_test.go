@@ -150,7 +150,7 @@ func TestLandBeam(t *testing.T) {
 	t.Run("a refusal that waits on the run posts once and the landing is asked again until it succeeds", func(t *testing.T) {
 		t.Parallel()
 		h := newLandHarness(t, passing)
-		h.refusal = errors.New("lym beam land: the pawl run of b is running at Parent-Align")
+		h.refusal = errors.New("lym beam land: the pawl run of b is running at Finalize")
 		h.tick(false)
 		h.tick(false)
 		if h.lands != 2 || len(h.fake.notices) != 1 {

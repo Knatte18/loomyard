@@ -139,7 +139,7 @@ The verdict file is agent-written, so its parser is strict and refuses an unknow
 
 `internal/landingshed`'s `ParseFixerReport` is the sole parser of the merge fixer's report format.
 `contracts/specs/landing-fixer-report-spec.md` defines that format.
-Parent-Align and Finalize read only the `FixerReport` it returns.
+Finalize reads only the `FixerReport` it returns.
 
 ## Burler review file and fixer-report frontmatter (`internal/burlerengine`)
 

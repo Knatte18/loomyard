@@ -26,10 +26,7 @@ type FixerAttempts struct {
 	// FixerHead is the HEAD the entry's last fixer turn ended at; empty before any turn ended.
 	// The fixer's own commits run from Baseline to it, whatever lands on the task branch after the turn.
 	FixerHead string `json:"fixer_head,omitempty"`
-	// AlignFrom is the parent tip a Parent-Align entry reads the parent's changes from.
-	// The entry uses it when the merge record holds no aligned tip.
-	AlignFrom string `json:"align_from"`
-	// Halt notes the halt that last stopped the entry: "spent", "over-cap", "review-capped" or empty.
+	// Halt notes the halt that last stopped the entry: "spent", "review-capped" or empty.
 	Halt string `json:"halt"`
 	// Reviewed is the HEAD a fix review approved the entry's over-cap change at; empty when none did.
 	Reviewed string `json:"reviewed,omitempty"`
@@ -50,6 +47,14 @@ type FixerAttempts struct {
 	// A Spent above it means a fixer turn was charged after that change was let through.
 	JudgedSpent int `json:"judged_spent,omitempty"`
 }
+
+// The values of FixerAttempts.Halt, which notes the halt that last stopped an entry:
+// spent means the entry has no attempts left;
+// review-capped marks an over-cap change whose fix reviews ran out of rounds without approving it.
+const (
+	fixerHaltSpent        = "spent"
+	fixerHaltReviewCapped = "review-capped"
+)
 
 // FixerAttemptsPath is the attempt record's path for row under recordsDir: one file per row.
 func FixerAttemptsPath(recordsDir, row string) string {

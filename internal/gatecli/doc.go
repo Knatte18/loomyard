@@ -280,7 +280,7 @@
 // The scope plans no guard step and no vet step, and `--guards` is refused, naming the scoper.
 // A narrowed project invocation is partial and writes no green entry.
 // The class closure misses only references that never spell a changed type's name;
-// the gates that run whole, such as `parent-align` and `finalize`, catch those.
+// the `finalize` gate, which runs whole, catches those.
 // A landing gate a `--tier0-base` call narrows is not one of them.
 // Nor is a `gate.tiers.<tier>.diff_only` tier or a tier a low-risk change narrows.
 //

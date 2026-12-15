@@ -1,5 +1,5 @@
 // recipekeys.go holds the accessors that answer questions about a recipe, selected by name.
-// They cover its contract, engines, Code-Review perch gate, record engine, stored-record need and verify source.
+// They cover its contract, engines, record engine, stored-record need and verify source.
 // Consumers read a recipe's rows and keys through them instead of comparing the recipe name.
 
 package loomrecipe
@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/Knatte18/loomyard/internal/shedbuild"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
@@ -95,24 +93,6 @@ func GateFixerSetting(recipe, engine, gate string) (string, error) {
 	}
 
 	return "", fmt.Errorf("loomrecipe: the %s recipe has no row running the %s engine", recipe, engine)
-}
-
-// CodePerchGate returns the entry gate of the named recipe's Code-Review segment Bouncer row, built over env.
-// It is nil for a recipe with no such row, and for a Bouncer row with no entry_gate.
-// A nil gate leaves the perch's on or off to its budget alone.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
-func CodePerchGate(recipe string, env shedrecipe.Env) (shedengine.EntryGate, error) {
-	parsed, err := parseEmbeddedRecipe(recipe)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range parsed.Producers {
-		if row.Engine == bouncerEngine && row.Segment == codeReviewSegment {
-			return shedbuild.RowEntryGate(row, env)
-		}
-	}
-
-	return nil, nil
 }
 
 // RecordEngine returns the engine of the named recipe's row that writes the decision record.

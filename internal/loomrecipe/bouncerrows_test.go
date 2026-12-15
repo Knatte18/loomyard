@@ -185,7 +185,6 @@ func TestIsFinalizeRow(t *testing.T) {
 		want bool
 	}{
 		{loomshed.NameFinalize, true},
-		{loomshed.NameParentAlign, false},
 		{loomshed.NamePRReview, false},
 		{loomshed.NameHardenBouncer, false},
 		{"No-Such-Row", false},

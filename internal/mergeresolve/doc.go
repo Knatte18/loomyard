@@ -3,8 +3,8 @@
 // It never switches `/model` inside a polluted one.
 //
 // It is a plain package, not a shedengine.ShedProducer.
-// Parent-Align and Finalize, both in internal/landingshed, need this merge-in step,
-// so the step is a call either can make, owned by neither.
+// Finalize, in internal/landingshed, needs this merge-in step,
+// so the step is a call it makes, owned by no row.
 //
 // A conflict is declared resolved only by a mechanical re-scan of the conflicted paths for a still-present marker;
 // the resolution session's own verdict never decides.

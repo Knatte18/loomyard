@@ -1011,6 +1011,12 @@ var GatefixFrameCold []byte
 //go:embed gatefix/gatefix-body-darn.md
 var GatefixBodyDarn []byte
 
+// GatefixBodyGuards is the job body of the cold fixer for the Weave row's guard pass.
+// It is joined behind the shared cold frame.
+//
+//go:embed gatefix/gatefix-body-guards.md
+var GatefixBodyGuards []byte
+
 // GatefixBodyPlan is the job body of the cold fixer for the Plan-Write row's gate, joined behind the shared cold frame.
 //
 //go:embed gatefix/gatefix-body-plan.md
@@ -1328,6 +1334,7 @@ var entries = []registryEntry{
 	{"retro-template-task", &RetroTemplateTask},
 	{"gatefix-frame-cold", &GatefixFrameCold},
 	{"gatefix-body-darn", &GatefixBodyDarn},
+	{"gatefix-body-guards", &GatefixBodyGuards},
 	{"gatefix-body-plan", &GatefixBodyPlan},
 	{"gatefix-body-discussion", &GatefixBodyDiscussion},
 	{"gatefix-body-card", &GatefixBodyCard},

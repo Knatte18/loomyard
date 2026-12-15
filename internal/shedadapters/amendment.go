@@ -1,8 +1,7 @@
-// amendment.go implements the Bouncer's new review generation over a changed subject or a newer review input.
+// amendment.go implements the Bouncer's new review generation over a changed subject.
 // It holds the archive and the generation record that start it.
 // It also holds the amendment allowance that bounds an amendment's rounds.
 // AmendmentNote is the text that scopes an amendment's review to the change.
-// ReviewInputNote is the text that names the inputs a full generation was opened over.
 
 package shedadapters
 
@@ -11,24 +10,14 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// ReviewInput is a file a re-entered review is told to read besides the subject's change.
-// WrittenAt is when the file was written.
-type ReviewInput struct {
-	Path      string
-	WrittenAt time.Time
-}
-
 // startNextGeneration starts the generation that follows settled.
-// It reads the review inputs first, keeping those written after settled.SettledAt.
-// A read error is returned before anything is archived.
-// It then archives the run directory with the records travelling along.
-// It writes the generation record with the next number and the kept inputs' paths.
+// It archives the run directory with the records travelling along.
+// It writes the generation record with the next number.
 // A generation is full when cfg.FullGeneration selects it;
 // it then carries no Amendment mark and no base.
 // Any other generation is an amendment and carries the Amendment mark and base.
@@ -37,10 +26,6 @@ type ReviewInput struct {
 // A Call that fails after the archive leaves the generation record naming a generation no seed has run for,
 // and the next Call's seed takes it from there.
 func (b *Bouncer) startNextGeneration(ctx context.Context, settled settleRecord, base string) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	kept, err := b.keptReviewInput(settled.SettledAt)
-	if err != nil {
-		return "", shedengine.OutputPointer{}, err
-	}
 	amendment := !b.cfg.FullGeneration
 
 	next := settled.Generation + 1
@@ -50,9 +35,6 @@ func (b *Bouncer) startNextGeneration(ctx context.Context, settled settleRecord,
 	}
 
 	record := generationRecord{Number: next}
-	for _, input := range kept {
-		record.ReviewInputs = append(record.ReviewInputs, input.Path)
-	}
 	if amendment {
 		record.Amendment = true
 		record.Base = base
@@ -65,28 +47,6 @@ func (b *Bouncer) startNextGeneration(ctx context.Context, settled settleRecord,
 		return b.approveWithoutReview()
 	}
 	return b.seedCall(ctx)
-}
-
-// keptReviewInput returns the inputs the ReviewInputs seam reports that were written after settledAt.
-// They come in the seam's order.
-// It returns none when the seam is unset.
-// An unset or unparsable settledAt reads as the zero time, so any input is later.
-func (b *Bouncer) keptReviewInput(settledAt string) ([]ReviewInput, error) {
-	if b.cfg.ReviewInputs == nil {
-		return nil, nil
-	}
-	inputs, err := b.cfg.ReviewInputs()
-	if err != nil {
-		return nil, fmt.Errorf("shedadapters: %s (%s): read the review inputs: %w", b.cfg.Name, bouncerEngineLabel, err)
-	}
-	settledTime, _ := time.Parse(time.RFC3339, settledAt)
-	var kept []ReviewInput
-	for _, input := range inputs {
-		if input.WrittenAt.After(settledTime) {
-			kept = append(kept, input)
-		}
-	}
-	return kept, nil
 }
 
 // amendment returns the run directory's generation record and true when it marks an amendment.
@@ -108,8 +68,7 @@ func (b *Bouncer) amendment() (generationRecord, bool) {
 // The current side is the working-tree diff against the current merge base.
 // It includes untracked files outside the exclusion set.
 // A change already uncommitted at the settle is never shown as new;
-// parent changes a Parent-Align brought are left out.
-// When the record holds review inputs, the note names each file as an input the amendment reviews besides the change.
+// parent changes a merge brought are left out.
 func AmendmentNote(runDir string) string {
 	generation, found, err := readGenerationRecord(runDir)
 	if err != nil {
@@ -125,35 +84,9 @@ func AmendmentNote(runDir string) string {
 		fmt.Fprintf(&note, "This generation is an amendment: the task's change was reviewed and settled before, so review only what changed since.\n")
 		fmt.Fprintf(&note, "The settled side is the diff stored at %s, taken at merge base %s.\n", filepath.Join(runDir, settlePatchFile), generation.Base)
 		note.WriteString("The current side is the working-tree diff against the current merge base, untracked files outside the exclusion set included.\n")
-		note.WriteString("A change already uncommitted at the settle is not new, and parent changes a Parent-Align brought are left out.")
+		note.WriteString("A change already uncommitted at the settle is not new, and parent changes a merge brought are left out.")
 	} else {
 		fmt.Fprintf(&note, "This generation is an amendment: the artifacts were reviewed and settled before, so review only the artifacts' change since commit %s.", generation.Base)
-	}
-	for _, path := range generation.inputPaths() {
-		fmt.Fprintf(&note, "\nThe review input is %s; review it besides the change.", path)
-	}
-	return note.String()
-}
-
-// ReviewInputNote renders the note that names the review inputs a full generation was opened over.
-// The note is built from the run directory's generation record, and the rubric's review_input marker is filled from it.
-// It lists each input's path, which the generation reads besides the diff.
-// The note is `none` for an amendment, for a generation whose record holds no input, and when no record exists.
-func ReviewInputNote(runDir string) string {
-	generation, found, err := readGenerationRecord(runDir)
-	if err != nil {
-		logger.Warn("shedadapters: generation record unreadable; rendering no review input note", "runDir", runDir, "cause", err)
-		return noNote
-	}
-	paths := generation.inputPaths()
-	if !found || generation.Amendment || len(paths) == 0 {
-		return noNote
-	}
-
-	var note strings.Builder
-	note.WriteString("This generation reviews the whole range; it was opened by review inputs written after the perch last settled, which you read besides the diff:")
-	for _, path := range paths {
-		fmt.Fprintf(&note, "\n- %s", path)
 	}
 	return note.String()
 }

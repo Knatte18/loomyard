@@ -1,5 +1,5 @@
 // Package failuretrace traces a failed verify log to the plan cards whose targets hold the failing code.
-// The log comes from a failed Parent-Align or Finalize verify.
+// The log comes from a failed Finalize verify.
 // The result is the landing failure record's `cards`, `later_range` and `untraced`,
 // so a reviewer starts a fix from the commits that wrote the failing members.
 //

@@ -155,7 +155,6 @@ gates:
   darn-write: {tiers: [0], scope: own}
   code-burler-fix: {tiers: [0], scope: own}
   pr-review: {tiers: [0], scope: diff}
-  parent-align: {tiers: [0], scope: all}
   finalize: {tiers: [0], scope: all}
   adopt: {tiers: [0], scope: all}
 ```
@@ -164,11 +163,11 @@ Under the dotnet scoper, scope `own` runs as scope `diff`.
 
 A landing key may list more tiers than the card keys, such as one that runs the slow category.
 
-Parent-Align is then the one planned whole-solution run per task, since it is the first gate over the merged parent.
-Finalize carries that run from the green record when no commit landed between,
+Finalize is then the one planned whole-solution run per task.
+It carries that run from the green record when no commit landed between,
 and over a fix or a moved parent that changed inert files alone.
 It runs whole again after a fix or a moved parent changed any other file.
-When the hub sets `gate.inert_paths` and every file the branch changed matches them, the Parent-Align and Finalize gates run no tier,
+When the hub sets `gate.inert_paths` and every file the branch changed matches them, the Finalize gate runs no tier,
 except a tier with `carry: false`, which always runs whole.
 
 ## A timing tier

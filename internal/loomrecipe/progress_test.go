@@ -59,15 +59,14 @@ func TestRouting_ProgressAt(t *testing.T) {
 		}
 	})
 
-	t.Run("the tail after Weave runs Parent-Align, Drift-Verify, the Code-Review perch, Drift-Recheck, Describe, PR-Review and Finalize", func(t *testing.T) {
+	t.Run("the tail after Weave runs Drift-Verify, the Code-Review perch, Drift-Recheck, Describe, PR-Review and Finalize", func(t *testing.T) {
 		t.Parallel()
 		rows := map[string]struct{ done, stuck, reroute string }{}
 		for _, def := range routing.Producers {
 			rows[def.Name] = struct{ done, stuck, reroute string }{def.OnDone, def.OnStuck, def.OnReroute}
 		}
 		for _, want := range []struct{ row, done, stuck, reroute string }{
-			{loomshed.NameWeave, loomshed.NameParentAlign, "", loomshed.NamePlanBurlerReview},
-			{loomshed.NameParentAlign, loomshed.NameDriftVerify, "", ""},
+			{loomshed.NameWeave, loomshed.NameDriftVerify, "", loomshed.NamePlanBurlerReview},
 			{loomshed.NameDriftVerify, loomshed.NameCodeBouncer, "", ""},
 			{loomshed.NameCodeBouncer, loomshed.NameDriftRecheck, loomshed.NameCodeBurlerReview, ""},
 			{loomshed.NameDriftRecheck, loomshed.NameDescribe, "", ""},

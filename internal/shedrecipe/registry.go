@@ -22,7 +22,6 @@ import (
 // Registering them from init would depend on link-time blank imports, an indirection with no benefit here.
 var registry = map[string]Constructor{
 	enginePreflight:       preflightEntry,
-	"ParentAlign":         parentAlignEntry,
 	engineDarnWrite:       darnWriteEntry,
 	"SamplerSession":      samplerSessionEntry,
 	LoomRecordWriteEngine: recordWriteEntry,

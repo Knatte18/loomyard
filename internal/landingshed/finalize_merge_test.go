@@ -17,6 +17,31 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// eventResolver is a resolver that records its call in the shared event log and the tip it was told to merge.
+// lockHeld reads, when set, reports whether the parent lock was held at the call.
+type eventResolver struct {
+	events      *[]string
+	result      mergeresolve.Result
+	err         error
+	tip         string
+	lockHeld    func() bool
+	heldAtMerge bool
+	// onResolve, when set, runs at each call, standing in for the merge commit the resolver makes.
+	onResolve func()
+}
+
+func (r *eventResolver) Resolve(_ context.Context, source, tip string) (mergeresolve.Result, error) {
+	*r.events = append(*r.events, "merge "+source)
+	r.tip = tip
+	if r.lockHeld != nil {
+		r.heldAtMerge = r.lockHeld()
+	}
+	if r.onResolve != nil {
+		r.onResolve()
+	}
+	return r.result, r.err
+}
+
 // TestFinalize_MergeJudgement pins Finalize's merge of the parent branch into the task and the judgement of that merge.
 // Every merge proceeds to the gate, a large merge included, and the last one runs under the parent lock.
 // It also pins what the parent side is measured from.

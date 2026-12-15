@@ -108,8 +108,6 @@ It selects the seams that tell the Bouncer what its segment judges.
 `document` selects `Env.DocumentSubject`, told the row's resolved artifact paths.
 `document` also selects `Env.RecordHead`, told as the settled base.
 `code` selects `Env.CodeSubject` and `Env.MergeInOnly`.
-Every kind also tells the Bouncer `Env.ReviewInputs`, which stays optional.
-The Bouncer takes every input written after the settle, and an input marked full forces a full generation.
 Every kind also tells it the segment's `AmendMaxBounces` as the amendment allowance.
 It follows the same two rules as `commit_seam`.
 An absent key tells no subject and keeps the Bouncer on its clear-and-reseed path,
@@ -167,6 +165,9 @@ For any other diff it runs the impact-scoped command.
 Under the darn form it is the base of all three lints, and that form requires it.
 A gate element of the `DarnWrite`, `PlanWrite` and `DiscussionWrite` rows also takes the optional `fixer` key:
 a `<module>.<key>` setting holding a model-spec, or `""` to turn the fixer off.
+The `Implementer` row takes `fixer` only on its element named `guards`.
+That element also carries `guards`, the gate key of the row's guard pass, and `attempts`, and no other key.
+The row takes the element out before it builds the implementer, and runs the pass once the implementer reports Done.
 Any other row refuses `fixer` as an unknown key.
 
 ## The recipe loader/builder

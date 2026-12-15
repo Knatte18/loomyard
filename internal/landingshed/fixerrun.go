@@ -1,4 +1,4 @@
-// fixerrun.go implements the merge fixer loop that Parent-Align and Finalize share for one landing row.
+// fixerrun.go implements the merge fixer loop that Finalize runs for one landing row.
 // It starts one cold session per row entry and holds it to a turn budget kept in the attempt record;
 // it judges each turn by what the session's report and the landing gate say after it.
 
@@ -155,7 +155,7 @@ func newFixerRun(deps Deps, row string, gate verifyGate) fixerRun {
 
 // run spends the turns rec has left on one fixer session in mode.
 // It returns how the run ended and the attempt record as it stands then.
-// cap is the row's turn cap, and tips are the tip the parent's changes are read from and the merged tip.
+// cap is the row's turn cap, and mergedTip is the tip the merge left on the task branch.
 // It is never called with no turn left, since a row takes its exhausted-entry path first.
 // A turn is charged into the record when it starts, so a turn that never returns to the gate is still spent.
 // A session that charged a turn records the HEAD it ended at as the record's FixerHead, however it ended.
@@ -166,7 +166,7 @@ func newFixerRun(deps Deps, row string, gate verifyGate) fixerRun {
 // Such a commit is in the task worktree: on a fixed end the landing gate passed over it,
 // and any other end halts the row on its own reason.
 // That holds for a commit older than the session and for one the session made and the branch's pusher sent.
-func (f fixerRun) run(ctx context.Context, mode FixerMode, rec FixerAttempts, cap int, tips [2]string) (fixerOutcome, FixerAttempts, error) {
+func (f fixerRun) run(ctx context.Context, mode FixerMode, rec FixerAttempts, cap int, mergedTip string) (fixerOutcome, FixerAttempts, error) {
 	reportPath := filepath.Join(f.deps.ScratchDir, f.row+"-fixer-report.md")
 	attemptsPath := FixerAttemptsPath(f.deps.RecordsDir, f.row)
 	turnsLeft := cap - rec.Spent
@@ -180,8 +180,7 @@ func (f fixerRun) run(ctx context.Context, mode FixerMode, rec FixerAttempts, ca
 		PlanDir:            f.deps.PlanDir,
 		FailureRecordPath:  f.failureRecordPath(),
 		FixReviewPath:      rec.FixReview,
-		AlignedTip:         tips[0],
-		MergedTip:          tips[1],
+		MergedTip:          mergedTip,
 		ReportPath:         reportPath,
 		TaskBranch:         f.deps.TaskBranch,
 		ParentBranch:       f.deps.ParentBranch,
@@ -514,7 +513,7 @@ func (o fixerOutcome) haltReason(row string, escalateJudgedFirst bool) string {
 	case fixerEndSpent:
 		cause, wayForward = o.spent.causeAndWayForward(row)
 	case fixerEndEscalate:
-		cause = fmt.Sprintf("the fixer of %s found a parent change that conflicts with a decision of the record; report: %s; conflict: %s", row, o.reportPath, singleLine(o.conflict))
+		cause = fmt.Sprintf("the fixer of %s found a fix that needs a decision the decision record does not make; report: %s; conflict: %s", row, o.reportPath, singleLine(o.conflict))
 		if escalateJudgedFirst {
 			prefix = EscalateStopPrefix
 			wayForward = "record the deciding decision with `lym loom decision add` in the task worktree, then `lym loom resume`; once the task's scope is closed, record the call as a ruling with `lym loom decision rule --by parent` and file only work the run does not do as a board note in the task's project, settle the conflict on the task branch so the record's decisions hold, then `lym loom resume`"

@@ -119,7 +119,7 @@ func TestCompute_WakesAndStops(t *testing.T) {
 			name: "a Parent-Align verify retry and a Land failure episode show one wake of failed at Land and one automatic step",
 			setup: func(w *world) {
 				opening := battenStatusOf(running, "",
-					stateChange(running, blocked, "Parent-Align", 4))
+					stateChange(running, blocked, legacyParentAlignRow, 4))
 				episode := opening
 				episode.State = failed
 				episode.CurrentProducer = "Land"
@@ -127,7 +127,7 @@ func TestCompute_WakesAndStops(t *testing.T) {
 					shedengine.HistoryEntry{Producer: "Land", Outcome: shedengine.Done, At: at(12).Format(time.RFC3339)})
 				w.wakeRun(
 					[]shedengine.Status{opening, episode},
-					[]shedengine.HistoryEntry{{Producer: "Parent-Align", Outcome: shedengine.OutcomeGoto, At: at(5).Format(time.RFC3339)}},
+					[]shedengine.HistoryEntry{{Producer: legacyParentAlignRow, Outcome: shedengine.OutcomeGoto, At: at(5).Format(time.RFC3339)}},
 					nil)
 			},
 			want: figures{

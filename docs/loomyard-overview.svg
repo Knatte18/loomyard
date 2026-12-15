@@ -101,10 +101,6 @@
     <text x="373" y="423" text-anchor="middle" class="t">Weave</text>
     <text x="373" y="443" text-anchor="middle" class="s">implementation</text>
 
-    <rect x="445" y="400" width="119" height="58" rx="8" fill="#bee3f8" stroke="#3182ce"/>
-    <text x="504" y="423" text-anchor="middle" class="t">Parent-Align</text>
-    <text x="504" y="443" text-anchor="middle" class="s">take in parent</text>
-
     <rect x="576" y="400" width="119" height="58" rx="8" fill="#bee3f8" stroke="#3182ce"/>
     <text x="635" y="423" text-anchor="middle" class="t">Code review</text>
     <text x="635" y="443" text-anchor="middle" class="s">the whole diff</text>
@@ -123,8 +119,7 @@
 
     <path class="ln" d="M171,429 L180,429"/>
     <path class="ln" d="M302,429 L311,429"/>
-    <path class="ln" d="M433,429 L442,429"/>
-    <path class="ln" d="M564,429 L573,429"/>
+    <path class="ln" d="M433,429 L573,429"/>
     <path class="ln" d="M695,429 L704,429"/>
     <path class="ln" d="M826,429 L835,429"/>
     <path class="ln" d="M957,429 L966,429"/>

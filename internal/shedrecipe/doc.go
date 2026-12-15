@@ -67,7 +67,7 @@
 // and the snapshot wait in minutes, which is refused below 1.
 //
 // The DependencyAwait entry builds the Ahead-Await and Dependency-Await rows, each naming its phase.
-// It merges the parent through Parent-Align's merge step alone, over Env.Landing, with no gate and no fixer.
+// It merges the parent through landingshed's parent merge step alone, over Env.Landing, with no gate and no fixer.
 // The after-plan row's re-align seams take the drift capture again over Env.Drift.
 // They run the plan gate over Env.PlanIndex and the ahead-align fixer over Env.Landing.
 // The row's realign_cap_setting key names the setting of its re-align cap.
@@ -95,7 +95,8 @@
 //
 // An element of a "gates" list may carry the optional key "fixer", a `<module>.<key>` setting read through Env.Setting.
 // The setting holds a model-spec; an empty value turns the fixer off.
-// Only the DarnWrite, PlanWrite and DiscussionWrite entries read it, and every other row refuses it as an unknown key.
+// Only the DarnWrite, PlanWrite, DiscussionWrite and Implementer entries read it.
+// Every other row refuses it as an unknown key.
 // A row whose element names a fixer hands its finished gate spec to Env.GateFixer and runs the spec the seam returns.
 // A nil Env.GateFixer leaves the row's gates as written.
 // The element carrying "fixer" may also carry "guards", a gate key whose call is the row's guard pass.

@@ -25,7 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// ownLeftoverState is a fabric merge-in of main the Parent-Align and Finalize rows abort and redo themselves.
+// ownLeftoverState is a fabric merge-in of main the Finalize row aborts and redoes itself.
 var ownLeftoverState = fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: fabriclayout.MergeVerbMergeIn, Source: "main", Conflicts: []string{"a.go"}}
 
 // parentBranchSeam answers the recorded parent branch main, or the failure err when it is non-nil.
@@ -152,9 +152,9 @@ func TestRunDriverSpawnAndWait_MidMerge_SpawnRefusals(t *testing.T) {
 		{name: "foreign", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeForeign, Conflicts: []string{"x"}}, want: []string{"x"}, wantIn: []string{"git"}, wantNotIn: []string{"merge-stage"}},
 		{name: "stale marker kept", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Conflicts: []string{"a"}}, want: []string{"a"}, wantIn: fabricMsg, staleMark: true},
 		{name: "parked live driver refused", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Conflicts: []string{"a.go"}}, want: []string{"a.go"}, wantIn: fabricMsg, parkedLive: true},
-		{name: "own leftover at a row other than Parent-Align or Finalize", driver: shedrun.DriverLLM, state: ownLeftoverState, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NamePlanBouncer, parentErr: errors.New("origin record unreadable")},
-		{name: "parked merge verb at Parent-Align", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: "merge", Source: "main", Conflicts: []string{"a.go"}}, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NameParentAlign, parentErr: errors.New("origin record unreadable")},
-		{name: "merge-in of another source at Parent-Align", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: fabriclayout.MergeVerbMergeIn, Source: "other", Conflicts: []string{"a.go"}}, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NameParentAlign},
+		{name: "own leftover at a row other than Finalize", driver: shedrun.DriverLLM, state: ownLeftoverState, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NamePlanBouncer, parentErr: errors.New("origin record unreadable")},
+		{name: "parked merge verb at Finalize", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: "merge", Source: "main", Conflicts: []string{"a.go"}}, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NameFinalize, parentErr: errors.New("origin record unreadable")},
+		{name: "merge-in of another source at Finalize", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: fabriclayout.MergeVerbMergeIn, Source: "other", Conflicts: []string{"a.go"}}, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NameFinalize},
 		{name: "foreign state at Finalize", driver: shedrun.DriverLLM, state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeForeign, Conflicts: []string{"x"}}, want: []string{"x"}, wantIn: []string{"git"}, wantNotIn: []string{"merge-stage"}, producer: loomshed.NameFinalize, parentErr: errors.New("origin record unreadable")},
 		{name: "own leftover under an undecodable status file", driver: shedrun.DriverLLM, state: ownLeftoverState, want: []string{"a.go"}, wantIn: fabricMsg, statusBody: malformedStatusBody, parentErr: errors.New("origin record unreadable")},
 	}
@@ -286,7 +286,7 @@ func TestRunDriverSpawnAndWait_MidMerge_ProbeErrorRefuses(t *testing.T) {
 	}{
 		{name: "probe error names the failure and the retry", probe: (&fakeMidMerge{err: errors.New("boom")}).probe, wantIn: []string{"boom", `re-run "lym loom start"`}},
 		{name: "real probe on a non-pair", probe: fabricengine.MidMerge},
-		{name: "unreadable parent branch at Parent-Align names the failure and the way forward", probe: (&fakeMidMerge{state: ownLeftoverState}).probe, producer: loomshed.NameParentAlign, parentErr: errors.New("origin boom"), wantIn: []string{"origin boom", `"lym loom start --parent <branch>"`, `re-run "lym loom start"`}},
+		{name: "unreadable parent branch at Finalize names the failure and the way forward", probe: (&fakeMidMerge{state: ownLeftoverState}).probe, producer: loomshed.NameFinalize, parentErr: errors.New("origin boom"), wantIn: []string{"origin boom", `"lym loom start --parent <branch>"`, `re-run "lym loom start"`}},
 		{name: "unreadable status file names the failure and the retry", probe: (&fakeMidMerge{state: ownLeftoverState}).probe, statusUnreadable: true, wantIn: []string{state.ErrRead.Error(), `re-run "lym loom start"`}},
 	}
 	for _, tt := range tests {
@@ -344,7 +344,7 @@ func TestRunDriverSpawnAndWait_MidMerge_CleanPairProceeds(t *testing.T) {
 	}{
 		{name: "clean pair", state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone}},
 		{name: "clean pair with a malformed status file", state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone}, statusBody: malformedStatusBody},
-		{name: "own leftover at Parent-Align on a halted run", state: ownLeftoverState, runState: shedengine.StateBlocked, producer: loomshed.NameParentAlign},
+		{name: "own leftover at Finalize on a halted run", state: ownLeftoverState, runState: shedengine.StateBlocked, producer: loomshed.NameFinalize},
 		{name: "own leftover at Finalize on a running run with a dead driver", state: ownLeftoverState, runState: shedengine.StateRunning, producer: loomshed.NameFinalize},
 	}
 	for _, tt := range tests {

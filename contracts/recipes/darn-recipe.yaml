@@ -13,7 +13,7 @@
 #
 # The writer reads the decision record Record-Write wrote and never writes it, and the perch's open
 # findings land in the record's `## Open risks`.
-# Darn has no Parent-Align row: Finalize merges the parent itself, before it takes the parent lock to land.
+# Finalize merges the parent itself, before it takes the parent lock to land.
 #
 # Preflight and Finalize carry no on_stuck: nothing in the list produces what each of them
 # gates, so a human is the only thing that can fix them.

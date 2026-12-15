@@ -59,6 +59,15 @@ func (fakeAlwaysDoneProducer) Call(context.Context) (shedengine.Outcome, shedeng
 	return shedengine.Done, shedengine.OutputPointer{}, nil
 }
 
+// haltAtPRReview replaces Describe with a producer that reports Done and PR-Review with one that halts the run.
+// A run over the sequence fixture then ends blocked at PR-Review, after the Code-Review perch and before Finalize.
+// Describe's clean gate reads git status in the fixture root, which holds the run's own untracked files.
+func haltAtPRReview(t *testing.T, shed *shedengine.Shed) {
+	t.Helper()
+	setRowProducer(t, shed, loomshed.NameDescribe, fakeAlwaysDoneProducer{})
+	setRowProducer(t, shed, loomshed.NamePRReview, &haltingProducer{})
+}
+
 // newLoomBurler returns the shedfake.BurlerHalfRunner every review segment's Burler rows run through.
 // Each review writes the ReviewPath of its profile,
 // and each fix writes its FixerReportPath with short non-empty placeholder content;
@@ -471,13 +480,10 @@ func writeBatcherConfig(t *testing.T, anchorPath, content string) {
 // WeaverDeps keeps the placeholder seams of envkit.FullEnv.
 // LockPath and StatusLockPath get two distinct paths, because shedengine rejects a pair that names one file.
 //
-// Merge-In, Publish and Finalize are the real producers, and this fixture never drives any of them to a genuine merge.
-// The fake tip reads report the local parent ahead of its upstream.
-// So Merge-In reports Stuck with OnStuck set to "", which blocks the whole run there, before it merges anything.
-// Publish's and Finalize's Call is never reached either.
-// Driving their merge logic for real needs a genuine two-worktree pair.
+// Finalize is a real producer, and this fixture never drives it to a genuine merge.
+// A run that calls haltAtPRReview ends at PR-Review, so Finalize's Call is never reached.
+// Driving its merge logic for real needs a genuine two-worktree pair.
 // The untagged tier of this package does not build one.
-// The origin reconcile reports a stopped entry, which stops Merge-In before it reads a tip or touches the worktree.
 // The integration tier covers the real merge.
 //
 // The Discussion-Write, Plan-Write and Describe rows run a real shedadapters.MultiLLMProducer over env.Seats.
@@ -543,7 +549,7 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 
 	landing := envkit.LandingDeps(t, dir)
 	landing.Config.DeployBranches = []string{landing.ParentBranch}
-	// The origin reconcile reports the run's entry stopped, so Merge-In halts before it merges anything.
+	// The origin reconcile reports the run's entry stopped, so Finalize halts before it merges anything.
 	landing.Reconcile = func() (fabriclayout.OriginReport, error) {
 		return fabriclayout.OriginReport{
 			Entries: []fabriclayout.EntryOutcome{{State: fabriclayout.EntryStopped, WayForward: "resolve the fixture's stop"}},

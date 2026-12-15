@@ -24,8 +24,8 @@ import (
 )
 
 // nilFabricOpener is a landingshed pair-opener closure fake. It returns a typed-nil
-// *fabricengine.Fabric and a nil error, which legally satisfies NewParentAlign/NewFinalize -- both
-// construct their resolver from the interface value the fabric handle is stored behind, and a nil
+// *fabricengine.Fabric and a nil error, which legally satisfies NewFinalize -- it
+// constructs its resolver from the interface value the fabric handle is stored behind, and a nil
 // check on an interface holding a typed-nil pointer still passes -- without ever dereferencing the
 // handle.
 func nilFabricOpener() (*fabricengine.Fabric, error) {
@@ -33,7 +33,7 @@ func nilFabricOpener() (*fabricengine.Fabric, error) {
 }
 
 // validLandingDeps returns a landingshed.Deps filled with a synthetic-but-valid told value for
-// every field NewParentAlign/NewFinalize require, deriving every path from t.TempDir().
+// every field NewFinalize requires, deriving every path from t.TempDir().
 func validLandingDeps(t *testing.T) landingshed.Deps {
 	t.Helper()
 	dir := t.TempDir()
@@ -166,9 +166,8 @@ type simpleEntryCase struct {
 	registryKey string
 	// entry is the Constructor under test.
 	entry Constructor
-	// buildEnv returns a fully valid Env for this entry. It defaults to newTestEnv(t); ParentAlign and
-	// Finalize override it because newTestEnv(t) leaves Env.Landing zero, which their underlying
-	// constructors reject.
+	// buildEnv returns a fully valid Env for this entry, and defaults to newTestEnv(t).
+	// Finalize overrides it, because newTestEnv(t) leaves Env.Landing zero, which its constructor rejects.
 	buildEnv func(t *testing.T) Env
 	// validatedFields lists every Env field (or WebsterDeps.<Field> seam) this entry validates, in
 	// the same spelling zeroEnvField and the entries' own requireAbsRoot/requireSeam calls use.
@@ -186,17 +185,6 @@ func simpleEntryCases() []simpleEntryCase {
 			buildEnv:        newTestEnv,
 			validatedFields: []string{"Cwd"},
 			unreadField:     "AnchorPath",
-		},
-		{
-			registryKey: "ParentAlign",
-			entry:       parentAlignEntry,
-			buildEnv: func(t *testing.T) Env {
-				env := newTestEnv(t)
-				env.Landing = validLandingDeps(t)
-				return env
-			},
-			validatedFields: nil,
-			unreadField:     "Cwd",
 		},
 		{
 			registryKey: "Finalize",
@@ -322,11 +310,8 @@ func TestSimpleEntries_HappyPath(t *testing.T) {
 		wantKey string
 		wantErr []string
 	}{
-		{name: "ParentAlign defaults to its row name", entry: parentAlignEntry, row: "Parent-Align", cfg: Config{}, wantKey: "parent-align"},
 		{name: "Finalize defaults to its row name", entry: finalizeEntry, row: "Finalize", cfg: Config{}, wantKey: "finalize"},
-		{name: "ParentAlign takes gate_key", entry: parentAlignEntry, row: "Parent-Align", cfg: Config{"gate_key": "custom"}, wantKey: "custom"},
 		{name: "Finalize takes gate_key", entry: finalizeEntry, row: "Finalize", cfg: Config{"gate_key": "custom"}, wantKey: "custom"},
-		{name: "ParentAlign refuses a non-string gate_key", entry: parentAlignEntry, row: "Parent-Align", cfg: Config{"gate_key": 3}, wantErr: []string{`"Parent-Align"`, `"gate_key"`, "way forward"}},
 		{name: "Finalize refuses a non-string gate_key", entry: finalizeEntry, row: "Finalize", cfg: Config{"gate_key": 3}, wantErr: []string{`"Finalize"`, `"gate_key"`, "way forward"}},
 	}
 	for _, tt := range landingRows {

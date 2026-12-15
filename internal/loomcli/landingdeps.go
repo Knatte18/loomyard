@@ -32,7 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
-	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -50,7 +49,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -350,13 +348,6 @@ func landingDeps(
 		Lock:         lock,
 		// The parent reads run over the task pair, opened at call time.
 		ReadParentTips: parentTipsReader(l, parentBranch),
-		HoldsWork: func(base, source string) (bool, error) {
-			f, err := fabricengine.Open(l)
-			if err != nil {
-				return false, err
-			}
-			return f.HoldsWork(base, source)
-		},
 		ChangedPaths: func(from, to string) ([]string, error) {
 			f, err := fabricengine.Open(l)
 			if err != nil {
@@ -390,10 +381,9 @@ func landingDeps(
 			}
 			return rowEntry(status.History, row), nil
 		},
-		CodeReviewOff: codeBudgetZero(l, recipe),
-		LandBlockers:  landBlockers,
-		Reap:          reap,
-		PullRequest:   pullRequest,
+		LandBlockers: landBlockers,
+		Reap:         reap,
+		PullRequest:  pullRequest,
 		// The task branch's remote-tracking ref is read without a fetch, so an absent one is no tip.
 		TaskRemoteTip: func() (string, error) {
 			tip, err := gitrepo.New(l.WorktreePath()).RefSHA("refs/remotes/origin/" + taskBranch)
@@ -719,36 +709,6 @@ func pullRequestModeSeam(l *lymcwd.Location) func() (string, error) {
 			return "", err
 		}
 		return dobbyengine.LookupPullRequest(chain)
-	}
-}
-
-// codeBudgetZero returns the seam that reports whether the Code-Perch is off for recipe, read at call time.
-// The perch is off when the effective review budget is 0:
-// loom.yaml's, or that of the run profile the task's risk level picks.
-// It is also off when the recipe's Code-Review rows carry an entry gate that does not hold.
-func codeBudgetZero(l *lymcwd.Location, recipe string) func() (bool, error) {
-	return func() (bool, error) {
-		cfg, err := loomengine.LoadConfig(fabricengine.ConfigDirs(l), "loom")
-		if err != nil {
-			return false, err
-		}
-		cfg, _, err = withHubRiskBudget(l, recipe, cfg)
-		if err != nil {
-			return false, err
-		}
-		if cfg.Caps(loomengine.PerchCode).Soft == 0 {
-			return true, nil
-		}
-		gate, err := loomrecipe.CodePerchGate(recipe, shedrecipe.Env{
-			Setting:      configreg.SettingLookup(fabricengine.ConfigDirs(l)),
-			SettingKnown: configreg.CheckSettingKey,
-			Resume:       "lym loom resume",
-		})
-		if err != nil || gate == nil {
-			return false, err
-		}
-		holds, _, err := gate()
-		return !holds, err
 	}
 }
 

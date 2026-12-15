@@ -1,5 +1,6 @@
-// parentmerge.go exports Parent-Align's merge step alone, with neither the landing gate nor the merge fixer.
-// It serves a row outside Parent-Align that merges the parent into a task branch holding no work of its own.
+// parentmerge.go exports the parent merge step alone, with neither the landing gate nor the merge fixer.
+// It serves a row that merges the parent into a task branch holding no work of its own.
+// It holds the parent tip choice and the pre-merge reads that this step and Finalize's merges share.
 // It also holds the merge record's aligned-tip write and the branch point rule the drift capture readers share.
 
 package landingshed
@@ -9,11 +10,123 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 )
 
-// MergeParent runs Parent-Align's merge step alone for the row producer, over deps.
+// mergeBefore is what a landing row reads before it merges the parent into the task, which the merge record carries.
+type mergeBefore struct {
+	// taskBase is the parent tip last merged into the task, empty when no merge-base read is wired.
+	taskBase string
+	// taskHead is the task head before the merge.
+	taskHead string
+	// earlier is the merge record the last merge wrote, zero when none is readable.
+	// An absent aligned tip in it reads as the task's fork point from the parent.
+	earlier MergeRecord
+}
+
+// readMergeBefore reads, for producer, the task's head and merge base and the merge record the last merge wrote.
+// An unreadable earlier record is logged and read as absent, so a damaged record cannot block every later merge.
+func readMergeBefore(deps Deps, producer string) (mergeBefore, error) {
+	var before mergeBefore
+	var err error
+	if before.taskHead, err = deps.TaskHead(); err != nil {
+		return before, fmt.Errorf("landingshed: %s: read the task head: %w", producer, err)
+	}
+	if deps.MergeBase != nil {
+		if before.taskBase, err = deps.MergeBase(deps.ParentBranch); err != nil {
+			return before, fmt.Errorf("landingshed: %s: find the parent tip last merged into the task: %w", producer, err)
+		}
+	}
+	if earlier, found, err := ReadMergeRecord(deps.MergeRecordPath); err != nil {
+		logger.Warn("landingshed: earlier merge record unreadable, reading it as absent", "producer", producer, "cause", err)
+	} else if found {
+		before.earlier = earlier
+	}
+	return before, nil
+}
+
+// parentMergeTip picks the parent tip producer merges with no parent lock held across the merge.
+// It returns that tip, or a Stuck reason of the parent lock wait.
+// With an upstream and no push skip, it fetches and takes the upstream tip,
+// so a commit on the local parent that origin lacks is not merged in, except the owed landing tips below.
+// With the push skipped (Deps.PushSkipped) or no upstream, it takes the local tip.
+// When takeOwedLocal is set, it also takes the local tip of a parent ahead of its upstream by owed landing tips alone.
+// Deps.ParentAheadByOwed reports that state.
+// A landing lands on top of those tips, so the local tip is the head it compares with.
+// It holds the parent lock through guard only to read the local tip, so the merge itself runs unlocked.
+// Under that lock it first finishes the records of a landing whose mover did not, when a queue is wired.
+// Under that lock it asks again about an owed-ahead parent.
+// It takes the upstream tip when a commit that is no owed landing has arrived since.
+// When front is set, the read waits for the lock at the front of the queue.
+// A paused lock wait and an unreadable lock record come back as the reason, for a halting Stuck.
+func parentMergeTip(ctx context.Context, deps Deps, guard parentGuard, producer string, front, takeOwedLocal bool) (string, string, error) {
+	branch := deps.ParentBranch
+	readAheadByOwed := func() (bool, error) {
+		owed, err := deps.ParentAheadByOwed()
+		if err != nil {
+			return false, fmt.Errorf("landingshed: %s: read whether parent branch %q is ahead by owed landings alone: %w", producer, branch, err)
+		}
+		return owed, nil
+	}
+	// owedUpstream is the upstream tip of a parent first read as ahead by owed landing tips alone, else empty.
+	owedUpstream := ""
+	if !deps.PushSkipped {
+		tips, err := deps.ReadParentTips(true)
+		if err != nil {
+			return "", "", fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", producer, branch, err)
+		}
+		switch tips.Relation {
+		case fabriclayout.ParentNoUpstream:
+		case fabriclayout.ParentAhead:
+			if !takeOwedLocal || deps.ParentAheadByOwed == nil {
+				return tips.Upstream, "", nil
+			}
+			owed, err := readAheadByOwed()
+			if err != nil {
+				return "", "", err
+			}
+			if !owed {
+				return tips.Upstream, "", nil
+			}
+			owedUpstream = tips.Upstream
+		case fabriclayout.ParentEqual, fabriclayout.ParentBehind, fabriclayout.ParentDiverged:
+			return tips.Upstream, "", nil
+		default:
+			return "", "", fmt.Errorf("landingshed: %s: unknown relation %q of parent branch %q to its upstream", producer, tips.Relation, branch)
+		}
+	}
+
+	reason, err := guard.ensure(ctx, producer, front)
+	if err != nil || reason != "" {
+		return "", reason, err
+	}
+	defer guard.release(producer)
+	// A move whose mover did not finish its records is finished before the tip is read.
+	if deps.Queue != nil {
+		if _, err := deps.Queue.Backstop(deps.Backstop); err != nil {
+			return "", "", fmt.Errorf("landingshed: %s: finish an earlier landing's records: %w", producer, err)
+		}
+	}
+	tips, err := deps.ReadParentTips(false)
+	if err != nil {
+		return "", "", fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", producer, branch, err)
+	}
+	// The first answer was read with no lock, and a commit may have reached the parent before the tip just read.
+	if owedUpstream != "" {
+		owed, err := readAheadByOwed()
+		if err != nil {
+			return "", "", err
+		}
+		if !owed {
+			return owedUpstream, "", nil
+		}
+	}
+	return tips.Local, "", nil
+}
+
+// MergeParent runs the parent merge step alone for the row producer, over deps.
 // It commits the status file, then takes the parent's upstream tip after a fetch, never an owed local tip.
 // It refuses to merge when the task head is not an ancestor of that tip.
 // The refusal's reason names the commits the head holds and the tip lacks, with one way forward per kind of commit.

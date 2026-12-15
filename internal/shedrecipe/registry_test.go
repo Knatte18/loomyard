@@ -110,7 +110,6 @@ func TestNames(t *testing.T) {
 			"Land",
 			"MultiLLM",
 			"PRReview",
-			"ParentAlign",
 			"PartsPlanWrite",
 			"PartsWrite",
 			"PlanWrite",

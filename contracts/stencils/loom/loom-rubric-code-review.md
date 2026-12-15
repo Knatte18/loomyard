@@ -190,16 +190,6 @@ Do not flag any of the following as a finding:
 
 When the note above is not `none`, this round reviews an amendment: review only the change it names, and report nothing about the settled remainder.
 
-## Review input
-
-{{.review_input}}
-
-When the note above is not `none`, this generation reviews the whole range, and each file it lists is a review input written after this perch last settled.
-Read each such file as an input besides the diff.
-When the amendment note names a review input, that file is a report written after this perch last settled: the merge fixer's report of the latest Parent-Align.
-Read it as an input besides the diff: judge from it whether the alignment it reports, and the parent changes it names, keep the code consistent with the answer key.
-A finding about an input file itself is never raised; each finding is about the code.
-
 ## Finding class
 
 Every finding carries one class: `design`, `scope`, `decision` or `consistency`.

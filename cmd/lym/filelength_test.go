@@ -41,13 +41,13 @@ var fileLengthRatchet = map[string]int{
 	"internal/landingshed/finalize.go":        1615,
 	"internal/loomcli/checklist.go":           1032,
 	"internal/loomcli/decision.go":            2154,
-	"internal/loomcli/landingdeps.go":         1294,
-	"internal/loomcli/wiring.go":              1663,
+	"internal/loomcli/landingdeps.go":         1254,
+	"internal/loomcli/wiring.go":              1661,
 	"internal/orchcli/start.go":               1040,
 	"internal/orchengine/watcher.go":          1221,
 	"internal/planparser/validate.go":         1425,
 	"internal/reedengine/lifecycle.go":        1063,
-	"internal/shedadapters/bouncer.go":        2398,
+	"internal/shedadapters/bouncer.go":        2381,
 	"internal/sheddriver/drive.go":            1148,
 	"internal/shuttleengine/run.go":           1852,
 	"internal/shuttleengine/send.go":          1037,
@@ -101,7 +101,7 @@ func fileLengthFailures(lengths, ratchet map[string]int) []string {
 // It also fails for each ratchet entry that no longer matches its file.
 //
 //lym:guard
-//lym:only darn-guards parent-align finalize
+//lym:only darn-guards finalize
 func TestFileLength_ProductionFilesKeepToTheCapAndTheRatchet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

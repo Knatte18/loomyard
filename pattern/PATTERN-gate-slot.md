@@ -97,7 +97,7 @@ A mechanical gate's **closure** and its CLI self-check verb call the same packag
 Every verify site runs the call rendered from a gate of the hub's `gate.yaml` through `verifytree.Verify`:
 the `final` gate's at the webster gate and `lym webster verify`;
 the `round` gate's at the Webster-Burler-Fix round gate;
-the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
+the `landing` gate's at Finalize, Code-Burler-Fix and Darn-Write.
 
 - `Verify` takes no gate slot and applies no timeout:
   its command is `lym gate test --wait` calls, or the `lym gate red-first` call, which take their own slots and bound themselves.
@@ -106,7 +106,7 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
   a skip requires an entry of the same command naming HEAD's tree.
 - The record is written only by `Verify`, and only after a pass; no prompt names its path.
 - The sites are the webster gate, the Webster-Burler-Fix gate and `lym webster verify`.
-  They also include the Code-Burler-Fix, Darn-Write, Harden-Burler-Fix and Drift-Verify gates, Parent-Align and Finalize.
+  They also include the Code-Burler-Fix, Darn-Write, Harden-Burler-Fix and Drift-Verify gates and Finalize.
 - The Darn-Write red-first gate is a site too:
   it runs the `lym gate red-first` call that `gateslot.RedFirstCall` renders for the `darn-write` key through `verifytree.Verify` under the verify hold.
   That call takes its slots through the in-process tier run, as a `lym gate test --wait` call does.
@@ -134,7 +134,7 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
   The rerun the Finalize bullet below describes renders its call the same way.
 - PR-Review runs its own `pr-review` key's call through `Verify` over each clean head its agent commits,
   and it shares no pass with another site.
-- Parent-Align and Finalize run the `landing` call through `Verify` with `BaseCommand` set to the base command.
+- Finalize runs the `landing` call through `Verify` with `BaseCommand` set to the base command.
   The base command is the `final` call in a tapestry run and the `landing` call in a darn run,
   so a landing-list pass keeps the entry the next round diffs from.
   A darn Finalize runs its `finalize` key's call over the touched trees' targets instead, for a tree-scoped diff.
@@ -158,14 +158,13 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
   After each such run, `Verify` keeps the newest logs up to its retention bound plus the one the failure record names,
   and it removes the rest.
 - The failure record in the verify directory is the landing failure record.
-  Parent-Align and Finalize write it when their `landing` call fails with a non-zero exit.
+  Finalize writes it when its `landing` call fails with a non-zero exit.
   It records the failing gate as kind, the failing tier, tests and run log, HEAD and the merge commit.
   A pass or a skip of the gate removes it, and the other sites neither write nor remove it.
   A batch's chain gate writes none;
   a leader that is its own batch's culprit writes it from the prefix gate's result.
 - Every site tells `Site.Hold`, built by `verifytree.NewPauseHold` from its wiring's pause geometry.
-  Finalize's site hold reads hub entries only while its run holds the parent lock;
-  Parent-Align's verify runs without the lock.
+  Finalize's site hold reads hub entries only while its run holds the parent lock.
   `cardverify` and battencli's `verifyrun` rows tell none, being no verify site.
 - `internal/cardverify/runner.go` reruns a card's own `**Verify:**` command through `verifyrun` directly.
   It is no plan-verify site.

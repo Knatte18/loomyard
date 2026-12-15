@@ -1,4 +1,4 @@
-// publish_test.go holds the in-package fixtures the Merge-In and Finalize tests share:
+// publish_test.go holds the in-package fixtures the Finalize tests share:
 // the recording resolver, the one Deps builder, the summary writer and the transport push error.
 
 package landingshed
@@ -46,7 +46,7 @@ func (c *commitRecorder) commit() error {
 	return c.err
 }
 
-// newTestDeps is the one Deps builder that the Merge-In and Finalize tests share.
+// newTestDeps is the one Deps builder that the Finalize tests share.
 // It lists a base branch that requires a pull request,
 // and it writes a well-formed final-summary artifact at DescriptionPath, which Finalize parses on entry.
 // Its ScratchDir and RecordsDir lie apart under t.TempDir().
@@ -96,7 +96,6 @@ func newTestDeps(t *testing.T) Deps {
 		ReadParentTips: func(bool) (fabriclayout.ParentTips, error) {
 			return fabriclayout.ParentTips{Local: testParentTip, Upstream: testParentTip, Relation: fabriclayout.ParentEqual}, nil
 		},
-		HoldsWork:       func(string, string) (bool, error) { return false, nil },
 		TaskHead:        func() (string, error) { return "task-head", nil },
 		MergeRecordPath: recordPath,
 		PullRequest:     PullRequestDeps{CommitRecord: (&commitRecorder{}).commit},

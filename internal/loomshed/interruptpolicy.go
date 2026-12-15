@@ -33,7 +33,6 @@ var InterruptPolicies = map[string]string{
 	NameWeave:             shedverbs.InterruptPolicyHandback,
 	NameCodeBouncer:       shedverbs.InterruptPolicyReinvoke,
 	NameDescribe:          shedverbs.InterruptPolicyReinvoke,
-	NameParentAlign:       shedverbs.InterruptPolicyReinvoke, // spawns only the conflict session the resolver reattaches
 	// PR-Review's re-call finds the recorded pull request, reuses or resumes the recorded session, and waits again.
 	NamePRReview:  shedverbs.InterruptPolicyReinvoke,
 	NameDarnWrite: shedverbs.InterruptPolicyReinvoke, // the single-session adapter reattaches rather than double-spawns

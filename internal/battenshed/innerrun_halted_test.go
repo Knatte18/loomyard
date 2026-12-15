@@ -37,7 +37,7 @@ func haltedStatus(state shedengine.State, historyLen int) statusResult {
 
 // TestInnerRun_HaltedStatesWaitExemptWithoutSpawning asserts that a halted child yields on each pass.
 // The test's pause ends the run with a budget-exempt Stuck, and nothing is spawned.
-// A child blocked at Parent-Align or Finalize gets one state-changed notice like every other halt.
+// A child blocked at Finalize gets one state-changed notice like every other halt.
 func TestInnerRun_HaltedStatesWaitExemptWithoutSpawning(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -49,7 +49,6 @@ func TestInnerRun_HaltedStatesWaitExemptWithoutSpawning(t *testing.T) {
 		{name: "Paused", state: shedengine.StatePaused, producer: "loom-side-producer"},
 		{name: "Blocked", state: shedengine.StateBlocked, producer: "loom-side-producer"},
 		{name: "Failed", state: shedengine.StateFailed, producer: "loom-side-producer"},
-		{name: "BlockedAtMergeIn", state: shedengine.StateBlocked, producer: "Parent-Align", wantNotices: 1},
 		{name: "BlockedAtFinalize", state: shedengine.StateBlocked, producer: "Finalize", wantNotices: 1},
 	}
 	for _, tt := range tests {

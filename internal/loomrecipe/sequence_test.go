@@ -25,12 +25,12 @@ type wantSequenceEntry struct {
 	outcome shedengine.Outcome
 }
 
-// wantSequenceOrder is the name and outcome sequence of the rows from 1 through Merge-In.
-// A clean Run over buildSequenceFixture must produce exactly this sequence.
+// wantSequenceOrder is the name and outcome sequence of the rows from 1 through PR-Review.
+// A clean Run over buildSequenceFixture that calls haltAtPRReview must produce exactly this sequence.
 // It follows the row order of wantProducerTable, which TestNew_ShapeMatchesRecipe pins against New;
 // a reordering of the rows of the recipes tapestry composes therefore fails the test.
 //
-// Every entry but the three review segments and the trailing Merge-In carries a Done outcome by rule.
+// Every entry but the three review segments and the trailing PR-Review carries a Done outcome by rule.
 // The segment entries carry no such rule, so they are spelled out explicitly.
 // Each segment contributes four entries in the same shape:
 // `NameXBouncer` with Stuck, the seed call, which spawns a focus-setting pass and never judges on its first call;
@@ -40,8 +40,8 @@ type wantSequenceEntry struct {
 // its fixture-scripted CONVERGED verdict advances the run past the segment.
 // Stuck entries mid-run are therefore each segment doing its job, not a failure signal.
 //
-// The sequence stops at Merge-In because its OnStuck is "" (escalate), so a Stuck verdict blocks the run.
-// The fixture's fake tips report the local parent ahead of its upstream, so Merge-In reports one before any merge.
+// The sequence stops at PR-Review because its OnStuck is "" (escalate), so a Stuck verdict blocks the run.
+// haltAtPRReview makes that verdict, and makes Describe report Done.
 // Driving the landing producers' real merge logic through a Shed run needs a genuine two-worktree pair;
 // that requires git, which stays out of this package's untagged tier.
 //
@@ -59,7 +59,7 @@ type wantSequenceEntry struct {
 // A review or fix row contributes only through its Bouncer.
 // A Drift row is skipped since the kit's template answers drift.enabled false.
 // A parts row is skipped since it answers arras.plan.split false.
-// Merge-In is Stuck and ends the sequence, and every other row is Done.
+// PR-Review is Stuck and ends the sequence, and every other row is Done.
 var wantSequenceOrder = deriveSequenceOrder()
 
 func deriveSequenceOrder() []wantSequenceEntry {
@@ -78,7 +78,7 @@ func deriveSequenceOrder() []wantSequenceEntry {
 		case row.name == loomshed.NameDriftBaseline, row.name == loomshed.NameDriftAwait, row.name == loomshed.NameDriftExpect, row.name == loomshed.NameDriftVerify, row.name == loomshed.NameDriftRecheck,
 			row.name == loomshed.NamePartsWrite, row.name == loomshed.NamePartsPlanWrite:
 			order = append(order, wantSequenceEntry{row.name, shedengine.OutcomeSkipped})
-		case row.name == loomshed.NameParentAlign:
+		case row.name == loomshed.NamePRReview:
 			return append(order, wantSequenceEntry{row.name, shedengine.Stuck})
 		default:
 			order = append(order, wantSequenceEntry{row.name, shedengine.Done})
@@ -87,16 +87,16 @@ func deriveSequenceOrder() []wantSequenceEntry {
 	return order
 }
 
-// TestSequence_FullRunBlocksAtMergeIn runs the built row list of an undiscussed entry from Motif through Weave.
+// TestSequence_FullRunBlocksAtPRReview runs the built row list of an undiscussed entry from Motif to PR-Review.
 // The run walks Motif, the Discussion rows, Arras and Preflight.
 // It then walks Record-Seed, Ahead-Check, Ahead-Await and Drift-Baseline.
 // Record-Seed writes nothing, Ahead-Check finds no dependency, and Ahead-Await finds no plan-ahead record.
-// It checks that the run blocks on Merge-In's Stuck verdict, never reaching the Code-Review perch.
+// It checks that the run blocks on PR-Review's Stuck verdict, never reaching Finalize.
 // It also checks that the plan is left approved after the run.
 // The fake writer seeds and rewrites the plan unapproved.
 // A nil Env.ApprovePlan, a no-op closure, or a self-approving writer would let the history pass wrongly;
 // the trailing planparser.ParsePlan check is what shows Plan-Bouncer's approve seam ran.
-func TestSequence_FullRunBlocksAtMergeIn(t *testing.T) {
+func TestSequence_FullRunBlocksAtPRReview(t *testing.T) {
 	tiergate.Require(t, 0)
 	anchorPath, env, paths := buildSequenceFixture(t)
 
@@ -125,6 +125,7 @@ func TestSequence_FullRunBlocksAtMergeIn(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	haltAtPRReview(t, shed)
 
 	result, err := shed.Run(context.Background())
 	if err != nil {
@@ -133,8 +134,8 @@ func TestSequence_FullRunBlocksAtMergeIn(t *testing.T) {
 	if result.Outcome != shedengine.RunBlocked {
 		t.Fatalf("Run() outcome = %q; want %q (reason: %s)", result.Outcome, shedengine.RunBlocked, result.Reason)
 	}
-	if result.HaltedProducer != loomshed.NameParentAlign {
-		t.Errorf("Run() HaltedProducer = %q; want %q", result.HaltedProducer, loomshed.NameParentAlign)
+	if result.HaltedProducer != loomshed.NamePRReview {
+		t.Errorf("Run() HaltedProducer = %q; want %q", result.HaltedProducer, loomshed.NamePRReview)
 	}
 
 	if len(result.History) != len(wantSequenceOrder) {
@@ -178,8 +179,8 @@ func TestSequence_FullRunBlocksAtMergeIn(t *testing.T) {
 	if got.State != shedengine.StateBlocked {
 		t.Errorf("persisted State = %q; want %q", got.State, shedengine.StateBlocked)
 	}
-	if got.CurrentProducer != loomshed.NameParentAlign {
-		t.Errorf("persisted CurrentProducer = %q; want %q -- current_producer must name the row the run blocked on", got.CurrentProducer, loomshed.NameParentAlign)
+	if got.CurrentProducer != loomshed.NamePRReview {
+		t.Errorf("persisted CurrentProducer = %q; want %q -- current_producer must name the row the run blocked on", got.CurrentProducer, loomshed.NamePRReview)
 	}
 
 	// Discussion-Write's own commit and Discussion-Bouncer's approval commit both invoke CommitDiscussion,
@@ -215,16 +216,16 @@ func TestSequence_FullRunBlocksAtMergeIn(t *testing.T) {
 		t.Errorf("CommitPlan calls = %d; want exactly 2 after a clean run (Plan-Write's commit plus Plan-Bouncer's approval commit)", commitPlanCalls)
 	}
 
-	// Both review segments before Merge-In must run, not be short-circuited:
+	// The three review segments before PR-Review must run, not be short-circuited:
 	// the fake burler runs exactly one review and one fix per segment,
-	// and the fake shuttle records exactly two bouncer-judge spawns;
+	// and the fake shuttle records exactly three bouncer-judge spawns;
 	// their fixture-scripted CONVERGED verdicts advance the run past each segment.
 	loomBurler := env.Burler.(*shedfake.BurlerHalfRunner)
-	if loomBurler.ReviewCalls != 2 || loomBurler.FixCalls != 2 {
-		t.Errorf("burler Review/Fix calls = %d/%d; want exactly 2/2 after a clean run", loomBurler.ReviewCalls, loomBurler.FixCalls)
+	if loomBurler.ReviewCalls != 3 || loomBurler.FixCalls != 3 {
+		t.Errorf("burler Review/Fix calls = %d/%d; want exactly 3/3 after a clean run", loomBurler.ReviewCalls, loomBurler.FixCalls)
 	}
-	if judgeCalls := countRole(env.Shuttle.(*shedfake.Shuttle), "bouncer-judge"); judgeCalls != 2 {
-		t.Errorf("bouncer-judge spawns = %d; want exactly 2 after a clean run", judgeCalls)
+	if judgeCalls := countRole(env.Shuttle.(*shedfake.Shuttle), "bouncer-judge"); judgeCalls != 3 {
+		t.Errorf("bouncer-judge spawns = %d; want exactly 3 after a clean run", judgeCalls)
 	}
 
 	// The parsed plan must be Approved.
@@ -262,13 +263,14 @@ func TestSequence_DiscussedEntryPassesOverMotif(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	haltAtPRReview(t, shed)
 
 	result, err := shed.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v; want nil", err)
 	}
-	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NameParentAlign {
-		t.Fatalf("Run() = %q at %q; want %q at %q (reason: %s)", result.Outcome, result.HaltedProducer, shedengine.RunBlocked, loomshed.NameParentAlign, result.Reason)
+	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NamePRReview {
+		t.Fatalf("Run() = %q at %q; want %q at %q (reason: %s)", result.Outcome, result.HaltedProducer, shedengine.RunBlocked, loomshed.NamePRReview, result.Reason)
 	}
 	if seeds != 1 {
 		t.Errorf("SeedDiscussedRecord calls = %d; want 1", seeds)

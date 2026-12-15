@@ -290,8 +290,7 @@ func wiringRiskBudgetRanksAMovedFile(t *testing.T) {
 }
 
 // wiringRiskBudgetReachesEveryReader pins that the run reads one budget under gate.risk.
-// The off check, the wired segment and the circling hard cap each take it from the hub's gate.yaml.
-// A process that wired the perch off keeps the landing's check reading it off after a later high-risk commit.
+// The wired segment and the circling hard cap each take it from the hub's gate.yaml.
 // The steps run in order over one pair hub copy.
 func wiringRiskBudgetReachesEveryReader(t *testing.T) {
 	hub, location := wiringPairHub(t)
@@ -304,27 +303,7 @@ func wiringRiskBudgetReachesEveryReader(t *testing.T) {
 	).Replace(gateConfigWithTwoTiers()))
 	// A layered hard cap no profile holds, so a reader that skips the profile shows it.
 	writeConfigFile(t, configengine.LocalFile(location.AnchorPath(), "loom"), "code: {max_bounces: 2, hard_max_bounces: 9}\n")
-	off := codeBudgetZero(location, shedrun.RecipeDarn)
-
-	if zero, err := off(); err != nil || zero {
-		t.Fatalf("codeBudgetZero() over an empty change = %v, %v; want false, nil, since the layered budget is above 0", zero, err)
-	}
-	gitkit.CommitFile(t, location.WorktreePath(), "notes.md", "content\n", "add notes.md")
-	if zero, err := off(); err != nil || !zero {
-		t.Errorf("codeBudgetZero() over a low-risk change = %v, %v; want true, nil", zero, err)
-	}
-
-	wiredOff := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
-	if err := wiredOff.wire(location, location.AnchorPath()); err != nil {
-		t.Fatalf("wire() = %v; want nil", err)
-	}
 	gitkit.CommitFile(t, location.WorktreePath(), "core/c.go", "content\n", "add core/c.go")
-	if err := wiredOff.wireLanding(); err != nil {
-		t.Fatalf("wireLanding() = %v; want nil", err)
-	}
-	if zero, err := wiredOff.env.Landing.CodeReviewOff(); err != nil || !zero {
-		t.Errorf("CodeReviewOff() of a process that wired the perch off = %v, %v; want true, nil", zero, err)
-	}
 
 	c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeDarn}
 	if err := c.wire(location, location.AnchorPath()); err != nil {

@@ -220,12 +220,11 @@ func TestDarnWrite_Call(t *testing.T) {
 				f.outcome = shedengine.Stuck
 				f.pointer = shedengine.OutputPointer{Path: "/work/description.md", Reason: "verify gate failed: see /work/verify-1.log"}
 			},
-			session:         true,
-			wantResult:      shedengine.Stuck,
-			wantReason:      "verify gate failed: see /work/verify-1.log; " + darnResumeWayForward,
-			wantReasonHas:   []string{"lym loom resume"},
-			wantReasonLacks: "Parent-Align",
-			wantEvents:      "session,commit",
+			session:       true,
+			wantResult:    shedengine.Stuck,
+			wantReason:    "verify gate failed: see /work/verify-1.log; " + darnResumeWayForward,
+			wantReasonHas: []string{"lym loom resume"},
+			wantEvents:    "session,commit",
 		},
 		{
 			name: "a guard finding after the session halts Stuck naming the findings and the way forward, with one spawn",

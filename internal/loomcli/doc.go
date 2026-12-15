@@ -107,7 +107,7 @@
 // So is a resume line that a pause keeps out of a parked driver's pane.
 // A run parked at a dependency wait row is refused with the kind `parked`, unless the dobby's resume pass starts it.
 // Before spawning or resuming a driver they refuse an unfinished merge with `merge_in_progress`.
-// A run at Parent-Align or Finalize is the exception, since it redoes its own parent merge-in.
+// A run at Finalize is the exception, since it redoes its own parent merge-in.
 // A live loom driver parked at a hand-back is resumed by typing one line into its pane.
 // A pane holding a draft or an active operator is refused with the retryable kind `driver_busy`.
 // A Go driver `start` spawned may still be alive without its driver lock when the handshake's wait ends.
@@ -413,7 +413,7 @@
 // The merge base is the merge base of HEAD with the parent tip the merge record names.
 // A run with no recorded parent branch tells no code subject, so its code segments write no records.
 // A change confined to the harness's own files reads as an unchanged subject;
-// the landing gate at Parent-Align and Finalize bounds it.
+// the landing gate at Finalize bounds it.
 //
 // # Risk budget
 //

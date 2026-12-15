@@ -1,5 +1,5 @@
-// premerge_test.go covers the pre-merge step that Merge-In and Finalize run ahead of their merge-in.
-// It drives each producer's Call with the package's fake resolver and recording seam closures.
+// premerge_test.go covers the pre-merge step that Finalize runs ahead of its merge-in.
+// It drives Finalize's Call with the package's fake resolver and recording seam closures.
 // It captures the process-global logger output, so its tests do not run in parallel.
 
 package landingshed
@@ -23,7 +23,7 @@ const (
 	resolverRanReason     = "the resolver ran"
 )
 
-// TestPreMerge_ClearsOwnParkedMergeIn pins what Merge-In and Finalize do before their merge-in.
+// TestPreMerge_ClearsOwnParkedMergeIn pins what Finalize does before its merge-in.
 // For each merge state the pair can be in, the test checks the seam calls made.
 // It also checks whether the merge-in follows, and the Stuck reason or error the call ends with.
 // A last subtest pins that Finalize probes again before the merge-in it repeats after the parent moved.
@@ -114,51 +114,49 @@ func TestPreMerge_ClearsOwnParkedMergeIn(t *testing.T) {
 		},
 	}
 
-	for _, producer := range []string{parentAlignName, finalizeName} {
-		for _, tt := range tests {
-			t.Run(producer+"/"+tt.name, func(t *testing.T) {
-				logs := logcapture.CaptureVerbose(t)
-				var calls []string
-				pm := preMerge{}
-				if !tt.nilSeams {
-					pm = preMerge{
-						mergeState: func() (fabriclayout.MidMergeState, error) { return tt.state, tt.probeErr },
-						abortMerge: func() error { calls = append(calls, "abort"); return tt.abortErr },
-						stopConflictSession: func() (string, error) {
-							calls = append(calls, "stop")
-							return tt.stopGUID, tt.stopErr
-						},
-					}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := logcapture.CaptureVerbose(t)
+			var calls []string
+			pm := preMerge{}
+			if !tt.nilSeams {
+				pm = preMerge{
+					mergeState: func() (fabriclayout.MidMergeState, error) { return tt.state, tt.probeErr },
+					abortMerge: func() error { calls = append(calls, "abort"); return tt.abortErr },
+					stopConflictSession: func() (string, error) {
+						calls = append(calls, "stop")
+						return tt.stopGUID, tt.stopErr
+					},
 				}
-				res := &recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeStuck, Reason: resolverRanReason}}
+			}
+			res := &recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeStuck, Reason: resolverRanReason}}
 
-				outcome, ptr, err := callProducer(t, producer, pm, res)
+			outcome, ptr, err := callFinalize(t, pm, res)
 
-				if !errors.Is(err, tt.wantErr) {
-					t.Fatalf("Call() error = %v; want %v", err, tt.wantErr)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Call() error = %v; want %v", err, tt.wantErr)
+			}
+			if got := strings.Join(calls, ","); got != tt.wantCalls {
+				t.Errorf("seam calls = %q; want %q", got, tt.wantCalls)
+			}
+			if res.called != tt.wantResolver {
+				t.Errorf("merge-in ran = %v; want %v", res.called, tt.wantResolver)
+			}
+			if tt.wantErr == nil {
+				wantReason := tt.wantReason
+				if tt.wantResolver {
+					wantReason = resolverRanReason
 				}
-				if got := strings.Join(calls, ","); got != tt.wantCalls {
-					t.Errorf("seam calls = %q; want %q", got, tt.wantCalls)
+				if outcome != shedengine.Stuck || ptr.Reason != wantReason {
+					t.Errorf("Call() = (%q, %q); want (Stuck, %q)", outcome, ptr.Reason, wantReason)
 				}
-				if res.called != tt.wantResolver {
-					t.Errorf("merge-in ran = %v; want %v", res.called, tt.wantResolver)
+			}
+			for _, want := range tt.wantLog {
+				if !strings.Contains(logs.String(), want) {
+					t.Errorf("log output lacks %q:\n%s", want, logs.String())
 				}
-				if tt.wantErr == nil {
-					wantReason := tt.wantReason
-					if tt.wantResolver {
-						wantReason = resolverRanReason
-					}
-					if outcome != shedengine.Stuck || ptr.Reason != wantReason {
-						t.Errorf("Call() = (%q, %q); want (Stuck, %q)", outcome, ptr.Reason, wantReason)
-					}
-				}
-				for _, want := range tt.wantLog {
-					if !strings.Contains(logs.String(), want) {
-						t.Errorf("log output lacks %q:\n%s", want, logs.String())
-					}
-				}
-			})
-		}
+			}
+		})
 	}
 
 	t.Run("Finalize's retry pass after the parent moved probes again", func(t *testing.T) {
@@ -186,25 +184,10 @@ func TestPreMerge_ClearsOwnParkedMergeIn(t *testing.T) {
 	})
 }
 
-// callProducer runs the named producer's Call over a deps value, the fake resolver and the given pre-merge seams.
-func callProducer(t *testing.T, producer string, pm preMerge, res *recordingResolver) (shedengine.Outcome, shedengine.OutputPointer, error) {
+// callFinalize runs Finalize's Call over a deps value, the fake resolver and the given pre-merge seams.
+func callFinalize(t *testing.T, pm preMerge, res *recordingResolver) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	t.Helper()
 	deps := newTestDeps(t)
-	switch producer {
-	case parentAlignName:
-		deps.MergeRecordPath = MergeRecordPath(t.TempDir())
-		deps.TaskHead = func() (string, error) { return "head", nil }
-		deps.MergeBase = func(string) (string, error) { return "base", nil }
-		deps.RowEntry = func(string) (int, error) { return 1, nil }
-		deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
-			return fabriclayout.ParentTips{Local: "tip", Relation: fabriclayout.ParentNoUpstream}, nil
-		}
-		return (&ParentAlign{deps: deps, resolver: res, premerge: pm}).Call(context.Background())
-	case finalizeName:
-		merger := &recordingParentMerger{}
-		return (&Finalize{deps: deps, resolver: res, premerge: pm, parentOpener: func() (parentMerger, error) { return merger, nil }}).Call(context.Background())
-	default:
-		t.Fatalf("unknown producer %q", producer)
-		return "", shedengine.OutputPointer{}, nil
-	}
+	merger := &recordingParentMerger{}
+	return (&Finalize{deps: deps, resolver: res, premerge: pm, parentOpener: func() (parentMerger, error) { return merger, nil }}).Call(context.Background())
 }

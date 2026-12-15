@@ -124,7 +124,7 @@ func TestResolveBattenPrime(t *testing.T) {
 		}
 	})
 
-	t.Run("BeamAtBeamAwaitIsAdmittedAndFromParentAlignItsLandingHoldsIt", func(t *testing.T) {
+	t.Run("BeamAtBeamAwaitIsAdmittedAndFromFinalizeItsLandingHoldsIt", func(t *testing.T) {
 		board, err := boardengine.OpenHub(h.Path)
 		if err != nil {
 			t.Fatalf("open the hub board: %v", err)
@@ -149,13 +149,13 @@ func TestResolveBattenPrime(t *testing.T) {
 			t.Fatalf("ResolveBattenPrime at Beam-Await = %v, %v; want the prime %q admitted", got, err, primeName)
 		}
 
-		aligning := boardengine.RunStatus("running", "Parent-Align")
-		if err := board.SetStatus("b", &aligning); err != nil {
-			t.Fatalf("stand the beam's run at Parent-Align: %v", err)
+		finalizing := boardengine.RunStatus("running", "Finalize")
+		if err := board.SetStatus("b", &finalizing); err != nil {
+			t.Fatalf("stand the beam's run at Finalize: %v", err)
 		}
 		_, err = ResolveBattenPrime(resolvePair(t, h, "b"))
-		if err == nil || !strings.Contains(err.Error(), "being landed") || !strings.Contains(err.Error(), aligning) {
-			t.Errorf("ResolveBattenPrime at Parent-Align = %v; want the landing refusal naming %q", err, aligning)
+		if err == nil || !strings.Contains(err.Error(), "being landed") || !strings.Contains(err.Error(), finalizing) {
+			t.Errorf("ResolveBattenPrime at Finalize = %v; want the landing refusal naming %q", err, finalizing)
 		}
 	})
 }

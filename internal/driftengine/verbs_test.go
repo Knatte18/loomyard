@@ -82,7 +82,7 @@ func TestDefer(t *testing.T) {
 			{name: "blocked at another Drift-Baseline halt", st: statusAt("Drift-Baseline", shedengine.StateBlocked, "something else"), wantErr: []string{"lym loom status", "capture halt"}},
 			{name: "running at Drift-Await", st: statusAt("Drift-Await", shedengine.StateRunning, ""), wantErr: []string{"lym loom status"}},
 			{name: "blocked at a Drift-Verify halt on an unexpected cell", st: statusAt(verifyRow, shedengine.StateBlocked, shedadapters.DecisionHaltPrefix+"the code changed what the expectation does not cover"), baseline: true, wantErr: []string{"Drift-Await", "Drift-Verify", "lym loom status"}},
-			{name: "blocked at Parent-Align", st: statusAt("Parent-Align", shedengine.StateBlocked, decisionDefer+"x"), baseline: true, wantErr: []string{"Drift-Await", "Drift-Baseline", "lym loom status"}},
+			{name: "blocked at Finalize", st: statusAt("Finalize", shedengine.StateBlocked, decisionDefer+"x"), baseline: true, wantErr: []string{"Drift-Await", "Drift-Baseline", "lym loom status"}},
 			{name: "blocked at Darn-Write on a scope-off run", st: statusAt(darnWriteRow, shedengine.StateBlocked, "something else"), scope: scopeOff, wantErr: []string{"Darn-Write", "lym loom status"}},
 			{name: "capture lock held at an admitted halt", st: VerbStatus{Status: shedengine.Status{CurrentProducer: "Drift-Await", State: shedengine.StateBlocked}, CaptureHeld: true}, wantErr: []string{"lym loom resume", "running capture", "lym drift defer again"}},
 		}

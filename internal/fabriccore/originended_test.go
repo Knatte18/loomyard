@@ -49,7 +49,7 @@ func TestEndedTeardowns(t *testing.T) {
 				func() fabriclayout.EntryOutcome {
 					entry := ended("ask", "done")
 					entry.Busy, entry.Kept = true, []string{"the pair"}
-					entry.WayForward = "wait for the pair's driver to end, which the run's next Parent-Align or Finalize makes certain by stopping it with Halt, then re-run `lym cleanup --apply`"
+					entry.WayForward = "wait for the pair's driver to end, which the run's next Finalize makes certain by stopping it with Halt, then re-run `lym cleanup --apply`"
 					return entry
 				},
 			},

@@ -1,6 +1,6 @@
 // fixerrun_test.go drives the merge fixer loop over a fake seat runner.
 // The tests run over the gate fixture's fake verify tree and fake seams.
-// fakeFixerSeats is the shared fake the Merge-In and Finalize fixer tests drive too.
+// fakeFixerSeats is the shared fake the Finalize fixer tests drive too.
 
 package landingshed
 
@@ -143,7 +143,7 @@ type fixerRunFixture struct {
 }
 
 const (
-	fixerTestRow   = "Parent-Align"
+	fixerTestRow   = "Finalize"
 	fixerTestCap   = 2
 	fixerTestLimit = 5 * time.Minute
 )
@@ -151,7 +151,7 @@ const (
 func newFixerRunFixture(t *testing.T) *fixerRunFixture {
 	t.Helper()
 	fx := &fixerRunFixture{
-		gate:      newGateFixture(t, "parent-align", "go test ./...", nil),
+		gate:      newGateFixture(t, "finalize", "go test ./...", nil),
 		seats:     &fakeFixerSeats{},
 		clock:     gateMarkStart,
 		remoteTip: "remote-1",
@@ -171,7 +171,7 @@ func newFixerRunFixture(t *testing.T) *fixerRunFixture {
 		}
 	}
 	fx.deps = Deps{
-		GateKey:            "parent-align",
+		GateKey:            "finalize",
 		ScratchDir:         scratch,
 		RecordsDir:         t.TempDir(),
 		KeptDir:            filepath.Join(t.TempDir(), lymdirs.LymDirName, lymdirs.KeptDirName),
@@ -229,7 +229,7 @@ func (fx *fixerRunFixture) keptNames(t *testing.T) []string {
 
 func (fx *fixerRunFixture) execute(t *testing.T, rec FixerAttempts) (fixerOutcome, FixerAttempts, error) {
 	t.Helper()
-	return fx.run.run(context.Background(), FixerModeParentAlign, rec, fixerTestCap, [2]string{"aligned", "merged"})
+	return fx.run.run(context.Background(), FixerModeFinalize, rec, fixerTestCap, "merged")
 }
 
 const (
@@ -283,7 +283,7 @@ func TestFixerRun_Outcomes(t *testing.T) {
 			},
 			wantEnd: fixerEndSpent, wantSpent: fixerTestCap, wantTurns: 2,
 			wantReason: []string{LandingStopPrefix, "verify-", "`lym loom resume`"},
-			wantKept:   []string{"Parent-Align-e1-fixer-1.md", "Parent-Align-e1-fixer-2.md"},
+			wantKept:   []string{"Finalize-e1-fixer-1.md", "Finalize-e1-fixer-2.md"},
 		},
 		{
 			name: "a spent end names the last verify's log, not a failure record the gate could not rewrite, and says the call ran no test",
@@ -292,7 +292,7 @@ func TestFixerRun_Outcomes(t *testing.T) {
 				fx.run.gate.tiers = func(string) ([]int, error) {
 					return nil, errors.New(`config key "gate.gates.code-burler-fix": scope "own"`)
 				}
-				stale := verifytree.LandingFailure{Kind: verifytree.FailureKind("parent-align"), LogPath: "/stale/verify-13.log"}
+				stale := verifytree.LandingFailure{Kind: verifytree.FailureKind("finalize"), LogPath: "/stale/verify-13.log"}
 				if err := verifytree.WriteLandingFailure(fx.gate.paths, stale); err != nil {
 					t.Fatal(err)
 				}
@@ -456,7 +456,7 @@ func TestFixerRun_Outcomes(t *testing.T) {
 			wantEnd: fixerEndPushed, wantSpent: 1, wantTurns: 1,
 			wantReason: []string{
 				LandingStopPrefix,
-				"the remote ref origin/task-branch moved during the fixer session of Parent-Align to remote-2",
+				"the remote ref origin/task-branch moved during the fixer session of Finalize to remote-2",
 				"the task head f1 lacks after the session",
 				fakeFixerSession,
 				"check the commits f1..remote-2 are the task's",
@@ -508,7 +508,7 @@ func TestFixerRun_Outcomes(t *testing.T) {
 				}}
 			},
 			wantEnd: fixerEndPushed, wantSpent: 1, wantTurns: 1,
-			wantReason: []string{LandingStopPrefix, "the remote ref origin/task-branch was deleted during the fixer session of Parent-Align", fakeFixerSession, "`lym loom resume`"},
+			wantReason: []string{LandingStopPrefix, "the remote ref origin/task-branch was deleted during the fixer session of Finalize", fakeFixerSession, "`lym loom resume`"},
 		},
 	}
 	for _, tt := range tests {
@@ -616,9 +616,9 @@ func TestFixerRun_Outcomes(t *testing.T) {
 		}
 
 		want := map[string]string{
-			"Parent-Align-e1-fixer-1.md": escalateReport,
-			"Parent-Align-e1-fixer-2.md": second,
-			"Parent-Align-e1-fixer-3.md": third,
+			"Finalize-e1-fixer-1.md": escalateReport,
+			"Finalize-e1-fixer-2.md": second,
+			"Finalize-e1-fixer-3.md": third,
 		}
 		if got := fx.keptNames(t); len(got) != len(want) {
 			t.Errorf("kept landing reports = %v; want the names %v", got, want)
@@ -646,8 +646,8 @@ func TestFixerRun_Outcomes(t *testing.T) {
 		if table.Timeout != fixerTestLimit {
 			t.Errorf("table timeout = %v; want %v for the one turn left", table.Timeout, fixerTestLimit)
 		}
-		if table.Values["aligned_tip"] != "aligned" || table.Values["merged_tip"] != "merged" {
-			t.Errorf("table tips = %q, %q; want aligned, merged", table.Values["aligned_tip"], table.Values["merged_tip"])
+		if table.Values["merged_tip"] != "merged" {
+			t.Errorf("table merged tip = %q; want merged", table.Values["merged_tip"])
 		}
 	})
 

@@ -4,9 +4,9 @@
 date: 2026-12-15
 commit: fe5b84287
 by: parent-align-worth, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  Parent-Align dropped from arras and tapestry, and Weave given a guard pass on the darn-guards key (arras-drop-parent-align).
 ```
 
 `arras` runs `Parent-Align` between Weave and Code-Review:

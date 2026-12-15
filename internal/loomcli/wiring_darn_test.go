@@ -117,15 +117,6 @@ func TestWire_DarnRecipe(t *testing.T) {
 				}
 			}
 		}
-		// envkit.NilSeams skips ReviewInputs through nilLegal.
-		// A direct check pins that a darn seed keeps the shared wiring's seam.
-		// The seam answers no input, since darn has no Parent-Align report and no send-back.
-		if c.env.ReviewInputs == nil {
-			t.Fatal("ReviewInputs is nil after wire() of a darn seed; want it told")
-		}
-		if inputs, err := c.env.ReviewInputs(); err != nil || len(inputs) != 0 {
-			t.Errorf("ReviewInputs() = %v, %v; want no input, nil", inputs, err)
-		}
 		if c.env.VerifyMergeBase == nil {
 			t.Error("c.env.VerifyMergeBase is nil after wire() of a darn seed; want the merge base reader")
 		}
@@ -707,9 +698,9 @@ func TestRecipeRouting(t *testing.T) {
 		wantRow string
 		absent  string
 	}{
-		{shedrun.RecipeTapestry, loomshed.NameParentAlign, loomshed.NameDarnWrite},
-		{"", loomshed.NameParentAlign, loomshed.NameDarnWrite},
-		{shedrun.RecipeDarn, loomshed.NameDarnWrite, loomshed.NameParentAlign},
+		{shedrun.RecipeTapestry, loomshed.NameWeave, loomshed.NameDarnWrite},
+		{"", loomshed.NameWeave, loomshed.NameDarnWrite},
+		{shedrun.RecipeDarn, loomshed.NameDarnWrite, loomshed.NameWeave},
 		{shedrun.RecipePawl, loomshed.NameFinalize, loomshed.NameCodeBouncer},
 	}
 	for _, tt := range tests {
@@ -807,7 +798,7 @@ func TestLatestDarnOutcome(t *testing.T) {
 		},
 		{
 			name:   "a lone Darn-Write reroute entry reports not found",
-			status: &shedengine.Status{CurrentProducer: loomshed.NameParentAlign, State: shedengine.StateRunning, History: []shedengine.HistoryEntry{{Producer: loomshed.NameDarnWrite, Outcome: shedengine.OutcomeReroute}}},
+			status: &shedengine.Status{CurrentProducer: loomshed.NameFinalize, State: shedengine.StateRunning, History: []shedengine.HistoryEntry{{Producer: loomshed.NameDarnWrite, Outcome: shedengine.OutcomeReroute}}},
 		},
 		{
 			name:        "a findings path that cannot be statted is returned as the error",

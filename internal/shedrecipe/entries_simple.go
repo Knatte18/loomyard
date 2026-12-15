@@ -1,5 +1,5 @@
 // entries_simple.go implements the constructors of the registry rows that take at most one Config key:
-// preflightEntry, parentAlignEntry, finalizeEntry, stubEntry, and websterEntry.
+// preflightEntry, finalizeEntry, stubEntry, and websterEntry.
 
 package shedrecipe
 
@@ -48,30 +48,6 @@ func landingRowDeps(entry string, row RowIdentity, cfg Config, env Env) (landing
 	deps := env.Landing
 	deps.GateKey = gateKey
 	return deps, nil
-}
-
-// parentAlignEntry is the Constructor for the "ParentAlign" registry row.
-// It returns landingshed.NewParentAlign over a copy of env.Landing whose GateKey is the row's,
-// and it wraps that constructor's own error with this package's error-text prefix rather than surfacing it raw.
-//
-// The optional "gate_key" string names the key of the hub's gate.yaml the row runs after its merge-in.
-// Without it, or with an empty one, the key is the row name in lower case.
-//
-// It validates no Env field of its own:
-// landingshed.NewParentAlign already rejects the nil seams and the empty merge record path it requires.
-func parentAlignEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
-	if err := configRejectUnknown(cfg, "gate_key"); err != nil {
-		return nil, err
-	}
-	deps, err := landingRowDeps("ParentAlign", row, cfg, env)
-	if err != nil {
-		return nil, err
-	}
-	m, err := landingshed.NewParentAlign(deps)
-	if err != nil {
-		return nil, fmt.Errorf("shedrecipe: ParentAlign: %w", err)
-	}
-	return m, nil
 }
 
 // finalizeEntry is the Constructor for the "Finalize" registry row.

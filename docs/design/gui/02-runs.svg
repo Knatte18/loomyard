@@ -260,20 +260,19 @@
   <rect x="466" y="743" width="8" height="10" fill="#2c5282"><title>gate tier1 · 7 min · passed</title></rect>
   <line x1="436" y1="741" x2="436" y2="755" stroke="#e53e3e" stroke-width="2"><title>halt 11:58 · gate-attempts</title></line>
   <text x="616" y="752" class="m">done</text><text x="700" y="752" class="ts">1</text><text x="762" y="752" class="ts">3 · <tspan fill="#c53030">2 failed</tspan></text>
-  <text x="32" y="769" class="ts">Parent-Align</text><text x="196" y="769" class="m">12:40</text><text x="262" y="769" class="m">1 min</text><rect x="478" y="760" width="2" height="10" class="bar"/><text x="616" y="769" class="m">done</text>
-  <text x="32" y="786" class="ts">Drift-Verify</text><text x="196" y="786" class="m">12:41</text><text x="262" y="786" class="m">6 min</text><rect x="479" y="777" width="6" height="10" class="bar"/><text x="616" y="786" class="m">done</text>
-  <text x="32" y="803" class="ts">Code-Bouncer</text><text x="196" y="803" class="m">12:47</text><text x="262" y="803" class="m">44 min</text><rect x="485" y="794" width="44" height="10" class="bar"/><text x="616" y="803" class="m">done</text><text x="700" y="803" class="ts">1</text>
-  <rect x="24" y="808" width="896" height="17" rx="3" fill="#fff5f5"/>
-  <text x="32" y="820" class="b" font-size="12">Code-Burler-Review</text><text x="196" y="820" class="m">13:31</text><text x="262" y="820" class="m">1 h 05</text>
-  <rect x="529" y="811" width="65" height="10" fill="#feb2b2"/>
-  <line x1="538" y1="809" x2="538" y2="823" stroke="#e53e3e" stroke-width="2"><title>halt 13:40 · review-escalation</title></line>
-  <line x1="546" y1="809" x2="546" y2="823" stroke="#e53e3e" stroke-width="2"><title>halt 13:48 · review-escalation</title></line>
-  <line x1="552" y1="809" x2="552" y2="823" stroke="#e53e3e" stroke-width="2"><title>halt 13:54 · review-escalation</title></line>
-  <text x="616" y="820" class="red">halted ×3</text><text x="846" y="820" class="ts">3</text>
+  <text x="32" y="769" class="ts">Drift-Verify</text><text x="196" y="769" class="m">12:41</text><text x="262" y="769" class="m">6 min</text><rect x="479" y="760" width="6" height="10" class="bar"/><text x="616" y="769" class="m">done</text>
+  <text x="32" y="786" class="ts">Code-Bouncer</text><text x="196" y="786" class="m">12:47</text><text x="262" y="786" class="m">44 min</text><rect x="485" y="777" width="44" height="10" class="bar"/><text x="616" y="786" class="m">done</text><text x="700" y="786" class="ts">1</text>
+  <rect x="24" y="791" width="896" height="17" rx="3" fill="#fff5f5"/>
+  <text x="32" y="803" class="b" font-size="12">Code-Burler-Review</text><text x="196" y="803" class="m">13:31</text><text x="262" y="803" class="m">1 h 05</text>
+  <rect x="529" y="794" width="65" height="10" fill="#feb2b2"/>
+  <line x1="538" y1="792" x2="538" y2="806" stroke="#e53e3e" stroke-width="2"><title>halt 13:40 · review-escalation</title></line>
+  <line x1="546" y1="792" x2="546" y2="806" stroke="#e53e3e" stroke-width="2"><title>halt 13:48 · review-escalation</title></line>
+  <line x1="552" y1="792" x2="552" y2="806" stroke="#e53e3e" stroke-width="2"><title>halt 13:54 · review-escalation</title></line>
+  <text x="616" y="803" class="red">halted ×3</text><text x="846" y="803" class="ts">3</text>
 
-  <text x="32" y="848" class="m">5 rows not reached: Code-Burler-Fix, Drift-Recheck, Describe, PR-Review, Finalize</text>
-  <rect x="616" y="840" width="8" height="10" fill="#2c5282"/><text x="630" y="848" class="ms">gate span</text>
-  <rect x="696" y="840" width="2" height="10" fill="#e53e3e"/><text x="704" y="848" class="ms">halt</text>
+  <text x="32" y="831" class="m">5 rows not reached: Code-Burler-Fix, Drift-Recheck, Describe, PR-Review, Finalize</text>
+  <rect x="616" y="823" width="8" height="10" fill="#2c5282"/><text x="630" y="831" class="ms">gate span</text>
+  <rect x="696" y="823" width="2" height="10" fill="#e53e3e"/><text x="704" y="831" class="ms">halt</text>
   <text x="912" y="876" text-anchor="end" class="size">run-rows · 8×4</text>
 
   <!-- ===== Tile: run halts, 4×2 (R4) ===== -->

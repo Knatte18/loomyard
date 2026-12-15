@@ -1,4 +1,4 @@
-// gatefixer.go wires Env.GateFixer for the Darn-Write, Plan-Write and Discussion-Write rows:
+// gatefixer.go wires Env.GateFixer for the Darn-Write, Plan-Write and Discussion-Write rows and Weave's guard pass:
 // the seam that wraps a row's gate with a cold fixer; the visit directory that keys a row's fixer records;
 // and the launch of each fixer's prompt, model and skills.
 
@@ -41,10 +41,12 @@ const (
 	discussionCheckCommand = "lym loom validate-discussion"
 	// discussionWriteEngine is the engine of the Discussion-Write row, whose discussion gate element carries a fixer.
 	discussionWriteEngine = "DiscussionWrite"
-	// Gate elements that carry a fixer: darnGateEntry, planGateEntry and discussionGateEntry.
+	// Gate elements that carry a fixer: darnGateEntry, planGateEntry, discussionGateEntry and guardsGateEntry.
+	// guardsGateEntry is the Weave row's element whose fixer clears the guard pass alone.
 	darnGateEntry       = "verify"
 	planGateEntry       = "plan"
 	discussionGateEntry = "discussion"
+	guardsGateEntry     = "guards"
 )
 
 // guardsNoteFormat opens the report of a fixer that a guard pass failure spawns; %s is the guard pass's agent gate call.
@@ -111,6 +113,7 @@ var gateFixerBodies = map[string]gateFixerBody{
 	darnGateEntry:       {"gatefix-body-darn", segmentcolor.Darn, darnFixerValues},
 	planGateEntry:       {"gatefix-body-plan", segmentcolor.Plan, planFixerValues},
 	discussionGateEntry: {"gatefix-body-discussion", segmentcolor.Discussion, discussionFixerValues},
+	guardsGateEntry:     {"gatefix-body-guards", segmentcolor.Webster, guardsFixerValues},
 }
 
 func darnFixerValues(in gateFixerInputs, _ shedrecipe.GateFixerRequest) (map[string]string, error) {
@@ -134,6 +137,18 @@ func planFixerValues(in gateFixerInputs, req shedrecipe.GateFixerRequest) (map[s
 		"plan_dir":         in.planDir,
 		"lens_review_path": in.lensReviewPath,
 		"recheck_command":  recheck,
+	}, nil
+}
+
+func guardsFixerValues(in gateFixerInputs, req shedrecipe.GateFixerRequest) (map[string]string, error) {
+	guardsGate, err := in.gate.AgentGateCall(req.GuardsKey)
+	if err != nil {
+		return nil, fmt.Errorf("loomcli: render the %s guard pass's gate call: %w", req.Row, err)
+	}
+	return map[string]string{
+		"guards_gate":          guardsGate,
+		"worktree_root":        in.worktreeRoot,
+		"decision_record_path": in.decisionRecordPath,
 	}, nil
 }
 
@@ -252,8 +267,9 @@ func gateFixerSeam(in gateFixerInputs) func(shedrecipe.GateFixerRequest) (shuttl
 		if err != nil {
 			return nil, err
 		}
+		// A guards entry's body is the guard pass's own job, so its report needs no note.
 		var guardsNote string
-		if req.Guards != nil {
+		if req.Guards != nil && req.Entry != guardsGateEntry {
 			call, err := in.gate.AgentGateCall(req.GuardsKey)
 			if err != nil {
 				return nil, fmt.Errorf("loomcli: render the %s guard pass's gate call: %w", req.Row, err)
@@ -291,7 +307,7 @@ func gateFixerSeam(in gateFixerInputs) func(shedrecipe.GateFixerRequest) (shuttl
 func fixerSpec(in gateFixerInputs, req shedrecipe.GateFixerRequest, choice shuttleengine.ModelChoice) (func(reportPath, replyPath string) (gatefixer.Spec, error), error) {
 	body, ok := gateFixerBodies[req.Entry]
 	if !ok {
-		return nil, fmt.Errorf("loomcli: the %s row names a gate fixer on entry %q, which has no fixer body; way forward: put the fixer element on the verify, plan or discussion entry", req.Row, req.Entry)
+		return nil, fmt.Errorf("loomcli: the %s row names a gate fixer on entry %q, which has no fixer body; way forward: put the fixer element on the verify, plan, discussion or guards entry", req.Row, req.Entry)
 	}
 	values, err := body.values(in, req)
 	if err != nil {

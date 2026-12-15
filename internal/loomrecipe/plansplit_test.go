@@ -111,13 +111,14 @@ func TestSequence_PlanSplitRunsThePartsRows(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	haltAtPRReview(t, shed)
 
 	result, err := shed.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v; want nil", err)
 	}
-	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NameParentAlign {
-		t.Fatalf("Run() = %q halted on %q (reason: %s); want %q halted on %q", result.Outcome, result.HaltedProducer, result.Reason, shedengine.RunBlocked, loomshed.NameParentAlign)
+	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NamePRReview {
+		t.Fatalf("Run() = %q halted on %q (reason: %s); want %q halted on %q", result.Outcome, result.HaltedProducer, result.Reason, shedengine.RunBlocked, loomshed.NamePRReview)
 	}
 
 	start := -1

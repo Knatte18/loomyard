@@ -52,7 +52,7 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 		modelspec.Registry{"claude/sonnet-5": {}}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(loc), parentLockDeps(loc, shedrun.SelfRunID, "", ""))
 
 	readers := map[string]func() (string, error){
-		"VerifyCommand": func() (string, error) { return deps.VerifyCommand("parent-align") },
+		"VerifyCommand": func() (string, error) { return deps.VerifyCommand("finalize") },
 		"BaseCommand":   deps.BaseCommand,
 	}
 	for name, read := range readers {
@@ -63,15 +63,12 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 
 	writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
 	for name, want := range map[string]string{
-		"VerifyCommand": "lym gate test --wait --gate parent-align",
+		"VerifyCommand": "lym gate test --wait --gate finalize",
 		"BaseCommand":   "lym gate test --wait --gate code-burler-fix",
 	} {
 		if got, err := readers[name](); err != nil || got != want {
 			t.Errorf("%s = (%q, %v), want (%q, nil)", name, got, err, want)
 		}
-	}
-	if got, err := deps.VerifyCommand("finalize"); err != nil || got != "lym gate test --wait --gate finalize" {
-		t.Errorf("VerifyCommand(finalize) = (%q, %v), want the finalize key's call", got, err)
 	}
 	if got, err := deps.GateTiers("finalize"); err != nil || !slices.Equal(got, []int{0, 1}) {
 		t.Errorf("GateTiers(finalize) = (%v, %v), want ([0 1], nil)", got, err)

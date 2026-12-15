@@ -7,8 +7,8 @@ package loomshed
 // A later rename breaks resume for any in-flight task.
 // So every row is built from these constants, never a repeated string literal.
 //
-// NameParentAlign and NameFinalize are generic ShedProducers shared with the landing shed, not loom's own producers.
-// They are declared here like every other row, because the loom recipes name them too.
+// NameFinalize is a generic ShedProducer shared with the landing shed, not loom's own producer.
+// It is declared here like every other row, because the loom recipes name it too.
 // Those recipe files spell the same names as YAML strings; these constants remain the authority.
 // internal/loomrecipe's coverage guard pins the two declarations together.
 // It keys its row table off these constants rather than off string literals.
@@ -26,7 +26,6 @@ const (
 	NamePlanBouncer       = "Plan-Bouncer"
 	NameWeave             = "Weave"
 	NameDescribe          = "Describe"
-	NameParentAlign       = "Parent-Align"
 	NameDarnWrite         = "Darn-Write"
 	NameSamplerSession    = "Sampler-Session"
 	NameRecordWrite       = "Record-Write"

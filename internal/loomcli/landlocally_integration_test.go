@@ -184,7 +184,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 			}
 		}
 
-		requireRefusal("with no marker", shedAt("Parent-Align").Restore(), head, "lym loom resume")
+		requireRefusal("with no marker", shedAt("Drift-Verify").Restore(), head, "lym loom resume")
 
 		if err := fabricengine.WriteDetachMarker(pair, f.branches["four"]); err != nil {
 			t.Fatalf("WriteDetachMarker: %v", err)
@@ -192,7 +192,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 		if err := os.WriteFile(stray, []byte("stray\n"), 0o644); err != nil {
 			t.Fatalf("write a stray file: %v", err)
 		}
-		requireRefusal("with a dirty worktree", shedAt("Parent-Align").Restore(), "stray.txt", "lym loom resume")
+		requireRefusal("with a dirty worktree", shedAt("Drift-Verify").Restore(), "stray.txt", "lym loom resume")
 		if err := shedAt("Finalize").Restore(); err != nil {
 			t.Errorf("Restore() at Finalize with a dirty worktree = %v; want it left to the row", err)
 		}
@@ -200,7 +200,7 @@ func TestLocalLanding_FlowOverOneHub(t *testing.T) {
 		if err := os.Remove(stray); err != nil {
 			t.Fatalf("remove the stray file: %v", err)
 		}
-		if err := shedAt("Parent-Align").Restore(); err != nil {
+		if err := shedAt("Drift-Verify").Restore(); err != nil {
 			t.Fatalf("Restore() of a clean marked worktree = %v; want nil", err)
 		}
 		if got := gitkit.CurrentBranch(t, pair.WorktreePath()); got != f.branches["four"] {

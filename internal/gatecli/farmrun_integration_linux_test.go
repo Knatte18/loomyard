@@ -514,7 +514,7 @@ type gateCall struct {
 // A replacing start ends an idle listener of another binary and leaves one with an active run.
 // The listener's move to another address happens while a run is active.
 //
-//lym:only parent-align finalize
+//lym:only finalize
 func TestFarmListenerLifeCycle(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -753,7 +753,7 @@ var durationPattern = regexp.MustCompile(`\d+(\.\d+)?m?s\b`)
 // the listener can read a config file half rewritten as one with the farm off, and drain.
 // The flows that cut the server and kill the listener run last, the server started again between them.
 //
-//lym:only parent-align finalize
+//lym:only finalize
 func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -797,7 +797,7 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 // The farm server sees a tenter start registered, as on a machine whose agents run tented,
 // and its git still lists the worktree's untracked files.
 //
-//lym:only parent-align finalize
+//lym:only finalize
 func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

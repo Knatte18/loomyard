@@ -106,14 +106,14 @@ func TestCoverageGuard_EveryDirectionFailsOnItsOwnTrigger(t *testing.T) {
 	})
 }
 
-// TestCoverageGuard_MergeInAndFinalizeRowNamesMatchTheirProducerIdentity asserts the rows exist.
-// The rows are loomshed.NameParentAlign and loomshed.NameFinalize in the recipe's built list.
+// TestCoverageGuard_FinalizeRowNameMatchesItsProducerIdentity asserts the row exists.
+// The row is loomshed.NameFinalize in the recipe's built list.
 //
-// Both underlying constructors discard their name argument.
-// Their identity is a package constant in internal/landingshed, such as `finalizeName`.
-// Their log lines and error text carry that identity.
+// The underlying constructor discards its name argument.
+// Its identity is a package constant in internal/landingshed, `finalizeName`.
+// Its log lines and error text carry that identity.
 // A renamed row would therefore produce a producer whose logged identity disagrees with its row name.
-func TestCoverageGuard_MergeInAndFinalizeRowNamesMatchTheirProducerIdentity(t *testing.T) {
+func TestCoverageGuard_FinalizeRowNameMatchesItsProducerIdentity(t *testing.T) {
 	tiergate.Require(t, 0)
 	env, paths := testEnv(t)
 	shed, err := New(shedrun.RecipeTapestry, env, paths)
@@ -126,9 +126,6 @@ func TestCoverageGuard_MergeInAndFinalizeRowNamesMatchTheirProducerIdentity(t *t
 		rowNames[p.Name] = true
 	}
 
-	if !rowNames[loomshed.NameParentAlign] {
-		t.Errorf("New() has no row named %q", loomshed.NameParentAlign)
-	}
 	if !rowNames[loomshed.NameFinalize] {
 		t.Errorf("New() has no row named %q", loomshed.NameFinalize)
 	}

@@ -155,6 +155,6 @@ each validated only when non-empty.
 An empty `arras.plan.judge` takes `loom.review.judge`.
 An empty `arras.plan.seed` takes `loom.review.seed`, and that left empty takes the segment's resolved judge.
 
-`landing.fixer` is the model-spec of the merge fixer session that Parent-Align and Finalize run.
+`landing.fixer` is the model-spec of the merge fixer session that Finalize runs.
 It also serves the fix review session Finalize runs over an over-cap fixer change, and defaults to `opus[high]`.
 `landing.fixer_timeout_min` bounds one of the fixer's turns or the fix review session.

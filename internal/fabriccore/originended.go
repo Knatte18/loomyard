@@ -98,7 +98,7 @@ func EndedEntries(snapshot Snapshot) []fabriclayout.EntryOutcome {
 // busyWayForward names what lets a removal that found its pair busy go through at the next run.
 func busyWayForward(busyOn string) string {
 	if busyOn == fabriclayout.BusyOnDriver {
-		return "wait for the pair's driver to end, which the run's next Parent-Align or Finalize makes certain by stopping it with Halt, then re-run `lym cleanup --apply`"
+		return "wait for the pair's driver to end, which the run's next Finalize makes certain by stopping it with Halt, then re-run `lym cleanup --apply`"
 	}
 	return "wait for the holder of the pair's teardown or weft write lock to release it, then re-run `lym cleanup --apply`"
 }

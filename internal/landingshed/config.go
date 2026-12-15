@@ -67,8 +67,6 @@ type Config struct {
 	Fixer string `yaml:"fixer"`
 	// FixerTimeoutMin is the minutes one fixer turn, or the fix review session, may run.
 	FixerTimeoutMin int `yaml:"fixer_timeout_min"`
-	// ParentAlignFixAttempts is the fixer turns one Parent-Align row entry may spend.
-	ParentAlignFixAttempts int `yaml:"parent_align_fix_attempts"`
 	// FinalizeFixAttempts is the fixer turns one Finalize row entry may spend.
 	FinalizeFixAttempts int `yaml:"finalize_fix_attempts"`
 	// FinalizeFixMaxLines is the added plus deleted lines a fixer change may hold before it is over the cap.
@@ -220,7 +218,6 @@ func ConfigSpec() configengine.Spec {
 			"fixer":                        configengine.CategoryNone,
 			"fixer_timeout_min":            configengine.CategoryNone,
 			// The attempt caps and the line cap bound what the fixer lands on the parent unreviewed.
-			"parent_align_fix_attempts":  configengine.CategoryCrossPair,
 			"finalize_fix_attempts":      configengine.CategoryCrossPair,
 			"finalize_fix_max_lines":     configengine.CategoryCrossPair,
 			"finalize_fix_review_rounds": configengine.CategoryCrossPair,
@@ -235,11 +232,12 @@ func ConfigSpec() configengine.Spec {
 		// publish_verify belongs to the hub's publish gate.
 		// The co-author and trailer keys are not carried into the credit keys, since their values are co-author lines.
 		RetiredKeys: map[string]configengine.Category{
-			"publish_verify":      configengine.CategoryExecutable,
-			"co_authored_by":      configengine.CategoryCrossPair,
-			"trailer_text":        configengine.CategoryCrossPair,
-			"engine_trailers":     configengine.CategoryCrossPair,
-			"finalize_lost_races": configengine.CategoryCrossPair,
+			"publish_verify":            configengine.CategoryExecutable,
+			"co_authored_by":            configengine.CategoryCrossPair,
+			"trailer_text":              configengine.CategoryCrossPair,
+			"engine_trailers":           configengine.CategoryCrossPair,
+			"finalize_lost_races":       configengine.CategoryCrossPair,
+			"parent_align_fix_attempts": configengine.CategoryCrossPair,
 		},
 	}
 }
@@ -296,7 +294,6 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		value int
 	}{
 		{fixerTimeoutMinKey, cfg.FixerTimeoutMin},
-		{"parent_align_fix_attempts", cfg.ParentAlignFixAttempts},
 		{"finalize_fix_attempts", cfg.FinalizeFixAttempts},
 		{"finalize_fix_max_lines", cfg.FinalizeFixMaxLines},
 		{"finalize_fix_review_rounds", cfg.FinalizeFixReviewRounds},

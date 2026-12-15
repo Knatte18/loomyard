@@ -19,7 +19,7 @@ func TestFixerAttempts(t *testing.T) {
 	t.Run("RoundTripsUnderItsOwnEntry", func(t *testing.T) {
 		t.Parallel()
 		path := FixerAttemptsPath(filepath.Join(t.TempDir(), "scratch"), "merge-in")
-		want := FixerAttempts{Entry: 3, Spent: 2, Baseline: "abc123", AlignFrom: "def456", Halt: "review-capped", Reviewed: "r1", ReviewRounds: 2, FixReview: "review.md", Findings: []string{"f1 loosens an assertion"}, AcceptedHead: "h9"}
+		want := FixerAttempts{Entry: 3, Spent: 2, Baseline: "abc123", Halt: "review-capped", Reviewed: "r1", ReviewRounds: 2, FixReview: "review.md", Findings: []string{"f1 loosens an assertion"}, AcceptedHead: "h9"}
 
 		if err := WriteFixerAttempts(path, want); err != nil {
 			t.Fatalf("WriteFixerAttempts() = %v; want nil", err)

@@ -960,7 +960,8 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// EntryLabels opens the board at each red-first gate arrival, never at wire time.
 		EntryLabels:     entryLabels(location),
 		RedFirstCommand: gateslot.RedFirstCall,
-		// GateFixer wraps the Darn-Write, Plan-Write and Discussion-Write gates of a pair run with a cold fixer.
+		// GateFixer wraps a pair run's Darn-Write, Plan-Write and Discussion-Write gates with a cold fixer.
+		// It wraps Weave's guard pass the same way.
 		// It reads every value here at wire time and opens nothing.
 		GateFixer: gateFixerSeam(gateFixerInputs{
 			pairSlug:           pairSlug,
@@ -1221,9 +1222,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		CodeDiff:        committedCodeDiff(location),
 		MergeInOnly:     parentMergeInOnly(location),
 		RecordHead:      recordHead(location),
-		// ReviewInputs are the merge fixer's latest Parent-Align report.
-		// A report newer than the Code-Perch's settled verdict re-opens the perch as an amendment over it.
-		ReviewInputs: reviewInputs(loomengine.LoomScratchDir(location)),
 		// SkipPlanReview lets Plan-Bouncer approve an exempt rework generation without a judge.
 		// It reads committed state on demand and opens nothing at wire time.
 		SkipPlanReview: func() (bool, error) { return loomshed.PlanReviewSkippable(reworkDeps) },
@@ -1290,7 +1288,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		},
 
 		// Landing is left unfilled here: wireLanding fills Env.Landing separately.
-		// NewParentAlign and NewFinalize open their fabric pair eagerly at construction.
+		// NewFinalize opens its fabric pair eagerly at construction.
 		// wire() runs for every verb, status and pause included, so that open must not happen here.
 	}
 

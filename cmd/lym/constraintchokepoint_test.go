@@ -79,7 +79,7 @@ func glyphChokepointViolation(data []byte) (line int, reason string) {
 // It fails on each file carrying a chokepoint violation.
 //
 //lym:guard
-//lym:only darn-guards parent-align finalize
+//lym:only darn-guards finalize
 func TestGlyphConversionChokepoint_NoLocalConversion(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

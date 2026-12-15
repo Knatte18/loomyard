@@ -116,12 +116,11 @@
   <text x="32" y="499" class="ts">Drift-Await</text><text x="200" y="499" class="m">10:44</text><text x="262" y="499" class="m">5 s</text><text x="330" y="499" class="m">done</text>
   <text x="32" y="516" class="ts">Drift-Expect</text><text x="200" y="516" class="m">10:44</text><text x="262" y="516" class="m">3 min</text><text x="330" y="516" class="m">done</text>
   <text x="32" y="533" class="ts">Weave</text><text x="200" y="533" class="m">10:47</text><text x="262" y="533" class="m">1 h 53</text><text x="330" y="533" class="m">done</text><text x="420" y="533" class="ts">1</text><text x="490" y="533" class="ts">3 · <tspan fill="#f87171">2 failed</tspan></text>
-  <text x="32" y="550" class="ts">Parent-Align</text><text x="200" y="550" class="m">12:40</text><text x="262" y="550" class="m">1 min</text><text x="330" y="550" class="m">done</text>
-  <text x="32" y="567" class="ts">Drift-Verify</text><text x="200" y="567" class="m">12:41</text><text x="262" y="567" class="m">6 min</text><text x="330" y="567" class="m">done</text>
-  <text x="32" y="584" class="ts">Code-Bouncer</text><text x="200" y="584" class="m">12:47</text><text x="262" y="584" class="m">44 min</text><text x="330" y="584" class="m">done</text><text x="420" y="584" class="ts">1</text>
-  <rect x="24" y="589" width="664" height="16" rx="3" fill="#2a1a1c"/>
-  <text x="32" y="601" class="b">Code-Burler-Review</text><text x="200" y="601" class="m">13:31</text><text x="262" y="601" class="m">1 h 05</text><text x="330" y="601" class="red">halted ×3</text><text x="600" y="601" class="ts">3</text>
-  <text x="32" y="626" class="m">5 rows not reached</text>
+  <text x="32" y="550" class="ts">Drift-Verify</text><text x="200" y="550" class="m">12:41</text><text x="262" y="550" class="m">6 min</text><text x="330" y="550" class="m">done</text>
+  <text x="32" y="567" class="ts">Code-Bouncer</text><text x="200" y="567" class="m">12:47</text><text x="262" y="567" class="m">44 min</text><text x="330" y="567" class="m">done</text><text x="420" y="567" class="ts">1</text>
+  <rect x="24" y="572" width="664" height="16" rx="3" fill="#2a1a1c"/>
+  <text x="32" y="584" class="b">Code-Burler-Review</text><text x="200" y="584" class="m">13:31</text><text x="262" y="584" class="m">1 h 05</text><text x="330" y="584" class="red">halted ×3</text><text x="600" y="584" class="ts">3</text>
+  <text x="32" y="609" class="m">5 rows not reached</text>
   <text x="680" y="652" text-anchor="end" class="size">run-rows · 6×3 · drops the time axis; earlier rows fold; actions fold into ⋯ beside the main one</text>
 
   <!-- ===== run-halts · 4×2 ===== -->

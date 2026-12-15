@@ -33,7 +33,6 @@ func TestBeamForkPrecondition(t *testing.T) {
 
 	held := boardengine.RunStatus("running", "Land")
 	awaiting := boardengine.RunStatus("running", "Beam-Await")
-	aligning := boardengine.RunStatus("running", "Parent-Align")
 	probeErr := errors.New("origin unreachable")
 	tests := []struct {
 		name        string
@@ -102,14 +101,6 @@ func TestBeamForkPrecondition(t *testing.T) {
 			wantWayForward: []string{`"lym batten cancel m --remove"`, `"lym batten run m"`},
 		},
 		{
-			name:           "BeamAtParentAlignNamesTheLandingAndTheMembersCancel",
-			entry:          boardengine.Task{Slug: "b", Kind: boardengine.KindProject, Beam: true, Status: &aligning},
-			entryFound:     true,
-			pairPresent:    true,
-			wantUnmet:      []string{"m belongs to beam b", "its own landing holds", aligning},
-			wantWayForward: []string{`"lym batten status b"`, `"lym batten cancel m"`},
-		},
-		{
 			name:        "BeamWithItsPairAndNoRunPasses",
 			entry:       boardengine.Task{Slug: "b"},
 			entryFound:  true,
@@ -163,13 +154,13 @@ func TestMemberHoldRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	err := memberHoldRefusal("m", "b", "running · Parent-Align")
+	err := memberHoldRefusal("m", "b", "running · Finalize")
 
 	var precondition *battenshed.PreconditionError
 	if !errors.As(err, &precondition) {
 		t.Fatalf("memberHoldRefusal() = %v; want a *battenshed.PreconditionError", err)
 	}
-	for _, want := range []string{"m belongs to beam b", "running · Parent-Align", "the pair of m was removed"} {
+	for _, want := range []string{"m belongs to beam b", "running · Finalize", "the pair of m was removed"} {
 		if !strings.Contains(precondition.Unmet, want) {
 			t.Errorf("Unmet = %q; want it to carry %q", precondition.Unmet, want)
 		}
@@ -237,7 +228,7 @@ func TestRefuseHeldMember(t *testing.T) {
 		{name: "SlugOutsideABeamIsNeverRead", slug: "loose", hold: func(string) (string, bool, error) { return "", true, errors.New("read for a slug with no beam") }},
 		{name: "BeamNotHeldPasses", slug: "m", hold: func(beam string) (string, bool, error) { return "running · Beam-Await", false, nil }},
 		{name: "FailedReadIsReturned", slug: "m", hold: func(string) (string, bool, error) { return "", false, readFailure }, wantErr: readFailure},
-		{name: "HeldBeamWithFailedHoldReturnsTheHoldError", slug: "m", hold: func(string) (string, bool, error) { return "running · Parent-Align", true, nil }, holdErr: holdFailure, wantTakes: 1, wantErr: holdFailure},
+		{name: "HeldBeamWithFailedHoldReturnsTheHoldError", slug: "m", hold: func(string) (string, bool, error) { return "running · Finalize", true, nil }, holdErr: holdFailure, wantTakes: 1, wantErr: holdFailure},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

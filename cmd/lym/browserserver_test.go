@@ -64,7 +64,7 @@ func netHTTPServerUses(fset *token.FileSet, file *ast.File) []string {
 // A use inside it must exist, so a scan that stops seeing servers fails too.
 //
 //lym:guard
-//lym:only darn-guards parent-align finalize
+//lym:only darn-guards finalize
 func TestBrowserServer_OnlyTheHubViewStartsOne(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

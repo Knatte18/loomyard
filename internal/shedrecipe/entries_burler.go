@@ -211,13 +211,12 @@ func amendmentTitlesAt(path string) func() ([]string, error) {
 
 // reviewRubricNotes gathers the notes that fill a review row's rubric stencil from env and the run directory's records.
 // The row calls it at build and again at each round.
-// The amendment and review input notes follow the generation record.
+// The amendment note follows the generation record.
 // A failed review base read is an error naming row.
 func reviewRubricNotes(row RowIdentity, env Env, runDir string) (shedadapters.RubricNotes, error) {
 	notes := shedadapters.RubricNotes{
-		GateTiers:   env.GateTiers,
-		Amendment:   shedadapters.AmendmentNote(runDir),
-		ReviewInput: shedadapters.ReviewInputNote(runDir),
+		GateTiers: env.GateTiers,
+		Amendment: shedadapters.AmendmentNote(runDir),
 	}
 	if env.WebsterRecord != nil {
 		notes.WebsterRecord = env.WebsterRecord()

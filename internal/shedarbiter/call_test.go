@@ -224,7 +224,7 @@ func newCallFixture(t *testing.T, producer string, state shedengine.State) *call
 		settings:         sheddriver.ArbiterSettings{ModelChoice: shuttleengine.ModelChoice{Model: "claude-resolved", Effort: "high", Version: "v1"}, Timeout: 30 * time.Minute, MaxSpawns: 3},
 		fake:             &fakeShuttle{runGUID: "guid-1"},
 		interruptPolicy:  map[string]string{},
-		producerRowNames: []string{"Plan-Write", "Plan-Bouncer", loomshed.NameParentAlign, loomshed.NameFinalize},
+		producerRowNames: []string{"Plan-Write", "Plan-Bouncer", loomshed.NameFinalize},
 	}
 	f.envelopePath = filepath.Join(root, "stop-envelope.json")
 	f.reportPath = filepath.Join(root, "report.md")
@@ -451,10 +451,6 @@ func TestCall_SpawnPath(t *testing.T) {
 			setup: func(f *callFixture) {
 				f.caseBriefPath = filepath.Join(f.root, "tackler", "attempt-1", "case-brief.md")
 			},
-		},
-		{
-			name: "Parent-Align halt", producer: loomshed.NameParentAlign, state: shedengine.StateBlocked,
-			setup: func(f *callFixture) { f.haltAtVerifyRow(loomshed.NameParentAlign, "") },
 		},
 		{
 			name: "landing halt at Finalize refused", producer: loomshed.NameFinalize, state: shedengine.StateBlocked,
@@ -1225,7 +1221,7 @@ func TestCall_Edits(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f := newCallFixture(t, loomshed.NameParentAlign, shedengine.StateFailed)
+			f := newCallFixture(t, loomshed.NameFinalize, shedengine.StateFailed)
 			f.stopEnvelope = `{"kind":"producer"}`
 			worktree := &fakeWorktree{
 				current: spawn, changes: tt.spawnChanges, changesErr: tt.spawnChangesErr, snapshotErr: tt.snapshotErr,
@@ -1605,7 +1601,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			wantRelaunch: "lym shed step " + testRun + " --until-stop --arbiter-attempt 1",
 		},
 		{
-			name: "a resume at a blocked stop with a goto target", producer: loomshed.NameParentAlign, state: shedengine.StateBlocked,
+			name: "a resume at a blocked stop with a goto target", producer: loomshed.NameFinalize, state: shedengine.StateBlocked,
 			verdict:     "verdict: resume\nreason: go back\ngoto: Plan-Write\n",
 			wantVerdict: loomengine.ArbiterVerdictResume, wantGoto: "Plan-Write",
 			wantRelaunch: "lym shed step " + testRun + " --until-stop --arbiter-attempt 1",
@@ -1724,7 +1720,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CausePrecondition,
 		},
 		{
-			name: "a resume naming a goto target the guard refuses", producer: loomshed.NameParentAlign, state: shedengine.StateBlocked,
+			name: "a resume naming a goto target the guard refuses", producer: loomshed.NameFinalize, state: shedengine.StateBlocked,
 			verdict: "verdict: resume\nreason: go back\ngoto: Plan-Write\n",
 			setup: func(f *callFixture) {
 				f.gotoGuard = func(string) (string, error) { return "the Plan-Review verdict is settled", nil }

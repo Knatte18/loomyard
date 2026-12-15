@@ -58,12 +58,12 @@ const (
 )
 
 // FullKeyName returns the full name, `<module>.<path>`, of the loom.yaml, arras.yaml or motif.yaml key at path.
-// A path under the plan, parts or plan_ahead area belongs to arras.
+// A path under the plan, parts or plan_ahead area, and the top-level gate_fixer key, belong to arras.
 // A path under discussion belongs to motif, and every other path to loom.
 func FullKeyName(path string) string {
 	module := LoomModule
 	switch area, _, _ := strings.Cut(path, "."); area {
-	case areaPlan, areaParts, areaPlanAhead:
+	case areaPlan, areaParts, areaPlanAhead, weaveGateFixerKey:
 		module = ArrasModule
 	case areaDiscussion:
 		module = MotifModule
@@ -155,10 +155,12 @@ const (
 
 // The arras.yaml paths.
 const (
-	planModelKey            = areaPlan + "." + leafModel
-	planTimeoutMinKey       = areaPlan + "." + leafTimeoutMin
-	planLensesKey           = areaPlan + "." + leafLenses
-	planGateFixerKey        = areaPlan + "." + leafGateFixer
+	planModelKey      = areaPlan + "." + leafModel
+	planTimeoutMinKey = areaPlan + "." + leafTimeoutMin
+	planLensesKey     = areaPlan + "." + leafLenses
+	planGateFixerKey  = areaPlan + "." + leafGateFixer
+	// weaveGateFixerKey is the top-level path of the model-spec of Weave's guard pass fixer.
+	weaveGateFixerKey       = leafGateFixer
 	planSplitKey            = areaPlan + "." + leafSplit
 	partsModelKey           = areaParts + "." + leafModel
 	partsDepthKey           = areaParts + "." + leafDepth

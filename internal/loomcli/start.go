@@ -171,13 +171,13 @@ func driverNotParkedMessage(handBack shedengine.State, retry string) string {
 	return "loom: the driver has not parked yet (the run is " + string(handBack) + " and its driver is still writing its stop report and committing its records); retry `" + retry + "` in a few seconds"
 }
 
-// isLandingProducer reports whether producer is one of the two rows that abort and redo their own parked merge-in.
+// isLandingProducer reports whether producer is the row that aborts and redoes its own parked merge-in.
 func isLandingProducer(producer string) bool {
-	return producer == loomshed.NameParentAlign || producer == loomshed.NameFinalize
+	return producer == loomshed.NameFinalize
 }
 
 // ownMergeInLeftover reports whether st is a parked merge-in of parentBranch that the producer aborts and redoes itself:
-// a parked `merge-in` sourced from the parent branch, at Parent-Align or Finalize.
+// a parked `merge-in` sourced from the parent branch, at Finalize.
 func ownMergeInLeftover(st fabriclayout.MidMergeState, producer, parentBranch string) bool {
 	return st.Kind == fabriclayout.MidMergeParked && st.Verb == fabriclayout.MergeVerbMergeIn && st.Source == parentBranch && isLandingProducer(producer)
 }
@@ -208,7 +208,7 @@ func (c *loomCLI) currentProducer() (string, error) {
 	return st.CurrentProducer, nil
 }
 
-// parentBranchUnreadableMessage is the refusal for a parked merge-in at Parent-Align or Finalize.
+// parentBranchUnreadableMessage is the refusal for a parked merge-in at Finalize.
 // It applies when the pair's recorded parent branch could not be read.
 // The merge then cannot be told apart from the row's own leftover.
 // The message names retry, the verb the caller re-runs.
@@ -218,9 +218,9 @@ func parentBranchUnreadableMessage(err error, retry string) string {
 
 // refuseOverUnfinishedMerge probes the pair's merge state and reports whether the verb named retry may proceed.
 // producer is the run's current producer.
-// A parked merge-in of the recorded parent branch at Parent-Align or Finalize is that row's own leftover;
+// A parked merge-in of the recorded parent branch at Finalize is that row's own leftover;
 // the row aborts and redoes it, so it proceeds.
-// The parent branch is read only for a parked merge-in at one of those rows,
+// The parent branch is read only for a parked merge-in at that row,
 // and a read failure refuses like a probe error.
 // On a refusal or a probe error it releases bootstrapLock and records the envelope;
 // it returns false and leaves the park marker on disk.

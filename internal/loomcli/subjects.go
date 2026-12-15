@@ -1,7 +1,7 @@
 // subjects.go builds the identities a Bouncer re-entry compares.
 // It covers the document, code and merge-in subjects of a tapestry, darn or sampler run's review segments.
 // It also covers the record head and merge-in-only reads that go with them.
-// It also covers the review input seams and the merge base reader of the task's diff.
+// It also covers the merge base reader of the task's diff.
 
 package loomcli
 
@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -24,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
-	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
@@ -114,7 +112,7 @@ func writeSubjectPart(digest hash.Hash, name, kind string, content []byte) {
 // The local parent branch can lag a tip the task merged.
 // With no merge record, it falls back to the merge base with that branch.
 // An unreadable merge record is logged at Warn and read as absent,
-// so no reader errors on it and the next Parent-Align or Finalize rewrites it.
+// so no reader errors on it and the next Finalize rewrites it.
 // The record and the fabric are read on each call, so a merge made after bootstrap is read as it stands.
 func taskMergeBase(l *lymcwd.Location) func() (string, error) {
 	fallback := parentMergeBase(l)
@@ -141,7 +139,7 @@ func taskMergeBase(l *lymcwd.Location) func() (string, error) {
 // The diff leaves out the run's own state directories and harnessOwnFiles while they are untracked.
 // The run's records live on the records side of the fabric, so no diff of the task's code holds them.
 // Bound: a change confined to harnessOwnFiles reads as an unchanged subject.
-// The landing gate at Parent-Align and Finalize bounds it.
+// The landing gate at Finalize bounds it.
 func codeSubject(location *lymcwd.Location, runID string) (shedadapters.Subject, bool, error) {
 	base, found, err := recordedTaskBase(location)
 	if err != nil || !found {
@@ -262,41 +260,5 @@ func documentSubjectWithHead(location *lymcwd.Location, head func() (string, err
 			return shedadapters.Subject{}, false, err
 		}
 		return subject, true, nil
-	}
-}
-
-// fixerReportInput returns the review input seam of a tapestry run.
-// The seam reads the merge fixer's latest Parent-Align report under scratchDir.
-// It also returns the time the report was written.
-// A session that never ran leaves no report, which answers not found.
-func fixerReportInput(scratchDir string) func() (string, time.Time, bool, error) {
-	return reviewInputFile(filepath.Join(scratchDir, loomshed.NameParentAlign+"-fixer-report.md"))
-}
-
-// reviewInputs returns the review inputs seam of a run, reading under scratchDir.
-// It answers the merge fixer's latest Parent-Align report once that file exists, so a run without one answers none.
-func reviewInputs(scratchDir string) func() ([]shedadapters.ReviewInput, error) {
-	fixerReport := fixerReportInput(scratchDir)
-	return func() ([]shedadapters.ReviewInput, error) {
-		path, writtenAt, found, err := fixerReport()
-		if err != nil || !found {
-			return nil, err
-		}
-		return []shedadapters.ReviewInput{{Path: path, WrittenAt: writtenAt}}, nil
-	}
-}
-
-// reviewInputFile returns the seam that reports the file at path and its modification time.
-// The seam reports not found while the file is absent.
-func reviewInputFile(path string) func() (string, time.Time, bool, error) {
-	return func() (string, time.Time, bool, error) {
-		info, err := os.Stat(path)
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", time.Time{}, false, nil
-		}
-		if err != nil {
-			return "", time.Time{}, false, fmt.Errorf("loom: read the review input %s: %w", path, err)
-		}
-		return path, info.ModTime(), true, nil
 	}
 }

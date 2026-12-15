@@ -112,7 +112,7 @@ const spawnObservabilityMinScannedFiles = 200
 // A file listed in spawnObservabilityAllowedSpawners is exempt.
 //
 //lym:guard
-//lym:only darn-guards parent-align finalize
+//lym:only darn-guards finalize
 func TestSpawnObservability_ProductionSpawnsAreLogged(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

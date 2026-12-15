@@ -26,7 +26,7 @@ func TestInImplementerSpan(t *testing.T) {
 		{"BetweenApprovalAndWeave_DriftAwait", shedrun.RecipeTapestry, "Drift-Await", true},
 		{"BetweenApprovalAndWeave_DriftExpect", shedrun.RecipeTapestry, "Drift-Expect", true},
 		{"TheWeaveRow", shedrun.RecipeTapestry, "Weave", true},
-		{"PastTheLastWeaveRow", shedrun.RecipeTapestry, "Parent-Align", false},
+		{"PastTheLastWeaveRow", shedrun.RecipeTapestry, "Drift-Verify", false},
 		{"NoStatusFile", shedrun.RecipeTapestry, "", false},
 		{"RowTheRecipeLacks", shedrun.RecipeTapestry, "No-Such-Row", false},
 		{"DarnHasNoPlan", shedrun.RecipeDarn, "Darn-Write", false},

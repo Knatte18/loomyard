@@ -54,14 +54,14 @@ No site spells a tier list, a scope or a test command.
 | `batch` | each Webster or Weaver batch, each tier run failing on a tmux server socket its end-of-package check finds | `card` |
 | `webster-fix` | Webster-Burler-Fix's verify fixers, after the headroom and comment lints | `diff` |
 | `webster` | Webster's end gate, and Weaver's plan-level verify | `all` |
-| `parent-align`, `finalize` | Parent-Align and Finalize | `all` |
+| `finalize` | Finalize | `all` |
 | `adopt` | `lym adopt check <subject>`, in-process through `gatecli.RunGate` in the subject's worktree | `all` |
 | `darn-write`, `code-burler-fix` | darn's writer and the Code-Burler-Fix rows | `own` |
 | `harden-burler-fix` | Harden-Burler-Fix's `verify` gate | `diff` |
 | `harden-live` | Harden-Burler-Fix's `live` gate: its merge-bar run and its concurrent copies | `diff` |
 | `pr-review` | PR-Review's gate over the agent's commits | `diff` |
 | `upkeep` | the board-tidy agent of the prime's dobby, on the main branch | `marked` |
-| `darn-guards` | Darn-Write's guard pass, each time its verify gate passes; a failure goes to the row's cold gate fixer, never to the writer | `marked`, declared by the hub, since the template leaves the key out |
+| `darn-guards` | Darn-Write's guard pass, each time its verify gate passes, and Weave's guard pass once its implementer is done; a failure goes to the row's cold gate fixer, never to the writer | `marked`, declared by the hub, since the template leaves the key out |
 | By hand | the `tier3` tier | |
 
 ### No gate runs `tier3`
@@ -170,16 +170,15 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - A test carrying `//lym:only <key>...` runs only in a `--gate` call whose key the marker names.
   Every other key's call skips it in its listed runs and leaves it out of its guard step.
   A call without `--gate` runs it, so a hand run reaches every test.
-- A whole-repository guard of `cmd/lym`, one that carries no `//lym:watch`, names `darn-guards parent-align finalize`.
+- A whole-repository guard of `cmd/lym`, one that carries no `//lym:watch`, names `darn-guards finalize`.
   So do the tree-sitter link check and the Linux cross-compile.
   Each catches a break and leaves the task gates, where `cmd/lym`'s test binary would otherwise run it on nearly every change.
-  The `darn-guards` key runs them in Darn-Write's guard pass, ahead of Code-Review.
-  The two landing keys still run them at landing, once over the whole tree or, at a landing `--diff` or `--tier0-base` narrows, through the guard step,
+  The `darn-guards` key runs them in the guard pass of Darn-Write and of Weave, ahead of Code-Review.
+  The `finalize` key still runs them at landing, once over the whole tree or, at a landing `--diff` or `--tier0-base` narrows, through the guard step,
   which runs a watched one only on a change it watches.
-  Naming both landing keys lets Finalize carry Parent-Align's pass over an unchanged tree.
 - `TestCLIForm_EveryCommand` and `TestOverview_RealFilePassesCheck` name every gate key but `upkeep`, `darn-guards` among them.
   The guard pass reaches them without holding them back at the task gates or at `adopt`.
-- A test of `internal/gatecli` that runs over a live farm rig names `parent-align finalize` too.
+- A test of `internal/gatecli` that runs over a live farm rig names `finalize` too.
   Each rig holds a large share of the package's bound on heavy process trees,
   so in a task gate the light tests would queue behind the rigs.
   A break of the farm path still stops at landing, and the light farm tests stay at the task gates.
@@ -200,7 +199,7 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - A watched guard that reads a bounded set of files, and a guard of any package but `cmd/lym`, stays at the task gates.
 - A marker naming a key `gate.gates` does not hold refuses the gate, naming the test.
 - The marker stacks with the other directive lines in any order.
-- Bound: a break only a landing check sees fails a task first at Parent-Align, which costs a landing round.
+- Bound: a break only a landing check sees fails a task first at Finalize, which costs a landing round.
 - Bound: dead code lands on `main` and waits for the next upkeep run to become a note.
 
 ## Reflective tests carry `//lym:seam`

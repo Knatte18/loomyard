@@ -276,7 +276,7 @@ func BranchStopWayForward(b fabriclayout.BranchOutcome, dirs VerbDirs, emptyMark
 		}
 		return fmt.Sprintf("wait for the holder of the %s lock to end", b.BusyLock)
 	case fabriclayout.BranchLive:
-		return "no step now: the run's own Parent-Align judges and moves its pair, and `lym cleanup --apply` re-judges it once the run has ended"
+		return "no step now: the run's own Finalize judges and moves its pair, and `lym cleanup --apply` re-judges it once the run has ended"
 	case fabriclayout.BranchAnchorStopped:
 		return branchAnchorStopWayForward(b, dirs, emptyMarkerRefusal)
 	}
