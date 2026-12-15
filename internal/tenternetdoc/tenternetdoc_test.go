@@ -75,6 +75,9 @@ func TestDocPolicyLoads(t *testing.T) {
 	if got := policy.Placeholders["account_dir"]; got.Kind != tenter.PlaceholderKindDir {
 		t.Errorf("placeholder account_dir = %+v; want kind %s", got, tenter.PlaceholderKindDir)
 	}
+	if got := policy.Placeholders["login_file"]; got.Kind != tenter.PlaceholderKindFile {
+		t.Errorf("placeholder login_file = %+v; want kind %s", got, tenter.PlaceholderKindFile)
+	}
 	proxy := policy.Network.Proxy
 	if proxy == nil {
 		t.Fatal("the policy has no proxy")

@@ -79,7 +79,7 @@ the section `The board writes and the records pulls` holds their rules.
   It refuses a target that is neither an ancestor of the branch's tip nor in a reflog entry the host wrote under the broker's mark.
 - A reset that moves no ref refuses while HEAD is a symbolic ref to another commit, and a `--soft` reset refuses during a merge.
 - A stage refuses a path that reaches an embedded repository or a gitlink, and a pathspec outside the worktree.
-- A session with no pane identity record, such as an operator's `lym claude run` or `lym claude login` under tenter, is not placed;
+- A session with no pane identity record, such as an operator's `lym claude run` under tenter, is not placed;
   the broker refuses it, and such a session commits from a host shell.
 
 Held by `TestDecide` in `internal/strandbroker/decide_test.go`.

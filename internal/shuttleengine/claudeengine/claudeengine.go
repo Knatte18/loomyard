@@ -184,15 +184,20 @@ func validateSessionID(id string) error {
 // A record on `default` or on a number the registry no longer holds resolves as a fresh launch would.
 // So does a resume with no record, and either picks as for a session of no known kind.
 // Both launch lines then export or unset CLAUDE_CONFIG_DIR for it.
+// A spec.Confined launch runs on the account's confined config directory instead, made ready first.
+// Both lines then export that directory.
 // account.json records the directory and account the run launched under.
-// The run directory also records the access token the credentials there hold as the session starts.
-// The record holds the token's digest and expiry.
+// For a confined launch it also records the account's own directory, which holds the real login.
+// The run directory also records the access token the session takes up as it starts.
+// That is the token in the account's own directory for a confined launch, and in the config directory otherwise.
+// The record holds the token's digest, and its expiry except for a confined launch.
 // The scope's installed plugins and the manifest's user setup are read from that directory.
 // The settings run lym's account status line, whatever account the session runs under.
 // It names the session's kind, from spec.Role else spec.ConfigRole.
 // It also names the model key, the launch id, and the run's activity stamp, which its hooks touch.
 // The launch id is the taken reservation's id, so the first activity stamp drops it, and otherwise the session id.
-// The launch names the account's plugin tree, settings and credentials as paths its session must not write.
+// The launch names the account's plugin tree and settings as paths its session must not write,
+// and its credentials too when the session runs on the account's own directory.
 // Last it writes the launch manifest, read back from the artifacts above and the launch line.
 // It refuses the launch when that write fails.
 func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
@@ -252,6 +257,12 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	account, launched, launchID, err := c.resolveLaunchAccount(launchRequest{session: session, resumeRunDir: spec.ResumeRunDir, resume: resume, mayTakeReservation: !resume})
 	if err != nil {
 		return shuttleengine.Launch{}, err
+	}
+	if spec.Confined {
+		account, launched, err = c.confinedLaunch(launched)
+		if err != nil {
+			return shuttleengine.Launch{}, err
+		}
 	}
 
 	// An adopted run takes over an existing session; reject a malformed id before any artifact is written.
@@ -397,7 +408,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if err := writeLaunchedAccount(runDir, launched); err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("write the launched account: %w", err)
 	}
-	recordLaunchLogin(runDir, launched.ConfigDir)
+	recordLaunchLogin(runDir, launched)
 	err = c.writeLaunchManifest(runDir, launchArtifacts{
 		spec:             spec,
 		cfg:              cfg,
@@ -424,7 +435,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 		RecordsSessionStarts: true,
 		// The settings carry the PostToolUse, Stop and waiter hooks exactly when a creel flag directory was passed.
 		CreelHooks:   creelFlagDirForHook != "",
-		GuardedPaths: accountGuardedPaths(launched.ConfigDir),
+		GuardedPaths: accountGuardedPaths(launched),
 		GuardedLinks: guardedLinks,
 	}, nil
 }
@@ -432,18 +443,22 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 // settingsFileName is the settings document a launch writes and names with --settings.
 const settingsFileName = "settings.json"
 
-// accountGuardedPaths answers the files of the account directory configDir that lym trusts outside every tent:
-// its plugin tree, its settings and its credentials.
-// An empty configDir answers none.
-func accountGuardedPaths(configDir string) []string {
-	if configDir == "" {
+// accountGuardedPaths answers the files of launched's config directory that lym trusts outside every tent:
+// its plugin tree, its settings and, where the directory holds the account's real login, its credentials.
+// A confined config directory holds a stand-in login its session may rewrite, which lym trusts nowhere.
+// An account with no config directory answers none.
+func accountGuardedPaths(launched launchedAccount) []string {
+	if launched.ConfigDir == "" {
 		return nil
 	}
-	return []string{
-		filepath.Join(configDir, pluginsDirName),
-		filepath.Join(configDir, accountSettingsFileName),
-		filepath.Join(configDir, credentialsFileName),
+	paths := []string{
+		filepath.Join(launched.ConfigDir, pluginsDirName),
+		filepath.Join(launched.ConfigDir, accountSettingsFileName),
 	}
+	if launched.LoginDir == "" {
+		paths = append(paths, filepath.Join(launched.ConfigDir, credentialsFileName))
+	}
+	return paths
 }
 
 // creelFlagDirForHook returns the creel flag directory a session's hooks test, empty for an engine told no hub board directory.

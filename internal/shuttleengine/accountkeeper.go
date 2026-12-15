@@ -220,9 +220,10 @@ type OperatorLaunch struct {
 	Args []string
 	// Env maps each environment variable the session needs to its value; an empty value unsets the variable.
 	Env map[string]string
-	// AccountDir is the config directory of the account the session runs on.
-	AccountDir string
-	// TentEnv maps each variable the session gets inside tenter, beside Env, to its value.
+	// Tent resolves the account as a session inside tenter runs on it, its confined config directory made ready.
+	// It is called only for a session that starts inside tenter.
+	Tent func() (TentAccount, error)
+	// TentEnv maps each variable the session gets inside tenter, beside Env and the account's own, to its value.
 	TentEnv map[string]string
 }
 

@@ -118,8 +118,13 @@ func confineTaskStart(t *testing.T, h *hubforge.Hub, task string) tenting.Confin
 	t.Setenv("LYM_STATE_HOME", "")
 	t.Setenv(tenting.InsideEnv, "")
 	t.Setenv(tenting.GitShimDirEnv, "")
-	account := filepath.Join(home, ".claude-account1")
-	writeTestFile(t, filepath.Join(account, ".credentials.json"), `{"claudeAiOauth": {"accessToken": "fixture"}}`)
+	// The session's config directory holds a stand-in login, and the real one lies outside every grant.
+	account := tenting.Account{
+		ConfigDir: filepath.Join(home, ".local", "state", "lym", "claude-tent", "1"),
+		LoginFile: filepath.Join(home, ".claude-account1", ".credentials.json"),
+	}
+	writeTestFile(t, filepath.Join(account.ConfigDir, ".credentials.json"), `{"claudeAiOauth": {"accessToken": "stand-in"}}`)
+	writeTestFile(t, account.LoginFile, `{"claudeAiOauth": {"accessToken": "fixture"}}`)
 	// The policy's read_only entries refuse a start where any of these is missing.
 	gatePool := gateslot.Pool{Dir: gateslot.Dir(bolt)}
 	for _, dir := range []string{
@@ -139,8 +144,7 @@ func confineTaskStart(t *testing.T, h *hubforge.Hub, task string) tenting.Confin
 	writeTestFile(t, filepath.Join(configDir, tenting.GrantsFileName), string(shipped))
 	lymbin.ApproveTenter(t, tenterPath, configDir)
 
-	accountDir := func() (string, error) { return account, nil }
-	confinement, err := tenting.ForAgentUnder(tenterPath, bolt, worktree, records, worktree, accountDir, t.TempDir(), home)
+	confinement, err := tenting.ForAgentUnder(tenterPath, bolt, worktree, records, worktree, func() (tenting.Account, error) { return account, nil }, t.TempDir(), home)
 	if err != nil {
 		t.Fatalf("ForAgent() = %v", err)
 	}

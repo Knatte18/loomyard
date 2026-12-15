@@ -263,6 +263,7 @@ func linkSharedEntries(dir, defaultDir string) error {
 // It names a link for each shared entry `~/.claude` holds, whatever stands at it in the account directory.
 // A tented session could have put a file of its own where the link belongs.
 // Each names the verb that registers the account as the way to make it again.
+// One in a confined config directory names none, since the next confined start makes a missing link again.
 // An entry whose stat fails otherwise is named too, so it never fails a launch outside tenter.
 // The default config directory, and a launch that names none, answer none.
 func (c *Claude) accountGuardedLinks(launched launchedAccount) ([]shuttleengine.GuardedLink, error) {
@@ -280,6 +281,9 @@ func (c *Claude) accountGuardedLinks(launched launchedAccount) ([]shuttleengine.
 	remake := accountRegisterAnyCommand
 	if number, numbered := parseAccountNumber(launched.Account); numbered {
 		remake = fmt.Sprintf(accountRegisterCommand, number)
+	}
+	if launched.LoginDir != "" {
+		remake = ""
 	}
 	var links []shuttleengine.GuardedLink
 	for _, name := range sharedAccountEntries {
@@ -322,7 +326,8 @@ func (c *Claude) RegisteredAccounts() ([]shuttleengine.RegisteredAccount, error)
 // OperatorLaunch implements shuttleengine.AccountKeeper.
 // It refuses a number this machine does not register, naming the verb that registers it.
 // The session exports the account's directory as CLAUDE_CONFIG_DIR.
-// The launch names that directory, and the variables the session gets inside tenter, as every start there does.
+// Inside tenter it runs on the account's confined config directory instead, as every start there does.
+// It gets there the variables every start there gets.
 // Its arguments open with the settings that run lym's status line as an `operator` session, ahead of args.
 // The executable is claude.binary when the engine is told a hub's directories, and `claude` on PATH otherwise.
 func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (shuttleengine.OperatorLaunch, error) {
@@ -344,7 +349,7 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, err
 	}
-	env, launched, err := c.accountLaunch(number)
+	env, _, err := c.accountLaunch(number)
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, err
 	}
@@ -358,6 +363,7 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 	}
 	return shuttleengine.OperatorLaunch{
 		Binary: binary, Args: append(launchArgs, args...), Env: map[string]string{claudeConfigDirEnv: env.dir},
-		AccountDir: launched.ConfigDir, TentEnv: c.TentEnv(),
+		Tent:    func() (shuttleengine.TentAccount, error) { return c.numberedTentAccount(number) },
+		TentEnv: c.TentEnv(),
 	}, nil
 }

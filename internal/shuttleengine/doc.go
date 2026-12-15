@@ -59,7 +59,8 @@
 // `git_shim_dir`, the directory holding the lym binary's `git` script;
 // `lym_temp`, lym's per-user temp root; `creel_dir`, creel's socket root under it;
 // `tmpdir`, the session's own directory under it, which the session takes as `TMPDIR`;
-// and `account_dir`, the config directory of the account the start runs on.
+// `account_dir`, the confined config directory of the account the start runs on, which holds a stand-in login;
+// and `login_file`, that account's real login file, which the policy's trusted route reads and no grant reaches.
 // Each directory under the temp root is created when absent.
 // The `tmpdir` directory lasts as long as the session's run directory, or the directory of the session opened for it,
 // so the temp root's sweep removes it once that directory is gone, as when its worktree is torn down.
@@ -72,7 +73,7 @@
 // A policy not approved, or approved on a layer missing now, is refused.
 // A policy changed by a pull therefore stops the next launch until the operator approves it.
 // The check start also probes, from inside tenter, the paths lym runs or trusts outside every tent.
-// They are the files of the engine's account, such as a Claude account's plugin tree, settings and credentials;
+// They are the files of the engine's account, such as a Claude account's plugin tree and settings;
 // Bolt's `_lym/config/` and `.lym/config/`; lym's install directory, which the daemons execute again;
 // the gate's prebuilt `lym` binaries, which other sessions' gate runs execute;
 // lym's per-user state directory, whose git hooks and launch scripts lym's unconfined programs and a pane's shell run;
@@ -179,9 +180,12 @@
 // Runner.RelaunchUnderAccount relaunches a held strand's session under the account its worktree resolves to now.
 // It finds the strand's run from its run record and waits the run to its end.
 //
-// A policy may declare the `account_dir` placeholder.
-// A start inside tenter then fills it with the config directory of the account it runs on.
-// An engine's TentAccountReader reads that account.
+// A policy may declare the `account_dir` and `login_file` placeholders, and one that declares the first declares both.
+// A start inside tenter then fills them with the confined config directory and the real login file of its account.
+// The session there holds a stand-in login, so it holds no real token; the policy's trusted route reads the real one.
+// The runner tells the engine through Spec.Confined that a launch runs inside tenter,
+// so the engine starts the session on the confined directory, and its resume checks read the same directory.
+// An engine's TentAccountReader reads that account, and makes its confined directory ready for the start.
 // A launch runs on the account its own launch record names.
 // A revival runs on the account of the shuttle run its strand's guid finds.
 // A code run runs on the account of the run of the strand that its session's name finds in reed's state.
@@ -229,7 +233,7 @@
 // A died run whose session stood stalled on an API error when it died says so on Result.DeathCause.
 // Result.APIError carries that error's text.
 // A died tented run whose pane shows tenter ending it over its login file, replaced from outside, says so there too:
-// any other session on the same account replaces that file when it renews the login.
+// under a policy that held the login file read-only, any other session on the same account replaced it on a renewal.
 // A hold never extends the run's deadline, and each Attach starts a fresh deadline.
 // RunState.Outcome records whether a run ever ended, so "has this run already ended?" is a fact on disk.
 // The run deadline counts awake, unpaused time.

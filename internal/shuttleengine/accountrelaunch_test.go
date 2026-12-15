@@ -115,11 +115,11 @@ func (e *switchFakeEngine) Prepare(runDir string, spec Spec, cfg Config) (Launch
 	return launch, nil
 }
 
-func (e *switchFakeEngine) CarryTranscript(string, string, string) (bool, error) {
+func (e *switchFakeEngine) CarryTranscript(string, string, string, bool) (bool, error) {
 	return e.carried, nil
 }
 
-func (e *switchFakeEngine) CheckResume(string, string, string) (string, error) {
+func (e *switchFakeEngine) CheckResume(string, string, string, bool) (string, error) {
 	e.mu.Lock()
 	e.checks++
 	call := e.checks

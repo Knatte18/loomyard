@@ -2,7 +2,8 @@
 // It finds that binary and renders the shell line or the argument list that runs a program under `lym tenter run`.
 // It reads such a shell line back to the line it runs, so a stored line can be wrapped again.
 // It resolves the config directory and placeholder values an agent of a hub starts with.
-// Among those values is the config directory of the account the agent runs on.
+// Among those values is the config directory of the account the agent runs on, which holds a stand-in login.
+// Another is the account's real login file, which the policy's trusted route reads and no grant reaches.
 // It creates each directory under lym's temp root that a declared placeholder names, the agent's TMPDIR among them.
 // It also creates the Go caches the policy's env points the agent at.
 // It writes the directory whose `git` script stands in for git in the agent's session.
@@ -109,8 +110,20 @@ const (
 	// PlaceholderTmpdir is the agent's session directory under the temp root, which it takes as TMPDIR.
 	PlaceholderTmpdir = "tmpdir"
 	// PlaceholderAccountDir is the config directory of the account the agent's provider runs on.
+	// It holds a stand-in login, never the account's real one.
 	PlaceholderAccountDir = "account_dir"
+	// PlaceholderLoginFile is the account's real login file, outside the account's config directory and every grant.
+	// The policy's trusted route reads the provider's token from it at each request.
+	PlaceholderLoginFile = "login_file"
 )
+
+// Account is the provider account an agent's start runs on, as the account placeholders name it.
+type Account struct {
+	// ConfigDir is the config directory the agent's provider runs on, which holds a stand-in login.
+	ConfigDir string
+	// LoginFile is the account's real login file, which no grant reaches.
+	LoginFile string
+}
 
 // tempDirEnv is the environment variable that names a program's temp directory.
 const tempDirEnv = "TMPDIR"
@@ -412,19 +425,22 @@ func PolicyFingerprint(configDir string) (string, error) {
 // The git shim placeholder takes the shim directory of the binary at tenterPath.
 // Outside a tent its `git` script is written first; inside one nothing is written,
 // and a directory that already exists is taken where there is one.
-// The account placeholder takes the config directory accountDir answers, called only when the policy declares it;
-// a nil accountDir names no account.
+// The account placeholders take the config directory and the real login file account answers.
+// account is called only when the policy declares either; a nil account names none.
+// A policy that declares the account's config directory and not its login file is older than the shipped one:
+// the session's config directory holds only a stand-in login, which such a policy would hand the provider.
 // An empty boltDir, for a start outside a hub, leaves tenter to find its own config directory.
 // It fails when the grants file cannot be read or parsed, or when a declared git directory cannot be found.
 // It fails when a Go cache the policy names cannot be created.
 // It fails when a records placeholder is declared and recordsRoot is empty.
-// It fails when the account placeholder is declared and the start names no account, or names one that does not resolve.
+// It fails when an account placeholder is declared and the start names no account, or names one that does not resolve.
+// It fails when the policy declares the account's config directory without its login file, naming the shipped policy.
 // tenter refuses a declared placeholder with no value.
 // It also fails when a declared directory under the temp root cannot be created or is not the user's private one.
 // It fails when the session directory is declared and sessionOwner does not exist,
 // or the directory is already taken by another owner whose path hashes to the same name.
-func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, accountDir func() (string, error)) (Confinement, error) {
-	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, accountDir, processTempRoot, os.UserHomeDir)
+func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (Account, error)) (Confinement, error) {
+	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, account, processTempRoot, os.UserHomeDir)
 }
 
 // processTempRoot answers the path of lym's per-user temp root, creating it when absent.
@@ -438,7 +454,7 @@ func processTempRoot() (string, error) {
 
 // forAgent answers ForAgent's Confinement.
 // It reads lym's per-user temp root through tempRoot, and the user's home directory through home.
-func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, accountDir, tempRoot, home func() (string, error)) (Confinement, error) {
+func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (Account, error), tempRoot, home func() (string, error)) (Confinement, error) {
 	confinement := Confinement{Tenter: tenterPath}
 	if boltDir == "" {
 		return confinement, nil
@@ -472,12 +488,19 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 			values[name] = path
 		}
 	}
-	if declared[PlaceholderAccountDir] {
-		dir, err := declaredAccountDir(accountDir, confinement.GrantsFile(), confinement.ApproveLine())
+	if declared[PlaceholderAccountDir] && !declared[PlaceholderLoginFile] {
+		return Confinement{}, fmt.Errorf("tenting: the policy in %s declares the placeholder %s and not %s, so it would hand the provider the stand-in login of the account's config directory; way forward: %s",
+			confinement.GrantsFile(), PlaceholderAccountDir, PlaceholderLoginFile, confinement.OutdatedAgentPolicyWayForward())
+	}
+	if declared[PlaceholderAccountDir] || declared[PlaceholderLoginFile] {
+		resolved, err := declaredAccount(account, confinement.GrantsFile(), confinement.ApproveLine())
 		if err != nil {
 			return Confinement{}, err
 		}
-		values[PlaceholderAccountDir] = dir
+		if declared[PlaceholderAccountDir] {
+			values[PlaceholderAccountDir] = resolved.ConfigDir
+		}
+		values[PlaceholderLoginFile] = resolved.LoginFile
 	}
 	if declared[PlaceholderGitShimDir] {
 		dir, err := declaredGitShimDir(tenterPath)
@@ -539,21 +562,22 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 	return confinement, nil
 }
 
-// declaredAccountDir answers the config directory accountDir names for the account placeholder a policy declares.
+// declaredAccount answers the account account names for the account placeholders a policy declares.
 // grantsFile and approveLine name the policy and its approval in the refusal of a start that names no account.
-func declaredAccountDir(accountDir func() (string, error), grantsFile, approveLine string) (string, error) {
-	dir := ""
-	if accountDir != nil {
+// An account with no config directory or no login file is no account.
+func declaredAccount(account func() (Account, error), grantsFile, approveLine string) (Account, error) {
+	var resolved Account
+	if account != nil {
 		var err error
-		dir, err = accountDir()
+		resolved, err = account()
 		if err != nil {
-			return "", fmt.Errorf("tenting: resolve the account whose config directory fills the placeholder %s: %w", PlaceholderAccountDir, err)
+			return Account{}, fmt.Errorf("tenting: resolve the account whose config directory and login fill the placeholders %s and %s: %w", PlaceholderAccountDir, PlaceholderLoginFile, err)
 		}
 	}
-	if dir == "" {
-		return "", fmt.Errorf("tenting: the policy declares the placeholder %s, and this start runs on no account whose config directory fills it; way forward: start it on an engine that keeps accounts, or drop %s from the placeholders in %s and approve it with %s", PlaceholderAccountDir, PlaceholderAccountDir, grantsFile, approveLine)
+	if resolved.ConfigDir == "" || resolved.LoginFile == "" {
+		return Account{}, fmt.Errorf("tenting: the policy declares the account placeholders %s and %s, and this start runs on no account that fills them; way forward: start it on an engine that keeps accounts, or drop both from the placeholders in %s and approve it with %s", PlaceholderAccountDir, PlaceholderLoginFile, grantsFile, approveLine)
 	}
-	return dir, nil
+	return resolved, nil
 }
 
 // declaredGitShimDir answers what fills the git shim placeholder when the lym binary at lymBinary starts a session.

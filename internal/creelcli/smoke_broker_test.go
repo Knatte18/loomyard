@@ -273,8 +273,8 @@ func (h *brokerHub) approveTenter(t *testing.T) {
 // fittedAgentPolicy returns lym's agent policy fitted to this hub, as an operator fits it before approving it.
 // The hub and the hermetic tmux server lie inside lym's temp root, which the shipped policy lets a tent write,
 // so the fitted policy lets it read that root alone.
-// The account's settings and plugins, which unconfined sessions trust, are made read-only.
-// They are created so that the policy can name them.
+// The shared settings and plugins, which the session's confined config directory links to, are created under `~/.claude`,
+// and the account's login is given an OAuth object for the session's stand-in login to stand for.
 func (h *brokerHub) fittedAgentPolicy(t *testing.T) string {
 	t.Helper()
 	shipped, err := os.ReadFile(filepath.Join("..", "tenting", "agentpolicy", brokerGrantsFileName))
@@ -283,25 +283,25 @@ func (h *brokerHub) fittedAgentPolicy(t *testing.T) string {
 	}
 	const writableTempRoot = "    path: \"${lym_temp}\"\n    access: [read, write]\n"
 	const readableTempRoot = "    path: \"${lym_temp}\"\n    access: [read]\n"
-	const envSection = "\nenv:\n"
 	const readOnlySection = "\nread_only:\n"
 	policy := string(shipped)
-	if !strings.Contains(policy, writableTempRoot) || !strings.Contains(policy, envSection) || !strings.Contains(policy, readOnlySection) {
-		t.Fatalf("lym's agent policy no longer holds the lym_temp grant, the read_only section or the env section this test fits")
+	if !strings.Contains(policy, writableTempRoot) || !strings.Contains(policy, readOnlySection) {
+		t.Fatalf("lym's agent policy no longer holds the lym_temp grant or the read_only section this test fits")
 	}
 	stubGrant := "  stub-provider:\n    kind: path\n    path: " + h.stubDir + "\n    access: [read, exec]\n"
 	policy = strings.Replace(policy, readOnlySection, stubGrant+readOnlySection, 1)
-	account := filepath.Join(os.Getenv("HOME"), accountkit.AccountDirName)
-	if err := os.MkdirAll(filepath.Join(account, "plugins"), 0o755); err != nil {
-		t.Fatalf("create the account's plugins directory = %v", err)
+	shared := filepath.Join(os.Getenv("HOME"), ".claude")
+	if err := os.MkdirAll(filepath.Join(shared, "plugins"), 0o755); err != nil {
+		t.Fatalf("create the shared plugins directory = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(account, "settings.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatalf("create the account's settings = %v", err)
+	if err := os.WriteFile(filepath.Join(shared, "settings.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatalf("create the shared settings = %v", err)
 	}
-	readOnly := "  account-plugins:\n    path: \"${account_dir}/plugins\"\n    missing: refuse\n" +
-		"  account-settings:\n    path: \"${account_dir}/settings.json\"\n    missing: refuse\n"
-	policy = strings.Replace(policy, writableTempRoot, readableTempRoot, 1)
-	return strings.Replace(policy, envSection, "\n"+readOnly+envSection, 1)
+	login := filepath.Join(os.Getenv("HOME"), accountkit.AccountDirName, accountkit.CredentialsFileName)
+	if err := os.WriteFile(login, []byte(`{"claudeAiOauth": {"accessToken": "fixture", "refreshToken": "fixture"}}`), 0o600); err != nil {
+		t.Fatalf("write the account's login = %v", err)
+	}
+	return strings.Replace(policy, writableTempRoot, readableTempRoot, 1)
 }
 
 // startBuiltDaemon starts creel's daemon as the built binary's child from the hub directory.

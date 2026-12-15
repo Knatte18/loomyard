@@ -31,12 +31,16 @@ func TestClaude_RenewLogin(t *testing.T) {
 		again     bool
 		// inside makes the process read as running inside a tent.
 		inside bool
+		// confined makes the run a confined launch: its session runs on a stand-in login and the real login sits in configDir.
+		confined bool
 		// renews makes the stand-in for Claude Code write a new token that expires in eight hours.
 		renews   bool
 		wantRuns int
 		wantErr  bool
 	}{
 		{name: "AnUnexpiredLoginCountsAsRenewedWithNoCommandRun", expiresIn: time.Hour},
+		{name: "AConfinedRunsLoginRefusedAgainWhoseRealTokenIsUnchangedIsNotRenewed", expiresIn: time.Hour, again: true, confined: true, wantRuns: 1, wantErr: true},
+		{name: "AConfinedRunsRenewedLoginIsRecordedWithNoExpiry", expiresIn: -time.Minute, again: true, confined: true, renews: true, wantRuns: 1},
 		{name: "AnExpiredLoginTheCommandRenewsIsRenewed", expiresIn: -time.Minute, renews: true, wantRuns: 1},
 		{name: "AnExpiredLoginTheCommandLeavesIsNotRenewed", expiresIn: -time.Minute, wantRuns: 1, wantErr: true},
 		{name: "AnExpiredLoginIsNotRenewedFromInsideATent", expiresIn: -time.Minute, inside: true, renews: true, wantErr: true},
@@ -50,7 +54,12 @@ func TestClaude_RenewLogin(t *testing.T) {
 
 			configDir := t.TempDir()
 			runDir := t.TempDir()
-			if err := writeLaunchedAccount(runDir, launchedAccount{ConfigDir: configDir, Account: "2"}); err != nil {
+			launched := launchedAccount{ConfigDir: configDir, Account: "2"}
+			if tt.confined {
+				launched = launchedAccount{ConfigDir: t.TempDir(), LoginDir: configDir, Account: "2"}
+				writeLogin(t, launched.ConfigDir, "stand-in", now.Add(standInLifetime))
+			}
+			if err := writeLaunchedAccount(runDir, launched); err != nil {
 				t.Fatalf("record the run's account: %v", err)
 			}
 			var runs []string
@@ -70,10 +79,16 @@ func TestClaude_RenewLogin(t *testing.T) {
 				}
 			}
 			writeLogin(t, configDir, "token-old", now.Add(tt.expiresIn))
+			if tt.confined {
+				recordLaunchLogin(runDir, launched)
+			}
 
 			err := engine.RenewLogin(runDir, tt.again)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("RenewLogin(again %v) error = %v; want an error %v", tt.again, err, tt.wantErr)
+			}
+			if got, known := engine.HeldLoginExpiry(runDir); tt.confined && known {
+				t.Errorf("HeldLoginExpiry() = %v, true; want a confined run to record no expiry", got)
 			}
 			if err != nil && (!strings.Contains(err.Error(), "`lym claude login 2`") || strings.Contains(err.Error(), "token-old")) {
 				t.Errorf("RenewLogin() error = %q; want it to name `lym claude login 2` and hold no token", err)
@@ -127,7 +142,7 @@ func TestClaude_RenewLoginAhead(t *testing.T) {
 				t.Fatalf("record the run's account: %v", err)
 			}
 			writeLogin(t, configDir, "token-held", held)
-			recordLaunchLogin(runDir, configDir)
+			recordLaunchLogin(runDir, launchedAccount{ConfigDir: configDir, Account: "2"})
 			if tt.stored != "" {
 				writeLogin(t, configDir, tt.stored, now.Add(tt.storedIn))
 			}

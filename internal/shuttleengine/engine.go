@@ -415,7 +415,8 @@ type SessionResumer interface {
 	// runDir is the run directory whose record names the account the session ran under.
 	// It is empty when no run of this machine recorded it.
 	// The resume stays on that account, and one with no usable record runs on a freshly resolved account.
-	CheckResume(sessionID, workdir, runDir string) (warning string, err error)
+	// confined says the resume runs inside tenter, on that account's confined config directory.
+	CheckResume(sessionID, workdir, runDir string, confined bool) (warning string, err error)
 }
 
 // TranscriptCarrier is an optional capability of an engine:
@@ -431,7 +432,8 @@ type TranscriptCarrier interface {
 	// runDir is the run directory whose record names the account the session ran under.
 	// It is empty when no run of this machine recorded it.
 	// The resume stays on that account, and one with no usable record runs on a freshly resolved account.
-	CarryTranscript(sessionID, workdir, runDir string) (copied bool, err error)
+	// confined says the resume runs inside tenter, on that account's confined config directory.
+	CarryTranscript(sessionID, workdir, runDir string, confined bool) (copied bool, err error)
 }
 
 // ErrNoTranscript marks a resume a SessionResumer refused because this machine holds no transcript of the session.
@@ -486,6 +488,9 @@ type OpenSpec struct {
 	// Skills names the provider-neutral skills the session loads, all in its first turn and in list order.
 	// Empty leaves the session with no turn; opening refuses a non-empty list for an engine that cannot load skills.
 	Skills []string
+	// Confined reports that the session runs inside tenter, as Spec.Confined does for a run's launch.
+	// The runner sets it before the engine prepares the launch, over any value the caller gave.
+	Confined bool
 }
 
 // SessionOpener is an optional capability of an engine:

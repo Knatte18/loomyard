@@ -166,14 +166,16 @@ claude.account_numbers, or an account number n. It starts an account that holds
 no login, since logging in is its purpose. Given no account it lists the
 registered accounts, each with the hub letters that map to it and whether it holds
 a login, and asks which one; on a standard input that is no terminal it refuses.
-It refuses an account whose number this machine does not register.
+It refuses an account whose number this machine does not register. It always runs
+outside tenter, since the login it stores belongs in the account's own directory,
+which no session inside tenter reaches.
 
 Example:
   lym claude login B
   lym claude login 3`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runOperatorSession(cmd, "login", args, nil, false)
+			return runOperatorSession(cmd, "login", args, nil, false, false)
 		},
 	}
 }
@@ -203,7 +205,7 @@ Example:
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			before := accountArgs(cmd, args)
-			return runOperatorSession(cmd, "run", before, args[len(before):], true)
+			return runOperatorSession(cmd, "run", before, args[len(before):], true, true)
 		},
 	}
 }
@@ -219,8 +221,9 @@ func accountArgs(cmd *cobra.Command, args []string) []string {
 // runOperatorSession starts the operator's own Claude session for verb on the account given, or the one chosen.
 // It passes claudeArgs to claude and sets the exit code to the session's.
 // requireLogin refuses an account that holds no login.
+// mayConfine lets the session start inside tenter while tenting is on; without it the session always starts outside.
 // A refusal is printed through output.Err.
-func runOperatorSession(cmd *cobra.Command, verb string, given, claudeArgs []string, requireLogin bool) error {
+func runOperatorSession(cmd *cobra.Command, verb string, given, claudeArgs []string, requireLogin, mayConfine bool) error {
 	return withMachineKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
 		number, err := chosenAccount(cmd, verb, given, keeper)
 		if err != nil {
@@ -230,9 +233,11 @@ func runOperatorSession(cmd *cobra.Command, verb string, given, claudeArgs []str
 		if err != nil {
 			return output.Err(out, err.Error())
 		}
-		launch, err = operatorLaunchInTenter(launch, workingLocation(), cmd.ErrOrStderr())
-		if err != nil {
-			return output.Err(out, err.Error())
+		if mayConfine {
+			launch, err = operatorLaunchInTenter(launch, workingLocation(), cmd.ErrOrStderr())
+			if err != nil {
+				return output.Err(out, err.Error())
+			}
 		}
 		code, err := startOperatorSession(launch, number, cmd.InOrStdin(), clihelp.TerminalWriter(cmd.OutOrStdout()), cmd.ErrOrStderr())
 		if err != nil {
@@ -319,7 +324,9 @@ func stdinIsTerminal(in io.Reader) bool {
 // In tenting state n/a, on a kernel that cannot enforce tenter's grants, launch is returned unchanged with no warning.
 // Inside tenter the launch's variables are set again, since tenter passes on only the variables its policy keeps.
 // The variables the launch names for a start inside tenter are set there too.
-// The launch's account directory fills the policy's account placeholder.
+// The session runs on the launch's account as a start inside tenter runs on it:
+// its confined config directory and real login file fill the policy's account placeholders,
+// and its own variables, which point Claude at the confined directory, win over the launch's.
 // The launch is marked as a session, so a lym verb it runs knows it runs inside the tent.
 // lym waits on the session, so its temp directory lasts as long as this process's own run directory.
 // With the switch on and no tenter to run, it prints a warning to stderr.
@@ -348,18 +355,31 @@ func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcw
 	if resolved, err := exec.LookPath(binary); err == nil {
 		binary = resolved
 	}
-	accountDir := func() (string, error) { return launch.AccountDir, nil }
+	var account shuttleengine.TentAccount
+	placeholders := func() (tenting.Account, error) {
+		if launch.Tent == nil {
+			return tenting.Account{}, nil
+		}
+		var err error
+		account, err = launch.Tent()
+		return tenting.Account{ConfigDir: account.Dir, LoginFile: account.LoginFile}, err
+	}
 	sessionOwner, err := lymtemp.Dir()
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, fmt.Errorf("%s is on but this process's run directory, whose life bounds the session's temp directory, cannot be created, so the session does not start: %w; way forward: fix what it names", switchName, err)
 	}
-	confinement, err := shuttleengine.AgentConfinement(tenterPath, cfg.BoltDir, location.WorktreePath(), cfg.RecordsDir, sessionOwner, accountDir)
+	confinement, err := shuttleengine.AgentConfinement(tenterPath, cfg.BoltDir, location.WorktreePath(), cfg.RecordsDir, sessionOwner, placeholders)
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, fmt.Errorf("%s is on but the policy the session starts under cannot be resolved, so the session does not start: %w; way forward: fix what it names, or turn %s off", switchName, err, switchName)
 	}
 	confinement.Session = true
 	confinement.Env = launch.TentEnv
-	launch.Binary, launch.Args = confinement.Argv(binary, launch.Args, launch.Env)
+	inside := maps.Clone(launch.Env)
+	if inside == nil {
+		inside = map[string]string{}
+	}
+	maps.Copy(inside, account.Env)
+	launch.Binary, launch.Args = confinement.Argv(binary, launch.Args, inside)
 	if confinement.ConfigDir != "" {
 		// The config directory is tenter's own variable, set on the process the launch starts, which is tenter.
 		env := maps.Clone(launch.Env)

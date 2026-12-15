@@ -64,11 +64,12 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	// The record still holds the ended session's links and tenting, which the resumed launch's record write replaces.
 	runner.repairGuardedLinks(run.state)
 	runner.createGoCachesAhead()
+	spec.Confined = runner.launchConfined()
 	launch, err := run.engine.Prepare(run.runDir, spec, runner.cfg)
 	if err != nil {
 		return Result{}, false, fmt.Errorf("prepare the resumed session: %w", err)
 	}
-	launch, err = runner.launchWithTenter(spec.Role, launch, run.engine, run.runDir)
+	launch, err = runner.launchWithTenter(spec.Role, launch, run.engine, run.runDir, spec.Confined)
 	if err != nil {
 		return Result{}, false, err
 	}

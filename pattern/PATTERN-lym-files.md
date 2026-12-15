@@ -87,6 +87,10 @@ and its start is refused when a write grant covers the directory that holds that
   and the cached status lines, one per launch under `lymdirs.ClaudeStatusLineDirName`.
   An account's usage, its window readings and its usage-limit block, is the machine's:
   every hub's status line and usage-limit switch write the one record, and every hub's pick reads it.
+- The Claude tent directory `lymdirs.ClaudeTentConfigDirName` holds one Claude config directory per account,
+  which a confined session on that account runs on and writes.
+  Each holds a stand-in login and links to `~/.claude`'s shared entries, never the account's real login.
+  No unconfined session runs on it, and its name matches no grant on a hub's directory pattern.
 - The host wait directory `lymdirs.HostWaitDirName` holds one wait record per remote host.
   A network failure against the host starts its wait, which every hub's git network calls to that host wait out.
 - Each directory of a worktree's state a confined session must not reach holds one directory per anchor.

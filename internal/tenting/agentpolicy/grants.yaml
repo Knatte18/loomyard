@@ -8,12 +8,18 @@
 # lym fills every placeholder at a start, creates each directory under its temp root that a placeholder names,
 # creates the Go caches ~/.cache/lym-agent/go-build and ~/.cache/lym-agent/go-mod, and sets TMPDIR to ${tmpdir}.
 #
+# The session holds no real login: the anthropic route sets Authorization from ${login_file}, which no grant reaches,
+# reading it at each request, so a renewal there outside the start ends nothing and counts at the next request.
+# The session runs on a config dir of its own, ${account_dir}, apart from the account's real login,
+# and lym writes the stand-in ${account_dir}/.credentials.json before each start:
+# it holds no real token, and an expiry far enough ahead that Claude Code never tries a refresh of its own.
+#
 # The code store is read-only to a linked worktree's session, which runs git through lym's git shim on the host.
 # The records store under Bolt's common dir is read-only too: lym's commits and pulls of it run on the host.
 #
 # What a session can still reach, beyond what each grant's comment says:
 # - its whole account dir, whose links settings.json, plugins and CLAUDE.md it can repoint at files it wrote,
-#   which a Claude Code started later on that account loads, outside a start too;
+#   which a Claude Code started later on that dir loads; lym starts only confined sessions on it;
 # - every file under ${hub_dir}, the prime and other task worktrees included;
 #   the read_only and forbid entries keep their force under that read;
 # - a .claude it creates in a worktree that has none at the start, which Claude Code started there later loads;
@@ -42,6 +48,8 @@ placeholders:
   hub_dir: {kind: dir}
   # The Claude Code account dir the session runs on, CLAUDE_CONFIG_DIR.
   account_dir: {kind: dir}
+  # The account's real login file, outside ${account_dir} and every other grant.
+  login_file: {kind: file}
   # The dir lym runs from, and the dir lym finds tenter in on PATH.
   lym_bin_dir: {kind: dir}
   tenter_bin_dir: {kind: dir}
@@ -314,10 +322,6 @@ read_only:
   bolt-tenter:
     path: "${bolt}/_tenter"
     missing: refuse
-  # The login, so the session neither plants a token for the route to forward nor replaces the account's.
-  account-login:
-    path: "${account_dir}/.credentials.json"
-    missing: refuse
   # The worktree's .claude; a worktree without one at the start gets no mount, so the session can create it.
   worktree-claude:
     path: "${worktree}/.claude"
@@ -431,12 +435,10 @@ network:
       budgets: {host_bytes: 50000000, session_bytes: 16384, new_hosts: 50, daily_bytes: 1000000000}
       daily: {key: lym-agent, state: ~/.local/state/tenter/daily.json}
     trusted:
-      # The route forwards the session's own Authorization, only when it holds the account's access token.
+      # The route sets Authorization to the login's access token over the stand-in's the session sends.
       anthropic:
         upstream: api.anthropic.com
-        headers: [Authorization, anthropic-version, anthropic-beta]
+        credential: {header: Authorization, file: "${login_file}", field: claudeAiOauth.accessToken, scheme: Bearer}
+        headers: [anthropic-version, anthropic-beta]
         allow: ["POST /v1/messages", "POST /v1/messages/count_tokens"]
         deny_body: ["mcp_servers", "tools[].type=web_fetch*", "tools[].type=web_search*"]
-        authorization_tokens:
-          - file: "${account_dir}/.credentials.json"
-            field: claudeAiOauth.accessToken

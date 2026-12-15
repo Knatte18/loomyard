@@ -848,7 +848,8 @@ User-facing modules each get one `lym <module>` namespace:
   A change of the switch reaches running sessions: a waiting run, and the orch's watcher for the orch's session,
   resume a session that runs inside tenter where a launch now would not, or the other way, once it is idle.
   A restart into tenter that tenter refuses leaves the session running as it is.
-  The same switch starts the operator's own session from `lym claude run` and `lym claude login` under `lym tenter run`.
+  The same switch starts the operator's own session from `lym claude run` under `lym tenter run`, on the account's confined config directory.
+  `lym claude login` always starts outside tenter, since the login it stores belongs in the account's own directory.
   It also runs, under the same `_tenter/` policy, the code lym's own programs start in a worktree, since an LLM wrote it:
   gate tier commands and build steps, a plan card's Verify line that is not one gate call, Drift's capture and compare,
   the hardener's dev deploy and the language rename checks, each after a check start of tenter.

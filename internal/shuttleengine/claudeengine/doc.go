@@ -136,6 +136,18 @@
 // no path falls back to `~/.claude` or to another number.
 // TentEnv, LaunchedTentAccount and NextTentAccount implement shuttleengine.TentAccountReader.
 // A start inside tenter runs with Claude Code's nonessential traffic off.
+// It runs on the account's confined config directory, `claude-tent/<n>` under the per-user lym state directory.
+// The default account's is `claude-tent/default`.
+// It never runs on the account's own directory, which keeps the real login.
+// Before each start the directory is made ready.
+// It gets a link to each entry `~/.claude` shares with every account, and a copy of the account's `.claude.json`.
+// The copy is taken only when the directory holds none.
+// It also gets a stand-in `.credentials.json` written from the real login.
+// The stand-in keeps the real login's OAuth fields but its tokens, which read `stand-in`, and expires a year ahead.
+// Claude Code so never refreshes it; the policy's trusted route sets the real token on each request.
+// A spec or open spec marked Confined launches on that directory.
+// Its `account.json` records that directory beside the account's own one.
+// The login renewal, the login file and the guarded credentials read the account's own directory.
 // It runs on the account a launch record names, or the one a fresh launch takes now.
 // Asking for the latter judges the stored usage readings and takes none.
 // It refuses an account number the machine does not register.
@@ -373,7 +385,8 @@
 // The transcript reader (TranscriptReader) locates and reads finished sessions with no run.
 // A worktree's project directory is `projects/<dir>` under every known config directory;
 // `<dir>` is the worktree path with every non-alphanumeric byte as a hyphen.
-// The known directories are each registered account's directory and each retired account's.
+// The known directories are each registered account's directory and each retired account's,
+// and the confined config directory of each registered account and of the default account.
 // They include the `config_dir` that each kept run directory's `account.json` records.
 // That finds a session launched on a named account's directory after the retired list is unset.
 // They also include the env module's `CLAUDE_CONFIG_DIR` and `~/.claude`.
@@ -477,6 +490,7 @@
 // CarryTranscript runs ahead of the resume check, and both are told the run directory of the session they resume.
 // It copies the session's newest transcript into the account directory the run directory's record names.
 // When the record names no registered account, it copies into the directory of the account resolved afresh.
+// A resume inside tenter copies into that account's confined config directory, and its check reads that directory.
 // The source stays in place, so a resume finds its transcript after the run's account changed.
 // The resume check refuses a session whose registry entry names a live pid, with a `shuttleengine.SessionHeldError`.
 // The refusal is lifted when the process's start time differs from the entry's `procStart`.

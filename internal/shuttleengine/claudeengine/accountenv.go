@@ -55,9 +55,21 @@ func (e accountEnv) wrap(sh shell.Shell, cmd string) string {
 type launchedAccount struct {
 	// ConfigDir is the config directory the launch's session reads.
 	ConfigDir string `json:"config_dir"`
+	// LoginDir is the account's own config directory, which holds its real login.
+	// It is set for a session inside tenter, whose ConfigDir is the account's confined one.
+	// It is empty when ConfigDir holds the login.
+	LoginDir string `json:"login_dir,omitempty"`
 	// Account names the account whose directory ConfigDir is: a registered number in decimal.
 	// A record written by an older build may name `default`, another account or none.
 	Account string `json:"account"`
+}
+
+// loginDir returns the config directory that holds the account's real login.
+func (l launchedAccount) loginDir() string {
+	if l.LoginDir != "" {
+		return l.LoginDir
+	}
+	return l.ConfigDir
 }
 
 // known reports whether the record names an account number, or the `default` an older build recorded.

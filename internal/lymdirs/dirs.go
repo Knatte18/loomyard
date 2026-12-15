@@ -329,6 +329,12 @@ const ClaudeStatusLineDirName = "statusline"
 // It sits under the machine-wide Claude account directory, which no tented session writes.
 const ClaudeLoginRenewalDirName = "login-renewal"
 
+// ClaudeTentConfigDirName is a directory under the per-user lym state directory, a sibling of the hub directories.
+// It holds one Claude config directory per account for the sessions lym starts inside tenter.
+// Each holds a stand-in login in place of the account's real one, so the sessions on it, which write it, hold no token.
+// Its name opens with no eight hex characters, so no grant on a hub's directory pattern covers it.
+const ClaudeTentConfigDirName = "claude-tent"
+
 // CreelSlackBudgetDirName is the directory under the per-user lym state directory that holds creel's Slack budgets.
 // It holds one record per hub, with its lock, counting the bytes the hub's tented senders posted to Slack that UTC day.
 // It sits outside every tent, so no tented sender resets its own count.

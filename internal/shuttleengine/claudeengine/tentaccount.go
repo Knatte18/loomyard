@@ -1,4 +1,5 @@
 // tentaccount.go tells a start inside tenter the Claude account it runs on, and the variables Claude Code gets there.
+// The start runs on the account's confined config directory, made ready before it, and names the account's real login.
 
 package claudeengine
 
@@ -21,7 +22,7 @@ func (c *Claude) TentEnv() map[string]string {
 }
 
 // LaunchedTentAccount implements shuttleengine.TentAccountReader.
-// It reads the account the record in dir names, and resolves its config directory as a launch on it would now.
+// It reads the account the record in dir names, and resolves it as a start inside tenter on it would now.
 // A record on an older build's `default` names the default account.
 // found is false when dir holds no record, or a record that names no account.
 // It refuses an account number this machine does not register, naming the verb that registers it.
@@ -64,44 +65,27 @@ func (c *Claude) NextTentAccount() (shuttleengine.TentAccount, error) {
 	if err != nil {
 		return shuttleengine.TentAccount{}, fmt.Errorf("claudeengine: resolve the account a launch of the worktree runs on: %w", err)
 	}
-	defaultAccount, err := c.defaultTentAccount()
+	launched, err := c.accountOfConfigDir(dir)
 	if err != nil {
-		return shuttleengine.TentAccount{}, err
+		return shuttleengine.TentAccount{}, fmt.Errorf("claudeengine: resolve the account a launch of the worktree runs on: %w", err)
 	}
-	if canonicalConfigDir(dir) == canonicalConfigDir(defaultAccount.Dir) {
-		return defaultAccount, nil
-	}
-	accounts, err := c.registeredAccounts()
-	if err != nil {
-		return shuttleengine.TentAccount{}, err
-	}
-	for _, account := range accounts {
-		if canonicalConfigDir(account.configDir) == canonicalConfigDir(dir) {
-			return c.numberedTentAccount(account.number)
-		}
-	}
-	return shuttleengine.TentAccount{}, fmt.Errorf("claudeengine: a launch of the worktree runs on the config directory %s, which is no account's registered on this machine; %s; way forward: register its account with `"+accountRegisterAnyCommand+"`",
-		dir, registeredNumbersText(accounts))
+	return c.tentAccountOf(launched)
 }
 
-// numberedTentAccount returns the account number as a start inside tenter runs on it, the way a launch on it does.
-// CLAUDE_CONFIG_DIR is set to the account's directory.
-// It is removed for an account on the default directory.
-// Setting it there would move Claude Code's `.claude.json`.
+// numberedTentAccount returns the account number as a start inside tenter runs on it.
 func (c *Claude) numberedTentAccount(number int) (shuttleengine.TentAccount, error) {
-	env, launched, err := c.accountLaunch(number)
+	_, launched, err := c.accountLaunch(number)
 	if err != nil {
 		return shuttleengine.TentAccount{}, err
 	}
-	return shuttleengine.TentAccount{Dir: launched.ConfigDir, Env: map[string]string{claudeConfigDirEnv: env.dir}}, nil
+	return c.tentAccountOf(launched)
 }
 
-// defaultTentAccount returns the default account as a start inside tenter runs on it.
-// That is `~/.claude`, and CLAUDE_CONFIG_DIR is removed.
+// defaultTentAccount returns the default account, whose login lies in `~/.claude`, as a start inside tenter runs on it.
 func (c *Claude) defaultTentAccount() (shuttleengine.TentAccount, error) {
 	home, err := c.homeDir()
 	if err != nil {
 		return shuttleengine.TentAccount{}, fmt.Errorf("resolve the home directory for the Claude config directory: %w", err)
 	}
-	return shuttleengine.TentAccount{Dir: filepath.Join(home, claudeConfigDirName), Env: map[string]string{claudeConfigDirEnv: ""}}, nil
+	return c.tentAccountOf(launchedAccount{ConfigDir: filepath.Join(home, claudeConfigDirName), Account: beamsetting.AccountLegacyDefault})
 }

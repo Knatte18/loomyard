@@ -4,7 +4,7 @@ A tented program reaches the network through tenter's proxy alone.
 This page holds the network part of `_tenter/grants.yaml` for a hub whose repositories are on GitHub.
 Merge the block's `env` and `network` entries into the `env` and `network` sections of the shipped agent policy,
 `internal/tenting/agentpolicy/grants.yaml`, once it is copied into `_tenter/`, rather than adding them beside it as new top-level keys.
-Skip the block's `placeholders` key, since the shipped policy already declares `account_dir`.
+Skip the block's `placeholders` key, since the shipped policy already declares `account_dir` and `login_file`.
 The block holds no filesystem grants.
 
 Every `<...>` in the block is filled by hand, since tenter takes no placeholder in an `allow` pattern or the events path:
@@ -15,11 +15,14 @@ Every `<...>` in the block is filled by hand, since tenter takes no placeholder 
 - `<code-repo>` and `<records-repo>`: the names of the hub's code origin and records origin.
 - `<github-git-credential-file>` and `<github-api-credential-file>`: the files that hold the two `Authorization` values.
 
-`account_dir` is the one placeholder lym fills, at each start.
+lym fills the placeholders `account_dir` and `login_file` at each start.
+`account_dir` is the config directory the session runs on, which holds a stand-in login lym writes before the start;
+`login_file` is the account's real login, which no grant reaches and the `anthropic` route reads at each request.
 
 ```yaml
 placeholders:
   account_dir: {kind: dir}
+  login_file: {kind: file}
 
 env:
   keep: [PATH, HOME, USER, LOGNAME, SHELL, TERM, COLORTERM, LANG, LC_*, TZ, LYM_*,
@@ -47,7 +50,8 @@ network:
     trusted:
       anthropic:
         upstream: api.anthropic.com
-        headers: [Authorization, anthropic-version, anthropic-beta]
+        credential: {header: Authorization, file: "${login_file}", field: claudeAiOauth.accessToken, scheme: Bearer}
+        headers: [anthropic-version, anthropic-beta]
         allow: ["POST /v1/messages", "POST /v1/messages/count_tokens"]
         deny_body:
           - mcp_servers
@@ -56,9 +60,6 @@ network:
           - "messages[].content[].content[].source.type=url"
           - "messages[].content[].source.content[].source.type=url"
           - "messages[].content[].content[].source.content[].source.type=url"
-        authorization_tokens:
-          - file: "${account_dir}/.credentials.json"
-            field: claudeAiOauth.accessToken
       github:
         upstream: github.com
         credential: {header: Authorization, file: <github-git-credential-file>}

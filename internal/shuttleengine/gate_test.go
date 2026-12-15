@@ -519,7 +519,7 @@ type resumableFakeEngine struct {
 	checkErr     error
 }
 
-func (e *resumableFakeEngine) CheckResume(string, string, string) (string, error) {
+func (e *resumableFakeEngine) CheckResume(string, string, string, bool) (string, error) {
 	return e.checkWarning, e.checkErr
 }
 

@@ -84,12 +84,12 @@ func CodeRunConfinement(dirs configengine.Dirs, worktreeRoot, anchorPath string,
 // In a hub it first creates, when absent, the directories under Bolt's never-tracked tree that a policy names read-only:
 // the scratch config, the gate's prebuilt binaries and the farm listener's directory.
 // tenter refuses a start whose read-only path is missing, so no such start fails on a hub that has not made one yet.
-// accountDir answers the config directory of the account the start runs on, called only when the policy declares it;
-// nil names no account.
+// account answers the account the start runs on: the config directory it runs on and its real login file.
+// It is called only when the policy declares either; nil names no account.
 // sessionOwner is the absolute path whose life bounds the temp directory the start takes, where the policy declares one:
 // the temp root's sweep removes that directory once the path is gone.
 // It fails when a directory cannot be created, or the policy or a placeholder's value cannot be resolved.
-func AgentConfinement(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, accountDir func() (string, error)) (tenting.Confinement, error) {
+func AgentConfinement(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (tenting.Account, error)) (tenting.Confinement, error) {
 	if boltDir != "" {
 		gatePool := gateslot.Pool{Dir: gateslot.Dir(boltDir)}
 		hubDirs := []struct {
@@ -107,7 +107,7 @@ func AgentConfinement(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwn
 			}
 		}
 	}
-	return tenting.ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, accountDir)
+	return tenting.ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, account)
 }
 
 // loadTentingConfig loads the shuttle config under dirs for a read of the tenting switch.
@@ -548,18 +548,40 @@ func (r *Runner) RequireTenter() {
 }
 
 // prepareLaunch prepares engine's launch of spec in runDir and runs it inside tenter while tenting is on.
+// The engine is told whether the launch runs inside tenter through spec.Confined.
 // Where spec asks for it, the launch's lines mark the session's end.
 func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch, error) {
 	r.createGoCachesAhead()
+	spec.Confined = r.launchConfined()
 	launch, err := engine.Prepare(runDir, spec, r.cfg)
 	if err != nil {
 		return Launch{}, fmt.Errorf("shuttle: prepare run: %w", err)
 	}
-	launch, err = r.launchWithTenter(spec.Role, launch, engine, runDir)
+	launch, err = r.launchWithTenter(spec.Role, launch, engine, runDir, spec.Confined)
 	if err != nil {
 		return Launch{}, err
 	}
 	return withSessionEnd(spec, runDir, launch), nil
+}
+
+// launchConfined reports whether a session launched now runs inside tenter, as launchWithTenter decides it:
+// tenting is on, with the switch as the config's layers hold it now, and a tenter is found.
+// A switch that cannot be read again counts as the value the runner loaded.
+func (r *Runner) launchConfined() bool {
+	return r.tentingSwitchOn(false) && r.tenter.look() != ""
+}
+
+// tentingSwitchOn reports whether tenting is on, with the switch as the config's layers hold it now.
+// A switch that cannot be read again counts as the value the runner loaded, and logs a warning when logFailure is set.
+func (r *Runner) tentingSwitchOn(logFailure bool) bool {
+	on, err := r.cfg.tentingNow()
+	if err != nil {
+		if logFailure {
+			logger.Warn("shuttle: "+keyName(TentingKey)+" could not be read again, so the launch keeps the value the runner loaded", "error", err)
+		}
+		on = r.cfg.Tenting
+	}
+	return r.tenter.state(on) == TentingOn
 }
 
 // createGoCachesAhead makes the Go caches of the hub's tent policy while tenting is on.
@@ -595,28 +617,25 @@ func (r *Runner) createGoCachesAhead() {
 // The strand's status bar button then names the missing layers.
 // A policy that holds a `git_check` section marks the launch ScopeRequired.
 // tenter freezes and kills such a session through a child cgroup of the pane's scope.
-// The switch is read again at each launch, so a runner that outlives a change of it launches under the new value;
-// a read that fails keeps the value the runner loaded and logs a warning.
-// With the switch on and no lym binary to run tenter, it logs a warning and returns launch unchanged.
+// confined is the decision launchConfined made for this launch before its engine prepared it:
+// the launch is wrapped exactly when it is set, so the wrap always matches the config directory the engine prepared.
+// With confined unset and the switch off, or in tenting state n/a, it returns launch unchanged.
+// It makes no check start and logs no warning then.
+// With confined unset and the switch on, no lym binary was found to run tenter.
+// It then logs a warning and returns launch unchanged.
 // On a runner RequireTenter set, it returns an error naming the way forward instead.
-// With the switch off, or in tenting state n/a, it returns launch unchanged, with no check start and no warning.
-func (r *Runner) launchWithTenter(role string, launch Launch, engine Engine, recordDir string) (Launch, error) {
-	on, err := r.cfg.tentingNow()
-	if err != nil {
-		logger.Warn("shuttle: "+keyName(TentingKey)+" could not be read again, so the launch keeps the value the runner loaded", "error", err)
-		on = r.cfg.Tenting
-	}
-	if r.tenter.state(on) != TentingOn {
-		return launch, nil
-	}
-	tenterPath := r.tenter.look()
-	if tenterPath == "" {
+func (r *Runner) launchWithTenter(role string, launch Launch, engine Engine, recordDir string, confined bool) (Launch, error) {
+	if !confined {
+		if r.tenter.look() != "" || !r.tentingSwitchOn(true) {
+			return launch, nil
+		}
 		if r.tenter.required {
 			return Launch{}, tenterRequiredError("no session starts")
 		}
 		logger.Warn("shuttle: "+keyName(TentingKey)+" is on but "+tenting.Absence()+", so the session starts without tenter", "key", TentingKey, "program", tenting.Program)
 		return launch, nil
 	}
+	tenterPath := r.tenter.look()
 	confinement, report, err := r.checkSessionStart(tenterPath, launch, engine, recordDir)
 	if err != nil {
 		return Launch{}, err

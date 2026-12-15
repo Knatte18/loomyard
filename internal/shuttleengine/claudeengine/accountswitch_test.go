@@ -308,13 +308,13 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			t.Errorf("settings.json = %q; want the status line of account 2", settings)
 		}
 
-		if _, err := rig.engine.CheckResume(resumeTestID, workdir, rig.runDir); !errors.Is(err, shuttleengine.ErrNoTranscript) {
+		if _, err := rig.engine.CheckResume(resumeTestID, workdir, rig.runDir, false); !errors.Is(err, shuttleengine.ErrNoTranscript) {
 			t.Fatalf("CheckResume() before the carry = %v; want ErrNoTranscript", err)
 		}
-		if copied, err := rig.engine.CarryTranscript(resumeTestID, workdir, rig.runDir); err != nil || !copied {
+		if copied, err := rig.engine.CarryTranscript(resumeTestID, workdir, rig.runDir, false); err != nil || !copied {
 			t.Fatalf("CarryTranscript() = %v, %v; want true", copied, err)
 		}
-		if _, err := rig.engine.CheckResume(resumeTestID, workdir, rig.runDir); err != nil {
+		if _, err := rig.engine.CheckResume(resumeTestID, workdir, rig.runDir, false); err != nil {
 			t.Errorf("CheckResume() after the carry error = %v; want nil", err)
 		}
 	})

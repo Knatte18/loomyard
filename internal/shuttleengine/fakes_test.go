@@ -563,7 +563,7 @@ type resumeFakeEngine struct {
 	Order []string
 }
 
-func (e *resumeFakeEngine) CarryTranscript(sessionID, workdir, runDir string) (bool, error) {
+func (e *resumeFakeEngine) CarryTranscript(sessionID, workdir, runDir string, _ bool) (bool, error) {
 	e.Order = append(e.Order, "CarryTranscript")
 	e.CarryCalls = append(e.CarryCalls, struct {
 		SessionID string
@@ -572,7 +572,7 @@ func (e *resumeFakeEngine) CarryTranscript(sessionID, workdir, runDir string) (b
 	return e.Copied, e.CarryErr
 }
 
-func (e *resumeFakeEngine) CheckResume(sessionID, workdir, runDir string) (string, error) {
+func (e *resumeFakeEngine) CheckResume(sessionID, workdir, runDir string, _ bool) (string, error) {
 	e.Order = append(e.Order, "CheckResume")
 	e.CheckResumeCalls = append(e.CheckResumeCalls, struct {
 		SessionID string

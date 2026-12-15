@@ -637,8 +637,8 @@ func TestRevivalLine(t *testing.T) {
 }
 
 // TestTentAccount pins the account a start inside tenter runs on, for a session's launch, a revival and a code run.
-// Under a policy that declares account_dir its config directory fills the placeholder,
-// and the program gets the account's variables and the engine's own inside tenter.
+// Under a policy that declares account_dir and login_file, the account's confined config directory and login fill them.
+// The program gets the account's variables and the engine's own inside tenter.
 // Each tented start also names its worktree and that worktree's code store.
 // A session and a revival get the git shim directory first on PATH, and a code run gets a PATH without it.
 func TestTentAccount(t *testing.T) {
@@ -649,13 +649,13 @@ func TestTentAccount(t *testing.T) {
 	}
 	const (
 		tenter   = "/opt/bin/lym"
-		declares = "placeholders:\n  account_dir: {kind: dir}\n"
+		declares = "placeholders:\n  account_dir: {kind: dir}\n  login_file: {kind: file}\n"
 		session  = "session"
 		revival  = "revival"
 		codeRun  = "code run"
 	)
-	numbered := TentAccount{Dir: "/h/.claude-account2", Env: map[string]string{"ACCOUNT_HOME": "/h/.claude-account2"}}
-	onDefault := TentAccount{Dir: "/h/.claude", Env: map[string]string{"ACCOUNT_HOME": ""}}
+	numbered := TentAccount{Dir: "/h/.claude-account2", LoginFile: "/h/login2", Env: map[string]string{"ACCOUNT_HOME": "/h/.claude-account2"}}
+	onDefault := TentAccount{Dir: "/h/.claude", LoginFile: "/h/login", Env: map[string]string{"ACCOUNT_HOME": ""}}
 	notRegistered := errors.New("account 5 is not registered on this machine; way forward: register it with `lym claude account register 5`")
 	inner := map[string]string{session: "launch-cmd", revival: "claude --resume s1", codeRun: "go test ./x"}
 	tests := []struct {
@@ -681,8 +681,8 @@ func TestTentAccount(t *testing.T) {
 		// shimOnPath opens the starting process's PATH with a shim directory.
 		// A code run strips it, and a revival never reads that PATH.
 		shimOnPath bool
-		// wantSet is the value of account_dir; empty wants no --set.
-		wantSet string
+		// wantSet is the account whose directory and login file fill account_dir and login_file; nil wants no --set.
+		wantSet *TentAccount
 		// wantEnv is the words that set the program's environment inside tenter; empty wants the line itself.
 		wantEnv string
 		// wantErr lists the texts a refusal names; empty means the start goes on.
@@ -691,12 +691,12 @@ func TestTentAccount(t *testing.T) {
 		{
 			name: "ASessionOnANumberedAccountPassesItsDirectory", start: session, grants: declares,
 			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"": numbered}},
-			wantSet:  numbered.Dir, wantEnv: `'env' 'LYM_TENTED=1' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+			wantSet:  &numbered, wantEnv: `'env' 'LYM_TENTED=1' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ASessionOnTheDefaultAccountPassesItsDirectoryAndRemovesItsVariable", start: session, grants: declares,
 			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"": onDefault}},
-			wantSet:  onDefault.Dir, wantEnv: `'env' '-u' 'ACCOUNT_HOME' 'LYM_TENTED=1' 'ENGINE_QUIET=1'`,
+			wantSet:  &onDefault, wantEnv: `'env' '-u' 'ACCOUNT_HOME' 'LYM_TENTED=1' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ACodeRunStartedWithTheShimDirectoryOnPathGetsAPathWithoutIt", start: codeRun, grants: "grants: {}\n",
@@ -732,7 +732,7 @@ func TestTentAccount(t *testing.T) {
 			},
 			strands: []reedengine.Strand{{GUID: "g1", Name: "ly:writer"}},
 			strand:  "ly:writer",
-			wantSet: numbered.Dir, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+			wantSet: &numbered, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ACodeRunWhoseStrandsCannotBeReadRefuses", start: codeRun, grants: declares,
@@ -742,18 +742,18 @@ func TestTentAccount(t *testing.T) {
 		{
 			name: "ACodeRunOutsideEverySessionOnTheDefaultAccountRemovesItsVariable", start: codeRun, grants: declares,
 			accounts: &scriptedTentAccounts{next: onDefault},
-			wantSet:  onDefault.Dir, wantEnv: `'env' '-u' 'ACCOUNT_HOME' '-u' 'LYM_GIT_SHIM_DIR' 'ENGINE_QUIET=1'`,
+			wantSet:  &onDefault, wantEnv: `'env' '-u' 'ACCOUNT_HOME' '-u' 'LYM_GIT_SHIM_DIR' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ARevivalRunsOnTheAccountOfTheRunItsStrandsGUIDFinds", start: revival, grants: declares,
 			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"run-a": numbered}, next: onDefault},
 			runs:     map[string]RunState{"run-a": {StrandGUID: "g1"}}, strand: "g1",
-			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+			wantSet: &numbered, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ARevivalOfAStrandNoRunStartedRunsOnTheAccountALaunchTakesNow", start: revival, grants: declares,
 			accounts: &scriptedTentAccounts{next: numbered}, runs: map[string]RunState{"run-a": {StrandGUID: "g1"}}, strand: "g2",
-			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+			wantSet: &numbered, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ARevivalWhoseLookupMeetsAnUnreadableRunRecordRefuses", start: revival, grants: declares,
@@ -768,13 +768,13 @@ func TestTentAccount(t *testing.T) {
 			name: "ARevivalOfAnOpenedSessionRunsOnTheAccountItOpenedOn", start: revival, grants: declares,
 			accounts: &scriptedTentAccounts{launched: map[string]TentAccount{"tok": numbered}, next: onDefault},
 			opened:   map[string]openRecord{"tok": {StrandGUID: "g2"}}, strand: "g2",
-			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+			wantSet: &numbered, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ARevivalOfAnOpenedSessionThatRecordedNoAccountRunsOnTheAccountALaunchTakesNow", start: revival, grants: declares,
 			accounts: &scriptedTentAccounts{next: numbered},
 			opened:   map[string]openRecord{"tok": {StrandGUID: "g2"}}, strand: "g2",
-			wantSet: numbered.Dir, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+			wantSet: &numbered, wantEnv: `'env' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
 		},
 		{
 			// Dead strands of the same name left a session record and a run record at running.
@@ -786,7 +786,7 @@ func TestTentAccount(t *testing.T) {
 			opened:  map[string]openRecord{"tok-a": {StrandGUID: "g-dead"}, "tok-b": {StrandGUID: "g2"}},
 			strands: []reedengine.Strand{{GUID: "g2", Name: "ly:explore"}},
 			strand:  "ly:explore",
-			wantSet: numbered.Dir, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
+			wantSet: &numbered, wantEnv: `'env' '-u' 'LYM_GIT_SHIM_DIR' 'ACCOUNT_HOME=/h/.claude-account2' 'ENGINE_QUIET=1'`,
 		},
 	}
 	for _, tt := range tests {
@@ -882,8 +882,8 @@ func TestTentAccount(t *testing.T) {
 			want := inner[tt.start]
 			if tt.wantEnv != "" {
 				set := ""
-				if tt.wantSet != "" {
-					set = " --set 'account_dir=" + tt.wantSet + "'"
+				if tt.wantSet != nil {
+					set = " --set 'account_dir=" + tt.wantSet.Dir + "' --set 'login_file=" + tt.wantSet.LoginFile + "'"
 				}
 				vars := tentVars(worktree, codeStore)
 				if tt.start == codeRun {
@@ -916,6 +916,7 @@ func codeRunVars(worktree, codeStore string) string {
 // startTentSession starts a session through a Runner under cfg, in a linked worktree.
 // It answers the pane line the session's strand runs, that worktree and its code store.
 // The session's engine reads accounts through accounts, and reads none while accounts is nil.
+// It fails t unless the engine was told the launch runs inside tenter exactly when cfg turns tenting on.
 func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scriptedTentAccounts) (string, string, string, error) {
 	t.Helper()
 	runnerCfg := fastConfig
@@ -937,6 +938,9 @@ func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scripte
 	}
 	if len(reed.AddStrandCalls) != 1 {
 		t.Fatalf("AddStrand calls = %d; want 1", len(reed.AddStrandCalls))
+	}
+	if got := fake.PrepareCalls[0].Spec.Confined; got != cfg.Tenting {
+		t.Errorf("prepared Spec.Confined = %v; want %v, whether the session starts inside tenter", got, cfg.Tenting)
 	}
 	return reed.AddStrandCalls[0].Cmd, fx.Worktree, codeStore, nil
 }

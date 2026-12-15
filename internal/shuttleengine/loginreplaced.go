@@ -1,6 +1,6 @@
 // loginreplaced.go tells why a died run's session ended.
-// tenter holds a session's login file read-only and ends the session once a process outside it replaces that file.
-// Any other session on the same account replaces it when it renews the login.
+// tenter ended a session under a policy that held its login file read-only, once a process outside it replaced that file.
+// Any other session on the same account replaced it when it renewed the login.
 // Such a death is told apart from an API-error stall, so the run halts with that cause and its way forward.
 
 package shuttleengine
@@ -14,7 +14,7 @@ import (
 )
 
 // DeathCauseLoginReplaced is Result.DeathCause on a died run whose tented session tenter ended.
-// tenter ended it because a process outside the session replaced the login file the session holds read-only.
+// tenter ended it because a process outside the session replaced the login file a policy held read-only for it.
 const DeathCauseLoginReplaced = "login-replaced"
 
 // ErrAgentDiedOnLoginReplaced reports that tenter ended a run's session over its login renewed from outside.

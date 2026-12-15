@@ -12,9 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -83,17 +85,28 @@ func (c *Claude) knownConfigDirs() []string {
 }
 
 // addAccountConfigDirs hands add the directory of each registered account under home.
+// It then hands add the confined config directory of each registered account and of the default account.
 // It then hands add the config directory of each entry of the machine file's retired account list,
 // and the config directory recorded by each kept run directory's account.json.
 // Last it hands add the directory of the number the told worktree's row names.
 // A config or account file that fails to read is logged at Warn and its directories are skipped.
 func (c *Claude) addAccountConfigDirs(home string, add func(dir string)) {
+	confinedNames := []string{beamsetting.AccountLegacyDefault}
 	if accounts, err := c.registeredAccounts(); err != nil {
 		logger.Warn("claudeengine: the registered accounts' config directories are not read", "err", err)
 	} else {
 		for _, account := range accounts {
 			add(account.configDir)
+			confinedNames = append(confinedNames, strconv.Itoa(account.number))
 		}
+	}
+	for _, name := range confinedNames {
+		dir, err := c.tentConfigDir(name)
+		if err != nil {
+			logger.Warn("claudeengine: the confined config directories are not read", "err", err)
+			break
+		}
+		add(dir)
 	}
 	if retired, err := retiredAccountConfigDirs(c.dirs, home); err != nil {
 		logger.Warn("claudeengine: the retired account list's config directories are not read", "err", err)

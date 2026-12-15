@@ -331,6 +331,8 @@ func TestForAgent(t *testing.T) {
 	}
 	records := t.TempDir()
 	recordsGitDir := filepath.Join(linkToCommonDir(t, records), "worktrees", "linked")
+	const accountPlaceholders = "placeholders:\n  account_dir: {kind: dir}\n  login_file: {kind: file}\n"
+	tentAccount := tenting.Account{ConfigDir: "/home/u/.local/state/lym/claude-tent/2", LoginFile: "/home/u/.claude-account2/.credentials.json"}
 	// boltWith returns a hub directory and the Bolt checkout in it.
 	// The checkout's config directory holds grants, or none when grants is empty.
 	boltWith := func(t *testing.T, grants string) (hub, bolt string) {
@@ -360,8 +362,8 @@ func TestForAgent(t *testing.T) {
 		boltLinked bool
 		// noRecords starts an agent whose worktree has no records worktree.
 		noRecords bool
-		// account is the config directory of the account the start runs on; empty with no accountErr names no account.
-		account string
+		// account is the account the start runs on; the zero value with no accountErr names no account.
+		account tenting.Account
 		// accountErr is the error the account's resolution answers.
 		accountErr error
 		// wantValues maps each placeholder to its value.
@@ -405,15 +407,17 @@ func TestForAgent(t *testing.T) {
 			wantValues: map[string]string{"lym_temp": "temp", "creel_dir": "temp/creel", "tmpdir": "temp/session"},
 		},
 		{
-			name: "SetsTheAccountsConfigDir", grants: "placeholders:\n  account_dir: {kind: dir}\n", account: "/home/u/.claude-account2",
-			wantValues: map[string]string{"account_dir": "/home/u/.claude-account2"},
+			name: "SetsTheAccountsConfigDirAndLoginFile", grants: accountPlaceholders, account: tentAccount,
+			wantValues: map[string]string{"account_dir": tentAccount.ConfigDir, "login_file": tentAccount.LoginFile},
 		},
 		{
 			name: "AnUndeclaredAccountIsNeverResolved", grants: "placeholders:\n  worktree: {kind: dir}\n", accountErr: errors.New("account 5 is not registered"),
 			wantValues: map[string]string{"worktree": "worktree"},
 		},
-		{name: "ADeclaredAccountWithNoAccountToNameFails", grants: "placeholders:\n  account_dir: {kind: dir}\n", wantErr: true},
-		{name: "ADeclaredAccountThatDoesNotResolveFails", grants: "placeholders:\n  account_dir: {kind: dir}\n", accountErr: errors.New("account 5 is not registered"), wantErr: true},
+		{name: "ADeclaredAccountWithNoAccountToNameFails", grants: accountPlaceholders, wantErr: true},
+		{name: "ADeclaredAccountWithNoLoginFileFails", grants: accountPlaceholders, account: tenting.Account{ConfigDir: tentAccount.ConfigDir}, wantErr: true},
+		{name: "ADeclaredAccountThatDoesNotResolveFails", grants: accountPlaceholders, accountErr: errors.New("account 5 is not registered"), wantErr: true},
+		{name: "AnAccountDirWithoutTheLoginFileFailsAsAnOlderPolicy", grants: "placeholders:\n  account_dir: {kind: dir}\n", account: tentAccount, wantErr: true},
 		{name: "ADeclaredRecordsWorktreeThatIsMissingFails", grants: "placeholders:\n  records: {kind: dir}\n", noRecords: true, wantErr: true},
 		{name: "AnUnparsableGrantsFileFails", grants: "placeholders: [\n", wantErr: true},
 		{name: "AGitCheckSectionMarksTheStart", grants: "git_check:\n  trees: [src]\ngrants: {}\n", wantGitCheck: true},
@@ -441,11 +445,11 @@ func TestForAgent(t *testing.T) {
 			}
 			tempRoot := t.TempDir()
 			home := t.TempDir()
-			var accountDir func() (string, error)
-			if tt.account != "" || tt.accountErr != nil {
-				accountDir = func() (string, error) { return tt.account, tt.accountErr }
+			var account func() (tenting.Account, error)
+			if tt.account != (tenting.Account{}) || tt.accountErr != nil {
+				account = func() (tenting.Account, error) { return tt.account, tt.accountErr }
 			}
-			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, worktree, accountDir, tempRoot, home)
+			got, err := tenting.ForAgentUnder("/opt/bin/lym", bolt, worktree, recordsRoot, worktree, account, tempRoot, home)
 			if tt.wantErr {
 				if err == nil {
 					t.Errorf("ForAgent() = %+v; want an error", got)

@@ -16,7 +16,8 @@ import (
 
 // checkResume prepares and checks a spec that resumes an existing session, against the runner's pane cwd.
 // An engine with the TranscriptCarrier capability first brings the session's transcript into its account.
-// Then engine's SessionResumer check runs.
+// It brings it into the account's confined config directory when a launch now runs inside tenter.
+// Then engine's SessionResumer check runs, under the same confinement.
 // It returns the check's warning, empty for a spec with no ResumeSessionID.
 // It also returns whether the transcript was copied.
 // Spec.TranscriptCopied reports a copy an earlier check made.
@@ -32,14 +33,15 @@ func (r *Runner) checkResume(spec Spec, engine Engine) (string, bool, error) {
 		return "", false, fmt.Errorf("shuttle: resume check: the engine does not implement the SessionResumer capability (CheckResume), so it cannot resume a session")
 	}
 	copied := spec.TranscriptCopied
+	confined := r.launchConfined()
 	if carrier, ok := engine.(TranscriptCarrier); ok {
-		carriedNow, err := carrier.CarryTranscript(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)
+		carriedNow, err := carrier.CarryTranscript(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir, confined)
 		if err != nil {
 			return "", false, fmt.Errorf("shuttle: resume check: %w", err)
 		}
 		copied = copied || carriedNow
 	}
-	warning, err := resumer.CheckResume(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir)
+	warning, err := resumer.CheckResume(spec.ResumeSessionID, r.paneCwd, spec.ResumeRunDir, confined)
 	if err != nil {
 		var held *SessionHeldError
 		if errors.As(err, &held) {

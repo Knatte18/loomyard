@@ -19,8 +19,11 @@ import (
 
 // TentAccount is the account a start inside tenter runs on.
 type TentAccount struct {
-	// Dir is the account's config directory, the value of the policy's account placeholder.
+	// Dir is the account's confined config directory, the value of the policy's account placeholder.
+	// It holds a stand-in login in place of the account's real one.
 	Dir string
+	// LoginFile is the account's real login file, outside Dir, the value of the policy's login placeholder.
+	LoginFile string
 	// Env holds the variables a program inside tenter gets for the account, by name;
 	// an empty value removes its variable.
 	Env map[string]string
@@ -28,12 +31,14 @@ type TentAccount struct {
 
 // TentAccountReader is the optional capability of an engine whose sessions run on accounts.
 // It tells a start inside tenter the account it runs on and the variables the engine's program gets there.
+// Each account it returns is ready for a start: its confined config directory holds a fresh stand-in login.
 type TentAccountReader interface {
 	// TentEnv returns the variables, by name, that every program of the engine lym starts inside tenter gets.
 	TentEnv() map[string]string
 	// LaunchedTentAccount returns the account the launch whose record lies in dir ran on.
 	// found is false when dir holds no record of an account.
 	// It refuses an account that is neither the default one nor registered on this machine, naming the way forward.
+	// It also refuses an account whose confined config directory cannot be made ready.
 	LaunchedTentAccount(dir string) (account TentAccount, found bool, err error)
 	// NextTentAccount returns the account a fresh launch of the told worktree runs on now.
 	// It judges what the machine has stored and sends no request, so a launch that reads anew may pick another.
@@ -191,6 +196,7 @@ func codeRunPath(seams tenterSeams) tentPath {
 
 // tentConfinement returns AgentConfinement's answer under tenterPath for a start from worktreeRoot in cfg's hub.
 // The start runs on the account resolve names, nil for none; resolve is called only when the policy declares the account.
+// The account's confined config directory and real login file fill the policy's account placeholders.
 // The program inside tenter gets the variables reader's engine gives every start, then those of the account resolved;
 // a nil reader adds none of the engine's.
 // It also gets the worktree root and, when the worktree's git data resolves, the git common dir it belongs to.
@@ -198,15 +204,15 @@ func codeRunPath(seams tenterSeams) tentPath {
 // Its temp directory lasts as long as sessionOwner.
 func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, resolve func() (TentAccount, error), path tentPath) (tenting.Confinement, error) {
 	var account TentAccount
-	var accountDir func() (string, error)
+	var placeholders func() (tenting.Account, error)
 	if resolve != nil {
-		accountDir = func() (string, error) {
+		placeholders = func() (tenting.Account, error) {
 			var err error
 			account, err = resolve()
-			return account.Dir, err
+			return tenting.Account{ConfigDir: account.Dir, LoginFile: account.LoginFile}, err
 		}
 	}
-	confinement, err := AgentConfinement(tenterPath, cfg.BoltDir, worktreeRoot, cfg.RecordsDir, sessionOwner, accountDir)
+	confinement, err := AgentConfinement(tenterPath, cfg.BoltDir, worktreeRoot, cfg.RecordsDir, sessionOwner, placeholders)
 	if err != nil {
 		return tenting.Confinement{}, err
 	}
