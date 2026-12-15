@@ -157,6 +157,10 @@ type State struct {
 	// WatcherStopping is set by a watcher that has received SIGINT or SIGTERM and not yet released watch.lock,
 	// so `start` waits for it instead of reading it as live.
 	WatcherStopping bool `json:"watcher_stopping"`
+	// WatcherSoftThresholdTokens and WatcherThresholdTokens are the context thresholds the running watcher acts on.
+	// Both are zero from a watcher's start until its first tick over a live strand records them.
+	WatcherSoftThresholdTokens int `json:"watcher_soft_threshold_tokens"`
+	WatcherThresholdTokens     int `json:"watcher_threshold_tokens"`
 
 	CycleTrigger string    `json:"cycle_trigger"` // Trigger that started the current or last cycle: TriggerSoft, TriggerHard or TriggerRequested.
 	LastDeferral time.Time `json:"last_deferral"` // When the last deferral reply was read; zero when none.

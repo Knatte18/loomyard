@@ -87,12 +87,14 @@ func acquireWatchLock(p Paths, sleep func(time.Duration)) (*lock.FileLock, error
 }
 
 // recordExit persists reason as the watcher's exit reason under the state lock, touching no other field.
-// An empty reason marks a watcher as running and clears the stopping record with it.
+// An empty reason marks a watcher as running,
+// and it clears the stopping record and the thresholds an earlier watcher recorded.
 func (w *Watcher) recordExit(reason string) error {
 	return updateState(w.paths, func(st State) State {
 		st.WatcherExit = reason
 		if reason == "" {
 			st.WatcherStopping = false
+			st.WatcherSoftThresholdTokens, st.WatcherThresholdTokens = 0, 0
 		}
 		return st
 	})

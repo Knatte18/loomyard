@@ -292,6 +292,15 @@ A second watcher finding the first alive reports already_running and exits.`,
 				return nil
 			}
 			watcher := orchengine.NewWatcher(runnerSession{runner: c.runner, strands: c.strands}, creel, c.cfg, c.paths, c.stencilsDir, c.orchSkills, realClock{})
+			readConfig := orchengine.ConfigReader(fabricengine.ConfigDirs(c.location))
+			watcher.WatchConfig(func() (orchengine.Config, bool, error) {
+				cfg, loaded, err := readConfig()
+				if loaded {
+					// The relaunches this watcher runs read the receiver's config.
+					c.cfg = cfg
+				}
+				return cfg, loaded, err
+			})
 			pauseGeometry, err := hubgeom.PauseGeometry(c.location)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
@@ -341,7 +350,7 @@ A second watcher finding the first alive reports already_running and exits.`,
 			}
 			watcher.WatchRestart(orchengine.OrchRestart{Resume: relaunch(false), Fresh: relaunch(true), Exited: exited})
 			watcher.WatchBinary(selfexec.New().Check)
-			runErr := watcher.Run(ctx, time.Sleep)
+			runErr := watcher.Run(ctx, c.sleep)
 
 			if errors.Is(runErr, orchengine.ErrWatcherRunning) {
 				clihelp.SetExit(cmd.Context(), output.Ok(out, map[string]any{"already_running": true}))

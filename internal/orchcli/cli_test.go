@@ -299,7 +299,8 @@ func TestStatus_Envelope(t *testing.T) {
 				Strand: "g1", SessionID: "sess-1", Phase: orchengine.PhaseClearing, LastContextTokens: 999, LastContextKnown: true,
 				CycleCount: 4, LastHandoff: "h.md", LastAbortReason: "why", Stuck: "busy", WatcherExit: "gone",
 				PhaseEnteredAt: time.Unix(0, 0), CycleTrigger: orchengine.TriggerSoft,
-				LastDeferral: time.Date(2026, 10, 1, 12, 30, 0, 0, time.UTC),
+				LastDeferral:               time.Date(2026, 10, 1, 12, 30, 0, 0, time.UTC),
+				WatcherSoftThresholdTokens: 120000, WatcherThresholdTokens: 160000,
 			},
 			want: func(c *orchCLI) map[string]any {
 				return map[string]any{
@@ -309,6 +310,25 @@ func TestStatus_Envelope(t *testing.T) {
 					"soft_threshold_tokens": float64(c.cfg.SoftThreshold()), "cycle_trigger": "soft",
 					"last_deferral": "2026-10-01T12:30:00Z", "session_id": "sess-1",
 					"watcher_restarted": true, "strand_elsewhere": "",
+					"watcher_soft_threshold_tokens": nil, "watcher_threshold_tokens": nil,
+				}
+			},
+		},
+		{
+			name:    "a live watcher's own thresholds stand beside the configured ones",
+			strands: liveOrch,
+			state:   &orchengine.State{Strand: "g1", Phase: orchengine.PhaseIdle, WatcherSoftThresholdTokens: 120000, WatcherThresholdTokens: 160000},
+			arrange: func(t *testing.T, c *orchCLI) {
+				held, acquired, err := lock.TryAcquireWriteLock(c.paths.WatchLockPath)
+				if err != nil || !acquired {
+					t.Fatalf("hold the watch lock: acquired %v, err %v", acquired, err)
+				}
+				t.Cleanup(func() { _ = held.Release() })
+			},
+			want: func(*orchCLI) map[string]any {
+				return map[string]any{
+					"watcher_live": true, "threshold_tokens": float64(1234),
+					"watcher_soft_threshold_tokens": float64(120000), "watcher_threshold_tokens": float64(160000),
 				}
 			},
 		},

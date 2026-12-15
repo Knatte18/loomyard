@@ -299,6 +299,13 @@ func TestOverviewLabeledOrchLine(t *testing.T) {
 			wantShown:  true,
 		},
 		{
+			name:       "the thresholds a running watcher recorded win over the told ones",
+			orch:       orchStatePoll{Found: true, State: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212999, LastContextKnown: true, CycleCount: 3, WatcherSoftThresholdTokens: 120000, WatcherThresholdTokens: 160000}},
+			thresholds: orchThresholds,
+			want:       "orch  212k / soft 120k / hard 160k  idle  cycles 3",
+			wantShown:  true,
+		},
+		{
 			name:       "a beam's line carries its label",
 			label:      "b",
 			orch:       orchStatePoll{Found: true, State: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212999, LastContextKnown: true, CycleCount: 3}},

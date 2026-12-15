@@ -101,6 +101,11 @@
 // Provider and reed interactions go through the Session seam, and deliveries into the orch go through the Creel seam.
 // The watcher types into the orch pane only for the hub pause's guarded interrupt.
 //
+// A watcher told a ConfigReader through WatchConfig takes up a changed orch.yaml at its next tick, with no restart.
+// A file that does not load leaves it on the config it has, logged once until the file loads again.
+// A cycle already running keeps its mode and trigger and goes on under the new timeouts.
+// The thresholds in force are recorded in State, and `lym orch status` prints them beside the configured ones.
+//
 // A watcher told an OwnerWatch through WatchOwner ends every process this machine runs for the beam, the dobby excepted.
 // It does so once the beam's owner is another machine.
 // It then stops the orch strand and ends as done, even when the end failed.

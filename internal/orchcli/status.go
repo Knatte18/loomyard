@@ -54,6 +54,7 @@ func soleOrchStrand(strands []reedengine.StrandStatus) (strand reedengine.Strand
 
 // statusFields builds the status envelope's fields;
 // context_tokens is nil while unknown, and strand_elsewhere is empty for an untracked strand.
+// The watcher's own thresholds are nil while no watcher is live or the live one has recorded none.
 func statusFields(st orchengine.State, cfg orchengine.Config, strand reedengine.StrandStatus, tracked, watcherLive, watcherRestarted bool) map[string]any {
 	elsewhere := ""
 	if tracked {
@@ -67,24 +68,30 @@ func statusFields(st orchengine.State, cfg orchengine.Config, strand reedengine.
 	if !st.LastDeferral.IsZero() {
 		lastDeferral = st.LastDeferral.UTC().Format(time.RFC3339)
 	}
+	var watcherSoft, watcherHard any
+	if watcherLive && st.WatcherThresholdTokens > 0 {
+		watcherSoft, watcherHard = st.WatcherSoftThresholdTokens, st.WatcherThresholdTokens
+	}
 	return map[string]any{
-		"strand":                st.Strand,
-		"session_id":            st.SessionID,
-		"strand_live":           tracked && strand.Live,
-		"watcher_live":          watcherLive,
-		"watcher_restarted":     watcherRestarted,
-		"strand_elsewhere":      elsewhere,
-		"context_tokens":        tokens,
-		"soft_threshold_tokens": cfg.SoftThreshold(),
-		"threshold_tokens":      cfg.Threshold(),
-		"phase":                 string(st.Phase),
-		"cycle_count":           st.CycleCount,
-		"cycle_trigger":         st.CycleTrigger,
-		"last_handoff":          st.LastHandoff,
-		"last_abort_reason":     st.LastAbortReason,
-		"last_deferral":         lastDeferral,
-		"stuck":                 st.Stuck,
-		"watcher_exit":          st.WatcherExit,
+		"strand":                        st.Strand,
+		"session_id":                    st.SessionID,
+		"strand_live":                   tracked && strand.Live,
+		"watcher_live":                  watcherLive,
+		"watcher_restarted":             watcherRestarted,
+		"strand_elsewhere":              elsewhere,
+		"context_tokens":                tokens,
+		"soft_threshold_tokens":         cfg.SoftThreshold(),
+		"threshold_tokens":              cfg.Threshold(),
+		"watcher_soft_threshold_tokens": watcherSoft,
+		"watcher_threshold_tokens":      watcherHard,
+		"phase":                         string(st.Phase),
+		"cycle_count":                   st.CycleCount,
+		"cycle_trigger":                 st.CycleTrigger,
+		"last_handoff":                  st.LastHandoff,
+		"last_abort_reason":             st.LastAbortReason,
+		"last_deferral":                 lastDeferral,
+		"stuck":                         st.Stuck,
+		"watcher_exit":                  st.WatcherExit,
 	}
 }
 
@@ -174,6 +181,8 @@ whether a watcher holds its lock, the latest context reading against the soft
 threshold (` + orchKeyName("soft_threshold_tokens") + `) and the hard cap (` + orchKeyName("threshold_tokens") + `), and the
 persisted cycle phase (idle, handoff-requested, clearing, resuming or compacting), count, trigger (cycle_trigger), last handoff, abort reason
 and last deferral (last_deferral, RFC 3339 UTC, null when none).
+watcher_soft_threshold_tokens and watcher_threshold_tokens are the live watcher's
+thresholds, null while none is live or it has not polled yet.
 stuck names the stall reason creel last reported for the watcher's pending inject,
 or the creel failure holding the cycle.
 session_id is the orch session's recorded provider id, which "lym beam start"

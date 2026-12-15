@@ -121,6 +121,10 @@ func loadOverviewThresholds(location *lymcwd.Location) overviewThresholds {
 }
 
 // overviewLabeledOrchLine renders the orch line for orch against thresholds of the orch that label names.
+// While orch's state records no watcher exit, the line draws the thresholds the watcher recorded there.
+// Those follow the config the watcher runs on.
+// A watcher killed without an exit record leaves its last thresholds drawn.
+// With none recorded, the line draws the thresholds passed in.
 // label is the beam's slug, or empty for the prime's line.
 // It reports false when there is no orch state file to show.
 // The prime's line reads `orch  <tokens> / soft <soft> / hard <hard>  <phase>  cycles <n>`.
@@ -142,7 +146,10 @@ func overviewLabeledOrchLine(label string, orch orchStatePoll, thresholds overvi
 	if orch.State.LastContextKnown {
 		tokens = overviewTokens(orch.State.LastContextTokens)
 	}
-	if thresholds.Known {
+	switch {
+	case orch.State.WatcherExit == "" && orch.State.WatcherThresholdTokens > 0:
+		soft, hard = overviewTokens(orch.State.WatcherSoftThresholdTokens), overviewTokens(orch.State.WatcherThresholdTokens)
+	case thresholds.Known:
 		soft, hard = overviewTokens(thresholds.Soft), overviewTokens(thresholds.Hard)
 	}
 	var line strings.Builder

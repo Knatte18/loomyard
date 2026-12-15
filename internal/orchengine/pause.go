@@ -285,6 +285,19 @@ func (w *Watcher) queueResumeLine(record pauserecord.Record, st State, now time.
 	return err
 }
 
+// unpausedSince returns the time from `from` to `now`, less the time a hub pause held the watcher's cycle machine.
+// A watcher with no pause record, or one whose record cannot be read, discounts nothing.
+func (w *Watcher) unpausedSince(from, now time.Time) time.Duration {
+	if w.pause == nil {
+		return now.Sub(from)
+	}
+	record, err := pauserecord.Read(w.pause.RecordPath)
+	if err != nil {
+		return now.Sub(from)
+	}
+	return pauserecord.AwakeSince(from, now, record.CoverageOf("", now).Intervals)
+}
+
 // ClearResumeNoticed clears the resume-noticed mark of each resumed entry's orch session on strand.
 // The clear runs under the pause record's lock.
 // It acts only when withdrawn holds the resume line itself.

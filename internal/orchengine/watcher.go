@@ -195,6 +195,8 @@ type Watcher struct {
 	restart *OrchRestart
 	// tenting is the comparison of the orch's confinement with the tenting switch.
 	tenting tentingCheck
+	// config is the told reading of the config file, which replaces cfg when the file changes.
+	config configFollow
 }
 
 // phaseEvents records what the current non-idle phase has observed.
@@ -282,6 +284,9 @@ func (w *Watcher) tick() (done bool, err error) {
 
 	if done, err := w.ownerTick(st); done || err != nil {
 		return done, err
+	}
+	if err := w.refreshConfig(&st); err != nil {
+		return false, err
 	}
 
 	if !w.started || w.strand != st.Strand {
@@ -1039,19 +1044,6 @@ func (w *Watcher) tickIdle(st State, now time.Time) error {
 	w.seen = phaseEvents{}
 	w.newest = nil
 	return w.sendStep(&st, true, CreelStep{}, body, now)
-}
-
-// unpausedSince returns the time from `from` to `now`, less the time a hub pause held the watcher's cycle machine.
-// A watcher with no pause record, or one whose record cannot be read, discounts nothing.
-func (w *Watcher) unpausedSince(from, now time.Time) time.Duration {
-	if w.pause == nil {
-		return now.Sub(from)
-	}
-	record, err := pauserecord.Read(w.pause.RecordPath)
-	if err != nil {
-		return now.Sub(from)
-	}
-	return pauserecord.AwakeSince(from, now, record.CoverageOf("", now).Intervals)
 }
 
 // renderHandoffRequest renders the note template file, then returns the note request for trigger.
