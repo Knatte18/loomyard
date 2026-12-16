@@ -174,6 +174,9 @@ type RunState struct {
 	// GuardedLinks names the shared links of the provider account's directory that the session's latest launch named.
 	// A restart into tenter checks them, and the end of a session inside tenter puts back each one it changed.
 	GuardedLinks []GuardedLink `json:"guardedLinks,omitempty"`
+	// OutsideTenter records that the spawning Spec keeps every launch of the run outside tenter, copied at spawn.
+	// No change of the switch restarts its session, and a revival of its strand replays its line outside tenter.
+	OutsideTenter bool `json:"outsideTenter,omitempty"`
 	// ForkSubagents records whether the spawning Spec authorized forking subagents, copied at spawn.
 	ForkSubagents bool `json:"forkSubagents,omitempty"`
 	// Engine is the name of the engine the run was started with.

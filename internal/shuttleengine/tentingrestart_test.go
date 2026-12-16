@@ -28,8 +28,10 @@ func TestRunner_TentingChanged(t *testing.T) {
 		checkErr error
 		// writablePath is a guarded path the run's record names, which the check reports writable once handed it.
 		writablePath string
-		want         bool
-		wantErr      error
+		// outsideTenter seeds a run record that keeps its session outside tenter.
+		outsideTenter bool
+		want          bool
+		wantErr       error
 	}{
 		{name: "ASwitchTurnedOnAfterTheLoadIsRead", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/lym", want: true},
 		{name: "AnUnchangedSwitchOffMatchesASessionOutsideTenter", defaultBefore: "tenting: false\n", defaultNow: "tenting: false\n", tenter: "/opt/bin/lym"},
@@ -41,6 +43,10 @@ func TestRunner_TentingChanged(t *testing.T) {
 		{
 			name: "ARecordedPathTheSessionCouldWriteIsAnError", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/lym",
 			writablePath: "/home/u/.claude/settings.json",
+		},
+		{
+			name: "ASessionKeptOutsideTenterStaysOutsideWhenTheSwitchTurnsOn", defaultBefore: "tenting: false\n", defaultNow: "tenting: true\n", tenter: "/opt/bin/lym",
+			outsideTenter: true,
 		},
 	}
 	for _, tt := range tests {
@@ -63,6 +69,12 @@ func TestRunner_TentingChanged(t *testing.T) {
 				t.Fatalf("rewrite the default layer: %v", err)
 			}
 
+			if tt.outsideTenter {
+				state := RunState{RunID: "run-1", StrandGUID: "strand-1", EventsPath: fx.EventsPath, OutsideTenter: true}
+				if err := saveRunState(filepath.Join(fx.RunRoot, "run-1"), state); err != nil {
+					t.Fatalf("saveRunState: %v", err)
+				}
+			}
 			if tt.writablePath != "" {
 				state := RunState{RunID: "run-1", StrandGUID: "strand-1", EventsPath: fx.EventsPath, GuardedPaths: []string{tt.writablePath}}
 				if err := saveRunState(filepath.Join(fx.RunRoot, "run-1"), state); err != nil {

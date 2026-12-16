@@ -174,6 +174,7 @@ type Spec struct {
 	TurnHookCommand        string            `json:"turnHookCommand,omitempty"`
 	RemoteControlName      string            `json:"remoteControlName,omitempty"`
 	AllowRawTmux           bool              `json:"allowRawTmux,omitempty"`
+	OutsideTenter          bool              `json:"outsideTenter,omitempty"`
 	AwaitedShellPrefixes   []string          `json:"awaitedShellPrefixes,omitempty"`
 	Requires               []json.RawMessage `json:"requires,omitempty"`
 }

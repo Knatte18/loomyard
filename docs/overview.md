@@ -807,7 +807,9 @@ User-facing modules each get one `lym <module>` namespace:
   `--list-models` prints the model registry's aliases with their engine, model and default effort,
   and the output names the engine, model and effort the session got.
   Every session shuttle launches, run or opened, starts in its engine's bypass mode unless the caller passes `prompt`, which an interactive session accepts.
-  While tenting is on, every such session, the orch's included, starts inside `lym tenter run` on Linux.
+  While tenting is on, every such session but the orch's starts inside `lym tenter run` on Linux.
+  The orch starts outside tenter whatever the switch says, since no session starts under tenter in the prime,
+  and its run record keeps it outside through every resume, restart and revival.
   Tenting has three states: `on`, `shuttle.tenting` on (it is off by default) and a kernel that enforces tenter; `off`, the switch off;
   and `n/a`, a kernel without the Landlock ABI tenter needs, older than Linux 7.1, or a host tenter does not run on.
   lym asks the kernel once per process, and in state `n/a` every session and code run starts untented whatever the switch says,
@@ -852,8 +854,8 @@ User-facing modules each get one `lym <module>` namespace:
   With the switch on and no lym binary to run tenter, the session starts without tenter and the launch logs a warning;
   with it off, every session starts as before.
   Only the hub's default layer sets it: a worktree's tracked or local file that sets it is refused when loaded or written.
-  A change of the switch reaches running sessions: a waiting run, and the orch's watcher for the orch's session,
-  resume a session that runs inside tenter where a launch now would not, or the other way, once it is idle.
+  A change of the switch reaches running sessions:
+  a waiting run resumes a session that runs inside tenter where a launch now would not, or the other way, once it is idle.
   A restart into tenter that tenter refuses leaves the session running as it is.
   The same switch starts the operator's own session from `lym claude run` under `lym tenter run`, on the account's confined config directory.
   `lym claude run` then refuses to start from inside a tent.

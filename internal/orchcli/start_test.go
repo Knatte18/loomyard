@@ -505,8 +505,8 @@ func TestStart_NoStrandLaunchesAndSpawnsWatcher(t *testing.T) {
 	if spec.ModelChoice.Engine != "claude" || spec.PromptEngine != "claude" {
 		t.Errorf("engine/PromptEngine = %q/%q; want claude/claude, whatever shuttle's default engine is", spec.ModelChoice.Engine, spec.PromptEngine)
 	}
-	if !spec.Interactive || spec.NameOverride != "orch" || spec.Role != "orch" || !spec.Display.Focus {
-		t.Errorf("spec = %+v; want interactive, focused, named orch", spec)
+	if !spec.Interactive || spec.NameOverride != "orch" || spec.Role != "orch" || !spec.Display.Focus || !spec.OutsideTenter {
+		t.Errorf("spec = %+v; want interactive, focused, named orch and kept outside tenter", spec)
 	}
 	if spec.Display.Anchor != render.AnchorOwnWindow {
 		t.Errorf("Display.Anchor = %q; want %q, so the orch gets a window of its own", spec.Display.Anchor, render.AnchorOwnWindow)

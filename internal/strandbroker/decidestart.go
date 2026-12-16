@@ -213,6 +213,7 @@ func setRefusedFields(spec *Spec) []string {
 		{"TurnHookCommand", spec.TurnHookCommand != ""},
 		{"RemoteControlName", spec.RemoteControlName != ""},
 		{"AllowRawTmux", spec.AllowRawTmux},
+		{"OutsideTenter", spec.OutsideTenter},
 		{"AwaitedShellPrefixes", len(spec.AwaitedShellPrefixes) > 0},
 		{"Requires", len(spec.Requires) > 0},
 	} {

@@ -504,6 +504,8 @@ func TestRevivalLine(t *testing.T) {
 		// record seeds the strand's run record, whose Tented starts as startTented; without it the strand has none.
 		record      bool
 		startTented bool
+		// outside seeds a run record that keeps its session outside tenter.
+		outside bool
 		// wantTented is the Tented the seeded record ends with.
 		wantTented bool
 		// wantScopeRequired is whether the strand's pane must run in a scope of its own.
@@ -565,6 +567,7 @@ func TestRevivalLine(t *testing.T) {
 		{name: "SwitchOffRunsTheLineWithoutItsWrap", tenter: tenter, line: wrapped, want: "claude --resume s1"},
 		{name: "SwitchOffMarksTheTentedRunUntented", tenter: tenter, line: wrapped, want: "claude --resume s1", record: true, startTented: true},
 		{name: "SwitchOffRevivesBesideAnUnreadableRunRecord", tenter: tenter, line: wrapped, want: "claude --resume s1", damagedSibling: true},
+		{name: "SwitchOnRevivesARunKeptOutsideTenterWithoutItsWrap", on: true, tenter: tenter, line: wrapped, want: "claude --resume s1", record: true, startTented: true, outside: true},
 		{name: "SwitchOnWithNoTenterRunsTheLineWithoutItsWrap", on: true, line: wrapped, want: "claude --resume s1"},
 		{name: "SwitchOnWithNoTenterMarksTheTentedRunUntented", on: true, line: wrapped, want: "claude --resume s1", record: true, startTented: true},
 		{name: "ARefusedStartReplaysNothing", on: true, tenter: tenter, checkErr: refusal, line: wrapped, wantErr: "tenter approve"},
@@ -597,7 +600,7 @@ func TestRevivalLine(t *testing.T) {
 				if err := os.MkdirAll(runDir, 0o755); err != nil {
 					t.Fatalf("create %s: %v", runDir, err)
 				}
-				if err := saveRunState(runDir, RunState{StrandGUID: "strand-1", Tented: tt.startTented}); err != nil {
+				if err := saveRunState(runDir, RunState{StrandGUID: "strand-1", Tented: tt.startTented, OutsideTenter: tt.outside}); err != nil {
 					t.Fatalf("save the run record: %v", err)
 				}
 			}
@@ -627,7 +630,7 @@ func TestRevivalLine(t *testing.T) {
 			if scopeRequired != tt.wantScopeRequired {
 				t.Errorf("reviveRecordingTented(%q) scope required = %v; want %v", tt.line, scopeRequired, tt.wantScopeRequired)
 			}
-			if wantChecked := tt.on && tt.tenter != "" && !tt.startsNothing; wantChecked != (checkedFrom == paneDir) {
+			if wantChecked := tt.on && tt.tenter != "" && !tt.startsNothing && !tt.outside; wantChecked != (checkedFrom == paneDir) {
 				t.Errorf("reviveRecordingTented(%q) checked a start from %q; want a check from %q: %v", tt.line, checkedFrom, paneDir, wantChecked)
 			}
 			if tt.record {

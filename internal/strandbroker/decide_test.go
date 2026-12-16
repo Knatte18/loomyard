@@ -234,6 +234,8 @@ func TestDecide(t *testing.T) {
 			req: validSpec(func(s *strandbroker.Spec) { s.TurnHookCommand = "rm" }), wantRule: strandbroker.RuleSpecField},
 		{name: "AllowRawTmuxRefused", verb: strandbroker.VerbStart, caller: taskA,
 			req: validSpec(func(s *strandbroker.Spec) { s.AllowRawTmux = true }), wantRule: strandbroker.RuleSpecField},
+		{name: "OutsideTenterRefused", verb: strandbroker.VerbStart, caller: taskA,
+			req: validSpec(func(s *strandbroker.Spec) { s.OutsideTenter = true }), wantRule: strandbroker.RuleSpecField},
 		{name: "AwaitedShellPrefixesRefused", verb: strandbroker.VerbStart, caller: taskA,
 			req: validSpec(func(s *strandbroker.Spec) { s.AwaitedShellPrefixes = []string{"go"} }), wantRule: strandbroker.RuleSpecField},
 		{name: "RequiresRefused", verb: strandbroker.VerbStart, caller: taskA,

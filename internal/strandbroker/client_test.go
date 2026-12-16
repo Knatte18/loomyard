@@ -109,7 +109,7 @@ func TestClient_SpeaksTheBrokerVerbs(t *testing.T) {
 		broker.answerWith(t, strandbroker.Answer{RunID: "run-1", ShuttleRunDir: "/w/.lym/shuttle"})
 		spec := shuttleengine.Spec{
 			Prompt: "do the thing", OutputFiles: []string{"/w/out.md"}, NameOverride: "implementer-7", Role: "implementer",
-			ModelChoice: shuttleengine.ModelChoice{Engine: "claude", Model: "opus"},
+			ModelChoice: shuttleengine.ModelChoice{Engine: "claude", Model: "opus"}, OutsideTenter: true,
 		}
 		ticket, err := client.Start(spec)
 		if err != nil {
@@ -122,6 +122,7 @@ func TestClient_SpeaksTheBrokerVerbs(t *testing.T) {
 		want := strandbroker.Request{
 			Spec: &strandbroker.Spec{
 				Role: "implementer", Engine: "claude", Model: "opus", OutputFiles: []string{"/w/out.md"}, NameOverride: "implementer-7",
+				OutsideTenter: true,
 			},
 			Prompt: "do the thing",
 		}

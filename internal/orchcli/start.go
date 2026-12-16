@@ -231,14 +231,14 @@ func (c *orchCLI) orchSpec(prompt string, now time.Time, remoteControlName strin
 		Interactive:    true,
 		PermissionMode: c.cfg.PermissionMode,
 		ForkSubagents:  true,
+		OutsideTenter:  true,
 		Role:           orchStrandName,
 		NameOverride:   orchStrandName,
 		Segment:        segmentcolor.Coordinator,
 		Display:        render.Display{Anchor: render.AnchorOwnWindow, Focus: true},
 
-		ConfigRole:       agentconfig.RoleOrch,
-		SkillLoadTimeout: c.cfg.HandoffTimeout(),
-
+		ConfigRole:             agentconfig.RoleOrch,
+		SkillLoadTimeout:       c.cfg.HandoffTimeout(),
 		ContextAfterCompaction: resumeContextCommand(c.location.AnchorPath()),
 		TurnHookCommand:        slackengine.HookCommand,
 		RemoteControlName:      remoteControlName,

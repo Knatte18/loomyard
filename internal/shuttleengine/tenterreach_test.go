@@ -27,6 +27,8 @@ import (
 // So is one that can write either store's refs, the git shim root or the host git policies' root.
 // Those refusals name the shipped agent policy and its approval.
 // A launch or replay in the prime is refused, naming the switch, also when tenter refuses the check start.
+// A launch or resume whose spec keeps it outside tenter starts in the prime with no check start,
+// and its run is recorded untented.
 // In tenting state n/a, on a kernel that cannot enforce tenter's grants, every start goes on outside tenter:
 // no check start or socket check runs, and neither the prime nor a grant refuses it.
 // The same starts without such a grant go on, and a code run resolved inside a tent makes no socket check.
@@ -80,6 +82,10 @@ func TestTentReach(t *testing.T) {
 		inside   bool
 		// notApplicable runs the start on a kernel that cannot enforce tenter's grants.
 		notApplicable bool
+		// outside launches a spec that keeps the session outside tenter.
+		outside bool
+		// resume makes the launch resume a recorded session.
+		resume bool
 		// wantRefused names the path the refusal names; empty wants the start to go on.
 		wantRefused string
 		// wantTexts are further parts of the refusal's text.
@@ -92,6 +98,8 @@ func TestTentReach(t *testing.T) {
 		{name: "ALaunchThatCanWriteTheCodeStoresRefsInStateNotApplicableStarts", start: launch, checkout: linked, grants: codeStoreRefs, notApplicable: true},
 		{name: "ALaunchUnderAWriteGrantOverTheIdentityDirectoryInStateNotApplicableStarts", start: launch, grants: identityDir, notApplicable: true},
 		{name: "ALaunchInThePrimeIsRefused", start: launch, checkout: prime, wantRefused: primeGitDir, wantTexts: primeWayForward},
+		{name: "ALaunchKeptOutsideTenterInThePrimeStartsUntented", start: launch, checkout: prime, outside: true},
+		{name: "AResumeKeptOutsideTenterInThePrimeStartsUntented", start: launch, checkout: prime, outside: true, resume: true},
 		{name: "ALaunchInThePrimeThatTenterRefusesNamesThePrime", start: launch, checkout: prime, checkErr: notApproved, wantRefused: primeGitDir, wantTexts: primeWayForward},
 		{name: "AReplayInThePrimeWithoutNamespacesIsRefused", start: revival, checkout: prime, notEnforced: noNamespaces, wantRefused: primeGitDir, wantTexts: primeWayForward},
 		{name: "AReplayInThePrimeInStateNotApplicableStarts", start: revival, checkout: prime, notApplicable: true},
@@ -157,8 +165,8 @@ func TestTentReach(t *testing.T) {
 				inside: func() bool { return tt.inside },
 				kernel: func() bool { return !tt.notApplicable },
 				check: func(_ tenting.Confinement, _ string, guarded, _ []string) (tenting.Check, error) {
-					if tt.notApplicable {
-						t.Errorf("%s start in tenting state n/a made a check start; want none", tt.start)
+					if tt.notApplicable || tt.outside {
+						t.Errorf("%s start in tenting state n/a or kept outside tenter made a check start; want none", tt.start)
 					}
 					report := tenting.Check{NotEnforced: tt.notEnforced}
 					if granted := written(tt.grants); slices.Contains(guarded, granted) {
@@ -191,17 +199,24 @@ func TestTentReach(t *testing.T) {
 			}
 
 			var err error
+			var run *Run
 			switch tt.start {
 			case launch:
 				tentingCfg := fastConfig
 				tentingCfg.Tenting = true
 				reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
 				engine := &fakeEngine{PrepareLaunch: Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1"}}
-				fx := newFixture(t, reed, engine, withConfig(tentingCfg), withTenter(tenter))
+				var runnerEngine Engine = engine
+				spec := Spec{Prompt: "x", Role: "writer", OutputFiles: []string{"out.md"}, OutsideTenter: tt.outside}
+				if tt.resume {
+					runnerEngine = &resumeFakeEngine{fakeEngine: engine}
+					spec.ResumeSessionID = "11111111-2222-3333-4444-555555555555"
+				}
+				fx := newFixture(t, reed, runnerEngine, withConfig(tentingCfg), withTenter(tenter))
 				fx.Runner.tenter = seams
 				checkoutIn(fx.Worktree)
 				readyStart(reed, engine)
-				_, err = fx.Runner.Start(Spec{Prompt: "x", Role: "writer", OutputFiles: []string{"out.md"}})
+				run, err = fx.Runner.Start(spec)
 			case revival:
 				checkoutIn(root)
 				_, _, _, err = reviveLine(shell.Posix(), Config{Tenting: true}, root, root, root, "claude --resume s1", nil, nil, nil, seams)
@@ -224,9 +239,12 @@ func TestTentReach(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s start error = %v; want it to go on", tt.start, err)
 			}
-			if tt.inside || tt.notApplicable {
+			if tt.outside && (run.state.Tented || !run.state.OutsideTenter) {
+				t.Errorf("%s start's run record Tented = %v, OutsideTenter = %v; want false and true", tt.start, run.state.Tented, run.state.OutsideTenter)
+			}
+			if tt.inside || tt.notApplicable || tt.outside {
 				if probed != nil {
-					t.Errorf("%s start inside a tent or in tenting state n/a made the socket check %+v; want none", tt.start, *probed)
+					t.Errorf("%s start inside a tent, in tenting state n/a or kept outside tenter made the socket check %+v; want none", tt.start, *probed)
 				}
 				return
 			}

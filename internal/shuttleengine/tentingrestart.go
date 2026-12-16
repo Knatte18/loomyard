@@ -49,6 +49,7 @@ func (r *Runner) tentingTenter() (string, error) {
 // TentingChanged reports whether the session of the strand guid runs inside tenter where a launch now would not.
 // It also reports a session outside tenter where a launch now would run inside.
 // It reads the run's record and the tenting switch as the config's layers hold it now.
+// A launch of a run whose record keeps it outside tenter would run outside, whatever the switch says.
 // A session that would move inside tenter first gets a check start of tenter.
 // It probes the paths lym guards, with the engine's paths the session's latest launch recorded.
 // A refusal, or a guarded path the session could write or redirect, is returned as the error.
@@ -67,7 +68,7 @@ func (r *Runner) TentingChanged(guid string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("shuttle: read %s: %w", keyName(TentingKey), err)
 	}
-	want := tenterPath != ""
+	want := tenterPath != "" && !state.OutsideTenter
 	if want == state.Tented {
 		return false, nil
 	}
@@ -106,10 +107,10 @@ func (run *Run) restartOnTentingChange() (Result, bool, error) {
 		return Result{}, false, nil
 	}
 	watch.failures.Recover("shuttle: "+keyName(TentingKey)+" reads again", "strandGUID", run.state.StrandGUID)
-	want := tenterPath != ""
 	run.recordMu.Lock()
-	tented, sessionID := run.state.Tented, run.state.SessionID
+	tented, sessionID, outside := run.state.Tented, run.state.SessionID, run.state.OutsideTenter
 	run.recordMu.Unlock()
+	want := tenterPath != "" && !outside
 	if !want || tented {
 		// No restart into tenter is wanted now, so a refusal episode under way is over.
 		watch.refusals.Recover("shuttle: no restart into tenter is wanted any more", "strandGUID", run.state.StrandGUID)

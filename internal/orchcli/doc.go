@@ -90,6 +90,12 @@
 // `watch.lock` keeps one watcher, and `stop` and the restart serialize on `start.lock`,
 // so a restart never binds a watcher to a strand `stop` removes.
 //
+// # Outside tenter
+//
+// The orch session runs outside tenter whatever `shuttle.tenting` says, in the prime and in a beam alike.
+// A prime's git dir is the code store's common dir, where no session starts under tenter,
+// so a tented orch could not restart there; the orch's run record keeps it outside through every resume and revival.
+//
 // # Inside a tent
 //
 // Inside a tent (`tenting.Inside`) `status` and `stop` take their reed access through the strand broker.

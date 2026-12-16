@@ -330,8 +330,9 @@ func (s tenterSeams) look() string {
 // The provider account's files a launch guards are not probed, since only the engine's launch names them.
 // The shared account links the session's record names are put back first where its ended session ran inside tenter.
 // While the switch is on, one that still does not name its target refuses the revival.
-// The line runs without tenter, as a fresh launch's does, in three cases.
-// They are the switch off, tenting state n/a, and the switch on with no lym binary to run tenter.
+// The line runs without tenter, as a fresh launch's does, in four cases.
+// They are the switch off, tenting state n/a, the switch on with no lym binary to run tenter,
+// and a strand whose run record keeps its session outside tenter.
 // A config that does not load, or a start tenter refuses, is an error with the way forward, and nothing is replayed.
 // The rewrite also answers whether the strand's pane must run in a scope of its own.
 // That holds for a start inside tenter under a policy that now holds a `git_check` section, and for no other start.
@@ -377,7 +378,11 @@ func revivalWrapUnder(dirs configengine.Dirs, worktreeRoot, paneDir string, filt
 // A line that starts no session, and a strand with neither record, record nothing.
 // A record that cannot be written is an error with the way forward when the session starts without tenter.
 // It is a warning when the session starts inside tenter.
+// A run record that keeps its session outside tenter revives the line as the switch off does.
 func reviveRecordingTented(sh shell.Shell, cfg Config, worktreeRoot, paneDir, line string, filter func(string) string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams, runRoot, strandGUID string) (string, bool, error) {
+	if strandKeptOutsideTenter(runRoot, strandGUID) {
+		cfg.Tenting = false
+	}
 	sessionOwner := worktreeRoot
 	on := seams.state(cfg.Tenting) == TentingOn
 	if on {
@@ -415,6 +420,18 @@ func reviveRecordingTented(sh shell.Shell, cfg Config, worktreeRoot, paneDir, li
 		return "", false, fmt.Errorf("shuttle: mark the run record of strand %s untented, so no mail of a tented sender reaches its unconfined session: %w; way forward: fix the run record the error names, or remove its run directory, and revive the strand again", strandGUID, err)
 	}
 	return revived, scopeRequired, nil
+}
+
+// strandKeptOutsideTenter reports whether the run record of the strand strandGUID keeps its session outside tenter.
+// The record is found among the run records under runRoot.
+// A strand with none, or whose lookup fails, is not kept outside.
+// A failure other than a missing record is logged at Warn.
+func strandKeptOutsideTenter(runRoot, strandGUID string) bool {
+	rs, _, err := findRunByStrand(runRoot, strandGUID)
+	if err != nil && !errors.Is(err, ErrNoRunRecord) {
+		logger.Warn("shuttle: the run record of a strand could not be found, so its revival does not keep it outside tenter", "strand", strandGUID, "error", err)
+	}
+	return err == nil && rs.OutsideTenter
 }
 
 // recordOpenedRevivalTented sets Tented in the record of the session opened in dir.
@@ -563,11 +580,12 @@ func (r *Runner) RequireTenter() {
 }
 
 // prepareLaunch prepares engine's launch of spec in runDir and runs it inside tenter while tenting is on.
+// A spec that keeps the launch outside tenter runs it outside.
 // The engine is told whether the launch runs inside tenter through spec.Confined.
 // Where spec asks for it, the launch's lines mark the session's end.
 func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch, error) {
 	r.createGoCachesAhead()
-	spec.Confined = r.launchConfined()
+	spec.Confined = r.specConfined(spec)
 	launch, err := engine.Prepare(runDir, spec, r.cfg)
 	if err != nil {
 		return Launch{}, fmt.Errorf("shuttle: prepare run: %w", err)
@@ -584,6 +602,12 @@ func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch,
 // A switch that cannot be read again counts as the value the runner loaded.
 func (r *Runner) launchConfined() bool {
 	return r.tentingSwitchOn(false) && r.tenter.look() != ""
+}
+
+// specConfined reports whether a launch of spec now runs inside tenter.
+// It does when launchConfined holds and spec does not keep the launch outside.
+func (r *Runner) specConfined(spec Spec) bool {
+	return !spec.OutsideTenter && r.launchConfined()
 }
 
 // tentingSwitchOn reports whether tenting is on, with the switch as the config's layers hold it now.

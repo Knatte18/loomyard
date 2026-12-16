@@ -205,6 +205,7 @@ func specOf(spec shuttleengine.Spec) Spec {
 		TurnHookCommand:        spec.TurnHookCommand,
 		RemoteControlName:      spec.RemoteControlName,
 		AllowRawTmux:           spec.AllowRawTmux,
+		OutsideTenter:          spec.OutsideTenter,
 		AwaitedShellPrefixes:   spec.AwaitedShellPrefixes,
 		Requires:               requires,
 	}
