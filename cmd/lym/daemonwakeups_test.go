@@ -80,6 +80,7 @@ var unboundedWaitFiles = []string{
 	"internal/farmlisten/drain.go",
 	"internal/farmlisten/forward.go",
 	"internal/farmserve/handoff.go",
+	"internal/farmserve/link.go",
 	"internal/viewcli/open.go",
 	"internal/fabriccli/anchor.go",
 }

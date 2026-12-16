@@ -65,7 +65,7 @@ var excludedModules = []scankit.Entry{
 	},
 	{
 		Key: "peer",
-		Why: "offer and approve write per-user peer keys, and approve, revoke and serve rewrite the per-user peer record and the farm policy file, none of which a sandbox scenario may do; exercised by internal/peercli's own tests instead",
+		Why: "offer and approve write per-user peer keys, and approve, revoke and serve rewrite the per-user peer record, the farm policy file and the operator's authorized keys, none of which a sandbox scenario may do; exercised by internal/peercli's own tests instead",
 	},
 	{
 		Key: "weaver",

@@ -5,7 +5,7 @@ package farmwire
 import "time"
 
 // ProtocolVersion is the version of the protocol past its frozen part.
-const ProtocolVersion = 15
+const ProtocolVersion = 16
 
 // HandshakeVersion is the version of the frozen part: the handshake, a stored pairing and a handoff.
 const HandshakeVersion = 1

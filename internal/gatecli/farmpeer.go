@@ -1,15 +1,14 @@
 // farmpeer.go chooses the approved peer a hub's farm paths go to and words why a hub has none.
 // The chosen peer's destination replaces gate.farm.ssh as the farm machine every farm path starts and forwards to.
+// A chosen peer that serves as its own user has no destination, since it dials this machine itself.
 
 package gatecli
 
 import (
 	"fmt"
-	"path"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmcore"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -17,7 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/peerengine"
 )
 
-// resolvePeer returns the peer the hub of cfg sends its farm runs to, chosen from this machine's peer record.
+// resolvePeer returns the peers the hub of cfg sends its farm runs to, chosen from this machine's peer record.
+// A peer serves as its own user when its offer said so.
 // A record that cannot be read is an error.
 func resolvePeer(cfg gateslot.Config) (farmcore.PeerChoice, error) {
 	machine, err := machinename.Name()
@@ -34,7 +34,7 @@ func resolvePeer(cfg gateslot.Config) (farmcore.PeerChoice, error) {
 	}
 	entries := make([]farmcore.PeerEntry, len(record.Peers))
 	for i, peer := range record.Peers {
-		entries[i] = farmcore.PeerEntry{Name: peer.Name, Destination: peer.SSH}
+		entries[i] = farmcore.PeerEntry{Name: peer.Name, Destination: peer.SSH, OwnUser: peer.Mode == peerengine.ModeOwnUser}
 	}
 	return farmcore.ChoosePeer(farmcore.PeerFacts{
 		Machine: machine, FarmUser: lymdirs.FarmUserName, Peers: cfg.Farm.Peers, SSH: cfg.Farm.SSH, Entries: entries,
@@ -42,6 +42,7 @@ func resolvePeer(cfg gateslot.Config) (farmcore.PeerChoice, error) {
 }
 
 // choosePeerFarm returns cfg with gate.farm.ssh replaced by the chosen peer's destination, and the choice.
+// A chosen peer that serves as its own user has no destination, so gate.farm.ssh reads empty.
 // A barred choice leaves cfg as it was.
 // A record that cannot be read reads as no approved peer, and its error is named in the choice's cause.
 func choosePeerFarm(cfg gateslot.Config) (gateslot.Config, farmcore.PeerChoice) {
@@ -59,9 +60,16 @@ func choosePeerFarm(cfg gateslot.Config) (gateslot.Config, farmcore.PeerChoice) 
 // otherPeerLine returns why a pairing that passed --ssh as asked starts no server when peer is chosen elsewhere.
 // The line names the way forward.
 // It returns "" for a peer at the asked destination, for no chosen peer and for an empty asked.
+// A chosen peer that serves as its own user has no destination to match.
+// Its line says that it dials this machine itself.
 func otherPeerLine(asked string, peer farmcore.PeerChoice) string {
 	if asked == "" || peer.Bar != farmcore.PeerChosen || asked == peer.Destination {
 		return ""
+	}
+	if peer.OwnUser {
+		return fmt.Sprintf("the farm's server is not started: --%s names %s, while the hub's chosen peer is %s, which serves as its own user and dials this machine itself; "+
+			"way forward: run `lym gate farm pair` without --%s, then `lym machine start` on %s once each machine approves the other",
+			sshFlag, asked, peer.Name, sshFlag, peer.Name)
 	}
 	first, firstParsed := farmcore.ParseDestination(asked)
 	second, secondParsed := farmcore.ParseDestination(peer.Destination)
@@ -103,16 +111,18 @@ func peerCause(choice farmcore.PeerChoice, cfg gateslot.Config) string {
 			"way forward: the operator runs `lym peer approve` for each from a shell outside any lym session, once its operator has run `lym peer offer`",
 			keyName(gateslot.FarmPeersKey), strings.Join(choice.Unapproved, ", "))
 	case farmcore.PeerUnreachable:
-		return fmt.Sprintf("this lym reaches a peer only at an SSH destination of the farm user %s, and %s takes no connection there; "+
+		return fmt.Sprintf("this lym reaches a peer at an SSH destination of the farm user %s, or as its own user when %s names it, and %s takes no connection either way; "+
 			"way forward, each step the operator's from a shell outside any lym session: %s",
-			lymdirs.FarmUserName, strings.Join(choice.Skipped, ", "), strings.Join(reapprovalSteps(choice.Skipped), "; "))
+			lymdirs.FarmUserName, keyName(gateslot.FarmPeersKey), strings.Join(choice.Skipped, ", "), strings.Join(reapprovalSteps(choice.Skipped), "; "))
 	}
 	panic(fmt.Sprintf("gate farm: peer bar %d has no cause", choice.Bar))
 }
 
-// reapprovalSteps returns, for each of peers, the offer it makes with a farm user destination and the approval here.
+// reapprovalSteps returns, for each of peers, the two ways to make it live: the farm user's destination, or its own user.
+// Each way is an offer from the peer and the approval here.
 // The approval names the hubs and the slot cap this machine already accepts from the peer.
 // An approval without them replaces both.
+// The own-user way ends with the peer's name in gate.farm.peers, which is what links an own-user peer to a hub.
 func reapprovalSteps(peers []string) []string {
 	machine, err := machinename.Name()
 	if err != nil {
@@ -142,8 +152,11 @@ func reapprovalSteps(peers []string) []string {
 			}
 			accepted += fmt.Sprintf(" --slots %d", max(peer.Slots, 1))
 		}
-		steps = append(steps, fmt.Sprintf("on %s run `lym peer offer %s --ssh ssh://%s@<host>:<port>`, then here `lym peer approve %s --offer <token>%s`",
-			name, machine, lymdirs.FarmUserName, name, accepted))
+		steps = append(steps, fmt.Sprintf("on %s run `lym peer offer %s --ssh ssh://%s@<host>:<port>`, then here `lym peer approve %s --offer <token>%s`; "+
+			"or, for a peer that serves as its own user, on %s run `lym peer serve on --own-user` and `lym peer offer %s`, "+
+			"then here `lym peer approve %s --offer <token>%s` with the fresh offer, and add %s to %s",
+			name, machine, lymdirs.FarmUserName, name, accepted,
+			name, machine, name, accepted, name, keyName(gateslot.FarmPeersKey)))
 	}
 	return steps
 }
@@ -157,11 +170,4 @@ func farmMachinesNamed(cfg gateslot.Config) string {
 		return strings.Join(cfg.Farm.Peers, ", ")
 	}
 	return "the farm machine"
-}
-
-// farmStartScriptPath returns the path of pairing's start script on the farm machine.
-// It lies in a directory of the pairing's peer, since two peers' hubs may share a short name.
-// The script's log is that path with lymdirs.FarmStartLogSuffix.
-func farmStartScriptPath(pairing farmwire.Pairing) string {
-	return path.Join(pairing.InstallDir, pairing.Peer, lymdirs.FarmStartScriptPrefix+pairing.Hub)
 }

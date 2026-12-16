@@ -23,6 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
 // The farm server's modes, each the word after `lym farm`.
@@ -31,6 +33,7 @@ const (
 	farmProbeMode    = farmwire.ProbeMode
 	farmRunMode      = farmserve.RunnerMode
 	farmCommandsMode = farmserve.CommandsMode
+	farmEntryMode    = peerengine.FarmEntryMode
 )
 
 // farmTestRAMRootName is the RAM root's directory under the directory the test root flag names.
@@ -136,9 +139,15 @@ func farmModeArgs(args []string) ([]string, bool) {
 // It runs no start probe, so a binary whose probe failed still runs it.
 // It exits 0 once the record is written, and 1 when it cannot write it.
 //
+// `lym farm entry <peer>` is the forced command of a peer's SSH login as the farm user.
+// It serves the one command the session asked for, which it reads from SSH_ORIGINAL_COMMAND, and none else.
+// Those are `forward`, `port <origin>`, `start` and `packages <name>…`.
+// It takes the serve mode's `-test-` flags after the peer, and nothing of the asked command ever becomes a flag.
+// It exits 1 with one line on stderr when the peer or the command is refused.
+//
 // Every mode exits 2 on a command line it does not know.
 //
-// The serve and probe modes take `-slots <n>`, the run slots the server offers, which a start script passes.
+// The serve and probe modes take `-slots <n>`, the run slots the server offers, which a start passes.
 // A count of 0 or less, or none, keeps two slots per 16 hardware threads, and at least one.
 // A start that hands its pairing to a running server leaves that server's count as it is, unless it names more slots.
 // So hubs that name different counts never replace each other's server: the larger count holds.
@@ -182,10 +191,34 @@ func runFarm(args []string) {
 		farmCommandsCommand(args[1], args[2])
 	case len(args) > 1 && args[0] == farmwire.RefuseReleaseMode:
 		farmRefuseReleaseCommand(args)
+	case len(args) > 1 && args[0] == farmEntryMode:
+		farmEntryCommand(args)
 	default:
 		farmExitUnknown(args)
 	}
 	os.Exit(0)
+}
+
+// farmEntryCommand runs the entry mode over args: the mode word, the peer and the serve mode's flags.
+// It serves the command in SSH_ORIGINAL_COMMAND from the standard streams, and ends the process when it cannot.
+func farmEntryCommand(args []string) {
+	opts, _ := farmServeOptions(append([]string{args[0]}, args[2:]...))
+	executable, err := os.Executable()
+	if err != nil {
+		farmFail(farmExitFailure, "find the executable:", err)
+	}
+	lym, err := selfexec.LymBinary()
+	if err != nil {
+		farmFail(farmExitFailure, err)
+	}
+	machine, err := machinename.Name()
+	if err != nil {
+		farmFail(farmExitFailure, err)
+	}
+	opts.InstallDir, opts.RunnerBinary, opts.Machine = filepath.Dir(executable), lym, machine
+	if err := farmserve.RunEntry(opts, args[1], os.Getenv(peerengine.OriginalCommandEnv), os.Stdin, os.Stdout); err != nil {
+		farmFail(farmExitFailure, err)
+	}
 }
 
 // farmFail prints err as the farm modes' one line on stderr and exits with code.
@@ -197,8 +230,8 @@ func farmFail(code int, err ...any) {
 // farmExitUnknown ends the process on a farm command line it does not know.
 func farmExitUnknown(args []string) {
 	fmt.Fprintf(os.Stderr, "lym farm: unknown mode %q; way forward: run `lym farm %s`, `lym farm %s`, "+
-		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>` or `lym farm %s [%s] <cause>`\n",
-		args, farmServeMode, farmProbeMode, farmRunMode, farmCommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag)
+		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>` or `lym farm %s <peer>`\n",
+		args, farmServeMode, farmProbeMode, farmRunMode, farmCommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag, farmEntryMode)
 	os.Exit(farmExitUsage)
 }
 
@@ -266,7 +299,7 @@ func farmProbeCommand(args []string) {
 // It ends the process on a command line it does not know.
 func farmServeOptions(args []string) (farmserve.Options, string) {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	// A start script passes the slot count and tests the rest, so no usage text lists them.
+	// A start passes the slot count and tests the rest, so no usage text lists them.
 	flags.SetOutput(io.Discard)
 	slots := flags.Int(strings.TrimPrefix(farmwire.SlotsFlag, "-"), 0, "")
 	testRoot := flags.String("test-root", "", "")
@@ -298,6 +331,7 @@ func farmServeOptions(args []string) (farmserve.Options, string) {
 	testBackoff := flags.Duration("test-backoff", 0, "")
 	testPolicy := flags.String("test-policy", "", "")
 	testPolicyRecheck := flags.Duration("test-policy-recheck", 0, "")
+	testHubsRecheck := flags.Duration("test-hubs-recheck", 0, "")
 	failStart := flags.String(farmTestFailStartFlag, "", "")
 	swapped := flags.Bool(strings.TrimPrefix(farmwire.SwappedFlag, "-"), false, "")
 	// Read from the command line itself before the flags are parsed.
@@ -336,6 +370,7 @@ func farmServeOptions(args []string) (farmserve.Options, string) {
 	}
 	if *testRoot != "" {
 		opts.RAMRoot, opts.StandIns, opts.Steps = filepath.Join(*testRoot, farmTestRAMRootName), true, testSteps
+		opts.AnyLoopback = true
 		opts.ToolchainParent = filepath.Join(*testRoot, farmTestToolchainsName)
 		if *testToolchains != "" {
 			opts.ToolchainParent = *testToolchains
@@ -350,6 +385,7 @@ func farmServeOptions(args []string) (farmserve.Options, string) {
 			opts.PolicyFile = *testPolicy
 		}
 		opts.PolicyRecheck = *testPolicyRecheck
+		opts.HubsRecheck = *testHubsRecheck
 	}
 	return opts, *failStart
 }

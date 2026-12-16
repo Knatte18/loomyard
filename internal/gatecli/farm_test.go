@@ -37,6 +37,7 @@ import (
 )
 
 // TestFarmStartRepinRefuses pins the refusals of a start asked to repin, which come before any hub is resolved.
+// A tented start is refused before anything else is read, repin or not.
 // It sets the process's environment through t.Setenv, so it does not run in parallel.
 func TestFarmStartRepinRefuses(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -307,6 +308,8 @@ func TestFarmStatusOfARecord(t *testing.T) {
 		{"AnSSHForwardWhoseSessionEndedNamesItsCause",
 			farmlisten.State{Forward: &farmlisten.ForwardState{Destination: "farm.lan", Cause: "the SSH session to farm.lan ended"}}, true,
 			"the SSH session to farm.lan ended", 0, false, 0},
+		{"AFurtherPeerThatIsDownAddsItsEntry", farmlisten.State{Farms: connected, Queue: queue, Refused: refused, Peer: "farm-a",
+			Others: []farmlisten.Link{{Peer: "farm-b"}}}, true, "", 1, true, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -328,6 +331,16 @@ func TestFarmStatusOfARecord(t *testing.T) {
 			if want := tt.record.Forward; (forward != nil) != (want != nil) ||
 				(want != nil && (forward["destination"] != want.Destination || forward["up"] != want.Up || cause != want.Cause)) {
 				t.Errorf("farmStatusOf() forward = %v; want the record's forward %+v", forward, want)
+			}
+			others, _ := got["others"].([]map[string]any)
+			if len(others) != len(tt.record.Others) {
+				t.Errorf("farmStatusOf() others = %v; want one per further peer of %+v", others, tt.record.Others)
+			}
+			for _, other := range others {
+				why, _ := other["reason"].(string)
+				if other["peer"] != "farm-b" || other["up"] != false || !strings.Contains(why, "no farm is connected") {
+					t.Errorf("farmStatusOf() others entry = %v; want farm-b down with no farm connected", other)
+				}
 			}
 			if tt.reason != "" {
 				return
@@ -396,10 +409,9 @@ func TestListenerDrainCause(t *testing.T) {
 	t.Parallel()
 	const bound = "0.0.0.0:7"
 	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: bound, SSH: "ssh://lymfarm@farm.lan:2222", Transport: gateslot.FarmTransportDirect}}
-	disabled, moved, overSSH := paired, paired, paired
+	disabled, moved := paired, paired
 	disabled.Farm.Enabled = false
 	moved.Farm.Listen = "0.0.0.0:8"
-	overSSH.Farm.Transport = gateslot.FarmTransportSSH
 	current := farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"}
 	unread := farmwire.Toolchain{}
 	tests := []struct {
@@ -417,7 +429,6 @@ func TestListenerDrainCause(t *testing.T) {
 		{"AReplacedBinary", true, paired, "a", current, unread, "binary was replaced"},
 		{"TheFarmTurnedOff", false, disabled, "a", current, unread, "gate.farm.enabled"},
 		{"AnotherListenAddress", false, moved, "a", current, unread, "gate.farm.listen"},
-		{"TheSSHTransportTurnedOn", false, overSSH, "a", current, unread, "gate.farm.transport or gate.farm.ssh now names another SSH session"},
 		{"AnotherToken", false, paired, "b", current, unread, filepath.Join(".lym", "farm", "token")},
 		{"ARebuiltAnchorToolchain", false, paired, "a", current, farmwire.Toolchain{Language: "python", Version: "3.13.1+uv0.13.9"},
 			`resolves its python toolchain to 3.13.1+uv0.13.9, not to the "3.12.7+uv0.13.9" the listener provisions`},
@@ -429,19 +440,74 @@ func TestListenerDrainCause(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, "", "", "", "a", tt.digest, tt.provisioned, tt.anchor)
+			drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, nil, nil, "a", tt.digest, tt.provisioned, tt.anchor)
 			if drains != (tt.want != "") || !strings.Contains(cause, tt.want) || (tt.want == "" && cause != "") {
 				t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.want)
 			}
 		})
 	}
-	t.Run("AnotherChosenPeer", func(t *testing.T) {
-		t.Parallel()
-		drains, cause := listenerDrainCause(false, paired, bound, "", "farm-a", "farm-b", "a", "a", current, unread)
-		if !drains || !strings.Contains(cause, "chosen peer is now farm-b") {
-			t.Errorf("listenerDrainCause() = %v, %q; want a cause naming the chosen peer", drains, cause)
-		}
-	})
+	dialing := farmcore.PeerLink{Peer: "farm-a"}
+	overSSH := farmcore.PeerLink{Peer: "farm-a", Destination: "ssh://lymfarm@farm.lan:2222"}
+	linkTests := []struct {
+		name       string
+		links      []farmcore.PeerLink
+		boundLinks []farmcore.PeerLink
+		// want is what the cause names; empty means no drain.
+		want string
+	}{
+		{"AnotherLivePeer", []farmcore.PeerLink{{Peer: "farm-b"}}, []farmcore.PeerLink{dialing}, "live peers are now farm-b"},
+		{"AFurtherLivePeer", []farmcore.PeerLink{dialing, {Peer: "farm-b"}}, []farmcore.PeerLink{dialing}, "live peers are now farm-a, farm-b"},
+		{"AnotherSSHSession", []farmcore.PeerLink{overSSH}, []farmcore.PeerLink{dialing}, "another SSH session"},
+		{"NoLivePeerNow", nil, []farmcore.PeerLink{dialing}, ""},
+	}
+	for _, tt := range linkTests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			drains, cause := listenerDrainCause(false, paired, bound, tt.boundLinks, tt.links, "a", "a", current, unread)
+			if drains != (tt.want != "") || !strings.Contains(cause, tt.want) || (tt.want == "" && cause != "") {
+				t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.want)
+			}
+		})
+	}
+}
+
+func TestServesLinks(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const destination = "ssh://lymfarm@farm.lan:2222"
+	direct := gateslot.Config{Farm: gateslot.FarmConfig{Transport: gateslot.FarmTransportDirect}}
+	overSSH := gateslot.Config{Farm: gateslot.FarmConfig{Transport: gateslot.FarmTransportSSH}}
+	farmUser := farmcore.PeerEntry{Name: "farm-a", Destination: destination}
+	ownUser := farmcore.PeerEntry{Name: "own", OwnUser: true}
+	tests := []struct {
+		name   string
+		record farmlisten.State
+		cfg    gateslot.Config
+		peer   farmcore.PeerChoice
+		want   bool
+	}{
+		{"AHubWithNoLivePeerIsServedByAnyListener", farmlisten.State{Peer: "farm-b"}, overSSH, farmcore.PeerChoice{}, true},
+		{"AFarmUserPeerAndItsForward", farmlisten.State{Peer: "farm-a", Forward: &farmlisten.ForwardState{Destination: destination}}, overSSH,
+			farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser}}, true},
+		{"AFarmUserPeerUnderTheDirectTransportHasNoForward", farmlisten.State{Peer: "farm-a"}, direct,
+			farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser}}, true},
+		{"AFarmUserPeerWhoseForwardMoved", farmlisten.State{Peer: "farm-a", Forward: &farmlisten.ForwardState{Destination: "ssh://lymfarm@other:2222"}}, overSSH,
+			farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser}}, false},
+		{"AnOwnUserPeerHasNoForward", farmlisten.State{Peer: "own"}, overSSH, farmcore.PeerChoice{Live: []farmcore.PeerEntry{ownUser}}, true},
+		{"AFurtherPeerAfterTheFirst", farmlisten.State{Peer: "farm-a", Forward: &farmlisten.ForwardState{Destination: destination}, Others: []farmlisten.Link{{Peer: "own"}}}, overSSH,
+			farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser, ownUser}}, true},
+		{"AFurtherPeerTheListenerDoesNotHold", farmlisten.State{Peer: "farm-a", Forward: &farmlisten.ForwardState{Destination: destination}}, overSSH,
+			farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser, ownUser}}, false},
+		{"AListenerThatHoldsAnyFarm", farmlisten.State{}, overSSH, farmcore.PeerChoice{Live: []farmcore.PeerEntry{farmUser}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := servesLinks(tt.record, tt.cfg, tt.peer); got != tt.want {
+				t.Errorf("servesLinks() = %v; want %v", got, tt.want)
+			}
+		})
+	}
 }
 
 // listenPort opens a wildcard listener and returns it with its address.
@@ -546,12 +612,10 @@ func TestNewFarmPairing(t *testing.T) {
 		Peer: "osl46", Origin: "https://example.com/hub.git",
 	}
 
-	got, err := newFarmPairing("ab", "osl46", "https://example.com/hub.git", []byte{0x0a, 0x0b}, "feed", gateslot.FarmConfig{Listen: "0.0.0.0:41000"},
-		func() (string, error) { return "neve", nil },
-		func() ([]net.Addr, error) { return interfaceAddrs("127.0.0.1", "192.168.1.5"), nil })
+	got := newFarmPairing("ab", "osl46", "https://example.com/hub.git", []byte{0x0a, 0x0b}, "feed", []string{"neve:41000", "192.168.1.5:41000"})
 
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("newFarmPairing() = %+v, %v; want %+v", got, err, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("newFarmPairing() = %+v; want %+v", got, want)
 	}
 }
 
@@ -633,6 +697,8 @@ func TestChoosePeerFarm(t *testing.T) {
 		{"AnApprovedPeerAtGateFarmSSHKeepsIt", false, approved, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerChosen, false},
 		{"NoApprovedPeerLeavesTheSSHDestination", false, nil, gateslot.FarmConfig{SSH: other, Peers: []string{"test-peer"}}, other, farmcore.PeerNoneApproved, false},
 		{"AnUnreadableRecordReadsAsNoApprovedPeer", true, approved, gateslot.FarmConfig{SSH: other}, other, farmcore.PeerNoneApproved, true},
+		{"AnOwnUserPeerLeavesTheSSHDestinationEmpty", false, []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeOwnUser}},
+			gateslot.FarmConfig{SSH: septim, Peers: []string{"test-peer"}}, "", farmcore.PeerChosen, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -655,62 +721,17 @@ func TestChoosePeerFarm(t *testing.T) {
 	}
 }
 
-func TestSSHPublicKey(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH//XtnRGHttdvN97XhIBnpAnJnbYkxrl"
-	tests := []struct {
-		name string
-		// pubFiles maps a file under home to the public key file written beside it.
-		pubFiles map[string]string
-		// want is the key; empty means an error naming ssh-keygen.
-		want string
-	}{
-		{"TheFirstIdentityWithAPublicKeyWins", map[string]string{"id_ed25519": key + " neve\n", "id_ecdsa": "ecdsa-sha2-nistp256 AAAAE2Vj other\n"}, "ecdsa-sha2-nistp256 AAAAE2Vj"},
-		{"AMalformedPublicKeyIsPassed", map[string]string{"id_ecdsa": "ecdsa 'quoted' key\n", "id_ed25519": key + "\n"}, key},
-		{"NoPublicKey", map[string]string{}, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			home := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			for name, content := range tt.pubFiles {
-				if err := os.WriteFile(filepath.Join(home, ".ssh", name+".pub"), []byte(content), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-
-			got, err := sshPublicKey([]string{"~/.ssh/id_rsa", "~/.ssh/id_ecdsa", "~/.ssh/id_ed25519"}, home)
-
-			if tt.want == "" {
-				if err == nil || !strings.Contains(err.Error(), "ssh-keygen -t ed25519") {
-					t.Errorf("sshPublicKey() = %q, %v; want an error naming ssh-keygen", got, err)
-				}
-				return
-			}
-			if err != nil || got != tt.want {
-				t.Errorf("sshPublicKey() = %q, %v; want %q", got, err, tt.want)
-			}
-		})
-	}
-}
-
 func TestRenderFarmSetupScript(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH"
 
-	script := renderFarmSetupScript("2222", []string{key}, []string{"git", "tmux", "libunwind8"})
+	script := renderFarmSetupScript("2222", []string{"git", "tmux", "libunwind8"})
 
 	if strings.Contains(strings.ReplaceAll(script, "\r\n", ""), "\n") {
 		t.Errorf("setup script holds a line feed with no carriage return before it; a batch script needs Windows line endings")
 	}
 	for _, placeholder := range []string{
-		"{port}", "{authorize}", "{title}", "{script}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}",
-		"{aliveinterval}", "{alivecount}", "{alive}",
+		"{port}", "{title}", "{script}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}",
 	} {
 		if strings.Contains(script, placeholder) {
 			t.Errorf("setup script keeps the placeholder %s", placeholder)
@@ -719,13 +740,9 @@ func TestRenderFarmSetupScript(t *testing.T) {
 	for _, want := range []string{
 		"for p in git tmux libunwind8; do",
 		"m=$m' openssh-server'",
-		"{ grep -vF '" + key + "' $h/.ssh/authorized_keys 2>/dev/null || true; echo 'restrict,port-forwarding " + key + " lymfarm'; } >$h/.ssh/authorized_keys.new; " +
-			"mv $h/.ssh/authorized_keys.new $h/.ssh/authorized_keys;",
-		"PermitRootLogin no\\nGatewayPorts no\\nClientAliveInterval 15\\nClientAliveCountMax 3\\n",
 		"echo tmpfs /srv/lf tmpfs size=",
 		",mode=0700,uid=$(id -u lymfarm),gid=$(id -g lymfarm),nosuid,nodev 0 0 >>/etc/fstab",
 		"/var/lib/lymfarm-toolchains",
-		"sed -i '/ lymfarm$/d' /root/.ssh/authorized_keys",
 		"$name=[regex]::Escape('lymfarm-setup.cmd')",
 		"$task.TaskName -eq 'lymfarm SSH'",
 		"Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false",
@@ -739,9 +756,9 @@ func TestRenderFarmSetupScript(t *testing.T) {
 			t.Errorf("setup script holds %q; want nothing it writes to start the farm at boot or logon", startsAtLogon)
 		}
 	}
-	for _, forbidden := range []string{">>/root/.ssh", ">>~root", ">> /root/.ssh", "-u root -e sh -c \"mkdir -p /root/.ssh"} {
+	for _, forbidden := range []string{"authorized_keys", "sshd_config", "PermitRootLogin", ">>/root/.ssh", ">>~root", ">> /root/.ssh", "-u root -e sh -c \"mkdir -p /root/.ssh"} {
 		if strings.Contains(script, forbidden) {
-			t.Errorf("setup script holds %q; want the key authorized for lymfarm alone, and never for root", forbidden)
+			t.Errorf("setup script holds %q; want no SSH key and no sshd setting written by it", forbidden)
 		}
 	}
 }
@@ -803,7 +820,6 @@ func TestFarmSetupPackages(t *testing.T) {
 func TestWriteFarmMachineSetup(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const keyA, keyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIQxPcMQU8khzI"
 	const destination, otherDestination = "ssh://lymfarm@[fe80::1]:2222", "ssh://lymfarm@septim:2223"
 	stateDir, hubs := t.TempDir(), t.TempDir()
 	hubA, hubB := filepath.Join(hubs, "a"), filepath.Join(hubs, "b")
@@ -813,29 +829,21 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 		}
 	}
 	target := sshTarget{user: "lymfarm", host: "fe80::1", port: "2222"}
-	write := func(hub, key string, packages ...string) (string, []string) {
+	write := func(hub string, packages ...string) (string, []string) {
 		t.Helper()
-		script, installed, err := writeFarmMachineSetup(stateDir, hub, target, destination, key, packages)
+		script, installed, err := writeFarmMachineSetup(stateDir, hub, target, destination, packages)
 		if err != nil {
 			t.Fatalf("writeFarmMachineSetup(%s) error = %v", hub, err)
 		}
 		return script, installed
-	}
-	authorizes := func(script, key string) bool {
-		t.Helper()
-		data, err := os.ReadFile(script)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.Contains(string(data), "echo 'restrict,port-forwarding "+key+" lymfarm'")
 	}
 
 	if _, err := pairedFarmDestination(stateDir); err == nil || !strings.Contains(err.Error(), "no farm machine this machine is paired with records its SSH destination") {
 		t.Errorf("pairedFarmDestination() with no farm machine = %v; want a refusal that none records a destination", err)
 	}
 
-	write(hubA, keyA, "git", "tmux", "jq")
-	script, installed := write(hubB, keyA, "git", "tmux", "libunwind8")
+	write(hubA, "git", "tmux", "jq")
+	script, installed := write(hubB, "git", "tmux", "libunwind8")
 
 	wantScript := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, "fe80__1-2222", lymdirs.FarmSetupScriptName)
 	if want := []string{"git", "tmux", "jq", "libunwind8"}; script != wantScript || !slices.Equal(installed, want) {
@@ -844,35 +852,26 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 	if data, err := os.ReadFile(script); err != nil || !strings.Contains(string(data), "for p in git tmux jq libunwind8; do") {
 		t.Errorf("setup script = %q, %v; want it to install every paired hub's packages", data, err)
 	}
-	if !authorizes(script, keyA) {
-		t.Errorf("setup script does not authorize this machine's key")
-	}
 	// The pairing is this machine's, so every hub on it takes the farm machine's destination from the record.
 	if got, err := pairedFarmDestination(stateDir); err != nil || got != destination {
 		t.Errorf("pairedFarmDestination() = %q, %v; want %s", got, err, destination)
 	}
 
 	// A hub's later pairing replaces its own packages and keeps the other hub's.
-	if _, installed := write(hubA, keyA, "git", "tmux"); !slices.Equal(installed, []string{"git", "tmux", "libunwind8"}) {
+	if _, installed := write(hubA, "git", "tmux"); !slices.Equal(installed, []string{"git", "tmux", "libunwind8"}) {
 		t.Errorf("writeFarmMachineSetup() after hub a paired again installs %q; want git, tmux and hub b's libunwind8", installed)
 	}
 
 	if err := os.Remove(hubB); err != nil {
 		t.Fatal(err)
 	}
-	if _, installed := write(hubA, keyA, "git", "tmux"); !slices.Equal(installed, []string{"git", "tmux"}) {
+	if _, installed := write(hubA, "git", "tmux"); !slices.Equal(installed, []string{"git", "tmux"}) {
 		t.Errorf("writeFarmMachineSetup() after hub b was removed installs %q; want git and tmux alone", installed)
 	}
 
-	// A new key of this machine replaces the one the record held.
-	if write(hubA, keyB, "git", "tmux"); !authorizes(script, keyB) || authorizes(script, keyA) {
-		t.Errorf("setup script after a pairing with a new key does not authorize that key alone")
-	}
-
 	// A hub that pairs with another farm machine stays in the first one's record.
-	// This machine's key stays authorized on the first one.
 	other := sshTarget{user: "lymfarm", host: "septim", port: "2223"}
-	if _, _, err := writeFarmMachineSetup(stateDir, hubA, other, otherDestination, keyB, []string{"git", "tmux"}); err != nil {
+	if _, _, err := writeFarmMachineSetup(stateDir, hubA, other, otherDestination, []string{"git", "tmux"}); err != nil {
 		t.Fatalf("writeFarmMachineSetup(%s) with another farm machine error = %v", hubA, err)
 	}
 	machines, err := listPairedFarmMachines(stateDir)
@@ -881,8 +880,8 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 	for i, machine := range paired {
 		pairedNames[i] = machine.name
 	}
-	if wantNames := []string{"fe80__1-2222", "septim-2223"}; err != nil || !slices.Equal(pairedNames, wantNames) || !authorizes(script, keyB) {
-		t.Errorf("hubFarmMachines() after a re-pair = %q, %v; want %q, and this machine's key in the first script", pairedNames, err, wantNames)
+	if wantNames := []string{"fe80__1-2222", "septim-2223"}; err != nil || !slices.Equal(pairedNames, wantNames) {
+		t.Errorf("hubFarmMachines() after a re-pair = %q, %v; want %q", pairedNames, err, wantNames)
 	}
 	// Both records list the hub, so no one destination is the paired one; the refusal names both machines and the peers key.
 	_, err = pairedFarmDestination(stateDir)
@@ -894,7 +893,7 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 	if err := os.Mkdir(hubB, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	write(hubB, keyB, "git", "tmux")
+	write(hubB, "git", "tmux")
 	if _, err := pairedFarmDestination(stateDir); err == nil || !strings.Contains(err.Error(), "2 farm machines are paired with this machine") {
 		t.Errorf("pairedFarmDestination() with two farm machines that list a hub = %v; want a refusal naming both", err)
 	}
@@ -943,15 +942,6 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 		t.Errorf("pairedFarmDestination() over an IPv6 record that keeps no destination = %v; want a refusal that none records a destination", err)
 	}
 
-	// A record kept before the key was this machine's authorizes each hub's key beside it, and refuses one that is no key.
-	older := farmMachine{Key: keyA, Keys: map[string]string{hubB: keyB, hubA: keyA}}
-	if keys, err := machineSetupKeys(older); err != nil || !slices.Equal(keys, []string{keyA, keyB}) {
-		t.Errorf("machineSetupKeys(%+v) = %q, %v; want %q", older, keys, err, []string{keyA, keyB})
-	}
-	if _, err := machineSetupKeys(farmMachine{Keys: map[string]string{hubA: "ssh-ed25519 x'; rm -rf /"}}); err == nil || !strings.Contains(err.Error(), "no SSH public key") {
-		t.Errorf("machineSetupKeys() over a hub key that is no key = %v; want a refusal", err)
-	}
-
 	record := filepath.Join(filepath.Dir(script), lymdirs.FarmMachineRecordName)
 	for _, tt := range []struct{ name, record, want string }{
 		{"NoDebianPackageName", fmt.Sprintf(`{"packages":{%q:["gcc; rm -rf /"]}}`, hubs), `names "gcc; rm -rf /"`},
@@ -960,35 +950,9 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 		if err := os.WriteFile(record, []byte(tt.record), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := writeFarmMachineSetup(stateDir, hubA, target, destination, keyA, []string{"git", "tmux"}); err == nil || !strings.Contains(err.Error(), tt.want) {
+		if _, _, err := writeFarmMachineSetup(stateDir, hubA, target, destination, []string{"git", "tmux"}); err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("writeFarmMachineSetup() over the record of %s = %v; want a refusal holding %q", tt.name, err, tt.want)
 		}
-	}
-}
-
-func TestLackingPackages(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	wanted := []string{"git", "tmux", "libicu-dev"}
-	tests := []struct {
-		name    string
-		printed string
-		want    []string
-	}{
-		{"EveryPackageInstalled", "git installed\ntmux installed\nlibicu-dev installed\n", nil},
-		{"APackageDpkgDoesNotKnowIsLacking", "git installed\ntmux installed\n", []string{"libicu-dev"}},
-		{"APackageNotInstalledIsLacking", "git installed\ntmux config-files\nlibicu-dev not-installed\n", []string{"tmux", "libicu-dev"}},
-		{"NoOutputLacksEveryPackage", "", wanted},
-		{"ANameAnInstalledPackageProvidesIsHeld", "git installed\n+installed \n+installed tmux:any (= 3.5), libicu-dev\n", nil},
-		{"ANameOnlyARemovedPackageProvidesIsLacking", "git installed\ntmux installed\n+config-files libicu-dev\n", []string{"libicu-dev"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := lackingPackages(tt.printed, wanted); !slices.Equal(got, tt.want) {
-				t.Errorf("lackingPackages(%q) = %q; want %q", tt.printed, got, tt.want)
-			}
-		})
 	}
 }
 
@@ -1076,9 +1040,6 @@ func TestFarmCandidates(t *testing.T) {
 	direct := func(listen string) gateslot.FarmConfig {
 		return gateslot.FarmConfig{Listen: listen, Transport: gateslot.FarmTransportDirect}
 	}
-	overSSH := func(listen string) gateslot.FarmConfig {
-		return gateslot.FarmConfig{Listen: listen, SSH: "ssh://lymfarm@farm.lan:2222", Transport: gateslot.FarmTransportSSH}
-	}
 	tests := []struct {
 		name    string
 		farm    gateslot.FarmConfig
@@ -1093,8 +1054,6 @@ func TestFarmCandidates(t *testing.T) {
 		{"LoopbackOnly", direct("0.0.0.0:41000"), interfaceAddrs("127.0.0.1", "127.0.1.1", "::1"), nil, []string{"neve:41000"}},
 		{"ListingFails", direct("0.0.0.0:41000"), nil, listFailure, nil},
 		{"OneHostBoundIsTheOneCandidate", direct("100.64.0.7:41000"), interfaceAddrs("192.168.1.5", "100.64.0.7"), nil, []string{"100.64.0.7:41000"}},
-		{"TheSSHTransportIsTheFarmsLoopbackPort", overSSH("0.0.0.0:41000"), interfaceAddrs("192.168.1.5"), nil, []string{"127.0.0.1:41000"}},
-		{"TheSSHTransportOfOneHostBoundIsTheFarmsLoopbackPort", overSSH("100.64.0.7:41000"), interfaceAddrs("100.64.0.7"), nil, []string{"127.0.0.1:41000"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1122,21 +1081,25 @@ func TestFarmForwardCommand(t *testing.T) {
 		// wantForward is the value of the command's -R option.
 		wantForward string
 	}{
-		{"AWildcardListenerIsReachedAtThisMachinesLoopback", "0.0.0.0:41000", "127.0.0.1:41000:127.0.0.1:41000"},
-		{"AnIPv6WildcardListenerIsReachedAtThisMachinesLoopback", "[::]:41000", "127.0.0.1:41000:127.0.0.1:41000"},
-		{"AListenerOnOneHostIsReachedThere", "100.64.0.7:41000", "127.0.0.1:41000:100.64.0.7:41000"},
-		{"AListenerOnOneIPv6HostIsReachedThereInBrackets", "[fd00::2]:41000", "127.0.0.1:41000:[fd00::2]:41000"},
+		{"AWildcardListenerIsReachedAtThisMachinesLoopback", "0.0.0.0:41000", "42100:127.0.0.1:41000"},
+		{"AnIPv6WildcardListenerIsReachedAtThisMachinesLoopback", "[::]:41000", "42100:127.0.0.1:41000"},
+		{"AListenerOnOneHostIsReachedThere", "100.64.0.7:41000", "42100:100.64.0.7:41000"},
+		{"AListenerOnOneIPv6HostIsReachedThereInBrackets", "[fd00::2]:41000", "42100:[fd00::2]:41000"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			args := farmForwardCommand(t.Context(), "ssh://lymfarm@farm.lan:2222", tt.listen).Args
+			args := farmForwardCommand(t.Context(), "/keys/peer-farm-peer", "ssh://lymfarm@farm.lan:2222", tt.listen, 42100).Args
 
 			option := slices.Index(args, "-R")
 			if option < 0 || option+1 >= len(args) || args[option+1] != tt.wantForward {
 				t.Errorf("farmForwardCommand(%q) args = %q; want -R %s", tt.listen, args, tt.wantForward)
 			}
-			want := []string{"--", "ssh://lymfarm@farm.lan:2222", "echo " + farmlisten.ForwardReadyLine + "; exec cat >/dev/null"}
+			key := slices.Index(args, "-i")
+			if key < 0 || key+1 >= len(args) || args[key+1] != "/keys/peer-farm-peer" {
+				t.Errorf("farmForwardCommand(%q) args = %q; want the peer's key after -i", tt.listen, args)
+			}
+			want := []string{"--", "ssh://lymfarm@farm.lan:2222", peerengine.EntryForward}
 			if !slices.Equal(args[len(args)-len(want):], want) || !slices.Contains(args, "ExitOnForwardFailure=yes") {
 				t.Errorf("farmForwardCommand(%q) args = %q; want ExitOnForwardFailure and to end in %q", tt.listen, args, want)
 			}

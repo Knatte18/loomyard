@@ -126,6 +126,11 @@ and its start is refused when a write grant covers the directory that holds that
   the release private key `lymdirs.ReleaseKeyFileName` and this machine's SSH key for each peer,
   each named with `lymdirs.PeerKeyPrefix`, and no tent may read it.
 - The peers directory `lymdirs.PeersDirName` holds the machine-wide peer record and its lock.
+  It also holds the lock that guards the relay key lines of the operator's own `authorized_keys`, named from the record's path.
+  On a machine with the farm user it also holds the peer setup script `lymdirs.PeerSetupScriptName`, which the operator runs as root.
+  The script's last step writes `lymdirs.PeerSetupAppliedName` into the farm user's policy directory.
+  Its subdirectory `lymdirs.PeerForwardsDirName` holds one claim lock and one record per forwarded peer port,
+  taken through `lock` and rewritten through `internal/state`.
 - The own-user farm server's directory `lymdirs.OwnFarmInstallDirName` holds its lock, pid file and logs.
   It also holds the stored pairings with their tokens, and each peer's caches, which belong to that peer's subordinate id.
   Its toolchain parent is `lymdirs.OwnFarmToolchainDirName`.

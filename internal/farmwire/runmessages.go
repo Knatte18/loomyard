@@ -54,6 +54,9 @@ type LeaseRequest struct {
 	// A Rust run's cargo reads the crates named here alone.
 	// A dependency that names its own Language is one of a language whose toolchain the run gets beside its own.
 	Dependencies []Dependency `json:"dependencies"`
+	// Peer is the caller's name for the peer whose farm the run is for, which a listener reads on its unix socket.
+	// Empty names the listener's first peer, and the request a farm gets names none.
+	Peer string `json:"peer,omitempty"`
 }
 
 // LeaseAnswer is the farm's grant or refusal of a lease request.

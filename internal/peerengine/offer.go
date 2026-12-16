@@ -60,10 +60,16 @@ type OfferRequest struct {
 	SSH string
 	// Mode is how this machine serves.
 	Mode Mode
+	// FarmUser reports that this machine serves its peers under a farm user.
+	// A non-empty SSH that differs from the record's is then stored in the record.
+	// The peer setup script reads its port there.
+	FarmUser bool
 }
 
 // MakeOffer returns an offer token for request.Peer, making this machine's key for that peer when it has none.
 // It refuses on a machine that trusts no release key.
+// With request.FarmUser set, it also stores a changed request.SSH under the record's lock and rewrites the setup script.
+// It stores only a destination that logs in as the farm user and names a numeric port from 1 to 65535.
 func MakeOffer(dirs Dirs, request OfferRequest) (string, error) {
 	if err := validateMachineName(request.Peer); err != nil {
 		return "", err
@@ -71,6 +77,11 @@ func MakeOffer(dirs Dirs, request OfferRequest) (string, error) {
 	trust, err := requireTrust(dirs)
 	if err != nil {
 		return "", err
+	}
+	if request.FarmUser && request.SSH != "" {
+		if err := storeSetupDestination(dirs, request.SSH); err != nil {
+			return "", err
+		}
 	}
 	publicKey, _, err := ensurePeerKey(dirs, request.Peer)
 	if err != nil {

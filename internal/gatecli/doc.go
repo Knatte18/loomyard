@@ -400,9 +400,28 @@
 // A hub that names no farm machine takes its chosen peer.
 // With no `gate.farm.peers` and no chosen peer, it takes the one this machine is paired with.
 // It does so through pair or on its first gate call.
-// A gate call chooses the hub's peer once, through `farmcore.ChoosePeer` over this machine's peer record,
-// and every farm path of the call starts and forwards to the chosen peer's destination in place of `gate.farm.ssh`.
+// A gate call chooses the hub's peer once, through `farmcore.ChoosePeer` over this machine's peer record.
+// Every farm path of the call that logs in to the chosen peer uses its destination in place of `gate.farm.ssh`.
+// A chosen peer that serves as its own user has no destination, since it dials this machine itself.
+// So no path logs in to it.
+// The listener holds every live peer the hub may use, and a call sends its runs to the chosen one, the first of them.
 // While no peer is chosen, each tier run stays on this machine and names the cause and the operator's way forward.
+//
+// Pairing a hub with a farm machine leaves its pairings with the others in place.
+// A farm machine that trusts this machine's key needs nothing more for a hub,
+// or the setup script run once more when it lacks a package the hub names.
+// With no `--ssh`, pair for a chosen peer that serves as its own user serves this machine's loopback by default.
+// The peer's relay reaches that loopback.
+// Pair writes no setup script for that peer and logs in nowhere.
+// With `--ssh`, pair starts nothing for that peer and says why.
+// `lym gate farm start` leaves a running farm server's larger slot count until the server is stopped as the farm user.
+// The server is then started again.
+// A gate call that may send tier runs to the farm runs start in the background while no farm is connected.
+// It does so at most once a minute.
+// A gate call inside a tent runs none and logs a warning when one was due.
+// The listener's sessions go on at the longest wait after a capped count of sessions in a row that held no forward.
+// The listener then drains only while it holds no farm and every peer it holds has a forward given up.
+// Hubs of this machine that name one origin share the port, so one of them at a time holds its forward.
 //
 // When this machine's toolchain of the hub's farm language cannot be read in the hub's anchor worktree,
 // as a Python hub's with no `.venv`, pair says so and names the way forward,

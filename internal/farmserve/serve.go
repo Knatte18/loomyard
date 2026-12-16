@@ -97,8 +97,12 @@ type Options struct {
 	HandshakeVersion int
 	// Notices takes the lines a start that finds another server running prints for the operator; nil discards them.
 	Notices io.Writer
-	// Dial opens a connection to a candidate address; nil dials over the network.
+	// Dial opens a connection to a candidate address.
+	// Nil dials over the network and never connects to a loopback address other than the pinned port.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
+	// AnyLoopback lets the server dial any loopback port, which tests need for listeners on free ports.
+	// Without it a loopback candidate is dialled only at the port the policy pins for its pairing.
+	AnyLoopback bool
 	// Timing is the timing of every connection.
 	Timing farmwire.Timing
 	// Backoff is the wait between passes in which no candidate answers.
@@ -112,6 +116,9 @@ type Options struct {
 	// PolicyRecheck is a connection's first wait before it rereads the policy to report a change; 0 means 5 seconds.
 	// The wait doubles while nothing changes, up to a minute, and is at least a second.
 	PolicyRecheck time.Duration
+	// HubsRecheck is the wait between two asks of an own-user server's sender for its hubs; 0 means a minute.
+	// It is at least a second.
+	HubsRecheck time.Duration
 	// IDFiles are the files the operator's subordinate ids are read from in own-user mode.
 	IDFiles IDFiles
 	// OwnUser is set in own-user mode, as AsOwnUser sets it; nil for a farm user's server.
@@ -170,9 +177,6 @@ func BuildID(path string) (string, error) {
 // A start in own-user mode reads no pairing either, and hands none over.
 // It returns ErrRestart once its runs drained for a release it installed, whose lym its starter then runs.
 func Run(ctx context.Context, opts Options) error {
-	if opts.Dial == nil {
-		opts.Dial = (&net.Dialer{Timeout: dialTimeout}).DialContext
-	}
 	if opts.After == nil {
 		opts.After = time.After
 	}
@@ -327,9 +331,12 @@ type server struct {
 	// loops counts the dial loops and the server's other goroutines.
 	loops sync.WaitGroup
 
-	// mu guards dialers, draining, closed and restart.
+	// mu guards dialers, followed, linked, draining, closed and restart.
 	mu      sync.Mutex
 	dialers map[string]*dialer
+	// followed holds the names of the senders whose loop runs, and linked the `<sender>/<hub>` keys of the hubs' dial loops.
+	followed map[string]struct{}
+	linked   map[string]struct{}
 	// draining is set once the server drains for a server of another handshake version or of more slots.
 	draining bool
 	// closed is set once ctx has ended, after which no dial loop starts.
@@ -339,6 +346,7 @@ type server struct {
 }
 
 // serveStored holds a connection per stored pairing and takes the handoffs of later starts and the updates of callers.
+// In own-user mode it also holds a session to each hub of each sender the machine's record approves.
 // It runs until ctx ends, a drain does or an update is put in place.
 // It returns once every dial loop and the runs of each have ended, with the binary an update put in place, if any.
 func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farmwire.Pairing) string {
@@ -353,7 +361,7 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 		machine: &machine{
 			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines, ownUser: opts.OwnUser != nil,
 		},
-		ctx: serving, stop: stop, dialers: map[string]*dialer{},
+		ctx: serving, stop: stop, dialers: map[string]*dialer{}, followed: map[string]struct{}{}, linked: map[string]struct{}{},
 	}
 	s.updates = &updater{
 		opts: opts, sched: s.sched, machine: s.machine, ctx: serving, restart: s.restartInto, goroutines: &s.loops,
@@ -368,6 +376,9 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 		s.startLocked(pairing)
 	}
 	s.mu.Unlock()
+	if opts.OwnUser != nil && opts.OwnUser.Senders != nil {
+		s.loops.Go(s.followSenders)
+	}
 	if listener, err := listenHandoff(opts.InstallDir); err != nil {
 		logger.Warn("farmserve: a later start cannot hand this server its pairing; "+
 			"way forward: start the farm again once this server has ended", "err", err)

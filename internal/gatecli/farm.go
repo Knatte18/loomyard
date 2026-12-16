@@ -11,9 +11,9 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -125,7 +125,7 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmco
 	}
 	cfg, peer := choosePeerFarm(cfg)
 	// Decided first without the start lock, which a start that waits on an active run holds as long as that run lasts.
-	decision, err := decideListenerReplace(location, cfg, peer.Name)
+	decision, err := decideListenerReplace(location, cfg, peer)
 	if err != nil || decision == farmcore.ReplaceNothing || decision == farmcore.ReplaceLeave {
 		return decision, err
 	}
@@ -143,7 +143,7 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmco
 	}
 	defer starting.Release()
 	// Decided again under the lock, so no listener another start wrote meanwhile is ended on the earlier reading.
-	decision, err = decideListenerReplace(location, cfg, peer.Name)
+	decision, err = decideListenerReplace(location, cfg, peer)
 	if err != nil {
 		return decision, err
 	}
@@ -162,9 +162,9 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmco
 }
 
 // decideListenerReplace returns the step the farm listener of the hub of location needs, as it records itself now.
-// The step brings it onto the installed lym, the gate config cfg and the chosen peer named peer.
-// peer is empty when none is chosen.
-func decideListenerReplace(location *lymcwd.Location, cfg gateslot.Config, peer string) (farmcore.Replace, error) {
+// The step brings it onto the installed lym, the gate config cfg and the links of the hub's live peers in peer.
+// A hub with no live peer leaves the listener's links as they are.
+func decideListenerReplace(location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice) (farmcore.Replace, error) {
 	facts := farmcore.ReplaceFacts{FarmOn: cfg.Farm.Enabled && cfg.Farm.Listen != ""}
 	if facts.FarmOn {
 		lym, err := selfexec.LymBinary()
@@ -186,7 +186,7 @@ func decideListenerReplace(location *lymcwd.Location, cfg gateslot.Config, peer 
 			}
 			facts.Live, facts.RecordedBinary, facts.ActiveRuns = true, record.BinarySHA256, record.ActiveRuns
 			facts.ServesConfig = record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) &&
-				record.ForwardDestination() == farmForwardDestination(cfg.Farm) && (peer == "" || record.Peer == peer)
+				servesLinks(record, cfg, peer)
 		}
 	}
 	return farmcore.ReplaceListener(facts), nil
@@ -271,12 +271,16 @@ It refuses a second farm while that one is connected.
 A connection that fails the proof is closed and told nothing.
 A wildcard address answers on every interface, and the farm is told to dial each address of this machine.
 Any other address answers there alone, and it is the one address the farm is told to dial.
-Under ` + keyName(gateslot.FarmTransportKey) + ` ssh it keeps an SSH session to the hub's chosen peer, whose destination replaces ` + keyName(gateslot.FarmSSHKey) + `,
-whose reverse forward takes the listener's port on the farm machine's loopback to the listener,
+It holds one farm for each live peer of the hub, the chosen peer's first.
+A gate call sends its runs to the chosen peer alone, so a further peer's farm is held and shown and takes no run until it is chosen.
+A peer is live when it logs in as the farm user, or when it serves as its own user and ` + keyName(gateslot.FarmPeersKey) + ` names it.
+A peer that serves as its own user dials the listener itself, and the listener keeps no session to it.
+Under ` + keyName(gateslot.FarmTransportKey) + ` ssh it keeps an SSH session to each live peer that logs in as the farm user, at the destination its record names in place of ` + keyName(gateslot.FarmSSHKey) + `,
+and it first asks that machine, with the word port, for the loopback port it pins for the hub's origin.
+The session's reverse forward takes that port on the farm machine's loopback to the listener,
 and the farm is told to dial that loopback port alone, so this machine takes no inbound connection.
-It holds only the chosen peer's farm, and drains once another peer is chosen.
-A session that ends is followed by another, after a wait that doubles while none holds its forward;
-after a capped count of sessions in a row that held none, the listener drains.
+It drains once the hub's live peers change, or the destination of a session that carries one's connection.
+A session that ends is followed by another, after a wait that doubles while none holds its forward.
 It relays gate calls' runs over a unix socket in the hub.
 It runs until SIGINT or SIGTERM, or until it drains: a replaced lym, a changed farm config, a changed token,
 or a toolchain in the hub's anchor worktree that resolves to another version than the one it provisions.
@@ -328,7 +332,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		cfg, peer = choosePeerFarm(cfg)
 		emptyFile, facts.ConfigEmpty = emptyGateConfigFile(dirs)
 		facts.FarmEnabled, facts.ListenSet = cfg.Farm.Enabled, cfg.Farm.Listen != ""
-		facts.ForwardUnset = cfg.Farm.OverSSH() && cfg.Farm.SSH == ""
+		facts.ForwardUnset = cfg.Farm.OverSSH() && cfg.Farm.SSH == "" && len(peer.Live) == 0
 		token, err = readFarmToken(farmTokenPath(location))
 		switch {
 		case errors.As(err, &unreadable):
@@ -349,7 +353,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	case farmcore.ListenUnpaired:
 		return output.Err(out, "gate farm listen: "+keyName(gateslot.FarmListenKey)+" is empty"+unpaired)
 	case farmcore.ListenForwardUnset:
-		return output.Err(out, fmt.Sprintf("gate farm listen: %s is %s and %s is empty, so no SSH session can carry the farm's connection; "+
+		return output.Err(out, fmt.Sprintf("gate farm listen: %s is %s, and %s is empty with no live peer, so no SSH session can carry the farm's connection; "+
 			"way forward: run `lym gate farm pair --%s ssh://%s@<farm machine>:2222` from the prime, or `lym config gate --layer machine --set %s=%s` for a farm that dials this machine",
 			keyName(gateslot.FarmTransportKey), gateslot.FarmTransportSSH, keyName(gateslot.FarmSSHKey),
 			sshFlag, lymdirs.FarmUserName, gateslot.FarmTransportKey, gateslot.FarmTransportDirect))
@@ -381,6 +385,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	// A config or token that cannot be read, such as one being written, keeps what was last read.
 	// So does an anchor toolchain that cannot be read, and one read less than anchorToolchainRecheck ago.
 	latest, latestDigest, anchor, anchorRead := cfg, boundDigest, farmwire.Toolchain{}, time.Now()
+	boundLinks := configuredLinks(cfg, peer)
 	draining := func() (bool, string) {
 		var chosen farmcore.PeerChoice
 		latest, chosen = choosePeerFarm(rereadListenerConfig(dirs, latest))
@@ -397,7 +402,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 				anchor = current
 			}
 		}
-		return listenerDrainCause(binary.Replaced(), latest, cfg.Farm.Listen, farmForwardDestination(cfg.Farm), peer.Name, chosen.Name, boundDigest, latestDigest, toolchain, anchor)
+		return listenerDrainCause(binary.Replaced(), latest, cfg.Farm.Listen, boundLinks, configuredLinks(latest, chosen), boundDigest, latestDigest, toolchain, anchor)
 	}
 	farmBinary, err := selfexec.LymBinary()
 	if err != nil {
@@ -407,18 +412,20 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	if err != nil {
 		logger.Warn("gate farm listen: no offered release is installed, since a path of this machine's install does not resolve", "err", err)
 	}
-	var forward *farmlisten.Forward
-	if cfg.Farm.OverSSH() {
-		forward = &farmlisten.Forward{
-			Destination: cfg.Farm.SSH,
-			Command:     func(ctx context.Context) *exec.Cmd { return farmForwardCommand(ctx, cfg.Farm.SSH, cfg.Farm.Listen) },
+	// With no live peer the listener names none, and so holds any farm.
+	var peers []string
+	var forwards []farmlisten.Forward
+	for _, link := range boundLinks {
+		peers = append(peers, link.Peer)
+		if link.Destination != "" {
+			forwards = append(forwards, peerForward(location, link.Peer, link.Destination, cfg.Farm.Listen))
 		}
 	}
 	err = farmlisten.Run(ctx, farmlisten.Options{
-		Addr:    cfg.Farm.Listen,
-		Token:   token,
-		Peer:    peer.Name,
-		Forward: forward,
+		Addr:     cfg.Farm.Listen,
+		Token:    token,
+		Peers:    peers,
+		Forwards: forwards,
 		Provision: farmlisten.Provision{
 			Toolchain: toolchain, Root: toolchainRoot, Packages: cfg.Farm.Packages,
 			Extras: farmExtraToolchains(ctx, cfg.Languages, cfg.Farm.Toolchains, language, location.AnchorPath()),
@@ -525,17 +532,15 @@ const anchorToolchainRecheck = time.Minute
 // listenerDrainCause reports whether a running farm listener must drain, and the cause its state record names.
 // replaced says its binary changed on disk.
 // cfg is the gate config as it reads now, and bound is the address the listener serves.
-// boundForward is the SSH destination of the forward the listener keeps, empty for none.
-// boundPeer is the peer whose farm the listener holds, and peer the hub's chosen peer now.
+// boundLinks are the links of the peers whose farms the listener holds, and links those of the hub's live peers now.
 // The digests are of the token it serves and of the one on disk now.
 // provisioned is the toolchain the listener provisions, and anchor the one the hub's anchor worktree resolves to now.
 // An anchor toolchain of no language is one not read yet, which drains nothing.
-func listenerDrainCause(replaced bool, cfg gateslot.Config, bound, boundForward, boundPeer, peer string, boundTokenDigest string, tokenDigest string,
+func listenerDrainCause(replaced bool, cfg gateslot.Config, bound string, boundLinks, links []farmcore.PeerLink, boundTokenDigest, tokenDigest string,
 	provisioned, anchor farmwire.Toolchain) (bool, string) {
 	drain := farmcore.ListenerDrain(farmcore.DrainFacts{
 		Replaced: replaced, FarmEnabled: cfg.Farm.Enabled, Listen: cfg.Farm.Listen, Bound: bound,
-		Forward: farmForwardDestination(cfg.Farm), BoundForward: boundForward,
-		Peer: peer, BoundPeer: boundPeer,
+		Links: links, BoundLinks: boundLinks,
 		BoundTokenDigest: boundTokenDigest, TokenDigest: tokenDigest,
 		Provisioned: farmcore.Toolchain{Language: string(provisioned.Language), Version: provisioned.Version},
 		Anchor:      farmcore.Toolchain{Language: string(anchor.Language), Version: anchor.Version},
@@ -549,11 +554,11 @@ func listenerDrainCause(replaced bool, cfg gateslot.Config, bound, boundForward,
 		return true, keyName(gateslot.FarmEnabledKey) + " is false"
 	case farmcore.DrainListenMoved:
 		return true, keyName(gateslot.FarmListenKey) + " is no longer " + bound
-	case farmcore.DrainForwardMoved:
-		return true, fmt.Sprintf("%s or %s now names another SSH session to carry the farm's connection than the one the listener keeps",
-			keyName(gateslot.FarmTransportKey), keyName(gateslot.FarmSSHKey))
 	case farmcore.DrainPeerMoved:
-		return true, fmt.Sprintf("the hub's chosen peer is now %s, not the one whose farm the listener holds", peer)
+		return true, fmt.Sprintf("the hub's live peers are now %s, not the ones whose farms the listener holds, %s", linkNames(links), linkNames(boundLinks))
+	case farmcore.DrainForwardMoved:
+		return true, fmt.Sprintf("%s, %s or a live peer's destination now names another SSH session to carry a farm's connection than the one the listener keeps",
+			keyName(gateslot.FarmTransportKey), keyName(gateslot.FarmSSHKey))
 	case farmcore.DrainTokenChanged:
 		return true, "the farm token in " + filepath.Join(lymdirs.DotLymDirName, lymdirs.FarmDirName, lymdirs.FarmTokenFileName) + " changed"
 	case farmcore.DrainToolchainUnread:
@@ -566,27 +571,68 @@ func listenerDrainCause(replaced bool, cfg gateslot.Config, bound, boundForward,
 	panic(fmt.Sprintf("gate farm listen: drain %d has no cause", drain))
 }
 
-// farmForwardDestination returns the SSH destination whose session is to carry the farm's connection under farm.
-// It returns "" when the farm dials the listener's address.
-func farmForwardDestination(farm gateslot.FarmConfig) string {
-	if !farm.OverSSH() {
+// linkNames returns the peer names of links in order, or "none" for no link.
+func linkNames(links []farmcore.PeerLink) string {
+	if len(links) == 0 {
+		return "none"
+	}
+	names := make([]string, len(links))
+	for i, link := range links {
+		names[i] = link.Peer
+	}
+	return strings.Join(names, ", ")
+}
+
+// configuredLinks returns the link of each of peer's live peers under cfg, in the choice's order.
+// Only the SSH transport gives a peer that logs in as the farm user a destination,
+// and a peer that serves as its own user has none, since it dials the listener itself.
+func configuredLinks(cfg gateslot.Config, peer farmcore.PeerChoice) []farmcore.PeerLink {
+	var links []farmcore.PeerLink
+	for _, live := range peer.Live {
+		link := farmcore.PeerLink{Peer: live.Name}
+		if cfg.Farm.OverSSH() {
+			link.Destination = live.Destination
+		}
+		links = append(links, link)
+	}
+	return links
+}
+
+// recordedLinks returns the links the listener that wrote record keeps: its first peer's, then each further peer's.
+// A listener that holds any farm names no peer and keeps none.
+func recordedLinks(record farmlisten.State) []farmcore.PeerLink {
+	if record.Peer == "" {
+		return nil
+	}
+	links := []farmcore.PeerLink{{Peer: record.Peer, Destination: forwardDestinationOf(record.Forward)}}
+	for _, other := range record.Others {
+		links = append(links, farmcore.PeerLink{Peer: other.Peer, Destination: forwardDestinationOf(other.Forward)})
+	}
+	return links
+}
+
+// forwardDestinationOf returns the SSH destination of forward, "" for a link that keeps none.
+func forwardDestinationOf(forward *farmlisten.ForwardState) string {
+	if forward == nil {
 		return ""
 	}
-	return farm.SSH
+	return forward.Destination
+}
+
+// servesLinks reports whether the listener that wrote record keeps the links cfg and peer name.
+// A hub with no live peer is served by any listener.
+func servesLinks(record farmlisten.State, cfg gateslot.Config, peer farmcore.PeerChoice) bool {
+	return len(peer.Live) == 0 || slices.Equal(recordedLinks(record), configuredLinks(cfg, peer))
 }
 
 // farmCandidates returns the addresses a farm may dial this machine's listener at, which serves farm's listen address.
-// Under the SSH transport the one candidate is the listener's port on the farm machine's loopback.
-// The listener's SSH session forwards that port to the listener.
-// Otherwise a listener bound to one host answers only there, so its address is the one candidate.
+// A listener bound to one host answers only there, so its address is the one candidate.
 // A listener on the wildcard host is reached at the host name and at every non-loopback address addrs lists.
+// Under the SSH transport these are the addresses a farm dials until the listener's forward holds a pinned port.
 func farmCandidates(farm gateslot.FarmConfig, hostname func() (string, error), addrs func() ([]net.Addr, error)) ([]string, error) {
 	host, port, err := net.SplitHostPort(farm.Listen)
 	if err != nil {
 		return nil, fmt.Errorf("read the port of %s: %w", farm.Listen, err)
-	}
-	if farm.OverSSH() {
-		return []string{net.JoinHostPort(loopbackHost, port)}, nil
 	}
 	if !bindsEveryInterface(host) {
 		return []string{farm.Listen}, nil
@@ -668,20 +714,32 @@ func farmStatus(location *lymcwd.Location) (map[string]any, error) {
 // farmStatusOf returns the farm object of `lym gate status` for the state record of a listener.
 // live says whether that listener is running and bound.
 // A live listener that keeps an SSH forward adds it, with whether it holds and why its last session ended.
+// A listener of more than one peer adds others, the state of each further peer's farm.
 func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 	farms := []map[string]any{}
 	if live {
-		for _, farm := range record.Farms {
+		for _, farm := range record.HeldFarms() {
 			farms = append(farms, map[string]any{"machine": farm.Machine, "slots": farm.Slots, "build_id": farm.BuildID})
 		}
 	}
 	status := map[string]any{"address": record.Address, "live": live, "farms": farms}
 	if live && record.Forward != nil {
-		forward := map[string]any{"destination": record.Forward.Destination, "up": record.Forward.Up}
-		if record.Forward.Cause != "" {
-			forward["cause"] = record.Forward.Cause
+		status["forward"] = forwardStatus(*record.Forward)
+	}
+	var others []map[string]any
+	for _, link := range record.Others {
+		reason := record.For(link.Peer).DownReason(live)
+		other := map[string]any{"peer": link.Peer, "up": reason == ""}
+		if reason != "" {
+			other["reason"] = reason
 		}
-		status["forward"] = forward
+		if live && link.Forward != nil {
+			other["forward"] = forwardStatus(*link.Forward)
+		}
+		others = append(others, other)
+	}
+	if others != nil {
+		status["others"] = others
 	}
 	if record.BindCause != "" {
 		status["bind_cause"] = record.BindCause
@@ -721,6 +779,15 @@ func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 		}
 	}
 	status["slots"], status["holders"], status["queue"] = farm.Slots, holders, queued
+	return status
+}
+
+// forwardStatus returns the object `lym gate status` shows for an SSH forward.
+func forwardStatus(forward farmlisten.ForwardState) map[string]any {
+	status := map[string]any{"destination": forward.Destination, "up": forward.Up}
+	if forward.Cause != "" {
+		status["cause"] = forward.Cause
+	}
 	return status
 }
 

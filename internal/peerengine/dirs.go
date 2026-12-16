@@ -21,6 +21,15 @@ type Dirs struct {
 	State string
 	// PolicyFile is the path of the policy file a farm-user machine keeps apart from the record.
 	PolicyFile string
+	// Lym is the path of the operator's lym, which the peer setup script installs as the farm server.
+	// Empty writes no peer setup script.
+	Lym string
+	// AuthorizedKeys is the path of the operator's own authorized keys file, which holds an own-user peer's relay key line.
+	// Empty writes no such line.
+	AuthorizedKeys string
+	// Path is the PATH of the approving process, which the relay key line's command runs with.
+	// Empty leaves the PATH out of the line.
+	Path string
 }
 
 // UserDirs resolves the places of the current user.
@@ -42,6 +51,31 @@ func (d Dirs) RecordPath() string {
 	return filepath.Join(d.State, lymdirs.PeersDirName, lymdirs.PeerRecordName)
 }
 
+// SetupScriptPath returns the path of the peer setup script, which lies beside the record.
+func (d Dirs) SetupScriptPath() string {
+	return filepath.Join(d.State, lymdirs.PeersDirName, lymdirs.PeerSetupScriptName)
+}
+
+// KeyPath returns the path of this machine's private key file for peer in the credential directory.
+func (d Dirs) KeyPath(peer string) string {
+	return filepath.Join(d.Release.Credential, peerKeyFileName(peer))
+}
+
+// forwardsDir returns the directory that holds the claims on the ports a sender forwards, under the peers directory.
+func (d Dirs) forwardsDir() string {
+	return filepath.Join(d.State, lymdirs.PeersDirName, lymdirs.PeerForwardsDirName)
+}
+
+// appliedPath returns the path of the file that holds the revision of the setup script that ran last.
+func (d Dirs) appliedPath() string {
+	return filepath.Join(filepath.Dir(d.PolicyFile), lymdirs.PeerSetupAppliedName)
+}
+
 func (d Dirs) recordLockPath() string {
 	return d.RecordPath() + recordLockSuffix
+}
+
+// linkLineLockPath returns the path of the lock that guards the operator's authorized keys file's relay key lines.
+func (d Dirs) linkLineLockPath() string {
+	return d.RecordPath() + linkLineLockSuffix
 }

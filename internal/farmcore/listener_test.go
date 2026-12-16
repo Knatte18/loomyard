@@ -175,6 +175,9 @@ func TestListenerDrain(t *testing.T) {
 	serving := farmcore.DrainFacts{
 		FarmEnabled: true, Listen: "0.0.0.0:7", Bound: "0.0.0.0:7", BoundTokenDigest: "a", TokenDigest: "a", Provisioned: current,
 	}
+	dialing := farmcore.PeerLink{Peer: "farm-a"}
+	overSSH := farmcore.PeerLink{Peer: "farm-a", Destination: "ssh://lymfarm@farm.lan:2222"}
+	movedSSH := farmcore.PeerLink{Peer: "farm-a", Destination: "ssh://lymfarm@100.64.0.9:2222"}
 	tests := []struct {
 		name   string
 		change func(*farmcore.DrainFacts)
@@ -184,15 +187,25 @@ func TestListenerDrain(t *testing.T) {
 		{"AReplacedBinary", func(f *farmcore.DrainFacts) { f.Replaced = true }, farmcore.DrainReplaced},
 		{"TheFarmTurnedOff", func(f *farmcore.DrainFacts) { f.FarmEnabled = false }, farmcore.DrainFarmOff},
 		{"AnotherListenAddress", func(f *farmcore.DrainFacts) { f.Listen = "0.0.0.0:8" }, farmcore.DrainListenMoved},
-		{"TheSSHTransportTurnedOn", func(f *farmcore.DrainFacts) { f.Forward = "ssh://lymfarm@farm.lan:2222" }, farmcore.DrainForwardMoved},
+		{"TheSSHTransportTurnedOn", func(f *farmcore.DrainFacts) {
+			f.Links, f.BoundLinks = []farmcore.PeerLink{overSSH}, []farmcore.PeerLink{dialing}
+		}, farmcore.DrainForwardMoved},
 		{"AnotherSSHDestination", func(f *farmcore.DrainFacts) {
-			f.Forward, f.BoundForward = "ssh://lymfarm@farm.lan:2222", "ssh://lymfarm@100.64.0.9:2222"
+			f.Links, f.BoundLinks = []farmcore.PeerLink{overSSH}, []farmcore.PeerLink{movedSSH}
 		}, farmcore.DrainForwardMoved},
 		{"TheSameSSHDestination", func(f *farmcore.DrainFacts) {
-			f.Forward, f.BoundForward = "ssh://lymfarm@farm.lan:2222", "ssh://lymfarm@farm.lan:2222"
+			f.Links, f.BoundLinks = []farmcore.PeerLink{overSSH}, []farmcore.PeerLink{overSSH}
 		}, farmcore.DrainNone},
-		{"AnotherChosenPeer", func(f *farmcore.DrainFacts) { f.Peer, f.BoundPeer = "farm-b", "farm-a" }, farmcore.DrainPeerMoved},
-		{"NoPeerChosenNow", func(f *farmcore.DrainFacts) { f.BoundPeer = "farm-a" }, farmcore.DrainNone},
+		{"AnotherLivePeer", func(f *farmcore.DrainFacts) {
+			f.Links, f.BoundLinks = []farmcore.PeerLink{{Peer: "farm-b"}}, []farmcore.PeerLink{dialing}
+		}, farmcore.DrainPeerMoved},
+		{"AFurtherLivePeer", func(f *farmcore.DrainFacts) {
+			f.Links, f.BoundLinks = []farmcore.PeerLink{dialing, {Peer: "farm-b"}}, []farmcore.PeerLink{dialing}
+		}, farmcore.DrainPeerMoved},
+		{"TheLivePeersInAnotherOrder", func(f *farmcore.DrainFacts) {
+			f.Links, f.BoundLinks = []farmcore.PeerLink{{Peer: "farm-b"}, dialing}, []farmcore.PeerLink{dialing, {Peer: "farm-b"}}
+		}, farmcore.DrainPeerMoved},
+		{"NoLivePeerNow", func(f *farmcore.DrainFacts) { f.BoundLinks = []farmcore.PeerLink{dialing} }, farmcore.DrainNone},
 		{"AnotherToken", func(f *farmcore.DrainFacts) { f.TokenDigest = "b" }, farmcore.DrainTokenChanged},
 		{"TheProvisionedAnchorToolchain", func(f *farmcore.DrainFacts) { f.Anchor = current }, farmcore.DrainNone},
 		{"ARebuiltAnchorToolchain", func(f *farmcore.DrainFacts) {

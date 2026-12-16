@@ -1,4 +1,4 @@
-// accept.go holds the accept loop, the handling of each farm connection and the one farm held.
+// accept.go holds the accept loop, the handling of each farm connection and the farm held for each peer.
 
 package farmlisten
 
@@ -17,15 +17,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// hub holds the farm connected to one listener, at most one at a time, and the gate calls that use it.
+// hub holds the farms connected to one listener, at most one per peer, and the gate calls that use them.
 type hub struct {
 	opts Options
 
-	// mu guards record, held, the runs of the held farm and clients.
-	mu     sync.Mutex
+	// mu guards record, what each link holds, the runs of the held farms and clients.
+	mu sync.Mutex
+	// record holds the listener's own fields of the state record; each link holds its peer's.
 	record State
-	// held is the connected farm, nil while none is.
-	held *heldFarm
+	// links are the listener's peers in the order of Options.Peers, or one with no name when that is empty.
+	// The slice never changes.
+	links []*peerLink
 
 	// clients are the gate calls that lease or run.
 	clients map[*socketClient]clientPhase
@@ -34,8 +36,6 @@ type hub struct {
 	beginDraining context.CancelCauseFunc
 	// idle is closed once a draining listener has no gate call left to wait for.
 	idle chan struct{}
-	// forwardGaveUp is why the listener gave its SSH forward up, which drains it; mu guards it.
-	forwardGaveUp string
 	// offering is set while an offered release is decided on, fetched or installed; mu guards it.
 	offering bool
 	// fetch is the release fetch under way, nil while none is; mu guards it.
@@ -46,20 +46,59 @@ type hub struct {
 	offers sync.WaitGroup
 }
 
-// newHub returns a hub with no farm and no gate call, whose state record starts as record.
+// newHub returns a hub with no farm and no gate call.
+// Its state record starts with the listener's own fields of record, and each forward of opts starts its peer's.
 func newHub(opts Options, record State) *hub {
+	peers := opts.Peers
+	if len(peers) == 0 {
+		peers = []string{""}
+	}
+	links := make([]*peerLink, len(peers))
+	for i, peer := range peers {
+		links[i] = &peerLink{record: Link{Peer: peer, Farms: []Farm{}}}
+	}
 	draining, beginDraining := context.WithCancelCause(context.Background())
-	return &hub{
-		opts: opts, record: record,
+	farms := &hub{
+		opts: opts, record: record, links: links,
 		clients:  map[*socketClient]clientPhase{},
 		draining: draining, beginDraining: beginDraining,
 		idle: make(chan struct{}),
 	}
+	for _, forward := range opts.Forwards {
+		farms.linkOf(forward.Peer).record.Forward = &ForwardState{Destination: forward.Destination}
+	}
+	return farms
+}
+
+// peerLink is what a listener holds of one peer.
+type peerLink struct {
+	// held is the peer's connected farm, nil while none is.
+	held *heldFarm
+	// record is the peer's part of the state record, which names the peer.
+	record Link
+	// gaveUp is why the listener gave the peer's SSH forward up, empty while it has not; the hub's mu guards it.
+	gaveUp string
+}
+
+// linkOf returns the link of the peer a farm or a lease names, or nil for a peer the listener holds no farm of.
+// An empty name, and any name under an empty Options.Peers, is the first link.
+func (h *hub) linkOf(peer string) *peerLink {
+	if peer == "" || len(h.opts.Peers) == 0 {
+		return h.links[0]
+	}
+	for _, link := range h.links {
+		if link.record.Peer == peer {
+			return link
+		}
+	}
+	return nil
 }
 
 // heldFarm is one farm, the connection held to it and the runs on it.
 type heldFarm struct {
 	farm Farm
+	// link is the link that holds the farm; a farm with none records nothing.
+	link *peerLink
 	conn *farmwire.Conn
 	mux  *farmwire.Mux
 	// relays are the runs on the farm by run id; the hub's mu guards it and lastRunID.
@@ -102,7 +141,7 @@ func accept(ctx context.Context, listener net.Listener, farms *hub) error {
 
 // serve answers a bootstrap request on raw.
 // Any other peer it proves on raw, reads its Hello, sends it the candidates and holds it until the connection ends.
-// A peer that arrives while another farm is held is closed instead.
+// A farm of a peer whose farm is already held is closed instead, as is one of no peer the listener holds.
 func (h *hub) serve(ctx context.Context, raw net.Conn) {
 	remote := raw.RemoteAddr().String()
 	closeOnEnd := context.AfterFunc(ctx, func() { raw.Close() })
@@ -179,25 +218,26 @@ func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		held.farm.Provisioned, held.farm.Down = state.Ready, state.Down
-		if h.held == held {
-			h.record.Farms = []Farm{held.farm}
-			h.writeRecord()
-		}
+		h.recordHeld(held)
 	case farmwire.FrameQueueReport:
 		var report farmwire.QueueReport
 		if err := json.Unmarshal(frame.Body, &report); err != nil {
 			logger.Warn("farmlisten: a queue report does not decode", "machine", held.farm.Machine, "err", err)
 			return
 		}
+		if held.link == nil {
+			return
+		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
+		record := &held.link.record
 		switch {
 		case report.Refusal == "":
-			h.record.RefusedSince = time.Time{}
-		case h.record.Queue == nil || h.record.Queue.Refusal != report.Refusal:
-			h.record.RefusedSince = time.Now().UTC()
+			record.RefusedSince = time.Time{}
+		case record.Queue == nil || record.Queue.Refusal != report.Refusal:
+			record.RefusedSince = time.Now().UTC()
 		}
-		h.record.Queue = &report
+		record.Queue = &report
 		h.writeRecord()
 	case farmwire.FrameLeaseAnswer:
 		var answer farmwire.LeaseAnswer
@@ -237,7 +277,12 @@ func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 	if err := json.Unmarshal(frame.Body, &hello); err != nil {
 		return Farm{}, farmwire.Hello{}, fmt.Errorf("farmlisten: decode the Hello: %w", err)
 	}
-	body, err := json.Marshal(farmwire.Candidates{Addresses: h.opts.Candidates()})
+	// A link whose forward port is not known yet is told the listener's own addresses, as a farm that dials direct is.
+	addresses := h.forwardCandidates(hello.PeerName)
+	if addresses == nil {
+		addresses = h.opts.Candidates()
+	}
+	body, err := json.Marshal(farmwire.Candidates{Addresses: addresses})
 	if err != nil {
 		panic(err)
 	}
@@ -254,43 +299,46 @@ func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 	return farm, hello, nil
 }
 
-// hold makes farm on conn the held farm, and toolchains, which its Hello reports holding, the record's held toolchains.
-// While another is held it records farm as refused and reports false, and the caller closes conn.
+// hold makes farm on conn the held farm of its peer, whose link admits it.
+// toolchains, which the farm's Hello reports holding, become that peer's held toolchains in the record.
+// While the peer's farm is held it records farm as refused and reports false, and the caller closes conn.
 func (h *hub) hold(farm Farm, toolchains []farmwire.Toolchain, conn *farmwire.Conn) (*heldFarm, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.held != nil {
+	link := h.linkOf(farm.Peer)
+	if held := link.held; held != nil {
 		// A refused farm redials about once a second, so only a machine's first refusal is news.
 		log := logger.Warn
-		if h.held.refused[farm.Machine] {
+		if held.refused[farm.Machine] {
 			log = logger.Debug
 		}
-		h.held.refused[farm.Machine] = true
+		held.refused[farm.Machine] = true
 		log("farmlisten: a farm is refused while another is held",
-			"refused", farm.Machine, "held", h.held.farm.Machine)
-		h.record.Refused = &RefusedFarm{Machine: farm.Machine, At: time.Now().UTC()}
+			"refused", farm.Machine, "held", held.farm.Machine)
+		link.record.Refused = &RefusedFarm{Machine: farm.Machine, At: time.Now().UTC()}
 		h.writeRecord()
 		return nil, false
 	}
-	h.held = &heldFarm{
-		farm: farm, conn: conn, mux: farmwire.NewMux(conn),
+	link.held = &heldFarm{
+		farm: farm, link: link, conn: conn, mux: farmwire.NewMux(conn),
 		relays: map[uint32]*runRelay{}, refused: map[string]bool{}, lost: make(chan struct{}),
 	}
-	h.record.Farms, h.record.Lost, h.record.Held, h.record.Unchosen = []Farm{farm}, nil, toolchains, nil
+	link.record.Farms, link.record.Lost, link.record.Held = []Farm{farm}, nil, toolchains
+	h.record.Unchosen = nil
 	h.writeRecord()
-	return h.held, true
+	return link.held, true
 }
 
-// admits reports whether the listener may hold farm: any farm while it holds no one peer's, else that peer's.
+// admits reports whether the listener may hold farm: any farm while it names no peer, else one of a named peer.
 // A farm that names no peer, as one of an earlier build does, is held too, so it can be sent the build that names one.
 // Gate calls give such a farm no run.
 func (h *hub) admits(farm Farm) bool {
-	return h.opts.Peer == "" || farm.Peer == "" || farm.Peer == h.opts.Peer
+	return h.linkOf(farm.Peer) != nil
 }
 
-// turnAway records farm as closed for not being the farm of the peer the listener holds.
+// turnAway records farm as closed for being the farm of no peer the listener holds.
 func (h *hub) turnAway(farm Farm) {
-	logger.Info("farmlisten: a farm of another peer than the chosen one is closed", "machine", farm.Machine, "peer", farm.Peer, "chosen", h.opts.Peer)
+	logger.Info("farmlisten: a farm of another peer than the listener's is closed", "machine", farm.Machine, "peer", farm.Peer, "peers", h.opts.Peers)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.record.Unchosen = &RefusedFarm{Machine: farm.Machine, At: time.Now().UTC()}
@@ -301,11 +349,13 @@ func (h *hub) turnAway(farm Farm) {
 // The record is written before the runs end, so a gate call that a lost run refuses reads the farm as lost.
 func (h *hub) drop(held *heldFarm) {
 	h.mu.Lock()
-	h.held = nil
-	h.record.Farms, h.record.Queue, h.record.Held = []Farm{}, nil, nil
-	h.record.RefusedSince = time.Time{}
-	h.record.Lost = &LostFarm{Machine: held.farm.Machine, At: time.Now().UTC()}
-	h.writeRecord()
+	if link := held.link; link != nil {
+		link.held = nil
+		link.record.Farms, link.record.Queue, link.record.Held = []Farm{}, nil, nil
+		link.record.RefusedSince = time.Time{}
+		link.record.Lost = &LostFarm{Machine: held.farm.Machine, At: time.Now().UTC()}
+		h.writeRecord()
+	}
 	relays := held.relays
 	held.relays = nil
 	close(held.lost)
@@ -317,7 +367,21 @@ func (h *hub) drop(held *heldFarm) {
 
 // writeRecord writes the state record; the caller holds mu.
 func (h *hub) writeRecord() {
-	if err := writeState(h.opts.Paths, h.record); err != nil {
+	if err := writeState(h.opts.Paths, h.stateRecord()); err != nil {
 		logger.Warn("farmlisten: the state record is not updated", "path", h.opts.Paths.State, "err", err)
 	}
+}
+
+// stateRecord returns the record as it is written.
+// It holds the listener's own fields, the first peer's link and each further peer's link.
+// The caller holds mu, or no other goroutine uses h yet.
+func (h *hub) stateRecord() State {
+	record := h.record
+	first := h.links[0].record
+	record.Peer, record.Farms, record.Queue, record.RefusedSince = first.Peer, first.Farms, first.Queue, first.RefusedSince
+	record.Refused, record.Lost, record.Held, record.Forward = first.Refused, first.Lost, first.Held, first.Forward
+	for _, link := range h.links[1:] {
+		record.Others = append(record.Others, link.record)
+	}
+	return record
 }

@@ -205,8 +205,12 @@ func (h *hub) report(held *heldFarm, hello farmwire.Hello, own string) bool {
 
 // repin sends held's farm the repin asked, when a start of the hub's farm left the mark that asks for one.
 // pinned is the key the farm names as pinned; once it is the asked one, the mark is removed instead.
+// The mark asks for the first peer's farm alone, so a farm of another peer gets nothing and leaves the mark.
 // It reports whether it sent the repin.
 func (h *hub) repin(held *heldFarm, pinned string, asked farmwire.Repin) bool {
+	if held.link != h.links[0] {
+		return false
+	}
 	if _, err := os.Stat(h.opts.Paths.Repin); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			logger.Warn("farmlisten: the repin mark is not read", "err", err)
@@ -231,13 +235,20 @@ func (h *hub) removeRepinMark() {
 	}
 }
 
+// LymWaysForward words the two ways the lym of a farm machine changes, each a step that reaches it from outside the farm.
+// One is a newer signed release that reaches it.
+// The other is a run of that machine's peer setup script with the operator's newer lym on that machine.
+// A refusal that asks for a farm of this hub's build ends in it.
+const LymWaysForward = "a newer signed release reaches the farm machine, " +
+	"or the operator's newer `lym` is installed there by a run of that machine's peer setup script from a shell outside any lym session"
+
 // buildCause returns why a farm of build farm takes no run of a hub whose lym is build own.
 // lacking says which side lacks a verified release the farm could take, and why.
 func buildCause(farm, own, lacking string) string {
 	return fmt.Sprintf("the farm runs lym build %s and this hub's is build %s, and %s; "+
-		"way forward: the hub's gate runs stay on this machine until the farm offers a release this machine installs "+
-		"or a newer signed deploy reaches it; the farm's offer installs its release here when this machine may take it",
-		shortBuild(farm), shortBuild(own), lacking)
+		"way forward: the hub's gate runs stay on this machine until the farm offers a release this machine installs, or until %s; "+
+		"the farm's offer installs its release here when this machine may take it",
+		shortBuild(farm), shortBuild(own), lacking, LymWaysForward)
 }
 
 // farmRefusedCause returns why a machine that holds the release of serial takes no run of the farm on machine.
@@ -264,10 +275,10 @@ func (h *hub) markBuildDown(held *heldFarm, cause string) {
 	h.recordHeld(held)
 }
 
-// recordHeld writes held's farm to the state record while it is the held one; the caller holds mu.
+// recordHeld writes held's farm to the state record while its link holds it; the caller holds mu.
 func (h *hub) recordHeld(held *heldFarm) {
-	if h.held == held {
-		h.record.Farms = []Farm{held.farm}
+	if held.link != nil && held.link.held == held {
+		held.link.record.Farms = []Farm{held.farm}
 		h.writeRecord()
 	}
 }

@@ -5,7 +5,9 @@
 // It also decides whether `lym gate farm listen` serves and whether a running listener drains.
 // It decides as well what the end of a farm attempt makes of its tier run.
 // It decides what a replacing start of the listener does: start it, end and start it, or leave it to drain.
-// It decides which approved peer a hub's farm paths go to and whether a server admits a peer's lease.
+// It decides which approved peers are live for a hub, the first of them being the one its farm paths go to.
+// A peer that serves as its own user can be live.
+// It decides whether a server admits a peer's lease.
 // It runs no git, starts no process, touches no filesystem and takes no lock,
 // so each decision is tested as table rows that build their facts by hand.
 // It imports only the standard library.

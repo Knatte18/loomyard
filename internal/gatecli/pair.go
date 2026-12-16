@@ -1,10 +1,11 @@
 // pair.go implements `lym gate farm pair`, which pairs a farm machine with this hub.
 // A hub that names no farm machine takes its chosen peer's, or else the one farm machine this machine is paired with.
+// A chosen peer that serves as its own user is no login target.
+// For it, pair readies this machine's side alone and starts no server.
 // It keeps the hub's token and farm server binary and starts the listener.
 // It writes the farm machine's one setup script and asks the farm machine over SSH whether it needs running.
 // It then starts the farm.
 // It names a toolchain of the hub's farm language that the anchor worktree cannot be read for, with the way forward.
-// It also renders the start script the farm machine keeps.
 
 package gatecli
 
@@ -13,7 +14,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,10 +21,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +34,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -49,7 +46,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
-	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
@@ -91,20 +87,20 @@ func farmPairCmd() *cobra.Command {
 It refuses a destination that logs in as any other user, root above all.
 A pairing holds for every hub on this machine: without --ssh, a hub whose ` + keyName(gateslot.FarmSSHKey) + ` is empty
 takes the chosen peer's destination, or else, with no gate.farm.peers, the paired farm machine's.
-Pairing a hub with a farm machine leaves its pairings with the others in place.
 --listen names the address of this machine the hub's listener serves, such as its address on a private network.
 The farm is told to dial that address alone.
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh a first pairing serves this machine's loopback alone, which the SSH forward reaches.
 It creates the hub's farm token when there is none, keeps this lym as the farm's server, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
-It writes the farm machine's setup script, one per farm machine, into the per-user lym state directory and names it.
-The script authorizes this machine's key and installs the packages of every hub on this machine paired with that farm machine.
+A chosen peer that serves as its own user is no farm machine to log in to.
+With no --ssh, pair does the steps above for it alone, and says that the peer connects by itself
+once ` + "`lym machine start`" + ` runs on it.
+For any other peer it writes the farm machine's setup script, one per farm machine, into the per-user lym state directory and names it.
+It writes no SSH key and no sshd setting: the farm machine's peer setup script, which ` + "`lym peer approve`" + ` there names, does.
 pair then logs in to the farm machine over SSH as the farm user and asks which of this hub's packages it holds.
-A farm machine that refuses this machine's key or does not answer needs the script run there.
-One that trusts the key needs nothing more for this hub, or the script run once more when it lacks a package this hub names.
+A farm machine that refuses this machine's key or does not answer needs both scripts run there, as pair prints.
 pair records the packages it lacks, and the hub's gate calls warn of them until a pairing finds none lacking.
 pair then starts the farm's server over SSH as lym gate farm start does, handing a running farm server the pairing again.
-It says which run slot count holds.
 A start that fails for another cause is a refusal naming it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -138,7 +134,7 @@ type pairSeams struct {
 
 // runFarmPair pairs the hub that contains the seam directory and writes the farm machine's setup script.
 // It starts the farm once the farm machine trusts this machine's key, and returns the verb's exit code.
-// A non-empty destination is written as the farm's SSH destination once ssh resolves it and a public key is found.
+// A non-empty destination is written as the farm's SSH destination once ssh resolves it.
 // A non-empty listenHost is the host the hub's listener is to serve.
 func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost string, seams pairSeams) int {
 	if seams.random == nil {
@@ -220,6 +216,9 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		cfg.Farm.SSH = destination
 	}
 	cfg, peer := choosePeerFarm(cfg)
+	if peer.OwnUser && asked == "" {
+		return pairDialingPeer(ctx, out, location, cfg, peer, hubName, listenHost, seams)
+	}
 	// The chosen peer's destination never replaces --ssh, and a start would choose again, so none is made while they differ.
 	otherPeer := otherPeerLine(asked, peer)
 	if otherPeer != "" {
@@ -228,29 +227,14 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	if cfg.Farm.SSH == "" {
 		return refuse("%s", peerCause(peer, cfg))
 	}
-	// A bracketed IPv6 host is taken as its address, since the listener's address is bracketed when it is joined with a port.
-	if strings.HasPrefix(listenHost, "[") && strings.HasSuffix(listenHost, "]") {
-		listenHost = listenHost[1 : len(listenHost)-1]
-	}
-	if listenHost != "" {
-		if _, _, err := net.SplitHostPort(listenHost); err == nil {
-			return refuse("--%s %q names a port; way forward: pass the host alone, such as this machine's private network address, and pair picks the port",
-				listenFlag, listenHost)
-		}
+	if listenHost, err = listenHostOf(listenHost); err != nil {
+		return refuse("%v", err)
 	}
 	packages, err := farmSetupPackages(cfg)
 	if err != nil {
 		return refuse("%v", err)
 	}
 	target, err := resolveSSHTarget(ctx, cfg.Farm.SSH)
-	if err != nil {
-		return refuse("%v", err)
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return refuse("read the home directory: %v; way forward: set HOME, then re-run the same command", err)
-	}
-	publicKey, err := sshPublicKey(target.identityFiles, home)
 	if err != nil {
 		return refuse("%v", err)
 	}
@@ -270,40 +254,26 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	}
 
 	paths := farmPaths(location)
-	record, recorded, err := farmlisten.ReadState(paths)
-	if err != nil {
-		return refuse("read the farm listener's state: %v; way forward: re-run the same command", err)
-	}
-	held := false
-	if recorded && record.Address == cfg.Farm.Listen {
-		if held, err = liveListener(paths, record); err != nil {
-			return refuse("read the farm listener's state: %v; way forward: re-run the same command", err)
-		}
-	}
 	fallbackHost := wildcardHost
 	if cfg.Farm.OverSSH() {
 		fallbackHost = loopbackHost
 	}
-	address, changed, err := pickListenAddress(cfg.Farm.Listen, listenHost, fallbackHost, held, seams.bind)
+	address, changed, err := startPairedListener(location, dirs, cfg.Farm.Listen, listenHost, fallbackHost, seams)
 	if err != nil {
-		return refuse("pick a listen address: %v; way forward: bring up the network that holds the address, "+
-			"or pass --%s naming another address of this machine, then re-run the same command", err, listenFlag)
+		return refuse("%v", err)
 	}
-	if changed {
-		if err := writeMachineKey(dirs, gateslot.FarmListenKey, address); err != nil {
-			return refuse("write %s: %v; way forward: take the step it names, then re-run the same command", keyName(gateslot.FarmListenKey), err)
-		}
-		cfg.Farm.Listen = address
-	}
-	if err := seams.startListener(location); err != nil {
-		return refuse("start the farm listener: %v; way forward: re-run the same command", err)
-	}
+	cfg.Farm.Listen = address
 
-	setupScript, setupPackages, err := writeFarmMachineSetup(stateDir, location.HubPath, target, cfg.Farm.SSH, publicKey, packages)
+	setupScript, setupPackages, err := writeFarmMachineSetup(stateDir, location.HubPath, target, cfg.Farm.SSH, packages)
 	if err != nil {
 		return refuse("write the farm machine's setup script: %v", err)
 	}
-	lacking, probeErr := probeFarmPackages(ctx, cfg.Farm.SSH, target, packages)
+	// Only a chosen peer at the destination gives this machine a key to log in with.
+	var lacking []string
+	probeErr := errFarmUnasked
+	if peer.Bar == farmcore.PeerChosen && otherPeer == "" {
+		lacking, probeErr = probeFarmPackages(ctx, peer.Name, cfg.Farm.SSH, target, packages)
+	}
 	var setupLine, farmStart string
 	// trustsKey stays nil, which encodes as null, for a farm machine that did not answer.
 	var trustsKey any
@@ -314,15 +284,19 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		trustsKey = false
 	}
 	switch {
-	case errors.Is(probeErr, errFarmUnreachable), errors.Is(probeErr, errFarmKeyRefused):
-		setupLine = fmt.Sprintf("Run %s on the farm machine.\n"+
-			"It asks for administrator rights, installs %s, creates the farm user %s and its RAM root, "+
-			"gives this machine SSH access as that user alone to its WSL distribution on port %s, and keeps WSL running while its window %s is open; "+
-			"a reboot leaves the farm down until the script runs again. It serves every hub on this machine paired with that farm machine.",
+	case errors.Is(probeErr, errFarmUnreachable), errors.Is(probeErr, errFarmKeyRefused), errors.Is(probeErr, errFarmUnasked):
+		setupLine = fmt.Sprintf("Run %s on the farm machine's Windows host, "+
+			"then the peer setup script that `lym peer approve` names there, inside its WSL distribution.\n"+
+			"The first asks for administrator rights, installs %s, creates the farm user %s and its RAM root, "+
+			"points port %s at the distribution, and keeps WSL running while its window %s is open; the second opens the login. "+
+			"A reboot leaves the farm down until the first runs again. It serves every hub on this machine paired with that farm machine.",
 			setupScript, strings.Join(setupPackages, ", "), lymdirs.FarmUserName, target.port, farmSetupTitle)
 		startsOnce := "the farm machine answers over SSH"
-		if errors.Is(probeErr, errFarmKeyRefused) {
-			startsOnce = "the setup script has authorized this machine's key there"
+		switch {
+		case errors.Is(probeErr, errFarmKeyRefused):
+			startsOnce = "the peer setup script has authorized this machine's key there"
+		case errors.Is(probeErr, errFarmUnasked):
+			startsOnce = "both machines approve each other as peers"
 		}
 		farmStart = fmt.Sprintf("the farm's server is not started yet: %v; the hub's gate calls start it once %s", probeErr, startsOnce)
 	case probeErr != nil:
@@ -395,6 +369,113 @@ func anchorToolchainLine(ctx context.Context, cfg gateslot.Config, location *lym
 			language, farmlisten.UnreadToolchainCause(cfg.Languages, language, "the hub's anchor worktree "+anchor, build, err))
 	}
 	return ""
+}
+
+// listenHostOf returns the host the hub's listener is to serve from the value of --listen.
+// A bracketed IPv6 host is taken as its address, since the listener's address is bracketed when it is joined with a port.
+// A value that names a port is an error that names the way forward.
+func listenHostOf(listenHost string) (string, error) {
+	if strings.HasPrefix(listenHost, "[") && strings.HasSuffix(listenHost, "]") {
+		listenHost = listenHost[1 : len(listenHost)-1]
+	}
+	if listenHost != "" {
+		if _, _, err := net.SplitHostPort(listenHost); err == nil {
+			return "", fmt.Errorf("--%s %q names a port; way forward: pass the host alone, such as this machine's private network address, and pair picks the port",
+				listenFlag, listenHost)
+		}
+	}
+	return listenHost, nil
+}
+
+// startPairedListener picks the address the hub's listener serves and writes it to the machine layer when it changed.
+// It then starts the listener.
+// written is the address the config holds now.
+// The host is listenHost, or else written's host, or else fallbackHost.
+// It returns the address and whether it differs from written.
+// Every error names its way forward.
+func startPairedListener(location *lymcwd.Location, dirs configengine.Dirs, written, listenHost, fallbackHost string, seams pairSeams) (string, bool, error) {
+	paths := farmPaths(location)
+	record, recorded, err := farmlisten.ReadState(paths)
+	if err != nil {
+		return "", false, fmt.Errorf("read the farm listener's state: %w; way forward: re-run the same command", err)
+	}
+	held := false
+	if recorded && record.Address == written {
+		if held, err = liveListener(paths, record); err != nil {
+			return "", false, fmt.Errorf("read the farm listener's state: %w; way forward: re-run the same command", err)
+		}
+	}
+	address, changed, err := pickListenAddress(written, listenHost, fallbackHost, held, seams.bind)
+	if err != nil {
+		return "", false, fmt.Errorf("pick a listen address: %w; way forward: bring up the network that holds the address, "+
+			"or pass --%s naming another address of this machine, then re-run the same command", err, listenFlag)
+	}
+	if changed {
+		if err := writeMachineKey(dirs, gateslot.FarmListenKey, address); err != nil {
+			return "", false, fmt.Errorf("write %s: %w; way forward: take the step it names, then re-run the same command", keyName(gateslot.FarmListenKey), err)
+		}
+	}
+	if err := seams.startListener(location); err != nil {
+		return "", false, fmt.Errorf("start the farm listener: %w; way forward: re-run the same command", err)
+	}
+	return address, changed, nil
+}
+
+// pairWithDialingPeer readies this machine's side of a hub whose chosen peer serves as its own user.
+// It returns the listen address, and reports whether it differs from the one the config held.
+// It makes the hub's token, keeps this lym as the farm's server, picks and writes the address and starts the listener.
+// The address's host is listenHost, or else the written one, or else this machine's loopback.
+// The peer's relay reaches the loopback.
+// It writes no farm setup script and logs in nowhere, since the peer dials this machine itself.
+// seams must hold every field a pairing needs.
+func pairWithDialingPeer(location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice, listenHost string, seams pairSeams) (string, bool, error) {
+	binary, err := seams.farmBinary()
+	if err != nil {
+		return "", false, fmt.Errorf("cannot locate the running lym: %w", err)
+	}
+	if _, err := ensureFarmToken(farmTokenPath(location), seams.random); err != nil {
+		return "", false, err
+	}
+	if _, err := keepFarmServer(binary, farmServerBinDir(location)); err != nil {
+		return "", false, fmt.Errorf("keep the farm server: %w; way forward: re-run the same command", err)
+	}
+	address, changed, err := startPairedListener(location, configDirs(location, true), cfg.Farm.Listen, listenHost, loopbackHost, seams)
+	if err != nil {
+		return "", false, err
+	}
+	logger.Info("gate farm pair: readied the listener of a peer that dials this machine itself", "peer", peer.Name, "address", address)
+	return address, changed, nil
+}
+
+// pairDialingPeer pairs the hub with a chosen peer that serves as its own user, and returns the verb's exit code.
+// It readies this machine's side through pairWithDialingPeer and says that the peer connects by itself.
+func pairDialingPeer(ctx context.Context, out io.Writer, location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice,
+	hubName, listenHost string, seams pairSeams) int {
+	refuse := func(format string, args ...any) int {
+		return output.Err(out, "gate farm pair: "+fmt.Sprintf(format, args...))
+	}
+	host, err := listenHostOf(listenHost)
+	if err != nil {
+		return refuse("%v", err)
+	}
+	address, changed, err := pairWithDialingPeer(location, cfg, peer, host, seams)
+	if err != nil {
+		return refuse("%v", err)
+	}
+	farmStart := fmt.Sprintf("%s serves as its own user, so no login starts its server and it connects to this machine by itself: "+
+		"run `lym machine start` on it once each machine approves the other", peer.Name)
+	lines := []string{farmStart}
+	toolchainUnread := anchorToolchainLine(ctx, cfg, location)
+	if toolchainUnread != "" {
+		lines = append(lines, toolchainUnread)
+	}
+	if _, err := fmt.Fprintf(out, "%s\n\n", strings.Join(lines, "\n")); err != nil {
+		return refuse("print the pairing's outcome: %v; way forward: re-run the same command", err)
+	}
+	return output.Ok(out, map[string]any{
+		"hub": hubName, "listen": address, "listen_changed": changed, "peer": peer.Name,
+		"farm_start": farmStart, "toolchain_unread": toolchainUnread,
+	})
 }
 
 // farmSlotsLine says which run slot count the farm's server offers once a start names slots, the hub's configured count.
@@ -573,8 +654,8 @@ func farmListenerStartLockPath(location *lymcwd.Location) (string, error) {
 }
 
 // startFarmListenerUnderStartLock starts the farm listener of the hub of location for a caller that holds its start lock.
-// It starts none when one is live on the written address with the hub's token and the SSH forward the config names.
-// A listener live on another address, token or forward is ended first, or waited for while it records an active run.
+// It starts none when one is live on the written address with the hub's token and the links of the hub's live peers.
+// A listener live on another address, token or link is ended first, or waited for while it records an active run.
 // The started listener must be bound within bound.
 func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Duration) error {
 	paths := farmPaths(location)
@@ -592,8 +673,7 @@ func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Durat
 		if err != nil {
 			return err
 		}
-		if record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) &&
-			record.ForwardDestination() == farmForwardDestination(cfg.Farm) && (peer.Name == "" || record.Peer == peer.Name) {
+		if record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) && servesLinks(record, cfg, peer) {
 			return nil
 		}
 		if record.ActiveRuns > 0 {
@@ -677,322 +757,4 @@ func awaitFarmListener(paths farmlisten.Paths, pid int, exited <-chan error, bou
 		case <-time.After(listenerStartPoll):
 		}
 	}
-}
-
-// startFetchSeconds bounds a start script's fetch of the farm server from one candidate.
-const startFetchSeconds = 300
-
-// startScriptRun is the start script's logic past the values a pairing fills in.
-// While the farm holds a release, it runs the installed server once its probe passes, and fetches nothing.
-// An installed server that is absent or not the stored release's lym may fail that probe.
-// A previous server that is that lym, or the previous release's, then takes its place and runs once its probe passes.
-// Nothing is recorded as refused, and without such a server the script stops.
-// An installed release whose probe fails otherwise is first recorded as refused by the farm's refuse mode.
-// The previous release's lym then takes its place and runs, once its probe passes.
-// Without one, the farm holds no release, and the rest applies.
-// A probe that passes with another handshake version than the pairing's records and runs nothing.
-// While the farm holds no release, it first fetches the pairing's build when the installed server is of another build.
-// It does so only while no server runs.
-// It never fetches a build the farm's update record refused.
-// A fetched build whose probe passes takes the installed server's place, which is kept as the previous one, and runs.
-// Otherwise it runs the installed server, or else the previous one, once its probe passes.
-// That probe must print the pairing's handshake version.
-// When it has not fetched yet, it then fetches the server from the first candidate that answers the bootstrap request.
-// It installs and runs that server once its probe passes.
-// Every fetch checks the digest of what arrived, and one that fails a check is deleted.
-// An installed or previous server whose probe fails on the machine stops the script before any later fetch.
-// So does a fetched build whose probe fails on the machine when no installed or previous server exists.
-const startScriptRun = `args=(${serve_flags[@]+"${serve_flags[@]}"} "$@")
-partial=
-trap '[ -z "$partial" ] || rm -f "$partial"' EXIT
-
-# stop prints its cause and exits with the code $2.
-stop() {
-	echo "lym farm: $1" >&2
-	exit "$2"
-}
-
-# probe runs the probe of the binary $1 with the script's arguments.
-# It succeeds when the probe passes and prints the pairing's handshake version.
-# It returns 2 when the probe fails on the machine, 3 when it passes with another version, and 1 when it fails otherwise.
-probe() {
-	local printed
-	printed=$("$1" "$farm_command" "$probe_mode" "${args[@]}")
-	case $? in
-	0) [ "$printed" = "$version" ] || return 3 ;;
-	"$machine_exit") return 2 ;;
-	*) return 1 ;;
-	esac
-}
-
-# stop_on_machine stops the script, since the machine failed a start probe of the binary $1.
-stop_on_machine() {
-	stop "the machine failed a start probe of $1; way forward: fix each cause named above, then start the farm again" "$machine_exit"
-}
-
-# probe_or_stop runs probe on the binary $1, and stops the script when the probe fails on the machine.
-probe_or_stop() {
-	probe "$1"
-	case $? in
-	0) return 0 ;;
-	2) stop_on_machine "$1" ;;
-	*) return 1 ;;
-	esac
-}
-
-# probe_release runs probe on the release's binary $1.
-# It stops the script when the probe fails on the machine, and when it passes with another handshake version.
-probe_release() {
-	probe "$1"
-	case $? in
-	0) return 0 ;;
-	2) stop_on_machine "$1" ;;
-	3) stop "the start probe of $1 passes with another handshake version than $version; way forward: a signed deploy whose lym speaks handshake version $version" 1 ;;
-	*) return 1 ;;
-	esac
-}
-
-# serve replaces the script with the serve mode of the binary $1.
-serve() {
-	exec "$1" "$farm_command" "$serve_mode" "${args[@]}" <<<"$pairing"
-}
-
-# fetch fetches the server of the pairing's SHA-256 into the file $partial names, from the first candidate that answers with it.
-# It fails, leaving no fetched file, when no candidate does.
-fetch() {
-	local candidate host port fetched
-	for candidate in "${candidates[@]}"; do
-		host=${candidate%:*}
-		port=${candidate##*:}
-		host=${host#\[}
-		host=${host%\]}
-		partial=$(mktemp "$dir/$fetch_template") || stop "cannot create a file in $dir" 1
-		if timeout "$fetch_seconds" bash -c 'exec 3<>"/dev/tcp/$1/$2" && printf "%s%s\n" "$3" "$4" >&3 && cat <&3' \
-			fetch "$host" "$port" "$request" "$sha256" >"$partial" 2>/dev/null &&
-			read -r fetched _ < <(sha256sum "$partial") && [ "$fetched" = "$sha256" ] && chmod 0700 "$partial"; then
-			return 0
-		fi
-		rm -f "$partial"
-		partial=
-	done
-	return 1
-}
-
-# unlocked runs the command $@ while it holds the server's lock, and fails, running nothing, while a server holds it.
-# A running server starts its runners from the installed path, so the installed server is replaced only under the lock.
-unlocked() {
-	local status=1
-	exec 9>>"$lock" || return 1
-	if flock -n 9; then
-		"$@"
-		status=$?
-	fi
-	exec 9>&-
-	return "$status"
-}
-
-# install_fetched puts the fetched server in the installed server's place, and keeps the installed one as the previous server.
-install_fetched() {
-	if [ -e "$server" ]; then
-		mv -f "$server" "$previous" || return 1
-	fi
-	mv -f "$partial" "$server" && partial=
-}
-
-# remove_stored stops the script for the cause $1, whose way out is to remove the stored release.
-remove_stored() {
-	local stored=${release_sig%/*}
-	[ -f "$release_sig" ] || stored=${previous_sig%/*}
-	stop "$1; way forward: remove the stored release, $stored, on the farm machine as the farm user, then start the farm again" 1
-}
-
-# refuse_release runs the refuse mode with the arguments $@, which records the stored release as refused.
-# It asks the installed server, and the previous one when that cannot run it.
-# While a server holds the lock, it records nothing and hands the pairing to that server.
-refuse_release() {
-	local binary blocked=
-	unlocked true || serve "$server"
-	for binary in "$server" "$previous"; do
-		[ -x "$binary" ] || continue
-		unlocked "$binary" "$farm_command" "$refuse_mode" "$@"
-		case $? in
-		0) return 0 ;;
-		1) blocked=1 ;;
-		esac
-	done
-	[ -z "$blocked" ] || stop "the release could not be recorded as refused; way forward: free the install directory of whatever blocks the write, then start the farm again" 1
-	remove_stored "no farm server here can record the release as refused"
-}
-
-# run_previous puts the previous server at the installed path and runs it.
-run_previous() {
-	unlocked mv -f "$previous" "$server" ||
-		stop "the previous farm server could not be put at $server; way forward: free the install directory of whatever blocks the write, then start the farm again" 1
-	serve "$server"
-}
-
-installed=
-if [ -f "$server" ]; then
-	read -r installed _ < <(sha256sum "$server")
-fi
-
-no_previous=
-if [ -f "$release_sig" ] || [ -f "$previous_sig" ]; then
-	if [ ! -f "$release_sig" ]; then
-		refuse_release "$refuse_previous" "a start was cut short while it made the previous release the stored one"
-	fi
-	probe_release "$server" && serve "$server"
-	# A server that is not the stored release's lym, or a missing one, says nothing against that release.
-	# A start or an update cut short leaves either.
-	if [ -z "$installed" ] || ! grep -qF "$installed" "$release_manifest" 2>/dev/null; then
-		if [ -x "$previous" ]; then
-			read -r kept _ < <(sha256sum "$previous")
-			grep -qF "$kept" "$release_manifest" "$previous_manifest" 2>/dev/null && probe_release "$previous" && run_previous
-		fi
-		remove_stored "the installed server is not the stored release's lym, and no previous release's server passes its start probe"
-	fi
-	cause="the start probe of the installed release failed; way forward: deploy a newer signed lym"
-	if [ -x "$previous" ] && [ -f "$previous_sig" ]; then
-		read -r kept _ < <(sha256sum "$previous")
-		if grep -qF "$kept" "$previous_manifest" && probe_release "$previous"; then
-			refuse_release "$refuse_previous" "$cause"
-			run_previous
-		fi
-	fi
-	refuse_release "$cause"
-	no_previous=1
-fi
-
-refused=
-if [ -f "$record" ] && grep -qF "$sha256" "$record"; then
-	refused=1
-fi
-fallbacks=("$server" "$previous")
-# A previous binary beside a release that was just dropped is no release that passes.
-[ -z "$no_previous" ] || fallbacks=("$server")
-tried=
-fetched=
-uninstalled=
-if [ "$installed" != "$sha256" ] && [ -z "$refused" ] && unlocked true; then
-	tried=1
-	if fetch; then
-		fetched=1
-		probe "$partial"
-		probed=$?
-		if [ "$probed" = 0 ]; then
-			if unlocked install_fetched; then
-				serve "$server"
-			fi
-			uninstalled=1
-		elif [ -x "$server" ] || [ -x "$previous" ]; then
-			echo "lym farm: the farm server of SHA-256 $sha256 failed its start probe, so an installed one starts instead" >&2
-		elif [ "$probed" = 2 ]; then
-			stop "the machine failed a start probe of $partial; way forward: fix each cause named above, then start the farm again" "$machine_exit"
-		fi
-		rm -f "$partial"
-		partial=
-	fi
-fi
-
-for binary in "${fallbacks[@]}"; do
-	if [ -x "$binary" ] && probe_or_stop "$binary"; then
-		serve "$binary"
-	fi
-done
-
-[ -z "$refused" ] || stop "the farm refused the farm server of SHA-256 $sha256, and no installed or previous one passes its start probe; way forward: a newer signed deploy on the key-holding machine, whose start then bootstraps its new lym, or, on a hub with no release key, a hand deploy of a new lym on the hub's machine" 1
-
-if [ -z "$tried" ] && fetch && probe_or_stop "$partial"; then
-	mv -f "$partial" "$server" && serve "$server"
-fi
-[ -z "$uninstalled" ] || stop "the fetched farm server of SHA-256 $sha256 could not be put in place, and the installed one fails its start probe; way forward: free the install directory of whatever blocks the install, then start the farm again" 1
-[ -z "$fetched" ] || stop "neither the farm server of SHA-256 $sha256 nor an installed one passes its start probe; way forward: fix each cause named above, then start the farm again" 1
-stop "no candidate answered with the farm server of SHA-256 $sha256: ${candidates[*]}; way forward: check that the hub's machine is up and its farm listener runs, which 'lym gate farm pair' there starts, then start the farm again" 1
-`
-
-// renderStartScript returns the bash script that starts the farm server with pairing on its stdin,
-// so no part of the pairing is ever in a command line.
-// The script hands the server's probe and serve modes a slot count of slots when it is above 0.
-// It hands them its own arguments after that count.
-func renderStartScript(pairing farmwire.Pairing, slots int) string {
-	document, err := json.Marshal(pairing)
-	if err != nil {
-		panic(err)
-	}
-	quote := shell.Posix().Quote
-	candidates := make([]string, len(pairing.Candidates))
-	for i, candidate := range pairing.Candidates {
-		candidates[i] = quote(candidate)
-	}
-	var serveFlags []string
-	if slots > 0 {
-		serveFlags = []string{quote(farmwire.SlotsFlag), strconv.Itoa(slots)}
-	}
-	values := []string{
-		"#!/usr/bin/env bash",
-		"# Starts the farm server of hub " + pairing.Hub + ", first fetching the hub's build when the installed one is another build the farm did not refuse,",
-		"# and otherwise fetching it when no installed one passes its probe.",
-		"# A farm that holds a release runs the installed or previous release's lym and fetches nothing.",
-		"set -u",
-		"dir=" + quote(pairing.InstallDir),
-		"server=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmServerName)),
-		"previous=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmPreviousServerName)),
-		"record=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmUpdateRecordName)),
-		"lock=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmServerLockName)),
-		"release_sig=" + quote(path.Join(pairing.InstallDir, lymdirs.ReleaseDirName, lymdirs.ReleaseSignatureFileName)),
-		"release_manifest=" + quote(path.Join(pairing.InstallDir, lymdirs.ReleaseDirName, lymdirs.ReleaseManifestFileName)),
-		"previous_sig=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmPreviousReleaseDirName, lymdirs.ReleaseSignatureFileName)),
-		"previous_manifest=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmPreviousReleaseDirName, lymdirs.ReleaseManifestFileName)),
-		"refuse_mode=" + quote(farmwire.RefuseReleaseMode),
-		"refuse_previous=" + quote(farmwire.RefusePreviousFlag),
-		"sha256=" + quote(pairing.SHA256),
-		"version=" + strconv.Itoa(pairing.HandshakeVersion),
-		"request=" + quote(farmwire.BootstrapRequest),
-		"farm_command=" + quote(farmwire.FarmCommand),
-		"serve_mode=" + quote(farmwire.ServeMode),
-		"probe_mode=" + quote(farmwire.ProbeMode),
-		"machine_exit=" + strconv.Itoa(farmwire.ProbeMachineExit),
-		"fetch_seconds=" + strconv.Itoa(startFetchSeconds),
-		"fetch_template=" + quote(lymdirs.FarmFetchPrefix+"XXXXXX"),
-		"candidates=(" + strings.Join(candidates, " ") + ")",
-		"serve_flags=(" + strings.Join(serveFlags, " ") + ")",
-		"pairing=$(cat <<'PAIRING'",
-		string(document),
-		"PAIRING",
-		")",
-		"",
-	}
-	return strings.Join(values, "\n") + "\n" + startScriptRun
-}
-
-// renderInstallProgram returns the bash program that writes pairing's start script where farmStartScriptPath names.
-// It makes the install directory and the pairing's peer directory for the farm user alone.
-// The script passes the server a slot count of slots when it is above 0.
-// The program does not run the script.
-// It removes an earlier script before it writes, so a failed install leaves none to run.
-// Every line ends in a comment, so a carriage return a line picks up on its way is part of no command.
-func renderInstallProgram(pairing farmwire.Pairing, slots int) string {
-	quote := shell.Posix().Quote
-	directory := quote(pairing.InstallDir)
-	scriptPath := farmStartScriptPath(pairing)
-	script, partial := quote(scriptPath), quote(scriptPath+".new")
-	peerDirectory := quote(path.Dir(scriptPath))
-	lines := []string{
-		"# Writes the farm's start script.",
-		"set -eu",
-		"umask 077",
-		"[ -d " + directory + " ] || mkdir -p -m 0700 " + directory,
-		"[ -d " + peerDirectory + " ] || mkdir -p -m 0700 " + peerDirectory,
-		"rm -f " + script,
-		"{",
-	}
-	for line := range strings.Lines(renderStartScript(pairing, slots)) {
-		lines = append(lines, `printf '%s\n' `+quote(strings.TrimSuffix(line, "\n")))
-	}
-	lines = append(lines,
-		`} | tr -d '\r' > `+partial,
-		"chmod 0700 "+partial,
-		"mv "+partial+" "+script,
-	)
-	return strings.Join(lines, " #\n") + " #\n"
 }

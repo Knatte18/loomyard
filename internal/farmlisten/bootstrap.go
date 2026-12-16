@@ -53,7 +53,8 @@ func (h *hub) route(raw net.Conn) (net.Conn, bool, error) {
 }
 
 // serveBootstrap answers the bootstrap request on conn, past its opening, and closes conn.
-// It writes the kept farm server binary of the digest the request names, so a start script can fetch it.
+// It writes the kept farm server binary of the digest the request names.
+// A start script of an earlier build fetches the server that way.
 // A digest it keeps no binary of, or a request not whole within the silence bound, gets no answer.
 func (h *hub) serveBootstrap(conn net.Conn) {
 	defer conn.Close()

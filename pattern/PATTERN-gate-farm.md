@@ -5,7 +5,7 @@ and the farm bounds what the run can reach.
 
 ## Farm run
 
-Rule: Sending a gate tier run to a farm: only via `farmlisten` and `farmserve` over `farmwire`, dialling out; of the caller's files only the tree, excludes, builds, toolchain and dependencies travel, beside run settings; a run stays in RAM and loopback-only, `/run` masked, vsock refused; a run reaches no other run or peer; the farm runs as an unprivileged farm user, or as the operator's own user with every run under a subordinate id and the home masked, never root, root steps only in the farm machine's setup script. (test)
+Rule: Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`, both machines approving the hub; only the caller's tree, excludes, builds, toolchain, deps, settings travel; RAM, loopback only, no `/run`, no vsock, no root; forced-command logins; home masked; own-user: subuids. (test)
 
 Each clause below names what holds it.
 
@@ -35,11 +35,21 @@ Each clause below names what holds it.
   and `internal/gatecli` refuses an SSH destination of any other user, which its tests hold.
   Under a farm user a run's commands share the server's user, so every runner masks the server's install directory
   and starts the commands with no capability; `internal/farmserve`'s namespace tests hold both.
-- Root steps only in the setup script: what needs root, such as installing OS packages, creating the farm user and mounting its RAM root,
-  is a step of the script `lym gate farm pair` writes, which the operator runs on the farm machine; held by review alone.
-- Dialling out, and which of the caller's files travel: held by review alone; no test enforces them.
-  Under the SSH transport the farm still dials out, to a port on its own loopback,
+- Root steps lie in two scripts, the farm setup script and the peer setup script:
+  what needs root, such as installing OS packages, creating the farm user, mounting its RAM root and writing sshd's settings,
+  is a step of one of them, which the operator runs on the farm machine; held by review alone.
+- Both machines approve the hub: the sender's `gate.farm.peers` and record, and the server's policy at every lease.
+- Forced-command logins: `lym farm entry` and `lym peer link` serve the command words of their session alone,
+  and refuse a peer their machine's record does not approve.
+  `TestFarmEntryServesItsCommandWordsAlone` in `internal/farmserve` and `TestPeerLinkRefusesAllButAnApprovedPeersHub` in `internal/peercli`
+  hold their refusals.
+  sshd's own denials rest on sshd(8), held by review alone.
+- Dialling out: the server dials the sender or the one pinned loopback port, or holds an outbound SSH session in own-user mode.
+  A session's pairing is taken only if it names the peer the server logged in to and the hub it asked for;
+  `TestALinksPairingIsTakenOnlyFromItsOwnPeerAndHub` in `internal/farmserve` holds that.
+  Under the SSH transport the farm dials a port on its own loopback,
   which the reverse forward of the SSH session the hub's listener keeps carries to the listener.
+- Which of the caller's files travel: held by review alone; no test enforces it.
 
 ## Tented gate calls
 

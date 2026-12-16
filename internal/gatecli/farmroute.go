@@ -73,6 +73,7 @@ type listenerLeaser struct {
 func (l listenerLeaser) Farm() (farmView, error) {
 	paths := farmPaths(l.location)
 	record, live, err := readListener(paths)
+	record = record.For(l.peer)
 	now := l.now()
 	switch {
 	case err != nil:
@@ -97,8 +98,8 @@ func (l listenerLeaser) Farm() (farmView, error) {
 		return farmView{}, errors.New("no farm is connected to the farm listener")
 	case record.Farms[0].Peer == "" && l.peer != "":
 		return farmView{}, fmt.Errorf("the farm connected on %s names no peer, as one of an earlier build does; "+
-			"way forward: it takes runs once it runs this hub's build and a start hands it its name, which `lym gate farm start` does",
-			record.Farms[0].Machine)
+			"way forward: it takes runs once it runs this hub's build, which happens when %s, and a start hands it its name, which `lym gate farm start` does",
+			record.Farms[0].Machine, farmlisten.LymWaysForward)
 	case record.Farms[0].Peer != l.peer:
 		machine := record.Farms[0].Machine
 		return farmView{}, fmt.Errorf("the farm connected on %s was started as peer %q, and the hub's chosen peer is %s; "+
@@ -133,6 +134,7 @@ func awaitedDial(paths farmlisten.Paths, record farmlisten.State, now time.Time)
 
 // Request implements farmLeaser over the listener's unix socket.
 func (l listenerLeaser) Request(ctx context.Context, request farmwire.LeaseRequest) (farmLease, error) {
+	request.Peer = l.peer
 	lease, err := gateslot.RequestFarmLease(ctx, farmPaths(l.location).Socket, request)
 	if err != nil {
 		return nil, err

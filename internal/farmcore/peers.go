@@ -4,6 +4,7 @@ package farmcore
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -44,6 +45,17 @@ type PeerEntry struct {
 	Name string
 	// Destination is the peer's SSH destination, empty for a peer that takes no inbound connection.
 	Destination string
+	// OwnUser says the peer serves as its own user, so it dials this machine and nothing logs in to it.
+	OwnUser bool
+}
+
+// PeerLink is a live peer's name with the SSH destination whose session carries its link to the listener.
+// The destination is empty for a peer that dials the listener's address, and for one that dials in by itself.
+type PeerLink struct {
+	// Peer is the peer's machine name.
+	Peer string
+	// Destination is the SSH destination of the session that carries the link, empty for none.
+	Destination string
 }
 
 // PeerFacts are the facts ChoosePeer reads.
@@ -72,7 +84,8 @@ const (
 	PeerSSHUnmatched
 	// PeerUnlisted says no candidate of the hub is a peer the record approves.
 	PeerUnlisted
-	// PeerUnreachable says the approved candidates take no connection as the farm user.
+	// PeerUnreachable says no approved candidate is live.
+	// None logs in as the farm user, and none that serves as its own user is named by gate.farm.peers.
 	PeerUnreachable
 )
 
@@ -81,25 +94,34 @@ type PeerChoice struct {
 	// Name is the chosen peer's machine name, empty unless Bar is PeerChosen.
 	Name string
 	// Destination is the chosen peer's SSH destination, empty unless Bar is PeerChosen.
+	// It is empty for a peer that serves as its own user, whatever its offer names, since nothing logs in to it.
 	Destination string
+	// OwnUser says the chosen peer serves as its own user.
+	OwnUser bool
+	// Live are the live candidates in order, the chosen peer first.
+	// A live peer that serves as its own user has no destination.
+	Live []PeerEntry
 	// Bar is PeerChosen when a peer was chosen, otherwise why none was.
 	Bar PeerBar
 	// SSHMatches is the number of entries whose destination matches gate.farm.ssh.
 	SSHMatches int
 	// Unapproved are the names in gate.farm.peers that no entry approves.
 	Unapproved []string
-	// Skipped are the approved candidates passed over because they take no connection as the farm user.
+	// Skipped are the approved candidates passed over because they are not live.
 	Skipped []string
 	// RecordError is why the caller could not read the sender's record, empty when it read one.
 	// ChoosePeer leaves it empty; a caller that read no record sets it with Bar PeerNoneApproved.
 	RecordError string
 }
 
-// ChoosePeer picks the approved peer a hub's farm paths start and forward to.
+// ChoosePeer picks the approved peer a hub's farm paths start and forward to, and lists every live candidate.
 // An entry whose destination matches gate.farm.ssh counts as the hub's first peer when exactly one does.
 // gate.farm.peers orders the rest.
 // This machine's own name is skipped, so one list serves every machine.
-// The first approved candidate whose destination logs in as the farm user is chosen.
+// A candidate is live when its destination logs in as the farm user.
+// It is live too when it serves as its own user and gate.farm.peers names it.
+// That list alone admits a peer that dials in.
+// The first live candidate is chosen.
 func ChoosePeer(facts PeerFacts) PeerChoice {
 	var choice PeerChoice
 	if len(facts.Entries) == 0 {
@@ -145,14 +167,24 @@ func ChoosePeer(facts PeerFacts) PeerChoice {
 			continue
 		}
 		approved = true
+		if entry.OwnUser {
+			if !slices.Contains(facts.Peers, name) {
+				choice.Skipped = append(choice.Skipped, name)
+				continue
+			}
+			choice.Live = append(choice.Live, PeerEntry{Name: name, OwnUser: true})
+			continue
+		}
 		endpoint, parsed := ParseDestination(entry.Destination)
 		if !parsed || endpoint.User != facts.FarmUser {
 			choice.Skipped = append(choice.Skipped, name)
 			continue
 		}
-		if choice.Name == "" {
-			choice.Name, choice.Destination = name, entry.Destination
-		}
+		choice.Live = append(choice.Live, PeerEntry{Name: name, Destination: entry.Destination})
+	}
+	if len(choice.Live) > 0 {
+		first := choice.Live[0]
+		choice.Name, choice.Destination, choice.OwnUser = first.Name, first.Destination, first.OwnUser
 	}
 
 	switch {

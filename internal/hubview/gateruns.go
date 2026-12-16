@@ -186,6 +186,8 @@ func readHubGate(hub Hub) (hubGate, error) {
 }
 
 // readFarmQueue returns the farm's queue as hub's farm listener last mirrored it, nil while the listener does not run.
+// The panel shows the first peer's farm: the record's queue and farms are that peer's.
+// A further peer's lie under its others.
 func readFarmQueue(hub Hub) (*farmQueue, error) {
 	paths := farmlisten.NewPaths(fabriclayout.HubScratchDir(hub.Path))
 	live, err := farmlisten.Held(paths)
@@ -197,7 +199,6 @@ func readFarmQueue(hub Hub) (*farmQueue, error) {
 		return nil, err
 	}
 	queue := &farmQueue{Slots: record.Queue.Slots}
-	// A listener connects to one farm machine at a time.
 	if len(record.Farms) > 0 {
 		queue.Host = record.Farms[0].Machine
 	}

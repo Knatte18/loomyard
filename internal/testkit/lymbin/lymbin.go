@@ -5,7 +5,7 @@
 // It runs the `go build` of ./cmd/lym.
 // It runs the built `lym` under group kill.
 // It approves a tenter config directory with a copy of `lym` named `tenter`, on a pseudo-terminal and under group kill.
-// It starts an installed farm server or its start script and ends it at cleanup.
+// It starts an installed farm server and ends it at cleanup.
 // That start runs in an unprivileged user and mount namespace, or as the test's own user with no capability.
 // A test binary builds `lym` at most once.
 // Without ldflags it skips the build when `gateslot.PrebuiltLymEnv` names a gate-run binary built from the same tree.

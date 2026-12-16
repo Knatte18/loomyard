@@ -69,11 +69,11 @@ func TestRelayBuffersForALaggingClient(t *testing.T) {
 func TestAListenerOfOnePeerHoldsItsFarmAndOneThatNamesNoPeer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	farms := newHub(Options{Peer: "farm-a"}, State{})
+	farms := newHub(Options{Peers: []string{"farm-a", "farm-b"}}, State{})
 	for _, tt := range []struct {
 		peer string
 		want bool
-	}{{"farm-a", true}, {"", true}, {"farm-b", false}} {
+	}{{"farm-a", true}, {"farm-b", true}, {"", true}, {"farm-c", false}} {
 		if got := farms.admits(Farm{Peer: tt.peer}); got != tt.want {
 			t.Errorf("admits(farm of peer %q) = %v; want %v", tt.peer, got, tt.want)
 		}
@@ -84,7 +84,7 @@ func TestLeaseOfAFarmThatIsDownNamesItsCauseBeforeTheProtocol(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	farms := newHub(Options{}, State{})
-	farms.held = &heldFarm{farm: Farm{Machine: "septim", Protocol: 1, Down: "the farm runs lym build aaaa"}}
+	farms.links[0].held = &heldFarm{farm: Farm{Machine: "septim", Protocol: 1, Down: "the farm runs lym build aaaa"}}
 
 	relay, _, err := farms.lease(context.Background(), farmwire.LeaseRequest{Slots: 1}, io.Discard)
 
@@ -101,14 +101,14 @@ func TestLeaseOfAFarmOfAnotherProtocolIsRefused(t *testing.T) {
 	t.Parallel()
 	farms := newHub(Options{}, State{})
 	// The held farm has no connection, so a request that is sent anyway panics.
-	farms.held = &heldFarm{farm: Farm{Machine: "septim", Protocol: 1}}
+	farms.links[0].held = &heldFarm{farm: Farm{Machine: "septim", Protocol: 1}}
 
 	relay, _, err := farms.lease(context.Background(), farmwire.LeaseRequest{Slots: 1}, io.Discard)
 
 	if relay != nil || err == nil {
 		t.Fatalf("lease() = %+v, %v; want a refusal", relay, err)
 	}
-	for _, want := range []string{"speaks protocol 1", "this listener protocol " + strconv.Itoa(farmwire.ProtocolVersion), "`lym gate farm pair`"} {
+	for _, want := range []string{"speaks protocol 1", "this listener protocol " + strconv.Itoa(farmwire.ProtocolVersion), "peer setup script"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("lease() error = %q; want it to name %q", err, want)
 		}

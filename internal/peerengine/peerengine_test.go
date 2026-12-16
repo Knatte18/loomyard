@@ -5,6 +5,7 @@ package peerengine_test
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -211,6 +212,30 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		}
 		return policy
 	}
+	hub := func(name string) string { return "git@example.com:org/" + name + ".git" }
+	revision := func(t *testing.T, dirs peerengine.Dirs) int {
+		t.Helper()
+		record, err := peerengine.ReadRecord(dirs)
+		if err != nil {
+			t.Fatalf("ReadRecord() failed: %v", err)
+		}
+		return record.Setup
+	}
+	writeApplied := func(t *testing.T, dirs peerengine.Dirs, applied int) {
+		t.Helper()
+		file := filepath.Join(filepath.Dir(dirs.PolicyFile), lymdirs.PeerSetupAppliedName)
+		if err := os.WriteFile(file, []byte(strconv.Itoa(applied)+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	portOf := func(t *testing.T, dirs peerengine.Dirs, peer string) int {
+		t.Helper()
+		entry, accepted := readPolicy(t, dirs.PolicyFile).Accepts(peer)
+		if !accepted || len(entry.Hubs) == 0 {
+			t.Fatalf("Accepts(%s) = %v, %v; want a peer with a hub", peer, entry, accepted)
+		}
+		return entry.Hubs[0].Port
+	}
 
 	t.Run("FarmUserMachineKeepsPolicyThroughApproveServeAndRevoke", func(t *testing.T) {
 		t.Parallel()
@@ -249,6 +274,7 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 			t.Error("policy after serve off has ServingOff false; want true")
 		}
 
+		beforeRevoke := revision(t, dirs)
 		if _, _, err := peerengine.Revoke(dirs, "alpha", true); err != nil {
 			t.Fatalf("Revoke(alpha) failed: %v", err)
 		}
@@ -261,6 +287,32 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		gamma, _ := readPolicy(t, dirs.PolicyFile).Accepts("gamma")
 		if len(gamma.Hubs) != 1 || gamma.Hubs[0].Port != 42103 {
 			t.Errorf("gamma's hubs = %v; want hub four pinned to 42103, since alpha's ports stay out of reach", gamma.Hubs)
+		}
+
+		// A script of the revision before alpha's revoke still holds alpha's key line.
+		writeApplied(t, dirs, beforeRevoke)
+		approve(t, dirs, "delta", true, hub("five"))
+		if got := portOf(t, dirs, "delta"); got != 42104 {
+			t.Errorf("delta's port = %d; want 42104, since alpha's ports stay held for a script before its revoke", got)
+		}
+
+		writeApplied(t, dirs, revision(t, dirs))
+		approve(t, dirs, "epsilon", true, hub("six"))
+		if got := portOf(t, dirs, "epsilon"); got != 42100 {
+			t.Errorf("epsilon's port = %d; want alpha's lowest port 42100, freed by a script of the current revision", got)
+		}
+
+		// Narrowing eta to one hub leaves the dropped hub's port in the applied key line.
+		approve(t, dirs, "eta", true, hub("seven"), hub("eight"))
+		approve(t, dirs, "eta", true, hub("seven"))
+		approve(t, dirs, "theta", true, hub("nine"))
+		if got := portOf(t, dirs, "theta"); got != 42106 {
+			t.Errorf("theta's port = %d; want 42106, since eta's dropped port 42105 stays held until its approval's revision is written", got)
+		}
+		writeApplied(t, dirs, revision(t, dirs))
+		approve(t, dirs, "iota", true, hub("ten"))
+		if got := portOf(t, dirs, "iota"); got != 42105 {
+			t.Errorf("iota's port = %d; want eta's dropped port 42105 once a script of that approval's revision ran", got)
 		}
 	})
 

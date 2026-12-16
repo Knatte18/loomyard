@@ -15,7 +15,6 @@ Each clause below names what holds it.
   and `lymrelease`'s decide tests hold it on the receiver.
 - Over `farmwire` alone: `TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne` in `internal/farmlisten`
   and `TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn` hold it.
-  That the start script fetches nothing while a release is held is `TestStartScript`'s in `internal/gatecli`.
 - A new `lym` is probed before it replaces the old: `TestAProbedReleaseIsInstalled` in `internal/farmlisten`
   and `TestUpdate` in `internal/farmserve` hold it.
 - A farm holding a release swaps only to such a release:
@@ -24,8 +23,7 @@ Each clause below names what holds it.
 
 ## Outside the rule
 
-- A hub on a build from before this rule keeps its own start script.
-- A hostile paired machine can still replace the server as the farm user,
-  through the start script it runs there.
-- A farm that holds no release takes the starting hub's build, probed but neither verified nor newer.
+- A hub on a build from before this rule keeps its own start script on a farm machine whose peer setup script has not run,
+  since the forced command refuses that hub's bash program afterwards.
+- Each run of the peer setup script installs the operator's own `lym`, over a signed release too.
 - A farm of a build from before this rule installs the release's `lym` from the old update frames without verifying it.

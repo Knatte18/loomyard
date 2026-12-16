@@ -511,7 +511,7 @@ func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.
 	own := u.opts.RunnerBinary
 	installed := filepath.Join(u.opts.InstallDir, lymdirs.FarmServerName)
 	previous := filepath.Join(u.opts.InstallDir, lymdirs.FarmPreviousServerName)
-	// A server that the start script started as the previous binary is that binary already.
+	// A server that a start script of an earlier build started as the previous binary is that binary already.
 	keepsOwn := own != previous
 	_, _, runsRelease := u.releases.running()
 	retry := func(failed string, err error) (string, string, time.Time) {

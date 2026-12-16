@@ -191,6 +191,20 @@ func Pairing(t testing.TB, token []byte, installDir string, candidates ...string
 	return pairing
 }
 
+// Handoff returns what a farm entry's start reads on stdin: Pairing's value with slots as the slot count beside it.
+func Handoff(t testing.TB, token []byte, installDir string, slots int, candidates ...string) []byte {
+	t.Helper()
+	var pairing farmwire.Pairing
+	if err := json.Unmarshal(Pairing(t, token, installDir, candidates...), &pairing); err != nil {
+		t.Fatal(err)
+	}
+	handoff, err := json.Marshal(farmwire.Handoff{HandshakeVersion: farmwire.HandshakeVersion, Pairing: pairing, Slots: slots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return handoff
+}
+
 // StartOnFreePort runs a listener of the files at paths on a free loopback port.
 // Once it is bound, it returns the listener's options and a stop that ends it and waits for it; cleanup calls it too.
 // Each of configure changes the options before it starts.

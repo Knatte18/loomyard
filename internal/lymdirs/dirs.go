@@ -355,9 +355,22 @@ const PeersDirName = "peers"
 // It names each peer this machine approved, what it accepts from each and the loopback ports it pinned for them.
 const PeerRecordName = "peers.json"
 
+// PeerSetupScriptName is the peer setup script of a machine with the farm user, in the peers directory beside the record.
+// The operator runs it as root, and every locked change of the record rewrites it.
+const PeerSetupScriptName = "peer-setup.sh"
+
+// PeerSetupAppliedName is the file in the policy directory that holds the revision of the last peer setup script run.
+// The script writes it as its last step.
+// The peer record frees a revoked peer's ports only for a revision at or below it.
+const PeerSetupAppliedName = "setup-applied"
+
 // PeerKeyPrefix opens the name of this machine's key for a peer in the credential directory;
 // the peer's machine name follows it, and the public half sits beside it with a `.pub` suffix.
 const PeerKeyPrefix = "peer-"
+
+// PeerForwardsDirName is the directory in the peers directory that holds the claims on the ports a sender forwards.
+// A claim is a lock file and a record of the hub that holds it, which the kernel frees with its holder.
+const PeerForwardsDirName = "forwards"
 
 // PeerPortFirst is the lowest loopback port the peer record pins for a hub a peer sends work from.
 const PeerPortFirst = 42100
@@ -512,7 +525,7 @@ const FarmSetupScriptName = "lymfarm-setup.cmd"
 const FarmMachinesDirName = "farm-machines"
 
 // FarmMachineRecordName is the file in a farm machine's directory that records that farm machine's pairing.
-// It holds the farm machine's SSH destination, the calling machine's public key and each paired hub's packages.
+// It holds the farm machine's SSH destination and each paired hub's packages.
 // Its lock sits beside it.
 const FarmMachineRecordName = "machine.json"
 
@@ -526,7 +539,7 @@ const FarmThrottleSlotLockName = "throttle-slot.lock"
 
 // FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
 // It holds the installed farm server and that server's lock, pid file and handoff socket.
-// It also holds the stored pairings, each hub's start script, the server an update replaced and the update record.
+// It also holds the stored pairings, each hub's start log, the server an update replaced and the update record.
 // The farm machine's setup creates it for the farm user, readable by that user alone.
 const FarmInstallDir = "/var/lib/lymfarm"
 
@@ -594,7 +607,7 @@ const FarmToolchainStoreLockName = "lymfarm-toolchains-store.lock"
 
 // FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
 // The lock keeps a second server from starting beside it.
-// A start script takes it briefly to replace the installed server while no server runs.
+// The peer setup script takes it briefly to replace the installed server while no server runs.
 const FarmServerLockName = "lymfarm.lock"
 
 // FarmServerPidName is the file under the farm's install directory that holds the pid of the farm server's lock holder.
@@ -609,8 +622,8 @@ const FarmHandoffSocketName = "handoff.sock"
 const FarmServerName = "lym"
 
 // FarmPreviousServerName is the file under the farm's install directory.
-// It keeps the farm server an update or a start's install replaced.
-// A start script tries it when the installed server fails its probe.
+// It keeps the farm server an update replaced.
+// A server whose swapped start fails its start probes puts it back.
 const FarmPreviousServerName = "lymfarm.previous"
 
 // FarmPreviousReleaseDirName is the directory under the farm's install directory.
@@ -621,7 +634,8 @@ const FarmPreviousReleaseDirName = "lym-release.previous"
 // The hub's listener reads it.
 const FarmRepinMarkName = "repin"
 
-// FarmFetchPrefix opens the temporary name a start script fetches the farm server to in the farm's install directory.
+// FarmFetchPrefix opens the temporary name of a fetched farm server in the farm's install directory.
+// A start script of an earlier build fetched to such a name, and the prefix names what it left there.
 const FarmFetchPrefix = ".fetch-"
 
 // FarmUpdatePrefix opens the temporary name of what the farm server receives or stages in its install directory.
@@ -637,13 +651,13 @@ const FarmUpdateRecordName = "update.json"
 // FarmPairingsDirName is the directory under the farm's install directory that holds one stored pairing per hub.
 const FarmPairingsDirName = "pairings"
 
-// FarmStartScriptPrefix opens the name of each hub's start script under the farm's install directory;
+// FarmStartScriptPrefix opens the name of each hub's start log under the farm's install directory;
 // the hub's short name follows it.
-// The script lies in the directory of the hub machine's peer name under the install directory.
+// The farm entry writes the log in the directory of the hub machine's peer name under the install directory.
 const FarmStartScriptPrefix = "start-"
 
-// FarmStartLogSuffix closes the name of the log beside a hub's start script.
-// The log holds the output of the starts over SSH.
+// FarmStartLogSuffix closes the name of a hub's start log.
+// The log holds the output of the farm server the entry starts for that hub.
 const FarmStartLogSuffix = ".log"
 
 // FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of a run on the farm.

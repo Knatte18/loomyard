@@ -52,12 +52,17 @@ type Peer struct {
 	Slots int `json:"slots"`
 }
 
-// RevokedPeer is a revoked peer on a farm-user machine, whose ports stay pinned until the peer setup script reruns.
+// RevokedPeer is a peer whose key line the applied peer setup script may still hold, so its ports stay pinned.
+// The entry is that of a revoked peer, or of a peer approved again for fewer hubs, whose dropped hubs' ports it holds.
+// A script of the entry's revision or a later one no longer holds the key line, and frees the ports.
 type RevokedPeer struct {
-	// Name is the revoked peer's machine name.
+	// Name is the peer's machine name.
 	Name string `json:"name"`
 	// Ports are the loopback ports the peer had pinned.
 	Ports []int `json:"ports"`
+	// Setup is the revision the revoke or the narrowing approval itself made.
+	// An entry an earlier build wrote has none, which reads as revision 0.
+	Setup int `json:"setup,omitempty"`
 }
 
 // Record is the machine-wide record of peers.
@@ -71,16 +76,23 @@ type Record struct {
 	Peers []Peer `json:"peers"`
 	// Revoked are the peers whose ports no other peer may take yet.
 	Revoked []RevokedPeer `json:"revoked,omitempty"`
+	// SSH is the destination this machine's offers name, empty until an offer on a farm-user machine names one.
+	// The peer setup script takes the sshd port from it.
+	SSH string `json:"ssh,omitempty"`
+	// Setup is the revision of the peer setup script the record states.
+	// Every locked change on a machine with the farm user raises it by one, whether or not a script could be written then.
+	Setup int `json:"setup,omitempty"`
 }
 
 // ReadRecord reads the peer record.
 // A machine with no record reads as the zero Record.
+// A revoked entry whose revision the applied peer setup script has reached is left out.
 func ReadRecord(dirs Dirs) (Record, error) {
 	record, _, err := state.ReadJSON[Record](dirs.RecordPath(), dirs.recordLockPath())
 	if err != nil {
 		return Record{}, fmt.Errorf("read peer record: %w", err)
 	}
-	return record, nil
+	return dropAppliedRevokes(dirs, record), nil
 }
 
 // Approval is one approval of a peer.
@@ -128,7 +140,7 @@ func Approve(dirs Dirs, approval Approval) (Record, PolicyWrite, error) {
 	var written PolicyWrite
 	var result Record
 	err = state.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := current
+		next := dropAppliedRevokes(dirs, current)
 		next.Peers = slices.Clone(current.Peers)
 		index := slices.IndexFunc(next.Peers, func(peer Peer) bool { return peer.Name == approval.Peer })
 		if index < 0 && approval.Token == "" {
@@ -151,6 +163,7 @@ func Approve(dirs Dirs, approval Approval) (Record, PolicyWrite, error) {
 		if err != nil {
 			return Record{}, err
 		}
+		dropped := droppedHubs(peer.Hubs, hubs)
 		peer.Hubs = hubs
 		peer.Slots = max(approval.Slots, 1)
 		if _, peer.KeyFile, err = ensurePeerKey(dirs, peer.Name); err != nil {
@@ -161,6 +174,17 @@ func Approve(dirs Dirs, approval Approval) (Record, PolicyWrite, error) {
 			next.Peers[index] = peer
 		} else {
 			next.Peers = append(next.Peers, peer)
+		}
+		if approval.FarmUser {
+			next.Setup++
+			// The applied key line still lets the peer listen on a dropped hub's port until a script of this revision runs.
+			if len(dropped) > 0 {
+				next.Revoked = withRevokedPorts(next.Revoked, Peer{Name: peer.Name, Hubs: dropped}, next.Setup)
+			}
+		}
+		// The script is written first, so a render or write failure leaves the policy as it was.
+		if err = writeSetupScript(dirs, next, approval.FarmUser); err != nil {
+			return Record{}, err
 		}
 		if written, err = writePolicy(dirs, next, approval.FarmUser); err != nil {
 			return Record{}, err
@@ -221,6 +245,17 @@ func cleanOrigins(origins []string) ([]string, error) {
 	return cleaned, nil
 }
 
+// droppedHubs returns the hubs of previous whose origin kept no longer holds.
+func droppedHubs(previous, kept []AcceptedHub) []AcceptedHub {
+	var dropped []AcceptedHub
+	for _, hub := range previous {
+		if !slices.ContainsFunc(kept, func(candidate AcceptedHub) bool { return candidate.Origin == hub.Origin }) {
+			dropped = append(dropped, hub)
+		}
+	}
+	return dropped
+}
+
 // pinHubs returns the accepted hubs for origins.
 // It keeps the port the peer already has for an origin.
 // It pins the lowest port free across every peer and every revoked entry for each other.
@@ -278,8 +313,8 @@ func lowestFreePort(used map[int]bool, origin string, farmUser bool) (int, error
 		lymdirs.PeerPortFirst, lymdirs.PeerPortLast, origin, wayForward)
 }
 
-// Revoke removes the peer from the record and rewrites the policy in the same step.
-// On a farm-user machine the peer's ports stay out of reach of other peers until the peer setup script reruns.
+// Revoke removes the peer from the record and rewrites the policy and the setup script in the same step.
+// On a farm-user machine the peer's ports stay out of other peers' reach until a setup script of this revision runs.
 // It never touches the farm user's authorized keys.
 func Revoke(dirs Dirs, peer string, farmUser bool) (Record, PolicyWrite, error) {
 	var written PolicyWrite
@@ -289,12 +324,17 @@ func Revoke(dirs Dirs, peer string, farmUser bool) (Record, PolicyWrite, error) 
 		if index < 0 {
 			return Record{}, fmt.Errorf("peer %s is not approved on this machine: `lym peer list` names the peers", peer)
 		}
-		next := current
+		next := dropAppliedRevokes(dirs, current)
 		next.Peers = slices.Delete(slices.Clone(current.Peers), index, index+1)
 		if farmUser {
-			next.Revoked = withRevokedPorts(current.Revoked, current.Peers[index])
+			next.Setup++
+			next.Revoked = withRevokedPorts(next.Revoked, current.Peers[index], next.Setup)
 		}
 		var err error
+		// The script is written first, so a render or write failure leaves the policy as it was.
+		if err = writeSetupScript(dirs, next, farmUser); err != nil {
+			return Record{}, err
+		}
 		if written, err = writePolicy(dirs, next, farmUser); err != nil {
 			return Record{}, err
 		}
@@ -308,7 +348,8 @@ func Revoke(dirs Dirs, peer string, farmUser bool) (Record, PolicyWrite, error) 
 }
 
 // withRevokedPorts returns revoked with the peer's pinned ports added to its entry, making the entry when there is none.
-func withRevokedPorts(revoked []RevokedPeer, peer Peer) []RevokedPeer {
+// The entry takes setup as its revision, so the later change a port was added by decides when the entry is freed.
+func withRevokedPorts(revoked []RevokedPeer, peer Peer, setup int) []RevokedPeer {
 	next := slices.Clone(revoked)
 	index := slices.IndexFunc(next, func(entry RevokedPeer) bool { return entry.Name == peer.Name })
 	if index < 0 {
@@ -322,21 +363,30 @@ func withRevokedPorts(revoked []RevokedPeer, peer Peer) []RevokedPeer {
 		}
 	}
 	next[index].Ports = ports
+	next[index].Setup = setup
 	return next
 }
 
-// SetServing records whether this machine takes new work from its peers and rewrites the policy in the same step.
+// SetServing records whether this machine takes new work from its peers.
+// It rewrites the policy and the setup script in the same step.
 // Switching on with ModeOwnUser also records the own-user mode; switching off keeps the mode as it was.
 func SetServing(dirs Dirs, on bool, mode Mode, farmUser bool) (Record, PolicyWrite, error) {
 	var written PolicyWrite
 	var result Record
 	err := state.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := current
+		next := dropAppliedRevokes(dirs, current)
 		next.ServingOff = !on
 		if on && mode == ModeOwnUser {
 			next.Mode = ModeOwnUser
 		}
+		if farmUser {
+			next.Setup++
+		}
 		var err error
+		// The script is written first, so a render or write failure leaves the policy as it was.
+		if err = writeSetupScript(dirs, next, farmUser); err != nil {
+			return Record{}, err
+		}
 		if written, err = writePolicy(dirs, next, farmUser); err != nil {
 			return Record{}, err
 		}

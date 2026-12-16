@@ -126,7 +126,8 @@ func probeNotRoot(euid int) error {
 		return nil
 	}
 	return fmt.Errorf("the farm server runs as root; way forward: run the setup script `lym gate farm pair` writes once more on the farm machine, "+
-		"which creates the farm user %s, then pair again from the hub's machine with `lym gate farm pair --ssh ssh://%s@<farm machine>:<port>`",
+		"which creates the farm user %s, then the peer setup script `lym peer approve` names there, inside the distribution, "+
+		"then pair again from the hub's machine with `lym gate farm pair --ssh ssh://%s@<farm machine>:<port>`",
 		lymdirs.FarmUserName, lymdirs.FarmUserName)
 }
 

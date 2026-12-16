@@ -4,6 +4,7 @@ package peercli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/peerengine"
@@ -23,6 +25,9 @@ const (
 	releaseSeed = 1
 	peerHub     = "git@example.com:org/hub.git"
 	farmSSH     = "ssh://lymfarm@septim.lan:22"
+	neveSSH     = "ssh://lymfarm@neve.lan:22"
+	// foreignKeyLine is a line of the operator's authorized keys that no peer verb may touch.
+	foreignKeyLine = "ssh-ed25519 AAAAforeign operator@laptop\n"
 )
 
 // harness is one machine's directories and seams.
@@ -44,8 +49,17 @@ func newHarness(t *testing.T, name string, farmUser bool) *harness {
 		Release:    lymrelease.Dirs{State: state, Credential: filepath.Join(state, lymdirs.CredentialDirName)},
 		State:      state,
 		PolicyFile: filepath.Join(policyDir, lymdirs.FarmPolicyFileName),
+		Lym:        "/opt/operator/lym",
 	}
 	if err := os.MkdirAll(dirs.Release.Credential, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dirs.AuthorizedKeys = filepath.Join(t.TempDir(), ".ssh", "authorized_keys")
+	dirs.Path = "/usr/bin:/bin"
+	if err := os.MkdirAll(filepath.Dir(dirs.AuthorizedKeys), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dirs.AuthorizedKeys, []byte(foreignKeyLine), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := lymrelease.StoreKey(dirs.Release, releasekit.Signer(releaseSeed)); err != nil {
@@ -58,6 +72,8 @@ func newHarness(t *testing.T, name string, farmUser bool) *harness {
 		inTent:     func() bool { return false },
 		strandName: func() string { return "" },
 		hubFarm:    func(string) (hubFarm, bool, error) { return hubFarm{}, false, nil },
+		liveHubs:   func() ([]linkedHub, error) { return nil, nil },
+		sshSession: func() (string, string) { return "", "" },
 	}}
 }
 
@@ -133,18 +149,21 @@ func TestPeerVerbs(t *testing.T) {
 		septim := newHarness(t, "septim", true)
 		token := septim.offerToken(t, "neve", "--ssh", farmSSH)
 		neve := newHarness(t, "neve", true)
+		neve.offerToken(t, "septim", "--ssh", neveSSH)
+		script := neve.dirs.SetupScriptPath()
 
-		if code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub); code != 0 {
-			t.Fatalf("approve exit = %d, output %q; want 0", code, out)
+		code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub)
+		if code != 0 || !strings.Contains(out, script) {
+			t.Fatalf("approve exit = %d, output %q; want 0 with a note naming the script %s", code, out, script)
 		}
-		code, out := neve.run(t, "list")
+		code, out = neve.run(t, "list")
 		if code != 0 || !strings.Contains(out, "septim") || !strings.Contains(out, "approved here") {
 			t.Errorf("list exit = %d, output %q; want it to name septim as approved here", code, out)
 		}
 
 		code, out = neve.run(t, "revoke", "septim")
-		if code != 0 || !strings.Contains(out, "authorized_keys") {
-			t.Errorf("revoke exit = %d, output %q; want it to say the key stays in authorized_keys", code, out)
+		if code != 0 || !strings.Contains(out, "authorized_keys") || !strings.Contains(out, script) {
+			t.Errorf("revoke exit = %d, output %q; want it to say the key stays in authorized_keys and name the script %s", code, out, script)
 		}
 		code, out = neve.run(t, "list")
 		if code != 0 || strings.Contains(out, "approved here") {
@@ -176,6 +195,69 @@ func TestPeerVerbs(t *testing.T) {
 		if code != 0 || !strings.Contains(out, "matches several approved peers") {
 			t.Errorf("list exit = %d, output %q; want it to say several peers match", code, out)
 		}
+	})
+
+	t.Run("approve and revoke keep an own-user peer's relay key line in the authorized keys and leave a foreign line", func(t *testing.T) {
+		t.Parallel()
+		neve := newHarness(t, "neve", false)
+		ownUserOffer := func() string {
+			septim := newHarness(t, "septim", false)
+			if code, out := septim.run(t, "serve", "on", "--own-user"); code != 0 {
+				t.Fatalf("serve on --own-user exit = %d, output %q; want 0", code, out)
+			}
+			return septim.offerToken(t, "neve")
+		}
+		farmUserOffer := func() string { return newHarness(t, "septim", true).offerToken(t, "neve", "--ssh", farmSSH) }
+		approve := func(token string) {
+			t.Helper()
+			if code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub); code != 0 {
+				t.Fatalf("approve exit = %d, output %q; want 0", code, out)
+			}
+		}
+		// wantKeys is the authorized keys file while septim is approved with an own-user offer.
+		wantKeys := func() string {
+			key := strings.Fields(neve.record(t).Peers[0].PublicKey)
+			return foreignKeyLine + `restrict,command="PATH='/usr/bin:/bin' '/opt/operator/lym' peer link septim" ` +
+				key[0] + " " + key[1] + " lym-peer-septim\n"
+		}
+		checkKeys := func(step, want string) {
+			t.Helper()
+			got, err := os.ReadFile(neve.dirs.AuthorizedKeys)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != want {
+				t.Errorf("authorized keys after %s = %q; want %q", step, got, want)
+			}
+		}
+
+		approve(ownUserOffer())
+		checkKeys("an own-user approval", wantKeys())
+
+		code, out := neve.run(t, "serve", "on", "--own-user")
+		var envelope struct {
+			Peer struct {
+				Note string `json:"note"`
+			} `json:"peer"`
+		}
+		if err := json.Unmarshal([]byte(out), &envelope); err != nil {
+			t.Fatalf("serve on --own-user output %q is not JSON: %v", out, err)
+		}
+		note := envelope.Peer.Note
+		if code != 0 || !strings.Contains(note, "`lym peer offer septim`") || !strings.Contains(note, "`lym peer approve neve --offer <token>`") {
+			t.Errorf("serve on --own-user exit = %d, note %q; want a note naming the fresh offer of septim", code, note)
+		}
+
+		approve(farmUserOffer())
+		checkKeys("an approval of a farm-user offer", foreignKeyLine)
+
+		approve(ownUserOffer())
+		checkKeys("an own-user approval again", wantKeys())
+
+		if code, out := neve.run(t, "revoke", "septim"); code != 0 {
+			t.Fatalf("revoke exit = %d, output %q; want 0", code, out)
+		}
+		checkKeys("a revoke", foreignKeyLine)
 	})
 
 	t.Run("an offer of a destination with a port and no scheme is refused naming the ssh form", func(t *testing.T) {
@@ -225,4 +307,86 @@ func TestPeerVerbs(t *testing.T) {
 			t.Errorf("offer exit = %d, output %q; want a refusal naming the farm user's destination", code, out)
 		}
 	})
+}
+
+func TestPeerLinkRefusesAllButAnApprovedPeersHub(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	hub := func(shortname string, enabled bool, peers ...string) linkedHub {
+		return linkedHub{
+			Shortname: shortname, Enabled: enabled, Peers: peers,
+			Prime: &lymcwd.Location{HubPath: "/hubs/" + shortname, WorktreeName: "main"},
+		}
+	}
+	hubs := []linkedHub{hub("alpha", true, "septim"), hub("beta", false, "septim"), hub("gamma", true, "twin")}
+	tests := []struct {
+		name       string
+		peer       string
+		command    string
+		connection string
+		tent       bool
+		// want is the whole output when it starts with a brace, and otherwise the text the refusal holds.
+		want string
+	}{
+		{"InsideATent", "septim", "hubs", "c", true, "sshd runs this verb"},
+		{"WithNoCommand", "septim", "", "c", false, "are not both set"},
+		{"WithNoConnection", "septim", "hubs", "", false, "are not both set"},
+		{"AnUnapprovedPeer", "stranger", "hubs", "c", false, "lym peer approve"},
+		{"AnotherCommand", "septim", "shell", "c", false, "`hubs` or `hub \\u003cshortname\\u003e`"},
+		{"AHubThatIsOff", "septim", "hub beta", "c", false, "lym config gate --set farm.enabled=true"},
+		{"AHubThatDoesNotNameThePeer", "septim", "hub gamma", "c", false, "--set 'farm.peers=[twin, septim]'"},
+		{"AHubNoLiveEntryNames", "septim", "hub delta", "c", false, "no live hub of this machine has the short name delta"},
+		{"HubsListsTheHubThatIsOnAndNamesThePeer", "septim", "hubs", "c", false, `{"ok":true,"peer":{"hubs":["alpha"]}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			septim := newHarness(t, "septim", false)
+			neve := newHarness(t, "neve", false)
+			token := septim.offerToken(t, "neve")
+			if code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub); code != 0 {
+				t.Fatalf("approve exit = %d, output %q; want 0", code, out)
+			}
+			neve.d.inTent = func() bool { return tt.tent }
+			neve.d.sshSession = func() (string, string) { return tt.command, tt.connection }
+			neve.d.liveHubs = func() ([]linkedHub, error) { return hubs, nil }
+			var out bytes.Buffer
+
+			code := runLink(t.Context(), strings.NewReader(""), &out, neve.d, tt.peer)
+
+			if strings.HasPrefix(tt.want, "{") {
+				if code != 0 || strings.TrimSpace(out.String()) != tt.want {
+					t.Errorf("runLink() = %d, %q; want 0, %q", code, out.String(), tt.want)
+				}
+				return
+			}
+			if code == 0 || !strings.Contains(out.String(), tt.want) {
+				t.Errorf("runLink() = %d, %q; want a refusal holding %q", code, out.String(), tt.want)
+			}
+		})
+	}
+}
+
+func TestUnlinkedHubPeersCountsAnOwnUserPeerOnlyWhenTheListNamesIt(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	record := peerengine.Record{Peers: []peerengine.Peer{{Name: "osl46", SSH: farmSSH, Mode: peerengine.ModeOwnUser}}}
+	tests := []struct {
+		name string
+		hub  hubFarm
+		// want is what the one line names; empty means no line.
+		want string
+	}{
+		{"AMatchOfTheSSHAlone", hubFarm{SSH: farmSSH}, "matches osl46, which serves as its own user and is linked to a hub by gate.farm.peers alone"},
+		{"AMatchTheListNames", hubFarm{SSH: farmSSH, Peers: []string{"osl46"}}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lines := unlinkedHubPeers(record, tt.hub, "neve")
+			if tt.want == "" && len(lines) != 0 || tt.want != "" && (len(lines) != 1 || !strings.Contains(lines[0], tt.want)) {
+				t.Errorf("unlinkedHubPeers() = %q; want %q", lines, tt.want)
+			}
+		})
+	}
 }

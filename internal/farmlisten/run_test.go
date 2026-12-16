@@ -19,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -30,7 +31,8 @@ func connectFarm(t *testing.T, address, machine string, slots int) (*farmwire.Co
 	return connectFarmHolding(t, address, machine, slots, nil)
 }
 
-// connectFarmHolding dials address as a farm of machine whose Hello reports holding toolchains.
+// connectFarmHolding dials address as a farm of machine, whose peer name is machine.
+// Its Hello reports holding toolchains.
 // It returns the connection and the frame it reads back.
 func connectFarmHolding(t *testing.T, address, machine string, slots int, toolchains []farmwire.Toolchain) (*farmwire.Conn, farmwire.Frame) {
 	t.Helper()
@@ -43,7 +45,7 @@ func connectFarmHolding(t *testing.T, address, machine string, slots int, toolch
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	hello, err := json.Marshal(farmwire.Hello{BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: slots, Machine: machine, Threads: 16, Toolchains: toolchains})
+	hello, err := json.Marshal(farmwire.Hello{BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: slots, Machine: machine, PeerName: machine, Threads: 16, Toolchains: toolchains})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,5 +348,40 @@ func TestRun(t *testing.T) {
 
 		connectFarm(t, address, "septim", 3)
 		waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 && s.Lost == nil })
+	})
+
+	t.Run("TheFarmsOfTwoPeersAreHeldApart", func(t *testing.T) {
+		t.Parallel()
+		paths := farmkit.ShortPaths(t)
+		opts, _ := startOnFreePort(t, paths, func(opts *farmlisten.Options) {
+			opts.Peers = []string{"septim", "skyrim"}
+			opts.Candidates = func() []string { return []string{"10.0.0.1:7"} }
+		})
+		first, _ := connectFarm(t, opts.Addr, "septim", 1)
+		second, _ := connectFarm(t, opts.Addr, "skyrim", 1)
+		serveRuns(second)
+		waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 && len(s.For("skyrim").Farms) == 1 })
+
+		if err := second.Send(frameOf(farmwire.FrameQueueReport, 0, farmwire.QueueReport{Slots: 1})); err != nil {
+			t.Fatal(err)
+		}
+		record := waitState(t, paths, func(s farmlisten.State) bool { return s.For("skyrim").Queue != nil })
+		if record.Queue != nil {
+			t.Errorf("the first peer's queue = %+v; want none, since the second peer's farm reported it", record.Queue)
+		}
+
+		first.Close()
+		record = waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 0 })
+		if held := record.HeldFarms(); len(held) != 1 || held[0].Machine != "skyrim" {
+			t.Errorf("HeldFarms() after the first farm left = %+v; want skyrim alone", held)
+		}
+
+		lease, err := gateslot.RequestFarmLease(t.Context(), paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "unit", Peer: "skyrim"})
+		if err != nil {
+			t.Fatalf("RequestFarmLease(skyrim) error = %v; want a grant", err)
+		}
+		lease.Release()
+		_, err = gateslot.RequestFarmLease(t.Context(), paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "unit", Peer: "septim"})
+		requireRefusal(t, err, "no farm is connected for the peer septim")
 	})
 }

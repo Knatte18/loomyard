@@ -43,6 +43,9 @@ type OwnUser struct {
 	Homes []string
 	// IDs are the operator's subordinate ids, of which each peer's runs get one.
 	IDs SubordinateIDs
+	// Senders lists the peers of this machine's record, read anew at each call.
+	// The server logs in to each of them for its hubs; nil serves stored pairings alone.
+	Senders func() ([]Sender, error)
 }
 
 // AsOwnUser returns opts as own-user mode serves them.

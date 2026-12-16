@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -38,13 +39,13 @@ var (
 	otherToken = bytes.Repeat([]byte{9}, 32)
 )
 
-// pairingJSON renders a pairing of hub from the kit's peer and origin as the start script hands it over.
+// pairingJSON renders a pairing of hub from the kit's peer and origin as a start hands it over.
 func pairingJSON(t *testing.T, hub string, token []byte, version int, candidates ...string) io.Reader {
 	t.Helper()
 	return pairingJSONFromPeer(t, farmkit.Peer, hub, token, version, candidates...)
 }
 
-// pairingJSONFromPeer renders a pairing of hub from peer and the kit's origin as the start script hands it over.
+// pairingJSONFromPeer renders a pairing of hub from peer and the kit's origin as a start hands it over.
 func pairingJSONFromPeer(t *testing.T, peer, hub string, token []byte, version int, candidates ...string) io.Reader {
 	t.Helper()
 	data, err := json.Marshal(farmwire.Pairing{
@@ -720,6 +721,111 @@ func TestRun(t *testing.T) {
 		}
 		if got := recorder.recorded(); len(got) != 0 {
 			t.Errorf("waits = %v; want none", got)
+		}
+	})
+
+	t.Run("ALoopbackCandidateIsDialledOnlyAtThePinnedPort", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { listener.Close() })
+		// What the listener reads from the connection the farm opened to it: the length before it ended.
+		received := make(chan int, 1)
+		go func() {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			n, _ := io.Copy(io.Discard, conn)
+			received <- int(n)
+		}()
+
+		pinned := "127.0.0.1:" + strconv.Itoa(lymdirs.PeerPortFirst)
+		other := "127.0.0.1:" + strconv.Itoa(lymdirs.PeerPortFirst+1)
+		named := "localhost:" + strconv.Itoa(lymdirs.PeerPortFirst+2)
+		resolving := "resolves-to-loopback.test:1"
+		greeted := make(chan farmwire.Hello, 1)
+		piped := pipeDial(map[string][]answer{pinned: {caller(tokenOne, greeted, true)}})
+		var mu sync.Mutex
+		var dialled []string
+		opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, other, named, resolving, pinned))
+		opts.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			mu.Lock()
+			dialled = append(dialled, address)
+			mu.Unlock()
+			if address == resolving {
+				return net.Dial("tcp", listener.Addr().String())
+			}
+			return piped(ctx, network, address)
+		}
+		opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
+		done := make(chan error, 1)
+		go func() { done <- farmserve.Run(ctx, opts) }()
+
+		select {
+		case <-greeted:
+		case err := <-done:
+			t.Fatalf("Run() ended with %v before the pinned candidate read a Hello", err)
+		}
+		cancel()
+
+		if err := <-done; err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		if want := []string{resolving, pinned}; !slices.Equal(dialled, want) {
+			t.Errorf("dialled = %v; want %v", dialled, want)
+		}
+		if got := <-received; got != 0 {
+			t.Errorf("the resolved loopback connection received %d bytes; want it closed before any", got)
+		}
+	})
+
+	t.Run("TheDefaultDialNeverConnectsToAnUnpinnedLoopbackPort", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		connected := make(chan struct{})
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			close(connected)
+			_, _ = io.Copy(io.Discard, conn)
+		}()
+
+		// The trailing dot keeps the name from being a loopback name before the dial, and it resolves to the loopback.
+		if _, err := net.DefaultResolver.LookupHost(ctx, "localhost."); err != nil {
+			t.Skipf("localhost. does not resolve on this machine: %v", err)
+		}
+		_, port, err := net.SplitHostPort(listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "localhost.:"+port))
+		opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
+
+		if err := farmserve.Run(ctx, opts); err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+		listener.Close()
+		<-finished
+		select {
+		case <-connected:
+			t.Error("the listener accepted a connection; want the default dial to refuse the loopback port before it connects")
+		default:
 		}
 	})
 }

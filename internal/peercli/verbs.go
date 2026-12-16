@@ -4,8 +4,10 @@
 package peercli
 
 import (
+	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmcore"
@@ -20,8 +22,10 @@ const (
 	peerEnvelopeKey = "peer"
 	// grantRefusalWayForward ends the refusal of a granting verb in a tent or under a strand.
 	grantRefusalWayForward = "way forward: run the verb from a shell outside any lym session"
-	// setupWayForward names the step that carries a record change to the farm user's policy file.
-	setupWayForward = "way forward: the operator runs this machine's peer setup script"
+	// setupWayForward is the way forward that carries a record change to the farm user's files, with the script's path.
+	setupWayForward = "way forward: the operator runs `sudo sh %s` on this machine"
+	// revokedRelayNote follows a revoke's failed key line removal: the relay refuses the peer already.
+	revokedRelayNote = "; the relay already refuses the peer, since its forced command reads the record"
 )
 
 // outputErr prints the refusal of the verb named verb and returns its exit code.
@@ -41,12 +45,34 @@ func refuseGrant(d deps) string {
 	return ""
 }
 
-// policyNote returns the line a verb adds for how its change reached the policy, "" when nothing needs saying.
+// policyNote returns the line a verb adds when its change reached the record alone, "" when nothing needs saying.
 func policyNote(written peerengine.PolicyWrite) string {
 	if written == peerengine.PolicyAwaitsSetup {
-		return "the change is in the peer record alone, since this machine has no policy directory yet; " + setupWayForward
+		return "the change is in the peer record alone, since this machine has no policy directory yet"
 	}
 	return ""
+}
+
+// setupNote returns the way forward that carries a change of record to the farm user's files.
+// While the record names no destination there is no script, and the note names the offer that makes one.
+func setupNote(dirs peerengine.Dirs, record peerengine.Record) string {
+	if _, ok := record.SetupPort(); !ok {
+		return "this machine's offers name no SSH destination yet, so it has no peer setup script; " +
+			"way forward: run `lym peer offer <machine> --ssh " + farmDestination("") + "` on this machine, whose result names the script"
+	}
+	return fmt.Sprintf(setupWayForward, dirs.SetupScriptPath())
+}
+
+// farmUserNote returns the notes of a verb that changed a farm-user machine's record, ending with the way forward.
+// lead is a note the verb adds first, "" for none.
+func farmUserNote(dirs peerengine.Dirs, record peerengine.Record, written peerengine.PolicyWrite, lead string) string {
+	var notes []string
+	for _, note := range []string{lead, policyNote(written), setupNote(dirs, record)} {
+		if note != "" {
+			notes = append(notes, note)
+		}
+	}
+	return strings.Join(notes, "; ")
 }
 
 // farmDestination returns destination written as the farm user's ssh:// destination, with its host and port.
@@ -106,11 +132,26 @@ func runOffer(out io.Writer, d deps, peer, ssh string) int {
 				", and a sender matches the farm by the farm user; way forward: pass --ssh "+farmDestination(ssh))
 		}
 	}
-	token, err := peerengine.MakeOffer(dirs, peerengine.OfferRequest{Machine: machine, Peer: peer, SSH: ssh, Mode: mode})
+	token, err := peerengine.MakeOffer(dirs, peerengine.OfferRequest{
+		Machine: machine, Peer: peer, SSH: ssh, Mode: mode, FarmUser: mode == peerengine.ModeFarmUser,
+	})
 	if err != nil {
 		return outputErr(out, "offer", err.Error())
 	}
-	return output.Ok(out, map[string]any{peerEnvelopeKey: map[string]any{"offer": token, "mode": mode}})
+	result := map[string]any{"offer": token, "mode": mode}
+	if mode == peerengine.ModeFarmUser && ssh != "" {
+		offered, err := peerengine.ReadRecord(dirs)
+		if err != nil {
+			return outputErr(out, "offer", err.Error())
+		}
+		note := setupNote(dirs, offered)
+		earlier, hadPort := record.SetupPort()
+		if now, _ := offered.SetupPort(); hadPort && now != earlier {
+			note = "the sshd port moved from " + earlier + " to " + now + ", so each earlier peer needs a fresh offer from this machine; " + note
+		}
+		result["note"] = note
+	}
+	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
 }
 
 // quoted returns text in double quotes, or "no user" for empty text.
@@ -138,15 +179,19 @@ func runApprove(out io.Writer, d deps, peer, token string, hubs []string, slots 
 	if err != nil {
 		return outputErr(out, "approve", err.Error()+"; way forward: set the name with lym machine name <name>")
 	}
+	farmUser := d.farmUser()
 	record, written, err := peerengine.Approve(dirs, peerengine.Approval{
-		Machine: machine, Peer: peer, Token: token, Hubs: hubs, Slots: slots, FarmUser: d.farmUser(),
+		Machine: machine, Peer: peer, Token: token, Hubs: hubs, Slots: slots, FarmUser: farmUser,
 	})
 	if err != nil {
 		return outputErr(out, "approve", err.Error())
 	}
+	if err := peerengine.SyncLinkLine(dirs, peer); err != nil {
+		return outputErr(out, "approve", linkLineRefusal(dirs, err, ""))
+	}
 	result := map[string]any{"peers": len(record.Peers), "approved": peer}
-	if note := policyNote(written); note != "" {
-		result["note"] = note
+	if farmUser {
+		result["note"] = farmUserNote(dirs, record, written, "")
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
 }
@@ -157,22 +202,39 @@ func runRevoke(out io.Writer, d deps, peer string) int {
 	if err != nil {
 		return outputErr(out, "revoke", err.Error())
 	}
-	farmUser := d.farmUser()
-	_, written, err := peerengine.Revoke(dirs, peer, farmUser)
+	approved, err := peerengine.ReadRecord(dirs)
 	if err != nil {
 		return outputErr(out, "revoke", err.Error())
 	}
+	if !slices.ContainsFunc(approved.Peers, func(candidate peerengine.Peer) bool { return candidate.Name == peer }) {
+		// A revoke whose line removal failed leaves the peer out of the record, so its repeat would be refused before the file.
+		held, err := peerengine.HasLinkLine(dirs, peer)
+		if err != nil {
+			return outputErr(out, "revoke", err.Error())
+		}
+		if held {
+			if err := peerengine.SyncLinkLine(dirs, peer); err != nil {
+				return outputErr(out, "revoke", linkLineRefusal(dirs, err, revokedRelayNote))
+			}
+			return output.Ok(out, map[string]any{peerEnvelopeKey: map[string]any{
+				"revoked": peer,
+				"note":    "peer " + peer + " was no longer approved on this machine; its relay key line is removed from " + dirs.AuthorizedKeys,
+			}})
+		}
+	}
+	farmUser := d.farmUser()
+	record, written, err := peerengine.Revoke(dirs, peer, farmUser)
+	if err != nil {
+		return outputErr(out, "revoke", err.Error())
+	}
+	if err := peerengine.SyncLinkLine(dirs, peer); err != nil {
+		return outputErr(out, "revoke", linkLineRefusal(dirs, err, revokedRelayNote))
+	}
 	result := map[string]any{"revoked": peer}
-	var notes []string
 	if farmUser {
-		notes = append(notes, "the peer's key stays in the farm user's authorized_keys until the operator reruns the peer setup script, "+
-			"and the forced command refuses the peer from now on")
-	}
-	if note := policyNote(written); note != "" {
-		notes = append(notes, note)
-	}
-	if len(notes) > 0 {
-		result["note"] = strings.Join(notes, "; ")
+		result["note"] = farmUserNote(dirs, record, written,
+			"the peer's key stays in the farm user's authorized_keys until the operator runs the rewritten peer setup script, "+
+				"and the forced command refuses the peer from now on")
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
 }
@@ -192,16 +254,59 @@ func runServe(out io.Writer, d deps, on, ownUser bool) int {
 		return outputErr(out, verb, err.Error())
 	}
 	mode := peerengine.ModeNone
+	offerNote := ""
 	if ownUser {
 		mode = peerengine.ModeOwnUser
+		before, err := peerengine.ReadRecord(dirs)
+		if err != nil {
+			return outputErr(out, verb, err.Error())
+		}
+		if on && before.Mode != peerengine.ModeOwnUser && len(before.Peers) > 0 {
+			machine, err := d.machine()
+			if err != nil {
+				return outputErr(out, verb, err.Error()+"; way forward: set the name with lym machine name <name>")
+			}
+			offerNote = ownUserOfferNote(before, machine)
+		}
 	}
-	_, written, err := peerengine.SetServing(dirs, on, mode, d.farmUser())
+	record, written, err := peerengine.SetServing(dirs, on, mode, d.farmUser())
 	if err != nil {
 		return outputErr(out, verb, err.Error())
 	}
 	result := map[string]any{"serving": on}
+	var notes []string
 	if note := policyNote(written); note != "" {
-		result["note"] = note
+		notes = append(notes, note+"; "+setupNote(dirs, record))
+	}
+	if offerNote != "" {
+		notes = append(notes, offerNote)
+	}
+	if len(notes) > 0 {
+		result["note"] = strings.Join(notes, "; ")
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+}
+
+// ownUserOfferNote returns the note of a switch to own-user serving.
+// It names, for each peer of before, the two commands that replace its entry with one of the new mode.
+// It returns "" when before already serves as its own user or holds no peer.
+func ownUserOfferNote(before peerengine.Record, machine string) string {
+	if before.Mode == peerengine.ModeOwnUser || len(before.Peers) == 0 {
+		return ""
+	}
+	steps := make([]string, 0, len(before.Peers))
+	for _, peer := range before.Peers {
+		steps = append(steps, "for "+peer.Name+" run `lym peer offer "+peer.Name+"` here and `lym peer approve "+machine+
+			" --offer <token>` there")
+	}
+	return "this machine now serves as its own user, so each peer needs a new offer that names that mode: " +
+		strings.Join(steps, "; ") + "; the approval replaces the peer's entry and its mode, and it repeats the --hubs and --slots given there before, " +
+		"since an approval without them drops the hubs and resets the cap"
+}
+
+// linkLineRefusal returns the refusal of a verb whose record change went through and whose relay key line did not.
+// extra is a sentence the verb adds after the cause, "" for none.
+func linkLineRefusal(dirs peerengine.Dirs, err error, extra string) string {
+	return "the peer record did change, but the relay key line in " + dirs.AuthorizedKeys + " could not be updated: " + err.Error() +
+		extra + "; way forward: fix the cause, then run the same command again"
 }

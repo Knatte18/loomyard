@@ -235,12 +235,12 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 			logger.Warn("farmlisten: a gate call's message after its grant is no run request", "kind", start.Kind)
 			return
 		}
-		// The run uses the toolchain the farm was provisioned with, or another the farm's Hello reports holding.
+		// The run uses the toolchain the farm was provisioned with, or another the Hello of the lease's farm reports holding.
 		// A run that names a version of neither is refused.
 		provisioned := h.opts.Provision.Toolchain
 		named := start.RunRequest.Toolchain
 		h.mu.Lock()
-		held := named.Version != "" && slices.Contains(h.record.Held, named)
+		held := named.Version != "" && slices.Contains(relay.farm.link.record.Held, named)
 		h.mu.Unlock()
 		if named.Version != "" && provisioned.Version != "" && named != provisioned && !held {
 			client.refuse(fmt.Sprintf("the run's %s toolchain %s is not the %s this listener provisioned the farm with; "+

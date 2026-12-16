@@ -55,13 +55,6 @@ func pairFarmMachine(t *testing.T, bin, prime, stateHome string) string {
 	}
 	_, pathEntry := sshkit.Isolated(t, installed)
 	home := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwObLPT7jgyH test\n"
-	if err := os.WriteFile(filepath.Join(home, ".ssh", "id_ed25519.pub"), []byte(key), 0o600); err != nil {
-		t.Fatal(err)
-	}
 
 	env := []string{
 		standalonestate.StateHomeEnv + "=" + stateHome, agentname.StrandNameEnv + "=",

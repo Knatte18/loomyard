@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"os/user"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"syscall"
 
 	"github.com/Knatte18/loomyard/internal/buildinfo"
@@ -126,9 +129,49 @@ func farmOwnUserOptions(opts farmserve.Options) (farmserve.Options, error) {
 	if err := farmserve.MountOwnUser(dirs.State, lymdirs.FarmRAMRootSize); err != nil {
 		return opts, err
 	}
-	opts = opts.AsOwnUser(farmserve.OwnUser{Release: machine, Homes: homes, IDs: ids}, dirs.RecordPath())
+	own := farmserve.OwnUser{Release: machine, Homes: homes, IDs: ids, Senders: farmOwnUserSenders(dirs, account.HomeDir)}
+	opts = opts.AsOwnUser(own, dirs.RecordPath())
 	opts.BuildID, err = farmserve.BuildID(opts.RunnerBinary)
 	return opts, err
+}
+
+// farmOwnUserSenders returns the reader of the senders an own-user server logs in to: the peers of the record at dirs.
+// A login names the operator's ssh config in home, or none when home holds no such file.
+// The server's user namespace shows the files of /etc/ssh/ssh_config.d as owned by no known user, which ssh refuses,
+// and a named config leaves the system's out.
+func farmOwnUserSenders(dirs peerengine.Dirs, home string) func() ([]farmserve.Sender, error) {
+	return func() ([]farmserve.Sender, error) {
+		record, err := peerengine.ReadRecord(dirs)
+		if err != nil {
+			return nil, err
+		}
+		config := "none"
+		if userConfig := filepath.Join(home, ".ssh", "config"); fileExists(userConfig) {
+			config = userConfig
+		}
+		options := []string{
+			"-F", config,
+			"-o", "ServerAliveInterval=" + strconv.Itoa(peerengine.SSHAliveSeconds),
+			"-o", "ServerAliveCountMax=" + strconv.Itoa(peerengine.SSHAliveCount),
+		}
+		senders := make([]farmserve.Sender, len(record.Peers))
+		for i, peer := range record.Peers {
+			key := dirs.KeyPath(peer.Name)
+			senders[i] = farmserve.Sender{
+				Name: peer.Name, Destination: peer.SSH,
+				Command: func(ctx context.Context, words ...string) *exec.Cmd {
+					return peerengine.SSHCommand(ctx, key, peer.SSH, options, words...)
+				},
+			}
+		}
+		return senders, nil
+	}
+}
+
+// fileExists reports whether a file or directory is at path.
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // farmOwnUserRun serves over opts until a signal or the starter's end, which closes starterGone, ends it.

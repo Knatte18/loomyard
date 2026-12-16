@@ -111,7 +111,7 @@ type FarmConfig struct {
 	Enabled bool `yaml:"enabled"`
 	// Listen is this machine's farm listener address as host:port, empty when none is paired.
 	Listen string `yaml:"listen"`
-	// SSH is the SSH destination this machine installs and starts the farm's server at, empty when none is set.
+	// SSH is the SSH destination this machine starts the farm's server at, empty when none is set.
 	SSH string `yaml:"ssh"`
 	// Transport is how a farm reaches this machine's listener: FarmTransportDirect or FarmTransportSSH.
 	Transport string `yaml:"transport"`

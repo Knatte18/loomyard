@@ -108,6 +108,11 @@ func FarmPeersKeyName() string {
 	return keyName(FarmPeersKey)
 }
 
+// FarmEnabledKeyName returns the full name of the gate.yaml key that lets the hub send tier runs to a farm.
+func FarmEnabledKeyName() string {
+	return keyName(FarmEnabledKey)
+}
+
 // FarmSSHKeyName returns the full name of the gate.yaml key of the SSH destination of the hub's farm machine.
 func FarmSSHKeyName() string {
 	return keyName(FarmSSHKey)

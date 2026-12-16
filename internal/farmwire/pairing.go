@@ -1,6 +1,6 @@
 // pairing.go declares a farm's stored pairing with one hub, with its sole parser and the parser of a handoff.
-// It also declares what a start script relies on: the server's command word, modes, mode flag and probe exit codes.
-// The bootstrap request is one of them too.
+// It also declares what a start script of an earlier build relies on.
+// That is the server's command word, modes, mode flag, probe exit codes and the bootstrap request.
 // A test flag of the serve mode, which only a test binary passes, is declared here too.
 
 package farmwire
@@ -13,8 +13,9 @@ import (
 	"path"
 )
 
-// The farm server's command word, modes, mode flag and probe exit codes that a start script relies on.
-// A start script stays on the farm machine across builds, so none of them changes in a later build.
+// The farm server's command word, modes, mode flag and probe exit codes.
+// A start script of an earlier build relies on them.
+// Such a script stays on the farm machine across builds, so none of them changes in a later build.
 const (
 	// FarmCommand is the lym command word ahead of a farm server mode, as in `lym farm serve`.
 	FarmCommand = "farm"
@@ -38,7 +39,8 @@ const (
 const SwappedFlag = "-swapped"
 
 // SlotsFlag is the serve and probe modes' flag that names the run slots the farm server offers.
-// A start script passes it before its own arguments, and a server started without it derives the count itself.
+// A start passes it before its own arguments, as a start script of an earlier build did.
+// A server started without it derives the count itself.
 // A server of one build passes it to a server of another on its restart after an update,
 // so it never changes in a later build.
 const SlotsFlag = "-slots"
@@ -54,12 +56,18 @@ const TestToolchainsFlag = "-test-toolchains"
 // It takes effect only beside the test root flag.
 const TestCachesFlag = "-test-caches"
 
-// BootstrapRequest opens the one line a start script sends the listener's address to fetch a farm server binary.
+// BootstrapRequest opens the one line sent to the listener's address to fetch a farm server binary.
+// A start script of an earlier build sends it.
 // The binary's SHA-256 in hex and a newline follow it.
 // The listener answers with the binary's bytes and then closes the connection.
 // It closes the connection with no answer when it keeps no binary of that digest.
 // The request carries no token, and its form never changes in a later build.
 const BootstrapRequest = "lymfarm-bootstrap "
+
+// ForwardReadyLine is the line the forward command of a peer's SSH login prints on its stdout.
+// The command prints it once its reverse forward holds.
+// The command then holds while its stdin stays open.
+const ForwardReadyLine = "lymfarm-forward-ready"
 
 // Pairing is what a farm needs to serve one hub.
 type Pairing struct {

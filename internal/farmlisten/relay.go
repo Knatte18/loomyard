@@ -72,18 +72,20 @@ type runRelay struct {
 	result *farmwire.RunResult
 }
 
-// lease asks the held farm for the slots request names and waits for its answer.
+// lease asks the held farm of request's peer for the slots request names and waits for its answer.
+// The request the farm gets names no peer.
 // The run's output goes to client.
 // A granted lease returns the run's relay; an answer that grants nothing returns no relay and no error.
-// It returns an error, and sends nothing, when no farm is held or the held one speaks another protocol version.
+// It returns an error, and sends nothing, when no farm of the peer is held.
+// It does the same when the held farm speaks another protocol version.
 // A ctx that ends cancels the request on the farm and returns ctx's error,
 // and a farm dropped while the request waits returns an error.
 func (h *hub) lease(ctx context.Context, request farmwire.LeaseRequest, client io.Writer) (*runRelay, farmwire.LeaseAnswer, error) {
-	relay, err := h.newRelay(client)
+	relay, err := h.newRelay(request.Peer, client)
 	if err != nil {
 		return nil, farmwire.LeaseAnswer{}, err
 	}
-	request.RunID = relay.id
+	request.RunID, request.Peer = relay.id, ""
 	body, err := json.Marshal(request)
 	if err != nil {
 		panic(err)
@@ -119,22 +121,26 @@ func causeRefusal(farm Farm) string {
 	return fmt.Sprintf("farmlisten: the farm on %s takes no run of this hub: %s", farm.Machine, cause)
 }
 
-// newRelay registers a relay of a new run on the held farm.
-func (h *hub) newRelay(client io.Writer) (*runRelay, error) {
+// newRelay registers a relay of a new run on the held farm of peer; an empty peer is the first one.
+func (h *hub) newRelay(peer string, client io.Writer) (*runRelay, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	held := h.held
-	if held == nil {
+	link := h.linkOf(peer)
+	if link == nil || link.held == nil {
+		if peer != "" {
+			return nil, fmt.Errorf("farmlisten: no farm is connected for the peer %s", peer)
+		}
 		return nil, errors.New("farmlisten: no farm is connected")
 	}
+	held := link.held
 	// The farm's own cause goes ahead of its protocol version, whatever version it speaks.
 	if refusal := causeRefusal(held.farm); refusal != "" {
 		return nil, errors.New(refusal)
 	}
 	if held.farm.Protocol != farmwire.ProtocolVersion {
 		return nil, fmt.Errorf("farmlisten: the farm on %s speaks protocol %d and this listener protocol %d; "+
-			"way forward: run `lym gate farm pair` from the prime, which hands the farm a fresh pairing over SSH, so it runs this build's `lym`",
-			held.farm.Machine, held.farm.Protocol, farmwire.ProtocolVersion)
+			"way forward: so that it runs this build's `lym`, %s",
+			held.farm.Machine, held.farm.Protocol, farmwire.ProtocolVersion, LymWaysForward)
 	}
 	held.lastRunID++
 	relay := &runRelay{

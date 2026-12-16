@@ -34,13 +34,14 @@ type Options struct {
 	Addr string
 	// Token is the token every farm must prove it holds.
 	Token []byte
-	// Peer is this machine's name for the one farm machine the listener holds; empty holds any that proves the token.
-	Peer string
+	// Peers are this machine's names for the farm machines whose farms the listener holds, one farm each, in the hub's order.
+	// Empty holds one farm, of any machine that proves the token.
+	Peers []string
 	// Candidates returns the addresses a connected farm is told to dial from now on.
 	Candidates func() []string
-	// Forward is the SSH session the listener keeps to carry a farm's connection to it.
-	// Nil keeps none, for a farm that dials the listener's address.
-	Forward *Forward
+	// Forwards are the SSH sessions the listener keeps to carry a farm's connection to it, one per peer reached over SSH.
+	// A peer with none dials the listener's address.
+	Forwards []Forward
 	// Paths are the listener's files.
 	Paths Paths
 	// Provision is what the hub's runs need on a farm, which every farm that connects is told.
@@ -89,7 +90,8 @@ type Options struct {
 // It returns ErrRunning when the hub already has a listener.
 // A bind of the address that fails is written to the state record and returned, with the way forward.
 // A socket that cannot be listened on is written to the state record, and farms are served without it.
-// Once bound it keeps opts.Forward's session, when set, until it returns, and it drains once it gives that session up.
+// Once bound it keeps the session of each of opts.Forwards until it returns.
+// It drains once it holds no farm and gave up every peer's forward, and every peer it holds has one.
 // It returns only once no release install is under way.
 func Run(ctx context.Context, opts Options) error {
 	if err := os.MkdirAll(filepath.Dir(opts.Paths.Lock), 0o700); err != nil {
@@ -109,35 +111,32 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	record := State{
-		PID: os.Getpid(), Address: opts.Addr, TokenSHA256: TokenDigest(opts.Token), Started: time.Now().UTC(), Farms: []Farm{},
+		PID: os.Getpid(), Address: opts.Addr, TokenSHA256: TokenDigest(opts.Token), Started: time.Now().UTC(),
 		Provisioned:  append([]farmwire.Toolchain{opts.Provision.Toolchain}, opts.Provision.extraToolchains()...),
-		BinarySHA256: opts.BinarySHA256, Peer: opts.Peer,
+		BinarySHA256: opts.BinarySHA256,
 	}
-	if opts.Forward != nil {
-		record.Forward = &ForwardState{Destination: opts.Forward.Destination}
-	}
+	farms := newHub(opts, record)
 	listener, err := net.Listen("tcp", opts.Addr)
 	if err != nil {
 		cause := fmt.Errorf("farmlisten: cannot listen on %s: %w; way forward: run `lym gate farm pair`, "+
 			"which picks a free port when the one in %s is held",
 			opts.Addr, err, configengine.KeyName(gaterun.ConfigModule, gateslot.FarmListenKey))
-		record.BindCause = cause.Error()
-		return errors.Join(cause, writeState(opts.Paths, record))
+		farms.record.BindCause = cause.Error()
+		return errors.Join(cause, writeState(opts.Paths, farms.stateRecord()))
 	}
 	defer listener.Close()
 	// The socket is listened on before the state is written, so a call that reads the state finds it.
 	socket, err := listenSocket(opts.Paths.Socket)
 	if err != nil {
 		logger.Warn("farmlisten: gate calls cannot reach the listener", "err", err)
-		record.SocketCause = err.Error()
+		farms.record.SocketCause = err.Error()
 	} else {
 		defer socket.Close()
 	}
-	if err := writeState(opts.Paths, record); err != nil {
+	if err := writeState(opts.Paths, farms.stateRecord()); err != nil {
 		return fmt.Errorf("farmlisten: write the state: %w", err)
 	}
 
-	farms := newHub(opts, record)
 	// Every connection has ended once accept returns, so no further offer is taken while these are waited out.
 	defer farms.offers.Wait()
 	var serving sync.WaitGroup
@@ -152,13 +151,10 @@ func Run(ctx context.Context, opts Options) error {
 		})
 	}
 	draining := opts.Draining
-	if opts.Forward != nil {
-		forward := *opts.Forward
-		serving.Go(func() {
-			if cause := farms.keepForward(ctx, forward); cause != "" {
-				farms.giveUpForward(cause)
-			}
-		})
+	for _, forward := range opts.Forwards {
+		serving.Go(func() { farms.keepForward(ctx, forward) })
+	}
+	if len(opts.Forwards) > 0 {
 		draining = farms.drainingWithForward(draining)
 	}
 	if draining != nil {

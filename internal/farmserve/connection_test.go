@@ -3,6 +3,7 @@
 package farmserve
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -23,6 +24,49 @@ func mustDo(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestALinksPairingIsTakenOnlyFromItsOwnPeerAndHub(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	pairing := func(peer, hub string) string {
+		line, err := json.Marshal(farmwire.Pairing{
+			Hub: hub, Token: strings.Repeat("ab", 32), SHA256: strings.Repeat("a", 64), HandshakeVersion: farmwire.HandshakeVersion,
+			InstallDir: "/var/lib/lymfarm", Candidates: []string{"127.0.0.1:1"}, Peer: peer, Origin: farmkit.Origin,
+		})
+		mustDo(t, err)
+		return string(line) + "\n"
+	}
+	const firstHandshakeByte = 0x07
+	tests := []struct {
+		name    string
+		session string
+		wantErr string
+	}{
+		{"TheRightPairingLeavesTheFirstHandshakeByteUnread", pairing("sender", "hub") + string(rune(firstHandshakeByte)), ""},
+		{"AnotherPeersPairing", pairing("other", "hub"), `names the peer "other"`},
+		{"AnotherHubsPairing", pairing("sender", "other"), `pairing of hub "other"`},
+		{"AnErrorEnvelope", "{\"ok\":false,\"error\":\"the hub is off\"}\n", "the hub is off"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			reader := bufio.NewReader(strings.NewReader(tt.session))
+			got, err := readLinkPairing(reader, "sender", "hub", farmwire.HandshakeVersion)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("readLinkPairing() error = %v; want one containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || got.Peer != "sender" || got.Hub != "hub" {
+				t.Fatalf("readLinkPairing() = %+v, %v; want the pairing of hub of sender", got, err)
+			}
+			if next, err := reader.ReadByte(); err != nil || next != firstHandshakeByte {
+				t.Errorf("the byte after the pairing = %#x, %v; want %#x left unread", next, err, firstHandshakeByte)
+			}
+		})
 	}
 }
 

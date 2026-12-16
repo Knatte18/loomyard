@@ -236,7 +236,12 @@ func hubThrottle(stateDir, hubPath string, now time.Time) (activeThrottle, error
 
 // farmThrottle returns the throttle the call's farm runs are under now.
 // A record that cannot be read counts as no throttle, and the call warns of it once.
+// A call whose chosen peer serves as its own user is under none.
+// That peer writes no farm machine record to throttle.
 func (e *execution) farmThrottle() activeThrottle {
+	if e.peer.OwnUser {
+		return activeThrottle{}
+	}
 	stateDir, err := standalonestate.UserStateDir()
 	var throttle activeThrottle
 	if err == nil {
@@ -369,7 +374,10 @@ func farmBarText(farmState, gateHost string, throttle activeThrottle, now time.T
 }
 
 // FarmBarLine returns the farm field of reed's status bar for the hub at hubPath at now.
-// It is empty for a hub that no farm machine on this machine is paired with, which draws no field.
+// It is empty for a hub that no farm machine on this machine is paired with and whose listener names no peer.
+// Such a hub draws no field.
+// A peer that dials in writes no farm machine record.
+// So a listener that names a peer draws the field with no throttle part.
 // The field says whether a farm is connected to the hub's listener, the prime's beam.gate_host,
 // and the throttle of the hub's farm machine with its end while one holds.
 // A part that cannot be read is left out or reads as down, logged at Debug, since the bar is display only.
@@ -386,18 +394,18 @@ func FarmBarLine(hubPath string, now time.Time) string {
 		return ""
 	}
 	paired := hubFarmMachines(machines, hubPath)
-	if len(paired) == 0 {
+	record, live, listenerErr := readListener(farmlisten.NewPaths(fabriclayout.HubScratchDir(hubPath)))
+	if len(paired) == 0 && (listenerErr != nil || record.Peer == "") {
 		return ""
 	}
 	throttle, err := throttleOf(paired, now)
 	if err != nil {
 		logger.Debug("gate farm: a farm machine's throttle cannot be read, so the bar counts it as none", "hub", hubPath, "err", err)
 	}
-	record, live, err := readListener(farmlisten.NewPaths(fabriclayout.HubScratchDir(hubPath)))
-	if err != nil {
-		logger.Debug("gate farm: the farm listener's state cannot be read, so the bar shows the farm down", "hub", hubPath, "err", err)
+	if listenerErr != nil {
+		logger.Debug("gate farm: the farm listener's state cannot be read, so the bar shows the farm down", "hub", hubPath, "err", listenerErr)
 	}
-	return farmBarText(farmBarState(record, live, err), primeGateHost(hubPath), throttle, now)
+	return farmBarText(farmBarState(record, live, listenerErr), primeGateHost(hubPath), throttle, now)
 }
 
 // primeGateHost returns the beam.gate_host of the prime of the hub at hubPath, empty when it cannot be read.

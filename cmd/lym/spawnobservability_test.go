@@ -42,7 +42,8 @@ var spawnObservabilityScanRoots = []string{"internal", "cmd"}
 // but it is structurally barred from logging.
 // Not-governed entries are outside the rule.
 // The walk reaches them because they live under internal/ or cmd/, but this invariant never governed them.
-// Each is test tooling, not a code path reachable from a lym command.
+// Each is test tooling, not a code path reachable from a lym command,
+// or a builder that returns an unstarted command whose callers start it and log the spawn.
 // tools/ sites need no entry at all: the walk never visits tools/.
 var spawnObservabilityAllowedSpawners = []scankit.Entry{
 	{
@@ -72,6 +73,11 @@ var spawnObservabilityAllowedSpawners = []scankit.Entry{
 		Key: "internal/proc/processscope_linux.go",
 		Why: "structurally barred: internal/logger imports internal/proc, so importing logger here would " +
 			"close an import cycle; the callers of CapProcessMemory and OOMKillsInCgroup log the busctl and journalctl spawns",
+	},
+	{
+		Key: "internal/peerengine/ssh.go",
+		Why: "not governed: SSHCommand builds an ssh login and never starts it; " +
+			"each caller starts the command and logs the spawn and its end",
 	},
 	{
 		Key: "internal/hubforge/hub.go",

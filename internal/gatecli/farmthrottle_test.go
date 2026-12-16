@@ -22,10 +22,9 @@ import (
 func writeFarmMachineRecord(t *testing.T, stateDir, name string, hubs ...string) pairedFarmMachine {
 	t.Helper()
 	dir := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, name)
-	record := farmMachine{Packages: map[string][]string{}, Keys: map[string]string{}}
+	record := farmMachine{Packages: map[string][]string{}}
 	for _, hub := range hubs {
 		record.Packages[hub] = nil
-		record.Keys[hub] = "ssh-ed25519 AAAA"
 	}
 	path := filepath.Join(dir, lymdirs.FarmMachineRecordName)
 	if err := state.WriteJSON(path, path+".lock", record); err != nil {

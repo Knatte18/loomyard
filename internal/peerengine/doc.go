@@ -16,4 +16,27 @@
 // The policy file is what a serving process reads to decide which peer it takes work from.
 // Every change to the record rewrites it in the same locked step, where the machine keeps one apart from the record.
 // A machine that serves under its own user reads the record itself as the policy.
+//
+// On a machine with the farm user, every locked change of the record raises the record's setup revision.
+// The same step rewrites the peer setup script beside the record.
+// The script comes from the policy, the peers' keys and the destination the offers name.
+// The operator runs that script as root.
+// Its last step writes the revision it carries into the policy directory.
+// A revoked peer's key lines still let it listen on its ports, which are freed only for a revision the script reached.
+//
+// A peer's SSH login runs one forced command, `lym farm entry <peer>`, which serves the command the peer asked for.
+// FarmEntryMode, the command words and OriginalCommandEnv are declared here.
+// The sender, the serving machine's setup script and the entry all spell them.
+// SSHCommand builds every sender's login to a peer.
+// It offers this machine's key for that peer alone and asks for those words.
+//
+// An own-user runner's key on a sender runs `lym peer link <peer>`, which serves LinkHubs and LinkHub.
+// The commands and ConnectionEnv, which only a login sets, are declared here.
+// SyncLinkLine keeps that key's line in the operator's own authorized keys file matching the record.
+// There is one line for each own-user peer.
+// It works under a lock of its own beside the record, and leaves every other line of the file as it is.
+//
+// Hubs of one machine that name one origin share the port a peer pins for it.
+// ClaimForward takes this machine's one claim on that port.
+// The claim is a lock file with a record of the hub that holds it, under a directory of the peers directory.
 package peerengine

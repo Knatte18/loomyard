@@ -62,7 +62,7 @@
 // The new binary takes the installed server's path, the pushed release becomes the stored one,
 // and the process restarts as the new binary with the swapped flag.
 // A server that ran a release keeps its own binary as the previous one, with that release's record.
-// One that ran none keeps no previous binary, unless the start script started it as that binary.
+// One that ran none keeps no previous binary, unless a start script of an earlier build started it as that binary.
 // A release that cannot be put in place or stored leaves the binaries and both releases' records as they were.
 // The restart keeps the pid, the namespaces and the RAM root, reads no pairing and serves the stored ones.
 // Once it has connected to a caller it removes the previous binary, unless that is an earlier release's lym.
@@ -160,6 +160,19 @@
 // The refusal names the kernel settings, the files and the package to check, and no runner is ever started without them.
 // The policy is the peer record itself.
 // The server reads no pairing from its starter and serves the stored ones, and a handoff may join one.
+// It also logs in to each peer of the record over SSH, as the operator's own user with its key for that peer.
+// Each login names the operator's ssh config, or none, since the system's files are owned by no known user there.
+// A peer whose offer names no destination, and one whose destination logs in as the farm user, is not asked.
+// The server asks a peer for its hubs at once and then once per recheck, a failed ask waiting by the doubling backoff.
+// For each hub a peer lists it holds one session and speaks the handshake over it, as over a dialled connection.
+// Each redial reads the record anew and asks the peer for its hubs.
+// A replaced offer, a revoked peer and an unlisted hub take effect at the next redial;
+// a session under way ends by itself and its active run finishes.
+// The session opens with one line, the hub's pairing, which names the peer logged in to and the hub asked for.
+// A pairing that names another peer or hub is refused.
+// A peer could otherwise take another peer's slots, hubs and caches.
+// A failed login is worded by its cause: a refused key, a changed host key or an unreachable peer.
+// The cause is the server's log line, warned once per episode and logged at debug while it repeats.
 // It trusts the release key its machine trusts, so a caller neither pins nor repins one.
 // A release a caller pushes is installed through lymrelease.Install, under the lock every install on the machine takes.
 // The server then ends, once no run holds slots, and the process that started it restarts as the installed lym.
@@ -186,6 +199,16 @@
 // a candidate that refuses the dial or fails the handshake is closed, and the pass goes on.
 // The farm then says Hello and serves the connection until it ends.
 // A lost connection is redialled at once, but never within a second of the previous dial's start.
+// A candidate is the caller's word,
+// so the server dials a loopback address, or `localhost`, only at one port.
+// That port is the one the policy pins for the pairing's origin under its peer.
+// A policy that cannot be read, an unapproved peer and an origin the peer may not send pin no port,
+// so no loopback candidate is dialled.
+// The default dial refuses a host name that resolves to such a loopback address before it connects.
+// A dial the options inject is checked by its connection's remote address,
+// and that connection is closed before a byte is sent.
+// A candidate so passed over is logged as one that refuses the dial is.
+// The test-only mode dials any loopback port.
 // A dial of one candidate gives up after 15 seconds, so an unreachable candidate delays a pass for no longer than that.
 // A pass in which no candidate completes the handshake waits out a doubling backoff.
 //
@@ -207,7 +230,23 @@
 // A lease already granted keeps its grant.
 // The peer's runs never hold more slots than its cap; a request that would pass it waits,
 // and the requests of other peers behind it are granted meanwhile.
-// The pairing's peer is the sender's own claim until the forced command of its login names the peer.
+// The pairing's peer is the one the forced command of the sender's login names, which RunEntry checks.
+//
+// # Entry
+//
+// A peer's SSH login as the farm user runs `lym farm entry <peer>` as its forced command, and RunEntry serves it.
+// It refuses a peer the policy does not approve before anything else.
+// It then serves the one command the session asked for, which sshd leaves in SSH_ORIGINAL_COMMAND.
+// `forward` holds while stdin stays open.
+// `port <origin>` prints the loopback port the policy pins for that hub.
+// `start` reads a handoff on stdin.
+// `packages <name>…` prints the named OS packages the machine lacks.
+// A start refuses a pairing whose peer is not the forced command's, so a pairing's peer name cannot be forged.
+// It starts the server detached with the pairing on its stdin and the slot count of the handoff.
+// It appends the server's output to a log in the peer's directory under the install directory.
+// It prints the log's path.
+// A server that runs already takes the pairing through the handoff socket, so one server serves every peer.
+// Any other command is refused with the words that are served.
 //
 // # Leases
 //

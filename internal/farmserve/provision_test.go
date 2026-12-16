@@ -4,6 +4,8 @@
 package farmserve_test
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -111,5 +113,41 @@ func TestReadInstalledPackages(t *testing.T) {
 	}
 	if _, err := farmserve.ReadInstalledPackages(t.TempDir() + "/status"); err == nil {
 		t.Error("ReadInstalledPackages() of a missing file error = nil; want one")
+	}
+}
+
+func TestMissingPackages(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// status is the dpkg status text to read; empty reads the recording.
+		status string
+		named  []string
+		want   []string
+	}{
+		{"ANameAnInstalledPackageHasOrProvidesIsHeld", "", []string{"gcc", "c-compiler", "git-core", "tmux"}, nil},
+		{"AConfigFilesPackageHoldsNeitherItsNameNorWhatItProvides", "",
+			[]string{"linux-image-7.0.0-14-generic", "kvm-api-4"}, []string{"linux-image-7.0.0-14-generic", "kvm-api-4"}},
+		{"ALackingNameComesBackOnceInTheOrderNamed", "", []string{"jq", "tmux", "kvm-api-4", "jq"}, []string{"jq", "kvm-api-4"}},
+		{"APackageNotInstalledHoldsNeitherItsNameNorWhatItProvides",
+			"Package: jq\nStatus: install ok not-installed\nProvides: json-tool\n\n",
+			[]string{"jq", "json-tool"}, []string{"jq", "json-tool"}},
+		{"AStatusFileWithNoStanzaLacksEveryName", "\n", []string{"git", "tmux"}, []string{"git", "tmux"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := dpkgRecording
+			if tt.status != "" {
+				path = filepath.Join(t.TempDir(), "status")
+				if err := os.WriteFile(path, []byte(tt.status), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, err := farmserve.MissingPackages(path, tt.named); err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("MissingPackages(%q, %q) = %q, %v; want %q", path, tt.named, got, err, tt.want)
+			}
+		})
 	}
 }

@@ -62,6 +62,7 @@
 // Every frame of a run carries its run id.
 //
 // A LeaseRequest names the language of the caller's runs and the dependencies its worktree names.
+// On a listener's unix socket it also names the peer whose farm the run is for, and the request the farm gets names none.
 // A grant names those the farm's dependency cache of that language lacks.
 // The run's data then opens with a tar stream of their files, and the RunRequest names its length.
 // Its paths lie below the language's dependency file root.
@@ -163,14 +164,22 @@
 // It drains for a server of another handshake version or of more slots.
 // DecodePairing is the one parser of a stored pairing, and DecodeHandoff checks a handoff's pairing the same way.
 //
-// # Start script
+// # Start script of an earlier build
 //
-// A start script stays on the farm machine across builds, so what it relies on is frozen too:
+// A start script of an earlier build stays on the farm machine, so what it relies on is frozen too:
 // the server's modes, among them refuse-release and its flag, the probe mode's exit codes and the bootstrap request.
 // The bootstrap request is one text line on the listener's address, which carries no token,
 // and its answer is the raw bytes of the farm server binary it names by SHA-256.
 //
-// The handshake, Pairing, Handoff, HandoffAnswer and the start script's part are frozen, as are these messages.
+// # Forward
+//
+// A peer's SSH login that asks for the forward command holds its session open for a reverse forward.
+// It prints ForwardReadyLine once the forward holds, and the listener's session reads that line.
+// A start sends a Handoff on stdin.
+// It holds the hub's pairing and the slot count its config names, which a Pairing has no field for.
+//
+// The handshake, Pairing, Handoff and HandoffAnswer are frozen, as are these messages.
+// So is the part that an earlier build's start script relies on.
 // Their shape never changes in a later build, but for fields a later build appends to Hello or Handoff.
 // An earlier end ignores those fields, and a Handoff field it omits reads as its zero value.
 // HandshakeVersion is the version of the frozen part, carried by Pairing and Handoff.

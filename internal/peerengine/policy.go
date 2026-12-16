@@ -105,38 +105,46 @@ func writePolicy(dirs Dirs, record Record, farmUser bool) (PolicyWrite, error) {
 		return PolicyNone, fmt.Errorf("check policy directory: %w", err)
 	}
 
-	data, err := json.MarshalIndent(policyOf(record), "", "  ")
+	data, err := policyText(record)
 	if err != nil {
-		return PolicyNone, fmt.Errorf("encode policy: %w", err)
+		return PolicyNone, err
 	}
-	if err := replaceFile(dirs.PolicyFile, data); err != nil {
+	if err := replaceFile(dirs.PolicyFile, data, policyFileMode); err != nil {
 		return PolicyNone, err
 	}
 	return PolicyWritten, nil
 }
 
-// replaceFile writes data to path through a temporary file and a rename, so a reader never sees a partial file.
-// The file's mode lets the farm user read it.
-func replaceFile(path string, data []byte) error {
+// policyText returns the policy file's content for record.
+func policyText(record Record) ([]byte, error) {
+	data, err := json.MarshalIndent(policyOf(record), "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encode policy: %w", err)
+	}
+	return data, nil
+}
+
+// replaceFile writes data to path with mode through a temporary file and a rename, so a reader never sees a partial file.
+func replaceFile(path string, data []byte, mode os.FileMode) error {
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".tmp-")
 	if err != nil {
-		return fmt.Errorf("create policy temp file: %w", err)
+		return fmt.Errorf("create temp file for %s: %w", path, err)
 	}
 	defer os.Remove(temporary.Name())
 
-	if err := temporary.Chmod(policyFileMode); err != nil {
+	if err := temporary.Chmod(mode); err != nil {
 		temporary.Close()
-		return fmt.Errorf("set policy mode: %w", err)
+		return fmt.Errorf("set mode of %s: %w", path, err)
 	}
 	if _, err := temporary.Write(data); err != nil {
 		temporary.Close()
-		return fmt.Errorf("write policy: %w", err)
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	if err := temporary.Close(); err != nil {
-		return fmt.Errorf("close policy: %w", err)
+		return fmt.Errorf("close %s: %w", path, err)
 	}
 	if err := os.Rename(temporary.Name(), path); err != nil {
-		return fmt.Errorf("replace policy: %w", err)
+		return fmt.Errorf("replace %s: %w", path, err)
 	}
 	return nil
 }

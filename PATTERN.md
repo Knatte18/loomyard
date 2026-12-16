@@ -49,7 +49,7 @@
 - `PATTERN-tolerant-records` — Go-written JSON records: never refuse an unknown key; rewrite via `internal/state`. (test) — [background](pattern/PATTERN-tolerant-records.md)
 - `PATTERN-hub-events` — Recording a hub event or a web lookup: only via `internal/hubevents`, into its Bolt event record or web log under the board's write lock, from each verb's choke point and dobby; a failed write fails no verb; lines merge by id on replay and drop past `report.event_retention_days`. — [background](pattern/PATTERN-hub-events.md)
 - `PATTERN-gate-slot` — Running or clearing a gate: in held `internal/gateslot` slots, verify via `verifytree.Verify`; a cold fixer only via `gatefixer`, judged by Go's re-run. (test) — [background](pattern/PATTERN-gate-slot.md)
-- `PATTERN-gate-farm` — Sending a gate tier run to a farm: only via `farmlisten` and `farmserve` over `farmwire`, dialling out; only the caller's tree, excludes, builds, toolchain, dependencies and settings travel; a run stays in RAM, loopback-only, `/run` masked, no vsock; the farm never runs as root. (test) — [background](pattern/PATTERN-gate-farm.md)
+- `PATTERN-gate-farm` — Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`, both machines approving the hub; only the caller's tree, excludes, builds, toolchain, deps, settings travel; RAM, loopback only, no `/run`, no vsock, no root; forced-command logins; home masked; own-user: subuids. (test) — [background](pattern/PATTERN-gate-farm.md)
 - `PATTERN-sole-parsers` — Parsing an on-disk format its background lists, or classifying a plan ref: only its sole parser. (test) — [background](pattern/PATTERN-sole-parsers.md)
 
 ## Agents and prompts

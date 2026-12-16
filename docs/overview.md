@@ -321,8 +321,8 @@ github.com/Knatte18/loomyard/
 ├── internal/gatecli/             the gate CLI command (`lym gate test`, the tier runner: the hub's test tiers over a scope, slotted, bounded, counted and logged; `lym gate status`, the holders of the hub's gate slots, the worktree's waits and the farm; `lym gate farm`, the hub's gate farm; `lym gate report`, the machine's run records totalled per slug, gate key and host, beside each slug's gate fixer episodes; `lym gate red-first`, the tests the worktree's diff adds or changes, run once on the merge base's code)
 ├── internal/gaterun/             the machinery of one tier attempt that `lym gate test` and the farm server share: the tied child shell, the CPU watchdog, the memory guard, the process cap, the memory cap lines, the prebuilt `lym` and the stray-file check
 ├── internal/farmwire/            the protocol between the farm server and its caller: the handshake, the authenticated frames, the frozen messages, the lease, run and queue messages and the stored pairing
-├── internal/farmserve/           the farm side: the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, the runner mode that runs one attempt, and own-user mode, which serves peers as the operator's user with each peer's runs under a subordinate id
-├── internal/farmlisten/          the caller's farm listener: the one farm it holds, the bootstrap request it answers, the unix socket it relays gate calls' runs over, its state record and its lock
+├── internal/farmserve/           the farm side: the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, the runner mode that runs one attempt, and own-user mode, which serves peers as the operator's user with each peer's runs under a subordinate id and holds an outbound SSH session to each hub of each sender its record approves
+├── internal/farmlisten/          the caller's farm listener: the farm it holds for each peer, an own-user runner's relayed session included, the bootstrap request it answers, the unix socket it relays gate calls' runs over, its state record and its lock
 ├── internal/farmcore/            the hub side's gate farm decisions as functions from plain facts, with no I/O, tested as table rows at tier0: a tier run's placement bar, the listener's and farm server's starts, the listen verb's refusals, the listener's drain and what a farm attempt's end makes of its run
 ├── internal/lymrelease/          a signed release: its manifest and signature, the release key and pin, the plugin tar, mirror and tree hash, the serial, the release directory's reader and writer, the verified-release check and the install
 ├── internal/gatecore/            `lym gate test`'s decisions outside the farm as functions from plain facts, with no I/O, tested as table rows at tier0: a call's scope shares and diff bases, the tests a gate key holds, whether a tier starts its tests or reuses a green pass, the shared build, and how a detached call's front and runner answer and exit
@@ -399,7 +399,7 @@ github.com/Knatte18/loomyard/
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
 ├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub, keeps the desktop launchers and starts the own-user farm server, `lym machine setup`, `lym machine release key` and `lym machine release trust`
 ├── internal/peerengine/          the machine-wide peer record, the offer token, this machine's key for each peer, the loopback ports pinned per accepted hub and the policy file a serving process reads
-├── internal/peercli/             the `lym peer` command: `offer`, `approve`, `revoke`, `list` and `serve on|off`, thin calls into `internal/peerengine`
+├── internal/peercli/             the `lym peer` command: `offer`, `approve`, `revoke`, `list`, `serve on|off` and the forced command `link`, which lists the hubs an own-user runner may link to and relays its session to a hub's listener, thin calls into `internal/peerengine`
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token, the Claude accounts and tenter's kernel checks, each with its fix
 ├── internal/sleepjournal/        the machine's suspends and hibernates read from systemd-sleep's journal entries, spawning no process, a stdlib-only leaf
 ├── internal/lymdirs/             the two directory-name tokens (`_lym` durable, `.lym` ephemeral), a zero-import leaf
@@ -1309,7 +1309,7 @@ User-facing modules each get one `lym <module>` namespace:
   `gate.farm.peers` lists the peer machine names the hub's runs may go to, in preference order, and takes a machine override;
   `gate.farm.ssh` counts as the first of them, and a machine skips its own name.
   `gate.farm.transport`, `direct` in the template, has the farm dial the listener; a machine that takes no inbound connection sets `ssh` on its machine layer,
-  and the listener then keeps an SSH session whose reverse forward carries the farm's dial of a port on the farm machine's loopback to it.
+  and the listener then keeps an SSH session whose reverse forward carries the farm's dial of the port the farm machine pins for the hub, on its loopback, to it.
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
   `gate.farm.slots` is the run slot count a start passes the farm's server, and a running server keeps the larger of its own count and the one a start names;
   0, the template's value, keeps two per 16 of the farm's hardware threads.
@@ -1321,15 +1321,20 @@ User-facing modules each get one `lym <module>` namespace:
   writes the farm machine's setup script, and starts the farm over SSH.
   The setup script is one per farm machine, in the per-user lym state directory, for every hub on the machine paired with it;
   the operator runs it there once, and again only when pair, asking over SSH, finds a package a hub needs lacking.
-  The setup script does every step of the farm that needs root: it installs the OS packages, creates the farm user and its RAM root,
-  and authorizes the paired hubs' public keys for the farm user alone; the farm server runs as that user and refuses to start as root.
-  `lym gate farm start`, which a gate call runs in the background while no farm is connected, writes the hub's start script on the farm machine over SSH and starts it.
+  The setup script installs the OS packages and creates the farm user and its RAM root.
+  It writes no SSH key and no sshd setting, which the machine's peer setup script, run inside the distribution, does.
+  The farm server runs as the farm user and refuses to start as root.
+  `lym gate farm start`, which a gate call runs in the background while no farm is connected, logs in to the farm machine over SSH as the hub's chosen peer,
+  sends the word `start` with the hub's pairing, and the farm machine's entry starts the farm's server.
   A gate call inside a tent runs none, and logs a warning when one was due.
   A start that finds a farm server running hands that server its pairing.
+  A chosen peer that serves as its own user has no login to start it: `lym gate farm pair` then readies the listener alone,
+  and that peer connects by itself once `lym machine start` runs on it.
   The farm swaps its server only to a release verified against its pinned key and newer than the one it runs, probed before it runs;
-  a start fetches the hub's build only while the farm holds no release.
+  a start fetches no build.
   [gate-farm.md](gate-farm.md) states the swap rule in full.
-  `lym gate farm listen` serves the hub's farm on the `gate.farm.listen` address, holding the connection of one farm that proves it holds the hub's token
+  `lym gate farm listen` serves the hub's farm on the `gate.farm.listen` address, holding one connection per peer it serves,
+  which is the chosen peer's, or one farm of any machine with no peer chosen, each of a farm that proves it holds the hub's token,
   and relaying gate calls' runs to it over a unix socket in the hub,
   and `lym gate status` shows each held slot's host and whether that farm is up.
   `lym gate farm replace-listener` brings the listener onto the installed `lym`:

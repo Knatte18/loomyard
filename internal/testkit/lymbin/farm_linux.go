@@ -1,4 +1,4 @@
-// farm_linux.go starts a farm server, or its start script, in a user and mount namespace mapped to the test's uid.
+// farm_linux.go starts a farm server in a user and mount namespace mapped to the test's uid.
 // It also starts one as the test's own user with no capability.
 
 package lymbin
@@ -20,7 +20,7 @@ import (
 // farmPipeWaitDelay bounds how long Wait goes on reading a started process's output after the process exited.
 const farmPipeWaitDelay = 10 * time.Second
 
-// StartFarm starts argv, a built farm server or its start script, with stdin fed to it and its stderr in stderr.
+// StartFarm starts argv, a built farm server or a program that starts one, with stdin fed to it and its stderr in stderr.
 // The process runs in a new session, so it has no controlling terminal.
 // It also runs in an unprivileged user and mount namespace mapped to the test's uid.
 // It holds CAP_SYS_ADMIN, CAP_NET_ADMIN and CAP_SYS_RESOURCE there as ambient capabilities.
@@ -40,7 +40,7 @@ func StartFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *ex
 	})
 }
 
-// StartUnprivilegedFarm starts argv, a built farm server or its start script, with stdin fed to it.
+// StartUnprivilegedFarm starts argv, a built farm server or a program that starts one, with stdin fed to it.
 // Its stderr goes to stderr.
 // The process runs in a new session, so it has no controlling terminal.
 // It runs as the test's own user in the test's namespaces and holds no capability.

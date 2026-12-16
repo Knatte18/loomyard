@@ -168,11 +168,17 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the farm listener's SSH forward in `internal/farmlisten/forward.go`:
   it starts the next SSH session a second after one whose forward held,
   and from one second doubling to 30 seconds while no session's forward holds;
-  it gives up after a capped count of such sessions in a row, and it does not wake while a session holds,
+  each round first asks the farm machine for its pinned port, a bounded login;
+  it gives up after a capped count of such sessions in a row, marking the forward given up,
+  and goes on at the 30-second ceiling wait; it does not wake while a session holds,
 - the farm server's handoff in `internal/farmserve/handoff.go`:
   its accept loop blocks on accept with no timed wake and spawns nothing;
   a handing start's wait for a draining server wakes from one second, doubling to eight seconds while that server drains,
   and spawns nothing,
+- the own-user farm server's sender loops in `internal/farmserve/link.go`:
+  each loop asks its sender for the hubs once a minute, at least a second apart,
+  waits by the doubling backoff, from one second to 30 seconds, after a failed ask,
+  and spawns one ssh per ask,
 - the wait for a replaced farm listener's drain in `internal/gatecli/pair.go`:
   it wakes only while that listener drains,
   from one second doubling to eight seconds while the listener's lock stays held;

@@ -16,6 +16,9 @@ func TestChoosePeer(t *testing.T) {
 	septim := farmcore.PeerEntry{Name: "septim", Destination: "farm@septim.example"}
 	neve := farmcore.PeerEntry{Name: "neve", Destination: "farm@neve.example"}
 	osl46 := farmcore.PeerEntry{Name: "osl46", Destination: "ssh://farm@osl46.example:2222"}
+	septim2 := farmcore.PeerEntry{Name: "septim2", Destination: "ssh://farm@septim.example:22"}
+	ownOsl46 := farmcore.PeerEntry{Name: "osl46", OwnUser: true}
+	ownOsl46Offering := farmcore.PeerEntry{Name: "osl46", Destination: "ssh://farm@osl46.example:2222", OwnUser: true}
 	tests := []struct {
 		name  string
 		facts farmcore.PeerFacts
@@ -24,47 +27,53 @@ func TestChoosePeer(t *testing.T) {
 		{"TheListOrdersThePeersOfAMachineOutsideIt", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "neve", "osl46"},
 			Entries: []farmcore.PeerEntry{osl46, septim},
-		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example"}},
+		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", Live: []farmcore.PeerEntry{septim, osl46}}},
 		{"TheNextPeerIsChosenOnceTheFirstIsUnapproved", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "neve", "osl46"},
 			Entries: []farmcore.PeerEntry{osl46},
-		}, farmcore.PeerChoice{Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Unapproved: []string{"septim"}}},
+		}, farmcore.PeerChoice{
+			Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Unapproved: []string{"septim"}, Live: []farmcore.PeerEntry{osl46},
+		}},
 		{"TheMatchOfTheHubSSHCountsAsTheFirstPeer", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", SSH: "ssh://farm@osl46.example:2222", Peers: []string{"septim"},
 			Entries: []farmcore.PeerEntry{septim, osl46},
-		}, farmcore.PeerChoice{Name: "osl46", Destination: "ssh://farm@osl46.example:2222", SSHMatches: 1}},
+		}, farmcore.PeerChoice{
+			Name: "osl46", Destination: "ssh://farm@osl46.example:2222", SSHMatches: 1, Live: []farmcore.PeerEntry{osl46, septim},
+		}},
 		{"TheMatchAloneIsChosenWithTheListUnset", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", SSH: "farm@septim.example:22",
 			Entries: []farmcore.PeerEntry{septim, osl46},
-		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", SSHMatches: 1}},
+		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", SSHMatches: 1, Live: []farmcore.PeerEntry{septim}}},
 		{"ANameInTheListIsTriedOnce", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", SSH: "farm@septim.example", Peers: []string{"septim", "septim"},
 			Entries: []farmcore.PeerEntry{septim},
-		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", SSHMatches: 1}},
+		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", SSHMatches: 1, Live: []farmcore.PeerEntry{septim}}},
 		{"NoMatchWithTheListUnsetIsUnmatched", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", SSH: "farm@other.example",
 			Entries: []farmcore.PeerEntry{septim},
 		}, farmcore.PeerChoice{Bar: farmcore.PeerSSHUnmatched}},
 		{"TwoMatchesWithTheListUnsetAreUnmatched", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", SSH: "farm@septim.example",
-			Entries: []farmcore.PeerEntry{septim, {Name: "septim2", Destination: "ssh://farm@septim.example:22"}},
+			Entries: []farmcore.PeerEntry{septim, septim2},
 		}, farmcore.PeerChoice{Bar: farmcore.PeerSSHUnmatched, SSHMatches: 2}},
 		{"TwoMatchesWithTheListSetChooseTheListedPeer", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", SSH: "farm@septim.example", Peers: []string{"septim2"},
-			Entries: []farmcore.PeerEntry{septim, {Name: "septim2", Destination: "ssh://farm@septim.example:22"}},
-		}, farmcore.PeerChoice{Name: "septim2", Destination: "ssh://farm@septim.example:22", SSHMatches: 2}},
+			Entries: []farmcore.PeerEntry{septim, septim2},
+		}, farmcore.PeerChoice{Name: "septim2", Destination: "ssh://farm@septim.example:22", SSHMatches: 2, Live: []farmcore.PeerEntry{septim2}}},
 		{"AnUnmatchedHubSSHWithTheListSetAddsNoPeer", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", SSH: "farm@other.example", Peers: []string{"osl46"},
 			Entries: []farmcore.PeerEntry{septim, osl46},
-		}, farmcore.PeerChoice{Name: "osl46", Destination: "ssh://farm@osl46.example:2222"}},
+		}, farmcore.PeerChoice{Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Live: []farmcore.PeerEntry{osl46}}},
 		{"APeerIsReachedAtItsOwnDestinationWithNoHubSSH", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim"},
 			Entries: []farmcore.PeerEntry{septim},
-		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example"}},
+		}, farmcore.PeerChoice{Name: "septim", Destination: "farm@septim.example", Live: []farmcore.PeerEntry{septim}}},
 		{"APeerThatLogsInAsAnotherUserIsSkippedForTheNext", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "osl46"},
 			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example"}, osl46},
-		}, farmcore.PeerChoice{Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Skipped: []string{"septim"}}},
+		}, farmcore.PeerChoice{
+			Name: "osl46", Destination: "ssh://farm@osl46.example:2222", Skipped: []string{"septim"}, Live: []farmcore.PeerEntry{osl46},
+		}},
 		{"EveryApprovedCandidateSkippedIsUnreachable", farmcore.PeerFacts{
 			Machine: "neve", FarmUser: "farm", Peers: []string{"septim", "osl46", "ghost"},
 			Entries: []farmcore.PeerEntry{{Name: "septim", Destination: "alice@septim.example"}, {Name: "osl46"}},
@@ -80,6 +89,20 @@ func TestChoosePeer(t *testing.T) {
 			Machine: "neve", FarmUser: "farm", SSH: "farm@neve.example", Peers: []string{"septim"},
 			Entries: []farmcore.PeerEntry{neve},
 		}, farmcore.PeerChoice{Bar: farmcore.PeerUnlisted, SSHMatches: 1, Unapproved: []string{"septim"}}},
+		{"AnOwnUserPeerAheadOfAFarmUserOneIsChosenFirst", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm", Peers: []string{"osl46", "septim"},
+			Entries: []farmcore.PeerEntry{ownOsl46, septim},
+		}, farmcore.PeerChoice{Name: "osl46", OwnUser: true, Live: []farmcore.PeerEntry{ownOsl46, septim}}},
+		{"AnOwnUserPeerWhoseOfferNamesADestinationIsChosenWithNone", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm", Peers: []string{"osl46"},
+			Entries: []farmcore.PeerEntry{ownOsl46Offering},
+		}, farmcore.PeerChoice{Name: "osl46", OwnUser: true, Live: []farmcore.PeerEntry{ownOsl46}}},
+		{"AnOwnUserPeerThatTheHubSSHAloneMatchesIsSkipped", farmcore.PeerFacts{
+			Machine: "neve", FarmUser: "farm", SSH: "ssh://farm@osl46.example:2222", Peers: []string{"septim"},
+			Entries: []farmcore.PeerEntry{ownOsl46Offering, septim},
+		}, farmcore.PeerChoice{
+			Name: "septim", Destination: "farm@septim.example", SSHMatches: 1, Skipped: []string{"osl46"}, Live: []farmcore.PeerEntry{septim},
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

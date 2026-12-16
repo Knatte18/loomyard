@@ -82,7 +82,7 @@ func (h *hub) answerRepin(client *socketClient, peer socketPeer, protocol int) {
 	}
 }
 
-// repinHeld sends the held farm the repin the mark asks for, naming the release key this machine trusts.
+// repinHeld sends the first peer's held farm the repin the mark asks for, naming the release key this machine trusts.
 // It sends nothing with no farm held, with a farm that takes no releases or on a machine that trusts no key.
 func (h *hub) repinHeld() {
 	machine := h.opts.Release
@@ -101,7 +101,7 @@ func (h *hub) repinHeld() {
 		logger.Warn("farmlisten: this machine's name is not read", "err", err)
 	}
 	h.mu.Lock()
-	held := h.held
+	held := h.links[0].held
 	takes, pinned := false, ""
 	if held != nil {
 		takes, pinned = held.takesReleases, held.releasePin

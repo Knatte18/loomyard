@@ -32,6 +32,7 @@ Its farm object holds the farm listener's address, whether a listener is live, b
 A live listener that keeps an SSH forward adds forward, with its destination, whether it is up, and the cause its last session ended with while it does not hold.
 It also holds up, and when the farm is not up its reason with the way forward, and refused when a second farm was turned away.
 A farm that is up adds its slots, its holders with host, worktree, tier, started and expected_seconds, and queue, the count of queued requests.
+A listener of more than one peer adds others, one entry per further peer with its peer, up, reason and forward.
 It takes no slot and changes nothing.
 Outside every hub it answers in_hub false, since the tiers run unslotted there.`,
 		Args: cobra.NoArgs,

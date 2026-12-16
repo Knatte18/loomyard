@@ -45,6 +45,7 @@ func NewPaths(hubScratchDir string) Paths {
 }
 
 // State is what the listener last recorded about itself.
+// Its fields of one farm are those of the listener's first peer, and Others holds them for each further peer.
 type State struct {
 	PID int `json:"pid"`
 	// Address is the listen address as the listener was told it.
@@ -64,9 +65,9 @@ type State struct {
 	// Refused is the last farm that was closed because another was connected.
 	// Stopping the farm server on that machine, or ending the connected one, is the way past it.
 	Refused *RefusedFarm `json:"refused,omitempty"`
-	// Peer is the name of the peer whose farm alone the listener holds, empty when it holds any farm.
+	// Peer is the name of the listener's first peer, empty when it holds any farm.
 	Peer string `json:"peer,omitempty"`
-	// Unchosen is the last farm that was closed because it is not Peer's, nil once a farm is held.
+	// Unchosen is the last farm that was closed because it is no peer's of the listener, nil once a farm is held.
 	Unchosen *RefusedFarm `json:"unchosen,omitempty"`
 	// Lost is the last farm whose connection the listener lost, nil once a farm is held again.
 	Lost *LostFarm `json:"lost,omitempty"`
@@ -89,15 +90,47 @@ type State struct {
 	// BinarySHA256 is the SHA-256 in hex of the lym binary the listener runs.
 	// A record without one names another binary than any installed.
 	BinarySHA256 string `json:"binary_sha256,omitempty"`
+	// Others are the further peers of a listener that holds more than one peer's farm, in its order.
+	Others []Link `json:"others,omitempty"`
 }
 
-// ForwardDestination returns the SSH destination of the session that carries a farm's connection to the listener.
-// It returns "" for a listener a farm dials at its address.
-func (s State) ForwardDestination() string {
-	if s.Forward == nil {
-		return ""
+// Link is what the listener last recorded about one further peer.
+// Each field says of that peer what the field of the same name in State says of the first one.
+type Link struct {
+	Peer         string                `json:"peer"`
+	Farms        []Farm                `json:"farms"`
+	Queue        *farmwire.QueueReport `json:"queue,omitempty"`
+	RefusedSince time.Time             `json:"refused_since,omitzero"`
+	Refused      *RefusedFarm          `json:"refused,omitempty"`
+	Lost         *LostFarm             `json:"lost,omitempty"`
+	Held         []farmwire.Toolchain  `json:"held,omitempty"`
+	Forward      *ForwardState         `json:"forward,omitempty"`
+}
+
+// For returns the record with the first peer's fields replaced by those of the peer named peer,
+// so that each of its methods answers for that peer.
+// It returns the record as it is for an empty name, for the first peer and for a listener that holds any farm.
+// For a peer the record does not hold, the replaced fields are empty.
+func (s State) For(peer string) State {
+	if peer == "" || peer == s.Peer || s.Peer == "" {
+		return s
 	}
-	return s.Forward.Destination
+	named := Link{Peer: peer}
+	if i := slices.IndexFunc(s.Others, func(link Link) bool { return link.Peer == peer }); i >= 0 {
+		named = s.Others[i]
+	}
+	s.Peer, s.Farms, s.Queue, s.RefusedSince = named.Peer, named.Farms, named.Queue, named.RefusedSince
+	s.Refused, s.Lost, s.Held, s.Forward = named.Refused, named.Lost, named.Held, named.Forward
+	return s
+}
+
+// HeldFarms returns every connected farm, the first peer's ahead of the others.
+func (s State) HeldFarms() []Farm {
+	farms := slices.Clone(s.Farms)
+	for _, link := range s.Others {
+		farms = append(farms, link.Farms...)
+	}
+	return farms
 }
 
 // ToolchainCause returns why a farm run whose worktree resolves to the toolchain worktree stays on this machine.
@@ -154,7 +187,8 @@ func (s State) DownReason(live bool) string {
 	case len(s.Farms) == 0:
 		return "no farm is connected; way forward: it connects once `lym gate farm start`, or a gate call while the farm machine answers over SSH, starts its server; " +
 			"when the start's log on the farm machine names a failed start probe, fix the cause it names, " +
-			"and the installed `lym farm --probe` on the farm lists every cause"
+			"and the installed `lym farm --probe` on the farm lists every cause; " +
+			"a peer that serves as its own user connects once `lym machine start` runs on it"
 	case s.Farms[0].ReleaseDown != "":
 		return fmt.Sprintf("the farm on %s takes no run of this hub: %s", s.Farms[0].Machine, s.Farms[0].ReleaseDown)
 	case s.Farms[0].BuildDown != "":
@@ -163,8 +197,8 @@ func (s State) DownReason(live bool) string {
 	case s.Farms[0].Down != "":
 		return fmt.Sprintf("the farm on %s takes no run of this hub: %s", s.Farms[0].Machine, s.Farms[0].Down)
 	case s.Farms[0].Protocol != farmwire.ProtocolVersion:
-		return fmt.Sprintf("the farm on %s speaks protocol %d and this lym protocol %d, so it is given no run; way forward: run `lym gate farm pair` from the prime, which hands the farm a fresh pairing over SSH",
-			s.Farms[0].Machine, s.Farms[0].Protocol, farmwire.ProtocolVersion)
+		return fmt.Sprintf("the farm on %s speaks protocol %d and this lym protocol %d, so it is given no run; way forward: so that it runs this build's `lym`, %s",
+			s.Farms[0].Machine, s.Farms[0].Protocol, farmwire.ProtocolVersion, LymWaysForward)
 	case s.Queue != nil && s.Queue.Refusal != "":
 		return fmt.Sprintf("the farm on %s takes no run of this hub since %s: %s",
 			s.Farms[0].Machine, s.RefusedSince.Format(time.RFC3339), s.Queue.Refusal)

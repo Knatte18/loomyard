@@ -4,8 +4,10 @@ package peercli
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/user"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
@@ -56,12 +59,35 @@ type deps struct {
 	strandName func() string
 	// hubFarm returns the peer keys of the hub that holds cwd, and false when cwd lies in no hub.
 	hubFarm func(cwd string) (hubFarm, bool, error)
+	// liveHubs returns the live hubs of this machine with the gate config the link verb reads.
+	liveHubs func() ([]linkedHub, error)
+	// sshSession returns the command the login asked for and the login's connection, each empty when sshd set none.
+	sshSession func() (command, connection string)
+}
+
+// productionDirs returns the current user's places, with the running lym as the one the peer setup script installs.
+// It names the operator's own authorized keys file, which follows HOME, and the PATH of this process.
+func productionDirs() (peerengine.Dirs, error) {
+	dirs, err := peerengine.UserDirs()
+	if err != nil {
+		return peerengine.Dirs{}, err
+	}
+	if dirs.Lym, err = selfexec.LymBinary(); err != nil {
+		return peerengine.Dirs{}, fmt.Errorf("resolve the running lym: %w", err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return peerengine.Dirs{}, fmt.Errorf("resolve the operator's home directory: %w", err)
+	}
+	dirs.AuthorizedKeys = filepath.Join(home, ".ssh", "authorized_keys")
+	dirs.Path = os.Getenv("PATH")
+	return dirs, nil
 }
 
 // productionDeps returns the seams over this machine's own state.
 func productionDeps() deps {
 	return deps{
-		dirs:    peerengine.UserDirs,
+		dirs:    productionDirs,
 		machine: machinename.Name,
 		farmUser: func() bool {
 			_, err := user.Lookup(lymdirs.FarmUserName)
@@ -70,6 +96,10 @@ func productionDeps() deps {
 		inTent:     tenting.Inside,
 		strandName: func() string { return os.Getenv(agentname.StrandNameEnv) },
 		hubFarm:    hubFarmOf,
+		liveHubs:   liveHubs,
+		sshSession: func() (string, string) {
+			return os.Getenv(peerengine.OriginalCommandEnv), os.Getenv(peerengine.ConnectionEnv)
+		},
 	}
 }
 
@@ -112,7 +142,8 @@ machine-wide, so every hub on the machine shares it.`,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `offer prints the offer token this machine hands machine, making this machine's key
 for that peer when it has none. It needs a release key this machine trusts. On a
-machine with the farm user, --ssh must log in as the farm user.
+machine with the farm user, --ssh must log in as the farm user, and it also sets
+the sshd port the peer setup script writes: the verb names that script.
 
 Example:
   lym peer offer septim --ssh ssh://lymfarm@septim.lan:22`,
@@ -136,7 +167,9 @@ Example:
 		Long: `approve records machine as a peer from its offer token, with the hubs this machine
 accepts work from it for and the most slots its runs take at once. Run without
 --offer, it changes the hubs and slots of a peer already approved. The link is
-live only once the other machine approves this one too. It refuses inside a tent
+live only once the other machine approves this one too. For an offer of own-user
+mode it also writes the peer's relay key line into the operator's authorized_keys,
+and an offer of another mode removes it. It refuses inside a tent
 and in a process whose environment names a lym strand: run it from a shell
 outside any lym session.
 
@@ -164,9 +197,10 @@ Example:
 		Short:       "remove a peer, so no lease to or from it starts",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `revoke removes machine from the record: no lease to or from it starts after, and
-a run already started finishes. On a machine with the farm user, the peer's key
-stays in the farm user's authorized_keys until the peer setup script runs again,
-and the forced command refuses the peer from now on.
+a run already started finishes. It also removes the peer's relay key line from the
+operator's authorized_keys. On a machine with the farm user, the peer's key
+stays in the farm user's authorized_keys until the operator runs the rewritten
+peer setup script as root, and the forced command refuses the peer from now on.
 
 Example:
   lym peer revoke septim`,
@@ -208,6 +242,29 @@ Example:
 		},
 	}
 	peer.AddCommand(list)
+
+	link := &cobra.Command{
+		Use:         "link <machine>",
+		Short:       "serve a peer's session to this machine's hubs; sshd runs it, not an operator",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Long: `link is the forced command of an own-user runner's key on this machine. It reads
+the command the login asked for. hubs lists the hubs that are on and name the
+machine in gate.farm.peers. hub <shortname> prints that hub's pairing as one
+line and relays the session to the hub's farm listener. It refuses inside a
+tent, outside a login and for a machine this machine does not approve.
+
+Example:
+  lym peer link septim`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			clihelp.SetExit(cmd.Context(), runLink(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), d, args[0]))
+			return nil
+		},
+	}
+	peer.AddCommand(link)
 
 	serve := &cobra.Command{
 		Use:   "serve",

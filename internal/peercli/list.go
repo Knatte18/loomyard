@@ -5,6 +5,7 @@ package peercli
 import (
 	"io"
 	"slices"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -68,6 +69,8 @@ func runList(out io.Writer, d deps, cwd string) int {
 // unlinkedHubPeers returns one line for each gate.farm.peers entry other than machine that no approved peer holds.
 // It adds one line for a gate.farm.ssh that no approved peer matches by user, host and port,
 // or that several match while gate.farm.peers names none, since the hub then has no peer.
+// A peer that serves as its own user counts as a match only when gate.farm.peers names it.
+// It dials in, so that list alone links it.
 func unlinkedHubPeers(record peerengine.Record, hub hubFarm, machine string) []string {
 	var lines []string
 	for _, name := range hub.Peers {
@@ -83,12 +86,23 @@ func unlinkedHubPeers(record peerengine.Record, hub hubFarm, machine string) []s
 	}
 	hubEndpoint, hubParsed := farmcore.ParseDestination(hub.SSH)
 	matches := 0
+	var ownUserMatches []string
 	for _, peer := range record.Peers {
-		if endpoint, parsed := farmcore.ParseDestination(peer.SSH); hubParsed && parsed && endpoint == hubEndpoint {
-			matches++
+		endpoint, parsed := farmcore.ParseDestination(peer.SSH)
+		if !hubParsed || !parsed || endpoint != hubEndpoint {
+			continue
 		}
+		if peer.Mode == peerengine.ModeOwnUser && !slices.Contains(hub.Peers, peer.Name) {
+			ownUserMatches = append(ownUserMatches, peer.Name)
+			continue
+		}
+		matches++
 	}
 	switch {
+	case matches == 0 && len(ownUserMatches) > 0:
+		lines = append(lines, gateslot.FarmSSHKeyName()+" "+hub.SSH+" matches "+strings.Join(ownUserMatches, ", ")+
+			", which serves as its own user and is linked to a hub by "+gateslot.FarmPeersKeyName()+" alone; "+
+			"way forward: set "+gateslot.FarmPeersKeyName()+" from the prime to name it")
 	case matches == 0:
 		lines = append(lines, gateslot.FarmSSHKeyName()+" "+hub.SSH+" matches no approved peer by user, host and port; "+unlinkedWayForward)
 	case matches > 1 && len(hub.Peers) == 0:
