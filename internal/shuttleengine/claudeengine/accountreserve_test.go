@@ -8,12 +8,67 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// accountFileHoldWait bounds how long a holder of the account file's lock waits for the session ledger's.
+const accountFileHoldWait = 5 * time.Second
+
+// accountFileHolder stands for another process that writes the told worktree's row:
+// it holds the account file's lock and then waits for the session ledger's.
+type accountFileHolder struct {
+	// started reports that the holder took the account file's lock.
+	started atomic.Bool
+	// tookLedger receives whether the holder took the ledger's lock within accountFileHoldWait.
+	tookLedger chan bool
+}
+
+// holdAccountFileWhileLedgerHeld wraps engine's clock.
+// Its first reading under a hold of the session ledger's lock starts an accountFileHolder before it returns.
+// The holder lets both locks go once it took the ledger's lock or its wait ran out.
+func holdAccountFileWhileLedgerHeld(t *testing.T, engine *Claude) *accountFileHolder {
+	t.Helper()
+	ledgerLock := lockPathOf(ledgerPath(machineDirOf(t, engine)))
+	accountLock := lockPathOf(accountFilePath(engine.worktree.AccountDir))
+	clock := engine.now
+	holder := &accountFileHolder{tookLedger: make(chan bool, 1)}
+	var once sync.Once
+	engine.now = func() time.Time {
+		probe, free, err := lock.TryAcquireReadLock(ledgerLock)
+		if err != nil {
+			t.Errorf("probe the session ledger's lock: %v", err)
+			return clock()
+		}
+		if free {
+			_ = probe.Release()
+			return clock()
+		}
+		once.Do(func() {
+			held, err := lock.AcquireWriteLock(accountLock)
+			if err != nil {
+				t.Errorf("take the account file's lock: %v", err)
+				return
+			}
+			holder.started.Store(true)
+			go func() {
+				defer func() { _ = held.Release() }()
+				ledger, took, err := lock.AcquireWriteLockWithin(ledgerLock, accountFileHoldWait)
+				if took {
+					_ = ledger.Release()
+				}
+				holder.tookLedger <- took && err == nil
+			}()
+		})
+		return clock()
+	}
+	return holder
+}
 
 // reservingEngine returns an engine told the auto task worktree name, with the logged-in accounts 1 and 2.
 // Its clock reads forecastNow and its registry and ledger are its own.
@@ -189,6 +244,44 @@ func TestClaude_ReserveAccount(t *testing.T) {
 		}
 		if ledger := readLedger(t, engine); len(ledger.Reservations) != 1 {
 			t.Errorf("reservations = %+v; want the second to have replaced the first", ledger.Reservations)
+		}
+	})
+
+	t.Run("AnAdmissionUnderTheLedgersLockLeavesTheAccountFileToItsWriter", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name    string
+			reserve func(engine *Claude) error
+		}{
+			{name: "ReserveAccount", reserve: func(engine *Claude) error {
+				_, err := engine.ReserveAccount("build", "opus")
+				return err
+			}},
+			{name: "ReserveLaunchRoom", reserve: func(engine *Claude) error {
+				_, err := engine.ReserveLaunchRoom(shuttleengine.Spec{RowName: "Build", ModelChoice: shuttleengine.ModelChoice{Model: "opus"}}, 0)
+				return err
+			}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				engine := reservingEngine(t, "", "t")
+				seedUsage(t, engine, map[string]usageRecord{"1": fiveHourUse(50), "2": fiveHourUse(50)})
+				holder := holdAccountFileWhileLedgerHeld(t, engine)
+
+				if err := tt.reserve(engine); err != nil {
+					t.Fatalf("%s() error: %v", tt.name, err)
+				}
+				if !holder.started.Load() {
+					t.Fatalf("%s() read no clock under the session ledger's lock; want the admission judged there", tt.name)
+				}
+				if !<-holder.tookLedger {
+					t.Errorf("%s() held the session ledger's lock until a holder of the account file's lock gave up after %v; want the ledger's lock let go without the account file's",
+						tt.name, accountFileHoldWait)
+				}
+			})
 		}
 	})
 

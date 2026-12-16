@@ -106,6 +106,9 @@
 // Both are caches a fresh machine starts without:
 // a missing, empty or undecodable file reads as the zero record.
 // Each is rewritten under its own lock with the keys it does not declare kept.
+// A writer of the account file reads the session ledger while it holds the account file's lock,
+// so no holder of the ledger's lock takes the account file's:
+// the two locks are taken in that one order on every hub of the machine, and no two of them wait on each other.
 // The account file holds one row per worktree under its `rows` key.
 // A row holds the account setting, `auto` or a letter.
 // It also holds the pick record, the letter and account number the worktree runs under.

@@ -90,6 +90,11 @@ func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec, expected time.Durati
 	}
 	c.refreshStaleReadings(candidates)
 	session := activeLaunch{Kind: sessionKind(spec.RowName, spec.Role, spec.ConfigRole), Model: modelKey(spec.Model)}
+	file, err := readAccountFile(hub)
+	if err != nil {
+		return shuttleengine.LaunchRoom{}, fmt.Errorf("claudeengine: read the Claude account file: %w", err)
+	}
+	orchs := c.orchReserveAccounts(file)
 
 	room := admitted
 	err = updateCacheRecord(ledgerPath(dir), func(ledger sessionLedger) (sessionLedger, error) {
@@ -98,7 +103,7 @@ func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec, expected time.Durati
 			ledger.LaunchWaits = withoutLaunchWait(ledger.LaunchWaits, hub, name)
 			return ledger, nil
 		}
-		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, session, expected,
+		judged, reserved, err := c.admitAndReserve(ledger.withoutPending(hub, name), candidates, letterOf, orchs, session, expected,
 			func() error { return c.noLoginRefusal(accounts, letters) })
 		if err != nil {
 			return ledger, err
