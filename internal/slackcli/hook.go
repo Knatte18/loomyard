@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
@@ -26,8 +25,6 @@ import (
 const (
 	// hookVerb is the hidden verb's name, which slackengine.HookCommand spells.
 	hookVerb = "hook"
-	// injectMatchWindow is how long before a prompt an inject creel typed into the strand's pane still counts as its source.
-	injectMatchWindow = 2 * time.Minute
 	// replyLimit is the most bytes of a reply the hook forwards, under creel's 8 KiB cap on a message's line.
 	replyLimit = 7000
 	// replyCutNote closes a reply cut to replyLimit.
@@ -41,7 +38,6 @@ const (
 const (
 	hookActionNone      = "none"
 	hookActionLymLine   = "lym-line"
-	hookActionInject    = "inject"
 	hookActionBack      = "presence-terminal"
 	hookActionForward   = "forwarded"
 	hookActionButtonOff = "button-off"
@@ -54,8 +50,6 @@ const (
 type strandClient interface {
 	// PostTagged leaves body as a message for receiver carrying tags and returns its id.
 	PostTagged(receiver, body string, tags creelengine.PostTags) (int64, error)
-	// Log returns the journal entries matching filter, oldest first.
-	Log(filter creelengine.LogFilter) ([]creelengine.LogEntry, error)
 	// Shortname returns the shortname of the client's hub.
 	Shortname() string
 }
@@ -73,8 +67,7 @@ It reads the named engine's hook input on standard input.
 On a prompt typed into the orch's pane while the presence is slack, it sets the
 presence to terminal: the operator is back at the terminal. A line lym put in
 the pane switches nothing: a slash command, a prompt the provider submits by
-itself, a line that opens [creel] or [lym], and a line creel typed into this
-pane as an inject in the two minutes before.
+itself, and a line that opens [creel] or [lym].
 
 On the end of a turn of the session's main thread while the presence is slack
 and the orch's slack button is on, it posts the turn's final reply to the relay
@@ -125,9 +118,10 @@ func hookAction(action string) map[string]any {
 
 // promptHook sets the presence to terminal for prompt, a line the operator typed into the orch's pane while away.
 // It changes nothing for an empty prompt, which is a slash command or one the provider submitted.
-// It changes nothing for a line that opens creelengine.LinePrefix, as every line creel types or hands over does.
+// A bare slash command creel typed arrives that way.
+// It changes nothing for a line that opens creelengine.LinePrefix, as every other line creel types or hands over does.
 // It changes nothing for a line that opens lymLinePrefix, nor while the presence is not slack.
-// Nor does it for a prompt creel typed into the strand's pane as an inject within injectMatchWindow before now.
+// It refuses a process outside the pane of the orch strand it claims.
 func (c *slackCLI) promptHook(prompt string) (map[string]any, error) {
 	if prompt == "" || strings.HasPrefix(prompt, creelengine.LinePrefix) || strings.HasPrefix(prompt, lymLinePrefix) {
 		return hookAction(hookActionLymLine), nil
@@ -139,20 +133,14 @@ func (c *slackCLI) promptHook(prompt string) (map[string]any, error) {
 	if presence != slackengine.PresenceSlack {
 		return hookAction(hookActionNone), nil
 	}
-	client, strand, err := c.orchClient()
+	_, strand, err := c.orchClient()
 	if err != nil {
 		return nil, warnHookFailure("finding the orch's creel client failed", "", err)
 	}
-	entries, err := client.Log(creelengine.LogFilter{To: strand, Since: c.clock.Now().Add(-injectMatchWindow)})
-	if err != nil {
-		// The turn hook discards the verb's output, so the log is the only place the failure shows.
-		logger.Warn("slack: hook: reading creel's injects failed; the presence stays slack", "strand", strand, "error", err)
-		return nil, fmt.Errorf("slack: read creel's injects into %s: %w", strand, err)
-	}
-	for _, entry := range entries {
-		if entry.TypesInject() && strings.TrimSpace(entry.Subject) == prompt {
-			return hookAction(hookActionInject), nil
-		}
+	// creel places a caller only when the caller calls it, which this path never does.
+	if pane, _ := callerPane(c.pane()); pane != strand {
+		err := fmt.Errorf("slack: this runs outside the pane of the strand %s; way forward: none, only that orch session's hooks run `lym slack %s`", strand, hookVerb)
+		return nil, warnHookFailure("the prompt came from outside the orch's pane; the presence stays slack", strand, err)
 	}
 	if _, err := c.writePresence(slackengine.PresenceTerminal); err != nil {
 		return nil, warnHookFailure("setting the presence to terminal failed; replies keep going to Slack", strand, err)
@@ -219,7 +207,8 @@ func warnHookFailure(message, strand string, err error) error {
 }
 
 // orchClient returns the creel client of the orch strand the process runs in, and that strand's name.
-// It refuses a process whose strand name names no orch; creel refuses a claim from outside that strand's pane.
+// It refuses a process whose strand name names no orch.
+// creel refuses a call that claims the strand from outside its pane.
 func (c *slackCLI) orchClient() (strandClient, string, error) {
 	strand := c.strandName()
 	if !creelengine.IsOrchStrand(strand) {

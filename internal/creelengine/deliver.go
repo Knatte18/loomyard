@@ -425,7 +425,7 @@ func (w *worker) typeInject(strand Strand, inject QueuedInject) bool {
 	}
 	var err error
 	if inject.Command.IsZero() {
-		err = w.scheduler.delivery.Send(strand, inject.Text)
+		err = w.scheduler.delivery.Send(strand, injectLine(inject))
 	} else {
 		err = w.scheduler.delivery.Command(strand, inject.Command)
 	}

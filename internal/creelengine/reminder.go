@@ -1,9 +1,10 @@
-// reminder.go composes the lines typed to a receiver with unread mail: a program's notice, and the reminder of the rest.
+// reminder.go composes the lines typed to a receiver: a program's notice, the reminder of the other mail, and an inject.
 // It also decides when the next reminder is due.
 
 package creelengine
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -32,8 +33,43 @@ func isNotice(msg *Message) bool {
 }
 
 // LinePrefix opens every line creel types into a session or hands it at a hook:
-// a message's line, a reminder, the bell and the echo heading.
+// a message's line, a text inject, a reminder, the bell and the echo heading.
+// A bare slash command is the exception, since a prefix would keep the session from running it.
 const LinePrefix = "[creel]"
+
+// checkInjectText refuses a text no inject may carry: one holding a control character,
+// and a blank one when command is unset, since the text is then what is typed.
+func checkInjectText(text string, command Command) error {
+	if strings.IndexFunc(text, unicode.IsControl) >= 0 {
+		return errors.New("creel: an inject is a single line without control characters")
+	}
+	if command.IsZero() && strings.TrimSpace(text) == "" {
+		return errors.New("creel: the inject text is empty; way forward: pass the line to type")
+	}
+	return nil
+}
+
+// injectLine renders the line typed for a text inject: its id, its sender and its text.
+// The sender tells the receiver that the line is not the operator's own typing.
+// A bare slash command is returned unprefixed and without surrounding space, since a prefix would keep it from running.
+// It reaches the session with no sender.
+func injectLine(inject QueuedInject) string {
+	if command := strings.TrimSpace(inject.Text); isBareSlashCommand(command) {
+		return command
+	}
+	return fmt.Sprintf("%s inject #%d from \"%s\": %s", LinePrefix, inject.ID, inject.From, inject.Text)
+}
+
+// isBareSlashCommand reports whether text has the form of one slash command with no argument, such as "/clear".
+// The name holds only ASCII letters, ASCII digits, '-', '_' and ':',
+// so a path and words joined by any other rune have another form.
+func isBareSlashCommand(text string) bool {
+	name, found := strings.CutPrefix(text, "/")
+	return found && name != "" && !strings.ContainsFunc(name, func(r rune) bool {
+		isNameRune := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == ':'
+		return !isNameRune
+	})
+}
 
 // MessageLine renders the one line that carries a message in full.
 // It is typed as a notice into an idle pane, or handed over as mail at a tool boundary.

@@ -55,16 +55,6 @@ type LogEntry struct {
 	SlackTS string
 }
 
-// TypesInject reports whether the entry records an inject's line being typed into its receiver's pane:
-// the sending event journaled before the typing, or the injected or unconfirmed outcome after it.
-func (entry LogEntry) TypesInject() bool {
-	switch entry.Event {
-	case eventSending, eventInjected, eventUnconfirmed:
-		return true
-	}
-	return false
-}
-
 // RecordsPost reports whether the entry records a message being posted from its From to its To.
 func (entry LogEntry) RecordsPost() bool {
 	return entry.Event == eventPosted

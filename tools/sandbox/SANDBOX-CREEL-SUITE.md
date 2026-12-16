@@ -149,7 +149,8 @@ The reminder is not repeated while the agent works.
 Asking the agent to run `lym creel read` prints plain text.
 The first line holds the message's id, its sender and the reply command, and the body follows below.
 A second `lym creel read` prints `nothing unread`.
-`lym creel inject <strand name> "say INJECTED" --wait` types the line into the pane at idle.
+`lym creel inject <strand name> "say INJECTED" --wait` types this line into the pane at idle:
+`[creel] inject #<id> from "<shortname>:EXTERNAL": say INJECTED`.
 It exits 0 with `"outcome":"injected"`.
 `lym creel log --id <id>` lists the message's events, oldest first, with their times and subject:
 `posted`, each `reminded` event whose unread ids hold it, and `read`.

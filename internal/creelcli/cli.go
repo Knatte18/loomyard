@@ -494,6 +494,12 @@ idle, and prints the inject's id. EXTERNAL callers, programs and orch strands
 may inject, interrupt and hold on any strand, and any other strand on its own
 strand only.
 
+The line is typed as [creel] inject #<id> from "<sender>": <text>, so the
+receiver can tell it from the operator's own typing. Only a slash command with
+no argument, such as /clear, whose name holds only ASCII letters, digits, "-",
+"_" and ":", is typed as it is and runs as a command. Any other text, a command
+with an argument included, is typed under its sender and does not run.
+
 --interrupt stops the receiver's running turn first. A receiver a pause covers
 is claimed into the pause and interrupted, so "lym tender resume" gives it its
 resume line, and the inject is held until the resume; an unreadable pause

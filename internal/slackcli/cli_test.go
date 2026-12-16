@@ -125,35 +125,16 @@ type sentPost struct {
 	turnReply      bool
 }
 
-// fakeStrandClient is a strandClient that answers from a canned journal, filtered as creel filters its log.
-// It records the posts and the log filters it was given.
+// fakeStrandClient is a strandClient that records the posts it was given and answers them with postErr.
 type fakeStrandClient struct {
 	shortname string
-	entries   []creelengine.LogEntry
-	logErr    error
 	postErr   error
-	filters   []creelengine.LogFilter
 	posts     []sentPost
 }
 
 func (c *fakeStrandClient) PostTagged(receiver, body string, tags creelengine.PostTags) (int64, error) {
 	c.posts = append(c.posts, sentPost{receiver: receiver, body: body, turnReply: tags.TurnReply})
 	return int64(len(c.posts)), c.postErr
-}
-
-func (c *fakeStrandClient) Log(filter creelengine.LogFilter) ([]creelengine.LogEntry, error) {
-	c.filters = append(c.filters, filter)
-	if c.logErr != nil {
-		return nil, c.logErr
-	}
-	var kept []creelengine.LogEntry
-	for _, entry := range c.entries {
-		if (filter.From == "" || entry.From == filter.From) && (filter.To == "" || entry.To == filter.To) &&
-			(filter.Since.IsZero() || !entry.At.Before(filter.Since)) {
-			kept = append(kept, entry)
-		}
-	}
-	return kept, nil
 }
 
 func (c *fakeStrandClient) Shortname() string { return c.shortname }

@@ -256,7 +256,17 @@
 //
 // # Inject and interrupt
 //
-// inject queues one line, without control characters, to be typed into the receiver's pane when it is idle.
+// inject queues one line to be typed into the receiver's pane when it is idle.
+// The line is not blank and holds no control character.
+// The line is typed as `[creel] inject #<id> from "<sender>": <text>`, whoever sent it, the receiver itself included,
+// so the receiver can tell it from the operator's own typing.
+// The journal and the log keep the text as it was sent.
+// A text that is one slash command with no argument, such as `/clear`, is typed as it is.
+// A prefix would stop it running.
+// A slash command with an argument is typed under its sender as any text, and so does not run.
+// Bound: only the log names the sender of a bare slash command,
+// and the check reads the form alone, a `/` and a name of ASCII letters, digits, `-`, `_` and `:`,
+// so a made-up command name is typed unprefixed too.
 // Its TTL is ten minutes unless the sender names one up to an hour,
 // and it runs only while the receiver is live and no pause covers it.
 // Queued injects are typed before notices and reminders, oldest first.

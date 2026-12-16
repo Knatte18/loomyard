@@ -109,8 +109,9 @@ func TestSmokeCreelFakeProviderPane(t *testing.T) {
 	if code != 0 || !strings.Contains(out, `"outcome":"injected"`) {
 		t.Fatalf("lym creel inject --wait = %d, %s; want exit 0 injected", code, out)
 	}
-	if capture, ok := smoke.awaitPane(t, guid, "GOT: "+injected); !ok {
-		t.Fatalf("the injected line was not echoed by the fake provider; pane:\n%s", capture)
+	want := "GOT: [creel] inject #2 from \"" + smoke.geometry.Shortname + ":EXTERNAL\": " + injected
+	if capture, ok := smoke.awaitPane(t, guid, want); !ok {
+		t.Fatalf("the fake provider did not echo the injected line %q; pane:\n%s", want, capture)
 	}
 
 	code, logged := smoke.creel("log")

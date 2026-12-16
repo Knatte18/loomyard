@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf16"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -1038,8 +1037,8 @@ func (s *Store) inject(sender Sender, receiver, text string, command Command, tt
 	if err := s.refuseOtherHub(receiver, "inject"); err != nil {
 		return InjectResult{}, nil, err
 	}
-	if strings.IndexFunc(text, unicode.IsControl) >= 0 {
-		return InjectResult{}, nil, errors.New("creel: an inject is a single line without control characters")
+	if err := checkInjectText(text, command); err != nil {
+		return InjectResult{}, nil, err
 	}
 	if ttl == 0 {
 		ttl = defaultInjectTTL

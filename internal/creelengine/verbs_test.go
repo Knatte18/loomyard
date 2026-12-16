@@ -1072,6 +1072,10 @@ func TestStore_InjectAndHold(t *testing.T) {
 			wantErr(t, err, "single line")
 			_, err = e.store.Inject(program(batten), alpha, "tab\there", 0, false)
 			wantErr(t, err, "single line")
+			for _, blank := range []string{"", "   "} {
+				_, err = e.store.Inject(program(batten), alpha, blank, 0, false)
+				wantErr(t, err, "inject text is empty")
+			}
 			_, err = e.store.Inject(program(batten), alpha, "/clear", time.Hour+time.Second, false)
 			wantErr(t, err, "at most")
 			if _, err := e.store.Inject(program(batten), alpha, "/clear", time.Hour, false); err != nil {

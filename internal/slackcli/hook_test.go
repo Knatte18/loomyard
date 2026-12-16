@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
@@ -43,24 +42,19 @@ func TestHook(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	injected := func(event, subject string) []creelengine.LogEntry {
-		return []creelengine.LogEntry{{Event: event, At: fixedClock{}.Now(), To: "hub:orch", Subject: subject}}
-	}
 	tests := []struct {
 		name         string
 		engine       string
 		stdin        string
 		strand       string
+		outsidePane  bool
 		presence     slackengine.Presence
-		entries      []creelengine.LogEntry
-		logErr       error
 		postErr      error
 		clientErr    error
 		buttons      []string
 		wantAction   string
 		wantRefusal  []string
 		wantPresence slackengine.Presence
-		wantLogged   bool
 		wantPosts    []sentPost
 	}{
 		{name: "PromptSlashCommandIsLymsLine", stdin: promptInput("/compact"), presence: slackengine.PresenceSlack,
@@ -77,21 +71,10 @@ func TestHook(t *testing.T) {
 			wantRefusal: []string{"no orch's pane", "hub:impl"}, wantPresence: slackengine.PresenceSlack},
 		{name: "PromptWhoseStrandClientCannotBeBuiltIsRefused", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
 			clientErr: errors.New("creel is down"), wantRefusal: []string{"creel is down"}, wantPresence: slackengine.PresenceSlack},
-		{name: "PromptMatchingAnInjectedLineIsNotTheOperators", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
-			entries: injected("injected", "  hello "), wantAction: "inject", wantPresence: slackengine.PresenceSlack, wantLogged: true},
-		{name: "PromptMatchingASendingInjectIsNotTheOperators", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
-			entries: injected("sending", "hello"), wantAction: "inject", wantPresence: slackengine.PresenceSlack, wantLogged: true},
-		{name: "PromptMatchingAnUnconfirmedInjectIsNotTheOperators", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
-			entries: injected("unconfirmed", "hello"), wantAction: "inject", wantPresence: slackengine.PresenceSlack, wantLogged: true},
-		{name: "PromptMatchingAnEntryThatTypedNothingSetsTerminal", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
-			entries: injected("posted", "hello"), wantAction: "presence-terminal", wantPresence: slackengine.PresenceTerminal, wantLogged: true},
-		{name: "PromptOfAnotherSubjectSetsTerminal", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
-			entries: injected("injected", "goodbye"), wantAction: "presence-terminal", wantPresence: slackengine.PresenceTerminal, wantLogged: true},
-		{name: "PromptWithNoInjectSetsTerminal", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
-			wantAction: "presence-terminal", wantPresence: slackengine.PresenceTerminal, wantLogged: true},
-		{name: "PromptWhoseLogCannotBeReadIsRefusedAndKeepsSlack", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
-			logErr: errors.New("journal unreadable"), wantRefusal: []string{"read creel's injects into hub:orch", "journal unreadable"},
-			wantPresence: slackengine.PresenceSlack, wantLogged: true},
+		{name: "PromptTypedByTheOperatorSetsTerminal", stdin: promptInput("hello"), presence: slackengine.PresenceSlack,
+			wantAction: "presence-terminal", wantPresence: slackengine.PresenceTerminal},
+		{name: "PromptFromOutsideTheOrchsPaneIsRefused", stdin: promptInput("hello"), outsidePane: true, presence: slackengine.PresenceSlack,
+			wantRefusal: []string{"outside the pane", "hub:orch"}, wantPresence: slackengine.PresenceSlack},
 		{name: "StopForwardsTheTrimmedReplyToTheSlackProgramMarked", stdin: stopInput(" done "), presence: slackengine.PresenceSlack,
 			wantAction: "forwarded", wantPresence: slackengine.PresenceSlack, wantPosts: []sentPost{{"hub:SLACK", "done", true}}},
 		{name: "StopWhileTheOrchsButtonIsOffSendsNothingEvenWithAnotherOrchsButtonOn", stdin: stopInput("done"),
@@ -141,7 +124,11 @@ func TestHook(t *testing.T) {
 			if tt.strand != "" {
 				h.strand = tt.strand
 			}
-			h.client.entries, h.client.logErr, h.client.postErr, h.clientErr = tt.entries, tt.logErr, tt.postErr, tt.clientErr
+			// The harness's own caller sits in no pane.
+			if !tt.outsidePane {
+				h.caller = paneIn(h.strand)
+			}
+			h.client.postErr, h.clientErr = tt.postErr, tt.clientErr
 			engine := tt.engine
 			if engine == "" {
 				engine = "claude"
@@ -159,13 +146,6 @@ func TestHook(t *testing.T) {
 			}
 			if got := h.presence(); got != tt.wantPresence {
 				t.Errorf("presence = %q; want %q", got, tt.wantPresence)
-			}
-			var wantFilters []creelengine.LogFilter
-			if tt.wantLogged {
-				wantFilters = []creelengine.LogFilter{{To: h.strand, Since: fixedClock{}.Now().Add(-2 * time.Minute)}}
-			}
-			if diff := cmp.Diff(wantFilters, h.client.filters, cmpopts.EquateEmpty()); diff != "" {
-				t.Errorf("creel log filters mismatch (-want +got):\n%s", diff)
 			}
 			if diff := cmp.Diff(tt.wantPosts, h.client.posts, cmp.AllowUnexported(sentPost{}), cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("posts mismatch (-want +got):\n%s", diff)
