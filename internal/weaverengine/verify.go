@@ -156,6 +156,8 @@ type verifyOutcome struct {
 	Flaky []string
 	// Findings is the failure rendered for a fixer, or the halt's reason; empty when the verify passed.
 	Findings string
+	// Report is the failure's record, and the zero value when the verify passed or halted.
+	Report runplan.VerifyGateReport
 	// Halts reports that no fixer can mend the verify, so the row stops on Findings:
 	// it judged no code, by a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary,
 	// or its only failures are test packages over their time budget.
@@ -243,7 +245,25 @@ func runVerify(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.G
 	if err := runplan.WriteVerifyGateReport(runplan.VerifyGateReportPath(deps.Geom.ReportsDir), report); err != nil {
 		return verifyOutcome{}, err
 	}
-	return verifyOutcome{Findings: runplan.RenderVerifyGateFindings(report, verifyFixerWayForward)}, nil
+	return verifyOutcome{Findings: runplan.RenderVerifyGateFindings(report, verifyFixerWayForward), Report: report}, nil
+}
+
+// spentFixersCause words the stop of a verify that still fails as report says after the last fixer the run may start.
+// ran counts the verify fixers whose strand was recorded as started, over every call.
+// It leaves out the output tails and puts the log path last, so that the path outlasts the bound on a stop's cause.
+func spentFixersCause(ran int, report runplan.VerifyGateReport) string {
+	logPath := report.LogPath
+	report.LogPath = ""
+	report.LogTail = ""
+	report.Failures = slices.Clone(report.Failures)
+	for i := range report.Failures {
+		report.Failures[i].Tail = ""
+	}
+	cause := fmt.Sprintf("every verify fixer is spent (%d ran) and the verify still does not pass. %s", ran, runplan.RenderVerifyGateFailure(report))
+	if logPath != "" {
+		cause += "Full log: " + logPath
+	}
+	return cause
 }
 
 // timedVerify returns verify wrapped to append one gate span to spans per call, measured on clock.

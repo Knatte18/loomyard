@@ -834,7 +834,14 @@ func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 			rung = len(deps.Ladder) - 1
 		}
 		if rung >= len(deps.Ladder) {
-			return verifyStop(len(deps.Ladder)-1, out.Findings), nil
+			// A fixer whose strand never started has no record.
+			ran := 0
+			for _, fixer := range st.Fixers {
+				if fixer.Record != nil {
+					ran++
+				}
+			}
+			return verifyStop(len(deps.Ladder)-1, spentFixersCause(ran, out.Report)), nil
 		}
 		fixer := &FixerState{Number: len(st.Fixers) + 1, Rung: rung, Findings: out.Findings, Reentry: reentryFixer}
 		fixer.ReplyPath = FixerReplyPath(geom.ReportsDir, fixer.Number)

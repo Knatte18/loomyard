@@ -62,6 +62,7 @@
 // A failure that survives goes to one cold verify fixer on the next ladder rung.
 // Weaver runs the verify again after it.
 // The fixer carries no gates, since the re-run of the verify judges it.
+// A verify that still fails after the last fixer stops the row with a reason that says how many fixers ran.
 // Run returns one gate span per run of the verify and one rework span per fixer, which the row records as gate spans.
 //
 // Run is the row's producer body, holding `run.lock` in the scratch directory for its whole call.

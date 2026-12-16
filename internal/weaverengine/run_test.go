@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,6 +56,19 @@ func requireStuck(t *testing.T, result weaverengine.RunResult, want ...string) {
 	for _, w := range want {
 		if !strings.Contains(result.StuckReason, w) {
 			t.Errorf("stuck reason lacks %q:\n%s", w, result.StuckReason)
+		}
+	}
+}
+
+// requireSpentFixersStop fails the test unless result is the stop of a verify that fails TestBroken after its last fixer.
+// The reason must hold spent, the failing identity and the log of the last verify run, and promise no further repair.
+func requireSpentFixersStop(t *testing.T, fx *runFixture, result weaverengine.RunResult, spent string) {
+	t.Helper()
+	lastLog := filepath.Join(fx.verify.dir, fmt.Sprintf("verify-%d.log", len(fx.verify.calls)-1))
+	requireStuck(t, result, "the plan-level verify stopped: "+spent, "example.test/pkg.TestBroken", "Full log: "+lastLog)
+	for _, promise := range []string{"hands this failure", "runs the verify again", "may be re-prompted"} {
+		if strings.Contains(result.StuckReason, promise) {
+			t.Errorf("stuck reason promises a repair with %q after the last fixer:\n%s", promise, result.StuckReason)
 		}
 	}
 }
@@ -903,13 +917,15 @@ func TestRun(t *testing.T) {
 		fx := newRunFixture(t, 1, "one")
 		fx.deps.Ladder[1].Engine = shuttlefake.EngineName
 		stencilkit.SeedEngineBlockCopies(t, fx.deps.Geom.StencilsDir, shuttlefake.EngineName)
+		// The failing test's output is longer than a stop's cause may be, so the reason must leave it out to keep the log path.
+		longOutput := "--- FAIL: TestBroken (0.00s)\n" + strings.Repeat("    a line of the test's output\n", 100) + "FAIL\nFAIL\texample.test/pkg\t0.01s\n"
 		for range 8 {
-			fx.verify.scripts = append(fx.verify.scripts, verifyScript{failing: "TestBroken"})
+			fx.verify.scripts = append(fx.verify.scripts, verifyScript{rawLog: longOutput})
 		}
 
 		result := mustRun(t, fx)
 
-		requireStuck(t, result, "plan-level verify", "TestBroken")
+		requireSpentFixersStop(t, fx, result, "every verify fixer is spent (3 ran)")
 		gate, rework := shuttleengine.GateSpanGate, shuttleengine.GateSpanRework
 		wantSpans := []shuttleengine.GateSpan{
 			spanAt(gate, 0, 1), spanAt(gate, 1, 2), spanAt(rework, 2, 7),

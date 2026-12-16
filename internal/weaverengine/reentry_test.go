@@ -349,7 +349,7 @@ func TestRun_Reentry(t *testing.T) {
 				fx.verify.scripts = append(fx.verify.scripts, verifyScript{failing: "TestBroken"})
 			}
 
-			requireStuck(t, mustRun(t, fx), "plan-level verify")
+			requireSpentFixersStop(t, fx, mustRun(t, fx), "every verify fixer is spent (4 ran)")
 
 			if len(fx.fixer.specs) != 4 || fx.fixer.specs[3].ModelChoice.Model != "model-c" {
 				t.Fatalf("fixers spawned = %d; want one more, on the last rung", len(fx.fixer.specs))

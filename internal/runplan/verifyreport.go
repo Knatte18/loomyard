@@ -152,8 +152,15 @@ func LogTail(output string) string {
 
 // RenderVerifyGateFindings returns the findings text of r.
 // The text opens with wayForward, the caller's way forward to the report's fixer.
-// It continues with the evaluation number and the re-prompt limit.
-// It then gives the named entry's findings.
+// It continues with the evaluation number and the re-prompt limit, and ends with what failed.
+func RenderVerifyGateFindings(r VerifyGateReport, wayForward string) string {
+	return fmt.Sprintf("%s\nVerify gate failed (evaluation %d; the session may be re-prompted %d time(s)).\n%s",
+		wayForward, r.Attempt, r.Cap, RenderVerifyGateFailure(r))
+}
+
+// RenderVerifyGateFailure returns what failed in r.
+// The text omits the evaluation number, the re-prompt limit and the way forward to a fixer.
+// It gives the named entry's findings.
 // Otherwise it gives the dirty paths, the timeout sentence, a hang or the failing identities.
 // A failure that named no test gives the exit code, the log path and the log tail.
 // It has no identity list and no card hint.
@@ -162,11 +169,8 @@ func LogTail(output string) string {
 // Identities carry their output tail, the full log path and the hint.
 // A timeout or hang says the step was not re-run.
 // A watchdog quit also names the window and the operator's way forward.
-func RenderVerifyGateFindings(r VerifyGateReport, wayForward string) string {
+func RenderVerifyGateFailure(r VerifyGateReport) string {
 	var b strings.Builder
-	b.WriteString(wayForward + "\n")
-	fmt.Fprintf(&b, "Verify gate failed (evaluation %d; the session may be re-prompted %d time(s)).\n", r.Attempt, r.Cap)
-
 	if r.Entry != "" {
 		fmt.Fprintf(&b, "The run-level %q entry failed:\n%s\n", r.Entry, r.Findings)
 		return b.String()
