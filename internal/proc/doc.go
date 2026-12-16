@@ -35,6 +35,9 @@
 // BootID changes at a boot and not with the clock, so two reads equal tell that no boot lay between them.
 // It reports false on Windows.
 //
+// PIDNamespace names the namespace the caller's pids count in, so a caller can tell a recorded pid it cannot look up.
+// It reports false on Windows.
+//
 // ReadTaskLimit and ReadMemoryLimit return the cgroup v2 limit closest to being reached.
 // They look over the calling process's cgroup and its ancestors.
 // A caller uses them to hold back new work before every fork fails or the memory runs out.

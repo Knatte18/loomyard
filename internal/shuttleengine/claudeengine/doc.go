@@ -495,12 +495,16 @@
 // A session with no transcript in the resolved directory's project for the pane cwd is refused.
 // The refusal wraps `shuttleengine.ErrNoTranscript`.
 // SessionHolder names the live pid holding a session by the same rule.
+// Bound: both look the pid up in the reader's own PID namespace,
+// so a live session registered in another namespace can read as held by no process.
 //
 // The session prober (SessionProber) reads process liveness from the registries of every known config directory.
 // It treats the registries as one set.
 // A session is alive when an entry names it and the live pid's start time equals `procStart`.
 // It is dead only for an entry whose pid is gone and no registry or entry is unreadable;
 // every other case, including a session Claude Code exited normally, reads unproven.
+// An entry whose `pidDomain` names another PID namespace proves neither, since its pid means nothing to the reader.
+// A confined session read from outside its confinement so keeps the state its turns give.
 // The prober also reads the interrupt marker, the user's `[Request interrupted by user` entry.
 // The marker is read from the transcript a turn start's `transcript_path` names.
 // It counts only as the newest main-chain entry; a missing path or unreadable transcript reads as no interrupt.

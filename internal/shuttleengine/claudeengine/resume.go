@@ -27,11 +27,14 @@ var (
 	_ shuttleengine.SessionHolderFinder = (*Claude)(nil)
 )
 
-// registryEntry is the subset of one Claude session-registry file that the resume check reads.
+// registryEntry is the subset of one Claude session-registry file that tells which process holds a session.
 type registryEntry struct {
 	PID       int    `json:"pid"`
 	SessionID string `json:"sessionId"`
 	ProcStart string `json:"procStart"`
+	// PIDDomain names where PID counts, as `linux:<machine id>:pid:[<inode>]`.
+	// Its tail is the link text of the PID namespace; empty in an entry of a Claude Code that does not write it.
+	PIDDomain string `json:"pidDomain"`
 }
 
 // resumeConfigDir returns the config directory a resume of the session that ran in runDir runs under.

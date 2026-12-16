@@ -35,7 +35,9 @@ func (c *Claude) ProcessLiveness(sessionID string) shuttleengine.Liveness {
 // Dead needs an entry whose pid is gone and no registry, entry or file that leaves the answer open.
 // No entry, an unreadable registry or entry, and an unreadable start time all read unproven.
 // A live pid whose entry has no procStart, or whose start time differs (a reused pid), also reads unproven.
+// So does an entry written in another PID namespace, whose pid names no process or an unrelated one here.
 func processLiveness(sessionID string, registryDirs []string, alive func(pid int) bool, startTime func(pid int) (string, bool)) shuttleengine.Liveness {
+	ownNamespace, _ := proc.PIDNamespace()
 	sawDead, sawDoubt := false, false
 	for _, registryDir := range registryDirs {
 		records, err := readRegistry(registryDir)
@@ -50,6 +52,10 @@ func processLiveness(sessionID string, registryDirs []string, alive func(pid int
 			}
 			entry := record.Entry
 			if entry.SessionID != sessionID {
+				continue
+			}
+			if writtenInOtherPIDNamespace(entry, ownNamespace) {
+				sawDoubt = true
 				continue
 			}
 			if !alive(entry.PID) {
@@ -67,6 +73,12 @@ func processLiveness(sessionID string, registryDirs []string, alive func(pid int
 		return shuttleengine.LivenessDead
 	}
 	return shuttleengine.LivenessUnproven
+}
+
+// writtenInOtherPIDNamespace reports whether entry's pid counts in another PID namespace than ownNamespace.
+// An entry that names no namespace counts as this one's, and so does every entry when ownNamespace is empty.
+func writtenInOtherPIDNamespace(entry registryEntry, ownNamespace string) bool {
+	return entry.PIDDomain != "" && ownNamespace != "" && !strings.HasSuffix(entry.PIDDomain, ":"+ownNamespace)
 }
 
 // TurnStartInterrupt reports whether the user interrupted the turn that turnStart began, and the interrupt's time.

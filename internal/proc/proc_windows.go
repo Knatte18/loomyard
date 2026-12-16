@@ -82,6 +82,11 @@ func BootID() (string, bool) {
 	return "", false
 }
 
+// PIDNamespace reports false on Windows, which has no PID namespaces.
+func PIDNamespace() (string, bool) {
+	return "", false
+}
+
 // ParentPID reports no parent on Windows, where identity is resolved from process ancestry on Linux only.
 func ParentPID(pid int) (int, bool) {
 	return 0, false

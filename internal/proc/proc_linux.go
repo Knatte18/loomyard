@@ -63,6 +63,17 @@ func BootID() (string, bool) {
 	return id, id != ""
 }
 
+// pidNamespacePath is the link whose text names the PID namespace of the process reading it.
+const pidNamespacePath = "/proc/self/ns/pid"
+
+// PIDNamespace returns the name of the calling process's PID namespace, in the form `pid:[<inode>]`.
+// A pid recorded under another name identifies no process to the caller.
+// It reports false when the link cannot be read.
+func PIDNamespace() (string, bool) {
+	name, err := os.Readlink(pidNamespacePath)
+	return name, err == nil
+}
+
 // ParentPID returns the parent process id of the process identified by pid, field 4 of /proc/<pid>/stat.
 // It reports false for a pid of 0 or below, a process that does not exist and a stat that cannot be parsed.
 func ParentPID(pid int) (int, bool) {
