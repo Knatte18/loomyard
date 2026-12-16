@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/orchcli"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 )
 
 // amendCmd returns the `drift amend` verb.
@@ -109,11 +110,16 @@ func readEntriesFile(path string) (string, error) {
 
 // callerBy runs the caller check of verb in this worktree's run and returns who the caller is for a record.
 // It returns the operator for an unnamed shell and the run's parent otherwise.
+// For `defer` alone it also admits a run session of a hub that owns this hub as a sandbox.
 func (w *worktree) callerBy(verb string) (string, error) {
 	strand := os.Getenv(agentname.StrandNameEnv)
 	orchsAbove := func() ([]hubgeom.Parent, error) { return hubgeom.OrchChainAbove(w.location) }
 	parent := func() (hubgeom.Parent, error) { return orchcli.NearestLiveParent(w.location) }
-	if err := checkParentCaller(verb, strand, orchsAbove, parent); err != nil {
+	sandbox := func() (bool, error) { return false, nil }
+	if verb == "defer" {
+		sandbox = func() (bool, error) { return sandboxhub.RunMayWrite(strand, w.location.HubPath) }
+	}
+	if err := checkParentCaller(verb, strand, orchsAbove, parent, sandbox); err != nil {
 		return "", err
 	}
 	if strand == "" {
@@ -125,11 +131,12 @@ func (w *worktree) callerBy(verb string) (string, error) {
 // checkParentCaller is the caller check that `drift amend` and `drift defer` run.
 // An empty name, the operator's unnamed shell, passes without resolving any orch.
 // A named caller passes when it is an orch that orchsAbove lists or the one parent resolves.
+// A named caller neither one admits passes when sandbox permits it, and sandbox is read for no other caller.
 // Any other name is refused, and the refusal names the parent and the operator's shell.
-// A caller neither one admits is refused when either cannot be resolved.
+// A caller nothing admits is refused when the chain, the parent or the sandbox permit cannot be read.
 // That refusal names the error and the operator's shell.
 // Bound: the check rests on the strand name and on the shell guard that refuses setting lym's strand variables.
-func checkParentCaller(verb, strand string, orchsAbove func() ([]hubgeom.Parent, error), parent func() (hubgeom.Parent, error)) error {
+func checkParentCaller(verb, strand string, orchsAbove func() ([]hubgeom.Parent, error), parent func() (hubgeom.Parent, error), sandbox func() (bool, error)) error {
 	if strand == "" {
 		return nil
 	}
@@ -141,8 +148,15 @@ func checkParentCaller(verb, strand string, orchsAbove func() ([]hubgeom.Parent,
 	if parentErr == nil && strand == resolved.Name {
 		return nil
 	}
+	permitted, sandboxErr := sandbox()
+	if permitted {
+		return nil
+	}
 	if err := cmp.Or(chainErr, parentErr); err != nil {
 		return fmt.Errorf("drift %s refused: the caller %q is a named session and the run's parent could not be resolved (%w); way forward: the operator's own unnamed shell may run it", verb, strand, err)
+	}
+	if sandboxErr != nil {
+		return fmt.Errorf("drift %s refused: the caller %q is not the run's parent, and whether its hub owns this hub as a sandbox cannot be read: %w; way forward: resolve that cause and re-run, or the operator's own unnamed shell may run it", verb, strand, sandboxErr)
 	}
 	way := "the operator's own unnamed shell may always run it"
 	if resolved.Name != "" {

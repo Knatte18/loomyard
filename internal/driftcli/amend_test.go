@@ -25,9 +25,20 @@ func TestCheckParentCaller(t *testing.T) {
 		chain    []hubgeom.Parent
 		chainErr error
 		parent   func() (hubgeom.Parent, error)
+		// permitted and permitErr are what the sandbox permit answers.
+		permitted bool
+		permitErr error
 		// wantErr holds the fragments the refusal names; nil wants the caller admitted.
 		wantErr []string
 	}{
+		{name: "ASandboxOwnersRunSessionPasses", strand: "other:task:writer", parent: resolved, permitted: true},
+		{
+			name:      "AnUnreadableSandboxPermitRefusesNamingTheCause",
+			strand:    "other:task:writer",
+			parent:    resolved,
+			permitErr: errors.New("creel.yaml does not parse"),
+			wantErr:   []string{"drift amend refused", "cannot be read", "creel.yaml does not parse", "operator's own unnamed shell"},
+		},
 		{
 			// The parent seam fails here, so a pass proves an unnamed caller never resolves the parent.
 			name:   "TheOperatorsUnnamedShellPassesWithoutResolvingTheParent",
@@ -60,7 +71,8 @@ func TestCheckParentCaller(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			orchsAbove := func() ([]hubgeom.Parent, error) { return tt.chain, tt.chainErr }
-			err := checkParentCaller("amend", tt.strand, orchsAbove, tt.parent)
+			sandbox := func() (bool, error) { return tt.permitted, tt.permitErr }
+			err := checkParentCaller("amend", tt.strand, orchsAbove, tt.parent, sandbox)
 			if tt.wantErr == nil {
 				if err != nil {
 					t.Errorf("checkParentCaller(%q) = %v; want nil", tt.strand, err)

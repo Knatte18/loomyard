@@ -2,7 +2,7 @@
 // `BattenDir`, `StatusFile`, `RunLock`, `StatusLock`, `PrimeRunLock`, and `LandLock`.
 // Each forwards to the matching shedrun constructor: the run-scoped ones take a run ID,
 // and the hub-scoped ones take only the location.
-// battencli derives no path itself: shedrun is the sole declarer of the "shed" path segment.
+// battencli derives no path itself: shedrun is the sole builder of the paths under the "shed" segment.
 //
 // `StatusFile` is durable, fabric-synced state in the `_lym`-rooted run directory.
 // Every other constructor here is ephemeral and sits at the mirrored `.lym` subpath.

@@ -433,7 +433,8 @@ github.com/Knatte18/loomyard/
 ├── internal/viewcli/             the `lym view` CLI command (`open`, `serve`) and the hubs it hands the hub view
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs in the hub directory under the per-user state directory, which maps a hub's shortname to its path, creel socket and repository, over `internal/state` and the Bolt shortname record
-├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks on its board or pause, resume and revive its runs (a piecer excepted for runs), from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record
+├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks on its board, pause, resume and revive its runs (a piecer excepted for runs) or defer a run's drift baseline, from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record; the closed table of verbs `lym sandbox` runs on such a hub, the judge that admits a typed request of a row, its config write rules and its tenting gate, the host runner of a row's lym child and the in-process reader of a sandbox task's records
+├── internal/sandboxcli/          the `lym sandbox` command, which reads its command line into a request of `internal/sandboxhub`'s table and runs the admitted row
 ├── internal/tenting/             finding the lym binary that runs tenter as its `lym tenter` verb, resolving an agent's config directory and placeholder values, checking a start, creating the Go caches the policy's env names, writing the git shim directory, and rendering the shell line or argument list that runs a program under `lym tenter run`
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, the daily Slack byte budget of the hub's tented senders, and the shortnames of the hubs of the machine this hub owns as sandboxes
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the seam the daemon's broker verbs go to, the dial through which a tented verb reaches reed only through the daemon's strand broker, and the Go client with its reply probe
@@ -2130,7 +2131,7 @@ User-facing modules each get one `lym <module>` namespace:
   Otherwise it hands the stop on, and the parent's question ends with the tackler's.
   The driver re-launches the loop once after a deployed `lym`.
   A loom-launched driver parks at a hand-back until `lym loom start` resumes it.
-  `internal/shedrun` is the sole declarer of the `shed` run-directory path segment.
+  `internal/shedrun` is the sole builder of the run-directory paths under the `shed` segment.
   The segment is `_lym/shed/<run-id>/` durable and `.lym/shed/<run-id>/` ephemeral.
   It also declares the run-id vocabulary, including the default literal `self`, and the `seed.json` contract:
   the closed `recipe`/`driver` vocabularies and the sole `ReadSeed`/`WriteSeed`/`List` reader-writer.

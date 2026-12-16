@@ -26,8 +26,7 @@ import (
 
 // shedDirName is the relative-path segment that scopes every shed-run-owned path under its own subdirectory.
 // It is joined onto lymdirs.LymDirName or lymdirs.DotLymDirName.
-// internal/shedrun is this segment's sole declarer.
-const shedDirName = "shed"
+const shedDirName = lymdirs.ShedDirName
 
 // driveReportsDirName is the segment under a run's directory that holds its drive reports.
 const driveReportsDirName = "drive-reports"

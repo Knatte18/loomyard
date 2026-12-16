@@ -15,6 +15,15 @@ const LymDirName = "_lym"
 // What lives under it is a cache a fresh machine rebuilds or starts without; an absent cache reads as empty.
 const DotLymDirName = ".lym"
 
+// LogsDirName is the directory under a worktree's `.lym` that holds the trace logs, one file per process.
+const LogsDirName = "logs"
+
+// LoomDirName is the directory under a worktree's `_lym` and `.lym` that holds loom's own files.
+const LoomDirName = "loom"
+
+// ShedDirName is the directory under a worktree's `_lym` and `.lym` that holds the shed run directories.
+const ShedDirName = "shed"
+
 // BoltDirName is the name of the Bolt checkout inside a hub.
 const BoltDirName = "_bolt"
 

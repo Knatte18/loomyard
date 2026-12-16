@@ -14,11 +14,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
@@ -518,6 +520,8 @@ func spawnDetachedDrive(l *lymcwd.Location, exe string) (int, error) {
 	driveCmd.Dir = l.AnchorPath()
 	driveCmd.Stdout = logFile
 	driveCmd.Stderr = logFile
+	runHub, _ := fabricengine.ReadShortname(fabriclayout.BoltDir(l.HubPath))
+	driveCmd.Env = driveEnviron(os.Environ(), runHub)
 	proc.Detach(driveCmd)
 	if err := driveCmd.Start(); err != nil {
 		_ = logFile.Close()
@@ -529,4 +533,21 @@ func spawnDetachedDrive(l *lymcwd.Location, exe string) (int, error) {
 	_ = logFile.Close()
 	go func() { _ = driveCmd.Wait() }()
 	return pid, nil
+}
+
+// driveEnviron returns the environment of the detached driver of a run in the hub whose shortname is runHub.
+// It is nil, the spawner's own environment, unless environ names a strand of another hub.
+// Then it is environ without the strand name, so the driver acts as no session of that other hub.
+// With runHub empty, as for a hub with no shortname record, it is nil.
+func driveEnviron(environ []string, runHub string) []string {
+	prefix := agentname.StrandNameEnv + "="
+	named := func(entry string) bool { return strings.HasPrefix(entry, prefix) }
+	index := slices.IndexFunc(environ, named)
+	if runHub == "" || index < 0 {
+		return nil
+	}
+	if name, err := agentname.Parse(strings.TrimPrefix(environ[index], prefix)); err == nil && name.Shortname == runHub {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(environ), named)
 }

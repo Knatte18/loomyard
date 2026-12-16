@@ -128,11 +128,11 @@ Every reader that validates history outcomes accepts it.
 
 ### The run directory
 
-`internal/shedrun` is the sole declarer of the `shed` path segment and the run-id vocabulary.
+`internal/shedrun` is the sole builder of the run paths under the `shed` segment and the sole declarer of the run-id vocabulary.
 That vocabulary includes the literal `self`.
 It is also the sole parser and writer of `seed.json`.
 
-- No other production file names the `shed` segment or the `seed.json` filename in path-construction context.
+- No other production file builds a run's path under the `shed` segment or names the `seed.json` filename in path-construction context.
 - No other package decodes or encodes the `Seed` struct.
 - A run-id is validated as a single path segment (`ValidateRunID`) before being joined onto any anchor.
 

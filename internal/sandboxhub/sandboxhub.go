@@ -1,15 +1,6 @@
-// Package sandboxhub decides whether a run session of one hub may write another hub of the machine as a sandbox.
-// Such a write is one a run session is otherwise refused there:
-// writing its hub-wide config, creating tasks on its board, or pausing, resuming or reviving its runs.
-// The permit leaves a hub's creel.yaml refused, since its lists would let an owner run reach its own hub.
-// A hub names the hubs it owns as sandboxes, by shortname, in its creel.sandbox_hubs,
-// and its run sessions make those writes on the hubs listed there alone, never on their own hub.
-// A piecer is the exception for runs: it pauses, resumes and revives none but the one it was started for.
-// A run session is a session whose strand name carries a task slug; its shortname names the hub it runs in.
-// A shortname resolves per machine, so a sandbox hub is one beside the owning hub on the same machine.
-// The hub written must be the one the machine record holds under its shortname, so another clone of a sandbox is not one.
-// Like the refusals it lifts, the decision guards a mistaken write, not a determined agent:
-// it reads the strand name the caller passes and nothing else about the session.
+// sandboxhub.go holds the permit: whether a run session of one hub may write another hub of the machine as a sandbox,
+// and the reads of the machine record of hubs and of the owning hub's sandbox list it rests on.
+
 package sandboxhub
 
 import (

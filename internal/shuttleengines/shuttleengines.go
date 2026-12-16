@@ -43,6 +43,9 @@ type ConfigModule struct {
 	CheckLoad func(configengine.Dirs) error
 	// Reinterpretations lists the changes a binary made to what a value in the module's hub base file means, in order.
 	Reinterpretations []Reinterpretation
+	// LaunchPreparedKeys are the dotted keys naming where the engine's untented launch preparation writes and links.
+	// A session that may not reach those paths may not write these keys either.
+	LaunchPreparedKeys []string
 }
 
 // Reinterpretation is one change a binary made to what a value in an engine's hub base config file means.
@@ -119,6 +122,7 @@ var registry = map[string]entry{
 				_, err := codexengine.LoadConfig(dirs)
 				return err
 			},
+			LaunchPreparedKeys: codexengine.LaunchPreparedKeys(),
 		},
 	},
 }

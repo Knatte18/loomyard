@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -235,5 +236,33 @@ func TestGoDriverSeams_LabelShed(t *testing.T) {
 	}
 	if st := read(); len(st.History) != 1 || st.History[0].By != shedengine.CallerShed || st.PendingBy != "" {
 		t.Errorf("History, PendingBy = %+v, %q; want one goto entry by %q and nothing pending", st.History, st.PendingBy, shedengine.CallerShed)
+	}
+}
+
+// TestDriveEnviron pins that a detached driver drops the strand name of a session of another hub alone.
+func TestDriveEnviron(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		environ []string
+		runHub  string
+		// want is the driver's environment; nil keeps the spawner's own.
+		want []string
+	}{
+		{name: "SessionOfTheRunsHub", environ: []string{"PATH=/usr/bin", "LYM_STRAND_NAME=lyt:some-task:orch"}, runHub: "lyt"},
+		{name: "SessionOfAnotherHub", environ: []string{"PATH=/usr/bin", "LYM_STRAND_NAME=ly:runner-task:darn"}, runHub: "lyt",
+			want: []string{"PATH=/usr/bin"}},
+		{name: "NoStrandName", environ: []string{"PATH=/usr/bin"}, runHub: "lyt"},
+		{name: "HubWithNoShortnameRecord", environ: []string{"PATH=/usr/bin", "LYM_STRAND_NAME=ly:runner-task:darn"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := driveEnviron(tt.environ, tt.runHub); !slices.Equal(got, tt.want) {
+				t.Errorf("driveEnviron(%q, %q) = %q; want %q", tt.environ, tt.runHub, got, tt.want)
+			}
+		})
 	}
 }

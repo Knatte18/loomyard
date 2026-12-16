@@ -281,6 +281,8 @@
 // It mounts `internal/sheddriver` with loom's seams, whose loop, rule table, hand-back and tackler govern it.
 // It holds the run's driver lock for its whole life, so a settling driver reads as live and a second driver refuses.
 // The driver's detached stdout and stderr go to the driver log, never to start's output.
+// A driver spawned by a session of another hub, as a run session of a sandbox's owning hub is, gets no strand name.
+// So the driver acts as no session of that other hub; a driver spawned from the run's own hub keeps its spawner's.
 //
 // `lym loom broker-run <run-directory>` is the hidden verb the strand broker spawns.
 // It runs detached and outside every tent.

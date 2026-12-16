@@ -79,8 +79,8 @@ func ConfigSpec() configengine.Spec {
 		Template: []byte(ConfigTemplate()),
 		Categories: map[string]configengine.Category{
 			"binary":         configengine.CategoryExecutable,
-			"home":           configengine.CategoryNone,
-			"operator_home":  configengine.CategoryNone,
+			homeKey:          configengine.CategoryNone,
+			operatorHomeKey:  configengine.CategoryNone,
 			"efforts":        configengine.CategoryNone,
 			"skill_roots":    configengine.CategoryNone,
 			"sandbox_mode":   configengine.CategoryMachine,
@@ -150,14 +150,26 @@ type homeDirs struct {
 	operator string
 }
 
+// The keys of the two Codex homes.
+// The untented launch preparation writes and links into lym's own, and those links point into the operator's.
+const (
+	homeKey         = "home"
+	operatorHomeKey = "operator_home"
+)
+
+// LaunchPreparedKeys returns the codex.yaml keys naming where lym's untented launch preparation writes and links.
+func LaunchPreparedKeys() []string {
+	return []string{homeKey, operatorHomeKey}
+}
+
 // resolveHomes resolves the codex.home and codex.operator_home keys into absolute paths.
 // It refuses an empty or relative value by its key.
 func resolveHomes(codex Config) (homeDirs, error) {
-	lym, err := expandHomePath("home", codex.Home)
+	lym, err := expandHomePath(homeKey, codex.Home)
 	if err != nil {
 		return homeDirs{}, err
 	}
-	operator, err := expandHomePath("operator_home", codex.OperatorHome)
+	operator, err := expandHomePath(operatorHomeKey, codex.OperatorHome)
 	if err != nil {
 		return homeDirs{}, err
 	}

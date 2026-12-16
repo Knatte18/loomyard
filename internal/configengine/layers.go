@@ -258,8 +258,8 @@ func categoryPaths(spec Spec, keep func(Category) bool) []string {
 	return paths
 }
 
-// coveringCategory returns the category of the longest Categories entry covering path, and whether any entry covers it.
-func coveringCategory(spec Spec, path string) (Category, bool) {
+// CoveringCategory returns the category of the longest Categories entry covering path, and whether any entry covers it.
+func CoveringCategory(spec Spec, path string) (Category, bool) {
 	best := ""
 	var category Category
 	found := false
@@ -401,7 +401,7 @@ func ValidateLocal(spec Spec, doc []byte) error {
 				return MarkInvalid(fmt.Errorf("key %q: the %s template holds a different shape", name, spec.Name))
 			}
 		}
-		category, covered := coveringCategory(spec, path)
+		category, covered := CoveringCategory(spec, path)
 		if covered && category != CategoryNone {
 			message := fmt.Sprintf("key %q is %s and cannot be set in a local override", name, category)
 			if category == CategoryConfinement {
@@ -443,7 +443,7 @@ func ValidateWorktree(spec Spec, doc []byte) error {
 		if _, _, retired := retiredCovering(spec, path); retired {
 			continue
 		}
-		category, covered := coveringCategory(spec, path)
+		category, covered := CoveringCategory(spec, path)
 		if covered && closedToWorktree(category) {
 			return MarkInvalid(fmt.Errorf("key %q is %s and cannot be set in a worktree's tracked config file; way forward: remove it with \"lym config %s --layer worktree --unset %s\", then %s",
 				KeyName(spec.Name, path), category, spec.Name, path, defaultLayerWayForward(spec.Name, path)))
@@ -497,7 +497,7 @@ func ValidateMachine(spec Spec, doc []byte) error {
 		if docIsMapping != (templateValue.Kind == yaml.MappingNode) {
 			return MarkInvalid(fmt.Errorf("key %q: the %s template holds a different shape%s", name, spec.Name, machineRemoval))
 		}
-		category, covered := coveringCategory(spec, path)
+		category, covered := CoveringCategory(spec, path)
 		switch {
 		case !covered:
 			return MarkInvalid(fmt.Errorf("key %q is not classified for a machine override%s", name, machineRemoval))

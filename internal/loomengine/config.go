@@ -56,8 +56,7 @@ const reworkDirName = "rework"
 // The joined path scopes every loom-owned path outside the shed run directory under its own subdirectory.
 // That subdirectory keeps loom's paths distinct from those of the other products that also configure Shed.
 // The loom status file and its two locks live in internal/shedrun's run directory, not under this segment.
-// loomengine is this segment's sole declarer.
-const loomDirName = "loom"
+const loomDirName = lymdirs.LoomDirName
 
 // reviewsDirName is the relative-path segment loomengine joins onto lymdirs.LymDirName.
 // The joined path is the durable run root of the review segments.

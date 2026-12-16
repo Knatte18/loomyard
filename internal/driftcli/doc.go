@@ -48,6 +48,9 @@
 // it passes when it is an orch on the run's beam chain above the pair, or the orch the pair's notices go to;
 // it is refused, naming the parent and the operator's shell, when it is another session;
 // a chain or parent that cannot be resolved refuses a caller neither one admits, naming the error.
+// `defer` alone also admits a session that sandboxhub.RunMayWrite permits for the worktree's hub.
+// It counts that session as the run's parent.
+// A permit that cannot be read refuses the caller, naming the cause.
 // Bound: the check rests on the strand name and on the shell guard that refuses setting lym's strand variables.
 // `amend` takes exactly one of `--entries <file>`, `--restore`, `--discard` or `--accept <checkout>:<path>`.
 // It calls driftengine.Amend; `--accept` may be given more than once.

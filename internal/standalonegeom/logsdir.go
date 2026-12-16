@@ -19,5 +19,5 @@ import (
 // Like the other builders in this package, LogsDir takes only stateDir:
 // it derives nothing, reads no environment, and touches no disk.
 func LogsDir(stateDir string) string {
-	return filepath.Join(stateDir, lymdirs.DotLymDirName, "logs")
+	return filepath.Join(stateDir, lymdirs.DotLymDirName, lymdirs.LogsDirName)
 }

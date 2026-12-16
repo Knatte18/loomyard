@@ -1,4 +1,4 @@
-// Package shedrun is the sole declarer of the "shed" run-directory path segment.
+// Package shedrun is the sole builder of the run-directory paths under the "shed" segment.
 // It also declares the run-id vocabulary, including the reserved literal "self".
 // It declares the seed.json contract too.
 // That file records a run's chosen recipe, driver, and parameters at seed time.

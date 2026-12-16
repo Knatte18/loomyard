@@ -29,7 +29,7 @@ func LogsDir(l *lymcwd.Location) string {
 // LogsDirAt returns the trace-file directory under anchorPath.
 // It is for a caller that holds an anchor path rather than a `lymcwd.Location`.
 func LogsDirAt(anchorPath string) string {
-	return filepath.Join(anchorPath, lymdirs.DotLymDirName, "logs")
+	return filepath.Join(anchorPath, lymdirs.DotLymDirName, lymdirs.LogsDirName)
 }
 
 type sinkHeader struct {
