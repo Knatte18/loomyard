@@ -47,6 +47,8 @@ and leaves the rest of the report as it was.
   Outcome: a settlement table now has the driver retry known stops (`e0e69cc36`, `driver-settles-stops`), and a background pusher retries network failures quietly, sending commits in clusters at most once per interval (`3fb0787e3`); the quiet notice still fires for the two correct waits of section 5.
 - [stop-classes-remeasure](stop-classes-remeasure.md) — halts per landed run after the stop fixes, by class, against the 2026-11-27 count.
   Outcome: open; nothing has yet acted on the rise in review escalations or on the refused arbiter verbs.
+- [stall-watch-holes](stall-watch-holes.md) — two weeks of runs that stood still with no one acting on them, and the five causes in the dobby's stall watch.
+  Outcome: open; nothing has yet acted on the study.
 
 ## board — the rendered board and the policy for keeping it
 
