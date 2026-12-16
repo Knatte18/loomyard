@@ -1,5 +1,5 @@
 // dobbyleftover_integration_test.go pins tearDownLeftovers over a hubforge hub.
-// It covers the teardown of a landed pair and of a cancelled pair that kept nothing.
+// It covers the teardown of a landed pair, of a cancelled pair that kept nothing and of a halted review's pair.
 
 package beamcli
 
@@ -43,14 +43,16 @@ func readHubWorkspace(t *testing.T, h *hubforge.Hub) string {
 }
 
 // It is not parallel: it installs the process-wide workspace builder.
-func TestTearDownLeftovers_RemovesALandedAndACancelledPairAndTheirWorkspaceFolders(t *testing.T) {
+func TestTearDownLeftovers_RemovesALandedACancelledAndAHaltedReviewPairAndTheirWorkspaceFolders(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	const landed, cancelled = "landed-pair", "cancelled-pair"
+	const landed, cancelled, review, reviewed = "landed-pair", "cancelled-pair", "halted-review", "reviewed"
 	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.AddPair(t, h, landed)
 	hubforge.AddPair(t, h, cancelled)
+	gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/"+reviewed, "HEAD")
+	hubforge.AddPairWith(t, h, review, fabricengine.AddOptions{OriginBranch: reviewed})
 	t.Cleanup(fabricengine.SetWorkspaceBuilder(&ideengine.Workspace))
 	prime := h.Location
 
@@ -60,12 +62,18 @@ func TestTearDownLeftovers_RemovesALandedAndACancelledPairAndTheirWorkspaceFolde
 	}
 	cfg.Path = h.BoardDir()
 	board := boardengine.New(cfg)
-	if _, err := board.UpsertTask(map[string]any{"slug": landed, "title": landed, "kind": "task", "labels": []string{"bug"}}); err != nil {
-		t.Fatalf("seed the board entry of %s: %v", landed, err)
-	}
 	claim := "running · Run-Shed"
-	if err := board.SetStatus(landed, &claim); err != nil {
-		t.Fatalf("claim %s on the board: %v", landed, err)
+	for _, entry := range []map[string]any{
+		{"slug": landed, "title": landed, "kind": "task", "labels": []string{"bug"}},
+		{"slug": review, "title": review, "kind": "task", "labels": []string{"bug"}, "recipe": "sampler", boardengine.OriginBranchKey: reviewed},
+	} {
+		slug := entry["slug"].(string)
+		if _, err := board.UpsertTask(entry); err != nil {
+			t.Fatalf("seed the board entry of %s: %v", slug, err)
+		}
+		if err := board.SetStatus(slug, &claim); err != nil {
+			t.Fatalf("claim %s on the board: %v", slug, err)
+		}
 	}
 
 	if err := shedrun.WriteSeed(prime, cancelled, shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
@@ -88,12 +96,23 @@ func TestTearDownLeftovers_RemovesALandedAndACancelledPairAndTheirWorkspaceFolde
 	if err := state.WriteJSON(shedrun.StatusFile(prime, cancelled), shedrun.StatusLock(prime, cancelled), record); err != nil {
 		t.Fatalf("write the record of %s: %v", cancelled, err)
 	}
-	rels := []string{shedrun.SeedRel(prime, cancelled), shedrun.StatusRel(prime, cancelled)}
-	if _, committed, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), prime, rels, "test: record the cancelled run", fabricengine.EnvSyncOptions()); err != nil || !committed {
-		t.Fatalf("commit the record of %s: committed=%v err=%v", cancelled, committed, err)
+	// A halted review's batten record reads running at Run-Shed while its inner run is halted.
+	if err := shedrun.WriteSeed(prime, review, shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
+		t.Fatalf("write the seed of %s: %v", review, err)
+	}
+	if err := state.WriteJSON(shedrun.StatusFile(prime, review), shedrun.StatusLock(prime, review),
+		shedengine.Status{CurrentProducer: "Run-Shed", State: shedengine.StateRunning, History: []shedengine.HistoryEntry{}}); err != nil {
+		t.Fatalf("write the record of %s: %v", review, err)
+	}
+	rels := []string{
+		shedrun.SeedRel(prime, cancelled), shedrun.StatusRel(prime, cancelled),
+		shedrun.SeedRel(prime, review), shedrun.StatusRel(prime, review),
+	}
+	if _, committed, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), prime, rels, "test: record the cancelled and the halted review run", fabricengine.EnvSyncOptions()); err != nil || !committed {
+		t.Fatalf("commit the records of %s and %s: committed=%v err=%v", cancelled, review, committed, err)
 	}
 	workspace := readHubWorkspace(t, h)
-	for _, slug := range []string{landed, cancelled} {
+	for _, slug := range []string{landed, cancelled, review} {
 		if !strings.Contains(workspace, slug) {
 			t.Fatalf("hub workspace before the teardown = %s; want it to list %s", workspace, slug)
 		}
@@ -115,49 +134,61 @@ func TestTearDownLeftovers_RemovesALandedAndACancelledPairAndTheirWorkspaceFolde
 			t.Fatalf("write the landing entry: %v", err)
 		}
 	}
-	requireKept := func(cause, wantReason string) {
+	requireKept := func(kept dobbyengine.LeftoverPair, cause, wantReason string) {
 		t.Helper()
-		got := <-tearDownLeftovers(prime, []dobbyengine.LeftoverPair{{Slug: landed, Kind: dobbyengine.LeftoverLanded}}, fabricengine.ReconcileOptions{})
-		want := map[string]error{landed: &dobbyengine.PairKeptError{Reason: wantReason}}
+		got := <-tearDownLeftovers(prime, []dobbyengine.LeftoverPair{kept}, fabricengine.ReconcileOptions{})
+		want := map[string]error{kept.Slug: &dobbyengine.PairKeptError{Reason: wantReason}}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("tearDownLeftovers() with %s = %v; want %v", cause, got, want)
 		}
-		if _, err := os.Stat(h.PairCodeWorktree(landed)); err != nil {
+		if _, err := os.Stat(h.PairCodeWorktree(kept.Slug)); err != nil {
 			t.Fatalf("stat the pair with %s = %v; want it left standing", cause, err)
 		}
 	}
-	requireKept("a tip origin lacks", "origin lacks a tip of the landed pair, so it stays until a push brings it there")
+	landedPair := dobbyengine.LeftoverPair{Slug: landed, Kind: dobbyengine.LeftoverLanded}
+	requireKept(landedPair, "a tip origin lacks", "origin lacks a tip of the landed pair, so it stays until a push brings it there")
 	if _, err := pairteardown.PushRun(prime, pair, landed, pairteardown.RunPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
 		t.Fatalf("PushRun(%s): %v", landed, err)
 	}
 	setLanding([]pushledger.Landing{{Run: landed, Tip: tip, ParentBranch: "main", At: time.Unix(1, 0)}})
-	requireKept("its landing entry standing", "the landed pair carries or holds a landing still owed, so it stays until that landing settles")
+	requireKept(landedPair, "its landing entry standing", "the landed pair carries or holds a landing still owed, so it stays until that landing settles")
 	setLanding(nil)
 
+	// A halted review's pair stays while origin holds the branch it reviews.
+	reviewPair := dobbyengine.LeftoverPair{Slug: review, Kind: dobbyengine.LeftoverHaltedReview}
+	requireKept(reviewPair, "its reviewed branch on origin", "origin still holds the branch the halted review reviews, or its pull request is open, "+
+		"so the pair stays until neither holds, or until the run is resumed or cancelled")
+	gitkit.Git(t, h.CodeBare, "update-ref", "-d", "refs/heads/"+reviewed)
+
 	got := <-tearDownLeftovers(prime, []dobbyengine.LeftoverPair{
-		{Slug: landed, Kind: dobbyengine.LeftoverLanded},
+		landedPair,
 		{Slug: cancelled, Kind: dobbyengine.LeftoverCancelled},
+		reviewPair,
 	}, fabricengine.ReconcileOptions{})
 
-	if want := map[string]error{landed: nil, cancelled: nil}; !reflect.DeepEqual(got, want) {
+	if want := map[string]error{landed: nil, cancelled: nil, review: nil}; !reflect.DeepEqual(got, want) {
 		t.Errorf("tearDownLeftovers() = %v; want %v", got, want)
 	}
-	for _, slug := range []string{landed, cancelled} {
+	for _, slug := range []string{landed, cancelled, review} {
 		for _, dir := range []string{h.PairCodeWorktree(slug), h.PairRecordsSibling(slug)} {
 			if _, err := os.Stat(dir); !os.IsNotExist(err) {
 				t.Errorf("stat %s = %v; want the pair of %s removed", dir, err, slug)
 			}
 		}
 	}
-	if _, err := os.Stat(shedrun.RunDir(prime, cancelled)); !os.IsNotExist(err) {
-		t.Errorf("stat the run directory of %s = %v; want the batten record removed with its pair", cancelled, err)
+	for _, slug := range []string{cancelled, review} {
+		if _, err := os.Stat(shedrun.RunDir(prime, slug)); !os.IsNotExist(err) {
+			t.Errorf("stat the run directory of %s = %v; want the batten record removed with its pair", slug, err)
+		}
 	}
-	task, found, err := board.GetTask(landed)
-	if err != nil || !found || task.Status == nil || *task.Status != boardengine.StatusDone {
-		t.Errorf("board entry of %s = %+v, found %v, err %v; want its status done", landed, task, found, err)
+	for _, slug := range []string{landed, review} {
+		task, found, err := board.GetTask(slug)
+		if err != nil || !found || task.Status == nil || *task.Status != boardengine.StatusDone {
+			t.Errorf("board entry of %s = %+v, found %v, err %v; want its status done", slug, task, found, err)
+		}
 	}
 	workspace = readHubWorkspace(t, h)
-	for _, slug := range []string{landed, cancelled} {
+	for _, slug := range []string{landed, cancelled, review} {
 		if strings.Contains(workspace, slug) {
 			t.Errorf("hub workspace %s after the teardown = %s; want it to list no %s", fabricengine.HubWorkspacePath(prime), workspace, slug)
 		}

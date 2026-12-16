@@ -370,7 +370,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		slug := run.slug
 		entry, onBoard := entryOf[slug]
 		view := statusRunView(slug, run.status, record.CoverageOf(slug, now))
-		view.NoSlot, view.EntryEnded = runTakesNoSlot(entry), entryEnded(entry, onBoard)
+		view.NoSlot, view.EntryEnded, view.Review = runTakesNoSlot(entry), entryEnded(entry, onBoard), entry.OriginBranch != ""
 		outcome := battenrecipe.LandOutcomeOf(run.status)
 		view.PastLand, view.Landed = outcome != battenrecipe.LandOutcomeAhead, outcome == battenrecipe.LandOutcomeLanded
 		var judged judgedRun

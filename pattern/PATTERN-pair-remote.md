@@ -127,7 +127,9 @@ and its removal leaves the board claim to the cancel, which clears it.
 
 - The dobby tears down the leftover pairs of its runs through `internal/pairteardown` alone:
   a landed run's pair, a cancelled run's pair its cancel did not keep, an ended run's pair through the origin reconcile,
-  and a handed-over run's local pair in local mode.
+  a handed-over run's local pair in local mode,
+  and a halted review run's pair, removed locally once neither the branch it reviews nor its pull request stands,
+  with the run's batten record deleted beside it.
   The prime's dobby also tears down an orphan pair, one no board entry or batten record names,
   once it has gone idle for `dobbyengine.OrphanGrace`, its tips archived first.
   A review pair stands while origin holds its branch or its pull request is open, and a failed read of either keeps it.
@@ -152,8 +154,10 @@ and its removal leaves the board claim to the cancel, which clears it.
 - The composite copies the pair's trace and verify logs into the hub log archive.
   It does so after the run-lock wait and before the removal, and a failed copy never fails the teardown.
 - After a successful removal the composite settles the pair's board entry:
-  a landed run's entry is marked done and an abandoned run's claim is cleared;
-  neither happens while batten's run for the slug is `running`.
+  a landed run's entry, or a review pair's whose subject is gone, is marked done and an abandoned run's claim is cleared.
+  A request marked landed, as a halted review's teardown is, marks the entry done whatever batten's state reads,
+  as `settleClaim` in `internal/pairteardown/claim.go` does.
+  Neither settlement read from batten's state happens while batten's run for the slug is `running`.
   So every teardown route releases the claim.
   A `running` record with no live registered batten process means the run is gone.
   The composite keeps the claim and warns with `lym batten cancel <slug>`.

@@ -110,7 +110,7 @@ type fakeSubstrates struct {
 	driverLockHeldByProbe []bool
 	// droppedRunMail holds the slug of each run mail drop, in call order.
 	droppedRunMail []string
-	// removeCancelledErr fails the deletion of a cancelled run record, which only a cancelled runRecord reaches.
+	// removeCancelledErr fails the deletion of a run record, which a cancelled runRecord or a DropRunRecord request reaches.
 	removeCancelledErr error
 	// sandboxRoot is whether the worktree holds a sandbox root, so the clear runs; clearErr fails that clear.
 	// A clear that runs is recorded in calls, and clearAsked counts every ask, root or not.
@@ -254,11 +254,11 @@ func (f *fakeSubstrates) teardown() *Teardown {
 			}
 			return *f.runRecord, true, nil
 		},
-		removeCancelledRecord: func(string) (bool, error) {
-			if f.runRecord == nil || f.runRecord.State != shedengine.StateCancelled {
+		removeRecord: func(_ string, anyState bool) (bool, error) {
+			if f.runRecord == nil || (!anyState && f.runRecord.State != shedengine.StateCancelled) {
 				return false, nil
 			}
-			f.calls = append(f.calls, "removeCancelledRecord")
+			f.calls = append(f.calls, "removeRecord")
 			if f.removeCancelledErr != nil {
 				return false, f.removeCancelledErr
 			}
@@ -497,7 +497,7 @@ func TestTeardown_CallSequence(t *testing.T) {
 		// runRecord scripts the follow-up's read; wantWarning is the Result.Warning a Run must return.
 		runRecord   *shedengine.Status
 		wantWarning string
-		// removeCancelledErr fails the deletion of a cancelled run record.
+		// removeCancelledErr fails the deletion of a run record.
 		removeCancelledErr error
 		// gone makes the task worktree read as gone.
 		gone bool
@@ -951,7 +951,15 @@ func TestTeardown_CallSequence(t *testing.T) {
 			quiets:    []quietState{{quiet: true}},
 			request:   Request{Slug: "slug"},
 			runRecord: &shedengine.Status{State: shedengine.StateCancelled, CurrentProducer: battenrecipe.NameRunShed},
-			wantCalls: sessionEnd + ",landed,archive,remove,dropRunMail,readClaim,removeCancelledRecord",
+			wantCalls: sessionEnd + ",landed,archive,remove,dropRunMail,readClaim,removeRecord",
+		},
+		{
+			name:      "RunningRecordIsDeletedAfterTheRemovalAndGivesNoWarningWhenDropRunRecordIsSet",
+			run:       true,
+			quiets:    []quietState{{quiet: true}},
+			request:   Request{Slug: "slug", DropRunRecord: true},
+			runRecord: runShed,
+			wantCalls: sessionEnd + ",landed,archive,remove,dropRunMail,readClaim,removeRecord",
 		},
 		{
 			name:               "FailedCancelledRecordDeletionWarnsWithTheCleanupStep",
@@ -960,8 +968,18 @@ func TestTeardown_CallSequence(t *testing.T) {
 			request:            Request{Slug: "slug"},
 			runRecord:          &shedengine.Status{State: shedengine.StateCancelled, CurrentProducer: battenrecipe.NameRunShed},
 			removeCancelledErr: errors.New("disk full"),
-			wantCalls:          sessionEnd + ",landed,archive,remove,dropRunMail,readClaim,removeCancelledRecord",
-			wantWarning:        `the pair of slug is removed but its cancelled run record is not: disk full; way forward: run "lym batten cleanup --apply", which removes it`,
+			wantCalls:          sessionEnd + ",landed,archive,remove,dropRunMail,readClaim,removeRecord",
+			wantWarning:        `the pair of slug is removed but its run record is not: disk full; way forward: run "lym batten cleanup --apply", which removes it`,
+		},
+		{
+			name:               "FailedDroppedRunRecordDeletionWarnsWithAManualWayForwardTheCleanupCannotTake",
+			run:                true,
+			quiets:             []quietState{{quiet: true}},
+			request:            Request{Slug: "slug", DropRunRecord: true},
+			runRecord:          runShed,
+			removeCancelledErr: errors.New("disk full"),
+			wantCalls:          sessionEnd + ",landed,archive,remove,dropRunMail,readClaim,removeRecord",
+			wantWarning:        "the pair of slug is removed but its run record is not: disk full; way forward: delete the run's record directory of slug under the prime's batten runs and commit that deletion",
 		},
 		{
 			name:      "LeaveClaimGivesNoWarning",

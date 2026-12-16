@@ -96,7 +96,7 @@
 //
 // After a successful removal, RemovePair settles the board entry of the removed pair's slug,
 // so no route leaves a run's claim behind.
-// A landed run's entry is marked done.
+// A landed run's entry is marked done, and so is a review pair's whose subject is gone.
 // Landed is the request's Landed flag or a Finalize Done in the status history, read before the removal.
 // A task worktree already gone is not landed.
 // Otherwise the entry is settled from the batten run's state:
@@ -111,7 +111,8 @@
 // # Batten follow-up
 //
 // A removal leaves the batten run record of the pair's slug standing.
-// BattenFollowUp words the step that settles it:
+// The exceptions are a cancelled run's record and any record of a request with DropRunRecord, which go with the pair.
+// BattenFollowUp words the step that settles a record left standing:
 // the batten cancel before Land, the batten run at Land, and nothing with no record or past Land.
 // Teardown.Run sets Result.Warning to it after a successful removal of a request without LeaveClaim.
 //

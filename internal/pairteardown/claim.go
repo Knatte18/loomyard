@@ -1,4 +1,5 @@
-// claim.go settles a removed pair's board entry: a landed run's entry is marked done,
+// claim.go settles a removed pair's board entry:
+// a landed run's entry, or a review pair's whose subject is gone, is marked done,
 // and an abandoned run's claim is cleared.
 
 package pairteardown

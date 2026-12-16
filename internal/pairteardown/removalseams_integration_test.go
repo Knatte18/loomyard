@@ -1,7 +1,7 @@
 //go:build !windows
 
 // removalseams_integration_test.go drives the single calls of a pair's removal over one hub:
-// the deletion of a cancelled run's record, and the pull request close that names the task branch.
+// the deletion of a run's record, and the pull request close that names the task branch.
 // Its flow is not parallel, since one step captures the process-global logger.
 
 package pairteardown_test
@@ -21,7 +21,7 @@ import (
 )
 
 // TestRemovalSeams drives the removal's single calls over one hub, one step after another.
-// The cancelled-record steps pin that only a cancelled record is deleted.
+// The record steps pin that only a cancelled record is deleted unless any state is asked for.
 // They also pin that a tracked record's removal is committed.
 // The pull request step runs last, since it seeds the fabric config with a branch prefix.
 // It is not parallel, because the pull request step captures the process-global logger.
@@ -39,14 +39,16 @@ func TestRemovalSeams(t *testing.T) {
 		slug        string
 		state       shedengine.State
 		tracked     bool
+		anyState    bool
 		wantRemoved bool
 	}{
-		{"CancelledRecordTheRecordsHeadDoesNotTrackIsDeletedWithNoCommit", "cancelled-untracked", shedengine.StateCancelled, false, true},
-		{"CancelledRecordTheRecordsHeadTracksIsDeletedAndTheRemovalCommitted", "cancelled-tracked", shedengine.StateCancelled, true, true},
-		{"RunningRecordStays", "running-tracked", shedengine.StateRunning, true, false},
+		{"CancelledRecordTheRecordsHeadDoesNotTrackIsDeletedWithNoCommit", "cancelled-untracked", shedengine.StateCancelled, false, false, true},
+		{"CancelledRecordTheRecordsHeadTracksIsDeletedAndTheRemovalCommitted", "cancelled-tracked", shedengine.StateCancelled, true, false, true},
+		{"RunningRecordStays", "running-tracked", shedengine.StateRunning, true, false, false},
+		{"RunningRecordIsDeletedAndTheRemovalCommittedWhenAnyStateIsAsked", "running-any-state", shedengine.StateRunning, true, true, true},
 	}
 	for _, tt := range cancelledRecordTests {
-		t.Run("RemoveCancelledRecord_"+tt.name, func(t *testing.T) {
+		t.Run("RemoveRecord_"+tt.name, func(t *testing.T) {
 			writeStatus(t, h.Location, tt.slug, shedengine.Status{State: tt.state, CurrentProducer: "Run-Shed"})
 			if tt.tracked {
 				if _, committed, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), h.Location, []string{shedrun.RunDirRel(h.Location, tt.slug)}, "seed the run record", fabricengine.EnvSyncOptions()); err != nil || !committed {
@@ -54,10 +56,10 @@ func TestRemovalSeams(t *testing.T) {
 				}
 			}
 
-			removed, err := td.RemoveCancelledRecordForTest(tt.slug)
+			removed, err := td.RemoveRecordForTest(tt.slug, tt.anyState)
 
 			if err != nil || removed != tt.wantRemoved {
-				t.Fatalf("removeCancelledRecord() = %v, %v; want %v, nil", removed, err, tt.wantRemoved)
+				t.Fatalf("removeRecord(%q, %v) = %v, %v; want %v, nil", tt.slug, tt.anyState, removed, err, tt.wantRemoved)
 			}
 			if _, statErr := os.Stat(shedrun.RunDir(h.Location, tt.slug)); os.IsNotExist(statErr) != tt.wantRemoved {
 				t.Errorf("stat of the run directory = %v; want it gone: %v", statErr, tt.wantRemoved)

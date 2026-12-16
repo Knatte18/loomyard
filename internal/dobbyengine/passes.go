@@ -98,6 +98,8 @@ type RunView struct {
 	// NoSlot reports whether the run takes no slot under beam.max_runs:
 	// a pawl run whose landing hold does not stand, a parked run whose entry has a dependency pending, or a review's run.
 	NoSlot bool
+	// Review reports whether the run's board entry names a branch on origin that the run reviews.
+	Review bool
 	// EntryEnded reports whether the run's board entry is done or gone from the board, whatever batten's state says.
 	// Such a run takes no slot under beam.max_runs.
 	EntryEnded bool

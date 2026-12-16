@@ -35,6 +35,10 @@ const (
 	// LeftoverHandedOver is the local pair of a run this machine handed over and another machine owns.
 	// It is removed in local mode, which takes no origin step.
 	LeftoverHandedOver LeftoverKind = "handed_over"
+	// LeftoverHaltedReview is the pair of a review run in the FSM state halted.
+	// Its teardown keeps it while origin holds the reviewed branch or its pull request is open.
+	// Otherwise the teardown removes it as a landed review's pair is removed, and the run's batten record goes with it.
+	LeftoverHaltedReview LeftoverKind = "halted_review"
 	// LeftoverOrphan is a pair that no board entry or batten record names.
 	// It is left over once idle past the orphan grace.
 	LeftoverOrphan LeftoverKind = "orphan"
@@ -83,6 +87,7 @@ type leftoverRetry struct {
 // So is the pair of a run whose board entry ended while dobby gives it no pass:
 // batten's state is neither running, nor paused with its work on its parent, nor done.
 // A paused run whose work reached its parent is not, since its Land is unfinished.
+// A halted review run's pair is left over too, whether or not its board entry ended.
 func leftoverKind(run RunView, rs RunState, inFlight bool) (LeftoverKind, bool) {
 	if !run.PairPresent || inFlight || run.DriverLockHeld || run.CancelMarker {
 		return "", false
@@ -103,6 +108,8 @@ func leftoverKind(run RunView, rs RunState, inFlight bool) (LeftoverKind, bool) 
 		return "", false
 	case run.EntryEnded && !drivable(run) && !pausedWithWorkOnParent && run.State != runStateDone:
 		return LeftoverEnded, true
+	case run.Run == runfsm.Halted && run.Review:
+		return LeftoverHaltedReview, true
 	}
 	return "", false
 }

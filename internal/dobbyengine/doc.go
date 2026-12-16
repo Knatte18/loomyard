@@ -202,8 +202,10 @@
 //
 //   - A listed run's pair on disk is left over, by kind, when no pass of it is in flight,
 //     its driver lock is free and no cancel is under way, and its run is handed over, landed,
-//     cancelled without the cancel keeping it, or ended on the board.
+//     cancelled without the cancel keeping it, ended on the board, or a review halted at a row.
 //     A paused run whose work reached its parent is not left over, since its Land is unfinished.
+//     The teardown keeps a halted review's pair while its branch or pull request stands,
+//     so the pair goes once both are gone, unless the operator resumes or cancels the run first.
 //   - An orphan pair is one that no board entry or batten record names.
 //     A worktree Claude Code made for a subagent, under a `.claude/worktrees/` directory, is no pair and never an orphan.
 //     Only the prime's dobby reads them.
@@ -975,8 +977,7 @@
 //     a report mail, an intake start, an intake conclusion, a triage line,
 //     and a board squash or archive tag expiry attempt whose outcome changed, each at the site where the act is made.
 //   - It leaves every draft's Actor empty, and the hub wiring names the dobby as actor.
-//   - A halt is recorded once: RunState.HaltEvent keeps the halt's key, so a restart reads the same halt and writes nothing.
-//   - The halt's What carries its settle stamp.
+//   - A halt is recorded once: RunState.HaltEvent keeps its key, so a restart writes nothing; What carries the settle stamp.
 //   - The config rewrites of this package's carries and renames are recorded by the hub reconcile that runs them.
 //
 // The desktop launcher:
@@ -991,10 +992,9 @@
 //     and the tasks waiting with the reason each waits.
 //     When the hub's slots did not read, each task awaiting a turn waits on that.
 //     A task starting ahead of its dependencies shows them with PlanAhead, ready or held on the plan-ahead bound.
-//     It also carries the kept pairs of cancelled runs and the listed runs that are neither done nor cancelled.
-//     Each listed run says whether it asks for a landing notice.
+//     It also carries the kept pairs of cancelled runs and the listed runs neither done nor cancelled,
+//     each saying whether it asks for a landing notice.
 //   - The view does not read the task-limit hold, and the dobby log records it.
 //
-// Told-geometry tier: the package takes every absolute path from its caller and imports neither internal/lymcwd nor any CLI package, per PATTERN-cwd-resolution.
-// Its seam_enforcement_test.go enforces that membership mechanically.
+// Told-geometry tier (PATTERN-cwd-resolution): paths come from the caller; no lymcwd or CLI import, seam-tested.
 package dobbyengine

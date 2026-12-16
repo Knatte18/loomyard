@@ -768,20 +768,18 @@ func tearDownLeftovers(prime *lymcwd.Location, pairs []dobbyengine.LeftoverPair,
 
 // tearDownLeftover tears down one leftover pair that is not an ended run's.
 // A handed-over run's local pair is removed in local mode, and an orphan's after its tips are archived.
-// A landed or cancelled run's pair goes through the pair teardown with its task branch on origin;
-// the landed run's claim is marked done, and the cancelled run's batten record goes with its pair.
+// A landed, cancelled or halted review run's pair goes through the pair teardown with its task branch on origin;
+// a landed or halted review's claim is marked done, and a cancelled or halted review's batten record goes with its pair.
 // The cancel chose the removal, so the cancelled run's teardown answers dirtiness with force.
-// A landed run's pair is left standing while origin lacks it, its landing is still owed or what it reviews stands.
-// That is reported by a dobbyengine.PairKeptError naming why.
+// A landed run's pair is left standing while origin lacks it, its landing is still owed or what it reviews stands,
+// and a halted review run's while what it reviews stands, reported by a dobbyengine.PairKeptError naming why.
 func tearDownLeftover(prime *lymcwd.Location, pair dobbyengine.LeftoverPair) error {
-	if pair.Kind == dobbyengine.LeftoverLanded {
-		reason, err := landedPairStays(prime, pair.Slug)
-		if err != nil {
-			return err
-		}
-		if reason != "" {
-			return &dobbyengine.PairKeptError{Reason: reason}
-		}
+	reason, err := leftoverPairStays(prime, pair)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		return &dobbyengine.PairKeptError{Reason: reason}
 	}
 	switch pair.Kind {
 	case dobbyengine.LeftoverHandedOver:
@@ -795,14 +793,28 @@ func tearDownLeftover(prime *lymcwd.Location, pair dobbyengine.LeftoverPair) err
 	if err != nil {
 		return err
 	}
-	_, err = teardown.Run(context.Background(), pairteardown.Request{
+	request := pairteardown.Request{
 		Slug:    pair.Slug,
 		Remote:  true,
 		Force:   pair.Kind == dobbyengine.LeftoverCancelled,
-		Landed:  pair.Kind == dobbyengine.LeftoverLanded,
+		Landed:  pair.Kind == dobbyengine.LeftoverLanded || pair.Kind == dobbyengine.LeftoverHaltedReview,
 		Verdict: fabriclayout.EntryEnded,
-	})
-	return err
+	}
+	if pair.Kind == dobbyengine.LeftoverHaltedReview {
+		// The operator can resume a halted review after the view was read.
+		// Its entry is not ended, so no verdict skips the driver checks, and a busy driver refuses the teardown.
+		request.Verdict = ""
+		request.RefuseWhenBusy = true
+		request.DropRunRecord = true
+	}
+	result, err := teardown.Run(context.Background(), request)
+	if err != nil {
+		return err
+	}
+	if result.Warning != "" {
+		logger.Warn("beamcli: a leftover pair is removed but its batten run record is not settled", "slug", pair.Slug, "warning", result.Warning)
+	}
+	return nil
 }
 
 // reconcileEnded runs the hub-scope origin reconcile from prime, as `lym cleanup --apply` does.

@@ -52,7 +52,7 @@ func IsReview(prime *lymcwd.Location, slug string) (bool, error) {
 }
 
 // removalOf returns the removal req asks for, kept off origin for a review pair.
-// A landed review pair, which no operator is there to answer for, is removed over its uncommitted paths,
+// A review pair marked Landed, which no operator is there to answer for, is removed over its uncommitted paths,
 // and those are first kept under a local snapshot tag.
 // A forced removal of a review pair keeps them the same way, since no archive on origin holds them.
 func (t *Teardown) removalOf(req Request) (Request, error) {

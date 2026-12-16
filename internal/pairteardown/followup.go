@@ -48,18 +48,20 @@ func ReadBattenRecord(prime *lymcwd.Location, slug string) (shedengine.Status, b
 	return readStatus(shedrun.StatusFile(prime, slug), shedrun.StatusLock(prime, slug))
 }
 
-// removeCancelledRunRecord deletes slug's batten run record on the hub's prime when its state is cancelled.
+// removeRunRecord deletes slug's batten run record on the hub's prime when its state is cancelled.
+// With anyState it deletes the record whatever its state.
 // It reports whether it deleted the record.
 // A cancelled run keeps its record while its pair stands, and nothing reads it once the pair is gone.
+// A caller sets anyState for a run whose record no step settles once its pair is gone.
 // The deletion is committed on the prime's records side when the records HEAD tracks the run, and its push is spawned.
 // A push that fails to start is logged, since the next push carries the commit.
-// A record in any other state, or none, is left alone.
-func (t *Teardown) removeCancelledRunRecord(slug string) (bool, error) {
+// A record in any other state without anyState, or none, is left alone.
+func (t *Teardown) removeRunRecord(slug string, anyState bool) (bool, error) {
 	record, found, err := ReadBattenRecord(t.prime, slug)
 	if err != nil {
 		return false, fmt.Errorf("read the batten run record of %s: %w", slug, err)
 	}
-	if !found || record.State != shedengine.StateCancelled {
+	if !found || (!anyState && record.State != shedengine.StateCancelled) {
 		return false, nil
 	}
 
@@ -69,7 +71,7 @@ func (t *Teardown) removeCancelledRunRecord(slug string) (bool, error) {
 	}
 	defer func() {
 		if err := statusLock.Release(); err != nil {
-			logger.Warn("pairteardown: could not release the status lock after deleting a cancelled run record", "slug", slug, "cause", err)
+			logger.Warn("pairteardown: could not release the status lock after deleting a run record", "slug", slug, "cause", err)
 		}
 	}()
 
@@ -84,13 +86,13 @@ func (t *Teardown) removeCancelledRunRecord(slug string) (bool, error) {
 		return true, nil
 	}
 	_, committed, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), t.prime, []string{shedrun.RunDirRel(t.prime, slug)},
-		"fabric remove: remove the cancelled run record of "+slug, fabricengine.EnvSyncOptions())
+		"fabric remove: remove the run record of "+slug, fabricengine.EnvSyncOptions())
 	if err != nil {
 		return false, fmt.Errorf("commit the removal of the run record of %s: %w", slug, err)
 	}
 	if committed {
 		if _, err := fabricengine.SpawnStatusPush(t.prime, ""); err != nil {
-			logger.Warn("pairteardown: the push of a cancelled run record's removal did not start; the next records push carries it", "slug", slug, "cause", err)
+			logger.Warn("pairteardown: the push of a run record's removal did not start; the next records push carries it", "slug", slug, "cause", err)
 		}
 	}
 	return true, nil

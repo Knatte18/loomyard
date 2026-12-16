@@ -55,8 +55,13 @@ type Request struct {
 	QuietWait time.Duration
 	// RefuseWhenBusy makes a spent quiet wait refuse the teardown with a busy error instead of ending the driver.
 	RefuseWhenBusy bool
-	// Landed says the caller knows the pair's work landed, so its board entry is marked done after the removal.
+	// Landed marks the pair's board entry done after the removal.
+	// The caller sets it for a pair whose work landed, or for a review pair whose subject is gone.
 	Landed bool
+	// DropRunRecord deletes the pair's batten run record after the removal whatever state it reads;
+	// a request without it deletes only a cancelled record.
+	// The caller sets it for a run whose record no step will settle once its pair is gone, such as a halted review's.
+	DropRunRecord bool
 	// Local removes the pair with no origin step and no board write.
 	// A busy teardown or records write lock surfaces as fabricengine.ErrPairBusy.
 	Local bool
@@ -188,9 +193,10 @@ type Teardown struct {
 	// battenRecord reads the batten run record of the slug on the prime; found is false when the run has none.
 	// Nil reads as no record.
 	battenRecord func(slug string) (status shedengine.Status, found bool, err error)
-	// removeCancelledRecord deletes the slug's batten run record when its state is cancelled, and reports whether it did.
+	// removeRecord deletes the slug's batten run record when its state is cancelled, or in any state when anyState is set.
+	// It reports whether it did.
 	// Nil removes nothing.
-	removeCancelledRecord func(slug string) (removed bool, err error)
+	removeRecord func(slug string, anyState bool) (removed bool, err error)
 
 	// killCapture terminates the pair's drift capture job, which ends the capture child and its command on Windows.
 	killCapture func(slug string) (bool, error)
@@ -225,7 +231,7 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 	t.battenAlive = t.registeredBattenAlive
 	t.parentOf = func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) }
 	t.cancelling = func(slug string) bool { return cancelUnderWay(prime, slug) }
-	t.removeCancelledRecord = t.removeCancelledRunRecord
+	t.removeRecord = t.removeRunRecord
 	t.driverPID = t.driverRecordPID
 	t.paused = t.pausedIn
 	t.awaitOrPass = t.awaitRunLockOrPass
@@ -618,6 +624,7 @@ func (t *Teardown) takeSnapshot(req Request) (snapshotOutcome, error) {
 
 // Run ends the session, then removes the pair; a failed session end skips the removal.
 // After a successful removal it deletes the slug's batten run record when the run was cancelled.
+// With req.DropRunRecord it deletes the record whatever its state.
 // A failed deletion sets Result.Warning naming the cleanup that finishes it, since the pair is already gone.
 // After a successful removal without LeaveClaim, it otherwise sets Result.Warning.
 // That warning comes from the batten run record that the removal left standing.
@@ -635,9 +642,13 @@ func (t *Teardown) Run(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return result, err
 	}
-	if t.removeCancelledRecord != nil {
-		if _, err := t.removeCancelledRecord(req.Slug); err != nil {
-			result.Warning = fmt.Sprintf("the pair of %s is removed but its cancelled run record is not: %v; way forward: run \"lym batten cleanup --apply\", which removes it", req.Slug, err)
+	if t.removeRecord != nil {
+		if _, err := t.removeRecord(req.Slug, req.DropRunRecord); err != nil {
+			wayForward := `run "lym batten cleanup --apply", which removes it`
+			if req.DropRunRecord {
+				wayForward = "delete the run's record directory of " + req.Slug + " under the prime's batten runs and commit that deletion"
+			}
+			result.Warning = fmt.Sprintf("the pair of %s is removed but its run record is not: %v; way forward: %s", req.Slug, err, wayForward)
 			return result, nil
 		}
 	}

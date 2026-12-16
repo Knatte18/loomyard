@@ -21,9 +21,9 @@ func (t *Teardown) ReedEngineForTest(slug string) (*reedengine.Engine, error) {
 	return t.reedEngine(task)
 }
 
-// RemoveCancelledRecordForTest runs the deletion of a cancelled run's record that Run makes after a pair's removal.
-func (t *Teardown) RemoveCancelledRecordForTest(slug string) (bool, error) {
-	return t.removeCancelledRecord(slug)
+// RemoveRecordForTest runs the deletion of a run's record that Run makes after a pair's removal.
+func (t *Teardown) RemoveRecordForTest(slug string, anyState bool) (bool, error) {
+	return t.removeRecord(slug, anyState)
 }
 
 // SetIntervalForTest sets the quiet-wait poll interval.

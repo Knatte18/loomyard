@@ -55,6 +55,12 @@ func TestLeftoverKind(t *testing.T) {
 		{"CancelledWithoutKeep", cancelledRun("x", false), nil, false, LeftoverCancelled},
 		{"CancelledWithKeep", cancelledRun("x", true), nil, false, ""},
 		{"CancelledWithKeepAndItsEntryRemoved", cancelledRun("x", true), func(run *RunView, _ *RunState) { run.EntryEnded = true }, false, ""},
+		{"HaltedReview", haltedReviewRun("x"), nil, false, LeftoverHaltedReview},
+		{"HaltedReviewWithItsEntryEnded", haltedReviewRun("x"), func(run *RunView, _ *RunState) { run.State = runStateRunning; run.EntryEnded = true }, false, LeftoverHaltedReview},
+		{"HaltedReviewCoveredByAPause", haltedReviewRun("x"), func(run *RunView, _ *RunState) { run.Covered = true }, false, ""},
+		{"HaltedReviewWithAPassInFlight", haltedReviewRun("x"), nil, true, ""},
+		{"RunningReview", haltedReviewRun("x"), func(run *RunView, _ *RunState) { run.State, run.Run = runStateRunning, runfsm.Running }, false, ""},
+		{"HaltedRunThatReviewsNothing", haltedReviewRun("x"), func(run *RunView, _ *RunState) { run.Review = false }, false, ""},
 		{"HandedOverAndOwnedElsewhere", handedOverRun("x"), nil, false, LeftoverHandedOver},
 		{"HandedOverUnderABoltHoldAndAPause", handedOverRun("x"), func(run *RunView, _ *RunState) { run.BoltHeld, run.Covered = true, true }, false, LeftoverHandedOver},
 		{"HandedOverThenAdoptedBack", handedOverRun("x"), func(run *RunView, _ *RunState) { run.OwnedElsewhere = false }, false, ""},
@@ -474,6 +480,11 @@ func landedRun(slug string) RunView {
 // cancelledRun is a run whose cancel finished, keeping its pair or not, with its pair still on disk.
 func cancelledRun(slug string, keep bool) RunView {
 	return RunView{Slug: slug, State: "cancelled", Run: runfsm.Cancelled, Producer: producerRunShed, PairKept: keep, PairPresent: true}
+}
+
+// haltedReviewRun is a review run blocked at Run-Shed whose board entry is open and whose pair is still on disk.
+func haltedReviewRun(slug string) RunView {
+	return RunView{Slug: slug, State: "blocked", Run: runfsm.Halted, Producer: producerRunShed, Review: true, PairPresent: true}
 }
 
 // handedOverRun is a run this machine handed over, which another machine owns, with its local pair still on disk.
