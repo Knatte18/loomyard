@@ -36,7 +36,8 @@
 // It reports false on Windows.
 //
 // PIDNamespace names the namespace the caller's pids count in, so a caller can tell a recorded pid it cannot look up.
-// It reports false on Windows.
+// PIDInNamespace translates such a pid into the caller's own, for a process in a namespace below the caller's.
+// Both report false on Windows.
 //
 // ReadTaskLimit and ReadMemoryLimit return the cgroup v2 limit closest to being reached.
 // They look over the calling process's cgroup and its ancestors.

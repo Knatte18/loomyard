@@ -3,6 +3,7 @@
 package proc
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -67,11 +68,72 @@ func BootID() (string, bool) {
 const pidNamespacePath = "/proc/self/ns/pid"
 
 // PIDNamespace returns the name of the calling process's PID namespace, in the form `pid:[<inode>]`.
-// A pid recorded under another name identifies no process to the caller.
+// A pid recorded under another name cannot be looked up as it stands.
 // It reports false when the link cannot be read.
 func PIDNamespace() (string, bool) {
 	name, err := os.Readlink(pidNamespacePath)
 	return name, err == nil
+}
+
+// PIDInNamespace returns the caller's pid for the process that has pid in the PID namespace named namespace.
+// The name has the form `pid:[<inode>]`, so a pid recorded inside a confinement can be looked up from outside it.
+// It reports false when the caller sees no such process:
+// the process is gone, its namespace is not below the caller's, or the caller may not read its namespace link.
+// A process whose namespace link cannot be read is skipped without an error, since other users' links always refuse it.
+// It returns an error when /proc cannot be listed.
+// It also returns one when it finds no match and could not read the status of a process in namespace that is not gone.
+func PIDInNamespace(namespace string, pid int) (int, bool, error) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return 0, false, fmt.Errorf("proc: list /proc: %w", err)
+	}
+	var unreadable error
+	for _, entry := range entries {
+		callerPID, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		name, err := os.Readlink("/proc/" + entry.Name() + "/ns/pid")
+		if err != nil || name != namespace {
+			continue
+		}
+		innermost, ok, err := innermostPID(callerPID)
+		if err != nil {
+			unreadable = err
+			continue
+		}
+		if ok && innermost == pid {
+			return callerPID, true, nil
+		}
+	}
+	return 0, false, unreadable
+}
+
+// innermostPID returns the pid that the process identified by pid has in its own PID namespace.
+// It is the last value of the NSpid line of /proc/<pid>/status.
+// It reports false when the process does not exist or its status holds no such line.
+// A status that cannot be read for any other reason is an error.
+func innermostPID(pid int) (int, bool, error) {
+	status, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("proc: read the status of process %d: %w", pid, err)
+	}
+	for line := range strings.Lines(string(status)) {
+		values, isNSpid := strings.CutPrefix(line, "NSpid:")
+		if !isNSpid {
+			continue
+		}
+		pids := strings.Fields(values)
+		if len(pids) == 0 {
+			return 0, false, nil
+		}
+		innermost, err := strconv.Atoi(pids[len(pids)-1])
+		return innermost, err == nil, nil
+	}
+	return 0, false, nil
 }
 
 // ParentPID returns the parent process id of the process identified by pid, field 4 of /proc/<pid>/stat.

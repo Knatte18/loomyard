@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -211,7 +212,7 @@ func (c *Claude) registryDirs() []string {
 }
 
 // registryHoldsLiveEntry reports whether the registry in registryDir holds an entry for sessionID whose process is alive.
-// An unreadable registry or entry holds none.
+// An unreadable registry or entry holds none, nor does an entry whose process could not be looked up.
 func registryHoldsLiveEntry(registryDir, sessionID string) bool {
 	records, err := readRegistry(registryDir)
 	if err != nil {
@@ -221,7 +222,7 @@ func registryHoldsLiveEntry(registryDir, sessionID string) bool {
 		if record.ReadErr != nil || record.DecodeErr != nil || record.Entry.SessionID != sessionID {
 			continue
 		}
-		if held, _ := liveHolder(record.Entry, proc.IsAlive, proc.StartTime); held {
+		if _, held, _, _ := liveHolder(record.Entry, proc.IsAlive, proc.StartTime); held {
 			return true
 		}
 	}
@@ -233,7 +234,7 @@ func registryHoldsLiveEntry(registryDir, sessionID string) bool {
 // It also refuses while a live process in any of registryDirs holds the session, with a *shuttleengine.SessionHeldError.
 // A live pid refuses unless its start time differs from the entry's procStart, which proves the pid was reused.
 // When either start time cannot be read, the pid still refuses, so two processes never drive one session.
-// An unreadable registry returns a warning and the check proceeds.
+// An unreadable registry or entry, or a process that could not be looked up, returns a warning and the check proceeds.
 // It kills, signals and edits nothing.
 func checkResumable(sessionID, projectDir string, registryDirs []string, alive func(pid int) bool, startTime func(pid int) (string, bool)) (warning string, err error) {
 	if err := validateSessionID(sessionID); err != nil {
@@ -267,7 +268,11 @@ func checkResumable(sessionID, projectDir string, registryDirs []string, alive f
 			if entry.SessionID != sessionID {
 				continue
 			}
-			held, proven := liveHolder(entry, alive, startTime)
+			pid, held, proven, err := liveHolder(entry, alive, startTime)
+			if err != nil {
+				warning = fmt.Sprintf("claudeengine: could not look up the process of session registry entry %s (%v); a live holder of session %s could not be ruled out", record.Path, err, sessionID)
+				continue
+			}
 			if !held {
 				continue
 			}
@@ -277,8 +282,8 @@ func checkResumable(sessionID, projectDir string, registryDirs []string, alive f
 			}
 			return "", &shuttleengine.SessionHeldError{
 				SessionID: sessionID,
-				PID:       entry.PID,
-				Err:       fmt.Errorf("claudeengine: session %s is held by live process %d (%s)%s; exit that session first, then resume", sessionID, entry.PID, record.Path, unproven),
+				PID:       pid,
+				Err:       fmt.Errorf("claudeengine: session %s is held by live process %d (%s)%s; exit that session first, then resume", sessionID, pid, record.Path, unproven),
 			}
 		}
 	}
@@ -289,8 +294,8 @@ func checkResumable(sessionID, projectDir string, registryDirs []string, alive f
 // It reads every registry as one set and applies the resume check's rule,
 // so a pid whose start time differs from the entry's procStart holds nothing.
 // An unreadable registry is an error.
-// So is an unreadable or undecodable entry when no live holder is found.
-// A holder behind such a registry or entry cannot be ruled out.
+// So is an unreadable or undecodable entry, or a process that could not be looked up, when no live holder is found.
+// A holder behind such a registry, entry or process cannot be ruled out.
 // A live holder found in another entry or registry is still returned.
 func sessionHolder(sessionID string, registryDirs []string, alive func(pid int) bool, startTime func(pid int) (string, bool)) (int, bool, error) {
 	var unreadable error
@@ -312,8 +317,13 @@ func sessionHolder(sessionID string, registryDirs []string, alive func(pid int) 
 			if record.Entry.SessionID != sessionID {
 				continue
 			}
-			if held, _ := liveHolder(record.Entry, alive, startTime); held {
-				return record.Entry.PID, true, nil
+			pid, held, _, err := liveHolder(record.Entry, alive, startTime)
+			if err != nil {
+				unreadable = fmt.Errorf("claudeengine: look up the process of session registry entry %s: %w", record.Path, err)
+				continue
+			}
+			if held {
+				return pid, true, nil
 			}
 		}
 	}
@@ -322,17 +332,30 @@ func sessionHolder(sessionID string, registryDirs []string, alive func(pid int) 
 
 // liveHolder reports whether entry's process is alive and may still be the one that registered.
 // It also reports whether the start time proved it.
+// pid is that process's pid in the caller's PID namespace, which differs from the entry's for a confined session.
+// An entry of another PID namespace whose process the caller does not find there holds nothing.
 // A start time that differs from the entry's procStart proves the pid reused, which holds nothing.
 // An unreadable start time, or an entry with no procStart, holds unproven, so two processes never drive one session.
-func liveHolder(entry registryEntry, alive func(pid int) bool, startTime func(pid int) (string, bool)) (held, proven bool) {
-	if !alive(entry.PID) {
-		return false, false
+// It returns an error, and no holder, when the lookup in the other namespace fails.
+func liveHolder(entry registryEntry, alive func(pid int) bool, startTime func(pid int) (string, bool)) (pid int, held, proven bool, err error) {
+	pid = entry.PID
+	ownNamespace, _ := proc.PIDNamespace()
+	namespaceStart := strings.Index(entry.PIDDomain, ":pid:[") + 1
+	if namespaceStart > 0 && writtenInOtherPIDNamespace(entry, ownNamespace) {
+		var found bool
+		pid, found, err = proc.PIDInNamespace(entry.PIDDomain[namespaceStart:], entry.PID)
+		if err != nil || !found {
+			return 0, false, false, err
+		}
 	}
-	live, readable := startTime(entry.PID)
+	if !alive(pid) {
+		return 0, false, false, nil
+	}
+	live, readable := startTime(pid)
 	if readable && entry.ProcStart != "" {
-		return live == entry.ProcStart, true
+		return pid, live == entry.ProcStart, true, nil
 	}
-	return true, false
+	return pid, true, false, nil
 }
 
 // registryRecord is one session-registry file as read.
