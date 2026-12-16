@@ -5,7 +5,9 @@ package fabriccore
 
 import (
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
@@ -24,7 +26,9 @@ type CleanupFacts struct {
 	// Worktree is the code worktree the sweep runs from.
 	Worktree         string
 	LiveWarpBranches map[string]bool
-	// Branches are the listed records branches, in listing order.
+	// OriginOnlyError is why the branches that only origin holds could not be read; Branches then holds none of them.
+	OriginOnlyError string
+	// Branches are the listed records branches, in listing order, the local ones first.
 	Branches      []CleanupBranchFacts
 	PrimaryBranch string
 	// BranchPrefix is the configured branch prefix the candidates' slugs were read under.
@@ -38,6 +42,17 @@ type CleanupBranchFacts struct {
 	Name string
 	// WorktreePath is the worktree that has the branch checked out, empty for none.
 	WorktreePath string
+	// OriginTip is origin's tip of a branch that only origin holds, empty for a local branch.
+	OriginTip string
+	// RunStands reports that a branch only origin holds is left unlisted for a run:
+	// another machine owns it, or whether a run needs the branch cannot be told here.
+	RunStands bool
+	// RunHere reports that a run stands at the entry of a branch only origin holds, and no other machine owns it.
+	RunHere bool
+	// ReviewAuthor reports that only origin holds the branch.
+	// It also says that a local set-aside tag of its slug sits on a commit whose origin record carries the review mark.
+	// The branch is then its author's.
+	ReviewAuthor bool
 	Orphan       CleanupOrphanFacts
 }
 
@@ -48,7 +63,8 @@ type CleanupOrphanFacts struct {
 	// LockBusyReason is why a busy lock skips the orphan, and LockError any other failure to take the lock.
 	LockBusyReason string
 	LockError      string
-	// LiveReadError is why the live branches could not be read again, and Live that the pair is now live.
+	// LiveReadError is why the live branches could not be read again.
+	// Live is that the pair is now live, or that a run now needs a branch only origin held.
 	LiveReadError string
 	Live          bool
 	// NoOrigin reports a records store with no origin, and OriginError why it has none.
@@ -56,7 +72,7 @@ type CleanupOrphanFacts struct {
 	OriginError string
 	// Tip is the local branch's tip, empty when there is no local branch.
 	Tip string
-	// ArchiveError is the failure to read the tip or the branch's origin record.
+	// ArchiveError is the failure to read the tip, the branch's origin record or, for a branch only origin holds, the runs.
 	ArchiveError string
 	// SetAsideTag is the local tag that keeps the tip of a review pair's records branch, empty for any other branch.
 	// Such a branch carries another author's name, so its sweep takes no step on origin.
@@ -131,26 +147,51 @@ func PrimaryWeftBranch(facts PrimaryWeftFacts) (string, *Refusal) {
 	return fabriclayout.RecordsBranchName(facts.BoardBranch), nil
 }
 
+// OriginOnlyBranches returns the records branches of tips, origin's tips by branch, that only origin holds.
+// They are sorted by name, each with its tip and its slug.
+// The primary branch, a live pair's branch and a branch that names no slug are left out.
+func OriginOnlyBranches(facts CleanupFacts, tips map[string]string) []CleanupBranchFacts {
+	var branches []CleanupBranchFacts
+	for _, name := range slices.Sorted(maps.Keys(tips)) {
+		warpBranch, managed := fabriclayout.WeftWarpSlug(name)
+		slug := SlugOfBranch(facts.BranchPrefix, warpBranch)
+		// The empty prefix, which every branch carries, leaves another machine's prefix on the slug, and a slug holds no "/".
+		slug = slug[strings.LastIndex(slug, "/")+1:]
+		local := slices.ContainsFunc(facts.Branches, func(branch CleanupBranchFacts) bool { return branch.Name == name })
+		if !managed || slug == "" || local || name == facts.PrimaryBranch || facts.LiveWarpBranches[warpBranch] {
+			continue
+		}
+		branches = append(branches, CleanupBranchFacts{Name: name, OriginTip: tips[name], Orphan: CleanupOrphanFacts{Slug: slug}})
+	}
+	return branches
+}
+
 // CleanupEntries returns the entry of each listed records branch, in listing order.
 // A live pair's branch gets none, and so does an orphan found live under its lock.
-// Under apply, an entry that is not protected is a candidate, and its facts say what its steps did.
+// Neither does a branch on origin alone that is left unlisted for a run.
+// One whose run stands here is skipped, and so is one that a review pair stood over, since its author owns it.
+// Under apply, an entry neither protected nor skipped is a candidate, and its facts say what its steps did.
 func CleanupEntries(facts CleanupFacts) []fabriclayout.CleanupBranchEntry {
 	var entries []fabriclayout.CleanupBranchEntry
 	for _, branch := range facts.Branches {
-		entry := fabriclayout.CleanupBranchEntry{Branch: branch.Name}
+		entry := fabriclayout.CleanupBranchEntry{Branch: branch.Name, OriginOnly: branch.OriginTip != ""}
 		warpBranch, managed := fabriclayout.WeftWarpSlug(branch.Name)
 		switch {
 		case !managed:
 			entry.Protected = true
-		case facts.LiveWarpBranches[warpBranch]:
+		case facts.LiveWarpBranches[warpBranch] || branch.RunStands:
 			continue
 		case branch.Name == facts.PrimaryBranch || branch.WorktreePath != "":
 			entry.Protected = true
+		case branch.RunHere:
+			entry.Skipped, entry.SkippedReason = true, "kept: a run still stands at the branch's board entry"
+		case branch.ReviewAuthor:
+			entry.Skipped, entry.SkippedReason = true, "kept: a review pair stood here over this name, so the branch on origin is its author's"
 		case !facts.Apply:
 		case branch.Orphan.Live:
 			continue
 		default:
-			describeOrphan(&entry, branch.Orphan)
+			describeOrphan(&entry, branch)
 		}
 		entries = append(entries, entry)
 	}
@@ -158,7 +199,8 @@ func CleanupEntries(facts CleanupFacts) []fabriclayout.CleanupBranchEntry {
 }
 
 // describeOrphan fills a candidate's entry from what its steps read and did.
-func describeOrphan(entry *fabriclayout.CleanupBranchEntry, orphan CleanupOrphanFacts) {
+func describeOrphan(entry *fabriclayout.CleanupBranchEntry, branch CleanupBranchFacts) {
+	orphan := branch.Orphan
 	archiveFailed := func(reason string) string {
 		return fmt.Sprintf("archive weft branch %q failed: %s", entry.Branch, reason)
 	}
@@ -203,6 +245,8 @@ func describeOrphan(entry *fabriclayout.CleanupBranchEntry, orphan CleanupOrphan
 	}
 	remote := handover.Produced
 	switch {
+	case branch.OriginTip != "" && remote.RemoteHandedOff:
+		entry.RemotePending = true
 	case !remote.RemoteRan:
 	case remote.RemoteErr != nil:
 		entry.Error = archiveFailed(remote.RemoteErr.Error())
@@ -232,12 +276,21 @@ func CleanupSkippedReasons(facts CleanupFacts) (remote, archive string) {
 	return remote, ""
 }
 
+// OriginOnlySkippedReason returns why a sweep listed no branch that only origin holds, empty when it read them.
+func OriginOnlySkippedReason(facts CleanupFacts) string {
+	if facts.OriginOnlyError == "" {
+		return ""
+	}
+	return fmt.Sprintf("weft branches only %q holds were not listed and are kept: %s", facts.OriginRemote, facts.OriginOnlyError)
+}
+
 // CleanupOrphan is the rule of the current orphan, asked once its teardown lock was tried.
 // A lock not taken, a failed or live re-read and a failed archive list nothing.
 // Otherwise it tags the tip and deletes the local branch, and then hands the remote steps over.
 // A records store with no origin gets no tag and no remote steps.
 // A review pair's records branch is kept under its set-aside tag and gets no remote steps.
 // A failed delete still hands them over, with no delete on origin.
+// A branch that only origin holds has no local step, so its remote steps are handed over at once.
 func CleanupOrphan(snapshot Snapshot) Answer {
 	if !slices.Contains(snapshot.Phases, PhaseUnderLock) {
 		return Answer{Phase: PhaseUnderLock, Read: []Field{FieldCleanup}}
@@ -247,6 +300,17 @@ func CleanupOrphan(snapshot Snapshot) Answer {
 	orphan := branch.Orphan
 	if orphan.LockBusyReason != "" || orphan.LockError != "" || orphan.LiveReadError != "" || orphan.Live || orphan.ArchiveError != "" {
 		return Answer{}
+	}
+
+	handOver := func() Answer {
+		job := CleanupJob(snapshot)
+		return Answer{Actions: []Action{{Kind: ActionSeamCall, Seam: SeamTeardownChild, Job: &job}}}
+	}
+	if branch.OriginTip != "" {
+		if len(snapshot.Outcomes) > 0 || orphan.NoOrigin {
+			return Answer{}
+		}
+		return handOver()
 	}
 
 	if len(snapshot.Outcomes) == 0 {
@@ -262,18 +326,18 @@ func CleanupOrphan(snapshot Snapshot) Answer {
 		return Answer{Actions: actions}
 	}
 	if snapshot.Outcomes[len(snapshot.Outcomes)-1].Action.Kind == ActionRefDelete && !orphan.NoOrigin && orphan.SetAsideTag == "" {
-		job := CleanupJob(snapshot)
-		return Answer{Actions: []Action{{Kind: ActionSeamCall, Seam: SeamTeardownChild, Job: &job}}}
+		return handOver()
 	}
 	return Answer{}
 }
 
 // CleanupJob returns the remote job of the current orphan.
-// It deletes the records branch on origin only when the local branch was deleted and origin was asked for and exists.
+// It deletes the records branch on origin only when origin was asked for and exists.
+// The local branch must also be deleted, unless only origin held the branch.
 func CleanupJob(snapshot Snapshot) TeardownJob {
 	facts := snapshot.Cleanup
 	branch := facts.Branches[facts.Current]
-	deleted := slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
+	goneHere := branch.OriginTip != "" || slices.ContainsFunc(snapshot.Outcomes, func(outcome Outcome) bool {
 		return outcome.Action.Kind == ActionRefDelete && outcome.Class == OutcomeDone
 	})
 	return TeardownJob{
@@ -282,6 +346,7 @@ func CleanupJob(snapshot Snapshot) TeardownJob {
 		Worktree:           facts.Worktree,
 		WeftBranch:         branch.Name,
 		WeftTip:            branch.Orphan.Tip,
-		DeleteWeftOnOrigin: deleted && facts.Remote && facts.RecordsRootError == "" && facts.OriginURLError == "",
+		OriginOnlyTip:      branch.OriginTip,
+		DeleteWeftOnOrigin: goneHere && facts.Remote && facts.RecordsRootError == "" && facts.OriginURLError == "",
 	}
 }

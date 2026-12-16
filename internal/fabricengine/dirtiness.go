@@ -1,4 +1,5 @@
-// dirtiness.go holds the package's status probes: dirtiness checks and tracked dirty-path listings.
+// dirtiness.go holds the package's status probes:
+// dirtiness checks, tracked dirty-path listings and whether a merge would bring a branch anything.
 // The probes stay package-private rather than moving to internal/gitrepo:
 // most call sites are topology verbs with no Repo handle, and a gitrepo method would force one per probe.
 
@@ -46,6 +47,25 @@ func statusListing(entries []gitrepo.StatusEntry) string {
 		lines[i] = entry.String()
 	}
 	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// mergeChangesNothing reports whether merging theirs into parent is clean and leaves parent's own tree.
+// Anything git cannot resolve or compute, and a conflict, reports false.
+func mergeChangesNothing(repo *gitrepo.Repo, parent, theirs string) bool {
+	parentSHA, err := repo.VerifyCommit(parent)
+	if err != nil {
+		return false
+	}
+	theirSHA, err := repo.VerifyCommit(theirs)
+	if err != nil {
+		return false
+	}
+	mergedTree, clean, err := repo.MergeTree(parentSHA, theirSHA)
+	if err != nil || !clean {
+		return false
+	}
+	parentTree, err := repo.RefTree(parent)
+	return err == nil && mergedTree == parentTree
 }
 
 // trackedDirtyPaths returns the tracked uncommitted paths of the checkout at dir, as absolute paths under dir.

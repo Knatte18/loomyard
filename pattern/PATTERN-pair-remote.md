@@ -93,6 +93,12 @@ Both its branches carry another author's branch name, so nothing of it goes to o
 - The origin reconcile judges none of its branches.
 - Every removal of it is local, whatever the request asks, and no verb archives or deletes a branch on origin for it.
 - A `lym fabric cleanup` sweep of its records branch keeps the tip under a local set-aside tag.
+- A `lym fabric cleanup --remote` sweep lists a branch only origin holds as skipped, and never archives or deletes it,
+  when a local set-aside tag of its slug sits on a commit whose origin record carries the review mark.
+  A set-aside tag whose commit lacks the mark, as a replay makes, keeps nothing.
+  A tag or record that cannot be read keeps the branch.
+  Two gaps are accepted: a pair made by hand on another machine with no board entry,
+  and a review pair whose slug differs from the slug its branch name gives.
 - An owner archive, a hand-over's included, pushes no tag of it.
 
 Integration tests in `internal/fabricengine`, `internal/pairteardown` and `internal/battencli` compare origin's refs.

@@ -86,6 +86,17 @@ The entry binds lym's own code only.
   so the re-run after a child that died deletes no branch on origin whose tip only a local tag holds.
   A rolled-back `Add` also deletes the warp branch it created, locally only:
   `Add` pushes nothing, so no origin branch is its to delete.
+- `Cleanup` with its remote flag also takes a weft branch that only origin holds.
+  It leaves out the branch of a run another machine owns.
+  It also leaves out the branch of a slug that origin's run ledger holds and the local one lacks.
+  It also leaves out a branch whose name, its records suffix removed,
+  ends in the slug of a run that stands or that another machine owns.
+  Any other branch whose run stands at its entry in origin's run ledger is listed as skipped and kept.
+  So is a branch whose slug has a local set-aside tag on a commit carrying the review mark, since its author owns it.
+  The runs are read again under the teardown lock.
+  A ledger or an owner it cannot read keeps every such branch.
+  The child tags origin's tip, pushes the tag and then deletes the branch, leased on the tip the sweep listed;
+  a branch origin moved off that tip gets neither the tag nor the delete.
 - `Add` leaves the new pair's branches committed locally;
   its callers push them through the detached `SpawnPairPush`, never a synchronous push.
 - `Remove` first commits the sibling worktree's uncommitted changes under the scoped record pathspec,

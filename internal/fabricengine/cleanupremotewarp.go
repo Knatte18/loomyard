@@ -1,5 +1,5 @@
 // cleanupremotewarp.go implements the sweep of leftover task branches on the warp repo's origin.
-// The caller passes in the set of open pull request heads.
+// The caller passes in the set of open pull request heads and the lookup of a merged pull request.
 
 package fabricengine
 
@@ -16,28 +16,29 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
+// MergedPRLookup returns the number of the merged pull request from branch whose head commit is tip, 0 when none is.
+type MergedPRLookup func(branch, tip string) (int, error)
+
 // CleanupRemoteWarp classifies the warp origin's branches and, with apply, deletes the leftover task branches.
 // The core rules decide which branches are fabric-managed and which are kept, each kept entry carrying its reason.
 // Without apply nothing is deleted.
 // With apply, each candidate goes through the destructive gate, leased to the tip observed at enumeration.
 // It is tried only when its slug's teardown lock is taken on one try and no worktree has it checked out under the lock.
+// A branch whose tip is the head commit of a merged pull request counts as landed.
+// mergedPR is asked only about a tip that otherwise fails the landed check.
+// A failed lookup keeps the branch and is named in its reason, and a nil mergedPR finds none.
 // The landed check counts a local tag as holding the tip's commits.
 // Before each delete the sweep therefore pushes the slug's archive tags that origin lacks; it pushes no branch.
 // A refusal, a lost lease or a failed tag push fills that entry's Error and the sweep continues.
 // A nil openPRHeads means the caller could not establish the open pull request set:
 // every deletion is then refused and only entries are returned.
 // There is no force parameter: nothing overrides a kept branch.
-func (t *Topology) CleanupRemoteWarp(l *lymcwd.Location, apply bool, openPRHeads map[string]bool) (fabriclayout.RemoteWarpCleanupResult, error) {
-	return t.cleanupRemoteWarp(l, apply, openPRHeads, nil)
-}
-
-// afterEnumerate, when not nil, runs once the tips are observed and before any deletion.
-func (t *Topology) cleanupRemoteWarp(l *lymcwd.Location, apply bool, openPRHeads map[string]bool, afterEnumerate func()) (res fabriclayout.RemoteWarpCleanupResult, err error) {
+func (t *Topology) CleanupRemoteWarp(l *lymcwd.Location, apply bool, openPRHeads map[string]bool, mergedPR MergedPRLookup) (res fabriclayout.RemoteWarpCleanupResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
 	res.Entries = []fabriclayout.RemoteWarpBranchEntry{}
 
-	run, err := t.readRemoteWarp(newSnapshotReader(l.HubPath, nil), rec, l, apply, openPRHeads)
+	run, err := t.readRemoteWarp(newSnapshotReader(l.HubPath, nil), rec, l, apply, openPRHeads, mergedPR)
 	if err != nil {
 		return res, err
 	}
@@ -45,9 +46,6 @@ func (t *Topology) cleanupRemoteWarp(l *lymcwd.Location, apply bool, openPRHeads
 		return res, nil
 	}
 
-	if afterEnumerate != nil {
-		afterEnumerate()
-	}
 	if apply && openPRHeads != nil {
 		for _, branch := range run.candidates() {
 			if err := t.deleteLeftoverUnderLock(run, branch); err != nil {
@@ -64,16 +62,17 @@ type remoteWarpRun struct {
 	topology *Topology
 	rec      *Mutations
 	location *lymcwd.Location
+	mergedPR MergedPRLookup
 	facts    fabriccore.RemoteWarpFacts
 }
 
 // readRemoteWarp reads what the sweep keeps or offers each of origin's branches on.
 // A code store with no origin reads nothing else.
-func (t *Topology) readRemoteWarp(reader *snapshotReader, rec *Mutations, l *lymcwd.Location, apply bool, openPRHeads map[string]bool) (*remoteWarpRun, error) {
-	run := &remoteWarpRun{topology: t, rec: rec, location: l, facts: fabriccore.RemoteWarpFacts{
+func (t *Topology) readRemoteWarp(reader *snapshotReader, rec *Mutations, l *lymcwd.Location, apply bool, openPRHeads map[string]bool, mergedPR MergedPRLookup) (*remoteWarpRun, error) {
+	run := &remoteWarpRun{topology: t, rec: rec, location: l, mergedPR: mergedPR, facts: fabriccore.RemoteWarpFacts{
 		Apply: apply, OriginRemote: originRemoteName, OpenPRHeads: openPRHeads, OpenPRsKnown: openPRHeads != nil,
 		Slugs: map[string]string{}, PairBranches: map[string][]string{},
-		Unlanded: map[string]string{}, Candidates: map[string]fabriccore.RemoteWarpCandidate{},
+		Unlanded: map[string]string{}, MergedPRs: map[string]int{}, Candidates: map[string]fabriccore.RemoteWarpCandidate{},
 	}}
 	facts := &run.facts
 	repoDir := l.WorktreePath()
@@ -114,7 +113,7 @@ func (t *Topology) readRemoteWarp(reader *snapshotReader, rec *Mutations, l *lym
 		facts.Slugs[branch], facts.PairBranches[branch] = slug, pairBranchNames(t.cfg, slug)
 	}
 	for _, branch := range run.candidates() {
-		facts.Unlanded[branch] = unlandedReason(code, repoDir, branch, facts.Tips[branch], run.parent(), false)
+		facts.Unlanded[branch] = run.readUnlanded(code, branch, false)
 	}
 	return run, nil
 }
@@ -167,7 +166,7 @@ func (r *remoteWarpRun) readCandidate(reader *snapshotReader, snapshot *fabricco
 		candidate.CheckedOut = checkedOut[branch]
 	case len(snapshot.Outcomes) == 1 && snapshot.Outcomes[0].Class == fabriccore.OutcomeDone:
 		candidate.LandedRead = true
-		candidate.Unlanded = unlandedReason(reader.repo(repoDir), repoDir, branch, r.facts.Tips[branch], r.parent(), true)
+		candidate.Unlanded = r.readUnlanded(reader.repo(repoDir), branch, true)
 	}
 	r.facts.Candidates[branch] = candidate
 }
@@ -203,6 +202,25 @@ func (t *Topology) deleteLeftoverUnderLock(run *remoteWarpRun, branch string) er
 	return run.sweep(branch)
 }
 
+// readUnlanded returns why the landed check of origin's tip of branch failed, "" when it passed.
+// A tip that failed is looked up among the merged pull requests, and a number found is kept in the facts.
+// A failed lookup is added to the reason.
+func (r *remoteWarpRun) readUnlanded(repo *gitrepo.Repo, branch string, localBranchesDoNotHold bool) string {
+	tip := r.facts.Tips[branch]
+	reason := unlandedReason(repo, r.location.WorktreePath(), branch, tip, r.parent(), localBranchesDoNotHold)
+	if reason == "" || r.mergedPR == nil || r.facts.MergedPRs[branch] != 0 {
+		return reason
+	}
+	number, err := r.mergedPR(branch, tip)
+	if err != nil {
+		return fmt.Sprintf("%s; the merged pull requests from the branch could not be read: %v", reason, err)
+	}
+	if number != 0 {
+		r.facts.MergedPRs[branch] = number
+	}
+	return reason
+}
+
 // unlandedReason runs the landed check of tip against parent and returns why it failed, "" when the work is landed.
 // With localBranchesDoNotHold, a commit that only a local branch also holds counts as held nowhere else.
 func unlandedReason(repo *gitrepo.Repo, repoDir, branch, tip, parent string, localBranchesDoNotHold bool) string {
@@ -211,7 +229,7 @@ func unlandedReason(repo *gitrepo.Repo, repoDir, branch, tip, parent string, loc
 		repoDir:                repoDir,
 		remote:                 originRemoteName,
 		branch:                 branch,
-		dirtiness:              dirtyUnlandedRemoteTip(repo, parent),
+		dirtiness:              dirtyUnlandedRemoteTip(repo, parent, ""),
 		leaseSHA:               tip,
 		localBranchesDoNotHold: localBranchesDoNotHold,
 	})

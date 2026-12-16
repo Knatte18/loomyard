@@ -40,6 +40,10 @@ type RemoteWarpFacts struct {
 	PairBranches map[string][]string
 	// Unlanded is why each branch's work has not landed, read only of a branch no other condition keeps.
 	Unlanded map[string]string
+	// MergedPRs is the number of the merged pull request whose head commit is the branch's tip, absent for none.
+	// It is read only of a branch whose landed check failed, and it lands the branch whatever that check says:
+	// a squash merge leaves the commits in no other ref, and later work on the default branch hides their changes.
+	MergedPRs map[string]int
 	// Candidates holds what each candidate's steps read and did.
 	Candidates map[string]RemoteWarpCandidate
 	// Current is the candidate whose steps are asked for.
@@ -104,6 +108,8 @@ func remoteWarpKeptReason(facts RemoteWarpFacts, branch string) string {
 		return "open pull requests unknown; nothing is deleted"
 	case facts.OpenPRHeads[branch]:
 		return "head of an open pull request"
+	case facts.MergedPRs[branch] != 0:
+		return ""
 	}
 	return facts.Unlanded[branch]
 }
@@ -145,7 +151,7 @@ func describeRemoteCandidate(entry *fabriclayout.RemoteWarpBranchEntry, facts Re
 		entry.Reason = "kept: a hub worktree now has the branch checked out, so its pair is live"
 	case push.Class != "" && push.Class != OutcomeDone:
 		entry.Error = push.Detail
-	case candidate.Unlanded != "":
+	case candidate.Unlanded != "" && facts.MergedPRs[entry.Branch] == 0:
 		entry.Reason = "kept: with local branches left out, " + candidate.Unlanded
 	case remove.Produced.Refusal != "":
 		entry.Error = remove.Produced.Refusal
@@ -161,7 +167,8 @@ func describeRemoteCandidate(entry *fabriclayout.RemoteWarpBranchEntry, facts Re
 // A sweep without apply, or with the open pull requests unknown, lists nothing either.
 // Otherwise it pushes the slug's owed archive tags, since one of them may be all that holds the tip's work.
 // The landed verdict is then read again with local branches left out, since a local branch holds nothing on origin.
-// A tip that passes is deleted on origin, leased to the tip the sweep enumerated.
+// A tip that passes, or that a merged pull request had as its head, is deleted on origin.
+// The delete is leased to the tip the sweep enumerated.
 func RemoteWarpDelete(snapshot Snapshot) Answer {
 	if !slices.Contains(snapshot.Phases, PhaseUnderLock) {
 		return Answer{Phase: PhaseUnderLock, Read: []Field{FieldRemoteWarp}}
@@ -185,12 +192,16 @@ func RemoteWarpDelete(snapshot Snapshot) Answer {
 	if !candidate.LandedRead {
 		return Answer{Phase: PhaseUnderLock, Read: []Field{FieldRemoteWarp}}
 	}
-	if candidate.Unlanded != "" {
+	tip, mergedHead := facts.Tips[facts.Current], ""
+	if facts.MergedPRs[facts.Current] != 0 {
+		mergedHead = tip
+	}
+	if candidate.Unlanded != "" && mergedHead == "" {
 		return Answer{}
 	}
 	return Answer{Actions: []Action{{
-		Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: facts.Current, Expect: facts.Tips[facts.Current],
+		Kind: ActionRefDelete, Store: StoreCode, Origin: true, Ref: facts.Current, Expect: tip,
 		Owner: OwnedPairCode, Parent: facts.DefaultBranch,
-		Dirt: DirtyUnlandedRemoteTip, LandedOn: facts.OriginRemote + "/" + facts.DefaultBranch,
+		Dirt: DirtyUnlandedRemoteTip, LandedOn: facts.OriginRemote + "/" + facts.DefaultBranch, MergedHead: mergedHead,
 	}}}
 }

@@ -184,7 +184,7 @@ func teardownRecordsSteps(snapshot Snapshot) Answer {
 	if !side.TipRead {
 		return Answer{Phase: PhaseOrigin, Read: []Field{FieldTeardownOrigin}}
 	}
-	if side.Tip == "" {
+	if side.Tip == "" || snapshot.Teardown.originOnlyMoved() {
 		return Answer{}
 	}
 	originLacksTip := side.OriginTip == "" || (side.OriginTip != side.Tip && !side.OriginHoldsTip)
@@ -222,6 +222,11 @@ func teardownRecordsSteps(snapshot Snapshot) Answer {
 		Kind: ActionRefDelete, Store: StoreRecords, Origin: true, Ref: job.WeftBranch, Expect: originTip,
 		Owner: OwnedManaged, Dirt: DirtyCheckedOut,
 	})
+}
+
+// originOnlyMoved reports that origin moved a records branch only it holds off the tip the job was made for.
+func (f TeardownFacts) originOnlyMoved() bool {
+	return f.Job.OriginOnlyTip != "" && f.Records.OriginTip != "" && f.Records.OriginTip != f.Job.OriginOnlyTip
 }
 
 // teardownTaskDelete answers the delete of the task branch on origin, and nothing once none is left.
@@ -359,6 +364,9 @@ func TeardownResult(snapshot Snapshot) TeardownOutcome {
 
 	if !records.HasOrigin {
 		return out
+	}
+	if facts.originOnlyMoved() {
+		out.WeftRemoteKeptReason = fmt.Sprintf("kept: origin's weft branch %q moved since the sweep listed it, so it is another process's live branch", job.WeftBranch)
 	}
 	for _, outcome := range snapshot.Outcomes {
 		// A push with no SHA is of an earlier teardown's tag, which is not this job's to report.

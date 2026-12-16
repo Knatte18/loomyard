@@ -44,6 +44,9 @@ func walkRemoteWarp(t *testing.T, facts fabriccore.RemoteWarpFacts, fails, detai
 		}
 		for _, action := range answer.Actions {
 			line := strings.TrimSpace(strings.Join([]string{string(action.Kind), action.Ref + action.Seam, action.Expect}, " "))
+			if action.MergedHead != "" {
+				line += " merged " + action.MergedHead
+			}
 			trace = append(trace, line)
 			outcome := fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone}
 			if line == fails {
@@ -87,14 +90,15 @@ func TestRemoteWarpSweep(t *testing.T) {
 			Tips:            map[string]string{},
 			Slugs:           map[string]string{},
 			PairBranches:    map[string][]string{},
-			RecordsBranches: map[string]string{"live-weft": "", "has-pr-weft": "", "unlanded-weft": "", "gone-weft": ""},
+			RecordsBranches: map[string]string{"live-weft": "", "has-pr-weft": "", "unlanded-weft": "", "squashed-weft": "", "gone-weft": ""},
 			ArchiveTagRefs:  []string{"refs/tags/archive/tagged/0123", "refs/tags/archive/foreign/0123"},
 			CheckedOut:      map[string]bool{"live": true},
-			Unlanded:        map[string]string{"unlanded": "1 commit(s) are held nowhere else"},
+			Unlanded:        map[string]string{"unlanded": "1 commit(s) are held nowhere else", "squashed": "1 commit(s) are held nowhere else"},
+			MergedPRs:       map[string]int{"squashed": 7},
 		}
 		for branch, slug := range map[string]string{
 			"main": "main", "x/": "", "unmanaged": "unmanaged", "live": "live", "has-pr": "has-pr", "unlanded": "unlanded",
-			"gone": "gone", "tagged": "tagged", "other/foreign": "foreign",
+			"squashed": "squashed", "gone": "gone", "tagged": "tagged", "other/foreign": "foreign",
 		} {
 			facts.Tips[branch], facts.Slugs[branch], facts.PairBranches[branch] = "tip", slug, []string{"team/" + slug, slug}
 		}
@@ -108,6 +112,7 @@ func TestRemoteWarpSweep(t *testing.T) {
 			kept("main", "origin's default branch"),
 			// A tag proves nothing of a branch the configured prefix does not name.
 			kept("other/foreign", unmanaged),
+			kept("squashed", ""),
 			kept("tagged", ""),
 			kept("unlanded", "1 commit(s) are held nowhere else"),
 			kept("unmanaged", unmanaged),
@@ -163,6 +168,9 @@ func TestRemoteWarpSweep(t *testing.T) {
 			fails: push, detail: "origin refuses the tag push", want: []string{push}, wantError: "origin refuses the tag push"},
 		{name: "AnUnlandedVerdictKeepsTheBranch", candidate: fabriccore.RemoteWarpCandidate{Unlanded: "1 commit(s)"},
 			want: []string{push, "read landed"}, wantReason: "kept: with local branches left out, 1 commit(s)"},
+		{name: "AMergedPullRequestsHeadIsDeletedOverAnUnlandedVerdict", candidate: fabriccore.RemoteWarpCandidate{Unlanded: "1 commit(s)"},
+			change: func(f *fabriccore.RemoteWarpFacts) { f.MergedPRs = map[string]int{"gone": 7} }, produced: fabriccore.Produced{Deleted: true},
+			want: []string{push, "read landed", remove + " merged tip"}, wantDeleted: true},
 		{name: "ARefusalReasonIsCopied", fails: remove, detail: "refused",
 			produced: fabriccore.Produced{Refusal: `1 commit(s); delete it by hand with: git push origin --delete gone`},
 			want:     []string{push, "read landed", remove}, wantError: `1 commit(s); delete it by hand with: git push origin --delete gone`},

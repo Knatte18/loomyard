@@ -101,13 +101,23 @@
 // The primary weft branch is the weft pairing of the branch the Bolt checkout is on, and stays protected.
 // When it cannot be determined, cleanup refuses to enumerate orphans rather than sweep on a guess.
 //
-// The weft sweep's dry run makes no network call.
+// The weft sweep's dry run makes no network call without `--remote`.
+// With `--remote` the sweep also lists each weft branch that only the weft origin holds, as `origin_only`.
+// It leaves out the branch of a run another machine owns, and one whose need it cannot tell:
+// a slug the local board lacks, or a name that ends in such a run's slug or a standing run's.
+// Any other branch whose run stands at its entry on origin's board is listed as skipped and kept.
+// So is one whose slug has a local set-aside tag on a commit carrying the review mark, since its author owns it.
+// `--apply` archives origin's tip and deletes the branch there, and keeps one that moved since the listing.
+// When origin or its board cannot be read, `origin_only_skipped_reason` names the cause and the exit code is unaffected.
 // A weft repo with no origin reports `remote_skipped_reason` once and exits 0;
 // a failed remote deletion exits non-zero with the reason in `entries[].remote_error`.
 // `--apply` exits non-zero when a local branch deletion fails; a protected entry exits 0.
+// `--apply --remote` pushes a slug's local `archive/<slug>/*` tags before it deletes that slug's weft branch on origin.
+// It pushes the tags origin lacks, including one a takeover kept when it dropped the pair's local commits.
 //
 // The warp task-branch sweep `--remote` adds runs after the weft sweep.
 // A branch is fabric-managed when the weft origin holds its weft branch or an `archive/<slug>/*` tag.
+// A branch whose tip is the head commit of a merged pull request counts as landed, whatever the default branch holds now.
 // `--apply` deletes only candidates, leased to the tip observed;
 // a failed deletion exits non-zero with its reason in `warp_entries[].error`.
 // When GitHub cannot be reached, every task branch is kept and `warp_skipped_reason` names the cause.

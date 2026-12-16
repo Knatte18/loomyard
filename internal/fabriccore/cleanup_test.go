@@ -144,6 +144,38 @@ func TestCleanupSweep(t *testing.T) {
 		}
 	})
 
+	t.Run("ListsTheBranchesOnlyOriginHoldsThatNoRunNeeds", func(t *testing.T) {
+		t.Parallel()
+
+		facts := sweep(func(f *fabriccore.CleanupFacts, _ *fabriccore.CleanupOrphanFacts) {
+			f.Apply, f.BranchPrefix = false, "team/"
+		})
+		got := fabriccore.OriginOnlyBranches(facts, map[string]string{
+			"main": "board", "main-weft": "primary", "gone-weft": "local", "live-weft": "live",
+			"team/-weft": "no slug", "team/left-weft": "left", "other/stray-weft": "stray",
+		})
+		want := []fabriccore.CleanupBranchFacts{
+			{Name: "other/stray-weft", OriginTip: "stray", Orphan: fabriccore.CleanupOrphanFacts{Slug: "stray"}},
+			{Name: "team/left-weft", OriginTip: "left", Orphan: fabriccore.CleanupOrphanFacts{Slug: "left"}},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("OriginOnlyBranches() = %+v; want %+v", got, want)
+		}
+		unprefixed := facts
+		unprefixed.BranchPrefix = ""
+		wantUnprefixed := []fabriccore.CleanupBranchFacts{{Name: "team/left-weft", OriginTip: "left", Orphan: fabriccore.CleanupOrphanFacts{Slug: "left"}}}
+		if got := fabriccore.OriginOnlyBranches(unprefixed, map[string]string{"team/left-weft": "left"}); !reflect.DeepEqual(got, wantUnprefixed) {
+			t.Errorf("OriginOnlyBranches(no prefix) = %+v; want %+v", got, wantUnprefixed)
+		}
+
+		got[0].RunStands = true
+		facts.Branches = got
+		wantEntries := []fabriclayout.CleanupBranchEntry{{Branch: "team/left-weft", OriginOnly: true}}
+		if entries := fabriccore.CleanupEntries(facts); !reflect.DeepEqual(entries, wantEntries) {
+			t.Errorf("CleanupEntries() = %+v; want %+v", entries, wantEntries)
+		}
+	})
+
 	t.Run("ADryRunReportsNothingOfAnOrphansSteps", func(t *testing.T) {
 		t.Parallel()
 
@@ -161,6 +193,14 @@ func TestCleanupSweep(t *testing.T) {
 	job := func(deleteOnOrigin bool) *fabriccore.TeardownJob {
 		return &fabriccore.TeardownJob{Kind: fabriccore.TeardownKindCleanup, Slug: "gone", Worktree: "/hub/prime", WeftBranch: "gone-weft", WeftTip: tip, DeleteWeftOnOrigin: deleteOnOrigin}
 	}
+	// originOnly is an apply sweep of "gone-weft" when only origin holds it, at tip.
+	originOnly := func(live bool) fabriccore.CleanupFacts {
+		facts := sweep(nil)
+		facts.Branches[0] = fabriccore.CleanupBranchFacts{Name: "gone-weft", OriginTip: tip, Orphan: fabriccore.CleanupOrphanFacts{Slug: "gone", Live: live}}
+		return facts
+	}
+	originOnlyJob := job(true)
+	originOnlyJob.WeftTip, originOnlyJob.OriginOnlyTip = "", tip
 	const noOrigin = "no such remote"
 	tests := []struct {
 		name  string
@@ -214,6 +254,10 @@ func TestCleanupSweep(t *testing.T) {
 		}}, want: steps, wantJob: job(true),
 			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Deleted: true, ArchiveTag: "archive/gone/local", OriginArchiveTag: "archive/gone/origin",
 				RemoteError: `gate refused remote deletion of "gone-weft": checked out`, RemoteKeptReason: "kept: it moved"}},
+		{name: "ABranchOnlyOriginHoldsIsHandedOverWithNoLocalStep", facts: originOnly(false), remote: fabriccore.Produced{RemoteHandedOff: true},
+			want: steps[2:], wantJob: originOnlyJob,
+			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", OriginOnly: true, RemotePending: true}},
+		{name: "ABranchOnlyOriginHeldThatIsNowLocalGetsNoStepAndNoEntry", facts: originOnly(true)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

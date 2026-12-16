@@ -2,7 +2,7 @@
 // It covers the envelope and exit-code contract of `--remote`.
 // It also covers the origin task-branch sweep, and `remove` through the pairteardown composite.
 // Exit codes are observable only through the CLI seam, so these checks cannot live in fabricengine-level tests.
-// The open-PR lookup is substituted through SetOpenPRHeadsForTest, so no network is involved.
+// SetOpenPRHeadsForTest and SetMergedPRForTest substitute the pull request lookups, so no network is involved.
 // An archive/<slug>/* tag on the weft origin makes a task branch fabric-managed, and the weft orphan sweep keeps it.
 // Package fabriccli_test, sharing the single TestMain in testmain_test.go.
 
@@ -16,11 +16,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -68,31 +70,42 @@ func landedManagedBranch(t *testing.T, h *hubforge.Hub, branch string) {
 	gitkit.MustRun(t, weftRoot, "git", "push", "origin", "refs/tags/"+tag)
 }
 
-// warpEntryOf returns the warp_entries element of env naming branch.
-func warpEntryOf(t *testing.T, env envelope.Envelope, raw, branch string) map[string]any {
+// branchEntry returns the element of env's array key that names branch, nil when none does.
+func branchEntry(t *testing.T, env envelope.Envelope, raw, key, branch string) map[string]any {
 	t.Helper()
 
-	entries, ok := env.Raw["warp_entries"].([]any)
+	entries, ok := env.Raw[key].([]any)
 	if !ok {
-		t.Fatalf("envelope has no \"warp_entries\" array\noutput: %s", raw)
+		t.Fatalf("envelope has no %q array\noutput: %s", key, raw)
 	}
 	for _, e := range entries {
 		if entry, isMap := e.(map[string]any); isMap && entry["branch"] == branch {
 			return entry
 		}
 	}
-	t.Fatalf("no warp_entries element for %q\noutput: %s", branch, raw)
 	return nil
 }
 
+// warpEntryOf returns the warp_entries element of env naming branch.
+func warpEntryOf(t *testing.T, env envelope.Envelope, raw, branch string) map[string]any {
+	t.Helper()
+
+	entry := branchEntry(t, env, raw, "warp_entries", branch)
+	if entry == nil {
+		t.Fatalf("no warp_entries element for %q\noutput: %s", branch, raw)
+	}
+	return entry
+}
+
 // TestCommand_CleanupRemoveScenario runs the cleanup and prune checks over one hub.
-// It stays serial (no t.Parallel) because the steps that stub the open-PR lookup swap a package-level variable.
-// That variable is process-global state.
+// It stays serial (no t.Parallel) because the steps that stub a pull request lookup swap a package-level variable.
+// Such a variable is process-global state.
 // Steps run serially in this order, each tolerating the branches earlier steps leave behind.
 // The all-protected step runs first, because it needs a hub with no deletable branch.
 // The steps that break or remove the weft origin run last, because every later push would fail.
 func TestCommand_CleanupRemoveScenario(t *testing.T) {
 	tiergate.Require(t, 1)
+	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	weftRoot, err := fabricengine.RecordsRepoRoot(h.Location)
 	if err != nil {
@@ -226,12 +239,24 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 			}
 		}},
 		{"CleanupRemoteReportsOpenPRBranchAndApplyDeletesOnlyTheCandidate", func(t *testing.T) {
-			// A reachable GitHub reports an open-PR branch as kept, and --apply deletes only the landed candidate.
+			// A reachable GitHub reports an open-PR branch as kept, and --apply deletes only the landed candidates.
+			// Both squash-merged and never-merged hold a commit the default branch lacks;
+			// only the first is the head of a merged pull request.
 			landedManagedBranch(t, h, "gone-landed")
 			landedManagedBranch(t, h, "has-pr")
+			landedManagedBranch(t, h, "squash-merged")
+			landedManagedBranch(t, h, "never-merged")
+			squashTip := gitkit.CommitOnBare(t, h.CodeBare, "squash-merged", "squash.txt", "squashed\n", "work a squash merge took")
+			gitkit.CommitOnBare(t, h.CodeBare, "never-merged", "never.txt", "never merged\n", "work no merge took")
 
 			fabriccli.SetOpenPRHeadsForTest(t, func(context.Context, string) (map[string]bool, error) {
 				return map[string]bool{"has-pr": true}, nil
+			})
+			fabriccli.SetMergedPRForTest(t, func(_ context.Context, _, branch, tip string) (int, error) {
+				if branch == "squash-merged" && tip == squashTip {
+					return 7, nil
+				}
+				return 0, nil
 			})
 
 			dryCode, dry := runFabric(t, h.PrimeWorktree(), "cleanup", "--remote")
@@ -242,11 +267,17 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 			if e := warpEntryOf(t, dryEnv, dry, "has-pr"); e["candidate"] != false || !strings.Contains(e["reason"].(string), "open pull request") {
 				t.Errorf("has-pr entry = %v; want a non-candidate with the open-PR reason", e)
 			}
-			if e := warpEntryOf(t, dryEnv, dry, "gone-landed"); e["candidate"] != true || e["deleted"] != false {
-				t.Errorf("gone-landed dry-run entry = %v; want a candidate, not deleted", e)
+			if e := warpEntryOf(t, dryEnv, dry, "never-merged"); e["candidate"] != false || !strings.Contains(e["reason"].(string), "not landed") {
+				t.Errorf("never-merged entry = %v; want a non-candidate whose work is not landed", e)
 			}
-			if !gitkit.BranchExists(t, h.CodeBare, "gone-landed") {
-				t.Fatalf("dry run deleted gone-landed from origin")
+			landed := []string{"gone-landed", "squash-merged"}
+			for _, branch := range landed {
+				if e := warpEntryOf(t, dryEnv, dry, branch); e["candidate"] != true || e["deleted"] != false {
+					t.Errorf("%s dry-run entry = %v; want a candidate, not deleted", branch, e)
+				}
+				if !gitkit.BranchExists(t, h.CodeBare, branch) {
+					t.Fatalf("dry run deleted %s from origin", branch)
+				}
 			}
 
 			appliedCode, applied := runFabric(t, h.PrimeWorktree(), "cleanup", "--apply", "--remote")
@@ -254,14 +285,122 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 				t.Fatalf("Execute(cleanup --apply --remote) = %d; want 0\noutput: %s", appliedCode, applied)
 			}
 			appliedEnv := envelope.Decode(t, applied)
-			if e := warpEntryOf(t, appliedEnv, applied, "gone-landed"); e["deleted"] != true {
-				t.Errorf("gone-landed apply entry = %v; want deleted", e)
-			}
-			if gitkit.BranchExists(t, h.CodeBare, "gone-landed") {
-				t.Errorf("gone-landed still on origin after --apply")
+			for _, branch := range landed {
+				if e := warpEntryOf(t, appliedEnv, applied, branch); e["deleted"] != true {
+					t.Errorf("%s apply entry = %v; want deleted", branch, e)
+				}
+				if gitkit.BranchExists(t, h.CodeBare, branch) {
+					t.Errorf("%s still on origin after --apply", branch)
+				}
 			}
 			if !gitkit.BranchExists(t, h.CodeBare, "has-pr") {
 				t.Errorf("has-pr was deleted from origin although a pull request is open")
+			}
+			if !gitkit.BranchExists(t, h.CodeBare, "never-merged") {
+				t.Errorf("never-merged was deleted from origin although its work is landed nowhere")
+			}
+		}},
+		{"CleanupRemoteSweepsAWeftBranchOnlyOriginHolds", func(t *testing.T) {
+			left := fabriclayout.RecordsBranchName("left-on-origin")
+			// unmarked-tag has a set-aside tag on a commit whose origin record lacks the review mark, which keeps nothing.
+			unmarked := fabriclayout.RecordsBranchName("unmarked-tag")
+			swept := []string{left, unmarked}
+			// review-kept has a set-aside tag on a commit whose origin record carries the review mark: its author owns it.
+			reviewKept := fabriclayout.RecordsBranchName("review-kept")
+			adopted := fabriclayout.RecordsBranchName("adopted")
+			// Another machine's run, an entry the local board lacks,
+			// and a name that ends in the slug of a run that stands or another machine owns.
+			// Such a name stays unlisted even when it is an entry of its own.
+			// The names meet that rule under a prefix this machine does not strip.
+			unlisted := []string{
+				fabriclayout.RecordsBranchName("elsewhere"),
+				fabriclayout.RecordsBranchName("unseen"),
+				fabriclayout.RecordsBranchName("bob-adopted"),
+				fabriclayout.RecordsBranchName("bob-elsewhere"),
+				fabriclayout.RecordsBranchName("done-adopted"),
+			}
+			branches := append(append([]string{adopted, reviewKept}, swept...), unlisted...)
+			for _, branch := range branches {
+				gitkit.MustRun(t, weftRoot, "git", "push", "origin", "HEAD:refs/heads/"+branch)
+			}
+			// The set-aside tags sit on local copies of commits that carry an origin record.
+			setAside := func(branch, slug, record string) {
+				sha := gitkit.CommitOnBare(t, h.RecordsBare, branch, fabriclayout.OriginRecordRel(), record, "seed an origin record")
+				gitkit.MustRun(t, weftRoot, "git", "fetch", "origin", "refs/heads/"+branch)
+				gitkit.MustRun(t, weftRoot, "git", "tag", "set-aside/"+slug+"/"+sha[:7], sha)
+			}
+			setAside(reviewKept, "review-kept", `{"parent_branch":"main","review":true}`)
+			setAside(unmarked, "unmarked-tag", `{"parent_branch":"main"}`)
+			tip := gitkit.Git(t, h.RecordsBare, "rev-parse", "refs/heads/"+left)
+
+			// Origin's board holds no board file yet, so the runs cannot be read and every branch is kept.
+			code, output := runFabric(t, h.PrimeWorktree(), "cleanup", "--apply", "--remote")
+			if code != 0 {
+				t.Fatalf("Execute(cleanup --apply --remote) with no board file = %d; want 0\noutput: %s", code, output)
+			}
+			env := envelope.Decode(t, output)
+			if reason, _ := env.Raw["origin_only_skipped_reason"].(string); reason == "" {
+				t.Errorf("origin_only_skipped_reason with no board file is empty; want the cause\noutput: %s", output)
+			}
+			for _, branch := range branches {
+				if entry := branchEntry(t, env, output, "entries", branch); entry != nil || !gitkit.BranchExists(t, h.RecordsBare, branch) {
+					t.Errorf("entry of %s with no board file = %v; want none and the branch kept", branch, entry)
+				}
+			}
+
+			// The local board lags origin's, so the skipped branch proves that origin's run statuses are read.
+			boardkit.WriteBoard(t, fabriclayout.BoltDir(h.Location.HubPath),
+				`{"slug":"elsewhere","title":"Elsewhere","kind":"project","beam":true}`,
+				`{"slug":"adopted","title":"Adopted","kind":"task"}`,
+				`{"slug":"done-adopted","title":"Done adopted","kind":"task"}`,
+			)
+			gitkit.CommitOnBare(t, h.RecordsBare, "main", boardengine.BoardFileRel(), boardkit.BoardFile(
+				`{"slug":"elsewhere","title":"Elsewhere","kind":"project","beam":true,"owner_machine":"another-machine"}`,
+				`{"slug":"adopted","title":"Adopted","kind":"task","status":"running · Webster"}`,
+				`{"slug":"unseen","title":"Unseen","kind":"task"}`,
+				`{"slug":"done-adopted","title":"Done adopted","kind":"task"}`,
+			), "seed the board")
+
+			for _, apply := range []bool{false, true} {
+				args := []string{"cleanup", "--remote"}
+				if apply {
+					args = append(args, "--apply")
+				}
+				code, output := runFabric(t, h.PrimeWorktree(), args...)
+				if code != 0 {
+					t.Fatalf("Execute(%v) = %d; want 0\noutput: %s", args, code, output)
+				}
+				env := envelope.Decode(t, output)
+				if reason := env.Raw["origin_only_skipped_reason"]; reason != "" {
+					t.Errorf("origin_only_skipped_reason of %v = %v; want it empty", args, reason)
+				}
+				for _, branch := range swept {
+					entry := branchEntry(t, env, output, "entries", branch)
+					remoteDeleted, _ := entry["remote_deleted"].(bool)
+					if entry["origin_only"] != true || entry["deleted"] != false || remoteDeleted != apply {
+						t.Errorf("entry of %s under %v = %v; want it origin_only, remote_deleted %t", branch, args, entry, apply)
+					}
+					if held := gitkit.BranchExists(t, h.RecordsBare, branch); held == apply {
+						t.Errorf("origin holds %s after %v = %t; want %t", branch, args, held, !apply)
+					}
+				}
+				standing := branchEntry(t, env, output, "entries", adopted)
+				if standing["origin_only"] != true || standing["skipped"] != true || standing["skipped_reason"] == nil || !gitkit.BranchExists(t, h.RecordsBare, adopted) {
+					t.Errorf("entry of %s under %v = %v; want it skipped with a reason and the branch kept", adopted, args, standing)
+				}
+				authored := branchEntry(t, env, output, "entries", reviewKept)
+				if authored["origin_only"] != true || authored["skipped"] != true || authored["skipped_reason"] == nil || !gitkit.BranchExists(t, h.RecordsBare, reviewKept) {
+					t.Errorf("entry of %s under %v = %v; want it skipped with a reason and the branch kept", reviewKept, args, authored)
+				}
+				for _, branch := range unlisted {
+					if entry := branchEntry(t, env, output, "entries", branch); entry != nil || !gitkit.BranchExists(t, h.RecordsBare, branch) {
+						t.Errorf("entry of %s under %v = %v; want none and the branch kept", branch, args, entry)
+					}
+				}
+			}
+			tag := "refs/tags/" + fabriclayout.ArchiveTagName("left-on-origin", tip)
+			if got := gitkit.Git(t, h.RecordsBare, "rev-parse", tag); got != tip {
+				t.Errorf("origin's %s = %s; want the deleted branch's tip %s", tag, got, tip)
 			}
 		}},
 		{"CleanupLocalFailureExitsNonZero", func(t *testing.T) {

@@ -705,7 +705,6 @@ func fourRowRunForRecipe(t *testing.T, h *hubforge.Hub, recipe string) {
 	// Teardown's own top.Remove call passes remote: true.
 	// A batten-driven teardown is the task's final removal, and nothing will ever re-adopt its records branch.
 	// The remote copy must therefore not linger.
-	// "lym fabric cleanup" enumerates local branches only, so it can never reach a remote copy.
 	recordsBranch := fabriclayout.RecordsBranchName(slug)
 	if err := exec.Command("git", "-C", h.RecordsBare, "rev-parse", "--verify", "refs/heads/"+recordsBranch).Run(); err == nil {
 		t.Errorf("records branch %q still present on the remote after teardown; want it deleted alongside the local copy", recordsBranch)

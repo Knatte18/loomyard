@@ -20,7 +20,7 @@ const (
 	// It goes through the engine's gate: Store, Origin, Ref, SHA and Expect.
 	ActionRefMove ActionKind = "ref_move"
 	// ActionRefDelete deletes the branch Ref of Store, on origin when Origin is set, through the engine's gate:
-	// Store, Origin, Ref, Expect (the lease on origin), Owner, Parent, Dirt, LandedOn and Tag.
+	// Store, Origin, Ref, Expect (the lease on origin), Owner, Parent, Dirt, LandedOn, MergedHead and Tag.
 	// It produces Reached, and on origin Deleted and LeaseLost; a refusal of the gate produces Refusal.
 	// With Tracking it deletes only the local tracking ref of the branch Ref in the checkout at Path:
 	// Store, Path, Ref and Tracking.
@@ -188,6 +188,9 @@ type Action struct {
 	Parent string
 	// LandedOn is the ref a branch delete's check of unlanded work compares the branch against.
 	LandedOn string
+	// MergedHead is the head commit of a merged pull request from the branch, empty for none.
+	// The check of unlanded work on origin passes a tip equal to it.
+	MergedHead string
 	// Tag is the archive tag that a branch delete's check of work to lose finds covering the branch's tip.
 	Tag string
 	// Job is the remote job a teardown seam call runs or hands over.
@@ -271,8 +274,8 @@ const (
 	DirtyNone Dirtiness = "none"
 	// DirtyCheckedOut refuses a branch that a worktree has checked out.
 	DirtyCheckedOut Dirtiness = "checked_out"
-	// DirtyUnlandedRemoteTip refuses origin's tip, leased by Expect, when two things are true of it:
-	// it holds work no other ref holds, and merging it into LandedOn would change something.
+	// DirtyUnlandedRemoteTip refuses origin's tip, leased by Expect, when three things are true of it:
+	// it holds work no other ref holds, it is not MergedHead, and merging it into LandedOn would change something.
 	DirtyUnlandedRemoteTip Dirtiness = "unlanded_remote_tip"
 	// DirtyUnlandedWork refuses a local branch that a worktree has checked out,
 	// or that holds commits no other ref holds unless merging it into LandedOn changes nothing.

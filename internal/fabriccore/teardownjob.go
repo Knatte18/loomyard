@@ -36,6 +36,9 @@ type TeardownJob struct {
 	// WeftTip is the local weft tip the command tagged before it deleted the branch.
 	// It is empty when no local branch was left, so the child reads origin's.
 	WeftTip string `json:"weft_tip,omitempty"`
+	// OriginOnlyTip is the tip a sweep listed for a records branch that only origin holds, empty for any other job.
+	// A branch origin moved off that tip is another process's, so the job neither archives nor deletes it.
+	OriginOnlyTip string `json:"origin_only_tip,omitempty"`
 	// RecordsHold is the records commit no push may carry, read before the removal; empty when none is held.
 	// Neither the records branch nor an archive tag pushed to origin reaches it.
 	RecordsHold string `json:"records_hold,omitempty"`

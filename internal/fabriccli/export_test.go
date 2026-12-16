@@ -1,5 +1,5 @@
 // export_test.go exposes test seams and helpers to this package's external tests.
-// They cover the add verb's pair-push seam, the open-PR lookup seam and the required-seam adapters.
+// They cover the add verb's pair-push seam, the two pull request lookup seams and the required-seam adapters.
 // They also cover the hub pull runner, the parent lock take and the hibernate request reader.
 
 package fabriccli
@@ -38,6 +38,14 @@ func SetOpenPRHeadsForTest(t *testing.T, lookup func(ctx context.Context, remote
 	prev := listOpenPRHeads
 	listOpenPRHeads = lookup
 	t.Cleanup(func() { listOpenPRHeads = prev })
+}
+
+// SetMergedPRForTest replaces the merged-PR lookup with lookup for the test's lifetime.
+func SetMergedPRForTest(t *testing.T, lookup func(ctx context.Context, remoteURL, branch, tip string) (int, error)) {
+	t.Helper()
+	prev := findMergedPR
+	findMergedPR = lookup
+	t.Cleanup(func() { findMergedPR = prev })
 }
 
 // SetPairPushForTest makes "lym fabric add" push a new pair through push instead of a detached child.

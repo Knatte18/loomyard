@@ -10,13 +10,15 @@ import (
 
 // Topology is the high-level facade over hub-scoped worktree-topology operations.
 // It holds the configuration needed by all topology methods.
-// The unexported fields other than cfg are test seams, zero in production.
+// The unexported fields other than cfg and those a Set method fills are test seams, zero in production.
 type Topology struct {
 	cfg Config
 	// leftover finishes a directory git deregistered but left.
 	leftover leftoverSeam
 	// inFlight answers which other pairs' sessions are live when a pair is removed; nil answers none.
 	inFlight InFlightProbe
+	// runOwner answers whether another machine owns a run; nil makes a cleanup list no branch only origin holds.
+	runOwner OwnerReader
 	// gcAutoThreshold is the loose-object estimate above which a removal's foreground gc packs a store.
 	gcAutoThreshold int
 	// anchor stands in for the failures of an anchor change's weft move.

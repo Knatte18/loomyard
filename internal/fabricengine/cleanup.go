@@ -32,12 +32,21 @@ type CleanupResult struct {
 	RemoteSkippedReason string `json:"remote_skipped_reason,omitempty"`
 	// ArchiveSkippedReason gives the once-per-verb reason no archive tag was pushed; it never fails the verb.
 	ArchiveSkippedReason string `json:"archive_skipped_reason,omitempty"`
+	// OriginOnlySkippedReason gives the once-per-verb reason no branch that only origin holds was listed.
+	// It never fails the verb, since every such branch is kept.
+	OriginOnlySkippedReason string `json:"origin_only_skipped_reason,omitempty"`
 }
 
 // Cleanup finds weft branches with no warp worktree sibling and reports or deletes them.
 // Apply gates whether any deletion happens.
 // force is reserved; no gate in this verb consults it.
 // remote gates whether an orphan deleted locally is also deleted on the weft repo's origin.
+// It also lists each weft branch that only origin holds.
+// It leaves out the branch of a run another machine owns, and one whose need it cannot tell:
+// a slug the local board lacks, or a name that ends in such a run's slug or a standing run's.
+// Any other branch whose run stands at its entry on origin's board is listed as skipped.
+// So is a branch whose slug has a local set-aside tag on a commit carrying the review mark, since its author owns it.
+// Under apply any other such branch is archived and deleted on origin, and one origin moved since the listing is kept.
 // A remote deletion failure never makes Cleanup return an error; it is recorded on the entry and the sweep continues.
 // The remote deletion is leased on the origin tip the archive read,
 // so a branch origin moved since stays and is reported in the entry's RemoteKeptReason.
@@ -46,6 +55,7 @@ type CleanupResult struct {
 // An archive failure fills Error and keeps the branch.
 // A held lock skips the orphan with Skipped and SkippedReason set.
 // An orphan a worktree turned live since the enumeration gets no entry.
+// Neither does a branch on origin alone that a run came to need since, or a review pair came to keep.
 // The sweep pushes no weft branch.
 // An orphan whose origin tip the local tip does not contain gets a second archive tag at that tip.
 // That tag is recorded in OriginArchiveTag.
@@ -106,6 +116,11 @@ func (t *Topology) readCleanup(rec *Mutations, reader *snapshotReader, l *lymcwd
 		}
 	}
 	facts.Branches = branches
+	if remote && facts.RecordsRootError == "" && facts.OriginURLError == "" {
+		if err := t.readOriginOnly(reader, l, &facts); err != nil {
+			facts.OriginOnlyError = err.Error()
+		}
+	}
 	return &cleanupRun{topology: t, rec: rec, location: l, facts: facts}, nil
 }
 
@@ -115,7 +130,7 @@ func (r *cleanupRun) candidates() []int {
 	}
 	var indexes []int
 	for _, entry := range fabriccore.CleanupEntries(r.facts) {
-		if !entry.Protected {
+		if !entry.Protected && !entry.Skipped {
 			indexes = append(indexes, slices.IndexFunc(r.facts.Branches, func(b fabriccore.CleanupBranchFacts) bool { return b.Name == entry.Branch }))
 		}
 	}
@@ -125,6 +140,7 @@ func (r *cleanupRun) candidates() []int {
 func (r *cleanupRun) result() CleanupResult {
 	result := CleanupResult{Entries: fabriccore.CleanupEntries(r.facts)}
 	result.RemoteSkippedReason, result.ArchiveSkippedReason = fabriccore.CleanupSkippedReasons(r.facts)
+	result.OriginOnlySkippedReason = fabriccore.OriginOnlySkippedReason(r.facts)
 	return result
 }
 
@@ -179,6 +195,25 @@ func (r *cleanupRun) readUnderLock(reader *snapshotReader) {
 	}
 	if orphan.Tip, err = reader.branchTip(root, branch.Name); err != nil {
 		orphan.ArchiveError = fmt.Errorf("%w: %w", ErrArchiveFailed, err).Error()
+		return
+	}
+	if branch.OriginTip != "" {
+		// A local branch made since the listing belongs to a pair being added, so the branch is no longer origin's alone.
+		if orphan.Tip != "" {
+			orphan.Live = true
+			return
+		}
+		// Another machine may have claimed the run since the listing without having moved the branch.
+		// A review pair's records branch may have been swept since the listing, and its author owns the branch on origin.
+		live, err := r.topology.runNeedsNow(reader.repo(root), root, r.location, *branch)
+		if err == nil && !live {
+			live, err = setAsideTagReviewed(r.location, reader.repo(root), root, orphan.Slug)
+		}
+		if err != nil {
+			orphan.ArchiveError = fmt.Errorf("%w: re-read the runs and review pairs of %q: %w", ErrArchiveFailed, branch.Name, err).Error()
+			return
+		}
+		orphan.Live = live
 		return
 	}
 	review, err := recordsBranchIsReview(r.location, branch.Name)

@@ -1321,18 +1321,18 @@ func TestFabricReplay(t *testing.T) {
 		})
 	}
 
-	t.Run("RunsReturnsEachEntrysSlugEndedAndCreatedStamp", func(t *testing.T) {
+	t.Run("RunsReturnsEachEntrysSlugStateAndCreatedStamp", func(t *testing.T) {
 		t.Parallel()
 		created := time.Date(2026, 10, 12, 9, 30, 0, 0, time.UTC)
 		held := replayEntry("a", withStatus("done"))
 		held.Created = created
-		data := boardJSON(t, []Task{held, replayEntry("b")})
+		data := boardJSON(t, []Task{held, replayEntry("b"), replayEntry("c", withStatus("halted · Webster"))})
 
 		got, err := FabricReplay{}.Runs(data)
 		if err != nil {
 			t.Fatalf("Runs() error = %v; want nil", err)
 		}
-		want := []fabriclayout.LedgerRun{{Slug: "a", Ended: true, Created: created}, {Slug: "b"}}
+		want := []fabriclayout.LedgerRun{{Slug: "a", Ended: true, Created: created}, {Slug: "b"}, {Slug: "c", Running: true}}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("Runs() = %+v; want %+v", got, want)
 		}

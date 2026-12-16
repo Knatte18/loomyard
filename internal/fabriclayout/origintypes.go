@@ -394,9 +394,11 @@ type HandOverMark struct {
 
 // LedgerRun is one run as the run ledger records it.
 // Created is the zero time when the run's creation is unknown.
+// Running reports that a run stands at the entry, a halted one included.
 type LedgerRun struct {
 	Slug    string
 	Ended   bool
+	Running bool
 	Created time.Time
 }
 

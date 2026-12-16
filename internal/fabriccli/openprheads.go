@@ -14,11 +14,11 @@ import (
 	"github.com/google/go-github/v75/github"
 )
 
-// openPRListTimeout bounds the request for one page of the open-PR listing.
-const openPRListTimeout = 30 * time.Second
+// prListTimeout bounds the request for one page of a pull request listing.
+const prListTimeout = 30 * time.Second
 
-// openPRListPageSize is the page size of the open-PR listing, GitHub's maximum.
-const openPRListPageSize = 100
+// prListPageSize is the page size of a pull request listing, GitHub's maximum.
+const prListPageSize = 100
 
 // listOpenPRHeads returns the head branch of every open pull request on the repository behind remoteURL.
 // Only a head that lives in that same repository is returned.
@@ -43,10 +43,10 @@ func fetchOpenPRHeads(ctx context.Context, remoteURL string) (map[string]bool, e
 	var prs []*github.PullRequest
 	opts := &github.PullRequestListOptions{
 		State:       "open",
-		ListOptions: github.ListOptions{PerPage: openPRListPageSize},
+		ListOptions: github.ListOptions{PerPage: prListPageSize},
 	}
 	for {
-		pageCtx, cancel := context.WithTimeout(ctx, openPRListTimeout)
+		pageCtx, cancel := context.WithTimeout(ctx, prListTimeout)
 		page, resp, err := client.PullRequests.List(pageCtx, owner, repo, opts)
 		cancel()
 		if err != nil {

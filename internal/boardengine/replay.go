@@ -296,7 +296,8 @@ func parseReplayBoard(data []byte) (map[string]Task, []Task, error) {
 	return bySlug, tasks, nil
 }
 
-// Runs decodes data, a `board.json`, into each entry's slug, whether it is done and its created stamp, in file order.
+// Runs decodes data, a `board.json`, into one run per entry, in file order.
+// Each holds the entry's slug, whether it is done, whether its status is a run status and its created stamp.
 // Empty data holds no entry.
 func (FabricReplay) Runs(data []byte) ([]fabriclayout.LedgerRun, error) {
 	_, tasks, err := parseReplayBoard(data)
@@ -305,7 +306,7 @@ func (FabricReplay) Runs(data []byte) ([]fabriclayout.LedgerRun, error) {
 	}
 	runs := make([]fabriclayout.LedgerRun, len(tasks))
 	for i, task := range tasks {
-		runs[i] = fabriclayout.LedgerRun{Slug: task.Slug, Ended: isDone(task), Created: task.Created}
+		runs[i] = fabriclayout.LedgerRun{Slug: task.Slug, Ended: isDone(task), Running: IsRunStatus(task.Status), Created: task.Created}
 	}
 	return runs, nil
 }

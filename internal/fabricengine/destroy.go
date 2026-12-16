@@ -435,6 +435,8 @@ type branchDirtiness struct {
 	kind branchDirtinessKind
 	// parentBranch is the branch unlanded work must have landed on; empty when the pair has no origin record.
 	parentBranch string
+	// mergedHead is the head commit of a merged pull request from the remote branch, empty for none.
+	mergedHead string
 	// archiveTag is the archive/<slug>/* tag the pre-flight proved covers the branch's tip.
 	archiveTag string
 	// repo is the handle on the repository holding the branch, which the archived-tip and unlanded probes read.
@@ -464,10 +466,11 @@ func dirtyUnlandedWork(repo *gitrepo.Repo, parentBranch string) branchDirtiness 
 
 // dirtyUnlandedRemoteTip declares a probe that refuses a remote branch's leased tip whose work would be lost.
 // parentBranch is empty when the pair has no origin record.
+// mergedHead is the head commit of a merged pull request from the branch, empty for none.
 // It applies to remote branches only, and requires a non-empty leaseSHA, the tip under test.
 // repo is the handle on the repository the tip was fetched into.
-func dirtyUnlandedRemoteTip(repo *gitrepo.Repo, parentBranch string) branchDirtiness {
-	return branchDirtiness{kind: branchDirtinessUnlandedRemoteTip, parentBranch: parentBranch, repo: repo}
+func dirtyUnlandedRemoteTip(repo *gitrepo.Repo, parentBranch, mergedHead string) branchDirtiness {
+	return branchDirtiness{kind: branchDirtinessUnlandedRemoteTip, parentBranch: parentBranch, mergedHead: mergedHead, repo: repo}
 }
 
 // dirtyCheckedOutBranch declares a probe that refuses a branch checked out at any worktree.
@@ -647,6 +650,7 @@ func checkArchivedTip(req branchRequest) error {
 }
 
 // checkUnlandedRemoteTip refuses a remote tip whose commits no other ref holds and its parent does not contain.
+// A tip that is the head commit of a merged pull request passes, since its work landed whatever the parent holds now.
 // The leased tip must already be fetched.
 // "Another ref" excludes every copy of the same branch, local and remote-tracking.
 // A tracking ref always holds the tip, so every pushed branch would otherwise look held.
@@ -667,7 +671,7 @@ func checkUnlandedRemoteTip(req remoteBranchRequest) error {
 	if err != nil {
 		return refuse(fmt.Sprintf("cannot count commits reachable from no other ref: %v", err))
 	}
-	if count == 0 {
+	if count == 0 || tip == req.dirtiness.mergedHead {
 		return nil
 	}
 
@@ -717,25 +721,6 @@ func checkUnlandedWork(req branchRequest) error {
 	}
 
 	return refuse(fmt.Sprintf("%d commit(s) on this branch are reachable from no other ref and not landed on the parent; if the work is disposable, delete it by hand with: git branch -D %s", count, req.branch))
-}
-
-// mergeChangesNothing reports whether merging theirs into parent is clean and leaves parent's own tree.
-// Anything git cannot resolve or compute, and a conflict, reports false.
-func mergeChangesNothing(repo *gitrepo.Repo, parent, theirs string) bool {
-	parentSHA, err := repo.VerifyCommit(parent)
-	if err != nil {
-		return false
-	}
-	theirSHA, err := repo.VerifyCommit(theirs)
-	if err != nil {
-		return false
-	}
-	mergedTree, clean, err := repo.MergeTree(parentSHA, theirSHA)
-	if err != nil || !clean {
-		return false
-	}
-	parentTree, err := repo.RefTree(parent)
-	return err == nil && mergedTree == parentTree
 }
 
 // checkedOutBranchDirtiness refuses a branch that is checked out at any weft worktree, as a named gate refusal.
@@ -1343,7 +1328,7 @@ func branchDirtinessOf(repo *gitrepo.Repo, action fabriccore.Action) branchDirti
 	case fabriccore.DirtyCheckedOut:
 		return dirtyCheckedOutBranch()
 	case fabriccore.DirtyUnlandedRemoteTip:
-		return dirtyUnlandedRemoteTip(repo, action.LandedOn)
+		return dirtyUnlandedRemoteTip(repo, action.LandedOn, action.MergedHead)
 	case fabriccore.DirtyUnlandedWork:
 		return dirtyUnlandedWork(repo, action.LandedOn)
 	case fabriccore.DirtyArchived:

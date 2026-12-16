@@ -105,6 +105,7 @@ func TestTeardownChild(t *testing.T) {
 	bothDeletes := with(remove, func(j *fabriccore.TeardownJob) { j.DeleteWeftOnOrigin, j.DeleteTaskOnOrigin = true, true })
 	weftDelete := with(remove, func(j *fabriccore.TeardownJob) { j.DeleteWeftOnOrigin = true })
 	cleanup := with(weftDelete, func(j *fabriccore.TeardownJob) { j.Kind = fabriccore.TeardownKindCleanup })
+	originOnly := with(cleanup, func(j *fabriccore.TeardownJob) { j.WeftTip, j.OriginOnlyTip = "", localTip })
 	discard := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindDiscard, Slug: "pair", WarpBranch: "pair", TaskTip: taskTip}
 
 	records := func(originSide string) fabriccore.TeardownSide {
@@ -195,6 +196,10 @@ func TestTeardownChild(t *testing.T) {
 			want: trace(readLocal, readOrigin, readAncestry, tagged(localTag, localTip), tagged(originTag, originTip), deleteRecords(originTip))},
 		{name: "ACleanupPushesNothingAndAsksTheBehindAncestryAtOnce", hub: hub(cleanup, behind, code),
 			want: trace(readLocal, readOrigin, readAncestry, tagged(localTag, localTip), deleteRecords(originTip))},
+		{name: "ABranchOnlyOriginHoldsIsTaggedAndDeletedAtTheListedTip", hub: hub(originOnly, records(localTip), code),
+			want: trace(readLocal, readOrigin, tagged(localTag, localTip), deleteRecords(localTip))},
+		{name: "ABranchOnlyOriginHoldsThatMovedIsNeitherTaggedNorDeleted", hub: hub(originOnly, fabriccore.TeardownSide{HasOrigin: true, Tip: originTip, OriginTip: originTip}, code),
+			want: trace(readLocal, readOrigin)},
 		{name: "AFailedTagEndsBeforeAnyDelete", hub: hub(bothDeletes, records(localTip), code), fails: []string{"tag records " + localTag + " " + localTip},
 			want: trace(readLocal, readOrigin, "tag records "+localTag+" "+localTip)},
 		{name: "AFailedTagPushEndsBeforeAnyDelete", hub: hub(bothDeletes, records(localTip), code), fails: []string{"tag_push records " + localTag + " " + localTip},
@@ -238,6 +243,8 @@ func TestTeardownResult(t *testing.T) {
 	job := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: "pair", WeftBranch: "pair-weft", WeftTip: localTip}
 	originOnly := job
 	originOnly.WeftTip = ""
+	moved := originOnly
+	moved.DeleteWeftOnOrigin, moved.OriginOnlyTip = true, originTip
 	records := fabriccore.TeardownSide{HasOrigin: true, Tip: localTip, OriginTip: localTip, TipRead: true}
 	snapshot := func(job fabriccore.TeardownJob, recordsSide, codeSide fabriccore.TeardownSide, outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
 		return fabriccore.Snapshot{
@@ -308,6 +315,8 @@ func TestTeardownResult(t *testing.T) {
 			fabriccore.TeardownOutcome{LocalTag: localTag, TaskKept: "lookup refused", TaskFailed: true}},
 		{"ABranchOnlyOriginHoldsIsNotedAsKept", snapshot(originOnly, records, fabriccore.TeardownSide{}, tagPushed),
 			fabriccore.TeardownOutcome{LocalTag: localTag, KeptOnOrigin: `the sibling branch "pair-weft" exists only on "origin" and was kept; pass --remote to delete it`}},
+		{"ABranchOnlyOriginHoldsThatMovedIsReportedAsKept", snapshot(moved, records, fabriccore.TeardownSide{}),
+			fabriccore.TeardownOutcome{WeftRemoteKeptReason: `kept: origin's weft branch "pair-weft" moved since the sweep listed it, so it is another process's live branch`}},
 		{"ARecordsStoreWithNoOriginReportsNothingArchived", snapshot(job, fabriccore.TeardownSide{OriginError: "no such remote"}, fabriccore.TeardownSide{}),
 			fabriccore.TeardownOutcome{}},
 		{"AFailedDiscardCallIsTheArchiveError",

@@ -52,6 +52,8 @@ type CheckoutResult struct {
 type CleanupBranchEntry struct {
 	// Branch is the weft branch name.
 	Branch string `json:"branch"`
+	// OriginOnly reports that only origin holds the branch, so Deleted stays false and RemoteDeleted tells its fate.
+	OriginOnly bool `json:"origin_only,omitempty"`
 	// Deleted reports whether the branch was actually deleted from the weft repo.
 	// It is false on a dry run.
 	// It is also false for a protected or skipped entry, and when deletion itself failed.
@@ -67,21 +69,28 @@ type CleanupBranchEntry struct {
 	// RemoteDeleted reports whether this branch's copy on the remote was observably removed.
 	// It is true only when the remote deletion was attempted and actually removed a ref.
 	RemoteDeleted bool `json:"remote_deleted,omitempty"`
+	// RemotePending reports that a detached process took over the archive and delete of an OriginOnly branch.
+	// That process outlives the command, so the entry cannot tell how the delete ended.
+	RemotePending bool `json:"remote_pending,omitempty"`
 	// RemoteError is non-empty when the remote deletion was attempted and did not succeed.
 	// Its text names the layer that refused: the gate's own refusal, or the remote deletion itself.
 	RemoteError string `json:"remote_error,omitempty"`
 	// RemoteKeptReason is non-empty when the remote copy was left because it moved after the archive read its tip.
 	// Such a branch is another process's live branch, not a failure, so it sets no RemoteError.
+	// For an OriginOnly branch it moved since the sweep listed it, and no archive was made.
 	RemoteKeptReason string `json:"remote_kept_reason,omitempty"`
 	// ArchiveTag names the archive/<slug>/<tip> tag made on the local tip before the branch was deleted.
-	// It is empty on a dry run or with no origin; a failed archive sets Error and keeps the branch, local and remote.
+	// For an OriginOnly branch the tip is origin's.
+	// It is empty on a dry run, with no origin or while RemotePending is set, since no tag exists yet then.
+	// A failed archive sets Error and keeps the branch, local and remote.
 	ArchiveTag string `json:"archive_tag,omitempty"`
 	// OriginArchiveTag names the archive tag at origin's tip, made when that tip is neither the local tip nor its ancestor.
 	OriginArchiveTag string `json:"origin_archive_tag,omitempty"`
-	// Skipped is true when the sweep left the branch whole because its slug's teardown lock was held.
-	// A skipped entry sets no Error, and a later sweep takes the slug.
+	// Skipped is true when the sweep left the branch whole:
+	// its slug's teardown lock was held, or a run stands at the board entry of an OriginOnly branch.
+	// A skipped entry sets no Error, and a sweep run after that ends takes the branch.
 	Skipped bool `json:"skipped,omitempty"`
-	// SkippedReason names the held teardown lock and the re-run that takes the slug.
+	// SkippedReason names what kept the branch: the held teardown lock and the re-run that takes it, or the standing run.
 	SkippedReason string `json:"skipped_reason,omitempty"`
 }
 
