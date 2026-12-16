@@ -20,6 +20,17 @@
 // Any other stat or read error is an error rather than an inactive PATTERN,
 // since silently disabling the constraints is worse than a visible failure.
 //
+// # The local form
+//
+// A repository can keep its rules out of git instead: `PATTERN.local.md` at the anchor, rendered and git-excluded.
+// It is one file: an overview of entry lines like the committed one's, then each background under a heading of its ID.
+// An entry's background link names that heading, so it opens with `#`.
+// The file is read at the anchor alone, and only its overview part is inlined.
+// When both forms are there, both are read, the committed overview first.
+// An ID both hold is read from the committed form, since that text travels, is reviewed and reverts with the code.
+// The growth checks of the overview read the committed form alone, since a branch never holds the local one.
+// ParseLocalEntry and RenderLocal hold the local form's shape, and CommittedEntries turns the committed form into it.
+//
 // # Why the roles differ
 //
 // Directive's Role parameter selects the directive-text variant worded for what that agent shape does.

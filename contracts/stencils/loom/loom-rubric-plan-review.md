@@ -129,10 +129,10 @@ Do not flag any of the following as a finding:
   It escapes only those two: `bare-symbol-target` and `directory-target` bind a card's flat `Targets`/`Uses` with no group scoping at all, so this round's own gate already blocks a `Custom` card carrying either — do not hunt for one here.
   A `Custom` card whose targets could instead be expressed as a multi-label combination of the other seven is a finding — the format's one-or-more-labels grammar means `Custom` is never the only way to name a mixed target list.
 - **PATTERN fit.**
-  When the repository has a `PATTERN.md`, each card is checked against its entries and against the `pattern/` background files of the entries that govern the paths the card touches,
+  When the repository has a `PATTERN.md` or a `PATTERN.local.md`, each card is checked against their entries and against the backgrounds of the entries that govern the paths the card touches,
   whether or not the plan names them;
   a card that breaks one of their rules, or one of the named exceptions they allow, is a finding, and the finding names the entry.
-  In a repository without a `PATTERN.md` this check does not apply.
+  In a repository with neither file this check does not apply.
 - **Fidelity to the answer key.**
   Every Decision and every Constraint in `_lym/discussion/decision-record.md` is carried by some card, and no card introduces scope the answer key does not license.
   A Decision step no card carries is accepted only when the step changes this task's own board entry's body or scope and the decision record carries an `Added after Discussion` entry recording its drop;

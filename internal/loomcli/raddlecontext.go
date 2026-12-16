@@ -35,7 +35,7 @@ import (
 // Profiles names the profiles that hold a block for each recipe a part may name.
 // SketchProfile is the light profile every part takes.
 // BoundaryProfile is the solid one an arras part crossing a trust or process boundary takes instead.
-// LivePattern answers from the PATTERN.md at the worktree's anchor, or at its root when the anchor holds none.
+// LivePattern answers from the committed and local PATTERN overviews at the anchor, or at the root if it holds none.
 // A worktree with neither holds no live entry.
 // ValidateSlug applies the board's length and root rules and the pair slug rule with the hub's junction names.
 // The pair rule is the one that `lym board` writes and pair creation refuse a slug by.
@@ -64,9 +64,9 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 	if err != nil {
 		return raddleparser.BoardContext{}, err
 	}
-	overview, err := pattern.ReadOverview(location.AnchorPath(), location.WorktreePath())
+	overview, err := pattern.ReadRules(location.AnchorPath(), location.WorktreePath())
 	if err != nil {
-		return raddleparser.BoardContext{}, fmt.Errorf("read PATTERN.md: %w", err)
+		return raddleparser.BoardContext{}, fmt.Errorf("read the PATTERN rules: %w", err)
 	}
 
 	vocabulary := boardConfig.Vocabulary()

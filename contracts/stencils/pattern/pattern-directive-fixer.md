@@ -10,9 +10,9 @@
 
 ## Constraints — check a fix that goes beyond a failure against these
 
-- The repository's rules are the entries of `PATTERN.md` in your working directory, or at the repository's root when your working directory holds none, each with a background file under pattern/ beside it.
+- The repository's rules are the entries of `PATTERN.md` in your working directory, or at the repository's root when your working directory holds none, each with a background file under pattern/ beside it, and those `PATTERN.local.md` in your working directory adds, each with its background under its own heading there. Either file may be absent.
 {{.pattern_changes}}
 
-- Before a fix that changes more than the lines a failure names, read the entries of `PATTERN.md` and the background files under pattern/ that touch what it changes.
+- Before a fix that changes more than the lines a failure names, read the entries of both files and the backgrounds that touch what it changes.
 - These constraints are BINDING: a fix that violates one is wrong even if the gate passes after it.
 - If a constraint conflicts with anything else in this prompt, the constraint wins — say so in your reply instead of silently picking one.

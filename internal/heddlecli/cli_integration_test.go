@@ -278,6 +278,7 @@ func TestHeddleCLI(t *testing.T) {
 			map[string]any{"target": "agents-file", "files": []any{"CLAUDE.local.md", "AGENTS.override.md"}},
 			map[string]any{"target": "claude-settings", "files": []any{heddleengine.ClaudeSettingsFile}},
 			map[string]any{"target": "board-policy-skill", "files": []any{heddleengine.BoardPolicySkillFile}},
+			map[string]any{"target": "pattern-file", "files": []any{"PATTERN.local.md"}},
 		}
 		if got := listed.Raw["file_targets"]; !reflect.DeepEqual(got, wantFileTargets) {
 			t.Errorf("list file_targets = %v; want %v", got, wantFileTargets)
@@ -537,6 +538,46 @@ func TestHeddleCLI(t *testing.T) {
 		}
 		if _, found := store.Get("rules"); !found {
 			t.Errorf("store after a failed sync start lacks the saved entry")
+		}
+	})
+
+	// The flow moves a committed PATTERN into the store, then changes one entry as a landing does.
+	t.Run("ImportPatternMovesTheCommittedEntries", func(t *testing.T) {
+		t.Parallel()
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		cwd := primeCwd(h)
+		rec := &recorder{}
+		c := rec.cli()
+		requireRefusal(t, runVerb(c, cwd, "", "import-pattern"), "PATTERN.md", "way forward")
+
+		writeFile(t, filepath.Join(cwd, "PATTERN.md"), "# PATTERN\n\n## Code\n\n- `PATTERN-a` — Rule a. — [background](pattern/PATTERN-a.md)\n- `PATTERN-b` — Rule b.\n")
+		if err := os.Mkdir(filepath.Join(cwd, "pattern"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(cwd, "pattern", "PATTERN-a.md"), "# PATTERN-a\n\nWhy a.\n")
+		env := requireOK(t, runVerb(c, cwd, "", "import-pattern"))
+		if got := env.Raw["imported"]; !reflect.DeepEqual(got, []any{"PATTERN-a", "PATTERN-b"}) {
+			t.Errorf("imported = %v; want both entries", got)
+		}
+		if _, err := os.Stat(filepath.Join(cwd, heddleengine.PatternLocalFile)); err != nil {
+			t.Fatalf("stat the rendered file: %v", err)
+		}
+		if status := git(t, cwd, "status", "--porcelain", "--", heddleengine.PatternLocalFile); status != "" {
+			t.Errorf("git status of the rendered file = %q; want it excluded", status)
+		}
+
+		warnings, err := c.changeStoreAndRender(cwd, func(store *heddleengine.Store) error {
+			_, err := store.ApplyPatternChanges([]heddleengine.PatternChange{{ID: "PATTERN-b", Rule: "New rule b."}}, true)
+			return err
+		})
+		if err != nil || len(warnings) != 0 {
+			t.Fatalf("changeStoreAndRender() = %v, %v; want no warning and no error", warnings, err)
+		}
+		if rendered, err := os.ReadFile(filepath.Join(cwd, heddleengine.PatternLocalFile)); err != nil || !strings.Contains(string(rendered), "- `PATTERN-b` — New rule b.\n") {
+			t.Errorf("%s after the change = %q, %v; want the new rule rendered", heddleengine.PatternLocalFile, rendered, err)
+		}
+		if rec.saves != 2 || len(rec.syncs) != 2 {
+			t.Errorf("saves = %d, syncs = %d; want one of each per write", rec.saves, len(rec.syncs))
 		}
 	})
 

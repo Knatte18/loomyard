@@ -35,7 +35,7 @@ lym board list
 lym board get '{"slug":"<other-slug>"}'
 ```
 
-Read `PATTERN.md` and the background files that touch the task.
+Read `PATTERN.md` and `PATTERN.local.md`, where the repository has them, and the backgrounds that touch the task.
 Read the code at module-boundary altitude: which modules the task falls under and how they border each other, not exact signatures or `file:line` citations.
 
 ## Step 2 — Write your notes file

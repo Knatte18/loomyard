@@ -377,7 +377,7 @@ github.com/Knatte18/loomyard/
 ├── internal/kwinplace/           the KWin and kscreen boundary, the plan that opens a terminal window straight on its KDE Plasma desktop, the flow that puts it into a free tile of the tiling the operator set there, the retile that puts a hub's windows back in their places, and the timed read that homes a window moved by hand where it stands
 ├── internal/desktoplauncher/     the desktop launchers that run `lym machine start`, one per hub and one for every hub, and one per registered Claude account that runs `lym claude login <n>`: a `.desktop` file on Linux, a `.cmd` file on the Windows desktop, through `wsl.exe` under WSL, and the sole namer of where they live
 ├── internal/samplerengine/       the sampler recipe's hub-wide `sampler.yaml` config
-├── internal/heddleengine/        heddle's instruction layers, the one lym ships in its binary and the repository's `heddle.json`, each entry's condition on the files the repository tracks, lym's rules for where an instruction lives, their rendering into a worktree's CLAUDE and AGENTS files, its `.claude/settings.local.json`, its `board-policy` skill and a session's system prompt, the Bolt checkout's files of what each kind of target receives, `ORCH.md` of what an orch session reads at its launch among them, indexed by `HEDDLE.md`, and the hub-wide `heddle.yaml` that turns the hub's overrides of shipped entries on
+├── internal/heddleengine/        heddle's instruction layers, the one lym ships in its binary and the repository's `heddle.json`, each entry's condition on the files the repository tracks, lym's rules for where an instruction lives, their rendering into a worktree's CLAUDE and AGENTS files, its `.claude/settings.local.json`, its `board-policy` skill, its `PATTERN.local.md` and a session's system prompt, the Bolt checkout's files of what each kind of target receives, `ORCH.md` of what an orch session reads at its launch among them, indexed by `HEDDLE.md`, and the hub-wide `heddle.yaml` that turns the hub's overrides of shipped entries on
 ├── internal/driftengine/         regression around a task: the hub-wide `drift.yaml` config, the drift paths and records, the capture and compare runs and the Drift rows' producers
 ├── internal/driftcli/            the `lym drift` commands (`check`, `amend`, `capture`, `defer`, `status` and the hidden `capture-child`) and their worktree wiring over `internal/driftengine`
 ├── internal/envconfig/           the hub-wide `env.yaml` config: the environment variables lym exports to gate tiers and the shared build, Drift capture and compare, and agent sessions, with a machine layer that wins name by name
@@ -444,7 +444,7 @@ github.com/Knatte18/loomyard/
 ├── internal/output/              shared JSON output
 ├── internal/modelspec/           model-spec parser + models.yaml registry leaf
 ├── internal/runprofile/          the hub's named run profiles in profiles.yaml: template, layered-load spec, loader and lookup
-├── internal/pattern/             PATTERN directive leaf (anchor PATTERN.md inlined per role) + format checker
+├── internal/pattern/             PATTERN directive leaf (anchor PATTERN.md and the rendered PATTERN.local.md inlined per role) + format checker
 ├── internal/friction/            the Tier 2 friction-note directive leaf, consumed by webster, burler, and loom
 ├── internal/shell/               provider-invariant pane-shell mechanics leaf (pwsh + posix)
 ├── internal/shellguard/          the one neutral table of the guards lym installs against shell commands, rendered by each engine
@@ -2421,6 +2421,10 @@ See the [Execution stack](#execution-stack-orchestration-layers) section below f
 The user-facing modules sit on a thin layer of shared infrastructure, defined in [shared-libs/README.md](shared-libs/README.md).
 `internal/pattern` is the leaf that inlines the `PATTERN.md` overview into the prompts of the agents that design, plan, edit or judge.
 It reads the overview at the worktree's anchor, and at the worktree root for a repository that has not moved it there yet.
+A repository that keeps its rules out of git holds them as heddle entries aimed at `pattern-file` instead,
+which render into a git-excluded `PATTERN.local.md` at the anchor.
+With both there, both are inlined, and the committed text wins for an entry both hold.
+`lym heddle import-pattern` copies a committed PATTERN into heddle.
 The roles are listed in its own doc, and it also ships a format checker for `PATTERN.md`.
 `internal/friction` is the leaf that returns the role-appropriate friction-note directive.
 The directive is injected into the agent prompts when Tier 2 is enabled.

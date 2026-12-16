@@ -128,6 +128,7 @@ Do not flag any of the following as a finding:
   and so is one whose command took another path, such as a read of a cached or saved record in place of the work it times.
 - **Declared PATTERN changes landed.**
   Check that the branch's `PATTERN.md` and `pattern/` diff carries each entry the constraints section's declared changes list, its add, change or remove with the declared text, and raise a BLOCKING finding for each declared entry the diff does not land.
+  A local entry, as the declared changes section defines it, is never in the diff: check instead that the code fits its declared text, and raise a BLOCKING finding when the diff edits `PATTERN.md` for it.
   Read the declarations rendered into your directive, never the plan's or the record's section, so a bullet appended after the gate is checked too.
   Raise nothing when every declared entry lands, or when your directive declares none.
 - **The change description.**

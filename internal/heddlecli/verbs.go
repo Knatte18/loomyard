@@ -239,6 +239,9 @@ none may take a slug lym ships.
 claude-file reaches Claude sessions alone, codex-file Codex sessions alone, and
 agents-file both. An entry aimed at claude-settings holds one JSON object and no
 other target. board-policy-skill adds a hub rule to the board-policy skill.
+An entry aimed at ` + heddleengine.PatternFileTarget + ` holds one PATTERN entry and no other target: an
+optional "## <topic>" line, the entry line, then its background. Its slug is the
+entry's ID in lower case, such as pattern-error-handling.
 
 The change is saved, then rendered into every live worktree of the hub. A
 refused change saves and renders nothing.
@@ -279,7 +282,7 @@ Examples:
 			if cmd.Flags().Changed(whenTracksFlag) {
 				patch.Tracks = &whenTracks
 			}
-			return c.finishWrite(cmd, slug, c.repositoryFile(), !noRender, func(store *heddleengine.Store) error { return store.Set(slug, patch) })
+			return c.finishWrite(cmd, slugField(slug), c.repositoryFile(), !noRender, func(store *heddleengine.Store) error { return store.Set(slug, patch) })
 		},
 	}
 	cmd.Flags().StringVar(&textFile, "text-file", "", "read the entry's text from this file, or from stdin for -")
@@ -309,7 +312,7 @@ func (c *heddleCLI) setOverride(cmd *cobra.Command, slug, textFile string, rende
 	if err != nil {
 		return c.fail(cmd, err)
 	}
-	return c.finishWrite(cmd, slug, c.overrideFile(), render, func(overrides *heddleengine.Store) error { return overrides.SetOverride(slug, text) })
+	return c.finishWrite(cmd, slugField(slug), c.overrideFile(), render, func(overrides *heddleengine.Store) error { return overrides.SetOverride(slug, text) })
 }
 
 // removeCmd returns the `heddle remove` verb.
@@ -342,9 +345,9 @@ Examples:
 			}
 			slug := args[0]
 			if layer == heddleengine.OverrideLayer {
-				return c.finishWrite(cmd, slug, c.overrideFile(), !noRender, func(overrides *heddleengine.Store) error { return overrides.RemoveOverride(slug) })
+				return c.finishWrite(cmd, slugField(slug), c.overrideFile(), !noRender, func(overrides *heddleengine.Store) error { return overrides.RemoveOverride(slug) })
 			}
-			return c.finishWrite(cmd, slug, c.repositoryFile(), !noRender, func(store *heddleengine.Store) error { return store.Remove(slug) })
+			return c.finishWrite(cmd, slugField(slug), c.repositoryFile(), !noRender, func(store *heddleengine.Store) error { return store.Remove(slug) })
 		},
 	}
 	cmd.Flags().StringVar(&layer, "layer", "", layerFlagUsage)
@@ -478,18 +481,20 @@ func (c *heddleCLI) overrideFile() storeFile {
 	}
 }
 
-// finishWrite applies change to file under the Bolt write lock and prints the result for slug.
+// slugField returns the result fields of a write to the one entry slug.
+func slugField(slug string) map[string]any { return map[string]any{"slug": slug} }
+
+// finishWrite applies change to file under the Bolt write lock and prints the result, which opens with fields.
 // With render set it then renders every file target into every live worktree of the hub.
 // It prints the worktrees rendered and failed and the warnings of the rendered ones.
 // It starts the board's detached Bolt sync last, so no render waits behind the sync's hold of the lock.
 // A refusal prints as the verb's error and renders and syncs nothing.
 // A sync that did not start prints beside the result.
 // It pulls and commits nothing in the foreground.
-func (c *heddleCLI) finishWrite(cmd *cobra.Command, slug string, file storeFile, render bool, change func(*heddleengine.Store) error) error {
+func (c *heddleCLI) finishWrite(cmd *cobra.Command, fields map[string]any, file storeFile, render bool, change func(*heddleengine.Store) error) error {
 	if err := c.saveLocked(file, change); err != nil {
 		return c.fail(cmd, err)
 	}
-	fields := map[string]any{"slug": slug}
 	if render {
 		rendered, failed, warnings := c.renderEveryWorktree()
 		if failed == nil {

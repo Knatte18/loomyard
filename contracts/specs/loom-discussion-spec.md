@@ -29,6 +29,10 @@ No frontmatter: no `format:` field, no `approved:` field.
 
 The designer lists here every PATTERN entry its design adds, changes or removes.
 The PATTERN edit itself lands in a Webster card, never in the discussion.
+A local entry has no card: one `PATTERN.local.md` holds and `PATTERN.md` lacks, or any entry where only `PATTERN.local.md` exists.
+Finalize writes its declared change into the hub's heddle store once the task's code has landed on its parent branch.
+A changed entry keeps its topic and background there, and an added one starts with neither.
+A revert of the landing commit leaves the store as it is, so the entry is set back with `lym heddle set`.
 Each entry is one bullet, with `<id>` matching `[a-z0-9-]+`:
 
 - `` - `PATTERN-<id>` — adds: <new entry text> ``

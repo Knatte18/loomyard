@@ -13,8 +13,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 )
 
-// TemplateExcludePathsReinterpretationID names the change that added a skill's file to the template's exclude list.
-const TemplateExcludePathsReinterpretationID = "fabric-warp-exclude-template-paths"
+// TemplateExcludePathsReinterpretationID names the change that last added a path to the template's exclude list.
+// A hub runs each ID once, so a change that adds a path gives it a new value.
+const TemplateExcludePathsReinterpretationID = "fabric-warp-exclude-pattern-local"
 
 // AddTemplateExcludePaths appends to a hub's own fabric.warp_exclude each path of the template's list that it lacks.
 // The rewrite line names the added paths.

@@ -25,7 +25,7 @@ const patternDirName = "pattern"
 const worktreeRootDir = "."
 
 // overviewMarker is the marker a directive stencil that inlines the PATTERN overview carries, filled with that overview.
-// The judge's and the fixer's stencils carry none and point at PATTERN.md instead.
+// The judge's and the fixer's stencils carry none and point at PATTERN's files instead.
 const overviewMarker = "pattern_overview"
 
 // changesMarker is the optional marker every directive stencil carries, filled with the rendered declared changes.
@@ -66,13 +66,14 @@ func InTree(repoPath string, dirs []string) bool {
 	return false
 }
 
-// ReadOverview returns the PATTERN overview of the worktree at worktreeRoot whose anchor is anchorPath.
+// ReadOverview returns the committed PATTERN overview of the worktree at worktreeRoot whose anchor is anchorPath.
+// The local form is left out, so a check of what a branch commits reads this one.
 // It reads the overview at the anchor and, when the anchor holds none, at the worktree root.
 // It returns nil when neither holds one; an absent path and a directory in the overview's place hold none.
 // A stat error other than not-existing, or a read error of an existing overview, is returned.
 func ReadOverview(anchorPath, worktreeRoot string) ([]byte, error) {
 	for _, dir := range TreeDirs(anchorPath, worktreeRoot) {
-		data, present, err := readOverviewIn(filepath.Join(worktreeRoot, filepath.FromSlash(dir)))
+		data, present, err := readFileAt(File(filepath.Join(worktreeRoot, filepath.FromSlash(dir))))
 		if err != nil || present {
 			return data, err
 		}
@@ -125,8 +126,10 @@ var (
 // Directive returns the role's directive text to inject into the agent's prompt.
 // It is read from stencilsDir and stripped of its leading banner.
 // It carries the PATTERN overview inlined at its marker;
-// the text of RoleJudge and RoleFixer carries no overview and points at PATTERN.md.
-// The overview is read at anchorPath and, when the anchor holds none, at worktreeRoot.
+// the text of RoleJudge and RoleFixer carries no overview and points at PATTERN's files.
+// The overview holds the committed rules, then the local ones.
+// The committed overview is read at anchorPath and, when the anchor holds none, at worktreeRoot;
+// the local form is read at the anchor alone.
 // declared is the task's declared PATTERN changes as rendered bullet lines;
 // a non-empty declared adds the declared-changes fragment after the overview, and nil or empty adds nothing.
 // It returns ("", nil) with no read attempted for an empty worktreeRoot, and for an inactive PATTERN:
@@ -159,7 +162,7 @@ func Directive(anchorPath, worktreeRoot, stencilsDir string, role Role, declared
 		return "", nil
 	}
 
-	overview, err := ReadOverview(anchorPath, worktreeRoot)
+	overview, err := ReadRules(anchorPath, worktreeRoot)
 	if err != nil {
 		return "", err
 	}
@@ -219,27 +222,4 @@ func renderChanges(stencilsDir string, declared []string) (string, error) {
 		return "", fmt.Errorf("pattern: fill changes fragment stencil %q: %w", changesFragmentStencil, err)
 	}
 	return string(filled), nil
-}
-
-// readOverviewIn returns the content of the overview in dir and reports whether dir holds one.
-// An absent path or a directory in the overview's place holds none.
-// A stat error other than not-existing, or a read error on an existing file, is returned.
-func readOverviewIn(dir string) ([]byte, bool, error) {
-	overviewPath := File(dir)
-	info, err := statFile(overviewPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, false, nil
-		}
-		return nil, false, fmt.Errorf("pattern: stat %s: %w", overviewPath, err)
-	}
-	// A directory named PATTERN.md is not an overview, so it is treated as absent.
-	if info.IsDir() {
-		return nil, false, nil
-	}
-	data, err := readFile(overviewPath)
-	if err != nil {
-		return nil, false, fmt.Errorf("pattern: read %s: %w", overviewPath, err)
-	}
-	return data, true, nil
 }

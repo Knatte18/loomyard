@@ -26,7 +26,8 @@ Heddle's instruction text is stored once per layer and rendered from those store
 - `internal/heddleengine` is the only package that reads the layers and renders them.
 - It renders file targets at a worktree's anchor, beside the repository's own CLAUDE and AGENTS files.
   It does so through fabric's worktree seam, `lym heddle render`,
-  `lym heddle set` and `remove`, which render into every live worktree of the hub after a save,
+  `lym heddle set`, `remove` and `import-pattern`, and a run's landing write of its local PATTERN changes,
+  which render into every live worktree of the hub after a save,
   and the hub config reconcile, which renders into every walked worktree once per lym build.
 - It renders a session's appended system prompt through shuttle's prompt seam.
 - Fabric hands heddle paths and events and names no heddle file.
@@ -41,6 +42,12 @@ Heddle's instruction text is stored once per layer and rendered from those store
 - A skill target renders a project skill's `SKILL.md` under the anchor's `.claude/skills`, its frontmatter first.
   The `board-policy` skill is one: lym's board policy is its shipped entry, and a hub adds or tunes board rules there,
   never in a plugin skill, which changes only with a release and holds for every hub.
+- The `pattern-file` target renders a repository's PATTERN rules into `PATTERN.local.md`, for a repository that keeps them out of git.
+  Each entry is one PATTERN entry, under its lower-cased ID as the slug and aimed at no other target.
+  `internal/pattern` holds the entry text's shape and the file's, and `heddleengine` only stores, orders and renders the entries.
+  An ID a committed `PATTERN.md` holds too is read from the committed file.
+  A run writes such an entry only at its landing: Finalize applies the changes the decision record declares,
+  through the write path the `lym heddle` verbs share, once the code is on the parent branch.
 - Heddle shows its shipped and repository layers in files at the Bolt checkout's root, one per thing a reader looks for.
   `heddleengine.BoltFiles` lists them, and only their render functions write them:
   the `lym heddle` write path after each save, heddle's Bolt replayer after each replay,

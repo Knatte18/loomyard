@@ -91,6 +91,7 @@ var nilLegal = map[string]bool{
 	"Landing.FindLanding":                 true,
 	"Landing.CommitTime":                  true,
 	"Landing.IndexRowBase":                true,
+	"Landing.ApplyLocalPattern":           true,
 	"Landing.ConfigChanges":               true,
 	"Landing.Notify":                      true,
 	"Landing.Reconcile":                   true,

@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
@@ -35,7 +34,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
@@ -46,7 +44,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/pushledger"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -316,7 +313,8 @@ func landingDeps(
 			}
 			return f.CommitTime(sha)
 		},
-		IndexRowBase: indexRowBase(l, recipe),
+		IndexRowBase:      indexRowBase(l, recipe),
+		ApplyLocalPattern: localPatternApplier(l, recipe),
 		// ConfigChanges reads the task's changes to its per-worktree config files since its fork point.
 		// A hub-wide module's file is never read: its worktree copy is not the one in force.
 		ConfigChanges: func() (fabriclayout.ConfigChanges, error) {
@@ -1181,65 +1179,6 @@ func failingTestsOf(log string) []verifytree.FailedTest {
 		})
 	}
 	return tests
-}
-
-// driverWaitMark returns the callback landingshed marks the verify wait through.
-// It is built over two seams, so a test needs no tmux:
-// status reads reed's strand table and setMark sets or clears a strand's pane wait mark.
-// The table is read at call time,
-// and the mark goes on the driver strand only while that strand is live and not retiring;
-// a strand that is gone, dead or replaced makes the call a logged no-op returning nil.
-// A failure of either seam is returned for the gate to log.
-func driverWaitMark(
-	status func() (reedengine.StatusResult, error),
-	setMark func(guid, label string, start time.Time) error,
-) func(label string, start time.Time) error {
-	return func(label string, start time.Time) error {
-		result, err := status()
-		if err != nil {
-			return err
-		}
-		strand, found := findDriverStrand(result.Strands)
-		if !found || !strand.Live || strand.Retiring {
-			logger.Info("loomcli: no live driver strand to carry the verify wait mark", "label", label)
-			return nil
-		}
-		return setMark(strand.GUID, label, start)
-	}
-}
-
-// conflictSessionStopper returns the seam landingshed stops the run's conflict sessions through.
-// It is built over two seams, so a test needs no tmux:
-// status reads reed's strand table and stop ends one strand by guid.
-// The table is read at call time.
-// A strand is stopped when it is not retiring and its role is the conflict role or a numbered form of it,
-// and it is either live or an own-window strand whose pane is present, such as one whose engine exited to its shell.
-// The first stop that fails ends the pass and is returned with that strand's guid;
-// a failed table read is returned with an empty guid,
-// and a pass that stops every match, or finds none, returns an empty guid and nil.
-func conflictSessionStopper(
-	status func() (reedengine.StatusResult, error),
-	stop func(guid string) error,
-) func() (string, error) {
-	return func() (string, error) {
-		result, err := status()
-		if err != nil {
-			return "", err
-		}
-		for _, strand := range result.Strands {
-			if !(strand.Live || strand.OwnWindow && strand.Present) || strand.Retiring {
-				continue
-			}
-			name, err := agentname.Parse(strand.Name)
-			if err != nil || !agentname.MatchesRole(name.Role, mergeresolve.ConflictRole) {
-				continue
-			}
-			if err := stop(strand.GUID); err != nil {
-				return strand.GUID, err
-			}
-		}
-		return "", nil
-	}
 }
 
 // perWorktreeConfigRels returns the anchor-relative config file of every module that is not hub-wide.

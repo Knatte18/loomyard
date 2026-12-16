@@ -34,8 +34,8 @@ const (
 var (
 	// entryHeadRe matches a bullet opening with a backticked name.
 	entryHeadRe = regexp.MustCompile("^- `([^`]*)`")
-	// entryLinkTailRe matches the background link closing an entry line, with its separator.
-	entryLinkTailRe = regexp.MustCompile(` — \[background\]\([^)]*\)$`)
+	// entryLinkTailRe matches the background link closing an entry line, with its separator, capturing the link target.
+	entryLinkTailRe = regexp.MustCompile(` — \[background\]\(([^)]*)\)$`)
 )
 
 // entryTestMarker closes the rule text of an entry a test enforces.

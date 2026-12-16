@@ -253,6 +253,7 @@ The overview is read at the task branch's merge base with its parent, or at `HEA
   Way forward: `pattern-headroom`'s, with the shortening on the growing card or before it.
 - `pattern-line-unprescribed` — tapestry runs only:
   an `adds` or `changes` entry no card fences a line for, whose overview bullet still equals the base's.
+  An entry `PATTERN.local.md` holds and `PATTERN.md` lacks is never flagged, since no commit carries its line.
   Way forward: prescribe the entry's whole overview line in a fenced block.
   Put the block on a pending card that edits `PATTERN.md`, or on a card inserted with `lym loom insert-card`.
 

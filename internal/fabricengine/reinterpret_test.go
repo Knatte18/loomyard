@@ -24,25 +24,25 @@ func TestAddTemplateExcludePaths(t *testing.T) {
 		{
 			name:        "OwnListLacksPaths",
 			input:       "# hub fabric config\npathspec: _lym-extra\nwarp_exclude: CLAUDE.local.md mine.txt # keep mine\npush_interval_s: 30\n",
-			want:        "# hub fabric config\npathspec: _lym-extra\nwarp_exclude: CLAUDE.local.md mine.txt AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md # keep mine\npush_interval_s: 30\n",
-			wantRewrote: "AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md",
+			want:        "# hub fabric config\npathspec: _lym-extra\nwarp_exclude: CLAUDE.local.md mine.txt AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md PATTERN.local.md # keep mine\npush_interval_s: 30\n",
+			wantRewrote: "AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md PATTERN.local.md",
 		},
 		{
 			name:        "OwnListIsNull",
 			input:       "warp_exclude:\n",
-			want:        "warp_exclude: CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md\n",
-			wantRewrote: "CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md",
+			want:        "warp_exclude: CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md PATTERN.local.md\n",
+			wantRewrote: "CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md PATTERN.local.md",
 		},
 		{
 			name:        "OwnListIsTilde",
 			input:       "warp_exclude: ~\n",
-			want:        "warp_exclude: CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md\n",
-			wantRewrote: "CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md",
+			want:        "warp_exclude: CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md PATTERN.local.md\n",
+			wantRewrote: "CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md PATTERN.local.md",
 		},
 		{
 			name:  "OwnListHoldsEveryPath",
-			input: "warp_exclude: CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md\n",
-			want:  "warp_exclude: CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md\n",
+			input: "warp_exclude: CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md PATTERN.local.md\n",
+			want:  "warp_exclude: CLAUDE.local.md AGENTS.override.md .heddle .claude/settings.local.json .claude/skills/board-policy/SKILL.md PATTERN.local.md\n",
 		},
 		{name: "NoOwnList", input: "pathspec: _lym\n", want: "pathspec: _lym\n"},
 	}

@@ -36,6 +36,7 @@ const patternLineUnprescribedCheck = "pattern-line-unprescribed"
 // Then one pattern-card-headroom per card in cards whose own step grows the projected overview past the line.
 // Last, only with pc.DecisionRecordPath set, one pattern-line-unprescribed per added or changed entry.
 // No card may fence a line for the entry, and its bullet must be the same at the base and in the worktree overview.
+// An entry only the worktree's local form holds is never one, since no commit carries its line.
 // The worktree overview is read at pc.AnchorPath, and at worktreeRoot when the anchor holds none.
 // It reads nothing more and returns nil when pc.PatternBase is nil or neither holds a PATTERN.md;
 // a read error of either overview is returned.
@@ -96,6 +97,10 @@ func patternPlanFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 	if pc.DecisionRecordPath == "" {
 		return findings, nil
 	}
+	local, err := pattern.ReadLocalOverview(pc.AnchorPath, worktreeRoot)
+	if err != nil {
+		return nil, err
+	}
 	for _, change := range plan.PatternChanges {
 		if change.ID == "" || (change.Action != "adds" && change.Action != "changes") {
 			continue
@@ -106,6 +111,9 @@ func patternPlanFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 		baseBullet, inBase := pattern.EntryBullet(base.Overview, change.ID)
 		worktreeBullet, inWorktree := pattern.EntryBullet(overview, change.ID)
 		if inBase != inWorktree || baseBullet != worktreeBullet {
+			continue
+		}
+		if _, inLocal := pattern.EntryBullet(local, change.ID); inLocal && !inWorktree {
 			continue
 		}
 		findings = append(findings, planindex.Finding{

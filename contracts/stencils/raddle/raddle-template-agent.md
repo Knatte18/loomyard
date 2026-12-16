@@ -136,7 +136,7 @@ Put no design question to the operator before the proposal passes the spec's che
 - Give each part, beside its type, the module labels of the modules its own packages fall in, never the Sketch's whole set copied onto every part.
   A part that changes a module the Sketch's labels missed carries that module's label too.
   `lym board labels` lists the board's module labels.
-- When a live `PATTERN.md` entry absorbs a PATTERN change the Sketch declares, map the change with the part's `pattern_clusters`, so the part's record declares the live entry; a contract line that folds it in is not enough.
+- When a live entry of `PATTERN.md` or `PATTERN.local.md` absorbs a PATTERN change the Sketch declares, map the change with the part's `pattern_clusters`, so the part's record declares the live entry; a contract line that folds it in is not enough.
 - Weigh the next-best split too, since the proposal states its cost beside the chosen one.
 - Write each cost line so it says when a cell it rests on reads "too few runs", and never guess a figure for such a cell.
 - A `cost_line` states the sum of that part's package sizes as `<N> changed lines`, which the checks compare with the sum.

@@ -81,7 +81,7 @@ code worktree of a hub.`,
 		RunE:              clihelp.GroupRunE,
 		PersistentPreRunE: c.resolvePersistentPreRun,
 	}
-	heddle.AddCommand(c.listCmd(), c.getCmd(), c.setCmd(), c.removeCmd(), c.showCmd(), c.renderCmd(), glossaryCmd())
+	heddle.AddCommand(c.listCmd(), c.getCmd(), c.setCmd(), c.removeCmd(), c.importPatternCmd(), c.showCmd(), c.renderCmd(), glossaryCmd())
 	return heddle
 }
 
@@ -171,6 +171,33 @@ func (c *heddleCLI) changeStore(cwd string, change func(*heddleengine.Store) err
 		return "", err
 	}
 	return c.syncAfterSave(file), nil
+}
+
+// ChangeStoreAndRender applies change to the repository store of cwd's hub and saves it under the Bolt write lock.
+// A refused change saves nothing and is returned.
+// It then renders every file target into each live worktree of the hub before it starts the sync.
+// Each worktree that failed to render, each render warning and a sync that did not start is one warning, with no error.
+func ChangeStoreAndRender(cwd string, change func(*heddleengine.Store) error) (warnings []string, err error) {
+	return (&heddleCLI{}).changeStoreAndRender(cwd, change)
+}
+
+// changeStoreAndRender applies and renders the change through c's seams, so a test can replace the save and the sync.
+func (c *heddleCLI) changeStoreAndRender(cwd string, change func(*heddleengine.Store) error) (warnings []string, err error) {
+	if err := c.wire(cwd); err != nil {
+		return nil, err
+	}
+	file := c.repositoryFile()
+	if err := c.saveLocked(file, change); err != nil {
+		return nil, err
+	}
+	_, failed, warnings := c.renderEveryWorktree()
+	for _, failure := range failed {
+		warnings = append(warnings, failure.Worktree+": "+failure.Error)
+	}
+	if warning := c.syncAfterSave(file); warning != "" {
+		warnings = append(warnings, warning)
+	}
+	return warnings, nil
 }
 
 // saveStore writes the store through c's save seam, or heddleengine.Save when none is set.

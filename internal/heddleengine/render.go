@@ -300,8 +300,13 @@ func skillFrontmatter(target Target) string {
 // The claude-file target imports the AGENTS.md files the anchor holds when the anchor holds no CLAUDE.md.
 // The codex-file target opens with the anchor's AGENTS.md when it exists.
 // It never carries the anchor's CLAUDE.md, which is written for Claude Code alone.
+// The pattern-file target has no such headings: it renders its PATTERN entries as one overview and their backgrounds.
 // An entry reaches the target when it names it, or names a shared target that renders into it.
 func fileText(target Target, anchor string, entries []LayeredEntry) (text string, held bool, err error) {
+	if target.Name == PatternFileTarget {
+		text, held = patternFileText(entries)
+		return text, held, nil
+	}
 	var shipped, repository []string
 	for _, entry := range entries {
 		if !reachesFileTarget(target.Name, entry.Targets) {

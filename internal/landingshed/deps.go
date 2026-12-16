@@ -355,8 +355,16 @@ type Deps struct {
 	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
 	ConfigChanges func() (fabriclayout.ConfigChanges, error)
 
+	// ApplyLocalPattern writes the changes of local PATTERN entries the task declared, the entries no commit carries.
+	// The finalize step calls it after the parent-side merge and before it hands the push on, on every pass that lands,
+	// so a second call must leave what the first wrote.
+	// A returned error is logged and reported as a notice, never a stop: the code has landed.
+	//
+	// Nil means "no local PATTERN entries to write".
+	ApplyLocalPattern func() error
+
 	// Notify queues one single-line notice for the hub's orchestrator.
-	// The finalize step calls it once, at Done, when the config changes produced a line.
+	// The finalize step calls it once, at Done, when the config changes or the local PATTERN write produced a line.
 	// It only logs a failure: the landing has happened whatever the notice delivery says.
 	// landingshed names no orchestrator path, so the delivery wiring lives in the closure.
 	//

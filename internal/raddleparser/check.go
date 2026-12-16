@@ -135,7 +135,7 @@ type BoardEntry struct {
 // A filing run skips the edge checks, the cost-line sum and run count checks and the parts bound check.
 // It also skips the checks of the parts' profiles and arras reasons.
 // The approval already weighed them.
-// LivePattern reports whether the run's PATTERN.md holds the entry id.
+// LivePattern reports whether the run's committed or local PATTERN overview holds the entry id.
 // ValidateSlug returns the refusal of a filed slug by the board's slug rules and the pair slug rule.
 // It returns nil for a slug they admit, and a nil ValidateSlug checks nothing.
 type BoardContext struct {
@@ -361,7 +361,7 @@ func (c *checker) patternClusters(changes []discussionparser.PatternChange) []Fi
 			mapped[cluster.SketchID] = true
 
 			if !c.board.LivePattern(cluster.Entry) {
-				findings = append(findings, Finding{Check: CheckPatternClusterUnknown, Part: part.Slug, Detail: fmt.Sprintf("maps %s onto %s, which PATTERN.md does not hold; way forward: name a live entry, or keep the change under its own id", cluster.SketchID, cluster.Entry)})
+				findings = append(findings, Finding{Check: CheckPatternClusterUnknown, Part: part.Slug, Detail: fmt.Sprintf("maps %s onto %s, which neither PATTERN.md nor PATTERN.local.md holds; way forward: name a live entry, or keep the change under its own id", cluster.SketchID, cluster.Entry)})
 			}
 			if claimant, claimed := claimedBy[cluster.Entry]; claimed && claimant != cluster.SketchID {
 				findings = append(findings, Finding{Check: CheckPatternClusterShared, Part: part.Slug, Detail: fmt.Sprintf("maps %s onto %s, which %s already claims; way forward: fold both changes into one mapping's text, since a record declares an entry once", cluster.SketchID, cluster.Entry, claimant)})

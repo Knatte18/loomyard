@@ -102,6 +102,7 @@ var targetTable = []Target{
 	{Name: agentsFileTarget, Delivery: DeliveryFile, RendersInto: []string{claudeFileTarget, codexFileTarget}},
 	{Name: claudeSettingsTarget, Delivery: DeliveryFile, File: ClaudeSettingsFile, JSONObject: true},
 	{Name: boardPolicySkillTarget, Delivery: DeliveryFile, File: BoardPolicySkillFile, Skill: agentconfig.BoardPolicySkill, SkillDescription: boardPolicySkillDescription},
+	{Name: PatternFileTarget, Delivery: DeliveryFile, File: PatternLocalFile},
 	{Name: claudePromptTarget, Delivery: DeliveryPrompt, Engine: claudeEngine},
 	{Name: codexPromptTarget, Delivery: DeliveryPrompt, Engine: codexEngine},
 	{Name: OrchPromptTarget, Delivery: DeliveryPrompt, Role: agentname.RoleOrch},

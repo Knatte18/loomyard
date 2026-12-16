@@ -18,6 +18,8 @@ Apply them when you add an instruction, and when you move one that sits in the w
 - The orch at one kind of mail: that kind's autonomy stencil under `contracts/stencils/autonomy/`.
 - One role at one row: that role's stencil.
 - Every role that picks an entry's recipe, profile or bundle: the `board-policy` skill, which each of those roles loads.
+- A structural rule of the repository's code: an entry of its committed `PATTERN.md`,
+  or, in a repository that keeps its rules out of git, an entry aimed at `pattern-file`, which renders into `PATTERN.local.md`.
 - How a command is used: its skill, such as `ly:board`, or its `--help`.
 
 An entry that fits only some repositories carries a condition, so it reaches only those:

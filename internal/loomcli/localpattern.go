@@ -1,0 +1,93 @@
+// localpattern.go applies a landed run's declared changes of PATTERN entries kept in heddle.
+
+package loomcli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/heddlecli"
+	"github.com/Knatte18/loomyard/internal/heddleengine"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pattern"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+)
+
+// errLocalPatternUnchanged ends a store write that would change no PATTERN entry, so nothing is saved or rendered.
+var errLocalPatternUnchanged = errors.New("loomcli: no local PATTERN entry changes")
+
+// localPatternApplier returns the seam that writes the local PATTERN changes the run of l declared.
+// A pawl run writes none: each member's own landing wrote those of its record.
+// The store takes only the changes of entries it holds, and new entries where the worktree of l commits no PATTERN.
+// A failed render or sync start after the save is logged, since the entries are saved.
+func localPatternApplier(l *lymcwd.Location, recipe string) func() error {
+	return func() error {
+		if recipe == shedrun.RecipePawl {
+			return nil
+		}
+		changes, committed, err := declaredLocalPatternChanges(l, runRecordOf(l, recipe).path)
+		if err != nil || len(changes) == 0 {
+			return err
+		}
+		warnings, err := heddlecli.ChangeStoreAndRender(l.AnchorPath(), func(store *heddleengine.Store) error {
+			changed, err := store.ApplyPatternChanges(changes, committed)
+			if err == nil && !changed {
+				return errLocalPatternUnchanged
+			}
+			return err
+		})
+		if errors.Is(err, errLocalPatternUnchanged) {
+			return nil
+		}
+		for _, warning := range warnings {
+			logger.Warn("loomcli: the landed local PATTERN entries are saved, but a later step failed", "worktree", l.WorktreeName, "warning", warning)
+		}
+		return err
+	}
+}
+
+// declaredLocalPatternChanges returns the PATTERN changes the decision record at recordPath declares for the store.
+// It also reports whether the worktree of l commits a PATTERN overview.
+// It returns no change for an absent record and for a record that declares none.
+// A worktree that commits a PATTERN overview and holds no local form declares none either.
+// No declared change can then reach the store.
+// A malformed PATTERN changes section is an error.
+func declaredLocalPatternChanges(l *lymcwd.Location, recordPath string) (changes []heddleengine.PatternChange, committed bool, err error) {
+	record, err := os.ReadFile(recordPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	declared, findings := discussionparser.ParsePatternChanges(record)
+	if len(findings) > 0 {
+		return nil, false, fmt.Errorf("%w: %s", discussionparser.ErrPatternChangesInvalid, findings[0].Detail)
+	}
+	if len(declared) == 0 {
+		return nil, false, nil
+	}
+	overview, err := pattern.ReadOverview(l.AnchorPath(), l.WorktreePath())
+	if err != nil {
+		return nil, false, err
+	}
+	committed = strings.TrimSpace(string(overview)) != ""
+	if committed {
+		local, err := pattern.ReadLocalOverview(l.AnchorPath(), l.WorktreePath())
+		if err != nil {
+			return nil, false, err
+		}
+		if local == nil {
+			return nil, true, nil
+		}
+	}
+	changes = make([]heddleengine.PatternChange, 0, len(declared))
+	for _, change := range declared {
+		changes = append(changes, heddleengine.PatternChange{ID: change.ID, Rule: change.Text, Remove: change.Text == ""})
+	}
+	return changes, committed, nil
+}

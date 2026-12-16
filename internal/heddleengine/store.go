@@ -301,6 +301,11 @@ func (s *Store) Set(slug string, p Patch) error {
 	} else {
 		entries = append(entries, candidate)
 	}
+	if slices.Contains(candidate.Targets, PatternFileTarget) {
+		if err := checkPatternOverviewSize(entries); err != nil {
+			return err
+		}
+	}
 	s.Entries = entries
 	return nil
 }
@@ -338,6 +343,7 @@ func (s *Store) Remove(slug string) error {
 // It refuses a slug off the slug rule, an empty text, no target, or a target the table does not hold.
 // It also refuses an entry aimed at a JSON-object target beside a text target, or one whose text is no JSON object,
 // and a condition that names nothing or whose glob is no plain pattern.
+// An entry aimed at the pattern-file target must hold one PATTERN entry under the slug of its ID, and no other target.
 // Each message names the way forward.
 func ValidateEntry(e Entry) error {
 	if !slugRule.MatchString(e.Slug) {
@@ -355,6 +361,9 @@ func ValidateEntry(e Entry) error {
 		}
 	}
 	if err := validateCondition(e.Slug, e.When); err != nil {
+		return err
+	}
+	if err := validatePatternEntry(e); err != nil {
 		return err
 	}
 	return validateObjectEntry(e.Slug, e.Targets, e.Text)

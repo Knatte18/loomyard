@@ -28,6 +28,7 @@ The plan gate also refuses a card for `test-tier-unstated`, `seam-test-unlisted`
 
 A card that prescribes an addition to a `PATTERN.md` entry line leaves the line's rule text under the cap, `pattern-entry-line-cap` in the same spec: the gate fails a fenced verbatim entry line whose rule text is over it.
 A declared `adds` or `changes` entry is prescribed verbatim as its whole overview line in a fenced block on a card that edits `PATTERN.md`.
+No card carries the change of a local entry, one `PATTERN.local.md` holds and `PATTERN.md` lacks or any entry where only `PATTERN.local.md` exists: the landing writes it.
 A card fences only the new line, never the old one or an example, since the gate reads every fenced line that opens like an entry.
 The plan gate measures the overview those lines project against the headroom line, so a line that grows `PATTERN.md` past it is refused.
 It also measures each card's own step in plan order, `pattern-card-headroom` in the same spec, so a later card that shortens the overview never covers an earlier card's growth: the shortening goes on the growing card or before it.

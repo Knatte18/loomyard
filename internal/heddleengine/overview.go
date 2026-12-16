@@ -298,8 +298,12 @@ func plainSource(entry LayeredEntry) string {
 
 // entrySummary returns one line saying what entry does.
 // An entry holding a JSON object, as object says, is summed up by the keys it sets.
-// A text entry is summed up by its first heading, or its first line when it has no heading.
+// A PATTERN entry is summed up by its rule text.
+// Any other text entry is summed up by its first heading, or its first line when it has no heading.
 func entrySummary(object bool, entry LayeredEntry) string {
+	if parsed := appendPatternEntry(nil, entry.Entry); len(parsed) > 0 {
+		return parsed[0].Rule
+	}
 	if object {
 		object, ok := decodeObject(entry.Text)
 		if !ok {

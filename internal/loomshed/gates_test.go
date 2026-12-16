@@ -931,6 +931,8 @@ func TestNewPlanGate(t *testing.T) {
 		patternOverview string
 		patternBase     string
 		patternBaseErr  bool
+		// patternLocal is the worktree's rendered local PATTERN file, absent when empty.
+		patternLocal string
 		// patternMerged is the size the closure says merges of the parent left the overview at.
 		patternMerged int
 		// cardFence is fenced text on the sole card, secondFence the Text of a second card added to the parsed plan, and noRecordPath clears the context's decision record path.
@@ -965,6 +967,7 @@ func TestNewPlanGate(t *testing.T) {
 		{name: "DeclaredEntryWithNoFencedLineAndAnUnchangedBulletIsFlagged", planSection: bullet, recordSection: bullet, patternOverview: smallOverview, patternBase: smallOverview, wantUnprescribed: 1, wantDetail: unprescribedWayForward},
 		{name: "DeclaredEntryWithAFencedLinePasses", planSection: bullet, recordSection: bullet, patternOverview: smallOverview, patternBase: smallOverview, cardFence: fenceOf("- `PATTERN-cwd-resolution` — the new text")},
 		{name: "DeclaredEntryAnEarlierGenerationBuiltPasses", planSection: bullet, recordSection: bullet, patternOverview: smallOverview + "- `PATTERN-cwd-resolution` — built.\n", patternBase: smallOverview},
+		{name: "DeclaredEntryOnlyTheLocalFormHoldsPasses", planSection: bullet, recordSection: bullet, patternOverview: smallOverview, patternBase: smallOverview, patternLocal: "# L\n\n- `PATTERN-cwd-resolution` — local.\n"},
 		{name: "DeclaredEntryWithNoDecisionRecordPathPasses", planSection: bullet, noRecordPath: true, patternOverview: smallOverview, patternBase: smallOverview},
 		{name: "NoWorktreePatternSkipsTheBaseRead", recordSection: "absent", patternBaseErr: true, cardFence: fenceOf(longEntryA)},
 		{name: "PatternBaseErrorIsReturned", recordSection: "absent", patternOverview: underLine, patternBaseErr: true, wantErr: true},
@@ -1005,6 +1008,11 @@ func TestNewPlanGate(t *testing.T) {
 			if tt.patternOverview != "" {
 				if err := os.WriteFile(pattern.File(worktreeRoot), []byte(tt.patternOverview), 0o644); err != nil {
 					t.Fatalf("write PATTERN.md: %v", err)
+				}
+			}
+			if tt.patternLocal != "" {
+				if err := os.WriteFile(filepath.Join(worktreeRoot, pattern.LocalFileName), []byte(tt.patternLocal), 0o644); err != nil {
+					t.Fatalf("write %s: %v", pattern.LocalFileName, err)
 				}
 			}
 			if tt.patternOverview != "" || tt.patternBaseErr {

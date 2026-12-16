@@ -138,6 +138,8 @@
 // It pushes nothing: it records the landing, and the parent branch's pusher pushes it and marks the board entry done.
 // It lands only on the machine that owns the run and its parent; any other owner halts behind OwnerHaltPrefix.
 // An origin it cannot reach to judge that is a transient error.
+// A landed run applies the changes its task declared to PATTERN entries kept out of git, which no commit carries.
+// A failure there is a notice to the orchestrator and never holds the landing.
 // A parent that already holds the task's work makes Finalize idempotent:
 // it takes the already-landed path rather than merging again.
 // The parent-side merge squashes by default, except a landing the resolver marks TrueMerge.

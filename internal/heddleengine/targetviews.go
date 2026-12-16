@@ -48,8 +48,8 @@ var targetViews = []targetView{
 	{
 		name:    AgentFilesFileName,
 		title:   "Agent files",
-		about:   "What a worktree's `" + ClaudeLocalInstructionsFile + "` and `" + CodexOverrideInstructionsFile + "` receive.",
-		targets: []string{claudeFileTarget, codexFileTarget},
+		about:   "What a worktree's `" + ClaudeLocalInstructionsFile + "`, `" + CodexOverrideInstructionsFile + "` and `" + PatternLocalFile + "` receive.",
+		targets: []string{claudeFileTarget, codexFileTarget, PatternFileTarget},
 		body:    placesBody,
 	},
 	{

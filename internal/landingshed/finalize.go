@@ -967,29 +967,6 @@ func (fz *Finalize) configChangeNotice() string {
 	return strings.Join(strings.Fields("loom: "+strings.Join(parts, "; also, ")), " ")
 }
 
-// markTaskDone writes the task's board entry done for a landing with pushes off, which no later push follows.
-// A failed write is returned, so the driver re-steps the landing and the write is made again.
-func (fz *Finalize) markTaskDone() error {
-	if fz.deps.MarkTaskDone == nil {
-		return nil
-	}
-	if err := fz.deps.MarkTaskDone(); err != nil {
-		return fmt.Errorf("landingshed: %s: mark the board task done: %w", finalizeName, err)
-	}
-	return nil
-}
-
-// pushRecords commits the run's status file and pushes nothing.
-// It returns nil when the landing may go on.
-func (fz *Finalize) pushRecords() *ending {
-	if fz.deps.CommitStatus != nil {
-		if err := fz.deps.CommitStatus(); err != nil {
-			return &ending{err: fmt.Errorf("landingshed: %s: commit status file: %w", finalizeName, err)}
-		}
-	}
-	return nil
-}
-
 // recordLanding hands commit, the landing commit on the parent, to `Deps.RecordLanding`.
 // base is the commit the landed diff is read from, empty when none is known.
 // With the commit goes whether the landed diff is empty.
@@ -1069,6 +1046,7 @@ func (fz *Finalize) keepParentHead(parentHandle parentMerger) {
 // With no `Deps.LandLocally` or under `Deps.PushSkipped` it records no landing and commits the run's records;
 // the latter also writes `done`.
 // The hand-off is the same whether the landing went through a pull request merged on GitHub or not.
+// The declared changes of local PATTERN entries are applied before the hand-off, so a re-stepped landing repeats them.
 // On its Done return only, the run's queue entry is removed and a non-empty notice is queued through `Deps.Notify`;
 // a failure of either is a logged warning that never changes the verdict.
 func (fz *Finalize) pushParent(ctx context.Context, landed string, headErr error, notice string) *ending {
@@ -1079,6 +1057,7 @@ func (fz *Finalize) pushParent(ctx context.Context, landed string, headErr error
 	if err := fz.writeIndexRow(); err != nil {
 		return fz.keptRecordFailure(ctx, "write the index row", err)
 	}
+	notice = joinNotices(notice, fz.applyLocalPattern())
 	handOff := decideHandOff(fz.deps.PushSkipped, fz.deps.LandLocally != nil)
 	if !handOff.ledger {
 		if end := fz.pushRecords(); end != nil {

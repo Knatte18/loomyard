@@ -82,11 +82,16 @@ func findBullet(lines []string, id string) (start, end int, found bool) {
 		if head == nil || head[1] != id {
 			continue
 		}
-		end = i + 1
-		for end < len(lines) && continues(lines[end]) {
-			end++
-		}
-		return i, end, true
+		return i, bulletEnd(lines, i), true
 	}
 	return 0, 0, false
+}
+
+// bulletEnd returns the exclusive end of the bullet opening at lines[start]: its entry line and continuation lines.
+func bulletEnd(lines []string, start int) int {
+	end := start + 1
+	for end < len(lines) && continues(lines[end]) {
+		end++
+	}
+	return end
 }

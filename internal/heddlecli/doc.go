@@ -1,4 +1,5 @@
-// Package heddlecli is the heddle module: `lym heddle list`, `get`, `set`, `remove`, `show`, `render` and `glossary`.
+// Package heddlecli is the heddle module:
+// `lym heddle list`, `get`, `set`, `remove`, `import-pattern`, `show`, `render` and `glossary`.
 // They are the only way an operator writes or renders heddle's instruction entries.
 // The repository's entries live in `heddle.json` in the hub's Bolt checkout.
 // Every verb but `glossary` runs from a code worktree of a hub and resolves the hub through lymcwd.
@@ -49,6 +50,11 @@
 // Neither verb pulls or commits in the foreground.
 // ChangeStore exposes the same write to another module's verb that keeps a heddle entry of its own;
 // it renders no worktree.
+// ChangeStoreAndRender renders them too, for a change the hub's running worktrees must read at once.
+//
+// `import-pattern` copies the entries of the current worktree's committed PATTERN into the store in one write.
+// They are aimed at `pattern-file`, each with its topic and background file.
+// It renders and syncs as `set` does and changes no file of the repository.
 //
 // `show <target>` prints what the target renders to now for the current worktree and writes nothing.
 // It refuses the shared targets `agents-file` and `agents-prompt`, which have no text of their own.
