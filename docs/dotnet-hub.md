@@ -142,6 +142,38 @@ On its own tree it reuses only a pass of that tree, or of a tree that the format
 Bound: a test that reads an inert file is skipped when only that file changes, so list only files no test reads.
 The list joins every tier's fingerprint, so changing it voids the green entries written under the old one.
 
+## Unused imports
+
+`gate.unused_imports.remove: true` removes the unused `using` directives of the files a branch changed,
+so no agent spends a turn on them and `IDE0005` need not be a build warning.
+It is off by default:
+
+```yaml
+unused_imports:
+  remove: true
+  leave_paths: ["src/Windows/", "*.g.cs"]
+```
+
+It runs where the formatting does, once a row's gates have passed and no agent of the row edits again, and just before it.
+The command is `dotnet format style <project> --diagnostics IDE0005 --severity hidden --include <files>`,
+once per project that holds a changed file.
+The severity is `hidden` because that is the diagnostic's default:
+under `--severity info` the command exits 0 and removes nothing, unless the repository's `.editorconfig` raises `IDE0005`.
+
+Removing an import can break code that formatting cannot, so the hub's `gate.build` runs once after a removal, with no test:
+
+- When it passes, the removal is committed and the gate's pass carries over to it.
+- When it fails, the files are put back and the run's parent gets a note. No agent is needed.
+- A hub with no `gate.build` removes nothing, and the run's parent gets a note.
+
+The build cannot check code outside its own configuration.
+An import that only another build property or an unset conditional symbol needs looks unused, and the build passes without it.
+So name such files in `gate.unused_imports.leave_paths`.
+A pattern ending in a slash matches every file below that directory, and any other matches as a `gate.inert_paths` pattern does.
+
+Each run loads and restores the project, and the build adds to that, so time both on a large solution before you turn the key on.
+The worktree's files change on this machine, so the build runs here even when the tiers run on the farm.
+
 ## Gate keys
 
 The recommended keys for a .NET hub keep the whole solution to the landing gates:

@@ -38,7 +38,8 @@ var implementers = map[string]Constructor{
 // It reads the setting that the row's implementer_setting key names, through Env.Setting.
 // It builds the row with that implementer's Constructor.
 // The Constructor gets every other key of the row's Config, bar the guards element of its "gates" list.
-// The built row runs the format step once it reports Done, and then the guard pass that element asks for.
+// The built row runs the guard pass that element asks for once it reports Done, and then the format step,
+// so the pass's fixer works on the files as the implementer left them.
 // It refuses a row whose implementer_setting is absent, empty or not a string.
 // It also refuses a setting that holds anything but one implementer name.
 // Each refusal names the way forward.
@@ -75,16 +76,11 @@ func implementerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProd
 	if err != nil {
 		return nil, err
 	}
-	return guardPassWhenDone(formatWhenDone(producer, row, env), row, guards, env)
-}
-
-// formatWhenDone returns a build row's producer with the format step run once it reports Done.
-// An env with no format step or no merge base reader gets producer back.
-func formatWhenDone(producer shedengine.ShedProducer, row RowIdentity, env Env) shedengine.ShedProducer {
-	if env.FormatStep == nil || env.VerifyMergeBase == nil {
-		return producer
+	producer, err = guardPassWhenDone(producer, row, guards, env)
+	if err != nil {
+		return nil, err
 	}
-	return loomshed.WithFormatStepOnDone(producer, row.Name, env.VerifyMergeBase, env.FormatStep, env.NotifyParent)
+	return formatWhenDone(producer, row, env), nil
 }
 
 // implementerGuards is the guard pass the row's guards element asks for.

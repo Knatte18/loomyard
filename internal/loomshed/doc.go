@@ -56,9 +56,10 @@
 // The verify gate (NewVerifyGate) is told its verify command by the recipe's wiring and never parses the plan itself.
 // The command is the row's own `lym gate test --wait --gate <key>` call,
 // so each fix row and writer runs its own key and shares no pass with Webster's end gate.
-// WithFormatStep wraps a verify gate so each arrival first formats and commits the changes since the merge base.
-// WithFormatStepOnDone does so for a build row once it reports Done.
-// A failed step is logged and fails neither.
+// The gate judges the files as the row's agent wrote them, and no step rewrites them while that agent may still edit.
+// WithFormatStepOnDone formats and commits the changes since the merge base once a row's producer reports Done.
+// WithFormatStepOnFix does so once a fix row hands on a finished fix, which it does as a budget-exempt Stuck.
+// A failed step is logged and changes neither verdict.
 // Told a tree scope reader, it takes the darn form; otherwise it takes the round form.
 // The form is a told reader, never inferred from the merge base reader's presence.
 // Both forms lint headroom, notebooks and comments before any test, then run the told command through verifytree.Verify.

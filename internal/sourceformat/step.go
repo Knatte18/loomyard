@@ -91,34 +91,46 @@ func (s Step) Run(ctx context.Context, base string) (Report, error) {
 	if len(outcome.Rewritten) == 0 {
 		return report, nil
 	}
+	commit, unlanded, err := CommitRewrite(repo, s.GateDir, CommitMessage, outcome.Rewritten)
+	if unlanded {
+		s.putBack(repo, outcome)
+	}
+	if commit != "" {
+		report.Commit, report.Rewritten = commit, outcome.Rewritten
+	}
+	return report, err
+}
+
+// CommitRewrite commits files, rewritten in repo's worktree since HEAD by a step that keeps behaviour, under message.
+// It adds the tree before the commit and the tree it made to the formatted-trees record in gateDir,
+// so a gate carries a pass of the earlier tree to the later one.
+// A failed record write is logged and costs only a re-run of a carried pass.
+// unlanded reports that HEAD holds none of the rewrite, so the caller puts the files back.
+// It is true with a nil error when git saw no change to commit.
+func CommitRewrite(repo *gitrepo.Repo, gateDir, message string, files []string) (commit string, unlanded bool, err error) {
 	from, err := headTree(repo)
 	if err != nil {
-		s.putBack(repo, outcome)
-		return report, err
+		return "", true, err
 	}
-	commit, committed, err := repo.StageAndCommit(CommitMessage, outcome.Rewritten)
+	commit, committed, err := repo.StageAndCommit(message, files)
 	if err != nil {
 		// The error can follow a commit that landed, and writing the old bytes over that one would dirty the tree.
-		if tree, headErr := headTree(repo); headErr == nil && tree == from {
-			s.putBack(repo, outcome)
-		}
-		return report, fmt.Errorf("sourceformat: commit the formatted files: %w", err)
+		tree, headErr := headTree(repo)
+		return "", headErr == nil && tree == from, fmt.Errorf("sourceformat: commit the rewritten files: %w", err)
 	}
 	if !committed {
-		logger.Warn("sourceformat: git saw no change to commit, so the rewritten files are put back", "files", len(outcome.Rewritten))
-		s.putBack(repo, outcome)
-		return report, nil
+		logger.Warn("sourceformat: git saw no change to commit in the rewritten files", "files", len(files))
+		return "", true, nil
 	}
-	report.Commit, report.Rewritten = commit, outcome.Rewritten
-	logger.Info("sourceformat: the format step committed the formatted files", "commit", commit, "files", len(outcome.Rewritten))
+	logger.Info("sourceformat: committed the rewritten files", "commit", commit, "message", message, "files", len(files))
 	to, err := repo.CommitTree(commit)
 	if err != nil {
-		return report, fmt.Errorf("sourceformat: read the formatting commit's tree: %w", err)
+		return commit, false, fmt.Errorf("sourceformat: read the rewriting commit's tree: %w", err)
 	}
-	if err := RecordFormatted(s.GateDir, from, to, time.Now()); err != nil {
+	if err := RecordFormatted(gateDir, from, to, time.Now()); err != nil {
 		logger.Warn("sourceformat: could not write the formatted-trees record; a carried pass runs again", "cause", err)
 	}
-	return report, nil
+	return commit, false, nil
 }
 
 // putBack writes each rewritten file of outcome back to its bytes from before the formatting and unstages it.

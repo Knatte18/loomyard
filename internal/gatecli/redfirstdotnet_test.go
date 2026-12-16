@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -344,38 +343,6 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("run() output = %q; want it to contain %q", out.String(), want)
 				}
-			}
-		})
-	}
-}
-
-func TestNearestProject_ClimbsPastAMissingDirectoryAndRefusesAnUnreadableOne(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	rows := []struct {
-		name string
-		rel  string
-		// windowsSkips is whether a Windows read of the path reports it missing, so the row cannot show an unreadable directory.
-		windowsSkips bool
-		want         string
-		wantReason   string
-	}{
-		{name: "AMissingDirectoryIsClimbedPast", rel: "Calc.Tests/gone/Deep.cs", want: "Calc.Tests/Calc.Tests.csproj"},
-		{name: "ADirectoryThatIsAFileNamesTheReadError", rel: "Calc.Tests/data.json/Deep.cs", windowsSkips: true, wantReason: "cannot read Calc.Tests/data.json"},
-	}
-	for _, tt := range rows {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if tt.windowsSkips && runtime.GOOS == "windows" {
-				t.Skip("a Windows read of a path below a file reports it missing")
-			}
-			root := t.TempDir()
-			writeFixtureFile(t, root, "Calc.Tests/Calc.Tests.csproj", "<Project />\n")
-			writeFixtureFile(t, root, "Calc.Tests/data.json", "{}\n")
-			got, reason := nearestProject(root, tt.rel)
-			if got != tt.want || (tt.wantReason == "") != (reason == "") || !strings.Contains(reason, tt.wantReason) {
-				t.Errorf("nearestProject(%q) = %q, %q; want project %q and a reason holding %q", tt.rel, got, reason, tt.want, tt.wantReason)
 			}
 		})
 	}

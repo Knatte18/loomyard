@@ -82,7 +82,7 @@ type greenEntry struct {
 	// "" stands for a run that named no log, and an entry with no Runs names none.
 	// An entry carried over inert history keeps the runs of the ancestor's entry.
 	Runs []string `json:"runs,omitempty"`
-	// RanOnTree means a run passed the entry's targets on Tree, or on a tree that formatting alone turned into Tree;
+	// RanOnTree means a run passed the entry's targets on Tree, or on a tree that the format step turned into Tree;
 	// an entry an inert carry writes leaves it unset.
 	// A call that needs a pass of its own tree counts only the entries that set it.
 	RanOnTree bool      `json:"ran_on_tree,omitempty"`
@@ -397,7 +397,7 @@ type greenRun struct {
 	// it carries nothing, yet still records its passes.
 	noReuse bool
 	// exactTreeOnly is set for a call of Finalize's gate key.
-	// On its own tree it reuses only entries marked as run on the tree, or on a tree formatting alone turned into it.
+	// On its own tree it reuses only entries marked as run on the tree, or on a tree the format step turned into it.
 	// It carries over inert-only history only from an ancestor's entry that a run passed on the ancestor's tree.
 	// It takes no green ancestor as its diff base.
 	exactTreeOnly bool
@@ -421,7 +421,7 @@ func (g *greenRun) reuses(run tierRun) bool {
 // It returns nil when the worktree is dirty, so the call runs every tier.
 // gate is the call's gate key, empty for a call with manual flags.
 // A key that sets `gate.gates.<key>.reuse` to false carries nothing.
-// Finalize's gate key carries only a pass that ran on its tree or on a tree formatting alone turned into it.
+// Finalize's gate key carries only a pass that ran on its tree or on a tree the format step turned into it.
 // It also carries a pass that ran on an ancestor whose diff to its tree is inert-only.
 // An entry of a tree the formatted-trees record in gateDir names as formatted into start's tree is carried to it.
 func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg gateslot.Config, gate string) *greenRun {
@@ -447,7 +447,7 @@ func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg
 }
 
 // formattedCarries returns a copy, for start's tree and commit, of each entry of record that stands for a tree in from.
-// Formatting alone made start's tree from each tree in from, and a formatter keeps behaviour, so the pass still holds.
+// The format step alone made start's tree from each tree in from, and it keeps behaviour, so the pass still holds.
 // A copy keeps whether a run passed on the tree it copies from, and none is written to a record.
 func formattedCarries(record greenRecord, from []string, start startTree) []greenEntry {
 	var carried []greenEntry

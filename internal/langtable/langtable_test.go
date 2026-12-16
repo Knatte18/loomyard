@@ -98,19 +98,20 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 		GlyphAlphabet string
 		Kind          langtable.PlanKind
 		Formatter     langtable.FormatterKind
+		ImportRemover langtable.ImportRemoverKind
 	}
 	tests := []struct {
 		language string
 		want     planFacts
 	}{
-		{"", planFacts{"go", "go", langtable.PlanGo, langtable.FormatterGoFormat}},
-		{"go", planFacts{"go", "go", langtable.PlanGo, langtable.FormatterGoFormat}},
-		{"none", planFacts{"none", "", langtable.PlanNone, langtable.FormatterNone}},
-		{"dotnet", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterDotnetWhitespace}},
-		{"csharp", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterDotnetWhitespace}},
-		{"python", planFacts{"python", "python", langtable.PlanPython, langtable.FormatterRuffFormat}},
-		{"typescript", planFacts{"typescript", "typescript", langtable.PlanNone, langtable.FormatterNodePackage}},
-		{"rust", planFacts{"rust", "rust", langtable.PlanNone, langtable.FormatterRustfmt}},
+		{"", planFacts{"go", "go", langtable.PlanGo, langtable.FormatterGoFormat, langtable.ImportRemoverNone}},
+		{"go", planFacts{"go", "go", langtable.PlanGo, langtable.FormatterGoFormat, langtable.ImportRemoverNone}},
+		{"none", planFacts{"none", "", langtable.PlanNone, langtable.FormatterNone, langtable.ImportRemoverNone}},
+		{"dotnet", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterDotnetWhitespace, langtable.ImportRemoverDotnetStyle}},
+		{"csharp", planFacts{"dotnet", "csharp", langtable.PlanCSharp, langtable.FormatterDotnetWhitespace, langtable.ImportRemoverDotnetStyle}},
+		{"python", planFacts{"python", "python", langtable.PlanPython, langtable.FormatterRuffFormat, langtable.ImportRemoverNone}},
+		{"typescript", planFacts{"typescript", "typescript", langtable.PlanNone, langtable.FormatterNodePackage, langtable.ImportRemoverNone}},
+		{"rust", planFacts{"rust", "rust", langtable.PlanNone, langtable.FormatterRustfmt, langtable.ImportRemoverNone}},
 	}
 	for _, tt := range tests {
 		row, ok := langtable.Shipped().PlanRow(tt.language)
@@ -118,7 +119,7 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 			t.Errorf("Shipped().PlanRow(%q) found no row; want %q", tt.language, tt.want.Row)
 			continue
 		}
-		got := planFacts{row.Name, row.Plan.GlyphAlphabet, row.Plan.Kind, row.Plan.Formatter}
+		got := planFacts{row.Name, row.Plan.GlyphAlphabet, row.Plan.Kind, row.Plan.Formatter, row.Plan.ImportRemover}
 		if diff := cmp.Diff(tt.want, got); diff != "" {
 			t.Errorf("Shipped().PlanRow(%q) mismatch (-want +got):\n%s", tt.language, diff)
 		}
@@ -464,6 +465,7 @@ func TestParse_RefusesAMalformedTable(t *testing.T) {
 		{"TwoYAMLDocuments", "languages:\n" + validRow + "---\nlanguages:\n" + validRow, "more than one YAML document"},
 		{"AnUndeclaredPlanKind", "languages:\n" + validRow + "    plan: {kind: rust}\n", `its plan kind "rust"`},
 		{"AnUndeclaredFormatterKind", "languages:\n" + validRow + "    plan: {formatter: clang-format}\n", `its formatter kind "clang-format"`},
+		{"AnUndeclaredImportRemoverKind", "languages:\n" + validRow + "    plan: {import_remover: goimports}\n", `its import_remover kind "goimports"`},
 		{"AGlyphAlphabetTwoRowsShare", "languages:\n" + validRow + "    plan: {glyph_alphabet: ex}\n" +
 			strings.ReplaceAll(strings.Replace(validRow, "name: extra", "name: other", 1), ".ex", ".ey") + "    plan: {glyph_alphabet: ex}\n",
 			`rows "extra" and "other" both name the glyph alphabet "ex"`},

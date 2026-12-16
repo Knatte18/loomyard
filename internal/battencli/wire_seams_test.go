@@ -46,7 +46,7 @@ var intentionallyNil = map[string]string{
 	"VerifyHold":                          "loom-only seam, batten runs no verify gate",
 	"GuardCommand":                        "loom-only seam, batten runs no guard pass",
 	"CommentLintExtensions":               "loom-only seam, batten runs no verify gate",
-	"FormatStep":                          "loom-only seam, batten runs no verify gate and no build row",
+	"FormatStep":                          "loom-only seam, batten runs no row whose agents write code",
 	"GateFindingsFile":                    "loom-only seam, batten has no gated row that keeps findings",
 	"Shuttle":                             "loom-only seam, batten drives no agent itself",
 	"Burler":                              "loom-only seam, batten runs no review round",

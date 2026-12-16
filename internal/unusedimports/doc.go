@@ -1,0 +1,32 @@
+// Package unusedimports removes the imports a language's own tool calls unused from the files a branch changed.
+// So no agent spends a turn on them, and no build need fail on one.
+//
+// A removal is a lint fix, not formatting: it changes code, and a wrong one breaks the build.
+// So the step checks itself with one build of the worktree and no test run:
+//
+//   - A build that passes keeps the removal, which the step commits.
+//     The commit joins `internal/sourceformat`'s formatted-trees record, so a gate carries its pass of the earlier tree over.
+//   - A build that fails, or that cannot run, puts every file back and leaves a note.
+//
+// Step runs only on a clean worktree.
+// It puts back every tracked file it or the build changed, bar the removal it commits.
+// Bound: it leaves an untracked path that git does not ignore, such as a build output.
+// Such a path dirties the tree for the formatting and the next gate.
+// Bound: a process killed between the removal and the commit leaves the removal uncommitted.
+//
+// # Files left alone
+//
+// The step leaves alone a file the caller's Leave names, for code outside the hub's own build.
+// It leaves alone a file of any language under a `testdata` directory, which is a fixture a test reads.
+// It leaves alone a file of a language whose row names the import remover kind `none`.
+// Bound: any other file can lose an import that only code the build skips needs, and the build passes all the same.
+// Code under another build property or an unset conditional symbol is such code.
+//
+// # Import removers
+//
+// A file's extension picks its language row, and the row's import remover kind picks the code in this package.
+//
+//   - `dotnet-style` runs `dotnet format style` for the diagnostic IDE0005 alone, once per project.
+//     Each file's project is the `.csproj` in the nearest directory above it.
+//     The run loads and restores the project, so it is slower than the whitespace formatter, which loads none.
+package unusedimports

@@ -23,6 +23,9 @@ var gateEntryKeys = []string{"name", "attempts", "pass_on_cap"}
 // gateDrift is the name of the gate entry that checks the committed code against the sealed expectation.
 const gateDrift = "drift"
 
+// gateVerify is the name of the gate entry that runs the row's own gate key over the committed code.
+const gateVerify = "verify"
+
 // resolveGateSpec is the single place the "gates" Config key is read and turned into a shuttleengine.GateSpec.
 // Every gated entry resolves its gates here.
 //
@@ -55,7 +58,6 @@ const gateDrift = "drift"
 // env.VerifyTreeScope alone selects the darn form;
 // it requires env.VerifyMergeBase, the base of all three lints in that form;
 // otherwise env.VerifyMergeBase is the base of the headroom lint and the notebook lint;
-// when env.FormatStep and env.VerifyMergeBase are set, loomshed.WithFormatStep runs the step first at each arrival;
 // "drift" requires the env.Drift seams Config, Status, Head, CaptureCurrent, TrailerCommit, FileAt and Compare;
 // it returns driftengine.NewDriftGate over them;
 // "expectation" requires the env.Drift seams Config, TrailerCommit and FileAt;
@@ -290,7 +292,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 			forbidden = terms
 		}
 		return landingshed.NewDescriptionGate(env.DescriptionPath, forbidden), nil
-	case "verify":
+	case gateVerify:
 		if err := requireAbsRoot(entry, "WorktreeRoot", env.WorktreeRoot); err != nil {
 			return nil, err
 		}
@@ -305,11 +307,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 		if env.VerifyTreeScope != nil {
 			treeScope = func() (string, bool, error) { return env.VerifyTreeScope(gateKey) }
 		}
-		gate := loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget)
-		if env.FormatStep == nil || env.VerifyMergeBase == nil {
-			return gate, nil
-		}
-		return loomshed.WithFormatStep(gate, row+" gate", env.VerifyMergeBase, env.FormatStep, env.NotifyParent), nil
+		return loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget), nil
 	case gateDrift:
 		d := env.Drift
 		err := requireDriftSeams(entry, driftSeams{

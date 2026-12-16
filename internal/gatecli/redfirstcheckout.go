@@ -17,14 +17,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fslink"
-	"github.com/Knatte18/loomyard/internal/gatecore"
-	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -325,91 +321,37 @@ func (c checkoutRedFirstCall) holdsPackages(dirs []string, language checkoutLang
 	})
 }
 
-// buildInWorktree runs the hub's build step in its dir under the worktree root.
+// buildInWorktree runs the hub's build step in the worktree, with its output to stderr.
 // It returns a refusal when the build does not pass, and "" when it does.
-// The build holds one gate slot, or runs inside the slot an enclosing gate run holds.
-// It runs as a tied child of the platform shell, with the gate's child environment and the build's own env.
-// Its output goes to stderr, and the build is bounded by its own timeout_min counted from the slot hold.
-// It records no run, since it serves the one red-first call alone.
 func (c checkoutRedFirstCall) buildInWorktree(ctx context.Context, stderr io.Writer, language checkoutLanguage) string {
-	step := c.cfg.Build
-	dir := resolveRunDir(c.root, step.Dir)
 	buildKeyName := keyName(buildKey)
 	noPackages := fmt.Sprintf("so the base's checkout has no %s %s to link", language.packagesAbout, language.packagesDir)
-
-	lease, tier0Parallel, err := c.holdBuildSlot(ctx)
-	if err != nil {
-		return fmt.Sprintf("%s: cannot hold a gate slot for %s: %v, %s; way forward: re-run the same command", redFirstVerb, buildKeyName, err, noPackages)
-	}
-	if lease != nil {
-		defer releaseSlot(lease, dir)
-	}
-
-	timeout := time.Duration(step.TimeoutMin) * c.request.run.timeoutUnit
-	buildCtx, cancel := withTimeoutMin(ctx, timeout, elapsedSinceNow(), time.After)
-	defer cancel()
-	buildEnv := gateslot.HolderEnv(slices.Concat(gateEnv(os.Environ(), c.hubEnv), renderBuildEnv(step)), lease, tier0Parallel)
-	cmd := gaterun.NewShellChild(buildCtx, step.Command, c.request.run.confinement, confinedEnv(buildEnv, c.hubEnv.Entries(), renderBuildEnv(step)))
-	cmd.Dir = dir
-	cmd.Env = buildEnv
-	cmd.Stdout = stderr
-	cmd.Stderr = stderr
-	logger.Info("gate red-first: spawning the build in the worktree", "dir", dir, "command", step.Command)
-	_, _, runErr := gaterun.RunTiedChild(cmd, c.request.run.pipeWaitDelay, c.request.run.niceness, 0, nil)
-	exit := exitCodeOf(runErr)
-	logger.Info("gate red-first: the build in the worktree ended", "exit", exit, "error", runErr)
-
-	timedOut := gatecore.TimedOut(gatecore.TimeoutFacts{
-		CallCancelled: ctx.Err() != nil, CauseIsTimeout: errors.Is(context.Cause(buildCtx), errTimeoutMinPassed), Exit: exit,
-	})
+	end := worktreeBuild{
+		location: c.location, root: c.root, cfg: c.cfg, hubEnv: c.hubEnv, confinement: c.request.run.confinement,
+		site: redFirstVerb + " build", gate: c.request.gate,
+		timeoutUnit: c.request.run.timeoutUnit, pipeWaitDelay: c.request.run.pipeWaitDelay, niceness: c.request.run.niceness,
+	}.run(ctx, stderr)
 	switch {
+	case end.slotErr != nil:
+		return fmt.Sprintf("%s: cannot hold a gate slot for %s: %v, %s; way forward: re-run the same command", redFirstVerb, buildKeyName, end.slotErr, noPackages)
 	case ctx.Err() != nil:
 		return redFirstVerb + ": the call was cancelled; way forward: re-run the same command"
-	case errors.Is(runErr, proc.ErrMemoryCap):
+	case errors.Is(end.runErr, proc.ErrMemoryCap):
 		return fmt.Sprintf("%s: the build in %s did not start in a scope of its own: %v, %s; "+
 			"way forward: run from a session that reaches the systemd user manager, which must hand the memory controller to its scopes, then re-run the same command",
-			redFirstVerb, dir, runErr, noPackages)
-	case cmd.Process == nil:
+			redFirstVerb, end.dir, end.runErr, noPackages)
+	case !end.started:
 		return fmt.Sprintf("%s: could not start the shell for the build in %s: %v, %s; way forward: make the dir of %s an existing directory and put the platform shell on PATH, then re-run the same command",
-			redFirstVerb, dir, runErr, noPackages, buildKeyName)
-	case timedOut:
+			redFirstVerb, end.dir, end.runErr, noPackages, buildKeyName)
+	case end.timedOut:
 		return fmt.Sprintf("%s: %s ran past its timeout of %s in the worktree, %s; way forward: find the hang in the build's output above; "+
 			"when the build is slow but healthy, raise its timeout with \"lym config gate\" from the prime, then re-run the same command",
-			redFirstVerb, buildKeyName, timeout, noPackages)
-	case exit != 0:
+			redFirstVerb, buildKeyName, end.timeout, noPackages)
+	case end.exit != 0:
 		return fmt.Sprintf("%s: %s exited %d in the worktree, %s; way forward: read the build's output above, fix what it names, then re-run the same command",
-			redFirstVerb, buildKeyName, exit, noPackages)
+			redFirstVerb, buildKeyName, end.exit, noPackages)
 	}
 	return ""
-}
-
-// holdBuildSlot takes one gate slot for the build in the worktree, waiting until one frees or ctx is cancelled.
-// It keeps a wait record in the worktree's wait directory until the acquire returns.
-// The lease is nil, with no wait, inside the slot an enclosing gate run holds.
-// It also returns the `-p` value of the pool's limits for the build's Go flags.
-func (c checkoutRedFirstCall) holdBuildSlot(ctx context.Context) (*gateslot.Lease, int, error) {
-	pool := hubgeom.GateSlots(c.location)
-	pool.KeepLimits(c.cfg.Limits())
-	limits, err := pool.Limits()
-	if err != nil {
-		logger.Warn("gate red-first: the gate limits did not read, so the build keeps those of the call's start", "cause", err)
-		limits = c.cfg.Limits()
-	}
-	if inherited := os.Getenv(gateslot.InheritEnv); inherited != "" && pool.Inherited(inherited) {
-		return nil, limits.Tier0Parallel, nil
-	}
-	site := redFirstVerb + " build"
-	waitPath, err := gateslot.WriteWait(gateslot.WaitDir(c.location.AnchorPath()), gateslot.Wait{Site: site, PID: os.Getpid(), Started: time.Now()})
-	if err != nil {
-		logger.Warn("gate red-first: could not write the gate wait record", "cause", err)
-	} else {
-		defer os.Remove(waitPath)
-	}
-	lease, err := pool.Acquire(ctx, gateslot.Holder{
-		Worktree: c.root, Site: site,
-		Priority: gateslot.SlotPriority(c.request.gate, holdsParentLock(c.location, originSlug(c.location))),
-	})
-	return lease, limits.Tier0Parallel, err
 }
 
 // keepHeadTestSide puts the working-tree text of each changed test-side file into checkout.

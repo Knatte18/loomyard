@@ -195,12 +195,15 @@
 // # Format step
 //
 // A run that records a parent branch formats on its own:
-// each verify gate first runs the format step, and a build row runs it once it reports Done.
+// a row whose agents write code runs the format step once its gates have passed and none of them edits again.
+// A failed gate therefore leaves the files as the agent that fixes the failure read them.
 // The step reads `gate.format` at each run and formats nothing while it is false.
 // The run's parent is told each language or file the step left unformatted.
 // `internal/sourceformat` formats the files the task branch changed since its merge base.
 // Every row of the shipped table takes part.
 // It runs inside the tenter the worktree's code runs inside, then commits the rewrite.
+// While `gate.unused_imports.remove` is true, `internal/unusedimports` first removes those files' unused imports.
+// It commits the removal once the hub's build step passes without them, and else puts the files back and notes it.
 //
 // `lint-comments` runs from the anchored directory, any directory below it, or anywhere in the records sibling.
 // From each it acts on the same worktree's code checkout.

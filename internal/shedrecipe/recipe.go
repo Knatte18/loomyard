@@ -142,11 +142,12 @@ type Env struct {
 	// VerifyBudget is the told time budget of the "verify" gate; its zero value turns the budget off.
 	// A darn run tells darn.verify_budget_min and a notice to the run's parent.
 	VerifyBudget loomshed.VerifyBudget
-	// FormatStep is the told format step, run before the "verify" gate at each arrival and once a build row reports Done.
+	// FormatStep is the told format step of a row whose agents write code, run once none of them will edit again.
+	// That is once the row reports Done, or once a fix row with a "verify" gate hands on a finished fix.
 	// It formats the files the branch changed since the base VerifyMergeBase reads.
-	// It answers one note per language or file it left unformatted, which NotifyParent posts.
+	// It answers one note per thing it left undone, which NotifyParent posts.
 	// Its error is logged and never fails the row; nil, or a nil VerifyMergeBase, formats nothing.
-	FormatStep func(base string) ([]string, error)
+	FormatStep func(ctx context.Context, base string) ([]string, error)
 	// EntryLabels is the told reader of the run's board entry labels, read by the "red-first" gate at each arrival.
 	EntryLabels func() ([]string, error)
 	// RedFirstCommand is the told renderer of the red-first call for a row's gate key, read by the "red-first" gate.

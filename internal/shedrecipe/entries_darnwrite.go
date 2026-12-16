@@ -25,6 +25,7 @@ import (
 // A "fixer" key on a gate element is read first, and the fixer is applied once every entry carries its re-prompt line.
 // An exhausted drift entry is left to the run's parent.
 // The parent's amendment of the expectation is admitted only at the row's halt.
+// The built row runs the format step once it reports Done.
 func darnWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	cfg, fixer, err := splitGateFixer("DarnWrite", cfg, env)
 	if err != nil {
@@ -88,5 +89,5 @@ func darnWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 		}
 		return shedadapters.NewMultiLLMProducerSourced(row.Name, tables, env.Seats, env.Now, nil).KeepGateFindings(env.gateFindingsPath(row.Name)).ParentSettlesGates(gateDrift)
 	}
-	return loomshed.NewDarnWrite(row.Name, session, dw), nil
+	return formatWhenDone(loomshed.NewDarnWrite(row.Name, session, dw), row, env), nil
 }

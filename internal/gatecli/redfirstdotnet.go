@@ -223,7 +223,7 @@ func (c dotnetRedFirstCall) targetTiers() []int {
 func (c dotnetRedFirstCall) byProject(tests []dotnetimpact.ChangedTest) ([]projectTests, string) {
 	var groups []projectTests
 	for _, test := range tests {
-		project, reason := nearestProject(c.root, test.File)
+		project, reason := dotnetimpact.NearestProject(c.root, test.File)
 		if reason != "" {
 			return nil, reason
 		}
@@ -244,7 +244,7 @@ func (c dotnetRedFirstCall) byProject(tests []dotnetimpact.ChangedTest) ([]proje
 func (c dotnetRedFirstCall) keepHeadProjectFiles(checkout string, groups []projectTests) (int, error) {
 	kept := 0
 	for _, rel := range c.changed {
-		project, reason := nearestProject(c.root, rel)
+		project, reason := dotnetimpact.NearestProject(c.root, rel)
 		if reason != "" || !slices.ContainsFunc(groups, func(group projectTests) bool { return group.project == project }) {
 			continue
 		}
@@ -278,35 +278,6 @@ func keepWorkingTreeText(root, checkout, rel string) error {
 		}
 	}
 	return nil
-}
-
-// nearestProject returns the worktree-relative slash path of the `.csproj` of rel's project.
-// That is the `.csproj` in the nearest directory above rel that holds one.
-// The search starts in rel's own directory and reads the working tree under root.
-// A directory that does not exist is climbed past.
-// The reason is non-empty when no directory holds one or when the nearest holds more than one.
-// It is non-empty when a directory cannot be read too.
-func nearestProject(root, rel string) (string, string) {
-	for dir := path.Dir(rel); ; dir = path.Dir(dir) {
-		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Sprintf("cannot read %s, so the project of %s cannot be told: %v", dir, rel, err)
-		}
-		var projects []string
-		for _, entry := range entries {
-			if !entry.IsDir() && strings.EqualFold(path.Ext(entry.Name()), ".csproj") {
-				projects = append(projects, path.Join(dir, entry.Name()))
-			}
-		}
-		switch {
-		case len(projects) == 1:
-			return projects[0], ""
-		case len(projects) > 1:
-			return "", fmt.Sprintf("%s holds more than one .csproj, so the project of %s cannot be told", dir, rel)
-		case dir == ".":
-			return "", fmt.Sprintf("no .csproj holds %s", rel)
-		}
-	}
 }
 
 // dotnetVerdict is the judgement of a run of one test project's changed tests on the base.

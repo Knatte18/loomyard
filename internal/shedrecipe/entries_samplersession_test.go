@@ -3,7 +3,6 @@
 package shedrecipe
 
 import (
-	"reflect"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -42,17 +41,4 @@ func TestSamplerSessionEntry(t *testing.T) {
 			assertErrContains(t, err, tt.field)
 		})
 	}
-
-	t.Run("AToldFormatStepRunsOnceTheRowIsDone", func(t *testing.T) {
-		t.Parallel()
-		env := newTestEnv(t)
-		want := withFormatStep(&env)
-		producer, err := samplerSessionEntry(RowIdentity{Name: "Row"}, Config{}, env)
-		if err != nil {
-			t.Fatalf("samplerSessionEntry() error = %v; want nil", err)
-		}
-		if got := reflect.TypeOf(producer); got != want {
-			t.Errorf("samplerSessionEntry() producer type = %v; want %v", got, want)
-		}
-	})
 }

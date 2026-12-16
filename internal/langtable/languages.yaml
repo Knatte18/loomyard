@@ -103,6 +103,7 @@ languages:
         dir_suffixes: [Tests]
       kind: csharp
       formatter: dotnet-whitespace
+      import_remover: dotnet-style
     farm:
       toolchain: dotnet-sdk
       programs: [dotnet]

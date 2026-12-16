@@ -196,6 +196,21 @@ const (
 // formatterKindNames are the formatter kinds' names in the table file, indexed by kind.
 var formatterKindNames = []string{"none", "go-format", "ruff-format", "node-package", "dotnet-whitespace", "rustfmt"}
 
+// ImportRemoverKind names the code that removes the unused imports of a language's source file.
+type ImportRemoverKind int
+
+// The import remover kinds a row may name.
+// The zero kind removes nothing, so a row with no plan group names it.
+const (
+	// ImportRemoverNone leaves every import of the language.
+	ImportRemoverNone ImportRemoverKind = iota
+	// ImportRemoverDotnetStyle removes the using directives `dotnet format style` reports as unnecessary.
+	ImportRemoverDotnetStyle
+)
+
+// importRemoverKindNames are the import remover kinds' names in the table file, indexed by kind.
+var importRemoverKindNames = []string{"none", "dotnet-style"}
+
 // ScopeKinds returns every scope kind: the names a row may spell, and the kinds a registry must cover.
 func ScopeKinds() []ScopeKind {
 	return kindsOf[ScopeKind](scopeKindNames)
@@ -236,6 +251,11 @@ func FormatterKinds() []FormatterKind {
 	return kindsOf[FormatterKind](formatterKindNames)
 }
 
+// ImportRemoverKinds returns every import remover kind: the names a row may spell, and the kinds a registry must cover.
+func ImportRemoverKinds() []ImportRemoverKind {
+	return kindsOf[ImportRemoverKind](importRemoverKindNames)
+}
+
 // String returns the kind's name in the table file.
 func (k ScopeKind) String() string { return scopeKindNames[k] }
 
@@ -259,6 +279,9 @@ func (k PlanKind) String() string { return planKindNames[k] }
 
 // String returns the kind's name in the table file.
 func (k FormatterKind) String() string { return formatterKindNames[k] }
+
+// String returns the kind's name in the table file.
+func (k ImportRemoverKind) String() string { return importRemoverKindNames[k] }
 
 // kindsOf returns one kind per name, in the order of names.
 func kindsOf[K ~int](names []string) []K {
@@ -422,6 +445,8 @@ type Plan struct {
 	Kind PlanKind
 	// Formatter is the code that rewrites a source file of the language to its canonical formatting.
 	Formatter FormatterKind
+	// ImportRemover is the code that removes the unused imports of a source file of the language.
+	ImportRemover ImportRemoverKind
 }
 
 // TestFiles name a language's test files by their base names and the directories that hold them.
@@ -666,6 +691,7 @@ type planFile struct {
 	TestFiles     TestFiles `yaml:"test_files"`
 	Kind          string    `yaml:"kind"`
 	Formatter     string    `yaml:"formatter"`
+	ImportRemover string    `yaml:"import_remover"`
 }
 
 // extensionPattern is the shape of every extension a row names: a dot, then lowercase letters and digits.
@@ -826,7 +852,11 @@ func parsePlan(spelled planFile) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{GlyphAlphabet: spelled.GlyphAlphabet, TestFiles: spelled.TestFiles, Kind: kind, Formatter: formatter}, nil
+	importRemover, err := kindNamed("import_remover", ImportRemoverKinds(), orNone(spelled.ImportRemover))
+	if err != nil {
+		return Plan{}, err
+	}
+	return Plan{GlyphAlphabet: spelled.GlyphAlphabet, TestFiles: spelled.TestFiles, Kind: kind, Formatter: formatter, ImportRemover: importRemover}, nil
 }
 
 // parseSession resolves a row's session settings into variable names and values.

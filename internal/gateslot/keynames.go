@@ -13,6 +13,17 @@ const busyQuitSecKey = "busy_quit_sec"
 // formatKey is the gate.yaml key that turns a run's format step on or off.
 const formatKey = "format"
 
+// The gate.yaml keys of a run's removal of unused imports.
+const (
+	// unusedImportsRemoveKey turns the removal on or off.
+	unusedImportsRemoveKey = "unused_imports.remove"
+	// unusedImportsLeavePathsKey lists the path patterns the removal leaves alone.
+	unusedImportsLeavePathsKey = "unused_imports.leave_paths"
+)
+
+// BuildKey is the gate.yaml key that holds the hub's build step.
+const BuildKey = "build"
+
 // tiersKey is the gate.yaml key that holds the tiers.
 const tiersKey = "tiers"
 
@@ -80,6 +91,11 @@ const (
 // keyName returns the full name of the gate.yaml key at path.
 func keyName(path string) string {
 	return configengine.KeyName(configModule, path)
+}
+
+// BuildKeyName returns the full name of the gate.yaml key that holds the hub's build step.
+func BuildKeyName() string {
+	return keyName(BuildKey)
 }
 
 // RiskProfileKeyName returns the full name of the gate.yaml key that names level's run profile, empty for RiskNone.

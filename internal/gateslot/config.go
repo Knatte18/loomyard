@@ -54,8 +54,10 @@ type Config struct {
 	// The load drops an entry whose budget is not above PackageBudgetSec, with a warning that it can go.
 	PackageBudgetExempt []BudgetExemption `yaml:"package_budget_exempt"`
 	// Format is whether a run formats and commits the source files its branch changed.
-	// The run does so before each verify gate and once a build row is done.
+	// The run does so once the gates of a row that writes code have passed and no agent of the row edits again.
 	Format bool `yaml:"format"`
+	// UnusedImports is the run's removal of unused imports, made at the same point as the formatting.
+	UnusedImports UnusedImportsConfig `yaml:"unused_imports"`
 	// Tiers are the declared test tiers keyed tier0, tier1, and so on.
 	Tiers map[string]Tier `yaml:"tiers"`
 	// Gates maps a gate key to the tiers and scope that site runs.
@@ -158,6 +160,27 @@ type farmFile struct {
 	Peers        []string             `yaml:"peers"`
 }
 
+// UnusedImportsConfig is the gate.yaml unused_imports mapping; its zero value removes no import.
+type UnusedImportsConfig struct {
+	// Remove is whether a run removes the unused imports of the source files its branch changed.
+	// The removal is committed once the hub's build step passes without them.
+	Remove bool `yaml:"remove"`
+	// LeavePaths are the patterns of files the removal leaves alone, matched by Leaves.
+	LeavePaths []string `yaml:"leave_paths"`
+}
+
+// Leaves reports whether the removal leaves the file at the worktree-relative slash path rel alone.
+// A pattern that ends in a slash names a directory and matches every file below it, at any depth.
+// Any other pattern matches as an inert path pattern does.
+func (u UnusedImportsConfig) Leaves(rel string) bool {
+	for _, pattern := range u.LeavePaths {
+		if strings.HasSuffix(pattern, "/") && strings.HasPrefix(rel, pattern) {
+			return true
+		}
+	}
+	return matchesPattern(u.LeavePaths, rel)
+}
+
 // RiskConfig is the gate.yaml risk mapping: the path patterns that rank a task's change and each level's run profile.
 // Its patterns match as the inert path patterns do; its zero value ranks no change.
 type RiskConfig struct {
@@ -219,6 +242,7 @@ type configFile struct {
 	PackageBudgetSec   int                   `yaml:"package_budget_sec"`
 	PackageBudget      []budgetExemptionFile `yaml:"package_budget_exempt"`
 	Format             bool                  `yaml:"format"`
+	UnusedImports      UnusedImportsConfig   `yaml:"unused_imports"`
 	Tiers              map[string]tierFile   `yaml:"tiers"`
 	Gates              map[string]yaml.Node  `yaml:"gates"`
 	Scoper             string                `yaml:"scoper"`
@@ -256,7 +280,7 @@ func ConfigPerNameMaps() []string {
 // So are `gate.package_budget_sec` and `gate.package_budget_exempt`, so no run's agent lifts its own package's budget.
 // `gate.fixer_timeout_min` and `gate.memory_quit_mb` are cross-pair like `gate.busy_quit_sec`;
 // a gate key's `fixer` sits inside `gate.gates`, a guard key.
-// `gate.format` is cross-pair too, since the formatting commit it switches lands with the change.
+// `gate.format` and the `gate.unused_imports` keys are cross-pair too, since their commits land with the change.
 // `gate.tiers` and `gate.build` run any shell command in a task worktree, so they are executable.
 // The gate lists, the scoper, the refused commands and the inert paths switch off or hollow a guard.
 // `cli_wait_sec`, `go_parallel`, `guard_tier` and `test_map_max_age_days` are retired;
@@ -277,34 +301,36 @@ func ConfigSpec() configengine.Spec {
 		PerNameMaps: ConfigPerNameMaps(),
 		HubWide:     true,
 		Categories: map[string]configengine.Category{
-			SlotsKey:                configengine.CategoryMachine,
-			"tier_parallel":         configengine.CategoryMachine,
-			"busy_quit_sec":         configengine.CategoryCrossPair,
-			"memory_quit_mb":        configengine.CategoryCrossPair,
-			"fixer_timeout_min":     configengine.CategoryCrossPair,
-			formatKey:               configengine.CategoryCrossPair,
-			"plan_tier0_budget_sec": configengine.CategoryGuard,
-			PackageBudgetSecKey:     configengine.CategoryGuard,
-			PackageBudgetExemptKey:  configengine.CategoryGuard,
-			"tiers":                 configengine.CategoryExecutable,
-			GatesKey:                configengine.CategoryGuard,
-			ScoperKey:               configengine.CategoryGuard,
-			"refuse_raw":            configengine.CategoryGuard,
-			"build":                 configengine.CategoryExecutable,
-			"inert_paths":           configengine.CategoryGuard,
-			RiskHighPathsKey:        configengine.CategoryGuard,
-			RiskLowPathsKey:         configengine.CategoryGuard,
-			RiskHighProfileKey:      configengine.CategoryGuard,
-			RiskLowProfileKey:       configengine.CategoryGuard,
-			FarmEnabledKey:          configengine.CategoryGuard,
-			FarmListenKey:           configengine.CategoryMachine,
-			FarmSSHKey:              configengine.CategoryMachine,
-			FarmTransportKey:        configengine.CategoryMachine,
-			FarmPackagesKey:         configengine.CategoryGuard,
-			FarmToolchainsKey:       configengine.CategoryGuard,
-			FarmTierParallelKey:     configengine.CategoryMachine,
-			FarmSlotsKey:            configengine.CategoryMachine,
-			FarmPeersKey:            configengine.CategoryMachine,
+			SlotsKey:                   configengine.CategoryMachine,
+			"tier_parallel":            configengine.CategoryMachine,
+			"busy_quit_sec":            configengine.CategoryCrossPair,
+			"memory_quit_mb":           configengine.CategoryCrossPair,
+			"fixer_timeout_min":        configengine.CategoryCrossPair,
+			formatKey:                  configengine.CategoryCrossPair,
+			unusedImportsRemoveKey:     configengine.CategoryCrossPair,
+			unusedImportsLeavePathsKey: configengine.CategoryCrossPair,
+			"plan_tier0_budget_sec":    configengine.CategoryGuard,
+			PackageBudgetSecKey:        configengine.CategoryGuard,
+			PackageBudgetExemptKey:     configengine.CategoryGuard,
+			"tiers":                    configengine.CategoryExecutable,
+			GatesKey:                   configengine.CategoryGuard,
+			ScoperKey:                  configengine.CategoryGuard,
+			"refuse_raw":               configengine.CategoryGuard,
+			BuildKey:                   configengine.CategoryExecutable,
+			"inert_paths":              configengine.CategoryGuard,
+			RiskHighPathsKey:           configengine.CategoryGuard,
+			RiskLowPathsKey:            configengine.CategoryGuard,
+			RiskHighProfileKey:         configengine.CategoryGuard,
+			RiskLowProfileKey:          configengine.CategoryGuard,
+			FarmEnabledKey:             configengine.CategoryGuard,
+			FarmListenKey:              configengine.CategoryMachine,
+			FarmSSHKey:                 configengine.CategoryMachine,
+			FarmTransportKey:           configengine.CategoryMachine,
+			FarmPackagesKey:            configengine.CategoryGuard,
+			FarmToolchainsKey:          configengine.CategoryGuard,
+			FarmTierParallelKey:        configengine.CategoryMachine,
+			FarmSlotsKey:               configengine.CategoryMachine,
+			FarmPeersKey:               configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"cli_wait_sec":          configengine.CategoryCrossPair,
@@ -556,6 +582,7 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 		PackageBudgetSec:    file.PackageBudgetSec,
 		PackageBudgetExempt: exempt,
 		Format:              file.Format,
+		UnusedImports:       file.UnusedImports,
 		Tiers:               tiers,
 		Gates:               gates,
 		Scoper:              file.Scoper,

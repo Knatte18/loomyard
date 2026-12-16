@@ -37,4 +37,10 @@
 // A gate reads the record to carry a pass of the earlier tree to the later one.
 // The two differ by formatting alone, and a formatter keeps behaviour.
 // The record keeps the pairs written last and never refuses a key it does not know.
+//
+// # Other rewrites
+//
+// A step that rewrites source files by other means than a formatter is no part of this package.
+// Tool and CommitRewrite serve such a step: the run of its program, and the commit that carries a gate's pass over.
+// A caller of CommitRewrite has checked that its rewrite keeps behaviour.
 package sourceformat

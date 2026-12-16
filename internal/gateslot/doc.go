@@ -115,7 +115,9 @@
 // Each passes the `-p` value it reads from the pool's Limits.Tier0Parallel at its acquire,
 // so a hub that declares `tier0` bounds them by its parallel and a hub that declares none adds no `-p`.
 // They are a card's `**Verify:**` run, a drift command, the plan lint's Go type load and every mode of `cmd/testtiming`.
-// So is the build a red-first checkout run makes in a worktree that holds no installed packages.
+// So is the hub's build step run outside a tier run.
+// A red-first checkout run makes it in a worktree that holds no installed packages,
+// and a loom run makes it to check a removal of unused imports.
 //
 // # Prebuilt store
 //
@@ -167,7 +169,12 @@
 // LoadConfig refuses an entry that is empty, holds a space or control character, or is listed twice,
 // and an empty list means the key is unset.
 // `gate.format` is true in the template, and false turns a run's format step off.
-// The step formats and commits the source files a branch changed, before each verify gate and once a build row is done.
+// The step formats and commits the source files a branch changed.
+// It runs once the gates of a row that writes code have passed and no agent of the row edits again.
+// `gate.unused_imports.remove` is false in the template.
+// True removes the unused imports of those files just before the formatting,
+// and the removal is committed once `gate.build` passes without them.
+// `gate.unused_imports.leave_paths` lists the files it leaves alone.
 // LoadConfig reads the file strictly and refuses a retired key naming it.
 // It also refuses an invalid or inconsistent tier, build, gate key or bound naming the key and `lym config gate`.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.

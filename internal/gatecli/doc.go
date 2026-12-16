@@ -345,7 +345,7 @@
 // The carry runs only on a clean tree, and the inert list is part of the fingerprint.
 // A `--gate` call of `gateslot.FinalizeGateKey` takes such a carry only from an entry a run passed on its tree.
 // So a parent that moved by inert files alone reruns no carried tier the landing gate passed before the move.
-// On its own tree such a call reuses only a pass of that tree, or of a tree formatting alone turned into it.
+// On its own tree such a call reuses only a pass of that tree, or of a tree the format step turned into it.
 // The record marks an entry a run on its tree passed as `ran_on_tree`, and such a call reuses only those,
 // so it skips the entry a carry writes for the current tree.
 // Bound: a Finalize row whose `gate_key` names another key takes the carry of that key.
@@ -526,9 +526,11 @@
 // It adds the hub's `gate.inert_paths` when non-empty.
 // A changed command, env, targets, counter, filter, build or inert list therefore never carries.
 //
-// A pass also carries to a tree that the format step made from the pass's tree by formatting alone.
+// A pass also carries to a tree that the format step made from the pass's tree.
 // `internal/sourceformat`'s formatted-trees record in the same gate directory names such trees, over any number of steps.
 // A formatter keeps behaviour, so no tier runs again over the formatting.
+// A removal of unused imports keeps it too once the hub's build has passed without them.
+// The record names the tree of such a removal as well.
 // A carried entry keeps the `ran_on_tree` of the entry it copies,
 // so a call of Finalize's gate key takes a pass that ran on the earlier tree.
 // Bound: a test that reads source text, such as a line cap, is not rerun when only formatting changes that text.

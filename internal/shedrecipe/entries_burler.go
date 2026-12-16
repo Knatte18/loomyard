@@ -254,6 +254,7 @@ var burlerFixKeys = []string{"run_subdir", "review_row", "profile", "timeout_s",
 
 // newBurlerFixProducer builds a fix row from cfg: the producer of a BurlerFix row, whose gates resolveGate returns.
 // resolveGate is read once the row's own keys are, and keys are the only keys cfg may carry.
+// A row with a "verify" gate runs the format step once it hands on a finished fix.
 func newBurlerFixProducer(row RowIdentity, cfg Config, env Env, resolveGate func() (shuttleengine.GateSpec, error), keys []string) (shedengine.ShedProducer, error) {
 	runSubdir, err := configString(cfg, "run_subdir", true)
 	if err != nil {
@@ -317,6 +318,9 @@ func newBurlerFixProducer(row RowIdentity, cfg Config, env Env, resolveGate func
 	producer, err := shedadapters.NewBurlerFixProducer(row.Name, reviewRow, deps, profile, opts, runDir, env.Now)
 	if err != nil {
 		return nil, fmt.Errorf("shedrecipe: BurlerFix: %w", err)
+	}
+	if verifiesCode(gate) {
+		return formatWhenFixed(producer, row, env), nil
 	}
 	return producer, nil
 }

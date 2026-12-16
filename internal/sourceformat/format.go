@@ -12,23 +12,17 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
-	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
 // toolTimeout bounds one formatting program's run, so a hung formatter cannot hold a row.
 const toolTimeout = 5 * time.Minute
-
-// toolOutputTailBytes bounds how much of a failed formatting program's output is logged.
-const toolOutputTailBytes = 2048
 
 // formatter is the code behind one formatter kind; a kind that ships no formatter sets neither field.
 type formatter struct {
@@ -79,9 +73,9 @@ func singleRun(tool func(root string) (program string, args []string, reason str
 	}
 }
 
-// underTestdata reports whether the slash path file has a `testdata` element.
+// UnderTestdata reports whether the slash path file has a `testdata` element.
 // A file there is a fixture whose bytes a test reads, so rewriting it can change what the test does.
-func underTestdata(file string) bool {
+func UnderTestdata(file string) bool {
 	return slices.Contains(strings.Split(file, "/"), "testdata")
 }
 
@@ -129,7 +123,7 @@ func Format(ctx context.Context, request Request) Outcome {
 	byRow := map[string]*languageFiles{}
 	for _, file := range request.Files {
 		row, ok := request.Languages.RowOfSourceExtension(path.Ext(file))
-		if !ok || row.Plan.Formatter == langtable.FormatterNone || underTestdata(file) {
+		if !ok || row.Plan.Formatter == langtable.FormatterNone || UnderTestdata(file) {
 			continue
 		}
 		source, ok := readRegular(filepath.Join(request.Root, filepath.FromSlash(file)))
@@ -219,58 +213,34 @@ func runTool(ctx context.Context, request Request, group *languageFiles, code fo
 	}
 	for _, run := range runs {
 		words := slices.Concat([]string{run.program}, run.args, run.files)
-		if note := runProgram(ctx, request, language, words, len(run.files)); note != "" {
+		if note := runProgram(ctx, request, language, words); note != "" {
 			notes = append(notes, note)
 		}
 	}
 	return slices.Compact(notes)
 }
 
-// runProgram runs words, a formatting program and its arguments over fileCount files of language.
+// runProgram runs words, a formatting program and its arguments over files of language.
 // It returns the note that names a failure, empty when the program ran clean.
-func runProgram(ctx context.Context, request Request, language string, words []string, fileCount int) string {
-	program := words[0]
-	quoted := make([]string, 0, len(words))
-	for _, word := range words {
-		q, err := verifyrun.QuoteArg(runtime.GOOS, word)
-		if err != nil {
-			return fmt.Sprintf("%s: %v, so %d %s files were not formatted", language, err, fileCount, language)
-		}
-		quoted = append(quoted, q)
-	}
-	line := request.Confinement.Line(shell.Posix(), strings.Join(quoted, " "))
-	ctx, cancel := context.WithTimeout(ctx, toolTimeout)
-	defer cancel()
-	var out bytes.Buffer
-	logger.Info("sourceformat: running a formatter", "language", language, "program", program, "files", fileCount)
-	code, err := verifyrun.Run(ctx, line, request.Root, nil, &out)
-	logger.Info("sourceformat: the formatter ended", "language", language, "program", program, "exitCode", code)
+func runProgram(ctx context.Context, request Request, language string, words []string) string {
+	code, err := Tool{Root: request.Root, Confinement: request.Confinement, Words: words, Timeout: toolTimeout}.Run(ctx)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("%s: %s did not run to an end: %v", language, program, err)
+		return fmt.Sprintf("%s: %s did not run to an end: %v", language, words[0], err)
 	case code != 0:
-		logger.Warn("sourceformat: a formatter failed", "language", language, "program", program, "output", outputTail(out.Bytes()))
-		return fmt.Sprintf("%s: %s exited %d", language, program, code)
+		return fmt.Sprintf("%s: %s exited %d", language, words[0], code)
 	}
 	return ""
 }
 
-// outputTail returns the last toolOutputTailBytes of output, trimmed.
-func outputTail(output []byte) string {
-	if len(output) > toolOutputTailBytes {
-		output = output[len(output)-toolOutputTailBytes:]
-	}
-	return strings.TrimSpace(string(output))
-}
-
-// dotnetProgram is the name of the .NET SDK's program.
-const dotnetProgram = "dotnet"
+// DotnetProgram is the name of the .NET SDK's program.
+const DotnetProgram = "dotnet"
 
 // dotnetWhitespaceTool answers `dotnet format whitespace` in folder mode, which needs no project to load.
 func dotnetWhitespaceTool(string) (string, []string, string) {
-	program, err := exec.LookPath(dotnetProgram)
+	program, err := exec.LookPath(DotnetProgram)
 	if err != nil {
-		return "", nil, "no " + dotnetProgram + " program is on PATH"
+		return "", nil, "no " + DotnetProgram + " program is on PATH"
 	}
 	return program, []string{"format", "whitespace", "--folder", "--include"}, ""
 }

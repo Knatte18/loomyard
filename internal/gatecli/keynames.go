@@ -20,7 +20,7 @@ const (
 	scoperKey       = gateslot.ScoperKey
 	gatesKey        = gateslot.GatesKey
 	tiersKey        = gaterun.TiersKey
-	buildKey        = "build"
+	buildKey        = gateslot.BuildKey
 	// The keys of one tier's mapping that texts cite.
 	tierDirLeaf        = "dir"
 	tierMemoryMBLeaf   = gaterun.TierMemoryMBLeaf

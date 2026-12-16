@@ -1,4 +1,4 @@
-// formatted.go keeps the formatted-trees record: each tree the format step committed, beside the tree before it.
+// formatted.go keeps the formatted-trees record: each tree a behaviour-keeping rewrite made, beside the tree before it.
 
 package sourceformat
 
@@ -18,7 +18,7 @@ const formattedFileName = "formatted.json"
 // formattedPairsKept is how many pairs the record keeps: those written last.
 const formattedPairsKept = 50
 
-// formattedPair is one format step's commit: the tree before it and the tree it made.
+// formattedPair is one rewrite's commit: the tree before it and the tree it made.
 type formattedPair struct {
 	From    string    `json:"from"`
 	To      string    `json:"to"`
@@ -30,7 +30,8 @@ type formattedRecord struct {
 	Pairs []formattedPair `json:"pairs"`
 }
 
-// RecordFormatted adds to the record in gateDir that formatting alone turned the tree from into the tree to.
+// RecordFormatted adds to the record in gateDir that a behaviour-keeping rewrite alone turned the tree from into to.
+// Formatting is one such rewrite, and a removal of unused imports whose result still builds is another.
 // The record keeps the formattedPairsKept pairs written last.
 func RecordFormatted(gateDir, from, to string, now time.Time) error {
 	if err := os.MkdirAll(gateDir, 0o755); err != nil {
@@ -46,8 +47,8 @@ func RecordFormatted(gateDir, from, to string, now time.Time) error {
 	})
 }
 
-// TreesFormattedInto returns every tree that format steps alone turned into tree, nearest first.
-// It reads the record in gateDir and follows any number of steps back.
+// TreesFormattedInto returns every tree that behaviour-keeping rewrites alone turned into tree, nearest first.
+// It reads the record in gateDir and follows any number of rewrites back.
 // An absent record holds none, and an unreadable or malformed one is logged and holds none.
 func TreesFormattedInto(gateDir, tree string) []string {
 	path := filepath.Join(gateDir, formattedFileName)

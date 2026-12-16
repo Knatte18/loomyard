@@ -19,6 +19,7 @@ import (
 // multiLLMEntry is the Constructor for the "MultiLLM" registry row.
 // It validates cfg and env, builds the seat table the row describes, and checks that table against env.StencilsDir.
 // It returns a MultiLLM producer that keeps the row's gate findings file.
+// A row with a "verify" gate runs the format step once it reports Done.
 // Table.Validate runs here, so a bad stencil, include or value fails at construction rather than at the first Call.
 func multiLLMEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
 	role, err := configString(cfg, "role", true)
@@ -101,7 +102,11 @@ func multiLLMEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduce
 		return nil, fmt.Errorf("shedrecipe: MultiLLM: %w", err)
 	}
 
-	return shedadapters.NewMultiLLMProducer(row.Name, table, env.Seats, env.Now).KeepGateFindings(env.gateFindingsPath(row.Name)), nil
+	producer := shedadapters.NewMultiLLMProducer(row.Name, table, env.Seats, env.Now).KeepGateFindings(env.gateFindingsPath(row.Name))
+	if verifiesCode(gate) {
+		return formatWhenDone(producer, row, env), nil
+	}
+	return producer, nil
 }
 
 // multiLLMSeat builds the i-th seat of a MultiLLM row from its "seats" element.
