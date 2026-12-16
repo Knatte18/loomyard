@@ -504,10 +504,10 @@ func goProducers(deps Deps, scope string, sessions []session) ([]GoProducer, err
 }
 
 // orchCase reports what becomes of the orch under a hub entry.
-// An orch caller ran the pause itself, which leaves nothing to interrupt it;
+// A caller that is an orch of this hub ran the pause itself, which leaves nothing to interrupt it;
 // otherwise an orch of the hub with a live watcher means the pause is delegated.
 func orchCase(deps Deps) (OrchCase, error) {
-	if isOrchStrand(deps.Caller) {
+	if isOrchStrand(deps.Caller, deps.Shortname) {
 		return OrchRanPause, nil
 	}
 	if deps.Orchs == nil {

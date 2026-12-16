@@ -2,5 +2,5 @@
 trusted_hubs: []
 # body bytes the hub's tented senders may post to Slack, through the relay or to another machine, in one UTC day; a post that would pass it is refused
 tented_slack_daily_bytes: 1048576
-# shortnames of the hubs of this machine this hub owns as sandboxes; this hub's run sessions may write their hub-wide config, bar creel.yaml, and create tasks on their boards
+# shortnames of the hubs of this machine this hub owns as sandboxes; this hub's run sessions may write their hub-wide config, bar creel.yaml, create tasks on their boards, and pause, resume and revive their runs
 sandbox_hubs: []

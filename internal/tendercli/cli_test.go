@@ -1,6 +1,7 @@
 // cli_test.go drives `lym tender pause`, `status`, `resume` and `revive` through the cobra commands.
 // The commands run over a hubforge hub with one pair and no agents running;
-// the caller-rules test adds a beam and a member forked from it.
+// the caller-rules test adds a beam and a member forked from it,
+// and a hub that owns the test hub as a sandbox in the machine record of hubs.
 // The network gate installer runs over the same hub.
 // No test but TestNewShuttlePair_TellsTheHubsPauseGeometry calls t.Parallel:
 // each sets the strand-name variable or reads the process-wide network gate.
@@ -20,17 +21,22 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/creelconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 const pairSlug = hubforge.TemplatePairSlug
@@ -474,6 +480,52 @@ func TestPauseAndResume_ApplyTheCallerRules(t *testing.T) {
 	}
 	if reaped, code := verb(t, Command(), prime, "reap"); !reaped.OK || code != 0 {
 		t.Errorf("orch reap: ok=%v error=%q; want no caller refusal", reaped.OK, reaped.Error)
+	}
+
+	// A run of the hub "own" reaches the whole test hub once "own" lists it in creel.sandbox_hubs.
+	const ownerShortname = "own"
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := hubregistry.Open(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerBolt := fabriclayout.BoltDir(t.TempDir())
+	if err := os.MkdirAll(configengine.ConfigDir(ownerBolt), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := fabricengine.WriteShortname(ownerBolt, ownerShortname); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []hubregistry.Entry{
+		{HubPath: filepath.Dir(ownerBolt), Shortname: ownerShortname},
+		{HubPath: h.Location.HubPath, Shortname: hubforge.TestShortname},
+	} {
+		if err := records.Record(entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sandboxRun, err := agentname.Format(ownerShortname, "driver-task", "worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(agentname.StrandNameEnv, sandboxRun)
+	if unlisted, code := verb(t, Command(), prime, "resume"); unlisted.OK || code == 0 || !strings.Contains(unlisted.Error, "ask your parent session") {
+		t.Errorf("run of a hub listing no sandbox, hub-wide resume: ok=%v error=%q; want a refusal naming the parent session", unlisted.OK, unlisted.Error)
+	}
+	sandboxes := []yamlengine.KV{{Key: creelconfig.SandboxHubsKey, Value: "[" + hubforge.TestShortname + "]"}}
+	if _, err := configengine.Set(configengine.Dirs{Board: ownerBolt}, creelconfig.ConfigSpec(), configengine.LayerDefault, sandboxes); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"resume"}, {"pause", pairSlug}, {"resume", pairSlug}, {"revive", pairSlug}} {
+		if env, code := verb(t, Command(), prime, args...); !env.OK || code != 0 {
+			t.Errorf("sandbox run %v: ok=%v error=%q; want it to succeed", args, env.OK, env.Error)
+		}
+	}
+	if live, _ := liveEntries(t, h); len(live) != 0 {
+		t.Errorf("live entries after the sandbox run's resumes = %+v; want none", live)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/tenderengine"
 	"github.com/spf13/cobra"
 )
@@ -65,8 +66,39 @@ func callerOf(strand string) caller {
 // The orch and an external caller are never refused, and an agent may act only on its own pair.
 // A beam's orch may act on its beam and on every pair whose beam chain holds the beam.
 // That reach exists because the beam's orch is the session that settles those runs' halts.
+// A call outside that reach still passes when sandbox reports the hub a sandbox the caller's own hub owns,
+// so a run that drives trials there pauses, resumes and revives any pair, or the whole hub, itself.
+// sandbox is asked only for such a call, and a failure to answer refuses it, naming the cause.
 // underBeam reports whether a pair's chain holds the beam.
-func refuseCaller(c caller, slug string, underBeam func(beam, slug string) (bool, error)) error {
+// A call whose chain read and sandbox check both fail is refused naming the chain read's failure.
+func refuseCaller(c caller, slug string, underBeam func(beam, slug string) (bool, error), sandbox func() (bool, error)) error {
+	var readErr error
+	refusal := refuseOutsideOwnReach(c, slug, func(beam, slug string) (bool, error) {
+		under, err := underBeam(beam, slug)
+		readErr = err
+		return under, err
+	})
+	if refusal == nil {
+		return nil
+	}
+	permitted, err := sandbox()
+	if err != nil {
+		// The refusal of a failed chain read carries that failure, and the reach itself is then unsettled.
+		if readErr != nil {
+			return refusal
+		}
+		return fmt.Errorf(`pause: the call is outside the caller's own reach, and whether the caller's hub owns this hub as a sandbox cannot be settled: %w; way forward: resolve that cause and re-run, or ask your parent session, which runs "lym tender pause", "lym tender resume" or "lym tender revive" for you`, err)
+	}
+	if permitted {
+		return nil
+	}
+	return refusal
+}
+
+// refuseOutsideOwnReach refuses a pause, resume or revive of slug that lies outside the caller's reach in its own hub.
+// An agent's reach is its own pair, and a beam's orch's is its beam and the pairs under it.
+// The orch and an external caller reach the whole hub.
+func refuseOutsideOwnReach(c caller, slug string, underBeam func(beam, slug string) (bool, error)) error {
 	switch {
 	case c.agent:
 		if slug != "" && slug == c.slug {
@@ -108,10 +140,16 @@ func pairUnderBeam(location *lymcwd.Location, beam, slug string) (bool, error) {
 }
 
 // refuseCallerIn applies refuseCaller to the calling strand for a pause, resume or revive of slug in the hub of location.
+// The sandbox check reads the machine's hubs for whether the strand's hub owns the hub of location as a sandbox.
 func refuseCallerIn(location *lymcwd.Location, slug string) error {
-	return refuseCaller(callerOf(os.Getenv(agentname.StrandNameEnv)), slug, func(beam, slug string) (bool, error) {
+	strandName := os.Getenv(agentname.StrandNameEnv)
+	underBeam := func(beam, slug string) (bool, error) {
 		return pairUnderBeam(location, beam, slug)
-	})
+	}
+	sandbox := func() (bool, error) {
+		return sandboxhub.RunMayWrite(strandName, location.HubPath)
+	}
+	return refuseCaller(callerOf(strandName), slug, underBeam, sandbox)
 }
 
 // refuseReapCaller refuses a reap by any caller but the orch and an external caller.

@@ -105,6 +105,8 @@ func HubDeps(location *lymcwd.Location, strand string) (tenderengine.Deps, []str
 	}
 
 	locks := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(location.HubPath))}
+	// A hub with no recorded shortname names no strand, so the empty one matches no orch.
+	shortname, _ := fabricengine.ReadShortname(fabriclayout.BoltDir(location.HubPath))
 	deps := tenderengine.Deps{
 		RecordPath: geometry.RecordPath,
 		Pairs:      pairs,
@@ -162,9 +164,10 @@ func HubDeps(location *lymcwd.Location, strand string) (tenderengine.Deps, []str
 			bolt := fabricengine.NewBolt(boltDir)
 			return syncBoardIfOwed(bolt.HasUnpushed, bolt.HasUncommitted, func() error { return boardengine.SpawnSync(boltDir) })
 		},
-		Caller: strand,
-		Now:    time.Now,
-		Sleep:  time.Sleep,
+		Caller:    strand,
+		Shortname: shortname,
+		Now:       time.Now,
+		Sleep:     time.Sleep,
 	}
 	return deps, slugs, nil
 }

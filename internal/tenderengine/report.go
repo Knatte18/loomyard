@@ -124,6 +124,8 @@ type Deps struct {
 	SyncBoardIfOwed func() error
 	// Caller is the caller's strand name, empty for an external caller.
 	Caller string
+	// Shortname is the hub's shortname, which tells its own orchs from another hub's.
+	Shortname string
 	// Now is the clock.
 	Now func() time.Time
 	// Sleep waits for a duration.
@@ -246,8 +248,8 @@ func netOpReports(deps Deps, covers func(slug string) bool) ([]NetOpReport, erro
 	return reports, nil
 }
 
-// isOrchStrand reports whether strand names an orch of the hub, the prime's or a beam's.
-func isOrchStrand(strand string) bool {
+// isOrchStrand reports whether strand names an orch of the hub with shortname, the prime's or a beam's.
+func isOrchStrand(strand, shortname string) bool {
 	name, err := agentname.Parse(strand)
-	return err == nil && name.Role == agentname.RoleOrch
+	return err == nil && name.Role == agentname.RoleOrch && name.Shortname == shortname
 }

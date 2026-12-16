@@ -368,11 +368,12 @@ func (e *env) deps() Deps {
 			e.boardSyncs++
 			return nil
 		},
-		NetOps: func() ([]pauserecord.NetOp, error) { return e.netOps, nil },
-		Locks:  func() ([]parentlock.Entry, error) { return e.locks, nil },
-		Caller: e.caller,
-		Now:    e.clock.Now,
-		Sleep:  e.clock.Sleep,
+		NetOps:    func() ([]pauserecord.NetOp, error) { return e.netOps, nil },
+		Locks:     func() ([]parentlock.Entry, error) { return e.locks, nil },
+		Caller:    e.caller,
+		Shortname: "lym",
+		Now:       e.clock.Now,
+		Sleep:     e.clock.Sleep,
 	}
 	if e.owners != nil || e.ownersErr != nil {
 		deps.Owners = func() ([]PairOwner, error) { return e.owners, e.ownersErr }
@@ -471,6 +472,10 @@ func TestPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	beamOrchStrand, err := agentname.Format("lym", "b", agentname.RoleOrch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreignOrchStrand, err := agentname.Format("own", "b", agentname.RoleOrch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -996,6 +1001,7 @@ func TestPause(t *testing.T) {
 			}{
 				{orchStrand, true, false, "", OrchRanPause},
 				{beamOrchStrand, false, false, "", OrchRanPause},
+				{foreignOrchStrand, true, false, "", OrchDelegated},
 				{"", true, false, "", OrchDelegated},
 				{"", false, true, "", OrchDelegated},
 				{"", false, false, "", OrchNotInterrupted},

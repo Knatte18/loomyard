@@ -18,6 +18,10 @@
 // That reach exists because the beam's orch settles those runs' halts.
 // The chain is read from the origin records with no regard to which orch is live.
 // A hub-wide call, or one naming another slug, is refused with the way forward of asking its parent session.
+// The exception is a run session of another hub that owns this hub as a sandbox, as `sandboxhub` decides:
+// it may pause, resume or revive any pair, or the whole hub, so a run driving trials on its sandbox hubs acts itself.
+// A failure to settle whether this hub is such a sandbox refuses the call, naming the cause.
+// When the call's beam-chain read failed too, the refusal names that failure instead.
 // `status` takes no caller check, since it writes nothing; `reap` takes it with no slug, and refuses a beam's orch.
 // The check guards against a mistaken call:
 // the agents' settings deny any command naming the variable, so an agent cannot clear it to read as external.
