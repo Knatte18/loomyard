@@ -184,6 +184,7 @@ func handPairing(t *testing.T, installed, hub, address string) {
 	pairing, err := json.Marshal(farmwire.Pairing{
 		Hub: hub, Token: hex.EncodeToString(farmkit.Token), SHA256: strings.Repeat("a", 64),
 		HandshakeVersion: farmwire.HandshakeVersion, InstallDir: filepath.Dir(installed), Candidates: []string{address},
+		Peer: farmkit.Peer, Origin: farmkit.Origin,
 	})
 	if err != nil {
 		t.Fatal(err)

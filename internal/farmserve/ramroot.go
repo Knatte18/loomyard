@@ -90,6 +90,7 @@ func (n noRoot) err() error { return fmt.Errorf("farmserve: no RAM root at %q", 
 
 // sweep removes what an earlier server's runs left in the root.
 // The prebuilt binaries, every language's caches and the hubs' tree stores stay.
+// A tree store in an earlier build's place goes.
 // A directory no language names any more, such as a dependency cache's old place, goes with the rest.
 func (r *ramRoot) sweep() error {
 	entries, err := os.ReadDir(r.dir)
@@ -98,10 +99,39 @@ func (r *ramRoot) sweep() error {
 	}
 	var failures []error
 	for _, entry := range entries {
-		if slices.Contains(sharedDirNames(), entry.Name()) || entry.Name() == lymdirs.FarmTreeStoreDirName {
+		if entry.Name() == lymdirs.FarmTreeStoreDirName {
+			failures = append(failures, r.sweepEarlierStores())
+			continue
+		}
+		if slices.Contains(sharedDirNames(), entry.Name()) {
 			continue
 		}
 		failures = append(failures, os.RemoveAll(filepath.Join(r.dir, entry.Name())))
+	}
+	return errors.Join(failures...)
+}
+
+// sweepEarlierStores removes each tree store that lies at `trees/<hub>`, where an earlier build kept one.
+// Such a directory holds a store's own files, which a peer's directory never does.
+// A trim reads it as a peer's directory and fails on the files in it.
+func (r *ramRoot) sweepEarlierStores() error {
+	trees := filepath.Join(r.dir, lymdirs.FarmTreeStoreDirName)
+	entries, err := os.ReadDir(trees)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("farmserve: list the tree stores: %w", err)
+	}
+	var failures []error
+	for _, entry := range entries {
+		dir := filepath.Join(trees, entry.Name())
+		for _, own := range []string{".git", lymdirs.FarmTreeListName} {
+			if _, err := os.Lstat(filepath.Join(dir, own)); err == nil {
+				failures = append(failures, os.RemoveAll(dir))
+				break
+			}
+		}
 	}
 	return errors.Join(failures...)
 }

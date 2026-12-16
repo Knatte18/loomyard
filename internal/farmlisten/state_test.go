@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -50,6 +51,10 @@ func TestDownReason(t *testing.T) {
 		{"AReleaseCause", farmlisten.State{Farms: releaseDown}, true, "the farm on septim takes no run of this hub: this lym is a dev build"},
 		{"ABuildCauseGoesAheadOfDown", farmlisten.State{Farms: buildDown}, true, "takes no run of this hub: another build"},
 		{"AReleaseCauseGoesAheadOfABuildCause", farmlisten.State{Farms: bothDown}, true, "takes no run of this hub: another key"},
+		{"ARefusalTheFarmReportsNamesItsTime", farmlisten.State{Farms: connected,
+			Queue:        &farmwire.QueueReport{Refusal: "serving is off; way forward: the operator runs `lym peer serve on`"},
+			RefusedSince: time.Date(2026, 12, 15, 10, 30, 0, 0, time.UTC)}, true,
+			"the farm on septim takes no run of this hub since 2026-12-15T10:30:00Z: serving is off; way forward: the operator runs `lym peer serve on`"},
 		{"Up", farmlisten.State{Farms: connected}, true, ""},
 	}
 	for _, tt := range tests {

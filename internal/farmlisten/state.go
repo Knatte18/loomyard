@@ -59,9 +59,15 @@ type State struct {
 	Farms []Farm `json:"farms"`
 	// Queue is the connected farm's last report of its slots, nil before the first and once the farm is gone.
 	Queue *farmwire.QueueReport `json:"queue,omitempty"`
+	// RefusedSince is when the farm first reported its current refusal, zero while Queue names none.
+	RefusedSince time.Time `json:"refused_since,omitzero"`
 	// Refused is the last farm that was closed because another was connected.
 	// Stopping the farm server on that machine, or ending the connected one, is the way past it.
 	Refused *RefusedFarm `json:"refused,omitempty"`
+	// Peer is the name of the peer whose farm alone the listener holds, empty when it holds any farm.
+	Peer string `json:"peer,omitempty"`
+	// Unchosen is the last farm that was closed because it is not Peer's, nil once a farm is held.
+	Unchosen *RefusedFarm `json:"unchosen,omitempty"`
 	// Lost is the last farm whose connection the listener lost, nil once a farm is held again.
 	Lost *LostFarm `json:"lost,omitempty"`
 	// SocketCause says why gate calls cannot reach the listener, with the way forward; empty when they can.
@@ -159,6 +165,9 @@ func (s State) DownReason(live bool) string {
 	case s.Farms[0].Protocol != farmwire.ProtocolVersion:
 		return fmt.Sprintf("the farm on %s speaks protocol %d and this lym protocol %d, so it is given no run; way forward: run `lym gate farm pair` from the prime, which hands the farm a fresh pairing over SSH",
 			s.Farms[0].Machine, s.Farms[0].Protocol, farmwire.ProtocolVersion)
+	case s.Queue != nil && s.Queue.Refusal != "":
+		return fmt.Sprintf("the farm on %s takes no run of this hub since %s: %s",
+			s.Farms[0].Machine, s.RefusedSince.Format(time.RFC3339), s.Queue.Refusal)
 	}
 	return ""
 }
@@ -184,7 +193,7 @@ func (s State) AwaitsFirstDial(now time.Time) bool {
 	return len(s.Farms) == 0 && s.Lost == nil && !s.Started.IsZero() && now.Sub(s.Started) < FirstDialGrace
 }
 
-// RefusedFarm is a farm the listener closed because it already held one.
+// RefusedFarm is a farm the listener closed without holding it, and when.
 type RefusedFarm struct {
 	Machine string    `json:"machine"`
 	At      time.Time `json:"at"`
@@ -198,7 +207,9 @@ type LostFarm struct {
 
 // Farm is one connected farm.
 type Farm struct {
-	Machine  string `json:"machine"`
+	Machine string `json:"machine"`
+	// Peer is this machine's name for the farm machine, as the pairing the farm dials under names it.
+	Peer     string `json:"peer,omitempty"`
 	BuildID  string `json:"build_id"`
 	Protocol int    `json:"protocol_version"`
 	Slots    int    `json:"slots"`

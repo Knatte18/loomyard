@@ -106,6 +106,9 @@
 // A tmux server or a script an agent starts outlives the command and every memory cap,
 // and the row's way forward is a tmux-tier test run through `lym gate test --tier`.
 //
+// The peer grant row, a SwitchNone row, refuses lym peer approve and lym peer serve on.
+// Only the operator approves a peer, from a shell outside any lym session.
+//
 // Two SwitchNone rows close the routes out of lym's process tree that a session's own tmux servers leave open.
 // The session bus row refuses systemd-run, busctl --user, gdbus and a dbus-send without --system.
 // The user session bus they reach starts processes outside every memory cap.

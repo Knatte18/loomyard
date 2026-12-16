@@ -34,6 +34,8 @@ type Options struct {
 	Addr string
 	// Token is the token every farm must prove it holds.
 	Token []byte
+	// Peer is this machine's name for the one farm machine the listener holds; empty holds any that proves the token.
+	Peer string
 	// Candidates returns the addresses a connected farm is told to dial from now on.
 	Candidates func() []string
 	// Forward is the SSH session the listener keeps to carry a farm's connection to it.
@@ -109,7 +111,7 @@ func Run(ctx context.Context, opts Options) error {
 	record := State{
 		PID: os.Getpid(), Address: opts.Addr, TokenSHA256: TokenDigest(opts.Token), Started: time.Now().UTC(), Farms: []Farm{},
 		Provisioned:  append([]farmwire.Toolchain{opts.Provision.Toolchain}, opts.Provision.extraToolchains()...),
-		BinarySHA256: opts.BinarySHA256,
+		BinarySHA256: opts.BinarySHA256, Peer: opts.Peer,
 	}
 	if opts.Forward != nil {
 		record.Forward = &ForwardState{Destination: opts.Forward.Destination}

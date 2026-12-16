@@ -46,7 +46,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -141,6 +143,16 @@ type farmRig struct {
 	serverRuntimeDir string
 	// listenerEnv holds environment entries the listener a pairing starts runs with, beside the pairing's own.
 	listenerEnv []string
+	// stateHome is the rig's own state home, where its pairing writes the record that approves the rig's farm peer.
+	stateHome string
+}
+
+// rigPeerName is the machine name of the peer a farm rig's record approves.
+const rigPeerName = farmkit.FarmPeer
+
+// stateHomeEntry returns the environment entry that points a call at the rig's own state home.
+func (r *farmRig) stateHomeEntry() string {
+	return standalonestate.StateHomeEnv + "=" + r.stateHome
 }
 
 // shortDirTB is a testing.TB whose TempDir is dir.
@@ -183,7 +195,7 @@ func newFarmRig(t *testing.T) *farmRig {
 	}
 	rig := &farmRig{
 		hub: h, prime: h.PrimeWorktree(), lym: farm, farm: farm, testRoot: testRoot,
-		ramRoot: filepath.Join(testRoot, "ram"), paths: farmPaths(h.Location), machine: machine,
+		ramRoot: filepath.Join(testRoot, "ram"), paths: farmPaths(h.Location), machine: machine, stateHome: t.TempDir(),
 	}
 	if len(rig.paths.Socket) > farmSocketLimit {
 		t.Fatalf("the listener socket path %s passes the limit of %d bytes", rig.paths.Socket, farmSocketLimit)
@@ -254,7 +266,9 @@ func (r *farmRig) pair(t *testing.T) int {
 	t.Helper()
 	port := r.listen(t)
 	env, args := sshPairing(t, r.hub)
-	env = slices.Concat(env, []string{farmWaitEnv}, r.listenerEnv)
+	// The peer's destination is the --ssh the pairing passes, which the rig's record approves.
+	writeSenderRecord(t, r.stateHome, peerengine.Peer{Name: rigPeerName, SSH: args[1], Mode: peerengine.ModeFarmUser})
+	env = slices.Concat(env, []string{farmWaitEnv, r.stateHomeEntry()}, r.listenerEnv)
 	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, append([]string{"gate", "farm", "pair"}, args...)...)
 	if err != nil || code != 0 {
 		t.Fatalf("gate farm pair = exit %d, %v, %s", code, err, out)
@@ -267,7 +281,7 @@ func (r *farmRig) pair(t *testing.T) int {
 func (r *farmRig) replaceListener(t *testing.T) string {
 	t.Helper()
 	env, _ := sshPairing(t, r.hub)
-	env = slices.Concat(env, []string{farmWaitEnv}, r.listenerEnv)
+	env = slices.Concat(env, []string{farmWaitEnv, r.stateHomeEntry()}, r.listenerEnv)
 	out, code, err := lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, "gate", "farm", farmlisten.ReplaceListenerVerb)
 	if err != nil || code != 0 {
 		t.Fatalf("gate farm replace-listener = exit %d, %v, %s", code, err, out)
@@ -409,6 +423,8 @@ func callEnv(extra ...string) []string {
 // gate runs `lym gate test` with args in the prime and returns its output and exit code.
 // It calls no method that must run on the test's goroutine.
 func (r *farmRig) gate(env []string, args ...string) (string, int, error) {
+	// The state home entry follows the call's own entries, whose clearing of every lym variable it must win over.
+	env = append(slices.Clone(env), r.stateHomeEntry())
 	return lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, append([]string{"gate", "test"}, args...)...)
 }
 
@@ -721,7 +737,7 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 	t.Cleanup(cancel)
 	env, args := sshPairing(t, r.hub)
 	pair := exec.CommandContext(ctx, r.lym, append([]string{"gate", "farm", "pair"}, args...)...)
-	pair.Dir, pair.Stdout, pair.Stderr, pair.Env = r.prime, output, output, append(append(os.Environ(), env...), farmWaitEnv)
+	pair.Dir, pair.Stdout, pair.Stderr, pair.Env = r.prime, output, output, append(append(os.Environ(), env...), farmWaitEnv, r.stateHomeEntry())
 	if err := pair.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -1080,7 +1096,7 @@ func TestSeesTheWorktree(t *testing.T) {
 		t.Fatalf("stat of the farm's RAM root: %v", err)
 	}
 	// A tree listed as held shows the run took the base-tree path, which a whole-tree fallback never lists.
-	held, err := filepath.Glob(filepath.Join(serverRoot, r.ramRoot, lymdirs.FarmTreeStoreDirName, "*", lymdirs.FarmTreeListName))
+	held, err := filepath.Glob(filepath.Join(serverRoot, r.ramRoot, lymdirs.FarmTreeStoreDirName, "*", "*", lymdirs.FarmTreeListName))
 	if err != nil || len(held) != 1 {
 		t.Errorf("the farm's tree store lists = %q, %v; want one hub's list of held trees", held, err)
 	}

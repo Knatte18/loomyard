@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 )
 
@@ -55,14 +56,45 @@ func Probes(t testing.TB) ProbeRecordings {
 	return recordings
 }
 
+// Peer is the machine name the kit's pairing names as its sender.
+const Peer = "peer"
+
+// Origin is the hub origin the kit's pairing names.
+const Origin = "https://example.invalid/hub.git"
+
+// kitPeerSlots is the slot cap of the policy ProbeFlags names, high enough to bound no test.
+const kitPeerSlots = 64
+
+// PolicyFile writes policy to a file of the test's own and returns its path.
+func PolicyFile(t testing.TB, policy peerengine.Policy) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "policy.json")
+	WritePolicy(t, path, policy)
+	return path
+}
+
+// WritePolicy makes the policy file at path state policy.
+// Each write of the file is whole, so a server rereading it never sees a part.
+// Of each peer it takes the name, the hubs' origins and the slot cap.
+func WritePolicy(t testing.TB, path string, policy peerengine.Policy) {
+	t.Helper()
+	writePolicyThroughRecord(t, path, policy)
+}
+
 // ProbeFlags returns the serve mode's flags that point its start probes at a machine set up as a farm wants:
 // the recordings NoSwaps, SeptimMounts and SeptimWSLConf.
+// It also names a policy that approves Peer for Origin, so a server started with the kit's pairing admits it.
+// The policy flag takes effect beside the test root flag, which every caller of the kit passes.
 func ProbeFlags(t testing.TB) []string {
 	t.Helper()
 	recordings := Probes(t)
+	policy := peerengine.Policy{Peers: []peerengine.PolicyPeer{{
+		Name: Peer, Hubs: []peerengine.AcceptedHub{{Origin: Origin}}, Slots: kitPeerSlots,
+	}}}
 	return []string{
 		"-test-swaps", recordings.NoSwaps,
 		"-test-mounts", recordings.SeptimMounts,
 		"-test-wsl-conf", recordings.SeptimWSLConf,
+		"-test-policy", PolicyFile(t, policy),
 	}
 }

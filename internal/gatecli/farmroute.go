@@ -55,6 +55,8 @@ var errFarmExpected = errors.New("a farm is expected to dial the listener soon")
 // listenerLeaser is the farmLeaser of the farm listener of the hub of location.
 type listenerLeaser struct {
 	location *lymcwd.Location
+	// peer is the name of the call's chosen peer, the one whose farm may take a run.
+	peer string
 	// asksForFarm says the call asks for the farm, so it also waits for the dial awaitedDial names.
 	asksForFarm bool
 	// now is the clock the wait cases read.
@@ -63,6 +65,9 @@ type listenerLeaser struct {
 
 // Farm implements farmLeaser from the listener's state record.
 // A farm that has sent no queue report yet reads as its slot count with nothing held.
+// A farm of another peer than the chosen one is an error naming both.
+// A farm whose last queue report names a refusal is an error naming that refusal.
+// The call then places its run here at once.
 // With no farm connected, an error wrapping errFarmExpected says a farm is expected to dial the listener soon:
 // the farm lost less than farmlisten.RedialGrace ago, or, for a call that asks for the farm, the one awaitedDial names.
 func (l listenerLeaser) Farm() (farmView, error) {
@@ -90,6 +95,17 @@ func (l listenerLeaser) Farm() (farmView, error) {
 			}
 		}
 		return farmView{}, errors.New("no farm is connected to the farm listener")
+	case record.Farms[0].Peer == "" && l.peer != "":
+		return farmView{}, fmt.Errorf("the farm connected on %s names no peer, as one of an earlier build does; "+
+			"way forward: it takes runs once it runs this hub's build and a start hands it its name, which `lym gate farm start` does",
+			record.Farms[0].Machine)
+	case record.Farms[0].Peer != l.peer:
+		machine := record.Farms[0].Machine
+		return farmView{}, fmt.Errorf("the farm connected on %s was started as peer %q, and the hub's chosen peer is %s; "+
+			"way forward: a later call reaches %s once the listener has drained; when it stays, stop the farm server on %s as the farm user",
+			machine, record.Farms[0].Peer, l.peer, l.peer, machine)
+	case record.Queue != nil && record.Queue.Refusal != "":
+		return farmView{}, errors.New(record.DownReason(live))
 	}
 	farm := record.Farms[0]
 	view := farmView{machine: farm.Machine, queue: farmwire.QueueReport{Slots: farm.Slots}, threads: farm.Threads, since: farm.Since}
@@ -149,6 +165,7 @@ func farmLanguage(cfg gateslot.Config) farmwire.Language {
 // A run stays too when no farm run can be sent the dependencies its worktree names.
 // A Python worktree's cannot be sent when its uv.lock cannot be read or is of another version than 1.
 // Nor can they when its install takes a package from git, or one with no wheel that fits the farm.
+// A hub whose call chose no peer stays here naming the peer's cause, which the call's choice holds.
 func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, printed bool) {
 	tier := tierName(run.number)
 	var counted langtable.Counter
@@ -175,6 +192,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 		MemoryCap:                   run.tier.MemoryMB != 0,
 		KeptOffFarm:                 run.tier.NoFarm,
 		FarmAsked:                   e.request.host == beamsetting.GateHostFarm || upkeepOnFarm(e.request),
+		Peer:                        e.peer.Bar,
 	})
 	switch bar {
 	case farmcore.BarNone:
@@ -186,6 +204,8 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 		return e.dependencyCause(), false
 	case farmcore.BarFarmOff:
 		return keyName(gateslot.FarmEnabledKey) + " is false", false
+	case farmcore.BarNoPeer:
+		return peerCause(e.peer, cfg), false
 	case farmcore.BarNoListen:
 		return keyName(gateslot.FarmListenKey) + " is empty", false
 	case farmcore.BarNoFarmLanguage:

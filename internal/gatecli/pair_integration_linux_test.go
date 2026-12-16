@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shell"
@@ -118,9 +119,10 @@ func newStartScriptRig(t *testing.T) startScriptRig {
 	pairing := farmwire.Pairing{
 		Hub: "hub", Token: hex.EncodeToString(token), SHA256: hex.EncodeToString(digest[:]),
 		HandshakeVersion: farmwire.HandshakeVersion, InstallDir: farmkit.ShortDir(t), Candidates: []string{opts.Addr},
+		Peer: farmkit.Peer, Origin: farmkit.Origin,
 	}
 	runInstallProgram(t, pairing)
-	script := filepath.Join(pairing.InstallDir, lymdirs.FarmStartScriptPrefix+pairing.Hub)
+	script := farmStartScriptPath(pairing)
 	return startScriptRig{paths: paths, pairing: pairing, built: built, kept: kept, script: script}
 }
 
@@ -233,7 +235,8 @@ func TestStartScript(t *testing.T) {
 	// One listener and one install directory serve every start in turn, each step on the state its reset leaves.
 	rig := newStartScriptRig(t)
 
-	// reset empties the install directory but for the start script, and gives the listener its answer again.
+	// reset empties the install directory but for the pairing's peer directory, which holds the start script.
+	// It also gives the listener its answer again.
 	reset := func(t *testing.T) {
 		t.Helper()
 		entries, err := os.ReadDir(rig.pairing.InstallDir)
@@ -241,7 +244,7 @@ func TestStartScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, entry := range entries {
-			if entry.Name() == filepath.Base(rig.script) {
+			if entry.Name() == rig.pairing.Peer {
 				continue
 			}
 			if err := os.RemoveAll(filepath.Join(rig.pairing.InstallDir, entry.Name())); err != nil {
@@ -576,7 +579,7 @@ func TestStartScript(t *testing.T) {
 			names = append(names, entry.Name())
 		}
 		// The script takes the server's lock before it fetches, which leaves the lock's file.
-		if want := []string{lymdirs.FarmServerLockName, filepath.Base(rig.script)}; err != nil || !slices.Equal(names, want) {
+		if want := []string{lymdirs.FarmServerLockName, rig.pairing.Peer}; err != nil || !slices.Equal(names, want) {
 			t.Errorf("install directory = %q, %v; want %q", names, err, want)
 		}
 	})
@@ -608,7 +611,7 @@ func TestStartScript(t *testing.T) {
 		missing := farmwire.Pairing{
 			Hub: "hub", Token: strings.Repeat("07", 32), SHA256: strings.Repeat("a", 64),
 			HandshakeVersion: farmwire.HandshakeVersion, InstallDir: filepath.Join(t.TempDir(), "missing"),
-			Candidates: []string{"127.0.0.1:1"},
+			Candidates: []string{"127.0.0.1:1"}, Peer: farmkit.Peer, Origin: farmkit.Origin,
 		}
 		runInstallProgram(t, missing)
 		requireMode(t, missing.InstallDir, 0o700)
@@ -616,7 +619,7 @@ func TestStartScript(t *testing.T) {
 		pairing := farmwire.Pairing{
 			Hub: "hub", Token: strings.Repeat("07", 32), SHA256: strings.Repeat("a", 64),
 			HandshakeVersion: farmwire.HandshakeVersion, InstallDir: farmkit.ShortDir(t),
-			Candidates: []string{"127.0.0.1:" + strconv.Itoa(freePort(t))},
+			Candidates: []string{"127.0.0.1:" + strconv.Itoa(freePort(t))}, Peer: farmkit.Peer, Origin: farmkit.Origin,
 		}
 		stderr, read := captureStderr(t)
 
@@ -628,7 +631,7 @@ func TestStartScript(t *testing.T) {
 		}
 
 		// With no server installed and no candidate answering, the started script stops naming that.
-		logPath := filepath.Join(pairing.InstallDir, lymdirs.FarmStartScriptPrefix+pairing.Hub+lymdirs.FarmStartLogSuffix)
+		logPath := farmStartScriptPath(pairing) + lymdirs.FarmStartLogSuffix
 		deadline := time.Now().Add(time.Minute)
 		for {
 			data, err := os.ReadFile(logPath)
@@ -773,6 +776,11 @@ func TestFarmPair(t *testing.T) {
 	sshPort := strconv.Itoa(freePort(t))
 	destination := "ssh://lymfarm@127.0.0.1:" + sshPort
 	env, publicKey := sshHome(t, destination)
+	// The hub's peer is the farm machine at destination, which this machine's own record approves.
+	stateHome := t.TempDir()
+	writeSenderRecord(t, stateHome, peerengine.Peer{Name: "farm-peer", SSH: destination, Mode: peerengine.ModeFarmUser})
+	stateEntry := standalonestate.StateHomeEnv + "=" + stateHome
+	env = append(env, stateEntry)
 
 	// pair runs the verb and waits for a live listener on the address it leaves written.
 	// It returns that address, the listener's record and the verb's output.
@@ -829,11 +837,7 @@ func TestFarmPair(t *testing.T) {
 	if cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location)); err != nil || cfg.Farm.SSH != destination {
 		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s", cfg.Farm.SSH, err, destination)
 	}
-	stateDir, err := standalonestate.UserStateDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	setupScript := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, "127.0.0.1-"+sshPort, lymdirs.FarmSetupScriptName)
+	setupScript := filepath.Join(stateHome, "lym", lymdirs.FarmMachinesDirName, "127.0.0.1-"+sshPort, lymdirs.FarmSetupScriptName)
 	script, err := os.ReadFile(setupScript)
 	if err != nil {
 		t.Fatal(err)
@@ -880,7 +884,7 @@ func TestFarmPair(t *testing.T) {
 	if err := os.WriteFile(answer, []byte("git installed\ntmux not-installed\ngcc installed\njq installed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env = []string{env[0], answeringSSH(t, answer)}
+	env = []string{env[0], answeringSSH(t, answer), stateEntry}
 	if _, _, lacking := pair(); !strings.Contains(lacking, "already trusts this machine's key, but lacks tmux") || !strings.Contains(lacking, "run "+setupScript+" on it once more") {
 		t.Errorf("gate farm pair with tmux lacking printed %q; want the lacking tmux and the setup script named", lacking)
 	}
@@ -897,5 +901,36 @@ func TestFarmPair(t *testing.T) {
 	}
 	if warning := farmLackingWarning(notice, destination); warning != "" {
 		t.Errorf("farmLackingWarning() after a pairing with every package held = %q; want \"\"", warning)
+	}
+
+	// A hub that names no farm machine and no peer takes the farm machine this machine is paired with.
+	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmSSHKey, "")
+	if out, code, err := lymbin.RunWithEnv(lym, prime, env, time.Minute, "gate", "farm", "pair"); err != nil || code != 0 {
+		t.Errorf("gate farm pair of a hub naming no farm machine = exit %d, %v, %s; want it paired", code, err, out)
+	}
+	if cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location)); err != nil || cfg.Farm.SSH != destination {
+		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want the paired machine's %s", cfg.Farm.SSH, err, destination)
+	}
+
+	// A hub that lists only a peer no record approves is not paired with the farm machine this machine is paired with.
+	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmSSHKey, "")
+	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmPeersKey, "[rig-absent]")
+	out, code, err := lymbin.RunWithEnv(lym, prime, env, time.Minute, "gate", "farm", "pair")
+	if err != nil || code == 0 || !strings.Contains(out, "approves no peer of") {
+		t.Errorf("gate farm pair with only an unapproved peer listed = exit %d, %v, %s; want a refusal naming that", code, err, out)
+	}
+	if cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location)); err != nil || cfg.Farm.SSH != "" {
+		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want it left empty", cfg.Farm.SSH, err)
+	}
+
+	// An --ssh destination other than the chosen peer's is the one pair writes, and no server is started.
+	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmPeersKey, "[farm-peer]")
+	other := "ssh://lymfarm@127.0.0.1:" + strconv.Itoa(freePort(t))
+	out, code, err = lymbin.RunWithEnv(lym, prime, env, time.Minute, "gate", "farm", "pair", "--ssh", other)
+	if err != nil || code != 0 || !strings.Contains(out, "while the hub's chosen peer is farm-peer") {
+		t.Errorf("gate farm pair --ssh of another machine = exit %d, %v, %s; want no start, naming the chosen peer", code, err, out)
+	}
+	if cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location)); err != nil || cfg.Farm.SSH != other {
+		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s", cfg.Farm.SSH, err, other)
 	}
 }

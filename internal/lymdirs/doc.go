@@ -28,6 +28,10 @@
 // They also name the farm machine's dpkg status file and its farm user's account.
 // FarmMachinesDirName sits under the per-user lym state directory and holds each farm machine's setup script and record.
 // The memory directory holds one directory per run, beside the prebuilt binaries and Go caches the runs share.
+// PeersDirName sits under the per-user lym state directory and holds the machine-wide peer record, PeerRecordName.
+// PeerKeyPrefix opens the names of this machine's keys for its peers in the credential directory.
+// PeerPortFirst and PeerPortLast bound the loopback ports the record pins for the hubs peers send work from.
+// FarmPolicyDir and FarmPolicyFileName name the policy file a farm-user machine's server reads.
 // PusherDirName holds each push target's pusher lock and the record of the process holding it.
 // PushLedgerDirName holds the ledger of owed pushes, one entry per push target.
 // IgnoreCheckDirName holds the scratch repositories that ignore rules are checked in.

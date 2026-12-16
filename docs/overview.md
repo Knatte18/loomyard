@@ -398,6 +398,8 @@ github.com/Knatte18/loomyard/
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
 ├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub and keeps the desktop launchers, `lym machine setup`, `lym machine release key` and `lym machine release trust`
+├── internal/peerengine/          the machine-wide peer record, the offer token, this machine's key for each peer, the loopback ports pinned per accepted hub and the policy file a serving process reads
+├── internal/peercli/             the `lym peer` command: `offer`, `approve`, `revoke`, `list` and `serve on|off`, thin calls into `internal/peerengine`
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token, the Claude accounts and tenter's kernel checks, each with its fix
 ├── internal/sleepjournal/        the machine's suspends and hibernates read from systemd-sleep's journal entries, spawning no process, a stdlib-only leaf
 ├── internal/lymdirs/             the two directory-name tokens (`_lym` durable, `.lym` ephemeral), a zero-import leaf
@@ -1299,6 +1301,8 @@ User-facing modules each get one `lym <module>` namespace:
   `gate.farm.enabled`, false in the hub's template, lets the hub send tier runs to a farm,
   and `gate.farm.listen` is the machine's farm listener address, which `lym gate farm pair` writes.
   `gate.farm.ssh` is the farm machine's SSH destination as the unprivileged farm user `lymfarm`, never root, which `lym gate farm pair --ssh` writes.
+  `gate.farm.peers` lists the peer machine names the hub's runs may go to, in preference order, and takes a machine override;
+  `gate.farm.ssh` counts as the first of them, and a machine skips its own name.
   `gate.farm.transport`, `direct` in the template, has the farm dial the listener; a machine that takes no inbound connection sets `ssh` on its machine layer,
   and the listener then keeps an SSH session whose reverse forward carries the farm's dial of a port on the farm machine's loopback to it.
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count, or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.

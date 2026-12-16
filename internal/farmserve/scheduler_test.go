@@ -52,9 +52,15 @@ func (f *fakeRoot) freeMB() (int64, error) { return f.free, f.freeErr }
 // answerLog records the answers of a scheduler in the order they came.
 type answerLog struct{ answers []farmwire.LeaseAnswer }
 
-// ask requests slots at priority as the run runID.
+// ask requests slots at priority as the run runID, for no peer.
 func (l *answerLog) ask(s *scheduler, runID uint32, slots, priority int) {
-	s.request("hub", farmwire.LeaseRequest{RunID: runID, Slots: slots, Priority: priority, ExpectedSeconds: 90},
+	s.request("hub", peerShare{}, farmwire.LeaseRequest{RunID: runID, Slots: slots, Priority: priority, ExpectedSeconds: 90},
+		func(answer farmwire.LeaseAnswer) { l.answers = append(l.answers, answer) })
+}
+
+// askAs requests slots as the run runID of the peer share names, under the caller key the peer's queue report filters by.
+func (l *answerLog) askAs(s *scheduler, share peerShare, runID uint32, slots int) {
+	s.request(share.name+"/hub", share, farmwire.LeaseRequest{RunID: runID, Slots: slots, ExpectedSeconds: 90},
 		func(answer farmwire.LeaseAnswer) { l.answers = append(l.answers, answer) })
 }
 
@@ -136,14 +142,14 @@ func TestScheduler(t *testing.T) {
 			t.Error("the update was not told the farm is idle once run 1 released its slot")
 		}
 		checkGrants(t, log, 1)
-		if hold := s.report().Hold; hold != "update: build b" {
+		if hold := s.report("").Hold; hold != "update: build b" {
 			t.Errorf("hold = %q; want the update", hold)
 		}
 
 		s.endUpdateHold()
 
 		checkGrants(t, log, 1, 2)
-		if hold := s.report().Hold; hold != "" {
+		if hold := s.report("").Hold; hold != "" {
 			t.Errorf("hold once the update ended = %q; want none", hold)
 		}
 	})
@@ -217,7 +223,7 @@ func TestScheduler(t *testing.T) {
 			if root.trims != tt.wantTrims {
 				t.Errorf("trims = %d; want %d", root.trims, tt.wantTrims)
 			}
-			if report := s.report(); len(report.Holders) != 0 || report.Hold != "" {
+			if report := s.report(""); len(report.Holders) != 0 || report.Hold != "" {
 				t.Errorf("report = %+v; want no holder and no hold", report)
 			}
 		})
@@ -233,14 +239,14 @@ func TestScheduler(t *testing.T) {
 		log.ask(s, 2, 1, 0)
 
 		checkGrants(t, log, 1)
-		if hold := s.report().Hold; !strings.HasPrefix(hold, "trim: the caches are over their bound") || root.trims != 0 {
+		if hold := s.report("").Hold; !strings.HasPrefix(hold, "trim: the caches are over their bound") || root.trims != 0 {
 			t.Errorf("hold = %q after %d trims; want a trim hold and no trim while run 1 holds its slot", hold, root.trims)
 		}
 
 		s.release("hub", 1)
 
 		checkGrants(t, log, 1, 2)
-		if hold := s.report().Hold; hold != "" || root.trims != 1 {
+		if hold := s.report("").Hold; hold != "" || root.trims != 1 {
 			t.Errorf("hold = %q after %d trims; want one trim and no hold", hold, root.trims)
 		}
 	})
@@ -257,7 +263,7 @@ func TestScheduler(t *testing.T) {
 			if got := log.granted(); !slices.Equal(got, []uint32{1}) {
 				t.Errorf("granted runs during the trim = %v; want [1]", got)
 			}
-			if hold := s.report().Hold; !strings.HasPrefix(hold, "trim: ") {
+			if hold := s.report("").Hold; !strings.HasPrefix(hold, "trim: ") {
 				t.Errorf("hold during the trim = %q; want a trim hold", hold)
 			}
 		}
@@ -325,11 +331,38 @@ func TestScheduler(t *testing.T) {
 		log.ask(s, 1, 1, 0)
 		log.ask(s, 2, 1, 0)
 
-		got := s.report()
+		got := s.report("")
 
 		want := farmwire.QueueHolder{RunID: 1, Since: started, Slots: 1, ExpectedSeconds: 90}
 		if got.Slots != 1 || len(got.Holders) != 1 || got.Holders[0] != want || len(got.Queued) != 1 {
 			t.Errorf("report() = %+v; want 1 slot, the holder %+v and one queued request", got, want)
+		}
+	})
+
+	t.Run("APeerAtItsCapWaitsWhileAnotherPeersRequestIsGrantedAndIsGrantedOnItsRelease", func(t *testing.T) {
+		t.Parallel()
+		s, log := schedulerOf(2, 8000, nil), &answerLog{}
+		peerA, peerB := peerShare{name: "a", slots: 1}, peerShare{name: "b", slots: 2}
+
+		log.askAs(s, peerA, 1, 1)
+		log.askAs(s, peerA, 2, 1)
+		log.askAs(s, peerB, 3, 1)
+
+		checkGrants(t, log, 1, 3)
+		s.release("a/hub", 1)
+		checkGrants(t, log, 1, 3, 2)
+	})
+
+	t.Run("APeersReportHoldsItsOwnRunsAndTheSlotsOtherPeersLeaveFree", func(t *testing.T) {
+		t.Parallel()
+		s, log := schedulerOf(2, 8000, nil), &answerLog{}
+		log.askAs(s, peerShare{name: "b", slots: 2}, 1, 1)
+		log.askAs(s, peerShare{name: "a", slots: 2}, 2, 1)
+
+		got := s.report("a")
+
+		if got.Slots != 1 || len(got.Holders) != 1 || got.Holders[0].RunID != 2 || len(got.Queued) != 0 {
+			t.Errorf("report(a) = %+v; want one free slot and only a's holder of run 2", got)
 		}
 	})
 }

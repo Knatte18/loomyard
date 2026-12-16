@@ -11,9 +11,15 @@
 // `--ssh` writes `gate.farm.ssh`, the farm machine's SSH destination, to the machine layer.
 // It writes it only once the two checks below pass.
 // A pairing holds for every hub on this machine, which reaches the farm machine at one destination with one key.
-// So while `gate.farm.ssh` is empty and no `--ssh` is given, pair takes the destination the farm machine's record names:
+// Pairing a hub with a farm machine leaves its pairings with the others in place.
+// So while `gate.farm.ssh` is empty and no `--ssh` is given, pair takes the chosen peer's destination first.
+// A hub with no `gate.farm.peers` and no chosen peer takes the destination the farm machine's record names:
 // the one it keeps, or for a record that keeps none, the one its directory name carries.
-// It refuses when no record, or more than one, names a destination.
+// It then refuses when no record, or more than one, names a destination, naming `--ssh` and `gate.farm.peers`.
+// A hub that lists peers, chooses none and names no destination is refused with the peer cause.
+// While the hub's peer choice is otherwise barred, pair still writes its keys and the setup script.
+// It prints the peer cause in place of the start line, and starts nothing.
+// It starts nothing either when `--ssh` names another destination than the chosen peer's, and says so.
 // A record counts only while it lists a paired hub whose path still exists.
 // It refuses when `ssh -G` resolves it to a user other than the farm user `lymfarm`, root above all.
 // It also refuses when no identity file ssh offers there has a public key file beside it.
@@ -94,7 +100,9 @@
 // It drains instead for a server of another handshake version or of more slots.
 // So hubs that name different slot counts never replace each other's server, and the larger count holds.
 // A gate call in a hub's own worktree with the farm on and `gate.farm.listen` empty runs pair detached, with no `--ssh`.
-// It does so once one farm machine's record names its SSH destination and lists a paired hub.
+// It does so once the hub has a chosen peer.
+// With no `gate.farm.peers` it also does so for a paired farm machine.
+// That machine's record must name its SSH destination and list a paired hub.
 // It starts none while a gate call started a pairing of the hub less than `farmcore.JoinRetry` ago.
 // The farm directory's join stamp records the last such start.
 // The detached pairing's output goes to the farm directory's join log; that call's tier runs stay on this machine.
@@ -104,7 +112,10 @@
 // It starts only the listener on this machine.
 // Bound: the setup script holds public keys alone, never a private key or the token.
 //
-// `lym gate farm start` starts the farm's server over SSH at `gate.farm.ssh` while no farm is connected.
+// `lym gate farm start` starts the farm's server over SSH at the chosen peer's destination while no farm is connected.
+// It refuses while the peer is barred, naming the cause and its way forward.
+// A hub that names neither `gate.farm.ssh` nor `gate.farm.peers` has no peer cause to name, and is refused as empty.
+// A gate call that may send tier runs to the farm starts nothing while its peer is barred.
 // It also starts one while the connected farm offers fewer slots than `gate.farm.slots` names,
 // and the running server drains for it.
 // It refuses outside every hub, with `gate.farm.enabled` false and while `gate.farm.listen` or `gate.farm.ssh` is empty.
@@ -129,6 +140,8 @@
 // `lym gate farm listen` binds the `gate.farm.listen` address.
 // It holds one farm at a time, which must prove it holds the hub's token.
 // It refuses a second farm while that one is connected.
+// With a chosen peer it closes a farm that names another peer.
+// It holds a farm that names none, as one of an earlier build does, to update it, and gate calls give it no run.
 // It refuses before it binds anything in each of these cases:
 // it starts inside a tent;
 // it runs outside every hub;
@@ -142,7 +155,7 @@
 // It also has the farm dial every non-loopback address of its up interfaces.
 // A listener on one address gives the farm that address as its one candidate.
 // Each address carries the port.
-// Under `gate.farm.transport` ssh it keeps an SSH session to `gate.farm.ssh` instead.
+// Under `gate.farm.transport` ssh it keeps an SSH session to the chosen peer's destination instead.
 // The session's reverse forward takes the listener's port on the farm machine's loopback to the listener,
 // and that loopback port is the farm's one candidate, so this machine takes no inbound connection.
 // The session runs ssh in batch mode with keepalive probes, and exits once its forward fails.
@@ -158,6 +171,7 @@
 // A replaced binary starts the drain, as does `gate.farm.enabled` turning false.
 // So does `gate.farm.listen` naming another address, or a change of the hub's farm token.
 // So does `gate.farm.transport` or `gate.farm.ssh` naming another SSH session than the one the listener keeps.
+// So does another peer being chosen than the one whose farm it holds.
 // So does a forward given up after a capped count of sessions in a row that held none.
 // So does the hub's anchor worktree's toolchain resolving to another version than the one the listener provisions.
 // A gate config that is absent, empty, whitespace-only or does not load keeps the config the listener last read.

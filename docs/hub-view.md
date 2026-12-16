@@ -229,6 +229,7 @@ It is down while a listener runs and its farm takes no run, or when the last lis
 and up otherwise.
 While `gate.farm.enabled` is on, an idle farm says the next `lym gate test` starts its listener,
 and a down farm shows why, with the way forward.
+The slots and holders it shows are those of this hub's peer: the slots it can take now and the runs of its own that hold them.
 It lists every farm machine of this machine by the name `lym gate farm throttle status` lists.
 A machine not paired with the hub shows the `lym gate farm pair` command that pairs it,
 and one whose record does not read shows why.

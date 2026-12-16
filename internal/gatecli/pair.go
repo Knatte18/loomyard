@@ -1,5 +1,5 @@
 // pair.go implements `lym gate farm pair`, which pairs a farm machine with this hub.
-// A hub that names no farm machine takes the one this machine is paired with.
+// A hub that names no farm machine takes its chosen peer's, or else the one farm machine this machine is paired with.
 // It keeps the hub's token and farm server binary and starts the listener.
 // It writes the farm machine's one setup script and asks the farm machine over SSH whether it needs running.
 // It then starts the farm.
@@ -34,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/fsx"
@@ -89,7 +90,8 @@ func farmPairCmd() *cobra.Command {
 --ssh writes ` + keyName(gateslot.FarmSSHKey) + `, the farm machine's SSH destination as the farm user ` + lymdirs.FarmUserName + `, such as ssh://` + lymdirs.FarmUserName + `@farm.lan:2222.
 It refuses a destination that logs in as any other user, root above all.
 A pairing holds for every hub on this machine: without --ssh, a hub whose ` + keyName(gateslot.FarmSSHKey) + ` is empty
-takes the destination of the one farm machine this machine is paired with.
+takes the chosen peer's destination, or else, with no gate.farm.peers, the paired farm machine's.
+Pairing a hub with a farm machine leaves its pairings with the others in place.
 --listen names the address of this machine the hub's listener serves, such as its address on a private network.
 The farm is told to dial that address alone.
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
@@ -202,8 +204,11 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	if err != nil {
 		return refuse("locate the per-user lym state directory: %v; way forward: set HOME, or on Windows LOCALAPPDATA, to an absolute path, then re-run the same command", err)
 	}
-	// A pairing is this machine's, so a hub that names no farm machine takes the one this machine is paired with.
-	if destination == "" && cfg.Farm.SSH == "" {
+	asked := destination
+	// A pairing is this machine's.
+	// A hub that names no farm machine and no peer takes the one this machine is paired with.
+	// A hub that lists peers is paired only with a chosen one.
+	if destination == "" && cfg.Farm.SSH == "" && len(cfg.Farm.Peers) == 0 {
 		if destination, err = pairedFarmDestination(stateDir); err != nil {
 			return refuse("%s is empty, and %v", keyName(gateslot.FarmSSHKey), err)
 		}
@@ -213,6 +218,15 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 			return refuse("--%s %q is no SSH destination; way forward: pass one such as ssh://%s@farm.lan:2222", sshFlag, destination, lymdirs.FarmUserName)
 		}
 		cfg.Farm.SSH = destination
+	}
+	cfg, peer := choosePeerFarm(cfg)
+	// The chosen peer's destination never replaces --ssh, and a start would choose again, so none is made while they differ.
+	otherPeer := otherPeerLine(asked, peer)
+	if otherPeer != "" {
+		cfg.Farm.SSH = asked
+	}
+	if cfg.Farm.SSH == "" {
+		return refuse("%s", peerCause(peer, cfg))
 	}
 	// A bracketed IPv6 host is taken as its address, since the listener's address is bracketed when it is joined with a port.
 	if strings.HasPrefix(listenHost, "[") && strings.HasSuffix(listenHost, "]") {
@@ -326,6 +340,8 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		if err := recordFarmLacking(farmLackingPath(location), notice); err != nil {
 			logger.Warn("gate farm pair: gate calls cannot warn of the packages the farm machine lacks", "err", err)
 		}
+	}
+	if probeErr == nil && peer.Bar == farmcore.PeerChosen && otherPeer == "" {
 		starting, err := lock.AcquireWriteLock(filepath.Join(filepath.Dir(paths.Lock), lymdirs.FarmStartLockName))
 		if err != nil {
 			return refuse("lock the farm's start: %v; way forward: re-run the same command", err)
@@ -338,6 +354,12 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		case err != nil:
 			return refuse("wrote the farm machine's setup script %s, but the farm's start failed: %v", setupScript, err)
 		}
+	}
+	if peer.Bar != farmcore.PeerChosen {
+		farmStart = "the farm's server is not started: " + peerCause(peer, cfg)
+	}
+	if otherPeer != "" {
+		farmStart = otherPeer
 	}
 	farmSlots := farmSlotsLine(cfg.Farm.Slots)
 	lines := []string{setupLine, farmStart, farmSlots}
@@ -560,6 +582,7 @@ func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Durat
 	if err != nil {
 		return err
 	}
+	cfg, peer := choosePeerFarm(cfg)
 	record, live, err := readListener(paths)
 	if err != nil {
 		return err
@@ -570,7 +593,7 @@ func startFarmListenerUnderStartLock(location *lymcwd.Location, bound time.Durat
 			return err
 		}
 		if record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) &&
-			record.ForwardDestination() == farmForwardDestination(cfg.Farm) {
+			record.ForwardDestination() == farmForwardDestination(cfg.Farm) && (peer.Name == "" || record.Peer == peer.Name) {
 			return nil
 		}
 		if record.ActiveRuns > 0 {
@@ -942,7 +965,8 @@ func renderStartScript(pairing farmwire.Pairing, slots int) string {
 	return strings.Join(values, "\n") + "\n" + startScriptRun
 }
 
-// renderInstallProgram returns the bash program that writes pairing's start script into its install directory.
+// renderInstallProgram returns the bash program that writes pairing's start script where farmStartScriptPath names.
+// It makes the install directory and the pairing's peer directory for the farm user alone.
 // The script passes the server a slot count of slots when it is above 0.
 // The program does not run the script.
 // It removes an earlier script before it writes, so a failed install leaves none to run.
@@ -950,13 +974,15 @@ func renderStartScript(pairing farmwire.Pairing, slots int) string {
 func renderInstallProgram(pairing farmwire.Pairing, slots int) string {
 	quote := shell.Posix().Quote
 	directory := quote(pairing.InstallDir)
-	scriptPath := path.Join(pairing.InstallDir, lymdirs.FarmStartScriptPrefix+pairing.Hub)
+	scriptPath := farmStartScriptPath(pairing)
 	script, partial := quote(scriptPath), quote(scriptPath+".new")
+	peerDirectory := quote(path.Dir(scriptPath))
 	lines := []string{
 		"# Writes the farm's start script.",
 		"set -eu",
 		"umask 077",
 		"[ -d " + directory + " ] || mkdir -p -m 0700 " + directory,
+		"[ -d " + peerDirectory + " ] || mkdir -p -m 0700 " + peerDirectory,
 		"rm -f " + script,
 		"{",
 	}

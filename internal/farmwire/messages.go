@@ -5,7 +5,7 @@ package farmwire
 import "time"
 
 // ProtocolVersion is the version of the protocol past its frozen part.
-const ProtocolVersion = 14
+const ProtocolVersion = 15
 
 // HandshakeVersion is the version of the frozen part: the handshake, a stored pairing and a handoff.
 const HandshakeVersion = 1
@@ -80,6 +80,8 @@ type Hello struct {
 	Protocol int    `json:"protocol_version"`
 	Slots    int    `json:"slots"`
 	Machine  string `json:"machine"`
+	// PeerName is the caller's name for the farm machine, as the pairing the server dials under names it.
+	PeerName string `json:"peer_name,omitempty"`
 	// GoVersions are the Go versions the farm holds, as `go env GOVERSION` prints them.
 	GoVersions []string `json:"go_versions"`
 	// Git and Tmux are the lines `git --version` and `tmux -V` print on the farm, empty when the tool does not run.

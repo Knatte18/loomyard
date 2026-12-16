@@ -26,7 +26,7 @@ func TestBuildStoreKeepsALaterRunsTree(t *testing.T) {
 	if err := os.Symlink("bin/app", filepath.Join(tree, "app")); err != nil {
 		t.Fatal(err)
 	}
-	store := newBuildStore(root, "ab")
+	store := newBuildStore(root, "peer/ab")
 
 	keepBuiltTree(tree, runDir)
 	store.keep("call-1", filepath.Join(runDir, lymdirs.FarmRunBuildName))
@@ -58,7 +58,7 @@ func TestBuildStoreKeepsALaterRunsTree(t *testing.T) {
 		t.Errorf("layOut(call-2) = %v, %v; want no build of a key never kept", reused, err)
 	}
 	items, err := buildStoreItems(filepath.Join(root, lymdirs.FarmBuildStoreDirName))
-	want := filepath.Join(root, lymdirs.FarmBuildStoreDirName, "ab", "call-1")
+	want := filepath.Join(root, lymdirs.FarmBuildStoreDirName, "peer", "ab", "call-1")
 	if err != nil || len(items) != 1 || items[0].path != want || items[0].kind != itemKeptBuild || items[0].bytes != 10 {
 		t.Errorf("buildStoreItems() = %+v, %v; want one kept build of 10 bytes at %s", items, err, want)
 	}

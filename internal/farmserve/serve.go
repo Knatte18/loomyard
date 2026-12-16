@@ -107,6 +107,11 @@ type Options struct {
 	After func(time.Duration) <-chan time.Time
 	// Now tells the time the redial floor is measured by; nil means time.Now.
 	Now func() time.Time
+	// PolicyFile is the policy file the server rereads at every lease; an empty path reads as no file and approves no peer.
+	PolicyFile string
+	// PolicyRecheck is a connection's first wait before it rereads the policy to report a change; 0 means 5 seconds.
+	// The wait doubles while nothing changes, up to a minute, and is at least a second.
+	PolicyRecheck time.Duration
 }
 
 // Backoff is a wait that doubles from First up to Max.
@@ -370,7 +375,7 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 // startLocked starts the dial loop of pairing, which is stored already; the caller holds mu.
 func (s *server) startLocked(pairing farmwire.Pairing) {
 	d := newDialer(s.opts, s.sched, s.root, s.machine, s.updates, pairing)
-	s.dialers[pairing.Hub] = d
+	s.dialers[d.key] = d
 	s.loops.Go(func() { d.loop(s.ctx) })
 }
 
@@ -383,14 +388,15 @@ func (s *server) restartInto(binary string) {
 }
 
 // join stores pairing and serves it from now on, beside the server's other pairings.
-// A pairing of a hub the server serves replaces that hub's for its next dial, and the runs of its held connection go on.
+// A pairing of a peer and hub the server serves replaces that pairing for its next dial.
+// The runs of its held connection go on.
 func (s *server) join(pairing farmwire.Pairing) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.draining {
 		return errors.New("farmserve: the farm server is ending; way forward: start the farm again once it has exited")
 	}
-	if d := s.dialers[pairing.Hub]; d != nil {
+	if d := s.dialers[pairingKey(pairing)]; d != nil {
 		return d.replace(pairing)
 	}
 	if err := storePairing(s.opts.InstallDir, pairing); err != nil {

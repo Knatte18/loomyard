@@ -5,6 +5,7 @@ package farmserve_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -26,6 +27,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,12 +38,18 @@ var (
 	otherToken = bytes.Repeat([]byte{9}, 32)
 )
 
-// pairingJSON renders a pairing of hub as the start script hands it over.
+// pairingJSON renders a pairing of hub from the kit's peer and origin as the start script hands it over.
 func pairingJSON(t *testing.T, hub string, token []byte, version int, candidates ...string) io.Reader {
+	t.Helper()
+	return pairingJSONFromPeer(t, farmkit.Peer, hub, token, version, candidates...)
+}
+
+// pairingJSONFromPeer renders a pairing of hub from peer and the kit's origin as the start script hands it over.
+func pairingJSONFromPeer(t *testing.T, peer, hub string, token []byte, version int, candidates ...string) io.Reader {
 	t.Helper()
 	data, err := json.Marshal(farmwire.Pairing{
 		Hub: hub, Token: hex.EncodeToString(token), SHA256: strings.Repeat("a", 64), HandshakeVersion: version,
-		InstallDir: "/var/lib/lymfarm", Candidates: candidates,
+		InstallDir: "/var/lib/lymfarm", Candidates: candidates, Peer: peer, Origin: farmkit.Origin,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -179,9 +188,14 @@ func (r *waitRecorder) recorded() []time.Duration {
 // options returns the options of a run over installDir whose clock never advances.
 // The run is in the test-only mode, which stands in for the disk mounts of a farm machine.
 // Its toolchain parent is installDir, which holds no toolchain directory, and no git or tmux runs on its machine.
-func options(installDir string, pairing io.Reader) farmserve.Options {
+// Its policy file approves the kit's peer for the kit's origin.
+func options(t *testing.T, installDir string, pairing io.Reader) farmserve.Options {
+	t.Helper()
+	policy := peerengine.Policy{Peers: []peerengine.PolicyPeer{{
+		Name: farmkit.Peer, Hubs: []peerengine.AcceptedHub{{Origin: farmkit.Origin}}, Slots: 3,
+	}}}
 	return farmserve.Options{
-		InstallDir: installDir, Pairing: pairing, StandIns: true,
+		InstallDir: installDir, Pairing: pairing, StandIns: true, PolicyFile: farmkit.PolicyFile(t, policy),
 		ToolchainParent: installDir,
 		ToolLines:       func() (string, string) { return "", "" },
 		BuildID:         "build-1", Machine: "septim", Slots: 3,
@@ -195,7 +209,7 @@ func storeOnly(t *testing.T, installDir string, pairing io.Reader) error {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	opts := options(installDir, pairing)
+	opts := options(t, installDir, pairing)
 	opts.Dial = pipeDial(map[string][]answer{})
 	opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
 	return farmserve.Run(ctx, opts)
@@ -226,7 +240,7 @@ func TestRun(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			opts := options(dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+			opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
 			probed := false
 			opts.Probe = func() error {
 				probed = true
@@ -263,17 +277,20 @@ func TestRun(t *testing.T) {
 		hub     string
 		token   []byte
 		version int
+		// peer is the pairing's peer; empty means the kit's.
+		peer    string
 		wantErr string
 	}{
-		{"AShortToken", "hub", []byte{1}, 1, "field token"},
-		{"AHubNameThatIsAPath", "../hub", tokenOne, 1, "field hub"},
-		{"AnotherHandshakeVersion", "hub", tokenOne, 2, "field handshake_version"},
+		{"AShortToken", "hub", []byte{1}, 1, "", "field token"},
+		{"AHubNameThatIsAPath", "../hub", tokenOne, 1, "", "field hub"},
+		{"APeerNameThatIsAPath", "hub", tokenOne, 1, "..", "field peer"},
+		{"AnotherHandshakeVersion", "hub", tokenOne, 2, "", "field handshake_version"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 
-			err := storeOnly(t, dir, pairingJSON(t, tt.hub, tt.token, tt.version, "a:1"))
+			err := storeOnly(t, dir, pairingJSONFromPeer(t, cmp.Or(tt.peer, farmkit.Peer), tt.hub, tt.token, tt.version, "a:1"))
 
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("Run() error = %v; want a refusal naming %q", err, tt.wantErr)
@@ -287,7 +304,7 @@ func TestRun(t *testing.T) {
 	t.Run("APairingIsStoredPrivatelyAndReplacedByItsHubsNext", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		path := filepath.Join(dir, lymdirs.FarmPairingsDirName, "hub.json")
+		path := filepath.Join(dir, lymdirs.FarmPairingsDirName, farmkit.Peer, "hub.json")
 
 		for _, address := range []string{"first:1", "second:2"} {
 			if err := storeOnly(t, dir, pairingJSON(t, "hub", tokenOne, 1, address)); err != nil {
@@ -322,7 +339,7 @@ func TestRun(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		hellosOne, hellosTwo := make(chan farmwire.Hello, 1), make(chan farmwire.Hello, 1)
-		opts := options(dir, pairingJSON(t, "two", tokenTwo, 1, "two:1"))
+		opts := options(t, dir, pairingJSON(t, "two", tokenTwo, 1, "two:1"))
 		opts.Dial = pipeDial(map[string][]answer{
 			"one:1": {caller(tokenOne, hellosOne, true)},
 			"two:1": {caller(tokenTwo, hellosTwo, true)},
@@ -353,7 +370,7 @@ func TestRun(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		err := farmserve.Run(ctx, options(t.TempDir(), silent))
+		err := farmserve.Run(ctx, options(t, t.TempDir(), silent))
 
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("Run() error = %v; want context.Canceled", err)
@@ -374,7 +391,7 @@ func TestRun(t *testing.T) {
 			dir := t.TempDir()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			opts := options(dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+			opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
 			opts.Dial = pipeDial(map[string][]answer{"a:1": {sendsCandidates(tokenOne, tt.body)}})
 			// The first wait is the redial floor after the connection ends.
 			opts.After = (&waitRecorder{last: 1, cancel: cancel}).after
@@ -383,7 +400,7 @@ func TestRun(t *testing.T) {
 				t.Fatalf("Run() error = %v", err)
 			}
 
-			file, err := os.Open(filepath.Join(dir, lymdirs.FarmPairingsDirName, "hub.json"))
+			file, err := os.Open(filepath.Join(dir, lymdirs.FarmPairingsDirName, farmkit.Peer, "hub.json"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -395,10 +412,54 @@ func TestRun(t *testing.T) {
 		})
 	}
 
-	t.Run("AStoredPairingThatCannotBeDecodedLeavesTheOthersServed", func(t *testing.T) {
+	t.Run("APairingAnEarlierBuildStoredIsRemovedWhileAPairingOfAPeerIsServed", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		pairings := filepath.Join(dir, lymdirs.FarmPairingsDirName)
+		if err := os.MkdirAll(pairings, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		earlier, err := json.Marshal(farmwire.Pairing{
+			Hub: "old", Token: hex.EncodeToString(tokenTwo), SHA256: strings.Repeat("a", 64), HandshakeVersion: 1,
+			InstallDir: "/var/lib/lymfarm", Candidates: []string{"old:1"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		earlierPath := filepath.Join(pairings, "old.json")
+		if err := os.WriteFile(earlierPath, earlier, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		greeted := make(chan farmwire.Hello, 1)
+		opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+		opts.Dial = pipeDial(map[string][]answer{"a:1": {caller(tokenOne, greeted, true)}})
+		done := make(chan error, 1)
+		go func() { done <- farmserve.Run(ctx, opts) }()
+
+		select {
+		case <-greeted:
+		case err := <-done:
+			t.Fatalf("Run() ended with %v before the pairing of the peer read a Hello", err)
+		}
+		cancel()
+
+		if err := <-done; err != nil {
+			t.Errorf("Run() error = %v", err)
+		}
+		if _, err := os.Stat(earlierPath); !os.IsNotExist(err) {
+			t.Errorf("earlier build's pairing stat error = %v; want it removed", err)
+		}
+		if _, err := os.Stat(filepath.Join(pairings, farmkit.Peer, "hub.json")); err != nil {
+			t.Errorf("stat of the pairing of the peer = %v; want it stored", err)
+		}
+	})
+
+	t.Run("AStoredPairingThatCannotBeDecodedLeavesTheOthersServed", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		pairings := filepath.Join(dir, lymdirs.FarmPairingsDirName, farmkit.Peer)
 		if err := os.MkdirAll(pairings, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -408,7 +469,7 @@ func TestRun(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		greeted := make(chan farmwire.Hello, 1)
-		opts := options(dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+		opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
 		opts.Dial = pipeDial(map[string][]answer{"a:1": {caller(tokenOne, greeted, true)}})
 		done := make(chan error, 1)
 		go func() { done <- farmserve.Run(ctx, opts) }()
@@ -516,7 +577,7 @@ func TestRun(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		second := make(chan farmwire.Hello, 1)
-		opts := options(dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+		opts := options(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
 		opts.DpkgStatus = dpkgRecording
 		opts.Dial = pipeDial(map[string][]answer{"a:1": {
 			provisions(tokenOne, farmwire.Provision{Packages: []string{"gcc", "jq"}}, nil),
@@ -560,7 +621,7 @@ func TestRun(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			states := make(chan farmwire.ProvisionState, 1)
-			opts := options(t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+			opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1"))
 			// The recorded dpkg status lacks jq, which the server never installs.
 			opts.DpkgStatus = dpkgRecording
 			opts.ToolLines = func() (string, string) { return tt.gitLine, "" }
@@ -612,7 +673,7 @@ func TestRun(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			recorder := &waitRecorder{last: len(tt.want), cancel: cancel}
-			opts := options(t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+			opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1"))
 			opts.Dial = pipeDial(map[string][]answer{"a:1": tt.answers})
 			opts.After = recorder.after
 			// One dial loop reads the clock, so it needs no lock.
@@ -638,7 +699,7 @@ func TestRun(t *testing.T) {
 		defer cancel()
 		recorder := &waitRecorder{last: 1, cancel: cancel}
 		greeted := make(chan farmwire.Hello, 1)
-		opts := options(t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1", "b:1"))
+		opts := options(t, t.TempDir(), pairingJSON(t, "hub", tokenOne, 1, "a:1", "b:1"))
 		opts.Dial = pipeDial(map[string][]answer{
 			"a:1": {caller(otherToken, nil, false)},
 			"b:1": {caller(tokenOne, greeted, true)},

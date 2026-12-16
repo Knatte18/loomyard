@@ -231,7 +231,11 @@
 //
 // The listener keeps a state record of its pid, its address, a digest of its token and when it started.
 // The record also says why the listener could not bind, and holds the connected farm and its last queue report.
+// A refusal the farm's queue report names is kept with the time it was first reported,
+// and it is the record's down reason while the farm stays connected.
 // The connected farm carries the build id, protocol version, slot count and thread count its Hello names.
+// It names the peer whose farm alone the listener holds, and the last farm closed for being another peer's.
+// A farm that names no peer, as one of an earlier build does, is held all the same.
 // It names the last farm refused while another was held,
 // and the last farm lost with the time it was lost, until a farm is held again.
 // It counts the runs being relayed, and says why there is no socket and why the listener drains.

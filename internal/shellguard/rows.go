@@ -393,6 +393,25 @@ var adoptTakeHoldCommandPattern = commandRowPattern(func(scope shellScope) strin
 	return `lym[[:space:]]+adopt([[:space:]]+` + scope.argument() + `)*[[:space:]]+--take-hold` + wordEndPattern
 })
 
+// steerPeerGrantDeny refuses a Bash lym peer verb that grants a machine access.
+// It names the operator as the way forward and spells no flag.
+// It must contain no single/double quote or backslash (checked at init).
+const steerPeerGrantDeny = "a lym peer verb that grants a machine access is refused here; only the operator approves a peer, from a shell outside any lym session, so ask the operator"
+
+// noticePeerGrantDeny announces the peer grant deny in the same wording as its steer.
+const noticePeerGrantDeny = steerPeerGrantDeny + "."
+
+// peerGrantCommandPattern is the grep -E pattern the peer grant deny matches in the payload JSON.
+// It matches lym peer in command position, optionally path-prefixed.
+// Any argument words on the same command may follow, then the word approve or the word serve and a later on.
+// Argument words may stand between serve and on too.
+// A word that crosses a separator ends the match, so a verb of a later command passes.
+// It sees static text only.
+// A written script, a command substitution inside a quoted string and a verb spelled through a variable pass.
+var peerGrantCommandPattern = commandRowPattern(func(scope shellScope) string {
+	return `lym[[:space:]]+peer([[:space:]]+` + scope.argument() + `)*[[:space:]]+(approve|serve([[:space:]]+` + scope.argument() + `)*[[:space:]]+on)` + wordEndPattern
+})
+
 // steerTmuxScriptDeny refuses a raw tmux or script command and names a tmux-tier test under the gate as the way forward.
 // It must contain no single/double quote or backslash (checked at init).
 const steerTmuxScriptDeny = "a raw tmux or script command is refused in this session: a tmux server or a script it starts outlives the command and runs outside every memory cap lym sets. To learn how tmux behaves, write a tmux-tier test in the repository and run that one test through lym gate test with --tier naming the tier the hub runs tmux tests in, the package that holds the test, and after -- a filter that selects it"
@@ -789,6 +808,18 @@ func rowsAfterRawGo() []Row {
 			Notice:   noticeAdoptTakeHoldDeny,
 			Switch:   SwitchNone,
 			Forms:    [][]string{{"lym", "adopt", "--take-hold"}},
+		},
+		{
+			// Installed for every run, the orch included, with no config key, so no agent approves a peer or turns serving on.
+			// A guardrail, not a barrier.
+			// A written script, a command substitution inside a quoted string and a variable-spelled word pass.
+			// A matching spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
+			Name:     "peer-grant",
+			Patterns: []string{peerGrantCommandPattern},
+			Steer:    steerPeerGrantDeny,
+			Notice:   noticePeerGrantDeny,
+			Switch:   SwitchNone,
+			Forms:    [][]string{{"lym", "peer", "approve"}, {"lym", "peer", "serve", "on"}},
 		},
 		{
 			// Installed for every run on every engine and for every role, interactive sessions included.

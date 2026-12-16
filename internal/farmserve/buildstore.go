@@ -29,9 +29,10 @@ type buildStore struct {
 	dir string
 }
 
-// newBuildStore returns the kept builds of hub in the RAM root at root, whose first keep makes the store's directory.
-func newBuildStore(root, hub string) *buildStore {
-	return &buildStore{dir: filepath.Join(root, lymdirs.FarmBuildStoreDirName, hub)}
+// newBuildStore returns the kept builds of the pairing key, `<peer>/<hub>`, in the RAM root at root.
+// The store's directory is made by its first keep.
+func newBuildStore(root, key string) *buildStore {
+	return &buildStore{dir: filepath.Join(root, lymdirs.FarmBuildStoreDirName, filepath.FromSlash(key))}
 }
 
 // layOut copies the build kept under key into dir, an empty directory, and marks the build used.
@@ -179,11 +180,11 @@ func emptyDir(dir string) error {
 	return errors.Join(failures...)
 }
 
-// buildStoreItems returns an item of each kept build of each hub below dir, which a trim removes whole;
-// none when dir does not exist.
+// buildStoreItems returns an item of each kept build of each pairing, at `<peer>/<hub>/<build>` below dir.
+// A trim removes an item whole; there are none when dir does not exist.
 // A build's last use is its directory's modification time, which keeping it and laying it out set.
 func buildStoreItems(dir string) ([]cacheItem, error) {
-	hubs, err := os.ReadDir(dir)
+	peers, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -191,28 +192,37 @@ func buildStoreItems(dir string) ([]cacheItem, error) {
 		return nil, err
 	}
 	var items []cacheItem
-	for _, hub := range hubs {
-		builds, err := os.ReadDir(filepath.Join(dir, hub.Name()))
+	for _, peer := range peers {
+		hubs, err := os.ReadDir(filepath.Join(dir, peer.Name()))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		for _, build := range builds {
-			path := filepath.Join(dir, hub.Name(), build.Name())
-			info, err := os.Lstat(path)
+		for _, hub := range hubs {
+			builds, err := os.ReadDir(filepath.Join(dir, peer.Name(), hub.Name()))
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
 			if err != nil {
 				return nil, err
 			}
-			files, err := fileItems(path)
-			if err != nil {
-				return nil, err
+			for _, build := range builds {
+				path := filepath.Join(dir, peer.Name(), hub.Name(), build.Name())
+				info, err := os.Lstat(path)
+				if errors.Is(err, fs.ErrNotExist) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+				files, err := fileItems(path)
+				if err != nil {
+					return nil, err
+				}
+				items = append(items, cacheItem{path: path, kind: itemKeptBuild, bytes: totalBytes(files), lastUse: info.ModTime()})
 			}
-			items = append(items, cacheItem{path: path, kind: itemKeptBuild, bytes: totalBytes(files), lastUse: info.ModTime()})
 		}
 	}
 	return items, nil

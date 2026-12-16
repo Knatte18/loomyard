@@ -55,7 +55,7 @@ func newLeasedSession(t *testing.T, runner string) leasedSession {
 		t.Fatal(err)
 	}
 	sched := newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now)
-	sched.request("hub", farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
+	sched.request("hub", peerShare{}, farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
 	return leasedSession{
 		runSession: &runSession{
 			dir: dir, launch: launch{binary: runner, standIns: true}, output: io.Discard, freeMB: plentiful, after: atOnce,
@@ -127,7 +127,7 @@ func (s leasedSession) checkCleanedUp(t *testing.T) {
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("run directory entries = %q, %v; want %q", got, err, want)
 	}
-	if held := s.sched.report().Holders; len(held) != 0 {
+	if held := s.sched.report("").Holders; len(held) != 0 {
 		t.Errorf("holders = %+v; want the slot released", held)
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -106,12 +107,11 @@ func machineSetupKeys(machine farmMachine) ([]string, error) {
 // The record keeps destination and publicKey as this machine's, for every hub on it, and packages as the hub's own.
 // It drops each recorded hub whose path no longer exists.
 // It then rewrites that farm machine's setup script from this machine's key and every recorded hub's packages.
-// A hub pairs with one farm machine at a time.
-// So it also drops the hub's packages from every other farm machine's record and rewrites that machine's script.
+// The hub's entries in every other farm machine's record stay, so a hub pairs with several farm machines at once.
 // It returns target's script path and the packages that script installs.
 func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, destination, publicKey string, packages []string) (string, []string, error) {
 	dir := farmMachineDir(stateDir, target)
-	script, installed, err := updateFarmMachine(dir, target.port, func(machine *farmMachine) {
+	return updateFarmMachine(dir, target.port, func(machine *farmMachine) {
 		for hub := range machine.Packages {
 			if _, err := os.Stat(hub); hub != hubPath && errors.Is(err, fs.ErrNotExist) {
 				delete(machine.Packages, hub)
@@ -120,25 +120,6 @@ func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, destinati
 		machine.SSH, machine.Key, machine.Keys = destination, publicKey, nil
 		machine.Packages[hubPath] = packages
 	})
-	if err != nil {
-		return script, installed, err
-	}
-	machines, err := listPairedFarmMachines(stateDir)
-	if err != nil {
-		return script, installed, fmt.Errorf("%w; way forward: re-run the same command", err)
-	}
-	for _, other := range hubFarmMachines(machines, hubPath) {
-		if other.dir == dir {
-			continue
-		}
-		if _, _, err := updateFarmMachine(other.dir, other.port(), func(machine *farmMachine) {
-			delete(machine.Packages, hubPath)
-			delete(machine.Keys, hubPath)
-		}); err != nil {
-			return script, installed, fmt.Errorf("drop this hub from the farm machine %s: %w", other.name, err)
-		}
-	}
-	return script, installed, nil
 }
 
 // farmMachineNamePattern matches a farm machine's directory name whose host is a host name or an IPv4 address.
@@ -196,8 +177,9 @@ func pairedFarmDestination(stateDir string) (string, error) {
 			"way forward: run `lym gate farm pair --%s ssh://%s@<farm machine>:2222` from the prime, naming the farm machine and the port its sshd is to take",
 			sshFlag, lymdirs.FarmUserName)
 	}
-	return "", fmt.Errorf("%d farm machines are paired with this machine: %s; way forward: run `lym gate farm pair --%s <destination>` from the prime, naming one of them",
-		len(destinations), strings.Join(destinations, ", "), sshFlag)
+	return "", fmt.Errorf("%d farm machines are paired with this machine: %s; way forward: run `lym gate farm pair --%s <destination>` from the prime, naming one of them, "+
+		"or set %s from the prime to the peers the hub's runs may go to",
+		len(destinations), strings.Join(destinations, ", "), sshFlag, keyName(gateslot.FarmPeersKey))
 }
 
 // listsExistingHub reports whether machine lists a paired hub whose path still exists on this machine.

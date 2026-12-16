@@ -79,6 +79,7 @@ Deviations:
 - `adoptcli` calls the functions of `fabricengine`, `pairteardown`, `boardengine`, `tenderengine`, `tendercli`, `battencli`, `battenshed`, `buildvcs` and `landingshed`, with no engine package of its own.
 - `beamcli` calls the functions of `fabricengine`, `boardengine`, `hubgeom` and `battencli`, with no engine package of its own.
 - `machinecli` calls the functions of `machinename`, `machinesetup`, `beamcli`, `boardengine`, `fabricengine`, `hubregistry`, `hubgeom`, `pairteardown`, `lymrelease` and `tenting`, with no engine package of its own.
+- `peercli` uses `internal/peerengine` and calls the functions of `farmcore`, `gateslot`, `fabricengine`, `machinename`, `tenting`, `agentname`, `lymcwd` and `lymdirs`.
 - `prcli` uses `internal/prreview`, with no engine package of its own.
 - `viewcli` uses `internal/hubview` and calls the functions of `hubgeom`, `hubregistry`, `fabricengine`, `fabriclayout`, `boardengine`, `standalonestate`, `selfexec`, `proc`, `logger`, `shuttleengines`, `gatecli`, `gateslot`, `dobbyengine`, `orchcli`, `reedengine`, `shuttleengine`, `loomrecipe`, `shedrun`, `pairteardown`, `runfsm`, `burlerengine`, `landingshed`, `reportcli`, `reportengine` and `hubboard`, with no `viewengine`.
 - `hardencli` calls the functions of `hardenshed`, `loomcli`, `fabriccli`, `fabricengine`, `configengine`, `shedrun`, `buildvcs` and `selfexec`, with no engine package of its own.

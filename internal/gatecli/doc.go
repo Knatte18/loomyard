@@ -397,7 +397,12 @@
 // It does every step there that needs root: OS packages, the farm user, its directories and RAM root,
 // and SSH access for this machine as that user alone, never as root.
 // A pairing holds for every hub on this machine, which offers the farm machine one key, this machine's.
-// A hub that names no farm machine takes the one this machine is paired with, through pair or on its first gate call.
+// A hub that names no farm machine takes its chosen peer.
+// With no `gate.farm.peers` and no chosen peer, it takes the one this machine is paired with.
+// It does so through pair or on its first gate call.
+// A gate call chooses the hub's peer once, through `farmcore.ChoosePeer` over this machine's peer record,
+// and every farm path of the call starts and forwards to the chosen peer's destination in place of `gate.farm.ssh`.
+// While no peer is chosen, each tier run stays on this machine and names the cause and the operator's way forward.
 //
 // When this machine's toolchain of the hub's farm language cannot be read in the hub's anchor worktree,
 // as a Python hub's with no `.venv`, pair says so and names the way forward,

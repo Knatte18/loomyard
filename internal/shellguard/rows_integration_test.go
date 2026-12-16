@@ -347,6 +347,13 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"adopt-take-hold", "in_a_shell_script", "bash -c 'lym adopt --take-hold b'", true},
 		{"adopt-take-hold", "flag_of_a_later_command_after_a_shell_script", "bash -c 'lym adopt b' && echo 'x --take-hold'", false},
 
+		{"peer-grant", "approve_with_an_offer", "lym peer approve septim --offer x", true},
+		{"peer-grant", "path_prefixed_serve_on", "/usr/local/bin/lym peer serve on --own-user", true},
+		{"peer-grant", "a_flag_between_serve_and_on", "lym peer serve --envelope on", true},
+		{"peer-grant", "offer", "lym peer offer septim", false},
+		{"peer-grant", "serve_off", "lym peer serve off", false},
+		{"peer-grant", "list", "lym peer list", false},
+
 		{"tmux-script", "script_attaching_a_tmux_client_in_a_detached_subshell", `(script -qfc "tmux -S s attach -t a" /dev/null </dev/zero >/dev/null 2>&1 &)`, true},
 		{"tmux-script", "tmux_attach", "tmux -S .scratch/tm/sock attach -t beta", true},
 		{"tmux-script", "tmux_new_server_after_a_separator", "mkdir -p .scratch/tm && tmux -S .scratch/tm/sock new -d -s alpha", true},

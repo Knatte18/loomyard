@@ -328,6 +328,13 @@ func TestChooseMachine(t *testing.T) {
 			local:   LocalQueue{Slots: 1}, farm: &farmwire.QueueReport{Slots: 1, Hold: "trim"}, farmFirst: true,
 			want: MachineLocal, wantLocal: 14 * second, wantFarm: 18 * second, wantLocalRT: 14 * second, wantFarmRT: 18 * second,
 		},
+		{
+			name:    "FarmOfNoSlotForThisPeerIsNotWaitedOn",
+			records: slices.Concat(runs(local, "card", 3, 40), runs(farm, "card", 3, 50)),
+			local:   LocalQueue{Slots: 1}, farm: idleFarm(0), farmFirst: true,
+			want: MachineLocal, wantLocal: 40 * second, wantFarm: 365*24*time.Hour + 50*second,
+			wantLocalRT: 40 * second, wantFarmRT: 50 * second, wantFarmWait: 365 * 24 * time.Hour,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

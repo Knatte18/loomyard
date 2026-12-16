@@ -125,6 +125,8 @@ type FarmConfig struct {
 	TierParallel map[string]map[string]int `yaml:"tier_parallel"`
 	// Slots is the run slots a start of the farm's server tells it to offer; 0 keeps the count the farm derives itself.
 	Slots int `yaml:"slots"`
+	// Peers are the peer machine names the hub's runs may go to, in preference order; empty when the key is unset.
+	Peers []string `yaml:"peers"`
 }
 
 // The values of gate.farm.transport.
@@ -153,6 +155,7 @@ type farmFile struct {
 	Toolchains   []string             `yaml:"toolchains"`
 	TierParallel map[string]yaml.Node `yaml:"tier_parallel"`
 	Slots        int                  `yaml:"slots"`
+	Peers        []string             `yaml:"peers"`
 }
 
 // RiskConfig is the gate.yaml risk mapping: the path patterns that rank a task's change and each level's run profile.
@@ -247,7 +250,7 @@ func ConfigPerNameMaps() []string {
 // ConfigSpec returns gate's layered-load spec.
 // These keys take a machine override:
 // `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.transport`.
-// So do `gate.farm.tier_parallel` and `gate.farm.slots`.
+// So do `gate.farm.tier_parallel`, `gate.farm.slots` and `gate.farm.peers`.
 // Every key stays closed to the local layer.
 // `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
 // So are `gate.package_budget_sec` and `gate.package_budget_exempt`, so no run's agent lifts its own package's budget.
@@ -301,6 +304,7 @@ func ConfigSpec() configengine.Spec {
 			FarmToolchainsKey:       configengine.CategoryGuard,
 			FarmTierParallelKey:     configengine.CategoryMachine,
 			FarmSlotsKey:            configengine.CategoryMachine,
+			FarmPeersKey:            configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"cli_wait_sec":          configengine.CategoryCrossPair,
@@ -523,6 +527,14 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 			return Config{}, fmt.Errorf("config key %q: %q is listed twice; want each language once", keyName(FarmToolchainsKey), name)
 		}
 	}
+	for i, name := range file.Farm.Peers {
+		if name == "" || strings.ContainsFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+			return Config{}, fmt.Errorf("config key %q: %q; want a peer machine name with no space or control character, or unset the key with an empty list", keyName(FarmPeersKey), name)
+		}
+		if slices.Contains(file.Farm.Peers[:i], name) {
+			return Config{}, fmt.Errorf("config key %q: %q is listed twice; want each peer machine once", keyName(FarmPeersKey), name)
+		}
+	}
 	if file.Farm.Slots < 0 {
 		return Config{}, fmt.Errorf("config key %q: %d; want at least 0, where 0 keeps the farm's own count", keyName(FarmSlotsKey), file.Farm.Slots)
 	}
@@ -534,6 +546,7 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 		Farm: FarmConfig{
 			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, SSH: file.Farm.SSH, Transport: file.Farm.Transport, Packages: file.Farm.Packages,
 			Toolchains: file.Farm.Toolchains, TierParallel: farmParallel, Slots: file.Farm.Slots,
+			Peers: file.Farm.Peers,
 		},
 		Slots:               file.Slots,
 		BusyQuitSec:         file.BusyQuitSec,

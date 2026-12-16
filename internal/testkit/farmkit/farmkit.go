@@ -177,11 +177,13 @@ func WaitState(t testing.TB, paths farmlisten.Paths, holds func(farmlisten.State
 }
 
 // Pairing returns what a farm server installed in installDir reads to pair with a caller of token at candidates.
+// It names Peer and Origin, which the policy ProbeFlags names approves, and FarmPeer as the farm machine.
 func Pairing(t testing.TB, token []byte, installDir string, candidates ...string) []byte {
 	t.Helper()
 	pairing, err := json.Marshal(farmwire.Pairing{
 		Hub: "hub", Token: hex.EncodeToString(token), SHA256: strings.Repeat("a", 64),
 		HandshakeVersion: farmwire.HandshakeVersion, InstallDir: installDir, Candidates: candidates,
+		Peer: Peer, Origin: Origin, Farm: FarmPeer,
 	})
 	if err != nil {
 		t.Fatal(err)

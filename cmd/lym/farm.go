@@ -284,6 +284,8 @@ func farmServeOptions(args []string) (farmserve.Options, string) {
 	handshakeVersion := flags.Int("test-handshake-version", farmwire.HandshakeVersion, "")
 	dpkgStatus := flags.String("test-dpkg-status", "", "")
 	testBackoff := flags.Duration("test-backoff", 0, "")
+	testPolicy := flags.String("test-policy", "", "")
+	testPolicyRecheck := flags.Duration("test-policy-recheck", 0, "")
 	failStart := flags.String(farmTestFailStartFlag, "", "")
 	swapped := flags.Bool(strings.TrimPrefix(farmwire.SwappedFlag, "-"), false, "")
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
@@ -301,6 +303,7 @@ func farmServeOptions(args []string) (farmserve.Options, string) {
 		Args:             slices.Clone(args[1:]),
 		Swapped:          *swapped,
 		Backoff:          farmserve.DefaultBackoff(),
+		PolicyFile:       filepath.Join(lymdirs.FarmPolicyDir, lymdirs.FarmPolicyFileName),
 	}
 	if *slots > 0 {
 		opts.Slots, opts.NamedSlots = *slots, *slots
@@ -323,6 +326,11 @@ func farmServeOptions(args []string) (farmserve.Options, string) {
 			opts.RAMRootSize = *testSize
 		}
 		opts.CacheBoundMB = *testBound
+		// Honoured only beside -test-root: a start without it reads the operator's policy file whatever its argv says.
+		if *testPolicy != "" {
+			opts.PolicyFile = *testPolicy
+		}
+		opts.PolicyRecheck = *testPolicyRecheck
 	}
 	return opts, *failStart
 }

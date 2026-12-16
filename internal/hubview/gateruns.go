@@ -50,7 +50,7 @@ var gateRunsTemplate = template.Must(template.ParseFS(gateRunsFiles, "templates/
 // farmQueue is the farm's queue as a hub's listener last mirrored it, with the farm machine the listener connects to.
 type farmQueue struct {
 	Host string
-	// Slots is the farm's slot count.
+	// Slots is the slots this hub's peer can take now.
 	Slots   int
 	Running []farmEntry
 	Waiting []farmEntry

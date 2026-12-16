@@ -11,6 +11,8 @@ const (
 	BarNone Bar = iota
 	// BarFarmOff says the hub's farm is turned off.
 	BarFarmOff
+	// BarNoPeer says the hub has no approved peer to send the run to.
+	BarNoPeer
 	// BarNoListen says this machine names no listen address.
 	BarNoListen
 	// BarNoFarmLanguage says the hub's scoper names no language the farm runs.
@@ -48,6 +50,8 @@ const (
 type RunFacts struct {
 	// FarmEnabled says the hub's farm is turned on.
 	FarmEnabled bool
+	// Peer says why the hub has no peer to send the run to, PeerChosen when it has one.
+	Peer PeerBar
 	// ListenSet says this machine names a listen address.
 	ListenSet bool
 	// FarmLanguage says the hub's scoper names a language the farm runs.
@@ -88,7 +92,8 @@ type RunFacts struct {
 }
 
 // RunBar returns why a tier run may not go to the farm, or BarNone when it may.
-// The farm must be turned on and paired, and must run the hub's language.
+// The farm must be turned on and the hub must have a peer to send to.
+// The farm must be paired and must run the hub's language.
 // The call must not ask for this machine or send anything only this machine holds.
 // It must take slots of its own in a hub's own worktree, with no copies.
 // The tier's results must be readable from one farm run, and the run must test something under no memory cap.
@@ -97,6 +102,8 @@ func RunBar(facts RunFacts) Bar {
 	switch {
 	case !facts.FarmEnabled:
 		return BarFarmOff
+	case facts.Peer != PeerChosen:
+		return BarNoPeer
 	case !facts.ListenSet:
 		return BarNoListen
 	case !facts.FarmLanguage:

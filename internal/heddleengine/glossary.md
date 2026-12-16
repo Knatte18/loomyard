@@ -53,7 +53,8 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
   A **self-driven** beam runs its own orch and dobby on its owner machine.
   `lym adopt <beam>` makes a root-driven beam self-driven.
 - **pair**: a task's code worktree together with its records worktree.
-- **farm**: a machine outside the hub that runs the hub's gate tier runs, through a farm server paired with the hub. Never: worker, build server.
+- **peer**: a machine linked with this one by approval on both sides, which may run this machine's gate tier runs and send it its own. Never: node, cluster member, mesh member.
+- **farm**: a machine that runs another machine's gate tier runs through its farm server, a peer or a machine that only serves. Never: worker, build server.
 - **release**: the signed build a production deploy on the machine holding the release key makes, which the farm carries to every linked machine. Never: package, bundle.
 - **pusher**: the background process that brings one worktree's run commits to origin in order.
 - **move note**: what a cancelled run learned, written for the fresh run that replaces it. Never: hand-back, handoff.

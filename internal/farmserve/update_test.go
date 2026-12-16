@@ -264,6 +264,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		farmEnd, _ := callerPair(t)
 		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
 		c.dialer.opts.BuildID = own
+		admitKitPeer(t, c)
 
 		c.requestUpdate(updateRequestBody(t, own))
 		c.requestLease(lease)
@@ -336,7 +337,7 @@ func TestAnUpdateThatArrivesBrokenIsGivenUp(t *testing.T) {
 			if leftovers, _ := filepath.Glob(filepath.Join(installDir, lymdirs.FarmUpdatePrefix+"*")); len(leftovers) != 0 {
 				t.Errorf("files of the update left = %v; want none", leftovers)
 			}
-			if hold := u.sched.report().Hold; hold != "" {
+			if hold := u.sched.report("").Hold; hold != "" {
 				t.Errorf("queue report hold = %q; want the update's hold lifted", hold)
 			}
 		})

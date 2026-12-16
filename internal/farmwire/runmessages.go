@@ -237,12 +237,15 @@ type QueueHolder struct {
 
 // QueueReport is the state of the farm's slots, from which a caller judges how long a new request would wait.
 type QueueReport struct {
-	// Slots is the farm's slot count.
+	// Slots is the slots this connection's peer can take now.
 	Slots   int           `json:"slots"`
 	Holders []QueueHolder `json:"holders"`
 	Queued  []QueueHolder `json:"queued"`
 	// Hold names the trim or update the farm holds new runs back for until its holders end, empty while it holds none.
 	Hold string `json:"hold,omitempty"`
+	// Refusal says why the server takes no new lease of this connection's peer and hub, apart from Slots and Hold.
+	// It is empty while the server takes leases.
+	Refusal string `json:"refusal,omitempty"`
 }
 
 // SocketMessage is the envelope of every message on the listener's unix socket.

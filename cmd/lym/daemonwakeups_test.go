@@ -73,6 +73,7 @@ var unboundedWaitFiles = []string{
 	"internal/loomcli/parkwait.go",
 	"internal/loomcli/validateprogress.go",
 	"internal/farmwire/heartbeat.go",
+	"internal/farmserve/connection.go",
 	"internal/farmserve/dial.go",
 	"internal/farmserve/freespace.go",
 	"internal/farmlisten/accept.go",

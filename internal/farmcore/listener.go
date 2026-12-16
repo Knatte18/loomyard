@@ -40,15 +40,19 @@ func MayJoinFarm(facts ListenerFacts) bool {
 
 // JoinFacts are the facts about the calling machine's farm pairing and the hub's last pairing that JoinDue reads.
 type JoinFacts struct {
-	// MachinePaired says one farm machine paired with the calling machine names its SSH destination and lists a paired hub.
+	// MachinePaired says the hub has a destination to pair with:
+	// the one its chosen peer names, or the one farm machine paired with the calling machine that lists a paired hub.
 	MachinePaired bool
 	// SinceLastJoin is how long ago a gate call last started the hub's pairing.
 	SinceLastJoin time.Duration
 }
 
 // JoinDue reports whether a gate call that MayJoinFarm admits starts its hub's pairing.
-// The calling machine must be paired with one farm machine that names its SSH destination and lists a paired hub,
-// and the last pairing a gate call started must lie JoinRetry or more back.
+// The hub must have a destination to pair with.
+// It comes from its chosen peer.
+// Failing that, it comes from the one farm machine paired with the calling machine.
+// That machine must name its SSH destination and list a paired hub.
+// The last pairing a gate call started must lie JoinRetry or more back.
 func JoinDue(facts JoinFacts) bool {
 	return facts.MachinePaired && facts.SinceLastJoin >= JoinRetry
 }
@@ -215,6 +219,9 @@ type DrainFacts struct {
 	// BoundForward is the one the listener keeps.
 	// Each is empty when the farm dials the listener's address.
 	Forward, BoundForward string
+	// Peer is the name of the hub's chosen peer now, empty while none is chosen.
+	// BoundPeer is the one whose farm the listener holds, empty when it holds any.
+	Peer, BoundPeer string
 	// BoundTokenDigest is the digest of the token the listener serves, and TokenDigest that of the one on disk now.
 	BoundTokenDigest, TokenDigest string
 	// Provisioned is the toolchain the listener provisions; one of no version was not read as it started.
@@ -238,6 +245,8 @@ const (
 	DrainListenMoved
 	// DrainForwardMoved says the config moves, adds or drops the SSH session that carries the farm's connection.
 	DrainForwardMoved
+	// DrainPeerMoved says another peer is chosen than the one whose farm the listener holds.
+	DrainPeerMoved
 	// DrainTokenChanged says the farm token changed.
 	DrainTokenChanged
 	// DrainToolchainUnread says the anchor worktree resolves a toolchain the listener did not read as it started.
@@ -251,6 +260,7 @@ const (
 // or the toolchain the hub's anchor worktree resolves to.
 // The farm's config covers its listen address and the SSH session that carries the farm's connection.
 // An anchor toolchain not read yet drains nothing.
+// So does a hub with no chosen peer, whose calls send the farm no run.
 func ListenerDrain(facts DrainFacts) Drain {
 	switch {
 	case facts.Replaced:
@@ -261,6 +271,8 @@ func ListenerDrain(facts DrainFacts) Drain {
 		return DrainListenMoved
 	case facts.Forward != facts.BoundForward:
 		return DrainForwardMoved
+	case facts.Peer != "" && facts.Peer != facts.BoundPeer:
+		return DrainPeerMoved
 	case facts.TokenDigest != facts.BoundTokenDigest:
 		return DrainTokenChanged
 	case facts.Anchor.Language != "" && facts.Anchor != facts.Provisioned && facts.Provisioned.Version == "":

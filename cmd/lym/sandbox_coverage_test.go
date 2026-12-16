@@ -64,6 +64,10 @@ var excludedModules = []scankit.Entry{
 		Why: "name <name> rewrites the per-user machine file and the owners on every hub of the machine record, start spawns lym beam start children, opens windows and writes desktop launchers, and setup reads every hub of the machine record and this machine's programs, GitHub token and Claude accounts, none of which a sandbox scenario may do; exercised by internal/machinecli's and internal/machinesetup's own tests instead",
 	},
 	{
+		Key: "peer",
+		Why: "offer and approve write per-user peer keys, and approve, revoke and serve rewrite the per-user peer record and the farm policy file, none of which a sandbox scenario may do; exercised by internal/peercli's own tests instead",
+	},
+	{
 		Key: "weaver",
 		Why: "runs only as a loom row inside a hub's task worktree and reset tears down a run's shuttle, reed and fabric state, which no sandbox scenario builds; exercised by internal/weavercli's own tests instead",
 	},

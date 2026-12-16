@@ -181,6 +181,12 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		logger.Info("gate test: no guard test is left for the guard step; it runs nothing")
 	}
 
+	// Every farm path of the call reaches the peer chosen here, so the config read below names that peer's destination.
+	var peer farmcore.PeerChoice
+	if inHub && plainRoot == "" && cfg.Farm.Enabled {
+		cfg, peer = choosePeerFarm(cfg)
+	}
+
 	exe := &execution{
 		ctx:       runCtx,
 		out:       out,
@@ -189,6 +195,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		location:  location,
 		inHub:     inHub,
 		plain:     plainRoot != "",
+		peer:      peer,
 		runLogDir: runLogDirOf(location, inHub),
 		tierList:  tierNumbers(plan),
 		guards:    sc.guards,
@@ -227,12 +234,12 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 			}
 			if err := ensureFarmListener(location); err != nil {
 				printLine(request.stderr, fmt.Sprintf("gate test: cannot start the farm listener, so the tiers run on this machine: %v", err))
-			} else if err := startFarmInBackground(location, cfg); err != nil {
+			} else if err := startFarmInBackground(location, cfg, peer); err != nil {
 				logger.Warn("gate test: cannot start the farm's server over SSH", "cause", err)
 			}
 		}
 	} else if farmcore.MayJoinFarm(listener) {
-		if err := joinFarmInBackground(location); err != nil {
+		if err := joinFarmInBackground(location, peer, cfg.Farm.Peers); err != nil {
 			logger.Warn("gate test: cannot pair the hub with the farm machine this machine is paired with", "cause", err)
 		}
 	}
@@ -511,6 +518,9 @@ type execution struct {
 	inHub bool
 	// plain is whether the call runs in a plain git worktree of a hub's repository, made outside the hub.
 	plain bool
+	// peer is the peer the call's farm paths go to, chosen once at the call's start.
+	// The zero choice counts as chosen, so a call that resolved none is barred by no peer.
+	peer farmcore.PeerChoice
 	// pool is the hub's slot pool; nil outside a hub, where the tiers run unslotted.
 	pool *gateslot.Pool
 	// inherited is whether an enclosing gate run's slot is held, so no tier acquires one.

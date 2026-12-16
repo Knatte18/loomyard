@@ -26,6 +26,7 @@ It refuses a destination that logs in as any other user, root above all, and nam
 The port is the one the distribution's sshd is to take; it must not be one Windows itself serves.
 The verb creates the hub's farm token when there is none, keeps its own `lym` as the farm's server,
 starts the hub's listener and writes the farm machine's setup script, whose path it prints.
+It starts no farm server until both machines approve each other as peers, see Peers below.
 The hub's machine pairs with a farm machine once: the setup script is one per farm machine,
 shared by every hub on the hub's machine that reaches the farm machine at that SSH host and port.
 It sits at `farm-machines/<host>-<port>/lymfarm-setup.cmd` under the per-user lym state directory,
@@ -105,10 +106,12 @@ and otherwise fetches the server from the hub's listener.
 A fetched build whose probe fails on the machine stops the script when no installed or previous server exists.
 Each start keeps the hub's `lym` in `.lym/farm/lymfarm-bin/` and removes the builds there that no connected farm runs.
 A start that finds a farm server running hands it the pairing.
-The start's output goes to `/var/lib/lymfarm/start-<hub>.log` in the distribution,
+The start's output goes to `/var/lib/lymfarm/<peer>/start-<hub>.log` in the distribution, `<peer>` being the hub's machine name,
 and a gate call's background start logs to `.lym/farm/start.log` in the hub.
 A second hub on the same machine needs no operator step.
-`lym gate farm pair` with no `--ssh` and an empty `gate.farm.ssh` takes the destination of the one farm machine whose record lists a paired hub.
+`lym gate farm pair` with no `--ssh` and an empty `gate.farm.ssh` takes the destination of the hub's chosen peer, see Peers below.
+A hub with no `gate.farm.peers` and no chosen peer takes the destination of the one farm machine whose record lists a paired hub,
+and several such machines are a refusal that names `--ssh` and `gate.farm.peers`.
 A gate call in a hub with `gate.farm.enabled` true and `gate.farm.listen` empty runs that pairing detached,
 at most once per `farmcore.JoinRetry`, and logs its output to `.lym/farm/join.log` beside `start.log`.
 The farm machine already trusts the machine's key, so the second hub sets up its own token, listener and start script over SSH,
@@ -119,10 +122,31 @@ and every gate call that may send tier runs to the farm prints a line naming the
 so the notice of a detached pairing reaches the operator, not only `join.log`.
 The line stays until a pairing finds nothing lacking: run the setup script, then `lym gate farm pair`.
 A hub that reaches the farm machine at another SSH host or port pairs with it as with another farm machine, under a script of its own.
-A hub pairs with one farm machine at a time:
-pairing it with another drops it from the first one's record and rewrites that machine's script without it.
+Pairing a hub with a farm machine leaves its pairings with the others in place, so a hub may pair with several.
 A pairing records this machine's current key, which replaces the one the record held.
-A hub that moves to another farm machine leaves this machine's key authorized on the first.
+
+## Peers
+
+A hub's tier runs leave its machine only for a peer: a machine linked with this one by approval on both sides.
+`gate.farm.enabled` stays the hub's switch, and `gate.farm.peers` lists the peer machine names the hub's code may go to, in preference order.
+It takes a machine override, and a machine skips its own name, so one list serves every machine of the hub.
+`gate.farm.ssh` keeps its meaning, the farm machine reached as the farm user, and counts as the first entry of the hub's peers:
+the sender takes the record's entry whose SSH destination names the same user, host and port.
+A hub that names only `gate.farm.peers` reaches its first approved peer at that peer's destination in the record, as the farm user.
+A peer whose destination is of another user is skipped for the next candidate.
+
+The operator approves each peer on both machines, from a shell outside any lym session:
+`lym peer offer` and `lym peer approve`, after which the peer setup script runs once on the farm machine.
+The farm's server takes a run only from a peer its policy approves for the run's hub origin, and the pairing names both.
+The server reads the policy at every lease and on a recheck, so a revoked peer gets no new lease.
+The hub's listener holds only the farm server of the chosen peer, and drains once another peer is chosen.
+
+While the record approves no peer, or approves peers while `gate.farm.ssh` matches none or several of them and `gate.farm.peers` is unset,
+or the hub's peers are not approved, or each approved one takes no connection as the farm user,
+a tier run stays on this machine, and its line names the cause and the operator's way forward.
+A hub whose prime has no origin remote cannot start the farm, since the pairing names its origin;
+the refusal names `git -C <prime> remote add origin <url>`.
+A gate call inside a tent reads the record through a read-only grant of the state directory that holds it.
 
 ## Moving a root-paired farm to the farm user
 
@@ -220,7 +244,7 @@ lym config gate --layer machine --set farm.transport=ssh
 lym gate farm pair --ssh ssh://lymfarm@<farm machine>:2222
 ```
 
-The hub's listener then keeps an SSH session to `gate.farm.ssh` while it runs.
+The hub's listener then keeps an SSH session to the hub's chosen peer while it runs, see Peers above.
 The session's reverse forward listens on the listener's port on the farm machine's loopback and carries each connection there to the listener,
 and the farm is told to dial that loopback port alone, so it still dials out, and only the caller's own SSH connection leaves the caller.
 A first pairing under the SSH transport binds the listener to the caller's loopback, which no network reaches.
@@ -492,6 +516,6 @@ The server probes the machine before it starts and refuses while any probe fails
 A server with no tmpfs at `/srv/lf` serves without a RAM root and grants no run:
 run the setup script once more, which mounts it, and start the farm again.
 
-The cause and its way forward print in the start's log, `/var/lib/lymfarm/start-<hub>.log` in the distribution.
+The cause and its way forward print in the start's log, `/var/lib/lymfarm/<peer>/start-<hub>.log` in the distribution.
 Fix each cause named there, run `wsl --shutdown` from Windows when the cause is a `.wslconfig` or `wsl.conf` setting,
 and start the farm again with `lym gate farm start` on the hub's machine once the farm machine answers over SSH.

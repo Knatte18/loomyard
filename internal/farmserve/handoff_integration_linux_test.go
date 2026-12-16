@@ -29,7 +29,7 @@ func startSecond(t *testing.T, binary string, version int, flags ...string) (far
 	second, _ := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t))
 	pairing, err := json.Marshal(farmwire.Pairing{
 		Hub: "two", Token: hex.EncodeToString(farmkit.Token), SHA256: strings.Repeat("a", 64), HandshakeVersion: version,
-		InstallDir: filepath.Dir(binary), Candidates: []string{second.Addr},
+		InstallDir: filepath.Dir(binary), Candidates: []string{second.Addr}, Peer: farmkit.Peer, Origin: farmkit.Origin,
 	})
 	if err != nil {
 		t.Fatal(err)

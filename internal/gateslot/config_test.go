@@ -485,6 +485,9 @@ func TestLoadConfig(t *testing.T) {
 		{"scoper python", baseKeys + "scoper: python\n", hubWith(func(c *Config) { c.Scoper = "python" }), ""},
 		{"farm enabled", baseKeys + "farm: {enabled: true}\n", hubWith(func(c *Config) { c.Farm.Enabled = true }), ""},
 		{"farm toolchains", baseKeys + "farm: {toolchains: [dotnet]}\n", hubWith(func(c *Config) { c.Farm.Toolchains = []string{"dotnet"} }), ""},
+		{"farm peers keep their order", baseKeys + "farm: {peers: [septim, osl46]}\n", hubWith(func(c *Config) { c.Farm.Peers = []string{"septim", "osl46"} }), ""},
+		{"a farm peer listed twice", baseKeys + "farm: {peers: [septim, septim]}\n", Config{}, `config key "gate.farm.peers": "septim" is listed twice; want each peer machine once` + fixIt},
+		{"a farm peer holding a space", baseKeys + "farm: {peers: [\"sep tim\"]}\n", Config{}, `config key "gate.farm.peers": "sep tim"; want a peer machine name with no space or control character, or unset the key with an empty list` + fixIt},
 		{"a farm toolchain listed twice", baseKeys + "farm: {toolchains: [dotnet, dotnet]}\n", Config{}, `config key "gate.farm.toolchains": "dotnet" is listed twice; want each language once` + fixIt},
 		{
 			"farm tier_parallel loads a count per farm machine, and one a --set writes as a string",
@@ -658,6 +661,10 @@ inert_paths: ["*.md", "docs/*"]
 		{
 			name: "a machine go_parallel is dropped as retired", hub: baseKeys, machine: "go_parallel: 8\n",
 			want: hubWith(func(*Config) {}),
+		},
+		{
+			name: "a machine farm.peers entry decodes in its order", hub: baseKeys, machine: "farm:\n  peers: [septim, neve]\n",
+			want: hubWith(func(c *Config) { c.Farm.Peers = []string{"septim", "neve"} }),
 		},
 		{
 			name: "a machine tier_parallel entry beats the tier's own parallel", hub: baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: vstest, parallel: 4}}`, machine: "tier_parallel:\n  tier0: 2\n",

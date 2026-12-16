@@ -261,7 +261,7 @@ func ChooseMachine(p Placement) Choice {
 // A hold, or a request of the run's priority or above queued ahead of it, leaves none free.
 func (p Placement) farmHasFreeSlots() bool {
 	report := p.Farm.Report
-	if report.Hold != "" {
+	if report.Hold != "" || report.Slots == 0 {
 		return false
 	}
 	for _, queued := range report.Queued {
@@ -334,9 +334,16 @@ func (p Placement) localWait(recent RunHistory) time.Duration {
 	return queue.startOf(p.Slots)
 }
 
+// NoSlotWait is the expected wait on a farm whose report offers no slot, longer than any queue's.
+const NoSlotWait = 365 * 24 * time.Hour
+
 // farmWait returns how long the run is expected to wait for the farm's slots.
 func (p Placement) farmWait() time.Duration {
 	report := p.Farm.Report
+	// A report of no slot means other peers hold every one, and the queue below would count it as one free slot.
+	if report.Slots == 0 {
+		return NoSlotWait
+	}
 	queue := newSlotQueue(report.Slots)
 	for _, holder := range report.Holders {
 		remaining := holder.Since.Add(time.Duration(holder.ExpectedSeconds) * time.Second).Sub(p.Now)

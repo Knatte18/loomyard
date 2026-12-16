@@ -126,7 +126,7 @@
 // The hub-wide `gate` config module lives at `<BoardDir>/_lym/config/gate.yaml`, seeded from template.yaml by reconcile.
 // These keys take a machine-local override:
 // `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.transport`.
-// So do `gate.farm.tier_parallel` and `gate.farm.slots`.
+// So do `gate.farm.tier_parallel`, `gate.farm.slots` and `gate.farm.peers`.
 // The override's file is `<BoardDir>/.lym/config/gate.machine.yaml`.
 // The override is never reconciled and is read at every acquire; every other key stays hub-file only.
 // The machine override of `gate.tier_parallel` is a sibling map and not a path under `gate.tiers`.
@@ -141,7 +141,8 @@
 // and its way forward unsets the key.
 // `gate.farm.transport` is how a farm reaches this machine's listener, `direct` in the template.
 // `direct` has the farm dial the listener's address.
-// `ssh` has the listener keep an SSH session to `gate.farm.ssh` whose reverse forward carries the farm's connection.
+// `ssh` has the listener keep an SSH session to the hub's chosen peer.
+// The session's reverse forward carries the farm's connection.
 // It serves a machine that takes no inbound connection.
 // LoadConfig refuses any other value.
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
@@ -157,6 +158,10 @@
 // An entry under a farm machine that is no mapping of tiers is refused, naming the per-farm form.
 // `gate.farm.slots` is the run slots a start of the farm's server tells it to offer, 0 in the template.
 // 0 keeps the count the farm derives from its hardware threads, and LoadConfig refuses a negative count.
+// `gate.farm.peers` lists the peer machine names the hub's code may go to, in preference order, empty in the template.
+// A machine skips its own name, so one list serves every machine of the hub.
+// LoadConfig refuses an entry that is empty, holds a space or control character, or is listed twice,
+// and an empty list means the key is unset.
 // `gate.format` is true in the template, and false turns a run's format step off.
 // The step formats and commits the source files a branch changed, before each verify gate and once a build row is done.
 // LoadConfig reads the file strictly and refuses a retired key naming it.

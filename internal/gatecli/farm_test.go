@@ -27,10 +27,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -345,7 +347,7 @@ func TestRereadListenerConfig(t *testing.T) {
 	t.Parallel()
 	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: "0.0.0.0:7"}}
 	template := gateslot.FarmConfig{
-		Enabled: false, Listen: "", Transport: gateslot.FarmTransportDirect, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{},
+		Enabled: false, Listen: "", Transport: gateslot.FarmTransportDirect, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{}, Peers: []string{},
 	}
 	tests := []struct {
 		name    string
@@ -427,12 +429,19 @@ func TestListenerDrainCause(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, "", "a", tt.digest, tt.provisioned, tt.anchor)
+			drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, "", "", "", "a", tt.digest, tt.provisioned, tt.anchor)
 			if drains != (tt.want != "") || !strings.Contains(cause, tt.want) || (tt.want == "" && cause != "") {
 				t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.want)
 			}
 		})
 	}
+	t.Run("AnotherChosenPeer", func(t *testing.T) {
+		t.Parallel()
+		drains, cause := listenerDrainCause(false, paired, bound, "", "farm-a", "farm-b", "a", "a", current, unread)
+		if !drains || !strings.Contains(cause, "chosen peer is now farm-b") {
+			t.Errorf("listenerDrainCause() = %v, %q; want a cause naming the chosen peer", drains, cause)
+		}
+	})
 }
 
 // listenPort opens a wildcard listener and returns it with its address.
@@ -534,14 +543,115 @@ func TestNewFarmPairing(t *testing.T) {
 	want := farmwire.Pairing{
 		Hub: "ab", Token: "0a0b", SHA256: "feed", HandshakeVersion: farmwire.HandshakeVersion,
 		InstallDir: lymdirs.FarmInstallDir, Candidates: []string{"neve:41000", "192.168.1.5:41000"},
+		Peer: "osl46", Origin: "https://example.com/hub.git",
 	}
 
-	got, err := newFarmPairing("ab", []byte{0x0a, 0x0b}, "feed", gateslot.FarmConfig{Listen: "0.0.0.0:41000"},
+	got, err := newFarmPairing("ab", "osl46", "https://example.com/hub.git", []byte{0x0a, 0x0b}, "feed", gateslot.FarmConfig{Listen: "0.0.0.0:41000"},
 		func() (string, error) { return "neve", nil },
 		func() ([]net.Addr, error) { return interfaceAddrs("127.0.0.1", "192.168.1.5"), nil })
 
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("newFarmPairing() = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+// writeSenderRecord makes the peer record of the machine whose state home is stateHome approve peers and no other.
+func writeSenderRecord(t *testing.T, stateHome string, peers ...peerengine.Peer) {
+	t.Helper()
+	farmkit.WriteSenderRecord(t, filepath.Join(stateHome, "lym"), peers...)
+}
+
+func TestListenerLeaserFarm_AFarmOfAnotherPeerThanTheChosenOneIsRefused(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	dir, err := lymtemp.MkdirTemp("h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove the hub directory: %v", err)
+		}
+	})
+	location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
+	paths := farmPaths(location)
+	farmkit.StartOnFreePort(t, paths)
+	record, found, err := farmlisten.ReadState(paths)
+	if err != nil || !found {
+		t.Fatalf("ReadState() = %v, %v; want the listener's record", found, err)
+	}
+	// The listener rewrites its record only when a farm connects or its queue changes, which no farm does here.
+	record.Farms = []farmlisten.Farm{{Machine: "farm-one", Peer: "farm-a", Slots: 2}}
+	if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = listenerLeaser{location: location, peer: "farm-b", now: time.Now}.Farm()
+
+	if err == nil || !strings.Contains(err.Error(), `started as peer "farm-a", and the hub's chosen peer is farm-b`) {
+		t.Errorf("Farm() error = %v; want one naming the connected peer and the chosen one", err)
+	}
+
+	record.Farms[0].Peer = ""
+	if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
+		t.Fatal(err)
+	}
+	_, err = listenerLeaser{location: location, peer: "farm-b", now: time.Now}.Farm()
+	if err == nil || !strings.Contains(err.Error(), "names no peer") || !strings.Contains(err.Error(), "lym gate farm start") {
+		t.Errorf("Farm() error of a farm that names no peer = %v; want it refused naming the start", err)
+	}
+}
+
+func TestLocalPickLineOfAFarmWithNoSlotNamesNoWait(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	line := localPickLine(tierRun{}, &gateslot.ChoiceRecord{FarmHost: "septim", FarmWaitSec: gateslot.NoSlotWait.Seconds()})
+	if !strings.Contains(line, "septim has no slot") || strings.Contains(line, "8760h") {
+		t.Errorf("localPickLine() = %q; want it to say the farm has no slot and name no wait", line)
+	}
+}
+
+// TestChoosePeerFarm sets the process's environment through t.Setenv, so it does not run in parallel.
+func TestChoosePeerFarm(t *testing.T) {
+	tiergate.Require(t, 0)
+	const septim = "ssh://lymfarm@septim:2222"
+	const other = "ssh://lymfarm@other:2222"
+	approved := []peerengine.Peer{{Name: "test-peer", SSH: septim, Mode: peerengine.ModeFarmUser}}
+	tests := []struct {
+		name string
+		// peers are the record's approved peers, nil for no record; unreadable then takes the record's permissions.
+		unreadable bool
+		peers      []peerengine.Peer
+		farm       gateslot.FarmConfig
+		// wantSSH is the destination the farm paths start at.
+		wantSSH string
+		wantBar farmcore.PeerBar
+		// wantRecordError says the choice names why the record could not be read.
+		wantRecordError bool
+	}{
+		{"AnApprovedPeerNamedByGateFarmPeersReplacesAnEmptySSH", false, approved, gateslot.FarmConfig{Peers: []string{"test-peer"}}, septim, farmcore.PeerChosen, false},
+		{"AnApprovedPeerAtGateFarmSSHKeepsIt", false, approved, gateslot.FarmConfig{SSH: septim}, septim, farmcore.PeerChosen, false},
+		{"NoApprovedPeerLeavesTheSSHDestination", false, nil, gateslot.FarmConfig{SSH: other, Peers: []string{"test-peer"}}, other, farmcore.PeerNoneApproved, false},
+		{"AnUnreadableRecordReadsAsNoApprovedPeer", true, approved, gateslot.FarmConfig{SSH: other}, other, farmcore.PeerNoneApproved, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stateHome := t.TempDir()
+			t.Setenv(standalonestate.StateHomeEnv, stateHome)
+			if tt.peers != nil {
+				writeSenderRecord(t, stateHome, tt.peers...)
+			}
+			if tt.unreadable {
+				permkit.Chmod(t, peerengine.Dirs{State: filepath.Join(stateHome, "lym")}.RecordPath(), 0)
+			}
+
+			got, choice := choosePeerFarm(gateslot.Config{Farm: tt.farm})
+
+			if got.Farm.SSH != tt.wantSSH || choice.Bar != tt.wantBar || (choice.RecordError != "") != tt.wantRecordError {
+				t.Errorf("choosePeerFarm() = SSH %q, bar %d, record error %q; want SSH %q, bar %d, record error named: %t",
+					got.Farm.SSH, choice.Bar, choice.RecordError, tt.wantSSH, tt.wantBar, tt.wantRecordError)
+			}
+		})
 	}
 }
 
@@ -759,19 +869,27 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 		t.Errorf("setup script after a pairing with a new key does not authorize that key alone")
 	}
 
-	// A hub that pairs with another farm machine leaves the first one's packages.
+	// A hub that pairs with another farm machine stays in the first one's record.
 	// This machine's key stays authorized on the first one.
 	other := sshTarget{user: "lymfarm", host: "septim", port: "2223"}
 	if _, _, err := writeFarmMachineSetup(stateDir, hubA, other, otherDestination, keyB, []string{"git", "tmux"}); err != nil {
 		t.Fatalf("writeFarmMachineSetup(%s) with another farm machine error = %v", hubA, err)
 	}
 	machines, err := listPairedFarmMachines(stateDir)
-	if paired := hubFarmMachines(machines, hubA); err != nil || len(paired) != 1 || paired[0].name != "septim-2223" || !authorizes(script, keyB) {
-		t.Errorf("hubFarmMachines() after a re-pair = %+v, %v; want septim alone, and this machine's key in the first script", paired, err)
+	paired := hubFarmMachines(machines, hubA)
+	pairedNames := make([]string, len(paired))
+	for i, machine := range paired {
+		pairedNames[i] = machine.name
 	}
-	// The first record keeps its destination but lists no hub, so it no longer counts as a pairing.
-	if got, err := pairedFarmDestination(stateDir); err != nil || got != otherDestination {
-		t.Errorf("pairedFarmDestination() after every hub left the first farm machine = %q, %v; want %s", got, err, otherDestination)
+	if wantNames := []string{"fe80__1-2222", "septim-2223"}; err != nil || !slices.Equal(pairedNames, wantNames) || !authorizes(script, keyB) {
+		t.Errorf("hubFarmMachines() after a re-pair = %q, %v; want %q, and this machine's key in the first script", pairedNames, err, wantNames)
+	}
+	// Both records list the hub, so no one destination is the paired one; the refusal names both machines and the peers key.
+	_, err = pairedFarmDestination(stateDir)
+	for _, want := range []string{"2 farm machines are paired with this machine", destination, otherDestination, "gate.farm.peers"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("pairedFarmDestination() after a hub paired with two farm machines = %v; want a refusal holding %q", err, want)
+		}
 	}
 	if err := os.Mkdir(hubB, 0o700); err != nil {
 		t.Fatal(err)

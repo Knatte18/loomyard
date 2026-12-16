@@ -44,9 +44,10 @@ type treeStore struct {
 	broken bool
 }
 
-// newTreeStore returns the store of hub in the RAM root at root, which its first checkout makes.
-func newTreeStore(root, hub string) *treeStore {
-	return &treeStore{dir: filepath.Join(root, lymdirs.FarmTreeStoreDirName, hub)}
+// newTreeStore returns the store of the pairing key, `<peer>/<hub>`, in the RAM root at root.
+// The store's directory is made by its first checkout.
+func newTreeStore(root, key string) *treeStore {
+	return &treeStore{dir: filepath.Join(root, lymdirs.FarmTreeStoreDirName, filepath.FromSlash(key))}
 }
 
 // joinLease counts a newly granted lease among the store's users.
@@ -182,11 +183,11 @@ func (s *treeStore) markHeld(tree string) {
 	}
 }
 
-// treeStoreItems returns an item of each hub's tree store below dir, which a trim removes whole;
+// treeStoreItems returns an item of each pairing's tree store, at `<peer>/<hub>` below dir, which a trim removes whole;
 // none when dir does not exist.
 // A store's last use is when it last listed a tree as held.
 func treeStoreItems(dir string) ([]cacheItem, error) {
-	entries, err := os.ReadDir(dir)
+	peers, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -194,23 +195,32 @@ func treeStoreItems(dir string) ([]cacheItem, error) {
 		return nil, err
 	}
 	var items []cacheItem
-	for _, entry := range entries {
-		path := filepath.Join(dir, entry.Name())
-		files, err := fileItems(path)
-		if err != nil {
-			return nil, err
-		}
-		info, err := os.Stat(filepath.Join(path, lymdirs.FarmTreeListName))
-		if errors.Is(err, fs.ErrNotExist) {
-			info, err = os.Lstat(path)
-		}
+	for _, peer := range peers {
+		hubs, err := os.ReadDir(filepath.Join(dir, peer.Name()))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, cacheItem{path: path, kind: itemTreeStore, bytes: totalBytes(files), lastUse: info.ModTime()})
+		for _, hub := range hubs {
+			path := filepath.Join(dir, peer.Name(), hub.Name())
+			files, err := fileItems(path)
+			if err != nil {
+				return nil, err
+			}
+			info, err := os.Stat(filepath.Join(path, lymdirs.FarmTreeListName))
+			if errors.Is(err, fs.ErrNotExist) {
+				info, err = os.Lstat(path)
+			}
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, cacheItem{path: path, kind: itemTreeStore, bytes: totalBytes(files), lastUse: info.ModTime()})
+		}
 	}
 	return items, nil
 }

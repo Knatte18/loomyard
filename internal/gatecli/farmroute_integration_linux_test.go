@@ -357,7 +357,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		}
 	}
 	var waitHost string
-	var farm farmLeaser = listenerLeaser{location: location, now: time.Now}
+	var farm farmLeaser = listenerLeaser{location: location, peer: rigPeerName, now: time.Now}
 	if tt.farm != nil {
 		farm = scriptedLeaser{
 			farm: func() (farmView, error) {

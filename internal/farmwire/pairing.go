@@ -74,6 +74,15 @@ type Pairing struct {
 	InstallDir string `json:"install_dir"`
 	// Candidates are the addresses the farm may dial the caller at.
 	Candidates []string `json:"candidates"`
+	// Peer is the sender machine's name as the server's policy names it.
+	// A pairing an earlier build stored names none.
+	Peer string `json:"peer,omitempty"`
+	// Farm is the sender's name for the machine it sends the pairing to, which the server names back in its Hello.
+	// The server's own machine name may differ from it, since each user of a machine may set one.
+	Farm string `json:"farm,omitempty"`
+	// Origin is the hub's origin repository.
+	// A pairing an earlier build stored names none.
+	Origin string `json:"origin,omitempty"`
 }
 
 // hexDigits is the length in hex digits of a token and of a SHA-256.

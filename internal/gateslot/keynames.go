@@ -43,6 +43,9 @@ const FarmListenKey = "farm.listen"
 // FarmSSHKey is the gate.yaml key of the SSH destination this machine starts the farm's server at.
 const FarmSSHKey = "farm.ssh"
 
+// FarmPeersKey is the gate.yaml key of the peer machine names the hub's code may go to, in preference order.
+const FarmPeersKey = "farm.peers"
+
 // FarmTransportKey is the gate.yaml key of how a farm reaches this machine's farm listener.
 const FarmTransportKey = "farm.transport"
 
@@ -98,6 +101,16 @@ func RiskHighPathsKeyName() string {
 // RiskLowPathsKeyName returns the full name of the gate.yaml key that lists the low-risk path patterns.
 func RiskLowPathsKeyName() string {
 	return keyName(RiskLowPathsKey)
+}
+
+// FarmPeersKeyName returns the full name of the gate.yaml key of the peer machines the hub's runs may go to.
+func FarmPeersKeyName() string {
+	return keyName(FarmPeersKey)
+}
+
+// FarmSSHKeyName returns the full name of the gate.yaml key of the SSH destination of the hub's farm machine.
+func FarmSSHKeyName() string {
+	return keyName(FarmSSHKey)
 }
 
 // RiskKeyName returns the full name of the gate.yaml mapping that holds the path risk ranking.

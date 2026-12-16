@@ -3,6 +3,7 @@
 package farmserve
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -14,9 +15,19 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
+
+// defaultPolicyRecheck is a connection's first wait before it rereads the policy when the options name no interval.
+const defaultPolicyRecheck = 5 * time.Second
+
+// minPolicyRecheck is the shortest wait between two rereads of the policy.
+const minPolicyRecheck = time.Second
+
+// maxPolicyRecheck is the longest wait an idle connection's rereads back off to, unless the first wait is longer.
+const maxPolicyRecheck = time.Minute
 
 // connection is one held connection and the runs its caller asked for.
 type connection struct {
@@ -30,6 +41,9 @@ type connection struct {
 	ctx context.Context
 	// serverCtx ends with the server; an install runs under it, so a lost connection never cuts one short.
 	serverCtx context.Context
+	// reported is closed once the first queue report was sent, before which no lease answer goes out.
+	// A nil channel never holds an answer back.
+	reported chan struct{}
 
 	// provisioned is closed once the caller's Provision is met or has failed and no lease waits for it any more;
 	// down then says why it failed.
@@ -85,7 +99,9 @@ type callerRun struct {
 // serveRuns answers the caller's leases and runs its runs until the connection ends, and returns why it did.
 // A lease waits until the caller's Provision is met, and is refused when it failed.
 // It then cancels every run and queued request of the connection, without waiting for the runs to end.
-// It sends the queue report at once and again whenever the scheduler's holders or queue change.
+// It sends the queue report at once, before any lease answer.
+// It sends it again whenever the scheduler's holders or queue change.
+// It also sends it again when a recheck of the policy finds its verdict changed.
 // A release the farm stores and a pin it replaces meanwhile have a caller that reported what it holds judged anew.
 func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	d.connections++
@@ -94,7 +110,8 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	defer cancel()
 	c := &connection{
 		dialer: d, conn: conn, mux: farmwire.NewMux(conn), ctx: ctx, serverCtx: serverCtx,
-		caller:      fmt.Sprintf("%s#%d", d.hub, d.connections),
+		caller:      fmt.Sprintf("%s#%d", d.key, d.connections),
+		reported:    make(chan struct{}),
 		provisioned: make(chan struct{}),
 		runs:        map[uint32]*callerRun{},
 	}
@@ -104,16 +121,7 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	defer unwatchStored()
 	var reporting sync.WaitGroup
 	reporting.Go(func() { c.followRecords(stored) })
-	reporting.Go(func() {
-		for {
-			c.send(farmwire.FrameQueueReport, 0, d.sched.report())
-			select {
-			case <-ctx.Done():
-				return
-			case <-changed:
-			}
-		}
-	})
+	reporting.Go(func() { c.reportQueue(changed) })
 
 	// Serve returns only once the connection failed and closed, which also ends a report that is being sent.
 	err := c.mux.Serve(c.control)
@@ -128,6 +136,86 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	c.dropRelease()
 	d.updates.leave(c)
 	return err
+}
+
+// reportQueue sends the queue report at once and again each time changed signals, until the connection ends.
+// It also rereads the policy when the policy file changes and on a timer.
+// Such a reread sends a report only when the refusal or the slots reported changed.
+// The timer starts at the recheck interval and doubles while neither changes, up to maxPolicyRecheck.
+func (c *connection) reportQueue(changed <-chan struct{}) {
+	recheck := max(cmp.Or(c.dialer.opts.PolicyRecheck, defaultPolicyRecheck), minPolicyRecheck)
+	wait := recheck
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+
+	var watcher *fswatch.Watcher
+	var events <-chan fswatch.Event
+	// watch opens the policy file's watch once its directory exists; the timer covers the time before.
+	watch := func() {
+		path := c.dialer.opts.PolicyFile
+		if watcher != nil || path == "" {
+			return
+		}
+		opened, err := fswatch.Watch(filepath.Dir(path), filepath.Base(path))
+		if err != nil {
+			logger.Debug("farmserve: the policy file is not watched", "path", path, "err", err)
+			return
+		}
+		watcher, events = opened, opened.Events()
+	}
+	defer func() {
+		if watcher != nil {
+			_ = watcher.Close()
+		}
+	}()
+	watch()
+
+	sent := c.queueReport()
+	read := time.Now()
+	c.send(farmwire.FrameQueueReport, 0, sent)
+	close(c.reported)
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-changed:
+			sent, read = c.queueReport(), time.Now()
+		case _, open := <-events:
+			if !open {
+				events = nil
+				continue
+			}
+			wait = recheck
+			timer.Reset(time.Until(read.Add(minPolicyRecheck)))
+			continue
+		case <-timer.C:
+			watch()
+			report := c.queueReport()
+			read = time.Now()
+			if sameAdmission(report, sent) {
+				wait = min(2*wait, max(maxPolicyRecheck, recheck))
+				timer.Reset(wait)
+				continue
+			}
+			sent, wait = report, recheck
+			timer.Reset(wait)
+		}
+		c.send(farmwire.FrameQueueReport, 0, sent)
+	}
+}
+
+// sendLeaseAnswer sends a lease answer once the first queue report has gone out,
+// so the caller weighs the farm by its peer's slots before it reads any answer.
+// An answer of a connection that ended meanwhile is dropped.
+func (c *connection) sendLeaseAnswer(runID uint32, answer farmwire.LeaseAnswer) {
+	if c.reported != nil {
+		select {
+		case <-c.reported:
+		case <-c.ctx.Done():
+			return
+		}
+	}
+	c.send(farmwire.FrameLeaseAnswer, runID, answer)
 }
 
 // followRecords judges the caller's last release report anew each time changed signals, until the connection ends.
@@ -403,6 +491,7 @@ func (c *connection) finishProvision(down string) {
 // A request that arrives while earlier ones still wait joins them, so requests are queued in arrival order.
 // A caller the farm refused runs is refused at once.
 // The refusal follows an update request of another build, a release key other than the pin or a refused push.
+// It also follows the policy: serving off, a peer it does not approve or a hub the peer is not accepted for.
 func (c *connection) requestLease(body []byte) {
 	var request farmwire.LeaseRequest
 	if err := json.Unmarshal(body, &request); err != nil {
@@ -410,12 +499,13 @@ func (c *connection) requestLease(body []byte) {
 		return
 	}
 	run := &callerRun{dependencies: request.Dependencies}
+	_, admission := c.admit()
 	c.mu.Lock()
-	if c.mismatch != "" {
-		refusal := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: c.mismatch}
+	if cause := cmp.Or(c.mismatch, admission); cause != "" {
+		refusal := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: cause}
 		c.mu.Unlock()
 		// Sent aside, since a send can block on the peer.
-		c.dialer.running.Go(func() { c.send(farmwire.FrameLeaseAnswer, request.RunID, refusal) })
+		c.dialer.running.Go(func() { c.sendLeaseAnswer(request.RunID, refusal) })
 		return
 	}
 	if _, known := c.runs[request.RunID]; known {
@@ -436,10 +526,16 @@ func (c *connection) requestLease(body []byte) {
 	}
 }
 
-// queueLease hands run's request to the scheduler, or refuses it when the farm takes no run of this caller.
+// queueLease hands run's request to the scheduler with its peer's share.
+// It refuses the request when the farm takes no run of this caller or the policy no longer admits it.
 // A run cancelled before the scheduler took its request has what it was granted released.
 func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
-	if c.down != "" {
+	cause := c.down
+	var share peerShare
+	if cause == "" {
+		share, cause = c.admit()
+	}
+	if cause != "" {
 		c.mu.Lock()
 		current := c.runs[request.RunID] == run
 		if current {
@@ -447,13 +543,13 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 		}
 		c.mu.Unlock()
 		if current {
-			refusal := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: c.down}
+			refusal := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: cause}
 			// Sent aside, since a send can block on the peer.
-			c.dialer.running.Go(func() { c.send(farmwire.FrameLeaseAnswer, request.RunID, refusal) })
+			c.dialer.running.Go(func() { c.sendLeaseAnswer(request.RunID, refusal) })
 		}
 		return
 	}
-	c.dialer.sched.request(c.caller, request, func(answer farmwire.LeaseAnswer) {
+	c.dialer.sched.request(c.caller, share, request, func(answer farmwire.LeaseAnswer) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		// A cancelled request is gone from the runs, and its cancel releases what was granted.
@@ -470,10 +566,27 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 }
 
 // answerLease sends the scheduler's answer to run's request.
+// A grant is admitted again first.
+// One the policy no longer admits is released and answered with the refusal.
+// This happens after a revoke or `serve off` while the request waited.
+// A grant that takes the peer past its cap, which was lowered while the request waited, is released and queued again.
 // A grant comes with a new run directory, the dependencies of the request that the root's cache of its language lacks,
 // and the trees the hub's tree store holds.
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.dialer.opts.Machine
+	if answer.Granted {
+		share, refusal := c.admit()
+		switch {
+		case refusal != "":
+			c.dialer.sched.release(c.caller, answer.RunID)
+			answer.Granted, answer.Slots, answer.Refusal = false, 0, refusal
+		// The scheduler granted under the cap the request queued with, so the peer's holdings are held against this one.
+		case c.dialer.sched.peerSlots(share.name) > share.slots:
+			c.dialer.sched.release(c.caller, answer.RunID)
+			c.queueLease(request, run)
+			return
+		}
+	}
 	var dir runDir
 	if answer.Granted {
 		created, err := c.dialer.root.newRun()
@@ -504,7 +617,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 		c.endLease(dir)
 		return
 	}
-	c.send(farmwire.FrameLeaseAnswer, answer.RunID, answer)
+	c.sendLeaseAnswer(answer.RunID, answer)
 }
 
 // startRun starts a session of the granted lease runID, whose tree the run's data frames then carry.

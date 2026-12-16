@@ -137,6 +137,10 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 		logger.Warn("farmlisten: a farm was closed before it was held", "remote", remote, "err", err)
 		return
 	}
+	if !h.admits(farm) {
+		h.turnAway(farm)
+		return
+	}
 	held, ok := h.hold(farm, hello.Toolchains, conn)
 	if !ok {
 		return
@@ -187,6 +191,12 @@ func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
 		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
+		switch {
+		case report.Refusal == "":
+			h.record.RefusedSince = time.Time{}
+		case h.record.Queue == nil || h.record.Queue.Refusal != report.Refusal:
+			h.record.RefusedSince = time.Now().UTC()
+		}
 		h.record.Queue = &report
 		h.writeRecord()
 	case farmwire.FrameLeaseAnswer:
@@ -235,7 +245,7 @@ func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 		return Farm{}, farmwire.Hello{}, err
 	}
 	farm := Farm{
-		Machine: hello.Machine, BuildID: hello.BuildID, Protocol: hello.Protocol, Slots: hello.Slots, Threads: hello.Threads,
+		Machine: hello.Machine, Peer: hello.PeerName, BuildID: hello.BuildID, Protocol: hello.Protocol, Slots: hello.Slots, Threads: hello.Threads,
 		Since: time.Now().UTC(), ReleaseSerials: helloReleaseSerials(hello),
 	}
 	if h.opts.Release != nil {
@@ -266,9 +276,25 @@ func (h *hub) hold(farm Farm, toolchains []farmwire.Toolchain, conn *farmwire.Co
 		farm: farm, conn: conn, mux: farmwire.NewMux(conn),
 		relays: map[uint32]*runRelay{}, refused: map[string]bool{}, lost: make(chan struct{}),
 	}
-	h.record.Farms, h.record.Lost, h.record.Held = []Farm{farm}, nil, toolchains
+	h.record.Farms, h.record.Lost, h.record.Held, h.record.Unchosen = []Farm{farm}, nil, toolchains, nil
 	h.writeRecord()
 	return h.held, true
+}
+
+// admits reports whether the listener may hold farm: any farm while it holds no one peer's, else that peer's.
+// A farm that names no peer, as one of an earlier build does, is held too, so it can be sent the build that names one.
+// Gate calls give such a farm no run.
+func (h *hub) admits(farm Farm) bool {
+	return h.opts.Peer == "" || farm.Peer == "" || farm.Peer == h.opts.Peer
+}
+
+// turnAway records farm as closed for not being the farm of the peer the listener holds.
+func (h *hub) turnAway(farm Farm) {
+	logger.Info("farmlisten: a farm of another peer than the chosen one is closed", "machine", farm.Machine, "peer", farm.Peer, "chosen", h.opts.Peer)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.record.Unchosen = &RefusedFarm{Machine: farm.Machine, At: time.Now().UTC()}
+	h.writeRecord()
 }
 
 // drop forgets the held farm and its queue, records it as lost, and ends every run on it with no result.
@@ -277,6 +303,7 @@ func (h *hub) drop(held *heldFarm) {
 	h.mu.Lock()
 	h.held = nil
 	h.record.Farms, h.record.Queue, h.record.Held = []Farm{}, nil, nil
+	h.record.RefusedSince = time.Time{}
 	h.record.Lost = &LostFarm{Machine: held.farm.Machine, At: time.Now().UTC()}
 	h.writeRecord()
 	relays := held.relays

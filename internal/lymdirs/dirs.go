@@ -24,7 +24,7 @@ const BoltDirName = "_bolt"
 const TenterConfigDirName = "_tenter"
 
 // CredentialDirName is the directory under the per-user lym state directory that holds lym's secrets.
-// These are GitHub's token cache, the Slack token file and the release private key.
+// These are GitHub's token cache, the Slack token file, the release private key and this machine's SSH key for each peer.
 // No tent may read it.
 const CredentialDirName = "lym-credentials"
 
@@ -351,6 +351,32 @@ const HostWaitDirName = "host-wait"
 // The record holds the server's token, so the files are its owner's alone.
 const HubViewDirName = "hub-view"
 
+// PeersDirName is the directory under the per-user lym state directory that holds the machine-wide peer record.
+// The record's lock sits beside it.
+const PeersDirName = "peers"
+
+// PeerRecordName is the machine-wide peer record in the peers directory.
+// It names each peer this machine approved, what it accepts from each and the loopback ports it pinned for them.
+const PeerRecordName = "peers.json"
+
+// PeerKeyPrefix opens the name of this machine's key for a peer in the credential directory;
+// the peer's machine name follows it, and the public half sits beside it with a `.pub` suffix.
+const PeerKeyPrefix = "peer-"
+
+// PeerPortFirst is the lowest loopback port the peer record pins for a hub a peer sends work from.
+const PeerPortFirst = 42100
+
+// PeerPortLast is the highest loopback port the peer record pins for such a hub.
+const PeerPortLast = 42999
+
+// FarmPolicyDir is the absolute directory on a farm-user machine that holds the policy file.
+// The peer setup script makes it, owned by the operator's user and readable by the farm user, which writes nothing there.
+const FarmPolicyDir = "/var/lib/lymfarm-policy"
+
+// FarmPolicyFileName is the policy file in the policy directory.
+// It names each approved peer, the hubs and ports it may use and its slot cap, for the farm user's server to read.
+const FarmPolicyFileName = "policy.json"
+
 // ParentReviewDirName is the directory under a worktree's `.lym` that holds a run's parent-review asks.
 // It holds the ask record and the parent orch's report for each answered ask.
 const ParentReviewDirName = "parent-review"
@@ -589,6 +615,7 @@ const FarmPairingsDirName = "pairings"
 
 // FarmStartScriptPrefix opens the name of each hub's start script under the farm's install directory;
 // the hub's short name follows it.
+// The script lies in the directory of the hub machine's peer name under the install directory.
 const FarmStartScriptPrefix = "start-"
 
 // FarmStartLogSuffix closes the name of the log beside a hub's start script.

@@ -82,6 +82,10 @@ func TestDecodePairing(t *testing.T) {
 		{name: "EmptyInstallDir", change: func(p *farmwire.Pairing) { p.InstallDir = "" }, wantField: "install_dir"},
 		{name: "RelativeInstallDir", change: func(p *farmwire.Pairing) { p.InstallDir = "lymfarm" }, wantField: "install_dir"},
 		{name: "NoCandidates", change: func(p *farmwire.Pairing) { p.Candidates = nil }, wantField: "candidates"},
+		{name: "NamesPeerAndOrigin", change: func(p *farmwire.Pairing) {
+			p.Peer = "septim"
+			p.Origin = "git@example.com:org/hub.git"
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -182,9 +186,9 @@ func TestDecodePairing(t *testing.T) {
 			message any
 			want    []string
 		}{
-			{farmwire.Pairing{}, []string{"hub", "token", "sha256", "handshake_version", "install_dir", "candidates"}},
+			{farmwire.Pairing{}, []string{"hub", "token", "sha256", "handshake_version", "install_dir", "candidates", "peer,omitempty", "farm,omitempty", "origin,omitempty"}},
 			{farmwire.Hello{}, []string{
-				"build_id", "protocol_version", "slots", "machine", "go_versions", "git_version", "tmux_version", "packages", "threads",
+				"build_id", "protocol_version", "slots", "machine", "peer_name,omitempty", "go_versions", "git_version", "tmux_version", "packages", "threads",
 				"toolchains", "release_running,omitempty", "release_pending,omitempty", "release_refused,omitempty",
 				"releases,omitempty", "release_pin,omitempty", "release_pin_machine,omitempty", "release_refusals,omitempty",
 			}},
@@ -226,7 +230,7 @@ func TestDecodePairing(t *testing.T) {
 				"crash_reports,omitempty", "extra_toolchains,omitempty",
 			}},
 			{farmwire.QueueHolder{}, []string{"run_id", "worktree", "tier", "priority", "since", "slots", "expected_seconds"}},
-			{farmwire.QueueReport{}, []string{"slots", "holders", "queued", "hold,omitempty"}},
+			{farmwire.QueueReport{}, []string{"slots", "holders", "queued", "hold,omitempty", "refusal,omitempty"}},
 			{farmwire.SocketMessage{}, []string{
 				"kind", "protocol_version", "lease_request,omitempty", "lease_answer,omitempty",
 				"run_request,omitempty", "run_result,omitempty", "queue_report,omitempty", "results_chunk,omitempty",

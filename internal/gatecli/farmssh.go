@@ -14,7 +14,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -40,6 +39,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -310,16 +310,18 @@ func renderFarmSetupScript(port string, publicKeys, packages []string) string {
 // renderFarmStartProgram returns the bash program that writes pairing's start script on the farm machine and starts it.
 // The script passes the server a slot count of slots when it is above 0.
 // The script runs in a session of its own, so it outlives the SSH connection, and its output goes to a log beside it.
+// The script and its log lie where farmStartScriptPath names.
 func renderFarmStartProgram(pairing farmwire.Pairing, slots int) string {
 	quote := shell.Posix().Quote
-	script := path.Join(pairing.InstallDir, lymdirs.FarmStartScriptPrefix+pairing.Hub)
+	script := farmStartScriptPath(pairing)
 	return renderInstallProgram(pairing, slots) + "setsid -f bash " + quote(script) + " </dev/null >>" + quote(script+lymdirs.FarmStartLogSuffix) + " 2>&1 #\n"
 }
 
 // newFarmPairing returns the pairing a start sends the farm: the hub's token and farm server digest,
 // and the candidate addresses the farm dials to reach the listener farm names.
+// peer is this machine's name as the farm's policy names it, and origin is the hub's origin repository.
 // hostname and addrs read this machine's name and interface addresses.
-func newFarmPairing(hubName string, token []byte, digest string, farm gateslot.FarmConfig, hostname func() (string, error), addrs func() ([]net.Addr, error)) (farmwire.Pairing, error) {
+func newFarmPairing(hubName, peer, origin string, token []byte, digest string, farm gateslot.FarmConfig, hostname func() (string, error), addrs func() ([]net.Addr, error)) (farmwire.Pairing, error) {
 	candidates, err := farmCandidates(farm, hostname, addrs)
 	if err != nil {
 		return farmwire.Pairing{}, err
@@ -327,6 +329,7 @@ func newFarmPairing(hubName string, token []byte, digest string, farm gateslot.F
 	return farmwire.Pairing{
 		Hub: hubName, Token: hex.EncodeToString(token), SHA256: digest,
 		HandshakeVersion: farmwire.HandshakeVersion, InstallDir: lymdirs.FarmInstallDir, Candidates: candidates,
+		Peer: peer, Origin: origin,
 	}, nil
 }
 
@@ -411,7 +414,10 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 	return fmt.Errorf("%w at %s: %s", errFarmUnreachable, destination, printed)
 }
 
-// startFarmOverSSH starts the farm's server of the hub of location on the farm machine at cfg's SSH destination.
+// startFarmOverSSH starts the farm's server of the hub of location on the farm machine of the hub's chosen peer.
+// The peer's destination replaces cfg's SSH destination.
+// It refuses while no peer is chosen, with the cause that peerCause words.
+// It refuses a hub whose prime has no origin remote, since the pairing names the hub's origin.
 // It writes the hub's start script there and starts it.
 // While the farm holds no release, the script first fetches this hub's server if the installed one is another build.
 // It skips that for a build the farm refused, and otherwise runs the installed one or fetches this hub's.
@@ -421,7 +427,7 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 // It removes the hub's kept farm server builds that neither the start nor a connected farm uses.
 // It starts the hub's listener first when none runs.
 // Under the SSH transport it then waits for the listener's SSH forward to hold, through which the script fetches.
-// Unless evenIfConnected is set, it starts nothing while a connected farm offers cfg's slot count or more;
+// Unless evenIfConnected is set, a connected farm of the chosen peer with cfg's slot count or more gets no start;
 // set, it hands a connected farm's server the pairing again.
 // A connected farm that offers fewer slots than cfg names gets a start, so its server drains for the one started.
 // It returns a line saying what it did.
@@ -430,6 +436,10 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gateslot.Config, evenIfConnected bool) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, sshStartBound)
 	defer cancel()
+	cfg, peer := choosePeerFarm(cfg)
+	if peer.Bar != farmcore.PeerChosen {
+		return "", errors.New(peerCause(peer, cfg))
+	}
 	if err := ensureFarmListener(location); err != nil {
 		return "", fmt.Errorf("start the farm listener: %w; way forward: re-run the same command", err)
 	}
@@ -437,12 +447,22 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 	if err != nil {
 		return "", fmt.Errorf("read the farm listener's state: %w; way forward: re-run the same command", err)
 	}
-	if live && len(record.Farms) > 0 && !evenIfConnected && offersSlots(record.Farms[0], cfg.Farm.Slots) {
+	if live && len(record.Farms) > 0 && !evenIfConnected && record.Farms[0].Peer == peer.Name && offersSlots(record.Farms[0], cfg.Farm.Slots) {
 		return fmt.Sprintf("the farm on %s is connected, so nothing was started", record.Farms[0].Machine), nil
 	}
 	hubName, found := fabricengine.ReadShortname(configDirs(location, true).Board)
 	if !found {
 		return "", errors.New("the hub has no short name; way forward: record one with `lym fabric shortname <shortname>` from the prime")
+	}
+	origin, err := fabricengine.HubOriginURL(location.HubPath)
+	if err != nil {
+		return "", fmt.Errorf("read the hub's origin: %w; way forward: run `git -C <prime> remote add origin <url>` in the hub, then re-run the same command", err)
+	}
+	// The farm stores the origin and prints it in refusals, so a user and token in it stay here.
+	origin = peerengine.StripOriginCredentials(origin)
+	machine, err := machinename.Name()
+	if err != nil {
+		return "", fmt.Errorf("read this machine's name: %w; way forward: re-run the same command", err)
 	}
 	token, err := readFarmToken(farmTokenPath(location))
 	if err != nil {
@@ -469,10 +489,11 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 	if err != nil {
 		return "", err
 	}
-	pairing, err := newFarmPairing(hubName, token, digest, cfg.Farm, machinename.Hostname, upInterfaceAddrs)
+	pairing, err := newFarmPairing(hubName, machine, origin, token, digest, cfg.Farm, machinename.Hostname, upInterfaceAddrs)
 	if err != nil {
 		return "", fmt.Errorf("%w; way forward: re-run the same command", err)
 	}
+	pairing.Farm = peer.Name
 	if cfg.Farm.OverSSH() {
 		if err := awaitFarmForward(ctx, farmPaths(location), cfg.Farm.SSH); err != nil {
 			return "", err
@@ -495,7 +516,7 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 		return "", fmt.Errorf("the start on %s failed: %v: %s; way forward: fix the cause it names on the farm machine, then re-run the same command",
 			cfg.Farm.SSH, err, strings.TrimSpace(stderr.String()))
 	}
-	logPath := path.Join(pairing.InstallDir, lymdirs.FarmStartScriptPrefix+pairing.Hub+lymdirs.FarmStartLogSuffix)
+	logPath := farmStartScriptPath(pairing) + lymdirs.FarmStartLogSuffix
 	return fmt.Sprintf("started the farm's server at %s, which dials this machine once its start probe passes; its start's output is in %s there",
 		cfg.Farm.SSH, logPath), nil
 }
@@ -517,7 +538,8 @@ func farmStartCmd() *cobra.Command {
 		Use:         "start",
 		Short:       "start the farm's server over SSH unless a farm is connected",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `start reaches the farm machine at ` + keyName(gateslot.FarmSSHKey) + ` over SSH as the farm user, writes this hub's start script there and starts it.
+		Long: `start reaches the farm machine of the hub's chosen peer over SSH as the farm user, writes this hub's start script there and starts it.
+The chosen peer's destination replaces ` + keyName(gateslot.FarmSSHKey) + `, and start refuses while no peer is chosen, naming the way forward.
 A farm that holds a release swaps to another only by update, and the script fetches nothing there.
 Otherwise the script fetches this hub's lym from the listener when it needs it, and never a build the farm refused.
 It runs a lym only once its probe passes.
@@ -525,8 +547,8 @@ start keeps this hub's lym build, and removes the kept builds that no connected 
 A farm server already running there takes the pairing beside the ones it serves.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh, start first waits for the listener's SSH forward to hold,
 since the farm dials and fetches through it; a forward that does not hold is a refusal naming its cause.
-start first starts the hub's listener when none runs, and starts nothing while a farm is connected,
-unless that farm offers fewer slots than ` + keyName(gateslot.FarmSlotsKey) + ` names:
+start first starts the hub's listener when none runs, and starts nothing while the chosen peer's farm is connected,
+unless that farm offers fewer slots than` + keyName(gateslot.FarmSlotsKey) + ` names:
 its server then drains, ending once its active runs have, and the server started serves with the new count.
 A farm's server keeps the larger count, so hubs that name different counts never replace each other's server.
 A lower count holds once the running server is stopped as the farm user on the farm machine and started again.
@@ -591,6 +613,13 @@ func runFarmStart(ctx context.Context, out io.Writer, repin bool) int {
 	}
 	if !cfg.Farm.Enabled {
 		return refuse("%s is false; way forward: run `lym config gate --set %s=true` from the prime%s", keyName(gateslot.FarmEnabledKey), gateslot.FarmEnabledKey, roleClause)
+	}
+	// A barred choice leaves gate.farm.ssh empty for a hub that names only peers, so it is checked before that key is.
+	// A hub that names neither key has no peer cause to name.
+	namesFarm := cfg.Farm.SSH != "" || len(cfg.Farm.Peers) > 0
+	cfg, peer := choosePeerFarm(cfg)
+	if namesFarm && peer.Bar != farmcore.PeerChosen {
+		return refuse("%s", peerCause(peer, cfg))
 	}
 	if cfg.Farm.Listen == "" || cfg.Farm.SSH == "" {
 		return refuse("%s or %s is empty; way forward: run `lym gate farm pair --ssh ssh://%s@<farm machine>:2222` from the prime",
@@ -707,14 +736,17 @@ func startDetachedFarmVerb(location *lymcwd.Location, logName string, args ...st
 }
 
 // joinFarmInBackground starts `lym gate farm pair` detached in the hub of location when a pairing of the hub is due.
-// One is due once the one farm machine paired with this machine names its SSH destination and lists a paired hub.
+// One is due once peer, the hub's chosen peer, names a destination.
+// listed is the hub's gate.farm.peers.
+// With it empty, the one farm machine paired with this machine makes a pairing due too.
+// That machine's record must name its SSH destination and list a paired hub.
 // It is not due while the join stamp dates a pairing a gate call started less than the join retry span ago.
-// The pairing takes that destination, so the hub's later calls use the farm this machine is paired with.
+// The pairing takes that destination, so the hub's later calls use the farm the hub is paired with.
 // It touches the join stamp first, so the gate calls of the next retry span start none.
 // A call that finds a pairing due decides again under the farm directory's join lock, so concurrent calls start one.
 // The pairing's output goes to the join log in the hub's farm directory.
 // Inside a tent it refuses a due pairing, since the listener the pairing starts would end with the tent's session.
-func joinFarmInBackground(location *lymcwd.Location) error {
+func joinFarmInBackground(location *lymcwd.Location, peer farmcore.PeerChoice, listed []string) error {
 	stateDir, err := standalonestate.UserStateDir()
 	if err != nil {
 		return err
@@ -723,7 +755,10 @@ func joinFarmInBackground(location *lymcwd.Location) error {
 	farmDir := filepath.Dir(farmPaths(location).Lock)
 	stamp := filepath.Join(farmDir, lymdirs.FarmJoinStampName)
 	due := func(now time.Time) bool {
-		return farmcore.JoinDue(farmcore.JoinFacts{MachinePaired: unpaired == nil, SinceLastJoin: now.Sub(stampTime(stamp))})
+		return farmcore.JoinDue(farmcore.JoinFacts{
+			MachinePaired: peer.Name != "" || (len(listed) == 0 && unpaired == nil),
+			SinceLastJoin: now.Sub(stampTime(stamp)),
+		})
 	}
 	if !due(time.Now()) {
 		return nil
@@ -750,13 +785,14 @@ func joinFarmInBackground(location *lymcwd.Location) error {
 }
 
 // startFarmInBackground starts `lym gate farm start` detached when cfg names an SSH destination and a start is due.
+// It starts nothing while peer, the call's chosen peer, is barred.
 // A start is due while the listener is live with no farm, neither draining nor expecting a lost farm to dial again,
 // and no gate call started the server within the start retry span.
 // It touches the start stamp first, so the gate calls of the next retry span start none.
 // The start's output goes to the start log in the hub's farm directory, emptied first once it passes farmStartLogCap.
 // When a start is due inside a tent, it refuses, since the start would end with the tent's session.
-func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config) error {
-	if cfg.Farm.SSH == "" {
+func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice) error {
+	if cfg.Farm.SSH == "" || peer.Bar != farmcore.PeerChosen {
 		return nil
 	}
 	paths := farmPaths(location)
@@ -767,7 +803,8 @@ func startFarmInBackground(location *lymcwd.Location, cfg gateslot.Config) error
 	stamp := farmStartStamp(paths)
 	now := time.Now()
 	due := farmcore.StartDue(farmcore.StartFacts{
-		Live: live, FarmConnected: len(record.Farms) > 0, Draining: record.Draining, Redialing: record.Redialing(now),
+		// A held farm that names no peer takes no run until a start hands it its name.
+		Live: live, FarmConnected: len(record.Farms) > 0 && record.Farms[0].Peer != "", Draining: record.Draining, Redialing: record.Redialing(now),
 		SinceLastStart: now.Sub(lastFarmStart(paths)),
 	})
 	if !due {

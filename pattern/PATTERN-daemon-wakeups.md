@@ -151,6 +151,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the farm server's dial loop in `internal/farmserve/dial.go`:
   while no candidate completes a handshake its wait runs from 1 second doubling to 30 seconds,
   and at least 1 second separates a lost connection's dial from the redial after it,
+- the farm server's policy recheck in `internal/farmserve/connection.go`, one per held connection:
+  it waits from five seconds, doubling to a minute while the refusal and the slots it reports are unchanged;
+  an `internal/fswatch` event on the policy file also wakes it, never within a second of its previous read,
+  and it spawns nothing,
 - the farm server's free-space sampler in `internal/farmserve/freespace.go`:
   it wakes once a second, only while a run is active,
 - the farm listener's accept loop in `internal/farmlisten/accept.go`:

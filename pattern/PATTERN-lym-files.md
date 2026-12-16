@@ -123,7 +123,9 @@ and its start is refused when a write grant covers the directory that holds that
   and the record of refused release serials.
   A confined session does not write it, and the pin is a receiving machine's whole trust root.
 - The credential directory `lymdirs.CredentialDirName` holds lym's token files
-  and the release private key `lymdirs.ReleaseKeyFileName`, and no tent may read it.
+  the release private key `lymdirs.ReleaseKeyFileName` and this machine's SSH key for each peer,
+  each named with `lymdirs.PeerKeyPrefix`, and no tent may read it.
+- The peers directory `lymdirs.PeersDirName` holds the machine-wide peer record and its lock.
 - The host git policy's directory `lymdirs.TenterGitDirName` holds one config directory per hub.
   A confined session writes neither a config directory nor its parent,
   so it cannot put another approved policy in its place.

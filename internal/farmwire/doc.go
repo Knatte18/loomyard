@@ -57,6 +57,8 @@
 // The lease outlives its run, so the farm holds its slots until the caller cancels it or the connection ends.
 // After a run's end frame, a further RunRequest of the same run id starts a follow-up run in the same directory.
 // A QueueReport tells the caller who holds and who waits for the farm's slots.
+// Its slot count is the slots the caller's peer can take,
+// and its refusal says why the farm takes no new lease of that peer.
 // Every frame of a run carries its run id.
 //
 // A LeaseRequest names the language of the caller's runs and the dependencies its worktree names.

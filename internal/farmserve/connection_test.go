@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -70,6 +72,197 @@ func connectionOn(farmEnd *farmwire.Conn, m *machine) *connection {
 	}
 }
 
+// kitPolicy returns a policy that approves the kit's peer with cap slots for the hubs of origins.
+func kitPolicy(slots int, origins ...string) peerengine.Policy {
+	var hubs []peerengine.AcceptedHub
+	for _, origin := range origins {
+		hubs = append(hubs, peerengine.AcceptedHub{Origin: origin})
+	}
+	return peerengine.Policy{Peers: []peerengine.PolicyPeer{{Name: farmkit.Peer, Hubs: hubs, Slots: slots}}}
+}
+
+// admitKitPeer makes c's pairing the kit's peer and origin, and points c at a policy file approving them.
+func admitKitPeer(t *testing.T, c *connection) {
+	t.Helper()
+	c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin}
+	c.dialer.opts.PolicyFile = farmkit.PolicyFile(t, kitPolicy(1, farmkit.Origin))
+}
+
+func TestAdmitNamesTheShareOrTheCauseAndWayForward(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	servingOff := kitPolicy(2, farmkit.Origin)
+	servingOff.ServingOff = true
+	tests := []struct {
+		name        string
+		policy      peerengine.Policy
+		wantShare   peerShare
+		wantRefusal []string
+	}{
+		{"AnApprovedPeerAndAcceptedHub", kitPolicy(2, farmkit.Origin), peerShare{name: farmkit.Peer, slots: 2}, nil},
+		{"ServingOff", servingOff, peerShare{}, []string{"serving is off", "`lym peer serve on` on septim"}},
+		{"AnUnapprovedPeer", peerengine.Policy{}, peerShare{}, []string{
+			"does not approve peer peer", "`lym peer offer septim` on peer", "`lym peer approve peer --offer <token>` on septim",
+			"peer setup script", "outside any lym session"}},
+		{"AnUnacceptedHub", kitPolicy(2, "other"), peerShare{}, []string{
+			"`lym peer approve peer --hubs other," + farmkit.Origin + " --slots 2` on septim"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := connectionOn(nil, &machine{})
+			c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin}
+			c.dialer.opts.PolicyFile = farmkit.PolicyFile(t, tt.policy)
+
+			share, refusal := c.admit()
+
+			if share != tt.wantShare {
+				t.Errorf("admit() share = %+v; want %+v", share, tt.wantShare)
+			}
+			if (refusal == "") != (tt.wantRefusal == nil) {
+				t.Errorf("admit() refusal = %q; want a refusal only when %q are named", refusal, tt.wantRefusal)
+			}
+			for _, want := range tt.wantRefusal {
+				if !strings.Contains(refusal, want) {
+					t.Errorf("admit() refusal = %q; want it to name %q", refusal, want)
+				}
+			}
+		})
+	}
+}
+
+func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	servingOff := kitPolicy(4, farmkit.Origin)
+	servingOff.ServingOff = true
+	tests := []struct {
+		name   string
+		policy peerengine.Policy
+		// wantSlots is the slot count of the grant, 0 for a refusal that wantRefusal names.
+		wantSlots   int
+		wantRefusal string
+	}{
+		{"ServingTurnedOff", servingOff, 0, "serving is off"},
+		{"TheCapLowered", kitPolicy(1, farmkit.Origin), 1, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			farmEnd, callerEnd := callerPair(t)
+			c := connectionOn(farmEnd, &machine{})
+			c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin}
+			policyFile := farmkit.PolicyFile(t, kitPolicy(4, farmkit.Origin))
+			c.dialer.opts.PolicyFile = policyFile
+			c.dialer.root = &ramRoot{dir: t.TempDir()}
+			c.dialer.trees = newTreeStore(c.dialer.root.dir, "peer/hub")
+			c.dialer.sched = newScheduler(4, &fakeRoot{free: 1 << 20}, time.Now)
+			c.dialer.sched.request("other#1", peerShare{}, farmwire.LeaseRequest{RunID: 1, Slots: 4}, func(farmwire.LeaseAnswer) {})
+			close(c.provisioned)
+			lease, err := json.Marshal(farmwire.LeaseRequest{RunID: 7, Slots: 4, Tier: "tier1"})
+			mustDo(t, err)
+			c.requestLease(lease)
+			// An answer that never comes fails the test at this bound instead of hanging it.
+			stop := time.AfterFunc(10*time.Second, func() { callerEnd.Close() })
+			defer stop.Stop()
+
+			farmkit.WritePolicy(t, policyFile, tt.policy)
+			c.dialer.sched.release("other#1", 1)
+
+			frame := receiveEach(t, callerEnd, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer]
+			c.dialer.running.Wait()
+			var answer farmwire.LeaseAnswer
+			mustDo(t, json.Unmarshal(frame.Body, &answer))
+			if answer.Granted != (tt.wantRefusal == "") || answer.Slots != tt.wantSlots || !strings.Contains(answer.Refusal, tt.wantRefusal) {
+				t.Errorf("lease answer = %+v; want %d slots granted, or a refusal naming %q", answer, tt.wantSlots, tt.wantRefusal)
+			}
+			if report := c.queueReport(); tt.wantRefusal != "" && (report.Slots != 0 || len(c.dialer.sched.report("").Holders) != 0) {
+				t.Errorf("queueReport() = %+v after a refusal; want no slot for the peer and none held", report)
+			}
+		})
+	}
+}
+
+func TestALeaseThatWaitedUnderACapSinceLoweredStaysQueuedUntilItFits(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	farmEnd, callerEnd := callerPair(t)
+	c := connectionOn(farmEnd, &machine{})
+	c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin}
+	policyFile := farmkit.PolicyFile(t, kitPolicy(2, farmkit.Origin))
+	c.dialer.opts.PolicyFile = policyFile
+	c.dialer.root = &ramRoot{dir: t.TempDir()}
+	c.dialer.trees = newTreeStore(c.dialer.root.dir, "peer/hub")
+	c.dialer.sched = newScheduler(2, &fakeRoot{free: 1 << 20}, time.Now)
+	c.dialer.sched.request("other#1", peerShare{}, farmwire.LeaseRequest{RunID: 1, Slots: 1}, func(farmwire.LeaseAnswer) {})
+	close(c.provisioned)
+	// An answer that never comes, or one nobody reads, fails the test at this bound instead of hanging it.
+	stop := time.AfterFunc(10*time.Second, func() { callerEnd.Close() })
+	defer stop.Stop()
+	request := func(runID uint32) {
+		lease, err := json.Marshal(farmwire.LeaseRequest{RunID: runID, Slots: 1, Tier: "tier1"})
+		mustDo(t, err)
+		c.requestLease(lease)
+	}
+	request(5)
+	receiveEach(t, callerEnd, farmwire.FrameLeaseAnswer)
+	request(7)
+
+	farmkit.WritePolicy(t, policyFile, kitPolicy(1, farmkit.Origin))
+	c.dialer.sched.release("other#1", 1)
+	c.dialer.running.Wait()
+
+	if held := c.dialer.sched.report("").Holders; len(held) != 1 {
+		t.Fatalf("holders under a cap lowered to 1 = %+v; want the earlier lease alone", held)
+	}
+	c.dialer.sched.release(c.caller, 5)
+	frame := receiveEach(t, callerEnd, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer]
+	c.dialer.running.Wait()
+	var answer farmwire.LeaseAnswer
+	mustDo(t, json.Unmarshal(frame.Body, &answer))
+	if answer.RunID != 7 || !answer.Granted {
+		t.Errorf("lease answer = %+v; want run 7 granted once it fits the cap", answer)
+	}
+}
+
+func TestAPairingThatRenamesTheFarmClosesTheHeldConnection(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	pairing := farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Token: strings.Repeat("01", 32), Farm: "farm-a"}
+	tests := []struct {
+		name       string
+		farm       string
+		wantClosed bool
+	}{
+		{"TheSameName", "", false},
+		{"AnotherName", "farm-a", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			farmEnd, callerEnd := callerPair(t)
+			go func() {
+				for {
+					if _, err := callerEnd.Receive(); err != nil {
+						return
+					}
+				}
+			}()
+			d := &dialer{opts: Options{InstallDir: t.TempDir()}}
+			d.hold(farmEnd, "")
+			next := pairing
+			next.Farm = tt.farm
+
+			mustDo(t, d.replace(next))
+
+			err := farmEnd.Send(farmwire.Frame{Type: farmwire.FrameQueueReport, Body: []byte("{}")})
+			if (err != nil) != tt.wantClosed {
+				t.Errorf("Send() after replace error = %v; want the connection closed: %v", err, tt.wantClosed)
+			}
+		})
+	}
+}
+
 // receiveEach reads frames from conn until it has one of each of types, and returns them by type.
 func receiveEach(t *testing.T, conn *farmwire.Conn, types ...farmwire.FrameType) map[farmwire.FrameType]farmwire.Frame {
 	t.Helper()
@@ -107,7 +300,7 @@ func TestEndRunKeepsTheLeaseOnlyWhenTheDirectoryWasEmptied(t *testing.T) {
 			c := connectionOn(farmEnd, &machine{})
 			c.mux = farmwire.NewMux(farmEnd)
 			c.dialer.sched = newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now)
-			c.dialer.sched.request(c.caller, farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
+			c.dialer.sched.request(c.caller, peerShare{}, farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
 			run := &callerRun{cancel: func() {}}
 			c.runs[1] = run
 
@@ -116,7 +309,7 @@ func TestEndRunKeepsTheLeaseOnlyWhenTheDirectoryWasEmptied(t *testing.T) {
 			if _, known := c.runs[1]; known != tt.wantKnown {
 				t.Errorf("lease known after endRun(emptied %v) = %v; want %v", tt.emptied, known, tt.wantKnown)
 			}
-			if held := c.dialer.sched.report().Holders; len(held) != tt.wantHolders {
+			if held := c.dialer.sched.report("").Holders; len(held) != tt.wantHolders {
 				t.Errorf("holders after endRun(emptied %v) = %+v; want %d", tt.emptied, held, tt.wantHolders)
 			}
 		})
@@ -215,6 +408,7 @@ func TestALeaseThatWaitsForAProvisionHeldByAnUpdateIsRefusedOnceTheServerEnds(t 
 	// An update being put in place holds every later provision off.
 	m.holdProvisions()
 	c := connectionOn(farmEnd, m)
+	admitKitPeer(t, c)
 	c.serverCtx = serverCtx
 	lease, err := json.Marshal(farmwire.LeaseRequest{RunID: 7, Slots: 1, Tier: "tier1"})
 	mustDo(t, err)

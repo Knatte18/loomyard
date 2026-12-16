@@ -444,6 +444,9 @@ func stayLine(run tierRun, cause string) string {
 // localPickLine renders the line that says the machine choice keeps run on this machine, with the figures it compared.
 // A run that already waited here and stayed though the farm's finish was lower says the farm was not a tenth ahead.
 func localPickLine(run tierRun, choice *gateslot.ChoiceRecord) string {
+	if choice.FarmWaitSec >= gateslot.NoSlotWait.Seconds() {
+		return stayLine(run, fmt.Sprintf("the farm %s has no slot for this hub's peer now", choice.FarmHost))
+	}
 	line := stayLine(run, fmt.Sprintf("the machine choice expects it to finish here in %s and on the farm %s in %s, "+
 		"from a run of %s after a wait of %s here and a run of %s after a wait of %s there",
 		roundedSeconds(choice.LocalFinishSec), choice.FarmHost, roundedSeconds(choice.FarmFinishSec),
@@ -464,5 +467,5 @@ func (e *execution) leaser() farmLeaser {
 	if e.farmLeaser != nil {
 		return e.farmLeaser
 	}
-	return listenerLeaser{location: e.location, asksForFarm: e.asksForFarm(), now: time.Now}
+	return listenerLeaser{location: e.location, peer: e.peer.Name, asksForFarm: e.asksForFarm(), now: time.Now}
 }

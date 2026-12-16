@@ -116,7 +116,7 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	mustDo(t, os.WriteFile(wheelMarker, []byte(wheelName+"\n"), 0o644))
 	mustDo(t, os.Chtimes(wheelMarker, at(2), at(2)))
 	writeAged(t, prebuiltFile, 100<<10, at(3))
-	keptBuild := filepath.Join(dir, lymdirs.FarmBuildStoreDirName, "ab", "call")
+	keptBuild := filepath.Join(dir, lymdirs.FarmBuildStoreDirName, "peer", "ab", "call")
 	writeAged(t, filepath.Join(keptBuild, "bin", "app"), 100<<10, at(3))
 	if err := os.Chtimes(keptBuild, at(3), at(3)); err != nil {
 		t.Fatal(err)

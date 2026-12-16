@@ -66,6 +66,20 @@ func TestRelayBuffersForALaggingClient(t *testing.T) {
 	})
 }
 
+func TestAListenerOfOnePeerHoldsItsFarmAndOneThatNamesNoPeer(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	farms := newHub(Options{Peer: "farm-a"}, State{})
+	for _, tt := range []struct {
+		peer string
+		want bool
+	}{{"farm-a", true}, {"", true}, {"farm-b", false}} {
+		if got := farms.admits(Farm{Peer: tt.peer}); got != tt.want {
+			t.Errorf("admits(farm of peer %q) = %v; want %v", tt.peer, got, tt.want)
+		}
+	}
+}
+
 func TestLeaseOfAFarmThatIsDownNamesItsCauseBeforeTheProtocol(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

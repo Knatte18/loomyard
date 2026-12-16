@@ -131,8 +131,13 @@
 //
 // # Pairing store
 //
-// A start reads one pairing and stores it as `<hub>.json` in the pairings directory under the install directory.
-// The file is readable by its owner alone and replaces that hub's earlier pairing.
+// A start reads one pairing and stores it as `<hub>.json` in a directory per peer under the pairings directory.
+// A pairing names the sender's machine as its peer and the hub's origin repository, and both must be set.
+// The peer and the hub are plain base names, so the pairing's key `<peer>/<hub>` is its own.
+// The file is readable by its owner alone and replaces that peer's earlier pairing of the hub.
+// A pairing file an earlier build stored directly in the pairings directory names no peer and no origin.
+// A start removes it, and a `-swapped` start too.
+// It warns with the peer setup script and the two approvals as the way forward.
 // It then serves every stored pairing; one it cannot read is warned about and left out.
 // A caller that sends a new candidate list replaces the stored pairing's candidates,
 // so the next dial reaches a caller whose address or port changed.
@@ -146,6 +151,26 @@
 // A lost connection is redialled at once, but never within a second of the previous dial's start.
 // A dial of one candidate gives up after 15 seconds, so an unreachable candidate delays a pass for no longer than that.
 // A pass in which no candidate completes the handshake waits out a doubling backoff.
+//
+// # Policy
+//
+// The server reads a policy file at every lease and at every recheck of a connection.
+// A change of the file wakes a recheck, and so does a timer.
+// The timer starts at five seconds by default and doubles to a minute while the connection's verdict is unchanged.
+// On a farm-user machine it is the file the operator's peer verbs write, in the policy directory.
+// A missing or unreadable file approves no peer.
+// The policy holds the serving switch and, for each approved peer, the hubs' origins it may run and its slot cap.
+// A pairing whose peer the policy does not approve is still dialled, so its listener is told why.
+// It is granted no lease.
+// A lease is refused at once with the cause and way forward when serving is off, the peer is not approved,
+// or the pairing's origin is not among the peer's hubs.
+// A grant is admitted again before it is answered.
+// A lease queued before a revoke or `serve off` is therefore released and refused.
+// One queued before the peer's cap was lowered is queued again under the new cap.
+// A lease already granted keeps its grant.
+// The peer's runs never hold more slots than its cap; a request that would pass it waits,
+// and the requests of other peers behind it are granted meanwhile.
+// The pairing's peer is the sender's own claim until the forced command of its login names the peer.
 //
 // # Leases
 //
@@ -183,7 +208,12 @@
 // A Python package lacks its marker in the wheel root, which names its version and the CPython its wheels fit.
 // A crate lacks its checksum file in the cargo directory source.
 // A request of a language the farm does not run lacks every dependency it names.
-// Each caller is sent the queue's state when it connects and whenever it changes.
+// Each caller is sent the queue's state when it connects, before any lease answer, and whenever it changes.
+// The state holds the caller's own holders and requests alone, and the slots it can take:
+// the farm's less those other peers' runs hold, within its cap.
+// It also holds the refusal the policy gives the peer, empty while it is admitted.
+// A recheck of the policy sends a state only when that refusal or those slots changed.
+// A hub's tree store and kept builds lie under a directory per peer and hub, so no two peers' stores meet.
 //
 // # Languages
 //

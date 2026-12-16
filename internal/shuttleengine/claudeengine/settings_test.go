@@ -517,8 +517,8 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 			if publishInstalled != tt.denyPublish {
 				t.Errorf("publish Bash PreToolUse entry present = %v; want %v (preToolUse: %v)", publishInstalled, tt.denyPublish, preToolUse)
 			}
-			if !tt.wantAskUserEntry && !tt.denyPublish && !tt.fork && len(preToolUse) != 13 {
-				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, tmux and script, session bus, hub tmux server and amend denies and the web hook", preToolUse)
+			if !tt.wantAskUserEntry && !tt.denyPublish && !tt.fork && len(preToolUse) != 14 {
+				t.Errorf("PreToolUse = %v with no denies/marker configured; want only the Agent worktree, python, raw go, shell-edit, computed-rm, sleep, headless claude, adopt takeover, peer grant, tmux and script, session bus, hub tmux server and amend denies and the web hook", preToolUse)
 			}
 		})
 	}
@@ -643,7 +643,7 @@ func TestBuildSettings_AgentWorktreeGuardAndForkGuard(t *testing.T) {
 			// It also installs the adopt takeover, session bus and hub tmux server denies,
 			// and every input but one that sets the exemption the tmux and script deny.
 			// The rest of the Bash entries are the fork guard.
-			var bashCommands, pythonCommands, rawGoCommands, shellEditCommands, computedRmCommands, sleepCommands, headlessClaudeCommands, adoptTakeHoldCommands, tmuxScriptCommands, sessionBusCommands, hubTmuxServerCommands, amendCommands []string
+			var bashCommands, pythonCommands, rawGoCommands, shellEditCommands, computedRmCommands, sleepCommands, headlessClaudeCommands, adoptTakeHoldCommands, peerGrantCommands, tmuxScriptCommands, sessionBusCommands, hubTmuxServerCommands, amendCommands []string
 			for _, command := range matcherCommands(doc, "Bash") {
 				switch {
 				case strings.Contains(command, shellRow(t, "amend").Steer):
@@ -658,6 +658,8 @@ func TestBuildSettings_AgentWorktreeGuardAndForkGuard(t *testing.T) {
 					pythonCommands = append(pythonCommands, command)
 				case strings.Contains(command, shellRow(t, "adopt-take-hold").Steer):
 					adoptTakeHoldCommands = append(adoptTakeHoldCommands, command)
+				case strings.Contains(command, shellRow(t, "peer-grant").Steer):
+					peerGrantCommands = append(peerGrantCommands, command)
 				case strings.Contains(command, shellRow(t, "raw-go").Steer):
 					rawGoCommands = append(rawGoCommands, command)
 				case strings.Contains(command, shellRow(t, "shell-edit").Steer):
@@ -684,6 +686,9 @@ func TestBuildSettings_AgentWorktreeGuardAndForkGuard(t *testing.T) {
 			}
 			if len(adoptTakeHoldCommands) != 1 {
 				t.Errorf("adopt takeover Bash PreToolUse entries = %q; want exactly one (data: %s)", adoptTakeHoldCommands, data)
+			}
+			if len(peerGrantCommands) != 1 {
+				t.Errorf("peer grant Bash PreToolUse entries = %q; want exactly one (data: %s)", peerGrantCommands, data)
 			}
 			if len(pythonCommands) != 1 {
 				t.Errorf("python Bash PreToolUse entries = %q; want exactly one (data: %s)", pythonCommands, data)
@@ -1074,9 +1079,9 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 		wantRefused bool
 		wantErr     bool
 	}{
-		{"SeededRefuseRawReachesSettingsAndNotice", "slots: 2\nrefuse_raw: [\"go test\"]\n", 12, true, false},
-		{"ScopelessGateKeyStillLaunchesWithRefuseRaw", "slots: 2\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 12, true, false},
-		{"AbsentGateConfigRendersNoRefuseRawRow", "", 11, false, false},
+		{"SeededRefuseRawReachesSettingsAndNotice", "slots: 2\nrefuse_raw: [\"go test\"]\n", 13, true, false},
+		{"ScopelessGateKeyStillLaunchesWithRefuseRaw", "slots: 2\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 13, true, false},
+		{"AbsentGateConfigRendersNoRefuseRawRow", "", 12, false, false},
 		{"UnparsableGateConfigRefusesBeforeArtifacts", "slots: [\n", 0, false, true},
 		{"InvalidRefuseRawBesideAScopelessGateKeyRefusesBeforeArtifacts", "slots: 2\nrefuse_raw: [\"go  test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", 0, false, true}}
 	for _, tt := range gateTests {

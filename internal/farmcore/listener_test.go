@@ -191,6 +191,8 @@ func TestListenerDrain(t *testing.T) {
 		{"TheSameSSHDestination", func(f *farmcore.DrainFacts) {
 			f.Forward, f.BoundForward = "ssh://lymfarm@farm.lan:2222", "ssh://lymfarm@farm.lan:2222"
 		}, farmcore.DrainNone},
+		{"AnotherChosenPeer", func(f *farmcore.DrainFacts) { f.Peer, f.BoundPeer = "farm-b", "farm-a" }, farmcore.DrainPeerMoved},
+		{"NoPeerChosenNow", func(f *farmcore.DrainFacts) { f.BoundPeer = "farm-a" }, farmcore.DrainNone},
 		{"AnotherToken", func(f *farmcore.DrainFacts) { f.TokenDigest = "b" }, farmcore.DrainTokenChanged},
 		{"TheProvisionedAnchorToolchain", func(f *farmcore.DrainFacts) { f.Anchor = current }, farmcore.DrainNone},
 		{"ARebuiltAnchorToolchain", func(f *farmcore.DrainFacts) {

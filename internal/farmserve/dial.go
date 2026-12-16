@@ -25,6 +25,8 @@ type dialer struct {
 	opts Options
 	// hub is the pairing's hub, which never changes for one dial loop.
 	hub string
+	// key is the pairing's `<peer>/<hub>`, which names its caller, its stores and its dialer.
+	key string
 	// mu guards pairing and token, which a candidate list or a handoff of the hub's pairing replaces.
 	mu      sync.Mutex
 	pairing farmwire.Pairing
@@ -47,6 +49,10 @@ type dialer struct {
 	trees *treeStore
 	// builds is the hub's kept builds in root; nil when root is.
 	builds *buildStore
+	// held is the connection being served, nil while none is, and heldName the farm machine's name its Hello gave.
+	// mu guards both.
+	held     *farmwire.Conn
+	heldName string
 	// connections counts the connections served.
 	connections int
 	// running counts the goroutines of the connections' runs, which may outlast their connection.
@@ -57,12 +63,12 @@ type dialer struct {
 // Its caller's Provisions are met on machine, and its updates taken by updates.
 func newDialer(opts Options, sched *scheduler, root *ramRoot, machine *machine, updates *updater, pairing farmwire.Pairing) *dialer {
 	d := &dialer{
-		opts: opts, hub: pairing.Hub, pairing: pairing, token: pairingToken(pairing),
+		opts: opts, hub: pairing.Hub, key: pairingKey(pairing), pairing: pairing, token: pairingToken(pairing),
 		sched: sched, root: root, machine: machine, updates: updates,
 	}
 	if root != nil {
-		d.trees = newTreeStore(root.dir, pairing.Hub)
-		d.builds = newBuildStore(root.dir, pairing.Hub)
+		d.trees = newTreeStore(root.dir, d.key)
+		d.builds = newBuildStore(root.dir, d.key)
 	}
 	return d
 }
@@ -99,6 +105,8 @@ func (d *dialer) current() (farmwire.Pairing, []byte) {
 
 // replace stores pairing as its hub's and makes it the one the next pass dials by.
 // A connection already held goes on under the token it was made with, and so do its runs.
+// The one exception is a pairing that names the farm machine otherwise than the held connection's Hello did:
+// that connection is closed, so the next one names it.
 func (d *dialer) replace(pairing farmwire.Pairing) error {
 	token := pairingToken(pairing)
 	d.mu.Lock()
@@ -107,7 +115,18 @@ func (d *dialer) replace(pairing farmwire.Pairing) error {
 		return err
 	}
 	d.pairing, d.token = pairing, token
+	if d.held != nil && d.heldName != pairing.Farm {
+		d.held.Close()
+		d.held = nil
+	}
 	return nil
+}
+
+// hold keeps conn as the held connection, whose Hello names the farm machine name.
+func (d *dialer) hold(conn *farmwire.Conn, name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.held, d.heldName = conn, name
 }
 
 // loop holds a connection to the pairing's caller until ctx ends, and returns once its runs have ended too.
@@ -194,6 +213,10 @@ func (d *dialer) serve(ctx context.Context, conn *farmwire.Conn) {
 	state := d.machine.state(d.namedPackages())
 	state.BuildID, state.Protocol, state.Slots, state.Machine = d.opts.BuildID, farmwire.ProtocolVersion, d.opts.Slots, d.opts.Machine
 	state.Threads = d.opts.Threads
+	pairing, _ := d.current()
+	state.PeerName = pairing.Farm
+	d.hold(conn, pairing.Farm)
+	defer d.hold(nil, "")
 	state.Releases = true
 	d.updates.releases.hello(&state, d.updates.pendingSerial())
 	hello, err := json.Marshal(state)
