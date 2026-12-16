@@ -30,6 +30,7 @@ type OwnerArchivePair struct {
 // A pair's tips are the branches its code and records worktrees have checked out.
 // Each pair is archived under its slug's teardown lock, waited on at most StatusPushLockWait.
 // A re-run reuses the tags an earlier run made and pushes what is missing.
+// A review pair is left out, since nothing of it goes to origin.
 // It returns the tags it pushed.
 // Every pair is tried, and the error joins each pair's failure, each wrapping ErrArchiveFailed.
 func ArchiveOwnerTips(hubPath string, pairs []OwnerArchivePair) ([]string, error) {
@@ -59,6 +60,10 @@ func archiveOwnerPair(rec *Mutations, reader *snapshotReader, hubPath string, pa
 		return nil, fmt.Errorf("a push or removal of the pair still holds its teardown lock: %w", ErrPairPushRunning)
 	}
 	defer func() { _ = held.Release() }()
+
+	if review, err := IsReviewPair(hubPath, pair.Pair.WorktreeName); err != nil || review {
+		return nil, err
+	}
 
 	var tags []string
 	for _, side := range []struct{ name, dir string }{

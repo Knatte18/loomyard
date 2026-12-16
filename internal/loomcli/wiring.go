@@ -864,8 +864,8 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	}
 	planDir := planparser.PlanDir(anchorPath)
 	// Setting is one lookup per wiring, so every row of a recipe build reads one snapshot of each module's stack.
-	// A key the settlement table has lym force at the run's level answers its forced value.
-	settingLookup := autonomySettingLookup(configreg.SettingLookup(fabricengine.ConfigDirs(location)), func() stopclass.Level { return runAutonomy(location) })
+	// A key the settlement table has lym force at the run's level answers its forced value, and so does sampler.land.
+	settingLookup := autonomySettingLookup(samplerSettingLookup(configreg.SettingLookup(fabricengine.ConfigDirs(location)), location), func() stopclass.Level { return runAutonomy(location) })
 
 	weaverGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, nil)
 	weaverGeom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)

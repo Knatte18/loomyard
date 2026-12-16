@@ -75,6 +75,10 @@
 // Only a project carries it, a beam among them, and a write giving it to another kind or another value is refused.
 // A lane is no scope change, so a run-held project takes it, and the replay merges it as a field.
 //
+// The origin_branch field names a branch origin already holds that the task's run reviews.
+// The review_pull_request field names the pull request it is the head of, when there is one.
+// Only a task of the sampler recipe carries them, or a note until its promotion.
+//
 // # Labels
 //
 // Each entry carries labels, validated against the types and labels maps in board.yaml.

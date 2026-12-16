@@ -96,7 +96,7 @@ type RunView struct {
 	// One carrying a hold reason becomes a hold that only `lym tender resume <slug>` lifts.
 	Held bool
 	// NoSlot reports whether the run takes no slot under beam.max_runs:
-	// a pawl run whose landing hold does not stand, or a parked run whose entry has a dependency pending.
+	// a pawl run whose landing hold does not stand, a parked run whose entry has a dependency pending, or a review's run.
 	NoSlot bool
 	// EntryEnded reports whether the run's board entry is done or gone from the board, whatever batten's state says.
 	// Such a run takes no slot under beam.max_runs.
@@ -223,6 +223,8 @@ type flight struct {
 	fingerprint string
 	// planAhead marks a first pass that starts its task ahead of a pending dependency.
 	planAhead bool
+	// review marks a first pass of a task that reviews a branch, which takes no slot.
+	review bool
 	// historyLen and producer are the run's history length and producer when the pass was spawned, zero for a first pass.
 	historyLen int
 	producer   string

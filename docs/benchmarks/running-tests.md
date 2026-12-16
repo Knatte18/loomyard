@@ -60,7 +60,7 @@ go vet -tags llm ./...
 lym gate test --tier 3 ./internal/<package> -- -run <TestName>
 
 # tier4 — a real GitHub repository over the network, one package by hand.
-lym gate test --tier 4 ./internal/prreview
+lym gate test --tier 4 ./internal/reviewtask
 
 # One package of a tier, verbose, with per-test seconds.
 lym gate test --tier 0 ./internal/fabricengine -- -v

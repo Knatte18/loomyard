@@ -5,6 +5,7 @@
 package fabricengine
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -48,6 +49,7 @@ type CleanupResult struct {
 // The sweep pushes no weft branch.
 // An orphan whose origin tip the local tip does not contain gets a second archive tag at that tip.
 // That tag is recorded in OriginArchiveTag.
+// An orphan whose origin record carries the review mark is kept under a local set-aside tag, with no step on origin.
 func (t *Topology) Cleanup(l *lymcwd.Location, apply, force, remote bool) (res CleanupResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
@@ -177,7 +179,30 @@ func (r *cleanupRun) readUnderLock(reader *snapshotReader) {
 	}
 	if orphan.Tip, err = reader.branchTip(root, branch.Name); err != nil {
 		orphan.ArchiveError = fmt.Errorf("%w: %w", ErrArchiveFailed, err).Error()
+		return
 	}
+	review, err := recordsBranchIsReview(r.location, branch.Name)
+	if err != nil {
+		orphan.ArchiveError = fmt.Errorf("%w: read the origin record of %q: %w", ErrArchiveFailed, branch.Name, err).Error()
+		return
+	}
+	if review && orphan.Tip != "" {
+		orphan.SetAsideTag = fabriccore.SetAsideTagName(setAsideTagPrefix, orphan.Slug, orphan.Tip)
+	}
+}
+
+// recordsBranchIsReview reports whether the origin record the records branch holds carries the review mark.
+// A branch with no record reads false.
+func recordsBranchIsReview(l *lymcwd.Location, branch string) (bool, error) {
+	content, found, err := RecordsBranchFile(l, branch, fabriclayout.OriginRecordRel())
+	if err != nil || !found {
+		return false, err
+	}
+	var origin fabriclayout.Origin
+	if err := json.Unmarshal(content, &origin); err != nil {
+		return false, err
+	}
+	return origin.Review, nil
 }
 
 // cleanupSweepRerun is the re-run advice for a held teardown lock; no verb is named, since several reach the sweeps.

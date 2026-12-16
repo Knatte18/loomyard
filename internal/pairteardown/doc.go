@@ -208,16 +208,20 @@
 //
 // RemoveHandedOverPair serves the dobby for a run this machine handed over from inside its pair.
 // It ends the run's processes and the pair's reed session, then removes the pair in local mode with force.
-// RemoveOrphanPair serves the dobby for a pair no board entry, batten run or open pull request's review pair names.
+// RemoveOrphanPair serves the dobby for a pair no board entry or batten run names.
 // It rechecks that the pair is an orphan with no live process.
 // It then archives the code and records tips under owner archive tags and tears the pair down.
-// A pair the review-pair record names is torn down by RemoveReviewPair instead, which has no origin step.
-// None of the three settles a board claim or touches a batten record, and a failed archive removes nothing.
+// Neither settles a board claim or touches a batten record, and a failed archive removes nothing.
 //
-// RemoveReviewPair removes a review pair in local mode, so no push reaches origin.
-// Its records branch is named after the pull request's head branch, which origin may hold for the author's own pair.
-// An ordinary removal pushes that branch.
-// The local removal keeps the pair's records under a local set-aside tag instead.
+// # Review pairs
+//
+// A review pair stands over another author's branch.
+// IsReview tells one from its origin record, its board entry or its run's review record.
+// Both its branches carry that branch's name, which origin may hold for the author's own pair.
+// Every removal of one therefore takes no origin step, whatever its request asks:
+// EndSession probes and RemovePair removes it locally, with its records kept under a local set-aside tag.
+// The board claim is settled as for any other pair.
+// A landed or forced removal of one goes over its uncommitted paths, which a local snapshot tag keeps.
 //
 // RemoveBenchPairs serves a run's teardown for the bench pairs its darn writer made, slugs `<slug>-b<N>`.
 // It archives and removes each the orphan way, but it ends a live process instead of refusing it.

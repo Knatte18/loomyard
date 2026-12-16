@@ -739,9 +739,15 @@ func TestClearDoneRun_FinishesTheRemovalOfARunWhoseRecordsCommitFailed(t *testin
 	if err := shedrun.WriteChildRecipe(location, slug, shedrun.RecipeMotif); err != nil {
 		t.Fatalf("write child recipe: %v", err)
 	}
+	if err := shedrun.WriteReviewRecord(location, slug, "hanf/codex-engine"); err != nil {
+		t.Fatalf("write review record: %v", err)
+	}
 
 	stubs.commitErr = errors.New("records commit refused")
 	cleared, err := clearDoneRun(location, slug, stubs.deps(), admitsMotifRun, nil)
+	if got, readErr := shedrun.ReadReviewRecord(location, slug); readErr != nil || got != "hanf/codex-engine" {
+		t.Errorf("ReadReviewRecord() after the failed removal = %q, %v; want it written back", got, readErr)
+	}
 	if !errors.Is(err, stubs.commitErr) || cleared {
 		t.Fatalf("clearDoneRun() with a failing commit = (%v, %v); want false and an error wrapping %v", cleared, err, stubs.commitErr)
 	}

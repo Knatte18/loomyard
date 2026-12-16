@@ -108,7 +108,7 @@ or `trail`, which squash-merges one at once with no review.
 | `arras` | A task whose decision record is already approved: the steps of `tapestry` after the discussion. |
 | `motif` | Settling a design in a decision record, with no code. The entry is then a **Sketch**. |
 | `raddle` | Splitting a Sketch into tasks, which are released to run. You approve the proposed split, or the orch does at `halts` and `full`. |
-| `sampler` | A change you work out live with an agent. |
+| `sampler` | A change you work out live with an agent, or a review of someone else's branch. |
 | `hardener` | Running a module against throwaway hubs, or a project's own live tests or test command, round after round and fixing what breaks. |
 
 A task with no recipe runs the hub's `board.default_recipe`, `darn` unless the hub changed it.
@@ -131,7 +131,7 @@ You can ask the orch for most things, and these are the commands for doing them 
 | `lym loom circling accept`, `continue` | Settle a review that halted. |
 | `lym loom pr-continue` | End a pull request's review, so the run merges it. |
 | `lym loom autorun-approve` | From a host shell, let a run land the editor or direnv files that run on open, such as `.vscode/tasks.json` or `.envrc`, as they stand. |
-| `lym pr review` | Check out a pull request in a worktree of its own with an agent to review it. |
+| `lym review` | Review a branch or a pull request with an agent, in a worktree and a session of its own. |
 | `lym p`, `lym r` | Pause the hub's agent and network work, and resume it. |
 | `lym config` | Show and change settings. |
 | `lym report` | Report on landed runs, such as their `cost`, `timing` and gate `fixers`. |

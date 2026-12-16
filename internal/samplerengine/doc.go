@@ -1,10 +1,13 @@
 // Package samplerengine owns the sampler recipe's hub-wide configuration.
 //
-// `sampler.yaml` is a hub-wide config module with two keys.
+// `sampler.yaml` is a hub-wide config module.
 // `sampler.agent` is the model-spec of the sampler agent's interactive session.
 // `sampler.code_review` says whether the Code-Review perch runs on a sampler run.
-// Neither key is a guard.
-// A task's `run_settings` or a profile block may set `sampler.code_review` in the local layer.
+// `sampler.land` says whether a run describes its change and lands it.
+// lym answers it itself and reads no written value: off in the pair of a task that reviews a branch, on anywhere else.
+// Another author's branch is not the run's to land.
+// No other key is a guard.
+// A task's `run_settings` or a profile block may set them in the local layer.
 // LoadConfig loads the file strictly and validates the `sampler.agent` model-spec at load time.
 // A hub with no `sampler.yaml` loads the template's values.
 //

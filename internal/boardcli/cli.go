@@ -692,7 +692,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, recur?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, recur?, origin_branch?, review_pull_request?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update the task its slug names.
@@ -736,8 +736,7 @@ Example:
 				fields := map[string]any{}
 				decodeErr := json.Unmarshal([]byte(args[0]), &fields)
 				if bodyFile != "" {
-					// Runs before the decode error is reported,
-					// so a "-" payload gets the stdin refusal.
+					// Runs before the decode error is reported, so a "-" payload gets the stdin refusal.
 					if fields == nil {
 						fields = map[string]any{}
 					}

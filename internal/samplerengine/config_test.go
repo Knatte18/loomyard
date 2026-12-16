@@ -56,15 +56,15 @@ func TestLoadConfig(t *testing.T) {
 		want    Config
 		wantErr string
 	}{
-		{name: "template defaults", hub: ConfigTemplate(), hasHub: true, want: Config{Agent: "opus[high]"}},
+		{name: "template defaults", hub: ConfigTemplate(), hasHub: true, want: Config{Agent: "opus[high]", Land: true}},
 		{
 			name: "a hub file setting code_review loads true", hasHub: true,
 			hub:  strings.Replace(ConfigTemplate(), "code_review: false", "code_review: true", 1),
-			want: Config{Agent: "opus[high]", CodeReview: true},
+			want: Config{Agent: "opus[high]", CodeReview: true, Land: true},
 		},
 		{
-			name: "a local layer setting code_review loads true", hasHub: true,
-			hub: ConfigTemplate(), local: "code_review: true\n",
+			name: "a local layer setting code_review and land loads both", hasHub: true,
+			hub: ConfigTemplate(), local: "code_review: true\nland: false\n",
 			want: Config{Agent: "opus[high]", CodeReview: true},
 		},
 		{

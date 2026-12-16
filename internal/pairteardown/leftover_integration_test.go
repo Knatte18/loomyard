@@ -1,6 +1,6 @@
 //go:build !windows
 
-// leftover_integration_test.go drives RemoveOrphanPair, RemoveReviewPair and RemoveBenchPairs over hub pairs.
+// leftover_integration_test.go drives RemoveOrphanPair, RemoveBenchPairs and a review pair's removals over hub pairs.
 // Each test is one flow over a hub that holds a pair for each of its steps, so the steps run one after another.
 // Its steps pin the archive-then-remove order and the checks that run first.
 
@@ -16,12 +16,12 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
-	"github.com/Knatte18/loomyard/internal/prreview"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -206,76 +206,56 @@ func TestRemoveOrphanPair(t *testing.T) {
 	})
 }
 
-// TestRemoveReviewPair drives both removals of a review pair, one pair for each step of a flow over one hub.
-// Neither removal pushes a branch or an archive tag to origin.
-// RemoveReviewPair also refuses a pair the record does not name.
+// TestRemovalsOfAReviewPair drives each removal a review pair can meet, one pair for each step of a flow over one hub.
+// The requests ask for origin steps, as a landed run's teardown and a cancel do, and no removal takes one.
+// Each slug is the last segment of its branch's name, and the records origin holds the author's branch of that name.
 // The steps run one after another, since each compares the origins' refs from before its removal.
-func TestRemoveReviewPair(t *testing.T) {
+func TestRemovalsOfAReviewPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	tests := []struct {
-		name     string
-		slug     string
-		recorded bool
-		remove   func(slug string) error
-		// wantErr is a substring of the expected error, empty when the removal succeeds.
-		wantErr string
-	}{
-		{
-			name:     "RemoveReviewPairRemovesARecordedPairLocally",
-			slug:     "pr-7",
-			recorded: true,
-			remove: func(slug string) error {
-				_, err := pairteardown.RemoveReviewPair(context.Background(), h.Location, slug, false)
-				return err
-			},
-		},
-		{
-			name:     "RemoveOrphanPairRemovesARecordedPairLocally",
-			slug:     "pr-8",
-			recorded: true,
-			remove: func(slug string) error {
-				_, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug)
-				return err
-			},
-		},
-		{
-			name: "RemoveReviewPairRefusesAPairTheRecordDoesNotName",
-			slug: "pr-9",
-			remove: func(slug string) error {
-				_, err := pairteardown.RemoveReviewPair(context.Background(), h.Location, slug, false)
-				return err
-			},
-			wantErr: "no review pair",
-		},
+	run := func(request pairteardown.Request) error {
+		teardown, err := pairteardown.New(h.Location)
+		if err != nil {
+			return err
+		}
+		_, err = teardown.Run(context.Background(), request)
+		return err
 	}
-	for number, tt := range tests {
+	tests := []struct {
+		name   string
+		slug   string
+		remove func(slug string) error
+	}{
+		{"ALandedRunsTeardown", "landed", func(slug string) error {
+			return run(pairteardown.Request{Slug: slug, Remote: true, Landed: true, Verdict: fabriclayout.EntryEnded})
+		}},
+		{"ACancelsTeardown", "cancelled", func(slug string) error {
+			return run(pairteardown.Request{Slug: slug, Remote: true, Force: true, Snapshot: true, LeaveClaim: true, Verdict: fabriclayout.EntryEnded})
+		}},
+		{"AnOrphansRemoval", "orphaned", func(slug string) error {
+			_, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug)
+			return err
+		}},
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			hubforge.AddPair(t, h, tt.slug)
-			gitkit.CommitFile(t, h.PairCodeWorktree(tt.slug), "local.txt", "local\n", "a commit origin lacks")
-			if tt.recorded {
-				pair := prreview.Pair{Number: 7 + number, Branch: "feature/colleague-" + tt.slug}
-				if err := prreview.RecordPair(h.Location, tt.slug, pair); err != nil {
-					t.Fatalf("RecordPair() error = %v", err)
-				}
+			gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/"+tt.slug, "HEAD")
+			gitkit.Git(t, h.PrimeRecords(), "push", "--quiet", "origin", fabriclayout.RecordsBranchName("main")+":refs/heads/"+fabriclayout.RecordsBranchName(tt.slug))
+			hubforge.AddPairWith(t, h, tt.slug, fabricengine.AddOptions{OriginBranch: tt.slug})
+			code := h.PairCodeWorktree(tt.slug)
+			gitkit.CommitFile(t, code, "local.txt", "local\n", "a commit origin lacks")
+			if err := os.WriteFile(filepath.Join(code, "uncommitted.txt"), []byte("uncommitted\n"), 0o644); err != nil {
+				t.Fatalf("write the uncommitted file: %v", err)
 			}
 			codeBefore := gitkit.Git(t, h.CodeBare, "for-each-ref")
 			recordsBefore := gitkit.Git(t, h.RecordsBare, "for-each-ref")
 
-			err := tt.remove(tt.slug)
-
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Errorf("removal error = %v; want one containing %q", err, tt.wantErr)
-				}
-				requirePairStanding(t, h, tt.slug)
-				return
-			}
-			if err != nil {
+			if err := tt.remove(tt.slug); err != nil {
 				t.Fatalf("removal error = %v; want nil", err)
 			}
+
 			requirePairGone(t, h, tt.slug)
 			if got := gitkit.Git(t, h.CodeBare, "for-each-ref"); got != codeBefore {
 				t.Errorf("the code origin's refs after the removal = %q; want them as before, %q", got, codeBefore)

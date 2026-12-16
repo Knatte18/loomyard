@@ -83,6 +83,20 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
 - A teardown's archive step pushes the weft branch with no code branch, in its repository's push round, before the archive tag naming its tip,
   and a refusal of that push is logged only, since the removal archives and deletes the branch anyway.
 
+### A review pair is never pushed
+
+A pair made over a branch origin already holds carries the review mark in its origin record.
+Both its branches carry another author's branch name, so nothing of it goes to origin:
+
+- `PushPairAnchored` and `coalescePushSides` push neither side, and the pair's pusher never starts.
+- Its records branch is forked from the hub's own, never taken from origin's branch of that name.
+- The origin reconcile judges none of its branches.
+- Every removal of it is local, whatever the request asks, and no verb archives or deletes a branch on origin for it.
+- A `lym fabric cleanup` sweep of its records branch keeps the tip under a local set-aside tag.
+- An owner archive, a hand-over's included, pushes no tag of it.
+
+Integration tests in `internal/fabricengine`, `internal/pairteardown` and `internal/battencli` compare origin's refs.
+
 ### A refused push stays visible
 
 A push still refused after its retry leaves a failed-push record and a creel notice, never a silent loss.
@@ -114,9 +128,9 @@ and its removal leaves the board claim to the cancel, which clears it.
 - The dobby tears down the leftover pairs of its runs through `internal/pairteardown` alone:
   a landed run's pair, a cancelled run's pair its cancel did not keep, an ended run's pair through the origin reconcile,
   and a handed-over run's local pair in local mode.
-  The prime's dobby also tears down an orphan pair, one no board entry, batten record or open pull request's review-pair record names,
+  The prime's dobby also tears down an orphan pair, one no board entry or batten record names,
   once it has gone idle for `dobbyengine.OrphanGrace`, its tips archived first.
-  A review pair becomes an orphan once its pull request closes or merges, and a failed GitHub read keeps it.
+  A review pair stands while origin holds its branch or its pull request is open, and a failed read of either keeps it.
 - A run's Worktree-Teardown tears down the bench pairs its darn writer made, through `internal/pairteardown`,
   before it hands on the push of the run's own pair and with no prime lock held.
   It ends each bench pair's live processes first, then archives its tips and removes it with the driver checks skipped.

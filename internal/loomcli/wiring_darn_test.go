@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/envkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // wantDarnLandingCall is the landing call the two-tier gate config renders for the `finalize` key.
@@ -559,9 +560,16 @@ func TestWire_SamplerRecipe(t *testing.T) {
 		seedDarnHubConfig(t, loc.HubPath, "5")
 		writeHubGateConfig(t, loc.HubPath, gateConfigWithTwoTiers())
 		writeSamplerConfig(t, loc.HubPath, samplerengine.ConfigTemplate())
+		if _, err := configengine.Set(configengine.Dirs{Board: fabriclayout.BoardDir(loc.HubPath)}, samplerengine.ConfigSpec(), configengine.LayerDefault, []yamlengine.KV{{Key: "land", Value: "false"}}); err != nil {
+			t.Fatalf("configengine.Set(sampler.land) = %v; want nil", err)
+		}
 		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeSampler}
 		if err := c.wire(loc, loc.AnchorPath()); err != nil {
 			t.Fatalf("wire() = %v; want nil", err)
+		}
+		// lym alone decides sampler.land, so the written value is not read outside a review pair.
+		if land, err := c.env.Setting("sampler", "land"); err != nil || land != true {
+			t.Errorf("Setting(sampler, land) with a written false = %v, %v; want true, nil", land, err)
 		}
 
 		sampler := c.env.Sampler

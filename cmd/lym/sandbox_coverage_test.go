@@ -84,8 +84,8 @@ var excludedModules = []scankit.Entry{
 		Why: "makes, lists and clears sandbox hubs under a hardener run's worktree, and refuses elsewhere; exercised by internal/hardencli's own tests instead",
 	},
 	{
-		Key: "pr",
-		Why: "review reads a pull request from the live GitHub API and opens an interactive agent, which no sandbox scenario may reach; remove ends that agent and removes the pair of a pull request; exercised by internal/prreview's and internal/pairteardown's own hubforge tests instead",
+		Key: "review",
+		Why: "files a sampler task on the board and releases it, so the hub's dobby starts an interactive agent, which no sandbox scenario may do; exercised by internal/reviewtask's own hubforge test instead",
 	},
 	{
 		Key: "slack",

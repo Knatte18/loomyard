@@ -1,6 +1,6 @@
 // export_test.go exposes the pull request read and its mapping to the external test package.
 
-package prreview
+package reviewtask
 
 import "github.com/google/go-github/v75/github"
 

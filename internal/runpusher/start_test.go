@@ -31,6 +31,8 @@ type startFake struct {
 	ahead     bool
 	// tented is whether this process runs inside a tent.
 	tented bool
+	// review is whether the pair stands over another author's branch.
+	review bool
 	// failing names the read that fails: gone, lock, stands, paused, marked, ahead or spawn.
 	failing string
 	reads   []string
@@ -57,6 +59,7 @@ func (f *startFake) starter() starter {
 			}
 			return f.gone, nil
 		},
+		neverPushed:       func(Target) (bool, error) { return f.review, nil },
 		lockFree:          func(string) (bool, error) { return read("lock", f.lockFree) },
 		refusedPushStands: func(Target) (bool, error) { return read("stands", f.stands) },
 		pause: func(Target) (pauseState, error) {
@@ -199,6 +202,10 @@ func TestStart(t *testing.T) {
 		{
 			name: "IfAheadWithAGonePairWritesNothing", target: "pair", ifAhead: true,
 			setup: func(f *startFake) { f.gone = true }, wantNoReads: true,
+		},
+		{
+			name: "AReviewPairSpawnsNothingAndDropsItsEntry", target: "pair", setup: func(f *startFake) { f.review = true },
+			seeded: &pushledger.Entry{FirstOwed: time.Unix(1, 0)}, wantNoReads: true,
 		},
 		{name: "AGoneReadDoesNotApplyToThePrime", target: "prime", wantSpawn: true, setup: func(f *startFake) { f.gone = true }},
 		{name: "GoneReadFails", target: "pair", setup: func(f *startFake) { f.failing = "gone" }, wantErr: true},

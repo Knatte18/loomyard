@@ -41,7 +41,11 @@ type AddOptions struct {
 	// It is set only together with AdoptLocal.
 	AdoptOnly bool
 	// OriginBranch names a branch origin holds that the pair is made over, in place of the slug's own branch.
-	// Origin not holding the branch, and a local branch of that name, are refused.
+	// Origin not holding the branch is refused, and so is a local branch of that name unless AdoptLocal is set.
+	// With AdoptOnly the pair is re-made over it, from the records branch this machine holds alone,
+	// and a local branch of that name serves even once origin has deleted its own.
+	// The records branch is forked from the hub's own, since origin's branch of that name is the author's.
+	// The pair's origin record carries the review mark, so nothing of the pair is ever pushed.
 	OriginBranch string
 	// Anchor is the directory of the warp checkout the new pair takes as its anchor, relative to the warp root.
 	// Empty keeps the fork point's own.
@@ -302,7 +306,7 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 	if opts.OriginBranch != "" {
 		codeBranch = opts.OriginBranch
 	}
-	if opts.AdoptOnly {
+	if opts.AdoptOnly && opts.OriginBranch == "" {
 		// A re-made pair keeps the branch it was made under, which another machine's prefix may have named.
 		adopted, err := s.t.PairTaskBranchOrOrigin(l, slug)
 		if err != nil {
@@ -336,6 +340,11 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 				return err
 			})
 		}()
+	}
+	if opts.OriginBranch != "" {
+		// Reading the branch as absent on origin also drops a tracking ref a fetch of the author's records left.
+		s.weftProbe = weftLeftover{live: weftExists, originAbsent: true}
+		return nil
 	}
 	// The add's reader is not safe for concurrent use, so the weft probe reads through its own.
 	weftProbeReader := newSnapshotReader(l.HubPath, nil)

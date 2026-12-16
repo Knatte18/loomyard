@@ -25,6 +25,9 @@ const (
 	samplerWaitFloor = time.Second
 	// samplerWaitCeiling is the longest time between two wakes while nothing changes.
 	samplerWaitCeiling = time.Minute
+	// samplerSubjectInterval is the shortest time between two reads of whether the session's subject is gone.
+	// Each read can ask origin and GitHub.
+	samplerSubjectInterval = 5 * time.Minute
 )
 
 // samplerUnresumableWayForward is the way forward a halt reports when the recorded session can no longer be resumed.
@@ -41,7 +44,7 @@ type SamplerSessions interface {
 var _ SamplerSessions = (*shuttleengine.Runner)(nil)
 
 // SamplerDeps carries the seams the Sampler-Session row needs from its caller.
-// Every field but Watch is required.
+// Every field but Watch and SubjectGone is required.
 type SamplerDeps struct {
 	// RecordPath and RecordLockPath are the sampler record and its lock.
 	RecordPath     string
@@ -64,6 +67,10 @@ type SamplerDeps struct {
 	MailAgent func(strandName, line string) error
 	// PauseCovered reports whether a pause covers the run.
 	PauseCovered func() (bool, error)
+	// SubjectGone reports whether what the session works on no longer exists, such as a reviewed branch origin deleted.
+	// It may block, since the row calls it on a goroutine of its own, one call at a time.
+	// Nil reads as never gone.
+	SubjectGone func(ctx context.Context) (bool, error)
 	// Now returns the current time.
 	Now func() time.Time
 	// Sleep waits d, or returns the context's error when ctx is done first.
@@ -92,6 +99,7 @@ func NewSamplerSession(name string, deps SamplerDeps) shedengine.ShedProducer {
 // The wait has no timeout; a covered pause stops the session and the next uncovered wake resumes it.
 // A flag judged on a dirty checkout is cleared and the session is told to commit;
 // on a clean checkout with an intact decision record the row is Done.
+// A session whose subject is gone is stopped and the row is Done with no flag, whatever the checkout holds.
 // A transient session start failure is an error the driver re-steps, and any other failure is Stuck with Halt.
 // Every verdict, Stuck or error, stops a live session, except when the context is cancelled.
 // A cancelled context leaves the session running, so the re-call finds it live.
@@ -157,6 +165,45 @@ type samplerRun struct {
 	guid string
 	// rowStopped is true while the row itself holds the session stopped, so a strand that is not live is not a death.
 	rowStopped bool
+	// nextSubjectRead is when the next wake may start a read of whether the subject is gone.
+	nextSubjectRead time.Time
+	// subjectRead delivers the answer of the subject read in flight, and is nil while none is.
+	subjectRead chan bool
+}
+
+// subjectGone reports whether a subject read answered that the session's subject is gone, and never blocks.
+// It starts a read at most once per samplerSubjectInterval, and none while one is in flight,
+// so a slow origin holds back neither the done flag nor a pause.
+// A failed read is logged and reads as not gone, so no session ends on a guess.
+func (r *samplerRun) subjectGone(ctx context.Context) bool {
+	if r.deps.SubjectGone == nil {
+		return false
+	}
+	select {
+	case gone := <-r.subjectRead:
+		r.subjectRead = nil
+		if gone {
+			return true
+		}
+	default:
+	}
+	now := r.deps.Now()
+	if r.subjectRead != nil || now.Before(r.nextSubjectRead) {
+		return false
+	}
+	r.nextSubjectRead = now.Add(samplerSubjectInterval)
+	// Buffered, so a read the call did not wait for still ends.
+	answer := make(chan bool, 1)
+	r.subjectRead = answer
+	go func() {
+		gone, err := r.deps.SubjectGone(ctx)
+		if err != nil {
+			logger.Warn("loomshed: whether the sampler session's subject is gone does not read, so the session goes on", "row", r.name, "cause", err)
+			gone = false
+		}
+		answer <- gone
+	}()
+	return false
 }
 
 // execute runs the call: it judges a current done flag, or ensures the session, and then waits.
@@ -367,6 +414,15 @@ func (r *samplerRun) wake(ctx context.Context, pausedStop *bool) (outcome sheden
 			r.rowStopped = r.rowStopped || stopped
 		}
 		return "", shedengine.OutputPointer{}, false, false, nil
+	}
+
+	if r.subjectGone(ctx) {
+		if _, err := r.stopLive(r.guid); err != nil {
+			return fail(err)
+		}
+		r.rowStopped = true
+		logger.Info("loomshed: the sampler session's subject is gone, so the row ended the session", "row", r.name, "strand", r.guid)
+		return shedengine.Done, shedengine.OutputPointer{}, true, true, nil
 	}
 
 	rec, _, err := samplerengine.ReadRecord(r.deps.RecordPath, r.deps.RecordLockPath)

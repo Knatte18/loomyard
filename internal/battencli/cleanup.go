@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/spf13/cobra"
@@ -99,6 +100,10 @@ func fabricCleanupDeps(location *lymcwd.Location) cleanupDeps {
 			if err != nil {
 				return false, false, err
 			}
+			review, err := pairteardown.IsReview(location, slug)
+			if err != nil || review {
+				return parts.TaskWorktree || parts.RecordsWorktree, false, err
+			}
 			onOrigin, err := topology.TaskBranchOnOrigin(location, slug)
 			if err != nil {
 				return false, false, err
@@ -169,7 +174,11 @@ func ClearDoneRun(location *lymcwd.Location, slug string) (cleared bool, err err
 // It does nothing when neither does.
 // The origin half of the discard can be handed to another process and fail there unreported,
 // so it reads origin again afterwards and returns an error while the branch is still there.
+// It does nothing for a review task, whose slug can be the name of the author's branch.
 func discardTaskBranchIfPresent(location *lymcwd.Location, topology *fabricengine.Topology, slug string) error {
+	if review, err := pairteardown.IsReview(location, slug); err != nil || review {
+		return err
+	}
 	parts, err := topology.PairParts(location, slug)
 	if err != nil {
 		return fmt.Errorf("read the pair's parts: %w", err)
@@ -246,6 +255,10 @@ func clearDoneRun(location *lymcwd.Location, slug string, deps cleanupDeps, admi
 	if !admits(recipe) {
 		return false, nil
 	}
+	reviewed, err := shedrun.ReadReviewRecord(location, slug)
+	if err != nil {
+		return false, fmt.Errorf("battencli: read the review record of %s: %w", slug, err)
+	}
 
 	if discardBranch != nil {
 		if err := discardBranch(slug); err != nil {
@@ -263,7 +276,7 @@ func clearDoneRun(location *lymcwd.Location, slug string, deps cleanupDeps, admi
 	case errors.As(err, &emptyErr):
 		logger.Warn("battencli: the done run's records are removed but its scratch is not emptied", "slug", slug, "recipe", recipe, "error", err.Error())
 	case err != nil:
-		return false, errors.Join(err, restoreDoneRunRecords(location, slug, data, recipe))
+		return false, errors.Join(err, restoreDoneRunRecords(location, slug, data, recipe, reviewed))
 	}
 	if committed {
 		if err := deps.Spawn(); err != nil {
@@ -274,11 +287,11 @@ func clearDoneRun(location *lymcwd.Location, slug string, deps cleanupDeps, admi
 }
 
 // restoreDoneRunRecords writes back the status record of slug's run.
-// It also writes back the child-recipe record when recipe is not empty.
+// It also writes back the child-recipe record when recipe is not empty, and the review record when reviewed is not.
 // It runs when a removal fails before its records commit, so the run reads as the same done run again.
 // A re-run of the removal then finishes it.
 // The caller holds the slug's status lock.
-func restoreDoneRunRecords(location *lymcwd.Location, slug string, status []byte, recipe string) error {
+func restoreDoneRunRecords(location *lymcwd.Location, slug string, status []byte, recipe, reviewed string) error {
 	statusFile := shedrun.StatusFile(location, slug)
 	if err := os.MkdirAll(filepath.Dir(statusFile), 0o755); err != nil {
 		return fmt.Errorf("battencli: restore the status of %s: %w", slug, err)
@@ -289,6 +302,11 @@ func restoreDoneRunRecords(location *lymcwd.Location, slug string, status []byte
 	if recipe != "" {
 		if err := shedrun.WriteChildRecipe(location, slug, recipe); err != nil {
 			return fmt.Errorf("battencli: restore the child recipe of %s: %w", slug, err)
+		}
+	}
+	if reviewed != "" {
+		if err := shedrun.WriteReviewRecord(location, slug, reviewed); err != nil {
+			return fmt.Errorf("battencli: restore the review record of %s: %w", slug, err)
 		}
 	}
 	return nil

@@ -315,7 +315,7 @@ type runActs struct {
 // So is a run whose child status is written during every one of the bounded judgments of it.
 // An invalid anchor marker in a run's pair fails the call with an error wrapping lymcwd.ErrInvalidAnchor.
 // A run this machine owns, with its pair here, is first handed to startPusher for its pair.
-// startPusher decides whether the pair needs a pusher.
+// startPusher decides whether the pair needs a pusher, and a review pair is never handed to it.
 // A failed start only warns, and the run stays in the call.
 // It then settles its code tip:
 // a tip missing from origin is pushed or, past its grace, given up, and a code branch origin moved past is brought level.
@@ -463,7 +463,11 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 			unreadableRunWait.Recover(slug, "battencli: a run's network wait reads again", "slug", slug)
 		}
 		if acts != nil && !inputs.OwnedElsewhere && view.PairPresent {
-			restartPusher(pair, slug, acts.startPusher)
+			if review, err := pairteardown.IsReview(prime, slug); err != nil {
+				logger.Warn("battencli: whether a run's pair reviews a branch is unreadable, so its pusher is not started", "slug", slug, "error", err)
+			} else if !review {
+				restartPusher(pair, slug, acts.startPusher)
+			}
 			if err := settleCodeTip(acts.codeTip, slug, verdict, now); err != nil {
 				unsettledCodeTip.Fail(slug, "battencli: a run's code tip does not settle and the run is left out of this tick", "slug", slug, "error", err)
 				continue
@@ -539,8 +543,9 @@ func keptSince(reading runfsm.Reading, batten shedengine.Status) time.Time {
 // a beam project whose status is a run status and whose run does not hold the beam.
 // A pawl run stands at Worktree-Create, Preflight, Record-Write, Beam-Up or Beam-Await with no hold.
 // It waits on its members there, and takes a slot from Finalize on.
+// A review task takes none either, since its run waits on the operator for as long as origin holds the branch.
 func runTakesNoSlot(task boardengine.Task) bool {
-	return task.Kind == boardengine.KindProject && task.Beam && boardengine.IsRunStatus(task.Status) && !boardengine.RunHolds(task)
+	return task.OriginBranch != "" || task.Kind == boardengine.KindProject && task.Beam && boardengine.IsRunStatus(task.Status) && !boardengine.RunHolds(task)
 }
 
 // slotPrecheck is what a run's board entry and state alone say about whether it holds a hub slot.
@@ -719,7 +724,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	}
 	views := make([]dobbyengine.TaskView, 0, len(tasks))
 	for _, task := range boardengine.QueueOrder(tasks) {
-		view := dobbyengine.TaskView{Slug: task.Slug, Kind: task.Kind, Status: task.Status, Front: task.Front, Project: task.Project}
+		view := dobbyengine.TaskView{Slug: task.Slug, Kind: task.Kind, Status: task.Status, Front: task.Front, Review: task.OriginBranch != "", Project: task.Project}
 		view.BoardParent = boardengine.DrivingBeam(tasks, task.Slug)
 		if view.BoardParent == "" {
 			view.BoardParent = prime.WorktreeName

@@ -4,6 +4,7 @@
 package loomcli
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -11,10 +12,12 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/creelcli"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/reviewtask"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -55,6 +58,21 @@ func samplerStamp(l *lymcwd.Location, runID, recipe, row string) func() (int, er
 	}
 }
 
+// samplerSettingLookup returns lookup with sampler.land answered by lym alone, whatever any layer writes:
+// off in a review pair, whose branch is another author's and not the run's to land, and on anywhere else.
+func samplerSettingLookup(lookup func(module, key string) (any, error), l *lymcwd.Location) func(module, key string) (any, error) {
+	return func(module, key string) (any, error) {
+		if module == samplerengine.ConfigSpec().Name && key == samplerengine.LandKey {
+			review, err := fabricengine.IsReviewPair(l.HubPath, l.WorktreeName)
+			if err != nil {
+				return nil, err
+			}
+			return !review, nil
+		}
+		return lookup(module, key)
+	}
+}
+
 // samplerDeps assembles the Sampler-Session row's seams for location l and the run addressed by runID.
 // recipe is the run's recipe, row is the session row, and spec builds the session's spec at each start.
 // Every closure reads or writes on demand and opens nothing at build time.
@@ -79,8 +97,16 @@ func samplerDeps(l *lymcwd.Location, runID, recipe, row string, spec func() (shu
 		},
 		// PauseCovered reports whether the pause record covers the slug; an unreadable record covers nothing.
 		PauseCovered: func() (bool, error) { return pauseCovered(l)(slug), nil },
-		Now:          time.Now,
-		Sleep:        sleepContext,
+		SubjectGone: func(ctx context.Context) (bool, error) {
+			review, err := fabricengine.IsReviewPair(l.HubPath, l.WorktreeName)
+			if err != nil || !review {
+				return false, err
+			}
+			stands, err := reviewtask.TaskStands(ctx, l, slug)
+			return err == nil && !stands, err
+		},
+		Now:   time.Now,
+		Sleep: sleepContext,
 	}
 }
 

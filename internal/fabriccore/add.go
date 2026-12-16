@@ -252,8 +252,9 @@ func addStop(facts AddFacts) (AddOutcome, bool) {
 			return failed(facts.JudgeErr)
 		case facts.AdoptOnly && !facts.CodeBranchExists && facts.CodeAdoptTip == "":
 			return kind(AddRefusalTaskNotLive)
-		case facts.FromOrigin && facts.CodeAdoptTip == "":
+		case facts.FromOrigin && facts.CodeAdoptTip == "" && !(facts.AdoptOnly && facts.CodeBranchExists):
 			// A pair over a named origin branch never forks a branch of that name from the acting worktree.
+			// A re-made one forks nothing, so its local branch stands in for one origin has since deleted.
 			return kind(AddRefusalOriginBranchMissing)
 		case facts.Anchor != "" && facts.RecordsLive:
 			// A live records branch is adopted at the anchor it records, which no flag of this add moves.
@@ -470,15 +471,17 @@ func addParentRecord(facts AddFacts) (branch, recordsBranch, worktree string) {
 }
 
 // addOriginRecord returns the origin record the new pair gets and whether it is written.
-// An adopted records worktree that carries a record keeps its parent fields, and only a new beam mark rewrites it.
+// An adopted records worktree that carries a record keeps its parent fields, and only a new mark rewrites it.
 // An adopt-only add invents no record.
 // A pair over the default branch is a root pair, whose record names no parent.
+// A pair over a named origin branch carries the review mark.
 func addOriginRecord(facts AddFacts, adopted bool) (fabriclayout.Origin, bool) {
 	if adopted {
 		if facts.OriginFound {
 			origin := facts.OriginRecord
 			origin.Beam = origin.Beam || facts.Beam
-			return origin, origin.Beam != facts.OriginRecord.Beam
+			origin.Review = origin.Review || facts.FromOrigin
+			return origin, origin != facts.OriginRecord
 		}
 		if facts.AdoptOnly {
 			return fabriclayout.Origin{}, false
@@ -488,7 +491,7 @@ func addOriginRecord(facts AddFacts, adopted bool) (fabriclayout.Origin, bool) {
 	if facts.AdoptLocal && facts.CodeBranchExists && !facts.AdoptOnly && facts.DefaultBranch == facts.CodeBranch {
 		branch, worktree = "", ""
 	}
-	return fabriclayout.Origin{ParentBranch: branch, ParentWorktree: worktree, Beam: facts.Beam}, true
+	return fabriclayout.Origin{ParentBranch: branch, ParentWorktree: worktree, Beam: facts.Beam, Review: facts.FromOrigin}, true
 }
 
 // addRan reports whether an action run so far matches.

@@ -2,7 +2,7 @@
 // so the hub-backed test never reaches the operator's gitconfig,
 // and every temp file lives in the process run directory.
 
-package prreview
+package reviewtask
 
 import (
 	"os"

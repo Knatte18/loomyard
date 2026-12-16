@@ -97,6 +97,8 @@ func TestHandOverFlows(t *testing.T) {
 	taggedArchives[0].Produced.Tag, taggedArchives[1].Produced.Tag = "t1", "t2"
 	dropped := pairOnly
 	dropped.DroppedIntents = []string{"pause intent", "cancel intent"}
+	review := pairOnly
+	review.Review = true
 	noticePosted := fabriccore.Action{Kind: fabriccore.ActionNoticePost}
 	unread := pairOnly
 	unread.Owed = fabriccore.OwedTipFacts{}
@@ -126,6 +128,8 @@ func TestHandOverFlows(t *testing.T) {
 		{"AGivenUpMoveIsMovedBack", at(withOwed(named(lagging, true, "old")), ranActions(false, move(owedSHA, "old"))), list(move("old", owedSHA))},
 		{"AMovedBackBranchIsFollowedByTheArchives", at(withOwed(named(lagging, true, "old")), ranActions(false, move(owedSHA, "old"), move("old", owedSHA))), archiving},
 		{"ThePairsSidesAreArchivedWithTheirUncommittedFiles", at(pairOnly, nil), archiving},
+		{"AReviewPairsSidesAreNotArchived", at(review, nil),
+			notice("the run run was handed over to machine oslo: its processes ended here and its local tips stay on this machine")},
 		{"TheParentIsReadAfterThePairsArchives", at(unreadParent, archived), readParent},
 		{"NoParentTipIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.Tip = "" }), archived), notice(handedOver)},
 		{"NoParentUpstreamIsLeftAlone", at(parent(func(p *fabriccore.ParentAheadFacts) { p.HasUpstream = false }), archived), notice(handedOver)},

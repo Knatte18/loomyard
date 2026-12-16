@@ -46,7 +46,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -1116,10 +1115,23 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			if err := c.dropAccountRow(location, slug); err != nil {
 				return err
 			}
-			_, err = top.Add(location, slug, fabricengine.AddOptions{Parent: parent, Anchor: anchor, Hold: holdPrime, BackoffSleep: c.backoffSleep})
-			logger.Info("battencli: create worktree", "slug", slug)
+			originBranch, err := recordReviewedBranch(location, slug)
 			if err != nil {
-				return createRefusal(err, slug, cfg.BranchPrefix+slug, func() bool { return fabricengine.PairWorktreeStands(location, slug) })
+				return err
+			}
+			_, err = top.Add(location, slug, fabricengine.AddOptions{Parent: parent, Anchor: anchor, OriginBranch: originBranch, Hold: holdPrime, BackoffSleep: c.backoffSleep})
+			logger.Info("battencli: create worktree", "slug", slug, "origin_branch", originBranch)
+			pairStands := func() bool { return fabricengine.PairWorktreeStands(location, slug) }
+			if err != nil && originBranch != "" {
+				return reviewCreateRefusal(err, slug, originBranch, pairStands)
+			}
+			if err != nil {
+				return createRefusal(err, slug, cfg.BranchPrefix+slug, pairStands)
+			}
+			if originBranch != "" {
+				if err := fabricengine.FetchDefaultBranch(location); err != nil {
+					logger.Warn("battencli: fetching origin's default branch failed, so the review's diff is taken against the last fetched one", "slug", slug, "error", err)
+				}
 			}
 			// The beam's accept may have written its hold while the pair was being made,
 			// so the member's beam is read again before anything more is done to the pair.
@@ -1673,83 +1685,6 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		BudgetWayForward:        fmt.Sprintf("run \"lym batten run %s\": the resume grants the row one more budget", slug),
 	}
 	return nil
-}
-
-// startRunPushers starts the pusher of the prime and, when the pair of slug stands here, the pair's, each through start.
-// A failed read or start only warns, since the next commit, tick or resume starts the pusher again.
-func startRunPushers(location *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error), start func(runpusher.Target) (bool, error)) {
-	restartPusher(location, "", start)
-	present, err := taskWorktreePresent(location, slug)
-	if err != nil {
-		logger.Warn("battencli: whether the pair stands is unreadable, so its pusher is not started; the next commit, tick or resume starts one", "slug", slug, "error", err)
-		return
-	}
-	if !present {
-		return
-	}
-	taskLocation, err := locateTask()
-	if err != nil {
-		logger.Warn("battencli: locate the pair to start its pusher failed; the next commit, tick or resume starts one", "slug", slug, "error", err)
-		return
-	}
-	restartPusher(taskLocation, slug, start)
-}
-
-// teardownPushSeams returns the Push and Level halves of the Worktree-Teardown row for the pair of slug.
-// Push marks the pair's push as wanted now and starts or wakes its pusher through start, without waiting for it.
-// Level reads whether origin holds the pair's tips and no landing of it is still owed.
-// A pair already gone pushes nothing and reads level.
-// With git or pushes off, as syncOptions reports, nothing is pushed and the pair reads level,
-// so the row removes the pair as it does with no pusher.
-func teardownPushSeams(location *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error), syncOptions func() fabricengine.SyncOptions, start func(runpusher.Target) (bool, error)) (push func(context.Context) error, level func() (bool, error)) {
-	pushesOff := func() bool {
-		options := syncOptions()
-		return options.SkipGit || options.SkipPush
-	}
-	push = func(context.Context) error {
-		if pushesOff() {
-			return nil
-		}
-		present, err := taskWorktreePresent(location, slug)
-		if err != nil || !present {
-			return err
-		}
-		taskLocation, err := locateTask()
-		if err != nil {
-			return err
-		}
-		key := pushledger.RecordsKey(fabricengine.RecordsWorktree(taskLocation))
-		err = pushledger.Update(taskLocation.HubPath, key, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
-			entry.Worktree, entry.Slug, entry.PushNow = taskLocation.WorktreePath(), slug, true
-			return entry, true, nil
-		})
-		if err != nil {
-			return fmt.Errorf("battencli: mark the push of the pair of %q: %w", slug, err)
-		}
-		target := runpusher.Target{Location: taskLocation, Slug: slug, Pair: true}
-		runpusher.RestartPusher(func() (bool, error) { return start(target) }, taskLocation.WorktreePath())
-		return nil
-	}
-	level = func() (bool, error) {
-		if pushesOff() {
-			return true, nil
-		}
-		present, err := taskWorktreePresent(location, slug)
-		if err != nil || !present {
-			return true, err
-		}
-		taskLocation, err := locateTask()
-		if err != nil {
-			return false, err
-		}
-		onOrigin, err := fabricengine.TipsOnOrigin(taskLocation)
-		if err != nil || !onOrigin {
-			return false, err
-		}
-		stands, err := pairteardown.LandingStands(taskLocation.HubPath, slug, taskLocation)
-		return !stands, err
-	}
-	return push, level
 }
 
 // restepSkips reports whether a child's status is a blocked halt the binary re-step leaves alone.

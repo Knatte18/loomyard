@@ -138,6 +138,7 @@ func (r *snapshotReader) checkedOutBranch(dir string) (string, error) {
 // l is the hub's prime or a task pair's code worktree.
 // The prime is ahead when its records branch is, since its code branch is the operator's.
 // A records commit held back from every push counts only up to its first parent.
+// A review pair is never ahead, since none of its commits ever goes to origin.
 func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 	reader := newSnapshotReader(l.HubPath, nil)
 	prime, err := IsPrimeWorktree(l)
@@ -146,6 +147,9 @@ func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 	}
 	question, ceiling := askAhead, ""
 	if !prime {
+		if review, err := IsReviewPair(l.HubPath, l.WorktreeName); err != nil || review {
+			return false, err
+		}
 		hold, held, err := recordsPushCeiling(reader, l.HubPath, l.WorktreeName)
 		if err != nil {
 			return false, err
@@ -225,7 +229,11 @@ func refusedPushStands(l *lymcwd.Location, rescued bool) (bool, error) {
 // For a pair they must also hold its local code tip.
 // A branch whose upstream is set and whose tracking ref is absent reads held:
 // origin ended it, so it has nothing to push.
+// A review pair reads held, since none of its commits ever goes to origin.
 func TipsOnOrigin(l *lymcwd.Location) (bool, error) {
+	if review, err := IsReviewPair(l.HubPath, l.WorktreeName); err != nil || review {
+		return review, err
+	}
 	reader := newSnapshotReader(l.HubPath, nil)
 	records, err := reader.localBranch(RecordsWorktree(l), askHeld, "")
 	if err != nil || !fabriccore.BranchHeldOnOrigin(records.BranchReading) {

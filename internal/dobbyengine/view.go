@@ -225,7 +225,7 @@ func BuildView(in ViewInput) View {
 			}
 		}
 		isFront := frontOpen && task.Slug == front.Slug
-		if !heldByEntry(task, covered) && waiting.NextTry.IsZero() && waiting.FrontFirst == "" && !isFront && !waiting.ReadyHold && waiting.AccountWait == nil {
+		if !heldByEntry(task, covered) && waiting.NextTry.IsZero() && waiting.FrontFirst == "" && !isFront && !task.Review && !waiting.ReadyHold && waiting.AccountWait == nil {
 			waiting.AtMaxRuns = slots <= 0
 			waiting.AtPlanAheadMax = !waiting.AtMaxRuns && startsAhead(task) && ahead >= in.Config.MaxRuns
 			if !waiting.AtPlanAheadMax {
@@ -238,7 +238,8 @@ func BuildView(in ViewInput) View {
 				}
 			}
 		}
-		if isFront && !heldByEntry(task, covered) && waiting.NextTry.IsZero() && !waiting.ReadyHold {
+		// The open front task and a review start past the run caps, so only the plan-ahead bound can hold them.
+		if (isFront || task.Review) && !heldByEntry(task, covered) && waiting.NextTry.IsZero() && !waiting.ReadyHold {
 			waiting.AtPlanAheadMax = startsAhead(task) && ahead >= in.Config.MaxRuns
 		}
 		view.Waiting = append(view.Waiting, waiting)

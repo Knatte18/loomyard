@@ -1,9 +1,10 @@
-// samplerrecipe_test.go covers New over the sampler recipe: its row path and its entry gate.
+// samplerrecipe_test.go covers New over the sampler recipe: its row path and its entry gates.
 // It also covers Finalize's lack of a reroute edge and the engine-row accessor.
 
 package loomrecipe
 
 import (
+	"maps"
 	"reflect"
 	"testing"
 
@@ -16,7 +17,8 @@ import (
 // TestSamplerRecipe asserts the sampler recipe builds under the loom contract;
 // it walks Preflight to Finalize on the Done edges.
 // It also asserts that the three Code-Review rows are left out unless sampler.code_review holds;
-// that Describe always runs; that Finalize declares no reroute; and that the session row is found by engine.
+// that Describe, PR-Review and Finalize are left out only when sampler.land is off, whatever the perch does;
+// that Finalize declares no reroute; and that the session row is found by engine.
 func TestSamplerRecipe(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -46,35 +48,37 @@ func TestSamplerRecipe(t *testing.T) {
 		}
 	})
 
-	t.Run("code review perch gate", func(t *testing.T) {
+	t.Run("code review perch and landing gates", func(t *testing.T) {
 		t.Parallel()
-		perch := []string{loomshed.NameCodeBouncer, loomshed.NameCodeBurlerReview, loomshed.NameCodeBurlerFix}
-		for _, enabled := range []bool{false, true} {
+		gated := map[string][]string{
+			"code_review": {loomshed.NameCodeBouncer, loomshed.NameCodeBurlerReview, loomshed.NameCodeBurlerFix},
+			"land":        {loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize},
+		}
+		for _, set := range []map[string]bool{{}, {"code_review": true}, {"land": false}, {"code_review": true, "land": false}} {
 			env, paths := testEnv(t)
-			if enabled {
-				env.Setting = func(module, key string) (any, error) {
-					if module == "sampler" && key == "code_review" {
-						return true, nil
-					}
-					return envkit.TemplateSetting(module, key)
+			env.Setting = func(module, key string) (any, error) {
+				if value, ok := set[key]; ok && module == "sampler" {
+					return value, nil
 				}
+				return envkit.TemplateSetting(module, key)
 			}
 			setCodeBudget(&env, 0)
 			shed, err := New(shedrun.RecipeSampler, env, paths)
 			if err != nil {
-				t.Fatalf("New(sampler) with code_review %v error = %v; want nil", enabled, err)
+				t.Fatalf("New(sampler) with %v error = %v; want nil", set, err)
 			}
-			for _, row := range perch {
-				def := producerDef(t, shed, row)
-				if def.EntryGate == nil {
-					t.Fatalf("%s EntryGate = nil; want a gate on sampler.code_review", row)
+			want := map[string]bool{"code_review": false, "land": true}
+			maps.Copy(want, set)
+			for key, rows := range gated {
+				for _, row := range rows {
+					def := producerDef(t, shed, row)
+					if def.EntryGate == nil {
+						t.Fatalf("%s EntryGate = nil; want a gate on sampler.%s", row, key)
+					}
+					if holds, _, err := def.EntryGate(); err != nil || holds != want[key] {
+						t.Errorf("%s EntryGate() with %v = %v, %v; want %v, nil", row, set, holds, err, want[key])
+					}
 				}
-				if holds, _, err := def.EntryGate(); err != nil || holds != enabled {
-					t.Errorf("%s EntryGate() with sampler.code_review %v = %v, %v; want %v, nil", row, enabled, holds, err, enabled)
-				}
-			}
-			if def := producerDef(t, shed, loomshed.NameDescribe); def.EntryGate != nil {
-				t.Errorf("%s EntryGate is set; want nil so Describe runs with the perch off", loomshed.NameDescribe)
 			}
 			if def := producerDef(t, shed, loomshed.NameFinalize); def.OnReroute != "" {
 				t.Errorf("%s OnReroute = %q; want none", loomshed.NameFinalize, def.OnReroute)

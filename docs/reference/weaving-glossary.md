@@ -111,7 +111,7 @@ Agent nouns name the one who does the work.
 | shearer, cropper | – † | fr tondeur; de Tuchscherer | trims the nap from finished cloth | agent role | – |
 | burler | – † | fr épinceteuse | inspects cloth for defects and picks them out | agent role | Taken: `burler`, the review-and-fix round module described above. Its reviewer role is `burler-review`. |
 | mender, darner | stopper † | fr stoppeuse, repriseuse | repairs holes and defects | agent role | Close: `darn`, the recipe described above. |
-| sampler (maker of samples) | – † | – | weaves a sample to test a design | agent role | Taken: `sampler`, a recipe and an agent role. Its hub-wide config holds the model-spec of the sampler agent's interactive session, `sampler.agent`, and whether the Code-Review perch runs on a sampler run, `sampler.code_review`. |
+| sampler (maker of samples) | – † | – | weaves a sample to test a design | agent role | Taken: `sampler`, a recipe and an agent role. Its hub-wide config holds the model-spec of the sampler agent's interactive session, `sampler.agent`, whether the Code-Review perch runs on a sampler run, `sampler.code_review`, and whether a run describes and lands its change, `sampler.land`, which lym sets itself. |
 | finisher | etterbehandler † | fr apprêteur; de Appreteur | applies the finishing steps | agent role | – |
 | tackler | – † | – | the overseer of looms in a mill; also the one who rigs a loom | agent role | Taken: `tackler`, the cold agent the shed driver asks about a stop that no rule in its closed rule table settles. It is the second stage of a shed run's stop chain. |
 | loom fixer, tuner | – † | – | keeps mill looms running | agent role | Close: `fixer`, the seat that repairs the findings of a burler or landing review. |

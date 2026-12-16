@@ -54,6 +54,11 @@ func TestArchiveOwnerTips_CoversTheWorktreesOwnPairAndTheRunsUnderIt(t *testing.
 			hubforge.AddPairWith(t, h, "r", fabricengine.AddOptions{SkipPush: true})
 			prime := h.Location
 			seedBattenRun(t, prime, "r")
+			// A review pair under the prime holds a commit origin lacks, and no tag of it is pushed.
+			gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/reviewed", "HEAD")
+			hubforge.AddPairWith(t, h, "v", fabricengine.AddOptions{OriginBranch: "reviewed"})
+			gitkit.CommitFile(t, h.PairCodeWorktree("v"), "note.txt", "a note\n", "a reviewer's commit origin never gets")
+			seedBattenRun(t, prime, "v")
 			tips := map[string]string{
 				"root": gitkit.CommitFile(t, h.PrimeWorktree(), "owner-archive.txt", "local", "local code commit"),
 				"b":    gitkit.Git(t, h.PairCodeWorktree("b"), "rev-parse", "HEAD"),
@@ -75,6 +80,9 @@ func TestArchiveOwnerTips_CoversTheWorktreesOwnPairAndTheRunsUnderIt(t *testing.
 
 			if got := archiveOwnerTagsOnCodeOrigin(t, h); !slices.Equal(got, want) {
 				t.Errorf("owner archive tags on the code origin = %v; want %v", got, want)
+			}
+			if got := gitkit.Git(t, h.RecordsBare, "tag", "--list", fabriclayout.OwnerArchiveTagPrefix+"v/*"); got != "" {
+				t.Errorf("owner archive tags of the review pair on the records origin = %q; want none", got)
 			}
 		})
 	}

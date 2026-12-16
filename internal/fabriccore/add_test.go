@@ -263,6 +263,12 @@ func TestAddFlow(t *testing.T) {
 				wantPaths: []string{fabriclayout.OriginRecordRel()},
 			},
 			{
+				name:      "APairOverANamedOriginBranchIsMarkedForReview",
+				change:    func(f *fabriccore.AddFacts) { f.FromOrigin, f.CodeAdoptTip = true, "tip" },
+				wantPaths: []string{fabriclayout.OriginRecordRel()},
+				want:      fabriclayout.Origin{ParentBranch: "trunk", ParentWorktree: "prime", Review: true},
+			},
+			{
 				name: "AFoundRecordWithABeamAskedKeepsItsParentAndGainsTheMark",
 				change: adopting(func(f *fabriccore.AddFacts) {
 					f.OriginFound, f.OriginRecord, f.Beam = true, record, true

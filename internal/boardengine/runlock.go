@@ -244,6 +244,8 @@ func scopeChanged(before, now Task, removedDone map[string]bool) bool {
 		before.Beam != now.Beam ||
 		before.Front != now.Front ||
 		before.OnLand != now.OnLand ||
+		before.OriginBranch != now.OriginBranch ||
+		before.ReviewPullRequest != now.ReviewPullRequest ||
 		!slices.Equal(order, now.Order) ||
 		!slices.Equal(before.Labels, now.Labels) ||
 		!slices.Equal(before.Issues, now.Issues) ||

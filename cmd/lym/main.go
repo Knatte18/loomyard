@@ -59,11 +59,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinecli"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/peercli"
-	"github.com/Knatte18/loomyard/internal/prcli"
 	"github.com/Knatte18/loomyard/internal/quarrycli"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/reportcli"
 	"github.com/Knatte18/loomyard/internal/retrocli"
+	"github.com/Knatte18/loomyard/internal/reviewcli"
 	"github.com/Knatte18/loomyard/internal/selfreportcli"
 	"github.com/Knatte18/loomyard/internal/shedcli"
 	"github.com/Knatte18/loomyard/internal/shortcutcli"
@@ -339,7 +339,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 		claudecli.Command(),
 		hardencli.Command(),
 		viewcli.Command(),
-		prcli.Command(),
+		reviewcli.Command(),
 		gitshimcli.Command(),
 	)
 

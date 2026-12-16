@@ -77,6 +77,7 @@ var nilLegal = map[string]bool{
 	"PreflightHarden":                     true,
 	"Pawl.Watch":                          true,
 	"Sampler.Watch":                       true,
+	"Sampler.SubjectGone":                 true,
 	"NotifyParent":                        true,
 	"Landing.CommitStatus":                true,
 	"Landing.Reap":                        true,

@@ -771,7 +771,7 @@ func tearDownLeftovers(prime *lymcwd.Location, pairs []dobbyengine.LeftoverPair,
 // A landed or cancelled run's pair goes through the pair teardown with its task branch on origin;
 // the landed run's claim is marked done, and the cancelled run's batten record goes with its pair.
 // The cancel chose the removal, so the cancelled run's teardown answers dirtiness with force.
-// A landed run's pair is left standing while origin lacks it or its landing is still owed.
+// A landed run's pair is left standing while origin lacks it, its landing is still owed or what it reviews stands.
 // That is reported by a dobbyengine.PairKeptError naming why.
 func tearDownLeftover(prime *lymcwd.Location, pair dobbyengine.LeftoverPair) error {
 	if pair.Kind == dobbyengine.LeftoverLanded {
@@ -803,42 +803,6 @@ func tearDownLeftover(prime *lymcwd.Location, pair dobbyengine.LeftoverPair) err
 		Verdict: fabriclayout.EntryEnded,
 	})
 	return err
-}
-
-// Reasons a landed run's pair stays, as the dobby logs them.
-const (
-	landedPairTipMissing  = "origin lacks a tip of the landed pair, so it stays until a push brings it there"
-	landedPairLandingOwed = "the landed pair carries or holds a landing still owed, so it stays until that landing settles"
-)
-
-// landedPairStays returns why the landed run's pair of slug must not be removed yet, and "" when it may go:
-// origin lacks one of its tips, or a landing it carries or holds is still owed.
-// With git or pushes off no tip is read, and a pair whose task worktree is gone has none to read.
-func landedPairStays(prime *lymcwd.Location, slug string) (string, error) {
-	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
-	if err != nil {
-		return "", err
-	}
-	options := fabricengine.EnvSyncOptions()
-	_, err = os.Stat(pair.WorktreePath())
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return "", err
-	case !options.SkipGit && !options.SkipPush:
-		onOrigin, err := fabricengine.TipsOnOrigin(pair)
-		if err != nil {
-			return "", err
-		}
-		if !onOrigin {
-			return landedPairTipMissing, nil
-		}
-	}
-	stands, err := pairteardown.LandingStands(prime.HubPath, slug, pair)
-	if err != nil || !stands {
-		return "", err
-	}
-	return landedPairLandingOwed, nil
 }
 
 // reconcileEnded runs the hub-scope origin reconcile from prime, as `lym cleanup --apply` does.

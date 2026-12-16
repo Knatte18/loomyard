@@ -62,6 +62,9 @@ type TaskView struct {
 	Parked string
 	// Front reports whether the entry is a front task, filed ahead of its worktree's other starts; read for every entry.
 	Front bool
+	// Review reports whether the task reviews a branch origin already holds; read for every entry.
+	// Its run waits on the operator for as long as the branch stands, so it takes no slot.
+	Review bool
 	// Project is the slug of the beam project the entry belongs to, empty for the prime's own; read for every entry.
 	Project string
 	// Lane is a project entry's lane, empty for a project in no lane and for every other entry.
@@ -121,6 +124,8 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // The ready tasks of this dobby's fast-lane projects with no run going go ahead of that queue, in queue order.
 // Once one of a project's tasks starts, the project's other tasks keep their places in the queue.
 // Every cap and hold below applies to them alike.
+// The ready review tasks go ahead of both, and runs in flight that fill beam.max_runs or beam.hub_max_runs hold none.
+// A review takes no slot, so its start leaves the count as it was.
 // After the starts it posts the notice of each fast-lane project that runs dry.
 // Starting runs the task's first pass, a full pass that claims it as batten does.
 // A slug with a pass in flight is never started twice.
@@ -177,11 +182,14 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	running := d.runsInFlight(current)
 	aheadRuns := d.planAheadRuns(current)
 
-	candidates, pastMaxRuns, laneFirst := tasks, false, 0
+	candidates, frontOpen, laneFirst := tasks, false, 0
+	var reviews []TaskView
 	if front, open := openFront(tasks, d.geom.Slug); open {
-		candidates, pastMaxRuns = []TaskView{front}, true
+		candidates, frontOpen = []TaskView{front}, true
 	} else {
+		reviews = d.readyReviews(tasks)
 		candidates, laneFirst = d.fastLaneFirst(tasks)
+		candidates = append(slices.Clone(reviews), candidates...)
 	}
 	projectOf := memberProjects(tasks)
 	var hub *HubSlots
@@ -189,6 +197,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	tried := map[string]bool{}
 	asked := map[string]bool{}
 	for i, task := range candidates {
+		pastMaxRuns := frontOpen || task.Review
 		if running >= cfg.MaxRuns && !pastMaxRuns {
 			break
 		}
@@ -197,7 +206,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 		}
 		// A task put ahead of the queue goes only while its project has no run going,
 		// so a project one of whose tasks started this tick takes no second slot ahead of the queue.
-		if i < laneFirst && d.projectRunGoing(task.Project, projectOf) {
+		if i >= len(reviews) && i < len(reviews)+laneFirst && d.projectRunGoing(task.Project, projectOf) {
 			continue
 		}
 		covered, err := d.deps.PauseCovers(task.Slug)
@@ -246,7 +255,9 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 			tried[task.Slug] = true
 			continue
 		}
-		running++
+		if !task.Review {
+			running++
+		}
 		if startsAhead(task) {
 			aheadRuns++
 		}
@@ -259,6 +270,18 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	}
 	d.noticeDryLanes(ctx, tasks, current.DryLanes)
 	return nil
+}
+
+// readyReviews returns the ready review tasks of tasks, in queue order.
+// A pause covering one is weighed in the start step, as for any task.
+func (d *daemon) readyReviews(tasks []TaskView) []TaskView {
+	var reviews []TaskView
+	for _, task := range tasks {
+		if task.Review && readyToStart(task, d.geom.WorktreeName, false) {
+			reviews = append(reviews, task)
+		}
+	}
+	return reviews
 }
 
 // fastLanes returns the slugs of the open fast-lane projects whose member tasks this dobby starts, in the order of tasks.
@@ -565,7 +588,7 @@ func (d *daemon) runsInFlight(current State) int {
 		return inFlight
 	})
 	for slug, f := range d.flights {
-		if f.first && !listed[slug] {
+		if f.first && !f.review && !listed[slug] {
 			count++
 		}
 	}
@@ -708,7 +731,7 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 	}
 	d.logLine(now, "start "+task.Slug)
 	d.recordEvent(hubevents.KindRunStart, task.Slug, "started the run's first pass")
-	d.flights[task.Slug] = flight{exit: exit, full: true, first: true, planAhead: startsAhead(task), fingerprint: task.Fingerprint}
+	d.flights[task.Slug] = flight{exit: exit, full: true, first: true, planAhead: startsAhead(task), review: task.Review, fingerprint: task.Fingerprint}
 }
 
 // firstPassExited reads how a first pass exited.

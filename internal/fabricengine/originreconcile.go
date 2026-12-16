@@ -325,6 +325,21 @@ func originTargets(reader *snapshotReader, l *lymcwd.Location, scope fabriclayou
 	}
 	for i := range choice.Targets {
 		target := &choice.Targets[i]
+		// Origin's branches of a review pair's names are another author's, so they judge nothing of the pair.
+		if target.Slug != "" {
+			review, err := IsReviewPair(l.HubPath, target.Slug)
+			if err != nil {
+				if scope.Run != "" {
+					return nil, nil, "", "", false, err
+				}
+				// One pair whose record does not read leaves its own branches unjudged, never the hub's.
+				logger.Warn("fabricengine: a pair's origin record cannot be read, so its branches are not judged", "slug", target.Slug, "cause", err)
+				continue
+			}
+			if review {
+				continue
+			}
+		}
 		sha, err := reader.refTip(target.RepoDir, originRefPrefix+target.Branch)
 		if err != nil {
 			return nil, nil, "", "", false, err

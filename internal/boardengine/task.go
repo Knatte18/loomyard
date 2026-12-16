@@ -47,6 +47,13 @@ type Task struct {
 	// Only the write critical section and MoveInQueue set it.
 	Released time.Time `json:"released,omitzero"`
 
+	// OriginBranch names a branch origin already holds that the task's run reviews, empty for any other task.
+	// The run's pair is made over that branch, pushes nothing and is removed locally.
+	// A task that carries it runs the sampler recipe.
+	OriginBranch string `json:"origin_branch,omitempty"`
+	// ReviewPullRequest is the number of the pull request OriginBranch is the head of, zero for none.
+	ReviewPullRequest int `json:"review_pull_request,omitempty"`
+
 	// AheadOf lists the slugs of the dependencies whose plan this entry's run plans or parks ahead of.
 	// It is a run fact like Status, written only by SetAheadOf and cleared with the run status.
 	AheadOf []string `json:"ahead_of,omitempty"`
@@ -124,6 +131,12 @@ type Task struct {
 
 // onLandKey is the board.json key of Task.OnLand.
 const onLandKey = "on_land"
+
+// The board.json and upsert payload keys of Task.OriginBranch and Task.ReviewPullRequest.
+const (
+	OriginBranchKey      = "origin_branch"
+	ReviewPullRequestKey = "review_pull_request"
+)
 
 // rootDrivenKey is the board.json key of Task.RootDriven.
 const rootDrivenKey = "root_driven"
@@ -390,6 +403,7 @@ func CheckAccount(value string) error {
 // A plain project's run_settings hold only the per-task beam keys other than account.
 // No entry's run_settings hold beam.task_account, which only the prime's and a beam's beam.yaml set.
 // An account takes one of its forms, and a beam project carries none.
+// The review fields fit the entry as checkReviewFields says.
 func normalizeTask(t *Task) error {
 	clearEndedRunFacts(t)
 	if t.Kind != KindTask && t.Kind != KindNote && t.Kind != KindProject {
@@ -433,6 +447,9 @@ func normalizeTask(t *Task) error {
 				t.Kind, t.Slug, beamsetting.Module, beamsetting.TaskAccountKey, configengine.KeyName(beamsetting.Module, beamsetting.TaskAccountKey), beamsetting.TaskAccountKey)
 		}
 	}
+	if err := checkReviewFields(*t); err != nil {
+		return err
+	}
 	if t.Kind == KindProject {
 		return checkProjectFields(*t)
 	}
@@ -447,6 +464,28 @@ func normalizeTask(t *Task) error {
 	}
 	if t.Kind == KindTask && t.Recipe == ProjectRecipe {
 		return fmt.Errorf("task %q has recipe %q, and a task's recipe is tapestry, motif, darn, hardener or sampler: %q belongs to a beam project, so set the recipe to tapestry, motif, darn, hardener or sampler", t.Slug, t.Recipe, ProjectRecipe)
+	}
+	return nil
+}
+
+// checkReviewFields refuses a review of a branch no run could make, naming the field to correct.
+// A project reviews nothing, a pull request needs the branch it comes from, and a review task runs the sampler recipe.
+// A branch name that git could read as an option or that holds whitespace is refused too.
+func checkReviewFields(t Task) error {
+	switch {
+	case t.OriginBranch == "" && t.ReviewPullRequest == 0:
+		return nil
+	case t.Kind == KindProject:
+		return fmt.Errorf("project %q has %s or %s, and only a task reviews a branch: drop both fields", t.Slug, OriginBranchKey, ReviewPullRequestKey)
+	case t.OriginBranch == "":
+		return fmt.Errorf("%s %q has %s %d and no %s: set %s to the pull request's head branch, or file the review with `lym review %d`",
+			t.Kind, t.Slug, ReviewPullRequestKey, t.ReviewPullRequest, OriginBranchKey, OriginBranchKey, t.ReviewPullRequest)
+	case t.ReviewPullRequest < 0:
+		return fmt.Errorf("%s %q has %s %d, and a pull request number is positive: correct it, or drop the field", t.Kind, t.Slug, ReviewPullRequestKey, t.ReviewPullRequest)
+	case strings.HasPrefix(t.OriginBranch, "-") || strings.ContainsAny(t.OriginBranch, " \t\r\n"):
+		return fmt.Errorf("%s %q has %s %q, which is no branch name: set it to the branch as origin names it, such as feature/login", t.Kind, t.Slug, OriginBranchKey, t.OriginBranch)
+	case t.Kind == KindTask && t.Recipe != shedrun.RecipeSampler:
+		return fmt.Errorf("task %q has %s and recipe %q, and a review runs the %s recipe: set the recipe to %s, or drop %s", t.Slug, OriginBranchKey, t.Recipe, shedrun.RecipeSampler, shedrun.RecipeSampler, OriginBranchKey)
 	}
 	return nil
 }

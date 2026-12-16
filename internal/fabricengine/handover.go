@@ -86,6 +86,13 @@ func runHandOver(prime *lymcwd.Location, req HandOverRequest) (fabriccore.Snapsh
 	if req.PrimeRecords != nil {
 		read.facts.PrimeRecordsDir = RecordsWorktree(req.PrimeRecords)
 	}
+	if req.Pair != nil {
+		review, err := IsReviewPair(prime.HubPath, req.Slug)
+		if err != nil {
+			return fabriccore.Snapshot{}, HandOverResult{}, fmt.Errorf("%w: pair %s: %w", ErrArchiveFailed, req.Slug, err)
+		}
+		read.facts.Review = review
+	}
 
 	reader := read.reader()
 	env := newRunEnv(nil, location, NewMutations(prime.HubPath), reader)

@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -31,8 +32,8 @@ import (
 // The second add adopts the pair's code branch from origin, whose tree holds a real _lym directory, so wiring fails.
 // The rollback removes both worktrees and the adopted local branch.
 // It leaves origin's branch and the archive tags as they were.
-// An add over a named origin branch tracks that branch at origin's tip and pushes nothing;
-// one over a branch origin lacks is refused with nothing made.
+// An add over a named origin branch tracks that branch at origin's tip and forks records of the hub's own.
+// No push of that pair reaches origin, and one over a branch origin lacks is refused with nothing made.
 func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -129,11 +130,24 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 		mustGit(clone, "checkout", "--quiet", "-b", branch)
 		originTip := commitFile(t, clone, "review.txt", "the change under review\n")
 		mustGit(clone, "push", "--quiet", "origin", branch)
+		// The author runs the same tooling, so origin also holds records under the branch's name.
+		recordsBranch := fabriclayout.RecordsBranchName(branch)
+		mustGit(h.PrimeRecords(), "push", "--quiet", "origin", fabriclayout.RecordsBranchName("main")+":refs/heads/"+recordsBranch)
+		pushCommitToOrigin(t, h.RecordsBare, recordsBranch)
+		authorsRecords := refAt(t, h.RecordsBare, "refs/heads/"+recordsBranch)
 
 		if _, err := h.Topology.Add(l, "add-origin-missing", fabricengine.AddOptions{OriginBranch: "feature/absent"}); !errors.As(err, new(*fabricengine.ErrOriginBranchMissing)) {
 			t.Errorf("Add over an absent origin branch error = %v; want *ErrOriginBranchMissing", err)
 		}
 		requireStands(t, h.PairCodeWorktree("add-origin-missing"), false)
+
+		// A re-made review pair whose records are not on this machine never adopts the author's from origin.
+		// The refusal names the named branch's records, though the slug is another name than the branch's.
+		var notLive *fabricengine.ErrNotLive
+		if _, err := h.Topology.Add(l, "colleague", fabricengine.AddOptions{AdoptLocal: true, AdoptOnly: true, OriginBranch: branch}); !errors.As(err, &notLive) || !notLive.Records || notLive.Branch != recordsBranch {
+			t.Errorf("adopt-only Add over an origin branch with no local records error = %v; want *ErrNotLive of %s", err, recordsBranch)
+		}
+		requireStands(t, h.PairCodeWorktree("colleague"), false)
 
 		res, err := h.Topology.Add(l, slug, fabricengine.AddOptions{OriginBranch: branch})
 		if err != nil {
@@ -149,11 +163,51 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 		if got := strings.TrimSpace(upstream); err != nil || got != "origin/"+branch {
 			t.Errorf("upstream of %s = %q, %v; want origin/%s", branch, got, err, branch)
 		}
-		if got := refAt(t, h.RecordsBare, "refs/heads/"+fabriclayout.RecordsBranchName(branch)); got != "" {
-			t.Errorf("origin's records branch of %s = %s after Add; want none, since Add pushes nothing", branch, got)
+		if _, err := gitexec.Run([]string{"merge-base", "--is-ancestor", authorsRecords, "HEAD"}, h.PairRecordsSibling(slug)); err == nil {
+			t.Errorf("the pair's records descend from the author's %s; want them forked from the hub's own", authorsRecords)
+		}
+		if review, err := fabricengine.IsReviewPair(l.HubPath, slug); err != nil || !review {
+			t.Errorf("IsReviewPair(%s) = %v, %v; want true", slug, review, err)
+		}
+
+		pair := h.PairCodeWorktree(slug)
+		commitFile(t, pair, "note.txt", "a reviewer's note\n")
+		pairLocation, err := lymcwd.ResolveWorktree(pair)
+		if err != nil {
+			t.Fatalf("ResolveWorktree(%s) error = %v", pair, err)
+		}
+		if err := fabricengine.FetchDefaultBranch(l); err != nil {
+			t.Errorf("FetchDefaultBranch() error = %v; want nil", err)
+		}
+		defaultRef, err := fabricengine.OriginDefaultRef(pairLocation)
+		if want := refAt(t, h.CodeBare, "HEAD"); err != nil || refAt(t, pair, defaultRef) != want {
+			t.Errorf("OriginDefaultRef() = %q, %v; want a ref at origin's default tip %s", defaultRef, err, want)
+		}
+		if _, err := fabricengine.PushPairAnchored(pairLocation, fabricengine.SyncOptions{}, fabriclayout.PairPush{}); err != nil {
+			t.Errorf("PushPairAnchored over the review pair error = %v; want nothing pushed and no error", err)
+		}
+		if _, err := fabricengine.CoalescePushBothAt(pair, h.PairRecordsSibling(slug), fabricengine.SyncOptions{}); err != nil {
+			t.Errorf("CoalescePushBothAt over the review pair error = %v; want nothing pushed and no error", err)
+		}
+		if ahead, err := fabricengine.RunCommitsAhead(pairLocation); err != nil || ahead {
+			t.Errorf("RunCommitsAhead of the review pair = %v, %v; want false, since no push of it starts", ahead, err)
+		}
+		if onOrigin, err := fabricengine.TipsOnOrigin(pairLocation); err != nil || !onOrigin {
+			t.Errorf("TipsOnOrigin of the review pair = %v, %v; want true, since none of its commits is owed", onOrigin, err)
+		}
+		if got := refAt(t, h.RecordsBare, "refs/heads/"+recordsBranch); got != authorsRecords {
+			t.Errorf("origin's records branch of %s = %s after the pushes; want the author's %s", branch, got, authorsRecords)
 		}
 		if got := refAt(t, h.CodeBare, "refs/heads/"+branch); got != originTip {
-			t.Errorf("origin %s = %s after Add; want it unchanged at %s", branch, got, originTip)
+			t.Errorf("origin %s = %s after the pushes; want it unchanged at %s", branch, got, originTip)
+		}
+		for _, tt := range []struct {
+			branch string
+			want   bool
+		}{{branch, true}, {"feature/absent", false}} {
+			if got, err := fabricengine.CodeBranchOnOrigin(l, tt.branch); err != nil || got != tt.want {
+				t.Errorf("CodeBranchOnOrigin(%s) = %v, %v; want %v", tt.branch, got, err, tt.want)
+			}
 		}
 	})
 }
@@ -580,6 +634,8 @@ func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
 // It never removes a directory it does not own.
 // The forced prune leaves the records branch, which Cleanup then reports;
 // under apply, Cleanup archives it on origin and deletes it there and here.
+// A review pair whose worktrees are gone is re-made from its local branches after origin deleted the reviewed one.
+// Swept in turn, its records branch is set aside here, and origin's refs stay, the author's records branch included.
 func TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -669,4 +725,46 @@ func TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch(t *testing.T
 		fabriclayout.Mutation{Kind: fabriclayout.KindBranchDeleted, Target: recordsBranch},
 		fabriclayout.Mutation{Kind: fabriclayout.KindRemoteBranchDeleted, Target: recordsBranch},
 	)
+
+	const reviewSlug, reviewed = "review-orphan", "reviewed"
+	authorsRecords := fabriclayout.RecordsBranchName(reviewed)
+	mustGit(h.CodeBare, "update-ref", "refs/heads/"+reviewed, "HEAD")
+	mustGit(h.PrimeRecords(), "push", "--quiet", "origin", fabriclayout.RecordsBranchName("main")+":refs/heads/"+authorsRecords)
+	if _, err := h.Topology.Add(l, reviewSlug, fabricengine.AddOptions{OriginBranch: reviewed}); err != nil {
+		t.Fatalf("Add over origin branch %s error = %v", reviewed, err)
+	}
+	loseWorktrees := func() {
+		for _, dir := range []string{h.PairCodeWorktree(reviewSlug), h.PairRecordsSibling(reviewSlug)} {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatalf("remove %s by hand: %v", dir, err)
+			}
+		}
+		mustGit(l.WorktreePath(), "worktree", "prune")
+		mustGit(recordsRoot, "worktree", "prune")
+	}
+	loseWorktrees()
+	mustGit(h.CodeBare, "update-ref", "-d", "refs/heads/"+reviewed)
+	if _, err := h.Topology.Add(l, reviewSlug, fabricengine.AddOptions{AdoptLocal: true, AdoptOnly: true, OriginBranch: reviewed}); err != nil {
+		t.Errorf("adopt-only Add over the local branches of a review error = %v; want the pair re-made", err)
+	}
+	loseWorktrees()
+
+	originRefs := func() string {
+		refs, err := gitexec.Run([]string{"--git-dir", h.RecordsBare, "for-each-ref"}, l.WorktreePath())
+		if err != nil {
+			t.Fatalf("list the records origin's refs: %v", err)
+		}
+		return refs
+	}
+	before := originRefs()
+	swept, err := cleanup(true)
+	if err != nil {
+		t.Fatalf("Cleanup(apply) over the review's records error = %v", err)
+	}
+	if entry := findCleanupEntry(t, swept.Entries, authorsRecords); !entry.Deleted || entry.RemoteDeleted || !strings.HasPrefix(entry.ArchiveTag, "set-aside/") {
+		t.Errorf("Cleanup entry of the review's records = %+v; want it deleted here alone, under a set-aside tag", *entry)
+	}
+	if got := originRefs(); got != before {
+		t.Errorf("the records origin's refs after the sweep = %q; want them as before, %q", got, before)
+	}
 }

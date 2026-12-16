@@ -1,4 +1,4 @@
-// orphan.go notices the orphan pairs, those that no board entry, batten record or open pull request's review pair names.
+// orphan.go notices the orphan pairs, those that no board entry or batten record names.
 // It keeps the first-sight record that decides when an idle one is torn down.
 
 package dobbyengine
@@ -24,8 +24,6 @@ type OrphanView struct {
 	LastCommit time.Time
 	// ProcessLive reports whether a process registered under the pair's slug lives.
 	ProcessLive bool
-	// ReviewPullRequest is the number of the closed or merged pull request the pair reviewed, zero for any other orphan.
-	ReviewPullRequest int
 }
 
 // OrphanSights is the machine-local record of when the dobby first noticed each orphan pair, by slug.
@@ -125,20 +123,14 @@ func (d *daemon) dueOrphans(ctx context.Context, now time.Time) []string {
 }
 
 // postOrphanNotice posts the notice of the orphan pair orphan first seen at seenAt, and returns the post's failure.
-// The notice of a review pair names the verb that removes it with no origin step.
 // A nil Deps.Notice posts nothing and fails nothing.
 func (d *daemon) postOrphanNotice(ctx context.Context, orphan OrphanView, seenAt time.Time) error {
 	if d.deps.Notice == nil {
 		return nil
 	}
 	due := seenAt.Add(OrphanGrace).UTC().Format(time.RFC3339)
-	if orphan.ReviewPullRequest != 0 {
-		return d.deps.Notice(ctx, fmt.Sprintf("%s: orphan pair: the pull request #%d it reviews is closed or merged; the dobby removes it at %s or later, "+
-			"once it has gone that long without a commit or a live process; way forward: run `lym pr remove %d` to remove it now",
-			orphan.Slug, orphan.ReviewPullRequest, due, orphan.ReviewPullRequest))
-	}
-	return d.deps.Notice(ctx, fmt.Sprintf("%s: orphan pair: no board entry, batten record or open pull request's review pair names it; the dobby tears it down at %s or later, "+
-		"its branches kept under archive tags, once it has gone that long without a commit or a live process; "+
+	return d.deps.Notice(ctx, fmt.Sprintf("%s: orphan pair: no board entry or batten record names it; the dobby tears it down at %s or later, "+
+		"its commits kept under tags, once it has gone that long without a commit or a live process; "+
 		"way forward: put it on the board to keep it, or run `lym fabric remove %s` to remove it now",
 		orphan.Slug, due, orphan.Slug))
 }

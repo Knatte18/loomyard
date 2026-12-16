@@ -93,13 +93,15 @@ type HandOverFacts struct {
 	PrimeRecordsDir string
 	Owed            OwedTipFacts
 	Parent          ParentAheadFacts
+	// Review reports that the pair stands over another author's branch, so no tag of its tips is pushed.
+	Review bool
 }
 
 // handOverWayForward is the way forward of a hand-over the owed tip's push stopped.
 const handOverWayForward = "way forward: the next rejected push of the run hands it over again"
 
 // HandOverRule is the flow of a hand-over, under the run's teardown lock.
-// A pair first gets its owed code tip pushed and then its local tips archived.
+// A pair first gets its owed code tip pushed and then its local tips archived, which a review pair's never are.
 // A parent the run's own merge alone puts ahead is tagged and reset.
 // The prime's records tip is archived, the notice is posted and the mark is written last.
 // A failed action ends the flow, so no mark is written.
@@ -118,7 +120,7 @@ func HandOverRule(snapshot Snapshot) Answer {
 		if answer := handOverOwedTip(snapshot); answer.Phase != "" || len(answer.Actions) > 0 {
 			return answer
 		}
-		if !ran(ActionOwnerArchive, facts.PairDir) {
+		if !facts.Review && !ran(ActionOwnerArchive, facts.PairDir) {
 			archive := func(dir, side string) Action {
 				return Action{Kind: ActionOwnerArchive, Path: dir, Ref: facts.Slug, Message: side, CommitUncommitted: true}
 			}
@@ -258,7 +260,11 @@ func handOverTags(snapshot Snapshot) []string {
 
 // handOverNoticeLine words the one notice a hand-over posts, naming the tags it pushed.
 func handOverNoticeLine(facts HandOverFacts, tags []string) string {
-	line := fmt.Sprintf("the run %s was handed over to machine %s: its processes ended here and its local tips are archived", facts.Slug, facts.Machine)
+	tips := "are archived"
+	if facts.Review {
+		tips = "stay on this machine"
+	}
+	line := fmt.Sprintf("the run %s was handed over to machine %s: its processes ended here and its local tips %s", facts.Slug, facts.Machine, tips)
 	if len(tags) > 0 {
 		line += " under " + strings.Join(tags, ", ")
 	}

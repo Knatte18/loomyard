@@ -156,6 +156,10 @@ func hubRunReader(prime *lymcwd.Location, handles *fabricengine.RepoHandles) run
 		},
 		batten: func(slug string) (shedengine.Status, bool, error) { return ReadBattenRecord(prime, slug) },
 		taskBranchOnOrigin: func(slug string) (bool, error) {
+			// A standing review pair is over another branch than the slug's own, and is no leftover of a crashed cancel.
+			if review, err := fabricengine.IsReviewPair(prime.HubPath, slug); err != nil || review {
+				return review, err
+			}
 			return fabricengine.FetchedTaskBranchOnOrigin(handles, prime, slug)
 		},
 		pairHere: func(slug string) (bool, error) {

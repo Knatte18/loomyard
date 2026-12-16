@@ -169,6 +169,8 @@ type Teardown struct {
 	dropRunMail func(slug string)
 	sleep       func(ctx context.Context, d time.Duration) error
 
+	// reviewing reports whether the pair stands over another author's branch; nil reads no such pair.
+	reviewing func(slug string) (bool, error)
 	// landingStands reports whether a landing the pair carries or holds is still owed; nil reads none standing.
 	landingStands func(slug string) (bool, error)
 
@@ -253,6 +255,7 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 		}
 		return LandingStands(prime.HubPath, slug, pair)
 	}
+	t.reviewing = func(slug string) (bool, error) { return IsReview(prime, slug) }
 	t.landed = t.childLanded
 	t.parked = t.judgedParked
 	t.battenRun = t.battenRunState
@@ -281,20 +284,6 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 		return top.SnapshotUncommitted(rec, prime, slug)
 	}
 	return t, nil
-}
-
-// pairRemover removes a pair, with its origin steps or locally.
-type pairRemover interface {
-	Remove(l *lymcwd.Location, slug string, force, remote bool, rerun string) (fabriclayout.RemoveResult, error)
-	RemoveLocal(l *lymcwd.Location, slug string, force bool) (fabriclayout.RemoveResult, error)
-}
-
-// removeThrough asks remover for the removal req names.
-func removeThrough(remover pairRemover, prime *lymcwd.Location, req Request) (fabriclayout.RemoveResult, error) {
-	if req.Local {
-		return remover.RemoveLocal(prime, req.Slug, req.Force)
-	}
-	return remover.Remove(prime, req.Slug, req.Force, req.Remote, req.Rerun)
 }
 
 // EndSession ends a pair's work and session ahead of its removal.
@@ -346,7 +335,11 @@ func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, 
 		}
 	}
 
-	if err := t.refusal(req.Slug, req.Force, req.Remote); err != nil {
+	removal, err := t.removalOf(req)
+	if err != nil {
+		return res, err
+	}
+	if err := t.refusal(removal.Slug, removal.Force, removal.Remote); err != nil {
 		return res, err
 	}
 
@@ -456,15 +449,21 @@ func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone b
 // A successful removal drops the hub's unread creel mail tagged with the pair's run,
 // so no notice about the gone run reaches an orch as live; a failed drop never fails the teardown.
 //
+// A review pair is removed with no origin step whatever req asks, and its board claim is settled as req says.
+//
 // While a landing the pair carries or holds is still owed, it refuses with ErrLandingStands before anything is touched.
 // A successful removal also removes the pair's push ledger entry.
 func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 	if err := t.refuseWhileLandingStands(req.Slug, req.rerunCommand()); err != nil {
 		return fabriclayout.RemoveResult{}, err
 	}
+	removal, err := t.removalOf(req)
+	if err != nil {
+		return fabriclayout.RemoveResult{}, err
+	}
 
 	var snap snapshotOutcome
-	if req.Snapshot {
+	if removal.Snapshot {
 		var err error
 		snap, err = t.takeSnapshot(req)
 		if err != nil {
@@ -498,7 +497,7 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 			"clear the sandbox root of pair %q: %w; way forward: run `lym harden sandbox clear` in %s, then run the removal again: `lym fabric remove %s`, or `lym loom resume` for a batten run's Worktree-Teardown",
 			req.Slug, err, worktree, req.Slug)
 	}
-	res, err := t.remove(req)
+	res, err := t.remove(removal)
 	res = snap.applyTo(res)
 	if req.ClearStray {
 		res, err = t.clearStray(req.Slug, res, err)

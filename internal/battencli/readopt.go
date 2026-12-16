@@ -49,6 +49,8 @@ type readoptSeams struct {
 	TaskBranch func(slug string) (string, error)
 	// TaskBranchGone reports whether slug's task branch is gone both locally and on origin.
 	TaskBranchGone func(slug string) (bool, error)
+	// Reviewed returns the branch on origin slug's task reviews, empty for any other task.
+	Reviewed func(slug string) (string, error)
 }
 
 // hubTaskBranch returns slug's task branch name and the hub's fabric config it was read under.
@@ -79,9 +81,15 @@ func hubReadoptSeams(location *lymcwd.Location, opts fabricengine.ReconcileOptio
 			if err != nil {
 				return err
 			}
-			_, err = fabricengine.NewTopology(cfg).Add(location, slug, fabricengine.AddOptions{AdoptLocal: true, AdoptOnly: true})
+			// A review is re-made over the reviewed branch, never over a branch of the slug's own name, which is its author's.
+			reviewed, err := reviewedBranch(location, slug)
+			if err != nil {
+				return err
+			}
+			_, err = fabricengine.NewTopology(cfg).Add(location, slug, fabricengine.AddOptions{AdoptLocal: true, AdoptOnly: true, OriginBranch: reviewed})
 			return err
 		},
+		Reviewed: func(slug string) (string, error) { return reviewedBranch(location, slug) },
 		SpawnPush: func(slug string) error {
 			taskLocation, err := taskWorktreeLocation(location, slug)
 			if err != nil {

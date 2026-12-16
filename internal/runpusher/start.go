@@ -50,6 +50,8 @@ type starter struct {
 	tented func() bool
 	// pairGone reports whether the pair t names no longer stands.
 	pairGone func(t Target) (bool, error)
+	// neverPushed reports whether the pair t names stands over another author's branch, so no push may carry it.
+	neverPushed func(t Target) (bool, error)
 	// lockFree reports whether nobody holds the pusher lock at path.
 	lockFree func(path string) (bool, error)
 	// refusedPushStands reports whether a refused-push record stands for the target's branches.
@@ -82,6 +84,7 @@ type starter struct {
 // A pusher it started would end with the tent's session, so the push waits for a start outside the tent.
 // A pair whose worktree no longer stands starts none and reads no other condition.
 // A worktree stands while it holds its `.git` entry.
+// A review pair starts none either, and its ledger entry is dropped, since nothing of it is owed to origin.
 // Two racing starts may both spawn: the loser exits at the lock.
 // A failed read returns its error and starts none.
 func Start(t Target) (bool, error) {
@@ -152,6 +155,9 @@ func newStarter() starter {
 		},
 		tented:   tenting.Inside,
 		pairGone: func(t Target) (bool, error) { return worktreeGone(t.Location.WorktreePath()) },
+		neverPushed: func(t Target) (bool, error) {
+			return fabricengine.IsReviewPair(t.Location.HubPath, t.Location.WorktreeName)
+		},
 		lockFree: func(path string) (bool, error) {
 			release, acquired, err := tryLock(path)
 			if acquired {
@@ -188,6 +194,15 @@ func (s starter) start(t Target, ifAhead bool) (bool, error) {
 		Key:     ledgerKey(t),
 		Now:     time.Now,
 		Holder:  func() (HolderState, error) { return readHolderState(t) },
+	}
+	if t.Pair {
+		never, err := s.neverPushed(t)
+		if err != nil {
+			return false, err
+		}
+		if never {
+			return false, settleLevelEntry(t, ledger)
+		}
 	}
 	if ifAhead {
 		ahead, err := s.ahead(t)

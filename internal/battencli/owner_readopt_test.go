@@ -38,6 +38,8 @@ type fakeReadopt struct {
 	branchFileFound bool
 	upstream        bool
 	taskBranchGone  bool
+	// reviewed is the branch the run's task reviews, empty for any other task.
+	reviewed string
 
 	// calls lists the re-adoption step calls in order.
 	calls []string
@@ -89,6 +91,7 @@ func (f *fakeReadopt) seams() readoptSeams {
 		TaskBranchGone: func(string) (bool, error) {
 			return f.taskBranchGone, nil
 		},
+		Reviewed: func(string) (string, error) { return f.reviewed, nil },
 	}
 }
 
@@ -251,6 +254,17 @@ func TestOwnerPreflight_GoneTaskWorktree(t *testing.T) {
 			fake:             fakeReadopt{gone: true, report: active, addErr: notLiveRecords},
 			wantCalls:        []string{"gone", "reconcile", "prune", "add"},
 			wantErrors:       []string{recordsBranch, "way forward", cancel},
+			wantState:        shedengine.StateFailed,
+			wantNotices:      1,
+			wantCommitFailed: 1,
+		},
+		{
+			name:             "AReviewNotLiveAtLandNamesTheCancelThatLeavesOrigin",
+			producer:         battenrecipe.NameLand,
+			fake:             fakeReadopt{gone: true, report: active, addErr: notLiveRecords, reviewed: "hanf/some-slug", tags: []fabriclayout.RecordsTag{originDone}},
+			wantCalls:        []string{"gone", "reconcile", "prune", "add"},
+			wantErrors:       []string{cancel, "leaves origin's branches"},
+			notErrors:        []string{recordsAt + "branch ", "deletes the task branch"},
 			wantState:        shedengine.StateFailed,
 			wantNotices:      1,
 			wantCommitFailed: 1,

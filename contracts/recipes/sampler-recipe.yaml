@@ -20,8 +20,11 @@
 #
 # The three Code-Review perch rows carry entry_gate: sampler.code_review, so with that key false each of them is
 # recorded Skipped and spawns nothing, and the run goes on from Code-Bouncer's on_done to Describe.
-# Describe carries no entry_gate: the agent writes no description and Finalize parses one, so Describe runs
-# with the perch on or off.
+# Describe runs with the perch on or off, since the agent writes no description and Finalize parses one.
+#
+# Describe, PR-Review and Finalize carry entry_gate: sampler.land, which lym answers itself, false in the pair of a task
+# that reviews a branch origin already holds: that branch is another author's, so the run describes and lands nothing
+# and ends at the skipped Finalize.
 #
 # Code-Bouncer, Code-Burler-Review and Code-Burler-Fix are the Code-Review perch, the same perch
 # darn's recipe runs, with the same row names, segment, run_subdir, role_prefix, rubric and
@@ -42,7 +45,7 @@
 # with the ways forward in its reason.
 # PR-Review carries no on_stuck because its Stuck halts the run, and no on_reroute, since its session fixes findings in place.
 # Code-Bouncer keeps its sampler.code_review entry gate, so with the review off the verb answers fix-here.
-# PR-Review carries no entry_gate either: whether it opens a pull request reads the parent's anchor, a
+# PR-Review's entry_gate is sampler.land alone: whether it opens a pull request reads the parent's anchor, a
 # board field and the origin, which the row decides in its own call.
 #
 # Finalize declares no on_reroute: it settles a fixer change in place, through its own fix review
@@ -248,6 +251,7 @@ producers:
   # Describe writes the change description from the final diff; the agent writes none.
   - name: Describe
     engine: Describe
+    entry_gate: sampler.land
     on_done: PR-Review
     config:
       # The clean gate goes first, so a session that changed a file of the worktree undoes the change
@@ -259,9 +263,10 @@ producers:
           attempts: 3
 
   # PR-Review lands the task through a GitHub pull request when the pull-request resolver says so.
-  # It carries no entry_gate and no on_stuck, because its Stuck halts the run.
+  # It carries no on_stuck, because its Stuck halts the run.
   - name: PR-Review
     engine: PRReview
+    entry_gate: sampler.land
     on_done: Finalize
 
   # Finalize merges the parent into the task branch with no parent lock held.
@@ -275,6 +280,7 @@ producers:
   # reroutes, and a conflict or a large merge lands through the gate.
   - name: Finalize
     engine: Finalize
+    entry_gate: sampler.land
     # Finalize is the recipe's sole terminal.
     # on_done is explicitly empty: the empty value is load-bearing and is what ends the whole run
     # quietly, per shedengine.ProducerDef.OnDone's own field doc.

@@ -153,7 +153,7 @@
 //
 //   - A run whose RunView carries NoSlot takes no slot under `beam.max_runs`.
 //     NoSlot marks a pawl run whose landing hold does not stand, while it only waits on its members,
-//     and a parked run with a dependency pending.
+//     a parked run with a dependency pending, and a review, which also starts ahead of the queue past both caps.
 //   - A run whose RunView carries EntryEnded takes no slot either, whatever batten's state says.
 //   - A parked run with no dependency pending takes a slot only while a resume of it is in flight
 //     or its batten or child driver lock is held.
@@ -204,7 +204,7 @@
 //     its driver lock is free and no cancel is under way, and its run is handed over, landed,
 //     cancelled without the cancel keeping it, or ended on the board.
 //     A paused run whose work reached its parent is not left over, since its Land is unfinished.
-//   - An orphan pair is one that no board entry, batten record or open pull request's review-pair record names.
+//   - An orphan pair is one that no board entry or batten record names.
 //     A worktree Claude Code made for a subagent, under a `.claude/worktrees/` directory, is no pair and never an orphan.
 //     Only the prime's dobby reads them.
 //     It is left over once OrphanGrace has passed since its first sight and its last commit,

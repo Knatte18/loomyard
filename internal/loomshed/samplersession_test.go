@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
@@ -580,7 +581,83 @@ func TestSamplerSession_WaitSpacing(t *testing.T) {
 	})
 }
 
-// TestSamplerSession_UnsetSeam covers the wiring guard: a seam left unset is an error naming it, and Watch alone may stay unset.
+// TestSamplerSession_SubjectGone covers the end of a session whose subject went while it ran.
+// The row reads the subject at most every five minutes and goes on over a failed read.
+// Once the subject is gone it stops the session and is Done with no flag, over a dirty checkout too.
+// A read that does not return holds back no wake, so a done flag still ends the row.
+func TestSamplerSession_SubjectGone(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("a gone subject ends the session", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			w, ctx := newSamplerWorld(t)
+			w.sleepBudget = 100
+			w.dirty = [][]string{{"main.go"}}
+			// Each sleep first lets the read in flight deliver its answer.
+			w.sleepFn = func(w *samplerWorld, _ context.Context, d time.Duration) error {
+				synctest.Wait()
+				return w.advance(d)
+			}
+			var reads []time.Duration
+			start := w.now
+			deps := w.deps()
+			deps.SubjectGone = func(context.Context) (bool, error) {
+				reads = append(reads, deps.Now().Sub(start))
+				if len(reads) == 2 {
+					return false, errors.New("origin unreachable")
+				}
+				return len(reads) == 3, nil
+			}
+
+			outcome, _, err := NewSamplerSession(NameSamplerSession, deps).Call(ctx)
+
+			if err != nil || outcome != shedengine.Done {
+				t.Fatalf("Call() = %q, %v; want Done, nil", outcome, err)
+			}
+			if !slices.Equal(w.sessions.stops, []string{"guid-1"}) {
+				t.Errorf("session stops = %q; want the one session stopped", w.sessions.stops)
+			}
+			if len(reads) != 3 || reads[0] != 0 || reads[1] < 5*time.Minute || reads[2]-reads[1] < 5*time.Minute {
+				t.Errorf("subject reads at %v; want three, the first at once and each later one five minutes after the last", reads)
+			}
+		})
+	})
+
+	t.Run("a read that does not return holds back no done flag", func(t *testing.T) {
+		t.Parallel()
+		w, ctx := newSamplerWorld(t)
+		w.sleepBudget = 100
+		w.onWake = func(w *samplerWorld, n int) {
+			if n == 2 {
+				w.raiseFlag()
+			}
+		}
+		release, ended := make(chan struct{}), make(chan struct{})
+		deps := w.deps()
+		deps.SubjectGone = func(context.Context) (bool, error) {
+			defer close(ended)
+			select {
+			case <-release:
+			case <-time.After(5 * time.Second):
+				t.Error("the row waited on the subject read; want the wake to go on without it")
+			}
+			return false, nil
+		}
+
+		outcome, _, err := NewSamplerSession(NameSamplerSession, deps).Call(ctx)
+		close(release)
+		<-ended
+
+		if err != nil || outcome != shedengine.Done {
+			t.Errorf("Call() = %q, %v; want Done, nil", outcome, err)
+		}
+	})
+}
+
+// TestSamplerSession_UnsetSeam covers the wiring guard: a seam left unset is an error naming it.
+// Watch and SubjectGone alone may stay unset.
 func TestSamplerSession_UnsetSeam(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

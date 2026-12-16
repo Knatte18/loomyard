@@ -148,6 +148,10 @@ func coalescePushSides(req fabriclayout.PushSpawn, opts SyncOptions, here fabric
 	if err != nil {
 		return fabriclayout.PushResult{}, err
 	}
+	// A review pair's branches carry another author's name, so neither side is ever pushed.
+	if review, err := isReviewSibling(hubPath, filepath.Base(weftPath)); err != nil || review {
+		return fabriclayout.PushResult{}, err
+	}
 	runSlug := req.TeardownSlug
 	if runSlug == "" {
 		runSlug = req.PauseSlug

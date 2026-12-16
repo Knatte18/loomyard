@@ -159,10 +159,6 @@ const IgnoreCheckDirName = "ignore-check"
 // The record keeps when each orphan was first noticed, so a dobby restart neither resets nor skips its grace.
 const OrphanDirName = "orphan"
 
-// ReviewPairDirName is the directory under the hub's board-level `.lym` that holds the record of the hub's review pairs.
-// The record names the pull request each review pair serves, so the dobby keeps a pair while its pull request is open.
-const ReviewPairDirName = "review-pair"
-
 // LandingQueueDirName is the directory under the hub's board-level `.lym` that holds the landing queue.
 // It holds one directory per parent branch, with one entry per queued run.
 // Each such directory also holds at most one move mark and at most one gate mark.

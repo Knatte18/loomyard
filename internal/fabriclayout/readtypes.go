@@ -229,6 +229,9 @@ type Origin struct {
 	// Beam marks the pair as a beam.
 	// A record that lacks the field decodes with it false.
 	Beam bool `json:"beam,omitempty"`
+	// Review marks a pair made over a branch origin already held, whose commits are another author's.
+	// Neither side of such a pair is ever pushed, and its removal takes no origin step.
+	Review bool `json:"review,omitempty"`
 }
 
 // PairParts reports which parts of a pair are present, read locally with no network call.

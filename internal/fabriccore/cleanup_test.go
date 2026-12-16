@@ -201,6 +201,10 @@ func TestCleanupSweep(t *testing.T) {
 		{name: "NoOriginDeletesWithNoTagAndNoRemoteSteps", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) {
 			o.NoOrigin, o.OriginError, o.Tip = true, noOrigin, ""
 		}), want: steps[1:2], wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Deleted: true}},
+		{name: "AReviewsRecordsBranchIsSetAsideAndNeverHandedOver", facts: sweep(func(_ *fabriccore.CleanupFacts, o *fabriccore.CleanupOrphanFacts) {
+			o.SetAsideTag = "set-aside/gone/0123456789ab"
+		}), want: []string{"tag set-aside/gone/0123456789ab", "ref_delete gone-weft"},
+			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Deleted: true, ArchiveTag: "set-aside/gone/0123456789ab"}},
 		{name: "AFailedRemoteHalfFillsError", facts: sweep(nil), remote: fabriccore.Produced{RemoteRan: true, RemoteErr: errors.New("origin unreachable")},
 			want: steps, wantJob: job(true),
 			wantEntry: &fabriclayout.CleanupBranchEntry{Branch: "gone-weft", Deleted: true, ArchiveTag: tag, Error: `archive weft branch "gone-weft" failed: origin unreachable`}},

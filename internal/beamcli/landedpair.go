@@ -1,0 +1,60 @@
+// landedpair.go judges whether a landed run's pair may be torn down yet.
+
+package beamcli
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/reviewtask"
+)
+
+// Reasons a landed run's pair stays, as the dobby logs them.
+const (
+	landedPairTipMissing  = "origin lacks a tip of the landed pair, so it stays until a push brings it there"
+	landedPairLandingOwed = "the landed pair carries or holds a landing still owed, so it stays until that landing settles"
+	reviewPairStands      = "origin still holds the branch the pair reviews, or its pull request is open, so the pair stays until neither holds"
+)
+
+// landedPairStays returns why the landed run's pair of slug must not be removed yet, and "" when it may go:
+// the branch or pull request it reviews still stands, origin lacks one of its tips,
+// or a landing it carries or holds is still owed.
+// With git or pushes off no tip is read, and a pair whose task worktree is gone has none to read.
+func landedPairStays(prime *lymcwd.Location, slug string) (string, error) {
+	reviewStands, err := reviewtask.TaskStands(context.Background(), prime, slug)
+	if err != nil {
+		return "", err
+	}
+	if reviewStands {
+		return reviewPairStands, nil
+	}
+	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+	if err != nil {
+		return "", err
+	}
+	options := fabricengine.EnvSyncOptions()
+	_, err = os.Stat(pair.WorktreePath())
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return "", err
+	case !options.SkipGit && !options.SkipPush:
+		onOrigin, err := fabricengine.TipsOnOrigin(pair)
+		if err != nil {
+			return "", err
+		}
+		if !onOrigin {
+			return landedPairTipMissing, nil
+		}
+	}
+	stands, err := pairteardown.LandingStands(prime.HubPath, slug, pair)
+	if err != nil || !stands {
+		return "", err
+	}
+	return landedPairLandingOwed, nil
+}

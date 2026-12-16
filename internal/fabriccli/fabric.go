@@ -205,15 +205,15 @@ A run that origin reads ended, or owned by another machine, is removed locally:
 no archive tag, no remote branch step and no board write, and a --remote it
 drops is named in remote_skipped_reason. A run that is paused, or has nothing
 left to do, skips the quiet wait; its registered processes are ended and each
-{pid, role} is listed in ended_processes. The removal's own network calls pass
+{pid, role} is listed in ended_processes. The removal's network calls pass
 under any pause.
 
 <slug> names the pair, as given to "lym fabric add".
 
 A pair with uncommitted changes on either side is refused; --force removes it
-anyway, and never overrides the task branch check. --remote also deletes the
+anyway, and never overrides the task branch check. --remote also deletes, but for a review, the
 weft branch on the weft remote, and the landed task branch on the warp origin:
-irreversible, and visible to every other clone. Before it deletes a branch,
+irreversible, and seen by every other clone. Before it deletes a branch,
 --remote pushes each local archive/<slug>/* tag that origin lacks, including a
 tag a takeover kept when it dropped the pair's local commits.
 

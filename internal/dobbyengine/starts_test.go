@@ -88,6 +88,8 @@ func TestStartReady_HubMaxRuns(t *testing.T) {
 	t.Parallel()
 	front := readyTask("fix")
 	front.Front = true
+	review := readyTask("review")
+	review.Review = true
 
 	tests := []struct {
 		name  string
@@ -123,6 +125,14 @@ func TestStartReady_HubMaxRuns(t *testing.T) {
 		{
 			name: "AnOpenFrontTaskStartsPastAFullHub", hub: HubSlots{MaxRuns: 1, OtherRuns: 1},
 			tasks: []TaskView{front, readyTask("a")}, wantStarted: []string{"fix"},
+		},
+		{
+			name: "AReviewStartsPastAFullHubAndAheadOfTheQueue", hub: HubSlots{MaxRuns: 1, OtherRuns: 1},
+			tasks: []TaskView{readyTask("a"), review}, wantStarted: []string{"review"}, wantReads: 1,
+		},
+		{
+			name: "AReviewsStartLeavesTheLastSlotToTheQueue", hub: HubSlots{MaxRuns: 1},
+			tasks: []TaskView{readyTask("a"), review}, wantStarted: []string{"a", "review"}, wantReads: 1,
 		},
 		{name: "ATickWithNoReadyTaskNeverReadsTheHub", hub: HubSlots{MaxRuns: 4}},
 		{

@@ -80,11 +80,21 @@ func pairMergeBase(l *lymcwd.Location) func() (string, error) {
 // parentMergeBase returns the reader of the task branch's merge base with its recorded parent branch.
 // The fabric is opened and the parent branch read on each call,
 // so a parent that moved after bootstrap is read as it stands.
+// A review pair forks from no branch of the hub, so its merge base is with origin's default branch.
 func parentMergeBase(l *lymcwd.Location) func() (string, error) {
 	return func() (string, error) {
 		parent, err := readRecordedParentBranch(l)
 		if err != nil {
 			return "", err
+		}
+		origin, _, err := fabricengine.ReadOrigin(l)
+		if err != nil {
+			return "", err
+		}
+		if origin.Review {
+			if parent, err = fabricengine.OriginDefaultRef(l); err != nil {
+				return "", err
+			}
 		}
 		handle, err := fabricengine.Open(l)
 		if err != nil {

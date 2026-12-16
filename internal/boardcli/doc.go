@@ -31,6 +31,8 @@
 // `list` carries it too, and `--text` shows it.
 // Only the operator or an orch strand sets it, reopens a done such note or changes what it files.
 // Any session clears it.
+// `upsert` takes `origin_branch`, a string, and `review_pull_request`, an integer: what a sampler task reviews.
+// `lym review` files a task with them.
 // `get` and `list` carry an entry's `parent_beam`, `root` when the prime is the parent.
 // `list` names the machine that owns the hub's prime as `prime_owner`.
 // `list` carries each released task's place in its parent's release queue as `queue`, and `queue` moves a task in it.

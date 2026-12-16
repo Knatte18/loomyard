@@ -312,8 +312,8 @@ github.com/Knatte18/loomyard/
 ├── internal/hubissues/           the GitHub issues of the hub's own repository that `lym board intake` lists, reads, comments on and closes, with each issue's trust verdict from its authors
 ├── internal/intakeagent/         the intake agent, which takes the hub repository's open issues onto the board in its own window, and its record of the strand and the issues it works
 ├── internal/pullrequest/         the run's pull-request record and its GitHub calls, for PR-Review, Finalize and pair teardown
-├── internal/prcli/               the pr CLI command (`lym pr review <number>`, a colleague's pull request in a review pair of its own; `lym pr remove <number>`, that pair's removal with no origin step)
-├── internal/prreview/            the review pair: its pair over a pull request's head branch, its review agent and its record the dobby keeps it by
+├── internal/reviewcli/           the review CLI command (`lym review <branch|pull request number>`, which files and releases a review task)
+├── internal/reviewtask/          the review task: a sampler task over a branch origin already holds, and the read of whether its branch or pull request still stands
 ├── internal/cleanupcli/          the cleanup CLI command (`lym cleanup`, the routine cleanups of the hub prime's leftover state, a dry run by default)
 ├── internal/buildcache/          the trim of the hub scoper's shared build cache, such as the go command's GOCACHE, of entries unused for a day, run by `lym cleanup --apply` and by the prime's dobby daily and after a landing
 ├── internal/fabriccli/           the fabric CLI command (git coordination of code and records)
@@ -1531,9 +1531,16 @@ User-facing modules each get one `lym <module>` namespace:
   The verb refuses, by the recipe's rows, on a recipe with no `SamplerSession` row.
   The `Code-Review` perch follows, left out unless `sampler.code_review` holds:
   its rows carry that entry gate, so with it off each is recorded skipped and the run goes on to `Describe`.
-  `Describe` always runs, because the agent writes no description.
+  `Describe` runs whether the perch did or not, because the agent writes no description.
   Then PR-Review and Finalize, with no discussion, plan or webster rows.
   The build row runs no verify gate, and Finalize's gate checks any code the run lands.
+  `Describe`, PR-Review and Finalize carry the entry gate `sampler.land`.
+  A sampler task whose `origin_branch` names a branch origin already holds is a review, which `lym review` files.
+  Its pair is made over that branch at origin's tip, none of it is ever pushed, and lym answers `sampler.land` off in it.
+  The perch, when on, reviews the diff from the merge base with origin's default branch, against the task's body.
+  The dobby starts a review ahead of the release queue and gives it no run slot.
+  Its pair stands while origin holds the branch or its `review_pull_request` is open, and is then removed locally;
+  a session still open by then is ended by its row.
   `loomcli` reads the run's seed once at arming and builds, routes and wires the recipe the seed names.
   A run with no seed gets `tapestry`.
   `lym loom start` never rewrites a recorded recipe.

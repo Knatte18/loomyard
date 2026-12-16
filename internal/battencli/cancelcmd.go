@@ -64,14 +64,14 @@ clears the board claim, lifts the slug's own pause entries and pushes the record
 The pair and batten's record are kept by default; the record gains the cancel's finish and the state
 cancelled, and "lym batten cancel <slug> --remove" must run before the slug runs again.
 --remove removes the pair, keeps its uncommitted paths under a local snapshot tag, archives
-and deletes its task branch locally and on origin, and deletes batten's record with the pair.
+and deletes its task branch locally and on origin (a review's stays there), and deletes batten's record with the pair.
 
 It refuses, before it ends or removes anything, while a hub pause covers the prime, when the run's
 work already reached its parent (finish the landing with "lym batten run"), when the slug already
 landed, when another machine owns it, when origin stopped the entry, when the cancel already finished
 with its pair kept (run it with --remove), when another cancel is under way, and when nothing is left
 (--remove counts an unfinished teardown).
-It skips every wait a teardown makes for a working driver.
+It waits for no working driver.
 With origin unreachable it only ends the run's processes and strands and posts a notice;
 running it again finishes the cancel.
 
@@ -209,6 +209,11 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 	driverLock, runLock := shedrun.DriverLock(location, slug), shedrun.RunLock(location, slug)
 	runProcDir := fabriclayout.RunProcDir(location.HubPath)
 	board := func() (*boardengine.Board, error) { return boardengine.OpenHub(location.HubPath) }
+	// A review's slug can be the author's branch name, so nothing on origin is ever the task's own.
+	review, err := pairteardown.IsReview(location, slug)
+	if err != nil {
+		return cancelDeps{}, err
+	}
 
 	return cancelDeps{
 		HubPaused: func() (bool, error) {
@@ -322,9 +327,17 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 				return nil
 			})
 		},
-		RemovePair:         teardown.RemovePair,
-		TaskBranchOnOrigin: func() (bool, error) { return topology.TaskBranchOnOrigin(location, slug) },
+		RemovePair: teardown.RemovePair,
+		TaskBranchOnOrigin: func() (bool, error) {
+			if review {
+				return false, nil
+			}
+			return topology.TaskBranchOnOrigin(location, slug)
+		},
 		DiscardTaskBranch: func() (fabriclayout.DiscardResult, error) {
+			if review {
+				return fabriclayout.DiscardResult{}, nil
+			}
 			return topology.DiscardTaskBranch(location, slug, cancelCommand(slug, true))
 		},
 		TeardownPending: func() (bool, error) {

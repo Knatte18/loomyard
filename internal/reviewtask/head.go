@@ -1,6 +1,6 @@
-// head.go reads where one pull request stands on GitHub and the branch it comes from.
+// head.go reads where one pull request stands on GitHub, the branch it comes from and what its author wrote of it.
 
-package prreview
+package reviewtask
 
 import (
 	"context"
@@ -33,7 +33,7 @@ const (
 	StateMerged State = "merged"
 )
 
-// Head is where a pull request stands and the branch it comes from.
+// Head is where a pull request stands, the branch it comes from and its author's title and description.
 type Head struct {
 	State State
 	// Branch is the name of the head branch in the repository it lives in.
@@ -44,6 +44,9 @@ type Head struct {
 	// Repository is the full name of the repository the head branch lives in, empty when GitHub no longer has it.
 	Repository string
 	URL        string
+	Title      string
+	// Description is the pull request's body, empty when its author wrote none.
+	Description string
 }
 
 // HeadReader reads where one pull request stands.
@@ -63,15 +66,15 @@ type githubHeads struct {
 func OriginHeads(location *lymcwd.Location) (HeadReader, error) {
 	url, err := gitrepo.New(location.WorktreePath()).RemoteURL(originRemote)
 	if err != nil {
-		return nil, fmt.Errorf("prreview: read the %s remote of %s: %w", originRemote, location.WorktreePath(), err)
+		return nil, fmt.Errorf("reviewtask: read the %s remote of %s: %w", originRemote, location.WorktreePath(), err)
 	}
 	owner, repo, err := githubclient.ParseOwnerRepo(url)
 	if err != nil {
-		return nil, fmt.Errorf("prreview: the origin %s is not a GitHub repository, so it has no pull requests: %w", url, err)
+		return nil, fmt.Errorf("reviewtask: the origin %s is not a GitHub repository, so it has no pull requests; name the branch instead: %w", url, err)
 	}
 	gh, err := githubclient.New()
 	if err != nil {
-		return nil, fmt.Errorf("prreview: github client unavailable: %w", err)
+		return nil, fmt.Errorf("reviewtask: github client unavailable: %w", err)
 	}
 	return githubHeads{gh: gh, owner: owner, repo: repo}, nil
 }
@@ -82,7 +85,7 @@ func (g githubHeads) Head(ctx context.Context, number int) (Head, error) {
 	defer cancel()
 	pull, _, err := g.gh.PullRequests.Get(ctx, g.owner, g.repo, number)
 	if err != nil {
-		return Head{}, fmt.Errorf("prreview: read pull request #%d of %s/%s: %w", number, g.owner, g.repo, err)
+		return Head{}, fmt.Errorf("reviewtask: read pull request #%d of %s/%s: %w", number, g.owner, g.repo, err)
 	}
 	return headOf(pull, g.owner, g.repo), nil
 }
@@ -92,11 +95,13 @@ func headOf(pull *github.PullRequest, owner, repo string) Head {
 	head := pull.GetHead()
 	repository := head.GetRepo().GetFullName()
 	read := Head{
-		State:      StateOpen,
-		Branch:     head.GetRef(),
-		FromFork:   !strings.EqualFold(repository, owner+"/"+repo),
-		Repository: repository,
-		URL:        pull.GetHTMLURL(),
+		State:       StateOpen,
+		Branch:      head.GetRef(),
+		FromFork:    !strings.EqualFold(repository, owner+"/"+repo),
+		Repository:  repository,
+		URL:         pull.GetHTMLURL(),
+		Title:       pull.GetTitle(),
+		Description: strings.TrimSpace(pull.GetBody()),
 	}
 	switch {
 	case pull.GetMerged():

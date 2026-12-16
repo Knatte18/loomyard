@@ -303,6 +303,14 @@ func TestBattenRunCommitPaths(t *testing.T) {
 		t.Errorf("battenRunCommitPaths with a child-recipe record on disk = %v; want %v", got, want)
 	}
 
+	if err := shedrun.WriteReviewRecord(loc, runID, "hanf/login"); err != nil {
+		t.Fatalf("write review record: %v", err)
+	}
+	got = battenRunCommitPaths(loc, runID)
+	if want = append(want, shedrun.ReviewRecordRel(loc, runID)); !reflect.DeepEqual(got, want) {
+		t.Errorf("battenRunCommitPaths with a review record on disk = %v; want %v", got, want)
+	}
+
 	// A driver directory holding only an empty attempt directory is nothing to commit.
 	if err := os.MkdirAll(shedrun.TacklerAttemptDir(loc, runID, 1), 0o755); err != nil {
 		t.Fatalf("mkdir empty tackler attempt: %v", err)

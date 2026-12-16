@@ -6,6 +6,7 @@ package boardengine_test
 
 import (
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
@@ -213,6 +214,39 @@ func TestNewTask(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), want) {
 					t.Errorf("%s: NewTask error = %v; want it to carry %q", tt.name, err, want)
 				}
+			}
+		}
+	})
+
+	t.Run("a review branch is accepted on a sampler task alone and refused naming the field to correct", func(t *testing.T) {
+		review := func(overrides map[string]any) map[string]any {
+			fields := map[string]any{"slug": "login", "kind": boardengine.KindTask, "labels": []string{"bug"}, "recipe": "sampler", "origin_branch": "hanf/login"}
+			maps.Copy(fields, overrides)
+			return fields
+		}
+		for _, tt := range []struct {
+			name    string
+			fields  map[string]any
+			wantErr string
+		}{
+			{"a branch alone", review(nil), ""},
+			{"a branch with its pull request", review(map[string]any{"review_pull_request": 325}), ""},
+			{"a note keeps it until its promotion", review(map[string]any{"kind": boardengine.KindNote, "recipe": ""}), ""},
+			{"another recipe", review(map[string]any{"recipe": "darn"}), "set the recipe to sampler"},
+			{"a pull request without its branch", review(map[string]any{"origin_branch": "", "review_pull_request": 325}), "`lym review 325`"},
+			{"a negative pull request", review(map[string]any{"review_pull_request": -1}), "number is positive"},
+			{"a branch git reads as an option", review(map[string]any{"origin_branch": "--all"}), "no branch name"},
+			{"a project", review(map[string]any{"kind": boardengine.KindProject, "recipe": ""}), "only a task reviews a branch"},
+		} {
+			task, err := boardengine.NewTask(tt.fields, 1)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("%s: NewTask error = %v; want it to carry %q", tt.name, err, tt.wantErr)
+				}
+				continue
+			}
+			if err != nil || task.OriginBranch != "hanf/login" {
+				t.Errorf("%s: NewTask origin branch = %q, %v; want hanf/login", tt.name, task.OriginBranch, err)
 			}
 		}
 	})

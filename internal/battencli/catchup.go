@@ -456,6 +456,10 @@ func pushOwedForCatchUp(prime *lymcwd.Location, slug string, seams catchUpPushSe
 	if err != nil || !stands {
 		return err
 	}
+	// The board and the run record answer for a review pair whose add was killed before its own record was written.
+	if review, err := pairteardown.IsReview(prime, slug); err != nil || review {
+		return err
+	}
 	target := runpusher.Target{Location: pair, Slug: slug, Pair: true}
 	if _, err := seams.Push(prime, pair, slug, push); err != nil {
 		if !fabricengine.IsPushOwed(err) {

@@ -56,8 +56,11 @@ type CleanupOrphanFacts struct {
 	OriginError string
 	// Tip is the local branch's tip, empty when there is no local branch.
 	Tip string
-	// ArchiveError is the failure to read the tip.
+	// ArchiveError is the failure to read the tip or the branch's origin record.
 	ArchiveError string
+	// SetAsideTag is the local tag that keeps the tip of a review pair's records branch, empty for any other branch.
+	// Such a branch carries another author's name, so its sweep takes no step on origin.
+	SetAsideTag string
 	// Outcomes are the outcomes of the orphan's steps, kept once they ran.
 	Outcomes []Outcome
 }
@@ -188,7 +191,10 @@ func describeOrphan(entry *fabriclayout.CleanupBranchEntry, orphan CleanupOrphan
 		entry.Error = archiveFailed(tag.Detail)
 		return
 	}
-	if !orphan.NoOrigin && orphan.Tip != "" {
+	switch {
+	case orphan.SetAsideTag != "":
+		entry.ArchiveTag = orphan.SetAsideTag
+	case !orphan.NoOrigin && orphan.Tip != "":
 		entry.ArchiveTag = fabriclayout.ArchiveTagName(orphan.Slug, orphan.Tip)
 	}
 	entry.Deleted = remove.Class == OutcomeDone
@@ -230,6 +236,7 @@ func CleanupSkippedReasons(facts CleanupFacts) (remote, archive string) {
 // A lock not taken, a failed or live re-read and a failed archive list nothing.
 // Otherwise it tags the tip and deletes the local branch, and then hands the remote steps over.
 // A records store with no origin gets no tag and no remote steps.
+// A review pair's records branch is kept under its set-aside tag and gets no remote steps.
 // A failed delete still hands them over, with no delete on origin.
 func CleanupOrphan(snapshot Snapshot) Answer {
 	if !slices.Contains(snapshot.Phases, PhaseUnderLock) {
@@ -245,12 +252,16 @@ func CleanupOrphan(snapshot Snapshot) Answer {
 	if len(snapshot.Outcomes) == 0 {
 		var actions []Action
 		if !orphan.NoOrigin && orphan.Tip != "" {
-			actions = append(actions, Action{Kind: ActionTag, Store: StoreRecords, Ref: fabriclayout.ArchiveTagName(orphan.Slug, orphan.Tip), SHA: orphan.Tip})
+			tag := orphan.SetAsideTag
+			if tag == "" {
+				tag = fabriclayout.ArchiveTagName(orphan.Slug, orphan.Tip)
+			}
+			actions = append(actions, Action{Kind: ActionTag, Store: StoreRecords, Ref: tag, SHA: orphan.Tip})
 		}
 		actions = append(actions, Action{Kind: ActionRefDelete, Store: StoreRecords, Ref: branch.Name, Owner: OwnedManaged, Dirt: DirtyCheckedOut})
 		return Answer{Actions: actions}
 	}
-	if snapshot.Outcomes[len(snapshot.Outcomes)-1].Action.Kind == ActionRefDelete && !orphan.NoOrigin {
+	if snapshot.Outcomes[len(snapshot.Outcomes)-1].Action.Kind == ActionRefDelete && !orphan.NoOrigin && orphan.SetAsideTag == "" {
 		job := CleanupJob(snapshot)
 		return Answer{Actions: []Action{{Kind: ActionSeamCall, Seam: SeamTeardownChild, Job: &job}}}
 	}

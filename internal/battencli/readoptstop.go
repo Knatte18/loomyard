@@ -119,6 +119,7 @@ func readoptCause(addErr error) string {
 // readoptWayForward words the way forward of the permanent answer addErr for a run whose status reads producer.
 // Before Land the answers that leave nothing to restore settle through a cancel that removes the pair;
 // at Land the landed work is restored first, since a cancel would release a landed entry.
+// A review lands nothing, so a pair of one that is not live settles through the cancel at any row.
 // A failed tag or file read is returned, and the pass refuses as transient.
 func readoptWayForward(c *battenCLI, producer string, addErr error) (string, error) {
 	atLand := producer == battenrecipe.NameLand
@@ -132,6 +133,13 @@ func readoptWayForward(c *battenCLI, producer string, addErr error) (string, err
 	var taken *fabricengine.ErrTaskPathTaken
 	switch {
 	case errors.As(addErr, &notLive):
+		reviewed, err := c.readopt.Reviewed(c.slug)
+		if err != nil {
+			return "", err
+		}
+		if reviewed != "" {
+			return fmt.Sprintf("run `lym batten cancel %s --remove` from the prime, which removes the pair locally, leaves origin's branches as they are, and clears the run's record and claim", c.slug), nil
+		}
 		if atLand {
 			return landRestoreWayForward(c, notLive)
 		}

@@ -231,6 +231,21 @@ func TestBuildView(t *testing.T) {
 			}},
 		},
 		{
+			name: "AReviewIsNotHeldByFullRunCaps",
+			mutate: func(in *ViewInput) {
+				in.Config.MaxRuns = 1
+				in.Hub = &HubSlots{MaxRuns: 1}
+				in.Runs = []RunView{runningRun("r")}
+				review := readyTask("review")
+				review.Review = true
+				in.Tasks = []TaskView{review, readyTask("ordinary")}
+			},
+			want: View{Alive: true, MaxRuns: 1, HubMaxRuns: new(1), Runs: []ViewRun{{Slug: "r", State: runStateRunning, Producer: producerRunShed}}, Waiting: []WaitingTask{
+				{Slug: "review"},
+				{Slug: "ordinary", AtMaxRuns: true, AtHubMaxRuns: true},
+			}},
+		},
+		{
 			name: "AnUnreadHubHoldsBackEveryTaskAwaitingATurn",
 			mutate: func(in *ViewInput) {
 				in.HubUnread = true

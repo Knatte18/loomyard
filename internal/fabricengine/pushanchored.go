@@ -208,6 +208,7 @@ func pushLockBusyError(lockDir string, lockWait time.Duration) error {
 // A rejected push is not replayed, and is recorded as a failed push.
 //
 // Returns (PushResult{}, nil) with no lock taken when opts.SkipGit or opts.SkipPush is true.
+// It returns the same for a review pair, whose branches carry another author's name.
 // A process is refused before anything else, with no record, when it has not supplied the run-records paths.
 // The same holds for the status codec when push.Here is not zero.
 func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.PairPush) (res fabriclayout.PushResult, err error) {
@@ -269,6 +270,10 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 			return fabriclayout.PushResult{}, teardownLockOwedError(weft, l.HubPath, weftPath, slug, push.TeardownWait, opts)
 		}
 		defer releaseTeardown()
+		// Read under the lock, which an add holds until the pair's origin record is written.
+		if review, err := IsReviewPair(l.HubPath, slug); err != nil || review {
+			return fabriclayout.PushResult{}, err
+		}
 	}
 	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
