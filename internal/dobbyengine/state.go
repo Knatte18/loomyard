@@ -162,6 +162,9 @@ type RunState struct {
 	// OperatorPosts are the knock-offs about the run that other senders posted to the hub's Slack program.
 	// An orch's held line is one, and each stands until its end event comes.
 	OperatorPosts []OperatorPost `json:"operator_posts,omitempty"`
+	// ChaseWaits are the waits the orch set on chases of the run's stalls, each keeping its stall quiet until its time.
+	// Only RecordChaseWait writes them.
+	ChaseWaits []ChaseWait `json:"chase_waits,omitempty"`
 }
 
 // StartState is dobby's record of one task it tries to start.

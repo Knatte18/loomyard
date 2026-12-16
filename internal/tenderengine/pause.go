@@ -55,6 +55,10 @@ type PauseRequest struct {
 	// The operator's slug pause and a bolt-hold entry are such entries.
 	// A hold needs a slug, so one with an empty slug is refused with nothing written.
 	HoldReason string
+	// LymReason, when set, records the added entry as one lym set on its own judgment, with this reason why.
+	// A scope that already has a live entry keeps the reason that entry holds, or lacks;
+	// a request with no LymReason clears the entry's, since someone chose that pause.
+	LymReason string
 }
 
 // holdNeedsSlugRefusal is the refusal of a hold that names no run.
@@ -169,6 +173,9 @@ func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 				if req.HoldReason != "" {
 					record.Live[i].HoldReason = req.HoldReason
 				}
+				if req.LymReason == "" {
+					record.Live[i].LymReason = ""
+				}
 				entry, report.AlreadyPaused = record.Live[i], true
 				return nil
 			}
@@ -182,7 +189,7 @@ func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 		}
 		entry = pauserecord.Entry{
 			Scope: scope, PausedAt: now, GraceEnd: now.Add(req.Grace), Caller: caller, Sessions: []pauserecord.Session{},
-			Machine: req.HoldMachine, HoldReason: req.HoldReason,
+			Machine: req.HoldMachine, HoldReason: req.HoldReason, LymReason: req.LymReason,
 		}
 		record.Live = append(record.Live, entry)
 		return nil

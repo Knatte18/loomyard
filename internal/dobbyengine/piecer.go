@@ -561,7 +561,7 @@ func (d *daemon) recordPiecerSettle(ctx context.Context, piecer PiecerState, ver
 
 // handOnPiecerStop sends the stop of piecer on to the orch with reason, or drops it when its run has moved on.
 // The line is stored in the piecer's record before it is sent, so a send that fails is tried again on the next tick.
-// A chased stall's chase counts from the hand-on, so its knock-off post comes one chase interval after the orch got it.
+// A chased stall's chase counts from the hand-on, so its next chase comes one chase interval after the orch got it.
 func (d *daemon) handOnPiecerStop(ctx context.Context, now time.Time, piecer PiecerState, reason string) {
 	if moved, read := d.stopMovedOn(piecer.Slug, piecer.Place); read && moved {
 		_ = d.dropPiecer(piecer)

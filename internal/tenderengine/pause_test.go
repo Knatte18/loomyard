@@ -854,6 +854,23 @@ func TestPause(t *testing.T) {
 				t.Errorf("record = %+v, already paused %v; want the standing entry kept and none added", record, second.AlreadyPaused)
 			}
 		}},
+		{"a pause with no lym reason over a lym entry clears its reason, and one with a reason keeps the standing one", func(t *testing.T) {
+			e := newEnv(t, newPair("p1"))
+			lymReason := func(reason string) string {
+				if _, err := Pause(e.deps(), PauseRequest{Slug: "p1", LymReason: reason}); err != nil {
+					t.Fatal(err)
+				}
+				return e.record().Live[0].LymReason
+			}
+
+			lymReason("origin moved")
+			if got := lymReason("the wake stopped it"); got != "origin moved" {
+				t.Errorf("lym reason after a second lym pause = %q; want %q", got, "origin moved")
+			}
+			if got := lymReason(""); got != "" {
+				t.Errorf("lym reason after a plain pause = %q; want none", got)
+			}
+		}},
 		{"a hold of a slug with no entry writes one live entry carrying the reason", func(t *testing.T) {
 			e := newEnv(t, newPair("p1"))
 

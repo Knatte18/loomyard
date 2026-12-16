@@ -43,11 +43,12 @@ beam's own branch and land back into it, and it is one unit of two parts, its do
 and its orch, that run on the machine owning it. The dobby drives the runs of the
 beam's tasks, and the orch is the session that works the beam with the operator.
 "lym beam start" brings both up and "lym beam stop" takes both down. Create and
-status run from the hub's prime worktree and from any beam, ready, land and
-merge-parent from anywhere in the hub, and all act on the prime's location.`,
+status run from the hub's prime worktree and from any beam, ready, land,
+merge-parent and chase-wait from anywhere in the hub, and all act on the prime's
+location.`,
 		RunE: clihelp.GroupRunE,
 	}
-	beam.AddCommand(createCmd(), describeCmd(), prCmd(), readyCmd(), landCmd(), mergeParentCmd(), startCmd(), stopCmd(), statusCmd(), autonomyCmd(), dobbyCmd(), autonomySetCmd())
+	beam.AddCommand(createCmd(), describeCmd(), prCmd(), readyCmd(), landCmd(), mergeParentCmd(), startCmd(), stopCmd(), statusCmd(), autonomyCmd(), chaseWaitCmd(), dobbyCmd(), autonomySetCmd())
 	return beam
 }
 

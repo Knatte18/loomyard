@@ -6,8 +6,11 @@ commit: e1fe472e8
 by: stall-watch-holes, darn writer on claude-opus-5-5
 status: acted-on
 outcome: >-
-  cause 5 was fixed: a piecer may pause, hold, resume and revive the run it was started for, and no other
-  (`piecer-hold-own-run`); causes 1 to 4 are still open.
+  Causes 2, 3 and 4 are fixed by `stall-watch-fixes`: a pause lym sets itself carries its reason and is chased once it stands,
+  a halted batten run is chased by its batten verbs, and a standing stall is chased again each interval,
+  posted under full autonomy after its second chase, and quieted only by a wait the orch sets with `lym beam chase-wait`.
+  Cause 5 is fixed by `piecer-hold-own-run`: a piecer may pause, hold, resume and revive the run it was started for, and no other.
+  Cause 1 waits on `step-loop-idle-stalled-unbounded`.
 ```
 
 The dobby should catch a run that stands still:

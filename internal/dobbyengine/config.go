@@ -147,7 +147,8 @@ type Config struct {
 	// It is also the minutes of awake time a running verify of a run's tree runs before its stall opens.
 	GateHoldMin int `yaml:"gate_hold_min"`
 	// HaltChaseMin is the minutes a stall under autonomy stands before the orch is chased about it.
-	// Under full autonomy it is also the minutes the chase stands before the stall is posted to Slack as a knock-off.
+	// It is also the minutes between that chase and each later one.
+	// Under full autonomy it is also the minutes the second chase stands before the stall is posted to Slack as a knock-off.
 	HaltChaseMin int `yaml:"halt_chase_min"`
 	// IntakeIntervalMin is the minutes between two listings of the hub's open issues by the prime's dobby under full.
 	IntakeIntervalMin int `yaml:"intake_interval_min"`

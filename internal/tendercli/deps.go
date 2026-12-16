@@ -225,14 +225,15 @@ func syncBoardIfOwed(ahead, uncommitted func() (bool, error), spawn func() error
 const pauseGrace = 10 * time.Second
 
 // PausePair pauses the pair of slug in the hub location belongs to with a plain pair entry.
-// It is for a run lym stopped because origin moved what it works on.
+// The entry carries reason as its lym reason.
+// It is for a run lym stopped because origin moved what it works on, a pause no one chose.
 // A slug whose entry already stands adds none, and the pair's running turns are interrupted after the grace.
-func PausePair(location *lymcwd.Location, slug string) error {
+func PausePair(location *lymcwd.Location, slug, reason string) error {
 	deps, _, err := HubDeps(location, os.Getenv(agentname.StrandNameEnv))
 	if err != nil {
 		return err
 	}
-	_, err = tenderengine.Pause(deps, tenderengine.PauseRequest{Slug: slug, Grace: pauseGrace})
+	_, err = tenderengine.Pause(deps, tenderengine.PauseRequest{Slug: slug, Grace: pauseGrace, LymReason: reason})
 	return err
 }
 

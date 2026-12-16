@@ -59,8 +59,9 @@ func TestRecordEvents_DobbyActs(t *testing.T) {
 			drive: func(t *testing.T, record EventRecorder) {
 				h, f, s := newKnockOffHarness(t)
 				h.d.deps.RecordEvents = record
-				s.level, s.orchFails = AutonomyFull, []error{ErrNoOrchStrand}
+				s.level, s.orchFails = AutonomyFull, []error{ErrNoOrchStrand, ErrNoOrchStrand, ErrNoOrchStrand}
 				haltAt(h, f, "Code-Review/k1", "orch")
+				h.probeAfter(11 * time.Minute)
 				h.probeAfter(11 * time.Minute)
 				h.probeAfter(11 * time.Minute)
 			},

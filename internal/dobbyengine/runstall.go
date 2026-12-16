@@ -135,6 +135,7 @@ func (d *daemon) declaredWait(slug string, run RunView, child ChildReading) (wai
 // A run is at work while a verify or gate process of the run is live, or while an agent is mid-turn.
 // The time at the row still counts while the run is at work, so the stall opens on the first tick the work has ended.
 // A row-overrun stall of the current row that was already chased is kept while the run is at work.
+// Its kind is then returned as unread, so it is neither chased nor posted.
 // A driver that reads dead leaves the work unjudged, which keeps the recorded row-overrun stall as a failed read does.
 // A gate stall opens for each hold of the run past its bound.
 // A verify stall opens for a running verify past beam.gate_hold_min.
@@ -194,8 +195,10 @@ func (d *daemon) readRunningStalls(ctx context.Context, now time.Time, run RunVi
 		case d.atWorkRuns[slug]:
 			// Dropping a chased stall here would reopen it unchased once the work ends.
 			// One not yet chased is dropped, so its chase interval counts anew.
+			// A kept one is neither chased again nor posted while the run is at work.
 			if i := slices.IndexFunc(recorded.Stalls, func(held StallState) bool { return held.Key == key && !held.ChasedAt.IsZero() }); i >= 0 {
 				found = append(found, liftStall(recorded.Stalls[i], now))
+				unread = append(unread, stallKindOverrun)
 			}
 		case stood >= overrunFloor:
 			if bound := d.overrunBound(ctx, now, child.Recipe, child.CurrentProducer, tick.medians); stood >= bound {
@@ -329,7 +332,7 @@ func gateStallKey(holdKey string) string {
 }
 
 // slowKind reports whether a stall of kind is slowness alone: an idle or a row-overrun stall.
-// Such a stall is never posted as a knock-off.
+// A chased one covers only another such stall.
 func slowKind(kind string) bool {
 	return kind == stallKindIdle || kind == stallKindOverrun
 }

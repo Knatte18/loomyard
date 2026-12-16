@@ -367,6 +367,23 @@ func TestCoverageOf(t *testing.T) {
 			t.Errorf("%s: HoldReason = %q, HoldLiftedAt = %v, want %q, %v", row.name, got.HoldReason, got.HoldLiftedAt, row.wantReason, row.wantLiftedAt)
 		}
 	}
+
+	lymSet := Entry{Scope: "a", PausedAt: epoch, LymReason: "origin moved the run's branch"}
+	for _, row := range []struct {
+		name       string
+		record     Record
+		wantReason string
+	}{
+		{"a live slug entry lym set on its own", Record{Live: []Entry{lymSet}}, "origin moved the run's branch"},
+		{"a lym-set entry a hold was placed over", Record{Live: []Entry{{Scope: "a", PausedAt: epoch, LymReason: "origin moved the run's branch", HoldReason: "waits on review"}}}, ""},
+		{"a lym-set entry beside a hub pause someone chose", Record{Live: []Entry{lymSet, {Scope: ScopeHub, PausedAt: epoch.Add(time.Minute)}}}, ""},
+		{"a live slug entry someone chose", Record{Live: []Entry{{Scope: "a", PausedAt: epoch}}}, ""},
+		{"a resumed lym-set entry", Record{Resumed: []Entry{{Scope: "a", PausedAt: epoch, ResumedAt: epoch.Add(time.Minute), LymReason: "origin moved the run's branch"}}}, ""},
+	} {
+		if got := row.record.CoverageOf("a", now); got.LymReason != row.wantReason {
+			t.Errorf("%s: LymReason = %q, want %q", row.name, got.LymReason, row.wantReason)
+		}
+	}
 }
 
 func TestReadCoverage(t *testing.T) {

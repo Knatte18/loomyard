@@ -96,6 +96,7 @@ func reconcileExempt(deps Deps, owned *tenderengine.EntryRef) (WakeReconcile, er
 
 // holdRuns adds a pair pause entry for each stopped run and each busy ended run.
 // The entries are not recorded as owned, so they outlive the request.
+// No one chose these pauses, so each records why lym paused the run.
 // It returns the notice sentence that names each run's next step.
 // A run owned elsewhere gets no entry and no end, since the dobby's catch-up after the wake hands it over;
 // the sentence still names its owner and `lym adopt`.
@@ -111,7 +112,7 @@ func holdRuns(deps Deps, runs []WakeRun) string {
 			steps = append(steps, runStep(run))
 			continue
 		}
-		request := tenderengine.PauseRequest{Slug: run.Slug, Grace: pauseGrace}
+		request := tenderengine.PauseRequest{Slug: run.Slug, Grace: pauseGrace, LymReason: "the wake's origin reconcile stopped the run: " + runStep(run)}
 		if _, err := deps.Pause(request); err != nil {
 			unheld = append(unheld, fmt.Sprintf("%s could not be paused (%v); hold it with `lym tender pause %s`", run.Slug, err, run.Slug))
 		}

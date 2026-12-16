@@ -189,7 +189,9 @@ type activityStamp struct {
 	agent        string
 }
 
-// runNotices runs the run notices of every listed run in the running state with no cancel under way that is not parked.
+// runNotices runs the run notices of every listed run with no cancel under way that is not parked.
+// The run's batten state is running, paused, or a halt at one of its own rows.
+// Each of those can leave the run's child running on.
 // A cancel under way is an unfinished cancel intent, or a cancel lock another process holds.
 // A parked run has no driver at work by design, so it is never noticed as a dead driver here.
 // It runs on a probe tick only, and keeps for the stall chase of the same tick each run found quiet or at work,
@@ -212,7 +214,7 @@ func (d *daemon) runNotices(ctx context.Context, now time.Time) {
 	d.noticeFailures.Recover("state", "dobbyengine: the state record reads again for the run notices")
 	listed := map[string]bool{}
 	for _, run := range d.runs {
-		if run.State != runStateRunning || run.CancelMarker || parked(run) {
+		if (run.State != runStateRunning && run.State != runStatePaused && !haltedState(run.State)) || run.CancelMarker || parked(run) {
 			continue
 		}
 		listed[run.Slug] = true
@@ -242,7 +244,10 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, run RunView, memo
 	if !found {
 		return
 	}
-	d.noteHalt(slug, child)
+	// A batten run halted at its own row notes its own halt, which the stall chase reads as its stop.
+	if run.State == runStateRunning {
+		d.noteHalt(slug, child)
+	}
 	recorded := memory
 	if memory.ChildState != child.State || memory.Since.IsZero() {
 		since := child.Modified

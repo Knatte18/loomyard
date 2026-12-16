@@ -1021,6 +1021,12 @@ func TestSequence(t *testing.T) {
 				t.Errorf("got %+v, %v, live %+v; want done with only p2 held", got, err, live)
 			}
 			requireNotice(t, w, "its pause was lifted.", "fix p2; then `lym tender resume p2`", "p1 could not be paused (tender down); hold it with `lym tender pause p1`")
+			wantReason := "the wake's origin reconcile stopped the run: p2 stopped: fix p2; then `lym tender resume p2`"
+			if !slices.ContainsFunc(w.pauses, func(request tenderengine.PauseRequest) bool {
+				return request.Slug == "p2" && request.LymReason == wantReason
+			}) {
+				t.Errorf("pause requests = %+v; want the one of p2 carrying the lym reason %q", w.pauses, wantReason)
+			}
 		}},
 		{"a run owned elsewhere gets no pair pause entry and no end, lifts the daemon's entry and names the owner and the adopt", func(t *testing.T) {
 			w := newFakeWorld(t)

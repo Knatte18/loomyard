@@ -66,6 +66,8 @@
 //
 // `PausePair` pauses a run with a plain pair entry, for a run lym stopped because origin moved what it works on;
 // it ends nothing.
+// The entry carries the stop's reason as its lym reason, since no one chose the pause,
+// so the dobby's stall watch chases a run that stands under it.
 //
 // # Revive
 //

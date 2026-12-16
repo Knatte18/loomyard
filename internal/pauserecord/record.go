@@ -68,6 +68,10 @@ type Entry struct {
 	// Such an entry stands through a resume with no slug, and only a resume naming the slug lifts it.
 	// A run whose pause was a hold is never resumed when the pause lifts.
 	HoldReason string `json:"hold_reason,omitempty"`
+	// LymReason is set on a slug entry lym wrote on its own judgment, which no one chose, and says why lym paused the run.
+	// A stall watch reads a run such an entry alone covers as stalled once the pause stands;
+	// a chosen pause keeps it quiet.
+	LymReason string `json:"lym_reason,omitempty"`
 }
 
 // Record is the whole file: at most one live entry per scope.
@@ -99,6 +103,10 @@ type Coverage struct {
 	HoldReason string
 	// HoldLiftedAt is the latest resume of a retained entry covering the slug that carried a hold reason, zero when none did.
 	HoldLiftedAt time.Time
+	// LymReason is the covering entry's LymReason when every live entry covering the slug is one lym set on its own:
+	// it carries a lym reason and no hold reason.
+	// It is empty while any live entry covering the slug is one someone chose.
+	LymReason string
 }
 
 // Read returns the record at path, or the empty record when the file does not exist.
@@ -237,9 +245,11 @@ func ClaimSession(path, slug string, session Session, now time.Time) (Entry, boo
 // HoldMachine then names that entry's machine.
 // HoldReason is set when a live entry covering slug carries a hold reason.
 // HoldLiftedAt is set when a resumed entry covering slug carried one.
+// LymReason is set when every live entry covering slug is one lym set on its own.
 func (r Record) CoverageOf(slug string, now time.Time) Coverage {
 	var coverage Coverage
 	coverage.Entry, coverage.Covered = r.Covering(slug)
+	lymOnly := true
 	for _, entry := range r.Live {
 		if slug != "" && entry.Scope == slug && entry.Caller == BoltHoldCaller {
 			coverage.Held = true
@@ -250,7 +260,13 @@ func (r Record) CoverageOf(slug string, now time.Time) Coverage {
 			if entry.HoldReason != "" {
 				coverage.HoldReason = entry.HoldReason
 			}
+			if entry.LymReason == "" || entry.HoldReason != "" {
+				lymOnly = false
+			}
 		}
+	}
+	if coverage.Covered && lymOnly {
+		coverage.LymReason = coverage.Entry.LymReason
 	}
 	for _, entry := range r.Resumed {
 		if entry.covers(slug) {

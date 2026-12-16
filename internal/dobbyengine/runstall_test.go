@@ -67,11 +67,35 @@ func chaseKeys(lines []string) []string {
 	return keys
 }
 
-// requireChases fails the test unless the orch got exactly want chase lines so far.
-func requireChases(t *testing.T, s *knockOffFake, want int) {
+// firstChaseLines returns the lines of lines that are a stall's first chase, leaving out the chases sent again.
+func firstChaseLines(lines []string) []string {
+	var first []string
+	for _, line := range lines {
+		if !strings.Contains(line, rechaseMarker) {
+			first = append(first, line)
+		}
+	}
+	return first
+}
+
+// firstChaseKeys returns the slug and stall key each first chase line names, in order.
+func firstChaseKeys(lines []string) []string {
+	return chaseKeys(firstChaseLines(lines))
+}
+
+// requireLines fails the test unless the orch got exactly want chase lines so far, the chases sent again included.
+func requireLines(t *testing.T, s *knockOffFake, want int) {
 	t.Helper()
 	if len(s.orch) != want {
-		t.Fatalf("orch lines = %q; want %d chases", s.orch, want)
+		t.Errorf("orch lines = %q; want %d", s.orch, want)
+	}
+}
+
+// requireChases fails the test unless the orch got exactly want first chase lines so far.
+func requireChases(t *testing.T, s *knockOffFake, want int) {
+	t.Helper()
+	if got := firstChaseLines(s.orch); len(got) != want {
+		t.Fatalf("orch lines = %q; want %d first chases", s.orch, want)
 	}
 }
 
@@ -84,11 +108,13 @@ func TestKnockOffs_IdleStall(t *testing.T) {
 		// setup runs on the fresh harness, whose child runs at Plan-Write since its clock's start with no agent run.
 		setup func(h *passHarness, f *noticeFake, s *knockOffFake, st *stallFake)
 		act   func(t *testing.T, h *passHarness, s *knockOffFake)
-		// wantChased is whether the idle stall is chased, once.
+		// wantChased is whether the idle stall is chased, and wantLines counts every chase line, repeats included.
 		wantChased bool
+		wantLines  int
 	}{
 		{
-			name: "OpensAfterTheQuietWindowAndIsChasedAnIntervalLater",
+			name:      "OpensAfterTheQuietWindowAndIsChasedAnIntervalLater",
+			wantLines: 2,
 			act: func(t *testing.T, h *passHarness, s *knockOffFake) {
 				h.probeAfter(44 * time.Minute)
 				h.probeAfter(time.Minute)
@@ -100,7 +126,8 @@ func TestKnockOffs_IdleStall(t *testing.T) {
 			wantChased: true,
 		},
 		{
-			name: "AMachineSleepInsideEitherSpanDoesNotCount",
+			name:      "AMachineSleepInsideEitherSpanDoesNotCount",
+			wantLines: 1,
 			act: func(t *testing.T, h *passHarness, s *knockOffFake) {
 				h.probeAfter(30 * time.Minute)
 				h.clock.suspend(20 * time.Minute)
@@ -115,7 +142,8 @@ func TestKnockOffs_IdleStall(t *testing.T) {
 			wantChased: true,
 		},
 		{
-			name: "UnderFullItIsChasedAndNeverPosted",
+			name:      "UnderFullItIsNotPostedBeforeItStandsAnIntervalPastItsSecondChase",
+			wantLines: 2,
 			setup: func(_ *passHarness, _ *noticeFake, s *knockOffFake, _ *stallFake) {
 				s.level = AutonomyFull
 			},
@@ -183,10 +211,11 @@ func TestKnockOffs_IdleStall(t *testing.T) {
 			if tt.wantChased {
 				want = []string{fmt.Sprintf("task idle-%s-%d", f.child.CurrentProducer, t0.Unix())}
 			}
-			if diff := cmp.Diff(want, chaseKeys(s.orch)); diff != "" {
+			if diff := cmp.Diff(want, firstChaseKeys(s.orch)); diff != "" {
 				t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
 			}
-			for _, line := range s.orch {
+			requireLines(t, s, tt.wantLines)
+			for _, line := range firstChaseLines(s.orch) {
 				if !strings.HasSuffix(line, "way forward: "+idleWayForward) {
 					t.Errorf("chase = %q; want it to end with the idle stall's way forward", line)
 				}
@@ -210,8 +239,32 @@ func TestKnockOffs_IdleStall(t *testing.T) {
 		h.probeAfter(time.Minute)
 		h.probeAfter(11 * time.Minute)
 		want := []string{fmt.Sprintf("task idle-%s-%d", f.child.CurrentProducer, t0.Unix())}
-		if diff := cmp.Diff(want, chaseKeys(s.orch)); diff != "" {
+		if diff := cmp.Diff(want, firstChaseKeys(s.orch)); diff != "" {
 			t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
+		}
+		requireLines(t, s, 2)
+	})
+
+	t.Run("UnderFullItIsChasedAgainAndPostedOnceItStandsAnIntervalPastItsSecondChase", func(t *testing.T) {
+		t.Parallel()
+		h, _, s, _ := newStallHarness(t)
+		t0 := h.clock.now()
+		s.level = AutonomyFull
+		h.probeAfter(46 * time.Minute)
+		h.probeAfter(11 * time.Minute)
+		h.probeAfter(11 * time.Minute)
+		if len(s.slack) != 0 {
+			t.Fatalf("Slack posts at the second chase = %q; want none", s.slack)
+		}
+		h.probeAfter(11 * time.Minute)
+		first := t0.Add(57*time.Minute + 20*time.Second).UTC().Format(time.RFC3339)
+		if len(s.orch) != 3 || s.orch[1] != s.orch[0]+fmt.Sprintf(rechaseTailFormat, 2, first) || s.orch[2] != s.orch[0]+fmt.Sprintf(rechaseTailFormat, 3, first) {
+			t.Errorf("orch lines = %q; want the chase and two chases again, each naming its count and the first chase", s.orch)
+		}
+		want := fmt.Sprintf("[operator] knock-off task idle-Plan-Write-%d: running at Plan-Write with every agent idle since %s, stalled for 33 minutes; "+
+			"nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it", t0.Unix(), t0.UTC().Format(time.RFC3339), first)
+		if diff := cmp.Diff([]string{want}, s.slack); diff != "" {
+			t.Errorf("Slack posts mismatch (-want +got):\n%s", diff)
 		}
 	})
 }
@@ -238,11 +291,14 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 		setup func(f *noticeFake, s *knockOffFake, st *stallFake, g *gateHoldFake, start time.Time)
 		act   func(t *testing.T, h *passHarness, s *knockOffFake, start time.Time)
 		// wantChases are the slug and key of each chase; wantNotices the count of gate-hold notices.
+		// wantLines counts every chase line, repeats included.
 		wantChases  func(start time.Time) []string
 		wantNotices int
+		wantLines   int
 	}{
 		{
-			name: "AHoldPastItsBoundUnderTrueSendsOneLineTheChase",
+			name:      "AHoldPastItsBoundUnderTrueSendsOneLineTheChase",
+			wantLines: 1,
 			act: func(t *testing.T, h *passHarness, s *knockOffFake, start time.Time) {
 				h.tickAt(start, 52*time.Minute)
 				requireChases(t, s, 0)
@@ -276,7 +332,8 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 			wantNotices: 1,
 		},
 		{
-			name: "AFailedChaseSendLeavesTheNotice",
+			name:      "AFailedChaseSendLeavesTheNotice",
+			wantLines: 1,
 			setup: func(_ *noticeFake, s *knockOffFake, _ *stallFake, _ *gateHoldFake, _ time.Time) {
 				s.orchFails = []error{errors.New("creel down")}
 			},
@@ -288,7 +345,8 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 			wantNotices: 1,
 		},
 		{
-			name: "FactorZeroOpensNoGateStallAndStillTheVerifyStall",
+			name:      "FactorZeroOpensNoGateStallAndStillTheVerifyStall",
+			wantLines: 2,
 			setup: func(_ *noticeFake, _ *knockOffFake, st *stallFake, g *gateHoldFake, start time.Time) {
 				g.cfg.GateHoldFactor = 0
 				st.verify, st.verifyRunning = VerifyReading{Started: start, PID: 300}, true
@@ -302,7 +360,8 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 			wantChases: func(start time.Time) []string { return []string{fmt.Sprintf("task verify-300-%d", start.Unix())} },
 		},
 		{
-			name: "AMachineSleepInsideAGateHoldDoesNotCount",
+			name:      "AMachineSleepInsideAGateHoldDoesNotCount",
+			wantLines: 1,
 			act: func(t *testing.T, h *passHarness, s *knockOffFake, start time.Time) {
 				h.tickAt(start, 30*time.Minute)
 				h.clock.suspend(10 * time.Minute)
@@ -313,7 +372,8 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 			wantChases: func(start time.Time) []string { return []string{gateKey(start)} },
 		},
 		{
-			name: "AMachineSleepInsideAVerifyDoesNotCount",
+			name:      "AMachineSleepInsideAVerifyDoesNotCount",
+			wantLines: 1,
 			setup: func(_ *noticeFake, _ *knockOffFake, st *stallFake, g *gateHoldFake, start time.Time) {
 				g.cfg.GateHoldFactor = 0
 				st.verify, st.verifyRunning = VerifyReading{Started: start, PID: 300}, true
@@ -359,13 +419,14 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 			if tt.wantChases != nil {
 				want = tt.wantChases(start)
 			}
-			if diff := cmp.Diff(want, chaseKeys(s.orch)); diff != "" {
+			if diff := cmp.Diff(want, firstChaseKeys(s.orch)); diff != "" {
 				t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
 			}
+			requireLines(t, s, tt.wantLines)
 			if len(g.posted) != tt.wantNotices {
 				t.Errorf("gate-hold notices = %q; want %d", g.posted, tt.wantNotices)
 			}
-			for _, line := range s.orch {
+			for _, line := range firstChaseLines(s.orch) {
 				if !strings.HasSuffix(line, "way forward: "+gateWayForward) {
 					t.Errorf("chase = %q; want it to end with the gate stall's way forward", line)
 				}
@@ -385,6 +446,7 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 		g.holdersErr = nil
 		h.tickAt(start, 55*time.Minute)
 		requireChases(t, s, 1)
+		requireLines(t, s, 1)
 		wantHead := "[dobby chase] " + gateKey(start) + ": a gate slot is held past its bound: slots 1;"
 		if !strings.HasPrefix(s.orch[0], wantHead) {
 			t.Errorf("chase = %q; want it to open %q", s.orch[0], wantHead)
@@ -402,6 +464,7 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 		g.worktreeErr = nil
 		h.tickAt(start, 55*time.Minute)
 		requireChases(t, s, 1)
+		requireLines(t, s, 1)
 	})
 
 	t.Run("TheGateChaseNamesTheHoldAsTheNoticeDoes", func(t *testing.T) {
@@ -419,19 +482,19 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 		}
 	})
 
-	t.Run("UnderFullTheGateStallIsPostedOneIntervalAfterItsChase", func(t *testing.T) {
+	t.Run("UnderFullTheGateStallIsPostedOneIntervalAfterItsSecondChase", func(t *testing.T) {
 		t.Parallel()
 		h, _, s, _, _ := newGateStallHarness(t)
 		start := h.clock.now()
 		s.level = AutonomyFull
 		h.tickAt(start, 53*time.Minute)
-		h.tickAt(start, 62*time.Minute)
-		if len(s.slack) != 0 {
-			t.Fatalf("Slack posts before the interval = %q; want none", s.slack)
-		}
 		h.tickAt(start, 64*time.Minute)
+		if len(s.slack) != 0 {
+			t.Fatalf("Slack posts at the second chase = %q; want none", s.slack)
+		}
+		h.tickAt(start, 75*time.Minute)
 		h.tickAt(start, 2*time.Hour)
-		wantHead := "[operator] knock-off " + gateKey(start) + ": a gate slot held at Plan-Write past its bound for 64 minutes;"
+		wantHead := "[operator] knock-off " + gateKey(start) + ": a gate slot held at Plan-Write past its bound for 75 minutes;"
 		if len(s.slack) != 1 || !strings.HasPrefix(s.slack[0], wantHead) {
 			t.Errorf("Slack posts = %q; want one opening %q", s.slack, wantHead)
 		}
@@ -482,7 +545,6 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 				h.probeAfter(9 * time.Minute)
 				requireChases(t, s, 0)
 				h.probeAfter(time.Minute)
-				h.probeAfter(time.Hour)
 				// The chase goes ten minutes and forty seconds past the bound, the probe ticks' ten seconds each included.
 				want := fmt.Sprintf("[dobby chase] task overrun-%s-4: running at %s since %s, %d minutes of awake time, past its bound of %d minutes; way forward: %s",
 					tt.row, tt.row, t0.UTC().Format(time.RFC3339), tt.boundMin+10, tt.boundMin, overrunWayForward)
@@ -490,7 +552,7 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 					t.Errorf("chases mismatch (-want +got):\n%s", diff)
 				}
 				if len(s.slack) != 0 {
-					t.Errorf("Slack posts = %q; want none, since an overrun is never posted", s.slack)
+					t.Errorf("Slack posts = %q; want none before the overrun's second chase", s.slack)
 				}
 			})
 		}
@@ -520,6 +582,7 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 		requireChases(t, s, 0)
 		h.probeAfter(11 * time.Minute)
 		requireChases(t, s, 1)
+		requireLines(t, s, 1)
 	})
 
 	t.Run("APauseIsNotTimeAtTheRow", func(t *testing.T) {
@@ -540,6 +603,7 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 		requireChases(t, s, 0)
 		h.probeAfter(11 * time.Minute)
 		requireChases(t, s, 1)
+		requireLines(t, s, 1)
 	})
 
 	t.Run("TheRowSightSurvivesARestart", func(t *testing.T) {
@@ -553,6 +617,7 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 		requireChases(t, s, 0)
 		h.probeAfter(11 * time.Minute)
 		requireChases(t, s, 1)
+		requireLines(t, s, 1)
 	})
 
 	t.Run("TheRowSightSurvivesAPause", func(t *testing.T) {
@@ -570,6 +635,7 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 		requireChases(t, s, 0)
 		h.probeAfter(11 * time.Minute)
 		requireChases(t, s, 1)
+		requireLines(t, s, 1)
 	})
 
 	t.Run("DeclaredWaitsAreNotChased", func(t *testing.T) {
@@ -645,9 +711,10 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 				h.probeAfter(9 * time.Minute)
 				requireChases(t, s, 0)
 				h.probeAfter(time.Minute)
-				if diff := cmp.Diff([]string{"task overrun-Darn-Write-4"}, chaseKeys(s.orch)); diff != "" {
+				if diff := cmp.Diff([]string{"task overrun-Darn-Write-4"}, firstChaseKeys(s.orch)); diff != "" {
 					t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
 				}
+				requireLines(t, s, 1)
 			})
 		}
 	})
@@ -678,11 +745,12 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 				h.probeAfter(2 * time.Hour)
 				h.probeAfter(11 * time.Minute)
 				requireChases(t, s, 1)
+				requireLines(t, s, 1)
 			})
 		}
 	})
 
-	t.Run("AChasedStallIsNotChasedAgain", func(t *testing.T) {
+	t.Run("AChasedStallIsNotReopenedUnchased", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
@@ -707,22 +775,32 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 			},
 		}
 		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				h, f, s := newOverrunHarness(t)
-				h.probeAfter(time.Minute)
-				h.probeAfter(2 * time.Hour)
-				h.probeAfter(11 * time.Minute)
-				requireChases(t, s, 1)
-				tt.interrupt(f)
-				h.probeAfter(11 * time.Minute)
-				tt.end(f)
-				h.probeAfter(time.Minute)
-				h.probeAfter(11 * time.Minute)
-				if diff := cmp.Diff([]string{"task overrun-Darn-Write-4"}, chaseKeys(s.orch)); diff != "" {
-					t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
-				}
-			})
+			for _, level := range []AutonomyLevel{AutonomyHalts, AutonomyFull} {
+				t.Run(fmt.Sprintf("%s_%v", tt.name, level), func(t *testing.T) {
+					t.Parallel()
+					h, f, s := newOverrunHarness(t)
+					s.level = level
+					h.probeAfter(time.Minute)
+					h.probeAfter(2 * time.Hour)
+					h.probeAfter(11 * time.Minute)
+					requireChases(t, s, 1)
+					// Two intervals: long enough for a second chase and then a post to fall due.
+					tt.interrupt(f)
+					h.probeAfter(11 * time.Minute)
+					h.probeAfter(11 * time.Minute)
+					requireLines(t, s, 1)
+					if len(s.slack) != 0 {
+						t.Errorf("Slack posts while the row's work is hidden or under way = %q; want none", s.slack)
+					}
+					tt.end(f)
+					h.probeAfter(time.Minute)
+					h.probeAfter(11 * time.Minute)
+					if diff := cmp.Diff([]string{"task overrun-Darn-Write-4"}, firstChaseKeys(s.orch)); diff != "" {
+						t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
+					}
+					requireLines(t, s, 3)
+				})
+			}
 		}
 	})
 
@@ -778,8 +856,9 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 		if st.medianCalls != 2 {
 			t.Errorf("timing median computations = %d; want the failed second one", st.medianCalls)
 		}
-		if keys := chaseKeys(s.orch); !cmp.Equal(keys, []string{"task overrun-Darn-Write-5"}) || !strings.Contains(s.orch[0], "past its bound of 90 minutes") {
+		if keys := firstChaseKeys(s.orch); !cmp.Equal(keys, []string{"task overrun-Darn-Write-5"}) || !strings.Contains(s.orch[0], "past its bound of 90 minutes") {
 			t.Errorf("chases = %q; want one of overrun-Darn-Write-5 at the earlier medians' 90-minute bound", s.orch)
 		}
+		requireLines(t, s, 1)
 	})
 }

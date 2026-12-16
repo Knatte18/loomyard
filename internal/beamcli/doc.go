@@ -12,6 +12,9 @@
 //     which say what each level lets the orch decide, so the orch reads its powers from the table at the level in force.
 //     An overridden cell names its place, a refused override and an unread place are listed with their ways forward,
 //     and the last column names what enforces each row;
+//   - `lym beam chase-wait <slug> <stall-key> --until <time>` answers a `[dobby chase]` with a wait:
+//     it records the wait in the state record of the nearest dobby above the run that chased that stall,
+//     which keeps the stall quiet until the time;
 //   - the hidden `lym beam dobby` is the dobby process itself;
 //   - the hidden `lym beam autonomy-set <button>`, which a click on one of reed's autonomy buttons runs,
 //     sets the orch's `beam.autonomy` level to the clicked button's.

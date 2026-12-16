@@ -106,7 +106,7 @@ const (
 	ActionOrchChoice Action = "orch-choice"
 	// ActionChase is chasing the orch over an unsettled stall.
 	ActionChase Action = "chase"
-	// ActionKnockOff is posting a stall still standing after its chase to Slack as a knock-off.
+	// ActionKnockOff is posting a stall still standing after its second chase to Slack as a knock-off.
 	ActionKnockOff Action = "knock-off"
 	// ActionIntake is listing the hub's open issues and starting the intake agent on a timer.
 	ActionIntake Action = "intake"
@@ -467,7 +467,7 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByCode,
 	},
 	ActionKnockOff: {
-		text: "post a stall still standing after its chase to Slack as a knock-off",
+		text: "post a stall still standing after its second chase to Slack as a knock-off",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
 		enforcedBy: enforcedByCode,
 	},

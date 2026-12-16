@@ -18,6 +18,10 @@
 // An entry whose `HoldReason` is set is a hold: the orch holds that one run until a resume naming its slug.
 // A resume with no slug leaves it standing, and its refusals and held lines name the reason and that resume.
 //
+// An entry whose `LymReason` is set is one lym wrote on its own judgment, which no one chose.
+// Coverage carries that reason only while every live entry covering the slug is such an entry,
+// so a reader can tell a pause that stands with no one acting on it from a hold or a pause someone chose.
+//
 // SleepWatch detects machine sleep, and AwakeSince measures time net of sleeps and pauses,
 // so every idle clock measures awake, unpaused time.
 //

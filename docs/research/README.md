@@ -48,7 +48,9 @@ and leaves the rest of the report as it was.
 - [stop-classes-remeasure](stop-classes-remeasure.md) — halts per landed run after the stop fixes, by class, against the 2026-11-27 count.
   Outcome: open; nothing has yet acted on the rise in review escalations or on the refused arbiter verbs.
 - [stall-watch-holes](stall-watch-holes.md) — two weeks of runs that stood still with no one acting on them, and the five causes in the dobby's stall watch.
-  Outcome: cause 5 was fixed: a piecer may pause, hold, resume and revive the run it was started for, and no other (`piecer-hold-own-run`); causes 1 to 4 are still open.
+  Outcome: causes 2, 3 and 4 are fixed by `stall-watch-fixes` in the stall watch, with `lym beam chase-wait` for the orch;
+  cause 5 is fixed, as a piecer may pause, hold, resume and revive the run it was started for, and no other (`piecer-hold-own-run`);
+  cause 1 waits on `step-loop-idle-stalled-unbounded`.
 
 ## board — the rendered board and the policy for keeping it
 

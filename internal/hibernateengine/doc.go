@@ -85,7 +85,8 @@
 // and the hub stays paused until `lym tender resume` or `lym hibernate cancel` lifts it.
 // After the wake the sequence reconciles the hub with origin through the `Reconcile` seam before it lifts anything.
 // The engine imports no fabric package: `WakeReconcile` is its own view of the report.
-// Each stopped run, and each ended run still busy, gets a plain pair pause entry that outlives the request.
+// Each stopped run, and each ended run still busy, gets a pair pause entry that outlives the request.
+// No one chose that pause, so the entry records why lym paused the run.
 // A run whose `WakeRun.Owner` is set is owned by another machine and gets none.
 // The request ends done with one notice saying what became of the pause.
 //

@@ -59,8 +59,9 @@ type prePushCheck struct {
 	parentNoticed func(key string) bool
 	// landed reports whether the run's parent already holds the run's work.
 	landed func() (bool, error)
-	// pause pauses the run with a plain pair entry, and reports false when a pause already covers it.
-	pause func() (paused bool, err error)
+	// pause pauses the run with a plain pair entry carrying reason as lym's own.
+	// It reports false when a pause already covers the run.
+	pause func(reason string) (paused bool, err error)
 	// notify posts one line to the nearest live orch.
 	notify func(line string) error
 	// rescue pushes the tips of the pair's branches on the named repository sides to rescue branches on origin.
@@ -90,6 +91,11 @@ type stopVerdict struct {
 	rescue []string
 	// originHeads holds origin's tips of the branches it moved past, which tell one divergence from the next.
 	originHeads string
+}
+
+// pushCheckPauseReason returns the lym reason the pause entry of a run the check stops with verdict carries.
+func pushCheckPauseReason(verdict stopVerdict) string {
+	return "the pre-push check stopped the run: " + verdict.reason
 }
 
 // withResume returns the reason, closed by the resume of the run slug when the stop takes one.
@@ -214,11 +220,11 @@ func prePushCheckOf(location *lymcwd.Location, runID string, skipOnPause func() 
 			}
 			return fabricengine.ParentHoldsTaskWork(fabricengine.NewRepoHandles(), prime, location, slug)
 		},
-		pause: func() (bool, error) {
+		pause: func(reason string) (bool, error) {
 			if pauseCovered(location)(slug) {
 				return false, nil
 			}
-			err := tendercli.PausePair(location, slug)
+			err := tendercli.PausePair(location, slug, reason)
 			return err == nil, err
 		},
 		notify: func(line string) error {
@@ -321,7 +327,7 @@ func (c prePushCheck) guard() error {
 	}
 	reason := verdict.withResume(c.slug)
 	line := fmt.Sprintf("%s: paused before its push: %s", c.slug, reason)
-	switch paused, err := c.pause(); {
+	switch paused, err := c.pause(pushCheckPauseReason(verdict)); {
 	case err != nil:
 		line += fmt.Sprintf("; the pause failed (%v), so the run's next push stops again", err)
 	case !paused:
@@ -365,7 +371,7 @@ func (c prePushCheck) guardedPush(push func() error) func() error {
 func (c prePushCheck) pushPastStop(verdict stopVerdict) error {
 	if len(verdict.rescue) == 0 {
 		line := fmt.Sprintf("%s: paused, its push goes on: %s", c.slug, verdict.withResume(c.slug))
-		switch paused, err := c.pause(); {
+		switch paused, err := c.pause(pushCheckPauseReason(verdict)); {
 		case err != nil:
 			line += fmt.Sprintf("; the pause failed (%v)", err)
 		case !paused:

@@ -244,7 +244,8 @@
 //
 // The run notices:
 //
-//   - On each probe tick dobby reads the child of every running, non-cancelling run through Deps.RunNotices.
+//   - On each probe tick dobby reads the child of every non-cancelling run through Deps.RunNotices
+//     whose batten state is running, paused, or a halt at one of its own batten rows, which can leave the child running on.
 //     It sends the notice the child's condition calls for: a dead driver, a provider usage limit,
 //     an API error stall, or every agent idle for the quiet window.
 //     A nil RunNotices.ReadChild sends none.
@@ -285,7 +286,7 @@
 //     batched as the batched report below decides, or else posted as a `[dobby piecer]` line.
 //   - An escalate, a verdict that does not read and a piecer past its deadline, moved out by its waits at a usage limit,
 //     send the stop's own line on to the orch with the piecer's reason, and its run-notice or chase event as a wake.
-//     A chased stall's knock-off post counts from that hand-on.
+//     A chased stall's next chase counts from that hand-on.
 //     A line that fails is tried on later ticks and dropped after three.
 //
 // The dobby's nudge:
@@ -339,24 +340,31 @@
 //     a running child whose driver is dead past its respawn cap,
 //     or a question an agent of the run asked in creel, read through KnockOff.Questions,
 //     that is neither answered nor settled.
-//     A stall that stood `beam.halt_chase_min` minutes gets one `[dobby chase]` line through KnockOff.Orch,
+//     A stall that stood `beam.halt_chase_min` minutes gets a `[dobby chase]` line through KnockOff.Orch,
 //     which the hub wiring hands to the autonomy module;
 //     a question stall's chase line goes through the same seam, and QuestionChaseID reads its question id;
-//     a halt whose decision record was written after it names `lym loom resume`.
-//     Under full autonomy a stall still standing `beam.halt_chase_min` minutes after its chase is posted as a knock-off.
-//     The line of a post made while the orch's slack button is off or unreadable also goes to the orch,
-//     tried until it lands.
+//     a halt whose decision record was written after it names `lym loom resume`,
+//     or `lym batten run <slug>` from the prime for a batten run's own stop, since a loom resume resumes only the child.
+//   - A stall that still stands `beam.halt_chase_min` after its last chase is chased to the orch again,
+//     and again after each further interval; each line sent again ends with its count and the first chase's time.
+//     The first chase may go to a piecer or wait on the dobby's nudge, and none goes while a piecer works on the stall.
+//   - Under full autonomy a stall still standing `beam.halt_chase_min` past its second chase is posted as a knock-off,
+//     whatever its kind, idle and row-overrun stalls included.
+//     The line of a post made while the orch's slack button is off or unreadable also goes to the orch, tried until it lands.
 //     Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows,
 //     but it writes no chase event.
+//   - The orch answers a chase with `lym beam chase-wait <slug> <stall-key> --until <time>`,
+//     which RecordChaseWait keeps in the run's entry of the state record:
+//     the stall is neither chased nor posted until that time, and is chased again once it passes if it still stands.
+//   - Every chase and knock-off post of a batten run's own stop names the batten run as what stands,
+//     and, but for a question's, its way forward names `lym batten run` or `lym batten goto`, whoever settles the halt.
 //   - An arbiter stall is a halted stop whose newest arbiter attempt at its stop key, read through KnockOff.Arbiters,
-//     has no envelope and recorded no strand or is past its deadline,
-//     while no driver holds the stop's driver lock
+//     has no envelope and recorded no strand or is past its deadline, while no driver holds the stop's driver lock
 //     and no arbiter strand of the run reads live through KnockOff.ArbiterLive.
 //     It is chased once it has stood the driver-dead notice's start grace of awake time, with no `beam.halt_chase_min` wait.
 //   - An unsettled-halt stall is a halted stop with no settle stamp, no driver holding its lock and no live arbiter strand.
 //     It is chased once it has stood `beam.halt_chase_min` of awake time; no declared wait holds a halt off.
-//   - Under full autonomy either is posted as a knock-off once its chase has stood `beam.halt_chase_min` of awake time.
-//     The chase line of either names the stop, since when it stands and its way forward:
+//     The chase line of an arbiter or unsettled-halt stall names the stop, since when it stands and its way forward:
 //     `lym loom resume`, a `goto` or a circling verb, or at a batten row `lym batten run` or `lym batten goto`.
 //   - A running run stands in a declared wait while it is parked, or while its child runs at a row of WaitReminders.Rows
 //     or KnockOff.AwaitRows, or at a row whose task worktree's records KnockOff.DeclaredWait reads as a wait:
@@ -376,36 +384,36 @@
 //     A run the quiet notice's read finds at work opens none:
 //     a live registered gate process, cold fixer or verify, or an agent mid-turn.
 //     The row's time still counts, so the stall opens on the first probe tick after the work ends.
-//     A chased row-overrun stall is kept while the run is at work, so it is not chased again.
+//     A run at work keeps its chased row-overrun stall, neither chased nor posted, so it is not reopened unchased.
 //     A failed read of the child, its pause, its driver or its agent runs, and a driver that reads dead,
 //     keep the recorded row-overrun stall and open none.
 //     A failed read of the session states reads no agent as mid-turn instead.
 //     The bound is three times the median per-run time of the phase holding the row,
 //     over the landed runs of the run's recipe in the last 30 days, and never under 60 minutes.
 //     A phase with fewer than 5 such runs, a recipe with no phases and a row no phase holds take 180 minutes.
-//     The medians come through KnockOff.TimingMedians and KnockOff.RowPhase.
-//     State.TimingMedians keeps them with their time.
+//     The medians come through KnockOff.TimingMedians and KnockOff.RowPhase; State.TimingMedians keeps them with their time.
 //     They are computed again once 6 hours old, and only while a row has stood 60 minutes;
 //     a failed computation keeps the earlier ones.
 //   - A failed read of a declared wait, of the quiet notice's inputs, of the gate holders or a hold's task worktree,
 //     or of the verify marker keeps the recorded stalls of the kinds it decides.
 //     No stall of those kinds is chased on that tick.
-//   - Under full autonomy a gate or verify stall is posted as a knock-off.
-//     The post follows its chase by `beam.halt_chase_min` of awake time.
-//     An idle or row-overrun stall is never posted.
+//   - An arbiter stall, an unsettled-halt stall and a running child's stalls count their chases and their post in awake time.
 //   - Each stall takes a place when it opens: the stop the run stands at, by row, history length and repeats,
 //     or the row a running child stands at, by row and history length.
 //     A chased stall that stands and no pause holds covers each stall at its place not yet chased:
 //     the covered stall is recorded as covered, and is neither chased nor posted.
-//     A chased idle or row-overrun stall covers only another idle or row-overrun stall.
+//     A chased idle or row-overrun stall covers only another idle or row-overrun stall; one under a wait covers no question.
 //     Once nothing covers a stall its chase interval counts anew from that tick,
 //     and under full autonomy its post follows its chase as any other's does.
-//   - A pause covering the run, the orch's hold among them, holds each stall: it is neither chased nor posted.
-//     One not yet chased, or first read after the lift and begun before it, counts its interval from the lift.
-//     One already chased stays held, so a stall gets one chase and at most one knock-off post,
-//     and it covers nothing once the pause lifts.
-//   - State.Runs keeps each run's open posts, its stalls and when a pause last covered and left it,
-//     so a restarted dobby sends no post or chase twice.
+//   - A pause lym set on its own judgment, whose covering entries all carry a lym reason and no hold reason,
+//     is a stall of its own: it opens once the pause has stood the quiet window of awake time,
+//     and is chased `beam.halt_chase_min` of awake time later, naming the reason, `lym tender resume` and `pause --hold`.
+//     The orch's hold, the operator's pause or any pause someone chose opens none.
+//   - A pause covering the run, the orch's hold among them, holds each other stall: it is neither chased nor posted.
+//     One not yet chased, or first read after the lift and begun before it, counts its interval from the lift,
+//     and one already chased is chased again an interval after the lift if it still stands.
+//   - State.Runs keeps each run's open posts, its stalls with their chases, when a pause last covered and left it,
+//     and the waits the orch set on its chases, so a restarted dobby sends no post or chase twice.
 //     A post ends when the run leaves its halt, or its stall ends or is held.
 //     A halt stall ends at any transition, a driver stall at a revive and a question stall at its answer or settle.
 //     An arbiter or unsettled-halt stall also ends while a driver holds the lock or an arbiter strand reads live.

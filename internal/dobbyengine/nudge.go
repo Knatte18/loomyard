@@ -65,11 +65,12 @@ func nudgeTakesStall(stall StallState) bool {
 // child is the run's child, and agent the strand the run notices read with the newest activity, empty for none.
 // It holds where the run's level reads and gives lym both the chase and the nudge.
 // Both nudge seams must be wired, an agent read, and no declared wait may hold the idle stall off.
+// A batten run halted at its own row opens no idle stall, so its child's quiet notice is never held for a nudge.
 // Such a stall's chase spends a piecer only once the nudge has gone unheeded.
 // read is false when the level or the declared wait does not read, and takes is then false.
 func (d *daemon) nudgeTakesIdle(run RunView, child ChildReading, agent string) (takes, read bool) {
 	seams := d.deps.KnockOff
-	if agent == "" || seams.Level == nil || seams.Nudge == nil || seams.NudgeReply == nil {
+	if run.State != runStateRunning || agent == "" || seams.Level == nil || seams.Nudge == nil || seams.NudgeReply == nil {
 		return false, true
 	}
 	level, err := seams.Level(run.Slug)

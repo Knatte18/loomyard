@@ -370,7 +370,7 @@ func TestPrePushCheckGuard(t *testing.T) {
 					calls = append(calls, "landed")
 					return tt.landed, tt.landedErr
 				},
-				pause: func() (bool, error) {
+				pause: func(string) (bool, error) {
 					calls = append(calls, "pause")
 					return !tt.alreadyPaused && tt.pauseErr == nil, tt.pauseErr
 				},

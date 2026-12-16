@@ -172,11 +172,22 @@ func TestRunNotice_Conditions(t *testing.T) {
 			},
 		},
 		{
-			name: "ARunWhoseBattenStateIsNotRunningSendsNothing",
+			name: "ARunWhoseBattenRunHaltedAtItsOwnRowReadsItsRunningChild",
 			act: func(h *passHarness, f *noticeFake) {
 				f.alive = false
-				h.fake.runs[0].State = "blocked"
+				h.fake.runs[0].State = "failed"
+				h.advance(driverStartGrace)
 			},
+			want: []string{"running at Plan-Write; driver strand is dead"},
+		},
+		{
+			name: "ARunWhoseBattenStateIsPausedReadsItsRunningChildWhereNoPauseCoversIt",
+			act: func(h *passHarness, f *noticeFake) {
+				f.alive = false
+				h.fake.runs[0].State = runStatePaused
+				h.advance(driverStartGrace)
+			},
+			want: []string{"running at Plan-Write; driver strand is dead"},
 		},
 		{
 			name: "ARunWithACancelMarkerSendsNothing",

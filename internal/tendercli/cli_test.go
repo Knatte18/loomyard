@@ -371,14 +371,15 @@ func TestPausePair_PausesTheSlugOnceUnderTheDefaultCaller(t *testing.T) {
 	h := newHub(t)
 
 	for range 2 {
-		if err := PausePair(h.Location, pairSlug); err != nil {
+		if err := PausePair(h.Location, pairSlug, "origin moved the run's branch"); err != nil {
 			t.Fatalf("PausePair() error = %v", err)
 		}
 	}
 
 	live, _ := liveEntries(t, h)
-	if len(live) != 1 || live[0].Scope != pairSlug || live[0].Caller != agentname.External {
-		t.Errorf("live entries = %+v; want one entry of the pair under the default caller", live)
+	if len(live) != 1 || live[0].Scope != pairSlug || live[0].Caller != agentname.External ||
+		live[0].LymReason != "origin moved the run's branch" {
+		t.Errorf("live entries = %+v; want one entry of the pair under the default caller, carrying the reason", live)
 	}
 }
 

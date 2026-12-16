@@ -426,14 +426,18 @@ func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
 					t.Fatalf("orch lines = %q; want the chase line with the piecer's question", s.orch)
 				}
 
-				// The knock-off post counts its chase interval from the hand-on.
+				// The next chase counts its interval from the hand-on, and the knock-off post follows it by one more.
 				h.probeAfter(5 * time.Minute)
-				if len(s.slack) != 0 {
-					t.Fatalf("Slack posts five minutes after the hand-on = %q; want none", s.slack)
+				if len(s.slack) != 0 || len(s.orch) != 1 {
+					t.Fatalf("Slack posts %q, orch lines %q five minutes after the hand-on; want none and the one line", s.slack, s.orch)
 				}
 				h.probeAfter(6 * time.Minute)
+				if len(s.slack) != 0 || len(s.orch) != 2 {
+					t.Fatalf("Slack posts %q, orch lines %q eleven minutes after the hand-on; want none and the chase again", s.slack, s.orch)
+				}
+				h.probeAfter(11 * time.Minute)
 				if len(s.slack) != 1 {
-					t.Errorf("Slack posts eleven minutes after the hand-on = %q; want one", s.slack)
+					t.Errorf("Slack posts an interval after the second chase = %q; want one", s.slack)
 				}
 			},
 		},
