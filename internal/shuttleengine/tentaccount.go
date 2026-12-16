@@ -219,7 +219,8 @@ func codeRunPath(seams tenterSeams) tentPath {
 // tentConfinement returns AgentConfinement's answer under tenterPath for a start from worktreeRoot in cfg's hub.
 // The start runs on the account resolve names, nil for none; resolve is called only when the policy declares the account.
 // The account's confined config directory and real login file fill the policy's account placeholders.
-// The program inside tenter gets the variables reader's engine gives every start, then those of the account resolved;
+// The program inside tenter gets the variables AgentConfinement's answer holds.
+// To them come those reader's engine gives every start, then those of the account resolved;
 // a nil reader adds none of the engine's.
 // It also gets the worktree root and, when the worktree's git data resolves, the git common dir it belongs to.
 // Its PATH and shim variable are those of path.
@@ -238,7 +239,7 @@ func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner s
 	if err != nil {
 		return tenting.Confinement{}, err
 	}
-	env := map[string]string{}
+	env := confinement.Env
 	if reader != nil {
 		maps.Copy(env, reader.TentEnv())
 	}
@@ -252,6 +253,5 @@ func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner s
 	if geometry, err := dotgit.Read(worktreeRoot); err == nil {
 		env[tenting.CodeStoreEnv] = filepath.Clean(geometry.CommonDir)
 	}
-	confinement.Env = env
 	return confinement, nil
 }

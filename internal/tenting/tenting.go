@@ -14,6 +14,8 @@
 // The check also probes, from inside tenter, which of the paths it is given the started program can write or read.
 // A socket check probes which unix sockets the started program can connect to and which directories it can bind in.
 // It marks an agent session's start, so a lym verb the session runs can tell it runs inside the tent.
+// It gives an agent's program a shell level, so no non-interactive bash it starts on a socket reads ~/.bashrc.
+// No grant reaches that file.
 // It fingerprints a config directory's content, so a change to the policy can be told from the last one seen.
 // It reads the path of the events file the policy's proxy appends to.
 // It decides nothing about when to confine: each caller reads its own switch and hands a Confinement on.
@@ -420,6 +422,7 @@ func PolicyFingerprint(configDir string) (string, error) {
 // Each path a placeholder names differs between machines, so it is passed as the value of its placeholder.
 // It is passed only for a placeholder the config directory declares: it fills what the policy names and grants nothing.
 // The Confinement's GitCheck tells whether the policy holds a `git_check` section.
+// Its Env is never nil and holds the shell level of the program, to which a caller adds its own variables.
 // The values are the worktree, the records worktree and the Bolt checkout, and the git directory of each.
 // They also hold the hub directory, the Bolt checkout's parent, which holds the prime and every task worktree.
 // They also hold the git common directories of the worktree and of Bolt, and the directory of the binary at tenterPath.
@@ -468,7 +471,7 @@ func processTempRoot() (string, error) {
 // forAgent answers ForAgent's Confinement.
 // It reads lym's per-user temp root through tempRoot, and the user's home directory through home.
 func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (Account, error), tempRoot, home func() (string, error)) (Confinement, error) {
-	confinement := Confinement{Tenter: tenterPath}
+	confinement := Confinement{Tenter: tenterPath, Env: innerShellEnv()}
 	if boltDir == "" {
 		return confinement, nil
 	}

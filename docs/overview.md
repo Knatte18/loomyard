@@ -837,6 +837,7 @@ User-facing modules each get one `lym <module>` namespace:
   and a tent writes nothing there.
   That directory goes first on a tented session's PATH, so the `git` the session finds is the shim,
   and it is off the PATH of every code run lym starts.
+  A tented start also sets `SHLVL`, so no non-interactive bash inside on a socket reads `~/.bashrc`, which the shipped policy does not grant.
   It also creates the Go build and module caches that `GOCACHE` and `GOMODCACHE` name in the policy's `env.set`.
   The shipped policy points them at the sessions' own caches under `~/.cache/lym-agent`, apart from the host's,
   so no session plants a cache entry or an extracted module that a host build links.

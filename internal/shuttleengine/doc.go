@@ -196,6 +196,7 @@
 // A strand or code run shuttle neither ran nor opened runs on the account a fresh launch takes now.
 // A start that needs the account and names none, or names one the machine does not register, refuses.
 // The program inside tenter gets the variables the engine gives every start there, and the account's own.
+// It also gets a shell level, so no non-interactive bash it starts on a socket reads the user's ~/.bashrc.
 //
 // A session's program also gets the lym binary's git shim directory ahead of its pane's own PATH.
 // `tenting.GitShimDirEnv` names that directory.

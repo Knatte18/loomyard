@@ -20,6 +20,7 @@ import (
 )
 
 // TestOperatorLaunchInTenter pins the records worktree a confined start fills in a hub.
+// It pins that the session gets a shell level beside the variables its launch names for a start inside tenter.
 // It pins a refusal of a start asked for from inside a tent.
 // It pins a refusal in place of an unconfined start once the config fails to load.
 // On a kernel that cannot enforce tenter's grants it pins the unchanged launch with no warning instead.
@@ -47,10 +48,13 @@ func TestOperatorLaunchInTenter(t *testing.T) {
 		t.Fatal(err)
 	}
 	var startWarnings bytes.Buffer
-	confined, err := operatorLaunchInTenter(shuttleengine.OperatorLaunch{Binary: "claude"}, h.Location, &startWarnings)
+	launch := shuttleengine.OperatorLaunch{Binary: "claude", TentEnv: map[string]string{"ENGINE_QUIET": "1"}}
+	confined, err := operatorLaunchInTenter(launch, h.Location, &startWarnings)
 	if tenting.KernelEnforces() {
-		if want := "records=" + fabricengine.RecordsWorktree(h.Location); err != nil || !slices.Contains(confined.Args, want) {
-			t.Errorf("operatorLaunchInTenter() = %+v, %v; want the argument %q", confined, err, want)
+		for _, want := range []string{"records=" + fabricengine.RecordsWorktree(h.Location), "SHLVL=1", "ENGINE_QUIET=1"} {
+			if err != nil || !slices.Contains(confined.Args, want) {
+				t.Errorf("operatorLaunchInTenter() = %+v, %v; want the argument %q", confined, err, want)
+			}
 		}
 	} else if err != nil || confined.Binary != "claude" || len(confined.Args) != 0 || startWarnings.Len() != 0 {
 		t.Errorf("operatorLaunchInTenter() = %+v, %v, stderr %q; want the launch unchanged and no warning", confined, err, startWarnings.String())

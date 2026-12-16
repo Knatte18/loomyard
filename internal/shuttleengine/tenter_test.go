@@ -459,7 +459,7 @@ func TestCodeRunConfinement(t *testing.T) {
 			if got.Values["records"] != records {
 				t.Errorf("codeRunConfinement() records = %q; want %q", got.Values["records"], records)
 			}
-			if want := map[string]string{tenting.WorktreeEnv: worktree, "PATH": "/usr/bin:/bin", tenting.GitShimDirEnv: ""}; !reflect.DeepEqual(got.Env, want) {
+			if want := map[string]string{tenting.WorktreeEnv: worktree, "PATH": "/usr/bin:/bin", "SHLVL": "1", tenting.GitShimDirEnv: ""}; !reflect.DeepEqual(got.Env, want) {
 				t.Errorf("codeRunConfinement() env = %v; want %v", got.Env, want)
 			}
 		})
@@ -913,19 +913,21 @@ func TestTentAccount(t *testing.T) {
 	}
 }
 
-// tentVars returns the words a tented session gets for its worktree, shim directory and PATH, each followed by a space.
+// tentVars returns the words a tented session gets for its worktree, shim directory, shell level and PATH.
+// Each word is followed by a space.
 // A worktree with git data names its code store in codeStore, and the words name it too; "" is a worktree with none.
 func tentVars(worktree, codeStore string) string {
-	words := "'LYM_GIT_SHIM_DIR=/shim/x' 'LYM_WORKTREE=" + worktree + "' 'PATH=/shim/x':\"$PATH\" "
+	words := "'LYM_GIT_SHIM_DIR=/shim/x' 'LYM_WORKTREE=" + worktree + "' 'SHLVL=1' 'PATH=/shim/x':\"$PATH\" "
 	if codeStore != "" {
 		words = "'LYM_CODE_STORE=" + codeStore + "' " + words
 	}
 	return words
 }
 
-// codeRunVars returns the words a tented code run gets for its worktree, code store and PATH, each followed by a space.
+// codeRunVars returns the words a tented code run gets for its worktree, code store, PATH and shell level.
+// Each word is followed by a space.
 func codeRunVars(worktree, codeStore string) string {
-	return "'LYM_CODE_STORE=" + codeStore + "' 'LYM_WORKTREE=" + worktree + "' 'PATH=/usr/bin:/bin' "
+	return "'LYM_CODE_STORE=" + codeStore + "' 'LYM_WORKTREE=" + worktree + "' 'PATH=/usr/bin:/bin' 'SHLVL=1' "
 }
 
 // startTentSession starts a session through a Runner under cfg, in a linked worktree.

@@ -383,6 +383,7 @@ and leaves the rest of the report as it was.
   a gate target typed from the worktree root now reaches a tier whose `dir` is a subdirectory;
   a hub-wide config write commits and leaves the push to the board's background pusher,
   so it no longer waits on the records push lock;
+  a tented session's shell commands no longer read `~/.bashrc`, so none prints that it was denied;
   nothing has yet acted on the other findings.
 
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.

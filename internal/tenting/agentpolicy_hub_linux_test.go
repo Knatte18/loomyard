@@ -1,11 +1,14 @@
 // agentpolicy_hub_linux_test.go starts a tented process under lym's shipped agent policy in a real hub's task worktree.
 // It pins what that start reads and writes in the hub's other worktrees, and in the code store and the records store.
 // It also pins that code the process starts in a nested start writes the worktree and not the session's account.
-// The last pin is that the process runs the rm wrapper Claude Code writes into the account's config directory.
+// It pins that the process runs the rm wrapper Claude Code writes into the account's config directory.
+// The last pin is that a bash the process starts on a socket reads no startup file of the user's.
 
 package tenting_test
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -13,11 +16,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -176,6 +183,50 @@ func TestAgentPolicy_ATaskSessionRunsTheRmWrapperClaudeCodeWrites(t *testing.T) 
 	_, err = removeWith(filepath.Join(accountDir, "elsewhere"))
 	if !errors.Is(err, tenting.ErrRefused) || !strings.Contains(err.Error(), "Permission denied") {
 		t.Errorf("rm through a wrapper outside its directory = %v; want permission denied", err)
+	}
+}
+
+// TestAgentPolicy_ABashOnASocketReadsNoStartupFileOfTheUser is not parallel:
+// it sets HOME, XDG_STATE_HOME and PATH, which are process-wide.
+// Claude Code starts the shell of each command with a socket as its stdin.
+// A bash so started reads ~/.bashrc when it takes itself for the outermost shell, and no grant reaches that file.
+func TestAgentPolicy_ABashOnASocketReadsNoStartupFileOfTheUser(t *testing.T) {
+	tiergate.Require(t, 1)
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	const task = "task"
+	hubforge.AddPair(t, h, task)
+	worktree := h.PairCodeWorktree(task)
+	session := confineTaskStart(t, h, task)
+	writeTestFile(t, filepath.Join(os.Getenv("HOME"), ".bashrc"), "echo the startup file ran\n")
+	started, err := session.CheckLine(worktree, "true")
+	if err != nil {
+		t.Fatalf("CheckLine(true) = %v", err)
+	}
+	skipUnenforced(t, started)
+	pair, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		t.Fatalf("Socketpair: %v", err)
+	}
+	stdin, peer := os.NewFile(uintptr(pair[0]), "stdin"), os.NewFile(uintptr(pair[1]), "peer")
+	t.Cleanup(func() {
+		_ = stdin.Close()
+		_ = peer.Close()
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	program, args := session.Argv("bash", []string{"-c", "echo ran"}, nil)
+	shellStart := exec.CommandContext(ctx, program, args...)
+	shellStart.Dir = worktree
+	shellStart.Env = append(os.Environ(), tenting.ConfigDirEnv+"="+session.ConfigDir)
+	var stdout, stderr bytes.Buffer
+	shellStart.Stdin, shellStart.Stdout, shellStart.Stderr = stdin, &stdout, &stderr
+	logger.Info("tenting test: spawning a tented bash on a socket")
+
+	err = shellStart.Run()
+
+	logger.Info("tenting test: the tented bash on a socket exited", "err", err)
+	if err != nil || stdout.String() != "ran\n" || strings.Contains(stderr.String(), ".bashrc") {
+		t.Errorf("bash -c 'echo ran' on a socket = %v, stdout %q, stderr %q; want stdout %q and no word of .bashrc", err, stdout.String(), stderr.String(), "ran\n")
 	}
 }
 

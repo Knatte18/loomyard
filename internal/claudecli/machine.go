@@ -379,7 +379,7 @@ func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcw
 		return shuttleengine.OperatorLaunch{}, fmt.Errorf("%s is on but the policy the session starts under cannot be resolved, so the session does not start: %w; way forward: fix what it names, or turn %s off", switchName, err, switchName)
 	}
 	confinement.Session = true
-	confinement.Env = launch.TentEnv
+	maps.Copy(confinement.Env, launch.TentEnv)
 	inside := maps.Clone(launch.Env)
 	if inside == nil {
 		inside = map[string]string{}

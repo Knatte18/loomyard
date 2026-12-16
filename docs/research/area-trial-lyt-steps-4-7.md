@@ -13,6 +13,7 @@ outcome: >-
   a gate target typed from the worktree root now reaches a tier whose `dir` is a subdirectory;
   a hub-wide config write commits and leaves the push to the board's background pusher,
   so it no longer waits on the records push lock;
+  a tented session's shell commands no longer read `~/.bashrc`, so none prints that it was denied;
   nothing has yet acted on the other findings.
 ```
 
