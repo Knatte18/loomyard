@@ -83,7 +83,9 @@ func TestExitCode_HelpPaths(t *testing.T) {
 }
 
 // TestExitCode_UnknownModule asserts that unknown modules, including "update", exit 1.
+// So does a positional word on reed attach, which would otherwise hand the terminal to tmux.
 // The JSON error field carries "unknown command".
+// Each row runs outside any repository, so an attach that accepts the word still reaches no session.
 // run() rewrites package-global flag state in newRoot, so neither the test nor its rows run in parallel.
 //
 //testtiming:keep the unknown-command error text in the JSON envelope, which stays on stdout alone; coverage of its blocks by other tests does not show an assertion of this
@@ -96,10 +98,12 @@ func TestExitCode_UnknownModule(t *testing.T) {
 		{"bare unknown module", []string{"bogus"}},
 		{"unknown module with a verb", []string{"bogus", "list"}},
 		{"update was folded into config reconcile", []string{"update"}},
+		{"reed attach takes no positional word", []string{"reed", "attach", "--", "--help"}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
 			var out bytes.Buffer
 			code := run(tt.args, &out, &out)
 			if code != 1 {

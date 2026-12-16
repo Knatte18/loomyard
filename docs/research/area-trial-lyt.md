@@ -6,7 +6,8 @@ commit: 8fe8e7048
 by: area-trial-lyt, darn writer on claude-sonnet-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the `lym reed attach --help` finding is corrected, and `lym reed attach` now refuses any positional word;
+  nothing has yet acted on the other findings.
 ```
 
 The setup that starts each agent of a task worktree under `lym tenter` while `shuttle.tenting` is on, tried on the sandbox hub `lyt`
@@ -171,4 +172,5 @@ The list was mailed to `ten:orch` on 2026-12-15 at 17:11 UTC (mail 8462 in the l
   the source is `/home/knatte/Code/lym-test-LYMHUB/glyph-demo-greet-weft/_lym/loom/friction/Darn-Write-2.md`.
 - Steps 4 to 7 are not run: they need a second trial with its own `lyt` tasks and an agent that is not idle.
 - A session may not set a task's profile or run settings, so a trial run by a writer needs the hub's orch to set them.
-- `lym reed attach --help` boots the hub's reed session and execs `tmux attach` instead of printing help.
+- Corrected: `lym reed attach --help` prints the verb's help and starts nothing, as the trial's own output of the call shows.
+  The `tmux attach` first blamed on it was most likely the operator's own client.

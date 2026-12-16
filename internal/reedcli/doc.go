@@ -32,7 +32,8 @@
 // `attach` and `up` boot a session.
 // So the pre-run refuses them in fabric's own checkouts through `fabricengine.RequireDrivableWorktree`.
 // Every other verb still runs there.
-// `attach` execs tmux over the lym process on Unix, so a shortcut that runs it runs it as its last argv.
+// `attach` takes no positional word and refuses one before it boots or attaches anything.
+// It execs tmux over the lym process on Unix, so a shortcut that runs it runs it as its last argv.
 //
 // Inside a tent (`tenting.Inside`) no verb reaches reed's tmux server.
 // `list`, `status` and `remove` take their reed access from `shuttleengines.Access` through the strand broker.

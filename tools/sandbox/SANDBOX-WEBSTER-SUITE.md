@@ -148,7 +148,7 @@ The run must drive itself end-to-end through in-session Agent-tool forks, not ne
 
 **Watch:** `lym webster run` blocks until the run reaches a terminal outcome;
 the printed JSON envelope reports `"outcome":"done"` with `batches_done: 2`.
-Confirm **Master grounds itself instead of refusing**: attach early (`lym reed attach <guid>`).
+Confirm **Master grounds itself instead of refusing**: attach early (`lym reed attach`, from the run's worktree).
 The freshly spawned Master's first actions must be the two read-only orientation checks the master template opens with
 (`lym webster status` and `ls _lym/plan/`).
 It then proceeds into the loop, and must NOT end its turn asking whether the harness or prompt is real.
