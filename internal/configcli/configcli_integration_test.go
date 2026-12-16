@@ -6,6 +6,7 @@ package configcli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -40,8 +41,8 @@ import (
 
 // TestConfigOverRealHub drives configuration edits through a real hub with one pair.
 // A per-worktree module edit syncs into the pair's fabric worktree and leaves the code side unchanged.
-// A hub-wide module `--set` changes the hub file and commits it in the Bolt checkout;
-// no per-worktree copy is written.
+// A hub-wide module `--set` changes the hub file and commits it in the Bolt checkout.
+// It leaves the push to the board's pusher, and no per-worktree copy is written.
 // Its steps run in order on one hub and pair, so the hub is built once.
 // It does not call t.Parallel: it changes FABRIC_SKIP_GIT and FABRIC_SKIP_PUSH, and t.Setenv panics under t.Parallel.
 func TestConfigOverRealHub(t *testing.T) {
@@ -423,6 +424,7 @@ func TestConfigOverRealHub(t *testing.T) {
 			if got := gitkit.Git(t, boardDir, "show", "--name-only", "--format=", "HEAD~1"); got != wantRel {
 				t.Errorf("HEAD~1 in the Bolt checkout touches %q; want only %q", got, wantRel)
 			}
+			assertBoardCommitUnpushed(t, boardDir, "HEAD~1")
 
 			if _, err := os.Stat(configengine.ConfigFile(fabricWorktreePath, row.module)); !os.IsNotExist(err) {
 				t.Errorf("a per-worktree %s.yaml exists; stat err = %v", row.module, err)
@@ -632,6 +634,7 @@ func TestConfigOverRealHub(t *testing.T) {
 		if strings.TrimSpace(string(showOut)) != wantShow {
 			t.Errorf("HEAD in the Bolt checkout = %q; want %q", showOut, wantShow)
 		}
+		assertBoardCommitUnpushed(t, boardDir, "HEAD")
 
 		status := exec.Command("git", "status", "--porcelain", "--untracked-files=all")
 		status.Dir = boardDir
@@ -890,6 +893,22 @@ func boardHead(t *testing.T, boardDir string) string {
 		t.Fatalf("git rev-parse HEAD in the Bolt checkout: %v", err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// assertBoardCommitUnpushed fails the test when origin's board branch, as the Bolt checkout last recorded it, holds rev.
+// A config write commits in the Bolt checkout and leaves the push to the board's background pusher.
+// A test binary never starts that pusher, so the commit stays off origin.
+func assertBoardCommitUnpushed(t *testing.T, boardDir, rev string) {
+	t.Helper()
+	commit := gitkit.Git(t, boardDir, "rev-parse", rev)
+	if exec.Command("git", "-C", boardDir, "rev-parse", "--verify", "--quiet", "@{u}").Run() != nil {
+		t.Fatalf("the Bolt checkout %s has no upstream; want one, so the unpushed check has origin's tip to compare", boardDir)
+	}
+	err := exec.Command("git", "-C", boardDir, "merge-base", "--is-ancestor", commit, "@{u}").Run()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Errorf("git merge-base --is-ancestor %s @{u} in the Bolt checkout = %v; want exit 1, the config write leaving its push to the board's pusher", commit, err)
+	}
 }
 
 // isEventRecordCommit reports whether names, the paths one Bolt commit touches, one per line, mark an event record commit.

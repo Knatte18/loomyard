@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -217,7 +218,7 @@ func (d configDirs) layerFile(module configreg.Module) (string, configengine.Lay
 }
 
 // hubCommitFunc runs write under the board write lock and commits the one module file it wrote in the Bolt checkout.
-// It returns write's own error unwrapped when write fails, and any commit or push failure otherwise.
+// It returns write's own error unwrapped when write fails, and any commit failure otherwise.
 type hubCommitFunc func(module string, write func() error) error
 
 // errHubFileChanged marks an editor edit refused because the hub file changed while the editor was open.
@@ -227,25 +228,34 @@ var errHubFileChanged = errors.New("hub config file changed while the editor was
 var errHubFileLoad = errors.New("hub config file would not load with the edit")
 
 // newHubCommit returns the hub-commit seam over the board repo at boardDir:
-// a scoped commit of the module file under the board write lock, then a push.
+// a scoped commit of the module file under the board write lock.
+// It leaves the push to the board's background pusher, which it starts once the commit is made.
 func newHubCommit(boardDir string) hubCommitFunc {
 	return func(module string, write func() error) error {
-		bolt := fabricengine.NewBolt(boardDir)
-		opts := fabricengine.EnvSyncOptions()
-		_, _, err := bolt.CommitWritten("config: edit "+module, func() ([]string, error) {
+		_, committed, err := fabricengine.NewBolt(boardDir).CommitWritten("config: edit "+module, func() ([]string, error) {
 			if err := write(); err != nil {
 				return nil, err
 			}
 			return []string{configengine.ConfigFileRel(module)}, nil
-		}, opts)
+		}, fabricengine.EnvSyncOptions())
 		if err != nil {
 			return err
 		}
-		if _, err := bolt.Push(opts); err != nil {
-			return err
+		if committed {
+			startBoardPusher(boardDir)
 		}
-		boardengine.SettleOwedPush(boardDir)
 		return nil
+	}
+}
+
+// startBoardPusher starts the board's background pusher to push a config commit in the Bolt checkout at boardDir.
+// A config write never pushes itself.
+// A push waits on the records store's push locks and on the machine's wait on the remote host.
+// Another pusher can hold those for many minutes through a network failure.
+// A pusher that does not start is logged, since the commit stays for the next board push.
+func startBoardPusher(boardDir string) {
+	if err := boardengine.SpawnSync(boardDir); err != nil {
+		logger.Warn("configcli: the board pusher did not start, so the config commit waits for the next board push", "boardDir", boardDir, "error", err)
 	}
 }
 
@@ -256,10 +266,10 @@ func newHubCommit(boardDir string) hubCommitFunc {
 // apply is refused when guard refuses.
 // Otherwise it holds the board write lock and runs a dry run first,
 // so a file that fails to parse leaves every file unwritten.
-// Then the reconcile writes, its files are committed in the Bolt checkout and the commit is pushed.
+// Then the reconcile writes, its files are committed in the Bolt checkout,
+// and the board's background pusher is started to push the commit.
 // A write that fails part-way is undone, restoring every config file of the board dir.
-// A write that succeeded but was not committed, or was committed but not pushed, is reported as an error.
-// The error names the files left for the next board sync.
+// A write that succeeded but was not committed is reported as an error naming the files left for the next board sync.
 // A successful apply that rewrote a file of a module holding a setting the board shows re-renders the board.
 func reconcileDefaultLayer(l *lymcwd.Location, out io.Writer, apply bool, guard func() (string, error)) int {
 	board := fabricengine.ConfigDirs(l).Board
@@ -293,11 +303,9 @@ func reconcileDefaultLayer(l *lymcwd.Location, out io.Writer, apply bool, guard 
 	if refusal != "" {
 		return output.Err(out, refusal)
 	}
-	bolt := fabricengine.NewBolt(board)
-	syncOpts := fabricengine.EnvSyncOptions()
 	var results []configsync.Result
 	var written []string
-	_, committed, commitErr := bolt.CommitWritten("config: reconcile the board dir's files", func() ([]string, error) {
+	_, committed, commitErr := fabricengine.NewBolt(board).CommitWritten("config: reconcile the board dir's files", func() ([]string, error) {
 		if _, err := configsync.ReconcileHubWideAt(board, primeAnchor, opts); err != nil {
 			return nil, err
 		}
@@ -316,7 +324,7 @@ func reconcileDefaultLayer(l *lymcwd.Location, out io.Writer, apply bool, guard 
 			written = append(written, result.ChangedFilesRel()...)
 		}
 		return written, nil
-	}, syncOpts)
+	}, fabricengine.EnvSyncOptions())
 	switch {
 	case commitErr != nil && results == nil:
 		return output.Err(out, fmt.Sprintf("reconcile: %v", commitErr))
@@ -324,10 +332,7 @@ func reconcileDefaultLayer(l *lymcwd.Location, out io.Writer, apply bool, guard 
 		return output.Err(out, fmt.Sprintf("reconciled %s in %s but did not commit them: %v; the next board sync commits them", strings.Join(written, ", "), board, commitErr))
 	}
 	if committed {
-		if _, pushErr := bolt.Push(syncOpts); pushErr != nil {
-			return output.Err(out, fmt.Sprintf("reconciled %s in %s and committed them in %s but did not push: %v; the next board push carries them", strings.Join(written, ", "), board, fabriclayout.BoltDirName, pushErr))
-		}
-		boardengine.SettleOwedPush(board)
+		startBoardPusher(board)
 	}
 	refreshBoardAfterReconcile(l, results)
 	return output.Ok(out, reconcileEnvelope(true, results))

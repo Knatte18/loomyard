@@ -2,8 +2,11 @@
 // It edits or sets a module's configuration under `_lym/config/` and syncs fabric on success.
 //
 // A hub-wide module (`configreg.Module.HubWide`) is edited at the Bolt checkout's `_lym/config/` instead.
-// Its edit is committed in the Bolt checkout through `fabricengine.Bolt.CommitWritten` and pushed;
+// Its edit is committed in the Bolt checkout through `fabricengine.Bolt.CommitWritten`,
+// and the board's background pusher is started to push it;
 // a per-worktree module syncs fabric.
+// A config write never pushes the Bolt checkout itself,
+// so it never waits on a push that another pusher holds through a network failure.
 // A write runs under the board write lock, except that an editor works on a staging copy so it never holds the lock.
 // `--print` and `lym config menu` read a hub-wide module in the Bolt checkout too.
 //
@@ -125,8 +128,9 @@
 // With no `--layer` it reconciles the worktree's own and local files;
 // `--layer default` reconciles every file under the Bolt checkout's `_lym/config/` instead.
 // A seed-only file, such as `profiles`, is never pruned down to the template.
-// `--apply` with `--layer default` passes the default-layer write guard, writes, commits and pushes under the lock.
-// A write that fails part-way is undone, and one left uncommitted or unpushed is reported as an error.
+// `--apply` with `--layer default` passes the default-layer write guard and writes and commits under the lock.
+// It then starts the board's background pusher.
+// A write that fails part-way is undone, and one left uncommitted is reported as an error.
 // A reconcile never reads or writes a machine file.
 // Any other `--layer` value is refused, and so is a reconcile whose worktree is the Bolt checkout itself.
 //
@@ -141,6 +145,4 @@
 // A language whose row holds no preset is refused, naming the languages whose rows hold one.
 // The verb stops at the first module whose write fails or stays uncommitted, naming the modules already written;
 // running it again writes every key anew.
-// A push that fails and is recorded as a failed push does not stop the verb, since the module's commit has landed;
-// the answer's notice carries each such error.
 package configcli

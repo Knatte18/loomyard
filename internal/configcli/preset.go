@@ -6,7 +6,6 @@ package configcli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configreg"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -82,7 +80,6 @@ func presetLanguages(languages langtable.Table) []string {
 // A language with no preset, a worktree of no hub and a write the guard refuses are refused before any write.
 // It stops at the first module whose write fails or is not committed,
 // and the refusal names the modules already written.
-// A committed module whose failed push was recorded counts as written, and the envelope's notice field carries the error.
 // It returns the modules it wrote.
 // A preset naming a module the registry lacks is a defect of the table, and it panics before any write.
 func applyPreset(dirs configDirs, out io.Writer, languages langtable.Table, language string, commit hubCommitFunc) (int, []langtable.PresetModule) {
@@ -110,38 +107,25 @@ func applyPreset(dirs configDirs, out io.Writer, languages langtable.Table, lang
 		}
 	}
 	var written []langtable.PresetModule
-	var unpushed []string
-	// envelope adds the written modules and any failed push to the fields of the verb's answer.
-	envelope := func(fields map[string]any) map[string]any {
-		fields["written"] = moduleNames(written)
-		if len(unpushed) > 0 {
-			fields["notice"] = strings.Join(unpushed, "; ")
-		}
-		return fields
-	}
 	for i, part := range row.Preset {
 		pairs := make([]yamlengine.KV, len(part.Settings))
 		for j, setting := range part.Settings {
 			pairs[j] = yamlengine.KV{Key: setting.Key, Value: setting.Value}
 		}
 		result := writeHubWide(dirs, modules[i], setPairs(pairs), commit)
-		// A push runs only once the commit landed, so a failed push leaves the module written.
-		var pushFailed *fabricengine.PushFailedError
-		if result.writeErr == nil && errors.As(result.commitErr, &pushFailed) {
-			unpushed = append(unpushed, fmt.Sprintf("the %s config is committed in %s but not pushed: %v",
-				part.Module, fabriclayout.BoltDirName, result.commitErr))
-		} else if failure := result.failure(); failure != "" {
+		if failure := result.failure(); failure != "" {
 			return output.ErrFields(out, fmt.Sprintf("the %s preset stopped at the %s config: %s; "+
 				"way forward: correct what the error names, then run lym config preset %s again, which writes every key of the preset anew",
-				language, part.Module, failure, language), envelope(map[string]any{})), written
+				language, part.Module, failure, language), map[string]any{"written": moduleNames(written)}), written
 		}
 		written = append(written, part)
 	}
-	return output.Ok(out, envelope(map[string]any{
+	return output.Ok(out, map[string]any{
 		"language": language,
 		"message": fmt.Sprintf("wrote the %s preset into the hub's %s config and committed each in %s",
 			language, strings.Join(moduleNames(written), ", "), fabriclayout.BoltDirName),
-	})), written
+		"written": moduleNames(written),
+	}), written
 }
 
 // moduleNames returns the names of modules in order, an empty list for none.

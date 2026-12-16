@@ -11,8 +11,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
@@ -26,7 +24,6 @@ import (
 // and the code roles load the language's skills.
 // A language with no preset, a worktree of no hub and a guard refusal write nothing.
 // A write left uncommitted stops the preset at that module.
-// A failed push after a commit does not, and the notice reports it.
 func TestApplyPreset(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -43,8 +40,6 @@ func TestApplyPreset(t *testing.T) {
 		wantWritten []string
 		// wantErr is a substring of the error envelope's error field; empty for a success.
 		wantErr string
-		// wantNotice is a substring of the envelope's notice field; empty for an envelope with none.
-		wantNotice string
 		// wantBuild and wantTier0 are the hub's build and tier0 commands after a success; empty skips the config check.
 		wantBuild, wantTier0 string
 		// wantSkills is the hub's language.skills after a success.
@@ -107,14 +102,6 @@ func TestApplyPreset(t *testing.T) {
 			wantWritten: []string{},
 			wantErr:     "the typescript preset stopped at the gate config",
 		},
-		{
-			name:        "a failed push after a commit does not stop the preset",
-			language:    "typescript",
-			commitErr:   &fabricengine.PushFailedError{Err: errors.New("push rejected")},
-			wantCommits: 3,
-			wantWritten: []string{"gate", "lenses", "language"},
-			wantNotice:  "the lenses config is committed in " + fabriclayout.BoltDirName + " but not pushed: push rejected",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -140,7 +127,6 @@ func TestApplyPreset(t *testing.T) {
 				OK      bool     `json:"ok"`
 				Error   string   `json:"error"`
 				Written []string `json:"written"`
-				Notice  string   `json:"notice"`
 			}
 			if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
 				t.Fatalf("output is no JSON envelope: %v; got %q", err, out.String())
@@ -150,9 +136,6 @@ func TestApplyPreset(t *testing.T) {
 			}
 			if tt.wantWritten != nil && !slices.Equal(envelope.Written, tt.wantWritten) {
 				t.Errorf("envelope written = %v; want %v", envelope.Written, tt.wantWritten)
-			}
-			if (envelope.Notice == "") != (tt.wantNotice == "") || !strings.Contains(envelope.Notice, tt.wantNotice) {
-				t.Errorf("envelope notice = %q; want one holding %q", envelope.Notice, tt.wantNotice)
 			}
 			if tt.wantTier0 == "" {
 				return

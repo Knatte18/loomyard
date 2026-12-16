@@ -380,6 +380,8 @@ and leaves the rest of the report as it was.
   and a check its limit ends says so instead of blaming the lym binary;
   creel judges a sender tented by its own launch record, not the hub's switch, so a tenting hub's orch posts untented,
   and the refusal of a tented sender's mail to another hub's orch names the orch of the sender's hub as the way forward;
+  a hub-wide config write commits and leaves the push to the board's background pusher,
+  so it no longer waits on the records push lock;
   nothing has yet acted on the other findings.
 
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.
