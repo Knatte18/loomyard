@@ -109,5 +109,5 @@ Held by `TestTentReach` in `internal/shuttleengine/tenterreach_test.go` and `Tes
 
 ## End to end
 
-The tmux-tier `TestSmokeTentedCallerReachesReedOnlyThroughTheBroker` in `internal/creelcli/smoke_broker_test.go` holds the whole split on a real reed server:
+The tmux-tier `TestSmokeTentedCallerReachesTheHostOnlyThroughTheBroker` in `internal/creelcli/smoke_broker_test.go` holds the whole split on a real reed server:
 a tented caller's start, join, list, end and relaunch go through the broker, another strand's pane and records stay out of its reach, and a tented `post --parent` reads no reed.

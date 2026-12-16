@@ -1,46 +1,27 @@
-// smoke_broker_gitshim_test.go proves that a tented session's git reaches the host through the shim and the broker.
-// It runs on the built binary, creel's daemon and a real tenter.
-// It also measures what the shim costs a passed call and a brokered commit.
+// smoke_broker_gitshim_test.go holds the tented flow's steps of a session's git.
+// That git reaches the host through the shim and the broker, on the built binary, creel's daemon and a real tenter.
 
 package creelcli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/tenting"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// shimFigureRuns is the number of runs each latency median is taken over.
-const shimFigureRuns = 20
-
-// timedCommitScript commits one more line of a file in the repository at $1.
-// It prints the nanoseconds the commit alone took.
-const timedCommitScript = `echo line >> "$1/figure.txt" && git -C "$1" add figure.txt &&
-start=$(date +%s%N) && git -C "$1" commit -q -m figure && end=$(date +%s%N) && echo $((end - start))`
-
-// TestSmokeTentedGitReachesTheHostThroughTheShim holds a tented session's git end to end.
+// checkGitReachesTheHostThroughTheShim holds a tented session's git end to end on a broker hub.
+// The hub's daemon runs, its host git policy is approved, and its writer and driver roles have the loaded keep-warm cap.
 // Each tented call runs with the shim directory first on PATH, and refs are read on the host after it.
-// It sets HOME and XDG_STATE_HOME, so neither it nor its subtests run in parallel.
-// The subtests run in order on one hub, each from the branch the one before left.
-func TestSmokeTentedGitReachesTheHostThroughTheShim(t *testing.T) {
-	tiergate.Require(t, 2)
-	hub := newBrokerHub(t)
-	hub.approveHostGitPolicy(t)
-	hub.loadedCapFor(t, brokerWriterRole, agentname.RoleDriver)
-	hub.startBuiltDaemon(t)
+// The daemon's log may hold operations of earlier steps, so each count of served operations is a difference.
+// The subtests run in order, each from the branch the one before left.
+func checkGitReachesTheHostThroughTheShim(t *testing.T, hub *brokerHub) {
 	shimDir, err := tenting.EnsureGitShimDir(hub.lym)
 	if err != nil {
 		t.Fatalf("EnsureGitShimDir() = %v", err)
@@ -94,14 +75,14 @@ func TestSmokeTentedGitReachesTheHostThroughTheShim(t *testing.T) {
 	}
 
 	t.Run("AStageAndACommitLandOnTheOwnBranch", func(t *testing.T) {
-		before := tip(t)
+		before, stagesBefore, commitsBefore := tip(t), served("stage"), served("commit")
 		writeTestFile(t, filepath.Join(worktree, "new.txt"), "new\n")
 		requireGit(t, worktree, "add", "new.txt")
 		requireGit(t, worktree, "commit", "-m", "add the new file")
 		if parent := gitkit.RevParse(t, worktree, tip(t)+"^"); parent != before || subject(t, worktree) != "add the new file" {
 			t.Errorf("the branch tip has parent %s and subject %q; want %s and %q", parent, subject(t, worktree), before, "add the new file")
 		}
-		if served("stage") != 1 || served("commit") != 1 {
+		if served("stage")-stagesBefore != 1 || served("commit")-commitsBefore != 1 {
 			t.Errorf("the daemon's log = %s; want one served stage and one served commit", readOrNote(hub.geometry.DaemonLogPath))
 		}
 	})
@@ -202,82 +183,4 @@ func TestSmokeTentedGitReachesTheHostThroughTheShim(t *testing.T) {
 			t.Errorf("the daemon served %d records commits; want 1\ndaemon log:\n%s", got, readOrNote(hub.geometry.DaemonLogPath))
 		}
 	})
-
-	t.Run("TheShimsFigures", func(t *testing.T) {
-		realGit, err := gitexec.RealGit()
-		if err != nil {
-			t.Fatalf("RealGit() = %v", err)
-		}
-		untented := append(os.Environ(), shimPath, tenting.InsideEnv+"=",
-			tenting.CodeStoreEnv+"="+commonDir, tenting.WorktreeEnv+"="+worktree)
-		find := exec.Command("sh", "-c", "command -v git")
-		find.Env = untented
-		found, err := find.Output()
-		shim := filepath.Join(shimDir, "git")
-		if err != nil || strings.TrimSpace(string(found)) != shim {
-			t.Fatalf("command -v git = %q, %v; want %q", found, err, shim)
-		}
-		revParse := func(program string) time.Duration {
-			return medianOfRuns(t, func() time.Duration {
-				cmd := exec.Command(program, "rev-parse", "HEAD")
-				cmd.Dir, cmd.Env = worktree, untented
-				start := time.Now()
-				if out, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("%s rev-parse HEAD = %v: %s", program, err, out)
-				}
-				return time.Since(start)
-			})
-		}
-		t.Logf("passed git rev-parse HEAD, median of %d: shim %v, real git %v", shimFigureRuns, revParse(shim), revParse(realGit))
-
-		commitsBefore := served("commit")
-		brokered := medianOfRuns(t, func() time.Duration {
-			code, out := session.run(t, "sh", "-c", timedCommitScript, "sh", worktree)
-			return timedCommit(t, code, out)
-		})
-		if got := served("commit") - commitsBefore; got != shimFigureRuns {
-			t.Errorf("the daemon logged %d served commits for the timed runs; want %d", got, shimFigureRuns)
-		}
-		clone := filepath.Join(t.TempDir(), "clone")
-		gitkit.Git(t, worktree, "clone", "-q", worktree, clone)
-		gitkit.Git(t, clone, "config", "user.name", "Test")
-		gitkit.Git(t, clone, "config", "user.email", "test@test.com")
-		direct := medianOfRuns(t, func() time.Duration {
-			out, err := exec.Command("sh", "-c", timedCommitScript, "sh", clone).CombinedOutput()
-			if err != nil {
-				t.Fatalf("the real git's timed commit = %v: %s", err, out)
-			}
-			return timedCommit(t, 0, string(out))
-		})
-		host, err := os.Hostname()
-		if err != nil {
-			t.Fatalf("Hostname() = %v", err)
-		}
-		t.Logf("git commit -m of one changed file, median of %d on %s: brokered %v, real git %v", shimFigureRuns, host, brokered, direct)
-	})
-}
-
-// medianOfRuns answers the median duration of shimFigureRuns calls of run.
-func medianOfRuns(t *testing.T, run func() time.Duration) time.Duration {
-	t.Helper()
-	durations := make([]time.Duration, shimFigureRuns)
-	for i := range durations {
-		durations[i] = run()
-	}
-	slices.Sort(durations)
-	return (durations[(shimFigureRuns-1)/2] + durations[shimFigureRuns/2]) / 2
-}
-
-// timedCommit reads the duration timedCommitScript printed last.
-func timedCommit(t *testing.T, code int, out string) time.Duration {
-	t.Helper()
-	fields := strings.Fields(out)
-	if code != 0 || len(fields) == 0 {
-		t.Fatalf("the timed commit = %d: %s", code, out)
-	}
-	nanoseconds, err := strconv.ParseInt(fields[len(fields)-1], 10, 64)
-	if err != nil {
-		t.Fatalf("the timed commit printed %q, no duration", out)
-	}
-	return time.Duration(nanoseconds)
 }

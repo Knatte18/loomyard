@@ -1,4 +1,5 @@
-// smoke_broker_hostruns_test.go proves the broker's gated kinds on the built binary, creel's daemon and a real tenter.
+// smoke_broker_hostruns_test.go holds the tented flow's steps of the broker's gated kinds.
+// They run on the built binary, creel's daemon and a real tenter.
 // A tented merge task's steps and Master's report-head reset reach the host through them.
 // Each tented call carries the code store and worktree of its pair, without which the verb would run in process.
 
@@ -29,7 +30,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/hostrunkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
-	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
@@ -204,26 +204,20 @@ func (h *brokerHub) addPair(t *testing.T, slug, parent string) {
 	}
 }
 
-// TestSmokeTentedMergeTaskRunsItsStepsOnTheHost holds the two gated kinds end to end.
+// checkGatedKindsRunOnTheHost holds the two gated kinds end to end on a broker hub.
+// The hub's daemon runs, its host git policy is approved, and its writer and Master roles have the loaded keep-warm cap.
 // The writer of a merge task merges its beam's parent branch, stages, continues and aborts from inside a tent.
 // Master resets to a batch's report head.
 // Refs are read on the host after each call.
-// It sets HOME and XDG_STATE_HOME, so neither it nor its subtests run in parallel.
-// The subtests run in order on one hub, each from the branches the one before left.
-func TestSmokeTentedMergeTaskRunsItsStepsOnTheHost(t *testing.T) {
-	tiergate.Require(t, 2)
-	hub := newBrokerHub(t)
-	hub.approveHostGitPolicy(t)
-	hub.loadedCapFor(t, brokerWriterRole, websterengine.MerriamStrandRole)
-	hub.startBuiltDaemon(t)
-
+// Each step's corners are held by the host-side tests of the step itself, so this flow holds one call per step:
+// that it crosses the broker and runs on the host, and that the broker refuses a strand of another role.
+// The subtests run in order, each from the branches the one before left.
+func checkGatedKindsRunOnTheHost(t *testing.T, hub *brokerHub) {
 	const beam, task, conflicted = "beam", "beam-merge-in", "conflict.txt"
 	hub.addPair(t, beam, "")
 	hub.addPair(t, task, beam)
 	prime, code := hub.cwd, hub.hub.PairCodeWorktree(task)
 	parent, own := gitkit.CurrentBranch(t, prime), gitkit.CurrentBranch(t, code)
-	records := hub.hub.PairRecordsSibling(task)
-	recordPath := filepath.Join(gitkit.Git(t, records, "rev-parse", "--absolute-git-dir"), "fabric-merge.json")
 	gitDir := gitkit.Git(t, code, "rev-parse", "--absolute-git-dir")
 	writer := hub.tentedStrandIn(t, task, brokerWriterRole)
 	other := hub.tentedStrandIn(t, task, "code-fix")
@@ -267,16 +261,6 @@ func TestSmokeTentedMergeTaskRunsItsStepsOnTheHost(t *testing.T) {
 		}
 	}
 
-	t.Run("AFastForwardMovesTheTaskBranch", func(t *testing.T) {
-		want := gitkit.CommitFile(t, prime, "forward.txt", "forward\n", "forward")
-
-		requireStep(t, mergeIn)
-
-		if got := tip(t, own); got != want {
-			t.Errorf("own tip = %s; want a fast-forward to %s", got, want)
-		}
-	})
-
 	t.Run("ACleanMergeConcludesInTheSameRun", func(t *testing.T) {
 		gitkit.CommitFile(t, prime, "parent.txt", "parent\n", "parent")
 		before := gitkit.CommitFile(t, code, "own.txt", "own\n", "own")
@@ -310,64 +294,15 @@ func TestSmokeTentedMergeTaskRunsItsStepsOnTheHost(t *testing.T) {
 		requireMergeCommit(t, before)
 	})
 
-	// diverge leaves both branches changing the conflicted path, and answers the own tip.
-	diverge := func(t *testing.T, round string) string {
-		t.Helper()
-		gitkit.CommitFile(t, prime, conflicted, "parent "+round+"\n", "parent "+round)
-		return gitkit.CommitFile(t, code, conflicted, "own "+round+"\n", "own "+round)
-	}
-
-	t.Run("AnAbortRefusesAnotherStartAndThenRestores", func(t *testing.T) {
-		before := diverge(t, "two")
+	t.Run("AnAbortRestoresTheStart", func(t *testing.T) {
+		gitkit.CommitFile(t, prime, conflicted, "parent two\n", "parent two")
+		before := gitkit.CommitFile(t, code, conflicted, "own two\n", "own two")
 		requireConflict(t)
-		recorded, err := os.ReadFile(recordPath)
-		if err != nil {
-			t.Fatalf("read the merge record = %v", err)
-		}
-		// The record names the own tip once, as the start the abort restores.
-		if count := strings.Count(string(recorded), before); count != 1 {
-			t.Fatalf("the merge record %s names the own tip %s %d times; want once", recorded, before, count)
-		}
-		writeTestFile(t, recordPath, strings.Replace(string(recorded), before, gitkit.RevParse(t, code, before+"^"), 1))
 
-		if status, out := step(t, abortMerge); status != 1 || tip(t, own) != before {
-			t.Errorf("tented abort to another start = %d, %s, own tip %s; want a refusal with the branch at %s", status, out, tip(t, own), before)
-		}
-
-		writeTestFile(t, recordPath, string(recorded))
 		requireStep(t, abortMerge)
+
 		if got := gitkit.Git(t, code, "status", "--porcelain", "--untracked-files=no"); got != "" || tip(t, own) != before {
 			t.Errorf("after the abort, status = %q and own tip %s; want it clean at %s", got, tip(t, own), before)
-		}
-	})
-
-	t.Run("AContinueAfterAResetMakesNoCommit", func(t *testing.T) {
-		before := tip(t, own)
-		requireConflict(t)
-		if status, out := writer.run(t, "git", "-C", code, "reset", "-q", "--hard"); status != 0 {
-			t.Fatalf("tented git reset --hard = %d: %s", status, out)
-		}
-
-		if status, out := step(t, continueMerge); status != 1 || tip(t, own) != before {
-			t.Errorf("tented continue after a reset = %d, %s, own tip %s; want a refusal with the branch at %s", status, out, tip(t, own), before)
-		}
-		requireStep(t, abortMerge)
-	})
-
-	t.Run("AMergeNeverMovesTheBranchHeadNames", func(t *testing.T) {
-		before := tip(t, own)
-		bystander := gitkit.CurrentBranch(t, hub.hub.PairCodeWorktree(beam))
-		// The other branch holds the own tip, so the checkout stays clean against the HEAD it now names.
-		gitkit.Git(t, code, "update-ref", "refs/heads/"+bystander, before)
-		gitkit.Git(t, code, "symbolic-ref", "HEAD", "refs/heads/"+bystander)
-		defer gitkit.Git(t, code, "symbolic-ref", "HEAD", "refs/heads/"+own)
-
-		requireConflict(t)
-		resolveAndContinue(t)
-
-		requireMergeCommit(t, before)
-		if got := tip(t, bystander); got != before {
-			t.Errorf("the other task's branch = %s; want %s unmoved", got, before)
 		}
 	})
 
@@ -395,17 +330,6 @@ func TestSmokeTentedMergeTaskRunsItsStepsOnTheHost(t *testing.T) {
 		t.Helper()
 		return gitkit.RevParse(t, hub.hub.CodeBare, "refs/heads/"+branch)
 	}
-	requireRefusedReset := func(t *testing.T, part string) {
-		t.Helper()
-		local, origin := tip(t, branch), originTip(t)
-		status, out := master.gated(t, strandbroker.KindWebsterReset, reset...)
-		if status != 1 || !strings.Contains(out, part) {
-			t.Errorf("tented reset = %d, %s; want a refusal containing %q", status, out, part)
-		}
-		if tip(t, branch) != local || originTip(t) != origin {
-			t.Errorf("a refused reset left the branch at %s and origin's at %s; want %s and %s", tip(t, branch), originTip(t), local, origin)
-		}
-	}
 
 	t.Run("MasterResetsOriginAndTheTaskBranch", func(t *testing.T) {
 		status, out := master.gated(t, strandbroker.KindWebsterReset, reset...)
@@ -415,27 +339,6 @@ func TestSmokeTentedMergeTaskRunsItsStepsOnTheHost(t *testing.T) {
 		}
 		if tip(t, branch) != head || originTip(t) != head {
 			t.Errorf("the branch is at %s and origin's at %s; want both at %s", tip(t, branch), originTip(t), head)
-		}
-	})
-
-	t.Run("AResetRefusesAnOriginBranchWithCommitsOfItsOwn", func(t *testing.T) {
-		theirs := gitkit.Git(t, checkout, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "theirs")
-		gitkit.Git(t, checkout, "push", "-q", "origin", theirs+":refs/heads/"+branch)
-		defer gitkit.Git(t, checkout, "push", "-q", "--force", "origin", head+":refs/heads/"+branch)
-
-		requireRefusedReset(t, theirs)
-	})
-
-	t.Run("AResetNeverMovesTheBranchHeadNames", func(t *testing.T) {
-		named := gitkit.CurrentBranch(t, code)
-		before := tip(t, named)
-		gitkit.Git(t, checkout, "symbolic-ref", "HEAD", "refs/heads/"+named)
-		defer gitkit.Git(t, checkout, "symbolic-ref", "HEAD", "refs/heads/"+branch)
-
-		requireRefusedReset(t, "git switch "+branch)
-
-		if got := tip(t, named); got != before {
-			t.Errorf("the other task's branch = %s; want %s unmoved", got, before)
 		}
 	})
 

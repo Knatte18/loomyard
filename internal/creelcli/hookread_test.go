@@ -13,11 +13,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestHookWaitExit pins the exit code of hook-wait for the decisions the CLI rows reach only in part:
+// TestHookVerbDecisions pins the exit decisions of hook-wait and hook-read and hook-wait's wake.
+// They are the decisions the CLI rows reach only in part.
+func TestHookVerbDecisions(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	t.Run("HookWaitExit", testHookWaitExit)
+	t.Run("WakeSession", testWakeSession)
+	t.Run("HookReadExit", testHookReadExit)
+}
+
+// testHookWaitExit pins the exit code of hook-wait:
 // a refused or lost confirmation after the lines were written still wakes the session,
 // and an acknowledgement that was never sent does not.
-func TestHookWaitExit(t *testing.T) {
-	tiergate.Require(t, 0)
+func testHookWaitExit(t *testing.T) {
 	t.Parallel()
 	failure := errors.New("creel: the daemon refused the confirmation")
 	unsent := &sendError{creelengine.ErrAckUnsent}
@@ -71,12 +80,11 @@ func (r *queueingRenderer) WakeIdle(payload []byte, text string) error {
 	return r.err
 }
 
-// TestWakeSession pins hook-wait's wake of a rung session.
+// testWakeSession pins hook-wait's wake of a rung session.
 // An engine woken by a hook's exit gets its wake text on stderr and its wake code.
 // An engine that wakes the session itself is handed the hook payload and the mail and ends the hook with 0.
 // Its failure is returned so the mail stays unread.
-func TestWakeSession(t *testing.T) {
-	tiergate.Require(t, 0)
+func testWakeSession(t *testing.T) {
 	t.Parallel()
 	payload, mail := []byte(`{"session_id":"thread-1"}`), "[creel] #1\n[creel] #2"
 	failure := errors.New("codex queue failed")
@@ -115,11 +123,10 @@ func (e *sendError) Error() string { return "write failed: " + e.err.Error() }
 
 func (e *sendError) Unwrap() error { return e.err }
 
-// TestHookReadExit pins the exit code and whether the error is printed for the decisions no CLI row reaches:
+// testHookReadExit pins the exit code and whether the error is printed for the decisions no CLI row reaches:
 // an acknowledgement failing after the block was written, a daemon failure before the write;
 // and a failed tool-boundary claim.
-func TestHookReadExit(t *testing.T) {
-	tiergate.Require(t, 0)
+func testHookReadExit(t *testing.T) {
 	t.Parallel()
 	failure := errors.New("creel: the daemon failed")
 	tests := []struct {

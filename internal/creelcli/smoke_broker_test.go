@@ -1,4 +1,5 @@
-// smoke_broker_test.go proves on a real reed server that a tented caller reaches reed only through creel's strand broker.
+// smoke_broker_test.go proves on real servers that a tented caller reaches the host only through creel's strand broker.
+// It holds the one tented flow, over one hub, one tenter approval and one daemon, and the rig that flow runs on.
 // A shell strand of a task pair stands in for the caller.
 // Every tented command is typed into its pane as one line that sets the tent mark and an empty tmux directory,
 // so the command sees no tmux server.
@@ -19,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -42,6 +44,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -50,16 +53,15 @@ const (
 	brokerHelperEnv = "LYM_TEST_BROKER_HELPER"
 	// brokerKeepWarmCap is the keep-warm cap a broker hub starts with, the default of every tented call.
 	// It is short so a test whose tented call waits out the cap stays fast.
+	// Under a load that slowed the flow by over a third, a brokered start's host runner registered 0.2 s after the call.
 	// The built binary is stamped with it as its keep-warm floor, since an unstamped build refuses a cap this short.
-	brokerKeepWarmCap = 5 * time.Second
+	brokerKeepWarmCap = 3 * time.Second
 	// brokerLoadedCap is the keep-warm cap of a role whose tented calls must end on the host's answer, never at a cap.
 	// The cap also bounds each broker answer and a gated run's join,
 	// and a brokered commit that takes a fifth of a second on an idle machine passes 5 s under a loaded test run.
 	brokerLoadedCap = 30 * time.Second
 	// brokerCallWindow bounds a tented call that waits out a keep-warm cap more than once over, and the tent's own start.
 	brokerCallWindow = 3*brokerLoadedCap + 30*time.Second
-	// brokerPollTick is the interval at which the test polls a file or a pane that has no event to wait on.
-	brokerPollTick = 200 * time.Millisecond
 	// brokerPairSlug is the task pair every tented caller lives in.
 	brokerPairSlug = "tented"
 	// brokerShellCommand is the command of every shell strand the test adds.
@@ -604,7 +606,7 @@ func awaitCondition(window time.Duration, check func() bool) (time.Duration, boo
 		if time.Since(start) > window {
 			return time.Since(start), false
 		}
-		time.Sleep(brokerPollTick)
+		time.Sleep(smokePollTick)
 	}
 }
 
@@ -635,15 +637,21 @@ func (h *brokerHub) brokerRunnerPIDs(t *testing.T) []int {
 	return pids
 }
 
-// TestSmokeTentedCallerReachesReedOnlyThroughTheBroker holds the tented split end to end.
-// A shell strand of a task pair runs tented lym verbs and an in-pane broker client against creel's built daemon:
-// a run is started, joined by its id and by its output files, found ended when its runner dies,
+// TestSmokeTentedCallerReachesTheHostOnlyThroughTheBroker holds the tented split end to end.
+// It is one flow over one hub, one tenter approval and creel's one built daemon.
+// A shell strand of a task pair runs tented lym verbs and an in-pane broker client against the daemon:
+// a run is started, joined by its output files, found ended by a join of its id when its runner dies,
 // and a gated kind's failure is read from the recorded result.
 // The caller's strand relaunches a child it started, and another strand's pane and records stay out of its reach.
 // A tented post --parent reads no reed, and reed's list, status and remove answer through the broker.
-func TestSmokeTentedCallerReachesReedOnlyThroughTheBroker(t *testing.T) {
+// The flow goes on to a merge task's steps and Master's report-head reset on the host.
+// It ends with a tented session's git through the shim, each subtest from the branches the one before left.
+// It sets HOME and XDG_STATE_HOME, so neither it nor its subtests run in parallel.
+func TestSmokeTentedCallerReachesTheHostOnlyThroughTheBroker(t *testing.T) {
 	tiergate.Require(t, 2)
 	hub := newBrokerHub(t)
+	hub.approveHostGitPolicy(t)
+	hub.loadedCapFor(t, brokerWriterRole, websterengine.MerriamStrandRole, agentname.RoleDriver)
 	caller := hub.paneOf(t, hub.pairReed, hub.callerGUID)
 	// The broker refuses an output file outside the target worktree.
 	outputDir := filepath.Join(hub.pair.WorktreePath(), "broker-out")
@@ -698,7 +706,7 @@ func TestSmokeTentedCallerReachesReedOnlyThroughTheBroker(t *testing.T) {
 		t.Errorf("the worker's reed parent = %q; want none", parent)
 	}
 
-	// 3. The run never finishes: the call and a join by id exit at the cap naming the run, and a second start joins it.
+	// 3. The run never finishes: the call exits at the cap naming the run, and a second start joins it.
 	code, out = call.wait(t)
 	if code == 0 || !strings.Contains(out, "lym shuttle join") {
 		t.Fatalf("tented shuttle run past its cap = %d, %s; want a failure naming lym shuttle join", code, out)
@@ -714,9 +722,6 @@ func TestSmokeTentedCallerReachesReedOnlyThroughTheBroker(t *testing.T) {
 		if strand.GUID == childGUID {
 			tentedRunDir = hub.copyRunRecord(t, strand.RunDir)
 		}
-	}
-	if code, out = hub.tented(t, caller, hub.lym, "shuttle", "join", run.ID); code == 0 || !strings.Contains(out, run.ID) {
-		t.Fatalf("tented shuttle join past its cap = %d, %s; want a failure naming %s", code, out, run.ID)
 	}
 	if code, out = hub.tented(t, caller, runVerb(firstOutput)...); code == 0 || !strings.Contains(out, run.ID) {
 		t.Fatalf("a second tented shuttle run = %d, %s; want it to join run %s and exit at its cap naming it", code, out, run.ID)
@@ -909,6 +914,13 @@ func TestSmokeTentedCallerReachesReedOnlyThroughTheBroker(t *testing.T) {
 	if code, out = hub.tented(t, caller, hub.lym, "reed", "attach"); code == 0 || !strings.Contains(out, "host shell") {
 		t.Errorf("tented reed attach = %d, %s; want a refusal naming the host shell", code, out)
 	}
+
+	t.Run("AMergeTaskAndMastersResetRunTheirStepsOnTheHost", func(t *testing.T) {
+		checkGatedKindsRunOnTheHost(t, hub)
+	})
+	t.Run("GitReachesTheHostThroughTheShim", func(t *testing.T) {
+		checkGitReachesTheHostThroughTheShim(t, hub)
+	})
 }
 
 // runBrokerHelper sends one broker request from the process's cwd and prints the answer as JSON.

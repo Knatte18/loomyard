@@ -18,26 +18,26 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestPlacedPanes_PairsARecordWithTheLivePaneOfItsIDAndPID(t *testing.T) {
+func TestHubTenting(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	bindings := []reedengine.PaneBinding{{PaneID: "%1", PanePID: 100}, {PaneID: "%2", PanePID: 200}}
-	records := []reedengine.StrandIdentity{
-		{Name: "repo:alpha:driver", Binding: &reedengine.PaneBinding{PaneID: "%1", PanePID: 100}},
-		{Name: "repo:orch", Binding: &reedengine.PaneBinding{PaneID: "%2", PanePID: 999}},
-		{Name: "repo:beta:driver", Binding: &reedengine.PaneBinding{PaneID: "%3", PanePID: 200}},
-		{Name: "repo:held:driver"},
-	}
-	got := placedPanes(bindings, records)
-	want := []creelengine.PlacedPane{{PID: 100, Strand: "repo:alpha:driver"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("placedPanes() = %+v; want %+v", got, want)
-	}
-}
 
-func TestHubTenting_ReadsTheOrchsLaunchRecord(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+	t.Run("PlacedPanesPairsARecordWithTheLivePaneOfItsIDAndPID", func(t *testing.T) {
+		t.Parallel()
+		bindings := []reedengine.PaneBinding{{PaneID: "%1", PanePID: 100}, {PaneID: "%2", PanePID: 200}}
+		records := []reedengine.StrandIdentity{
+			{Name: "repo:alpha:driver", Binding: &reedengine.PaneBinding{PaneID: "%1", PanePID: 100}},
+			{Name: "repo:orch", Binding: &reedengine.PaneBinding{PaneID: "%2", PanePID: 999}},
+			{Name: "repo:beta:driver", Binding: &reedengine.PaneBinding{PaneID: "%3", PanePID: 200}},
+			{Name: "repo:held:driver"},
+		}
+		got := placedPanes(bindings, records)
+		want := []creelengine.PlacedPane{{PID: 100, Strand: "repo:alpha:driver"}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("placedPanes() = %+v; want %+v", got, want)
+		}
+	})
+
 	tests := []struct {
 		name string
 		orch string

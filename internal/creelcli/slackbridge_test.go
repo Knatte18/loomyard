@@ -75,20 +75,18 @@ func TestSlackBridge_RelayPostReady(t *testing.T) {
 			}
 		})
 	}
-}
 
-func TestSlackBridge_RelayPostReadyRefusesWithAWayForwardWhenAReadFails(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
+	t.Run("AFailedReadIsRefusedWithAWayForward", func(t *testing.T) {
+		t.Parallel()
+		failure := errors.New("no geometry")
+		bridge := &slackBridge{geometry: func() (slackengine.Geometry, error) { return slackengine.Geometry{}, failure }}
 
-	failure := errors.New("no geometry")
-	bridge := &slackBridge{geometry: func() (slackengine.Geometry, error) { return slackengine.Geometry{}, failure }}
+		live, err := bridge.RelayPostReady("ly:orch")
 
-	live, err := bridge.RelayPostReady("ly:orch")
-
-	if live || !errors.Is(err, failure) || !strings.Contains(err.Error(), "way forward: run lym slack status") {
-		t.Errorf("RelayPostReady() = %v, %v; want not live and an error wrapping the geometry's with a way forward", live, err)
-	}
+		if live || !errors.Is(err, failure) || !strings.Contains(err.Error(), "way forward: run lym slack status") {
+			t.Errorf("RelayPostReady() = %v, %v; want not live and an error wrapping the geometry's with a way forward", live, err)
+		}
+	})
 }
 
 func TestSlackBridge(t *testing.T) {

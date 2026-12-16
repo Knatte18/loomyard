@@ -1,4 +1,4 @@
-// goclient_test.go pins the program claim a Go creel client signs with.
+// goclient_test.go pins the claims a Go creel client signs with and its run drop on a hub with no journal.
 
 package creelcli
 
@@ -10,23 +10,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestGoClient_DropRunOnAHubWithNoJournalAnswersNothingAndConnectsToNoDaemon(t *testing.T) {
+func TestGoClient(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// The client has no connection behind it, so any call it made would panic.
-	client := &GoClient{journalDir: filepath.Join(t.TempDir(), "journal")}
-	dropped, err := client.DropRun("pay")
-	if dropped != nil || err != nil {
-		t.Errorf("DropRun on a hub with no journal directory = %v, %v; want no messages and no error", dropped, err)
-	}
-}
+	t.Run("DropRunOnAHubWithNoJournalAnswersNothingAndConnectsToNoDaemon", func(t *testing.T) {
+		t.Parallel()
+		// The client has no connection behind it, so any call it made would panic.
+		client := &GoClient{journalDir: filepath.Join(t.TempDir(), "journal")}
+		dropped, err := client.DropRun("pay")
+		if dropped != nil || err != nil {
+			t.Errorf("DropRun on a hub with no journal directory = %v, %v; want no messages and no error", dropped, err)
+		}
+	})
 
-func TestClaimsNonOrchStrand(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
+	nonOrchTests := []struct {
 		name string
 		in   string
 		want bool
@@ -37,21 +35,16 @@ func TestClaimsNonOrchStrand(t *testing.T) {
 		{"ProgramNameIsNoStrand", "ly:BATTEN", false},
 		{"EmptyNameIsNoStrand", "", false},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tt := range nonOrchTests {
+		t.Run("ClaimsNonOrchStrand_"+tt.name, func(t *testing.T) {
 			t.Parallel()
 			if got := claimsNonOrchStrand(tt.in); got != tt.want {
 				t.Errorf("claimsNonOrchStrand(%q) = %v; want %v", tt.in, got, tt.want)
 			}
 		})
 	}
-}
 
-func TestProgramClaim(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
+	programTests := []struct {
 		name          string
 		slug, program string
 		want          string
@@ -61,8 +54,8 @@ func TestProgramClaim(t *testing.T) {
 		{"SlugClaimsTheScopedProgram", "pay", "DOBBY", "ly:pay:DOBBY", ""},
 		{"BadProgramNameIsWrapped", "", "batten", "", `the program name "batten" is not usable`},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, tt := range programTests {
+		t.Run("ProgramClaim_"+tt.name, func(t *testing.T) {
 			t.Parallel()
 			claim, err := programClaim(tt.slug, tt.program)("ly")
 			if tt.wantErr != "" {

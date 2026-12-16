@@ -29,8 +29,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// smokePaneWindow is how long a smoke test waits for a pane to show a line before it reads it as absent.
-const smokePaneWindow = 60 * time.Second
+const (
+	// smokePaneWindow is how long a smoke test waits for a pane to show a line before it reads it as absent.
+	smokePaneWindow = 60 * time.Second
+	// smokePollTick is the interval at which a smoke test polls a file or a pane that has no event to wait on.
+	smokePollTick = 200 * time.Millisecond
+)
 
 // smokeHub is a hub whose reed session is up, with the creel geometry of that hub.
 type smokeHub struct {
@@ -149,7 +153,7 @@ func (s *smokeHub) lastPane(t *testing.T, guid string) string {
 	return capture
 }
 
-// awaitPane polls the strand's pane once a second until it shows want or smokePaneWindow passes.
+// awaitPane polls the strand's pane every smokePollTick until it shows want or smokePaneWindow passes.
 // It returns the last capture.
 // The pane has no event to wait on, so it polls on a tick under a real-time deadline.
 func (s *smokeHub) awaitPane(t *testing.T, guid, want string) (string, bool) {
@@ -166,6 +170,6 @@ func (s *smokeHub) awaitPane(t *testing.T, guid, want string) (string, bool) {
 		if time.Now().After(deadline) {
 			return capture, false
 		}
-		time.Sleep(time.Second)
+		time.Sleep(smokePollTick)
 	}
 }

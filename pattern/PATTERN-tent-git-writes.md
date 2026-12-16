@@ -218,6 +218,7 @@ Held by `TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts` in `internal/fabrice
 
 ## End to end
 
-`TestSmokeTentedGitReachesTheHostThroughTheShim` in `internal/creelcli/smoke_broker_gitshim_test.go` holds a tented session's git
-on a real reed server and creel daemon,
-and `TestSmokeTentedMergeTaskRunsItsStepsOnTheHost` in `internal/creelcli/smoke_broker_hostruns_test.go` holds the two gated kinds.
+`TestSmokeTentedCallerReachesTheHostOnlyThroughTheBroker` in `internal/creelcli/smoke_broker_test.go` runs one tented flow
+on a real reed server and creel daemon.
+Its steps `checkGatedKindsRunOnTheHost`, in `internal/creelcli/smoke_broker_hostruns_test.go`, hold the two gated kinds,
+and its steps `checkGitReachesTheHostThroughTheShim`, in `internal/creelcli/smoke_broker_gitshim_test.go`, hold a tented session's git.
