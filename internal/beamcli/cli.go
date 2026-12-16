@@ -713,9 +713,8 @@ func createCmd() *cobra.Command {
 		Use:         "create <slug>",
 		Short:       "make a project entry a beam: record its owner and start its pawl run",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Turns the board's project entry <slug> into a beam. The entry's title, brief and
-labels are board writing, so the verb makes no entry: make the project first with
-"lym board upsert".
+		Long: `Turns the board's project entry <slug> into a beam. Make the
+project first with "lym board upsert".
 
 It runs from the beam's parent worktree, the prime or the parent beam of a nested
 beam, and refuses elsewhere naming that worktree's path and the same command there.
@@ -726,12 +725,11 @@ finishes a stopped create:
   2. record this machine as the project's owner with the beam flag and the pawl recipe
   3. start the beam's pawl run as a detached first pass, which its parent's dobby
      drives on: its Worktree-Create makes the pair, and its Beam-Up marks it and
-     starts the beam's dobby and orch
+     starts a self-driven beam's dobby and orch
 
 Before step 3 it removes a done batten run under the same slug whose pair is gone and
-whose child ran motif, and the envelope reports it as "motif_run_cleared". Any other done
-run is refused, naming "lym batten cleanup --apply", until the parent's dobby removes it
-once its landing and run watch are settled.
+whose child ran motif, reported as "motif_run_cleared". Any other done run is refused,
+naming "lym batten cleanup --apply", until the parent's dobby removes it.
 
 A pawl run in flight is reported live and starts nothing. A first pass a covering
 pause refused leaves no run, and the same "lym beam create <slug> [--anchor <dir>]"
@@ -741,10 +739,11 @@ project, so only this verb or a hand pass starts or resumes its run.
 
 With --anchor <dir> the new pair takes <dir> of the code checkout as its anchor
 instead of its parent's; the directory must be tracked in the commit the beam forks
-from. It is recorded in the run's seed, and a pair that already exists sits at its
-own anchor, which "lym fabric anchor" moves.
+from. A pair that already exists keeps its own, which "lym fabric anchor" moves.
 
-The envelope names "lym batten status <slug>" as the way to follow the run.
+The envelope names "lym batten status <slug>", which follows the run. A new beam is
+root-driven with no orch of its own, so it also names "lym adopt <slug>" and then
+"lym beam start <slug>", or the start alone for a self-driven beam whose orch is down.
 
 Example:
   lym beam create payments

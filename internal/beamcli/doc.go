@@ -61,7 +61,9 @@
 // A project that is a beam already keeps its mark, so a beam made before the mark existed stays self-driven.
 // `lym adopt <slug>` records an owner for a root-driven beam and makes it self-driven.
 // `lym beam start` and `lym beam status` leave a root-driven beam out, and `lym beam start <slug>` refuses one.
+// So the envelope of a root-driven beam names the adopt and then `lym beam start <slug>` as the way to its own orch.
 // A run in flight is reported live and starts nothing.
+// For a self-driven beam that is up with its orch down, the envelope then names `lym beam start <slug>`.
 // Before it starts the run, it resolves the beam's Claude account afresh, dropping any row the slug's worktree left:
 // a setting that resolves to no account this machine can run on refuses the create before the orch's first launch.
 // A done run whose pair is gone is cleared by `battencli.ClearMotifRun` when its child ran the motif recipe;

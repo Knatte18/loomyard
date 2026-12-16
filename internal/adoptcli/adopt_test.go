@@ -65,6 +65,10 @@ type world struct {
 	beamUps   []string
 	noOrch    []bool
 	beamUpErr map[string]error
+	// orchLive names the worktrees whose orch runs already, and orchLiveErr those whose orch reads fail.
+	// An orch the beam steps start is live too.
+	orchLive    map[string]bool
+	orchLiveErr map[string]error
 	// held names the beams whose pawl run holds the landing hold, and heldErr the beams whose hold reads fail.
 	held    map[string]bool
 	heldErr map[string]error
@@ -92,18 +96,20 @@ func newWorld() *world {
 			"done1": {IsTask: true, Done: true},
 			"note1": {},
 		}},
-		pairs:      map[string]bool{"alpha": true, "beta": true},
-		parents:    map[string]string{},
-		addErr:     map[string]error{},
-		local:      map[string]shedengine.Status{"alpha": running, "beta": running},
-		origin:     map[string]shedengine.Status{"alpha": running, "beta": running},
-		moving:     map[string]string{},
-		takeErr:    map[string]error{},
-		takenFor:   map[string]string{},
-		beamUpErr:  map[string]error{},
-		held:       map[string]bool{},
-		heldErr:    map[string]error{},
-		resolveErr: map[string]error{},
+		pairs:       map[string]bool{"alpha": true, "beta": true},
+		parents:     map[string]string{},
+		addErr:      map[string]error{},
+		local:       map[string]shedengine.Status{"alpha": running, "beta": running},
+		origin:      map[string]shedengine.Status{"alpha": running, "beta": running},
+		moving:      map[string]string{},
+		takeErr:     map[string]error{},
+		takenFor:    map[string]string{},
+		beamUpErr:   map[string]error{},
+		orchLive:    map[string]bool{},
+		orchLiveErr: map[string]error{},
+		held:        map[string]bool{},
+		heldErr:     map[string]error{},
+		resolveErr:  map[string]error{},
 	}
 }
 
@@ -202,8 +208,12 @@ func (w *world) deps() adoptDeps {
 			w.order = append(w.order, "beamup:"+worktree)
 			w.beamUps = append(w.beamUps, worktree)
 			w.noOrch = append(w.noOrch, noOrch)
+			if !noOrch && w.beamUpErr[worktree] == nil {
+				w.orchLive[worktree] = true
+			}
 			return orchcli.BeamUpReport{Worktree: worktree, Dobby: "started", Action: "relaunched"}, w.beamUpErr[worktree]
 		},
+		OrchLive:    func(worktree string) (bool, error) { return w.orchLive[worktree], w.orchLiveErr[worktree] },
 		LandingHeld: func(slug string) (bool, error) { return w.held[slug], w.heldErr[slug] },
 		PrimeName:   "prime",
 		Now:         func() time.Time { return testNow },
@@ -650,6 +660,9 @@ func TestAdopt(t *testing.T) {
 			if got.Hold != nil || len(w.owners.Holds) != 0 || got.PrimeCheck != checkGreen || slugOf(t, got, "alpha").Check != checkGreen {
 				t.Errorf("hold = %+v, prime check = %q, alpha = %+v; want the hold cleared and every subject's check green", got.Hold, got.PrimeCheck, slugOf(t, got, "alpha"))
 			}
+			if alpha := slugOf(t, got, "alpha"); got.PrimeBeamWayForward != "" || alpha.WayForward != "" {
+				t.Errorf("prime way forward = %q, alpha way forward = %q; want none once each orch is up", got.PrimeBeamWayForward, alpha.WayForward)
+			}
 		}},
 		{name: "AFailingCheckBringsEachSubjectUpThenExitsNonZeroNamingTheFixTask", req: request{Slugs: []string{"alpha", "beta"}}, wantErr: "fix task fix1 stands", setup: func(w *world) { w.check = failedCheck }, check: func(t *testing.T, w *world, got outcome, _ error) {
 			if !slices.Equal(w.beamUps, []string{"alpha", "beta"}) || got.FixTask != "fix1" || got.Hold == nil || slugOf(t, got, "alpha").Check != checkFailed {
@@ -675,9 +688,28 @@ func TestAdopt(t *testing.T) {
 				t.Errorf("deploy = %+v, prime recorded = %v; want the deploy named and the prime recorded", got.Deploy, got.PrimeRecorded)
 			}
 		}},
-		{name: "NoOrchLeavesTheOrchDown", req: request{Slugs: []string{"alpha", "beta"}, Root: true, NoOrch: true}, check: func(t *testing.T, w *world, _ outcome, _ error) {
+		{name: "NoOrchLeavesTheOrchDownAndNamesBeamStart", req: request{Slugs: []string{"alpha", "beta"}, Root: true, NoOrch: true}, setup: func(w *world) {
+			w.orchLiveErr["beta"] = errors.New("reed state unreadable")
+		}, check: func(t *testing.T, w *world, got outcome, _ error) {
 			if want := []bool{true, true, true}; !slices.Equal(w.noOrch, want) || !w.checkNoOrch {
 				t.Errorf("noOrch arguments = %v, check noOrch = %v; want true for the prime, both beams and the check", w.noOrch, w.checkNoOrch)
+			}
+			alpha, beta := slugOf(t, got, "alpha"), slugOf(t, got, "beta")
+			if want := "its orch is down: run `lym beam start root` to start it"; got.PrimeBeamWayForward != want {
+				t.Errorf("prime way forward = %q; want %q", got.PrimeBeamWayForward, want)
+			}
+			if want := "its orch is down: run `lym beam start alpha` to start it"; alpha.WayForward != want {
+				t.Errorf("alpha way forward = %q; want %q", alpha.WayForward, want)
+			}
+			if !strings.Contains(beta.WayForward, "reed state unreadable") || !strings.Contains(beta.WayForward, "`lym beam start beta`") {
+				t.Errorf("beta way forward = %q; want the unread cause and `lym beam start beta`", beta.WayForward)
+			}
+		}},
+		{name: "NoOrchOverALiveOrchNamesNoNextStep", req: request{Slugs: []string{"alpha"}, Root: true, NoOrch: true}, setup: func(w *world) {
+			w.orchLive["prime"], w.orchLive["alpha"] = true, true
+		}, check: func(t *testing.T, _ *world, got outcome, _ error) {
+			if alpha := slugOf(t, got, "alpha"); got.PrimeBeamWayForward != "" || alpha.WayForward != "" {
+				t.Errorf("prime way forward = %q, alpha way forward = %q; want none while each orch is live", got.PrimeBeamWayForward, alpha.WayForward)
 			}
 		}},
 		{name: "HeldBeamHasItsOwnerWrittenNoBeamStepsAndNamesTheBattenStatus", req: request{Slugs: []string{"alpha", "beta"}}, setup: func(w *world) { w.held["alpha"] = true }, check: func(t *testing.T, w *world, got outcome, _ error) {
@@ -687,6 +719,9 @@ func TestAdopt(t *testing.T) {
 			}
 			if !strings.Contains(alpha.WayForward, "`lym loom resume` in its pair") || strings.Contains(alpha.WayForward, "lym tender resume") {
 				t.Errorf("alpha way forward = %q; want `lym loom resume` in its pair alone, since no pause stands", alpha.WayForward)
+			}
+			if !strings.Contains(alpha.WayForward, "run `lym beam start alpha` to start its orch alone") {
+				t.Errorf("alpha way forward = %q; want `lym beam start alpha` named for its orch", alpha.WayForward)
 			}
 			if !slices.Equal(w.beamUps, []string{"beta"}) {
 				t.Errorf("beam steps run for %v; want beta alone", w.beamUps)

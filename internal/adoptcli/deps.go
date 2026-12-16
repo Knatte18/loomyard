@@ -1,6 +1,7 @@
 // deps.go fills adoptDeps over a real hub.
 // It covers the Bolt pull, the adopt write, the pair add and the takeover of a run.
-// It also covers the catch-up, the deploy, the workspace, the adopt check, the beam steps and the landing-hold read.
+// It also covers the catch-up, the deploy, the workspace, the adopt check and the beam steps.
+// The last seams read whether an orch is live and whether a landing holds a beam.
 
 package adoptcli
 
@@ -141,6 +142,13 @@ func hubDepsAs(prime *lymcwd.Location, machine func() (string, error)) (adoptDep
 				return orchcli.BeamUpReport{}, err
 			}
 			return orchcli.BeamUp(location, orchcli.BeamUpOptions{Here: here, SkipOrch: noOrch})
+		},
+		OrchLive: func(worktree string) (bool, error) {
+			location, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(prime, worktree))
+			if err != nil {
+				return false, err
+			}
+			return orchcli.OrchLive(location)
 		},
 		LandingHeld: func(slug string) (bool, error) {
 			// ReadOwners carries no run status, so the entry is read whole and judged by RunHolds.

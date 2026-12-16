@@ -32,11 +32,11 @@ It runs every step in this process and prints each as it ends: one pushed Bolt c
 the hold, the owners and this machine's registry entry; each beam's pair is added from origin and
 each run another machine left is taken over from origin with a pushed takeover entry; the catch-up
 over the hub, the deploy when root is a subject and the workspace follow; the hub's adopt gate then
-runs in each subject's worktree with its output on this terminal. Each subject is brought up after
-the check, and --no-orch leaves each orch down; an orch session passes it by default. A green
-check clears the hold. A failing one files a fix task and keeps the hold, with its try counts,
-under it, and the call exits non-zero. Nothing is detached and no record is written: a re-run of
-the same subjects goes on from the tracked state. While another machine holds the hub, a plain
+runs in each subject's worktree. Each subject is brought up after the check, and --no-orch leaves
+each orch down; an orch session passes it by default. The envelope then names
+"lym beam start <subject>" for each orch that is down. A green check clears the hold. A failing
+one files a fix task and keeps the hold, with its try counts, under it, and the call exits
+non-zero. A re-run goes on from the tracked state. While another machine holds the hub, a plain
 adopt refuses, naming it and its time. --take-hold moves that hold here and is the operator's alone.
 
 --here adopts the subject of the worktree it runs in, root in the prime and the beam in a
@@ -110,7 +110,8 @@ func resolveCall(ctx context.Context) (location, prime *lymcwd.Location, err err
 // The always-present fields are slugs and prime_recorded.
 // Every other field appears only when result holds its value.
 // Those are the hold while one stands, the fix task and the check state of root.
-// The rest are the check's lines, the deploy, the warnings, the prime's beam steps and warning, and the archives call.
+// The rest are the check's lines, the deploy, the warnings and the archives call,
+// and the prime's beam steps, their warning and their way forward.
 func adoptFields(result outcome) map[string]any {
 	slugs := result.Slugs
 	if slugs == nil {
@@ -143,6 +144,9 @@ func adoptFields(result outcome) map[string]any {
 	}
 	if result.PrimeBeamWarning != "" {
 		fields["prime_beam_warning"] = result.PrimeBeamWarning
+	}
+	if result.PrimeBeamWayForward != "" {
+		fields["prime_beam_way_forward"] = result.PrimeBeamWayForward
 	}
 	if command := archivesCommand(result); command != "" {
 		fields["archives"] = command

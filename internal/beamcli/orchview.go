@@ -1,5 +1,6 @@
-// orchview.go reads one worktree's orch for `lym beam status`:
-// whether its strand and its watcher are live, and the session its state records.
+// orchview.go reads one worktree's orch.
+// `lym beam status` shows whether its strand and its watcher are live, and the session its state records.
+// `lym beam create` reads whether the orch of a beam brought up before is down.
 
 package beamcli
 
@@ -41,4 +42,25 @@ func readOrchView(prime *lymcwd.Location, worktree string) (orchView, error) {
 		return orchView{}, fmt.Errorf("read the orch state: %w", err)
 	}
 	return orchView{Live: live, WatcherLive: watcherLive, SessionID: recorded.SessionID}, nil
+}
+
+// beamOrchDown reports whether the pair slug carries the beam mark and its orch is not live.
+// A pair without the mark is not brought up as a beam yet, so it has no orch to be down.
+func beamOrchDown(prime *lymcwd.Location, slug string) (bool, error) {
+	origin, found, err := fabricengine.ReadOriginFor(prime, slug)
+	if err != nil {
+		return false, fmt.Errorf("read the origin record: %w", err)
+	}
+	if !found || !origin.Beam {
+		return false, nil
+	}
+	pair, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(prime, slug))
+	if err != nil {
+		return false, fmt.Errorf("resolve the worktree: %w", err)
+	}
+	live, err := orchcli.OrchLive(pair)
+	if err != nil {
+		return false, fmt.Errorf("read whether the orch strand is live: %w", err)
+	}
+	return !live, nil
 }

@@ -58,9 +58,9 @@ func stopWith(wayForward, format string, args ...any) error {
 
 // slugOutcome is what adopt did to one entry:
 // an adopted beam project, or a run moved with a project.
-// WayForward is the way forward a held beam names.
+// WayForward names the next step of an adopted beam whose orch is left down.
+// For a beam whose pawl run holds the landing hold, it also names the way to follow the landing and to resume it.
 // Check is the state of the subject's adopt check.
-// An adopted beam whose pawl run holds the landing hold gets the way to follow the landing and to resume it.
 type slugOutcome struct {
 	Slug          string            `json:"slug"`
 	WayForward    string            `json:"way_forward,omitempty"`
@@ -97,17 +97,19 @@ func beamStepsOf(report orchcli.BeamUpReport) *beamStepsOutcome {
 // FixTask is the fix task the check filed or found standing.
 // PrimeCheck and each slug's Check hold the subject's check state, and CheckLines the lines the check posted.
 // Its warnings name a deploy state that did not read and a workspace file that was not regenerated.
+// PrimeBeamWayForward names the next step when the prime's orch is left down.
 type outcome struct {
-	Hold             *boardengine.Hold
-	Deploy           *deployOutcome
-	PrimeRecorded    bool
-	Slugs            []slugOutcome
-	Warnings         []string
-	PrimeBeamSteps   *beamStepsOutcome
-	PrimeBeamWarning string
-	FixTask          string
-	PrimeCheck       string
-	CheckLines       []string
+	Hold                *boardengine.Hold
+	Deploy              *deployOutcome
+	PrimeRecorded       bool
+	Slugs               []slugOutcome
+	Warnings            []string
+	PrimeBeamSteps      *beamStepsOutcome
+	PrimeBeamWarning    string
+	PrimeBeamWayForward string
+	FixTask             string
+	PrimeCheck          string
+	CheckLines          []string
 }
 
 // adoptDeps holds the seam of every step, which the hub fills and the tests fake.
@@ -134,6 +136,7 @@ type outcome struct {
 // BeamUp runs the beam steps of the named worktree, its dobby and its orch, with no hub preparation;
 // nil runs none.
 // With noOrch set it starts the dobby and leaves the orch down.
+// OrchLive reports whether the orch of the named worktree is live.
 // LandingHeld reports whether the pawl run of the beam slug holds the beam's landing hold.
 // The hold keeps the beam's steps from running; nil reads as no hold.
 // ResolveAccount resolves afresh the Claude account of a worktree the adopt added a pair for or takes a task over in.
@@ -160,6 +163,7 @@ type adoptDeps struct {
 	Workspace      func() error
 	HoldCheck      func(first string, noOrch bool) (holdCheckResult, error)
 	BeamUp         func(worktree string, noOrch bool) (orchcli.BeamUpReport, error)
+	OrchLive       func(worktree string) (bool, error)
 	LandingHeld    func(slug string) (bool, error)
 	PrimeName      string
 	HubPath        string
@@ -373,9 +377,9 @@ func ownerWriteError(err error, rerun string) error {
 }
 
 // runBeamSteps runs the beam steps of the prime when root was adopted, then of each adopted beam.
-// noOrch leaves the orch of each worktree down.
+// noOrch starts no orch, and the outcome of each worktree whose orch is then down names `lym beam start`.
 // A beam whose pawl run holds the landing hold gets none.
-// Its outcome names the way to follow the landing and to resume it by hand.
+// Its outcome names the way to follow the landing, to resume it by hand and to start the orch.
 // When another machine owns its parent, the outcome also names the adopt of the parent.
 // A failed step is reported as its worktree's warning, naming `lym beam start`,
 // and the other worktrees go on.
@@ -388,6 +392,8 @@ func runBeamSteps(deps adoptDeps, here string, owners boardengine.Owners, adopte
 		result.PrimeBeamSteps = beamStepsOf(report)
 		if err != nil {
 			result.PrimeBeamWarning = fmt.Sprintf("the beam steps of the prime failed (%v); way forward: fix the cause it names, then run `lym beam start root`", err)
+		} else if noOrch {
+			result.PrimeBeamWayForward = downOrchWayForward(deps, deps.PrimeName, boardengine.RootSubject)
 		}
 	}
 	for _, slug := range adopted {
@@ -407,16 +413,34 @@ func runBeamSteps(deps adoptDeps, here string, owners boardengine.Owners, adopte
 		out.BeamSteps = beamStepsOf(report)
 		if err != nil {
 			addWarning(out, fmt.Sprintf("the beam steps failed (%v); way forward: fix the cause it names, then run `lym beam start %s`", err, slug))
+		} else if noOrch {
+			out.WayForward = downOrchWayForward(deps, slug, slug)
 		}
 	}
+}
+
+// downOrchWayForward names the command that starts the orch of worktree, which was brought up without one.
+// subject is what that command calls the worktree.
+// It is empty when the orch is live already.
+// A liveness that does not read names the command too, since it leaves a live orch running.
+func downOrchWayForward(deps adoptDeps, worktree, subject string) string {
+	live, err := deps.OrchLive(worktree)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("whether its orch is live could not be read (%v): run `lym beam start %s`, which starts the orch when it is down", err, subject)
+	case !live:
+		return fmt.Sprintf("its orch is down: run `lym beam start %s` to start it", subject)
+	}
+	return ""
 }
 
 // heldBeamWayForward words the outcome of an adopted beam whose pawl run holds the landing hold.
 // The beam steps are left to that run, which `lym batten status` follows.
 // The landing resumes by hand with `lym loom resume` in the beam's pair.
+// `lym beam start` starts the orch alone while the landing holds the beam.
 // A parent another machine owns is taken over by its adopt.
 func heldBeamWayForward(deps adoptDeps, here string, owners boardengine.Owners, slug string) string {
-	text := fmt.Sprintf("its landing holds the beam, so its dobby and orch are not started: run `lym batten status %s` to follow the landing; resume it with `lym loom resume` in its pair", slug)
+	text := fmt.Sprintf("its landing holds the beam, so its dobby and orch are not started: run `lym batten status %s` to follow the landing; resume it with `lym loom resume` in its pair; run `lym beam start %s` to start its orch alone", slug, slug)
 	owner, subject, err := foreignParent(deps, here, owners, slug)
 	switch {
 	case err != nil:

@@ -41,7 +41,10 @@ type createWorld struct {
 	startErr error
 	// startAnchors is the anchor of each StartRun call.
 	startAnchors []string
-	calls        []string
+	// orchDown names each beam that is up with its orch down, and orchErr is what the orch read fails with.
+	orchDown map[string]bool
+	orchErr  error
+	calls    []string
 }
 
 // newCreateWorld returns a hub owned by here with a grouping project, a beam project owned by there, a task, a note and a done project, acted on from the prime.
@@ -61,6 +64,7 @@ func newCreateWorld() *createWorld {
 		onOrigin:  map[string]bool{},
 		runs:      map[string]shedengine.State{},
 		motifRuns: map[string]bool{},
+		orchDown:  map[string]bool{},
 		acting:    primeName,
 		envelope:  map[string]any{"ok": true, "pid": float64(4242)},
 	}
@@ -131,6 +135,7 @@ func (w *createWorld) deps() createDeps {
 			w.calls = append(w.calls, "account")
 			return nil
 		},
+		OrchDown:     func(slug string) (bool, error) { return w.orchDown[slug], w.orchErr },
 		WorktreePath: func(slug string) string { return "/hub/" + slug },
 	}
 }
@@ -221,6 +226,10 @@ func TestCreate(t *testing.T) {
 				if !got.RootClaimed || !got.OwnerRecorded || !got.RootDriven || !got.RunStarted || got.RunLive || got.FirstPass["pid"] != float64(4242) {
 					t.Errorf("create envelope = %+v; want the root claimed, the beam recorded root-driven and the run started with its first pass", got)
 				}
+				adopt, start := strings.Index(got.WayForward, "`lym adopt group`"), strings.Index(got.WayForward, "`lym beam start group`")
+				if adopt < 0 || start < adopt {
+					t.Errorf("create way forward = %q; want `lym adopt group` and then `lym beam start group`, which refuses a root-driven beam", got.WayForward)
+				}
 			},
 			wantEntry: &boardengine.OwnerEntry{IsProject: true, Beam: true, RootDriven: true},
 		},
@@ -299,10 +308,41 @@ func TestCreate(t *testing.T) {
 			setup: func(w *createWorld) {
 				w.owners.Entries["group"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: here, BeamColor: "#7d2d6b"}
 				w.runs["group"] = shedengine.StateRunning
+				w.pairs["group"] = true
 			},
 			check: func(t *testing.T, got createResult) {
-				if !got.RunLive || got.RunStarted || !strings.Contains(got.WayForward, "lym batten status group") {
-					t.Errorf("create envelope = %+v; want the run live, none started and `lym batten status group` named", got)
+				if want := "run `lym batten status group` to follow the run"; !got.RunLive || got.RunStarted || got.WayForward != want {
+					t.Errorf("create envelope = %+v; want the run live, none started and the way forward %q alone", got, want)
+				}
+			},
+		},
+		{
+			name: "SelfDrivenBeamThatIsUpWithItsOrchDownNamesBeamStart",
+			slug: "group",
+			setup: func(w *createWorld) {
+				w.owners.Entries["group"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: here, BeamColor: "#7d2d6b"}
+				w.runs["group"] = shedengine.StateRunning
+				w.pairs["group"] = true
+				w.orchDown["group"] = true
+			},
+			check: func(t *testing.T, got createResult) {
+				if want := "run `lym batten status group` to follow the run; its orch is down: run `lym beam start group` to start it"; got.WayForward != want {
+					t.Errorf("create way forward = %q; want %q", got.WayForward, want)
+				}
+			},
+		},
+		{
+			name: "SelfDrivenBeamWhoseOrchDoesNotReadNamesTheCauseAndBeamStart",
+			slug: "group",
+			setup: func(w *createWorld) {
+				w.owners.Entries["group"] = boardengine.OwnerEntry{IsProject: true, Beam: true, Owner: here, BeamColor: "#7d2d6b"}
+				w.runs["group"] = shedengine.StateRunning
+				w.pairs["group"] = true
+				w.orchErr = errors.New("reed state unreadable")
+			},
+			check: func(t *testing.T, got createResult) {
+				if !strings.Contains(got.WayForward, "reed state unreadable") || !strings.Contains(got.WayForward, "`lym beam start group`") {
+					t.Errorf("create way forward = %q; want the unread cause and `lym beam start group`", got.WayForward)
 				}
 			},
 		},

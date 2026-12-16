@@ -89,6 +89,7 @@ func hubCreateDeps(prime *lymcwd.Location) (createDeps, error) {
 			return battencli.StartFirstPass(prime, slug, battencli.FirstPassOptions{Anchor: anchor})
 		},
 		ResolveAccount: func(slug string) error { return resolveBeamAccount(prime, slug) },
+		OrchDown:       func(slug string) (bool, error) { return beamOrchDown(prime, slug) },
 		WorktreePath:   func(slug string) string { return fabricengine.WorktreePath(prime, slug) },
 	}, nil
 }

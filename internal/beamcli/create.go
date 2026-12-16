@@ -25,6 +25,7 @@ import (
 // it reports whether it did.
 // StartRun starts the slug's batten run as a detached first pass recording anchor, and returns that start's envelope.
 // ResolveAccount resolves afresh the Claude account the slug's orch runs under, refusing one that resolves to none.
+// OrchDown reports whether the slug's pair was brought up as a beam and its orch is not live.
 type createDeps struct {
 	Acting         string
 	PrimeName      string
@@ -40,6 +41,7 @@ type createDeps struct {
 	ClearMotifRun  func(slug string) (cleared bool, err error)
 	StartRun       func(slug, anchor string) (map[string]any, error)
 	ResolveAccount func(slug string) error
+	OrchDown       func(slug string) (bool, error)
 	WorktreePath   func(slug string) string
 }
 
@@ -240,6 +242,26 @@ func createSteps(deps createDeps, owners boardengine.Owners, here, slug, anchor 
 		}
 		result.RunStarted = true
 	}
-	result.WayForward = fmt.Sprintf("run `lym batten status %s` to follow the run", slug)
+	result.WayForward = fmt.Sprintf("run `lym batten status %s` to follow the run", slug) + orchNextStep(deps, slug, *result)
 	return nil
+}
+
+// orchNextStep returns the clause that names how the beam slug gets its orch, empty when nothing is left to do.
+// A root-driven beam runs no orch until an adopt makes it self-driven, and `lym beam start` refuses it before that.
+// The bring-up of a self-driven beam starts its orch, so only a live run past that point can leave the orch down.
+func orchNextStep(deps createDeps, slug string, result createResult) string {
+	if result.RootDriven {
+		return fmt.Sprintf("; the beam is root-driven and runs no orch of its own: to give it one, run `lym adopt %s` once the run has brought the beam up, then `lym beam start %s`", slug, slug)
+	}
+	if !result.RunLive || !deps.PairPresent(slug) {
+		return ""
+	}
+	down, err := deps.OrchDown(slug)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("; whether its orch is live could not be read (%v): run `lym beam start %s`, which starts the orch when it is down", err, slug)
+	case down:
+		return fmt.Sprintf("; its orch is down: run `lym beam start %s` to start it", slug)
+	}
+	return ""
 }

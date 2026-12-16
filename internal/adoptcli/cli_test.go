@@ -52,9 +52,14 @@ func TestAdoptFields(t *testing.T) {
 			result: outcome{PrimeBeamSteps: &beamStepsOutcome{Dobby: "started"}, PrimeBeamWarning: "the beam steps of the prime failed"},
 			want:   map[string]any{"prime_beam_steps": &beamStepsOutcome{Dobby: "started"}, "prime_beam_warning": "the beam steps of the prime failed"},
 		},
+		{
+			name:   "ThePrimesBeamWayForwardIsAField",
+			result: outcome{PrimeBeamWayForward: "its orch is down"},
+			want:   map[string]any{"prime_beam_way_forward": "its orch is down"},
+		},
 		{name: "NothingSetCarriesOnlyTheAlwaysPresentFields"},
 	}
-	optional := []string{"hold", "fix_task", "prime_check", "check_lines", "deploy", "warnings", "prime_beam_steps", "prime_beam_warning", "archives"}
+	optional := []string{"hold", "fix_task", "prime_check", "check_lines", "deploy", "warnings", "prime_beam_steps", "prime_beam_warning", "prime_beam_way_forward", "archives"}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
