@@ -126,6 +126,7 @@
 // A marked test of a tier the hub does not declare refuses the call, as a guard test of such a tier does.
 // Explicit targets narrow the call to the marked tests in the packages they name, each still under its file's tier.
 // A target names a package by its path relative to the scanned module.
+// A path that names nothing there is read from the worktree root, as for a listed run.
 // A target ending in `/...` names that package and the packages below it.
 // Targets that name no package holding a test marked for the key refuse the call.
 // The refusal names the call that runs a test the key does not reach:

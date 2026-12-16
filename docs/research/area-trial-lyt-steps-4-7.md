@@ -10,6 +10,7 @@ outcome: >-
   and a check its limit ends says so instead of blaming the lym binary;
   creel judges a sender tented by its own launch record, not the hub's switch, so a tenting hub's orch posts untented,
   and the refusal of a tented sender's mail to another hub's orch names the orch of the sender's hub as the way forward;
+  a gate target typed from the worktree root now reaches a tier whose `dir` is a subdirectory;
   a hub-wide config write commits and leaves the push to the board's background pusher,
   so it no longer waits on the records push lock;
   nothing has yet acted on the other findings.

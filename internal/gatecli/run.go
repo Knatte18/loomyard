@@ -177,6 +177,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
+	plan = withRerootedTargets(plan, request)
 	if (request.guards || sc.guardStep) && len(sc.guards) == 0 {
 		logger.Info("gate test: no guard test is left for the guard step; it runs nothing")
 	}

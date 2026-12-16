@@ -180,7 +180,11 @@
 //
 // A call takes one scope form:
 // explicit `<targets>`, `--all`, `--card <id>`, `--base <rev>` or, with none of them, the computed form.
-// Explicit targets replace each run's `{targets}` verbatim and run in the `-C` directory, else in the tier's `dir`.
+// Explicit targets replace each run's `{targets}` and run in the `-C` directory, else in the tier's `dir`.
+// With `-C` they go in as typed.
+// Without it, a path that names nothing in the tier's `dir` is read from the worktree root:
+// when it exists there and lies in the tier's `dir`, the run gets it relative to that `dir`, and a stderr line says so.
+// Any other target goes in as typed.
 // `--all` sets `{targets}` to the tier's `all_targets`.
 // A command holding neither `{targets}` nor `{test_targets}` runs once, whole, under any scope, and says so on stderr.
 // Explicit targets that no listed tier's command takes are refused before any slot.

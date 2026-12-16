@@ -145,7 +145,7 @@ func targetsReach(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		if module.Dir != key {
 			continue
 		}
-		if outside := packagesOutside(module.Packages, request.targets); len(outside) > 0 {
+		if outside := packagesOutside(module.Packages, request.targetsIn(resolveRunDir(root, guardDir))); len(outside) > 0 {
 			sc.importers = []moduleTargets{{dir: module.Dir, targets: outside}}
 		}
 		sc.recordings = recordingTests(resolveRunDir(root, guardDir), module.Packages)

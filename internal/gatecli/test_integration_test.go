@@ -1687,6 +1687,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 // TestGateTest_UnsetDirFollowsTheAnchor runs a shared build and three tiers over a hub anchored below its root.
 // It shows the build and each tier start their shell in the directory their dir resolves to.
 // It does so in the hub's worktree and in a plain git worktree of the hub's repository.
+// A target typed from the worktree root reaches each tier relative to that directory.
 // The hub's language is Go, so each tier run prints its started line.
 func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -1746,6 +1747,22 @@ func TestGateTest_UnsetDirFollowsTheAnchor(t *testing.T) {
 	plainAnchor := filepath.Join(plain, "backend")
 	if want := []string{plainAnchor, plainAnchor, filepath.Join(plain, "sub"), plain}; !slices.Equal(cwdsOf(g), want) {
 		t.Errorf("in a plain worktree, build, tier0, tier2 and tier6 ran in %q; want the same dirs under the plain worktree's root: %q", cwdsOf(g), want)
+	}
+
+	// A target typed from the worktree root names the same package to a tier that runs below the root.
+	// The untracked file keeps the green record of the first call out of this one.
+	if err := os.MkdirAll(filepath.Join(anchor, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(anchor, "pkg", "new.txt"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g = passGate(t, gateRun{cwd: anchor, args: []string{"test", "--tier", "0", "--tier", "6", "./backend/pkg"}})
+	if want := [][]string{{"./pkg"}, {"./backend/pkg"}}; !reflect.DeepEqual(g.tierArgs(t), want) {
+		t.Errorf("tier0 in backend and tier6 in the root got the targets %q; want %q", g.tierArgs(t), want)
+	}
+	if want := "gate test: tier0 runs in backend, where ./backend/pkg names nothing, so the paths from the worktree root are read as ./pkg\n"; !strings.Contains(g.stdout.String(), want) {
+		t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
 	}
 }
 

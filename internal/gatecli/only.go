@@ -91,6 +91,11 @@ func markedScope(cfg gateslot.Config, request testRequest) (scope, error) {
 		return scope{}, err
 	}
 	moduleDir := resolveRunDir(request.root, dir)
+	typed := request.targets
+	request.targets = request.targetsIn(moduleDir)
+	if !slices.Equal(typed, request.targets) {
+		printLine(request.stderr, rerootedLine("the marked scope", dir, typed, request.targets))
+	}
 	_, statErr := os.Stat(filepath.Join(moduleDir, "go.mod"))
 	gateTiers := cfg.Gates[request.gate].Tiers
 	tiers := map[int]gatecore.MarkedTier{}
