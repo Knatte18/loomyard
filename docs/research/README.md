@@ -372,7 +372,10 @@ and leaves the rest of the report as it was.
   though it still reaches the provider through the session's proxy, the agent policy lets the rm guard wrapper run,
   and the refusal of `git revert` stays but names `git restore`;
   the `lym reed attach --help` finding is corrected, and `lym reed attach` now refuses any positional word;
-  nothing has yet acted on the other findings; steps 1 and 2 are green, step 3 is red, step 8, a host list, is green, steps 4 to 7 are not run.
+  steps 4 to 7 were tried in a second trial (area-trial-lyt-steps-4-7);
+  nothing has yet acted on the other findings; steps 1 and 2 are green, step 3 is red, step 8, a host list, is green, steps 4 to 7 were not run in this trial.
+- [area-trial-lyt-steps-4-7](area-trial-lyt-steps-4-7.md) — a second trial on `lyt` of the first trial's steps 4 to 7: reach from inside a tent, daily use, creel and cost.
+  Outcome: open; step 4 is green, step 6 is green for a post relayed by the autonomy module with no direct post to the orch run, step 5 is red, since a restarted hub's orch is refused a start with tenting on, and step 7 is not run.
 
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.
   Outcome: open; proposed changes 2 and 8 are made: `GOTOOLCHAIN=local` and `-mod=readonly` on the gate's prebuild, source key and package expansion and on `impactset`'s `go list` calls, and `GOTOOLCHAIN=local` on the farm's hub-side Go calls;

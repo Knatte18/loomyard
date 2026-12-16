@@ -10,6 +10,7 @@ outcome: >-
   though it still reaches the provider through the session's proxy, the agent policy lets the rm guard wrapper run,
   and the refusal of `git revert` stays but names `git restore`;
   the `lym reed attach --help` finding is corrected, and `lym reed attach` now refuses any positional word;
+  steps 4 to 7 were tried in a [second trial](area-trial-lyt-steps-4-7.md) (area-trial-lyt-steps-4-7);
   nothing has yet acted on the other findings.
 ```
 
