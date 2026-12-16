@@ -32,6 +32,7 @@ type TentAccount struct {
 // TentAccountReader is the optional capability of an engine whose sessions run on accounts.
 // It tells a start inside tenter the account it runs on and the variables the engine's program gets there.
 // Each account it returns is ready for a start: its confined config directory holds a fresh stand-in login.
+// Read inside a tent, which reaches no real login, the directory is left as the start of that tent made it.
 type TentAccountReader interface {
 	// TentEnv returns the variables, by name, that every program of the engine lym starts inside tenter gets.
 	TentEnv() map[string]string
@@ -157,6 +158,27 @@ func codeRunTentAccount(reader TentAccountReader, root, anchorPath, strandName s
 	}
 }
 
+// withoutAccountVariables returns the resolver of resolve's account with each of its variables removed from the program.
+// The code a session starts inside its tent may not reach the account, so a variable naming it would mislead that code.
+// A nil resolve names no account, and so does the nil resolver it returns.
+func withoutAccountVariables(resolve func() (TentAccount, error)) func() (TentAccount, error) {
+	if resolve == nil {
+		return nil
+	}
+	return func() (TentAccount, error) {
+		account, err := resolve()
+		if err != nil {
+			return TentAccount{}, err
+		}
+		removed := make(map[string]string, len(account.Env))
+		for name := range account.Env {
+			removed[name] = ""
+		}
+		account.Env = removed
+		return account, nil
+	}
+}
+
 // tentPath is how a program inside tenter gets its PATH.
 type tentPath struct {
 	// Path is the literal PATH of a program with no shim directory; empty removes the variable.
@@ -201,7 +223,7 @@ func codeRunPath(seams tenterSeams) tentPath {
 // a nil reader adds none of the engine's.
 // It also gets the worktree root and, when the worktree's git data resolves, the git common dir it belongs to.
 // Its PATH and shim variable are those of path.
-// Its temp directory lasts as long as sessionOwner.
+// Its temp directory lasts as long as sessionOwner, or, inside a tent, as long as the session whose TMPDIR it takes.
 func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, resolve func() (TentAccount, error), path tentPath) (tenting.Confinement, error) {
 	var account TentAccount
 	var placeholders func() (tenting.Account, error)

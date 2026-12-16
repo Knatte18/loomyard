@@ -66,6 +66,7 @@
 // so the temp root's sweep removes it once that directory is gone, as when its worktree is torn down.
 // A revived strand shuttle neither ran nor opened keeps one that lasts as long as its worktree.
 // Code lym runs in a worktree gets one that lasts as long as the starting process's own run directory.
+// Started from inside a tent, that code gets the session's own TMPDIR instead, which lasts as long as the session.
 // So are Bolt's `.lym/config/`, the gate's prebuilt binaries and the farm listener's directory.
 // A policy names those read-only, and tenter refuses a start without them.
 // A check start of tenter from the same directory comes before each launch.
@@ -199,6 +200,11 @@
 // CodeRunConfinement answers the tenter that lym's own programs run a worktree's code inside, under the same switch.
 // That code is an LLM's even when a program outside every tent starts it.
 // The code reads the same `_tenter/` policy with the same placeholder values, after a check start from the worktree root.
+// A session can start code inside its own tent, and that code runs in a nested start.
+// The nested start reads and writes nothing of the session account's config directory.
+// An empty directory fills `account_dir` there, and the code gets none of the account's variables.
+// It still reaches the provider through the outer start's proxy, whose trusted route spends the account.
+// The account's confined directory is then read by name alone, since no grant there reaches the real login.
 // With the switch on and no lym binary to run tenter, or a check start tenter refuses, it is an error.
 // The error names the way forward, and the caller runs nothing: such code never falls back to running outside tenter.
 // Without tenter's namespaces layer, tenter starts the program in a process group of its own,

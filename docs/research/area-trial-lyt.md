@@ -6,7 +6,10 @@ commit: 8fe8e7048
 by: area-trial-lyt, darn writer on claude-sonnet-5-5
 status: open
 outcome: >-
-  open; the `lym reed attach --help` finding is corrected, and `lym reed attach` now refuses any positional word;
+  open; a gate call from a tented agent gets a nested start with no access to the account's config directory or variables,
+  though it still reaches the provider through the session's proxy, the agent policy lets the rm guard wrapper run,
+  and the refusal of `git revert` stays but names `git restore`;
+  the `lym reed attach --help` finding is corrected, and `lym reed attach` now refuses any positional word;
   nothing has yet acted on the other findings.
 ```
 

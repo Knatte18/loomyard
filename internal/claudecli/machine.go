@@ -193,6 +193,7 @@ claude.account_numbers, or an account number n. It refuses an account that holds
 no login, naming lym claude login. Given no account it lists the registered
 accounts and asks which one; on a standard input that is no terminal it refuses.
 It refuses an account whose number this machine does not register.
+While shuttle.tenting is on, it refuses to start from inside a tent.
 
 Example:
   lym claude run B
@@ -322,6 +323,8 @@ func stdinIsTerminal(in io.Reader) bool {
 // The switch is read through the worktree's config layers.
 // A nil location has no layers to turn the switch on, so it keeps its default, off, and launch is returned unchanged.
 // In tenting state n/a, on a kernel that cannot enforce tenter's grants, launch is returned unchanged with no warning.
+// With the switch on, a call made from inside a tent is an error, and no session starts:
+// the account's login and config directory are out of reach there.
 // Inside tenter the launch's variables are set again, since tenter passes on only the variables its policy keeps.
 // The variables the launch names for a start inside tenter are set there too.
 // The session runs on the launch's account as a start inside tenter runs on it:
@@ -344,6 +347,9 @@ func operatorLaunchInTenter(launch shuttleengine.OperatorLaunch, location *lymcw
 	}
 	if cfg.TentingState() != shuttleengine.TentingOn {
 		return launch, nil
+	}
+	if tenting.Inside() {
+		return shuttleengine.OperatorLaunch{}, errors.New("the session does not start from inside a tent, since the account's login and config directory are out of reach there; way forward: run the command from a host shell, outside the tent")
 	}
 	tenterPath := tenting.Look()
 	if tenterPath == "" {

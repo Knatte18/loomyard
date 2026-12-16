@@ -181,7 +181,7 @@ var table = map[string]subcommandReader{
 	"merge":         refuseAlways("merge", wayMerge),
 	"rebase":        refuseAlways("rebase", wayHostShell),
 	"cherry-pick":   refuseAlways("cherry-pick", wayHostShell),
-	"revert":        refuseAlways("revert", wayHostShell),
+	"revert":        refuseAlways("revert", wayRevert),
 	"am":            refuseAlways("am", wayHostShell),
 	"fetch":         refuseAlways("fetch", wayRemote),
 	"pull":          refuseAlways("pull", wayRemote),
@@ -207,6 +207,8 @@ const (
 	wayForms     = "use add with paths, -A or -u, commit with -m or -F, or reset with --soft, --mixed or --hard"
 	wayStash     = "commit the changes in place of a stash; for a stash a commit hook runs, " +
 		"run the commit again with --no-verify, which skips that hook"
+	wayRevert = "put the files back as they were before the commit with git restore --source=<commit>~ -- <paths>, " +
+		"which also removes a file the commit added, then add and commit them; edit by hand a file a later commit changed"
 	wayPlainPath = "name the path plainly, relative to the current directory"
 )
 

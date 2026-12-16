@@ -681,6 +681,8 @@ func TestTentAccount(t *testing.T) {
 		// shimOnPath opens the starting process's PATH with a shim directory.
 		// A code run strips it, and a revival never reads that PATH.
 		shimOnPath bool
+		// inside starts from inside a tent.
+		inside bool
 		// wantSet is the account whose directory and login file fill account_dir and login_file; nil wants no --set.
 		wantSet *TentAccount
 		// wantEnv is the words that set the program's environment inside tenter; empty wants the line itself.
@@ -743,6 +745,12 @@ func TestTentAccount(t *testing.T) {
 			name: "ACodeRunOutsideEverySessionOnTheDefaultAccountRemovesItsVariable", start: codeRun, grants: declares,
 			accounts: &scriptedTentAccounts{next: onDefault},
 			wantSet:  &onDefault, wantEnv: `'env' '-u' 'ACCOUNT_HOME' '-u' 'LYM_GIT_SHIM_DIR' 'ENGINE_QUIET=1'`,
+		},
+		{
+			// The account directory stays the reader's here: the process's own tent mark decides what fills the placeholder.
+			name: "ACodeRunInsideATentGetsNoVariableOfItsAccount", start: codeRun, grants: declares, inside: true,
+			accounts: &scriptedTentAccounts{next: numbered},
+			wantSet:  &numbered, wantEnv: `'env' '-u' 'ACCOUNT_HOME' '-u' 'LYM_GIT_SHIM_DIR' 'ENGINE_QUIET=1'`,
 		},
 		{
 			name: "ARevivalRunsOnTheAccountOfTheRunItsStrandsGUIDFinds", start: revival, grants: declares,
@@ -841,6 +849,7 @@ func TestTentAccount(t *testing.T) {
 				check: func(tenting.Confinement, string, []string, []string) (tenting.Check, error) {
 					return tenting.Check{}, nil
 				},
+				inside: func() bool { return tt.inside },
 			})
 			if tt.shimOnPath {
 				shimDir, err := tenting.EnsureGitShimDir(tenter)

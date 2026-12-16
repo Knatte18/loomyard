@@ -19,10 +19,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestOperatorLaunchInTenter pins the records worktree a confined start fills in a hub,
-// and a refusal in place of an unconfined start once the config fails to load.
+// TestOperatorLaunchInTenter pins the records worktree a confined start fills in a hub.
+// It pins a refusal of a start asked for from inside a tent.
+// It pins a refusal in place of an unconfined start once the config fails to load.
 // On a kernel that cannot enforce tenter's grants it pins the unchanged launch with no warning instead.
-// It is not parallel: it puts a stand-in for tenter on PATH.
+// It is not parallel: it puts a stand-in for tenter on PATH and sets the tent mark.
 func TestOperatorLaunchInTenter(t *testing.T) {
 	tiergate.Require(t, 1)
 	stubDir := t.TempDir()
@@ -30,6 +31,7 @@ func TestOperatorLaunchInTenter(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv(tenting.InsideEnv, "")
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	dirs := fabricengine.ConfigDirs(h.Location)
@@ -52,6 +54,12 @@ func TestOperatorLaunchInTenter(t *testing.T) {
 		}
 	} else if err != nil || confined.Binary != "claude" || len(confined.Args) != 0 || startWarnings.Len() != 0 {
 		t.Errorf("operatorLaunchInTenter() = %+v, %v, stderr %q; want the launch unchanged and no warning", confined, err, startWarnings.String())
+	}
+
+	t.Setenv(tenting.InsideEnv, "1")
+	nested, err := operatorLaunchInTenter(shuttleengine.OperatorLaunch{Binary: "claude"}, h.Location, &startWarnings)
+	if tenting.KernelEnforces() && (err == nil || !strings.Contains(err.Error(), "from inside a tent") || !strings.Contains(err.Error(), "way forward:")) {
+		t.Errorf("operatorLaunchInTenter() inside a tent = %+v, %v; want a refusal that names a way forward", nested, err)
 	}
 
 	// Only the hub's default layer may set the switch, so the load refuses a local file that turns it off.

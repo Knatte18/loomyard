@@ -856,10 +856,15 @@ User-facing modules each get one `lym <module>` namespace:
   resume a session that runs inside tenter where a launch now would not, or the other way, once it is idle.
   A restart into tenter that tenter refuses leaves the session running as it is.
   The same switch starts the operator's own session from `lym claude run` under `lym tenter run`, on the account's confined config directory.
+  `lym claude run` then refuses to start from inside a tent.
   `lym claude login` always starts outside tenter, since the login it stores belongs in the account's own directory.
   It also runs, under the same `_tenter/` policy, the code lym's own programs start in a worktree, since an LLM wrote it:
   gate tier commands and build steps, a plan card's Verify line that is not one gate call, Drift's capture and compare,
   the hardener's dev deploy and the language rename checks, each after a check start of tenter.
+  A step an agent starts from inside its tent runs in a nested start, with the session's own TMPDIR
+  and an empty directory in place of the account's config directory.
+  The worktree's code so reads and writes nothing of that config directory and gets none of the account's variables.
+  It still reaches the provider through the outer start's proxy, whose trusted route spends the account.
   With the switch on and no lym binary to run tenter, or a start tenter refuses,
   such a step fails with its way forward and never runs outside tenter;
   a farm run is never wrapped, since the farm isolates it.

@@ -54,7 +54,10 @@ const codeRunRefused = "lym runs no code of the worktree under it"
 // The account is the one the strand's shuttle run launched on, or else the one its opened session launched on.
 // Code started outside every session, or from one shuttle neither ran nor opened, takes a fresh launch's account.
 // The code gets that account's variables inside tenter, beside those the accounts' engine gives every start.
+// Resolved inside a tent, the code gets neither the account's config directory nor its variables:
+// the policy's account grant then names an empty directory.
 // Its temp directory lasts as long as this process's own run directory under lym's temp root, which it waits in.
+// Resolved inside a tent, it takes the session's own TMPDIR instead, which lasts as long as the session.
 // With it on and no tenter to run, or a check start tenter refuses, it fails with the way forward;
 // the code then does not run, and never runs outside tenter in its place.
 // A switch that cannot be read fails the same way, as does an account the policy needs that does not resolve.
@@ -88,6 +91,7 @@ func CodeRunConfinement(dirs configengine.Dirs, worktreeRoot, anchorPath string,
 // It is called only when the policy declares either; nil names no account.
 // sessionOwner is the absolute path whose life bounds the temp directory the start takes, where the policy declares one:
 // the temp root's sweep removes that directory once the path is gone.
+// Inside a tent the start takes the calling session's own TMPDIR instead, where that lies under the temp root.
 // It fails when a directory cannot be created, or the policy or a placeholder's value cannot be resolved.
 func AgentConfinement(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (tenting.Account, error)) (tenting.Confinement, error) {
 	if boltDir != "" {
@@ -135,7 +139,7 @@ func TentingUnreadable(err error) error {
 
 // codeRunConfinement resolves CodeRunConfinement's answer from cfg: its switch, Bolt checkout and records worktree.
 // The code runs on the account account names, nil for none, with the variables reader's engine gives every start.
-// Its temp directory lasts as long as sessionOwner.
+// Its temp directory lasts as long as sessionOwner, or, inside a tent, as long as the session whose TMPDIR it takes.
 // Its PATH holds no git shim directory.
 // seams replace how tenter is found, the kernel checked and a start checked; a nil field keeps the real one.
 func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams) (tenting.Confinement, error) {
@@ -145,6 +149,9 @@ func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader Te
 	tenterPath := seams.look()
 	if tenterPath == "" {
 		return tenting.Confinement{}, fmt.Errorf("shuttle: %s is on but %s, so lym runs no code of the worktree; way forward: run lym from its installed binary on Linux, or turn %s off", keyName(TentingKey), tenting.Absence(), keyName(TentingKey))
+	}
+	if seams.insideTent() {
+		account = withoutAccountVariables(account)
 	}
 	confinement, err := tentConfinement(tenterPath, cfg, worktreeRoot, sessionOwner, reader, account, codeRunPath(seams))
 	if err != nil {

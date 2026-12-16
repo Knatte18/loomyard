@@ -28,6 +28,7 @@ const tentTestLogin = `{"claudeAiOauth": {"accessToken": "real-access", "refresh
 // CLAUDE_CONFIG_DIR is set to that directory, and the account's real login file is named beside it.
 // It pins the refusal of an account number the machine does not register, and of a login with no OAuth object.
 // The confined directory holds a stand-in of the real login, the account's Claude Code state and the shared links.
+// It also holds a directory for Claude Code's rm wrapper.
 // Every start there runs with Claude Code's nonessential traffic off.
 func TestTentAccountReader(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -44,6 +45,10 @@ func TestTentAccountReader(t *testing.T) {
 		oneOnDefault bool
 		// login is the content of the real login of the account the start resolves to; empty takes tentTestLogin.
 		login string
+		// insideTent reads the account inside a tent, which makes no confined directory ready.
+		insideTent bool
+		// linkedRmGuard leaves a link where the confined directory's rm wrapper directory belongs, as a session could.
+		linkedRmGuard bool
 		// wantConfined is the confined directory's name, and wantLoginDir the directory of the real login;
 		// HOME stands for the engine's home.
 		wantConfined, wantLoginDir string
@@ -57,16 +62,20 @@ func TestTentAccountReader(t *testing.T) {
 		{name: "ANumberedAccountRunsOnItsConfinedDirectory", record: &launchedAccount{Account: "2"}, wantConfined: "2", wantLoginDir: "HOME/.claude-account2", wantStateFrom: ".claude-account2/.claude.json"},
 		{name: "ANumberedAccountOnTheDefaultDirectoryTakesTheHomesState", record: &launchedAccount{Account: "1"}, oneOnDefault: true, wantConfined: "1", wantLoginDir: "HOME/.claude", wantStateFrom: ".claude.json"},
 		{name: "AnOlderBuildsDefaultIsTheDefaultAccount", record: &launchedAccount{Account: beamsetting.AccountLegacyDefault}, wantConfined: "default", wantLoginDir: "HOME/.claude", wantStateFrom: ".claude.json"},
+		{name: "ALinkInPlaceOfTheRmWrapperDirectoryIsReplaced", record: &launchedAccount{Account: "2"}, linkedRmGuard: true, wantConfined: "2", wantLoginDir: "HOME/.claude-account2", wantStateFrom: ".claude-account2/.claude.json"},
 		{name: "AnUnregisteredNumberRefusesNamingTheRegisterVerb", record: &launchedAccount{Account: "5"}, wantErr: "lym claude account register 5"},
 		{name: "ARecordNamingNoAccountNamesNone", record: &launchedAccount{Account: "b"}, wantNotFound: true},
 		{name: "AFreshLaunchTakesTheAccountItsPickTakesNow", wantConfined: "1", wantLoginDir: "HOME/.claude-account1", wantStateFrom: ".claude-account1/.claude.json"},
 		{name: "ALoginWithNoOAuthObjectRefusesNamingTheLoginVerb", record: &launchedAccount{Account: "2"}, login: "{}", wantErr: "lym claude login 2"},
+		// A login that would refuse outside a tent shows the real one is not read.
+		{name: "InsideATentTheRealLoginIsNotRead", record: &launchedAccount{Account: "2"}, login: "{}", insideTent: true, wantConfined: "2", wantLoginDir: "HOME/.claude-account2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			engine, _ := engineWithAccounts(t, "", shuttleengine.Worktree{}, registeredOneTwo...)
 			engine.now = func() time.Time { return now }
+			engine.insideTentCheck = func() bool { return tt.insideTent }
 			home := engine.home
 			defaultDir := filepath.Join(home, claudeConfigDirName)
 			if tt.oneOnDefault {
@@ -87,6 +96,17 @@ func TestTentAccountReader(t *testing.T) {
 				writeClaudeLayer(t, filepath.Join(dir, claudeStateFileName), `{"from": "`+dir+`"}`)
 			}
 			writeClaudeLayer(t, filepath.Join(home, claudeStateFileName), `{"from": "home"}`)
+
+			confined := filepath.Join(engine.stateDir, "claude-tent", tt.wantConfined)
+			rmGuard := filepath.Join(confined, "rm-guard")
+			if tt.linkedRmGuard {
+				if err := os.MkdirAll(confined, 0o700); err != nil {
+					t.Fatalf("create the confined directory: %v", err)
+				}
+				if err := os.Symlink(home, rmGuard); err != nil {
+					t.Fatalf("link the rm wrapper directory elsewhere: %v", err)
+				}
+			}
 
 			var got shuttleengine.TentAccount
 			found := true
@@ -116,11 +136,16 @@ func TestTentAccountReader(t *testing.T) {
 				}
 				return
 			}
-			confined := filepath.Join(engine.stateDir, "claude-tent", tt.wantConfined)
 			loginFile := filepath.Join(strings.ReplaceAll(tt.wantLoginDir, "HOME", home), credentialsFileName)
 			want := shuttleengine.TentAccount{Dir: confined, LoginFile: loginFile, Env: map[string]string{claudeConfigDirEnv: confined}}
 			if !found || got.Dir != want.Dir || got.LoginFile != want.LoginFile || !maps.Equal(got.Env, want.Env) {
 				t.Errorf("account = %+v, found %v; want %+v", got, found, want)
+			}
+			if tt.insideTent {
+				if _, err := os.Lstat(confined); !os.IsNotExist(err) {
+					t.Errorf("Lstat(%s) = %v; want nothing made inside a tent", confined, err)
+				}
+				return
 			}
 			checkStandIn(t, filepath.Join(confined, credentialsFileName), now.Add(standInLifetime).UnixMilli())
 			wantState, err := os.ReadFile(filepath.Join(home, tt.wantStateFrom))
@@ -133,6 +158,9 @@ func TestTentAccountReader(t *testing.T) {
 			settingsLink := filepath.Join(confined, accountSettingsFileName)
 			if target, err := fslink.RawTarget(settingsLink); err != nil || target != filepath.Join(defaultDir, accountSettingsFileName) {
 				t.Errorf("link %s = %q, %v; want a link to the default directory's settings", settingsLink, target, err)
+			}
+			if info, err := os.Lstat(rmGuard); err != nil || !info.IsDir() {
+				t.Errorf("Lstat(%s) = %v, %v; want a directory", rmGuard, info, err)
 			}
 		})
 	}

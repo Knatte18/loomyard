@@ -3,6 +3,8 @@
 // It reads such a shell line back to the line it runs, so a stored line can be wrapped again.
 // It resolves the config directory and placeholder values an agent of a hub starts with.
 // Among those values is the config directory of the account the agent runs on, which holds a stand-in login.
+// A start made inside a tent takes an empty directory in its place.
+// Code an agent starts thus reads and writes nothing of the account's config directory.
 // Another is the account's real login file, which the policy's trusted route reads and no grant reaches.
 // It creates each directory under lym's temp root that a declared placeholder names, the agent's TMPDIR among them.
 // It also creates the Go caches the policy's env points the agent at.
@@ -418,6 +420,8 @@ func PolicyFingerprint(configDir string) (string, error) {
 // The session directory is one per sessionOwner, an absolute path whose life bounds the directory's:
 // the temp root's sweep removes it once that path is gone.
 // The program inside the confinement takes it as TMPDIR.
+// Inside a tent the start takes the calling session's own TMPDIR instead, where that lies under the temp root:
+// no other directory under the root lets a program run from it there, and it lasts as long as the session.
 // Each directory under the temp root is created when absent, so no grant names a missing path.
 // So is the directory each of GOCACHE and GOMODCACHE names in the policy's env.set.
 // An opening `~/` there stands for the user's home directory.
@@ -425,6 +429,9 @@ func PolicyFingerprint(configDir string) (string, error) {
 // Outside a tent its `git` script is written first; inside one nothing is written,
 // and a directory that already exists is taken where there is one.
 // The account placeholders take the config directory and the real login file account answers.
+// Inside a tent the config directory placeholder takes a new empty directory instead.
+// Code a session starts there thus reads and writes nothing of the session account's config directory.
+// It still reaches the provider through the outer start's proxy, which spends the account.
 // account is called only when the policy declares either; a nil account names none.
 // A policy that declares the account's config directory and not its login file is older than the shipped one:
 // the session's config directory holds only a stand-in login, which such a policy would hand the provider.
@@ -436,7 +443,7 @@ func PolicyFingerprint(configDir string) (string, error) {
 // It fails when the policy declares the account's config directory without its login file, naming the shipped policy.
 // tenter refuses a declared placeholder with no value.
 // It also fails when a declared directory under the temp root cannot be created or is not the user's private one.
-// It fails when the session directory is declared and sessionOwner does not exist,
+// It fails when the start takes the session directory of sessionOwner and sessionOwner does not exist,
 // or the directory is already taken by another owner whose path hashes to the same name.
 func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (Account, error)) (Confinement, error) {
 	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, account, processTempRoot, os.UserHomeDir)
@@ -497,7 +504,14 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 			return Confinement{}, err
 		}
 		if declared[PlaceholderAccountDir] {
-			values[PlaceholderAccountDir] = resolved.ConfigDir
+			configDir := resolved.ConfigDir
+			if Inside() {
+				configDir, err = emptyAccountDir(sessionOwner, tempRoot)
+				if err != nil {
+					return Confinement{}, err
+				}
+			}
+			values[PlaceholderAccountDir] = configDir
 		}
 		values[PlaceholderLoginFile] = resolved.LoginFile
 	}
@@ -547,7 +561,7 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 			values[PlaceholderCreelDir] = creelRoot
 		}
 		if declared[PlaceholderTmpdir] {
-			sessionDir, err := lymtemp.SessionDir(root, sessionOwner)
+			sessionDir, err := startTempDir(root, sessionOwner)
 			if err != nil {
 				return Confinement{}, fmt.Errorf("tenting: create the session directory for the placeholder %s: %w", PlaceholderTmpdir, err)
 			}
@@ -577,6 +591,45 @@ func declaredAccount(account func() (Account, error), grantsFile, approveLine st
 		return Account{}, fmt.Errorf("tenting: the policy declares the account placeholders %s and %s, and this start runs on no account that fills them; way forward: start it on an engine that keeps accounts, or drop both from the placeholders in %s and approve it with %s", PlaceholderAccountDir, PlaceholderLoginFile, grantsFile, approveLine)
 	}
 	return resolved, nil
+}
+
+// startTempDir answers the directory under the temp root at root that a start takes for its temporary files.
+// Inside a tent that is the calling session's own TMPDIR, when it lies directly under root and is private to the user:
+// the outer policy lets a program run from that directory and from no other under the root.
+// Else it is the session directory of sessionOwner, created when absent.
+func startTempDir(root, sessionOwner string) (string, error) {
+	if Inside() {
+		own := filepath.Clean(os.TempDir())
+		if filepath.Dir(own) == root && lymtemp.MkdirPrivate(own) == nil {
+			return own, nil
+		}
+	}
+	return lymtemp.SessionDir(root, sessionOwner)
+}
+
+// emptyAccountDirName opens the name of each directory that stands in for an account's config directory inside a tent.
+const emptyAccountDirName = "no-account"
+
+// emptyAccountDir creates an empty directory that stands in for an account's config directory.
+// It makes a new one at each call, since the code of an earlier start can have written in an older one.
+// Only code a session started resolves a confinement inside a tent,
+// and it must read and write nothing of the session account's config directory,
+// so the policy's grant on that directory has to name some other one.
+// The new one lies in the start's temporary directory under the root tempRoot answers, which bounds its life.
+func emptyAccountDir(sessionOwner string, tempRoot func() (string, error)) (string, error) {
+	root, err := tempRoot()
+	if err != nil {
+		return "", fmt.Errorf("tenting: open lym's temp root, which holds the empty directory for the placeholder %s: %w", PlaceholderAccountDir, err)
+	}
+	parent, err := startTempDir(root, sessionOwner)
+	if err != nil {
+		return "", fmt.Errorf("tenting: create the session directory that holds the empty one for the placeholder %s: %w", PlaceholderAccountDir, err)
+	}
+	dir, err := os.MkdirTemp(parent, emptyAccountDirName+"-*")
+	if err != nil {
+		return "", fmt.Errorf("tenting: create the empty directory for the placeholder %s: %w", PlaceholderAccountDir, err)
+	}
+	return dir, nil
 }
 
 // declaredGitShimDir answers what fills the git shim placeholder when the lym binary at lymBinary starts a session.

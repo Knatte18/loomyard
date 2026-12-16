@@ -33,6 +33,10 @@ const claudeStateFileName = ".claude.json"
 // oauthKey is the member of a Claude login file that holds the OAuth login.
 const oauthKey = "claudeAiOauth"
 
+// rmGuardDirName is the directory of the config directory that Claude Code writes its wrapper for rm into.
+// The session's shells run that wrapper in place of rm.
+const rmGuardDirName = "rm-guard"
+
 // tentConfigDir returns the confined config directory of the account named account, a number or the default's name.
 func (c *Claude) tentConfigDir(account string) (string, error) {
 	stateDir, err := c.userStateDir()
@@ -46,7 +50,8 @@ func (c *Claude) tentConfigDir(account string) (string, error) {
 // It also returns what the session's launch line does with CLAUDE_CONFIG_DIR.
 // The session runs on the account's confined config directory, which the line exports.
 // The account's real login stays in launched's own directory, which the result records as its login directory.
-// The directory is made ready first.
+// The directory is made ready first, except inside a tent:
+// no grant there reaches the real login a stand-in is written from, and the start of that tent made the directory ready.
 // A launched account that names no account is the default one.
 func (c *Claude) confinedLaunch(launched launchedAccount) (accountEnv, launchedAccount, error) {
 	account := launched.Account
@@ -57,13 +62,15 @@ func (c *Claude) confinedLaunch(launched launchedAccount) (accountEnv, launchedA
 	if err != nil {
 		return accountEnv{}, launchedAccount{}, err
 	}
-	if err := c.readyTentConfigDir(dir, launched.ConfigDir, account); err != nil {
-		return accountEnv{}, launchedAccount{}, err
+	if !c.insideTent() {
+		if err := c.readyTentConfigDir(dir, launched.ConfigDir, account); err != nil {
+			return accountEnv{}, launchedAccount{}, err
+		}
 	}
 	return accountEnv{dir: dir}, launchedAccount{ConfigDir: dir, LoginDir: launched.ConfigDir, Account: launched.Account}, nil
 }
 
-// tentAccountOf returns launched as a start inside tenter runs on it, its confined config directory made ready.
+// tentAccountOf returns launched as a start inside tenter runs on it, its confined config directory ready.
 // The program there gets CLAUDE_CONFIG_DIR set to that directory, and the real login file is launched's own.
 func (c *Claude) tentAccountOf(launched launchedAccount) (shuttleengine.TentAccount, error) {
 	env, confined, err := c.confinedLaunch(launched)
@@ -81,6 +88,7 @@ func (c *Claude) tentAccountOf(launched launchedAccount) (shuttleengine.TentAcco
 // The account's real login lies in loginDir.
 // It creates dir, private to the user, and links into it each entry of the default config directory every account shares.
 // When dir holds no Claude Code state it copies the account's, so the session skips Claude Code's first-run setup.
+// It makes the directory Claude Code writes its rm wrapper into, so a policy's grant to run the wrapper has a path.
 // It then writes dir's stand-in login from the real one, over whatever the last start or a session left there.
 // It refuses a real login that holds no OAuth login, naming the verb that logs the account in.
 func (c *Claude) readyTentConfigDir(dir, loginDir, account string) error {
@@ -102,7 +110,26 @@ func (c *Claude) readyTentConfigDir(dir, loginDir, account string) error {
 	if err := seedClaudeState(stateSource, filepath.Join(dir, claudeStateFileName)); err != nil {
 		return err
 	}
+	if err := readyRmGuardDir(filepath.Join(dir, rmGuardDirName)); err != nil {
+		return err
+	}
 	return c.writeStandInLogin(filepath.Join(loginDir, credentialsFileName), filepath.Join(dir, credentialsFileName), account)
+}
+
+// readyRmGuardDir makes the directory guardDir when absent, replacing anything else that stands there.
+// tenter gives a grant on a missing path no rule, and refuses one that passes through a link a session could have made,
+// so a link left there would stop every later start on the account.
+func readyRmGuardDir(guardDir string) error {
+	info, err := os.Lstat(guardDir)
+	if err == nil && !info.IsDir() {
+		if err := os.Remove(guardDir); err != nil {
+			return fmt.Errorf("claudeengine: remove %s, which is no directory: %w", guardDir, err)
+		}
+	}
+	if err := os.MkdirAll(guardDir, 0o700); err != nil {
+		return fmt.Errorf("claudeengine: create the directory of Claude Code's rm wrapper: %w", err)
+	}
+	return nil
 }
 
 // seedClaudeState copies the Claude Code state file at source to target when target is missing.

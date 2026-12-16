@@ -2,6 +2,8 @@
 # beside the task's records worktree, the hub's own Bolt worktree and the hub's run directories.
 # The operator copies it into _tenter/ in the hub's Bolt checkout and approves it with `lym tenter approve`;
 # no lym program writes _tenter/.
+# The approval is an ordinary one, never --standing: a nested start mounts no read-only path,
+# so tenter refuses it while the bolt grant covers a directory approved as standing.
 # It parses to the same policy as tenter's cli/testdata/lym-agent/grants.yaml at the tenter version go.mod requires,
 # which tenter's escape tests run against, and a test fails when the two differ:
 # a change here goes with the same change in tenter's copy.
@@ -13,6 +15,7 @@
 # The session runs on a config dir of its own, ${account_dir}, apart from the account's real login,
 # and lym writes the stand-in ${account_dir}/.credentials.json before each start:
 # it holds no real token, and an expiry far enough ahead that Claude Code never tries a refresh of its own.
+# lym also creates ${account_dir}/rm-guard before each start, since tenter gives a grant on a missing path no rule.
 #
 # The code store is read-only to a linked worktree's session, which runs git through lym's git shim on the host.
 # The records store under Bolt's common dir is read-only too: lym's commits and pulls of it run on the host.
@@ -109,6 +112,11 @@ grants:
     kind: path
     path: "${account_dir}"
     access: [read, write]
+  # Claude Code's rm guard wrapper, which the session runs for each rm.
+  claude-rm-guard:
+    kind: path
+    path: "${account_dir}/rm-guard"
+    access: [read, exec]
   # Every hub's run dirs, the session's own included.
   lym-temp:
     kind: path
@@ -323,8 +331,7 @@ read_only:
   bolt-git-file:
     path: "${bolt}/.git"
     missing: refuse
-  # Bolt's _tenter, the hub's config directory: approved as a standing approval,
-  # a start accepts a change of its files unasked, so no session may write it.
+  # Bolt's _tenter, the hub's config directory: it holds the policy the next start reads, so no session may write it.
   bolt-tenter:
     path: "${bolt}/_tenter"
     missing: refuse

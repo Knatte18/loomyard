@@ -139,9 +139,11 @@
 // It runs on the account's confined config directory, `claude-tent/<n>` under the per-user lym state directory.
 // The default account's is `claude-tent/default`.
 // It never runs on the account's own directory, which keeps the real login.
-// Before each start the directory is made ready.
+// The directory is made ready before each start made outside a tent,
+// and a start resolved inside one leaves it as the outer start made it.
 // It gets a link to each entry `~/.claude` shares with every account, and a copy of the account's `.claude.json`.
 // The copy is taken only when the directory holds none.
+// It also gets the directory Claude Code writes its rm wrapper into, with any link or file there replaced.
 // It also gets a stand-in `.credentials.json` written from the real login.
 // The stand-in keeps the real login's OAuth fields but its tokens, which read `stand-in`, and expires a year ahead.
 // Claude Code so never refreshes it; the policy's trusted route sets the real token on each request.

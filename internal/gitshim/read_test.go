@@ -174,6 +174,8 @@ func TestRead(t *testing.T) {
 		{name: "Stash", argv: "stash", refusal: []string{"stash", "commit the changes", "--no-verify"}},
 		{name: "UpdateRef", argv: "update-ref HEAD abc", refusal: []string{"update-ref", "host shell"}},
 		{name: "Merge", argv: "merge x", refusal: []string{"lym fabric merge-in"}},
+		{name: "RevertNoCommit", argv: "revert --no-commit HEAD", refusal: []string{"revert", "git restore --source=<commit>~"}},
+		{name: "RestoreFromACommit", argv: "restore --source=HEAD~ -- a.go"},
 		{name: "Push", argv: "push", refusal: []string{"push", "lym's run"}},
 		{name: "HashObjectWrite", argv: "hash-object -w a.go", refusal: []string{"hash-object -w", "host shell"}},
 		{name: "ApplyIndex", argv: "apply --index p", refusal: []string{"apply --index", "git add"}},

@@ -368,7 +368,10 @@ and leaves the rest of the report as it was.
 - [area-outside-needs-survey.md](area-outside-needs-survey.md) — every denial and every need outside the area that a hub's life meets inside a closed area, from two walks under `strace` on Neve, with a choice for each and the design questions, built by its walk test, `internal/areacli/survey_linux_test.go` at the study's commit, and [its table builder](platform/area-outside-needs-survey/tables/main.go).
   Outcome: declined; the closed area it walked was removed from lym, with the grant-list entries and the cgroup walk that acted on questions 1, 2, 3, 5, 6 and 8, for confining each session through the tenter module (`remove-closed-area`); `lym claude login` still hands Claude the terminal as its standard output (`area-claude-login-print`).
 - [area-trial-lyt.md](area-trial-lyt.md) — agents started under tenter on the sandbox hub `lyt`, step by step from way out to hosts reached, each step's run and result.
-  Outcome: open; the `lym reed attach --help` finding is corrected, and `lym reed attach` now refuses any positional word;
+  Outcome: open; a gate call from a tented agent gets a nested start with no access to the account's config directory or variables,
+  though it still reaches the provider through the session's proxy, the agent policy lets the rm guard wrapper run,
+  and the refusal of `git revert` stays but names `git restore`;
+  the `lym reed attach --help` finding is corrected, and `lym reed attach` now refuses any positional word;
   nothing has yet acted on the other findings; steps 1 and 2 are green, step 3 is red, step 8, a host list, is green, steps 4 to 7 are not run.
 
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.
