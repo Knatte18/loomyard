@@ -39,6 +39,9 @@ var ErrRunning = errors.New("farmserve: a farm server is already running")
 type Options struct {
 	// InstallDir holds the server's lock, pid file and stored pairings.
 	InstallDir string
+	// StatusDir is the directory of the status record of the runs for peers, which every runner masks.
+	// An own-user server and one in the test-only mode make it; empty keeps no record.
+	StatusDir string
 	// RAMRoot is the directory the server mounts its in-memory root at; empty mounts nothing.
 	RAMRoot string
 	// RAMRootSize is the size of that mount, in the form the tmpfs mount option takes.
@@ -160,7 +163,9 @@ func BuildID(path string) (string, error) {
 // Only then does it remove the staging directories an earlier server left in any language's toolchain directory.
 // A RAM root it can neither find mounted nor mount is warned about, and it serves without one.
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
-// Every runner masks the install directory and sees of the RAM root its own run and its peer's caches alone.
+// It keeps the status record of the runs for peers while it serves.
+// Every runner masks the install directory and the status directory.
+// It sees of the RAM root its own run and its peer's caches alone.
 // The directories of each peer the policy no longer approves are removed before any pairing is served.
 // When another server holds the lock, Run reads the pairing and hands it to that server.
 // It returns nil once that server joined it.
@@ -204,6 +209,10 @@ func Run(ctx context.Context, opts Options) error {
 	// A run's commands may run as the server's user, so only the mask keeps them from the pairings' tokens there.
 	if opts.InstallDir != "" {
 		opts.Steps.Masks = append(slices.Clone(opts.Steps.Masks), opts.InstallDir)
+	}
+	// The record names every peer's hubs and runs, which no other peer's run is to read or write.
+	if opts.StatusDir != "" {
+		opts.Steps.Masks = append(slices.Clone(opts.Steps.Masks), opts.StatusDir)
 	}
 
 	restart, err := serveHeld(ctx, opts)
@@ -376,8 +385,19 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 		s.startLocked(pairing)
 	}
 	s.mu.Unlock()
-	if opts.OwnUser != nil && opts.OwnUser.Senders != nil {
-		s.loops.Go(s.followSenders)
+	if opts.OwnUser != nil {
+		s.loops.Go(s.updates.followInstalled)
+		if opts.OwnUser.Senders != nil {
+			s.loops.Go(s.followSenders)
+		}
+	}
+	if opts.StatusDir != "" {
+		readyStatusDir(opts)
+		changed, unwatch := s.sched.watch()
+		s.loops.Go(func() {
+			defer unwatch()
+			s.keepPeerRuns(changed)
+		})
 	}
 	if listener, err := listenHandoff(opts.InstallDir); err != nil {
 		logger.Warn("farmserve: a later start cannot hand this server its pairing; "+

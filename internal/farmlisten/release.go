@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -65,24 +66,36 @@ func helloReleaseSerials(hello farmwire.Hello) []uint64 {
 	return serials
 }
 
+// releaseOffer is a release one held farm offers.
+type releaseOffer struct {
+	held    *heldFarm
+	offered farmwire.ReleaseOffer
+}
+
 // offer takes the release offer that body encodes from held.
-// It installs the release when this machine should, fetching its parts from held first.
-// An offer made while another is being taken is dropped.
+// While another offer is being taken this one waits, and whoever takes that one takes it next.
 func (h *hub) offer(held *heldFarm, body []byte) {
-	var offered farmwire.ReleaseOffer
-	if err := json.Unmarshal(body, &offered); err != nil {
+	next := releaseOffer{held: held}
+	if err := json.Unmarshal(body, &next.offered); err != nil {
 		logger.Warn("farmlisten: a release offer does not decode", "machine", held.farm.Machine, "err", err)
 		return
 	}
-	if !h.claimOffer() {
-		logger.Debug("farmlisten: a release offer is dropped while another is taken", "machine", held.farm.Machine)
+	if !h.claimOffer(next) {
+		logger.Debug("farmlisten: a release offer waits while another is taken", "machine", held.farm.Machine)
 		return
 	}
+	for claimed := true; claimed; next, claimed = h.nextOffer() {
+		h.takeOffer(next.held, next.offered)
+	}
+}
+
+// takeOffer installs the release held offers when this machine should, fetching its parts from held first.
+// Its caller holds the claim on the offers.
+func (h *hub) takeOffer(held *heldFarm, offered farmwire.ReleaseOffer) {
 	var fetch *releaseFetch
-	// The claim is given up before the spool is removed, so an offer made once the spool is gone is taken.
 	defer func() {
 		h.mu.Lock()
-		h.offering, h.fetch = false, nil
+		h.fetch = nil
 		h.mu.Unlock()
 		if fetch != nil {
 			fetch.discard()
@@ -126,14 +139,35 @@ func (h *hub) offer(held *heldFarm, body []byte) {
 }
 
 // claimOffer reports whether no other offer is being taken, and if so claims that for the caller.
-func (h *hub) claimOffer() bool {
+// Otherwise offer waits, in place of an earlier one of the same farm.
+func (h *hub) claimOffer(offer releaseOffer) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.offering {
+		h.waitingOffers = slices.DeleteFunc(h.waitingOffers, func(earlier releaseOffer) bool { return earlier.held == offer.held })
+		h.waitingOffers = append(h.waitingOffers, offer)
 		return false
 	}
 	h.offering = true
 	return true
+}
+
+// nextOffer returns the waiting offer that came first, of a farm still held, for the caller that holds the claim.
+// It gives the claim up and reports false when none waits.
+func (h *hub) nextOffer() (releaseOffer, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for len(h.waitingOffers) > 0 {
+		next := h.waitingOffers[0]
+		h.waitingOffers = h.waitingOffers[1:]
+		select {
+		case <-next.held.lost:
+		default:
+			return next, true
+		}
+	}
+	h.offering = false
+	return releaseOffer{}, false
 }
 
 // setReleaseDown makes cause why held's farm takes no run of this hub on a release's account.

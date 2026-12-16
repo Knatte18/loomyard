@@ -138,7 +138,7 @@ func send(t *testing.T, conn *farmwire.Conn, frame farmwire.Frame) {
 }
 
 // offerUntilFetched sends offer over conn until the listener asks for a release, and returns that release's serial.
-// An offer made while another is being taken is dropped, so one send may draw no fetch.
+// An offer whose fetch is abandoned is not taken again, so one send may draw no fetch.
 func offerUntilFetched(t *testing.T, conn *farmwire.Conn, offer farmwire.Frame, fetches <-chan uint64) uint64 {
 	t.Helper()
 	deadline := time.After(time.Minute)
@@ -218,6 +218,43 @@ func TestAReleaseOfferShortOfTheProbeInstallsNothing(t *testing.T) {
 		record := waitState(t, listener.paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 		if reason := record.DownReason(true); reason != "" {
 			t.Errorf("DownReason() = %q; want the farm up", reason)
+		}
+	})
+
+	t.Run("AnOfferOfAnotherPeerOutlastsAStalledPeersFetch", func(t *testing.T) {
+		t.Parallel()
+		receiving := newReceiver(t)
+		listener := listenForReleases(t, receiving.machine, func(opts *farmlisten.Options) { opts.Peers = []string{"one", "two"} })
+		stalled, _ := releaseOf(t, 7, "c0ffee", []byte("new lym"))
+		newer, _ := releaseOf(t, 8, "c0ffee", []byte("newer lym"))
+
+		first, fetches := listener.connect(t, farmwire.Hello{PeerName: "one"})
+		send(t, first, offerOf(t, receiving.signer, stalled))
+		outcomeOf(t, fetches)
+		second := greetAs(t, listener.address, farmwire.Hello{
+			PeerName: "two", Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "octavia",
+		})
+		send(t, second, offerOf(t, receiving.signer, newer))
+		send(t, second, frameOf(farmwire.FrameProvisionState, 0, farmwire.ProvisionState{Ready: true}))
+		// The listener reads a farm's frames in order, so it holds the second offer once it recorded the frame after it.
+		waitState(t, listener.paths, func(s farmlisten.State) bool {
+			return len(s.Others) == 1 && len(s.Others[0].Farms) == 1 && s.Others[0].Farms[0].Provisioned
+		})
+		listener.disconnect(t, first)
+
+		for {
+			frame, err := farmkit.Receive(t, second)
+			if err != nil {
+				t.Fatalf("the second peer's connection ended with %v; want a fetch of its release", err)
+			}
+			if frame.Type != farmwire.FrameReleaseFetch {
+				continue
+			}
+			var fetch farmwire.ReleaseFetch
+			if err := json.Unmarshal(frame.Body, &fetch); err != nil || fetch.Serial != 8 {
+				t.Errorf("the listener asked the second peer for release %d, %v; want 8", fetch.Serial, err)
+			}
+			return
 		}
 	})
 

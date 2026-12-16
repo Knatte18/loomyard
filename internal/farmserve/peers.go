@@ -28,6 +28,20 @@ func pairingKey(pairing farmwire.Pairing) string {
 	return pairing.Peer + "/" + pairing.Hub
 }
 
+// connectionCaller names the connection numbered count of the pairing with key to the scheduler.
+func connectionCaller(key string, count int) string {
+	return fmt.Sprintf("%s#%d", key, count)
+}
+
+// callerNames returns the peer and the hub that caller, the scheduler's name of a connection, names.
+func callerNames(caller string) (peer, hub string) {
+	if at := strings.LastIndexByte(caller, '#'); at >= 0 {
+		caller = caller[:at]
+	}
+	peer, hub, _ = strings.Cut(caller, "/")
+	return peer, hub
+}
+
 // admit reads the policy and decides whether this connection's pairing may take a lease now.
 // It returns the peer's share when the pairing is admitted, and otherwise a refusal naming the cause and its way forward.
 // It also returns the verdict, so a caller can tell a refusal for a kept-off row from any other.

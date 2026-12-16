@@ -547,6 +547,18 @@ const FarmInstallDir = "/var/lib/lymfarm"
 // It lies on the farm machine, inside its Linux file system, and the farm machine's setup creates it for the farm user.
 const FarmToolchainParent = "/var/lib/lymfarm-toolchains"
 
+// FarmStatusDir is the absolute directory on a farm-user machine that holds the status record of the runs for peers.
+// The peer setup script makes it, owned by the farm user and readable by every user, and each run's runner masks it.
+const FarmStatusDir = "/var/lib/lymfarm-status"
+
+// OwnFarmStatusDirName is the directory of that record in own-user mode, under the per-user lym state directory.
+// The server makes it at its start, closed to every other user.
+const OwnFarmStatusDirName = "farm-own-user-status"
+
+// FarmStatusRecordName is the status record in either directory.
+// It names each run the farm server runs for a peer, and the server rewrites it at every change.
+const FarmStatusRecordName = "peer-runs.json"
+
 // OwnFarmInstallDirName is the directory under the per-user lym state directory of a farm server in own-user mode.
 // It holds that server's lock, pid file, log and stored pairings, and each peer's caches.
 // A peer's caches belong to that peer's subordinate id, so only the server removes them.

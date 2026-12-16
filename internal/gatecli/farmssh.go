@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -187,12 +188,22 @@ func farmSetupPackages(cfg gateslot.Config) ([]string, error) {
 // and the logon task an earlier setup registered, which the script now removes.
 const farmSetupTitle = "lymfarm SSH"
 
+// farmWatchTitle names the setup script's window that shows what the farm machine runs for its peers.
+const farmWatchTitle = "lymfarm watch"
+
+// farmHubRecords is the shell pattern of the machine records of hubs in the farm machine's distribution.
+// They lie under each user's default state directory, so a user who moved that directory goes unseen.
+const farmHubRecords = "/home/*/" + standalonestate.HomeStateSubdir + "/" + standalonestate.LymDirName + "/" +
+	lymdirs.HubsDirName + "/" + hubregistry.RecordFileName
+
 // farmSetupScript is the Windows batch script for the farm machine's WSL distribution.
 // It readies that distribution for the farm's server, which runs as the unprivileged farm user.
 // {port} stands for the SSH port and {title} for farmSetupTitle.
 // {script} stands for the script's own file name.
 // {user}, {install} and {toolchains} stand for the farm user, its install directory and its toolchain parent.
 // {ramroot} and {ramsize} stand for its RAM root and that root's size, and {packages} for the OS packages it installs.
+// {watchtitle} stands for farmWatchTitle, {watch} for the command that window runs and {hubs} for farmHubRecords.
+// {hubkey} stands for the key of a hub's path in those records.
 // It runs elevated, asking for it when it lacks it.
 // The farm runs only while the script's keeper window is open, and nothing the script writes starts it at boot or logon:
 // after a reboot the farm stays down until the operator runs the script again.
@@ -204,6 +215,10 @@ const farmSetupTitle = "lymfarm SSH"
 // It stops a farm server that ran as root.
 // It writes no SSH key and no sshd setting, so it opens no login by itself.
 // It keeps the distribution running in a minimized window.
+// On a machine whose distribution holds no hub, it keeps a second window that shows the runs of the machine's peers.
+// Programs in the distribution cannot start a Windows window, so that window is this script's to open.
+// It tries its command until the peer setup script has installed lym.
+// The wait between tries starts at 5 seconds and doubles to 60 seconds.
 // It points the port at WSL's current address, and removes the proxy and firewall rule an earlier port left.
 // It also turns hibernation off, so Windows never writes the VM's memory to disk.
 // A step that fails leaves the later steps running, and the script then ends saying the setup failed instead of Ready.
@@ -257,6 +272,14 @@ rem    the task "{title}" and any task whose action runs a {script}.
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $name=[regex]::Escape('{script}'); $old=@(Get-ScheduledTask | Where-Object { $task=$_; $task.TaskName -eq '{title}' -or @($task.Actions | Where-Object { ([string]$_.Execute + ' ' + [string]$_.Arguments) -match $name }).Count -gt 0 }); foreach ($task in $old) { Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false; Write-Host ('Removed the scheduled task ' + $task.TaskPath + $task.TaskName) }; if (-not $old) { Write-Host 'No scheduled task of an earlier farm setup to remove' }"
 if %errorlevel% neq 0 set failed=1
 
+rem 9. On a machine that only serves, one whose distribution holds no hub, keep the window "{watchtitle}" open.
+rem    It shows which machine and hub runs which tests here, once the peer setup script has installed lym.
+set hubs=
+wsl -u root -e sh -c "grep -qs {hubkey} {hubs}"
+if %errorlevel% equ 0 set hubs=1
+if not defined hubs powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $visible=Get-CimInstance Win32_Process -Filter 'Name=''cmd.exe''' | Where-Object { $_.CommandLine -match '{watchtitle}' }; if (-not $visible) { Start-Process cmd.exe -ArgumentList '/c title {watchtitle} & echo Waits for the peer setup script to install lym. & powershell -NoProfile -Command $wait=5; do { wsl.exe -u {user} -e {watch}; $code=$LASTEXITCODE; if ($code -ne 0) { Start-Sleep $wait; $wait=$wait*2; if ($wait -gt 60) { $wait=60 } } } while ($code -ne 0)'; Write-Host 'Started the window {watchtitle}' } else { Write-Host 'The window {watchtitle} is already open' }"
+if %errorlevel% neq 0 set failed=1
+
 if defined failed (echo Setup failed; see the messages above.) else (echo Ready: port {port} points at WSL while the window {title} is open; this machine's peer setup script, run inside the distribution, opens the login.)
 pause
 `
@@ -268,6 +291,8 @@ func renderFarmSetupScript(port string, packages []string) string {
 		"{port}", port, "{title}", farmSetupTitle, "{script}", lymdirs.FarmSetupScriptName, "{user}", lymdirs.FarmUserName,
 		"{install}", lymdirs.FarmInstallDir, "{toolchains}", lymdirs.FarmToolchainParent,
 		"{ramroot}", lymdirs.FarmRAMRootDir, "{ramsize}", lymdirs.FarmRAMRootSize, "{packages}", strings.Join(packages, " "),
+		"{watchtitle}", farmWatchTitle, "{hubs}", farmHubRecords, "{hubkey}", hubregistry.HubPathKey,
+		"{watch}", strings.Join([]string{lymdirs.FarmInstallDir + "/" + lymdirs.FarmServerName, farmwire.FarmCommand, farmwire.WatchMode}, " "),
 	).Replace(farmSetupScript)
 	return strings.ReplaceAll(filled, "\n", "\r\n")
 }

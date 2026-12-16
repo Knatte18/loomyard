@@ -100,6 +100,7 @@ func TestPeerSetupScriptHoldsEachPeerToItsForcedCommandAndPorts(t *testing.T) {
 			"ClientAliveInterval 15\nClientAliveCountMax 3\n",
 		"'" + wantPolicy + "'",
 		fmt.Sprintf("install -d -m 0755 -o %d -g %d /var/lib/lymfarm-policy\n", os.Getuid(), os.Getgid()),
+		"install -d -m 0755 -o lymfarm -g lymfarm /var/lib/lymfarm-status\n",
 		"mv -f \"$file\" /var/lib/lymfarm-policy/setup-applied\n",
 		"< '/opt/operator/lym'\n",
 	}

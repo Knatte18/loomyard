@@ -227,6 +227,10 @@ article p,
   white-space: nowrap;
 }
 
+.gate-runs .group th {
+  padding-top: 8px;
+}
+
 .state-passed {
   color: #3fb950;
 }

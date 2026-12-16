@@ -77,7 +77,9 @@ It asks for administrator rights, and then:
   removing the proxy and firewall rule an earlier port left;
 - turns hibernation off, which also turns fast startup off;
 - unregisters every scheduled task an earlier setup registered, the task `lymfarm SSH` and any task whose action runs a `lymfarm-setup.cmd`,
-  and names each it removed.
+  and names each it removed;
+- on a machine that only serves, one whose distribution holds no hub, keeps a window titled `lymfarm watch` open,
+  see Watching what a machine runs for its peers below.
 
 It ends with `Ready` when every step succeeded, and otherwise with `Setup failed`, below the messages of the failed step.
 It writes no SSH key and no sshd setting:
@@ -134,6 +136,29 @@ A peer whose destination is of another user is skipped for the next candidate.
 
 The operator approves each peer on both machines, from a shell outside any lym session:
 `lym peer offer` and `lym peer approve`, after which the peer setup script runs once on the farm machine.
+`lym peer offer <peer>` prints a token that the operator carries to the peer.
+The token names the offering machine, its public key for that peer, the SSH destination it takes logins at, if any,
+the release key it trusts and how it serves: as a farm user, as the operator's own user or not at all.
+It holds no secret and grants nothing until `lym peer approve <machine> --offer <token>` takes it on the peer.
+An approval refuses the token of another machine than it names, and one whose release key this machine does not trust.
+
+Each machine has a key of its own for each peer, made when it first offers to or approves that peer.
+The private half lies in `lym-credentials` under the per-user lym state directory, which no tent reads.
+A hub also has its farm token, which proves the hub's listener and the farm's server to each other.
+
+An approval limits what the peer may run here:
+`--hubs` lists the origin repositories of the hubs whose runs this machine takes, none without it,
+and `--slots` caps the run slots the peer's runs hold at once, 1 without it.
+For each such hub it pins one port on this machine's loopback, which no other peer gets.
+`lym peer serve off` stops new runs of every peer, and `lym peer revoke <machine>` ends one peer's approval;
+a run that was granted before either still finishes.
+
+On a farm-user machine a peer's SSH login runs one forced command, `lym farm entry <peer>`, whatever it asks for.
+It serves four words: `forward`, `port <origin>`, `start` and `packages <name>…`.
+The key line allows remote forwards to the peer's own pinned ports alone, with no shell, terminal or agent forwarding.
+A machine that serves as its own user takes no login: it logs in to the sender,
+see Serving peers as your own user below.
+
 The farm's server takes a run only from a peer its policy approves for the run's hub origin, and the pairing names both.
 The server reads the policy at every lease and on a recheck, so a revoked peer gets no new lease.
 The hub's listener holds the farm server of every live peer, the chosen peer first, and drains once the live peers change.
@@ -152,7 +177,8 @@ A machine with the farm user keeps a peer setup script beside the peer record, a
 `lym peer offer --ssh`, `approve`, `revoke`, `keep-off` and `serve on|off` rewrite it, and the first three name its path.
 The operator runs it as root inside the distribution that serves: `sudo sh <path>`.
 It refuses when `runuser` or the farm user is missing.
-It writes the policy directory and the policy file, installs this machine's `lym` as the farm server,
+It writes the policy directory and the policy file, makes the status directory `/var/lib/lymfarm-status`,
+installs this machine's `lym` as the farm server,
 writes the farm user's `authorized_keys` whole, one forced-command line for each approved peer,
 and writes the sshd drop-in with the port of the offers' `--ssh` destination, then restarts sshd.
 The drop-in turns root login off, binds a remote forward on the loopback alone,
@@ -177,6 +203,48 @@ A gate call inside a tent reads the record through a read-only grant of the stat
 The server keeps each peer's pairings, runs and caches in directories of that peer's own.
 A run sees its own directory and its peer's caches, and no other run or peer.
 Once a peer is revoked, the server's next start removes its directories.
+
+## Watching what a machine runs for its peers
+
+`lym farm watch`, run on the serving machine, shows what its farm server runs for peers, one row per run:
+the sending machine, its hub, the tier, the run slot, the start, and the time run against the time the sender expects.
+It redraws at most once a second and ends with Ctrl-C.
+
+The hub view shows the same runs on every hub's page, as one group of its `gate-runs` panel,
+and its `farm` panel lists this machine's peers, see [hub-view.md](hub-view.md).
+
+On a machine that only serves, the farm setup script keeps a window titled `lymfarm watch` open beside `lymfarm SSH`.
+The script takes a machine for such a one when no user of its distribution has a hub
+in the default lym state directory, `~/.local/state/lym`.
+The window waits until the peer setup script has installed `lym`.
+Closing it stops nothing, and the next run of the farm setup script opens it again.
+
+The server keeps these runs in a status record, `peer-runs.json`, which it rewrites at every change.
+On a farm-user machine the record lies in `/var/lib/lymfarm-status`, which the peer setup script makes.
+A farm whose peer setup script ran before that directory was one of its steps shows nothing until the script runs again.
+On a machine that serves as its own user it lies in `farm-own-user-status` under the per-user lym state directory.
+No peer's run sees the record.
+A server that was killed leaves its record behind, and every view drops the runs of a server that no longer lives.
+
+## Releases over the peer links
+
+Every peer link carries signed `lym` releases both ways, so one deploy reaches every linked machine,
+directly or through a peer that holds the release.
+When a link connects, the side with the newer release sends it:
+the sender's listener pushes the release its machine holds, and the farm's server offers the one it runs.
+The receiver installs only a release signed by the key it trusts and newer than its own.
+The release's `lym` must first pass a probe there.
+A machine passes on a release it installed:
+its listeners restart as the new `lym` once their runs have ended, and connect again.
+A farm server that serves as the operator's own user restarts the same way.
+A farm user's server takes a new `lym` only from a caller's push or the next run of the peer setup script.
+
+A peer whose `lym` is another build than the sender's takes none of its runs until a release has made the two alike.
+The sender's gate runs then go to another peer or stay on its own machine, and `lym gate status` names both builds.
+
+On a farm-user machine the link reaches the farm user's server, never the operator's own `lym`.
+That `lym` takes releases over the links of the operator's own hubs there.
+With no such hub, the operator installs it by hand.
 
 ## Serving peers as your own user
 
@@ -240,6 +308,8 @@ The operator's user cannot remove them by hand: revoke the peer and start the se
 The server runs the installed `lym` and trusts the release key this machine trusts.
 A newer signed release a peer brings is installed as any release is on this machine,
 and the server restarts on the new `lym` once its runs have ended.
+It restarts so too after a release this machine installed by another way, such as a deploy here,
+and then offers that release to each sender it serves.
 
 ## Moving a root-paired farm to the farm user
 

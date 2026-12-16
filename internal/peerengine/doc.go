@@ -23,6 +23,7 @@
 // The same step rewrites the peer setup script beside the record.
 // The script comes from the policy, the peers' keys and the destination the offers name.
 // The operator runs that script as root.
+// It also makes the directory the farm user's server keeps its status record in.
 // Its last step writes the revision it carries into the policy directory.
 // A revoked peer's key lines still let it listen on its ports, which are freed only for a revision the script reached.
 //

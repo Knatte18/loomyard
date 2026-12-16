@@ -43,7 +43,7 @@ func listHubs(stateDir string, handed []string, costs *costCache) []hubview.Hub 
 			Shortname: shortname, Path: path, Handed: true, ConfigDirs: fabricengine.ConfigDirs(prime), ReadRuns: runsOf(prime),
 			Prime: prime.AnchorPath(), WorktreeOf: worktreesOf(prime), ReadRecords: recordsOf(prime),
 			ReadHeader: headerOf(prime), SetAutonomy: autonomySetter(prime), ReadFarm: farmOf(prime, stateDir),
-			OpenBoard: boardOf(prime), ReadCosts: costs.of(prime),
+			ReadPeerRuns: peerRunsOf(stateDir), OpenBoard: boardOf(prime), ReadCosts: costs.of(prime),
 		})
 		listed[path] = true
 	}
@@ -55,7 +55,7 @@ func listHubs(stateDir string, handed []string, costs *costCache) []hubview.Hub 
 
 // readHub returns the hub at path under shortname, with the config directories and readers of its prime,
 // or the cause it has none.
-// stateDir is the per-user lym state directory, which holds the farm machine records.
+// stateDir is the per-user lym state directory, which holds the records of the farm machines, the peers and their runs.
 // The hub reads its costs through costs, and none when costs is nil.
 func readHub(path, shortname, stateDir string, costs *costCache) hubview.Hub {
 	hub := hubview.Hub{Shortname: shortname, Path: path}
@@ -68,7 +68,7 @@ func readHub(path, shortname, stateDir string, costs *costCache) hubview.Hub {
 	hub.Prime, hub.WorktreeOf, hub.ReadRecords = prime.AnchorPath(), worktreesOf(prime), recordsOf(prime)
 	hub.ReadHeader, hub.SetAutonomy = headerOf(prime), autonomySetter(prime)
 	hub.ReadFarm, hub.OpenBoard = farmOf(prime, stateDir), boardOf(prime)
-	hub.ReadCosts = costs.of(prime)
+	hub.ReadCosts, hub.ReadPeerRuns = costs.of(prime), peerRunsOf(stateDir)
 	return hub
 }
 

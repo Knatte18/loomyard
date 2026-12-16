@@ -781,6 +781,7 @@ func TestRenderFarmSetupScript(t *testing.T) {
 	}
 	for _, placeholder := range []string{
 		"{port}", "{title}", "{script}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}",
+		"{watchtitle}", "{watch}", "{hubs}", "{hubkey}",
 	} {
 		if strings.Contains(script, placeholder) {
 			t.Errorf("setup script keeps the placeholder %s", placeholder)
@@ -795,6 +796,12 @@ func TestRenderFarmSetupScript(t *testing.T) {
 		"$name=[regex]::Escape('lymfarm-setup.cmd')",
 		"$task.TaskName -eq 'lymfarm SSH'",
 		"Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false",
+		"grep -qs hub_path /home/*/.local/state/lym/hubs/hubs.json",
+		"if not defined hubs powershell",
+		"/c title lymfarm watch & ",
+		"wsl.exe -u lymfarm -e /var/lib/lymfarm/lym farm watch;",
+		"$wait=5; do {",
+		"Start-Sleep $wait; $wait=$wait*2; if ($wait -gt 60) { $wait=60 }",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("setup script lacks %q; want it to hold that step", want)

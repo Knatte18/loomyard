@@ -67,3 +67,16 @@
 {{- end}}
 </div>
 {{- end}}
+{{- with .PeersCause}}
+<p class="cause">this machine's peers cannot be read: {{.}}</p>
+{{- end}}
+{{- if .Peers}}
+<ul class="farm-machines">
+{{- range .Peers}}
+<li><b>{{.Name}}</b> peer
+{{- if not $.Compact}} · {{.Serves}}
+{{- if .Hubs}} · may run {{.Hubs}} hub{{if ne .Hubs 1}}s{{end}} here on {{.Slots}} slot{{if ne .Slots 1}}s{{end}}{{else}} · runs nothing here{{end}}
+{{- end}}</li>
+{{- end}}
+</ul>
+{{- end}}

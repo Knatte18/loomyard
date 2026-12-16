@@ -138,11 +138,17 @@ and its start is refused when a write grant covers the directory that holds that
   It also holds the stored pairings with their tokens, and each peer's caches, which belong to that peer's subordinate id.
   Its toolchain parent is `lymdirs.OwnFarmToolchainDirName`.
   The server mounts both, in its own mount namespace, at the `/srv` paths `lymdirs` names beside them.
+- The own-user farm server's status directory `lymdirs.OwnFarmStatusDirName` holds the record of its runs for peers.
+  On a machine with the farm user that record lies in `lymdirs.FarmStatusDir`, outside every user's state directory,
+  since the farm user writes it and the operator's user reads it.
+  The server is its one writer and replaces it whole through a rename,
+  since a reader of another user may make no lock file there.
 - The host git policy's directory `lymdirs.TenterGitDirName` holds one config directory per hub.
   A confined session writes neither a config directory nor its parent,
   so it cannot put another approved policy in its place.
 - What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
   Each record there is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
+  The farm server's status record above is the one exception.
 - Each record's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.
 - A cached status line is no record: it is a plain-text file, the due Unix second then the line.
   It is replaced atomically and takes no lock, since the launch's status line shell command reads it.

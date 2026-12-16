@@ -19,6 +19,7 @@ Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repo
 - **Sketch**: a decision record kept on the board as a note, for an entry discussed before it runs.
 - **change description**: the title and body a run lands under. Never: summary, log.
 - **landing**: the merge of a run's task branch into its parent branch. Never: deploy, release.
+- **peer**: a machine linked with this one by approval on both sides. Never: node, cluster member, mesh member.
 - **release**: the signed lym build a deploy sends to linked machines.
 - **autonomy module**: lym's module that settles what autonomy covers and mails the orch as `<shortname>:AUTONOMY`.
 - **autonomy**: how far lym and the orch settle halts and run-level calls without the operator, `off`, `halts` or `full`.

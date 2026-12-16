@@ -181,6 +181,13 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   each loop asks its sender for the hubs once a minute, at least a second apart,
   waits by the doubling backoff, from one second to 30 seconds, after a failed ask,
   and spawns one ssh per ask,
+- the own-user farm server's read of the release its machine installed in `internal/farmserve/installedrelease.go`:
+  it waits from five seconds, doubling to a minute while no other release is installed;
+  an `internal/fswatch` event on the release directory also wakes it, never within a second of that event,
+  and it spawns nothing,
+- the `lymfarm watch` window's retry in the farm setup script of `internal/gatecli/farmssh.go`:
+  it runs `lym farm watch` again after each failure, from 5 seconds doubling to 60 seconds,
+  and spawns one `wsl.exe` per try,
 - the wait for a replaced farm listener's drain in `internal/gatecli/pair.go`:
   it wakes only while that listener drains,
   from one second doubling to eight seconds while the listener's lock stays held;

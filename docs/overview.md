@@ -299,7 +299,7 @@ Records paths are computed on demand from geometry and do not require a registry
 github.com/Knatte18/loomyard/
 ├── cmd/lym/
 │   ├── main.go                   entrypoint: routes the <module> argument to a module
-│   └── farm.go                   the gate farm server's modes, run ahead of the root: `lym farm serve` on the farm machine and `lym farm run` for one attempt of a tier there
+│   └── farm.go                   the gate farm server's modes, run ahead of the root: `lym farm serve` on the farm machine, `lym farm run` for one attempt of a tier there and `lym farm watch`, the terminal view of what that machine runs for its peers
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
@@ -321,7 +321,7 @@ github.com/Knatte18/loomyard/
 ├── internal/gatecli/             the gate CLI command (`lym gate test`, the tier runner: the hub's test tiers over a scope, slotted, bounded, counted and logged; `lym gate status`, the holders of the hub's gate slots, the worktree's waits and the farm; `lym gate farm`, the hub's gate farm; `lym gate report`, the machine's run records totalled per slug, gate key and host, beside each slug's gate fixer episodes; `lym gate red-first`, the tests the worktree's diff adds or changes, run once on the merge base's code)
 ├── internal/gaterun/             the machinery of one tier attempt that `lym gate test` and the farm server share: the tied child shell, the CPU watchdog, the memory guard, the process cap, the memory cap lines, the prebuilt `lym` and the stray-file check
 ├── internal/farmwire/            the protocol between the farm server and its caller: the handshake, the authenticated frames, the frozen messages, the lease, run and queue messages and the stored pairing
-├── internal/farmserve/           the farm side: the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, the runner mode that runs one attempt, and own-user mode, which serves peers as the operator's user with each peer's runs under a subordinate id and holds an outbound SSH session to each hub of each sender its record approves
+├── internal/farmserve/           the farm side: the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, the runner mode that runs one attempt, the status record of the runs for peers with its reader, and own-user mode, which serves peers as the operator's user with each peer's runs under a subordinate id and holds an outbound SSH session to each hub of each sender its record approves
 ├── internal/farmlisten/          the caller's farm listener: the farm it holds for each peer, an own-user runner's relayed session included, the bootstrap request it answers, the unix socket it relays gate calls' runs over, its state record and its lock
 ├── internal/farmcore/            the hub side's gate farm decisions as functions from plain facts, with no I/O, tested as table rows at tier0: a tier run's placement bar, the listener's and farm server's starts, the listen verb's refusals, the listener's drain and what a farm attempt's end makes of its run
 ├── internal/lymrelease/          a signed release: its manifest and signature, the release key and pin, the plugin tar, mirror and tree hash, the serial, the release directory's reader and writer, the verified-release check and the install
@@ -1349,6 +1349,7 @@ User-facing modules each get one `lym <module>` namespace:
   A production deploy (`go run ./tools/deploy`) on a machine that holds a release key also writes a signed release,
   and runs `replace-listener` in each hub whose farm is on.
   A linked machine that trusts that key has its listener install the release its farm offers.
+  Each peer link carries releases both ways, so a deploy reaches a machine through any peer that holds its release.
   The listener provisions the farm it holds for the hub's language, Go, .NET or Python as `gate.scoper` names it:
   it sends its own toolchain distribution when the farm lacks its version, a Go distribution, a .NET SDK or a uv-managed CPython,
   and names the OS packages of `gate.farm.packages`, which the setup script installs,

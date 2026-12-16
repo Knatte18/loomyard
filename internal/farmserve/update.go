@@ -207,6 +207,8 @@ type incomingUpdate struct {
 	file  *os.File
 	// release is the pushed release whose lym the binary is.
 	release *incomingRelease
+	// installed says the server's machine installed the binary itself, so no caller sends it and conn and file are nil.
+	installed bool
 	// claimed is set by whichever comes first: the swap, or a repin that gives the update up.
 	claimed bool
 	// digest and size are those of what arrived so far.
@@ -234,6 +236,10 @@ func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 	}
 	if u.pending != nil {
 		u.blocked = append(u.blocked, c)
+		if u.pending.installed {
+			return nil, fmt.Sprintf("the farm restarts as lym build %s, which its machine installed; "+
+				"way forward: this caller asks again at its next connection, once the farm has restarted", shortBuild(u.pending.build))
+		}
 		return nil, takenFromAnother(u.pending.build)
 	}
 	file, err := os.CreateTemp(u.opts.InstallDir, lymdirs.FarmUpdatePrefix+"*")
@@ -364,7 +370,10 @@ func (u *updater) await(p *incomingUpdate, idle <-chan struct{}) {
 		return
 	}
 	place := u.swap
-	if u.opts.OwnUser != nil {
+	switch {
+	case p.installed:
+		place = u.useInstalled
+	case u.opts.OwnUser != nil:
 		place = u.installOwn
 	}
 	binary, refusal, retryAt := place(p)

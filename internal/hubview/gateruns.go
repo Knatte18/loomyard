@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
+	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/machinename"
 )
@@ -100,7 +101,7 @@ type progress struct {
 	Over bool
 }
 
-// gateRunsPanel lists the tier runs of the page's hub.
+// gateRunsPanel lists the tier runs of the page's hub, and as one group those this machine runs for its peers.
 type gateRunsPanel struct{}
 
 // Smallest implements Panel.
@@ -132,21 +133,52 @@ func (gateRunsPanel) Render(w io.Writer, request PanelRequest) error {
 		}
 		rows = append(rows, row)
 	}
+	var peerRows []gateRow
+	if request.Hub.ReadPeerRuns != nil {
+		runs, err := request.Hub.ReadPeerRuns()
+		if err != nil {
+			causes = append(causes, "the runs for peers cannot be read: "+strings.ReplaceAll(err.Error(), "\n", " "))
+		}
+		for _, row := range peerGateRows(runs, localHost, request.Now) {
+			if compact || gateRowMatches(row, status) {
+				peerRows = append(peerRows, row)
+			}
+		}
+	}
 	markup, err := request.template("gateruns.html", gateRunsTemplate)
 	if err != nil {
 		return err
 	}
 	return markup.Execute(w, struct {
-		Compact bool
-		Filters []hubsFilterLink
-		Rows    []gateRow
-		Causes  []string
+		Compact  bool
+		Filters  []hubsFilterLink
+		Rows     []gateRow
+		PeerRows []gateRow
+		Causes   []string
 	}{
-		Compact: compact,
-		Filters: gateFilters(request),
-		Rows:    rows,
-		Causes:  causes,
+		Compact:  compact,
+		Filters:  gateFilters(request),
+		Rows:     rows,
+		PeerRows: peerRows,
+		Causes:   causes,
 	})
+}
+
+// peerGateRows returns the rows at now of runs, which this machine, localHost, runs for its peers.
+// A row is named by the sending machine and hub, and the rows of one machine and hub stand together, by their start.
+func peerGateRows(runs []farmserve.PeerRun, localHost string, now time.Time) []gateRow {
+	rows := make([]gateRow, 0, len(runs))
+	for _, run := range runs {
+		rows = append(rows, gateRow{
+			Name: run.Peer + " · " + run.Hub, Tier: run.Tier, Host: localHost,
+			State: gateRunning, InFlight: true, Start: run.Started.Local(),
+			Progress: runProgress(now.Sub(run.Started), run.Expected()),
+		})
+	}
+	slices.SortStableFunc(rows, func(a, b gateRow) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), a.Start.Compare(b.Start))
+	})
+	return rows
 }
 
 // gateFilters returns the panel's filter links, one per status.

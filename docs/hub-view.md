@@ -184,9 +184,9 @@ A panel refreshes itself every 5 seconds, and its filter is part of the page's U
 | Panel | Smallest tile | Shows |
 |---|---|---|
 | `hubs` | 4×2 | every hub of the machine with its path, its run counts by state, one line per run in flight with halted runs in red, and the count of inbox items the operator settles, linked to the hub's `Now` layout; why a hub cannot be read; filters to the unreadable ones. A tile of two rows keeps one line per hub with its counts, drops the run lines and shows the path only on hover |
-| `gate-runs` | 4×2 | the tier runs of the page's hub, waiting or running here or on the farm, and the ten latest that ended in the last two hours, failed and blocked ones first, with their progress; filters by state. A tile of two rows shows only the runs in flight |
+| `gate-runs` | 4×2 | the tier runs of the page's hub, waiting or running here or on the farm, and the ten latest that ended in the last two hours, failed and blocked ones first, with their progress; on every hub's page, one group of the runs this machine runs for its peers; filters by state. A tile of two rows shows only the runs in flight |
 | `inbox` | 4×2 | the attention inbox of the page's hub, grouped by kind, oldest first; filters by kind. A tile smaller than 8×4 shows one line per item, which opens its kind in the full inbox |
-| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle, slots and holders when paired with the hub and the pair command when not. A tile of two rows shows the state, the farm switch and one line per machine |
+| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle, slots and holders when paired with the hub and the pair command when not; below them this machine's peers. A tile of two rows shows the state, the farm switch, one line per machine and one line per peer |
 | `runs` | 6×2 | the runs of the page's hub: state, name, title, recipe, beam, row strip, current row, time at that row and owner machine; filters by state, in flight by default, by recipe and by beam, and sorts by a column, time at row by default. A tile narrower than the grid or of two rows drops title, beam and machine and folds the state filter into a picker |
 | `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
@@ -221,6 +221,11 @@ a local run's is the median of the past wall times of its tier and gate key that
 A run past its expected time shows a full amber bar with its overrun, and one with no expected time its elapsed time alone.
 A waiting run shows how long it has waited.
 
+The runs this machine runs for its peers belong to no hub here.
+Every hub's page therefore shows them, as one group below its own.
+Each is labelled with the sending machine and its hub, and its expected time is the one its sender named.
+They are read from the farm server's status record, the one `lym farm watch` shows, and only while that server lives.
+
 ### Farm
 
 The panel reads the farm's state from the hub's farm listener record.
@@ -235,7 +240,9 @@ A machine not paired with the hub shows the `lym gate farm pair` command that pa
 and one whose record does not read shows why.
 A run of another hub's worktree, holding or waiting, shows without its name.
 For a hub no farm machine is paired with, the panel shows its machines alone, with no state or switch.
-For a machine with no farm machine, it says how to pair one and shows nothing else.
+For a machine with no farm machine, it says how to pair one and shows no state or switch.
+Below these, every hub's panel lists the peers of this machine's peer record:
+how each serves the runs sent to it, how many of its hubs may run here and on how many slots.
 
 Each switch runs one `lym` verb in the hub's prime, under the [action](#actions) rules:
 

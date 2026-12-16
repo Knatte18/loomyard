@@ -57,6 +57,7 @@
 // It creates the farm user, its install directory and toolchain parent, and its RAM root as a tmpfs `/etc/fstab` mounts.
 // It stops a farm server still running as root and hands that server's install directory to the farm user.
 // It keeps WSL running under NAT networking while its keeper window is open.
+// On a machine whose distribution holds no hub it also keeps a window open that runs `lym farm watch`.
 // It points the port at WSL's current address.
 // It starts nothing at boot or logon, and unregisters every scheduled task an earlier setup registered.
 // It removes the proxy and firewall rule an earlier port left, and ends saying Ready only when no step failed.

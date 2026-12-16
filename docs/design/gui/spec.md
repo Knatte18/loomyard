@@ -130,7 +130,7 @@ Each switch posts its change and redraws from the setting it wrote, as the tenti
 - The queue lists the tier runs waiting for a slot, in order, with tier, wait and where each may run.
 
 At its smallest size the panel keeps the farm switch, one line per machine with its slots and throttle switch,
-and the queue's runs; parallelism per tier, slot holders and the placement picker drop out.
+one line per peer and the queue's runs; parallelism per tier, slot holders and the placement picker drop out.
 
 ## Runs
 

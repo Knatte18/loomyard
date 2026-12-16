@@ -119,6 +119,14 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 	server := m.start(t)
 	farmkit.WaitState(t, listener.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 
+	statusDir := filepath.Join(m.stateDir(), lymdirs.OwnFarmStatusDirName)
+	if _, serving, err := ReadPeerRuns(statusDir); err != nil || !serving {
+		t.Errorf("ReadPeerRuns() = serving %v, %v; want the record of the live server", serving, err)
+	}
+	if info, err := os.Stat(statusDir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("the status directory = %v, %v; want mode 0700", info, err)
+	}
+
 	// run runs script in a run of its own lease and returns the `key=value` lines it printed.
 	run := func(script ...string) map[string]string {
 		t.Helper()
@@ -147,6 +155,7 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 	got := run(
 		`echo "ids=$(id -u):$(id -g):$(id -G)"`,
 		readable("home-file", homeFile), readable("outside-file", outsideFile), readable("system-file", "/etc/passwd"),
+		readable("status-record", filepath.Join(statusDir, lymdirs.FarmStatusRecordName)),
 		// An emptied home lists as empty, where a home that its mode alone closes refuses to be listed.
 		`if names=$(ls -A '`+account.HomeDir+`'); then echo "account-home=[$names]"; fi`,
 		`echo "install=$(ls -A '`+lymdirs.OwnFarmInstallMount+`')"`,
@@ -161,8 +170,8 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 	seen := append(sharedDirNames(), got["run"])
 	slices.Sort(seen)
 	want := map[string]string{
-		"ids":       fmt.Sprintf("%d:%d:%d", identity.uid, identity.gid, identity.gid),
-		"home-file": "refused", "outside-file": "refused", "system-file": "read", "account-home": "[]", "install": "",
+		"ids":           fmt.Sprintf("%d:%d:%d", identity.uid, identity.gid, identity.gid),
+		"status-record": "refused", "home-file": "refused", "outside-file": "refused", "system-file": "read", "account-home": "[]", "install": "",
 		"ramroot": strings.Join(seen, " ") + " ", "secrets": "0", "capeff": "0000000000000000",
 		"tree": "writable", "toolchain": "ran", "cache": "writable",
 	}

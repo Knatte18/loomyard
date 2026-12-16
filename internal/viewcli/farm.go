@@ -1,10 +1,12 @@
-// farm.go reads what a hub's farm panel shows: the prime's farm settings and this machine's farm machines.
+// farm.go reads what a hub's farm panel shows: the prime's farm settings and this machine's farm machines and peers.
+// It also reads what this machine runs for its peers.
 
 package viewcli
 
 import (
 	"fmt"
 	"net"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -13,11 +15,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubview"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/peerengine"
 )
 
 // farmOf returns the reader of the farm facts of the hub whose prime is prime.
@@ -26,26 +31,66 @@ func farmOf(prime *lymcwd.Location, stateDir string) func() (hubview.FarmFacts, 
 	return func() (hubview.FarmFacts, error) { return readFarm(prime, stateDir) }
 }
 
-// readFarm reads the farm settings of the hub whose prime is prime and every farm machine under stateDir.
-// A machine with no farm machine reads as the zero FarmFacts, with nothing else read.
+// peerRunsOf returns the reader of what this machine's farm server runs for its peers, in either serving mode.
+func peerRunsOf(stateDir string) func() ([]farmserve.PeerRun, error) {
+	return func() ([]farmserve.PeerRun, error) {
+		runs, _, err := farmserve.ReadPeerRuns(farmserve.StatusDirs(stateDir)...)
+		return runs, err
+	}
+}
+
+// servesText words how a peer serves the runs sent to it.
+var servesText = map[peerengine.Mode]string{
+	peerengine.ModeFarmUser: "serves as its farm user",
+	peerengine.ModeOwnUser:  "serves as its own user",
+	peerengine.ModeNone:     "serves no peer",
+}
+
+// readPeers returns a row for each peer of the machine's record under stateDir.
+func readPeers(stateDir string) ([]hubview.FarmPeerRow, error) {
+	record, err := peerengine.ReadRecord(peerengine.Dirs{
+		State: stateDir, PolicyFile: filepath.Join(lymdirs.FarmPolicyDir, lymdirs.FarmPolicyFileName),
+	})
+	if err != nil {
+		return nil, err
+	}
+	var rows []hubview.FarmPeerRow
+	for _, peer := range record.Peers {
+		rows = append(rows, hubview.FarmPeerRow{
+			Name: peer.Name, Serves: servesText[peer.Mode], Hubs: len(peer.Hubs), Slots: max(peer.Slots, 1),
+		})
+	}
+	return rows, nil
+}
+
+// readFarm reads the farm settings of the hub whose prime is prime and every farm machine and peer under stateDir.
+// On a machine with no farm machine it reads the peers alone.
 // A machine whose record or throttle record does not read carries its cause.
-// Overrides that do not read carry their cause too, so the hub's switches still show.
+// Overrides and peers that do not read carry their cause too, so the hub's switches still show.
 func readFarm(prime *lymcwd.Location, stateDir string) (hubview.FarmFacts, error) {
+	var facts hubview.FarmFacts
+	var err error
+	if facts.Peers, err = readPeers(stateDir); err != nil {
+		facts.PeersCause = oneLine(err)
+	}
 	machines, err := gatecli.FarmMachines(stateDir, prime.HubPath)
-	if err != nil || len(machines) == 0 {
-		return hubview.FarmFacts{}, err
+	if err != nil {
+		return facts, err
+	}
+	if len(machines) == 0 {
+		return facts, nil
 	}
 	config, err := gateslot.LoadConfig(fabricengine.ConfigDirs(prime))
 	if err != nil {
-		return hubview.FarmFacts{}, fmt.Errorf("read the gate config: %w", err)
+		return facts, fmt.Errorf("read the gate config: %w", err)
 	}
-	facts := hubview.FarmFacts{Enabled: config.Farm.Enabled}
+	facts.Enabled = config.Farm.Enabled
 	chain, err := hubgeom.TaskSettingChain(prime, prime.WorktreeName)
 	if err != nil {
-		return hubview.FarmFacts{}, err
+		return facts, err
 	}
 	if facts.GateHost, err = dobbyengine.LookupGateHost(chain); err != nil {
-		return hubview.FarmFacts{}, err
+		return facts, err
 	}
 	if facts.Overrides, err = readGateHostOverrides(prime); err != nil {
 		facts.OverridesCause = strings.ReplaceAll(err.Error(), "\n", " ")

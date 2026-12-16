@@ -276,6 +276,8 @@ func renderSetupScript(dirs Dirs, record Record, port string) (string, error) {
 
 	b.add("[ -d " + lymdirs.FarmInstallDir + " ] || install -d -o " + lymdirs.FarmUserName + " -g " + lymdirs.FarmUserName +
 		" -m 0700 " + lymdirs.FarmInstallDir)
+	// Ahead of the server's install, so a server that starts next finds the directory its status record goes to.
+	b.add("install -d -m 0755 -o " + lymdirs.FarmUserName + " -g " + lymdirs.FarmUserName + " " + lymdirs.FarmStatusDir)
 	b.add("runuser -u " + lymdirs.FarmUserName + " -- sh -c " + quote(installServerScript()) + " < " + quote(dirs.Lym))
 
 	b.add("home=$(getent passwd " + lymdirs.FarmUserName + " | cut -d: -f6)")

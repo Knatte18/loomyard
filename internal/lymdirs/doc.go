@@ -30,6 +30,7 @@
 // The memory directory holds one directory per peer, with that peer's runs and, outside own-user mode, its caches.
 // OwnFarmInstallDirName and OwnFarmToolchainDirName sit under the per-user lym state directory too.
 // They hold the install directory and the toolchains of a farm server in own-user mode.
+// FarmStatusDir, and OwnFarmStatusDirName under the per-user lym state directory, hold the record of the runs for peers.
 // PeersDirName sits under the per-user lym state directory and holds the machine-wide peer record, PeerRecordName.
 // PeerSetupScriptName names the peer setup script, which sits in that directory beside the record.
 // PeerSetupAppliedName names the file in the policy directory that holds the revision of the script that ran last.

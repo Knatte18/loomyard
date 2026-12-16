@@ -22,6 +22,7 @@ Each on-disk format has one parser; consumers read only its model.
 - The farm listener's state record: `internal/farmlisten`, through `ReadState`.
 - A farm wheel root's held marker: `internal/farmserve`, through `heldWheelsItem`, with `internal/farmlisten`'s `holdWheels` its one writer.
 - A worktree's `package-lock.json`, read for a farm run: `internal/farmlisten`, through `readLockedTarballs`.
+- The farm server's status record, `peer-runs.json` (`lymdirs.FarmStatusRecordName`): `internal/farmserve`, through `ReadPeerRuns`.
 - A hub's farm lacking-package notice: `internal/gatecli`, through `farmLackingWarning`, with `recordFarmLacking` its one writer.
 - A run's landing wait record: `internal/landingwait`, through `Parse`, with `Append` its one writer.
 - A run's index row: `internal/shedrun`, through `ParseIndexRow`, with `WriteIndexRow` its one writer; the landing record through `ReadLandingRecord` and `WriteLandingRecord`.

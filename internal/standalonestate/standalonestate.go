@@ -21,6 +21,12 @@ import (
 // so a program that moves XDG_STATE_HOME for itself moves no lym state of the lym calls it runs.
 const StateHomeEnv = "LYM_STATE_HOME"
 
+// HomeStateSubdir is the state base under a user's home directory on every platform but Windows, slash-separated.
+const HomeStateSubdir = ".local/state"
+
+// LymDirName is the name of the `lym` directory under the state base, which every standalone state directory sits in.
+const LymDirName = "lym"
+
 // xdgStateHomeEnv names the XDG Base Directory variable of the state base.
 const xdgStateHomeEnv = "XDG_STATE_HOME"
 
@@ -180,13 +186,13 @@ func stateRootFor(goos, localAppData, xdgStateHome, home string) (string, error)
 		if !filepath.IsAbs(localAppData) {
 			return "", fmt.Errorf("%w: %q", errRelativeLocalAppData, localAppData)
 		}
-		return filepath.Join(localAppData, "lym"), nil
+		return filepath.Join(localAppData, LymDirName), nil
 	}
 	base, err := stateHomeFor(xdgStateHome, home)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, "lym"), nil
+	return filepath.Join(base, LymDirName), nil
 }
 
 // stateHomeFor returns the state base of every platform but Windows:
@@ -204,7 +210,7 @@ func stateHomeFor(xdgStateHome, home string) (string, error) {
 	if !filepath.IsAbs(home) {
 		return "", fmt.Errorf("%w: %q", errRelativeHome, home)
 	}
-	return filepath.Join(home, ".local", "state"), nil
+	return filepath.Join(home, HomeStateSubdir), nil
 }
 
 // UserConfigDir returns the per-user `lym` config directory.

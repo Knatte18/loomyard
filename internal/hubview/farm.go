@@ -1,5 +1,6 @@
 // farm.go implements the panel of the page hub's farm.
 // The panel shows the farm's state, this machine's farm machines with whether each is paired with the hub, and its queue.
+// It also lists this machine's peers.
 // Its switches throttle a machine, turn the farm on or off and pick where tier runs go.
 
 package hubview
@@ -40,7 +41,7 @@ var farmFiles embed.FS
 var farmTemplate = template.Must(template.ParseFS(farmFiles, "templates/farm.html", "templates/inbox.html"))
 
 // FarmFacts is what a hub's farm panel shows of the hub's settings and of this machine's farm machines.
-// The zero FarmFacts is that of a machine no farm machine is paired with.
+// The zero FarmFacts is that of a machine with no peer that no farm machine is paired with.
 type FarmFacts struct {
 	// Enabled reports that the hub sends tier runs to a farm.
 	Enabled bool
@@ -52,6 +53,21 @@ type FarmFacts struct {
 	OverridesCause string
 	// Machines holds every farm machine paired with this machine, by name.
 	Machines []FarmMachineRow
+	// Peers holds every peer this machine approved, in the order of the peer record.
+	Peers []FarmPeerRow
+	// PeersCause is why the peer record does not read, and empty when it reads.
+	PeersCause string
+}
+
+// FarmPeerRow is one peer of this machine, as every hub's farm panel lists it.
+type FarmPeerRow struct {
+	// Name is the peer's machine name.
+	Name string
+	// Serves says how the peer serves the runs sent to it.
+	Serves string
+	// Hubs is how many of the peer's hubs this machine takes runs of, and Slots how many slots those take at most.
+	Hubs  int
+	Slots int
 }
 
 // FarmMachineRow is one farm machine paired with this machine, as a hub's farm panel lists it.
@@ -119,6 +135,8 @@ type farmPage struct {
 	ElsewhereSlots   int
 	ElsewhereHolders []string
 	Queue            []string
+	Peers            []FarmPeerRow
+	PeersCause       string
 	ActionURL        string
 }
 
@@ -128,8 +146,9 @@ func (farmPanel) Smallest() Size {
 }
 
 // Render implements Panel.
-// A tile of two rows shows the farm's state, the farm switch and one line per machine.
+// A tile of two rows shows the farm's state, the farm switch, one line per machine and one line per peer.
 // A hub no farm machine is paired with shows its machines alone, each with the pair command for the hub.
+// Below them every hub shows this machine's peers.
 func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 	page := farmPage{
 		Compact:   request.Size.Height <= 2,
@@ -143,10 +162,12 @@ func (farmPanel) Render(w io.Writer, request PanelRequest) error {
 	var facts FarmFacts
 	if request.Hub.ReadFarm != nil {
 		if facts, err = request.Hub.ReadFarm(); err != nil {
+			page.Peers, page.PeersCause = facts.Peers, facts.PeersCause
 			page.Cause = "the farm of this hub cannot be read: " + strings.ReplaceAll(err.Error(), "\n", " ")
 			return markup.Execute(w, page)
 		}
 	}
+	page.Peers, page.PeersCause = facts.Peers, facts.PeersCause
 	if len(facts.Machines) == 0 {
 		page.Unpaired = true
 		return markup.Execute(w, page)

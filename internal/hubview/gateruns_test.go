@@ -1,10 +1,11 @@
 // gateruns_test.go covers the gate-runs panel's rows over a hub's real slot pool and tier-run records.
-// It also covers the page hub the panel keeps to and the progress a row shows.
+// It also covers the page hub the panel keeps to, the progress a row shows and the group of the runs for peers.
 
 package hubview
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -41,6 +43,55 @@ func TestRunProgress(t *testing.T) {
 				t.Errorf("progress = %+v; want %+v", tt.got, tt.want)
 			}
 		})
+	}
+}
+
+func TestGateRunsPanel_GroupsTheRunsForPeersByMachineAndHub(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	now := time.Now()
+	statusDir := t.TempDir()
+	run := func(peer, hub, tier string, ago time.Duration) farmserve.PeerRun {
+		return farmserve.PeerRun{Peer: peer, Hub: hub, Tier: tier, Slots: []int{1}, Started: now.Add(-ago), ExpectedSeconds: 240}
+	}
+	if err := farmserve.WritePeerRuns(statusDir, []farmserve.PeerRun{
+		run("osl46", "AB", "tier1", 5*time.Minute), run("neve", "LYM", "tier2", time.Minute), run("osl46", "AB", "tier0", 2*time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hub := Hub{Shortname: "aa", Path: t.TempDir(), ReadPeerRuns: func() ([]farmserve.PeerRun, error) {
+		runs, _, err := farmserve.ReadPeerRuns(statusDir)
+		return runs, err
+	}}
+	render := func(height int, query url.Values) string {
+		t.Helper()
+		var page strings.Builder
+		request := PanelRequest{Hub: hub, Hubs: []Hub{hub}, Layout: "now", Size: Size{Width: 12, Height: height}, Query: query, Now: now}
+		if err := (gateRunsPanel{}).Render(&page, request); err != nil {
+			t.Fatalf("Render() error = %v", err)
+		}
+		return page.String()
+	}
+
+	// Each text follows the one before it: the group's head, then the rows of each machine and hub by their start.
+	want := []string{
+		"Runs for peers on this machine",
+		"<td>neve · LYM</td><td>tier2</td>", "1m0s / 4m0s",
+		"<td>osl46 · AB</td><td>tier1</td>", "5m0s / 4m0s, 1m0s over",
+		"<td>osl46 · AB</td><td>tier0</td>", "2m0s / 4m0s",
+	}
+	for _, height := range []int{2, 4} {
+		rest := render(height, nil)
+		for _, text := range want {
+			_, after, found := strings.Cut(rest, text)
+			if !found {
+				t.Fatalf("the rest of Render() at height %d = %s; want %q next", height, rest, text)
+			}
+			rest = after
+		}
+	}
+	if page := render(4, url.Values{gateStatusParam: {gateEnded}}); strings.Contains(page, "osl46") {
+		t.Errorf("Render() of the ended runs = %s; want no run for a peer", page)
 	}
 }
 

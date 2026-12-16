@@ -121,7 +121,8 @@
 // So does a last chunk that has not arrived within the fetch bound.
 // The farm's offer at its next connection fetches again.
 // lymrelease.Install then installs the parts, under a context that the listener's end does not cancel.
-// An offer made while another is being taken is dropped.
+// An offer made while another is being taken waits for it, so a peer that stalls never costs another peer's offer.
+// One farm has at most its latest offer waiting, and a farm that is lost has none.
 //
 // A farm's release down cause keeps the farm from taking runs, ahead of the cause the farm itself gave.
 // A dev build that trusts another machine's releases sets it.

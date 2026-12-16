@@ -9,6 +9,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -42,6 +43,9 @@ type Hub struct {
 	// ReadFarm reads the hub's farm settings and paired farm machines.
 	// It is nil for a hub no farm is read of, which shows as one with no paired machine.
 	ReadFarm func() (FarmFacts, error)
+	// ReadPeerRuns reads what this machine's farm server runs for its peers, which is the same for every hub.
+	// It is nil for a hub whose page shows no such run.
+	ReadPeerRuns func() ([]farmserve.PeerRun, error)
 	// ReadRecords reads the tracked records of the hub's run of a slug.
 	// They are the records the run wrote and those its recipe has yet to write.
 	// It refuses a run whose task worktree does not stand on this machine.

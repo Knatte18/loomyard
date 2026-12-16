@@ -131,6 +131,7 @@ func farmOwnUserOptions(opts farmserve.Options) (farmserve.Options, error) {
 	}
 	own := farmserve.OwnUser{Release: machine, Homes: homes, IDs: ids, Senders: farmOwnUserSenders(dirs, account.HomeDir)}
 	opts = opts.AsOwnUser(own, dirs.RecordPath())
+	opts.StatusDir = filepath.Join(dirs.State, lymdirs.OwnFarmStatusDirName)
 	opts.BuildID, err = farmserve.BuildID(opts.RunnerBinary)
 	return opts, err
 }

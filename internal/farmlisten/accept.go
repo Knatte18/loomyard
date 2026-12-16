@@ -38,6 +38,8 @@ type hub struct {
 	idle chan struct{}
 	// offering is set while an offered release is decided on, fetched or installed; mu guards it.
 	offering bool
+	// waitingOffers are the offers made meanwhile, at most one per farm, in arrival order; mu guards it.
+	waitingOffers []releaseOffer
 	// fetch is the release fetch under way, nil while none is; mu guards it.
 	fetch *releaseFetch
 	// installing is closed once the release install under way ends, and is nil while none is; mu guards it.

@@ -176,6 +176,9 @@
 // It trusts the release key its machine trusts, so a caller neither pins nor repins one.
 // A release a caller pushes is installed through lymrelease.Install, under the lock every install on the machine takes.
 // The server then ends, once no run holds slots, and the process that started it restarts as the installed lym.
+// Its machine may also install a release by another way, such as a deploy there or a listener of its own hubs.
+// The server then holds new grants and restarts so as well.
+// It offers that release to each caller that holds an older one.
 // Bound: the mode confines the runs, not the server.
 // A file outside the operator's home that every user may read stays readable to a run.
 //
@@ -293,6 +296,17 @@
 // the farm's less those other peers' runs hold, within its cap.
 // It also holds the refusal the policy gives the peer, empty while it is admitted.
 // A recheck of the policy sends a state only when that refusal or those slots changed.
+//
+// # Status record
+//
+// The server writes a record of the runs that hold its slots at every change of them.
+// Each run carries the sending machine, its hub, the tier and the slot numbers.
+// It also carries the start and the sender's expected duration.
+// The record lies in a directory of its own, outside the install directory and the RAM root, and every runner masks it.
+// The peer setup script makes that directory on a farm-user machine, where the operator's user reads the record.
+// An own-user server makes it itself under the per-user lym state directory, closed to every other user.
+// The record names the server's process, so a reader drops the runs a killed server left in it.
+// The `lym farm watch` mode shows the record in a terminal.
 //
 // # Languages
 //

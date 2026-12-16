@@ -20,6 +20,11 @@ Each clause below names what holds it.
 - A farm holding a release swaps only to such a release:
   `TestACallerOfAnotherBuildIsGrantedNoRun`
   and `TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn` in `internal/farmserve` hold it.
+- Both ways over every peer link: a caller pushes the release it holds, and a farm offers the one it runs.
+  A caller takes the offers of several peers one after another, so a stalled peer costs no other peer's offer;
+  `TestAReleaseOfferShortOfTheProbeInstallsNothing` in `internal/farmlisten` holds that.
+  An own-user server restarts as a release its machine installed by another way, and then offers it;
+  `TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes` in `internal/farmserve` holds that.
 
 ## Outside the rule
 

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
+	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -190,6 +191,27 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 		}
 	})
 
+	statusDir := filepath.Join(farm.TestRoot, "status")
+	t.Run("TheStatusRecordShowsTheRunHereAndIsMaskedFromIt", func(t *testing.T) {
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+			runs, serving, err := farmserve.ReadPeerRuns(statusDir)
+			if err == nil && serving && len(runs) == 1 && runs[0].Peer == farmkit.Peer && runs[0].Tier == "tier1" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("ReadPeerRuns() = %+v, %v, %v; want the tier1 run of %s", runs, serving, err, farmkit.Peer)
+			}
+		}
+		request.Commands = []farmwire.TierCommand{{Line: `echo "status=[$(ls -A '` + statusDir + `')]"`, Dir: lease.Answer().Tree}}
+		var output bytes.Buffer
+		if _, ok, err := lease.Run(ctx, request, func(io.Writer) error { return nil }, &output); err != nil || !ok {
+			t.Fatalf("Run() = %v, %v; want a result", ok, err)
+		}
+		if !strings.Contains(output.String(), "status=[]") {
+			t.Errorf("a run's listing of the status directory = %q; want it empty", output.String())
+		}
+	})
+
 	// The tmpfs of the RAM root is mounted in the server's mount namespace alone, which its root link reaches.
 	pid := strconv.Itoa(farm.Server.Process.Pid)
 	logFile, err := os.ReadFile(filepath.Join("/proc", pid, "root", farm.TestRoot, "ram", lymdirs.FarmLogName))
@@ -199,6 +221,9 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 	// The server leads its session, so its group takes the runner and every other process it started.
 	_ = syscall.Kill(-farm.Server.Process.Pid, syscall.SIGKILL)
 	_ = farm.Server.Wait()
+	if runs, serving, err := farmserve.ReadPeerRuns(statusDir); len(runs) != 0 || serving || err != nil {
+		t.Errorf("ReadPeerRuns() after a kill = %+v, %v, %v; want no run of the killed server", runs, serving, err)
+	}
 	// The first line is the server's own, the second the runner's, which the server gave the log as its standard error.
 	for _, line := range []string{"farmserve: connected", "spawning tier command"} {
 		if !strings.Contains(string(logFile), line) {

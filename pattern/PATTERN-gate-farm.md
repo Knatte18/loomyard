@@ -20,6 +20,9 @@ Each clause below names what holds it.
 - No other run or peer: the server keeps each peer's pairings, runs and caches in directories of that peer's,
   and a runner binds its own run's directory and its peer's caches alone into an empty view of the RAM root.
   `TestRunnerNamespacesAndMounts` in `internal/farmserve` holds the view.
+- No view of the other peers' work: the status record names every peer's runs, so every runner masks its directory.
+  `TestServerLogsToItsRAMRoot` in `internal/farmserve` holds it under a farm user,
+  and `TestOwnUserServerConfinesAPeersRun` there in own-user mode.
 - The operator's own user: own-user mode runs no peer's command as that user.
   Each peer's runs get a subordinate id of their own and an empty tmpfs over the operator's home.
   Of the server's environment they get its `PATH` alone.

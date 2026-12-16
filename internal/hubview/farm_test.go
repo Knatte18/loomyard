@@ -3,6 +3,7 @@
 package hubview
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ func TestFarmPanel(t *testing.T) {
 	tests := []struct {
 		name    string
 		facts   FarmFacts
+		readErr error
 		want    []string
 		notWant []string
 	}{
@@ -30,6 +32,7 @@ func TestFarmPanel(t *testing.T) {
 			// The hub's path holds no farm listener, as one holds before the hub's first gate call.
 			"PairedHubWithNoListenerIsIdle",
 			FarmFacts{Enabled: true, Machines: []FarmMachineRow{neve, unread, septim}},
+			nil,
 			[]string{
 				"farm <b>idle</b>", "the hub's next <code>lym gate test</code> starts it",
 				"<b>septim-2222</b> not throttled", pairNeve,
@@ -40,14 +43,35 @@ func TestFarmPanel(t *testing.T) {
 		{
 			"HubPairedWithNoMachineListsThemWithThePairCommand",
 			FarmFacts{Enabled: true, Machines: []FarmMachineRow{neve}},
+			nil,
 			[]string{pairNeve},
 			[]string{"farm switch", "No farm machine"},
+		},
+		{
+			"AMachineWithPeersAndNoFarmMachineListsThePeers",
+			FarmFacts{PeersCause: "bad json", Peers: []FarmPeerRow{
+				{Name: "osl46", Serves: "serves as its own user", Hubs: 2, Slots: 1}, {Name: "octavia", Serves: "serves no peer"},
+			}},
+			nil,
+			[]string{
+				"No farm machine", "peers cannot be read: bad json",
+				"<b>osl46</b> peer · serves as its own user · may run 2 hubs here on 1 slot</li>",
+				"<b>octavia</b> peer · serves no peer · runs nothing here</li>",
+			},
+			[]string{"farm switch"},
+		},
+		{
+			"AFarmThatDoesNotReadStillListsThePeers",
+			FarmFacts{Peers: []FarmPeerRow{{Name: "osl46", Serves: "serves no peer"}}},
+			errors.New("read the gate config: bad yaml"),
+			[]string{"the farm of this hub cannot be read: read the gate config: bad yaml", "<b>osl46</b> peer · serves no peer"},
+			[]string{"farm switch"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			hub := Hub{Shortname: "aa", Path: t.TempDir(), ReadFarm: func() (FarmFacts, error) { return tt.facts, nil }}
+			hub := Hub{Shortname: "aa", Path: t.TempDir(), ReadFarm: func() (FarmFacts, error) { return tt.facts, tt.readErr }}
 			var page strings.Builder
 			request := PanelRequest{Hub: hub, Hubs: []Hub{hub}, Layout: "now", Size: Size{Width: 4, Height: 3}, Now: time.Now()}
 			if err := (farmPanel{}).Render(&page, request); err != nil {

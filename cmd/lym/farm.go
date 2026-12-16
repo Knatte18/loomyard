@@ -34,10 +34,14 @@ const (
 	farmRunMode      = farmserve.RunnerMode
 	farmCommandsMode = farmserve.CommandsMode
 	farmEntryMode    = peerengine.FarmEntryMode
+	farmWatchMode    = farmwire.WatchMode
 )
 
 // farmTestRAMRootName is the RAM root's directory under the directory the test root flag names.
 const farmTestRAMRootName = "ram"
+
+// farmTestStatusName is the status directory under the directory the test root flag names.
+const farmTestStatusName = "status"
 
 // farmTestToolchainsName is the toolchain parent under the directory the test root flag names.
 const farmTestToolchainsName = "toolchains"
@@ -145,6 +149,10 @@ func farmModeArgs(args []string) ([]string, bool) {
 // It takes the serve mode's `-test-` flags after the peer, and nothing of the asked command ever becomes a flag.
 // It exits 1 with one line on stderr when the peer or the command is refused.
 //
+// `lym farm watch` shows in a terminal what this machine's farm server runs for its peers, one row per run.
+// It reads the server's status record, in either serving mode, and runs until SIGINT or SIGTERM, when it exits 0.
+// It redraws at most once a second, and less often while nothing runs.
+//
 // Every mode exits 2 on a command line it does not know.
 //
 // The serve and probe modes take `-slots <n>`, the run slots the server offers, which a start passes.
@@ -155,6 +163,7 @@ func farmModeArgs(args []string) ([]string, bool) {
 // The serve mode's `-test-` flags exist for tests alone.
 // Tests run the server inside a user and mount namespace of their own.
 // `-test-root <dir>` selects that mode, puts the RAM root at `<dir>/ram` and the toolchain parent at `<dir>/toolchains`.
+// It puts the status directory at `<dir>/status` too.
 // The mode's runners bind each `-test-read-only` path onto itself, and keep a hard core file size limit below 1.
 // Beside it `-test-toolchains <dir>` puts the toolchain parent at `<dir>`, which test servers of one test binary share.
 // `-test-caches <dir>` keeps every language's caches in `<dir>` in the same way, and the RAM root links to each.
@@ -193,6 +202,8 @@ func runFarm(args []string) {
 		farmRefuseReleaseCommand(args)
 	case len(args) > 1 && args[0] == farmEntryMode:
 		farmEntryCommand(args)
+	case len(args) == 1 && args[0] == farmWatchMode:
+		farmWatchCommand()
 	default:
 		farmExitUnknown(args)
 	}
@@ -230,8 +241,9 @@ func farmFail(code int, err ...any) {
 // farmExitUnknown ends the process on a farm command line it does not know.
 func farmExitUnknown(args []string) {
 	fmt.Fprintf(os.Stderr, "lym farm: unknown mode %q; way forward: run `lym farm %s`, `lym farm %s`, "+
-		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>` or `lym farm %s <peer>`\n",
-		args, farmServeMode, farmProbeMode, farmRunMode, farmCommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag, farmEntryMode)
+		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>`, `lym farm %s <peer>` or `lym farm %s`\n",
+		args, farmServeMode, farmProbeMode, farmRunMode, farmCommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
+		farmEntryMode, farmWatchMode)
 	os.Exit(farmExitUsage)
 }
 
@@ -344,6 +356,7 @@ func farmServeOptions(args []string) (farmserve.Options, string) {
 		farmExitUnknown(args)
 	}
 	opts := farmserve.Options{
+		StatusDir:        lymdirs.FarmStatusDir,
 		RAMRoot:          lymdirs.FarmRAMRootDir,
 		RAMRootSize:      lymdirs.FarmRAMRootSize,
 		Slots:            farmserve.DefaultSlots(runtime.NumCPU()),
@@ -370,6 +383,7 @@ func farmServeOptions(args []string) (farmserve.Options, string) {
 	}
 	if *testRoot != "" {
 		opts.RAMRoot, opts.StandIns, opts.Steps = filepath.Join(*testRoot, farmTestRAMRootName), true, testSteps
+		opts.StatusDir = filepath.Join(*testRoot, farmTestStatusName)
 		opts.AnyLoopback = true
 		opts.ToolchainParent = filepath.Join(*testRoot, farmTestToolchainsName)
 		if *testToolchains != "" {

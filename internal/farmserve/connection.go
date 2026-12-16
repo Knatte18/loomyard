@@ -116,7 +116,7 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	defer cancel()
 	c := &connection{
 		dialer: d, conn: conn, mux: farmwire.NewMux(conn), ctx: ctx, serverCtx: serverCtx,
-		caller:      fmt.Sprintf("%s#%d", d.key, d.connections),
+		caller:      connectionCaller(d.key, d.connections),
 		reported:    make(chan struct{}),
 		provisioned: make(chan struct{}),
 		runs:        map[uint32]*callerRun{},

@@ -24,6 +24,10 @@ import (
 // An older binary keeps it directly in the per-user state directory under the same name.
 const RecordFileName = "hubs.json"
 
+// HubPathKey is the JSON key of an entry's hub path in the machine record.
+// A reader that scans the record's text for a hub names this key.
+const HubPathKey = "hub_path"
+
 // lockFileName is the name of the machine record's lock file, beside the record, since the record belongs to no hub.
 const lockFileName = "hubs.lock"
 

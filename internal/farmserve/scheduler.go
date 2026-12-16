@@ -29,6 +29,8 @@ type lease struct {
 	request farmwire.LeaseRequest
 	// slots is the request's slot count within the farm's and its peer's cap.
 	slots int
+	// numbers are the numbers of the slots a granted run holds, from 1; nil while the request waits.
+	numbers []int
 	// share is the peer the request is for; the zero share has no cap.
 	share peerShare
 	// since is when a queued request arrived, or when a granted run was granted.
@@ -274,7 +276,7 @@ func (s *scheduler) grantHeads(measured measurement) (trim, again bool) {
 		if answer.Refusal == "" {
 			answer.Granted, answer.Slots = true, head.slots
 			free -= head.slots
-			head.since = s.now()
+			head.since, head.numbers = s.now(), s.freeNumbersLocked(head.slots)
 			s.holders = append(s.holders, head)
 		}
 		answers = append(answers, func() { head.answer(answer) })
