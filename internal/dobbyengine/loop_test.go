@@ -1,5 +1,6 @@
 // loop_test.go pins dobby's daemon loop over a fake clock, a fake watch and a temp state record.
 // It covers the lock, the owner exit, the wakeups, the sleep record and the start-or-re-exec reading.
+// It also pins that a fresh start resumes a run a hub stop cut.
 
 package dobbyengine
 
@@ -16,9 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -998,6 +1003,64 @@ func TestRun_PassExitWakesTheLoop(t *testing.T) {
 				t.Errorf("failing passes, text = %d, %q; want %d, %q", rs.FailingPassCount, rs.FailingPassError, tt.wantFailures, tt.wantFailure)
 			}
 		})
+	}
+}
+
+// TestRun_FreshStartRespawnsTheChildOfACutRun pins the resume of a run a hub stop cut, with no orch to ask.
+// The run stands at Run-Shed with its child running, its driver dead, and no spawn confirmed by this process.
+// The pass the fresh start owes it runs the real Run-Shed row, which spawns the child's driver again.
+func TestRun_FreshStartRespawnsTheChildOfACutRun(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	h := newLoopHarness(t, 1)
+	run := RunView{Slug: "task", State: runStateRunning, Run: runfsm.Running, Verdict: actVerdict, Producer: producerRunShed}
+	h.deps.Runs = func() ([]RunView, error) { return []RunView{run}, nil }
+
+	scratch := t.TempDir()
+	statusPath := filepath.Join(t.TempDir(), "status.json")
+	if err := loomshed.Seed(statusPath, statusPath+".lock", run.Slug, "main"); err != nil {
+		t.Fatalf("Seed(%s) = %v; want nil", statusPath, err)
+	}
+	childSpawns := 0
+	innerRun := battenshed.InnerRunDeps{
+		ResolveStatus: func() (string, string, error) { return statusPath, statusPath + ".lock", nil },
+		ReadStatus: func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
+			return state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
+		},
+		Spawn: func(context.Context) error {
+			childSpawns++
+			return nil
+		},
+		DriverStrand: func(context.Context) (battenshed.ChildDriverStrand, error) { return battenshed.ChildDriverDead, nil },
+		NoticeProbe:  time.Minute,
+		Now:          h.clock.now,
+	}
+	var continued []bool
+	var rowErr error
+	h.deps.SpawnPass = func(_ string, continuePass, _ bool) (<-chan PassExit, error) {
+		continued = append(continued, continuePass)
+		row := battenshed.NewInnerRun(producerRunShed, run.Slug, innerRun, time.Second, scratch, time.Minute)
+		exit := make(chan PassExit, 1)
+		if _, _, err := row.Call(context.Background()); err != nil {
+			rowErr = err
+			exit <- PassExit{Code: 1, Error: err.Error()}
+			return exit, nil
+		}
+		exit <- PassExit{}
+		return exit, nil
+	}
+
+	if err := h.run(t); err != nil {
+		t.Fatalf("Run() = %v; want nil", err)
+	}
+	if rowErr != nil {
+		t.Errorf("Run-Shed row Call() = %v; want nil", rowErr)
+	}
+	if !slices.Equal(continued, []bool{false}) || childSpawns != 1 {
+		t.Errorf("continue flags of the passes, child spawns = %v, %d; want [false], 1: one full pass that respawns the child", continued, childSpawns)
+	}
+	if notices := h.noticed(); len(notices) != 0 {
+		t.Errorf("notices = %q; want none, since the resume asks no orch", notices)
 	}
 }
 
