@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/machinesetup"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
@@ -87,6 +88,10 @@ type deps struct {
 	desktop func() (desktoplauncher.Desktop, error)
 	// accountNumbers returns the Claude account numbers registered on this machine, in ascending order.
 	accountNumbers func() ([]int, error)
+	// peerRecord returns this machine's record of the peers it serves and how.
+	peerRecord func() (peerengine.Record, error)
+	// farmServer starts the own-user farm server through lymPath and reports whether one served already.
+	farmServer func(lymPath string) (running bool, err error)
 	// setup are the seams of the setup report.
 	setup machinesetup.Deps
 	// inTent reports whether this process runs inside a tent.
@@ -146,6 +151,8 @@ func productionDeps() deps {
 		handPlacement:  kwinplace.Spawn,
 		desktop:        desktoplauncher.Locate,
 		accountNumbers: registeredAccountNumbers,
+		peerRecord:     readPeerRecord,
+		farmServer:     spawnOwnUserServer,
 		setup:          setupDeps(),
 		inTent:         tenting.Inside,
 		releaseDirs:    lymrelease.UserDirs,
@@ -226,6 +233,11 @@ lists as live is removed, and the all-hubs launcher goes with the last hub's.
 It keeps one launcher per registered Claude account, which runs lym claude login
 <n>: a missing one is added and one whose number is no longer registered is
 removed.
+
+While lym peer serve on --own-user is in force it also starts the farm server that
+runs the peers' gate tier runs as this user, each run confined to a subordinate
+id with the home directory masked. A machine that cannot confine a run so serves
+no peer, and the result names what to check; the hubs start all the same.
 
 A hub that does not read, or a worktree that does not start, makes it exit
 non-zero; fix the cause it names and run it again.

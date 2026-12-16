@@ -101,7 +101,8 @@ func TestServerReusesItsRAMRoot(t *testing.T) {
 
 	shell := lymbin.StartFarm(t, append([]string{
 		"bash", "-c", restartScript, "bash", server, testRoot, pairingPath,
-		filepath.Join(filepath.Dir(server), lymdirs.FarmServerPidName), leftover, lymdirs.FarmGoCacheDirName,
+		filepath.Join(filepath.Dir(server), lymdirs.FarmServerPidName), leftover,
+		filepath.Join(lymdirs.FarmPeersDirName, farmkit.Peer, lymdirs.FarmGoCacheDirName),
 	}, farmkit.ProbeFlags(t)...), nil, &output)
 
 	if err := shell.Wait(); err != nil {
@@ -122,10 +123,8 @@ func TestServerReusesItsRAMRoot(t *testing.T) {
 		if got := mounts[start]; len(got) != 1 || !strings.Contains(got[0], " - tmpfs ") {
 			t.Errorf("mounts after start %s = %q; want one tmpfs\n%s", start, got, output.String())
 		}
-		// The server makes its tree and build stores at start; the leftover directory is gone, the cache is kept.
-		want := []string{
-			lymdirs.FarmBuildStoreDirName, lymdirs.FarmGoCacheDirName, lymdirs.FarmLogName, lymdirs.FarmTreeStoreDirName,
-		}
+		// The leftover directory beside the peers' is gone, and the peers' are kept.
+		want := []string{lymdirs.FarmLogName, lymdirs.FarmPeersDirName}
 		slices.Sort(want)
 		if got := entries[start]; !slices.Equal(got, want) {
 			t.Errorf("entries after start %s = %q; want %q", start, got, want)
@@ -296,7 +295,7 @@ func TestServerTrimsItsCachesBeforeAGrantOverTheirBound(t *testing.T) {
 	}
 	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
 	blob := filepath.Join("/proc", strconv.Itoa(farm.Server.Process.Pid), "root", farm.TestRoot, "ram",
-		lymdirs.FarmGoCacheDirName, "blob")
+		lymdirs.FarmPeersDirName, farmkit.Peer, lymdirs.FarmGoCacheDirName, "blob")
 	if _, err := os.Stat(blob); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("stat of the build cache's blob after the grant = %v; want it trimmed", err)
 	}

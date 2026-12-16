@@ -54,6 +54,10 @@
 // A pull that fails, a window, a workspace or a launcher that does not open or write is a warning.
 // A hub that does not read and a worktree that does not start make the verb exit non-zero, and the other hubs go on.
 // The verb writes no tracked record.
+// Last it starts the farm server in own-user mode, when the peer record has that mode and serving is on.
+// The server is `lym farm serve -own-user`, a detached process that says on its standard output when it serves.
+// One that serves already is left alone.
+// A server that does not start is reported with its refusal and fails nothing, since the hubs do not need it.
 //
 // # Setup
 //

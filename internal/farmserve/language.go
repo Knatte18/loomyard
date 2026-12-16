@@ -1,8 +1,9 @@
 // language.go holds the farm side's language seam: what the farm keeps and sets for the runs of one farm language.
 // A farm language is a row of the server's own language table that owns a farm block.
 // The block holds what a row can say as data, and its toolchain kind and dependency kind hold the code.
-// A toolchain kind owns its caches in the RAM root and the settings it derives at run time.
+// A toolchain kind owns its caches and the settings it derives at run time.
 // A dependency kind owns its dependency cache, its settings and preparation of a run, and the walk of its items.
+// The root these take is the directory of one peer's caches, which that peer's runs share.
 
 package farmserve
 
@@ -18,18 +19,18 @@ import (
 
 // serverToolchain is what the farm keeps and sets for one toolchain kind.
 type serverToolchain interface {
-	// cacheDirNames are the directories under the RAM root that hold the kind's caches, which every run shares.
+	// cacheDirNames are the directories of a peer's caches that hold the kind's caches, which that peer's runs share.
 	cacheDirNames() []string
 	// homeDirs are the directories, by slash path under a run's home, that the kind's program needs before it starts.
 	// Every run's home holds them, whatever its language, since a run of one language may start another's program.
 	homeDirs() []string
 	// settings returns the entries the kind sets over every build and command of a run.
-	// temp is the run's temp directory, root the RAM root and toolchain the toolchain program the run uses.
+	// temp is the run's temp directory, root its peer's caches and toolchain the toolchain program the run uses.
 	settings(temp, root, toolchain string) []string
 	// crashReportPattern is the glob, below a run's temp directory, of the crash reports the kind's runtime writes.
 	// It is empty for a kind whose runtime writes none.
 	crashReportPattern() string
-	// cacheItems returns the items of the kind's caches in the RAM root at root, which a trim may remove.
+	// cacheItems returns the items of the kind's caches in the peer's caches at root, which a trim may remove.
 	cacheItems(root string) ([]cacheItem, error)
 }
 
@@ -44,15 +45,15 @@ var serverToolchains = map[langtable.ToolchainKind]serverToolchain{
 
 // serverDependencies is what the farm keeps and sets for one dependency kind.
 type serverDependencies interface {
-	// cacheDirNames are the directories under the RAM root that hold the kind's dependency cache.
+	// cacheDirNames are the directories of a peer's caches that hold the kind's dependency cache.
 	cacheDirNames() []string
-	// cache returns the kind's dependency cache in the RAM root at root.
+	// cache returns the kind's dependency cache in the peer's caches at root.
 	cache(root string) string
 	// cachePath returns where, below the dependency cache, lies the file that the dependency file root names as name.
 	cachePath(name string) string
-	// settings returns the entries the kind sets over every build and command of a run, given the RAM root.
+	// settings returns the entries the kind sets over every build and command of a run, given its peer's caches.
 	settings(root string) []string
-	// cacheItems returns the items of the kind's dependency cache in the RAM root at root, which a trim may remove.
+	// cacheItems returns the items of the kind's dependency cache in the peer's caches at root, which a trim may remove.
 	cacheItems(root string) ([]cacheItem, error)
 }
 
@@ -120,12 +121,12 @@ func (l *language) pathProgram() string {
 	return l.farm.Programs[0]
 }
 
-// cacheDirNames are the directories under the RAM root that hold the language's caches, which every run shares.
+// cacheDirNames are the directories of a peer's caches that hold the language's caches, which that peer's runs share.
 func (l *language) cacheDirNames() []string {
 	return slices.Concat(l.toolchain.cacheDirNames(), l.dependencies.cacheDirNames())
 }
 
-// dependencyCache returns the language's dependency cache in the RAM root at root.
+// dependencyCache returns the language's dependency cache in the peer's caches at root.
 func (l *language) dependencyCache(root string) string {
 	return l.dependencies.cache(root)
 }
@@ -136,14 +137,14 @@ func (l *language) cachePath(name string) string {
 }
 
 // runSettings returns the entries the language sets over every build and command of a run.
-// home and temp are the run's own, root is the RAM root and toolchain the toolchain program the run uses.
+// home and temp are the run's own, root is its peer's caches and toolchain the toolchain program the run uses.
 // None of them points outside the run or the shared caches.
 func (l *language) runSettings(home, temp, root, toolchain string) []string {
 	return slices.Concat(l.toolchain.settings(temp, root, toolchain), l.dependencies.settings(root), l.farm.Settings(home, temp, root, toolchain))
 }
 
 // prepareRun readies a run of the language before its first command, as its dependency kind asks.
-// temp is the run's temp directory, root the RAM root and dependencies the run's dependencies of the language.
+// temp is the run's temp directory, root its peer's caches and dependencies the run's dependencies of the language.
 // It returns the entries the kind sets over every build and command of the run, none for a kind that prepares nothing.
 func (l *language) prepareRun(temp, root string, dependencies []farmwire.Dependency) ([]string, error) {
 	preparer, ok := l.dependencies.(runPreparer)
@@ -164,7 +165,7 @@ func (l *language) prebuilds() bool {
 	return l.farm.Prebuilds
 }
 
-// cacheItems returns the items of the language's caches in the RAM root at root, which a trim may remove.
+// cacheItems returns the items of the language's caches in the peer's caches at root, which a trim may remove.
 func (l *language) cacheItems(root string) ([]cacheItem, error) {
 	items, err := l.toolchain.cacheItems(root)
 	if err != nil {
@@ -206,7 +207,7 @@ func toolchainDir(parent string, name farmwire.Language) string {
 	return filepath.Join(parent, lymdirs.FarmToolchainDirName(string(name)))
 }
 
-// languageCacheDirNames returns the cache directories of every language under the RAM root.
+// languageCacheDirNames returns the cache directories of every language among a peer's caches.
 func languageCacheDirNames() []string {
 	var names []string
 	for _, lang := range servedLanguages() {
@@ -226,7 +227,7 @@ func languageHomeDirs() []string {
 
 // missingDependencies returns each dependency of wanted that is not in the dependency cache of its language.
 // A dependency that names no language of its own is of the run's language name.
-// The caches lie in the RAM root at root.
+// The caches are the peer's, at root.
 // A dependency whose name or version names no file there counts as missing.
 // So does every dependency of a language the farm does not run.
 func missingDependencies(name farmwire.Language, root string, wanted []farmwire.Dependency) []farmwire.Dependency {
@@ -272,7 +273,7 @@ type runPreparer interface {
 
 // markHeldDependenciesUsed records a use of each dependency of wanted that missing does not name.
 // Only a language whose dependency kind keeps a record of use gets one.
-// The caches lie in the RAM root at root.
+// The caches are the peer's, at root.
 func markHeldDependenciesUsed(name farmwire.Language, root string, wanted, missing []farmwire.Dependency) {
 	for _, dep := range wanted {
 		if slices.Contains(missing, dep) {

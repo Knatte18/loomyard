@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -18,6 +20,8 @@ const (
 	runnerFlagMask       = "mask"
 	runnerFlagReadOnly   = "read-only"
 	runnerFlagOwnedCopy  = "owned-copy"
+	runnerFlagView       = "view"
+	runnerFlagBind       = "bind"
 	runnerFlagStandIns   = "stand-ins"
 	runnerFlagProbe      = "probe"
 	runnerFlagToolchains = "toolchain-parent"
@@ -35,6 +39,25 @@ type MountSteps struct {
 	// A program that accepts only a file of root or its own user refuses such a file but accepts its copy.
 	// ssh is one, for each file its config includes.
 	OwnedCopies []string
+	// View is what the runner sees of the RAM root; the zero View leaves the root as the server sees it.
+	View RunView
+}
+
+// RunView is a directory a runner sees in place of the one mounted there.
+// It is an empty tmpfs that holds the bound directories alone, so no other run or peer is reached through it.
+type RunView struct {
+	// Root is the directory the view covers; empty covers none.
+	Root string
+	// Binds are the directories the view holds.
+	Binds []ViewBind
+}
+
+// ViewBind is one directory of a RunView, which its runner may write.
+type ViewBind struct {
+	// Name is the directory's name in the view's root.
+	Name string
+	// Source is the directory bound there, named as it was before the view covered its root.
+	Source string
 }
 
 // DefaultMountSteps returns the mount steps of a farm's runners outside tests.
@@ -87,6 +110,15 @@ func ParseRunnerArgs(args []string) (InitOptions, error) {
 		opts.Steps.OwnedCopies = append(opts.Steps.OwnedCopies, path)
 		return nil
 	})
+	flags.StringVar(&opts.Steps.View.Root, runnerFlagView, "", "")
+	flags.Func(runnerFlagBind, "", func(bind string) error {
+		name, source, found := strings.Cut(bind, "=")
+		if !found || !isPlainName(name) {
+			return fmt.Errorf("the bind %q names no directory of the view", bind)
+		}
+		opts.Steps.View.Binds = append(opts.Steps.View.Binds, ViewBind{Name: name, Source: source})
+		return nil
+	})
 	flags.BoolVar(&opts.StandIns, runnerFlagStandIns, false, "")
 	flags.BoolVar(&opts.Probe, runnerFlagProbe, false, "")
 	flags.StringVar(&opts.ToolchainParent, runnerFlagToolchains, lymdirs.FarmToolchainParent, "")
@@ -116,11 +148,28 @@ type launch struct {
 	steps    MountSteps
 	// log takes the runner's standard error; nil leaves it the server's.
 	log *os.File
+	// as is the identity the runner and the run's every process run as.
+	as runIdentity
 }
 
-// args returns the runner mode's command line, after the binary, for the run directory runDir.
-func (l launch) args(runDir string) []string {
-	return append(l.modeArgs(), runDir)
+// bind sets the namespaces and the identity cmd, a runner's process, runs in.
+// nested puts the namespaces in a user namespace of their own.
+// A runner of another identity than the server's gets nothing of the server's environment but its PATH.
+// The run's commands may read their runner's environment, and the operator's may hold secrets.
+func (l launch) bind(cmd *exec.Cmd, nested bool) {
+	cmd.SysProcAttr = runnerAttributes(nested, l.as)
+	if l.as.separate() {
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+		// The server's own directory may be one the identity cannot reach.
+		cmd.Dir = "/"
+	}
+}
+
+// args returns the runner mode's command line, after the binary, for the run of dir.
+// The runner sees that run's directory and its peer's caches alone.
+func (l launch) args(dir runDir) []string {
+	l.steps.View = dir.runView()
+	return append(l.modeArgs(), dir.view)
 }
 
 // probeArgs returns the runner mode's command line, after the binary, of the start probe of a runner's namespaces.
@@ -134,9 +183,10 @@ func (l launch) probeArgs() []string {
 // When the kernel refuses that process a user namespace of its own, start is called again with nested unset,
 // so the namespaces sit in the server's user namespace, which succeeds only where the server holds the capabilities.
 // When that start fails too, the error names both starts' errors and wraps each, so neither cause is lost.
+// A runner of another identity than the server's is never started in the server's user namespace.
 func (l launch) startInNamespaces(start func(nested bool) error) error {
 	nestedErr := start(true)
-	if nestedErr == nil || !refusesUserNamespace(nestedErr) {
+	if nestedErr == nil || l.as.separate() || !refusesUserNamespace(nestedErr) {
 		return nestedErr
 	}
 	logger.Warn("farmserve: a runner's own user namespace was refused, so its namespaces sit in the server's", "err", nestedErr)
@@ -157,6 +207,12 @@ func (l launch) modeArgs() []string {
 	}
 	for _, path := range l.steps.OwnedCopies {
 		args = append(args, "-"+runnerFlagOwnedCopy, path)
+	}
+	if l.steps.View.Root != "" {
+		args = append(args, "-"+runnerFlagView, l.steps.View.Root)
+	}
+	for _, bind := range l.steps.View.Binds {
+		args = append(args, "-"+runnerFlagBind, bind.Name+"="+bind.Source)
 	}
 	if l.standIns {
 		args = append(args, "-"+runnerFlagStandIns)

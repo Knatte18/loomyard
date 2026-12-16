@@ -107,8 +107,8 @@ type runSession struct {
 	output io.Writer
 	// dependencies are the dependencies the run's lease names, which the runner readies the run with.
 	dependencies []farmwire.Dependency
-	// root is the RAM root, whose dependency cache of the run's language keeps the dependencies a run sends.
-	root string
+	// stores holds the caches of the run's peer, which keep the dependencies a run sends.
+	stores string
 	// freeMB yields the free space of the directory the run works in.
 	freeMB func() (int64, error)
 	// after waits as time.After does between two readings of the free space.
@@ -204,6 +204,7 @@ func (s *runSession) keepBuild(key string) {
 // The rest of tree is then read to its end and dropped.
 // A request that names a base tree is laid out from the hub's tree store, and any other as a whole tree.
 // It makes the laid-out directory a repository with the request's exclude patterns.
+// It then hands the run directory over to the run's identity.
 func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest, tree io.Reader) (bool, error) {
 	if closer, ok := tree.(io.Closer); ok {
 		stop := context.AfterFunc(ctx, func() { _ = closer.Close() })
@@ -220,7 +221,9 @@ func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest
 			return false, fmt.Errorf("keep the dependencies: %q is no language the farm runs", stream.Language)
 		}
 		staging := filepath.Join(s.dir.path, lymdirs.FarmRunTmpName, stagedDependenciesName)
-		err := receiveDependencies(tree, stream.Bytes, staging, lang.dependencyCache(s.root), stream.Language)
+		err := s.dir.peer.as.act(func() error {
+			return receiveDependencies(tree, stream.Bytes, staging, lang.dependencyCache(s.stores), stream.Language)
+		})
 		if err != nil {
 			return false, fmt.Errorf("keep the %s dependencies: %w", stream.Language, err)
 		}
@@ -256,7 +259,10 @@ func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest
 		return false, ctx.Err()
 	}
 	// git lets a later line win, so the info/exclude lines come last, which keeps their precedence in the caller's worktree.
-	return reused, gitrepo.New(dir).InitEmpty(slices.Concat(request.ExcludesFile, request.InfoExclude))
+	if err := gitrepo.New(dir).InitEmpty(slices.Concat(request.ExcludesFile, request.InfoExclude)); err != nil {
+		return false, err
+	}
+	return reused, s.dir.handOver()
 }
 
 // layOutFromStore checks the request's base tree out of the hub's tree store into dir, with the pack that opens tree.
@@ -352,8 +358,8 @@ func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.F
 	var cmd *exec.Cmd
 	var stdin io.WriteCloser
 	err := s.launch.startInNamespaces(func(nested bool) error {
-		cmd = exec.Command(s.launch.binary, s.launch.args(s.dir.path)...)
-		cmd.SysProcAttr = runnerAttributes(nested)
+		cmd = exec.Command(s.launch.binary, s.launch.args(s.dir)...)
+		s.launch.bind(cmd, nested)
 		cmd.Stdout = s.output
 		cmd.Stderr = os.Stderr
 		if s.launch.log != nil {

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -104,7 +105,9 @@ func TestHandoff(t *testing.T) {
 			t.Errorf("stat of the handoff socket = %v, %v; want mode 0600", info, err)
 		}
 		// The run directory sits in the RAM root, which the running server's mount namespace alone holds.
-		if _, err := os.Stat(filepath.Join("/proc", strconv.Itoa(first.Server.Process.Pid), "root", runDir)); err != nil {
+		// The server keeps it in its peer's directory, while the lease names the path at which the run sees it.
+		held := filepath.Join(filepath.Dir(runDir), lymdirs.FarmPeersDirName, farmkit.Peer, filepath.Base(runDir))
+		if _, err := os.Stat(filepath.Join("/proc", strconv.Itoa(first.Server.Process.Pid), "root", held)); err != nil {
 			t.Errorf("stat of the live run's directory = %v; want it kept", err)
 		}
 		if len(farmkit.ProcessesWhere(t, live)) == 0 {

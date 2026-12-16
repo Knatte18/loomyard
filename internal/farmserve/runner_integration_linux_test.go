@@ -367,7 +367,7 @@ func TestRunnerMode(t *testing.T) {
 		if result.ExitCode != 0 || result.Refusal != "" {
 			t.Fatalf("run = %+v, output %q; want exit 0 and no refusal", result, output)
 		}
-		store := filepath.Join(ramRoot, lymdirs.FarmPrebuiltDirName)
+		store := filepath.Join(ramRoot, lymdirs.FarmPrebuiltDirName, lymdirs.FarmPrebuiltStoreName)
 		if want := "prebuilt=" + store + "/lym-"; !strings.HasPrefix(output, want) {
 			t.Errorf("output = %q; want it to start with %q", output, want)
 		}

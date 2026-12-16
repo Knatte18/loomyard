@@ -538,6 +538,34 @@ const FarmInstallDir = "/var/lib/lymfarm"
 // It lies on the farm machine, inside its Linux file system, and the farm machine's setup creates it for the farm user.
 const FarmToolchainParent = "/var/lib/lymfarm-toolchains"
 
+// OwnFarmInstallDirName is the directory under the per-user lym state directory of a farm server in own-user mode.
+// It holds that server's lock, pid file, log and stored pairings, and each peer's caches.
+// A peer's caches belong to that peer's subordinate id, so only the server removes them.
+const OwnFarmInstallDirName = "farm-own-user"
+
+// OwnFarmToolchainDirName is the toolchain parent of own-user mode under the per-user lym state directory.
+const OwnFarmToolchainDirName = "farm-own-user-toolchains"
+
+// OwnFarmStoresDirName is the directory under own-user mode's install directory that holds a directory per peer.
+// Each holds the caches that peer's runs share.
+const OwnFarmStoresDirName = "stores"
+
+// OwnFarmStartLogName is the file under own-user mode's install directory that holds the output of the server's start.
+const OwnFarmStartLogName = "start.log"
+
+// OwnFarmMountParent is the directory an own-user server covers with a tmpfs in its own mount namespace.
+// Its mount points and the RAM root lie there, outside the operator's home, which every runner masks.
+const OwnFarmMountParent = "/srv"
+
+// OwnFarmInstallMount is where an own-user server mounts its install directory.
+const OwnFarmInstallMount = OwnFarmMountParent + "/lfi"
+
+// OwnFarmToolchainMount is where an own-user server mounts its toolchain parent.
+const OwnFarmToolchainMount = OwnFarmMountParent + "/lft"
+
+// OwnFarmBinaryMount is where an own-user server mounts the lym it runs, which its runners run too.
+const OwnFarmBinaryMount = OwnFarmMountParent + "/lfb"
+
 // FarmDpkgStatusFile is the dpkg database of the farm distribution's installed packages, on the farm machine.
 const FarmDpkgStatusFile = "/var/lib/dpkg/status"
 
@@ -650,21 +678,28 @@ const FarmRunBuildName = "build"
 // The copy takes FarmRunBuildName once it is whole.
 const FarmRunBuildIncomingName = "build-incoming"
 
-// FarmPrebuiltDirName is the directory under the farm's RAM root that keeps prebuilt `lym` binaries by content hash.
-// It also holds an index entry per source key that names the binary built from that source.
+// FarmPeersDirName is the directory under the farm's RAM root that holds one directory per peer.
+// Each holds that peer's run directories, caches, tree stores and kept builds.
+const FarmPeersDirName = "peers"
+
+// FarmPrebuiltDirName is the directory of a peer's caches that holds the store of prebuilt `lym` binaries and its lock.
 const FarmPrebuiltDirName = "prebuilt"
 
-// FarmGoCacheDirName is the directory under the farm's RAM root that holds the Go build cache every run shares.
+// FarmPrebuiltStoreName is the store in that directory, which keeps the binaries by content hash.
+// It also holds an index entry per source key that names the binary built from that source.
+const FarmPrebuiltStoreName = "store"
+
+// FarmGoCacheDirName is the directory of a peer's caches that holds the Go build cache the peer's runs share.
 const FarmGoCacheDirName = "gocache"
 
-// FarmGoModCacheDirName is the directory under the farm's RAM root that holds the Go module cache every run shares.
+// FarmGoModCacheDirName is the directory of a peer's caches that holds the Go module cache the peer's runs share.
 const FarmGoModCacheDirName = "gomodcache"
 
-// FarmNuGetPackagesDirName is the directory under the farm's RAM root for the NuGet global packages folder.
-// Every .NET run shares that folder.
+// FarmNuGetPackagesDirName is the directory of a peer's caches for the NuGet global packages folder.
+// Every .NET run of the peer shares that folder.
 const FarmNuGetPackagesDirName = "nugetpackages"
 
-// FarmDependencyRootName is the directory under the farm's RAM root that keeps the dependencies every run shares.
+// FarmDependencyRootName is the directory of a peer's caches that keeps the dependencies the peer's runs share.
 // A dependency kind that keeps its files there keeps them in a directory of its own, named after the kind.
 // The kind's settings, or its preparation of each run, point a run at that directory.
 const FarmDependencyRootName = "deps"
@@ -680,13 +715,14 @@ const FarmFetchRootName = "fetched"
 const FarmRetiredFetchRootName = "wheels"
 
 // FarmLogName is the file under the farm's RAM root that holds the log of the farm server and its runners.
+// In own-user mode it lies under the install directory, where the operator's user reads it.
 const FarmLogName = "lymfarm.log"
 
-// FarmTreeStoreDirName is the directory under the farm's RAM root that holds the hubs' tree stores.
+// FarmTreeStoreDirName is the directory under a peer's directory in the farm's RAM root that holds its hubs' tree stores.
 // Each hub's store of the tree objects of its runs lies under the hub's short name.
 const FarmTreeStoreDirName = "trees"
 
-// FarmBuildStoreDirName is the directory under the farm's RAM root that holds the hubs' kept builds.
+// FarmBuildStoreDirName is the directory under a peer's directory in the farm's RAM root for its hubs' kept builds.
 // Each hub's kept builds lie under the hub's short name, a directory per build key.
 const FarmBuildStoreDirName = "builds"
 

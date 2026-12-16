@@ -363,7 +363,11 @@ func (u *updater) await(p *incomingUpdate, idle <-chan struct{}) {
 		u.machine.releaseProvisions()
 		return
 	}
-	binary, refusal, retryAt := u.swap(p)
+	place := u.swap
+	if u.opts.OwnUser != nil {
+		place = u.installOwn
+	}
+	binary, refusal, retryAt := place(p)
 	if binary != "" {
 		u.restart(binary)
 		return

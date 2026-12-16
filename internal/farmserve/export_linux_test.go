@@ -6,7 +6,7 @@ package farmserve
 import "syscall"
 
 // RunnerAttributes returns the attributes with which the test-only mode starts a runner in namespaces of its own.
-func RunnerAttributes() *syscall.SysProcAttr { return runnerAttributes(true) }
+func RunnerAttributes() *syscall.SysProcAttr { return runnerAttributes(true, runIdentity{}) }
 
 // StandInsRunnerFlag is the runner argument with which the test-only mode starts a runner.
 const StandInsRunnerFlag = "-" + runnerFlagStandIns

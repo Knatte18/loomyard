@@ -53,7 +53,7 @@ func (nodeDistToolchain) cacheItems(string) ([]cacheItem, error) {
 // npm's index, temporary and npx files so stay in the run, and the shared tarballs are only read.
 type npmLockDependencies struct{}
 
-// npmLockDirName is the shared npm cache's path under the RAM root.
+// npmLockDirName is the shared npm cache's path below a peer's caches.
 var npmLockDirName = filepath.Join(lymdirs.FarmDependencyRootName, langtable.DependenciesNPMLock.String())
 
 // npmRunCacheName is the run's own npm cache, below the run's temp directory.

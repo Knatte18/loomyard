@@ -108,12 +108,18 @@
 // The farm machine's setup mounts it for the farm user at every start of the distribution.
 // Once the server holds its lock, it keeps a tmpfs it finds mounted there as it is.
 // Where none is mounted it mounts one of its own, which only a server that may mount does, as a test's server does.
-// Everything in it but the prebuilt binaries, every language's caches and the hubs' tree stores is removed.
-// The server then creates the tree and build store directories, before any run.
+// It holds a directory per peer, with that peer's runs, its hubs' tree stores and kept builds, and its caches:
+// every language's and the prebuilt binaries.
+// So no two peers share a cache, and a trim's bound covers the caches of all of them.
+// A start removes everything in the root but each peer's stores and caches.
+// It also removes, here and among the pairings, the directory of each peer the policy no longer approves.
+// A policy that is missing or cannot be read removes nothing.
 // A test server may keep every language's caches in a directory outside the root.
-// The root then links to each cache there, so the test servers that name one such directory share their caches.
+// Each peer's directory then links to each cache there,
+// so the test servers that name one such directory share their caches.
 // A trim follows no such link, so no server removes a cache file another server's run may read.
-// Each lease has a directory of its own in the root, emptied when a run under it ends and deleted when the lease ends.
+// Each lease has a directory of its own in its peer's, emptied when a run under it ends and deleted when the lease ends.
+// In own-user mode an emptied directory is made anew, so a handle an earlier run passed on reaches no later run.
 // A server that finds no tmpfs there and cannot mount one serves without a root.
 // Once the root is ready, the server's log lines and its runners' standard error go to a file in it.
 // Lines before that go to the server's standard error.
@@ -123,11 +129,42 @@
 //
 // # Farm user
 //
-// The server runs as the farm machine's unprivileged farm user, and every run's commands run as that user too.
+// Outside own-user mode the server runs as the farm machine's unprivileged farm user.
+// Every run's commands run as that user too.
 // The farm machine's setup creates the user, its install directory, its toolchain parent and its RAM root.
 // The install directory is the farm user's alone.
 // Each runner masks the install directory, which holds the pairings' tokens,
-// and the RAM root's tree and build stores, so no run's command reaches the server's own files.
+// and sees of the RAM root its own run's directory and its peer's caches alone.
+// So no run's command reaches the server's own files, another run or another peer's directory.
+//
+// # Own-user mode
+//
+// A machine with no farm user serves its peers as the operator's own user, with no root step.
+// EnterOwnUser starts the server in a user namespace and a mount namespace of its own.
+// newuidmap and newgidmap map the operator's ids and subordinate ranges there, each to itself, as a rootless container's.
+// The server holds capabilities over that namespace alone.
+// MountOwnUser covers /srv with a tmpfs there, which needs no right to write /srv, and mounts the RAM root below it.
+// It binds the install directory, the toolchain parent and the running lym there too.
+// A runner's identity cannot pass the operator's home to reach them.
+// The first two lie under the per-user lym state directory and survive the server; the RAM root does not.
+// Each peer gets one subordinate id, which its runs run as, with no supplementary group.
+// The owner of the peer's caches is the only record of that id.
+// The caches lie in the install directory, and the run directories and the hubs' stores in the RAM root.
+// A runner masks the operator's home beside what every runner masks,
+// and its environment holds nothing of the server's but the PATH.
+// The server lays a run's tree out as itself and then hands the run directory to the peer's id.
+// A peer's caches are its runs' to write, so the server touches them only as that id, with no capability:
+// a link planted there leads it nowhere the run could not go.
+// The start probe starts a runner with a subordinate id, the masks and the RAM root.
+// A machine that refuses it, or the namespaces, ranges or mapping ahead of it, serves no peer.
+// The refusal names the kernel settings, the files and the package to check, and no runner is ever started without them.
+// The policy is the peer record itself.
+// The server reads no pairing from its starter and serves the stored ones, and a handoff may join one.
+// It trusts the release key its machine trusts, so a caller neither pins nor repins one.
+// A release a caller pushes is installed through lymrelease.Install, under the lock every install on the machine takes.
+// The server then ends, once no run holds slots, and the process that started it restarts as the installed lym.
+// Bound: the mode confines the runs, not the server.
+// A file outside the operator's home that every user may read stays readable to a run.
 //
 // # Pairing store
 //
@@ -213,7 +250,6 @@
 // the farm's less those other peers' runs hold, within its cap.
 // It also holds the refusal the policy gives the peer, empty while it is admitted.
 // A recheck of the policy sends a state only when that refusal or those slots changed.
-// A hub's tree store and kept builds lie under a directory per peer and hub, so no two peers' stores meet.
 //
 // # Languages
 //
@@ -305,7 +341,7 @@
 // The base tree is then checked out of the store, which lists it as held from then on.
 // The paths the request names as removed are removed,
 // and a tar stream of the files that differ is unpacked over the tree.
-// Each hub's tree store is a repository under the RAM root's tree store directory, and it holds no commit.
+// Each hub's tree store is a repository in its peer's directory, and it holds no commit.
 // A checkout that fails in the store removes it, so the next run makes it anew.
 // While another granted lease was told which trees it holds, only its list is emptied;
 // the last of those leases to end removes it.
@@ -341,6 +377,8 @@
 // Go makes every mount of its mount namespace private before it runs, so no mount it makes reaches the server.
 // As its PID namespace's init it takes the mount steps, which PrepareRunNamespace holds.
 // They mount a fresh /proc and an empty tmpfs over each masked path, the server's own files among them.
+// They lay an empty tmpfs over the RAM root too and bind there the run's directory and each of its peer's caches.
+// A run so finds its directory directly below the RAM root, which keeps the unix socket paths in it short.
 // They cover the directory of the files ssh's system config includes with a tmpfs of copies that the run's user owns.
 // In the runner's user namespace a root-owned file reads as owned by the overflow uid.
 // ssh refuses an included file of an owner other than root or its own user.
@@ -366,6 +404,7 @@
 // On amd64 a probe row issues an x32 call.
 // It keeps the core file size at 1: a command that sets it, such as `ulimit -c 0`, succeeds and leaves it at 1.
 // It then clears its ambient capabilities, so the run's processes start with no capability and cannot unmount a mask.
+// It leaves the session keyring its server was started with for an empty one.
 // A runner started as the start probe ends there.
 // Any other then starts the commands' process.
 // That process starts without any run marker the runner inherited.
@@ -421,7 +460,7 @@
 // The override set removes GOTMPDIR too, so a sent one cannot point a run's temp files outside the run.
 // A sent entry or a tier env entry for any of these is overridden.
 // The spawn lines of the build and the commands name the tier alone, with no directory, path or command.
-// Every language's caches sit in the RAM root, so every run shares them.
+// Every run of a peer shares that peer's caches.
 // A prebuild builds lym with go, so a run of another language that asks for one is refused.
 // It holds the one slot of a pool in the run's directory.
 // The run's tree is a bare repository in no hub, so a nested gate call there takes no slot,

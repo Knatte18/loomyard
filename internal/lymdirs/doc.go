@@ -27,7 +27,9 @@
 // the listener's side under the hub's directory, and the install, memory and Go directories on the farm machine.
 // They also name the farm machine's dpkg status file and its farm user's account.
 // FarmMachinesDirName sits under the per-user lym state directory and holds each farm machine's setup script and record.
-// The memory directory holds one directory per run, beside the prebuilt binaries and Go caches the runs share.
+// The memory directory holds one directory per peer, with that peer's runs and, outside own-user mode, its caches.
+// OwnFarmInstallDirName and OwnFarmToolchainDirName sit under the per-user lym state directory too.
+// They hold the install directory and the toolchains of a farm server in own-user mode.
 // PeersDirName sits under the per-user lym state directory and holds the machine-wide peer record, PeerRecordName.
 // PeerKeyPrefix opens the names of this machine's keys for its peers in the credential directory.
 // PeerPortFirst and PeerPortLast bound the loopback ports the record pins for the hubs peers send work from.

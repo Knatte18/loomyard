@@ -46,7 +46,7 @@ var sessionBusEnv = []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
 
 // RunnerOptions is what one runner works with.
 type RunnerOptions struct {
-	// RunDir is the run's directory, whose parent is the RAM root.
+	// RunDir is the run's directory, beside which lie the caches the run shares.
 	RunDir string
 	// Home is the HOME of the run's commands.
 	Home string
@@ -232,10 +232,15 @@ func runRequest(ctx context.Context, opts RunnerOptions, request runnerRequest) 
 		TierOnlyLogs: true,
 	}
 	if request.Prebuild {
+		store := prebuiltStoreDir(root)
+		// The store's lock lies beside it and is taken before the store is made.
+		if err := os.MkdirAll(filepath.Dir(store), 0o755); err != nil {
+			return farmwire.RunResult{}, fmt.Errorf("farmserve: create the prebuilt binaries' directory: %w", err)
+		}
 		attempt.BuildRoot = tree
 		attempt.GoBinary = binary
 		attempt.Parallel = request.PrebuildParallel
-		attempt.StoreDir = filepath.Join(root, lymdirs.FarmPrebuiltDirName)
+		attempt.StoreDir = store
 		attempt.BuildEnv = baseEnv
 		attempt.BuildFlags = buildvcs.StampFlags(buildvcs.Identity{Revision: request.Revision, Modified: request.Modified})
 	}

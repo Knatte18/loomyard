@@ -155,7 +155,7 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 			policyFile := farmkit.PolicyFile(t, kitPolicy(4, farmkit.Origin))
 			c.dialer.opts.PolicyFile = policyFile
 			c.dialer.root = &ramRoot{dir: t.TempDir()}
-			c.dialer.trees = newTreeStore(c.dialer.root.dir, "peer/hub")
+			c.dialer.trees = newTreeStore(c.dialer.root.peerAt(farmkit.Peer).dir, "hub")
 			c.dialer.sched = newScheduler(4, &fakeRoot{free: 1 << 20}, time.Now)
 			c.dialer.sched.request("other#1", peerShare{}, farmwire.LeaseRequest{RunID: 1, Slots: 4}, func(farmwire.LeaseAnswer) {})
 			close(c.provisioned)
@@ -192,7 +192,7 @@ func TestALeaseThatWaitedUnderACapSinceLoweredStaysQueuedUntilItFits(t *testing.
 	policyFile := farmkit.PolicyFile(t, kitPolicy(2, farmkit.Origin))
 	c.dialer.opts.PolicyFile = policyFile
 	c.dialer.root = &ramRoot{dir: t.TempDir()}
-	c.dialer.trees = newTreeStore(c.dialer.root.dir, "peer/hub")
+	c.dialer.trees = newTreeStore(c.dialer.root.peerAt(farmkit.Peer).dir, "hub")
 	c.dialer.sched = newScheduler(2, &fakeRoot{free: 1 << 20}, time.Now)
 	c.dialer.sched.request("other#1", peerShare{}, farmwire.LeaseRequest{RunID: 1, Slots: 1}, func(farmwire.LeaseAnswer) {})
 	close(c.provisioned)

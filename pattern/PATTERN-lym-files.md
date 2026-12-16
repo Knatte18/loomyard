@@ -126,6 +126,10 @@ and its start is refused when a write grant covers the directory that holds that
   the release private key `lymdirs.ReleaseKeyFileName` and this machine's SSH key for each peer,
   each named with `lymdirs.PeerKeyPrefix`, and no tent may read it.
 - The peers directory `lymdirs.PeersDirName` holds the machine-wide peer record and its lock.
+- The own-user farm server's directory `lymdirs.OwnFarmInstallDirName` holds its lock, pid file and logs.
+  It also holds the stored pairings with their tokens, and each peer's caches, which belong to that peer's subordinate id.
+  Its toolchain parent is `lymdirs.OwnFarmToolchainDirName`.
+  The server mounts both, in its own mount namespace, at the `/srv` paths `lymdirs` names beside them.
 - The host git policy's directory `lymdirs.TenterGitDirName` holds one config directory per hub.
   A confined session writes neither a config directory nor its parent,
   so it cannot put another approved policy in its place.

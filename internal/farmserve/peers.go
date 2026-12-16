@@ -22,7 +22,7 @@ type peerShare struct {
 	slots int
 }
 
-// pairingKey returns the key that names pairing to the server's dialers, schedulers and stores: `<peer>/<hub>`.
+// pairingKey returns the key that names pairing to the server's dialers and scheduler: `<peer>/<hub>`.
 // Both names are plain base names, so no two pairings share a key.
 func pairingKey(pairing farmwire.Pairing) string {
 	return pairing.Peer + "/" + pairing.Hub
@@ -52,10 +52,15 @@ func (c *connection) admit() (peerShare, string) {
 		return peerShare{}, fmt.Sprintf("%s takes no new lease from any peer, since its serving is off; "+
 			"way forward: the operator runs `lym peer serve on` on %s from a shell outside any lym session", machine, machine)
 	case farmcore.AdmitPeerUnapproved:
+		// Only a farm user's machine has a setup script, which an own-user one's record stands in for.
+		setup := ""
+		if c.dialer.opts.OwnUser == nil {
+			setup = fmt.Sprintf("then the peer setup script on %s, ", machine)
+		}
 		return peerShare{}, fmt.Sprintf("%s does not approve peer %s; "+
 			"way forward: the operator runs `lym peer offer %s` on %s, then `lym peer approve %s --offer <token>` on %s, "+
-			"then the peer setup script on %s, each from a shell outside any lym session",
-			machine, pairing.Peer, machine, pairing.Peer, pairing.Peer, machine, machine)
+			"%seach from a shell outside any lym session",
+			machine, pairing.Peer, machine, pairing.Peer, pairing.Peer, machine, setup)
 	case farmcore.AdmitOriginUnaccepted:
 		accepted := strings.Join(append(slices.Clone(origins), pairing.Origin), ",")
 		return peerShare{}, fmt.Sprintf("%s accepts no work for hub %s from peer %s; "+

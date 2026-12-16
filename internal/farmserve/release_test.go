@@ -13,7 +13,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -108,6 +110,44 @@ func TestFarmReleaseRecords(t *testing.T) {
 		c.dialer.running.Wait()
 		if state.Ready || !strings.Contains(state.Down, encodedKey(signer)) || !strings.Contains(state.Down, encodedKey(other)) {
 			t.Errorf("provision state = %+v; want it down with a cause naming both keys", state)
+		}
+	})
+
+	t.Run("AnOwnUserFarmKeepsToTheKeyItsMachineTrusts", func(t *testing.T) {
+		t.Parallel()
+		c, callerEnd, u, _ := farm(t)
+		receiver := releasekit.Machine(t, "lym")
+		releasekit.Pin(t, receiver, signer)
+		u.opts.OwnUser = &OwnUser{Release: receiver}
+		u.releases.machine = &receiver
+		retry := make(chan time.Time)
+		var retryAfter atomic.Int64
+		c.dialer.opts.Now = time.Now
+		c.dialer.opts.After = func(wait time.Duration) <-chan time.Time {
+			retryAfter.Store(int64(wait))
+			return retry
+		}
+
+		farmFrame(t, c, farmwire.FrameRepin, farmwire.Repin{Machine: "lap", PublicKey: encodedKey(other)})
+		farmFrame(t, c, farmwire.FrameReleaseHeld, farmwire.ReleaseHeld{Machine: "lap", PublicKey: encodedKey(other)})
+
+		var state farmwire.ProvisionState
+		frame := receiveEach(t, callerEnd, farmwire.FrameProvisionState)[farmwire.FrameProvisionState]
+		mustDo(t, json.Unmarshal(frame.Body, &state))
+		close(retry)
+		c.dialer.running.Wait()
+		// The farm hears of no change of its machine's trust, so the connection closes for the caller to be judged anew.
+		if retryAfter.Load() <= 0 {
+			t.Fatal("the refused caller's connection is never closed; want a close after the retry span")
+		}
+		if _, err := callerEnd.Receive(); err == nil {
+			t.Error("Receive() after the retry span = nil error; want the connection closed")
+		}
+		if state.Ready || !strings.Contains(state.Down, encodedKey(signer)) || !strings.Contains(state.Down, encodedKey(other)) {
+			t.Errorf("provision state = %+v; want it down with a cause naming both keys", state)
+		}
+		if pin, _, err := lymrelease.ReadPin(receiver.Dirs); err != nil || !pin.PublicKey.Equal(signer.Public()) {
+			t.Errorf("the machine's pin after a caller's repin = %+v, %v; want the operator's kept", pin, err)
 		}
 	})
 

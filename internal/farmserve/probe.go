@@ -92,15 +92,26 @@ func DefaultProbes() Probes {
 // The mount table must hold no Windows drive.
 // A process of opts.RunnerBinary, started as opts starts each runner, must make a runner's namespaces.
 // It must also take its mount steps, set its core file size and install its seccomp filter.
+// In own-user mode that process runs as a subordinate id, masks the operator's home and covers the RAM root,
+// and its failure names what that mode needs of the machine.
 func ProbeMachine(opts Options) error {
 	probes := opts.Probes
+	runner := launch{binary: opts.RunnerBinary, standIns: opts.StandIns, steps: opts.Steps}
+	if opts.OwnUser != nil {
+		runner.as, _ = opts.OwnUser.IDs.identityAt(0)
+		runner.steps.View.Root = opts.RAMRoot
+	}
+	namespaces := probeNamespaces(runner)
+	if namespaces != nil && opts.OwnUser != nil {
+		namespaces = ownUserNeeds(namespaces)
+	}
 	failures := errors.Join(
 		probeNotRoot(probes.EffectiveUID()),
 		probeClosedPort(probes.ClosedPort, probes.RefuseWithin),
 		probeSwaps(probes.Swaps),
 		probeInterop(probes.WSLConf),
 		probeWindowsDrives(probes.Mounts),
-		probeNamespaces(launch{binary: opts.RunnerBinary, standIns: opts.StandIns, steps: opts.Steps}),
+		namespaces,
 	)
 	if failures != nil {
 		return fmt.Errorf("%w:\n%w", ErrMachineProbe, failures)
@@ -225,7 +236,7 @@ func probeNamespaces(l launch) error {
 	err := l.startInNamespaces(func(nested bool) error {
 		stderr.Reset()
 		cmd = exec.Command(l.binary, l.probeArgs()...)
-		cmd.SysProcAttr = runnerAttributes(nested)
+		l.bind(cmd, nested)
 		cmd.Stderr = &stderr
 		return cmd.Start()
 	})

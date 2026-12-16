@@ -11,6 +11,9 @@ var (
 	ReadInstalledPackages = readInstalledPackages
 )
 
+// StorePairing stores pairing in the install directory installDir, as a server that joined it does.
+var StorePairing = storePairing
+
 // StartInNamespaces calls start as a runner's launch does.
 // It starts in a user namespace of its own first, and on a refusal in the server's.
 func StartInNamespaces(start func(nested bool) error) error { return launch{}.startInNamespaces(start) }

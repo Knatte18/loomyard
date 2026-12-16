@@ -139,6 +139,8 @@ type startResult struct {
 	AccountLaunchersAdded []int `json:"account_launchers_added,omitempty"`
 	// AccountLaunchersRemoved lists the account numbers whose launcher went because the registry no longer holds them.
 	AccountLaunchersRemoved []int `json:"account_launchers_removed,omitempty"`
+	// FarmServer is the own-user farm server's outcome, nil on a machine that serves no peer so.
+	FarmServer *startFarmServer `json:"farm_server,omitempty"`
 	// Warnings are the steps that failed for every hub without failing the verb.
 	Warnings []string `json:"warnings,omitempty"`
 }
@@ -219,6 +221,8 @@ func runStart(out io.Writer, d deps, shortname string) int {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("the Claude account launchers were not all kept: %v", err))
 		}
 	}
+	// A machine that can serve no peer still brings back its hubs, so this fails nothing.
+	result.FarmServer = startOwnUserServer(d, lymPath)
 	fields := map[string]any{"start": result}
 	if failed {
 		return output.ErrFields(out, "lym machine start: a hub did not start in full; way forward: fix the cause each hub or worktree names, then run lym machine start again", fields)

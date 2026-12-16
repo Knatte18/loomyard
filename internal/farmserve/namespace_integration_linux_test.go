@@ -19,7 +19,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -81,7 +80,7 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	const noCapability = "0000000000000000"
 	want := map[string]string{
 		"masked": "", "mask": "writable", "read-only": "refused", "tree": "writable",
-		"installdir": "", lymdirs.FarmTreeStoreDirName: "masked", lymdirs.FarmBuildStoreDirName: "masked", "capeff": noCapability, "capamb": noCapability,
+		"installdir": "", "capeff": noCapability, "capamb": noCapability,
 	}
 	diskCheck := ""
 	if disk := writableDiskDir(t); disk != "" {
@@ -114,20 +113,16 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 		return lymbin.StartFarm(tb, append(argv, farmArgs...), stdin, stderr)
 	})
 	lease := leaseOn(t, farm)
-	// The host cannot seed the tree and build stores: the server's RAM root lies in its own mount namespace.
-	// A store is masked when the runner's mount table lists it as a mount point.
-	ramRoot := filepath.Join(farm.TestRoot, "ram")
-	maskedStore := func(name string) string {
-		path := filepath.Join(ramRoot, name)
-		return `if grep -q ' ` + path + ` ' /proc/mounts; then echo ` + name + `=masked; else echo ` + name + `=open; fi`
-	}
+	// The run sees of the RAM root its own directory and its peer's caches: no other run, peer, tree store or kept build.
+	seen := append(sharedDirNames(), filepath.Base(filepath.Dir(lease.Answer().Tree)))
+	slices.Sort(seen)
+	want["ramroot"] = strings.Join(seen, " ") + " "
 	request := commandRequest(lease.Answer().Tree, strings.Join([]string{
 		`echo "init=$(tr '\0' ' ' </proc/1/cmdline)"`,
 		`echo "links=$(PATH="$PATH:/usr/sbin:/sbin" ip -o link show | tr '\n' '|')"`,
 		`echo "masked=$(ls -A '` + masked + `')"`,
 		`echo "installdir=$(ls -A '` + filepath.Dir(binary) + `')"`,
-		maskedStore(lymdirs.FarmTreeStoreDirName),
-		maskedStore(lymdirs.FarmBuildStoreDirName),
+		`echo "ramroot=$(LC_ALL=C ls -A '` + filepath.Join(farm.TestRoot, "ram") + `' | tr '\n' ' ')"`,
 		`echo "capeff=$(awk '/^CapEff:/ { print $2 }' /proc/self/status)"`,
 		`echo "capamb=$(awk '/^CapAmb:/ { print $2 }' /proc/self/status)"`,
 		`if touch '` + masked + `/made'; then echo mask=writable; fi`,

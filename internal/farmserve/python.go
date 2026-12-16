@@ -46,11 +46,11 @@ func (uvPythonToolchain) cacheItems(string) ([]cacheItem, error) {
 	return nil, nil
 }
 
-// uvLockDependencies is the dependency kind of the Python packages a uv.lock names, kept as wheels in the RAM root.
+// uvLockDependencies is the dependency kind of the Python packages a uv.lock names, kept as wheels among a peer's caches.
 // Its wheel root is the kind's own directory under the farm's dependency root.
 type uvLockDependencies struct{}
 
-// uvLockDirName is the wheel root's path under the RAM root.
+// uvLockDirName is the wheel root's path below a peer's caches.
 var uvLockDirName = filepath.Join(lymdirs.FarmDependencyRootName, langtable.DependenciesUVLock.String())
 
 // cacheDirNames implements serverDependencies: the wheel root.

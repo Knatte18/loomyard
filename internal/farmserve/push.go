@@ -88,7 +88,7 @@ func (r *incomingRelease) discard() {
 // verifyPushed returns the manifest of signed when the farm's pinned key signed it for this platform.
 // Its error says why the farm takes no such release, with the way forward.
 func (c *connection) verifyPushed(signed lymrelease.Signed) (lymrelease.Manifest, error) {
-	pin, pinned, err := lymrelease.ReadPin(releaseDirs(c.dialer.updates.opts.InstallDir))
+	pin, pinned, err := c.dialer.updates.releases.trusted()
 	switch {
 	case err != nil:
 		return lymrelease.Manifest{}, fmt.Errorf("the farm cannot read its release pin: %w; "+
@@ -108,12 +108,16 @@ func (c *connection) verifyPushed(signed lymrelease.Signed) (lymrelease.Manifest
 	return manifest, nil
 }
 
-// pushRefusal returns why the farm takes no release of manifest, with the way forward, and "" when it takes it.
+// pushRefusal returns why the farm takes no release signed, with the way forward, and "" when it takes it.
+// manifest is the verified manifest of signed.
 // running is the serial of the release the farm runs.
-func (u *updater) pushRefusal(manifest lymrelease.Manifest, running uint64) string {
+func (u *updater) pushRefusal(signed lymrelease.Signed, manifest lymrelease.Manifest, running uint64) string {
 	if pending := u.pendingSerial(); manifest.Serial <= max(running, pending) {
 		return fmt.Sprintf("its release's serial %d is not above the farm's running serial %d and pending serial %d; "+
 			"way forward: deploy a newer signed lym", manifest.Serial, running, pending)
+	}
+	if u.opts.OwnUser != nil {
+		return refusedHere(u.opts.OwnUser.Release, signed)
 	}
 	for _, refused := range readUpdateRecord(u.opts.InstallDir).Refused {
 		if refused.Build == manifest.LymSHA256 || refused.Serial == manifest.Serial {
@@ -129,12 +133,12 @@ func (c *connection) refusePush(cause string) {
 	c.refuseRunsAside("the farm takes no release of the caller: " + cause)
 }
 
-// declinePush ends a push of manifest the farm takes nothing of, and reports whether it did.
+// declinePush ends a push of signed, whose manifest is manifest, the farm takes nothing of, and reports whether it did.
 // A push of the release the farm runs closes the connection, so the caller connects again and is told it is running.
 // A push of the release the farm takes from another caller has this one refused runs.
 // Its connection is closed once that update ends.
 // Any other release the farm does not take has the caller refused runs.
-func (c *connection) declinePush(manifest lymrelease.Manifest) bool {
+func (c *connection) declinePush(signed lymrelease.Signed, manifest lymrelease.Manifest) bool {
 	updates := c.dialer.updates
 	_, running, runs := updates.releases.running()
 	if runs && manifest.Serial == running.Serial && manifest.LymSHA256 == c.dialer.opts.BuildID {
@@ -145,7 +149,7 @@ func (c *connection) declinePush(manifest lymrelease.Manifest) bool {
 		c.refuseRunsAside(takenFromAnother(manifest.LymSHA256))
 		return true
 	}
-	if cause := updates.pushRefusal(manifest, running.Serial); cause != "" {
+	if cause := updates.pushRefusal(signed, manifest, running.Serial); cause != "" {
 		c.refusePush(cause)
 		return true
 	}
@@ -171,7 +175,7 @@ func (c *connection) takeReleasePush(body []byte) {
 		c.refusePush(err.Error())
 		return
 	}
-	if c.declinePush(manifest) {
+	if c.declinePush(signed, manifest) {
 		return
 	}
 	tar, err := os.CreateTemp(updates.opts.InstallDir, lymdirs.FarmUpdatePrefix+"*")
@@ -218,7 +222,7 @@ func (c *connection) receivePlugin(body []byte) {
 	release.whole = true
 	c.release = nil
 	// Another caller's release may have been stored or taken while the plugin tar arrived.
-	if c.declinePush(release.manifest) {
+	if c.declinePush(release.signed, release.manifest) {
 		release.discard()
 		return
 	}
@@ -245,7 +249,12 @@ func (c *connection) storeRunningRelease(release *incomingRelease) {
 	previous := filepath.Join(updates.opts.InstallDir, lymdirs.FarmPreviousServerName)
 	// The binary the server runs stays even when it is no earlier release's lym.
 	keepPrevious := keepsPrevious(updates.opts.InstallDir) || updates.opts.RunnerBinary == previous
-	err := updates.releases.store(release, keepPrevious)
+	var err error
+	if updates.opts.OwnUser == nil {
+		err = updates.releases.store(release, keepPrevious)
+	} else {
+		err = updates.installRelease(release, updates.opts.RunnerBinary)
+	}
 	release.discard()
 	if err == nil {
 		c.conn.Close()

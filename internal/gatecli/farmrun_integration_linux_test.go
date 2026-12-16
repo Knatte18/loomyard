@@ -1096,15 +1096,17 @@ func TestSeesTheWorktree(t *testing.T) {
 		t.Fatalf("stat of the farm's RAM root: %v", err)
 	}
 	// A tree listed as held shows the run took the base-tree path, which a whole-tree fallback never lists.
-	held, err := filepath.Glob(filepath.Join(serverRoot, r.ramRoot, lymdirs.FarmTreeStoreDirName, "*", "*", lymdirs.FarmTreeListName))
+	peers := filepath.Join(serverRoot, r.ramRoot, lymdirs.FarmPeersDirName)
+	held, err := filepath.Glob(filepath.Join(peers, "*", lymdirs.FarmTreeStoreDirName, "*", lymdirs.FarmTreeListName))
 	if err != nil || len(held) != 1 {
 		t.Errorf("the farm's tree store lists = %q, %v; want one hub's list of held trees", held, err)
 	}
 	// The test ran in the tree's wt directory, two levels below the run's directory.
-	runDir := filepath.Dir(filepath.Dir(string(awaitFile(t, marker))))
+	// The server keeps that directory under the same name in its peer's.
+	run := filepath.Base(filepath.Dir(filepath.Dir(string(awaitFile(t, marker)))))
 	eventually(t, "the run directory is gone", func() bool {
-		_, err := os.Stat(filepath.Join(serverRoot, runDir))
-		return errors.Is(err, fs.ErrNotExist)
+		left, err := filepath.Glob(filepath.Join(peers, "*", run))
+		return err == nil && len(left) == 0
 	})
 }
 

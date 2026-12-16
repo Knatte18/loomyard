@@ -6,4 +6,4 @@ package farmserve
 
 import "syscall"
 
-func runnerAttributes(bool) *syscall.SysProcAttr { return nil }
+func runnerAttributes(bool, runIdentity) *syscall.SysProcAttr { return nil }

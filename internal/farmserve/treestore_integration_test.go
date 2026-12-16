@@ -42,7 +42,7 @@ func TestTreeStoreIsMadeAnewAfterAFailedCheckoutOnceNoLeaseReliesOnIt(t *testing
 	gitkit.MustRun(t, source, "git", "init", "-b", "main")
 	repo := gitrepo.New(source)
 	first := commitTree(t, source, "a.txt", "first\n")
-	store := newTreeStore(t.TempDir(), "peer/ab")
+	store := newTreeStore(t.TempDir(), "ab")
 	index := filepath.Join(t.TempDir(), "index")
 	pack, err := repo.TreePack(first, nil)
 	mustDo(t, err)
@@ -92,7 +92,7 @@ func TestTreeStoreChecksOutAndListsHeldTrees(t *testing.T) {
 	repo := gitrepo.New(source)
 	first := commitTree(t, source, "a.txt", "first\n")
 	root := t.TempDir()
-	store := newTreeStore(root, "peer/ab")
+	store := newTreeStore(root, "ab")
 	index := filepath.Join(t.TempDir(), "index")
 
 	if held := store.held(); held != nil {

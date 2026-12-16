@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -261,6 +262,10 @@ func (c *connection) refuseForKey(cause string) {
 	c.keyRefused = true
 	c.mu.Unlock()
 	c.refuseRunsAside(cause)
+	// An own-user farm hears of no change of the key its machine trusts, so the caller connects again to be judged anew.
+	if c.dialer.updates.opts.OwnUser != nil {
+		c.closeAt(c.dialer.opts.Now().Add(updateRetryAfter))
+	}
 }
 
 // control takes a frame that belongs to no run's receiver.
@@ -347,6 +352,11 @@ func (c *connection) takeRepin(body []byte) {
 	}
 	if err != nil {
 		logger.Warn("farmserve: ignored a repin", "hub", c.dialer.hub, "err", err)
+		return
+	}
+	if c.dialer.updates.opts.OwnUser != nil {
+		logger.Warn("farmserve: ignored a repin, since an own-user farm trusts the key its machine does; "+
+			"way forward: the operator runs `lym machine release trust` on that machine", "hub", c.dialer.hub, "machine", repin.Machine)
 		return
 	}
 	changed, err := c.dialer.updates.releases.repin(repin)
@@ -570,7 +580,7 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 // One the policy no longer admits is released and answered with the refusal.
 // This happens after a revoke or `serve off` while the request waited.
 // A grant that takes the peer past its cap, which was lowered while the request waited, is released and queued again.
-// A grant comes with a new run directory, the dependencies of the request that the root's cache of its language lacks,
+// A grant comes with a new run directory, the dependencies of the request that the peer's cache of its language lacks,
 // and the trees the hub's tree store holds.
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.dialer.opts.Machine
@@ -589,14 +599,24 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 	}
 	var dir runDir
 	if answer.Granted {
-		created, err := c.dialer.root.newRun()
+		created, err := c.newRun()
+		if err == nil {
+			peer := created.peer
+			err = peer.as.act(func() error {
+				answer.MissingDependencies = missingDependencies(request.Language, peer.stores, request.Dependencies)
+				markHeldDependenciesUsed(request.Language, peer.stores, request.Dependencies, answer.MissingDependencies)
+				return nil
+			})
+			if err != nil {
+				err = errors.Join(err, created.remove())
+				created = runDir{}
+			}
+		}
 		if err != nil {
 			logger.Warn("farmserve: a granted run got no directory", "hub", c.dialer.hub, "err", err)
 			c.dialer.sched.release(c.caller, answer.RunID)
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
 		} else {
-			answer.MissingDependencies = missingDependencies(request.Language, c.dialer.root.dir, request.Dependencies)
-			markHeldDependenciesUsed(request.Language, c.dialer.root.dir, request.Dependencies, answer.MissingDependencies)
 			answer.Trees = c.dialer.trees.joinLease()
 		}
 		dir = created
@@ -608,7 +628,8 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 	case cancelled:
 	case answer.Granted:
 		run.dir = dir
-		answer.Tree = filepath.Join(dir.path, lymdirs.FarmRunTreeName)
+		// The caller names its commands' directories by this path, so it is the one the run's processes see.
+		answer.Tree = filepath.Join(dir.view, lymdirs.FarmRunTreeName)
 	default:
 		delete(c.runs, answer.RunID)
 	}
@@ -618,6 +639,16 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 		return
 	}
 	c.sendLeaseAnswer(answer.RunID, answer)
+}
+
+// newRun creates a run directory among those of this connection's peer.
+func (c *connection) newRun() (runDir, error) {
+	pairing, _ := c.dialer.current()
+	peer, err := c.dialer.root.peer(pairing.Peer)
+	if err != nil {
+		return runDir{}, err
+	}
+	return peer.newRun()
 }
 
 // startRun starts a session of the granted lease runID, whose tree the run's data frames then carry.
@@ -653,11 +684,11 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		dir: run.dir,
 		launch: launch{
 			binary: c.dialer.opts.RunnerBinary, toolchains: c.dialer.opts.ToolchainParent,
-			standIns: c.dialer.opts.StandIns, steps: c.dialer.opts.Steps, log: c.dialer.root.log,
+			standIns: c.dialer.opts.StandIns, steps: c.dialer.opts.Steps, log: c.dialer.root.log, as: run.dir.peer.as,
 		},
 		output:       farmwire.NewRunWriter(c.conn, runID),
 		dependencies: run.dependencies,
-		root:         c.dialer.root.dir,
+		stores:       run.dir.peer.stores,
 		freeMB:       c.dialer.sched.freeMB,
 		after:        c.dialer.opts.After,
 		trees:        c.dialer.trees,

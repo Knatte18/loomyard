@@ -44,6 +44,8 @@ var memoryFileSystems = map[string]bool{
 // It also brings loopback up.
 // A runner does this before any command.
 // It mounts a fresh /proc and lays an empty tmpfs of 256 MB over each path of steps.Masks that exists.
+// A path or mount this user cannot reach is left alone, since no process of the run, which has the same user, reaches it.
+// It lays the view of steps.View over its root, with the view's directories bound writable.
 // It covers each directory of steps.OwnedCopies that exists with a tmpfs of copies of its files, owned by this user.
 // It then remounts / read-only with a bind remount, which changes that one mount, in this namespace's view alone.
 // Every other mount of the namespace's mount table is remounted read-only the same way, keeping its other flags.
@@ -55,9 +57,15 @@ func PrepareRunNamespace(steps MountSteps) error {
 	if err := syscall.Mount("proc", procDir, "proc", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, ""); err != nil {
 		return fmt.Errorf("farmserve: mount a fresh %s: %w", procDir, err)
 	}
+	// Opened before any mask, since a source may lie below one or below the view's own root.
+	sources, err := openBindSources(steps.View)
+	if err != nil {
+		return err
+	}
+	defer closeBindSources(sources)
 	for _, path := range steps.Masks {
 		_, err := os.Stat(path)
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.EACCES) {
 			continue
 		}
 		if err == nil {
@@ -66,6 +74,9 @@ func PrepareRunNamespace(steps MountSteps) error {
 		if err != nil {
 			return fmt.Errorf("farmserve: mask %s: %w", path, err)
 		}
+	}
+	if err := mountRunView(steps.View, sources); err != nil {
+		return err
 	}
 	for _, dir := range steps.OwnedCopies {
 		if err := coverWithOwnedCopy(dir); err != nil {
@@ -89,11 +100,60 @@ func PrepareRunNamespace(steps MountSteps) error {
 	}
 	remounts := append([]Mount{*root}, readOnlyRemounts(entries, steps)...)
 	for _, entry := range remounts {
-		if err := syscall.Mount("", entry.Target, "", remountFlags(entry.Options), ""); err != nil {
+		err := syscall.Mount("", entry.Target, "", remountFlags(entry.Options), "")
+		// A mount this user cannot reach, such as another user's FUSE mount, is out of the run's reach as well.
+		if errors.Is(err, syscall.EACCES) {
+			continue
+		}
+		if err != nil {
 			return fmt.Errorf("farmserve: remount %s read-only: %w", entry.Target, err)
 		}
 	}
 	return bringLoopbackUp()
+}
+
+// openBindSources opens the source of each bind of view, in their order, as a handle that names its mount and directory.
+// The caller closes them with closeBindSources.
+func openBindSources(view RunView) ([]int, error) {
+	var sources []int
+	for _, bind := range view.Binds {
+		source, err := unix.Open(bind.Source, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		if err != nil {
+			closeBindSources(sources)
+			return nil, fmt.Errorf("farmserve: open %s to bind it: %w", bind.Source, err)
+		}
+		sources = append(sources, source)
+	}
+	return sources, nil
+}
+
+// closeBindSources closes the handles openBindSources returned.
+func closeBindSources(sources []int) {
+	for _, source := range sources {
+		_ = unix.Close(source)
+	}
+}
+
+// mountRunView covers view's root with an empty tmpfs and binds each of sources, the open sources of view's binds, in it.
+// A view with no root mounts nothing.
+func mountRunView(view RunView, sources []int) error {
+	if view.Root == "" {
+		return nil
+	}
+	options := "size=" + maskSize + ",mode=0755"
+	if err := syscall.Mount(tmpfsType, view.Root, tmpfsType, syscall.MS_NOSUID|syscall.MS_NODEV, options); err != nil {
+		return fmt.Errorf("farmserve: lay the run's view over %s: %w", view.Root, err)
+	}
+	for i, bind := range view.Binds {
+		target := filepath.Join(view.Root, bind.Name)
+		if err := os.Mkdir(target, 0o755); err != nil {
+			return fmt.Errorf("farmserve: make %s in the run's view: %w", bind.Name, err)
+		}
+		if err := syscall.Mount(fmt.Sprintf("/proc/self/fd/%d", sources[i]), target, "", syscall.MS_BIND, ""); err != nil {
+			return fmt.Errorf("farmserve: bind %s into the run's view: %w", bind.Source, err)
+		}
+	}
+	return nil
 }
 
 // ownedFile is a regular file read for an owned copy: its name in its directory, its bytes and its permission bits.
@@ -157,7 +217,7 @@ func coverWithOwnedCopy(dir string) error {
 }
 
 // readOnlyRemounts returns the entries other than / that the mount steps remount read-only, in their order.
-// It leaves out an entry already read-only and one the namespace no longer reaches.
+// It leaves out an entry already read-only, one the namespace no longer reaches and one bound in steps.View.
 // It also leaves out one of a memory file system that neither steps.ReadOnly nor steps.OwnedCopies names.
 func readOnlyRemounts(entries []Mount, steps MountSteps) []Mount {
 	var remounts []Mount
@@ -167,7 +227,11 @@ func readOnlyRemounts(entries []Mount, steps MountSteps) []Mount {
 			return atOrBelow(entry.Target, later.Target)
 		})
 		named := slices.Contains(steps.ReadOnly, entry.Target) || slices.Contains(steps.OwnedCopies, entry.Target)
+		bound := slices.ContainsFunc(steps.View.Binds, func(bind ViewBind) bool {
+			return entry.Target == filepath.Join(steps.View.Root, bind.Name)
+		})
 		switch {
+		case bound:
 		case entry.Target == "/", slices.Contains(entry.Options, "ro"):
 		case memoryFileSystems[entry.Type] && !named:
 		case atOrBelow(entry.Target, procDir), masked, covered:
@@ -231,6 +295,7 @@ func bringLoopbackUp() error {
 // It then sets the core file size to 1 and installs the run's seccomp filter, which the run's every process inherits.
 // It clears its ambient capabilities, so the run's processes start with none and cannot undo a mount step.
 // With opts.Probe it returns 0 there, having run nothing.
+// It leaves the session keyring the server was started with, whose keys any process that holds it may read.
 // Otherwise it then starts the commands' process of the run in opts.RunDir.
 // It reaps every process of the namespace that ends, and returns the commands' process's exit code once that one ends;
 // its own exit then ends every process left in the namespace.
@@ -258,6 +323,9 @@ func RunInit(opts InitOptions) (int, error) {
 	}
 	if opts.Probe {
 		return 0, nil
+	}
+	if err := leaveSessionKeyring(); err != nil {
+		return 0, err
 	}
 	cmd := exec.Command(selfExecutable, farmwire.FarmCommand, CommandsMode, opts.RunDir, opts.ToolchainParent)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = opts.Input, opts.Output, os.Stderr

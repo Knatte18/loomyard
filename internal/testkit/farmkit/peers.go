@@ -23,12 +23,15 @@ const senderName = "sender"
 const releaseSeed = 1
 
 // WriteSenderRecord makes the peer record under the lym state directory stateDir approve peers and no other.
-// Of each peer it takes the name, the SSH destination and the mode.
+// Of each peer it takes the name, the SSH destination, the mode, the hubs' origins and the slot cap.
 func WriteSenderRecord(t testing.TB, stateDir string, peers ...peerengine.Peer) {
 	t.Helper()
 	approvals := make([]kitApproval, len(peers))
 	for i, peer := range peers {
-		approvals[i] = kitApproval{name: peer.Name, ssh: peer.SSH, mode: peer.Mode}
+		approvals[i] = kitApproval{name: peer.Name, ssh: peer.SSH, mode: peer.Mode, slots: peer.Slots}
+		for _, hub := range peer.Hubs {
+			approvals[i].hubs = append(approvals[i].hubs, hub.Origin)
+		}
 	}
 	setPeers(t, peerDirs(t, stateDir, ""), false, approvals)
 }

@@ -1,4 +1,4 @@
-// dependencies.go keeps the dependencies callers send in the RAM root's dependency cache of their language:
+// dependencies.go keeps the dependencies callers send in their peer's dependency cache of their language:
 // the install of those a run's data carries.
 
 package farmserve

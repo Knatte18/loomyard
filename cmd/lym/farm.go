@@ -55,7 +55,7 @@ const farmResultDescriptor = 3
 const (
 	farmExitFailure = 1
 	farmExitUsage   = 2
-	farmExitRunning = 3
+	farmExitRunning = farmserve.RunningExit
 	// farmExitMachine says the machine failed a start probe.
 	farmExitMachine = farmwire.ProbeMachineExit
 	// farmExitBinary says the binary failed its own self-check.
@@ -106,6 +106,16 @@ func farmModeArgs(args []string) ([]string, bool) {
 // It prints the handshake version alone on a line once both pass.
 // It exits 5 when the binary fails its self-check, and 4, naming each cause, when the machine fails a start probe.
 // It takes the serve mode's `-test-` flags, and `-test-self-check-mismatch`, which makes the self-check fail.
+//
+// Both take `-own-user`, which `lym machine start` passes: the operator's own user then serves the machine's peers.
+// The process starts another in user and mount namespaces of its own, waits for it and exits as it does.
+// That one reads no pairing and prints a line on its standard output once it serves the stored ones.
+// It takes its directories from the per-user lym state directory.
+// On a machine that cannot start a runner there as a subordinate id it exits 4, naming what to check.
+// Where an own-user server runs already it exits 3.
+// Once it installed a release a caller pushed and its runs drained, the first process restarts as the installed lym.
+// The `-own-user-entered` flag marks the second process.
+// `-test-subuid <path>` and `-test-subgid <path>` replace the files the operator's subordinate ids are read from.
 //
 // `lym farm run [flags] <run directory>` runs one attempt in that directory.
 // It runs as the init of the PID namespace the server starts it in.
@@ -160,6 +170,8 @@ func runFarm(args []string) {
 	// and the freeze verb cannot run inside a runner's namespaces.
 	gitexec.SkipFreeze()
 	switch {
+	case len(args) > 0 && (args[0] == farmServeMode || args[0] == farmProbeMode) && farmNamesOwnUser(args):
+		farmOwnUserCommand(args)
 	case len(args) > 0 && args[0] == farmServeMode:
 		farmServeCommand(args)
 	case len(args) > 0 && args[0] == farmProbeMode:
@@ -288,6 +300,12 @@ func farmServeOptions(args []string) (farmserve.Options, string) {
 	testPolicyRecheck := flags.Duration("test-policy-recheck", 0, "")
 	failStart := flags.String(farmTestFailStartFlag, "", "")
 	swapped := flags.Bool(strings.TrimPrefix(farmwire.SwappedFlag, "-"), false, "")
+	// Read from the command line itself before the flags are parsed.
+	flags.Bool(strings.TrimPrefix(farmserve.OwnUserFlag, "-"), false, "")
+	flags.Bool(strings.TrimPrefix(farmserve.OwnUserEnteredFlag, "-"), false, "")
+	var idFiles farmserve.IDFiles
+	flags.StringVar(&idFiles.UIDs, "test-subuid", "", "")
+	flags.StringVar(&idFiles.GIDs, "test-subgid", "", "")
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
 		farmExitUnknown(args)
 	}
@@ -303,6 +321,7 @@ func farmServeOptions(args []string) (farmserve.Options, string) {
 		Args:             slices.Clone(args[1:]),
 		Swapped:          *swapped,
 		Backoff:          farmserve.DefaultBackoff(),
+		IDFiles:          idFiles,
 		PolicyFile:       filepath.Join(lymdirs.FarmPolicyDir, lymdirs.FarmPolicyFileName),
 	}
 	if *slots > 0 {

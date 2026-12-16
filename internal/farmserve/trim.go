@@ -56,10 +56,14 @@ type cacheItem struct {
 	// The build cache and the prebuilt binaries mark a use by setting it.
 	// An extracted dependency is marked when extracted, and a dependency kind that records each use marks it on use.
 	lastUse time.Time
+	// file names the item when it is one file, the zero id otherwise.
+	file fileID
 	// inUse marks a binary a live process runs, which a trim never removes.
 	inUse bool
 	// parts are the files removed with the item, after its path; bytes counts them.
 	parts []string
+	// as is the identity whose runs write the item, as which it is removed.
+	as runIdentity
 }
 
 // chooseTrim returns the items a trim removes to bring what items hold to three quarters of boundBytes or under:
@@ -119,32 +123,91 @@ func (r *ramRoot) trim() {
 		logger.Warn("farmserve: the caches were not listed, so nothing is trimmed", "err", err)
 		return
 	}
-	chosen := chooseTrim(items, r.boundMB<<20)
+	// Each identity's items are removed in one turn, since a turn takes a thread of its own.
+	chosen := map[runIdentity][]cacheItem{}
+	for _, item := range chooseTrim(items, r.boundMB<<20) {
+		chosen[item.as] = append(chosen[item.as], item)
+	}
 	var freed int64
 	removed := 0
-	for _, item := range chosen {
-		err := removeItem(item)
-		if errors.Is(err, errItemHeld) {
-			continue
+	for as, owned := range chosen {
+		err := as.act(func() error {
+			for _, item := range owned {
+				err := removeItem(item)
+				if errors.Is(err, errItemHeld) {
+					continue
+				}
+				if err != nil && !errors.Is(err, fs.ErrNotExist) {
+					logger.Warn("farmserve: a trim left an item behind", "path", item.path, "err", err)
+					continue
+				}
+				removed++
+				freed += item.bytes
+			}
+			return nil
+		})
+		if err != nil {
+			logger.Warn("farmserve: a trim left a peer's caches as they are", "err", err)
 		}
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			logger.Warn("farmserve: a trim left an item behind", "path", item.path, "err", err)
-			continue
-		}
-		removed++
-		freed += item.bytes
 	}
 	logger.Info("farmserve: trimmed the caches", "items", removed, "freed_mb", freed>>20,
 		"held_mb", (totalBytes(items)-freed)>>20, "bound_mb", r.boundMB)
 }
 
-// cacheItems returns what the caches hold.
-// Its items are each file of the prebuilt binaries but their hold files.
-// They are also the items of every language's caches and each hub's tree store.
-// They are also each kept build and the log.
+// cacheItems returns what the caches hold: the items of every peer's directory, and the log.
 // running names the binaries live processes run, which are marked in use.
-func (r *ramRoot) cacheItems(running map[string]bool) ([]cacheItem, error) {
-	items, err := fileItems(filepath.Join(r.dir, lymdirs.FarmPrebuiltDirName))
+func (r *ramRoot) cacheItems(running map[fileID]bool) ([]cacheItem, error) {
+	peers, err := r.peers()
+	if err != nil {
+		return nil, err
+	}
+	var items []cacheItem
+	for _, p := range peers {
+		held, err := p.cacheItems()
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, held...)
+	}
+	if info, err := os.Stat(r.logPath()); err == nil {
+		items = append(items, cacheItem{path: r.logPath(), kind: itemLog, bytes: info.Size(), lastUse: info.ModTime()})
+	}
+	for i := range items {
+		items[i].inUse = running[items[i].file]
+	}
+	return items, nil
+}
+
+// cacheItems returns what the peer's directory holds that a trim may remove.
+// Its items are each file of the prebuilt binaries but their hold files, and the items of every language's caches.
+// They are also each hub's tree store and each kept build.
+func (p *peerRoot) cacheItems() ([]cacheItem, error) {
+	var items []cacheItem
+	err := p.as.act(func() error {
+		var err error
+		items, err = p.storeItems()
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].as = p.as
+	}
+	trees, err := treeStoreItems(filepath.Join(p.dir, lymdirs.FarmTreeStoreDirName))
+	if err != nil {
+		return nil, err
+	}
+	builds, err := buildStoreItems(filepath.Join(p.dir, lymdirs.FarmBuildStoreDirName))
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(items, trees, builds), nil
+}
+
+// storeItems returns the items of the caches the peer's runs write.
+func (p *peerRoot) storeItems() ([]cacheItem, error) {
+	items, err := fileItems(prebuiltStoreDir(p.stores))
 	if err != nil {
 		return nil, err
 	}
@@ -154,29 +217,11 @@ func (r *ramRoot) cacheItems(running map[string]bool) ([]cacheItem, error) {
 		items[i].kind = itemPrebuilt
 	}
 	for _, lang := range servedLanguages() {
-		held, err := lang.cacheItems(r.dir)
+		held, err := lang.cacheItems(p.stores)
 		if err != nil {
 			return nil, err
 		}
 		items = append(items, held...)
-	}
-	stores, err := treeStoreItems(filepath.Join(r.dir, lymdirs.FarmTreeStoreDirName))
-	if err != nil {
-		return nil, err
-	}
-	items = append(items, stores...)
-	builds, err := buildStoreItems(filepath.Join(r.dir, lymdirs.FarmBuildStoreDirName))
-	if err != nil {
-		return nil, err
-	}
-	items = append(items, builds...)
-	if info, err := os.Stat(filepath.Join(r.dir, lymdirs.FarmLogName)); err == nil {
-		items = append(items, cacheItem{
-			path: filepath.Join(r.dir, lymdirs.FarmLogName), kind: itemLog, bytes: info.Size(), lastUse: info.ModTime(),
-		})
-	}
-	for i := range items {
-		items[i].inUse = running[items[i].path]
 	}
 	return items, nil
 }
@@ -214,7 +259,7 @@ func regularFileItem(path string, entry fs.DirEntry) (cacheItem, bool, error) {
 	if err != nil {
 		return cacheItem{}, false, err
 	}
-	return cacheItem{path: path, kind: itemFile, bytes: info.Size(), lastUse: info.ModTime()}, true, nil
+	return cacheItem{path: path, kind: itemFile, bytes: info.Size(), lastUse: info.ModTime(), file: fileIDOf(info)}, true, nil
 }
 
 // dirItem returns the walked directory at path as one item of an extracted dependency, removed whole.
@@ -281,15 +326,7 @@ func removeItem(item cacheItem) error {
 	case itemTreeStore, itemKeptBuild:
 		return os.RemoveAll(item.path)
 	case itemModuleDir:
-		// Go extracts a module read-only, and a directory must be writable for its entries to be removed.
-		// A NuGet package version may hold read-only directories too.
-		_ = filepath.WalkDir(item.path, func(path string, entry fs.DirEntry, err error) error {
-			if err == nil && entry.IsDir() {
-				_ = os.Chmod(path, 0o755)
-			}
-			return nil
-		})
-		return os.RemoveAll(item.path)
+		return removeTree(item.path)
 	case itemHeldParts:
 		// The marker goes first, and the parts stay while it does, so no run reads the dependency as held with its parts gone.
 		if err := os.Remove(item.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -306,18 +343,20 @@ func removeItem(item cacheItem) error {
 	return os.Remove(item.path)
 }
 
-// runningBinaries returns the executables of the live processes the server can see, as their links in /proc name them.
-// A process that ended, or whose link may not be read, is left out.
-func runningBinaries() map[string]bool {
-	running := map[string]bool{}
+// runningBinaries returns the executables of the live processes the server can see.
+// A run's process reaches its executable through another path than the server does, so the files themselves are named.
+// A process that ended, or whose link may not be followed, is left out.
+func runningBinaries() map[fileID]bool {
+	running := map[fileID]bool{}
 	links, err := filepath.Glob("/proc/[0-9]*/exe")
 	if err != nil {
 		return running
 	}
 	for _, link := range links {
-		if target, err := os.Readlink(link); err == nil {
-			running[target] = true
+		if info, err := os.Stat(link); err == nil {
+			running[fileIDOf(info)] = true
 		}
 	}
+	delete(running, fileID{})
 	return running
 }

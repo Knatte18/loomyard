@@ -24,6 +24,18 @@ func clearAmbientCapabilities() error {
 	return nil
 }
 
+// leaveSessionKeyring gives the calling goroutine's thread a new, empty session keyring.
+// A process this goroutine starts afterwards inherits it in place of the one the server's starter held.
+// It is called after clearAmbientCapabilities, which keeps the goroutine on its thread.
+// A kernel or a sandbox that offers no keyrings leaves none to read.
+func leaveSessionKeyring() error {
+	_, _, errno := unix.Syscall(unix.SYS_KEYCTL, unix.KEYCTL_JOIN_SESSION_KEYRING, 0, 0)
+	if errno != 0 && errno != unix.ENOSYS && errno != unix.EPERM {
+		return fmt.Errorf("farmserve: leave the session keyring: %w", errno)
+	}
+	return nil
+}
+
 // coreDumpLimit is the core file size, in bytes, of the server, its runners and every process of a run.
 // The kernel ignores a limit of 0 for a core dump piped to a helper, but aborts any dump at a limit of 1.
 const coreDumpLimit = 1

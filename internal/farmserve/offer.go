@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 )
 
 // offerRelease offers the caller the release the farm runs when its serial is above the one held names.
@@ -27,7 +26,7 @@ func (c *connection) offerRelease(held farmwire.ReleaseHeld) {
 		return
 	}
 	if held.PublicKey != "" {
-		pin, pinned, err := lymrelease.ReadPin(releaseDirs(releases.installDir))
+		pin, pinned, err := releases.trusted()
 		if err != nil || !pinned || base64.StdEncoding.EncodeToString(pin.PublicKey) != held.PublicKey {
 			return
 		}
@@ -51,7 +50,7 @@ func (c *connection) sendRelease(body []byte) {
 		logger.Warn("farmserve: ignored a fetch of a release the farm does not run", "hub", c.dialer.hub, "serial", fetch.Serial)
 		return
 	}
-	tar := filepath.Join(releaseDirs(releases.installDir).ReleaseDir(), lymdirs.ReleasePluginTarFileName)
+	tar := filepath.Join(releases.dirs().ReleaseDir(), lymdirs.ReleasePluginTarFileName)
 	c.dialer.running.Go(func() {
 		err := c.sendReleasePart(farmwire.ReleasePartPlugin, tar)
 		if err == nil {

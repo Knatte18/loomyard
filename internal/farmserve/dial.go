@@ -25,7 +25,7 @@ type dialer struct {
 	opts Options
 	// hub is the pairing's hub, which never changes for one dial loop.
 	hub string
-	// key is the pairing's `<peer>/<hub>`, which names its caller, its stores and its dialer.
+	// key is the pairing's `<peer>/<hub>`, which names its caller and its dialer.
 	key string
 	// mu guards pairing and token, which a candidate list or a handoff of the hub's pairing replaces.
 	mu      sync.Mutex
@@ -67,8 +67,9 @@ func newDialer(opts Options, sched *scheduler, root *ramRoot, machine *machine, 
 		sched: sched, root: root, machine: machine, updates: updates,
 	}
 	if root != nil {
-		d.trees = newTreeStore(root.dir, d.key)
-		d.builds = newBuildStore(root.dir, d.key)
+		peer := root.peerAt(pairing.Peer)
+		d.trees = newTreeStore(peer.dir, pairing.Hub)
+		d.builds = newBuildStore(peer.dir, pairing.Hub)
 	}
 	return d
 }

@@ -296,7 +296,7 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	// The farm's RAM root is a mount of the server's own, so it is read through the server's root.
 	for _, wheels := range []string{
 		filepath.Join(fetchRoot, "uv-lock", "wheels"),
-		filepath.Join("/proc", strconv.Itoa(rig.server.Process.Pid), "root", rig.ramRoot, "deps", "uv-lock", "wheels"),
+		filepath.Join("/proc", strconv.Itoa(rig.server.Process.Pid), "root", rig.ramRoot, "peers", "*", "deps", "uv-lock", "wheels"),
 	} {
 		if held, err := filepath.Glob(filepath.Join(wheels, "*.whl")); err != nil || len(held) == 0 {
 			t.Errorf("wheels in %s after the farm run = %q, %v; want the sent packages' wheels", wheels, held, err)

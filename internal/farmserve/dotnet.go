@@ -19,7 +19,7 @@ const dotnetSharedMemoryDir = ".dotnet/corefx/Runtime/SharedMemory/.dotnet/shm"
 // dotnetSDKToolchain is a .NET SDK, whose host needs the root of its distribution.
 type dotnetSDKToolchain struct{}
 
-// cacheDirNames implements serverToolchain: a .NET SDK keeps no cache of its own in the RAM root.
+// cacheDirNames implements serverToolchain: a .NET SDK keeps no cache of its own among a peer's caches.
 func (dotnetSDKToolchain) cacheDirNames() []string {
 	return nil
 }
@@ -67,7 +67,7 @@ func (dotnetSDKToolchain) cacheItems(string) ([]cacheItem, error) {
 	return nil, nil
 }
 
-// nugetLockDependencies is the dependency kind of NuGet packages, kept in a global packages folder in the RAM root.
+// nugetLockDependencies is the dependency kind of NuGet packages, kept in a global packages folder among a peer's caches.
 type nugetLockDependencies struct{}
 
 // cacheDirNames implements serverDependencies: the NuGet global packages folder.
@@ -86,7 +86,7 @@ func (nugetLockDependencies) cachePath(name string) string {
 }
 
 // settings implements serverDependencies.
-// Packages come from the global packages folder in the RAM root, which every run shares;
+// Packages come from the global packages folder among the peer's caches, which that peer's runs share;
 // a restore that needs one it lacks reaches for a feed, which the run's network does not reach.
 func (d nugetLockDependencies) settings(root string) []string {
 	return []string{"NUGET_PACKAGES=" + d.cache(root)}

@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// goEnvToolchain is the Go toolchain `go env` describes, with its build cache in the RAM root.
+// goEnvToolchain is the Go toolchain `go env` describes, with its build cache among a peer's caches.
 type goEnvToolchain struct{}
 
 // cacheDirNames implements serverToolchain: the build cache.
@@ -28,7 +28,7 @@ func (goEnvToolchain) homeDirs() []string {
 }
 
 // settings implements serverToolchain.
-// The build cache sits in the RAM root, so runs of trees at different paths share it.
+// The build cache sits among the peer's caches at root, so that peer's runs of trees at different paths share it.
 func (goEnvToolchain) settings(_, root, _ string) []string {
 	return []string{"GOCACHE=" + filepath.Join(root, lymdirs.FarmGoCacheDirName)}
 }
@@ -43,7 +43,7 @@ func (goEnvToolchain) cacheItems(root string) ([]cacheItem, error) {
 	return fileItems(filepath.Join(root, lymdirs.FarmGoCacheDirName))
 }
 
-// goSumDependencies is the dependency kind of Go modules, kept in a module cache in the RAM root.
+// goSumDependencies is the dependency kind of Go modules, kept in a module cache among a peer's caches.
 type goSumDependencies struct{}
 
 // cacheDirNames implements serverDependencies: the module cache.

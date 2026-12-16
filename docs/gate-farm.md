@@ -148,6 +148,42 @@ A hub whose prime has no origin remote cannot start the farm, since the pairing 
 the refusal names `git -C <prime> remote add origin <url>`.
 A gate call inside a tent reads the record through a read-only grant of the state directory that holds it.
 
+The server keeps each peer's pairings, runs and caches in directories of that peer's own.
+A run sees its own directory and its peer's caches, and no other run or peer.
+Once a peer is revoked, the server's next start removes its directories.
+
+## Serving peers as your own user
+
+A machine with no farm user can serve its peers as the operator's own user, with no root step of its own.
+`lym peer serve on --own-user` records that.
+`lym machine start` then starts the farm server, and leaves one that serves already alone.
+
+The server runs in a user and mount namespace of its own.
+Each peer's runs run there as one of the operator's subordinate ids, with no supplementary group.
+An empty directory covers the operator's home for them.
+So a run reads its own tree, its peer's caches and the toolchains.
+Of the machine's other files it reads those outside that home that every user may read.
+This confines the runs, not the server, which is lym itself.
+
+The machine needs these, and changing any of them is a root step:
+
+- unprivileged user namespaces: `kernel.unprivileged_userns_clone` is 1 where the kernel has it,
+  and `kernel.apparmor_restrict_unprivileged_userns` is 0 where it has it;
+- an entry for the operator's user in `/etc/subuid` and in `/etc/subgid`;
+- `newuidmap` and `newgidmap`, from the `uidmap` package.
+
+The server tries a runner's start before it serves, beside the other start probes the last section lists.
+When that fails it serves no peer, and the result of `lym machine start` names what to check.
+
+It keeps its files in `farm-own-user` and `farm-own-user-toolchains` under the per-user lym state directory.
+The log is `farm-own-user/lymfarm.log`, and `farm-own-user/start.log` holds the output of its starts.
+A peer's caches in `farm-own-user/stores` belong to that peer's subordinate id.
+The operator's user cannot remove them by hand: revoke the peer and start the server again.
+
+The server runs the installed `lym` and trusts the release key this machine trusts.
+A newer signed release a peer brings is installed as any release is on this machine,
+and the server restarts on the new `lym` once its runs have ended.
+
 ## Moving a root-paired farm to the farm user
 
 A farm paired before the farm user existed logs in as root.
@@ -325,7 +361,7 @@ and NuGet packages that the projects' `packages.lock.json` or `obj/project.asset
 A Python run sends the wheels of the registry packages an install from the worktree's `uv.lock` reaches on the farm.
 This machine's gate call fetches them from the URLs the lock names and checks them against the lock's SHA-256.
 It keeps them in `.lym/farm/fetched/uv-lock`, the `uv-lock` dependency kind's directory of the hub's fetch root.
-The farm keeps them in `deps/uv-lock` in its RAM root, the kind's directory of its dependency root.
+The farm keeps them in `deps/uv-lock` among the peer's caches, the kind's directory of its dependency root.
 The farm holds a package's wheels per CPython, so a farm whose CPython changes is sent them again.
 A Python tier stays on the hub's machine, naming why, for a worktree with no readable `uv.lock`.
 So does one whose `uv.lock` is of another version than 1.
@@ -337,7 +373,8 @@ Those are the entries installed below a `node_modules` directory at any depth, b
 and packages whose `os`, `cpu` or `libc` excludes Linux with glibc on the hub's architecture.
 This machine's gate call fetches them from the URLs the lock names and checks them against the lock's SHA-512.
 It keeps them in `.lym/farm/fetched/npm-lock`, the `npm-lock` dependency kind's directory of the hub's fetch root.
-The farm keeps them in `deps/npm-lock` in its RAM root, as an npm cache's content directory, each tarball under its SHA-512.
+The farm keeps them in `deps/npm-lock` among the peer's caches, as an npm cache's content directory,
+each tarball under its SHA-512.
 Each run gets its own npm cache in its temp directory, named by `npm_config_cache`, whose content directory links to the farm's.
 An offline `npm ci` there reads the tarballs by the integrity the lock names and writes nothing into the shared directory.
 A TypeScript tier stays on the hub's machine, naming why, for a worktree with no readable `package-lock.json` or one of version 1.
@@ -357,8 +394,11 @@ A workspace member or path dependency travels with the tree.
 [python-hub.md](python-hub.md) describes a Python hub's farm in full.
 Each dependency kind keeps its files in a directory of its own, on both ends:
 the hub's fetch root, `.lym/farm/fetched/<kind>`, holds what a gate call fetched for the kinds that fetch,
-and the farm's RAM root holds the shared cache the run reads.
-The Go module cache is `gomodcache` and the NuGet global packages folder is `nugetpackages` in the RAM root.
+and the farm keeps the cache the run reads among the caches of the caller's peer, which that peer's runs alone share.
+Those lie in `peers/<peer>/` in the farm's RAM root.
+On a machine that serves as the operator's own user they lie in `stores/<peer>/` under `farm-own-user`,
+in the per-user lym state directory.
+The Go module cache is `gomodcache` and the NuGet global packages folder is `nugetpackages` there.
 The `uv-lock`, `npm-lock` and `cargo-lock` kinds keep `deps/<kind>` there.
 `deps/uv-lock` is the flat wheel directory, and `deps/npm-lock` is an npm cache holding its content directory alone.
 `deps/cargo-lock` holds a directory per crate, `<name>-<version>`, as a cargo directory source lays it out.

@@ -26,7 +26,10 @@ func TestBuildStoreKeepsALaterRunsTree(t *testing.T) {
 	if err := os.Symlink("bin/app", filepath.Join(tree, "app")); err != nil {
 		t.Fatal(err)
 	}
-	store := newBuildStore(root, "peer/ab")
+	// The run's repository, whose exclude file the run made a link out of its tree.
+	mustDo(t, os.MkdirAll(filepath.Join(tree, ".git", "info"), 0o755))
+	mustDo(t, os.Symlink(filepath.Join(root, "outside"), filepath.Join(tree, ".git", "info", "exclude")))
+	store := newBuildStore(root, "ab")
 
 	keepBuiltTree(tree, runDir)
 	store.keep("call-1", filepath.Join(runDir, lymdirs.FarmRunBuildName))
@@ -37,10 +40,28 @@ func TestBuildStoreKeepsALaterRunsTree(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(runDir, lymdirs.FarmRunBuildIncomingName)); !os.IsNotExist(err) {
 		t.Errorf("stat of the incoming copy = %v; want it gone once the copy took its kept name", err)
 	}
+	kept := filepath.Join(root, lymdirs.FarmBuildStoreDirName, "ab", "call-1")
+	if _, err := os.Lstat(filepath.Join(kept, ".git")); !os.IsNotExist(err) {
+		t.Errorf("stat of the kept build's .git = %v; want the kept build to hold none", err)
+	}
+	// A repository a run put in the kept build later reaches no tree either.
+	mustDo(t, os.MkdirAll(filepath.Join(kept, ".git"), 0o755))
 	laidOut := t.TempDir()
 	reused, err := store.layOut("call-1", laidOut)
 	if err != nil || !reused {
 		t.Fatalf("layOut(call-1) = %v, %v; want the kept build", reused, err)
+	}
+	if _, err := os.Lstat(filepath.Join(laidOut, ".git")); !os.IsNotExist(err) {
+		t.Errorf("stat of the laid-out .git = %v; want none", err)
+	}
+	// A link that took the built tree's place is not kept, and what it names keeps its time.
+	outside := t.TempDir()
+	mustDo(t, os.Chtimes(outside, built, built))
+	link := filepath.Join(runDir, "link")
+	mustDo(t, os.Symlink(outside, link))
+	store.keep("call-3", link)
+	if info, err := os.Stat(outside); err != nil || !info.ModTime().Equal(built) {
+		t.Errorf("stat of the directory a link in the build's place names = %v, %v; want its time kept", info, err)
 	}
 	info, err := os.Stat(filepath.Join(laidOut, "bin", "app"))
 	if err != nil || info.Size() != 10 || info.Mode().Perm() != 0o755 || !info.ModTime().Equal(built) {
@@ -58,7 +79,7 @@ func TestBuildStoreKeepsALaterRunsTree(t *testing.T) {
 		t.Errorf("layOut(call-2) = %v, %v; want no build of a key never kept", reused, err)
 	}
 	items, err := buildStoreItems(filepath.Join(root, lymdirs.FarmBuildStoreDirName))
-	want := filepath.Join(root, lymdirs.FarmBuildStoreDirName, "peer", "ab", "call-1")
+	want := filepath.Join(root, lymdirs.FarmBuildStoreDirName, "ab", "call-1")
 	if err != nil || len(items) != 1 || items[0].path != want || items[0].kind != itemKeptBuild || items[0].bytes != 10 {
 		t.Errorf("buildStoreItems() = %+v, %v; want one kept build of 10 bytes at %s", items, err, want)
 	}

@@ -60,7 +60,7 @@ func (rustupToolchain) cacheItems(string) ([]cacheItem, error) {
 // A crate the farm is still receiving so never reaches a run's cargo.
 type cargoLockDependencies struct{}
 
-// cargoLockDirName is the shared crates' path under the RAM root.
+// cargoLockDirName is the shared crates' path below a peer's caches.
 var cargoLockDirName = filepath.Join(lymdirs.FarmDependencyRootName, langtable.DependenciesCargoLock.String())
 
 // The run's own cargo directories, below the run's temp directory.

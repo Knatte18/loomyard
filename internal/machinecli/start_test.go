@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -192,6 +193,7 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 		},
 		desktop:        func() (desktoplauncher.Desktop, error) { return desktop, nil },
 		accountNumbers: func() ([]int, error) { return nil, nil },
+		peerRecord:     func() (peerengine.Record, error) { return peerengine.Record{}, nil },
 	}
 	return d, calls, desktop
 }
@@ -706,6 +708,64 @@ func TestStart_KeepsTheDesktopLaunchers(t *testing.T) {
 				t.Errorf("all-hubs launcher stands = %v; want %v", got, tt.wantAllHubs)
 			}
 		})
+	}
+}
+
+func TestStart_StartsTheFarmServerOnlyWhileOwnUserServingIsOn(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// serve changes the machine's serving through the peer record's own verbs.
+		serve func(t *testing.T, dirs peerengine.Dirs)
+		// running and startErr are what a start of the server answers.
+		running  bool
+		startErr error
+		want     *startFarmServer
+	}{
+		{"AMachineThatChoseNoModeStartsNone", func(*testing.T, peerengine.Dirs) {}, false, nil, nil},
+		{"OwnUserServingStartsIt", serveOwnUser, false, nil, &startFarmServer{Outcome: startStarted}},
+		{"AServerThatServesAlreadyIsLeftAlone", serveOwnUser, true, nil, &startFarmServer{Outcome: startRunning}},
+		{"ServingTurnedOffStartsNone", func(t *testing.T, dirs peerengine.Dirs) {
+			serveOwnUser(t, dirs)
+			if _, _, err := peerengine.SetServing(dirs, false, peerengine.ModeOwnUser, false); err != nil {
+				t.Fatal(err)
+			}
+		}, false, nil, nil},
+		{"ARefusalIsReportedAndFailsNothing", serveOwnUser, false, errors.New("no subordinate range; way forward: add one"),
+			&startFarmServer{Outcome: startFailed, Detail: "no subordinate range; way forward: add one"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d, _, _ := newStartDeps(t, t.TempDir())
+			dirs := peerengine.Dirs{State: t.TempDir()}
+			tt.serve(t, dirs)
+			d.peerRecord = func() (peerengine.Record, error) { return peerengine.ReadRecord(dirs) }
+			started := 0
+			d.farmServer = func(string) (bool, error) {
+				started++
+				return tt.running, tt.startErr
+			}
+
+			code, result, message := runStartVerb(t, d)
+
+			if code != 0 || !reflect.DeepEqual(result.FarmServer, tt.want) {
+				t.Errorf("start = exit %d, %q, farm server %+v; want exit 0 and %+v", code, message, result.FarmServer, tt.want)
+			}
+			if wantStarts := tt.want != nil; (started == 1) != wantStarts {
+				t.Errorf("starts of the farm server = %d; want one: %v", started, wantStarts)
+			}
+		})
+	}
+}
+
+// serveOwnUser turns own-user serving on in the peer record of dirs.
+func serveOwnUser(t *testing.T, dirs peerengine.Dirs) {
+	t.Helper()
+	if _, _, err := peerengine.SetServing(dirs, true, peerengine.ModeOwnUser, false); err != nil {
+		t.Fatal(err)
 	}
 }
 

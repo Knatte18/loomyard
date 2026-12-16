@@ -92,13 +92,14 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	at := func(minute int) time.Time { return time.Unix(int64(minute)*60, 0) }
-	dir := t.TempDir()
+	root := &ramRoot{dir: t.TempDir(), boundMB: 1}
 	// Registered after TempDir, so it runs before TempDir's removal.
-	t.Cleanup(func() { makeWritable(dir) })
+	t.Cleanup(func() { makeWritable(root.dir) })
+	dir := root.peerAt("neve").dir
 	moduleDir := filepath.Join(dir, lymdirs.FarmGoModCacheDirName, "example.com", "m@v1.0.0")
 	cacheFile := filepath.Join(dir, lymdirs.FarmGoCacheDirName, "ab", "entry")
-	prebuiltFile := filepath.Join(dir, lymdirs.FarmPrebuiltDirName, "runner")
-	logFile := filepath.Join(dir, lymdirs.FarmLogName)
+	prebuiltFile := filepath.Join(prebuiltStoreDir(dir), "runner")
+	logFile := filepath.Join(root.dir, lymdirs.FarmLogName)
 	// The bound is 1 MB, so the target is 768 KB: the log alone holds more, so the trim reaches it last.
 	writeAged(t, filepath.Join(moduleDir, "m.go"), 100<<10, at(1))
 	if err := os.Chtimes(moduleDir, at(1), at(1)); err != nil {
@@ -116,21 +117,22 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	mustDo(t, os.WriteFile(wheelMarker, []byte(wheelName+"\n"), 0o644))
 	mustDo(t, os.Chtimes(wheelMarker, at(2), at(2)))
 	writeAged(t, prebuiltFile, 100<<10, at(3))
-	keptBuild := filepath.Join(dir, lymdirs.FarmBuildStoreDirName, "peer", "ab", "call")
+	// The kept build is another peer's, since one bound and one trim cover every peer.
+	keptBuild := filepath.Join(root.peerAt("septim").dir, lymdirs.FarmBuildStoreDirName, "ab", "call")
 	writeAged(t, filepath.Join(keptBuild, "bin", "app"), 100<<10, at(3))
 	if err := os.Chtimes(keptBuild, at(3), at(3)); err != nil {
 		t.Fatal(err)
 	}
 	writeAged(t, logFile, 800<<10, at(4))
 	// A prebuilt binary a run holds is the oldest item, and it stays with its hold file.
-	heldBinary := filepath.Join(dir, lymdirs.FarmPrebuiltDirName, "held")
+	heldBinary := filepath.Join(prebuiltStoreDir(dir), "held")
 	writeAged(t, heldBinary, 100<<10, at(0))
 	hold, err := lock.AcquireReadLock(heldBinary + gaterun.PrebuiltHoldSuffix)
 	mustDo(t, err)
 	t.Cleanup(func() { _ = hold.Release() })
 	mustDo(t, os.Chtimes(heldBinary+gaterun.PrebuiltHoldSuffix, at(0), at(0)))
 
-	(&ramRoot{dir: dir, boundMB: 1}).trim()
+	root.trim()
 
 	for _, kept := range []string{heldBinary, heldBinary + gaterun.PrebuiltHoldSuffix} {
 		if _, err := os.Stat(kept); err != nil {
@@ -165,10 +167,9 @@ func TestTrimLeavesTheCachesBehindSharedCacheLinks(t *testing.T) {
 	logFile := filepath.Join(rootDir, lymdirs.FarmLogName)
 	// The bound is 1 MB, so the log alone holds more than the 768 KB target and the trim reaches it.
 	writeAged(t, logFile, 800<<10, at(2))
-	root := &ramRoot{dir: rootDir, boundMB: 1}
-	if err := root.linkSharedCaches(shared); err != nil {
-		t.Fatalf("linkSharedCaches() error = %v", err)
-	}
+	root := &ramRoot{dir: rootDir, boundMB: 1, sharedCaches: shared}
+	peer, err := root.peer("neve")
+	mustDo(t, err)
 
 	root.trim()
 
@@ -181,8 +182,8 @@ func TestTrimLeavesTheCachesBehindSharedCacheLinks(t *testing.T) {
 		}
 	}
 	for _, name := range languageCacheDirNames() {
-		if isLink, err := fslink.IsLink(filepath.Join(rootDir, name)); err != nil || !isLink {
-			t.Errorf("IsLink(the root's %s) after the trim = %v, %v; want the link kept", name, isLink, err)
+		if isLink, err := fslink.IsLink(filepath.Join(peer.stores, name)); err != nil || !isLink {
+			t.Errorf("IsLink(the peer's %s) after the trim = %v, %v; want the link kept", name, isLink, err)
 		}
 	}
 }
@@ -327,7 +328,10 @@ func TestRunningBinariesHoldsTheTestProcessExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !runningBinaries()[executable] {
+	info, err := os.Stat(executable)
+	mustDo(t, err)
+
+	if !runningBinaries()[fileIDOf(info)] {
 		t.Errorf("runningBinaries() lacks %s, the executable of this live process", executable)
 	}
 }

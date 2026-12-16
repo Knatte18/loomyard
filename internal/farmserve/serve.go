@@ -73,7 +73,7 @@ type Options struct {
 	// It keeps a hard core file size limit below 1 instead of refusing it.
 	StandIns bool
 	// Steps are the mount steps of every runner.
-	// The server adds the masks of its own files to them: its install directory and the RAM root's stores.
+	// The server adds the mask of its install directory, and each run's view of the RAM root.
 	Steps MountSteps
 	// Probes are the files and the address the start probes read.
 	Probes Probes
@@ -84,7 +84,7 @@ type Options struct {
 	// Empty means the farm's toolchain parent.
 	ToolchainParent string
 	// SharedCaches, which tests name, holds every language's caches in place of the RAM root.
-	// The root links to each of them, so servers that name one directory share their caches.
+	// Each peer's directory links to each of them, so servers that name one directory share their caches.
 	// A trim follows no such link and leaves the shared caches as they are.
 	// Empty keeps the caches in the root.
 	SharedCaches string
@@ -112,6 +112,12 @@ type Options struct {
 	// PolicyRecheck is a connection's first wait before it rereads the policy to report a change; 0 means 5 seconds.
 	// The wait doubles while nothing changes, up to a minute, and is at least a second.
 	PolicyRecheck time.Duration
+	// IDFiles are the files the operator's subordinate ids are read from in own-user mode.
+	IDFiles IDFiles
+	// OwnUser is set in own-user mode, as AsOwnUser sets it; nil for a farm user's server.
+	OwnUser *OwnUser
+	// Ready is called once the server is about to serve its stored pairings; nil calls nothing.
+	Ready func()
 }
 
 // Backoff is a wait that doubles from First up to Max.
@@ -147,7 +153,8 @@ func BuildID(path string) (string, error) {
 // Only then does it remove the staging directories an earlier server left in any language's toolchain directory.
 // A RAM root it can neither find mounted nor mount is warned about, and it serves without one.
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
-// Every runner masks the install directory and the RAM root's tree and build stores, which hold the server's own files.
+// Every runner masks the install directory and sees of the RAM root its own run and its peer's caches alone.
+// The directories of each peer the policy no longer approves are removed before any pairing is served.
 // When another server holds the lock, Run reads the pairing and hands it to that server.
 // It returns nil once that server joined it.
 // When that server drains instead, it keeps handing over until it serves,
@@ -160,6 +167,8 @@ func BuildID(path string) (string, error) {
 // It returns only when that fails.
 // A swapped start reads no pairing, and returns ErrRunning when another server holds the lock.
 // When its start probes fail it puts the previous binary back and restarts as it.
+// A start in own-user mode reads no pairing either, and hands none over.
+// It returns ErrRestart once its runs drained for a release it installed, whose lym its starter then runs.
 func Run(ctx context.Context, opts Options) error {
 	if opts.Dial == nil {
 		opts.Dial = (&net.Dialer{Timeout: dialTimeout}).DialContext
@@ -188,29 +197,20 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.CacheBoundMB == 0 {
 		opts.CacheBoundMB = DefaultCacheBoundMB
 	}
-	opts.Steps.Masks = append(slices.Clone(opts.Steps.Masks), serverFileMasks(opts.InstallDir, opts.RAMRoot)...)
+	// A run's commands may run as the server's user, so only the mask keeps them from the pairings' tokens there.
+	if opts.InstallDir != "" {
+		opts.Steps.Masks = append(slices.Clone(opts.Steps.Masks), opts.InstallDir)
+	}
 
 	restart, err := serveHeld(ctx, opts)
 	if err != nil || restart == "" {
 		return err
 	}
+	if opts.OwnUser != nil {
+		return ErrRestart
+	}
 	// After serveHeld, so the lock is released and the pid file removed before the process is replaced.
 	return restartAs(restart, opts.Args)
-}
-
-// serverFileMasks returns the paths every runner masks because they hold the server's own files:
-// the install directory installDir, with the pairings' tokens, and the tree and build stores under the RAM root ramRoot.
-// A run's commands run as the server's user, so only the mask keeps them from those files.
-// An empty ramRoot masks the install directory alone.
-func serverFileMasks(installDir, ramRoot string) []string {
-	var masks []string
-	if installDir != "" {
-		masks = append(masks, installDir)
-	}
-	if ramRoot != "" {
-		masks = append(masks, filepath.Join(ramRoot, lymdirs.FarmTreeStoreDirName), filepath.Join(ramRoot, lymdirs.FarmBuildStoreDirName))
-	}
-	return masks
 }
 
 // serveHeld serves under the install directory's lock until ctx ends, a drain does or an update is put in place.
@@ -228,6 +228,10 @@ func serveHeld(ctx context.Context, opts Options) (string, error) {
 		// A swapped start has no pairing to hand over, so the server that took the lock meanwhile serves alone.
 		if opts.Swapped {
 			return "", runningError(lockPath, pidPath)
+		}
+		if opts.OwnUser != nil {
+			return "", fmt.Errorf("%w in own-user mode: %s; way forward: none is needed while it serves; "+
+				"to start it anew, end that process, then run `lym machine start`", ErrRunning, describeHolder(lockPath, pidPath))
 		}
 		pairing, err := readPairingUntilDone(ctx, opts)
 		if err != nil {
@@ -262,13 +266,14 @@ func serveHeld(ctx context.Context, opts Options) (string, error) {
 	if opts.RAMRoot != "" {
 		root = prepareRAMRoot(opts)
 	}
+	pruneRevokedPeers(opts, root)
 	if err := fsx.AtomicWriteBytes(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n")); err != nil {
 		return "", fmt.Errorf("farmserve: write the pid file: %w", err)
 	}
 	// Deferred after the lock's release, so it runs before it and never removes a later holder's file.
 	defer os.Remove(pidPath)
 
-	if handed == nil && !opts.Swapped {
+	if handed == nil && !opts.Swapped && opts.OwnUser == nil {
 		pairing, err := readPairingUntilDone(ctx, opts)
 		if err != nil {
 			return "", err
@@ -283,6 +288,9 @@ func serveHeld(ctx context.Context, opts Options) (string, error) {
 	stored, err := loadPairings(opts.InstallDir)
 	if err != nil {
 		return "", err
+	}
+	if opts.Ready != nil {
+		opts.Ready()
 	}
 	return serveStored(ctx, opts, root, stored), nil
 }
@@ -343,13 +351,17 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 	s := &server{
 		opts: opts, sched: newScheduler(opts.Slots, gauge, opts.Now), root: root,
 		machine: &machine{
-			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines,
+			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines, ownUser: opts.OwnUser != nil,
 		},
 		ctx: serving, stop: stop, dialers: map[string]*dialer{},
 	}
 	s.updates = &updater{
 		opts: opts, sched: s.sched, machine: s.machine, ctx: serving, restart: s.restartInto, goroutines: &s.loops,
 		releases: newReleaseStore(opts.InstallDir, opts.BuildID),
+	}
+	if opts.OwnUser != nil {
+		s.updates.releases.machine = &opts.OwnUser.Release
+		s.sched.ownUser = true
 	}
 	s.mu.Lock()
 	for _, pairing := range stored {
@@ -407,29 +419,24 @@ func (s *server) join(pairing farmwire.Pairing) error {
 }
 
 // prepareRAMRoot opens the RAM root opts names and removes what an earlier server left in it.
-// It then creates the root's tree and build stores, so every runner's masks find them.
-// It links the root's caches to the shared caches opts names, if any.
-// A root it cannot open, or stores it cannot create, are warned about and yield nil,
-// so the server still serves, granting no run.
-// A link that fails is warned about, and that cache stays in the root.
+// A root it cannot open is warned about and yields nil, so the server still serves, granting no run.
 func prepareRAMRoot(opts Options) *ramRoot {
 	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize, opts.CacheBoundMB)
 	if err != nil {
-		logger.Warn("farmserve: serving with no RAM root; way forward: run the farm machine's setup script once more, "+
-			"which mounts the RAM root for the farm user, then run `lym gate farm start` on the hub's machine", "err", err)
+		forward := "run the farm machine's setup script once more, which mounts the RAM root for the farm user, " +
+			"then run `lym gate farm start` on the hub's machine"
+		if opts.OwnUser != nil {
+			forward = "end this server, then run `lym machine start`"
+		}
+		logger.Warn("farmserve: serving with no RAM root; way forward: "+forward, "err", err)
 		return nil
 	}
 	if err := root.sweep(); err != nil {
 		logger.Warn("farmserve: the RAM root keeps leftovers of an earlier server", "err", err)
 	}
-	if err := root.makeStores(); err != nil {
-		logger.Warn("farmserve: serving with no RAM root, since its stores cannot be created", "dir", opts.RAMRoot, "err", err)
-		return nil
-	}
-	if opts.SharedCaches != "" {
-		if err := root.linkSharedCaches(opts.SharedCaches); err != nil {
-			logger.Warn("farmserve: a cache stays in the RAM root, unshared", "dir", opts.SharedCaches, "err", err)
-		}
+	root.sharedCaches = opts.SharedCaches
+	if opts.OwnUser != nil {
+		root.own = &ownStores{installDir: opts.InstallDir, ids: opts.OwnUser.IDs}
 	}
 	return withLog(root)
 }

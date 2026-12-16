@@ -29,10 +29,10 @@ type buildStore struct {
 	dir string
 }
 
-// newBuildStore returns the kept builds of the pairing key, `<peer>/<hub>`, in the RAM root at root.
+// newBuildStore returns the kept builds of hub in the peer's directory peerDir.
 // The store's directory is made by its first keep.
-func newBuildStore(root, key string) *buildStore {
-	return &buildStore{dir: filepath.Join(root, lymdirs.FarmBuildStoreDirName, filepath.FromSlash(key))}
+func newBuildStore(peerDir, hub string) *buildStore {
+	return &buildStore{dir: filepath.Join(peerDir, lymdirs.FarmBuildStoreDirName, hub)}
 }
 
 // layOut copies the build kept under key into dir, an empty directory, and marks the build used.
@@ -70,6 +70,12 @@ func (s *buildStore) keep(key, built string) {
 	err := os.Rename(built, kept)
 	switch {
 	case err == nil:
+		// A live run may have put a link in the build's place, and marking the build used would follow it.
+		// The store is the server's alone, so no run changes the entry from here on.
+		if info, err := os.Lstat(kept); err != nil || !info.IsDir() {
+			logger.Warn("farmserve: a build was not kept, since it is no directory", "dir", kept, "err", errors.Join(err, os.Remove(kept)))
+			return
+		}
 		markUsed(kept)
 	case errors.Is(err, fs.ErrExist):
 		logger.Debug("farmserve: a build's key is kept already, so the first build stays", "dir", kept)
@@ -108,48 +114,82 @@ func keepBuiltTree(tree, runDir string) {
 // It copies directories, regular files with their modes and modification times, and symlinks as they read.
 // Each directory it makes is writable by its owner, so the copy can be filled and removed,
 // and it leaves out every other kind of file, such as a socket a command left.
+// It leaves out the `.git` entry at the top of src, so no copy holds a repository that a later git would follow.
+// A run may change src while it is copied, so every read stays below src:
+// a symlink put in place of a file or directory never leads the copy outside it.
+// It returns an error for a src that is no directory itself, a symlink to one included.
 func copyTree(src, dst string) error {
-	return filepath.WalkDir(src, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		relative, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, relative)
-		switch kind := entry.Type(); {
-		case kind.IsDir():
-			info, err := entry.Info()
-			if err != nil {
-				return err
-			}
-			return os.MkdirAll(target, info.Mode().Perm()|0o700)
-		case kind&fs.ModeSymlink != 0:
-			linkTarget, err := os.Readlink(path)
-			if err != nil {
-				return err
-			}
-			// It keeps the link's target verbatim, whatever that names.
-			return fslink.CreateFileLink(target, linkTarget)
-		case kind.IsRegular():
-			return copyFile(path, target)
-		}
-		return nil
-	})
-}
-
-// copyFile copies the regular file src to dst, which must not exist, with src's mode and modification time.
-func copyFile(src, dst string) error {
-	info, err := os.Stat(src)
+	info, err := os.Lstat(src)
 	if err != nil {
 		return err
 	}
-	in, err := os.Open(src)
+	if !info.IsDir() {
+		return fmt.Errorf("farmserve: copy %s: it is no directory, its mode is %s", src, info.Mode())
+	}
+	root, err := os.OpenRoot(src)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return copyDir(root, ".", dst)
+}
+
+// copyDir copies the directory at name below root into dst.
+func copyDir(root *os.Root, name, dst string) error {
+	// Without blocking, since a FIFO put in the directory's place would hold the open until a writer comes.
+	dir, err := root.OpenFile(name, os.O_RDONLY|openNonBlock, 0)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	info, err := dir.Stat()
+	if err != nil {
+		return err
+	}
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dst, info.Mode().Perm()|0o700); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if name == "." && entry.Name() == ".git" {
+			continue
+		}
+		child, target := filepath.Join(name, entry.Name()), filepath.Join(dst, entry.Name())
+		switch kind := entry.Type(); {
+		case kind.IsDir():
+			err = copyDir(root, child, target)
+		case kind&fs.ModeSymlink != 0:
+			var linkTarget string
+			if linkTarget, err = root.Readlink(child); err == nil {
+				// It keeps the link's target verbatim, whatever that names.
+				err = fslink.CreateFileLink(target, linkTarget)
+			}
+		case kind.IsRegular():
+			err = copyFile(root, child, target)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyFile copies the regular file at name below root, its mode and its modification time to dst, which must not exist.
+// It copies nothing when name is by now another kind of file.
+func copyFile(root *os.Root, name, dst string) error {
+	// Without blocking, since a FIFO put in the file's place would hold the open until a writer comes.
+	in, err := root.OpenFile(name, os.O_RDONLY|openNonBlock, 0)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	info, err := in.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return err
+	}
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 	if err != nil {
 		return err
@@ -180,49 +220,34 @@ func emptyDir(dir string) error {
 	return errors.Join(failures...)
 }
 
-// buildStoreItems returns an item of each kept build of each pairing, at `<peer>/<hub>/<build>` below dir.
+// buildStoreItems returns an item of each kept build of each hub, at `<hub>/<build>` below dir.
 // A trim removes an item whole; there are none when dir does not exist.
 // A build's last use is its directory's modification time, which keeping it and laying it out set.
 func buildStoreItems(dir string) ([]cacheItem, error) {
-	peers, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
+	hubs, err := dirNames(dir)
 	if err != nil {
 		return nil, err
 	}
 	var items []cacheItem
-	for _, peer := range peers {
-		hubs, err := os.ReadDir(filepath.Join(dir, peer.Name()))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
+	for _, hub := range hubs {
+		builds, err := dirNames(filepath.Join(dir, hub))
 		if err != nil {
 			return nil, err
 		}
-		for _, hub := range hubs {
-			builds, err := os.ReadDir(filepath.Join(dir, peer.Name(), hub.Name()))
+		for _, build := range builds {
+			path := filepath.Join(dir, hub, build)
+			info, err := os.Lstat(path)
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
 			if err != nil {
 				return nil, err
 			}
-			for _, build := range builds {
-				path := filepath.Join(dir, peer.Name(), hub.Name(), build.Name())
-				info, err := os.Lstat(path)
-				if errors.Is(err, fs.ErrNotExist) {
-					continue
-				}
-				if err != nil {
-					return nil, err
-				}
-				files, err := fileItems(path)
-				if err != nil {
-					return nil, err
-				}
-				items = append(items, cacheItem{path: path, kind: itemKeptBuild, bytes: totalBytes(files), lastUse: info.ModTime()})
+			files, err := fileItems(path)
+			if err != nil {
+				return nil, err
 			}
+			items = append(items, cacheItem{path: path, kind: itemKeptBuild, bytes: totalBytes(files), lastUse: info.ModTime()})
 		}
 	}
 	return items, nil

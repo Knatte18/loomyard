@@ -139,6 +139,8 @@ type machine struct {
 	dpkgStatus string
 	// readTools reads the version lines of git and tmux.
 	readTools func() (git, tmux string)
+	// ownUser is set on a machine that serves as the operator's own user, which has no setup script.
+	ownUser bool
 
 	// mu guards the tool lines, which are read once and again whenever a provision finds a package lacking.
 	mu        sync.Mutex
@@ -315,8 +317,12 @@ func (m *machine) provision(ctx context.Context, request farmwire.Provision, str
 	if down := m.toolBelowFloor(); down != "" {
 		return down
 	}
-	logger.Warn("farmserve: the farm serves without the packages it lacks; way forward: run `lym gate farm pair` on the hub's machine "+
-		"and run the setup script it writes once more on the farm machine, which installs them", "packages", lacking)
+	forward := "run `lym gate farm pair` on the hub's machine and run the setup script it writes once more on the farm machine, " +
+		"which installs them"
+	if m.ownUser {
+		forward = "install them as root on that machine, then end the farm server there and run `lym machine start`"
+	}
+	logger.Warn("farmserve: the farm serves without the packages it lacks; way forward: "+forward, "packages", lacking)
 	return ""
 }
 
@@ -330,9 +336,13 @@ func (m *machine) toolBelowFloor() string {
 		check      func(string) (bool, error)
 	}{{gitPackage, git, toolfloor.CheckGit}, {tmuxPackage, tmux, toolfloor.CheckTmux}} {
 		if parsed, err := tool.check(tool.line); parsed && err != nil {
-			return fmt.Sprintf("the farm's %s fails lym's floor: %v; "+
-				"way forward: upgrade %s on the farm machine as root, then run `lym gate farm pair` on the hub's machine, which starts the farm again",
-				tool.name, err, tool.name)
+			forward := fmt.Sprintf("upgrade %s on the farm machine as root, "+
+				"then run `lym gate farm pair` on the hub's machine, which starts the farm again", tool.name)
+			if m.ownUser {
+				forward = fmt.Sprintf("upgrade %s on that machine as root, then end the farm server there and run `lym machine start`",
+					tool.name)
+			}
+			return fmt.Sprintf("the farm's %s fails lym's floor: %v; way forward: %s", tool.name, err, forward)
 		}
 	}
 	return ""

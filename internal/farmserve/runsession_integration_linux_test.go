@@ -50,10 +50,7 @@ type leasedSession struct {
 // newLeasedSession returns a session of runner in a new run directory.
 func newLeasedSession(t *testing.T, runner string) leasedSession {
 	t.Helper()
-	dir, err := (&ramRoot{dir: t.TempDir()}).newRun()
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := newRunIn(t, &ramRoot{dir: t.TempDir()})
 	sched := newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now)
 	sched.request("hub", peerShare{}, farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
 	return leasedSession{
@@ -67,7 +64,7 @@ func newLeasedSession(t *testing.T, runner string) leasedSession {
 
 // requestOf returns the request of one command with line in the tree of the session.
 func (s leasedSession) requestOf(line string) farmwire.RunRequest {
-	return commandRequest(filepath.Join(s.dir.path, lymdirs.FarmRunTreeName), line)
+	return commandRequest(filepath.Join(s.dir.view, lymdirs.FarmRunTreeName), line)
 }
 
 // commandRequest returns the request of one command with line in tree, with short bounds.
@@ -364,7 +361,7 @@ func TestRunSession(t *testing.T) {
 		name string
 		// own holds the files of the run language's stream; nil sends no such stream.
 		own map[string]string
-		// want holds the files kept, by path below the RAM root.
+		// want holds the files kept, by path below the peer's caches.
 		want map[string]string
 	}{
 		{"EachDependencyStreamIsKeptInItsLanguagesCache", map[string]string{moduleFile: "module m"},
@@ -374,7 +371,7 @@ func TestRunSession(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			session := newLeasedSession(t, scriptRunner(t, `printf '{"started":true}' >&3`))
-			session.root = t.TempDir()
+			session.stores = t.TempDir()
 			// The run directory is emptied afterwards, so the tree's file is read as the unpack ends.
 			var treeFile []byte
 			session.unpack = func(stream io.Reader, dir string) error {
@@ -400,7 +397,7 @@ func TestRunSession(t *testing.T) {
 				t.Errorf("run = %+v, the tree's file %q; want a result and %q", got, treeFile, "new")
 			}
 			for name, want := range tt.want {
-				content, err := os.ReadFile(filepath.Join(session.root, name))
+				content, err := os.ReadFile(filepath.Join(session.stores, name))
 				if string(content) != want {
 					t.Errorf("the kept file %s = %q, %v; want %q", name, content, err, want)
 				}
