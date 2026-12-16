@@ -67,6 +67,7 @@ type SocketProbe struct {
 // A canary that cannot be made, or a listed directory that cannot be read, is an error;
 // a listed directory that does not exist lists none.
 // A start tenter refuses, or whose verb exits non-zero, is an error that matches ErrRefused and holds tenter's output.
+// A start its time limit ends is an error that matches ErrCheckTimedOut.
 // A tenter that cannot be started at all is an error that does not match ErrRefused.
 // The zero Confinement runs the verb outside tenter.
 func (c Confinement) CheckSockets(lym, dir string, probe SocketProbe) ([]string, error) {

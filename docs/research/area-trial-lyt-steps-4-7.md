@@ -6,7 +6,9 @@ commit: ec61c79ff
 by: area-trial-lyt-steps-4-7, darn writer on claude-sonnet-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the tenter start check's limit is raised from 30 s to two minutes,
+  and a check its limit ends says so instead of blaming the lym binary;
+  nothing has yet acted on the other findings.
 ```
 
 Steps 4 to 7 of the plan of [the first trial](area-trial-lyt.md), run on the sandbox hub `lyt` with `shuttle.tenting` on,

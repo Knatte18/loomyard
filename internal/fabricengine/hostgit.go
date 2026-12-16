@@ -137,6 +137,9 @@ func openHostGitAt(hubPath, worktree string) (*HostGit, error) {
 	if errors.Is(err, tenting.ErrRefused) {
 		err = fmt.Errorf("%w: %w", tenting.HostGitRefusal(configDir), err)
 	}
+	if errors.Is(err, tenting.ErrCheckTimedOut) {
+		err = fmt.Errorf("fabricengine: check the host git start, with nothing changed: %w; way forward: run the same command again once the machine is less busy", err)
+	}
 	if err != nil {
 		return nil, errors.Join(err, h.Close())
 	}

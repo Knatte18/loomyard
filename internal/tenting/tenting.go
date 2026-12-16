@@ -270,8 +270,10 @@ for p do
   fi
 done`
 
-// checkTimeout bounds a check's tenter start, which ends once the probe script has tested every guarded path.
-const checkTimeout = 30 * time.Second
+// checkTimeout bounds a check's tenter start, which ends once the probe script has tested every guarded path,
+// and the wait for the probe's lock before it.
+// On a machine busy with other test runs the probe alone takes half a minute, so the bound leaves it room for more.
+const checkTimeout = 2 * time.Minute
 
 // probeLockName is the lock file, in the user's temp root, that one probing check holds at a time.
 const probeLockName = "tenter-probe.lock"
@@ -284,6 +286,9 @@ const notEnforcedPrefix = HostCommand + " " + Program + ": not enforced: "
 
 // ErrRefused marks a start tenter refused, such as one on a config directory not approved.
 var ErrRefused = errors.New("tenter refused the start")
+
+// ErrCheckTimedOut marks a check start ended by its time limit, as on a machine too busy to finish the probe in time.
+var ErrCheckTimedOut = errors.New("the check of a tenter start ran out of time")
 
 // Confinement is the tenter a start runs inside, with the directory tenter reads its policy from.
 // The zero value starts outside tenter.
@@ -310,6 +315,8 @@ type Confinement struct {
 	// tenter then runs the program in a child cgroup of its own cgroup, which it freezes and kills,
 	// so the start needs a cgroup it may make children in.
 	GitCheck bool
+	// checkLimit bounds a check start and the wait for the probe's lock; zero takes checkTimeout.
+	checkLimit time.Duration
 }
 
 // Inside reports whether this process runs inside a tent an agent session was started in.
@@ -830,7 +837,7 @@ func KernelEnforces() bool {
 // The probe changes no path's content: it removes the file it made at once, and its append writes nothing.
 // A mode it changes is restored once its test ends, so a check killed in between can leave an owner bit added.
 // The user's probing checks run one at a time, so none reads a mode another is still testing.
-// A check that cannot get its turn is an error that does not match ErrRefused.
+// A check that cannot get its turn, or that its time limit ends, is an error that matches ErrCheckTimedOut.
 // A start tenter refuses, or whose shell cannot run, is an error that matches ErrRefused and holds tenter's output.
 // A config directory not approved, or approved on a layer that is missing now, is such a refusal.
 // With paths to probe, a walk beneath that cannot run, as with no find to start, is an error that matches ErrRefused too.
@@ -846,12 +853,12 @@ func (c Confinement) Check(dir string, guarded, readGuarded []string) (Check, er
 			return Check{}, fmt.Errorf("tenting: open the temp root for the probe's lock: %w", err)
 		}
 		lockPath := filepath.Join(root.Path(), probeLockName)
-		turn, held, err := lock.AcquireWriteLockWithin(lockPath, checkTimeout)
+		turn, held, err := lock.AcquireWriteLockWithin(lockPath, c.timeLimit())
 		if err != nil {
 			return Check{}, fmt.Errorf("tenting: take the probe's lock: %w", err)
 		}
 		if !held {
-			return Check{}, fmt.Errorf("tenting: another check held %s for %s", lockPath, checkTimeout)
+			return Check{}, fmt.Errorf("tenting: another check held %s for %s: %w", lockPath, c.timeLimit(), ErrCheckTimedOut)
 		}
 		defer func() {
 			if err := turn.Release(); err != nil {
@@ -875,19 +882,29 @@ func (c Confinement) Check(dir string, guarded, readGuarded []string) (Check, er
 // It answers the layers tenter reports it does not enforce.
 // A start tenter refuses, or a line that exits non-zero, is an error that matches ErrRefused.
 // That error holds the start's standard error.
+// A start its time limit ends is an error that matches ErrCheckTimedOut.
 // A tenter that cannot be started at all is an error that does not match ErrRefused.
 func (c Confinement) CheckLine(dir, line string) (Check, error) {
 	report, _, err := c.runCheck(dir, innerShell, []string{innerFlag, line})
 	return report, err
 }
 
-// runCheck starts tenter under c once from dir, running checker with checkerArgs, within checkTimeout.
+// timeLimit answers the bound of a check start under c and of its wait for the probe's lock.
+func (c Confinement) timeLimit() time.Duration {
+	if c.checkLimit == 0 {
+		return checkTimeout
+	}
+	return c.checkLimit
+}
+
+// runCheck starts tenter under c once from dir, running checker with checkerArgs, within c's time limit.
 // It answers the layers tenter reports it does not enforce, and the checker's standard output.
 // A start tenter refuses, or whose checker exits non-zero, is an error that matches ErrRefused and holds tenter's output.
+// A start the limit kills is an error that matches ErrCheckTimedOut and names the limit and the time it ran.
 // A tenter that cannot be started at all is an error that does not match ErrRefused.
 // The start runs in the caller's environment less any inherited ConfigDirEnv, with c's ConfigDir set in its place.
 func (c Confinement) runCheck(dir, checker string, checkerArgs []string) (Check, string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), c.timeLimit())
 	defer cancel()
 	program, args := c.Argv(checker, checkerArgs, nil)
 	cmd := exec.CommandContext(ctx, program, args...)
@@ -901,8 +918,10 @@ func (c Confinement) runCheck(dir, checker string, checkerArgs []string) (Check,
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	logger.Info("tenting: spawning a check of a tenter start", "exe", program, "args", args, "dir", dir, "configDir", c.ConfigDir)
+	started := time.Now()
 	err := cmd.Run()
-	logger.Info("tenting: the check of a tenter start ended", "dir", dir, "error", err)
+	ran := time.Since(started)
+	logger.Info("tenting: the check of a tenter start ended", "dir", dir, "error", err, "ran", ran)
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
@@ -911,6 +930,9 @@ func (c Confinement) runCheck(dir, checker string, checkerArgs []string) (Check,
 	case errors.As(err, &exitErr) && exitErr.ExitCode() > 0:
 		report, err := checkOf(exitErr.ExitCode(), stderr.String()+stdout.String())
 		return report, "", err
+	// A killed start's exit error says only that a signal ended it, so the deadline is read from the context.
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return Check{}, "", fmt.Errorf("tenting: the check of %s from %s ran %s and was killed at its limit of %s: %w", program, dir, ran.Round(time.Millisecond), c.timeLimit(), ErrCheckTimedOut)
 	}
 	return Check{}, "", fmt.Errorf("tenting: start %s for a check from %s: %w", program, dir, err)
 }

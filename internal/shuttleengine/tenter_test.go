@@ -4,6 +4,7 @@ package shuttleengine
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -131,6 +132,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	}
 	userStateDir := filepath.Join(os.Getenv("XDG_STATE_HOME"), "lym")
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
+	timedOut := fmt.Errorf("tenting: the check was killed at its limit of 2m0s: %w", tenting.ErrCheckTimedOut)
 
 	tests := []struct {
 		name   string
@@ -206,6 +208,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			wantWarning:   "tenter lacks terminal",
 		},
 		{name: "ARefusedStartStartsNoSession", cfg: inHub, tenter: tenter, checkErr: refusal, wantErr: tenting.ErrRefused, wantErrText: []string{"tenter approve"}},
+		{name: "ATimedOutCheckStartsNoSessionAndNamesALessBusyMachine", cfg: tentingCfg, tenter: tenter, checkErr: timedOut, wantErr: tenting.ErrCheckTimedOut, wantErrText: []string{"limit of 2m0s", "way forward: start it again once the machine is less busy"}},
 		{
 			name:        "AWritableGuardedPathStartsNoSession",
 			cfg:         inHub,

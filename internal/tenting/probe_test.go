@@ -1,10 +1,12 @@
 //go:build !windows
 
-// probe_test.go covers the write and read probes of a check start, run outside tenter by the zero Confinement.
+// probe_test.go covers the write and read probes of a check start, run outside tenter by the zero Confinement,
+// and the error of a check start its time limit ends.
 
 package tenting_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
@@ -195,5 +198,22 @@ func TestConfinement_CheckProbesReads(t *testing.T) {
 	}
 	if want := []string{openDir}; !slices.Equal(got.Writable, want) {
 		t.Errorf("Check().Writable = %q; want %q", got.Writable, want)
+	}
+}
+
+// TestConfinement_CheckLineEndedByItsLimit pins the error of a check start its time limit kills.
+// It says the check timed out and names the limit, and it is neither a refusal nor a start that could not run.
+func TestConfinement_CheckLineEndedByItsLimit(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	confinement := tenting.WithCheckLimit(tenting.Confinement{}, 200*time.Millisecond)
+
+	_, err := confinement.CheckLine(t.TempDir(), "exec sleep 60")
+
+	if !errors.Is(err, tenting.ErrCheckTimedOut) || errors.Is(err, tenting.ErrRefused) {
+		t.Fatalf("CheckLine(exec sleep 60) error = %v; want one matching ErrCheckTimedOut and not ErrRefused", err)
+	}
+	if want := "limit of 200ms"; !strings.Contains(err.Error(), want) {
+		t.Errorf("CheckLine(exec sleep 60) error = %q; want it to name %q", err, want)
 	}
 }

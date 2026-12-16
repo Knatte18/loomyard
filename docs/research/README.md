@@ -375,7 +375,10 @@ and leaves the rest of the report as it was.
   steps 4 to 7 were tried in a second trial (area-trial-lyt-steps-4-7);
   nothing has yet acted on the other findings; steps 1 and 2 are green, step 3 is red, step 8, a host list, is green, steps 4 to 7 were not run in this trial.
 - [area-trial-lyt-steps-4-7](area-trial-lyt-steps-4-7.md) — a second trial on `lyt` of the first trial's steps 4 to 7: reach from inside a tent, daily use, creel and cost.
-  Outcome: open; step 4 is green, step 6 is green for a post relayed by the autonomy module with no direct post to the orch run, step 5 is red, since a restarted hub's orch is refused a start with tenting on, and step 7 is not run.
+  Outcome: open; step 4 is green, step 6 is green for a post relayed by the autonomy module with no direct post to the orch run, step 5 is red, since a restarted hub's orch is refused a start with tenting on, and step 7 is not run;
+  the tenter start check's limit is raised from 30 s to two minutes,
+  and a check its limit ends says so instead of blaming the lym binary;
+  nothing has yet acted on the other findings.
 
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.
   Outcome: open; proposed changes 2 and 8 are made: `GOTOOLCHAIN=local` and `-mod=readonly` on the gate's prebuild, source key and package expansion and on `impactset`'s `go list` calls, and `GOTOOLCHAIN=local` on the farm's hub-side Go calls;
@@ -393,7 +396,7 @@ and leaves the rest of the report as it was.
   as the launch's probe walks every directory beneath and append-tests every regular file there;
   timed outside tenter on a copy of a Claude account's plugin tree of 8,841 entries,
   with every write made to fail as under a tent that denies the tree,
-  that walk took 0.14 to 0.17 s against the check's 30 s timeout;
+  that walk took 0.14 to 0.17 s, far under the check's time limit;
   lym writes no policy, and the other proposed changes are not made.
 
 ## quarry — code search

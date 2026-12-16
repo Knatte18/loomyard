@@ -188,6 +188,8 @@ func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader Te
 // A guard's git write the tent could write names the shipped agent policy and its approval as the way forward.
 // A guard that names a prime is refused whatever the probes find, naming the host shell or the switch off.
 // A failed check start of such a guard names that way forward too, in place of the approval.
+// A check its time limit ended is an error matching tenting.ErrCheckTimedOut;
+// its way forward is a start once the machine is less busy.
 // A check that cannot start tenter, or cannot resolve the credential paths, is an error too.
 func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, seams tenterSeams, stopped string) (tenting.Check, error) {
 	check := seams.check
@@ -205,6 +207,9 @@ func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, se
 	}
 	if errors.Is(err, tenting.ErrRefused) {
 		return tenting.Check{}, refusedStart(confinement, err, stopped)
+	}
+	if errors.Is(err, tenting.ErrCheckTimedOut) {
+		return tenting.Check{}, fmt.Errorf("shuttle: check the tenter start: %w, so %s; way forward: start it again once the machine is less busy", err, stopped)
 	}
 	if err != nil {
 		return tenting.Check{}, fmt.Errorf("shuttle: check the tenter start: %w; way forward: make the lym binary %s runnable", err, confinement.Tenter)
@@ -229,6 +234,9 @@ func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, se
 	reached, err := seams.reachSockets(confinement, dir, *guard.sockets)
 	if errors.Is(err, tenting.ErrRefused) {
 		return tenting.Check{}, fmt.Errorf("shuttle: the socket probe inside %s failed: %w, so %s; way forward: fix what the tenter output above names, then start it again", tenting.Program, err, stopped)
+	}
+	if errors.Is(err, tenting.ErrCheckTimedOut) {
+		return tenting.Check{}, fmt.Errorf("shuttle: check which sockets a start under %s reaches: %w, so %s; way forward: start it again once the machine is less busy", tenting.Program, err, stopped)
 	}
 	if err != nil {
 		return tenting.Check{}, fmt.Errorf("shuttle: check which sockets a start under %s reaches: %w, so %s; way forward: fix what the error names, then start it again", tenting.Program, err, stopped)

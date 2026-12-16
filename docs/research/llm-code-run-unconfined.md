@@ -28,7 +28,7 @@ outcome: >-
   as the launch's probe walks every directory beneath and append-tests every regular file there;
   timed outside tenter on a copy of a Claude account's plugin tree of 8,841 entries,
   with every write made to fail as under a tent that denies the tree,
-  that walk took 0.14 to 0.17 s against the check's 30 s timeout;
+  that walk took 0.14 to 0.17 s, far under the check's time limit;
   lym writes no policy, and the other proposed changes are not made.
 ```
 

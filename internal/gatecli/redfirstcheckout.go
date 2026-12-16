@@ -249,6 +249,9 @@ func checkoutReachRefusal(confinement tenting.Confinement, checkout string) stri
 		if confinement.ConfigDir != "" {
 			wayForward = "grant that root in the hub's _tenter policy and approve it with " + confinement.ApproveLine()
 		}
+		if errors.Is(err, tenting.ErrCheckTimedOut) {
+			wayForward = "wait until the machine is less busy"
+		}
 		return fmt.Sprintf("%s: %v, so the base's checkout under lym's temp root runs no test; way forward: %s, then re-run the same command",
 			redFirstVerb, err, wayForward)
 	}

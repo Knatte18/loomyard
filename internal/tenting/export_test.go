@@ -1,8 +1,11 @@
 // export_test.go exposes to the external tests the reading of a check start's exit status and output,
 // and the resolving of an agent's confinement and of the events path under a temp root and a home of the test's own.
 // An agent's confinement creates the Go caches its policy names under that home.
+// It also lets a test set the time limit of a confinement's check starts.
 
 package tenting
+
+import "time"
 
 // EventsPathUnder answers EventsPath's file with the user's home directory at home.
 func EventsPathUnder(configDir, home string) (string, error) {
@@ -11,6 +14,12 @@ func EventsPathUnder(configDir, home string) (string, error) {
 
 // GrantsFileName is the file name of tenter's policy in a config directory.
 const GrantsFileName = grantsFileName
+
+// WithCheckLimit answers c with limit bounding its check starts.
+func WithCheckLimit(c Confinement, limit time.Duration) Confinement {
+	c.checkLimit = limit
+	return c
+}
 
 // CheckOf reads a check start's exit status and standard error.
 var CheckOf = checkOf
