@@ -19,19 +19,17 @@ import (
 // TestRenderToDisk_ShowsTheAccounts pins where the README and board.html show an account.
 // A running task the modes hold an account for shows it in its entry table's Account column:
 // the hub letter and the account number, or the number alone when no hub letter maps to it.
-// A task, note or done plain project the modes lack shows no account, whatever its own account field names.
+// A task or note the modes lack shows no account, whatever its own account field names.
 // An open plain project shows its own in its facts line.
 // The root's own account and its tasks' account show in the Settings table.
 // board-data.js carries each entry's account, and board.html shows it.
 func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	done := boardengine.StatusDone
 	tasks := []boardengine.Task{
 		{ID: 0, Handle: "T1", Slug: "acct-task", Title: "Acct task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Account: "B"},
 		{ID: 1, Handle: "P1", Slug: "grouping", Title: "Grouping", Kind: boardengine.KindProject, Account: "auto"},
 		{ID: 2, Handle: "N1", Slug: "acct-note", Title: "Acct note", Kind: boardengine.KindNote, Labels: []string{"enhancement"}, Account: "E"},
-		{ID: 3, Handle: "P2", Slug: "done-group", Title: "Done group", Kind: boardengine.KindProject, Status: &done, Account: "F"},
 		{ID: 4, Handle: "T2", Slug: "running-task", Title: "Running task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Account: "auto"},
 		{ID: 5, Handle: "T3", Slug: "unlettered-task", Title: "Unlettered task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
 	}
@@ -69,7 +67,6 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 		{name: "RunningTaskWithNoHubLetterShowsTheNumber", text: "| `[3]` |"},
 		{name: "TaskOwnAccountFieldIsNotShown", text: "| `B` |", absent: true},
 		{name: "NoteOwnAccountFieldIsNotShown", text: "| `E` |", absent: true},
-		{name: "DonePlainProjectOwnAccountFieldIsNotShown", text: "| `F` |", absent: true},
 		{name: "RunningTaskSettingIsNotShown", text: "`auto` |", absent: true},
 		{name: "PlainProjectFactsLine", text: "Account `auto`"},
 		{name: "SettingsTableAccountColumns", text: "| Max runs | Account | Tasks' account | Hub max runs |"},

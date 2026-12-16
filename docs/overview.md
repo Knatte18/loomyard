@@ -553,6 +553,7 @@ User-facing modules each get one `lym <module>` namespace:
   The entries of one dependency layer can run in parallel.
   It then renders one section per note type label, Operator steps and then Sketches first,
   and leaves out every section with no entry.
+  No done entry stands in the README or a project's file; `lym board list`, `get` and `find` still show it until a prune.
   Each section is one numbered table that links each slug to its design doc.
   A discussed entry's row also carries a `Sketch` link to the decision record `decision-<slug>.md`.
   Every project, the root included as `P0` with its file `project-root.md`, renders through one project section.

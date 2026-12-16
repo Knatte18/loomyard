@@ -184,7 +184,7 @@ type TaskWithLayer struct {
 	Layer string
 }
 
-// kindRank orders the kinds in README order: tasks, then projects, then notes.
+// kindRank orders the kinds: tasks, then projects, then notes.
 func kindRank(kind string) int {
 	switch kind {
 	case KindProject:
@@ -195,7 +195,7 @@ func kindRank(kind string) int {
 	return 0
 }
 
-// RenderOrder returns tasks in README order.
+// RenderOrder returns tasks in the board's render order.
 // Open tasks come first, then open projects, then open notes, then done entries.
 // Open tasks order by dependency layer, then by handle;
 // open projects and open notes order by handle, so each type's notes run by number;

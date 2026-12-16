@@ -113,6 +113,7 @@ func writeRenderManifest(boardPath string, files map[string]string) {
 // primeOwner is the machine that owns the hub's prime, or "" when none is recorded.
 // holds are the board's adopt holds, and a task one of them holds gets no start number in the board files.
 // Every project, open or done, gets a file named by projectFileName, and the root project gets rootProjectFile.
+// Neither the README nor a project's file lists a done entry.
 // Every entry flagged discussed is linked to its decision record, which Render takes to exist.
 // BoardDataFile holds the board's view projection beside the README, and BoardPageFile the viewer page.
 // The files carry no beam mode line, since Render reads no hub.
@@ -172,7 +173,6 @@ const (
 	ownEntriesHeading = "Own entries"
 	runningHeading    = "Running"
 	readyHeading      = "Ready"
-	doneHeading       = "Done"
 )
 
 // otherNotesHeading is the section heading for a note whose type label is no longer configured.
@@ -216,7 +216,6 @@ const (
 	columnRecipe     = "Recipe"
 	columnTask       = "Task"
 	columnNote       = "Note"
-	columnEntry      = "Entry"
 	columnAt         = "At"
 	columnOwner      = "Owner"
 	columnAfter      = "After"
@@ -229,10 +228,10 @@ const (
 // laneLabel opens the lane part of a project's facts line.
 const laneLabel = "Lane"
 
-// beamMarker ends a beam project's heading and its Done row, so a reader tells a beam from a plain project.
+// beamMarker ends a beam project's heading, so a reader tells a beam from a plain project.
 const beamMarker = " · BEAM"
 
-// beamSuffix ends a beam's heading and Done row: the beam marker and how it is driven, empty for any other entry.
+// beamSuffix ends a beam's heading: the beam marker and how it is driven, empty for any other entry.
 func beamSuffix(t Task) string {
 	if t.Beam {
 		return beamMarker + " · " + DrivenText(t)
@@ -645,13 +644,14 @@ func (b boardView) table(entries []TaskWithLayer, table readmeTable) []string {
 	return append(lines, "")
 }
 
-// entrySections renders the entries whose project is project as sections at heading level level,
+// entrySections renders the open tasks and notes whose project is project as sections at heading level level,
 // leaving out a section with no entry.
+// A done entry is listed nowhere, so a reader sees only what is still open.
 // Layers, After cells and owners read the whole board.
 func (b boardView) entrySections(project Task, level int) []string {
 	var own []TaskWithLayer
 	for _, twl := range b.ordered {
-		if twl.Project == project.Slug {
+		if twl.Project == project.Slug && !isDone(twl.Task) {
 			own = append(own, twl)
 		}
 	}
@@ -666,7 +666,7 @@ func (b boardView) entrySections(project Task, level int) []string {
 
 	var tasks []TaskWithLayer
 	for _, twl := range own {
-		if !isDone(twl.Task) && twl.Kind == KindTask {
+		if twl.Kind == KindTask {
 			tasks = append(tasks, twl)
 		}
 	}
@@ -701,7 +701,7 @@ func (b boardView) entrySections(project Task, level int) []string {
 	types := b.out.Types
 	byType := make(map[string][]TaskWithLayer)
 	for _, twl := range own {
-		if !isDone(twl.Task) && twl.Kind == KindNote {
+		if twl.Kind == KindNote {
 			typeLabel := noteType(twl.Task, types)
 			byType[typeLabel] = append(byType[typeLabel], twl)
 		}
@@ -709,19 +709,6 @@ func (b boardView) entrySections(project Task, level int) []string {
 	for _, typeLabel := range notesTypeOrder(types) {
 		section(noteSectionName(typeLabel), byType[typeLabel], b.noteTable(byType[typeLabel]))
 	}
-
-	var done []TaskWithLayer
-	for _, twl := range own {
-		if isDone(twl.Task) {
-			done = append(done, twl)
-		}
-	}
-	section(doneHeading, done, readmeTable{columns: []string{columnEntry}, cells: func(t Task) []string {
-		if t.Kind == KindProject {
-			return []string{"**[" + cellText(t.Title) + "](" + projectFileName(t.Slug) + ")**" + beamSuffix(t)}
-		}
-		return []string{b.entryCell(t)}
-	}})
 	return lines
 }
 

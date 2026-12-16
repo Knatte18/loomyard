@@ -1,5 +1,6 @@
 // view_test.go unit-tests the board's view projection in view.go.
 // It covers board-data.js as Render and RenderToDisk write it, the entry revisions and Board.View.
+// It also covers that the markdown board files of the same render list no done entry.
 
 package boardengine_test
 
@@ -36,7 +37,7 @@ const scriptBody = "Closes </script> and <b>bold</b> & more"
 
 // viewFixture returns a board of three open projects and two done ones, one nested in the other.
 // It holds tasks in every layer, notes of two types, an entry with a body and a discussed entry.
-// The root holds one entry of every section the README can show, so its section list is the whole README order.
+// The root holds one entry of every section the projection can show, so its section list is the whole order.
 func viewFixture() []boardengine.Task {
 	task, note, project := boardengine.KindTask, boardengine.KindNote, boardengine.KindProject
 	return []boardengine.Task{
@@ -90,6 +91,7 @@ type placement struct {
 // It covers every entry's placement and the project tree.
 // It also covers the sections, the escaping and the revisions.
 // It also covers the render-to-disk copy that clears a missing decision record and Board.View.
+// The same render's markdown board files list none of the done entries the projection holds.
 func TestRenderBoardData(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -140,6 +142,29 @@ func TestRenderBoardData(t *testing.T) {
 				t.Errorf("%s = project %q, section %q, waits_on %v; want %q, %q, %v",
 					entry.Handle, entry.Project, entry.Section, entry.WaitsOn, w.project, w.section, w.waitsOn)
 			}
+		}
+	})
+
+	t.Run("MarkdownBoardFilesListNoDoneEntry", func(t *testing.T) {
+		t.Parallel()
+		// gamma is done and holds an open task, a done task, a done project and the open project delta.
+		for _, name := range []string{"README.md", "project-root.md", "project-gamma.md"} {
+			content, found := files[name]
+			if !found {
+				t.Errorf("Render wrote no %s", name)
+				continue
+			}
+			for _, done := range []string{"| T7 |", "| T11 |", "| P3 |", "| P5 |", "Finished", "Gamma landed", "Epsilon"} {
+				if strings.Contains(content, done) {
+					t.Errorf("%s = %q; want no done entry, found %q", name, content, done)
+				}
+			}
+		}
+		if readme := files["README.md"]; !strings.Contains(readme, "[P4 Delta](project-delta.md)") {
+			t.Errorf("README.md = %q; want the open project delta under the root, its own project being done", readme)
+		}
+		if gamma := files["project-gamma.md"]; !strings.Contains(gamma, "| T10 |") {
+			t.Errorf("project-gamma.md = %q; want the open task of the done project", gamma)
 		}
 	})
 

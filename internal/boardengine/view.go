@@ -24,8 +24,14 @@ const (
 	boardDataSuffix = ";\n"
 )
 
+// doneHeading is the section of a viewer that holds the done entries, which no markdown board file lists.
+const doneHeading = "Done"
+
 // BoardView is the projection of the whole board a viewer reads.
-// Every placement in it, a section, a parent project, an owner or an unmet dependency, is the README's own.
+// An open entry's section, owner and unmet dependencies are the ones the markdown board files show.
+// An open project's parent is the one the README nests it under.
+// An open task or note in a done project stands under that project, which the README leaves out.
+// It also holds the done entries, which the README leaves out, under a Done section of their own.
 type BoardView struct {
 	// Rendered is the render time in RFC 3339 UTC.
 	Rendered   string `json:"rendered"`
@@ -33,7 +39,7 @@ type BoardView struct {
 	// Types and Areas are the configured type and area labels in board.yaml order.
 	Types []string `json:"types"`
 	Areas []string `json:"areas"`
-	// Sections are the README section names the entries occupy, in README order.
+	// Sections are the section names the entries occupy, in README order with Done last.
 	Sections []string `json:"sections"`
 	// Projects are the root and every open project, each after the project it stands under, then every done project.
 	// A done project stays listed until it is pruned, so its members stand under it and not under the root.
@@ -49,13 +55,13 @@ type ViewProject struct {
 	Title  string   `json:"title"`
 	Brief  string   `json:"brief"`
 	Labels []string `json:"labels"`
-	// Parent is the handle of the project this one stands under in the README, empty for the root.
+	// Parent is the handle of the project this one stands under, empty for the root.
 	Parent string `json:"parent"`
 	// DesignFile is the name of the project's design file, empty when it has none.
 	DesignFile string `json:"design_file"`
 	// Done reports whether the project is done, so a page can keep it out of the choices of a project to write.
 	Done bool `json:"done"`
-	// Owner is the effective owner the README shows, the prime owner for the root.
+	// Owner is the project's effective owner, the prime owner for the root.
 	Owner   string `json:"owner"`
 	Created string `json:"created"`
 	// Beam reports whether the project is a beam.
@@ -79,7 +85,7 @@ type ViewEntry struct {
 	Status string `json:"status"`
 	// Project is the handle of the entry's project, the root's for none.
 	Project string `json:"project"`
-	// Section is the README section the entry stands under.
+	// Section is the section an open entry stands under in its project's board file, and Done for a done one.
 	Section string `json:"section"`
 	// WaitsOn lists the handles of the entry's unmet dependencies, the slug for one the board holds no handle for.
 	WaitsOn []string `json:"waits_on"`
@@ -87,7 +93,7 @@ type ViewEntry struct {
 	Queue int    `json:"queue"`
 	Brief string `json:"brief"`
 	Body  string `json:"body"`
-	// Owner is the effective owner the README shows.
+	// Owner is the entry's effective owner.
 	Owner string `json:"owner"`
 	// Recipe is a task's recipe with the default applied, empty for a note.
 	Recipe string `json:"recipe"`
@@ -188,9 +194,9 @@ func nonNil(values []string) []string {
 	return values
 }
 
-// viewProjects lists the root, then every open project in README order, then every done project in README order.
+// viewProjects lists the root, then every open project in README order, then every done project in render order.
 // Each carries the handle it stands under: an open one its README section's parent,
-// and a done one the project whose Done section lists it.
+// and a done one the project it belongs to.
 func (b boardView) viewProjects() []ViewProject {
 	projects := []ViewProject{{
 		Handle: rootProject.Handle, Slug: RootSubject, Title: rootProject.Title, Labels: []string{}, Owner: b.primeOwner,
@@ -332,7 +338,7 @@ func timeText(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-// sectionOf is the name of the README section twl stands under.
+// sectionOf is the name of the section twl stands under: Done for a done entry, else its board file section.
 func (b boardView) sectionOf(twl TaskWithLayer) string {
 	switch {
 	case isDone(twl.Task):
@@ -355,7 +361,7 @@ func noteSectionName(typeLabel string) string {
 	return typeHeading(typeLabel)
 }
 
-// sectionsOccupiedBy lists the section names entries stand under, in the README's order:
+// sectionsOccupiedBy lists the section names entries stand under, in the README's order with Done last:
 // Running, Ready, the dependency layers, Independent, Draft, the note sections, Done.
 func (b boardView) sectionsOccupiedBy(entries []ViewEntry) []string {
 	order := []string{runningHeading, readyHeading}

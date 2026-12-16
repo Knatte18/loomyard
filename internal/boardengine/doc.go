@@ -194,6 +194,9 @@
 // It renders with the handle `P0`, and RootProjectBrief gives it as one listing row with the slug RootSubject.
 // Every write renders README.md, one board file per project, board-data.js and board.html.
 // Every project, open or done, renders to project-<slug>.md beside it, and the root to project-root.md.
+// Neither README.md nor a project's file lists a done entry, a done project included.
+// An open project under a done one stands under the root in README.md.
+// board-data.js and board.html keep the done entries, under a Done section, until a prune removes them.
 // The split is rendering only: every entry stays in the one store, and handles stay numbered across the hub.
 // A render rewrites each board file in place, so an open VS Code markdown preview shows the new content.
 // The Account column of each entry table holds the account a running task runs on, from the render's BeamModes.Accounts.
