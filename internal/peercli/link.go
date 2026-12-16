@@ -31,6 +31,14 @@ type linkedHub struct {
 	Enabled bool
 	// Peers is gate.farm.peers.
 	Peers []string
+	// Scoper is gate.scoper, the hub's row of the language table.
+	Scoper string
+	// SSH is gate.farm.ssh.
+	SSH string
+	// Listen is gate.farm.listen.
+	Listen string
+	// FarmLanguage says the hub's language row names a farm language.
+	FarmLanguage bool
 }
 
 // liveHubs returns every live hub of this machine's record of hubs whose gate config reads, in shortname order.
@@ -60,7 +68,10 @@ func liveHubs() ([]linkedHub, error) {
 			logger.Warn("peer link: a hub's gate config does not read, so no peer may link to it", "hub", entry.HubPath, "err", err)
 			continue
 		}
-		hubs = append(hubs, linkedHub{Shortname: entry.Shortname, Prime: prime, Enabled: config.Farm.Enabled, Peers: config.Farm.Peers})
+		hubs = append(hubs, linkedHub{
+			Shortname: entry.Shortname, Prime: prime, Enabled: config.Farm.Enabled, Peers: config.Farm.Peers, Scoper: config.Scoper,
+			SSH: config.Farm.SSH, Listen: config.Farm.Listen, FarmLanguage: config.Language().Gate.FarmLanguage != "",
+		})
 	}
 	return hubs, nil
 }

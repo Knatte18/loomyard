@@ -226,6 +226,8 @@ func TestListenerLeaserFarm_ACallThatAsksForTheFarmAwaitsAnExpectedDial(t *testi
 	tests := []struct {
 		name        string
 		asksForFarm bool
+		// chosen says the leaser asks the hub's chosen peer, whose server a gate call starts over SSH.
+		chosen bool
 		// readAfter is how long after the listener started the reading is taken.
 		readAfter time.Duration
 		// startAgo is how long before the reading a gate call started the farm's server over SSH; 0 means none did.
@@ -234,10 +236,11 @@ func TestListenerLeaserFarm_ACallThatAsksForTheFarmAwaitsAnExpectedDial(t *testi
 		want         string
 		wantExpected bool
 	}{
-		{"AFreshListenerAwaitsItsFirstDial", true, 0, 0, "the farm listener started at", true},
-		{"ACallThatDoesNotAskForTheFarmFindsNoFarm", false, 0, time.Second, "no farm is connected", false},
-		{"ARecentStartOverSSHIsAwaited", true, farmlisten.FirstDialGrace, time.Second, "a start of the farm's server over SSH began at", true},
-		{"AStartARetryAgoIsNotAwaited", true, farmlisten.FirstDialGrace, farmcore.StartRetry, "no farm is connected", false},
+		{"AFreshListenerAwaitsItsFirstDialOfAnyPeer", true, false, 0, 0, "the farm listener started at", true},
+		{"ACallThatDoesNotAskForTheFarmFindsNoFarm", false, true, 0, time.Second, "no farm is connected", false},
+		{"ARecentStartOverSSHIsAwaitedByTheChosenPeer", true, true, farmlisten.FirstDialGrace, time.Second, "a start of the farm's server over SSH began at", true},
+		{"ARecentStartOverSSHIsNotAwaitedByAPeerItNeverStarted", true, false, farmlisten.FirstDialGrace, time.Second, "no farm is connected", false},
+		{"AStartARetryAgoIsNotAwaited", true, true, farmlisten.FirstDialGrace, farmcore.StartRetry, "no farm is connected", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -266,11 +269,57 @@ func TestListenerLeaserFarm_ACallThatAsksForTheFarmAwaitsAnExpectedDial(t *testi
 				}
 			}
 
-			leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, now: func() time.Time { return readAt }}
+			leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, chosen: tt.chosen, now: func() time.Time { return readAt }}
 			_, err = leaser.Farm()
 
 			if err == nil || !strings.Contains(err.Error(), tt.want) || errors.Is(err, errFarmExpected) != tt.wantExpected {
 				t.Errorf("Farm() error = %v; want one holding %q that wraps errFarmExpected: %v", err, tt.want, tt.wantExpected)
+			}
+		})
+	}
+}
+
+func TestListenerLeaserFarm_ADrainingOrAbsentListenerIsPending(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// draining starts a listener and marks its record draining; otherwise no listener runs.
+		draining bool
+	}{
+		{"AListenerThatDrains", true},
+		{"NoListenerAtAll", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir, err := lymtemp.MkdirTemp("h")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Errorf("remove the hub directory: %v", err)
+				}
+			})
+			location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
+			paths := farmPaths(location)
+			if tt.draining {
+				farmkit.StartOnFreePort(t, paths)
+				record, found, err := farmlisten.ReadState(paths)
+				if err != nil || !found {
+					t.Fatalf("ReadState() = %v, %v; want the listener's record", found, err)
+				}
+				record.Draining, record.DrainCause = true, "the live peers changed"
+				if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			_, err = listenerLeaser{location: location, now: time.Now}.Farm()
+
+			if !errors.Is(err, errListenerPending) {
+				t.Errorf("Farm() error = %v; want one wrapping errListenerPending", err)
 			}
 		})
 	}
@@ -609,10 +658,10 @@ func TestNewFarmPairing(t *testing.T) {
 	want := farmwire.Pairing{
 		Hub: "ab", Token: "0a0b", SHA256: "feed", HandshakeVersion: farmwire.HandshakeVersion,
 		InstallDir: lymdirs.FarmInstallDir, Candidates: []string{"neve:41000", "192.168.1.5:41000"},
-		Peer: "osl46", Origin: "https://example.com/hub.git",
+		Peer: "osl46", Origin: "https://example.com/hub.git", Row: "go",
 	}
 
-	got := newFarmPairing("ab", "osl46", "https://example.com/hub.git", []byte{0x0a, 0x0b}, "feed", []string{"neve:41000", "192.168.1.5:41000"})
+	got := newFarmPairing("ab", "osl46", "https://example.com/hub.git", "go", []byte{0x0a, 0x0b}, "feed", []string{"neve:41000", "192.168.1.5:41000"})
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("newFarmPairing() = %+v; want %+v", got, want)
@@ -652,7 +701,7 @@ func TestListenerLeaserFarm_AFarmOfAnotherPeerThanTheChosenOneIsRefused(t *testi
 
 	_, err = listenerLeaser{location: location, peer: "farm-b", now: time.Now}.Farm()
 
-	if err == nil || !strings.Contains(err.Error(), `started as peer "farm-a", and the hub's chosen peer is farm-b`) {
+	if err == nil || !strings.Contains(err.Error(), `started as peer "farm-a", and the run asks the peer farm-b`) {
 		t.Errorf("Farm() error = %v; want one naming the connected peer and the chosen one", err)
 	}
 

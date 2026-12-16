@@ -42,6 +42,8 @@ A pairing with no chosen peer, or whose `--ssh` names another machine than that 
 it asks nothing, says the setup script is to run, and names the peer cause or the other-peer line.
 A chosen peer that serves as its own user is no login target: with no `--ssh`, the verb readies this machine's side alone,
 serving this machine's loopback by default, writes no setup script and says that the peer connects by itself once `lym machine start` runs there.
+The verb then hands its pairing to every other live farm-user peer of the hub too, so each holds the hub's language row and a changed `gate.scoper`.
+A further peer whose hand-off fails gets a line naming it, and the pairing still succeeds.
 A farm machine whose peer setup script has not run holds no line for the key, so it refuses the login.
 A login whose installed `lym` there is older than the farm entry is refused naming a signed release of this build or later,
 or a run of the farm machine's peer setup script with the operator's `lym`.
@@ -136,10 +138,18 @@ The farm's server takes a run only from a peer its policy approves for the run's
 The server reads the policy at every lease and on a recheck, so a revoked peer gets no new lease.
 The hub's listener holds the farm server of every live peer, the chosen peer first, and drains once the live peers change.
 A peer is live when it logs in as the farm user, or when it serves as its own user and `gate.farm.peers` names it.
-A gate call sends its runs to the chosen peer alone, so a further live peer's farm is held and shown and takes no run until it is chosen.
+A gate call weighs this machine and every connected live peer for each tier run.
+A tie inside the move margin goes by the order of `gate.farm.peers`.
+
+`lym peer keep-off <row>|all` keeps a language row, or every row, off this machine, and `--remove` lifts it.
+It covers this machine's own hubs and its peers' alike: a hub of that row sends its runs to a listed peer alone,
+and this machine's farm server takes no lease of a pairing that names the row.
+Such a hub's runs have no fallback here: they wait for a connected peer and fail, naming each peer's cause and the way forward, when none can take them.
+A tier a bar keeps here, `beam.gate_host: local`, and a hub with the farm off or no peer still run here, which `lym peer list` names.
+The verb is the operator's: it refuses inside a tent and under a strand, in both forms.
 
 A machine with the farm user keeps a peer setup script beside the peer record, as `peers/peer-setup.sh` under the per-user lym state directory.
-`lym peer offer --ssh`, `approve`, `revoke` and `serve on|off` rewrite it, and the first three name its path.
+`lym peer offer --ssh`, `approve`, `revoke`, `keep-off` and `serve on|off` rewrite it, and the first three name its path.
 The operator runs it as root inside the distribution that serves: `sudo sh <path>`.
 It refuses when `runuser` or the farm user is missing.
 It writes the policy directory and the policy file, installs this machine's `lym` as the farm server,

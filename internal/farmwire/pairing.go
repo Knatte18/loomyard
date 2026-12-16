@@ -91,6 +91,9 @@ type Pairing struct {
 	// Origin is the hub's origin repository.
 	// A pairing an earlier build stored names none.
 	Origin string `json:"origin,omitempty"`
+	// Row is the hub's language row, its gate.scoper, which a farm that keeps rows off holds against its own list.
+	// A pairing an earlier build stored names none.
+	Row string `json:"row,omitempty"`
 }
 
 // hexDigits is the length in hex digits of a token and of a SHA-256.

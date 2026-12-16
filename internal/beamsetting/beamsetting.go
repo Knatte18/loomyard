@@ -134,8 +134,9 @@ const (
 	GateHostAuto = "auto"
 	// GateHostLocal runs every tier run on this machine and never asks the farm.
 	GateHostLocal = "local"
-	// GateHostFarm waits for the farm's slots alone.
-	// A tier run still runs on this machine while no farm is connected, or when its tier cannot go to a farm.
+	// GateHostFarm waits for the slots of a connected listed peer alone.
+	// It waits for a peer expected to dial and fails when none is.
+	// A tier run runs on this machine only when its tier cannot go to a farm.
 	GateHostFarm = "farm"
 	// GateHostFarmFirst sends a tier run of tier1 or above to the farm whenever the farm has free slots for it.
 	// Otherwise, and for tier0, it places as GateHostAuto does, so this machine's pool is the reserve.

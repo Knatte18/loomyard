@@ -184,8 +184,10 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 
 	// Every farm path of the call reaches the peer chosen here, so the config read below names that peer's destination.
 	var peer farmcore.PeerChoice
+	var keptOff []string
 	if inHub && plainRoot == "" && cfg.Farm.Enabled {
 		cfg, peer = choosePeerFarm(cfg)
+		keptOff = keptOffEntries(cfg)
 	}
 
 	exe := &execution{
@@ -197,6 +199,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		inHub:     inHub,
 		plain:     plainRoot != "",
 		peer:      peer,
+		keptOff:   keptOff,
 		runLogDir: runLogDirOf(location, inHub),
 		tierList:  tierNumbers(plan),
 		guards:    sc.guards,
@@ -234,7 +237,11 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 				printLine(request.stderr, warning)
 			}
 			if err := ensureFarmListener(location); err != nil {
-				printLine(request.stderr, fmt.Sprintf("gate test: cannot start the farm listener, so the tiers run on this machine: %v", err))
+				consequence := "so the tiers run on this machine"
+				if len(keptOff) > 0 || exe.farmPinned() {
+					consequence = "so the tier runs that may leave this machine fail"
+				}
+				printLine(request.stderr, fmt.Sprintf("gate test: cannot start the farm listener, %s: %v", consequence, err))
 			} else if err := startFarmInBackground(location, cfg, peer); err != nil {
 				logger.Warn("gate test: cannot start the farm's server over SSH", "cause", err)
 			}
@@ -344,6 +351,8 @@ type runEnd struct {
 	log string
 	// fallback is why a farm run ran nothing, so the tier still has to run on this machine.
 	fallback string
+	// localOnly is set with fallback when the run cannot be sent to any farm, so no other peer would take it either.
+	localOnly bool
 	// budget names the packages the run's budget findings name, sorted; empty when it has none.
 	budget []string
 	// budgetOnly is set when the run's only failure is a budget finding.
@@ -430,7 +439,7 @@ func flagShapeRefusal(request testRequest) string {
 // Only a hub whose scoper takes Go's extras has a tmux tier, gateslot.TmuxTier.
 // A call that lists it and names no package is refused when the tier's command takes targets,
 // so that naming one package narrows the call.
-// A call that asks for the farm is refused too: a farm tier run falls back to this machine when the farm cannot take it.
+// A call that asks for the farm is refused too: a farm run that ends with no verdict may be rerun on this machine.
 // The refusal names the parent as the way to a whole run of the tier,
 // so an agent that needs one hands it on instead of stalling.
 // A tier the hub does not declare is left to planning's refusal.
@@ -522,6 +531,14 @@ type execution struct {
 	// peer is the peer the call's farm paths go to, chosen once at the call's start.
 	// The zero choice counts as chosen, so a call that resolved none is barred by no peer.
 	peer farmcore.PeerChoice
+	// keptOff are the entries of this machine's peer record that keep the hub's language row off it, empty for none.
+	// A run of such a row that may leave this machine waits for a peer and never runs here.
+	keptOff []string
+	// startListener starts the hub's farm listener again once a drain has ended; nil means ensureFarmListener.
+	startListener func(location *lymcwd.Location) error
+	// reportLag is how long a failed lease request waits for its farm's queue report to show a refusal.
+	// 0 means refusalReportBound.
+	reportLag time.Duration
 	// pool is the hub's slot pool; nil outside a hub, where the tiers run unslotted.
 	pool *gateslot.Pool
 	// inherited is whether an enclosing gate run's slot is held, so no tier acquires one.
@@ -557,6 +574,8 @@ type execution struct {
 	executor executor
 	// farmLeaser asks for farm slots; nil asks the hub's farm listener.
 	farmLeaser farmLeaser
+	// peerLeasers asks for the slots of the live peer each key names; a peer it does not name asks the hub's farm listener.
+	peerLeasers map[string]farmLeaser
 	// choicePeriod is how often a run that waits for slots weighs the two machines and reads a redialing farm;
 	// 0 means choiceInterval.
 	choicePeriod time.Duration

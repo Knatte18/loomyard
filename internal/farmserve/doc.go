@@ -224,6 +224,10 @@
 // It is granted no lease.
 // A lease is refused at once with the cause and way forward when serving is off, the peer is not approved,
 // or the pairing's origin is not among the peer's hubs.
+// It is refused too when the machine keeps the hub's language row off, which the pairing names beside its origin.
+// The kept-off rows are those of the policy file on a farm-user machine and of the peer record in own-user mode.
+// While any row is kept off, a pairing that names no row is refused, as one of an earlier build does.
+// The caller's Provision of such a hub is answered down with that refusal, and no toolchain is taken for it.
 // A grant is admitted again before it is answered.
 // A lease queued before a revoke or `serve off` is therefore released and refused.
 // One queued before the peer's cap was lowered is queued again under the new cap.

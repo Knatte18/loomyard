@@ -51,6 +51,29 @@ func writePolicyThroughRecord(t testing.TB, path string, policy peerengine.Polic
 	if _, _, err := peerengine.SetServing(dirs, !policy.ServingOff, peerengine.ModeFarmUser, true); err != nil {
 		t.Fatal(err)
 	}
+	setKeptOff(t, dirs, policy.KeptOff)
+}
+
+// setKeptOff makes the record keep the rows of keptOff off and no other.
+func setKeptOff(t testing.TB, dirs peerengine.Dirs, keptOff []string) {
+	t.Helper()
+	record, err := peerengine.ReadRecord(dirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range record.KeptOff {
+		if slices.Contains(keptOff, row) {
+			continue
+		}
+		if _, _, err := peerengine.SetKeptOff(dirs, row, true, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, row := range keptOff {
+		if _, _, err := peerengine.SetKeptOff(dirs, row, false, true); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // kitApproval is one peer a record of the kit approves.

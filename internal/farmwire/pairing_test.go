@@ -186,7 +186,7 @@ func TestDecodePairing(t *testing.T) {
 			message any
 			want    []string
 		}{
-			{farmwire.Pairing{}, []string{"hub", "token", "sha256", "handshake_version", "install_dir", "candidates", "peer,omitempty", "farm,omitempty", "origin,omitempty"}},
+			{farmwire.Pairing{}, []string{"hub", "token", "sha256", "handshake_version", "install_dir", "candidates", "peer,omitempty", "farm,omitempty", "origin,omitempty", "row,omitempty"}},
 			{farmwire.Hello{}, []string{
 				"build_id", "protocol_version", "slots", "machine", "peer_name,omitempty", "go_versions", "git_version", "tmux_version", "packages", "threads",
 				"toolchains", "release_running,omitempty", "release_pending,omitempty", "release_refused,omitempty",

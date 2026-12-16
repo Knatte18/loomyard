@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
@@ -125,6 +126,13 @@ func kitPolicy(slots int, origins ...string) peerengine.Policy {
 	return peerengine.Policy{Peers: []peerengine.PolicyPeer{{Name: farmkit.Peer, Hubs: hubs, Slots: slots}}}
 }
 
+// keptOffPolicy returns a policy that approves the kit's peer and origin and keeps the entries off.
+func keptOffPolicy(entries ...string) peerengine.Policy {
+	policy := kitPolicy(2, farmkit.Origin)
+	policy.KeptOff = entries
+	return policy
+}
+
 // admitKitPeer makes c's pairing the kit's peer and origin, and points c at a policy file approving them.
 func admitKitPeer(t *testing.T, c *connection) {
 	t.Helper()
@@ -138,27 +146,40 @@ func TestAdmitNamesTheShareOrTheCauseAndWayForward(t *testing.T) {
 	servingOff := kitPolicy(2, farmkit.Origin)
 	servingOff.ServingOff = true
 	tests := []struct {
-		name        string
+		name string
+		// row is the language row the pairing names, empty for a pairing that names none.
+		row         string
 		policy      peerengine.Policy
 		wantShare   peerShare
 		wantRefusal []string
 	}{
-		{"AnApprovedPeerAndAcceptedHub", kitPolicy(2, farmkit.Origin), peerShare{name: farmkit.Peer, slots: 2}, nil},
-		{"ServingOff", servingOff, peerShare{}, []string{"serving is off", "`lym peer serve on` on septim"}},
-		{"AnUnapprovedPeer", peerengine.Policy{}, peerShare{}, []string{
+		{"AnApprovedPeerAndAcceptedHub", "", kitPolicy(2, farmkit.Origin), peerShare{name: farmkit.Peer, slots: 2}, nil},
+		{"ServingOff", "", servingOff, peerShare{}, []string{"serving is off", "`lym peer serve on` on septim"}},
+		{"AnUnapprovedPeer", "", peerengine.Policy{}, peerShare{}, []string{
 			"does not approve peer peer", "`lym peer offer septim` on peer", "`lym peer approve peer --offer <token>` on septim",
 			"peer setup script", "outside any lym session"}},
-		{"AnUnacceptedHub", kitPolicy(2, "other"), peerShare{}, []string{
+		{"AnUnacceptedHub", "", kitPolicy(2, "other"), peerShare{}, []string{
 			"`lym peer approve peer --hubs other," + farmkit.Origin + " --slots 2` on septim"}},
+		{"ARowKeptOff", "go", keptOffPolicy("go"), peerShare{}, []string{
+			"septim keeps the go language row off itself", "no run of hub " + farmkit.Origin,
+			"`lym peer keep-off --remove go` on septim", "outside any lym session"}},
+		{"EveryRowKeptOff", "dotnet", keptOffPolicy(farmcore.KeepOffAll), peerShare{}, []string{
+			"septim keeps every language row off itself", "`lym peer keep-off --remove all` on septim"}},
+		{"ARowlessPairingWhileARowIsKeptOff", "", keptOffPolicy("go"), peerShare{}, []string{
+			"septim keeps language rows off itself", "names no row", "install this build's lym on peer",
+			"`lym peer keep-off --remove <entry>` on septim for each of go"}},
+		{"ARowAndEveryRowKeptOff", "go", keptOffPolicy("go", farmcore.KeepOffAll), peerShare{}, []string{
+			"`lym peer keep-off --remove go`", "`lym peer keep-off --remove all`"}},
+		{"ARowNotKeptOff", "dotnet", keptOffPolicy("go"), peerShare{name: farmkit.Peer, slots: 2}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			c := connectionOn(nil, &machine{})
-			c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin}
+			c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin, Row: tt.row}
 			c.dialer.opts.PolicyFile = farmkit.PolicyFile(t, tt.policy)
 
-			share, refusal := c.admit()
+			share, _, refusal := c.admit()
 
 			if share != tt.wantShare {
 				t.Errorf("admit() share = %+v; want %+v", share, tt.wantShare)
@@ -189,6 +210,7 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 	}{
 		{"ServingTurnedOff", servingOff, 0, "serving is off"},
 		{"TheCapLowered", kitPolicy(1, farmkit.Origin), 1, ""},
+		{"ARowKeptOffMeanwhile", keptOffPolicy("go"), 0, "keeps language rows off"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -224,7 +246,7 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 			if answer.Granted != (tt.wantRefusal == "") || answer.Slots != tt.wantSlots || !strings.Contains(answer.Refusal, tt.wantRefusal) {
 				t.Errorf("lease answer = %+v; want %d slots granted, or a refusal naming %q", answer, tt.wantSlots, tt.wantRefusal)
 			}
-			if report := c.queueReport(); tt.wantRefusal != "" && (report.Slots != 0 || len(c.dialer.sched.report("").Holders) != 0) {
+			if report, _ := c.queueReport(); tt.wantRefusal != "" && (report.Slots != 0 || len(c.dialer.sched.report("").Holders) != 0) {
 				t.Errorf("queueReport() = %+v after a refusal; want no slot for the peer and none held", report)
 			}
 		})
@@ -389,23 +411,33 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name     string
-		body     string
+		name string
+		body string
+		// keptOff and row make the pairing's row one the machine keeps off; a nil keptOff leaves the policy unread.
+		keptOff  []string
+		row      string
 		wantDown string
 	}{
-		{"AProvisionThatDoesNotDecode", "{", "does not decode"},
-		{"AGoVersionThatIsNoRelease", `{"toolchain":{"language":"go","version":"../x"},"sends_toolchain":true}`,
+		{"ARowKeptOff", `{"toolchain":{"language":"go","version":"1.24.0"},"sends_toolchain":true}`, []string{"go"}, "go",
+			"septim keeps the go language row off itself"},
+		{"AProvisionThatDoesNotDecode", "{", nil, "", "does not decode"},
+		{"AGoVersionThatIsNoRelease", `{"toolchain":{"language":"go","version":"../x"},"sends_toolchain":true}`, nil, "",
 			"takes no toolchain distribution"},
-		{"ADotnetVersionThatIsNoRelease", `{"toolchain":{"language":"dotnet","version":"../x"},"sends_toolchain":true}`,
+		{"ADotnetVersionThatIsNoRelease", `{"toolchain":{"language":"dotnet","version":"../x"},"sends_toolchain":true}`, nil, "",
 			"takes no toolchain distribution"},
-		{"ALanguageTheFarmDoesNotRun", `{"toolchain":{"language":"cobol","version":"3.12.0"},"sends_toolchain":true}`,
+		{"ALanguageTheFarmDoesNotRun", `{"toolchain":{"language":"cobol","version":"3.12.0"},"sends_toolchain":true}`, nil, "",
 			"is no language the farm runs"},
+		{"ARowlessPairingWhileARowIsKeptOff", "{}", []string{"go"}, "", "names no row"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			farmEnd, callerEnd := callerPair(t)
 			c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
+			if tt.keptOff != nil {
+				c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin, Row: tt.row}
+				c.dialer.opts.PolicyFile = farmkit.PolicyFile(t, keptOffPolicy(tt.keptOff...))
+			}
 
 			c.beginProvision([]byte(tt.body))
 
@@ -419,6 +451,40 @@ func TestBeginProvisionRefusesWhatItCannotMeet(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("AKeptOffRefusalEndsTheConnectionOnceTheKeepOffIsRemoved", func(t *testing.T) {
+		t.Parallel()
+		farmEnd, callerEnd := callerPair(t)
+		c := connectionOn(farmEnd, &machine{})
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		c.ctx = ctx
+		c.reported = make(chan struct{})
+		c.dialer.sched = newScheduler(2, &fakeRoot{free: 1 << 20}, time.Now)
+		c.dialer.pairing = farmwire.Pairing{Hub: "hub", Peer: farmkit.Peer, Origin: farmkit.Origin, Row: "go"}
+		policyFile := farmkit.PolicyFile(t, keptOffPolicy("go"))
+		c.dialer.opts.PolicyFile = policyFile
+		c.beginProvision([]byte("{}"))
+		receiveEach(t, callerEnd, farmwire.FrameProvisionState)
+		changed := make(chan struct{}, 1)
+		go c.reportQueue(changed)
+		receiveEach(t, callerEnd, farmwire.FrameQueueReport)
+		// A connection that stays open fails the test at this bound instead of hanging it.
+		stop := time.AfterFunc(10*time.Second, func() { callerEnd.Close() })
+		defer stop.Stop()
+
+		farmkit.WritePolicy(t, policyFile, kitPolicy(2, farmkit.Origin))
+		changed <- struct{}{}
+		for {
+			if _, err := callerEnd.Receive(); err != nil {
+				break
+			}
+		}
+
+		if !stop.Stop() {
+			t.Errorf("the connection stayed open after the keep-off was removed; want it closed by the farm")
+		}
+	})
 
 	t.Run("ASecondProvisionIsIgnored", func(t *testing.T) {
 		t.Parallel()

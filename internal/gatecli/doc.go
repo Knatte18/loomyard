@@ -206,7 +206,7 @@
 // The refusal names `lym gate test --tier <n> <package> -- <filter>` as the way forward.
 // For a whole run of the tier it names the agent's parent.
 // `RefusesRunAgentCall` judges a call's words by the same rule, so a call written into text is judged early.
-// `--host farm` does not open the call, since a farm tier run falls back to this machine when the farm cannot take it.
+// `--host farm` does not open the call, since a farm run that ends with no verdict may be rerun on this machine.
 // Under any other scoper that tier is an ordinary tier, so a run agent selects one of its tests by a filter alone.
 // A `--gate` key that lists the tier is not refused, since `gate.yaml` sets its scope.
 //
@@ -408,7 +408,10 @@
 // Every farm path of the call that logs in to the chosen peer uses its destination in place of `gate.farm.ssh`.
 // A chosen peer that serves as its own user has no destination, since it dials this machine itself.
 // So no path logs in to it.
-// The listener holds every live peer the hub may use, and a call sends its runs to the chosen one, the first of them.
+// The listener holds every live peer the hub may use, and a call weighs each connected one for its runs.
+// A call's start still reaches the chosen peer alone.
+// `lym gate farm pair` hands its pairing to every live farm-user peer.
+// The pairing names the hub's language row, its `gate.scoper`, which a peer that keeps that row off itself refuses.
 // While no peer is chosen, each tier run stays on this machine and names the cause and the operator's way forward.
 //
 // Pairing a hub with a farm machine leaves its pairings with the others in place.

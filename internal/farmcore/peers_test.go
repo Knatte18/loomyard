@@ -126,6 +126,14 @@ func TestAdmit(t *testing.T) {
 		{"ServingOffRefusesFirst", farmcore.AdmitFacts{ServingOff: true}, farmcore.AdmitServingOff},
 		{"AnUnapprovedPeerIsRefused", farmcore.AdmitFacts{OriginAccepted: true}, farmcore.AdmitPeerUnapproved},
 		{"AnUnacceptedOriginIsRefused", farmcore.AdmitFacts{PeerApproved: true}, farmcore.AdmitOriginUnaccepted},
+		{"ARowTheServingMachineKeepsOffIsRefused",
+			farmcore.AdmitFacts{PeerApproved: true, OriginAccepted: true, KeptOff: []string{"go"}, Row: "go"}, farmcore.AdmitRowKeptOff},
+		{"KeepingOffEveryRowRefusesAnyRow",
+			farmcore.AdmitFacts{PeerApproved: true, OriginAccepted: true, KeptOff: []string{farmcore.KeepOffAll}, Row: "python"}, farmcore.AdmitRowKeptOff},
+		{"ARowNotKeptOffIsAdmitted",
+			farmcore.AdmitFacts{PeerApproved: true, OriginAccepted: true, KeptOff: []string{"go"}, Row: "python"}, farmcore.Admitted},
+		{"APairingNamingNoRowIsRefusedWhileAnyRowIsKeptOff",
+			farmcore.AdmitFacts{PeerApproved: true, OriginAccepted: true, KeptOff: []string{"go"}}, farmcore.AdmitRowUnnamed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -272,7 +272,7 @@ A connection that fails the proof is closed and told nothing.
 A wildcard address answers on every interface, and the farm is told to dial each address of this machine.
 Any other address answers there alone, and it is the one address the farm is told to dial.
 It holds one farm for each live peer of the hub, the chosen peer's first.
-A gate call sends its runs to the chosen peer alone, so a further peer's farm is held and shown and takes no run until it is chosen.
+A gate call weighs the farm of every connected live peer for its runs.
 A peer is live when it logs in as the farm user, or when it serves as its own user and ` + keyName(gateslot.FarmPeersKey) + ` names it.
 A peer that serves as its own user dials the listener itself, and the listener keeps no session to it.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh it keeps an SSH session to each live peer that logs in as the farm user, at the destination its record names in place of ` + keyName(gateslot.FarmSSHKey) + `,

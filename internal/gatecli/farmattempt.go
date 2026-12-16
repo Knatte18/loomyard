@@ -543,14 +543,14 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 	farmRequest, commands, localReason := farmRunRequest(ctx, run, env, request, build, answer.Tree, identity)
 	if localReason != "" {
-		return tierResult{fallback: localReason}
+		return tierResult{fallback: localReason, localOnly: true}
 	}
 	farmRequest.InfoExclude, farmRequest.ExcludesFile = info, global
 	farmRequest.Toolchain, err = tree.Toolchain(ctx)
 	var staysLocal toolchainStaysLocal
 	switch {
 	case errors.As(err, &staysLocal):
-		return tierResult{fallback: staysLocal.Error()}
+		return tierResult{fallback: staysLocal.Error(), localOnly: true}
 	case err != nil:
 		return tierResult{fallback: fmt.Sprintf("this machine's toolchain for the worktree is unknown: %v", err)}
 	}
@@ -616,7 +616,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		size = encodedBytes(farmRequest)
 	}
 	if size > farmwire.MaxFrameBytes {
-		return tierResult{fallback: fmt.Sprintf("the run request of %d bytes is over the farm's cap of %d bytes", size, farmwire.MaxFrameBytes)}
+		return tierResult{fallback: fmt.Sprintf("the run request of %d bytes is over the farm's cap of %d bytes", size, farmwire.MaxFrameBytes), localOnly: true}
 	}
 
 	var logBuffer bytes.Buffer

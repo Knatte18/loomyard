@@ -1,14 +1,24 @@
-// list.go runs `lym peer list`: the peers with their link state, and the hub's peers that no approval covers.
+// list.go runs `lym peer list`: the peers with their link state and the rows kept off.
+// It names the hub's peers no approval covers.
+// It also names the hubs and beams that keep-off does not move.
 
 package peercli
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/peerengine"
 )
@@ -48,7 +58,21 @@ func runList(out io.Writer, d deps, cwd string) int {
 			"name": revoked.Name, "link": "revoked, its key kept until the peer setup script reruns",
 		})
 	}
-	result := map[string]any{"peers": peers}
+	result := map[string]any{"peers": peers, "kept_off": keptOffOf(record)}
+
+	if len(record.KeptOff) > 0 {
+		machine, err := d.machine()
+		if err != nil {
+			return outputErr(out, "list", err.Error()+"; way forward: set the name with lym machine name <name>")
+		}
+		stays, err := d.keptOffStays(record, machine)
+		if err != nil {
+			result["keep_off_does_not_move_error"] = err.Error() + "; way forward: fix what the error names, then run lym peer list again"
+		}
+		if len(stays) > 0 {
+			result["keep_off_does_not_move"] = stays
+		}
+	}
 
 	hub, inHub, err := d.hubFarm(cwd)
 	if err != nil {
@@ -64,6 +88,110 @@ func runList(out io.Writer, d deps, cwd string) int {
 		}
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+}
+
+// keptOffStays returns one line for each hub and beam whose gate runs stay on this machine though its row is kept off.
+// A hub whose row record keeps off stays when it has no farm to send a run to,
+// and its line names the one cause that holds with its way forward.
+// A beam, or the root, of any other such hub stays when its beam.gate_host is local.
+// A hub whose beams cannot be read adds an error and leaves the other hubs listed.
+func (d deps) keptOffStays(record peerengine.Record, machine string) ([]string, error) {
+	hubs, err := d.liveHubs()
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]farmcore.PeerEntry, len(record.Peers))
+	for i, peer := range record.Peers {
+		entries[i] = farmcore.PeerEntry{Name: peer.Name, Destination: peer.SSH, OwnUser: peer.Mode == peerengine.ModeOwnUser}
+	}
+	var lines []string
+	var failures []error
+	for _, hub := range hubs {
+		if !farmcore.KeptOff(record.KeptOff, hub.Scoper) {
+			continue
+		}
+		choice := farmcore.ChoosePeer(farmcore.PeerFacts{
+			Machine: machine, FarmUser: lymdirs.FarmUserName, Peers: hub.Peers, SSH: hub.SSH, Entries: entries,
+		})
+		if cause := noFarmCause(hub, choice); cause != "" {
+			lines = append(lines, "hub "+hub.Shortname+": its gate runs stay on this machine, which keeps its row "+hub.Scoper+
+				" off, since "+cause)
+			continue
+		}
+		beams, err := d.localBeams(hub.Prime)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("read the beams of hub %s: %w", hub.Shortname, err))
+			continue
+		}
+		for _, slug := range beams {
+			subject := "beam " + slug
+			if slug == "" {
+				subject = "the root"
+			}
+			lines = append(lines, subject+" of hub "+hub.Shortname+": its gate runs stay on this machine, which keeps its row "+
+				hub.Scoper+" off, since "+beamGateHostKeyName+" is local; way forward: set "+beamGateHostKeyName+
+				" to auto, farm or farm-first for it")
+		}
+	}
+	return lines, errors.Join(failures...)
+}
+
+// noFarmCause returns why hub has no farm to send a gate run to, with its way forward, or "" when it has one.
+// choice is the peer choice of hub over this machine's approved peers.
+func noFarmCause(hub linkedHub, choice farmcore.PeerChoice) string {
+	switch {
+	case !hub.Enabled:
+		return gateslot.FarmEnabledKeyName() + " is off; way forward: from the prime of the hub, run `lym config gate --set " +
+			gateslot.FarmEnabledKey + "=true`"
+	case hub.Listen == "":
+		return gateslot.FarmListenKeyName() + " is empty; way forward: from the prime of the hub, set it to the address its farm listener binds"
+	case !hub.FarmLanguage:
+		return "its language row " + hub.Scoper + " names no farm language; way forward: set gate.scoper of the hub to a row that names one"
+	}
+	switch choice.Bar {
+	case farmcore.PeerNoneApproved:
+		return "this machine approves no peer; " + unlinkedWayForward
+	case farmcore.PeerSSHUnmatched:
+		return gateslot.FarmSSHKeyName() + " matches no one approved peer by user, host and port, and " + gateslot.FarmPeersKeyName() +
+			" is unset; way forward: set " + gateslot.FarmPeersKeyName() + " from the prime to the peers the hub's runs may go to"
+	case farmcore.PeerUnlisted:
+		return gateslot.FarmPeersKeyName() + " names no peer this machine approves; way forward: add an approved peer to it from the prime, " +
+			"or approve a listed one with lym peer approve"
+	case farmcore.PeerUnreachable:
+		return "no approved peer the hub lists takes a connection; " + unlinkedWayForward
+	}
+	return ""
+}
+
+// beamGateHostKeyName is the full name of the beam setting that places a beam's gate runs.
+var beamGateHostKeyName = configengine.KeyName(beamsetting.Module, beamsetting.GateHostKey)
+
+// localBeamsOf returns the slugs of the beams of the hub with the given prime whose beam.gate_host is local.
+// The prime's own setting comes first under the empty slug, which stands for the hub's root.
+func localBeamsOf(prime *lymcwd.Location) ([]string, error) {
+	beams, err := hubgeom.DobbyStart(prime).Beams()
+	if err != nil {
+		return nil, fmt.Errorf("list the local beams: %w", err)
+	}
+	slugs := []string{""}
+	for _, beam := range beams {
+		slugs = append(slugs, beam.Slug)
+	}
+	var local []string
+	for _, slug := range slugs {
+		chain, err := hubgeom.TaskSettingChain(prime, slug)
+		if err != nil {
+			return nil, err
+		}
+		host, err := dobbyengine.LookupGateHost(chain)
+		if err != nil {
+			return nil, err
+		}
+		if host == beamsetting.GateHostLocal {
+			local = append(local, slug)
+		}
+	}
+	return local, nil
 }
 
 // unlinkedHubPeers returns one line for each gate.farm.peers entry other than machine that no approved peer holds.

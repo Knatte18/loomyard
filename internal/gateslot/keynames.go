@@ -113,6 +113,11 @@ func FarmEnabledKeyName() string {
 	return keyName(FarmEnabledKey)
 }
 
+// FarmListenKeyName returns the full name of the gate.yaml key of the address the hub's farm listener binds.
+func FarmListenKeyName() string {
+	return keyName(FarmListenKey)
+}
+
 // FarmSSHKeyName returns the full name of the gate.yaml key of the SSH destination of the hub's farm machine.
 func FarmSSHKeyName() string {
 	return keyName(FarmSSHKey)

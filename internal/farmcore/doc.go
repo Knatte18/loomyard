@@ -7,7 +7,12 @@
 // It decides what a replacing start of the listener does: start it, end and start it, or leave it to drain.
 // It decides which approved peers are live for a hub, the first of them being the one its farm paths go to.
 // A peer that serves as its own user can be live.
-// It decides whether a server admits a peer's lease.
+// It decides whether a server admits a peer's lease, a lease of a language row the machine keeps off itself refused.
+// It decides the way a tier run goes among this machine and the hub's connected peers:
+// weighed among the candidates, waiting for an expected peer, here, or failing when its row is kept off this machine.
+// It picks the candidate a run waits on from their expected finishes.
+// The gate.farm.peers order breaks a tie inside the move margin.
+// Keep-off never lifts a bar: RunBar reads no keep-off, so a barred tier of a kept-off row runs here.
 // It runs no git, starts no process, touches no filesystem and takes no lock,
 // so each decision is tested as table rows that build their facts by hand.
 // It imports only the standard library.

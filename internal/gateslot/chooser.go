@@ -4,9 +4,11 @@
 package gateslot
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 )
 
@@ -31,9 +33,6 @@ const (
 	// An older run may predate a change to its host's setup, such as the farm's slots or parallel.
 	// A figure from such runs that makes a host look slower lasts while no run goes there to refresh it.
 	historyMaxAge = 24 * time.Hour
-	// moveMargin is the share of the current machine's finish that the other's must undercut to move a waiting run.
-	// It keeps a waiter from flapping between two queues of near-equal finish.
-	moveMargin = 0.10
 )
 
 // Placement is what ChooseMachine weighs for one tier run.
@@ -58,14 +57,19 @@ type Placement struct {
 	Host string
 	// Local is this machine's pool as it stands now.
 	Local LocalQueue
-	// Farm is the farm's queue as its last report gave it, nil when the farm is no candidate for the run.
-	Farm *FarmQueue
+	// Farms are the candidate peers' farm queues as their last reports gave them, in gate.farm.peers order.
+	// It is empty when no peer is a candidate for the run.
+	Farms []FarmQueue
 	// Waiting is the machine the run already waits on, MachineNone before it waits anywhere.
 	Waiting Machine
+	// WaitingPeer is the peer whose farm the run already waits on, read only when Waiting is MachineFarm.
+	WaitingPeer string
 	// Pinned is the machine the caller pins the run to, MachineNone to wait where it is expected to finish first.
 	Pinned Machine
-	// FarmFirst sends the run to the farm with no weighing while the farm has free slots for it.
+	// FarmFirst sends the run to the first peer with free slots for it, with no weighing.
 	FarmFirst bool
+	// LocalBarred says this machine is no candidate, as for a language row it keeps off itself.
+	LocalBarred bool
 }
 
 // LocalQueue is the state of this machine's pool.
@@ -78,8 +82,10 @@ type LocalQueue struct {
 	Waiters []Waiter
 }
 
-// FarmQueue is the state of the farm's slots.
+// FarmQueue is the state of one peer's farm slots.
 type FarmQueue struct {
+	// Peer is the peer's name in this machine's peer record.
+	Peer string
 	// Host is the farm's machine name, which its runs' records name.
 	Host string
 	// Report is the farm's last queue report.
@@ -98,8 +104,12 @@ func (m Machine) String() string {
 }
 
 // Choice is where a tier run waits and the expected finishes the choice was made on, each counted from Placement.Now.
+// The farm figures are those of the peer the run waits on, or of the one weighed against this machine.
 type Choice struct {
-	Machine     Machine
+	Machine Machine
+	// Peer and FarmHost name the peer whose farm figures the choice holds, by record name and machine name.
+	Peer        string
+	FarmHost    string
 	LocalFinish time.Duration
 	FarmFinish  time.Duration
 	// LocalRunTime is the run's expected run time on this machine.
@@ -152,7 +162,9 @@ type ChoiceRecord struct {
 	LocalSlots   int          `json:"local_slots"`
 	LocalHolders []QueueEntry `json:"local_holders,omitempty"`
 	LocalWaiters []QueueEntry `json:"local_waiters,omitempty"`
-	// FarmHost is the farm's machine name, and FarmQueue its last queue report; both are unset when no farm was a candidate.
+	// Peer is the record name of the peer weighed, FarmHost its farm's machine name and FarmQueue its last queue report.
+	// All three are unset when no farm was a candidate.
+	Peer      string                `json:"peer,omitempty"`
 	FarmHost  string                `json:"farm_host,omitempty"`
 	FarmQueue *farmwire.QueueReport `json:"farm_queue,omitempty"`
 	// Waiting is the machine the run already waited on, which the move margin favours; empty before it waited anywhere.
@@ -201,18 +213,21 @@ func (p Placement) Record(choice Choice) ChoiceRecord {
 			Own: waiter.PID == p.PID,
 		})
 	}
-	if p.Farm != nil {
-		report := p.Farm.Report
-		record.FarmHost, record.FarmQueue = p.Farm.Host, &report
+	if i := slices.IndexFunc(p.Farms, func(farm FarmQueue) bool { return farm.Peer == choice.Peer && farm.Host == choice.FarmHost }); i >= 0 {
+		report := p.Farms[i].Report
+		record.Peer, record.FarmHost, record.FarmQueue = p.Farms[i].Peer, p.Farms[i].Host, &report
 	}
 	return record
 }
 
 // ChooseMachine returns the machine a tier run waits on: the one with the earlier expected finish, the farm on a tie.
-// A run that already waits on one machine moves only when the other's finish is earlier by at least a tenth of its own.
+// It weighs this machine, unless it is barred, beside every candidate peer, and farmcore.PickMachine decides.
+// A run that already waits on one machine moves only when another's finish is earlier by at least a tenth of its own.
+// A later peer takes the run from an earlier one only by the same tenth.
+// So a tie inside it goes by gate.farm.peers order.
 // A run with no farm candidate waits locally.
-// A farm-first run goes to the farm whatever the finishes while the farm has free slots for it.
-// The farm's report then shows as many free slots as the run asks for, no hold,
+// A farm-first run goes to the first peer with free slots for it, whatever the finishes.
+// That peer's report shows as many free slots as the run asks for, no hold,
 // and no request of the run's priority or above queued ahead of it.
 // A run pinned to a machine waits there whatever the finishes.
 // The one exception is a run pinned to the farm while no farm is a candidate, which waits locally.
@@ -225,6 +240,7 @@ func (p Placement) Record(choice Choice) ChoiceRecord {
 // Then comes the median of the host's latest 20 runs of the tier under every gate key.
 // After it comes the other host's median of those runs.
 // With no run on either host the two are taken as equal.
+// A host with no run of its own or of this machine takes the first run time another candidate has.
 //
 // The expected wait simulates the machine's queue.
 // A holder or waiter whose tier ran on neither host within that day takes its run time from every retained run.
@@ -236,31 +252,51 @@ func (p Placement) Record(choice Choice) ChoiceRecord {
 // Each queued request of the run's priority or above takes its slots in turn for the run time its caller sent.
 // The run starts once as many slots as it asks for are free.
 func ChooseMachine(p Placement) Choice {
-	if p.Farm == nil {
+	if len(p.Farms) == 0 {
 		return Choice{Machine: MachineLocal}
 	}
 	history := RecentRunHistory(p.Records, p.Host, p.Now)
-	localRun := history.Expected(p.Host, p.Farm.Host, p.Tier, p.GateKey)
-	farmRun := history.Expected(p.Farm.Host, p.Host, p.Tier, p.GateKey)
-	localWait, farmWait := p.localWait(history), p.farmWait()
+	other := p.Farms[0].Host
+	localRun := history.Expected(p.Host, other, p.Tier, p.GateKey)
+	localWait := p.localWait(history, other)
+	runs := make([]time.Duration, len(p.Farms))
+	waits := make([]time.Duration, len(p.Farms))
+	finishes := make([]farmcore.Finish, len(p.Farms))
+	for i, farm := range p.Farms {
+		runs[i] = history.Expected(farm.Host, p.Host, p.Tier, p.GateKey)
+		waits[i] = p.farmWait(farm.Report)
+	}
+	// A host with no run of the tier, and none of this machine's to stand in, takes the first run time another candidate has.
+	// Left at zero it would weigh as a host that runs in no time and take the run from every peer listed before it.
+	fallback := cmp.Or(localRun, cmp.Or(runs...))
+	localRun = fallback
+	for i := range runs {
+		runs[i] = cmp.Or(runs[i], fallback)
+	}
+	for i, farm := range p.Farms {
+		finishes[i] = farmcore.Finish{Peer: farm.Peer, Finish: waits[i] + runs[i], FreeSlots: p.farmHasFreeSlots(farm.Report)}
+	}
+	pick := farmcore.PickMachine(farmcore.PickFacts{
+		Local: !p.LocalBarred && p.Pinned != MachineFarm, LocalFinish: localWait + localRun, Peers: finishes,
+		WaitingHere: p.Waiting == MachineLocal, WaitingOnPeer: p.Waiting == MachineFarm, Waiting: p.WaitingPeer,
+		FarmFirst: p.FarmFirst,
+	})
+	chosen := slices.IndexFunc(finishes, func(finish farmcore.Finish) bool { return finish.Peer == pick.Peer })
 	choice := Choice{
-		LocalFinish: localWait + localRun, FarmFinish: farmWait + farmRun,
-		LocalRunTime: localRun, FarmRunTime: farmRun, LocalWait: localWait, FarmWait: farmWait,
+		Machine: MachineFarm, Peer: pick.Peer, FarmHost: p.Farms[chosen].Host,
+		LocalFinish: localWait + localRun, FarmFinish: finishes[chosen].Finish,
+		LocalRunTime: localRun, FarmRunTime: runs[chosen], LocalWait: localWait, FarmWait: waits[chosen],
+		FarmFirst: pick.FarmFirst,
 	}
-	choice.Machine = pickMachine(p.Waiting, choice.LocalFinish, choice.FarmFinish)
-	if p.FarmFirst && p.farmHasFreeSlots() {
-		choice.Machine, choice.FarmFirst = MachineFarm, true
-	}
-	if p.Pinned != MachineNone {
-		choice.Machine = p.Pinned
+	if pick.Here || p.Pinned == MachineLocal && !p.LocalBarred {
+		choice.Machine = MachineLocal
 	}
 	return choice
 }
 
-// farmHasFreeSlots reports whether the farm's report shows as many free slots as the run asks for.
+// farmHasFreeSlots reports whether report, a peer's queue report, shows as many free slots as the run asks for.
 // A hold, or a request of the run's priority or above queued ahead of it, leaves none free.
-func (p Placement) farmHasFreeSlots() bool {
-	report := p.Farm.Report
+func (p Placement) farmHasFreeSlots(report farmwire.QueueReport) bool {
 	if report.Hold != "" || report.Slots == 0 {
 		return false
 	}
@@ -278,40 +314,16 @@ func (p Placement) farmHasFreeSlots() bool {
 	return queue.startOf(p.Slots) == 0
 }
 
-// pickMachine returns the machine a run waiting on waiting goes to, given the two expected finishes.
-func pickMachine(waiting Machine, local, farm time.Duration) Machine {
-	switch waiting {
-	case MachineLocal:
-		if movesTo(farm, local) {
-			return MachineFarm
-		}
-		return MachineLocal
-	case MachineFarm:
-		if movesTo(local, farm) {
-			return MachineLocal
-		}
-		return MachineFarm
-	}
-	if farm <= local {
-		return MachineFarm
-	}
-	return MachineLocal
-}
-
-// movesTo reports whether the finish other is earlier than current by at least moveMargin of current.
-func movesTo(other, current time.Duration) bool {
-	return other < current && float64(other) <= float64(current)*(1-moveMargin)
-}
-
 // localWait returns how long the run is expected to wait for this machine's slots, given the runs of the last day.
-func (p Placement) localWait(recent RunHistory) time.Duration {
+// other is the farm host whose runs stand in for a tier this machine has not run.
+func (p Placement) localWait(recent RunHistory, other string) time.Duration {
 	retained := newRunHistory(p.Records, p.Host, time.Time{})
 	runTime := func(tier, gateKey string) time.Duration {
-		if figure := recent.Expected(p.Host, p.Farm.Host, tier, gateKey); figure > 0 {
+		if figure := recent.Expected(p.Host, other, tier, gateKey); figure > 0 {
 			return figure
 		}
 		// The slots are still taken, and a run time of 0 would read them as free now.
-		return retained.Expected(p.Host, p.Farm.Host, tier, gateKey)
+		return retained.Expected(p.Host, other, tier, gateKey)
 	}
 	queue := newSlotQueue(p.Local.Slots)
 	for _, holder := range p.Local.Holders {
@@ -337,9 +349,8 @@ func (p Placement) localWait(recent RunHistory) time.Duration {
 // NoSlotWait is the expected wait on a farm whose report offers no slot, longer than any queue's.
 const NoSlotWait = 365 * 24 * time.Hour
 
-// farmWait returns how long the run is expected to wait for the farm's slots.
-func (p Placement) farmWait() time.Duration {
-	report := p.Farm.Report
+// farmWait returns how long the run is expected to wait for the slots of the farm whose queue report is report.
+func (p Placement) farmWait(report farmwire.QueueReport) time.Duration {
 	// A report of no slot means other peers hold every one, and the queue below would count it as one free slot.
 	if report.Slots == 0 {
 		return NoSlotWait

@@ -206,6 +206,10 @@ type AdmitFacts struct {
 	PeerApproved bool
 	// OriginAccepted says the peer's accepted hubs hold the pairing's origin.
 	OriginAccepted bool
+	// KeptOff are the language rows this machine keeps off itself, KeepOffAll among them for every row.
+	KeptOff []string
+	// Row is the language row the pairing names, the hub's gate.scoper; empty for a pairing that names none.
+	Row string
 }
 
 // Admission is the server's verdict on one lease.
@@ -220,10 +224,16 @@ const (
 	AdmitPeerUnapproved
 	// AdmitOriginUnaccepted refuses the lease since the peer's accepted hubs do not hold the pairing's origin.
 	AdmitOriginUnaccepted
+	// AdmitRowUnnamed refuses the lease since this machine keeps a row off itself and the pairing names no row.
+	AdmitRowUnnamed
+	// AdmitRowKeptOff refuses the lease since this machine keeps the pairing's row off itself.
+	AdmitRowKeptOff
 )
 
 // Admit decides whether the server takes one lease.
 // Serving off refuses first, then an unapproved peer, then an origin the peer's accepted hubs do not hold.
+// Then, while this machine keeps any row off, a pairing that names no row is refused.
+// Last comes a pairing whose row this machine keeps off.
 func Admit(facts AdmitFacts) Admission {
 	switch {
 	case facts.ServingOff:
@@ -232,6 +242,10 @@ func Admit(facts AdmitFacts) Admission {
 		return AdmitPeerUnapproved
 	case !facts.OriginAccepted:
 		return AdmitOriginUnaccepted
+	case len(facts.KeptOff) > 0 && facts.Row == "":
+		return AdmitRowUnnamed
+	case KeptOff(facts.KeptOff, facts.Row):
+		return AdmitRowKeptOff
 	}
 	return Admitted
 }

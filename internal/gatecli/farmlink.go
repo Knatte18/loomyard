@@ -51,7 +51,7 @@ func RelayFarmLink(ctx context.Context, location *lymcwd.Location, peer string, 
 	if err != nil {
 		return fmt.Errorf("digest the running lym: %w", err)
 	}
-	pairing, err := hubFarmPairing(location, peer, digest, []string{address})
+	pairing, err := hubFarmPairing(location, peer, cfg.Scoper, digest, []string{address})
 	if err != nil {
 		return err
 	}

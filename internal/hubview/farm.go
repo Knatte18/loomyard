@@ -234,7 +234,7 @@ func readFarmState(hub Hub) (state, down string, queue *farmQueue, err error) {
 		return farmIdle, "", nil, nil
 	}
 	queue, err = readFarmQueue(hub)
-	if down = record.DownReason(live); down != "" {
+	if down = record.HubDownReason(live); down != "" {
 		return farmDown, down, queue, err
 	}
 	return farmUp, "", queue, err

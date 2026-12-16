@@ -88,19 +88,17 @@ It refuses a destination that logs in as any other user, root above all.
 A pairing holds for every hub on this machine: without --ssh, a hub whose ` + keyName(gateslot.FarmSSHKey) + ` is empty
 takes the chosen peer's destination, or else, with no gate.farm.peers, the paired farm machine's.
 --listen names the address of this machine the hub's listener serves, such as its address on a private network.
-The farm is told to dial that address alone.
 Without --listen the host ` + keyName(gateslot.FarmListenKey) + ` holds is kept, and a first pairing serves every address of this machine.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh a first pairing serves this machine's loopback alone, which the SSH forward reaches.
 It creates the hub's farm token when there is none, keeps this lym as the farm's server, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
-A chosen peer that serves as its own user is no farm machine to log in to.
-With no --ssh, pair does the steps above for it alone, and says that the peer connects by itself
-once ` + "`lym machine start`" + ` runs on it.
+For a chosen peer that serves as its own user, pair with no --ssh does the steps above alone:
+that peer connects by itself once ` + "`lym machine start`" + ` runs on it.
 For any other peer it writes the farm machine's setup script, one per farm machine, into the per-user lym state directory and names it.
 It writes no SSH key and no sshd setting: the farm machine's peer setup script, which ` + "`lym peer approve`" + ` there names, does.
 pair then logs in to the farm machine over SSH as the farm user and asks which of this hub's packages it holds.
 A farm machine that refuses this machine's key or does not answer needs both scripts run there, as pair prints.
-pair records the packages it lacks, and the hub's gate calls warn of them until a pairing finds none lacking.
 pair then starts the farm's server over SSH as lym gate farm start does, handing a running farm server the pairing again.
+It hands every other live farm-user peer of the hub the pairing too, and prints a line for one whose hand-off fails.
 A start that fails for another cause is a refusal naming it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -275,6 +273,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		lacking, probeErr = probeFarmPackages(ctx, peer.Name, cfg.Farm.SSH, target, packages)
 	}
 	var setupLine, farmStart string
+	var furtherPeers []string
 	// trustsKey stays nil, which encodes as null, for a farm machine that did not answer.
 	var trustsKey any
 	switch {
@@ -328,6 +327,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		case err != nil:
 			return refuse("wrote the farm machine's setup script %s, but the farm's start failed: %v", setupScript, err)
 		}
+		furtherPeers = handFurtherPeers(ctx, location, cfg, peer, digest)
 	}
 	if peer.Bar != farmcore.PeerChosen {
 		farmStart = "the farm's server is not started: " + peerCause(peer, cfg)
@@ -336,7 +336,8 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		farmStart = otherPeer
 	}
 	farmSlots := farmSlotsLine(cfg.Farm.Slots)
-	lines := []string{setupLine, farmStart, farmSlots}
+	lines := append([]string{setupLine, farmStart}, furtherPeers...)
+	lines = append(lines, farmSlots)
 	toolchainUnread := anchorToolchainLine(ctx, cfg, location)
 	if toolchainUnread != "" {
 		lines = append(lines, toolchainUnread)
@@ -347,8 +348,30 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	return output.Ok(out, map[string]any{
 		"hub": hubName, "listen": address, "sha256": digest, "listen_changed": changed,
 		"ssh": cfg.Farm.SSH, "setup_script": setupScript, "farm_trusts_key": trustsKey, "farm_lacks": lacking,
-		"farm_start": farmStart, "farm_slots": farmSlots, "toolchain_unread": toolchainUnread,
+		"farm_start": farmStart, "further_peers": furtherPeers, "farm_slots": farmSlots, "toolchain_unread": toolchainUnread,
 	})
+}
+
+// handFurtherPeers hands the hub's pairing to each live farm-user peer after the chosen one, and returns a line for each.
+// peer is the call's peer choice, and digest names the kept farm server build the pairings carry.
+// The pairing names the language row the hub keeps, which a peer that keeps any row off judges a lease by.
+// A peer that serves as its own user is not handed one, since its link writes the pairing at each connection.
+// A peer whose hand-off fails gets a line naming it and the cause, never a failed pairing.
+func handFurtherPeers(ctx context.Context, location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice, digest string) []string {
+	var lines []string
+	for _, further := range peer.Live[1:] {
+		if further.Destination == "" {
+			continue
+		}
+		line, err := handFarmPairing(ctx, location, cfg, further, digest)
+		if err != nil {
+			line = fmt.Sprintf("the peer %s was handed no pairing: %v", further.Name, err)
+		} else {
+			line = fmt.Sprintf("the peer %s: %s", further.Name, line)
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 // anchorToolchainLine returns why the listener provisions no toolchain of the hub's farm language, with a way forward.

@@ -21,6 +21,7 @@ func TestChooseMachine(t *testing.T) {
 	const (
 		caller = "neve"
 		farm   = "septim"
+		farm2  = "osl46"
 		self   = 4242
 		tree   = "/hub/wt"
 	)
@@ -47,9 +48,13 @@ func TestChooseMachine(t *testing.T) {
 		priority Priority
 		local    LocalQueue
 		// farm is the farm's report; nil makes the farm no candidate.
-		farm    *farmwire.QueueReport
-		waiting Machine
-		pinned  Machine
+		farm *farmwire.QueueReport
+		// second is the report of a second peer listed after the farm, nil for none; wantSecond says the pick is it.
+		second      *farmwire.QueueReport
+		wantSecond  bool
+		localBarred bool
+		waiting     Machine
+		pinned      Machine
 		// farmFirst marks a run whose host is farm-first, and wantFarmFirst a pick its free farm slots decided.
 		farmFirst, wantFarmFirst bool
 		want                     Machine
@@ -335,21 +340,55 @@ func TestChooseMachine(t *testing.T) {
 			want: MachineLocal, wantLocal: 40 * second, wantFarm: 365*24*time.Hour + 50*second,
 			wantLocalRT: 40 * second, wantFarmRT: 50 * second, wantFarmWait: 365 * 24 * time.Hour,
 		},
+		{
+			name:    "AFasterSecondPeerTakesTheRunFromTheFirst",
+			records: slices.Concat(runs(local, "card", 3, 200), runs(farm, "card", 3, 100), runs(farm2, "card", 3, 80)),
+			local:   LocalQueue{Slots: 1}, farm: idleFarm(1), second: idleFarm(1),
+			want: MachineFarm, wantSecond: true, wantLocal: 200 * second, wantFarm: 80 * second, wantLocalRT: 200 * second, wantFarmRT: 80 * second,
+		},
+		{
+			name:    "ASecondPeerInsideTheMarginLeavesTheRunToTheFirst",
+			records: slices.Concat(runs(local, "card", 3, 200), runs(farm, "card", 3, 100), runs(farm2, "card", 3, 95)),
+			local:   LocalQueue{Slots: 1}, farm: idleFarm(1), second: idleFarm(1),
+			want: MachineFarm, wantLocal: 200 * second, wantFarm: 100 * second, wantLocalRT: 200 * second, wantFarmRT: 100 * second,
+		},
+		{
+			name:    "APeerWithNoRunTakesTheFirstRunTimeAnotherCandidateHas",
+			records: runs(farm, "card", 3, 100),
+			local:   LocalQueue{Slots: 1}, farm: idleFarm(1), second: idleFarm(1), localBarred: true,
+			want: MachineFarm, wantLocal: 100 * second, wantFarm: 100 * second, wantLocalRT: 100 * second, wantFarmRT: 100 * second,
+		},
+		{
+			name:    "ABarredMachineLeavesTheRunToAPeerThoughItFinishesFirst",
+			records: slices.Concat(runs(local, "card", 3, 10), runs(farm, "card", 3, 100)),
+			local:   LocalQueue{Slots: 1}, farm: idleFarm(1), localBarred: true,
+			want: MachineFarm, wantLocal: 10 * second, wantFarm: 100 * second, wantLocalRT: 10 * second, wantFarmRT: 100 * second,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			placement := Placement{
 				Now: now, Tier: "tier0", GateKey: "card", Slots: 1, Priority: tt.priority, PID: self, Worktree: tree,
-				Records: tt.records, Host: caller, Local: tt.local, Waiting: tt.waiting, Pinned: tt.pinned, FarmFirst: tt.farmFirst,
+				Records: tt.records, Host: caller, Local: tt.local, Waiting: tt.waiting, WaitingPeer: farm, Pinned: tt.pinned,
+				FarmFirst: tt.farmFirst, LocalBarred: tt.localBarred,
 			}
 			if tt.farm != nil {
-				placement.Farm = &FarmQueue{Host: farm, Report: *tt.farm}
+				placement.Farms = append(placement.Farms, FarmQueue{Peer: farm, Host: farm, Report: *tt.farm})
+			}
+			if tt.second != nil {
+				placement.Farms = append(placement.Farms, FarmQueue{Peer: farm2, Host: farm2, Report: *tt.second})
 			}
 			want := Choice{
 				Machine: tt.want, LocalFinish: tt.wantLocal, FarmFinish: tt.wantFarm,
 				LocalRunTime: tt.wantLocalRT, FarmRunTime: tt.wantFarmRT, LocalWait: tt.wantLocalWait, FarmWait: tt.wantFarmWait,
 				FarmFirst: tt.wantFarmFirst,
+			}
+			switch {
+			case tt.wantSecond:
+				want.Peer, want.FarmHost = farm2, farm2
+			case tt.farm != nil:
+				want.Peer, want.FarmHost = farm, farm
 			}
 			if got := ChooseMachine(placement); got != want {
 				t.Errorf("ChooseMachine() = %+v; want %+v", got, want)

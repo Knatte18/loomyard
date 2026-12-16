@@ -1,4 +1,4 @@
-// record.go holds the peer record's types and the verbs that change it: approve, revoke and serving on or off.
+// record.go holds the peer record's types and the verbs that change it: approve, revoke, serving on or off and keep-off.
 
 package peerengine
 
@@ -74,6 +74,9 @@ type Record struct {
 	Mode Mode `json:"mode,omitempty"`
 	// Peers are the approved peers.
 	Peers []Peer `json:"peers"`
+	// KeptOff are the language rows whose gates never run on this machine, for its own hubs and its peers' alike.
+	// The entry "all" keeps every row off.
+	KeptOff []string `json:"kept_off,omitempty"`
 	// Revoked are the peers whose ports no other peer may take yet.
 	Revoked []RevokedPeer `json:"revoked,omitempty"`
 	// SSH is the destination this machine's offers name, empty until an offer on a farm-user machine names one.
@@ -365,6 +368,47 @@ func withRevokedPorts(revoked []RevokedPeer, peer Peer, setup int) []RevokedPeer
 	next[index].Ports = ports
 	next[index].Setup = setup
 	return next
+}
+
+// SetKeptOff keeps the language row off this machine, or with remove lets it run here again.
+// The row "all" keeps every row off; the caller has checked that the row is one the language table names.
+// It rewrites the policy and the setup script in the same step.
+// Removing a row the record does not hold is an error that names the list verb.
+func SetKeptOff(dirs Dirs, row string, remove bool, farmUser bool) (Record, PolicyWrite, error) {
+	var written PolicyWrite
+	var result Record
+	err := state.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
+		next := dropAppliedRevokes(dirs, current)
+		next.KeptOff = slices.Clone(current.KeptOff)
+		switch {
+		case remove && !slices.Contains(next.KeptOff, row):
+			return Record{}, fmt.Errorf("row %s is not kept off on this machine: `lym peer list` names the kept-off rows", row)
+		case remove:
+			next.KeptOff = slices.DeleteFunc(next.KeptOff, func(entry string) bool { return entry == row })
+		case !slices.Contains(next.KeptOff, row):
+			next.KeptOff = append(next.KeptOff, row)
+		}
+		if len(next.KeptOff) == 0 {
+			next.KeptOff = nil
+		}
+		if farmUser {
+			next.Setup++
+		}
+		var err error
+		// The script is written first, so a render or write failure leaves the policy as it was.
+		if err = writeSetupScript(dirs, next, farmUser); err != nil {
+			return Record{}, err
+		}
+		if written, err = writePolicy(dirs, next, farmUser); err != nil {
+			return Record{}, err
+		}
+		result = next
+		return next, nil
+	})
+	if err != nil {
+		return Record{}, PolicyNone, err
+	}
+	return result, written, nil
 }
 
 // SetServing records whether this machine takes new work from its peers.

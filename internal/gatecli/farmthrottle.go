@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -224,28 +226,53 @@ func throttleOf(paired []pairedFarmMachine, now time.Time) (activeThrottle, erro
 	return activeThrottle{}, errors.Join(unread...)
 }
 
-// hubThrottle returns the throttle the farm runs of the hub at hubPath are under at now.
-// It reads the records under stateDir.
-func hubThrottle(stateDir, hubPath string, now time.Time) (activeThrottle, error) {
+// reachedAt reports whether the machine is the farm machine that destination, an SSH destination, names.
+// A record that names the destination it was last paired at matches by user, host and port.
+// A record from before the destination was kept matches by its name, the host and port joined by a dash.
+// A record that cannot be read matches none.
+// A destination whose host ssh resolves to another name than it is written with matches no record of the second kind.
+func (m pairedFarmMachine) reachedAt(destination string) bool {
+	want, parsed := farmcore.ParseDestination(destination)
+	if !parsed {
+		return false
+	}
+	path := filepath.Join(m.dir, lymdirs.FarmMachineRecordName)
+	record, _, err := state.ReadJSON[farmMachine](path, path+".lock")
+	if err != nil {
+		logger.Debug("gate farm: a farm machine record cannot be read, so it names no peer's destination", "machine", m.name, "err", err)
+		return false
+	}
+	if record.SSH != "" {
+		got, parsed := farmcore.ParseDestination(record.SSH)
+		return parsed && got == want
+	}
+	return m.name == farmMachineDirChars.ReplaceAllString(want.Host, "_")+"-"+want.Port
+}
+
+// hubThrottle returns the throttle that holds at now over the farm machine at destination, for the hub at hubPath.
+// It reads the records under stateDir, and returns none when no machine the hub is paired with is at destination.
+func hubThrottle(stateDir, hubPath, destination string, now time.Time) (activeThrottle, error) {
 	machines, err := listPairedFarmMachines(stateDir)
 	if err != nil {
 		return activeThrottle{}, err
 	}
-	return throttleOf(hubFarmMachines(machines, hubPath), now)
+	named := slices.DeleteFunc(hubFarmMachines(machines, hubPath), func(machine pairedFarmMachine) bool { return !machine.reachedAt(destination) })
+	return throttleOf(named, now)
 }
 
-// farmThrottle returns the throttle the call's farm runs are under now.
+// farmThrottle returns the throttle the call's farm runs on the live peer named peer are under now.
 // A record that cannot be read counts as no throttle, and the call warns of it once.
-// A call whose chosen peer serves as its own user is under none.
-// That peer writes no farm machine record to throttle.
-func (e *execution) farmThrottle() activeThrottle {
-	if e.peer.OwnUser {
+// A peer that serves as its own user is under none, and so is a peer the call does not list.
+// Such a peer writes no farm machine record to throttle.
+func (e *execution) farmThrottle(peer string) activeThrottle {
+	at := slices.IndexFunc(e.peer.Live, func(live farmcore.PeerEntry) bool { return live.Name == peer })
+	if at < 0 || e.peer.Live[at].OwnUser {
 		return activeThrottle{}
 	}
 	stateDir, err := standalonestate.UserStateDir()
 	var throttle activeThrottle
 	if err == nil {
-		throttle, err = hubThrottle(stateDir, e.location.HubPath, time.Now())
+		throttle, err = hubThrottle(stateDir, e.location.HubPath, e.peer.Live[at].Destination, time.Now())
 	}
 	if err != nil {
 		e.throttleWarning.Do(func() {
@@ -347,13 +374,14 @@ const (
 )
 
 // farmBarState returns the state of a hub's farm from its listener's record, liveness and read error.
+// The farm is up while any peer's farm takes runs.
 func farmBarState(record farmlisten.State, live bool, readErr error) string {
 	switch {
 	case readErr != nil:
 		return farmBarDown
 	case !live && record.BindCause == "":
 		return farmBarIdle
-	case record.DownReason(live) != "":
+	case record.HubDownReason(live) != "":
 		return farmBarDown
 	}
 	return farmBarUp

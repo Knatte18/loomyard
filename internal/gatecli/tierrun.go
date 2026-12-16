@@ -67,6 +67,8 @@ type tierResult struct {
 	noVerdict string
 	// fallback is why a farm attempt ran nothing, so the tier can run on this machine; such a result has no record.
 	fallback string
+	// localOnly is set with fallback when the run cannot be sent to any farm, so no other peer would take it either.
+	localOnly bool
 	// rerunWait is the slot wait of a rerun that took local slots of its own after a farm attempt; zero otherwise.
 	rerunWait slotWait
 	// sentBase is the base tree a farm attempt that finished sent to the farm; empty when it sent the whole tree.

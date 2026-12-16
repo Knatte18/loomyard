@@ -76,6 +76,7 @@ func PolicyFile(t testing.TB, policy peerengine.Policy) string {
 // WritePolicy makes the policy file at path state policy.
 // Each write of the file is whole, so a server rereading it never sees a part.
 // Of each peer it takes the name, the hubs' origins and the slot cap.
+// It also takes whether serving is off and the kept-off rows.
 func WritePolicy(t testing.TB, path string, policy peerengine.Policy) {
 	t.Helper()
 	writePolicyThroughRecord(t, path, policy)

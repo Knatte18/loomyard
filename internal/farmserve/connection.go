@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -66,7 +67,7 @@ type connection struct {
 	// pinFailure belongs to that goroutine too: why the farm could not pin the caller's release key, nil when it could.
 	pinFailure error
 
-	// mu guards held, runs, waiting, mismatch, keyRefused and the fields of each run.
+	// mu guards held, runs, waiting, mismatch, keyRefused, keptOffRefused and the fields of each run.
 	mu sync.Mutex
 	// held is the caller's last report of the release its machine holds, nil before the first.
 	held *farmwire.ReleaseHeld
@@ -77,6 +78,9 @@ type connection struct {
 	mismatch string
 	// keyRefused is set once the caller was refused runs for a release key other than the farm's pin.
 	keyRefused bool
+	// keptOffRefused is set once the caller's Provision was answered down for a kept-off row or a pairing that names none.
+	// It holds until the connection ends, so a reread of the policy closes the connection once neither verdict stands.
+	keptOffRefused bool
 }
 
 // waitingLease is a lease request that waits for the caller's Provision to end, and the run it makes.
@@ -103,6 +107,7 @@ type callerRun struct {
 // It sends the queue report at once, before any lease answer.
 // It sends it again whenever the scheduler's holders or queue change.
 // It also sends it again when a recheck of the policy finds its verdict changed.
+// A connection whose Provision was refused for a kept-off row ends once a recheck finds the row no longer kept off.
 // A release the farm stores and a pin it replaces meanwhile have a caller that reported what it holds judged anew.
 func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	d.connections++
@@ -142,6 +147,8 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 // reportQueue sends the queue report at once and again each time changed signals, until the connection ends.
 // It also rereads the policy when the policy file changes and on a timer.
 // Such a reread sends a report only when the refusal or the slots reported changed.
+// A reread that no longer finds the row kept off closes a connection whose Provision was refused for it.
+// The caller then connects again, and its Provision is judged anew.
 // The timer starts at the recheck interval and doubles while neither changes, up to maxPolicyRecheck.
 func (c *connection) reportQueue(changed <-chan struct{}) {
 	recheck := max(cmp.Or(c.dialer.opts.PolicyRecheck, defaultPolicyRecheck), minPolicyRecheck)
@@ -171,7 +178,7 @@ func (c *connection) reportQueue(changed <-chan struct{}) {
 	}()
 	watch()
 
-	sent := c.queueReport()
+	sent, _ := c.queueReport()
 	read := time.Now()
 	c.send(farmwire.FrameQueueReport, 0, sent)
 	close(c.reported)
@@ -180,7 +187,12 @@ func (c *connection) reportQueue(changed <-chan struct{}) {
 		case <-c.ctx.Done():
 			return
 		case <-changed:
-			sent, read = c.queueReport(), time.Now()
+			var admission farmcore.Admission
+			sent, admission = c.queueReport()
+			read = time.Now()
+			if c.closeOnceKeptOffEnds(admission) {
+				return
+			}
 		case _, open := <-events:
 			if !open {
 				events = nil
@@ -191,8 +203,11 @@ func (c *connection) reportQueue(changed <-chan struct{}) {
 			continue
 		case <-timer.C:
 			watch()
-			report := c.queueReport()
+			report, admission := c.queueReport()
 			read = time.Now()
+			if c.closeOnceKeptOffEnds(admission) {
+				return
+			}
 			if sameAdmission(report, sent) {
 				wait = min(2*wait, max(maxPolicyRecheck, recheck))
 				timer.Reset(wait)
@@ -203,6 +218,20 @@ func (c *connection) reportQueue(changed <-chan struct{}) {
 		}
 		c.send(farmwire.FrameQueueReport, 0, sent)
 	}
+}
+
+// closeOnceKeptOffEnds closes the connection when its Provision was refused for a kept-off row.
+// It does so once admission, the policy's verdict as just read, no longer says so, and reports whether it closed.
+// The caller then connects again, and its Provision is judged anew, since a connection judges one Provision only.
+func (c *connection) closeOnceKeptOffEnds(admission farmcore.Admission) bool {
+	c.mu.Lock()
+	refused := c.keptOffRefused
+	c.mu.Unlock()
+	if !refused || admission == farmcore.AdmitRowKeptOff || admission == farmcore.AdmitRowUnnamed {
+		return false
+	}
+	c.conn.Close()
+	return true
 }
 
 // sendLeaseAnswer sends a lease answer once the first queue report has gone out,
@@ -426,12 +455,20 @@ func (c *connection) closeAt(until time.Time) {
 }
 
 // beginProvision starts meeting the caller's Provision in body; a later one on the connection is ignored.
+// A hub whose row this machine keeps off is answered with that refusal as the down cause, with nothing provisioned.
 // The work runs aside, since this runs on the goroutine that reads every frame.
 func (c *connection) beginProvision(body []byte) {
 	if c.provisionSeen {
 		return
 	}
 	c.provisionSeen = true
+	if _, admission, refusal := c.admit(); admission == farmcore.AdmitRowKeptOff || admission == farmcore.AdmitRowUnnamed {
+		c.mu.Lock()
+		c.keptOffRefused = true
+		c.mu.Unlock()
+		c.dialer.running.Go(func() { c.finishProvision(refusal) })
+		return
+	}
 	var request farmwire.Provision
 	if err := json.Unmarshal(body, &request); err != nil {
 		c.dialer.running.Go(func() {
@@ -509,13 +546,13 @@ func (c *connection) requestLease(body []byte) {
 		return
 	}
 	run := &callerRun{dependencies: request.Dependencies}
-	_, admission := c.admit()
+	_, _, refusal := c.admit()
 	c.mu.Lock()
-	if cause := cmp.Or(c.mismatch, admission); cause != "" {
-		refusal := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: cause}
+	if cause := cmp.Or(c.mismatch, refusal); cause != "" {
+		answer := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: cause}
 		c.mu.Unlock()
 		// Sent aside, since a send can block on the peer.
-		c.dialer.running.Go(func() { c.sendLeaseAnswer(request.RunID, refusal) })
+		c.dialer.running.Go(func() { c.sendLeaseAnswer(request.RunID, answer) })
 		return
 	}
 	if _, known := c.runs[request.RunID]; known {
@@ -543,7 +580,7 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 	cause := c.down
 	var share peerShare
 	if cause == "" {
-		share, cause = c.admit()
+		share, _, cause = c.admit()
 	}
 	if cause != "" {
 		c.mu.Lock()
@@ -585,7 +622,7 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.dialer.opts.Machine
 	if answer.Granted {
-		share, refusal := c.admit()
+		share, _, refusal := c.admit()
 		switch {
 		case refusal != "":
 			c.dialer.sched.release(c.caller, answer.RunID)

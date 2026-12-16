@@ -206,6 +206,23 @@ func (s State) DownReason(live bool) string {
 	return ""
 }
 
+// HubDownReason returns why none of the listener's peers' farms takes a run, with the way forward.
+// It returns "" while the first peer's farm, or that of any further peer, is up.
+// Otherwise it returns the first peer's reason.
+// live says whether the listener is running and bound.
+func (s State) HubDownReason(live bool) string {
+	reason := s.DownReason(live)
+	if reason == "" {
+		return ""
+	}
+	for _, link := range s.Others {
+		if s.For(link.Peer).DownReason(live) == "" {
+			return ""
+		}
+	}
+	return reason
+}
+
 // RedialGrace is how long after its connection was lost a farm is expected to have dialled the listener again.
 // A farm that load stalled dials again once it runs, so a gate call waits that long for it before it runs elsewhere.
 const RedialGrace = 30 * time.Second

@@ -5,6 +5,7 @@ package peercli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymrelease"
@@ -73,6 +75,7 @@ func newHarness(t *testing.T, name string, farmUser bool) *harness {
 		strandName: func() string { return "" },
 		hubFarm:    func(string) (hubFarm, bool, error) { return hubFarm{}, false, nil },
 		liveHubs:   func() ([]linkedHub, error) { return nil, nil },
+		localBeams: func(*lymcwd.Location) ([]string, error) { return nil, nil },
 		sshSession: func() (string, string) { return "", "" },
 	}}
 }
@@ -126,6 +129,10 @@ func TestPeerVerbs(t *testing.T) {
 			{"approve in a tent", []string{"approve", "septim", "--hubs", peerHub}, true, ""},
 			{"serve on under a strand", []string{"serve", "on"}, false, "weaver-1"},
 			{"serve on in a tent", []string{"serve", "on"}, true, ""},
+			{"keep-off under a strand", []string{"keep-off", "all"}, false, "weaver-1"},
+			{"keep-off in a tent", []string{"keep-off", "all"}, true, ""},
+			{"keep-off remove under a strand", []string{"keep-off", "all", "--remove"}, false, "weaver-1"},
+			{"keep-off remove in a tent", []string{"keep-off", "all", "--remove"}, true, ""},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -296,6 +303,103 @@ func TestPeerVerbs(t *testing.T) {
 			if code != 0 || !strings.Contains(out, text) {
 				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, text)
 			}
+		}
+	})
+
+	t.Run("keep-off and its removal show in list, an unknown row is refused and a hub with the farm off is named", func(t *testing.T) {
+		t.Parallel()
+		neve := newHarness(t, "neve", true)
+		row := langtable.Shipped().Names()[0]
+		kept := func(step string) []string {
+			t.Helper()
+			code, out := neve.run(t, "list")
+			var envelope struct {
+				Peer struct {
+					KeptOff []string `json:"kept_off"`
+				} `json:"peer"`
+			}
+			if err := json.Unmarshal([]byte(out), &envelope); err != nil || code != 0 {
+				t.Fatalf("list after %s exit = %d, output %q, error %v; want a JSON envelope", step, code, out, err)
+			}
+			return envelope.Peer.KeptOff
+		}
+
+		code, out := neve.run(t, "keep-off", "no-such-row")
+		if code == 0 || !strings.Contains(out, row) || !strings.Contains(out, "way forward") {
+			t.Errorf("keep-off of an unknown row exit = %d, output %q; want a refusal naming %s", code, out, row)
+		}
+		token := newHarness(t, "septim", true).offerToken(t, "neve", "--ssh", farmSSH)
+		if code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub); code != 0 {
+			t.Fatalf("approve exit = %d, output %q; want 0", code, out)
+		}
+		if code, out := neve.run(t, "keep-off", row); code != 0 || strings.Contains(out, `"note"`) {
+			t.Fatalf("keep-off exit = %d, output %q; want 0 with no note, since the policy file took the change", code, out)
+		}
+		if diff := cmp.Diff([]string{row}, kept("keep-off")); diff != "" {
+			t.Errorf("list kept_off after keep-off mismatch (-want +got):\n%s", diff)
+		}
+
+		whole := linkedHub{Scoper: row, Enabled: true, Peers: []string{"septim"}, Listen: "0.0.0.0:1", FarmLanguage: true}
+		hubNamed := func(name string, change func(*linkedHub)) linkedHub {
+			hub := whole
+			hub.Shortname = name
+			if change != nil {
+				change(&hub)
+			}
+			return hub
+		}
+		neve.d.liveHubs = func() ([]linkedHub, error) {
+			return []linkedHub{
+				hubNamed("alpha", func(hub *linkedHub) { hub.Enabled = false }),
+				hubNamed("beta", func(hub *linkedHub) { hub.Peers = []string{"neve"} }),
+				hubNamed("gamma", nil),
+				hubNamed("delta", func(hub *linkedHub) { hub.Scoper, hub.Enabled = "no-such-row", false }),
+				hubNamed("epsilon", func(hub *linkedHub) { hub.Peers, hub.SSH = nil, farmSSH }),
+				hubNamed("zeta", func(hub *linkedHub) { hub.Listen = "" }),
+				hubNamed("eta", func(hub *linkedHub) { hub.Peers = []string{"unapproved"} }),
+				hubNamed("theta", func(hub *linkedHub) { hub.FarmLanguage = false }),
+			}, nil
+		}
+		neve.d.localBeams = func(*lymcwd.Location) ([]string, error) { return []string{"", "beam-one"}, nil }
+		code, out = neve.run(t, "list")
+		for _, want := range []string{
+			"hub alpha:", "gate.farm.enabled", "hub beta:", "hub zeta:", "gate.farm.listen", "hub eta:", "hub theta:",
+			"the root of hub gamma:", "beam beam-one of hub gamma:", "beam beam-one of hub epsilon:",
+		} {
+			if code != 0 || !strings.Contains(out, want) {
+				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, want)
+			}
+		}
+		for _, unwanted := range []string{"delta", "of hub alpha", `"hub epsilon:`, `"hub gamma:`} {
+			if strings.Contains(out, unwanted) {
+				t.Errorf("list output %q; want no %q: no line for a hub of another row, a hub with a peer to send to, or a beam of a hub that stays whole", out, unwanted)
+			}
+		}
+
+		neve.d.localBeams = func(*lymcwd.Location) ([]string, error) { return nil, errors.New("beams unread") }
+		if _, out := neve.run(t, "list"); !strings.Contains(out, "hub alpha:") || !strings.Contains(out, "beams unread") {
+			t.Errorf("list output %q; want the beams' error beside the lines of the hubs that stay whole", out)
+		}
+
+		if code, out := neve.run(t, "keep-off", row, "--remove"); code != 0 {
+			t.Fatalf("keep-off --remove exit = %d, output %q; want 0", code, out)
+		}
+		if got := kept("keep-off --remove"); len(got) != 0 {
+			t.Errorf("list kept_off after the removal = %v; want none", got)
+		}
+		if code, out := neve.run(t, "keep-off", row, "--remove"); code == 0 || !strings.Contains(out, "lym peer list") {
+			t.Errorf("a second keep-off --remove exit = %d, output %q; want a refusal naming `lym peer list`", code, out)
+		}
+	})
+
+	t.Run("keep-off on a farm-user machine names the record-alone note only while it has no policy directory", func(t *testing.T) {
+		t.Parallel()
+		neve := newHarness(t, "neve", true)
+		if err := os.RemoveAll(filepath.Dir(neve.dirs.PolicyFile)); err != nil {
+			t.Fatal(err)
+		}
+		if code, out := neve.run(t, "keep-off", "all"); code != 0 || !strings.Contains(out, "no policy directory") {
+			t.Errorf("keep-off exit = %d, output %q; want 0 with a note that the change is in the record alone", code, out)
 		}
 	})
 

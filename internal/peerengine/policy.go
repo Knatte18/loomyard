@@ -46,6 +46,8 @@ type Policy struct {
 	ServingOff bool `json:"serving_off"`
 	// Peers are the approved peers.
 	Peers []PolicyPeer `json:"peers"`
+	// KeptOff are the language rows whose gates never run on this machine; the entry "all" keeps every row off.
+	KeptOff []string `json:"kept_off,omitempty"`
 }
 
 // ReadPolicy reads the policy at path.
@@ -76,7 +78,7 @@ func (p Policy) Accepts(peer string) (PolicyPeer, bool) {
 
 // policyOf returns the policy the record states.
 func policyOf(record Record) Policy {
-	policy := Policy{ServingOff: record.ServingOff, Peers: make([]PolicyPeer, 0, len(record.Peers))}
+	policy := Policy{ServingOff: record.ServingOff, Peers: make([]PolicyPeer, 0, len(record.Peers)), KeptOff: record.KeptOff}
 	for _, peer := range record.Peers {
 		policy.Peers = append(policy.Peers, PolicyPeer{Name: peer.Name, Hubs: peer.Hubs, Slots: peer.Slots})
 	}

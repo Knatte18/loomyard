@@ -1,4 +1,5 @@
-// Package peercli builds the `lym peer` group with its verbs: `offer`, `approve`, `revoke`, `list` and `serve on|off`.
+// Package peercli builds the `lym peer` group with its verbs.
+// They are `offer`, `approve`, `revoke`, `list`, `keep-off` and `serve on|off`.
 // A peer is a machine approved on both sides; the verbs keep this machine's side of that approval in the peer record.
 // Every verb is a thin call into peerengine, which owns the record, the offer token and the policy file.
 //
@@ -17,6 +18,19 @@
 // The refusal names the file and tells the operator to run the command again.
 // `serve on --own-user` on a machine that served otherwise names, for each peer, the two commands of its new offer.
 //
+// `keep-off <row>|all` records a language row of the language table, or every row, whose gates never run on this machine.
+// It keeps them off for this machine's own hubs and its peers' alike, in the record and the policy file.
+// `--remove` lifts it.
+// `list` shows the rows as `kept_off`.
+// While a row is kept off, `list` also names each live hub of that row whose runs stay here.
+// It names them under `keep_off_does_not_move`.
+// Such a hub has no farm to send a run to.
+// Its farm is off, it has no listen address or no farm language, or no approved, live peer is listed for it.
+// Each line names the one cause that holds, with its way forward.
+// It names each beam of another hub of that row whose `beam.gate_host` is local.
+// It names that hub's root too when the root's `beam.gate_host` is local, and the `localBeams` seam reads them.
+// A hub whose beams cannot be read is named in `keep_off_does_not_move_error`, and the other hubs are still listed.
+//
 // # Link
 //
 // `link <peer>` is not a verb an operator runs.
@@ -30,7 +44,10 @@
 //
 // # Granting verbs
 //
-// `approve` and `serve on` grant, so they refuse inside a tent and in a process whose environment names a lym strand.
+// `approve` and `serve on` grant a peer access to this machine, and `keep-off` changes which work this machine hands out.
+// All three are the operator's to decide.
+// They refuse inside a tent and in a process whose environment names a lym strand.
+// `keep-off` refuses in both forms, since `--remove` lets a row run here again.
 // `offer`, `list`, `revoke` and `serve off` grant nothing and refuse neither.
 //
 // # Seams

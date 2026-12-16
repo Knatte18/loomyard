@@ -68,6 +68,34 @@ func TestDownReason(t *testing.T) {
 	}
 }
 
+func TestHubDownReason(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	connected := []farmlisten.Farm{{Machine: "septim", Protocol: farmwire.ProtocolVersion}}
+	tests := []struct {
+		name   string
+		record farmlisten.State
+		// want is what the reason names; empty means a peer's farm is up.
+		want string
+	}{
+		{"AFirstPeerThatIsUp", farmlisten.State{Peer: "septim", Farms: connected, Others: []farmlisten.Link{{Peer: "osl46"}}}, ""},
+		{"AFurtherPeerThatIsUpWhileTheFirstIsDown", farmlisten.State{Peer: "septim",
+			Others: []farmlisten.Link{{Peer: "osl46", Farms: connected}}}, ""},
+		{"EveryPeerDownNamesTheFirstPeersReason", farmlisten.State{Peer: "septim", Others: []farmlisten.Link{{Peer: "osl46"}}},
+			"no farm is connected"},
+		{"AFirstPeerAloneThatIsDown", farmlisten.State{Peer: "septim"}, "no farm is connected"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := tt.record.HubDownReason(true)
+			if !strings.Contains(got, tt.want) || (tt.want == "" && got != "") {
+				t.Errorf("HubDownReason() = %q; want a reason naming %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestToolchainCause(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

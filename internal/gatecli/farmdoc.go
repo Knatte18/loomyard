@@ -80,6 +80,9 @@
 // Once the farm machine trusts the key, pair starts the farm over SSH as `lym gate farm start` does.
 // While another start holds the start lock, pair waits for it.
 // It hands a farm server already connected the pairing again.
+// It then hands every other live farm-user peer of the hub the pairing too.
+// So pairing again carries a changed `gate.scoper` to each of them.
+// Such a peer whose hand-off fails gets a line naming it, and the pairing still succeeds.
 // A farm machine that stops answering by then is no refusal either.
 // A start that fails for any other cause is a refusal, which names the written setup script.
 // The start logs in as the hub's chosen peer and sends the word `start` with a farmwire.Handoff on stdin.
@@ -139,7 +142,7 @@
 // `lym gate farm listen` binds the `gate.farm.listen` address.
 // It holds one farm for each live peer of the hub, the chosen peer's first, or one farm of any machine with none live.
 // A peer is live when it logs in as the farm user, or serves as its own user and `gate.farm.peers` names it.
-// A gate call sends its runs to the chosen peer alone, so a further peer's farm is held and shown and takes no run.
+// A gate call weighs the farm of every connected live peer for its runs.
 // Each farm must prove it holds the hub's token.
 // It refuses a second farm of a peer while that peer's farm is connected.
 // With live peers it closes a farm that names another peer.
@@ -233,17 +236,40 @@
 // or the call runs the `gateslot.UpkeepGateKey` key with no `--host`.
 // A run on a temp checkout stays local too, as does a call in a plain git worktree of the hub's repository.
 // So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
-// Such a run waits on whichever of this machine's slots and the farm's `gateslot.ChooseMachine` expects to finish first.
+// Such a run waits on whichever slots `gateslot.ChooseMachine` expects to finish it first.
+// Those are this machine's and each connected peer's.
+// The peers weigh in `gate.farm.peers` order, which breaks a tie inside the move margin.
 // `beam.gate_host`, read up the board's project chain from the call's worktree, or the call's `--host`, narrows that.
-// auto weighs the two machines, and local never asks the farm nor starts its listener.
-// farm waits on the farm alone while it is up, and moves the wait to this machine once it is not.
-// farm-first sends a run of tier1 or above to the farm with no weighing while the farm has free slots for it.
+// auto weighs every candidate, and local never asks the farm nor starts its listener.
+// farm waits on the connected peers alone.
+// With none connected or expected, it fails, naming each peer's cause and the way forward.
+// farm-first sends a run of tier1 or above to the first peer with free slots for it, with no weighing.
 // Its queue report then shows those slots free, no hold and no request queued ahead of the run.
-// Otherwise, and for tier0, farm-first weighs the two machines as auto does.
-// A farm-first run waiting here moves to the farm at the first weighing that finds such free slots.
+// Otherwise, and for tier0, farm-first weighs the candidates as auto does.
+// A farm-first run waiting here moves to a peer at the first weighing that finds such free slots.
+// A peer that cannot take a run, its request failing, leaves the run to the next connected peer before this machine.
 // A call of the `gateslot.UpkeepGateKey` key with no `--host` places as farm does, whatever `beam.gate_host` says,
 // so the upkeep checks leave this machine to the hub's working runs.
 // A tier run of such a call still runs here while no farm is up, or when a bar or a failed farm attempt keeps it here.
+//
+// A hub whose language row this machine keeps off itself, as `lym peer keep-off` records, weighs its peers alone.
+// Such a run waits for a connected peer, and for one the listener expects within its first-dial or redial grace.
+// A listener that drains, or is not yet running, counts as such a peer.
+// The run starts the listener again once the drain has ended.
+// A peer whose refusal cause has stood longer than `farmlisten.RedialGrace` counts as unable to take it.
+// So a short stop of serving holds the run and fails none.
+// A request that fails while its peer is expected to dial marks no peer failed.
+// Nor does one that fails once the peer holds a newer connection or reports a refusal.
+// With no peer left it fails, naming each peer's cause and the way forward.
+// That is connecting a listed peer and each `lym peer keep-off --remove` here.
+// Once a peer has granted its lease, no step of the run takes local slots.
+// A farm attempt that ran nothing, or that ended with no verdict, is placed on another connected peer.
+// A budget re-run that cannot run on the farm leaves the budget unconfirmed.
+// Two cases still run here, since their work cannot leave this machine.
+// One is a run that cannot be sent to any farm.
+// Its worktree toolchain or dependencies cannot be sent, or its request is over the frame cap.
+// The other is the tests of a passing farm run that skipped for a program or host capability the farm lacks.
+// A tier a bar keeps here, `beam.gate_host: local`, and a hub with the farm off or no peer still run here.
 // A setting that does not read prints its cause, and the call weighs the two machines as auto does.
 // It reads this machine's run records once, and weighs the two machines before it waits and once a second while it waits.
 // Each weighing reads the pool's holders and queue tickets and the farm's last queue report from the listener's state.
@@ -261,7 +287,9 @@
 // a farm server whose earlier listener ended, as a replaced lym binary ends it, dials the new one within its backoff.
 // The other is a start of the farm's server over SSH that a gate call began less than a minute ago.
 // A call that does not ask for the farm finds no farm in both cases, and its tier runs here at once.
-// A run that finds a dial expected before it waits, or whose farm request fails while one is, prints one line.
+// So does an upkeep call with no `--host`, which asks for the farm yet leaves this machine a candidate.
+// A run with no local candidate that finds a dial expected before it waits prints one line.
+// So does one whose farm request fails while a dial is expected.
 // It then reads the farm once a second until the farm is up or no dial is expected any more.
 // Only then does it weigh the machines.
 // A farm request that fails once the farm holds a newer connection than the request was made on is made again as well.

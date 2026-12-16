@@ -34,6 +34,8 @@ const (
 	sshFlag = "ssh"
 	// ownUserFlag is the serve on verb's flag that serves under the operator's own user.
 	ownUserFlag = "own-user"
+	// removeFlag is the keep-off verb's flag that lets the named row run on this machine again.
+	removeFlag = "remove"
 )
 
 // hubFarm is the part of a hub's gate config that names the peers its runs may go to.
@@ -61,6 +63,9 @@ type deps struct {
 	hubFarm func(cwd string) (hubFarm, bool, error)
 	// liveHubs returns the live hubs of this machine with the gate config the link verb reads.
 	liveHubs func() ([]linkedHub, error)
+	// localBeams returns the slugs of the beams of the hub with the given prime whose beam.gate_host is local.
+	// The empty slug stands for the hub's root.
+	localBeams func(prime *lymcwd.Location) ([]string, error)
 	// sshSession returns the command the login asked for and the login's connection, each empty when sshd set none.
 	sshSession func() (command, connection string)
 }
@@ -97,6 +102,7 @@ func productionDeps() deps {
 		strandName: func() string { return os.Getenv(agentname.StrandNameEnv) },
 		hubFarm:    hubFarmOf,
 		liveHubs:   liveHubs,
+		localBeams: localBeamsOf,
 		sshSession: func() (string, string) {
 			return os.Getenv(peerengine.OriginalCommandEnv), os.Getenv(peerengine.ConnectionEnv)
 		},
@@ -215,14 +221,45 @@ Example:
 	}
 	peer.AddCommand(revoke)
 
+	keepOff := &cobra.Command{
+		Use:         "keep-off <row>",
+		Short:       "never run the gates of a language row on this machine, for its own hubs and its peers' alike",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `keep-off records in the peer record, and in the policy file, a language row whose
+gates never run on this machine, for its own hubs and its peers' alike. The row
+is a name of the language table; all covers every row. A server refuses leases
+of a hub of a kept-off row. --remove lets the named row run here again. It never
+moves a hub's runs off this machine when the hub's farm is off or names no peer
+but this machine, and never moves a beam whose beam.gate_host is local: lym peer
+list names each of them. It refuses inside a tent and in a process whose
+environment names a lym strand: run it from a shell outside any lym session.
+
+Example:
+  lym peer keep-off all`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			remove, _ := cmd.Flags().GetBool(removeFlag)
+			clihelp.SetExit(cmd.Context(), runKeepOff(cmd.OutOrStdout(), d, args[0], remove))
+			return nil
+		},
+	}
+	keepOff.Flags().Bool(removeFlag, false, "let the named row run on this machine again")
+	peer.AddCommand(keepOff)
+
 	list := &cobra.Command{
 		Use:         "list",
 		Short:       "list the peers with their link state, and the hub's peers no approval covers",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `list names each peer with its SSH destination, accepted hubs, slots and link
-state. Run inside a hub, it also names every machine in gate.farm.peers that no
-approval covers, and a gate.farm.ssh that no approved peer matches, each with
-its way forward.
+state, and the language rows kept off this machine. Run inside a hub, it also
+names every machine in gate.farm.peers that no approval covers, and a
+gate.farm.ssh that no approved peer matches, each with its way forward. While
+a row is kept off, it names each hub and beam whose runs keep-off does not move
+off this machine: a hub with the farm off or no peer but this machine in
+gate.farm.peers, and a beam whose beam.gate_host is local.
 
 Example:
   lym peer list`,

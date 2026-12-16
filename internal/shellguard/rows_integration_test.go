@@ -350,6 +350,8 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"peer-grant", "approve_with_an_offer", "lym peer approve septim --offer x", true},
 		{"peer-grant", "path_prefixed_serve_on", "/usr/local/bin/lym peer serve on --own-user", true},
 		{"peer-grant", "a_flag_between_serve_and_on", "lym peer serve --envelope on", true},
+		{"peer-grant", "keep_off", "lym peer keep-off all", true},
+		{"peer-grant", "keep_off_remove", "lym peer keep-off all --remove", true},
 		{"peer-grant", "offer", "lym peer offer septim", false},
 		{"peer-grant", "serve_off", "lym peer serve off", false},
 		{"peer-grant", "list", "lym peer list", false},

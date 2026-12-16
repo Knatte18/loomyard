@@ -1,4 +1,4 @@
-// verbs.go runs the offer, approve, revoke and serve verbs.
+// verbs.go runs the offer, approve, revoke, keep-off and serve verbs.
 // Each guards its caller, calls peerengine and reports the result.
 
 package peercli
@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/peerengine"
@@ -38,9 +39,11 @@ func outputErr(out io.Writer, verb, message string) int {
 func refuseGrant(d deps) string {
 	switch {
 	case d.inTent():
-		return "this process runs inside a tent, and this verb grants a peer access to this machine; " + grantRefusalWayForward
+		return "this process runs inside a tent, and this verb changes which work this machine takes or hands out, which is the operator's to decide; " +
+			grantRefusalWayForward
 	case d.strandName() != "":
-		return "this process runs under a lym strand, and this verb grants a peer access to this machine; " + grantRefusalWayForward
+		return "this process runs under a lym strand, and this verb changes which work this machine takes or hands out, which is the operator's to decide; " +
+			grantRefusalWayForward
 	}
 	return ""
 }
@@ -237,6 +240,41 @@ func runRevoke(out io.Writer, d deps, peer string) int {
 				"and the forced command refuses the peer from now on")
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+}
+
+// runKeepOff keeps the language row off this machine, or with remove lets it run here again, and returns the exit code.
+// It refuses inside a tent and under a strand, for both forms, and a row the language table does not name.
+func runKeepOff(out io.Writer, d deps, row string, remove bool) int {
+	if refusal := refuseGrant(d); refusal != "" {
+		return outputErr(out, "keep-off", refusal)
+	}
+	languages := langtable.Shipped()
+	if _, known := languages.Lookup(row); !known && row != farmcore.KeepOffAll {
+		return outputErr(out, "keep-off", fmt.Sprintf("%q is not a language row; way forward: name one of %s, or %s for every row",
+			row, strings.Join(languages.Names(), ", "), farmcore.KeepOffAll))
+	}
+	dirs, err := d.dirs()
+	if err != nil {
+		return outputErr(out, "keep-off", err.Error())
+	}
+	farmUser := d.farmUser()
+	record, written, err := peerengine.SetKeptOff(dirs, row, remove, farmUser)
+	if err != nil {
+		return outputErr(out, "keep-off", err.Error())
+	}
+	result := map[string]any{"kept_off": keptOffOf(record)}
+	if note := policyNote(written); note != "" {
+		result["note"] = note + "; " + setupNote(dirs, record)
+	}
+	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+}
+
+// keptOffOf returns the rows the record keeps off, an empty list when it keeps none.
+func keptOffOf(record peerengine.Record) []string {
+	if record.KeptOff == nil {
+		return []string{}
+	}
+	return record.KeptOff
 }
 
 // runServe switches whether this machine takes new work from its peers and returns the exit code.

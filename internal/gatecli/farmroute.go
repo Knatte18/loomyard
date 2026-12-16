@@ -5,6 +5,7 @@ package gatecli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/output"
 )
 
 // hostFlag is the `lym gate test` flag, without its dashes, that replaces beam.gate_host for one call.
@@ -52,11 +54,17 @@ type farmView struct {
 // errFarmExpected says no farm is connected but one is expected to dial the listener soon.
 var errFarmExpected = errors.New("a farm is expected to dial the listener soon")
 
+// errListenerPending says the hub's farm listener is draining or not running.
+// A farm of the hub dials again once the drain has ended and a new listener has started.
+var errListenerPending = errors.New("the farm listener is to be replaced by a new one")
+
 // listenerLeaser is the farmLeaser of the farm listener of the hub of location.
 type listenerLeaser struct {
 	location *lymcwd.Location
-	// peer is the name of the call's chosen peer, the one whose farm may take a run.
+	// peer is the name of the live peer whose farm the leaser asks.
 	peer string
+	// chosen says peer is the hub's chosen peer, whose server a gate call starts over SSH.
+	chosen bool
 	// asksForFarm says the call asks for the farm, so it also waits for the dial awaitedDial names.
 	asksForFarm bool
 	// now is the clock the wait cases read.
@@ -65,11 +73,13 @@ type listenerLeaser struct {
 
 // Farm implements farmLeaser from the listener's state record.
 // A farm that has sent no queue report yet reads as its slot count with nothing held.
-// A farm of another peer than the chosen one is an error naming both.
-// A farm whose last queue report names a refusal is an error naming that refusal.
-// The call then places its run here at once.
+// A farm of another peer than the one the leaser asks is an error naming both.
+// A farm whose last queue report names a refusal is a *farmRefusal naming that refusal and when it was first reported.
+// A call with this machine as a candidate then places its run here at once.
 // With no farm connected, an error wrapping errFarmExpected says a farm is expected to dial the listener soon:
 // the farm lost less than farmlisten.RedialGrace ago, or, for a call that asks for the farm, the one awaitedDial names.
+// A listener that is draining gives an error wrapping errListenerPending.
+// So does one that is not running with no bind failure recorded.
 func (l listenerLeaser) Farm() (farmView, error) {
 	paths := farmPaths(l.location)
 	record, live, err := readListener(paths)
@@ -81,17 +91,17 @@ func (l listenerLeaser) Farm() (farmView, error) {
 	case !live && record.BindCause != "":
 		return farmView{}, errors.New(record.BindCause)
 	case !live:
-		return farmView{}, errors.New("no farm listener is running")
+		return farmView{}, fmt.Errorf("no farm listener is running: %w", errListenerPending)
 	case record.SocketCause != "":
 		return farmView{}, errors.New(record.SocketCause)
 	case record.Draining:
-		return farmView{}, fmt.Errorf("the farm listener is draining: %s", record.DrainCause)
+		return farmView{}, fmt.Errorf("the farm listener is draining: %s: %w", record.DrainCause, errListenerPending)
 	case record.Redialing(now):
 		return farmView{}, fmt.Errorf("the connection to the farm on %s was lost at %s: %w",
 			record.Lost.Machine, record.Lost.At.Format(time.RFC3339), errFarmExpected)
 	case len(record.Farms) == 0:
 		if l.asksForFarm {
-			if awaited := awaitedDial(paths, record, now); awaited != "" {
+			if awaited := awaitedDial(paths, record, now, l.chosen); awaited != "" {
 				return farmView{}, fmt.Errorf("%s: %w", awaited, errFarmExpected)
 			}
 		}
@@ -102,11 +112,11 @@ func (l listenerLeaser) Farm() (farmView, error) {
 			record.Farms[0].Machine, farmlisten.LymWaysForward)
 	case record.Farms[0].Peer != l.peer:
 		machine := record.Farms[0].Machine
-		return farmView{}, fmt.Errorf("the farm connected on %s was started as peer %q, and the hub's chosen peer is %s; "+
+		return farmView{}, fmt.Errorf("the farm connected on %s was started as peer %q, and the run asks the peer %s; "+
 			"way forward: a later call reaches %s once the listener has drained; when it stays, stop the farm server on %s as the farm user",
 			machine, record.Farms[0].Peer, l.peer, l.peer, machine)
 	case record.Queue != nil && record.Queue.Refusal != "":
-		return farmView{}, errors.New(record.DownReason(live))
+		return farmView{}, &farmRefusal{since: record.RefusedSince, cause: record.DownReason(live)}
 	}
 	farm := record.Farms[0]
 	view := farmView{machine: farm.Machine, queue: farmwire.QueueReport{Slots: farm.Slots}, threads: farm.Threads, since: farm.Since}
@@ -121,12 +131,13 @@ func (l listenerLeaser) Farm() (farmView, error) {
 // A listener that has held no farm since it started less than farmlisten.FirstDialGrace before now awaits its first dial:
 // a farm server whose earlier listener ended, as a replaced lym binary ends it, dials the new one.
 // A start of the farm's server over SSH less than the start retry span before now awaits the server it started.
+// That counts only when chosen says the peer is the one whose server a call starts.
 // That server dials once its start probe passes, and a start that failed leaves the wait to run out.
-func awaitedDial(paths farmlisten.Paths, record farmlisten.State, now time.Time) string {
+func awaitedDial(paths farmlisten.Paths, record farmlisten.State, now time.Time, chosen bool) string {
 	if record.AwaitsFirstDial(now) {
 		return fmt.Sprintf("the farm listener started at %s, and no farm has dialled it yet", record.Started.Format(time.RFC3339))
 	}
-	if started := lastFarmStart(paths); now.Sub(started) < farmcore.StartRetry {
+	if started := lastFarmStart(paths); chosen && now.Sub(started) < farmcore.StartRetry {
 		return fmt.Sprintf("a start of the farm's server over SSH began at %s, and no farm has dialled since", started.Format(time.RFC3339))
 	}
 	return ""
@@ -257,6 +268,11 @@ func upkeepOnFarm(request testRequest) bool {
 // Every placement is logged to the trace and kept for the run's records.
 // A run that stays here prints why.
 // A barred run prints it only when the call asks for the farm or farmBar says to print it.
+// A run of a row this machine keeps off never takes local slots once it may leave the machine.
+// A farm attempt of it that ran nothing is placed again on another peer.
+// A lease a draining listener withdrew is one such.
+// That holds unless the run cannot be sent to any farm.
+// The run halts, with the way forward, once no peer is left.
 func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlots) {
 	local := gateslot.MachineLocal.String()
 	if bar, printed := farmBar(e.cfg, run, e); bar != "" {
@@ -267,40 +283,49 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 		return runEnd{}, false, nil
 	}
 	wait := slotWait{start: e.slotNow()}
-	placed := e.placeTier(run)
-	record := gateslot.PlacementRecord{Machine: local, Cause: placed.cause, Choice: placed.choice}
-	// The throttle as it stands at the grant decides the run, since one may start or end during the wait.
-	throttle := e.farmThrottle()
-	if throttle.on() {
-		until := throttle.until
-		record.ThrottledUntil = &until
-	}
-	switch {
-	case placed.code != 0:
-		return runEnd{code: placed.code, halt: true}, true, nil
-	case placed.farm != nil:
-		record.Machine = gateslot.MachineFarm.String()
-		e.notePlacement(run, record)
-		end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads, throttle.on())
-		e.startReported = end.fallback != ""
-		if end.fallback == "" {
-			return end, true, nil
+	failed := map[string]string{}
+	for {
+		placed := e.placeTier(run, failed)
+		record := gateslot.PlacementRecord{Machine: local, Cause: placed.cause, Choice: placed.choice}
+		switch {
+		case placed.code != 0:
+			return runEnd{code: placed.code, halt: true}, true, nil
+		case placed.farm != nil:
+			// The granting peer's throttle as it stands at the grant decides the run, since one may start or end during the wait.
+			throttle := e.farmThrottle(placed.farmPeer)
+			if throttle.on() {
+				until := throttle.until
+				record.ThrottledUntil = &until
+			}
+			record.Machine = gateslot.MachineFarm.String()
+			e.notePlacement(run, record)
+			end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads, throttle.on(), nil)
+			e.startReported = end.fallback != ""
+			if end.fallback == "" {
+				return end, true, nil
+			}
+			if len(e.keptOff) > 0 && !end.localOnly && e.ctx.Err() == nil {
+				failed[placed.farmPeer] = end.fallback
+				printLine(e.request.stderr, fmt.Sprintf("gate test: %s ran nothing on the peer %s: %s; it tries the next connected peer",
+					runLabel(run), placed.farmPeer, end.fallback))
+				continue
+			}
+			record.Machine, record.Cause = local, end.fallback
+		case placed.local != nil:
+			e.notePlacement(run, record)
+			if placed.cause != "" {
+				printLine(e.request.stderr, stayLine(run, placed.cause))
+			} else {
+				printLine(e.request.stderr, localPickLine(run, placed.choice))
+			}
+			return runEnd{}, false, &heldSlots{lease: placed.local, wait: slotWait{start: wait.start, held: e.slotNow()}}
 		}
-		record.Machine, record.Cause = local, end.fallback
-	case placed.local != nil:
 		e.notePlacement(run, record)
-		if placed.cause != "" {
-			printLine(e.request.stderr, stayLine(run, placed.cause))
-		} else {
-			printLine(e.request.stderr, localPickLine(run, placed.choice))
+		if e.ctx.Err() == nil {
+			printLine(e.request.stderr, stayLine(run, record.Cause))
 		}
-		return runEnd{}, false, &heldSlots{lease: placed.local, wait: slotWait{start: wait.start, held: e.slotNow()}}
+		return runEnd{}, false, nil
 	}
-	e.notePlacement(run, record)
-	if e.ctx.Err() == nil {
-		printLine(e.request.stderr, stayLine(run, record.Cause))
-	}
-	return runEnd{}, false, nil
 }
 
 // notePlacement keeps placement for the records of run's attempts and logs it to the trace.
@@ -391,8 +416,11 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // throttled says the farm machine was throttled as the lease was granted.
 // The farm runs the tier with the farm's parallel, or the throttle's, and a rerun here with this machine's.
 // A runEnd with fallback set says nothing ran, and the lease is already released.
+// Its localOnly is set when the run cannot be sent to any farm, which no other peer would take either.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
+// For a row this machine keeps off the rerun goes to a connected peer instead, placed as the first attempt was.
+// after is that earlier attempt's rerun, nil for a first attempt; the rerun's own end stands, whatever it was.
 // A passing one in which tests skipped for a program or host capability the farm lacks stands for its other tests.
 // The skipped tests alone then run on this machine once the lease is released.
 // When the tier's counter kind cannot select them, the whole tier is rerun on this machine.
@@ -402,7 +430,8 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // so it adds no slot holder on either machine.
 // A budget re-run the farm cannot start runs on local slots of its own once the lease is released.
 // So does one that ends with no verdict on the farm.
-func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int, throttled bool) runEnd {
+// A row this machine keeps off has no such re-run: its budget is left unconfirmed instead.
+func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int, throttled bool, after *farmRerun) runEnd {
 	release := sync.OnceFunc(func() {
 		if err := lease.Release(); err != nil {
 			logger.Warn("gate test: could not release the farm lease", "dir", e.request.root, "cause", err)
@@ -424,7 +453,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	}
 	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease, tree)
 	if result.fallback != "" {
-		return runEnd{fallback: result.fallback}
+		return runEnd{fallback: result.fallback, localOnly: result.localOnly}
 	}
 	if result.refusal != "" {
 		return e.report(run, result, wait)
@@ -440,6 +469,15 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 		skipped, movable = skippedTestsRun(run, e.request.root, result.toolSkips)
 	}
 	cause, signal, pressured := farmRerunCause(result, skipsStand || movable)
+	if after != nil {
+		// The one rerun is this attempt, so what it ends in stands.
+		markRerun(&result, after.line, after.signal, after.pressured)
+		if result.noVerdict != "" || e.ctx.Err() != nil {
+			release()
+			return e.report(run, result, wait)
+		}
+		cause = ""
+	}
 	if cause == "" {
 		var line string
 		if result, line = failOnCarriedToolSkips(result, farmPrograms(e.cfg, result.farmExtraToolchains), runLabel(run)); line != "" {
@@ -461,9 +499,60 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	result.record.ReusedFrom = run.reusedFrom
 	e.writeRecord(result.record, result.log, tierName(run.number))
 	release()
+	if len(e.keptOff) > 0 {
+		return e.rerunOnPeer(run, farmRerun{
+			line:   fmt.Sprintf("gate test: %s %s; running it once more on a connected peer", tierName(run.number), cause),
+			signal: signal, pressured: pressured,
+		})
+	}
 	// The farm attempt's record above keeps the farm; the rerun takes local slots, so its record says this machine.
 	e.notePlacement(run, gateslot.PlacementRecord{Machine: gateslot.MachineLocal.String(), Cause: cause, Choice: e.placement.Choice, ThrottledUntil: e.placement.ThrottledUntil})
 	return e.rerunAfterFarm(run, wait, fmt.Sprintf("gate test: %s %s; running it once more on this machine", tierName(run.number), cause), signal, pressured)
+}
+
+// farmRerun is the one rerun a farm attempt that ended without a standing result gets on a connected peer.
+type farmRerun struct {
+	// line announces the rerun and opens its log.
+	line string
+	// signal is the crash signal of the attempt it repeats, empty when that attempt did not crash.
+	signal string
+	// pressured says the attempt it repeats was a slice-pressure stop.
+	pressured bool
+}
+
+// rerunOnPeer runs run once more on a connected peer, as the one rerun of a farm attempt with no standing result.
+// This machine keeps the run's row off, so the rerun never takes local slots.
+// The peer is placed as for a first attempt, and a run that no peer can take halts with the way forward.
+func (e *execution) rerunOnPeer(run tierRun, rerun farmRerun) runEnd {
+	placed := e.placeTier(run, map[string]string{})
+	if placed.farm == nil {
+		return runEnd{code: cmp.Or(placed.code, 1), halt: true}
+	}
+	printLine(e.request.stderr, rerun.line)
+	e.notePlacement(run, gateslot.PlacementRecord{Machine: gateslot.MachineFarm.String(), Cause: rerun.line, Choice: placed.choice})
+	throttle := e.farmThrottle(placed.farmPeer)
+	end := e.runFarm(run, placed.farm, slotWait{start: e.slotNow()}, placed.farmMachine, placed.farmThreads, throttle.on(), &rerun)
+	if end.fallback != "" {
+		// The first attempt's record is written, so a rerun that ran nothing ends the tier rather than placing it anew.
+		return runEnd{code: output.Err(e.out, fmt.Sprintf("gate test: %s's rerun on the peer %s ran nothing: %s; way forward: re-run the same command",
+			runLabel(run), placed.farmPeer, end.fallback)), halt: true}
+	}
+	return end
+}
+
+// markRerun marks result, a rerun's result, as the tier's one rerun after an attempt with no standing result.
+// line opens the result's log, and signal is the crash signal of that attempt.
+// pressured says that attempt was a slice-pressure stop.
+func markRerun(result *tierResult, line, signal string, pressured bool) {
+	result.record.Rerun = true
+	result.shortage = failedOnShortage(*result)
+	if result.shortage == "" && signal != "" {
+		result.crash = runnerCrash(*result)
+		result.record.RunnerCrash = result.crash
+	}
+	result.pressureStop = pressured && stoppedOnSlicePressure(*result)
+	result.record.MemoryPressure = stoppedOnSlicePressure(*result)
+	result.log = append([]byte(line+"\n"), result.log...)
 }
 
 // rerunOnFarm returns the budget rerunner of a farm attempt.
@@ -475,6 +564,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 // So does one that ends with no verdict on the farm, unless the call was cancelled.
 // It runs there once release has given the lease up.
 // So a farm time over its budget never stands unmeasured for want of a farm.
+// A row this machine keeps off never runs there: its re-run returns the cause that opens with farmUnconfirmedCause.
 // A re-run that could run on neither machine returns a cause that opens with farmUnconfirmedCause and says why.
 func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, threads int, throttled bool, release func()) budgetRerunner {
 	return func(run tierRun) (tierResult, string) {
@@ -487,6 +577,9 @@ func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, 
 			return again, ""
 		}
 		release()
+		if len(e.keptOff) > 0 {
+			return tierResult{}, farmUnconfirmedCause + why + ", and this machine keeps the run's language row off itself"
+		}
 		line := fmt.Sprintf("gate test: %s's budget re-run could not run on the farm: %s; running it on this machine", runLabel(run), why)
 		printLine(e.request.stderr, line)
 		local, cause := e.rerunOnLocalSlots(run)
@@ -778,16 +871,8 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, line, signal stri
 	// The listing is taken with the slots held, so files local work wrote during the farm attempt are not the rerun's.
 	before, listed, warning := e.untrackedFiles(run)
 	retried := withUncheckedWarning(e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed), warning)
-	retried.record.Rerun = true
 	retried.rerunWait = rerunWait
-	retried.shortage = failedOnShortage(retried)
-	if retried.shortage == "" && signal != "" {
-		retried.crash = runnerCrash(retried)
-		retried.record.RunnerCrash = retried.crash
-	}
-	retried.pressureStop = pressured && stoppedOnSlicePressure(retried)
-	retried.record.MemoryPressure = stoppedOnSlicePressure(retried)
-	retried.log = append([]byte(line+"\n"), retried.log...)
+	markRerun(&retried, line, signal, pressured)
 	return e.report(run, e.checkBudget(run, retried, e.rerunInSlots(env)), wait)
 }
 

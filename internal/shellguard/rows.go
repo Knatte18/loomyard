@@ -393,23 +393,25 @@ var adoptTakeHoldCommandPattern = commandRowPattern(func(scope shellScope) strin
 	return `lym[[:space:]]+adopt([[:space:]]+` + scope.argument() + `)*[[:space:]]+--take-hold` + wordEndPattern
 })
 
-// steerPeerGrantDeny refuses a Bash lym peer verb that grants a machine access.
+// steerPeerGrantDeny refuses a Bash lym peer verb that changes which work this machine takes or hands out.
 // It names the operator as the way forward and spells no flag.
 // It must contain no single/double quote or backslash (checked at init).
-const steerPeerGrantDeny = "a lym peer verb that grants a machine access is refused here; only the operator approves a peer, from a shell outside any lym session, so ask the operator"
+const steerPeerGrantDeny = "a lym peer verb that changes which work this machine takes or hands out is refused here; " +
+	"only the operator approves a peer or keeps a language row off, from a shell outside any lym session, so ask the operator"
 
 // noticePeerGrantDeny announces the peer grant deny in the same wording as its steer.
 const noticePeerGrantDeny = steerPeerGrantDeny + "."
 
 // peerGrantCommandPattern is the grep -E pattern the peer grant deny matches in the payload JSON.
 // It matches lym peer in command position, optionally path-prefixed.
-// Any argument words on the same command may follow, then the word approve or the word serve and a later on.
+// Any argument words on the same command may follow, then the word approve or the word keep-off.
+// The word serve and a later on match too.
 // Argument words may stand between serve and on too.
 // A word that crosses a separator ends the match, so a verb of a later command passes.
 // It sees static text only.
 // A written script, a command substitution inside a quoted string and a verb spelled through a variable pass.
 var peerGrantCommandPattern = commandRowPattern(func(scope shellScope) string {
-	return `lym[[:space:]]+peer([[:space:]]+` + scope.argument() + `)*[[:space:]]+(approve|serve([[:space:]]+` + scope.argument() + `)*[[:space:]]+on)` + wordEndPattern
+	return `lym[[:space:]]+peer([[:space:]]+` + scope.argument() + `)*[[:space:]]+(approve|keep-off|serve([[:space:]]+` + scope.argument() + `)*[[:space:]]+on)` + wordEndPattern
 })
 
 // steerTmuxScriptDeny refuses a raw tmux or script command and names a tmux-tier test under the gate as the way forward.
@@ -819,7 +821,7 @@ func rowsAfterRawGo() []Row {
 			Steer:    steerPeerGrantDeny,
 			Notice:   noticePeerGrantDeny,
 			Switch:   SwitchNone,
-			Forms:    [][]string{{"lym", "peer", "approve"}, {"lym", "peer", "serve", "on"}},
+			Forms:    [][]string{{"lym", "peer", "approve"}, {"lym", "peer", "keep-off"}, {"lym", "peer", "serve", "on"}},
 		},
 		{
 			// Installed for every run on every engine and for every role, interactive sessions included.

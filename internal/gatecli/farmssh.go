@@ -275,19 +275,20 @@ func renderFarmSetupScript(port string, packages []string) string {
 // newFarmPairing returns the pairing a start sends the farm: the hub's token and farm server digest,
 // and the candidate addresses the farm dials to reach the listener.
 // peer is this machine's name as the farm's policy names it, and origin is the hub's origin repository.
-func newFarmPairing(hubName, peer, origin string, token []byte, digest string, candidates []string) farmwire.Pairing {
+// row is the hub's language row, its gate.scoper, which a farm that keeps that row off itself refuses.
+func newFarmPairing(hubName, peer, origin, row string, token []byte, digest string, candidates []string) farmwire.Pairing {
 	return farmwire.Pairing{
 		Hub: hubName, Token: hex.EncodeToString(token), SHA256: digest,
 		HandshakeVersion: farmwire.HandshakeVersion, InstallDir: lymdirs.FarmInstallDir, Candidates: candidates,
-		Peer: peer, Origin: origin,
+		Peer: peer, Origin: origin, Row: row,
 	}
 }
 
 // hubFarmPairing returns the pairing that the hub of location sends the farm of the chosen peer.
-// It names the hub's short name, its origin without credentials and this machine's name.
+// It names the hub's short name, its origin without credentials, its language row and this machine's name.
 // It also holds the hub's farm token, digest and candidates.
 // It refuses a hub that has no short name and one whose prime has no origin remote, each with the way forward.
-func hubFarmPairing(location *lymcwd.Location, peer, digest string, candidates []string) (farmwire.Pairing, error) {
+func hubFarmPairing(location *lymcwd.Location, peer, row, digest string, candidates []string) (farmwire.Pairing, error) {
 	hubName, found := fabricengine.ReadShortname(configDirs(location, true).Board)
 	if !found {
 		return farmwire.Pairing{}, errors.New("the hub has no short name; way forward: record one with `lym fabric shortname <shortname>` from the prime")
@@ -304,7 +305,7 @@ func hubFarmPairing(location *lymcwd.Location, peer, digest string, candidates [
 	if err != nil {
 		return farmwire.Pairing{}, err
 	}
-	pairing := newFarmPairing(hubName, machine, origin, token, digest, candidates)
+	pairing := newFarmPairing(hubName, machine, origin, row, token, digest, candidates)
 	pairing.Farm = peer
 	return pairing, nil
 }
@@ -510,6 +511,7 @@ func entryFailure(what, destination string, target sshTarget, err error, printed
 // It removes the hub's kept farm server builds that neither the start nor a connected farm uses.
 // It starts the hub's listener first when none runs.
 // Under the SSH transport it then waits for the listener's SSH forward to hold, through which the server dials.
+// The login, the wait and the handoff are those of handFarmPairing.
 // Unless evenIfConnected is set, a connected farm of the chosen peer with cfg's slot count or more gets no start;
 // set, it hands a connected farm's server the pairing again.
 // A connected farm that offers fewer slots than cfg names gets a start, so its server drains for the one started.
@@ -552,6 +554,19 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 	if err := pruneFarmServers(farmServerBinDir(location), inUse); err != nil {
 		logger.Warn("gate farm: kept farm server builds that no farm uses stay in the hub", "err", err)
 	}
+	return handFarmPairing(ctx, location, cfg, farmcore.PeerEntry{Name: peer.Name, Destination: peer.Destination}, digest)
+}
+
+// handFarmPairing hands the hub's pairing to the farm machine of peer, which starts the farm's server there.
+// digest names the kept farm server build the pairing carries, and the hub's listener already runs.
+// It logs in at peer's destination with this machine's key for peer.
+// It sends the word `start`, with the handoff on stdin.
+// Under the SSH transport it first waits for the listener's SSH forward to peer's farm machine to hold.
+// It returns a line saying what it did, and a failed login is an error that entryFailure words.
+func handFarmPairing(ctx context.Context, location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerEntry, digest string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, sshStartBound)
+	defer cancel()
+	cfg.Farm.SSH = peer.Destination
 	target, err := resolveSSHTarget(ctx, cfg.Farm.SSH)
 	if err != nil {
 		return "", err
@@ -563,7 +578,7 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 			return "", fmt.Errorf("%w; way forward: re-run the same command", err)
 		}
 	}
-	pairing, err := hubFarmPairing(location, peer.Name, digest, candidates)
+	pairing, err := hubFarmPairing(location, peer.Name, cfg.Scoper, digest, candidates)
 	if err != nil {
 		return "", err
 	}

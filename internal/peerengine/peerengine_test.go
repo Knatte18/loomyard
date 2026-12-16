@@ -382,6 +382,37 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		}
 	})
 
+	t.Run("KeepOffLandsInRecordAndPolicyAndRemovalTakesItOut", func(t *testing.T) {
+		t.Parallel()
+		dirs := machineDirs(t, trustedSeed, true)
+		keepOff := func(row string, remove bool) peerengine.Record {
+			t.Helper()
+			record, write, err := peerengine.SetKeptOff(dirs, row, remove, true)
+			if err != nil || write != peerengine.PolicyWritten {
+				t.Fatalf("SetKeptOff(%s, remove=%v) = %v, %v; want PolicyWritten", row, remove, write, err)
+			}
+			return record
+		}
+
+		keepOff("go", false)
+		keepOff("all", false)
+		record := keepOff("go", false)
+		if diff := cmp.Diff([]string{"go", "all"}, record.KeptOff); diff != "" {
+			t.Errorf("record KeptOff after keeping go and all off mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]string{"go", "all"}, readPolicy(t, dirs.PolicyFile).KeptOff); diff != "" {
+			t.Errorf("policy KeptOff mismatch (-want +got):\n%s", diff)
+		}
+
+		keepOff("go", true)
+		if diff := cmp.Diff([]string{"all"}, readPolicy(t, dirs.PolicyFile).KeptOff); diff != "" {
+			t.Errorf("policy KeptOff after removing go mismatch (-want +got):\n%s", diff)
+		}
+		if _, _, err := peerengine.SetKeptOff(dirs, "go", true, true); err == nil || !strings.Contains(err.Error(), "lym peer list") {
+			t.Errorf("SetKeptOff(go, remove) of a row not kept off error = %v; want one naming `lym peer list`", err)
+		}
+	})
+
 	t.Run("MachineThatOnlySendsWritesNoPolicy", func(t *testing.T) {
 		t.Parallel()
 		dirs := machineDirs(t, trustedSeed, true)

@@ -108,17 +108,25 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 	writeFarmMachineRecord(t, stateDir, "septim-2222", "/hubs/b")
 	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
 	until := now.Add(4 * time.Hour)
+	const (
+		neveAt   = "ssh://lymfarm@neve.local:2222"
+		septimAt = "ssh://lymfarm@septim:2222"
+		brokenAt = "ssh://lymfarm@0broken:2222"
+	)
 
 	if _, err := setFarmThrottle(stateDir, "/hubs/a", "", until); err != nil {
 		t.Fatalf("setFarmThrottle() inside the hub = %v; want it to pick the hub's farm machine", err)
 	}
-	if got, err := hubThrottle(stateDir, "/hubs/a", now); err != nil || !reflect.DeepEqual(got, activeThrottle{machine: neve, until: until}) {
-		t.Errorf("hubThrottle(a) = %+v, %v; want neve's throttle until %s", got, err, until)
+	if got, err := hubThrottle(stateDir, "/hubs/a", neveAt, now); err != nil || !reflect.DeepEqual(got, activeThrottle{machine: neve, until: until}) {
+		t.Errorf("hubThrottle(a, neve) = %+v, %v; want neve's throttle until %s", got, err, until)
 	}
-	if got, err := hubThrottle(stateDir, "/hubs/b", now); err != nil || got.on() {
+	if got, err := hubThrottle(stateDir, "/hubs/a", septimAt, now); err != nil || got.on() {
+		t.Errorf("hubThrottle(a, septim) = %+v, %v; want none, since a is paired with no machine at that destination", got, err)
+	}
+	if got, err := hubThrottle(stateDir, "/hubs/b", septimAt, now); err != nil || got.on() {
 		t.Errorf("hubThrottle(b) = %+v, %v; want none, since b's farm machine is not throttled", got, err)
 	}
-	if got, err := hubThrottle(stateDir, "/hubs/a", until); err != nil || got.on() {
+	if got, err := hubThrottle(stateDir, "/hubs/a", neveAt, until); err != nil || got.on() {
 		t.Errorf("hubThrottle(a) at the throttle's end = %+v, %v; want none", got, err)
 	}
 	wantListed := []map[string]any{
@@ -132,7 +140,7 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 	if _, err := setFarmThrottle(stateDir, "", "neve.local", time.Time{}); err != nil {
 		t.Fatalf("setFarmThrottle() off = %v", err)
 	}
-	if got, err := hubThrottle(stateDir, "/hubs/a", now); err != nil || got.on() {
+	if got, err := hubThrottle(stateDir, "/hubs/a", neveAt, now); err != nil || got.on() {
 		t.Errorf("hubThrottle(a) after off = %+v, %v; want none", got, err)
 	}
 
@@ -144,8 +152,11 @@ func TestHubThrottle_FollowsTheRecordOfTheHubsFarmMachine(t *testing.T) {
 	if _, err := setFarmThrottle(stateDir, "", "neve.local", until); err != nil {
 		t.Fatalf("setFarmThrottle() on = %v", err)
 	}
-	if got, err := hubThrottle(stateDir, "/hubs/a", now); err == nil || got.machine != neve {
-		t.Errorf("hubThrottle(a) past an unreadable record = %+v, %v; want neve's throttle and the record's error", got, err)
+	if got, err := hubThrottle(stateDir, "/hubs/a", neveAt, now); err != nil || got.machine != neve {
+		t.Errorf("hubThrottle(a, neve) beside an unreadable record = %+v, %v; want neve's throttle and no error, since the destination names neve alone", got, err)
+	}
+	if got, err := hubThrottle(stateDir, "/hubs/a", brokenAt, now); err == nil || got.on() {
+		t.Errorf("hubThrottle(a, broken) = %+v, %v; want none and the record's error", got, err)
 	}
 	if got, err := farmThrottles(stateDir, now); err != nil || len(got) != 3 || got[0]["error"] == nil {
 		t.Errorf("farmThrottles() over an unreadable record = %v, %v; want it listed with an error", got, err)

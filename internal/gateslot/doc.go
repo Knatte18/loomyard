@@ -85,7 +85,10 @@
 //
 // # Machine choice
 //
-// ChooseMachine, a pure function, picks the machine a tier run waits on: this machine's pool or the farm's slots.
+// ChooseMachine, a pure function, picks the machine a tier run waits on.
+// That is this machine's pool or a connected peer's farm slots.
+// It weighs every candidate peer in gate.farm.peers order, and farmcore's pick decides among the finishes.
+// A run whose language row this machine keeps off weighs the peers alone.
 // Each machine's expected finish is its expected wait plus the run's expected run time there.
 // The run time is the median wall time of the host's latest runs to a verdict of the tier and gate key.
 // A run that started over a day before the weighing does not count toward it,
@@ -98,9 +101,10 @@
 // A holder or ticket whose tier ran on neither host in the last day takes its run time from every retained run.
 // On the farm it reads the queue report.
 // There a hold for a trim or an update keeps every slot until the last holder's expected end.
-// The run waits on the earlier finish, the farm on a tie,
-// and a run that already waits moves only when the other machine's finish is earlier by at least a tenth.
-// A farm-first run goes to the farm whatever the finishes while the farm's report shows free slots enough for it.
+// The run waits on the earlier finish, the farm on a tie.
+// A run that already waits moves only when another machine's finish is earlier by at least a tenth.
+// A later peer takes a run from an earlier one only by the same tenth, so a tie inside it goes by gate.farm.peers order.
+// A farm-first run goes to the first peer whose report shows free slots enough for it, whatever the finishes.
 // A hold, or a request of its priority or above queued ahead, leaves it to wait on the earlier finish too.
 // A run pinned to a machine waits there whatever the finishes.
 // A run pinned to the farm while no farm is a candidate waits locally.

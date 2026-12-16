@@ -6,6 +6,7 @@ package gatecli
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/farmcore"
@@ -55,6 +56,28 @@ func choosePeerFarm(cfg gateslot.Config) (gateslot.Config, farmcore.PeerChoice) 
 		cfg.Farm.SSH = choice.Destination
 	}
 	return cfg, choice
+}
+
+// keptOffEntries returns the entries of this machine's peer record that keep the language row of cfg's hub off it.
+// Those are the row itself and farmcore.KeepOffAll, each when the record holds it, the row's first.
+// It returns none when no entry does, and when the record cannot be read, whose hub then has no peer to send a run to.
+func keptOffEntries(cfg gateslot.Config) []string {
+	dirs, err := peerengine.UserDirs()
+	if err != nil {
+		return nil
+	}
+	record, err := peerengine.ReadRecord(dirs)
+	if err != nil {
+		logger.Debug("gate farm: the peer record cannot be read, so no row is kept off", "err", err)
+		return nil
+	}
+	var entries []string
+	for _, entry := range []string{cfg.Scoper, farmcore.KeepOffAll} {
+		if slices.Contains(record.KeptOff, entry) {
+			entries = append(entries, entry)
+		}
+	}
+	return entries
 }
 
 // otherPeerLine returns why a pairing that passed --ssh as asked starts no server when peer is chosen elsewhere.
