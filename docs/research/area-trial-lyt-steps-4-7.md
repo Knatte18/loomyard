@@ -8,6 +8,8 @@ status: open
 outcome: >-
   open; the tenter start check's limit is raised from 30 s to two minutes,
   and a check its limit ends says so instead of blaming the lym binary;
+  creel judges a sender tented by its own launch record, not the hub's switch, so a tenting hub's orch posts untented,
+  and the refusal of a tented sender's mail to another hub's orch names the orch of the sender's hub as the way forward;
   nothing has yet acted on the other findings.
 ```
 

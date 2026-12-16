@@ -157,13 +157,14 @@ func (s *Store) settleReturned(id int64, reason string) error {
 // noticeReturnedLocked posts the sender of the message id a notice naming the receiver to and the reason it came back.
 // receivingMachine is the machine of a message to another machine, and empty for a message inside one machine.
 // A message to another machine also gets what clears the reason in its way forward.
-// One refused as a tented sender's mail to an untented strand gets the relaunch that clears it.
+// One refused as a tented sender's mail to an untented strand gets the route that carries it:
+// the receiver's relaunch under tenter, or for an orch the orch of the sender's hub.
 func (s *Store) noticeReturnedLocked(id int64, from, to, receivingMachine, reason string, listing strandListing) error {
 	body := fmt.Sprintf("Message #%d to %s came back undelivered, reason: %s; way forward: lym creel log --id %d shows its path, then post it again or decide without the answer", id, to, reason, id)
 	switch {
 	case reason == codeTentedReceiver:
-		body = fmt.Sprintf("Message #%d to %s came back undelivered: you run inside a tent and %s does not, and its hub carries no mail from a tented sender to it; way forward: the receiving hub's operator or orch must %s, then post it again; lym creel log --id %d shows its path",
-			id, to, to, s.relaunchWayForward(to), id)
+		body = fmt.Sprintf("Message #%d to %s came back undelivered: you run inside a tent and %s does not, and its hub carries no mail from a tented sender to it; way forward: %s; lym creel log --id %d shows its path",
+			id, to, to, s.tentedReceiverWayForward(s.geom.Shortname, from, to), id)
 	case receivingMachine != "":
 		body = fmt.Sprintf("Message #%d to %s came back undelivered, reason: %s; way forward: %s, then post it again or decide without the answer; lym creel log --id %d shows its path",
 			id, to, reason, machineHoldWayForward(reason, receivingMachine), id)

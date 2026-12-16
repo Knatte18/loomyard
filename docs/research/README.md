@@ -378,6 +378,8 @@ and leaves the rest of the report as it was.
   Outcome: open; step 4 is green, step 6 is green for a post relayed by the autonomy module with no direct post to the orch run, step 5 is red, since a restarted hub's orch is refused a start with tenting on, and step 7 is not run;
   the tenter start check's limit is raised from 30 s to two minutes,
   and a check its limit ends says so instead of blaming the lym binary;
+  creel judges a sender tented by its own launch record, not the hub's switch, so a tenting hub's orch posts untented,
+  and the refusal of a tented sender's mail to another hub's orch names the orch of the sender's hub as the way forward;
   nothing has yet acted on the other findings.
 
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.

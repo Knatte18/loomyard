@@ -65,6 +65,8 @@ func TestDaemon_TentedSenderMail(t *testing.T) {
 	t.Parallel()
 	relaunchBeta := "relaunch " + beta + " under tenter"
 	betaTented := map[string]bool{beta: true}
+	alphaTented := map[string]bool{alpha: true}
+	bothTented := map[string]bool{alpha: true, beta: true}
 	tests := []struct {
 		name string
 		// pane is the strand reed's state gives the pane the test process sits in, empty for none.
@@ -75,9 +77,11 @@ func TestDaemon_TentedSenderMail(t *testing.T) {
 		// wantErr is part of the refusal, empty when the post is delivered.
 		wantErr string
 	}{
-		{"AStrandOfATentedHubIsRefusedMailToAnUntentedStrand", alpha, strandClaim(alpha), &tentingFake{hubOn: true}, relaunchBeta},
-		{"AStrandOfATentedHubReachesATentedStrand", alpha, strandClaim(alpha), &tentingFake{hubOn: true, tented: betaTented}, ""},
-		{"AStrandWhoseHubSwitchCannotBeReadCountsAsTented", alpha, strandClaim(alpha), &tentingFake{hubErr: errors.New("shuttle.yaml does not parse")}, relaunchBeta},
+		{"AStrandWhoseLaunchRanInATentIsRefusedMailToAnUntentedStrand", alpha, strandClaim(alpha), &tentingFake{hubOn: true, tented: alphaTented}, relaunchBeta},
+		{"ATentedStrandReachesATentedStrand", alpha, strandClaim(alpha), &tentingFake{hubOn: true, tented: bothTented}, ""},
+		{"AStrandWhoseLaunchRecordCannotBeReadCountsAsTented", alpha, strandClaim(alpha), &tentingFake{unreadable: alphaTented}, relaunchBeta},
+		{"GuardsTheGoal_AnUntentedOrchOfATentingHubReachesAnUntentedStrand", orch, strandClaim(orch), &tentingFake{hubOn: true}, ""},
+		{"AnUntentedStrandWhoseHubSwitchCannotBeReadIsPlacedAndDelivered", alpha, strandClaim(alpha), &tentingFake{hubErr: errors.New("shuttle.yaml does not parse")}, ""},
 		{"AStrandOfAnUntentedHubReachesAnUntentedStrand", alpha, strandClaim(alpha), &tentingFake{}, ""},
 		{"GuardsTheGoal_AProgramClaimFromATentedOrchsPaneIsRefusedMailToAnUntentedRun", orch, programClaim("ly:LOOM"), &tentingFake{tented: map[string]bool{orch: true}}, relaunchBeta},
 		{"AProgramClaimFromAPaneWhoseLaunchRecordCannotBeReadCountsAsTented", orch, programClaim("ly:LOOM"), &tentingFake{unreadable: map[string]bool{orch: true}}, relaunchBeta},
@@ -89,7 +93,9 @@ func TestDaemon_TentedSenderMail(t *testing.T) {
 		{"AnUntentedOrchsProgramClaimWithNoIdentityRecordIsDelivered", orch, programClaim("ly:LOOM"),
 			&tentingFake{hubOn: true, placed: []creelengine.PlacedPane{}}, ""},
 		{"ATentedSenderWhoseIdentityRecordsCannotBeReadIsRefused", alpha, strandClaim(alpha),
-			&tentingFake{hubOn: true, tented: betaTented, placedErr: errors.New("the records directory cannot be listed")}, "the records directory cannot be listed"},
+			&tentingFake{hubOn: true, tented: bothTented, placedErr: errors.New("the records directory cannot be listed")}, "the records directory cannot be listed"},
+		{"AnUntentedStrandOfATentingHubWhoseIdentityRecordsCannotBeReadIsRefused", alpha, strandClaim(alpha),
+			&tentingFake{hubOn: true, placedErr: errors.New("the records directory cannot be listed")}, "the records directory cannot be listed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,6 +171,7 @@ func TestStore_TentedSenderMail(t *testing.T) {
 		{"ATentedStrandsReplyToItsHubsUntentedOrchIsDelivered", tented(strand(alpha)), orch, "reply", &tentingFake{}, ""},
 		{"ATentedStrandsForwardToItsHubsUntentedOrchIsDelivered", tented(strand(alpha)), orch2, "forward", &tentingFake{}, ""},
 		{"GuardsTheGoal_ATentedOrchsInjectIntoItsHubsUntentedOrchIsRefused", tented(strand(orch2)), orch, "inject", &tentingFake{}, "lym creel post " + orch + " \"<text>\""},
+		{"ATentedProgramsCommandIntoItsHubsUntentedOrchNamesAPostToIt", tented(program(batten)), orch, "remote-control", &tentingFake{}, "lym creel post " + orch + " \"<text>\""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -213,21 +220,29 @@ func TestStore_TentedSenderMail(t *testing.T) {
 func TestDaemon_CrossHubTentedMail(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	for _, receiverTented := range []bool{false, true} {
-		name := map[bool]string{
-			false: "MailToAnUntentedStrandIsRefusedAtTheConfirmAndTheRefusalIsPostedBack",
-			true:  "MailToATentedStrandIsDelivered",
-		}[receiverTented]
-		t.Run(name, func(t *testing.T) {
+	tests := []struct {
+		name           string
+		receiver       string
+		receiverTented bool
+		// wantNotice is part of the notice the sending hub posts back, empty when the mail is delivered.
+		wantNotice string
+	}{
+		{"MailToAnUntentedStrandIsRefusedAtTheConfirmAndTheRefusalIsPostedBack", rcvAlpha, false, "relaunch " + rcvAlpha + " under tenter"},
+		{"GuardsTheGoal_TheRefusalOfMailToAnUntentedOrchNamesTheOrchOfTheSendersHub", rcvOrch, false, "lym creel post " + orch + " \"<text>\""},
+		{"MailToATentedStrandIsDelivered", rcvAlpha, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			p := newHubPair(t)
-			p.sending.tenting = &tentingFake{hubOn: true, placed: placedAs(alpha)}
-			p.receiving.tenting = &tentingFake{tented: map[string]bool{rcvAlpha: receiverTented}}
+			p.sending.tenting = &tentingFake{hubOn: true, tented: map[string]bool{alpha: true}, placed: placedAs(alpha)}
+			// The test process sits in the pane of the receiving hub's alpha, so a tented alpha there needs its identity record.
+			p.receiving.tenting = &tentingFake{tented: map[string]bool{tt.receiver: tt.receiverTented}, placed: placedAs(rcvAlpha)}
 			p.unpark()
 			p.startSending()
 			p.startReceiving()
-			p.pending("push the tree")
-			if receiverTented {
+			mustCall(t, p.client(p.sending), creelengine.Request{Verb: creelengine.VerbPost, Receiver: tt.receiver, Text: "push the tree"})
+			if tt.wantNotice == "" {
 				p.awaitEvents(p.receiving, "inbound", 1)
 				return
 			}
@@ -241,8 +256,8 @@ func TestDaemon_CrossHubTentedMail(t *testing.T) {
 					notices = append(notices, entry.Subject)
 				}
 			}
-			if len(notices) != 1 || !strings.Contains(notices[0], "relaunch "+rcvAlpha+" under tenter") {
-				t.Errorf("notices to %s = %q; want one naming the relaunch of %s", alpha, notices, rcvAlpha)
+			if len(notices) != 1 || !strings.Contains(notices[0], tt.wantNotice) {
+				t.Errorf("notices to %s = %q; want one containing %q", alpha, notices, tt.wantNotice)
 			}
 			if inbound, dropped := p.count(p.receiving, "inbound"), p.count(p.receiving, "dropped"); inbound != 0 || dropped != 1 {
 				t.Errorf("the receiving hub stored %d and dropped %d; want none stored and one drop", inbound, dropped)
@@ -264,6 +279,10 @@ func TestStore_TentedMachineMail(t *testing.T) {
 			_, err := e.store.DeliverMachine(program(slack), mail)
 			if (err != nil) == orchTented {
 				t.Errorf("DeliverMachine() error = %v; want a refusal: %v", err, !orchTented)
+			}
+			// The sender is its hub's orch, so no other orch of its hub can carry the text.
+			if want := "relaunch zz:orch outside tenter"; !orchTented && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Errorf("DeliverMachine() error = %v; want a refusal containing %q", err, want)
 			}
 			dropped := 0
 			for _, entry := range e.store.Log(creelengine.LogFilter{From: mail.Sender}) {

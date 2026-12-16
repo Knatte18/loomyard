@@ -19,7 +19,7 @@ import (
 type Tenting interface {
 	// HubTenting reports whether tenting is on for this hub, under which each strand it launches runs in a tent:
 	// the switch on, on a kernel that enforces tenter.
-	// A program or EXTERNAL sender found in no strand pane is placed by the identity records while it is on.
+	// While it is on, the identity records place a strand sender and a program or EXTERNAL sender in no strand pane.
 	HubTenting() (bool, error)
 	// StrandTented reports whether the record of the last launch of strand's session says it ran inside tenter.
 	// An orch is read from the run directory its orch state names.
@@ -71,11 +71,12 @@ func (s *Store) SetTenting(tenting Tenting) {
 // senderTented judges whether sender, resolved from peer, runs inside a tent.
 // Off Linux no sender is tented.
 // A sender whose process lives in another network namespace than the daemon is tented.
-// A strand is also tented while this hub has the tenting switch on.
-// A program or EXTERNAL sender in a strand's pane is tented when that strand's last launch was;
-// one in no pane is judged by its namespace alone.
+// A sender in a strand's pane is tented when that strand's last launch was.
+// That holds for the strand itself and for a program or EXTERNAL sender in its pane.
+// So a session the hub starts outside tenter, such as its orch, posts untented while the hub's tenting is on.
+// A sender in no pane is judged by its namespace alone.
 // strands and strandsErr are the hub's strand listing and the error that came with it.
-// A namespace, switch or launch record that cannot be read counts as tented.
+// A namespace or launch record that cannot be read counts as tented.
 func (d *daemon) senderTented(peer peerProcess, sender Sender, strands []Strand, strandsErr error) bool {
 	if d.opts.GOOS != "linux" {
 		return false
@@ -88,22 +89,11 @@ func (d *daemon) senderTented(peer peerProcess, sender Sender, strands []Strand,
 	if other {
 		return true
 	}
-	tenting := d.opts.Tenting
-	if sender.Kind == KindStrand {
-		if tenting == nil {
-			return false
-		}
-		on, err := tenting.HubTenting()
-		if err != nil {
-			logger.Warn("creel daemon: the hub's tenting switch cannot be read, so its strands count as tented", "sender", sender.Name, "error", err)
-			return true
-		}
-		return on
-	}
 	pane, unreadable := paneOfPeer(peer.pid, strands, strandsErr, d.opts.ParentPID)
 	if pane == nil {
 		return unreadable != ""
 	}
+	tenting := d.opts.Tenting
 	if tenting == nil {
 		return false
 	}
@@ -145,6 +135,23 @@ func (s *Store) relaunchWayForward(receiver string) string {
 	return s.tenting.RelaunchWayForward(receiver)
 }
 
+// tentedReceiverWayForward names what carries mail from sender, inside a tent, to receiver, an untented strand.
+// receiver belongs to another hub or machine, and shortname is the hub of sender.
+// No orch starts under tenter, so mail for an orch goes through the orch of sender's hub, which takes tented mail;
+// when sender is that orch, the way forward is its relaunch outside tenter.
+// Any other receiver is relaunched under tenter by its hub.
+func (s *Store) tentedReceiverWayForward(shortname, sender, receiver string) string {
+	if !isOrchName(receiver) {
+		return fmt.Sprintf("the receiving hub's operator or orch must %s, then post it again", s.relaunchWayForward(receiver))
+	}
+	hubOrch := agentname.Name{Shortname: shortname, Role: agentname.RoleOrch}.String()
+	if sender == hubOrch {
+		return fmt.Sprintf("no orch starts under tenter, so relaunch %s outside tenter, then post it again", sender)
+	}
+	return fmt.Sprintf("post the text to %s, the orch of your hub, which takes a tented sender's mail, and ask it to carry the text to %s: lym creel post %s \"<text>\"",
+		hubOrch, receiver, hubOrch)
+}
+
 // refuseTentedReceiver refuses mail from a tented sender to receiver when receiver is an untented strand of this hub.
 // A program of the hub is no strand, so mail to it passes.
 // wayForward words what the refusal tells the sender to do about receiver.
@@ -170,17 +177,17 @@ func (s *Store) takesTentedMail(receiver string) bool {
 	return err == nil && name.Shortname == s.geom.Shortname && isOrchName(receiver)
 }
 
-// postAsMailWayForward names the post that carries a tented sender's text to receiver, an orch of the hub.
+// postAsMailWayForward names the post that carries a tented sender's text, or its ask for a command, to receiver.
+// receiver is an orch of the hub.
 func postAsMailWayForward(receiver string) string {
-	return fmt.Sprintf("send the text as mail, which creel carries to an orch of the hub: lym creel post %s \"<text>\"", receiver)
+	return fmt.Sprintf("send it as mail, which creel carries to an orch of the hub: lym creel post %s \"<text>\"", receiver)
 }
 
 // refuseTentedInject refuses a tented sender's inject into receiver when receiver is an untented strand of this hub.
-// isText reports whether the inject types a text rather than a command.
-func (s *Store) refuseTentedInject(sender Sender, receiver string, isText bool) error {
+// No orch starts under tenter, so the refusal of an inject into an orch of the hub names a post to it as the way forward.
+func (s *Store) refuseTentedInject(sender Sender, receiver string) error {
 	wayForward := s.relaunchWayForward
-	// A command has no form as mail, so only a text inject is pointed at a post.
-	if isText && s.takesTentedMail(receiver) {
+	if s.takesTentedMail(receiver) {
 		wayForward = postAsMailWayForward
 	}
 	return s.refuseTentedReceiver(sender, receiver, wayForward)

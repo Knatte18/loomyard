@@ -1056,7 +1056,7 @@ func (s *Store) inject(sender Sender, receiver, text string, command Command, tt
 	// A strand's command into its own session carries no text of the sender's choosing into the session's turns.
 	// Its text inject there is checked: a tented process the session started bears the session's own name.
 	if sender.Name != target.Name || command.Name == "" {
-		if err := s.refuseTentedInject(sender, target.Name, command.Name == ""); err != nil {
+		if err := s.refuseTentedInject(sender, target.Name); err != nil {
 			return InjectResult{}, nil, err
 		}
 	}

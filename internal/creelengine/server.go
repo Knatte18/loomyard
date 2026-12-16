@@ -307,11 +307,14 @@ func (d *daemon) serve(conn *net.UnixConn) {
 
 // placementChecked reports whether sender's pane is checked against the strand identity records.
 // A tented sender is checked.
-// So is a program or EXTERNAL sender judged untented when reed's state finds it in no strand pane.
-// That holds while the hub's tenting is on or cannot be read.
-// A tented session can strip its own strand from reed's state and sign as a program.
+// So is a strand sender judged untented.
+// So is a program or EXTERNAL sender judged untented that reed's state finds in no strand pane.
+// Both hold while the hub's tenting is on or cannot be read.
+// A tented session can rename its own strand in reed's state, and so take the launch record of an untented strand.
+// It can also strip its own strand from reed's state and sign as a program.
 // No pane is then found for it, so only the records tell where it runs.
-// A sender in a strand's pane is judged by that strand's launch record, so an untented strand without a record posts on.
+// A program or EXTERNAL sender in a strand's pane is judged by that strand's launch record,
+// so an untented orch signing as a program without a record posts on.
 // A daemon with no tenting seam checks nobody.
 func (d *daemon) placementChecked(peer peerProcess, sender Sender, strands []Strand, strandsErr error) bool {
 	if d.opts.Tenting == nil {
@@ -320,11 +323,10 @@ func (d *daemon) placementChecked(peer peerProcess, sender Sender, strands []Str
 	if sender.Tented {
 		return true
 	}
-	if sender.Kind == KindStrand {
-		return false
-	}
-	if pane, _ := paneOfPeer(peer.pid, strands, strandsErr, d.opts.ParentPID); pane != nil {
-		return false
+	if sender.Kind != KindStrand {
+		if pane, _ := paneOfPeer(peer.pid, strands, strandsErr, d.opts.ParentPID); pane != nil {
+			return false
+		}
 	}
 	on, err := d.opts.Tenting.HubTenting()
 	return on || err != nil
