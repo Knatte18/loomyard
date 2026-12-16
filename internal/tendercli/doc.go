@@ -10,16 +10,23 @@
 // # Callers
 //
 // The caller is read from the strand-name variable reed injects:
-// empty is an external caller, the prime's orch name is the orch, a beam's orch name is that beam's orch,
-// and any other name is an agent of the slug it carries.
+// empty is an external caller, the prime's orch name is the orch, and a beam's orch name is that beam's orch.
+// A piecer's name is a piecer, and any other name is an agent of the slug it carries.
 // The orch and an external caller may run `pause`, `resume` and `revive` with or without a slug.
 // An agent may pause, resume or revive only its own pair.
+// A piecer may pause, hold, resume or revive only the one run it was started for.
+// That run is read from the state record of the dobby that started it, by the piecer's strand name.
+// The slug the call names never decides it.
+// A piecer the record does not name, or no longer names as at work, reaches no run.
 // A beam's orch may pause, resume or revive its beam and every pair whose beam chain holds the beam.
 // That reach exists because the beam's orch settles those runs' halts.
 // The chain is read from the origin records with no regard to which orch is live.
 // A hub-wide call, or one naming another slug, is refused with the way forward of asking its parent session.
-// The exception is a run session of another hub that owns this hub as a sandbox, as `sandboxhub` decides:
-// it may pause, resume or revive any pair, or the whole hub, so a run driving trials on its sandbox hubs acts itself.
+// A piecer's refusal names writing an escalate verdict instead, which hands its stop on to the orch.
+// The exception is a run session of another hub that owns this hub as a sandbox, as `sandboxhub` decides.
+// It does not cover a piecer.
+// Such a session may pause, resume or revive any pair, or the whole hub,
+// so a run driving trials on its sandbox hubs acts itself.
 // A failure to settle whether this hub is such a sandbox refuses the call, naming the cause.
 // When the call's beam-chain read failed too, the refusal names that failure instead.
 // `status` takes no caller check, since it writes nothing; `reap` takes it with no slug, and refuses a beam's orch.

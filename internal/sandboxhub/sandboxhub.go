@@ -4,6 +4,7 @@
 // The permit leaves a hub's creel.yaml refused, since its lists would let an owner run reach its own hub.
 // A hub names the hubs it owns as sandboxes, by shortname, in its creel.sandbox_hubs,
 // and its run sessions make those writes on the hubs listed there alone, never on their own hub.
+// A piecer is the exception for runs: it pauses, resumes and revives none but the one it was started for.
 // A run session is a session whose strand name carries a task slug; its shortname names the hub it runs in.
 // A shortname resolves per machine, so a sandbox hub is one beside the owning hub on the same machine.
 // The hub written must be the one the machine record holds under its shortname, so another clone of a sandbox is not one.

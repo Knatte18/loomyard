@@ -4,9 +4,10 @@
 date: 2026-12-16
 commit: e1fe472e8
 by: stall-watch-holes, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  cause 5 was fixed: a piecer may pause, hold, resume and revive the run it was started for, and no other
+  (`piecer-hold-own-run`); causes 1 to 4 are still open.
 ```
 
 The dobby should catch a run that stands still:

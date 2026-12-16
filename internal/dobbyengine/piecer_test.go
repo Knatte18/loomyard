@@ -22,6 +22,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// piecerStrand is the full agent name the fake shuttle gives every piecer's strand.
+const piecerStrand = "ly:piecer"
+
+// piecerShuttleFake starts piecers as the tidy fake starts agents, naming each strand piecerStrand.
+type piecerShuttleFake struct {
+	*tidyShuttleFake
+}
+
+func (f piecerShuttleFake) StartNamed(spec shuttleengine.Spec) (string, string, error) {
+	guid, err := f.Start(spec)
+	return guid, piecerStrand, err
+}
+
 // piecerFake is what the piecer's seams of one test report, and what they were asked.
 type piecerFake struct {
 	shuttle *tidyShuttleFake
@@ -42,7 +55,7 @@ func wirePiecer(t *testing.T, h *passHarness, level AutonomyLevel) *piecerFake {
 	h.d.deps.StencilsDir = stencils
 	h.d.geom.PiecerDir = filepath.Join(t.TempDir(), PiecerDirName)
 	h.d.deps.Piecer = PiecerDeps{
-		Shuttle: p.shuttle,
+		Shuttle: piecerShuttleFake{p.shuttle},
 		Resolve: func(string) (shuttleengine.ModelChoice, error) {
 			return shuttleengine.ModelChoice{Engine: "claude"}, nil
 		},
@@ -326,6 +339,9 @@ func TestPiecer_RunNotice(t *testing.T) {
 				}
 				if spec.ContextCap != 100000 {
 					t.Errorf("piecer spec ContextCap = %d; want 100000", spec.ContextCap)
+				}
+				if run, found, err := PiecerRun(h.d.geom.StatePath, piecerStrand); err != nil || !found || run != "task" {
+					t.Errorf("PiecerRun(%q) = %q, %v, %v; want %q, true, nil", piecerStrand, run, found, err, "task")
 				}
 				if got := h.runNotices(); len(got) != 0 {
 					t.Errorf("run notices while the piecer works = %q; want none", got)

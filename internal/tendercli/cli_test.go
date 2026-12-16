@@ -1,6 +1,6 @@
 // cli_test.go drives `lym tender pause`, `status`, `resume` and `revive` through the cobra commands.
 // The commands run over a hubforge hub with one pair and no agents running;
-// the caller-rules test adds a beam and a member forked from it,
+// the caller-rules test adds a beam and a member forked from it, a prime dobby's record of its piecers,
 // and a hub that owns the test hub as a sandbox in the machine record of hubs.
 // The network gate installer runs over the same hub.
 // No test but TestNewShuttlePair_TellsTheHubsPauseGeometry calls t.Parallel:
@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelconfig"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -469,6 +470,71 @@ func TestPauseAndResume_ApplyTheCallerRules(t *testing.T) {
 	}
 	if live, _ := liveEntries(t, h); len(live) != 0 {
 		t.Fatalf("live entries after the beam orch's resumes = %+v; want none", live)
+	}
+
+	// The prime's dobby records one piecer at work on the pair and one that handed its stop on to the orch.
+	piecer, err := agentname.Format(hubforge.TestShortname, "", agentname.RolePiecer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handedOn, err := agentname.Format(hubforge.TestShortname, "", agentname.RolePiecer+"-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrecorded, err := agentname.Format(hubforge.TestShortname, "", agentname.RolePiecer+"-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	statePath, err := hubgeom.DobbyStatePath(h.Location, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dobbyengine.UpdateState(statePath, func(s *dobbyengine.State) error {
+		s.Piecers = []dobbyengine.PiecerState{
+			// An ended piecer's unsettled entry, whose strand name the next one took.
+			{Slug: memberSlug, Key: "stall-0", Strand: piecer},
+			{Slug: pairSlug, Key: "stall-1", Strand: piecer},
+			{Slug: pairSlug, Key: "stall-2", Strand: handedOn, OwedLine: "[dobby chase] stalled"},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		strand string
+		args   []string
+	}{
+		{"a pause of a pair it was not started for", piecer, []string{"pause", memberSlug, "--hold", "stalled"}},
+		{"a hub-wide pause", piecer, []string{"pause"}},
+		{"a revive of the beam that is the run's parent", piecer, []string{"revive", beamSlug}},
+		{"a pause by a piecer that handed its stop on", handedOn, []string{"pause", pairSlug}},
+		{"a pause by a piecer no record names", unrecorded, []string{"pause", pairSlug}},
+	} {
+		t.Setenv(agentname.StrandNameEnv, tc.strand)
+		env, code := verb(t, Command(), prime, tc.args...)
+		if env.OK || code == 0 || !strings.Contains(env.Error, "write an escalate verdict") {
+			t.Errorf("piecer %s: ok=%v error=%q; want a refusal naming the escalate verdict", tc.name, env.OK, env.Error)
+		}
+	}
+	if live, _ := liveEntries(t, h); len(live) != 0 {
+		t.Fatalf("live entries after the piecers' refusals = %+v; want none", live)
+	}
+	t.Setenv(agentname.StrandNameEnv, piecer)
+	held, code := verb(t, Command(), prime, "pause", pairSlug, "--hold", "stalled")
+	if !held.OK || code != 0 {
+		t.Fatalf("piecer hold of its run: ok=%v error=%q; want it to succeed", held.OK, held.Error)
+	}
+	if live, _ := liveEntries(t, h); len(live) != 1 || live[0].Scope != pairSlug || live[0].Caller != piecer || live[0].HoldReason != "stalled" {
+		t.Errorf("live entries = %+v; want the run's hold with the piecer as caller", live)
+	}
+	for _, args := range [][]string{{"revive", pairSlug}, {"resume", pairSlug}} {
+		if env, code := verb(t, Command(), prime, args...); !env.OK || code != 0 {
+			t.Errorf("piecer %v of its run: ok=%v error=%q; want it to succeed", args, env.OK, env.Error)
+		}
+	}
+	if live, _ := liveEntries(t, h); len(live) != 0 {
+		t.Fatalf("live entries after the piecer's resume = %+v; want none", live)
 	}
 
 	t.Setenv(agentname.StrandNameEnv, orch)

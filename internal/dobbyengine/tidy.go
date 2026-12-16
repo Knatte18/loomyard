@@ -48,6 +48,14 @@ type AgentShuttle interface {
 	UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error)
 }
 
+// NamedAgentShuttle starts and stops the agents whose records carry their strand's full agent name.
+// A reader of such a record compares that name with the name of a session acting under it.
+type NamedAgentShuttle interface {
+	AgentShuttle
+	// StartNamed launches spec in a fresh window and returns the new strand's GUID and full agent name once the agent runs.
+	StartNamed(spec shuttleengine.Spec) (guid, name string, err error)
+}
+
 // agentDeadline returns deadline moved later by every wait at a usage limit the agent of strand guid recorded up to now.
 // A wait that cannot be read counts as none, and the read is logged.
 func (d *daemon) agentDeadline(shuttle AgentShuttle, guid string, deadline, now time.Time) time.Time {

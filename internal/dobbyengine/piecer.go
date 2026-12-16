@@ -91,8 +91,8 @@ var piecerVerbs = []piecerVerb{
 // A nil Shuttle, Resolve, Level or KeepWarmCap starts no piecer,
 // and every run notice and chase goes to the orch as before.
 type PiecerDeps struct {
-	// Shuttle starts and stops the piecers.
-	Shuttle AgentShuttle
+	// Shuttle starts and stops the piecers, naming the strand each start launches.
+	Shuttle NamedAgentShuttle
 	// Resolve resolves beam.piecer's model-spec to the model choice a piecer launches with.
 	Resolve func(spec string) (shuttleengine.ModelChoice, error)
 	// Level reads the beam.autonomy level of the run slug; a failed read is an error, never a level.
@@ -125,8 +125,10 @@ type PiecerState struct {
 	Place StopPlace `json:"place"`
 	// Verbs names the verbs the settlement table opened to the piecer.
 	Verbs []string `json:"verbs,omitempty"`
-	// StrandGUID is the piecer's strand.
+	// StrandGUID is the piecer's strand, and Strand its full agent name.
+	// A tender verb the piecer runs finds by that name the one run it may act on.
 	StrandGUID string `json:"strand_guid,omitempty"`
+	Strand     string `json:"strand,omitempty"`
 	// Dir is the piecer's attempt directory, which holds its verdict.
 	Dir string `json:"dir"`
 	// Deadline is when the piecer is due to have written its verdict, before its waits at a usage limit move it.
@@ -354,13 +356,13 @@ func (d *daemon) startPiecer(now time.Time, stop piecerStop, verbs []piecerVerb)
 	if err != nil {
 		return err
 	}
-	guid, err := seams.Shuttle.Start(PiecerSpec(prompt, verdictPath, engine, choice, timeout))
+	guid, strand, err := seams.Shuttle.StartNamed(PiecerSpec(prompt, verdictPath, engine, choice, timeout))
 	if err != nil {
 		return fmt.Errorf("start the piecer: %w", err)
 	}
 	piecer := PiecerState{
 		Slug: stop.slug, Key: stop.key, Class: stop.class, Line: stop.line, Place: placeOf(stop.child), Verbs: names,
-		StrandGUID: guid, Dir: dir, Deadline: now.Add(timeout),
+		StrandGUID: guid, Strand: strand, Dir: dir, Deadline: now.Add(timeout),
 	}
 	err = UpdateState(d.geom.StatePath, func(s *State) error {
 		s.Piecers = append(s.Piecers, piecer)
@@ -657,6 +659,29 @@ func (d *daemon) piecerInFlight(slug, key string) bool {
 		return false
 	}
 	return slices.ContainsFunc(current.Piecers, func(p PiecerState) bool { return p.Slug == slug && p.Key == key })
+}
+
+// PiecerRun returns the run whose stop the piecer named strand works on, read from the state record at path.
+// It lets a verb the piecer runs act on that run alone, whatever run the piecer names.
+// The latest entry carrying the name decides, since an ended piecer's entry can outlive its strand.
+// found is false when no entry carries the name.
+// It is also false when the latest one's piecer has handed its stop on to the orch, and so is no longer at work.
+// An absent record finds nothing.
+func PiecerRun(path, strand string) (slug string, found bool, err error) {
+	current, _, err := ReadState(path)
+	if err != nil {
+		return "", false, err
+	}
+	for _, piecer := range slices.Backward(current.Piecers) {
+		if piecer.Strand != strand {
+			continue
+		}
+		if piecer.OwedLine != "" {
+			break
+		}
+		return piecer.Slug, true, nil
+	}
+	return "", false, nil
 }
 
 // dropPiecer removes piecer from the state record and returns the error of a failed write, after logging it as a Warn.

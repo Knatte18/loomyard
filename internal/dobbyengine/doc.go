@@ -278,6 +278,7 @@
 //   - A stop whose child has moved on is dropped before its piecer starts, and again before the stop goes on.
 //   - The state record keeps each piecer in flight, so a re-exec settles it.
 //     A chased stall gets no knock-off post while its piecer works.
+//     The record carries the piecer's strand name, and PiecerRun reads from it the one run that strand may act on.
 //   - A verdict file that is no YAML, such as one whose unquoted why holds a colon, is read line by line by its keys,
 //     so a format slip in the piecer's free text never hands its stop on.
 //   - A settled verdict records a lym-settle event with the piecer as actor and its why,

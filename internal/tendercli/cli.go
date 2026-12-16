@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -38,12 +39,15 @@ type caller struct {
 	beam string
 	// agent is true for any other strand.
 	agent bool
+	// piecer is true for an agent of the piecer role, whose slug names the worktree of the dobby that started it.
+	piecer bool
 	// slug is the pair an agent belongs to, empty for an agent with no pair.
 	slug string
 }
 
 // callerOf reads the caller from the strand name.
 // An empty name is external, the orch role in the prime is the orch, and the orch role of a beam is that beam's orch.
+// A name of the piecer role is a piecer started by the dobby of the slug it carries.
 // Any other name is an agent of the slug it carries.
 func callerOf(strand string) caller {
 	if strand == "" {
@@ -59,27 +63,32 @@ func callerOf(strand string) caller {
 		}
 		return caller{beam: name.Slug}
 	}
+	if agentname.MatchesRole(name.Role, agentname.RolePiecer) {
+		return caller{agent: true, piecer: true, slug: name.Slug}
+	}
 	return caller{agent: true, slug: name.Slug}
 }
 
 // refuseCaller refuses a pause, resume or revive of slug, empty for the whole hub, by a caller that may not run it.
 // The orch and an external caller are never refused, and an agent may act only on its own pair.
+// A piecer may act only on the run piecerRun reads for it, from the records of the dobby that started it.
 // A beam's orch may act on its beam and on every pair whose beam chain holds the beam.
 // That reach exists because the beam's orch is the session that settles those runs' halts.
 // A call outside that reach still passes when sandbox reports the hub a sandbox the caller's own hub owns,
 // so a run that drives trials there pauses, resumes and revives any pair, or the whole hub, itself.
-// sandbox is asked only for such a call, and a failure to answer refuses it, naming the cause.
+// A piecer's call never passes that way.
+// sandbox is asked only for a refused call of any other caller, and a failure to answer refuses it, naming the cause.
 // underBeam reports whether a pair's chain holds the beam.
-// A call whose chain read and sandbox check both fail is refused naming the chain read's failure.
-func refuseCaller(c caller, slug string, underBeam func(beam, slug string) (bool, error), sandbox func() (bool, error)) error {
+// A call whose beam chain read and sandbox check both fail is refused naming the chain read's failure.
+func refuseCaller(c caller, slug string, underBeam func(beam, slug string) (bool, error), piecerRun func() (string, bool, error), sandbox func() (bool, error)) error {
 	var readErr error
 	refusal := refuseOutsideOwnReach(c, slug, func(beam, slug string) (bool, error) {
 		under, err := underBeam(beam, slug)
 		readErr = err
 		return under, err
-	})
-	if refusal == nil {
-		return nil
+	}, piecerRun)
+	if refusal == nil || c.piecer {
+		return refusal
 	}
 	permitted, err := sandbox()
 	if err != nil {
@@ -97,9 +106,19 @@ func refuseCaller(c caller, slug string, underBeam func(beam, slug string) (bool
 
 // refuseOutsideOwnReach refuses a pause, resume or revive of slug that lies outside the caller's reach in its own hub.
 // An agent's reach is its own pair, and a beam's orch's is its beam and the pairs under it.
+// A piecer's reach is the one run piecerRun finds for it; with none found it reaches nothing.
 // The orch and an external caller reach the whole hub.
-func refuseOutsideOwnReach(c caller, slug string, underBeam func(beam, slug string) (bool, error)) error {
+func refuseOutsideOwnReach(c caller, slug string, underBeam func(beam, slug string) (bool, error), piecerRun func() (string, bool, error)) error {
 	switch {
+	case c.piecer:
+		run, found, err := piecerRun()
+		if err != nil {
+			return fmt.Errorf("pause: read the run this piecer was started for: %w; way forward: re-run the verb", err)
+		}
+		if found && slug != "" && slug == run {
+			return nil
+		}
+		return errors.New(`pause: a piecer may pause, resume or revive only the run it was started for; way forward: write an escalate verdict, which hands the stop on to the orch`)
 	case c.agent:
 		if slug != "" && slug == c.slug {
 			return nil
@@ -140,16 +159,25 @@ func pairUnderBeam(location *lymcwd.Location, beam, slug string) (bool, error) {
 }
 
 // refuseCallerIn applies refuseCaller to the calling strand for a pause, resume or revive of slug in the hub of location.
+// A piecer's run is read from the state record of the dobby that started it, by the piecer's strand name.
 // The sandbox check reads the machine's hubs for whether the strand's hub owns the hub of location as a sandbox.
 func refuseCallerIn(location *lymcwd.Location, slug string) error {
 	strandName := os.Getenv(agentname.StrandNameEnv)
+	c := callerOf(strandName)
 	underBeam := func(beam, slug string) (bool, error) {
 		return pairUnderBeam(location, beam, slug)
+	}
+	piecerRun := func() (string, bool, error) {
+		statePath, err := hubgeom.DobbyStatePath(location, c.slug)
+		if err != nil {
+			return "", false, err
+		}
+		return dobbyengine.PiecerRun(statePath, strandName)
 	}
 	sandbox := func() (bool, error) {
 		return sandboxhub.RunMayWrite(strandName, location.HubPath)
 	}
-	return refuseCaller(callerOf(strandName), slug, underBeam, sandbox)
+	return refuseCaller(c, slug, underBeam, piecerRun, sandbox)
 }
 
 // refuseReapCaller refuses a reap by any caller but the orch and an external caller.

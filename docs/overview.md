@@ -433,7 +433,7 @@ github.com/Knatte18/loomyard/
 ├── internal/viewcli/             the `lym view` CLI command (`open`, `serve`) and the hubs it hands the hub view
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs in the hub directory under the per-user state directory, which maps a hub's shortname to its path, creel socket and repository, over `internal/state` and the Bolt shortname record
-├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks on its board or pause, resume and revive its runs, from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record
+├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks on its board or pause, resume and revive its runs (a piecer excepted for runs), from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record
 ├── internal/tenting/             finding the lym binary that runs tenter as its `lym tenter` verb, resolving an agent's config directory and placeholder values, checking a start, creating the Go caches the policy's env names, writing the git shim directory, and rendering the shell line or argument list that runs a program under `lym tenter run`
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, the daily Slack byte budget of the hub's tented senders, and the shortnames of the hubs of the machine this hub owns as sandboxes
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the seam the daemon's broker verbs go to, the dial through which a tented verb reaches reed only through the daemon's strand broker, and the Go client with its reply probe
@@ -1188,8 +1188,9 @@ User-facing modules each get one `lym <module>` namespace:
   the prime's orch and an external caller may run it,
   and a survivor makes it exit non-zero naming the pid and role.
   An agent may pause, resume or revive only its own pair; the orchestrator and an external caller may do each for the hub or any pair.
+  A piecer may pause, hold, resume or revive only the run it was started for, which the check reads from the state record of the dobby that started it.
   A beam's orch may pause, resume or revive its beam and every pair under it, but not the whole hub or another pair, and it may not reap.
-  A run session of another hub whose `creel.sandbox_hubs` lists this hub may pause, resume or revive any pair or the whole hub.
+  A run session of another hub whose `creel.sandbox_hubs` lists this hub may pause, resume or revive any pair or the whole hub, unless it is a piecer.
   Every lym process in a hub runs its network git and GitHub calls under a gate that waits while a pause covers it,
   and every reader that reacts to an unexpected stop or to idle time consults the record (`internal/pauserecord`).
   ✅ Implemented. See the `internal/tenderengine` and `internal/tendercli` package documentation.

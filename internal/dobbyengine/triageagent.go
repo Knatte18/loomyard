@@ -96,18 +96,11 @@ const triageAgentReleaseWrite = "A release write releases a task you made, once 
 // TriageAgentDeps are the seams of the triage agent, which the hub wiring gives to every dobby.
 // A nil Shuttle or Resolve starts no triage agent, and every `[dobby triage]` line goes to the orch as before.
 type TriageAgentDeps struct {
-	// Shuttle starts and stops the triage agents.
-	Shuttle TriageAgentShuttle
+	// Shuttle starts and stops the triage agents, naming the strand each start launches.
+	// The triage record carries that name, which the board compares with a writing session's name.
+	Shuttle NamedAgentShuttle
 	// Resolve resolves beam.triage_agent's model-spec to the model choice a triage agent launches with.
 	Resolve func(spec string) (shuttleengine.ModelChoice, error)
-}
-
-// TriageAgentShuttle starts and stops the triage agents, naming the strand each start launches.
-// The triage record carries that name, which the board compares with a writing session's name.
-type TriageAgentShuttle interface {
-	AgentShuttle
-	// StartNamed launches spec in a fresh window and returns the new strand's GUID and full agent name once the agent runs.
-	StartNamed(spec shuttleengine.Spec) (guid, name string, err error)
 }
 
 // TriageAgentState is the triage agent in flight, or one whose line still owes the orch its hand-on.
