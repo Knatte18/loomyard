@@ -464,16 +464,21 @@
 //
 // # The triage strand
 //
-// The triage agent's strand writes the board only within the two writes of its record, a TriageRecord.
+// The triage agent's strand writes the board only within the writes its record, a TriageRecord, opens.
 // Config.TriageListing reads that record for such a session,
 // and the write critical section judges the write's net change against it, after the draft rule has run.
 // A create write makes one note of the listing a draft task of recipe darn and profile light or solid.
-// That note is not parked and carries no outsider text.
+// That note is not parked, carries no outsider text and waits on no open note;
+// a wait on any other entry stays in the task's depends_on, and the queue holds the task until it lands.
 // It may change the task's body and labels, clear its priority, and keep its project or take a removed note's.
 // A create write that folds in other notes may also change the task's title, so a bundle's title covers every note in it.
-// It may remove other notes of the listing without outsider text, folding them in as a merge does:
-// their issues join the task's, and a project order naming one of them names the task in its place.
+// It may remove other notes of the listing without outsider text that wait on no open note.
+// It folds them in as a merge does: their issues, and in the write's payload their depends_on, join the task's,
+// and a project order naming one of them names the task in its place.
 // A skip write sets triage_skip on a note of the listing that carries none, and changes nothing else.
+// A release write is open while the record's Releases is set.
+// It changes only the depends_on of a draft task of the listing and that task's release from draft.
+// A task labelled feature is never released.
 // Every other change is refused naming its way forward, and so is every write once the record no longer names the strand.
 // A listed note the board no longer holds as a note is refused with the way forward to report it gone.
 //

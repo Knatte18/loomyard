@@ -38,7 +38,9 @@ A triage mail from the module carries its instruction, and a line the triage age
 
 A line the triage agent handed on ends with the tasks it made, the notes it removed, and its question or reason.
 When the module's instruction, or the `darn-from-triage` row, has you make the tasks, settle the line by the rules below.
-A `[dobby triage-agent]` line, or a line the agent handed on, may ask you to release the agent's tasks in the same step;
+A `[dobby triage-agent]` line asks nothing of you: it reports the tasks the agent made and, where it held the release write,
+the tasks it released, their `depends_on` set.
+A line the agent handed on may ask you to release the agent's tasks still drafts in the same step;
 release them by the rules below.
 Every other draft task the agent made comes back to you as the autonomy module's draft offer, whose rules decide its release.
 So does each of yours that you leave a draft.
@@ -62,7 +64,8 @@ So does each of yours that you leave a draft.
   Release only a task that is still a draft: a draft offer may have released one of the agent's already.
   A task that stays in a project other than a done project, a beam or the project `board.bundled_fixes_project` names
   is left a draft, with no `depends_on` set here, since the draft offer releases it with its project.
-  Before a release, set the task's `depends_on` with `lym board set-deps` to every wait its notes' items name,
+  Before a release, set the task's `depends_on` with `lym board set-deps` to every entry its notes' `depends_on` name,
+  every wait its notes' items name,
   less a task it bundles itself, with each entry its body says must land first,
   and each still open task you released since the line was sent, from another line or a draft offer,
   that shares a module label with it.
@@ -92,6 +95,8 @@ So does each of yours that you leave a draft.
   unless the module's instruction, or the `project-or-wide` row, has you give it a project or profile `wide`.
 - A `feature` note is the `feature-note` row's: where it reads `operator`, the note goes into no group,
   and you propose it to the operator.
+- A note whose `depends_on` names an open note stays a note.
+  A note that waits on any other open entry goes into a group like any other, and its task waits on that entry.
 - Never make a raddle split from a triage line, and never take a note the line does not list.
   Make a project, set profile `wide` or make a motif task only when the module's instruction says so,
   or the `project-or-wide` or `motif-from-note` row gives it to you.

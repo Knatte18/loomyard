@@ -2551,11 +2551,14 @@ The triage agent is a cold agent, at most one per dobby, counting one whose line
 while it runs, a further line at `full` waits and its notes stay fresh.
 Its model is the worktree-wide `beam.triage_agent`, `sonnet` by default, read at each start,
 and `beam.triage_agent_timeout_min`, 20 by default, bounds its run.
-The settlement table's triage-agent rows open its two board writes:
+The settlement table's triage-agent rows open its board writes:
 it makes each package group of the line's notes one draft darn task, profile `light` for a lone note and `solid` for a bundle,
-or a draft motif task for a note that needs a Discussion,
-setting no `depends_on` and releasing none, and sets `triage_skip` on a note it leaves out.
-It leaves a note that carries `depends_on` out of every group.
+or a draft motif task for a note that needs a Discussion, and sets `triage_skip` on a note it leaves out.
+A note that waits on an open task is grouped like any other, and its task carries that wait in `depends_on`;
+a note that waits on an open note stays out of every group.
+Where the `release-draft` row gives the release for the line's notes, a release write opens too:
+the agent sets each task's `depends_on`, the waits its notes name and the chains a write's notice asks for,
+and releases it, bar a `feature` task.
 While no triage agent is in flight, the dobby also starts one on a sweep line over the notes triage did not take:
 a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
 A sweep line skips a Sketch, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,
@@ -2563,13 +2566,12 @@ a `feature` note the `feature-note` row keeps for the operator,
 a `research` note the `research-note` row gives the orch, and a note titled `Decision for <slug>:`.
 It also skips a note that waits for the agent that filed it, one triage does not cover included.
 A note still a note `beam.triage_wait_h` after a sweep line listed it is listed again.
-The board's guard holds its strand to those two writes over the notes of its record, `.lym/beam/triage.json`,
+The board's guard holds its strand to those writes over the notes of its record, `.lym/beam/triage.json`,
 which the dobby writes at the start and removes at the conclusion.
 A settled line records a `lym-settle` event whose actor is the triage agent, batched as `beam.orch_wake_batched` decides at the line's level,
 or else posted as a `[dobby triage-agent]` line.
-Where the `release-draft` row gave the orch the release for the line's notes when the agent started,
-a settle that made a task posts that line at once, never batched, and asks the orch to release each task;
-a hand-on asks the same.
+A settle whose agent held the release write names the tasks the board reads as released and asks the orch nothing;
+a hand-on asks the orch to release the agent's tasks still drafts.
 An escalate, an unreadable report and the deadline hand the line on to the orch, rendered again over the notes still covered,
 ending with the tasks the agent made, the notes it removed and its question or reason; it is posted until it posts.
 The agent's board writes reach `digest.md`.
@@ -2671,7 +2673,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `hold` | hold a run with `lym tender pause --hold` | orch | orch | orch | text: contracts/orchrole/orch-role.md |
 | `darn-from-triage` | hand triaged notes to the triage agent, to bundle into a darn task | operator | operator | lym | text: contracts/orchrole/role-triage.md |
 | `darn-from-note` | hand a note triage did not take to the triage agent, to bundle into a darn task | operator | operator | lym | text: contracts/orchrole/role-triage.md |
-| `release-draft` | release a draft task the autonomy module offers or a triage line asks to release, when its body records no operator hold and it carries no `feature` label | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |
+| `release-draft` | release a draft task the autonomy module offers or a triage line asks to release, when its body records no operator hold and it carries no `feature` label; a triage agent that takes the line releases the tasks it makes itself | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |
 | `file-recurring` | file and release the task a recurring note owes its period | lym | lym | lym | code |
 | `queue-move` | move a task in the start queue | operator | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |
 | `promote-sketch` | promote a motif run's Sketch to its raddle run | operator | orch | orch | text: contracts/orchrole/orch-role.md |
@@ -2715,7 +2717,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `piecer-goto` | a piecer moves a run back onto a row with `lym loom goto` | none | none | lym | code |
 | `piecer-hold` | a piecer holds a run with `lym tender pause --hold` | none | none | lym | code |
 | `triage-agent-start` | start a cold triage agent for a `[dobby triage]` line in place of the orch; what it cannot settle goes on to the orch | none | none | lym | code |
-| `triage-agent-darn` | a triage agent makes draft darn or motif tasks from its line's notes, releasing none | none | none | lym | code |
+| `triage-agent-darn` | a triage agent makes darn or motif tasks from its line's notes, a note waiting on a task included; where the `release-draft` row gives the release, it sets each task's `depends_on` and releases it, bar a `feature` task | none | none | lym | code |
 | `triage-agent-skip` | a triage agent sets `triage_skip` with its reason on a note of its line | none | none | lym | code |
 | `autonomy-route` | route a run's post or a dobby line to the autonomy module of the run's dobby, which mails the orch the item's instruction | none | lym | lym | code |
 | `tidy-remove-note` | the board-tidy agent removes a note whose work a landed task's commit already did, with a why naming the commit | operator | operator | lym | text: internal/heddleengine/board-policy.md |

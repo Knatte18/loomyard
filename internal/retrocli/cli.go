@@ -7,7 +7,7 @@
 // It runs from the hub's prime worktree only, in a repository that holds the retro's scripts.
 // The board write carries the caller's strand name, so a run's agent is refused a new task as on `lym board`.
 // The intake agent's strand is bounded to its listing, so it files no task through the verb.
-// The triage agent's strand is bounded to its record's two writes, so it files none either.
+// The triage agent's strand is bounded to the writes its record opens, so it files none either.
 package retrocli
 
 import (

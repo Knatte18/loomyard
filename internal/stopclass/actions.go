@@ -46,7 +46,8 @@ const (
 	ActionDarnFromNote Action = "darn-from-note"
 	// ActionReleaseDraft is releasing a draft task.
 	// Where the orch takes it, the autonomy module offers it each releasable draft task, and the orch judges the release.
-	// A triage line there also asks the orch to release each task it makes in the same step.
+	// A triage line there also asks the orch to release each task it makes in the same step,
+	// and a triage agent that takes the line releases the tasks it makes itself.
 	// A line of several notes asks so only where the orch takes it for the project bundled fixes go to as well.
 	ActionReleaseDraft Action = "release-draft"
 	// ActionFileRecurring is filing and releasing the task a recurring note owes its period.
@@ -145,7 +146,10 @@ const (
 	ActionPiecerHold Action = "piecer-hold"
 	// ActionTriageAgentStart is the dobby starting a cold triage agent for a `[dobby triage]` line in place of the orch.
 	ActionTriageAgentStart Action = "triage-agent-start"
-	// ActionTriageAgentDarn is a triage agent making draft darn or motif tasks from its line's notes.
+	// ActionTriageAgentDarn is a triage agent making darn or motif tasks from its line's notes.
+	// A note waiting on a task is made a task too.
+	// Where the release-draft row gives the release, the agent also sets each task's depends_on and releases it.
+	// It never releases a feature task.
 	ActionTriageAgentDarn Action = "triage-agent-darn"
 	// ActionTriageAgentSkip is a triage agent setting `triage_skip` with its reason on a note of its line.
 	ActionTriageAgentSkip Action = "triage-agent-skip"
@@ -323,7 +327,8 @@ var actionTable = map[Action]actionRow{
 	},
 	ActionReleaseDraft: {
 		text: "release a draft task the autonomy module offers or a triage line asks to release, " +
-			"when its body records no operator hold and it carries no `feature` label",
+			"when its body records no operator hold and it carries no `feature` label; " +
+			"a triage agent that takes the line releases the tasks it makes itself",
 		off: VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
 		enforcedBy: enforcedByBoardPolicy,
 	},
@@ -559,8 +564,9 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByCode,
 	},
 	ActionTriageAgentDarn: {
-		text: "a triage agent makes draft darn or motif tasks from its line's notes, releasing none",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
+		text: "a triage agent makes darn or motif tasks from its line's notes, a note waiting on a task included; " +
+			"where the `release-draft` row gives the release, it sets each task's `depends_on` and releases it, bar a `feature` task",
+		off: VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
 		enforcedBy: enforcedByCode,
 	},
 	ActionTriageAgentSkip: {

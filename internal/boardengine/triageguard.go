@@ -1,4 +1,4 @@
-// triageguard.go bounds the board writes of the triage agent's strand to its record's two writes.
+// triageguard.go bounds the board writes of the triage agent's strand to the writes its record opens.
 // It holds the triage record the board reads, and the judgment of the strand's net change against it.
 
 package boardengine
@@ -23,6 +23,8 @@ type TriageRecord struct {
 	Strand string `json:"strand"`
 	// Listing holds the slugs of the notes the strand works.
 	Listing []string `json:"listing"`
+	// Releases opens the release write: the strand sets the depends_on of a task it made and releases it.
+	Releases bool `json:"releases,omitempty"`
 }
 
 // ReadTriageRecord reads the triage record at path under its lock, reporting false when none stands.
@@ -68,19 +70,23 @@ var triageProfiles = []string{"light", "solid"}
 var triageRecipes = []string{shedrun.RecipeDarn, shedrun.RecipeMotif}
 
 // triageWrites is the way forward of a triage strand's refusal that names no narrower one.
-const triageWrites = "way forward: make only the triage strand's two writes: " +
+const triageWrites = "way forward: make only the triage strand's writes: " +
 	"a create write that makes one note of the listing a draft darn or motif task with profile light or solid, " +
 	"with `lym board merge` folding in other notes of the listing and giving the task a title that covers them all, " +
 	"or with `lym board upsert` keeping the note's title, " +
-	"or a skip write that sets \"triage_skip\" on a note of the listing that carries none"
+	"a skip write that sets \"triage_skip\" on a note of the listing that carries none, " +
+	"or, where the strand's prompt opens it, a release write that sets the depends_on of a task it made " +
+	"with `lym board set-deps` and releases it with `lym board set-status`"
 
 // checkTriageStrand refuses a net change from the triage strand that its record does not allow.
 // A board with no triage record reader judges nothing and returns "", which is every board but a triage strand's.
 // On a pass it returns the strand the record names, which may create the task its create write makes.
-// The strand passes only while the record names it, and then only with two writes.
+// The strand passes only while the record names it, and then only with the writes the record opens.
 // A create write makes one note of the listing a draft darn or motif task.
 // It may remove other notes of the listing it folds in.
 // A skip write sets the triage skip of a note of the listing that carries none.
+// A release write is open while the record's Releases is set.
+// It sets the depends_on of a draft task of the listing and releases it.
 // A project order a merge rewrites to name the created task in place of a removed note passes with the create write.
 // renamedFrom is the slug a rename moved, empty for a write that renames none.
 // The net change runs from loaded to after, judged once the draft rule has run,
@@ -135,7 +141,7 @@ func (b *Board) judgeTriageChange(record TriageRecord, loaded, after []Task) err
 		if afterSlugs[task.Slug] {
 			continue
 		}
-		if err := b.judgeTriageRemove(record, task, createdSlug); err != nil {
+		if err := b.judgeTriageRemove(record, before, task, createdSlug); err != nil {
 			return err
 		}
 		removed = append(removed, task)
@@ -153,13 +159,19 @@ func (b *Board) judgeTriageChange(record TriageRecord, loaded, after []Task) err
 		if !slices.Contains(record.Listing, task.Slug) {
 			return b.triageOutsideRefusal(record, task.Slug)
 		}
+		if existed && prior.Kind == KindTask && task.Kind == KindTask {
+			if err := b.judgeTriageRelease(record, prior, task); err != nil {
+				return err
+			}
+			continue
+		}
 		if !existed || prior.Kind != KindNote {
 			return b.triageGoneRefusal(task.Slug)
 		}
 		var err error
 		switch task.Kind {
 		case KindTask:
-			err = b.judgeTriageCreate(prior, task, removed)
+			err = b.judgeTriageCreate(before, prior, task, removed)
 		case KindNote:
 			err = b.judgeTriageSkip(prior, task)
 		default:
@@ -173,8 +185,9 @@ func (b *Board) judgeTriageChange(record TriageRecord, loaded, after []Task) err
 }
 
 // judgeTriageRemove refuses the removal of task unless it is a note of the listing without outsider text.
+// A note that waits on an open note of before, the entries ahead of the write, stays a note.
 // The write must create the task the note folds into, createdSlug, which is empty for a write that creates none.
-func (b *Board) judgeTriageRemove(record TriageRecord, task Task, createdSlug string) error {
+func (b *Board) judgeTriageRemove(record TriageRecord, before map[string]Task, task Task, createdSlug string) error {
 	switch {
 	case !slices.Contains(record.Listing, task.Slug):
 		return b.triageOutsideRefusal(record, task.Slug)
@@ -182,6 +195,8 @@ func (b *Board) judgeTriageRemove(record TriageRecord, task Task, createdSlug st
 		return b.triageGoneRefusal(task.Slug)
 	case task.OutsiderText:
 		return b.triageWaitsRefusal(task.Slug, "carries outsider_text")
+	case waitedNote(before, task.DependsOn) != "":
+		return b.triageWaitsRefusal(task.Slug, fmt.Sprintf("waits on the note %q", waitedNote(before, task.DependsOn)))
 	case createdSlug == "":
 		return fmt.Errorf("the triage strand %s cannot remove %q with no task made in the same write; %s", b.strandName, task.Slug, triageWrites)
 	}
@@ -189,21 +204,22 @@ func (b *Board) judgeTriageRemove(record TriageRecord, task Task, createdSlug st
 }
 
 // judgeTriageCreate refuses the create write that makes the listed note prior the task task and folds in removed.
-// It passes a draft darn or motif task of an allowed profile that changes only what a create write may,
-// and it keeps out a note that already carries depends_on, since the task would carry it on.
+// It passes a draft darn or motif task of an allowed profile that changes only what a create write may.
+// A note that waits on an open note of before, the entries ahead of the write, stays a note;
+// a wait on any other entry the task carries on, and the queue holds the task until that entry lands.
 // Its body, labels, kind, recipe, profile and status may change.
 // Its title may change when the write folds in other notes, so a bundle's title can cover them all.
-// Its issues may grow by the removed notes' issues, its priority may be cleared,
-// and its project may stay or take the project of a removed note.
-func (b *Board) judgeTriageCreate(prior, task Task, removed []Task) error {
+// Its issues may grow by the removed notes' issues, and its depends_on by the removed notes' depends_on.
+// Its priority may be cleared, and its project may stay or take the project of a removed note.
+func (b *Board) judgeTriageCreate(before map[string]Task, prior, task Task, removed []Task) error {
 	if prior.Parked != "" {
 		return b.triageWaitsRefusal(task.Slug, "is parked")
 	}
 	if task.OutsiderText {
 		return b.triageWaitsRefusal(task.Slug, "carries outsider_text")
 	}
-	if len(prior.DependsOn) > 0 {
-		return b.triageWaitsRefusal(task.Slug, "carries depends_on")
+	if note := waitedNote(before, prior.DependsOn); note != "" {
+		return b.triageWaitsRefusal(task.Slug, fmt.Sprintf("waits on the note %q", note))
 	}
 	if !slices.Contains(triageRecipes, task.Recipe) || !slices.Contains(triageProfiles, task.Profile) {
 		return fmt.Errorf("the triage strand %s's task %q must take recipe %s and profile %s, not recipe %q and profile %q; %s",
@@ -214,9 +230,11 @@ func (b *Board) judgeTriageCreate(prior, task Task, removed []Task) error {
 			b.strandName, task.Slug, StatusDraft, statusText(task.Status))
 	}
 	carried := slices.Clone(prior.Issues)
+	waits := slices.Clone(prior.DependsOn)
 	projects := []string{prior.Project}
 	for _, note := range removed {
 		carried = append(carried, note.Issues...)
+		waits = append(waits, note.DependsOn...)
 		if note.Project != "" {
 			projects = append(projects, note.Project)
 		}
@@ -226,6 +244,7 @@ func (b *Board) judgeTriageCreate(prior, task Task, removed []Task) error {
 		case slices.Contains([]string{"kind", "body", "labels", "recipe", "profile", "status"}, field):
 		case field == "title" && len(removed) > 0:
 		case field == "issues" && sameIssues(task.Issues, carried):
+		case field == "depends_on" && !slices.ContainsFunc(task.DependsOn, func(dep string) bool { return !slices.Contains(waits, dep) }):
 		case field == "priority" && task.Priority == "":
 		case field == "project" && slices.Contains(projects, task.Project):
 		default:
@@ -233,6 +252,50 @@ func (b *Board) judgeTriageCreate(prior, task Task, removed []Task) error {
 		}
 	}
 	return nil
+}
+
+// judgeTriageRelease refuses a change to prior, a task of the listing, unless it is the release write the record opens.
+// That write changes only a draft task's depends_on and its status, the status from draft to released.
+// It never releases a task labelled feature, whose release stays the operator's.
+func (b *Board) judgeTriageRelease(record TriageRecord, prior, task Task) error {
+	if !record.Releases {
+		return fmt.Errorf("the triage strand %s cannot change the task %q, since the tasks of its line stay drafts; "+
+			"way forward: leave the task as it stands, for the orch to set its depends_on and release it", b.strandName, task.Slug)
+	}
+	for _, field := range changedFields(prior, task) {
+		switch field {
+		case "released":
+		case "depends_on":
+			if !isDraft(prior) {
+				return fmt.Errorf("the triage strand %s cannot change the depends_on of %q, which is no longer a draft; "+
+					"way forward: leave a task that is no longer a draft as it stands", b.strandName, task.Slug)
+			}
+		case "status":
+			if !isDraft(prior) || task.Status != nil {
+				return fmt.Errorf("the triage strand %s cannot set the status of %q from %q to %q; "+
+					"way forward: release a draft task with a null status, and leave any other status as it stands",
+					b.strandName, task.Slug, statusText(prior.Status), statusText(task.Status))
+			}
+			if slices.Contains(task.Labels, LabelFeature) {
+				return fmt.Errorf("the triage strand %s cannot release %q, which carries the %s label, since the operator releases such a task; "+
+					"way forward: leave it a draft", b.strandName, task.Slug, LabelFeature)
+			}
+		default:
+			return fmt.Errorf("the triage strand %s cannot change the %s of the task %q; %s", b.strandName, field, task.Slug, triageWrites)
+		}
+	}
+	return nil
+}
+
+// waitedNote returns the first slug of dependsOn that names an open note of entries, empty when none does.
+// A task made from a note that waits on a note would wait on work no run does.
+func waitedNote(entries map[string]Task, dependsOn []string) string {
+	for _, dep := range dependsOn {
+		if entry, held := entries[dep]; held && entry.Kind == KindNote && !IsDoneStatus(entry.Status) {
+			return dep
+		}
+	}
+	return ""
 }
 
 // judgeTriageSkip refuses a change to the listed note prior unless it only sets a triage skip.

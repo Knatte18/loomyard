@@ -24,12 +24,14 @@ const triageStrand = "ly:some-beam:triage"
 // The board holds the project proj, whose order names the listed note folded.
 // The listed notes are plain, kept, urgent with priority high, folded with issue 7 in proj, and member in proj.
 // So are outsider with outsider text, the parked parked-note, and skipped with a triage skip.
-// So is dependent, with depends_on naming the task waiting.
+// So is dependent, with depends_on naming the task waiting, and note-dependent, with depends_on naming the note unlisted.
+// So are the draft tasks made and made-feature, labelled feature, which the strand made from notes of its listing.
 // The unlisted entries are the note unlisted, the draft task waiting and the draft task proj-task in proj.
 func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine.Config, string) {
 	t.Helper()
 	boardPath := t.TempDir()
-	config := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true}
+	types := append(slices.Clone(testTypes), boardengine.Label{Name: boardengine.LabelFeature})
+	config := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: testLabels, SkipGit: true}
 	// No board write sets the outsider mark, so the marked note is in the board file before the writers run.
 	seedBoardJSON(t, boardPath, `{"id":0,"slug":"outsider","title":"Issue","kind":"note","labels":["bug"],"issues":[5],"outsider_text":true}`)
 	seeder := boardengine.New(config)
@@ -50,6 +52,9 @@ func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine
 		note("unlisted", nil),
 		{"slug": "waiting", "title": "Waiting", "kind": "task", "labels": []string{"bug"}},
 		note("dependent", map[string]any{"depends_on": []string{"waiting"}}),
+		note("note-dependent", map[string]any{"depends_on": []string{"unlisted"}}),
+		{"slug": "made", "title": "Made", "kind": "task", "labels": []string{"bug"}},
+		{"slug": "made-feature", "title": "Made feature", "kind": "task", "labels": []string{"feature"}},
 		{"slug": "proj-task", "title": "Proj task", "kind": "task", "labels": []string{"bug"}, "project": "proj"},
 		{"slug": "proj", "order": []string{"folded"}},
 	} {
@@ -77,7 +82,9 @@ func TestTriageStrandGuard(t *testing.T) {
 	t.Parallel()
 
 	listed := &boardengine.TriageRecord{Strand: triageStrand,
-		Listing: []string{"plain", "kept", "urgent", "folded", "member", "outsider", "parked-note", "skipped", "dependent", "vanished"}}
+		Listing: []string{"plain", "kept", "urgent", "folded", "member", "outsider", "parked-note", "skipped", "dependent", "note-dependent",
+			"made", "made-feature", "vanished"}}
+	releasing := &boardengine.TriageRecord{Strand: triageStrand, Listing: listed.Listing, Releases: true}
 	darn := func(slug string, extra map[string]any) map[string]any {
 		fields := map[string]any{"slug": slug, "kind": "task", "recipe": "darn", "profile": "light"}
 		maps.Copy(fields, extra)
@@ -147,6 +154,32 @@ func TestTriageStrandGuard(t *testing.T) {
 					t.Errorf("kept triage_skip = %q; want %q", got, "waits on the operator")
 				}
 			}},
+		{name: "PromoteOfANoteWaitingOnATask", act: upsert(darn("dependent", nil)),
+			want: func(t *testing.T, entries map[string]boardengine.Task) {
+				wantDraftTask(t, entries, "dependent", "")
+				if got := entries["dependent"].DependsOn; !slices.Equal(got, []string{"waiting"}) {
+					t.Errorf("dependent depends_on = %v; want [waiting]", got)
+				}
+			}},
+		{name: "MergeCarryingAFoldedNotesWait", act: merge([]string{"dependent"}, darn("kept", map[string]any{"depends_on": []string{"waiting"}})),
+			want: func(t *testing.T, entries map[string]boardengine.Task) {
+				wantDraftTask(t, entries, "kept", "")
+				if got := entries["kept"].DependsOn; !slices.Equal(got, []string{"waiting"}) {
+					t.Errorf("kept depends_on = %v; want [waiting]", got)
+				}
+			}},
+		{name: "ReleaseWriteOfATaskItMade", record: releasing,
+			act: func(b *boardengine.Board) error {
+				if _, err := b.SetDeps("made", []string{"waiting"}); err != nil {
+					return err
+				}
+				return b.SetStatus("made", nil)
+			},
+			want: func(t *testing.T, entries map[string]boardengine.Task) {
+				if task := entries["made"]; task.Status != nil || !slices.Equal(task.DependsOn, []string{"waiting"}) {
+					t.Errorf("made = status %v, depends_on %v; want released and waiting on [waiting]", task.Status, task.DependsOn)
+				}
+			}},
 
 		{name: "UnlistedNote", act: upsert(map[string]any{"slug": "unlisted", "body": "edited"}), wayForward: "lym board merge"},
 		{name: "BareRemove", act: func(b *boardengine.Board) error { return b.RemoveTask("plain") }, wayForward: "with no task made in the same write"},
@@ -164,7 +197,14 @@ func TestTriageStrandGuard(t *testing.T) {
 		{name: "RecipeRaddle", act: upsert(darn("kept", map[string]any{"recipe": "raddle"})), wayForward: `recipe "raddle"`},
 		{name: "ProfileWide", act: upsert(darn("kept", map[string]any{"profile": "wide"})), wayForward: `profile "wide"`},
 		{name: "PromoteOfAnOutsiderNote", act: upsert(darn("outsider", nil)), wayForward: "report it `waits`"},
-		{name: "PromoteOfANoteCarryingDependsOn", act: upsert(darn("dependent", nil)), wayForward: "report it `waits`"},
+		{name: "PromoteOfANoteWaitingOnANote", act: upsert(darn("note-dependent", nil)), wayForward: "report it `waits`"},
+		{name: "MergeFoldingANoteWaitingOnANote", act: merge([]string{"note-dependent"}, darn("kept", nil)), wayForward: "report it `waits`"},
+		{name: "ReleaseWithNoReleaseWriteOpen", act: func(b *boardengine.Board) error { return b.SetStatus("made", nil) },
+			wayForward: "for the orch to set its depends_on and release it"},
+		{name: "ReleaseOfAFeatureTask", record: releasing, act: func(b *boardengine.Board) error { return b.SetStatus("made-feature", nil) },
+			wayForward: "leave it a draft"},
+		{name: "ReleaseWriteChangingTheTitle", record: releasing, act: upsert(map[string]any{"slug": "made", "title": "Retitled"}),
+			wayForward: "the title of the task"},
 		{name: "PromoteOfAParkedNote", act: upsert(darn("parked-note", nil)), wayForward: "report it `waits`"},
 		{name: "SkipOverASetReason", act: upsert(map[string]any{"slug": "skipped", "triage_skip": "another reason"}), wayForward: "as it stands"},
 		{name: "ListedNoteGone", act: upsert(darn("vanished", map[string]any{"title": "Vanished", "labels": []string{"bug"}})),

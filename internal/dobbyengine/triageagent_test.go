@@ -173,6 +173,10 @@ func TestTriageAgent(t *testing.T) {
 		if listing := recordListing(t, h); !slices.Equal(listing, []string{"alpha", "beta"}) {
 			t.Errorf("triage record listing = %v; want [alpha beta]", listing)
 		}
+		if record, _, err := boardengine.ReadTriageRecord(h.d.geom.TriageRecord); err != nil || !record.Releases ||
+			!strings.Contains(spec.Prompt, triageAgentReleaseWrite) {
+			t.Errorf("triage record %+v (%v), prompt %q; want the release write open in both", record, err, spec.Prompt)
+		}
 		if triage := f.eventsOf(hubevents.KindTriage); len(triage) != 1 {
 			t.Errorf("triage events = %+v; want one", triage)
 		}
@@ -208,14 +212,18 @@ func TestTriageAgent(t *testing.T) {
 		at int
 		// prefix and contains describe the one line the orch gets, an empty prefix for none.
 		prefix, contains string
-		// held takes the release of the listed notes from the orch, so the line asks for none.
+		// held takes the release of the listed notes from the orch and the agent alike.
 		held bool
+		// released leaves the task the agent made released on the board, which otherwise reads it as a draft.
+		released bool
+		// asks reports that the one line asks the orch to release tasks.
+		asks bool
 		// settled is the delivery of the lym-settle event, empty for none.
 		settled string
 	}{
 		{
 			name: "ASettledReportPostsItsLymSettle", report: "verdict: settled\nwhy: alpha and beta touch the board\nnotes:\n  alpha: task alpha\n  beta: task alpha\n  gamma: skipped\n",
-			at: 2, prefix: triageAgentLinePrefix, contains: "tasks made: `alpha` (`alpha`, `beta`); notes skipped: `gamma`; notes waiting: none",
+			at: 2, prefix: triageAgentLinePrefix, contains: "tasks made: `alpha` (`alpha`, `beta`); notes skipped: `gamma`; notes waiting: none; notes gone: none: ",
 			held: true, settled: hubevents.DeliveryWake,
 		},
 		{
@@ -225,11 +233,12 @@ func TestTriageAgent(t *testing.T) {
 			held:   true, settled: hubevents.DeliveryBatched,
 		},
 		{
-			name: "ASettledReportWhoseTasksTheOrchReleasesIsNeverBatched", batched: "lym-settle",
+			name:   "ASettledReportNamesTheTasksTheAgentReleasedAndAsksNothing",
 			report: "verdict: settled\nwhy: alpha and beta touch the board\nnotes:\n  alpha: task alpha\n  beta: task alpha\n  gamma: skipped\n",
 			at:     2, prefix: triageAgentLinePrefix,
-			contains: releaseAsk + "`alpha` from `alpha`, waits on `running-task`; `alpha` from `beta`, waits on the task made from `alpha`",
+			contains: "tasks made: `alpha` (`alpha`, `beta`); notes skipped: `gamma`; notes waiting: none; notes gone: none; tasks released: `alpha`",
 			settled:  hubevents.DeliveryWake,
+			released: true,
 		},
 		{
 			name: "AnEscalateHandsTheLineOnWithItsQuestion", report: "verdict: escalate\nwhy: unsure\nquestion: Keep beta apart? I recommend it.\n",
@@ -237,14 +246,15 @@ func TestTriageAgent(t *testing.T) {
 			contains: "; the triage agent made the tasks `alpha` and removed the notes `beta`; settle the tasks made, " + releaseAsk +
 				"`alpha`, waits on `running-task`; the removed note `beta`, waits on the task made from `alpha`; " +
 				"the triage agent escalated: Keep beta apart? I recommend it.",
+			asks: true,
 		},
 		{
 			name: "AReportThatDoesNotReadHandsTheLineOnAtTheDeadline", report: "verdict: [settled\n", unreadable: true,
-			at: 22, prefix: triageLinePrefix, contains: "; the triage agent's report does not read: ",
+			at: 22, prefix: triageLinePrefix, contains: "; the triage agent's report does not read: ", released: true,
 		},
 		{
 			name: "NoReportByTheDeadlineHandsTheLineOn",
-			at:   22, prefix: triageLinePrefix, contains: "; the triage agent wrote no report by its deadline",
+			at:   22, prefix: triageLinePrefix, contains: "; the triage agent wrote no report by its deadline", asks: true,
 		},
 	}
 	for _, tt := range concluded {
@@ -264,7 +274,12 @@ func TestTriageAgent(t *testing.T) {
 			}
 			triageTick(h, triageMinute(1))
 			// The agent folds beta into alpha, makes alpha a task and skips gamma.
-			f.entries = []TaskView{{Slug: "alpha", Kind: boardengine.KindTask}, {Slug: "gamma", Kind: boardengine.KindNote}}
+			alpha := TaskView{Slug: "alpha", Kind: boardengine.KindTask}
+			if !tt.released {
+				draft := boardengine.StatusDraft
+				alpha.Status = &draft
+			}
+			f.entries = []TaskView{alpha, {Slug: "gamma", Kind: boardengine.KindNote}}
 			h.notes = []NoteView{skippedNote(immediateNote("gamma"))}
 			if tt.report != "" {
 				writeTriageReport(h, tt.report)
@@ -285,8 +300,8 @@ func TestTriageAgent(t *testing.T) {
 				!strings.Contains(h.posts[0].line, tt.contains) || strings.Contains(h.posts[0].line, "N-gamma") || h.posts[0].level != AutonomyFull):
 				t.Errorf("posts = %+v; want one at full opening %q and holding %q, gamma not listed", h.posts, tt.prefix, tt.contains)
 			}
-			if len(h.posts) == 1 && strings.Contains(h.posts[0].line, releaseAsk) == tt.held {
-				t.Errorf("posts = %+v; want the release asked: %t", h.posts, !tt.held)
+			if len(h.posts) == 1 && strings.Contains(h.posts[0].line, releaseAsk) != tt.asks {
+				t.Errorf("posts = %+v; want the release asked: %t", h.posts, tt.asks)
 			}
 			settles := f.eventsOf(hubevents.KindSettle)
 			switch {
@@ -379,7 +394,8 @@ func TestTriageAgent(t *testing.T) {
 
 		triageTick(h, triageMinute(2))
 
-		want := "; settle the tasks made, " + releaseAsk + "`alpha`; the note `beta`, waits on the task made from `alpha`; "
+		// alpha reads as released, so the hand-on asks no release of it.
+		want := "; settle the tasks made, " + releaseAsk + "the note `beta`, waits on the task made from `alpha`; "
 		if len(h.posts) != 1 || !strings.Contains(h.posts[0].line, want) {
 			t.Errorf("posts = %+v; want one holding %q", h.posts, want)
 		}

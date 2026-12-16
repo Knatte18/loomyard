@@ -395,7 +395,7 @@ func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.D
 
 // sweepLine is the `[dobby triage]` sweep line listing listed, each note marked due.
 // It asks for darn or motif tasks.
-// Where orchReleases answers true for listed, it asks for each task's release in the same step.
+// Where triageReleases answers true for listed, it asks for each task's release in the same step.
 // Each note's item then words its waits.
 // Otherwise it asks for drafts and releases none, since each comes back as the autonomy module's draft offer.
 func sweepLine(listed []NoteView, now time.Time) string {
@@ -404,7 +404,7 @@ func sweepLine(listed []NoteView, now time.Time) string {
 		slugs[i] = note.Slug
 	}
 	ask := "to bundle into draft darn or motif tasks, releasing none, since each comes back as the autonomy module's draft offer: "
-	releases := orchReleases(listed)
+	releases := triageReleases(listed)
 	if releases {
 		ask = "to bundle into darn or motif tasks, " + releaseAsk
 	}
@@ -416,12 +416,13 @@ func sweepLine(listed []NoteView, now time.Time) string {
 const releaseAsk = "releasing each task in the same step once its depends_on holds what its notes wait on, " +
 	"less a task it bundles itself: "
 
-// orchReleases reports whether the orch releases the tasks it makes from listed in the step that makes them.
+// triageReleases reports whether the tasks made from listed are released in the step that makes them:
+// by the orch from a line it gets, or by the triage agent from a line it takes.
 // It does when the settlement table's release-draft row gives the orch the release at the level of every note of listed.
 // Each note's cell overrides apply to its own reading of the row.
 // Two or more notes may be bundled into the project bundled fixes go to, so the row must then give the release there too.
 // A task made then skips the autonomy module's draft offer, which would only delay the same release.
-func orchReleases(listed []NoteView) bool {
+func triageReleases(listed []NoteView) bool {
 	orchReleasesAt := func(reading stopclass.Reading) bool {
 		return stopclass.Decide(stopclass.ActionReleaseDraft, reading) == stopclass.VerdictOrch
 	}
@@ -559,7 +560,7 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 // Each note is worded with its handle, slug, labels less its triage types, age and marks, oldest first.
 // Where the settlement table does not give bundling triaged notes to lym at level, the line asks for proposals.
 // Where it does, the line asks the orch to bundle the notes into darn tasks.
-// Where orchReleases then answers true for listed, it asks for each task's release in the same step.
+// Where triageReleases then answers true for listed, it asks for each task's release in the same step.
 // Each note's item then words its waits.
 // Otherwise it asks for drafts and releases none, since each comes back as the autonomy module's draft offer.
 func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now time.Time) string {
@@ -567,7 +568,7 @@ func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now
 	releases := false
 	if stopclass.Decide(stopclass.ActionDarnFromTriage, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictLym {
 		ask = "notes to bundle into draft darn tasks, releasing none, since each comes back as the autonomy module's draft offer: "
-		if releases = orchReleases(listed); releases {
+		if releases = triageReleases(listed); releases {
 			ask = "notes to bundle into darn tasks, " + releaseAsk
 		}
 	}
@@ -618,7 +619,8 @@ func noteWaits(listed []NoteView) map[string]string {
 	return waits
 }
 
-// releaseClause asks the orch to release the tasks a triage agent made, which items names with their waits.
+// releaseClause asks the orch to settle the tasks a triage agent made, releasing each task in the same step.
+// items names, with their waits, the agent's tasks still drafts and the notes whose waits the orch still needs.
 func releaseClause(items []string) string {
 	return "; settle the tasks made, " + releaseAsk + strings.Join(items, "; ")
 }

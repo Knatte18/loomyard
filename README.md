@@ -77,10 +77,12 @@ What a level does not hand over, such as a run that keeps stopping at the same s
 
 Each dobby also tells its orch of new notes to triage.
 Below `full` the orch proposes tasks from them to you;
-at `full` a triage agent drafts tasks from them, and the orch decides which to release.
+at `full` a triage agent makes tasks from them and releases them where the autonomy table and its rules allow;
+a `feature` task stays yours.
 At `full` each group of notes on one package becomes one task as soon as a line lists it, a lone note included,
 and below `full` one proposal.
-The triage agent leaves a note that depends on another entry out of these groups.
+The triage agent leaves only a note that waits on another note out of these groups,
+and a note waiting on a task becomes a task that carries that wait.
 These settings decide which notes and when:
 `beam.triage_cadence` is `immediate`, `batch` (the default) or `off`,
 `beam.triage_types` names the type labels triage covers, `bug` by default, with enhancement added at `full`,
