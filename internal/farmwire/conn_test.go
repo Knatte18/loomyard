@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net"
@@ -103,10 +104,16 @@ type received struct {
 	err   error
 }
 
+// receive reads conn's next frame in the background.
+// The read fails after a minute, since the peer's heartbeats would keep one for a frame never sent waiting forever.
 func receive(conn *farmwire.Conn) <-chan received {
 	done := make(chan received, 1)
 	go func() {
+		expiry := time.AfterFunc(time.Minute, func() { conn.Close() })
 		frame, err := conn.Receive()
+		if !expiry.Stop() {
+			err = fmt.Errorf("no frame within a minute: %w", err)
+		}
 		done <- received{frame, err}
 	}()
 	return done
@@ -418,6 +425,16 @@ func TestMux(t *testing.T) {
 	mux.Register(2, into("two"))
 	served := make(chan error, 1)
 	go func() { served <- mux.Serve(into("control")) }()
+	next := func() string {
+		t.Helper()
+		select {
+		case delivery := <-delivered:
+			return delivery
+		case <-time.After(time.Minute):
+			t.Fatal("the mux delivered no frame within a minute")
+		}
+		return ""
+	}
 
 	var got []string
 	for _, frame := range []farmwire.Frame{
@@ -430,13 +447,13 @@ func TestMux(t *testing.T) {
 		if err := c.farm.Send(frame); err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, <-delivered)
+		got = append(got, next())
 	}
 	mux.Unregister(1)
 	if err := c.farm.Send(farmwire.Frame{Type: farmwire.FrameRunData, RunID: 1, Body: []byte("e")}); err != nil {
 		t.Fatal(err)
 	}
-	got = append(got, <-delivered)
+	got = append(got, next())
 	c.farm.Close()
 
 	if want := []string{"one:a", "two:b", "two:f", "control:c", "control:d", "control:e"}; !slices.Equal(got, want) {

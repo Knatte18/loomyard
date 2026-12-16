@@ -2,6 +2,7 @@
 // The listener is the real one.
 // The server is the built binary the test hands it, started by the function the test hands it.
 // The kit also hands tests the recordings of the files the server's start probes read.
+// A test that plays one end of a connection reads its frames through Receive, which bounds each read.
 package farmkit
 
 import (

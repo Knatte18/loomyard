@@ -52,7 +52,7 @@ func connectFarmHolding(t *testing.T, address, machine string, slots int, toolch
 	if err := conn.Send(farmwire.Frame{Type: farmwire.FrameHello, Body: hello}); err != nil {
 		t.Fatal(err)
 	}
-	frame, err := conn.Receive()
+	frame, err := farmkit.Receive(t, conn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,6 +221,9 @@ func TestRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { raw.Close() })
+		if err := raw.SetDeadline(time.Now().Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
 		// A challenge and then a proof of nothing, each answered by the listener's own.
 		for range 2 {
 			if _, err := raw.Write(make([]byte, farmwire.ChallengeBytes)); err != nil {
@@ -261,7 +264,7 @@ func TestRun(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if frame, err := conn.Receive(); !errors.Is(err, io.EOF) {
+		if frame, err := farmkit.Receive(t, conn); !errors.Is(err, io.EOF) {
 			t.Errorf("Receive() = %+v, %v; want end of stream", frame, err)
 		}
 		if record, _, err := farmlisten.ReadState(paths); err != nil || len(record.Farms) != 0 {
@@ -308,6 +311,9 @@ func TestRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { raw.Close() })
+			if err := raw.SetDeadline(time.Now().Add(time.Minute)); err != nil {
+				t.Fatal(err)
+			}
 
 			if _, err := io.WriteString(raw, tt.request); err != nil {
 				t.Fatal(err)

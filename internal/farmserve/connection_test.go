@@ -205,16 +205,20 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 			close(c.provisioned)
 			lease, err := json.Marshal(farmwire.LeaseRequest{RunID: 7, Slots: 4, Tier: "tier1"})
 			mustDo(t, err)
-			c.requestLease(lease)
-			// An answer that never comes fails the test at this bound instead of hanging it.
+			// An answer nobody reads fails the test at this bound instead of hanging it.
 			stop := time.AfterFunc(10*time.Second, func() { callerEnd.Close() })
 			defer stop.Stop()
+			c.requestLease(lease)
 
 			farmkit.WritePolicy(t, policyFile, tt.policy)
 			c.dialer.sched.release("other#1", 1)
 
 			frame := receiveEach(t, callerEnd, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer]
 			c.dialer.running.Wait()
+			// The close frees a blocked send, so the wait returns and only the timer tells that it blocked.
+			if !stop.Stop() {
+				t.Error("a send stayed blocked until the bound closed the caller's end; want every frame sent to be read")
+			}
 			var answer farmwire.LeaseAnswer
 			mustDo(t, json.Unmarshal(frame.Body, &answer))
 			if answer.Granted != (tt.wantRefusal == "") || answer.Slots != tt.wantSlots || !strings.Contains(answer.Refusal, tt.wantRefusal) {
@@ -240,7 +244,7 @@ func TestALeaseThatWaitedUnderACapSinceLoweredStaysQueuedUntilItFits(t *testing.
 	c.dialer.sched = newScheduler(2, &fakeRoot{free: 1 << 20}, time.Now)
 	c.dialer.sched.request("other#1", peerShare{}, farmwire.LeaseRequest{RunID: 1, Slots: 1}, func(farmwire.LeaseAnswer) {})
 	close(c.provisioned)
-	// An answer that never comes, or one nobody reads, fails the test at this bound instead of hanging it.
+	// An answer nobody reads fails the test at this bound instead of hanging it.
 	stop := time.AfterFunc(10*time.Second, func() { callerEnd.Close() })
 	defer stop.Stop()
 	request := func(runID uint32) {
@@ -262,6 +266,10 @@ func TestALeaseThatWaitedUnderACapSinceLoweredStaysQueuedUntilItFits(t *testing.
 	c.dialer.sched.release(c.caller, 5)
 	frame := receiveEach(t, callerEnd, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer]
 	c.dialer.running.Wait()
+	// The close frees a blocked send, so the wait returns and only the timer tells that it blocked.
+	if !stop.Stop() {
+		t.Error("a send stayed blocked until the bound closed the caller's end; want every frame sent to be read")
+	}
 	var answer farmwire.LeaseAnswer
 	mustDo(t, json.Unmarshal(frame.Body, &answer))
 	if answer.RunID != 7 || !answer.Granted {
@@ -312,7 +320,7 @@ func receiveEach(t *testing.T, conn *farmwire.Conn, types ...farmwire.FrameType)
 	t.Helper()
 	got := map[farmwire.FrameType]farmwire.Frame{}
 	for len(got) < len(types) {
-		frame, err := conn.Receive()
+		frame, err := farmkit.Receive(t, conn)
 		if err != nil {
 			t.Fatalf("Receive() error = %v; want a frame of each of %v, got %v", err, types, got)
 		}
@@ -365,7 +373,7 @@ func TestStartRunOfALeaseTheFarmNoLongerHoldsEndsWithNoResult(t *testing.T) {
 	t.Parallel()
 	farmEnd, callerEnd := callerPair(t)
 	c := connectionOn(farmEnd, &machine{})
-	// A start that gets no answer fails the test at this bound instead of hanging it.
+	// An answer nobody reads fails the test at this bound instead of hanging it.
 	stop := time.AfterFunc(10*time.Second, func() { callerEnd.Close() })
 	defer stop.Stop()
 

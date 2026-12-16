@@ -44,7 +44,7 @@ func greetAs(t *testing.T, address string, hello farmwire.Hello) *farmwire.Conn 
 	if err := conn.Send(frameOf(farmwire.FrameHello, 0, hello)); err != nil {
 		t.Fatal(err)
 	}
-	if frame, err := conn.Receive(); err != nil || frame.Type != farmwire.FrameCandidates {
+	if frame, err := farmkit.Receive(t, conn); err != nil || frame.Type != farmwire.FrameCandidates {
 		t.Fatalf("first frame = %+v, %v; want the candidates", frame, err)
 	}
 	return conn
@@ -53,7 +53,7 @@ func greetAs(t *testing.T, address string, hello farmwire.Hello) *farmwire.Conn 
 // receiveMessage reads the next frame of conn, which must be of frameType, and returns the message it holds.
 func receiveMessage[M any](t *testing.T, conn *farmwire.Conn, frameType farmwire.FrameType) M {
 	t.Helper()
-	frame, err := conn.Receive()
+	frame, err := farmkit.Receive(t, conn)
 	if err != nil || frame.Type != frameType {
 		t.Fatalf("frame = type %d, %v; want type %d", frame.Type, err, frameType)
 	}
@@ -91,7 +91,7 @@ func receivePush(t *testing.T, conn *farmwire.Conn, afterPlugin func()) (farmwir
 	held := receiveMessage[farmwire.ReleaseHeld](t, conn, farmwire.FrameReleaseHeld)
 	var plugin, lym []byte
 	for {
-		frame, err := conn.Receive()
+		frame, err := farmkit.Receive(t, conn)
 		if err != nil {
 			return held, plugin, lym
 		}
@@ -244,7 +244,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 
 			waitState(t, opts.Paths, buildDownNaming("build "+otherBuild[:12], "build "+build[:12], tt.lacking))
 			stop()
-			if frame, err := conn.Receive(); err == nil {
+			if frame, err := farmkit.Receive(t, conn); err == nil {
 				t.Errorf("frame after the candidates = type %d; want none", frame.Type)
 			}
 		})
@@ -324,7 +324,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 			}
 		}
 		stop()
-		if frame, err := conn.Receive(); err == nil {
+		if frame, err := farmkit.Receive(t, conn); err == nil {
 			t.Errorf("frame after the fetch = type %d; want no push", frame.Type)
 		}
 	})
@@ -418,7 +418,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		if want := (farmwire.ReleaseHeld{Machine: name}); held != want {
 			t.Errorf("report = %+v; want %+v", held, want)
 		}
-		if frame, err := conn.Receive(); err != nil || frame.Type != farmwire.FrameProvision {
+		if frame, err := farmkit.Receive(t, conn); err != nil || frame.Type != farmwire.FrameProvision {
 			t.Errorf("frame after the report = %+v, %v; want the Provision", frame, err)
 		}
 	})

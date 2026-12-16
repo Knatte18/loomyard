@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -140,7 +141,7 @@ func TestFarmReleaseRecords(t *testing.T) {
 		if retryAfter.Load() <= 0 {
 			t.Fatal("the refused caller's connection is never closed; want a close after the retry span")
 		}
-		if _, err := callerEnd.Receive(); err == nil {
+		if _, err := farmkit.Receive(t, callerEnd); err == nil {
 			t.Error("Receive() after the retry span = nil error; want the connection closed")
 		}
 		if state.Ready || !strings.Contains(state.Down, encodedKey(signer)) || !strings.Contains(state.Down, encodedKey(other)) {

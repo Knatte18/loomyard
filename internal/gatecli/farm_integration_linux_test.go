@@ -355,7 +355,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	if err := conn.Send(farmwire.Frame{Type: farmwire.FrameHello, Body: hello}); err != nil {
 		t.Fatalf("Send() error = %v", err)
 	}
-	if frame, err := conn.Receive(); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+	if frame, err := farmkit.Receive(t, conn); err == nil {
 		t.Errorf("Receive() after a flipped byte = %+v, %v; want a closed connection", frame, err)
 	}
 

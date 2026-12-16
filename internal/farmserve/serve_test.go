@@ -63,6 +63,9 @@ type answer func(callerEnd net.Conn)
 
 // pipeDial returns a dial function that answers the dials of each address with that address's answers in order.
 // It refuses every dial past them.
+// An answer's reads and writes fail a minute after its dial,
+// so a farm that never sends a frame, or stops reading, loses the connection.
+// Without that bound the farm's heartbeats would keep the read waiting and hang the run.
 func pipeDial(answers map[string][]answer) func(context.Context, string, string) (net.Conn, error) {
 	var mu sync.Mutex
 	return func(_ context.Context, _, address string) (net.Conn, error) {
@@ -75,9 +78,27 @@ func pipeDial(answers map[string][]answer) func(context.Context, string, string)
 		}
 		answers[address] = queue[1:]
 		farmEnd, callerEnd := net.Pipe()
+		if err := callerEnd.SetDeadline(time.Now().Add(time.Minute)); err != nil {
+			return nil, err
+		}
 		go queue[0](callerEnd)
 		return farmEnd, nil
 	}
+}
+
+// awaitHello returns the Hello a caller hands to hellos.
+// It fails the test when the run whose end done yields ends first, or when no Hello comes within a minute.
+func awaitHello(t *testing.T, hellos <-chan farmwire.Hello, done <-chan error) farmwire.Hello {
+	t.Helper()
+	select {
+	case hello := <-hellos:
+		return hello
+	case err := <-done:
+		t.Fatalf("Run() ended with %v before the caller read a Hello", err)
+	case <-time.After(time.Minute):
+		t.Fatal("the caller read no Hello within a minute")
+	}
+	return farmwire.Hello{}
 }
 
 // closes ends the connection before the handshake completes.
@@ -354,7 +375,7 @@ func TestRun(t *testing.T) {
 			Releases: true,
 		}
 		for hub, hellos := range map[string]chan farmwire.Hello{"one": hellosOne, "two": hellosTwo} {
-			if got := <-hellos; !reflect.DeepEqual(got, want) {
+			if got := awaitHello(t, hellos, done); !reflect.DeepEqual(got, want) {
 				t.Errorf("hub %s read Hello %+v; want %+v", hub, got, want)
 			}
 		}
@@ -439,11 +460,7 @@ func TestRun(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- farmserve.Run(ctx, opts) }()
 
-		select {
-		case <-greeted:
-		case err := <-done:
-			t.Fatalf("Run() ended with %v before the pairing of the peer read a Hello", err)
-		}
+		awaitHello(t, greeted, done)
 		cancel()
 
 		if err := <-done; err != nil {
@@ -475,11 +492,7 @@ func TestRun(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- farmserve.Run(ctx, opts) }()
 
-		select {
-		case <-greeted:
-		case err := <-done:
-			t.Fatalf("Run() ended with %v before the good pairing's caller read a Hello", err)
-		}
+		awaitHello(t, greeted, done)
 		liveLock := filepath.Join(dir, lymdirs.FarmToolchainLiveLockName)
 		if sole, ok, err := lock.TryAcquireWriteLock(liveLock); err != nil || ok {
 			t.Errorf("TryAcquireWriteLock() while serving = ok %v, %v; want the serving Run to hold the live lock shared", ok, err)
@@ -591,7 +604,7 @@ func TestRun(t *testing.T) {
 			t.Fatalf("Run() error = %v", err)
 		}
 
-		got := <-second
+		got := awaitHello(t, second, nil)
 		if want := []string{"go1.99.0"}; !slices.Equal(got.GoVersions, want) {
 			t.Errorf("second Hello GoVersions = %q; want %q", got.GoVersions, want)
 		}
@@ -709,11 +722,7 @@ func TestRun(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- farmserve.Run(ctx, opts) }()
 
-		select {
-		case <-greeted:
-		case err := <-done:
-			t.Fatalf("Run() ended with %v before the second candidate read a Hello", err)
-		}
+		awaitHello(t, greeted, done)
 		cancel()
 
 		if err := <-done; err != nil {
@@ -767,11 +776,7 @@ func TestRun(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- farmserve.Run(ctx, opts) }()
 
-		select {
-		case <-greeted:
-		case err := <-done:
-			t.Fatalf("Run() ended with %v before the pinned candidate read a Hello", err)
-		}
+		awaitHello(t, greeted, done)
 		cancel()
 
 		if err := <-done; err != nil {

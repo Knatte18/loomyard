@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -294,7 +295,7 @@ func TestAFailedToolchainSendClosesTheConnectionWithNoEndFrame(t *testing.T) {
 	conn, _ := connectFarm(t, opts.Addr, "septim", 1)
 
 	for {
-		frame, err := conn.Receive()
+		frame, err := farmkit.Receive(t, conn)
 		if err != nil {
 			return
 		}

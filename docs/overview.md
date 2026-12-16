@@ -2880,6 +2880,7 @@ through `reedengine.NewOver`.
 through the go-github client its replay hands `pullrequest.NewWithClient`.
 `internal/testkit/kdekit` answers `kwinplace`'s placement checks from a recorded KDE Plasma session.
 `internal/testkit/farmkit` starts a real farm listener in a test's process and connects a built farm server to it.
+It also reads a frame for a test that plays one end of a connection, and fails the test when none arrives in time.
 `internal/testkit/ptykit` opens a pseudo-terminal, on Linux only, for a test whose subject must see a terminal.
 
 ## Sandbox Hub
