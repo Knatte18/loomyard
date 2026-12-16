@@ -1,11 +1,13 @@
 // remoterefslock_integration_test.go covers the remote-refs lock against real git repositories.
-// It checks that the pause gate is passed before the lock is taken and that fetch and pull methods wait on the lock.
+// It checks that the host wait and the pause gate are passed before the lock is taken and neither is slept under it,
+// and that fetch and pull methods wait on the lock.
 // Pushes transfer outside the lock and write their tracking ref only under it; concurrent fetches and pushes succeed.
 
 package gitrepo_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -13,8 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/hostwait"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -76,12 +80,38 @@ func TestHoldRemoteRefs_OneLockServesEveryWorktreeOfARepository(t *testing.T) {
 	_ = probe.Release()
 }
 
-// TestHoldRemoteRefs_PassesThePauseGateBeforeTheLockAndStaysAdmittedUntilTheRelease is not parallel.
-// The reason is that it installs the process-wide network gate.
-func TestHoldRemoteRefs_PassesThePauseGateBeforeTheLockAndStaysAdmittedUntilTheRelease(t *testing.T) {
+// TestHoldRemoteRefs_PassesTheHostWaitAndPauseGateBeforeTheLockAndSleepsNeitherUnderIt is not parallel.
+// The reason is that it installs the process-wide network gate, host gate and host probe.
+func TestHoldRemoteRefs_PassesTheHostWaitAndPauseGateBeforeTheLockAndSleepsNeitherUnderIt(t *testing.T) {
 	tiergate.Require(t, 1)
 	clone, _ := publishedClone(t)
+	// The hermetic git environment refuses the https transport, so no call reaches the network.
+	gitkit.Git(t, clone, "remote", "set-url", "origin", "https://github.com/o/r.git")
 	lockPath := remoteRefsLockPath(t, clone)
+
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	now := start
+	hostSleeps := 0
+	hostGate := hostwait.Gate{
+		Dir: t.TempDir(),
+		Now: func() time.Time { return now },
+		Sleep: func(d time.Duration) {
+			hostSleeps++
+			probe, acquired, err := lock.TryAcquireWriteLock(lockPath)
+			if err != nil || !acquired {
+				t.Errorf("TryAcquireWriteLock during a host wait = %v, %v; want the lock free while the wait is slept", acquired, err)
+			} else {
+				_ = probe.Release()
+			}
+			now = now.Add(d)
+		},
+	}
+	t.Cleanup(gitexec.SetHostGate(hostGate))
+	t.Cleanup(gitexec.SetHostProbe(func(string, string) bool { return false }))
+	if err := hostGate.NoteNetworkFailure("github.com", now); err != nil {
+		t.Fatalf("NoteNetworkFailure() error = %v", err)
+	}
+
 	recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
 	pausedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	setLive := func(live ...pauserecord.Entry) {
@@ -111,9 +141,13 @@ func TestHoldRemoteRefs_PassesThePauseGateBeforeTheLockAndStaysAdmittedUntilTheR
 		},
 	}))
 
-	release, err := gitrepo.New(clone).HoldRemoteRefs()
+	repo := gitrepo.New(clone)
+	release, err := repo.HoldRemoteRefs()
 	if err != nil {
 		t.Fatalf("HoldRemoteRefs() error = %v", err)
+	}
+	if waited := now.Sub(start); waited != 2*time.Minute {
+		t.Fatalf("host wait slept before the lock = %v; want 2m", waited)
 	}
 	if waits != 1 {
 		t.Fatalf("gate waits before the lock = %d; want 1", waits)
@@ -123,6 +157,19 @@ func TestHoldRemoteRefs_PassesThePauseGateBeforeTheLockAndStaysAdmittedUntilTheR
 	done()
 	if waits != 1 {
 		t.Errorf("gate waits for a call under the lock = %d; want the holder's calls to pass at once", waits-1)
+	}
+
+	if err := hostGate.NoteNetworkFailure("github.com", now); err != nil {
+		t.Fatalf("NoteNetworkFailure() under the lock error = %v", err)
+	}
+	sleepsBeforeFetch := hostSleeps
+	_, err = repo.FetchUnderHeldRemoteRefs("origin")
+	var gitErr *gitexec.GitError
+	if !errors.As(err, &gitErr) || !gitErr.HostWait {
+		t.Errorf("FetchUnderHeldRemoteRefs() under a standing host wait error = %v; want a *GitError with HostWait set", err)
+	}
+	if hostSleeps != sleepsBeforeFetch {
+		t.Errorf("host sleeps of a call under the lock = %d; want 0", hostSleeps-sleepsBeforeFetch)
 	}
 
 	if err := release(); err != nil {

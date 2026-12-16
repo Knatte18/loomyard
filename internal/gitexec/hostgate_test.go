@@ -58,7 +58,7 @@ func TestNoteHostOutcome(t *testing.T) {
 				gitexec.NoteHostOutcomeForTest(gate, testHost, hostEpoch, push, o.stderr, o.exit)
 			}
 
-			if waited, _, err := gate.Wait(testHost, nil); err != nil || waited != tt.want {
+			if waited, _, err := gate.Wait(testHost, nil, nil); err != nil || waited != tt.want {
 				t.Errorf("Wait() = %v, %v; want %v, nil", waited, err, tt.want)
 			}
 		})

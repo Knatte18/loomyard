@@ -31,7 +31,15 @@ func WithNoDiffProgramsForTest(args []string) []string {
 
 // RemoteHostForTest returns the host the remote command args reaches when run in cwd.
 func RemoteHostForTest(args []string, cwd string) string {
-	return remoteHost(args, cwd)
+	return hostwait.HostOf(remoteRepository(args, cwd))
+}
+
+// SetHostProbeForTest makes every probe of a host with a standing wait answer probe until the test ends.
+// It changes process-global state, so the calling test must not be parallel.
+func SetHostProbeForTest(t *testing.T, probe func(repository, cwd string) bool) {
+	t.Helper()
+
+	t.Cleanup(SetHostProbe(probe))
 }
 
 // NoteHostOutcomeForTest records on gate the outcome of the remote command args: its exit code and its stderr.
@@ -44,9 +52,7 @@ func NoteHostOutcomeForTest(gate hostwait.Gate, host string, started time.Time, 
 func SetHostGateForTest(t *testing.T, gate hostwait.Gate) {
 	t.Helper()
 
-	previous := machineHostGate
-	machineHostGate = func() (hostwait.Gate, error) { return gate, nil }
-	t.Cleanup(func() { machineHostGate = previous })
+	t.Cleanup(SetHostGate(gate))
 }
 
 // defaultStallTimer keeps the production stall timer reachable while a test replaces it.

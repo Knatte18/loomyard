@@ -46,7 +46,12 @@
 // Every wait of one call counts against the one limit.
 // SetHostWaitLimit bounds that wait for a process an agent blocks on:
 // a call whose wait would end past the bound runs no git and returns a *GitError that IsTransportFailure reads as owed.
-// A process that installs no limit waits the host out in full.
+// A process that installs no limit waits at most the longest host wait in all.
+// While a HoldHostWaitsUnslept hold stands, as it does under the remote-refs lock, the bound is zero.
+// Before each sleep and before a refusal the call probes the host with one short ls-remote.
+// A host that answers ends the wait for the whole machine,
+// so a call sleeps at most one probe interval after the network returns.
+// AwaitRemoteHost waits out a remote's host wait with no other call, for a caller about to take a lock.
 // A failure to reach the host, as IsTransportFailure reads it, starts or lengthens that wait for the whole machine.
 // A success clears the wait, and a refusal from a host that answered leaves it as it stands.
 // The host is the one the command's repository argument names; a remote name is read as its configured URL.

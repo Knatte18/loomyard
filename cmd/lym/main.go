@@ -180,7 +180,7 @@ func installPauseGate(cmd *cobra.Command) {
 // installHostWaitLimit bounds how long this process waits out the machine's wait on a host by its role's keep-warm cap.
 // The calling agent blocks on the verb, so a wait past the cap is refused and the work stays owed.
 // A process with no strand installs none, and neither does an internal command or a detached child.
-// A daemon and a detached pusher are such commands, and they wait the host out in full.
+// A daemon and a detached pusher are such commands, and they wait at most the longest host wait in all.
 // The cap is resolved once, and only when a wait stands.
 // A worktree that does not resolve leaves the config layers out, so the cap is the resolver's fallback.
 func installHostWaitLimit(cmd *cobra.Command) {

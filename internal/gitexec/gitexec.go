@@ -260,7 +260,7 @@ func runCore(args []string, cwd, stdin string, extraEnv []string) (stdout, stder
 // A remote subcommand killed for a stall runs once more, since it received nothing from the remote and so changed nothing there.
 // A git the host could not start for EAGAIN is started again as runSpawning says, before any of this judges the result.
 // A remote subcommand to a network host first waits out the machine's wait on that host.
-// The wait ends at the limit SetHostWaitLimit installed.
+// The wait ends at the call's limit, or once a probe of the host answers.
 // A wait that would outlast the limit runs no git and returns a *GitError with exit code -1.
 // Its Timeout is the wait still to run.
 // The command's outcome starts, lengthens or clears the wait; a refusal to wait changes it not.
@@ -283,7 +283,8 @@ func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline
 		return stdout, stderr, exitCode, err
 	}
 
-	host := remoteHost(args, cwd)
+	repository := remoteRepository(args, cwd)
+	host := hostwait.HostOf(repository)
 	var (
 		gate    hostwait.Gate
 		started time.Time
@@ -295,7 +296,7 @@ func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline
 	// so no call sleeps in a host wait under the in-flight mark.
 	for waited := time.Duration(0); ; {
 		var outlasts *hostwait.OutlastsLimitError
-		gate, started, gated, waited, outlasts = awaitHost(host, waited)
+		gate, started, gated, waited, outlasts = awaitHost(host, repository, cwd, waited)
 		if outlasts != nil {
 			return "", "", -1, hostWaitRefusal(args, cwd, outlasts)
 		}

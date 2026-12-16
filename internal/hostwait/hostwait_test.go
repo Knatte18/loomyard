@@ -35,7 +35,7 @@ func (c *fakeClock) gate(dir string) hostwait.Gate {
 // failOnce waits out the wait on host, then notes a call to it that started then failing a second later.
 func failOnce(t *testing.T, g hostwait.Gate, c *fakeClock) {
 	t.Helper()
-	if _, _, err := g.Wait(host, nil); err != nil {
+	if _, _, err := g.Wait(host, nil, nil); err != nil {
 		t.Fatalf("Wait() = %v; want nil", err)
 	}
 	started := c.now
@@ -65,13 +65,13 @@ func TestGate_ANetworkFailureHoldsAnotherHubsCallToTheHostUntilTheWaitEnds(t *te
 
 	failOnce(t, firstHub, clock)
 
-	if waited, _, err := secondHub.Wait("gitlab.com", nil); err != nil || waited != 0 {
+	if waited, _, err := secondHub.Wait("gitlab.com", nil, nil); err != nil || waited != 0 {
 		t.Errorf("Wait(gitlab.com) = %v, %v; want 0, nil, since the failure was against another host", waited, err)
 	}
-	if waited, _, err := secondHub.Wait(host, nil); err != nil || waited != 2*time.Minute {
+	if waited, _, err := secondHub.Wait(host, nil, nil); err != nil || waited != 2*time.Minute {
 		t.Errorf("Wait(%s) = %v, %v; want %v, nil", host, waited, err, 2*time.Minute)
 	}
-	if waited, _, err := secondHub.Wait(host, nil); err != nil || waited != 0 {
+	if waited, _, err := secondHub.Wait(host, nil, nil); err != nil || waited != 0 {
 		t.Errorf("Wait(%s) once the wait ended = %v, %v; want 0, nil", host, waited, err)
 	}
 }
@@ -106,7 +106,7 @@ func TestGate_TheWaitGrowsOnFurtherFailuresAndASuccessClearsIt(t *testing.T) {
 			if err := g.NoteSuccess(host); err != nil {
 				t.Fatalf("NoteSuccess() = %v; want nil", err)
 			}
-			if waited, _, err := g.Wait(host, nil); err != nil || waited != 0 {
+			if waited, _, err := g.Wait(host, nil, nil); err != nil || waited != 0 {
 				t.Errorf("Wait() after the success = %v, %v; want 0, nil", waited, err)
 			}
 			failOnce(t, g, c)
@@ -133,7 +133,7 @@ func TestGate_TheWaitGrowsOnFurtherFailuresAndASuccessClearsIt(t *testing.T) {
 
 			tt.act(t, g, clock)
 
-			if waited, _, err := g.Wait(host, nil); err != nil || waited != tt.want {
+			if waited, _, err := g.Wait(host, nil, nil); err != nil || waited != tt.want {
 				t.Errorf("Wait() = %v, %v; want %v, nil", waited, err, tt.want)
 			}
 		})
@@ -159,7 +159,7 @@ func TestGate_AWaitThatOutlastsTheLimitIsRefusedWithoutSleeping(t *testing.T) {
 			failOnce(t, g, clock)
 			before := clock.now
 
-			waited, readAt, err := g.Wait(host, func() time.Duration { return tt.limit })
+			waited, readAt, err := g.Wait(host, func() time.Duration { return tt.limit }, nil)
 
 			var outlasts *hostwait.OutlastsLimitError
 			if refused := errors.As(err, &outlasts); refused != tt.wantRefused {
@@ -173,6 +173,64 @@ func TestGate_AWaitThatOutlastsTheLimitIsRefusedWithoutSleeping(t *testing.T) {
 			}
 			if err != nil || waited != 2*time.Minute || !readAt.Equal(clock.now) {
 				t.Errorf("Wait() = %v, %v, %v; want 2m, the clock's now %v, nil", waited, readAt, err, clock.now)
+			}
+		})
+	}
+}
+
+func TestGate_AProbeTheHostAnswersEndsTheWaitForTheWholeMachine(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// limit, when non-nil, is the longest the call waits in all.
+		limit   func() time.Duration
+		answers []bool
+		// probeTakes is how long each probe runs on the clock.
+		probeTakes time.Duration
+		// wantNextWait is the wait a further failure starts: the first wait once the probe cleared the record.
+		wantWaited, wantNextWait time.Duration
+	}{
+		{name: "AnAnswerEndsTheWaitUnslept", answers: []bool{true}, wantWaited: 0, wantNextWait: 2 * time.Minute},
+		{name: "TheCallSleepsOneIntervalBetweenProbes", answers: []bool{false, false, true}, wantWaited: 2 * time.Minute, wantNextWait: 2 * time.Minute},
+		{name: "ProbesNobodyAnswersSleepTheWaitOut", answers: []bool{false, false, false, false}, wantWaited: 4 * time.Minute, wantNextWait: 8 * time.Minute},
+		{
+			name:  "AnAnswerLetsACallWhoseLimitRefusesTheWaitGoAhead",
+			limit: func() time.Duration { return 0 }, answers: []bool{true}, wantWaited: 0, wantNextWait: 2 * time.Minute,
+		},
+		{
+			name:  "TheTimeOfAnUnansweredProbeCountsAsWaited",
+			limit: func() time.Duration { return 4 * time.Minute }, answers: []bool{false, true}, probeTakes: 20 * time.Second,
+			wantWaited: 80 * time.Second, wantNextWait: 2 * time.Minute,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			clock := &fakeClock{now: epoch}
+			dir := t.TempDir()
+			g, otherHub := clock.gate(dir), clock.gate(dir)
+			failOnce(t, g, clock)
+			failOnce(t, g, clock)
+			probes := 0
+			probe := func() bool {
+				probes++
+				clock.now = clock.now.Add(tt.probeTakes)
+				if probes > len(tt.answers) {
+					t.Errorf("probe %d; want at most %d probes", probes, len(tt.answers))
+					return false
+				}
+				return tt.answers[probes-1]
+			}
+
+			waited, _, err := g.Wait(host, tt.limit, probe)
+
+			if err != nil || waited != tt.wantWaited || probes != len(tt.answers) {
+				t.Errorf("Wait() = %v, %v after %d probes; want %v, nil after %d", waited, err, probes, tt.wantWaited, len(tt.answers))
+			}
+			failOnce(t, otherHub, clock)
+			if next, _, err := otherHub.Wait(host, nil, nil); err != nil || next != tt.wantNextWait {
+				t.Errorf("another hub's Wait() after a further failure = %v, %v; want %v, nil", next, err, tt.wantNextWait)
 			}
 		})
 	}

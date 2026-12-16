@@ -69,6 +69,8 @@
 //     The one exception is UpdateRemoteBranchLeasedUnderHeldLocks, which transfers under the lock its caller holds.
 //     A caller that reads origin and then judges the tracking refs holds the lock across both.
 //     It passes the process's pause gate before taking the lock, so a pause never holds a lock others wait on.
+//     It waits out the machine's host wait on origin before either, and a remote call made while it is held
+//     refuses a standing host wait instead of sleeping it, so no host wait is slept while others queue on the lock.
 //   - A push goes out in the repository's push round.
 //     That covers a plain push, as Push, PushBranch, PushCommit and PushRebaseFree make,
 //     a tag push, a remote-branch delete, and a leased update or delete, whose lease its request carries.

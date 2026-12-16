@@ -47,48 +47,71 @@ func TestRemoteHost(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			if got := gitexec.RemoteHostForTest(tt.args, repo); got != tt.want {
-				t.Errorf("remoteHost(%v) = %q; want %q", tt.args, got, tt.want)
+				t.Errorf("RemoteHostForTest(%v) = %q; want %q", tt.args, got, tt.want)
 			}
 		})
 	}
 }
 
-// TestRunGit_ACallWhoseHostWaitOutlastsTheLimitRunsNoGit sets process-global state, so it is not parallel.
+// TestRunGit_ACallWhoseHostWaitOutlastsTheLimitRunsNoGit sets process-global state.
+// Neither it nor its rows are parallel.
 //
 //testtiming:keep drives the real remote exec core to its refusal before any git runs, which no unit of the gate reaches
 func TestRunGit_ACallWhoseHostWaitOutlastsTheLimitRunsNoGit(t *testing.T) {
 	tiergate.Require(t, 1)
-	now := hostEpoch
-	gate := hostwait.Gate{
-		Dir: t.TempDir(),
-		Now: func() time.Time { return now },
-		Sleep: func(d time.Duration) {
-			t.Error("the call slept out a wait past its limit")
-			now = now.Add(d)
-		},
+	tests := []struct {
+		name string
+		// bound installs the call's limit and returns its removal.
+		bound func() (remove func())
+	}{
+		{name: "AnInstalledLimitBelowTheWait", bound: func() func() {
+			gitexec.SetHostWaitLimit(func() time.Duration { return time.Minute })
+			return func() { gitexec.SetHostWaitLimit(nil) }
+		}},
+		{name: "AHoldUnderALockOthersQueueOn", bound: gitexec.HoldHostWaitsUnslept},
 	}
-	if err := gate.NoteNetworkFailure(testHost, hostEpoch); err != nil {
-		t.Fatalf("NoteNetworkFailure() = %v; want nil", err)
-	}
-	gitexec.SetHostGateForTest(t, gate)
-	gitexec.SetHostWaitLimit(func() time.Duration { return time.Minute })
-	t.Cleanup(func() { gitexec.SetHostWaitLimit(nil) })
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			now := hostEpoch
+			gate := hostwait.Gate{
+				Dir: t.TempDir(),
+				Now: func() time.Time { return now },
+				Sleep: func(d time.Duration) {
+					t.Error("the call slept out a wait past its limit")
+					now = now.Add(d)
+				},
+			}
+			if err := gate.NoteNetworkFailure(testHost, hostEpoch); err != nil {
+				t.Fatalf("NoteNetworkFailure() = %v; want nil", err)
+			}
+			gitexec.SetHostGateForTest(t, gate)
+			probes := 0
+			gitexec.SetHostProbeForTest(t, func(string, string) bool {
+				probes++
+				return false
+			})
+			t.Cleanup(tt.bound())
 
-	_, _, exitCode, err := gitexec.RunGit([]string{"ls-remote", "https://github.com/o/r.git"}, t.TempDir())
+			_, _, exitCode, err := gitexec.RunGit([]string{"ls-remote", "https://github.com/o/r.git"}, t.TempDir())
 
-	var gitErr *gitexec.GitError
-	if !errors.As(err, &gitErr) || gitErr.Timeout != 2*time.Minute || exitCode != -1 {
-		t.Fatalf("RunGit() = exit %d, %v; want exit -1 and a *GitError whose Timeout is the wait still to run, 2m", exitCode, err)
-	}
-	if !gitexec.IsTransportFailure(err) {
-		t.Errorf("IsTransportFailure(%v) = false; want true, so a caller keeps the work owed", err)
-	}
-	checker := hostwait.Gate{
-		Dir:   gate.Dir,
-		Now:   func() time.Time { return now },
-		Sleep: func(d time.Duration) { now = now.Add(d) },
-	}
-	if waited, _, err := checker.Wait(testHost, nil); err != nil || waited != 2*time.Minute {
-		t.Errorf("Wait() after the refusal = %v, %v; want 2m, nil, since a refusal to wait lengthens nothing", waited, err)
+			var gitErr *gitexec.GitError
+			if !errors.As(err, &gitErr) || gitErr.Timeout != 2*time.Minute || exitCode != -1 {
+				t.Fatalf("RunGit() = exit %d, %v; want exit -1 and a *GitError whose Timeout is the wait still to run, 2m", exitCode, err)
+			}
+			if !gitexec.IsTransportFailure(err) {
+				t.Errorf("IsTransportFailure(%v) = false; want true, so a caller keeps the work owed", err)
+			}
+			if probes != 1 {
+				t.Errorf("RunGit() probed the host %d times; want 1, before the refusal", probes)
+			}
+			checker := hostwait.Gate{
+				Dir:   gate.Dir,
+				Now:   func() time.Time { return now },
+				Sleep: func(d time.Duration) { now = now.Add(d) },
+			}
+			if waited, _, err := checker.Wait(testHost, nil, nil); err != nil || waited != 2*time.Minute {
+				t.Errorf("Wait() after the refusal = %v, %v; want 2m, nil, since a refusal to wait lengthens nothing", waited, err)
+			}
+		})
 	}
 }

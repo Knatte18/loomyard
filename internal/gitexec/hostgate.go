@@ -13,14 +13,25 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/hostwait"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // machineHostGate is the process's gate over the machine-wide host waits, built once.
 var machineHostGate = sync.OnceValues(hostwait.Machine)
 
-// hostWaitLimit answers the longest this process waits out a wait on a host; nil leaves the wait unbounded.
+// hostWaitLimit answers the longest this process waits out a wait on a host;
+// nil leaves the default, hostwait.LongestWait.
 var hostWaitLimit atomic.Pointer[func() time.Duration]
+
+// unsleptHolds counts the holds that make this process's remote calls refuse a standing host wait instead of sleeping it.
+var unsleptHolds atomic.Int32
+
+// hostProbe reports whether the host of repository answers a short call from cwd; a test replaces it.
+var hostProbe = probeHostWithLsRemote
+
+// probeDeadline bounds the one ls-remote that probes whether a host with a standing wait answers again.
+const probeDeadline = 20 * time.Second
 
 // SetHostWaitLimit installs the function that answers the longest this process waits out the machine's wait on a host.
 // A process an agent blocks on installs one, so a wait it would sit out past that bound is refused instead.
@@ -30,14 +41,52 @@ var hostWaitLimit atomic.Pointer[func() time.Duration]
 // The refusal leaves the host's wait as it stands.
 // limit runs only when a wait stands on the call's host, and again for each later read of that wait by the same call.
 // A limit that costs much to answer should remember its answer.
-// A process that installs none, such as a detached pusher or a daemon, waits the host out in full.
-// A nil limit removes the bound.
+// A process that installs none, such as a detached pusher or a daemon, waits at most hostwait.LongestWait in all.
+// A nil limit restores that default.
 func SetHostWaitLimit(limit func() time.Duration) {
 	if limit == nil {
 		hostWaitLimit.Store(nil)
 		return
 	}
 	hostWaitLimit.Store(&limit)
+}
+
+// HoldHostWaitsUnslept makes every remote call of this process refuse a standing host wait instead of sleeping it.
+// The hold lasts until release.
+// A holder of a lock other processes queue on takes it, so no call sleeps a host wait while they wait on the lock.
+// A call still probes the host first, and runs when the host answers.
+// The refusal is the one SetHostWaitLimit's bound returns.
+// The hold covers the whole process: a call another goroutine makes meanwhile refuses a standing wait too.
+func HoldHostWaitsUnslept() (release func()) {
+	unsleptHolds.Add(1)
+	return func() { unsleptHolds.Add(-1) }
+}
+
+// AwaitRemoteHost waits out the machine's wait on the host that remote reaches from cwd, as a remote call to it would.
+// A caller about to take a lock that its remote calls run under waits here first,
+// so it sleeps no host wait under the lock.
+// It runs no git but the probe of the host, and a wait past the call's limit is left standing unslept.
+func AwaitRemoteHost(remote, cwd string) {
+	repository := remoteRepository([]string{"fetch", remote}, cwd)
+	_, _, _, _, _ = awaitHost(hostwait.HostOf(repository), repository, cwd, 0)
+}
+
+// SetHostGate is a test seam that makes every remote call of the process use gate for its host waits.
+// It returns the function that restores the previous gate.
+// It changes process-global state, so a test that calls it must not run in parallel.
+func SetHostGate(gate hostwait.Gate) (restore func()) {
+	previous := machineHostGate
+	machineHostGate = func() (hostwait.Gate, error) { return gate, nil }
+	return func() { machineHostGate = previous }
+}
+
+// SetHostProbe is a test seam that makes every probe of a host with a standing wait answer probe.
+// It returns the function that restores the previous probe.
+// It changes process-global state, so a test that calls it must not run in parallel.
+func SetHostProbe(probe func(repository, cwd string) bool) (restore func()) {
+	previous := hostProbe
+	hostProbe = probe
+	return func() { hostProbe = previous }
 }
 
 // defaultRemote is the remote a fetch, pull or push that names no repository reaches.
@@ -51,11 +100,11 @@ var valueOptions = map[string]bool{
 	"--separate-git-dir": true,
 }
 
-// remoteHost returns the network host the remote command args reaches when run in cwd, empty when it reaches none.
+// remoteRepository returns the URL or path of the repository the remote command args reaches when run in cwd.
 // The repository is the first argument after the subcommand and its options;
 // a command that names none reaches origin.
-// A remote name is read as the URL configured for it, the push URL for a push, and a name with no URL reaches no host.
-func remoteHost(args []string, cwd string) string {
+// A remote name is read as the URL configured for it, the push URL for a push, and a name with no URL returns empty.
+func remoteRepository(args []string, cwd string) string {
 	repository := repositoryArg(args)
 	if repository == "" {
 		repository = defaultRemote
@@ -63,7 +112,7 @@ func remoteHost(args []string, cwd string) string {
 	if !strings.ContainsAny(repository, `/\:`) {
 		repository = configuredURL(repository, cwd, subcommand(args) == "push")
 	}
-	return hostwait.HostOf(repository)
+	return repository
 }
 
 // repositoryArg returns the repository argument of the remote command args, empty when it names none.
@@ -115,7 +164,9 @@ func configuredURL(name, cwd string, push bool) string {
 	return strings.TrimSpace(string(out))
 }
 
-// awaitHost waits out the machine's wait on host, as far as the installed limit allows.
+// awaitHost waits out the machine's wait on host, as far as the call's limit allows.
+// The limit is the installed one, hostwait.LongestWait when none is installed, and zero under HoldHostWaitsUnslept.
+// Before each sleep and before a refusal it probes repository from cwd; a host that answers ends the wait.
 // spent is the time earlier calls of awaitHost for the same remote call already waited, and it counts against the limit.
 // It returns the gate to note the call's outcome with.
 // It also returns the time of its last read of the wait, which counts as the call's start:
@@ -124,7 +175,7 @@ func configuredURL(name, cwd string, push bool) string {
 // It reports gated false for an empty host or a gate that cannot be built, and the call then goes ahead unrecorded.
 // A wait that cannot be read is logged, and the call goes ahead.
 // A wait that ends past the limit is returned as outlasts and the call must not run.
-func awaitHost(host string, spent time.Duration) (gate hostwait.Gate, started time.Time, gated bool, total time.Duration, outlasts *hostwait.OutlastsLimitError) {
+func awaitHost(host, repository, cwd string, spent time.Duration) (gate hostwait.Gate, started time.Time, gated bool, total time.Duration, outlasts *hostwait.OutlastsLimitError) {
 	if host == "" {
 		return hostwait.Gate{}, time.Time{}, false, spent, nil
 	}
@@ -133,11 +184,14 @@ func awaitHost(host string, spent time.Duration) (gate hostwait.Gate, started ti
 		logger.Warn("gitexec: the machine's host waits cannot be located, so no call waits on them", "error", err)
 		return hostwait.Gate{}, time.Time{}, false, spent, nil
 	}
-	var limit func() time.Duration
-	if installed := hostWaitLimit.Load(); installed != nil {
+	limit := func() time.Duration { return max(0, hostwait.LongestWait-spent) }
+	if unsleptHolds.Load() > 0 {
+		limit = func() time.Duration { return 0 }
+	} else if installed := hostWaitLimit.Load(); installed != nil {
 		limit = func() time.Duration { return max(0, (*installed)()-spent) }
 	}
-	waited, started, err := gate.Wait(host, limit)
+	probe := func() bool { return hostProbe(repository, cwd) }
+	waited, started, err := gate.Wait(host, limit, probe)
 	total = spent + waited
 	switch {
 	case errors.As(err, &outlasts):
@@ -146,6 +200,21 @@ func awaitHost(host string, spent time.Duration) (gate hostwait.Gate, started ti
 		logger.Warn("gitexec: the machine's wait on a host is unreadable, so the call goes ahead", "host", host, "error", err)
 	}
 	return gate, started, true, total, nil
+}
+
+// probeHostWithLsRemote reports whether the host of repository answers an ls-remote of its HEAD from cwd.
+// The ls-remote runs under probeDeadline.
+// A refusal from the host counts as an answer, since the network to it works.
+// The probe passes the process's network gate, so a pause holds it as it holds any remote call.
+func probeHostWithLsRemote(repository, cwd string) bool {
+	args := []string{"ls-remote", repository, "HEAD"}
+	_, done := pauserecord.Network(subcommand(args))
+	defer done()
+	_, stderr, exitCode, stalled, err := runSpawning(nil, args, cwd, "", nil, true, probeDeadline)
+	if err != nil || stalled {
+		return false
+	}
+	return exitCode == 0 || !IsTransportFailure(&GitError{Args: args, Dir: cwd, ExitCode: exitCode, Stderr: stderr})
 }
 
 // hostWaitRefusal returns the error of a remote command that ran no git, since the wait on its host outlasts the limit.

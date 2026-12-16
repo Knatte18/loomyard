@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
@@ -40,8 +41,11 @@ func SetRemoteRefsWaitHook(hook func(lockPath string)) {
 
 // HoldRemoteRefs takes the remote-refs lock of the repository this checkout belongs to.
 // It blocks while another holder has the lock, and returns the function that releases it.
-// It passes the process's pause gate before it takes the lock and stays admitted until the release,
+// It first waits out the machine's host wait on origin, then passes the process's pause gate before it takes the lock.
+// It stays admitted until the release,
 // so a pause never holds a git call made under the lock while other processes wait on it.
+// Until the release, a remote call of the process refuses a standing host wait instead of sleeping it,
+// so no host wait is slept while others queue on the lock.
 // A holder that reads origin and then judges the tracking refs sees no fetch and no push's tracking-ref write in between.
 // The lock is not reentrant, since each pull or push through this package takes it itself.
 // So a holder runs neither, and fetches only through FetchUnderHeldRemoteRefs.
@@ -52,6 +56,7 @@ func (r *Repo) HoldRemoteRefs() (release func() error, err error) {
 		return nil, fmt.Errorf("gitrepo: hold the remote-refs lock of %s: %w", r.path, err)
 	}
 	lockPath := filepath.Join(commonDir, RemoteRefsLockFileName)
+	gitexec.AwaitRemoteHost(fetchRemote, r.path)
 	leaveGate := pauserecord.Admit(remoteRefsGateOp)
 	if hook := remoteRefsWaitHook.Load(); hook != nil {
 		(*hook)(lockPath)
@@ -61,7 +66,9 @@ func (r *Repo) HoldRemoteRefs() (release func() error, err error) {
 		leaveGate()
 		return nil, fmt.Errorf("gitrepo: hold the remote-refs lock of %s: %w", r.path, err)
 	}
+	leaveUnslept := gitexec.HoldHostWaitsUnslept()
 	return func() error {
+		leaveUnslept()
 		err := held.Release()
 		leaveGate()
 		return err
@@ -71,8 +78,17 @@ func (r *Repo) HoldRemoteRefs() (release func() error, err error) {
 // TryHoldRemoteRefs takes the remote-refs lock of the repository this checkout belongs to, without waiting for it.
 // It reports held false, with nothing taken, while another holder has the lock.
 // It passes the process's pause gate before it takes the lock and stays admitted until the release.
+// Until the release, a remote call of the process refuses a standing host wait instead of sleeping it.
 func (r *Repo) TryHoldRemoteRefs() (release func() error, held bool, err error) {
-	return r.tryHoldCommonDirLock(RemoteRefsLockFileName, remoteRefsGateOp)
+	releaseLock, held, err := r.tryHoldCommonDirLock(RemoteRefsLockFileName, remoteRefsGateOp)
+	if !held {
+		return nil, held, err
+	}
+	leaveUnslept := gitexec.HoldHostWaitsUnslept()
+	return func() error {
+		leaveUnslept()
+		return releaseLock()
+	}, true, nil
 }
 
 // tryHoldCommonDirLock takes the lock file name of the common git dir without waiting.

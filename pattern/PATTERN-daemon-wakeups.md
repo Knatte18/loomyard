@@ -128,10 +128,12 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   and between attempts it waits from `fabric.push_interval_s`, doubling to `fabric.push_ceiling_s` while the push stays owed;
   an `internal/fswatch` event on a push-now mark or on the hub's milestone wakes it, never within a second of the wait's start,
 - the machine's host wait in `internal/hostwait/hostwait.go`, run inside every remote git call of `internal/gitexec`:
-  it sleeps until the wait standing on the call's host ends and reads the record again after each sleep;
+  it probes the host with one short ls-remote, sleeps at most a minute, and reads the record again after each sleep;
+  a host that answers the probe ends the wait for the whole machine;
   a process an agent blocks on ends it at the keep-warm cap of the caller's role,
   and refuses the call at once when the standing wait would outlast that cap, so the work stays owed;
-  a detached pusher, the dobby and any other daemon install no cap and wait the host out in full,
+  a detached pusher, the dobby and any other daemon install no cap and wait at most the longest host wait in all;
+  a call made under the remote-refs lock never sleeps a host wait: the lock's taker waits first, then takes the lock,
 - the wait for a remote git under tenter's freeze verb to start, in `internal/gitexec/freeze.go`:
   it looks at git's trace file once a second until git has written to it or the call ends,
   and it spawns nothing,

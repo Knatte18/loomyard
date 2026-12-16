@@ -43,6 +43,7 @@ Go pushes a run's records side, and in a task pair the code branch goes after it
   makes every git network call on the machine to that host wait, in every hub.
   `internal/gitexec` waits it out and records it through `internal/hostwait`, under the per-user state directory.
   The wait starts at two minutes, doubles on each further network failure up to thirty, and a success clears it.
+  A waiting call probes the host before each sleep of at most a minute, and a host that answers clears the wait.
   A loopback host and a local path cross no network and never wait.
 - Pushes are gathered per hub and per repository, so a busy hub opens few connections to origin.
   Every plain push joins its repository's push round in `internal/gitrepo`:

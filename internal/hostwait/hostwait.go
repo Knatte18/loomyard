@@ -23,6 +23,8 @@ const (
 	FirstWait = 2 * time.Minute
 	// LongestWait is the longest the wait on a host grows while its network failures go on.
 	LongestWait = 30 * time.Minute
+	// ProbeInterval is the longest a call with a probe sleeps in a standing wait before it probes the host again.
+	ProbeInterval = time.Minute
 
 	recordSuffix = ".json"
 	lockSuffix   = ".lock"
@@ -80,8 +82,12 @@ func (e *OutlastsLimitError) Error() string {
 // A non-nil limit answers the longest the caller waits in all, asked once and only when a wait stands.
 // A wait that would take the total past it is not slept: Wait returns an *OutlastsLimitError with the wait still to run.
 // A nil limit waits however long the wait runs.
+// A non-nil probe reports whether the host answers a short call, and runs before each sleep and before a refusal.
+// The time of a probe the host does not answer counts as waited, and so against the limit.
+// An answer proves the network back: Wait clears the wait for every caller of the machine and returns.
+// With a probe, Wait sleeps at most ProbeInterval at a time, so a wait ends soon after the host answers again.
 // An empty host never waits.
-func (g Gate) Wait(host string, limit func() time.Duration) (waited time.Duration, readAt time.Time, err error) {
+func (g Gate) Wait(host string, limit func() time.Duration, probe func() bool) (waited time.Duration, readAt time.Time, err error) {
 	if host == "" {
 		return 0, g.Now(), nil
 	}
@@ -99,6 +105,19 @@ func (g Gate) Wait(host string, limit func() time.Duration) (waited time.Duratio
 		if remaining <= 0 {
 			return waited, readAt, nil
 		}
+		if probe != nil {
+			probeStarted := g.Now()
+			if probe() {
+				logger.Info("hostwait: the host answered a probe, so the machine's wait on it ends", "host", host)
+				return waited, readAt, g.NoteSuccess(host)
+			}
+			probeTook := g.Now().Sub(probeStarted)
+			waited += probeTook
+			remaining -= probeTook
+			if remaining <= 0 {
+				continue
+			}
+		}
 		if limit != nil {
 			if !limitKnown {
 				longest, limitKnown = limit(), true
@@ -107,9 +126,13 @@ func (g Gate) Wait(host string, limit func() time.Duration) (waited time.Duratio
 				return waited, readAt, &OutlastsLimitError{Host: host, Remaining: remaining}
 			}
 		}
-		logger.Info("hostwait: waiting out the machine's wait on a host after a network failure", "host", host, "until", record.Until)
-		g.Sleep(remaining)
-		waited += remaining
+		nap := remaining
+		if probe != nil {
+			nap = min(remaining, ProbeInterval)
+		}
+		logger.Info("hostwait: waiting out the machine's wait on a host after a network failure", "host", host, "until", record.Until, "nap", nap)
+		g.Sleep(nap)
+		waited += nap
 	}
 }
 

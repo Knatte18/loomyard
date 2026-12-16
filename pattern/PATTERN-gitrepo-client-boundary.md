@@ -113,6 +113,10 @@ It waits while another process holds the lock.
   and its network calls all pass the gate at once until it releases the lock.
   A paused process therefore never holds the lock,
   and no other process, an exempt cancel included, waits on a pause through it.
+- A taker that waits for the lock first waits out the machine's host wait on origin,
+  then passes the pause gate and takes the lock.
+  While any taker holds the lock, a remote call of the process probes the host once
+  and, if the host does not answer, is refused as owed instead of sleeping a standing host wait.
 - A push sends to the remote's push URL, which writes no remote-tracking ref,
   so its transfer, retries included, runs outside the lock.
   Once the transfer succeeded, the push takes the lock.
