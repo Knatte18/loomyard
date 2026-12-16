@@ -69,7 +69,7 @@
 // # Sandbox hubs
 //
 // NewSandbox makes a throwaway hub for a `lym-hub` campaign, writing only under the run's sandbox root.
-// SandboxRoot derives that root from the worktree root, so every process of a run names the same directory.
+// SandboxRoot derives that root from the worktree's anchor, so every process of a run names the same directory.
 // The package names a hub's bares by role, never by side name:
 // the code bare, and the records bare a two-repository hub has beside it.
 // A one-repository hub's code bare is its one origin.

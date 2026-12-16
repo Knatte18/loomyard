@@ -35,6 +35,7 @@ var landingshedAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/mergeresolve",
 	"github.com/Knatte18/loomyard/internal/modelspec",
 	"github.com/Knatte18/loomyard/internal/parentlock",
+	"github.com/Knatte18/loomyard/internal/pattern",
 	"github.com/Knatte18/loomyard/internal/pullrequest",
 	"github.com/Knatte18/loomyard/internal/configengine",
 	"github.com/Knatte18/loomyard/internal/agentconfig",

@@ -101,7 +101,7 @@ func DiscussionTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDi
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: DiscussionTable: %w re-step the row with %q", err, "lym loom start")
 	}
-	patternDirective, err := pattern.Directive(layout.WorktreePath(), stencilsDir, pattern.RoleDesigner, declaredChanges)
+	patternDirective, err := pattern.Directive(layout.AnchorPath(), layout.WorktreePath(), stencilsDir, pattern.RoleDesigner, declaredChanges)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: DiscussionTable: pattern directive: %w", err)
 	}

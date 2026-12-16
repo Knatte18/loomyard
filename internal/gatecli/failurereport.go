@@ -153,11 +153,12 @@ func buildFailedRun(code int, timedOut bool, logPath string, output []byte) fail
 
 // runLints runs the lint steps in names over the worktree at root, in order.
 // The comments and pattern steps lint the working tree from branchBase, or from HEAD when it is empty.
+// The pattern step reads PATTERN.md at anchor, and at root when the anchor holds none.
 // The tiers step always lints from HEAD.
 // The comments step reads the source files whose extension is in commentExtensions, and none when that list is empty.
 // It returns the steps that found something or could not run, as failed runs.
 // The way forward of a step that lints from branchBase names the `lym loom` call that checks a fix from there.
-func runLints(root string, names []string, branchBase string, commentExtensions []string) []failedRun {
+func runLints(root, anchor string, names []string, branchBase string, commentExtensions []string) []failedRun {
 	var failed []failedRun
 	for _, name := range names {
 		var findings []string
@@ -170,7 +171,7 @@ func runLints(root string, names []string, branchBase string, commentExtensions 
 				findings = append(findings, finding.String())
 			}
 		case gateslot.LintPattern:
-			finding, found, lintErr := patternlint.Lint(root, branchBase)
+			finding, found, lintErr := patternlint.Lint(root, anchor, branchBase)
 			err = lintErr
 			if found {
 				findings = []string{"PATTERN.md: " + finding.Message}
@@ -194,6 +195,7 @@ func runLints(root string, names []string, branchBase string, commentExtensions 
 }
 
 // runKeyLints runs the lint steps in names, those of the --gate key of request, over its root.
+// The anchor the pattern step reads first is location's anchor below that root, or the root itself with no location.
 // commentExtensions are the extensions of the source files the comments step reads.
 // It returns the steps that found something or could not run, as failed runs.
 // For a key that lists no comments step it prints a line to stderr that says so and names the command that checks them.
@@ -221,7 +223,11 @@ func runKeyLints(request testRequest, names []string, location *lymcwd.Location,
 	} else if len(commentExtensions) == 0 {
 		printLine(request.stderr, fmt.Sprintf("gate test: --gate %q lists the comments lint, but the hub's language row takes no Go gate extras, so it read no file", request.gate))
 	}
-	return runLints(request.root, names, base, commentExtensions)
+	anchor := request.root
+	if location != nil {
+		anchor = filepath.Join(request.root, location.AnchorRel)
+	}
+	return runLints(request.root, anchor, names, base, commentExtensions)
 }
 
 // branchLintBase returns the commit the branch's changes are linted from, so a lint reads everything the branch changed.

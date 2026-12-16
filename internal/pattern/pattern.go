@@ -6,6 +6,7 @@ package pattern
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -13,12 +14,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
-// patternFileName is the filename of the PATTERN overview at the worktree root.
+// patternFileName is the filename of the PATTERN overview.
 const patternFileName = "PATTERN.md"
 
-// patternDirName is the directory of background files beside the overview, relative to the worktree root.
+// patternDirName is the directory of background files beside the overview.
 // The directive stencils spell the directory as the fixed literal "pattern/" rather than using this constant.
 const patternDirName = "pattern"
+
+// worktreeRootDir is the slash-separated spelling of the worktree root among the directories PATTERN is looked for in.
+const worktreeRootDir = "."
 
 // overviewMarker is the marker a directive stencil that inlines the PATTERN overview carries, filled with that overview.
 // The judge's and the fixer's stencils carry none and point at PATTERN.md instead.
@@ -34,9 +38,46 @@ const changesFragmentStencil = "pattern-fragment-changes"
 // changesListMarker is the fragment's marker, filled with the declared bullet lines.
 const changesListMarker = "pattern_change_list"
 
-// File returns the path to the PATTERN.md overview within a repository's worktree root.
-func File(worktreeRoot string) string {
-	return filepath.Join(worktreeRoot, patternFileName)
+// File returns the path of the PATTERN overview in dir.
+func File(dir string) string {
+	return filepath.Join(dir, patternFileName)
+}
+
+// TreeDirs returns the directories PATTERN is looked for in, in order, each slash-separated and relative to worktreeRoot.
+// The anchor at anchorPath comes first.
+// The worktree root follows, since a repository that kept PATTERN in its root is read there until it moves PATTERN.
+// An anchor at the worktree root, or one outside it, gives the root alone.
+func TreeDirs(anchorPath, worktreeRoot string) []string {
+	rel, err := filepath.Rel(worktreeRoot, anchorPath)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return []string{worktreeRootDir}
+	}
+	return []string{filepath.ToSlash(rel), worktreeRootDir}
+}
+
+// InTree reports whether repoPath is the PATTERN overview or a background file in one of dirs.
+// repoPath and dirs are slash-separated and relative to the worktree root.
+func InTree(repoPath string, dirs []string) bool {
+	for _, dir := range dirs {
+		if repoPath == path.Join(dir, patternFileName) || strings.HasPrefix(repoPath, path.Join(dir, patternDirName)+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// ReadOverview returns the PATTERN overview of the worktree at worktreeRoot whose anchor is anchorPath.
+// It reads the overview at the anchor and, when the anchor holds none, at the worktree root.
+// It returns nil when neither holds one; an absent path and a directory in the overview's place hold none.
+// A stat error other than not-existing, or a read error of an existing overview, is returned.
+func ReadOverview(anchorPath, worktreeRoot string) ([]byte, error) {
+	for _, dir := range TreeDirs(anchorPath, worktreeRoot) {
+		data, present, err := readOverviewIn(filepath.Join(worktreeRoot, filepath.FromSlash(dir)))
+		if err != nil || present {
+			return data, err
+		}
+	}
+	return nil, nil
 }
 
 // Role identifies which agent-facing directive variant to render.
@@ -85,15 +126,16 @@ var (
 // It is read from stencilsDir and stripped of its leading banner.
 // It carries the PATTERN overview inlined at its marker;
 // the text of RoleJudge and RoleFixer carries no overview and points at PATTERN.md.
+// The overview is read at anchorPath and, when the anchor holds none, at worktreeRoot.
 // declared is the task's declared PATTERN changes as rendered bullet lines;
 // a non-empty declared adds the declared-changes fragment after the overview, and nil or empty adds nothing.
 // It returns ("", nil) with no read attempted for an empty worktreeRoot, and for an inactive PATTERN:
-// an absent File(worktreeRoot), a directory in its place, or whitespace-only content.
+// no overview at either path, a directory in its place, or whitespace-only content.
 // An unknown or zero role also returns ("", nil), and the stencil is never read.
 // It returns ("", err) when stat fails with an error other than not-existing, or when reading the overview fails.
 // It also returns ("", err) when PATTERN is active, the role is known, and a stencil read or fill fails.
 // Any other content is inlined verbatim, however malformed; format violations are the checker's job.
-func Directive(worktreeRoot, stencilsDir string, role Role, declared []string) (string, error) {
+func Directive(anchorPath, worktreeRoot, stencilsDir string, role Role, declared []string) (string, error) {
 	if worktreeRoot == "" {
 		return "", nil
 	}
@@ -117,11 +159,11 @@ func Directive(worktreeRoot, stencilsDir string, role Role, declared []string) (
 		return "", nil
 	}
 
-	overview, err := readOverview(worktreeRoot)
+	overview, err := ReadOverview(anchorPath, worktreeRoot)
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(overview) == "" {
+	if strings.TrimSpace(string(overview)) == "" {
 		return "", nil
 	}
 
@@ -135,7 +177,7 @@ func Directive(worktreeRoot, stencilsDir string, role Role, declared []string) (
 	if err != nil {
 		return "", err
 	}
-	return fillDirective(name, string(content), overview, changes)
+	return fillDirective(name, string(content), string(overview), changes)
 }
 
 // FillDirective renders a directive from stencil text and overview text already in hand.
@@ -179,24 +221,25 @@ func renderChanges(stencilsDir string, declared []string) (string, error) {
 	return string(filled), nil
 }
 
-// readOverview returns the content of File(worktreeRoot), or "" when that path is absent or a directory.
+// readOverviewIn returns the content of the overview in dir and reports whether dir holds one.
+// An absent path or a directory in the overview's place holds none.
 // A stat error other than not-existing, or a read error on an existing file, is returned.
-func readOverview(worktreeRoot string) (string, error) {
-	path := File(worktreeRoot)
-	info, err := statFile(path)
+func readOverviewIn(dir string) ([]byte, bool, error) {
+	overviewPath := File(dir)
+	info, err := statFile(overviewPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return "", nil
+			return nil, false, nil
 		}
-		return "", fmt.Errorf("pattern: stat %s: %w", path, err)
+		return nil, false, fmt.Errorf("pattern: stat %s: %w", overviewPath, err)
 	}
 	// A directory named PATTERN.md is not an overview, so it is treated as absent.
 	if info.IsDir() {
-		return "", nil
+		return nil, false, nil
 	}
-	data, err := readFile(path)
+	data, err := readFile(overviewPath)
 	if err != nil {
-		return "", fmt.Errorf("pattern: read %s: %w", path, err)
+		return nil, false, fmt.Errorf("pattern: read %s: %w", overviewPath, err)
 	}
-	return string(data), nil
+	return data, true, nil
 }

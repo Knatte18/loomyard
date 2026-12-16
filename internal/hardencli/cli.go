@@ -134,7 +134,7 @@ func resolveTarget(cmd *cobra.Command, clear bool) (sandboxTarget, bool) {
 	if err != nil {
 		return refuse(err)
 	}
-	target := sandboxTarget{location: location, root: hardenshed.SandboxRoot(location.WorktreePath())}
+	target := sandboxTarget{location: location, root: hardenshed.SandboxRoot(location.AnchorPath())}
 	seed, found, err := shedrun.ReadSeed(location, shedrun.SelfRunID)
 	if err != nil {
 		return refuse(err)

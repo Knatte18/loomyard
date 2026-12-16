@@ -212,6 +212,7 @@ func FixVerifySpawnOrAttach(deps FixVerifyDeps, st *State, clk Clock) (*VerifyFi
 		BodyValues:     bodyValues,
 		ReportPath:     reportPath,
 		ReplyPath:      replyPath,
+		AnchorPath:     deps.Geom.PaneCwd,
 		RepoRoot:       deps.Geom.WorktreeRoot,
 		PatternChanges: patternChanges,
 		ParentName:     deps.Geom.ParentName,

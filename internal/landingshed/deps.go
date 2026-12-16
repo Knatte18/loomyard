@@ -63,6 +63,8 @@ func newResolver(deps Deps, caller, rowName string) (resolver, error) {
 type Deps struct {
 	// WorktreeRoot is the absolute root of the task worktree the producers run from.
 	WorktreeRoot string
+	// AnchorPath is the absolute anchor of the task worktree, where PATTERN.md lies before the worktree root.
+	AnchorPath string
 	// TaskBranch is the name of the task's own branch.
 	// It is the pull request's head branch, and the branch merged into the parent pair.
 	TaskBranch string

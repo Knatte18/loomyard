@@ -362,6 +362,7 @@ func fixerSpec(deps RunDeps, st *State, fixer *FixerState, findings string) (gat
 		},
 		ReportPath:     reportPath,
 		ReplyPath:      replyPath,
+		AnchorPath:     deps.Geom.PaneCwd,
 		RepoRoot:       deps.Geom.WorktreeRoot,
 		PatternChanges: patternChanges,
 		ParentName:     deps.Geom.ParentName,

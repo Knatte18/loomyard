@@ -444,7 +444,7 @@ github.com/Knatte18/loomyard/
 ├── internal/output/              shared JSON output
 ├── internal/modelspec/           model-spec parser + models.yaml registry leaf
 ├── internal/runprofile/          the hub's named run profiles in profiles.yaml: template, layered-load spec, loader and lookup
-├── internal/pattern/             PATTERN directive leaf (root PATTERN.md inlined per role) + format checker
+├── internal/pattern/             PATTERN directive leaf (anchor PATTERN.md inlined per role) + format checker
 ├── internal/friction/            the Tier 2 friction-note directive leaf, consumed by webster, burler, and loom
 ├── internal/shell/               provider-invariant pane-shell mechanics leaf (pwsh + posix)
 ├── internal/shellguard/          the one neutral table of the guards lym installs against shell commands, rendered by each engine
@@ -2414,7 +2414,8 @@ Proc is the base of the stack; shed is the generic engine `loom` configures rath
 See the [Execution stack](#execution-stack-orchestration-layers) section below for how proc / reed / shuttle fit together.
 
 The user-facing modules sit on a thin layer of shared infrastructure, defined in [shared-libs/README.md](shared-libs/README.md).
-`internal/pattern` is the leaf that inlines the root `PATTERN.md` overview into the prompts of the agents that design, plan, edit or judge.
+`internal/pattern` is the leaf that inlines the `PATTERN.md` overview into the prompts of the agents that design, plan, edit or judge.
+It reads the overview at the worktree's anchor, and at the worktree root for a repository that has not moved it there yet.
 The roles are listed in its own doc, and it also ships a format checker for `PATTERN.md`.
 `internal/friction` is the leaf that returns the role-appropriate friction-note directive.
 The directive is injected into the agent prompts when Tier 2 is enabled.

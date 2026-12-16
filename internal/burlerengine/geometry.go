@@ -11,7 +11,7 @@ type Geometry struct {
 	WorktreeRoot string
 	// AnchorPath is the base the per-round .lym/burler instruction directory joins onto.
 	AnchorPath string
-	// RepoRoot is the repository root, the directory holding PATTERN.md and go.mod.
+	// RepoRoot is the repository root, where go.mod lies and PATTERN.md is read when the anchor holds none.
 	// It is set apart from the anchor path.
 	// The anchor path is not the repository root when a hub is anchored to a subpath.
 	// An empty RepoRoot yields no PATTERN directive.

@@ -39,6 +39,9 @@ The Rule names the exceptions, each in a bullet below.
   is read as such on any other machine.
 - The two are siblings under `AnchorPath()`.
   In a hub the sibling is `BoltDir(hub)`; standalone it is `standalonestate.Derive`.
+- Nothing lym keeps or reads in a worktree lies outside its anchor, and lym creates no file of its own there.
+  The repository's `PATTERN.md` and `pattern/` are read at the anchor.
+  A repository that still keeps them in its worktree root is read there until it moves them.
 - No engine derives its own `.lym` path; each module exposes a scratch accessor beside its durable one.
 - A module's local config override sits in the mirrored directory, as `.lym/config/<module>.local.yaml`.
   It never sits at the mirrored file path `.lym/config/<module>.yaml`, which is the editor staging copy's.

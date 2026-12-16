@@ -10,7 +10,7 @@
 
 ## Constraints — weigh every finding against these
 
-- The repository's rules are the entries of `PATTERN.md` at its root, each with a background file under pattern/.
+- The repository's rules are the entries of `PATTERN.md` in your working directory, or at the repository's root when your working directory holds none, each with a background file under pattern/ beside it.
 {{.pattern_changes}}
 
 - A finding that cites a violation of one of these entries, an entry the declared changes list judged by its declared text, is gating: you never downgrade it below BLOCKING on your own say-so, and you never relabel its class to a non-gating one.

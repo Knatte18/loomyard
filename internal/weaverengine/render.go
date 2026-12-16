@@ -63,7 +63,9 @@ type BatchPromptInputs struct {
 	PlanDirDisplay string
 	// Gate is the hub's gate config the card gates and the batch gate render from.
 	Gate gateslot.Config
-	// RepoRoot is the worktree root holding PATTERN.md, which the PATTERN directive reads.
+	// AnchorPath is the anchor the PATTERN directive reads PATTERN.md at first.
+	AnchorPath string
+	// RepoRoot is the worktree root, where the PATTERN directive reads PATTERN.md when the anchor holds none.
 	RepoRoot string
 	// DecisionRecordPath is the decision record, whose cited decisions the prompt carries and whose path it names.
 	DecisionRecordPath string
@@ -120,7 +122,7 @@ func RenderBatchPrompt(in BatchPromptInputs) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("weaver: read the declared PATTERN changes for batch %s: %w", in.Label, err)
 	}
-	patternDirective, err := pattern.Directive(in.RepoRoot, in.StencilsDir, pattern.RoleImplementer, patternChanges)
+	patternDirective, err := pattern.Directive(in.AnchorPath, in.RepoRoot, in.StencilsDir, pattern.RoleImplementer, patternChanges)
 	if err != nil {
 		return nil, fmt.Errorf("weaver: batch prompt PATTERN directive: %w", err)
 	}

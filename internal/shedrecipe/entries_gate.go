@@ -175,6 +175,7 @@ func resolveGateEntry(entry, row, gateKey string, index int, elem Config, env En
 // It sets the seam-test reader over the worktree, and the decision record on a tapestry run.
 // A darn run has no PatternRecordPath, so its plan is not compared with a record.
 // The PATTERN.md base is read at the merge base the verify gate's headroom lint is told.
+// PATTERN.md is read at env.AnchorPath, and at the worktree root when the anchor holds none.
 func planContextOf(env Env) loomshed.PlanContext {
 	return loomshed.PlanContext{
 		RenameTools:        env.RenameTools,
@@ -182,7 +183,8 @@ func planContextOf(env Env) loomshed.PlanContext {
 		TierTags:           env.TierTags,
 		SeamTests:          loomshed.SeamTestReader(env.WorktreeRoot),
 		DecisionRecordPath: env.PatternRecordPath,
-		PatternBase:        loomshed.PatternBaseReader(env.WorktreeRoot, env.VerifyMergeBase),
+		PatternBase:        loomshed.PatternBaseReader(env.WorktreeRoot, env.AnchorPath, env.VerifyMergeBase),
+		AnchorPath:         env.AnchorPath,
 	}
 }
 
@@ -303,7 +305,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 		if env.VerifyTreeScope != nil {
 			treeScope = func() (string, bool, error) { return env.VerifyTreeScope(gateKey) }
 		}
-		gate := loomshed.NewVerifyGate(env.WorktreeRoot, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget)
+		gate := loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget)
 		if env.FormatStep == nil || env.VerifyMergeBase == nil {
 			return gate, nil
 		}

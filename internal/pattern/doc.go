@@ -8,10 +8,12 @@
 //
 // # The active check
 //
-// PATTERN lives at the repository's worktree root: `PATTERN.md` is the overview,
-// and background files sit under `pattern/` beside it.
-// Directive and File take that root, never the anchor path.
-// PATTERN is active when the file at File(worktreeRoot) holds anything but whitespace.
+// PATTERN lives at a worktree's anchor, beside everything else lym keeps in the worktree:
+// `PATTERN.md` is the overview, and background files sit under `pattern/` beside it.
+// A repository that kept PATTERN in its worktree root is read there until it moves PATTERN to the anchor:
+// the overview at the anchor is read first, then the one at the root.
+// Every read of PATTERN, from the working tree or from a commit, takes both paths and keeps that order.
+// PATTERN is active when the overview read holds anything but whitespace.
 // An absent file, a directory in its place and a whitespace-only file are all inactive.
 // Any other content, however malformed, is active and inlined verbatim:
 // format violations are the format checker's job, not this package's.
@@ -41,11 +43,12 @@
 // Inlining the overview guarantees every agent that acts on the code sees the rules.
 // It also keeps the prompt prefix cache-stable.
 // The background files stay a fixed relative `pattern/` pointer in the stencil's own body.
+// Sessions run at the anchor, so the pointer resolves beside an overview there.
 // An interpolated absolute path would vary per worktree and defeat equality checks across worktrees.
 //
 // # The PATTERN format
 //
-// Another repository starts a PATTERN by writing `PATTERN.md` at its root; there is no init verb.
+// Another repository starts a PATTERN by writing `PATTERN.md` at its anchor; there is no init verb.
 // The overview is a thin list of entry lines, grouped under `##` topic headings.
 // An entry line is one line:
 //

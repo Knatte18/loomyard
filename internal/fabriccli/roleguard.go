@@ -32,7 +32,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// sandboxRootRel is a worktree's sandbox root, relative to the worktree: the directory a hardener run makes its hubs in.
+// sandboxRootRel is a worktree's sandbox root, relative to its anchor: the directory a hardener run makes its hubs in.
 var sandboxRootRel = filepath.Join(lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName)
 
 // verbTargetDir returns the directory this invocation of cmd acts in.
@@ -88,7 +88,7 @@ func worktreeOwningRecordsDir(dir string) string {
 }
 
 // inOwnSandboxRoot reports whether dir lies at or under the sandbox root of the worktree that the strand name identifies.
-// The sandbox root is `.lym/harden-sandbox`.
+// The sandbox root is `.lym/harden-sandbox` at the worktree's anchor.
 // That worktree is named by the name's slug and sits in the hub whose recorded shortname is the name's shortname.
 // dir is judged where it lands, with the symlinks of its deepest existing ancestor resolved.
 // A link therefore counts where it points.
@@ -102,20 +102,34 @@ func inOwnSandboxRoot(dir string, name agentname.Name) bool {
 		return false
 	}
 	for {
-		container := filepath.Dir(filepath.Dir(current))
-		if filepath.Join(container, sandboxRootRel) == current {
-			worktree := worktreeOwningRecordsDir(container)
-			if !isOwnWorktree(worktree, name) {
-				return false
-			}
-			root, ok := resolveThroughExistingAncestor(filepath.Join(worktree, sandboxRootRel))
-			return ok && root == current
+		if filepath.Base(current) == lymdirs.HardenSandboxDirName && filepath.Base(filepath.Dir(current)) == lymdirs.DotLymDirName {
+			return isOwnSandboxRoot(current, name)
 		}
 		parent := filepath.Dir(current)
 		if parent == current {
 			return false
 		}
 		current = parent
+	}
+}
+
+// isOwnSandboxRoot reports whether root is the sandbox root of the worktree that the strand name identifies.
+// root is a `.lym/harden-sandbox` directory with its symlinks resolved.
+// The worktree root nearest above root, or the worktree whose records sibling holds root, is the worktree judged.
+// The sandbox root at that worktree's anchor must resolve to root.
+func isOwnSandboxRoot(root string, name agentname.Name) bool {
+	for dir := filepath.Dir(filepath.Dir(root)); ; dir = filepath.Dir(dir) {
+		worktree := worktreeOwningRecordsDir(dir)
+		if location, err := lymcwd.ResolveWorktree(worktree); err == nil && location.WorktreePath() == worktree {
+			if !isOwnWorktree(worktree, name) {
+				return false
+			}
+			own, ok := resolveThroughExistingAncestor(filepath.Join(location.AnchorPath(), sandboxRootRel))
+			return ok && own == root
+		}
+		if filepath.Dir(dir) == dir {
+			return false
+		}
 	}
 }
 
@@ -293,8 +307,8 @@ func benchPairWayForward(taskSlug string) string {
 
 // taskSessionRefusal is the refusal of `lym fabric <verb>` from the task session strandName, naming its ways forward.
 func taskSessionRefusal(verb, strandName string) string {
-	return fmt.Sprintf("lym fabric %s is refused from the task session %s outside a hub under its worktree's %s; "+
-		"build a scratch hub as a hubforge test fixture instead, or run it in a hub made with `lym harden sandbox new` under <worktree>/%s, "+
+	return fmt.Sprintf("lym fabric %s is refused from the task session %s outside a hub under its worktree anchor's %s; "+
+		"build a scratch hub as a hubforge test fixture instead, or run it in a hub made with `lym harden sandbox new` under <anchor>/%s, "+
 		"and when the work itself needs this verb, stop and report status: FAILED so the run ends stuck and the orch runs it",
 		verb, strandName, sandboxRootRel, sandboxRootRel)
 }

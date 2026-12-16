@@ -5,10 +5,7 @@
 package loomshed
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/pattern"
@@ -39,17 +36,15 @@ const patternLineUnprescribedCheck = "pattern-line-unprescribed"
 // Then one pattern-card-headroom per card in cards whose own step grows the projected overview past the line.
 // Last, only with pc.DecisionRecordPath set, one pattern-line-unprescribed per added or changed entry.
 // No card may fence a line for the entry, and its bullet must be the same at the base and in the worktree overview.
-// It reads nothing and returns nil when pc.PatternBase is nil or worktreeRoot holds no PATTERN.md;
+// The worktree overview is read at pc.AnchorPath, and at worktreeRoot when the anchor holds none.
+// It reads nothing more and returns nil when pc.PatternBase is nil or neither holds a PATTERN.md;
 // a read error of either overview is returned.
 func patternPlanFindings(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string, pc PlanContext) ([]planindex.Finding, error) {
 	if pc.PatternBase == nil {
 		return nil, nil
 	}
-	overview, err := os.ReadFile(pattern.File(worktreeRoot))
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
+	overview, err := pattern.ReadOverview(pc.AnchorPath, worktreeRoot)
+	if err != nil || overview == nil {
 		return nil, err
 	}
 	base, err := pc.PatternBase()
@@ -165,9 +160,10 @@ func cardHeadroomFindings(base patternlint.Base, overview []byte, cards []planpa
 // PatternBaseReader returns the PlanContext.PatternBase reader for worktreeRoot's repository.
 // On each call it reads the base at the revision mergeBase answers, or at HEAD when mergeBase is nil;
 // a nil mergeBase is the standalone run with no parent recorded.
+// The overview is read at anchorPath, and at worktreeRoot when the anchor holds none.
 // A mergeBase error is returned wrapped, and an empty answer is the error of reading no revision.
 // Nothing is read until the reader is called.
-func PatternBaseReader(worktreeRoot string, mergeBase func() (string, error)) func() (patternlint.Base, error) {
+func PatternBaseReader(worktreeRoot, anchorPath string, mergeBase func() (string, error)) func() (patternlint.Base, error) {
 	return func() (patternlint.Base, error) {
 		revision := "HEAD"
 		if mergeBase != nil {
@@ -177,7 +173,7 @@ func PatternBaseReader(worktreeRoot string, mergeBase func() (string, error)) fu
 				return patternlint.Base{}, fmt.Errorf("loomshed: read the merge base for the PATTERN.md base: %w", err)
 			}
 		}
-		return patternlint.BaseAt(worktreeRoot, revision)
+		return patternlint.BaseAt(worktreeRoot, anchorPath, revision)
 	}
 }
 

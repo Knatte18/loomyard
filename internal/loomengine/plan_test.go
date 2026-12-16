@@ -163,7 +163,7 @@ func TestPlanTable(t *testing.T) {
 		})
 	}
 
-	t.Run("PATTERN.md is read from the worktree root", func(t *testing.T) {
+	t.Run("PATTERN.md is read from the anchor, then from the worktree root", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name      string
@@ -174,7 +174,7 @@ func TestPlanTable(t *testing.T) {
 		}{
 			{"PATTERN.md at the worktree root", "", "worktree", true},
 			{"PATTERN.md at the worktree root of an anchored location", "backend", "worktree", true},
-			{"PATTERN.md under the anchor path alone is not read", "backend", "anchor", false},
+			{"PATTERN.md under the anchor path alone is read", "backend", "anchor", true},
 			{"no PATTERN.md renders cleanly", "", "", false},
 		}
 		for _, tt := range tests {
@@ -210,7 +210,7 @@ func TestPlanTable(t *testing.T) {
 					return
 				}
 				if directiveIdx != -1 {
-					t.Errorf("lead prompt contains a ## Constraints heading with no PATTERN.md at the worktree root: %q", prompt)
+					t.Errorf("lead prompt contains a ## Constraints heading with no PATTERN.md at the anchor or the worktree root: %q", prompt)
 				}
 				// Two adjacent empty optional markers (pattern_directive, friction_directive) leave one more blank line.
 				if strings.Contains(prompt, "\n\n\n\n\n") {

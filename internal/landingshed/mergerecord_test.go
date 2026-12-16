@@ -105,16 +105,24 @@ func TestComputeOverlap(t *testing.T) {
 			want:   Overlap{Pattern: []string{"pattern/PATTERN-x.md"}},
 		},
 		{
+			name:   "a parent change to PATTERN at the anchor is a pattern overlap, and one beside the anchor is not",
+			parent: []string{"sub/PATTERN.md", "sub/pattern/PATTERN-x.md", "other/PATTERN.md", "other/pattern/PATTERN-x.md"},
+			task:   nil,
+			want:   Overlap{Pattern: []string{"sub/PATTERN.md", "sub/pattern/PATTERN-x.md"}},
+		},
+		{
 			name:   "disjoint sides overlap nowhere",
 			parent: []string{"a/one.go"},
 			task:   []string{"b/two.go"},
 			want:   Overlap{},
 		},
 	}
+	// The anchor is the worktree root's subdirectory sub.
+	patternDirs := []string{"sub", "."}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := computeOverlap(langtable.Shipped(), tt.parent, tt.task); !reflect.DeepEqual(got, tt.want) {
+			if got := computeOverlap(langtable.Shipped(), patternDirs, tt.parent, tt.task); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("computeOverlap(%v, %v) = %+v; want %+v", tt.parent, tt.task, got, tt.want)
 			}
 		})

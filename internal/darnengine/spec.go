@@ -76,8 +76,10 @@ type DarnInputs struct {
 	StencilsDir string
 	// SpecsDir is the deployed-specs directory the stencil points the writer at for the change description's format.
 	SpecsDir string
-	// WorktreeRoot is the task worktree the PATTERN overview is read from.
+	// WorktreeRoot is the task worktree, where the PATTERN overview is read when the anchor holds none.
 	WorktreeRoot string
+	// AnchorPath is the task worktree's anchor, where the PATTERN overview is read first.
+	AnchorPath string
 	// FrictionDir is the directory the writer's friction note goes in; empty turns the friction directive off.
 	FrictionDir string
 	// Slug is the board entry's slug the writer reads its task from.
@@ -167,7 +169,7 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: writer model-spec: %w", err)
 	}
 
-	patternDirective, err := pattern.Directive(in.WorktreeRoot, in.StencilsDir, pattern.RoleImplementer, nil)
+	patternDirective, err := pattern.Directive(in.AnchorPath, in.WorktreeRoot, in.StencilsDir, pattern.RoleImplementer, nil)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: %w", err)
 	}

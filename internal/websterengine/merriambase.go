@@ -74,7 +74,7 @@ func MerriamBase(geom Geometry, instructionFiles []string) (batcher.StartBase, e
 	if err != nil {
 		patternChanges = nil
 	}
-	directive, err := pattern.Directive(geom.WorktreeRoot, geom.StencilsDir, pattern.RoleOrchestrator, patternChanges)
+	directive, err := pattern.Directive(geom.PaneCwd, geom.WorktreeRoot, geom.StencilsDir, pattern.RoleOrchestrator, patternChanges)
 	if err != nil {
 		return batcher.StartBase{}, merriamBaseError("PATTERN.md", err)
 	}

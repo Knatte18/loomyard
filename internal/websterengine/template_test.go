@@ -961,11 +961,17 @@ func TestRenderPrompts(t *testing.T) {
 			text, err := renderMaster(seamBatches, filepath.Join(repoRoot, "backend"), repoRoot, stencilsDir, "", "", nil)
 			return promptCheck{text: text, err: err, contains: []string{"some constraints"}}
 		}},
-		{"master does not read PATTERN.md from the anchor root", func(t *testing.T) promptCheck {
+		{"master reads PATTERN.md at the anchor before the told repo root", func(t *testing.T) promptCheck {
 			repoRoot, stencilsDir := patternActiveLayout(t)
 			anchorRoot := filepath.Join(repoRoot, "backend")
-			text, err := renderMaster(seamBatches, anchorRoot, anchorRoot, stencilsDir, "", "", nil)
-			return promptCheck{text: text, err: err, notContains: []string{"some constraints"}}
+			if err := os.MkdirAll(anchorRoot, 0o755); err != nil {
+				t.Fatalf("MkdirAll(%q) = %v", anchorRoot, err)
+			}
+			if err := os.WriteFile(filepath.Join(anchorRoot, "PATTERN.md"), []byte("# PATTERN\n\nanchor constraints\n"), 0o644); err != nil {
+				t.Fatalf("WriteFile(PATTERN.md) = %v", err)
+			}
+			text, err := renderMaster(seamBatches, anchorRoot, repoRoot, stencilsDir, "", "", nil)
+			return promptCheck{text: text, err: err, contains: []string{"anchor constraints"}, notContains: []string{"some constraints"}}
 		}},
 		{"master refuses a missing pattern-directive stencil", func(t *testing.T) promptCheck {
 			root, stencilsDir := patternActiveMissingPatternStencilsLayout(t)

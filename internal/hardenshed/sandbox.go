@@ -19,10 +19,10 @@ const hubListFileName = "hubs.json"
 const hubListLockSuffix = ".lock"
 
 // SandboxRoot returns the directory a run's sandbox hubs are made under.
-// It lies below the told worktree's never-tracked directory.
+// It lies below the never-tracked directory at the told worktree anchor, where the worktree keeps all its state.
 // Every process of a run derives the same root, and the root goes with the worktree.
-func SandboxRoot(worktreeRoot string) string {
-	return filepath.Join(worktreeRoot, lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName)
+func SandboxRoot(anchorPath string) string {
+	return filepath.Join(anchorPath, lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName)
 }
 
 // SandboxDeps is what NewSandbox needs told.

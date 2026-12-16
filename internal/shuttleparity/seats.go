@@ -208,6 +208,7 @@ func buildDarn(env SeatEnv) ([]seatengine.Table, error) {
 		StencilsDir:             env.StencilsDir,
 		SpecsDir:                env.SpecsDir,
 		WorktreeRoot:            env.Location.WorktreePath(),
+		AnchorPath:              env.Location.AnchorPath(),
 		Slug:                    env.Slug,
 		DescriptionPath:         standInPath(env, "description.md"),
 		DecisionRecordPath:      standInPath(env, "decision-record.md"),

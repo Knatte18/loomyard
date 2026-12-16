@@ -326,6 +326,7 @@ func fixerSpec(in gateFixerInputs, req shedrecipe.GateFixerRequest, choice shutt
 			BodyValues:     values,
 			ReportPath:     reportPath,
 			ReplyPath:      replyPath,
+			AnchorPath:     in.anchorRoot,
 			RepoRoot:       in.repoRoot,
 			PatternChanges: patternChanges,
 			ParentName:     in.parentName,

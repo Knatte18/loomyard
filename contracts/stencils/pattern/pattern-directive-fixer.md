@@ -10,7 +10,7 @@
 
 ## Constraints — check a fix that goes beyond a failure against these
 
-- The repository's rules are the entries of `PATTERN.md` at its root, each with a background file under pattern/.
+- The repository's rules are the entries of `PATTERN.md` in your working directory, or at the repository's root when your working directory holds none, each with a background file under pattern/ beside it.
 {{.pattern_changes}}
 
 - Before a fix that changes more than the lines a failure names, read the entries of `PATTERN.md` and the background files under pattern/ that touch what it changes.

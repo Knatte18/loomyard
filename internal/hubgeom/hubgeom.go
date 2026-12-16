@@ -205,8 +205,7 @@ func expandHome(settings map[string]string) map[string]string {
 // Converging or reverting the two would silently change behaviour in a subpath-anchored hub.
 // There the anchor path and the worktree path diverge.
 // A standalone repository fills WorktreeRoot with the reviewed target directory, not the anchor path.
-// RepoRoot is l.WorktreePath(), the directory holding PATTERN.md.
-// The anchor path does not hold it in a subpath-anchored hub.
+// RepoRoot is l.WorktreePath(), where PATTERN.md is read when the anchor holds none.
 // ParentName is the resolved parent's name; an unresolvable parent logs a warning and leaves it empty.
 // Shortname is the hub's recorded shortname, and Slug is the worktree name unless the worktree is the prime,
 // so the names formed from them match the names reed gives the strands.

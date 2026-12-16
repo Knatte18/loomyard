@@ -61,6 +61,9 @@ type PlanContext struct {
 	// Its commit is the merge base with the parent, or HEAD when no parent is recorded.
 	// Nil skips the PATTERN checks.
 	PatternBase func() (patternlint.Base, error)
+	// AnchorPath is the worktree's anchor, where the PATTERN checks read PATTERN.md before the worktree root.
+	// Empty reads the worktree root alone.
+	AnchorPath string
 	// SkipAheadSnapshots sets aside the exemption for what the dependencies' snapshot plans create,
 	// so the plan is checked against the tree alone while the plan-ahead record still stands unmerged.
 	SkipAheadSnapshots bool
@@ -79,7 +82,8 @@ const (
 )
 
 // planContextFindings returns the findings of the context checks over cards and plan, in the order they are appended.
-// The PATTERN findings of patternPlanFindings follow the mismatch findings; they read worktreeRoot's PATTERN.md.
+// The PATTERN findings of patternPlanFindings follow the mismatch findings.
+// They read PATTERN.md at pc.AnchorPath, and at worktreeRoot when the anchor holds none.
 // The record comparison and the retired-section check are over plan, not cards.
 // An absent record adds nothing.
 // A read error is returned, and so is a record whose section is malformed, since the plan writer cannot fix the record.

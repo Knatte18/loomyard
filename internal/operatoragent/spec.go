@@ -52,6 +52,8 @@ type Inputs struct {
 	HubPath      string
 	// WorktreeRoot is the worktree the agent works in.
 	WorktreeRoot string
+	// AnchorPath is the worktree's anchor, where the PATTERN overview is read first.
+	AnchorPath string
 	// Slug is the board entry the worktree serves, empty in the prime.
 	Slug string
 	// ParentName names the session that spawned the worktree's run, empty for a worktree with none.
@@ -85,7 +87,8 @@ func SessionSpec(in Inputs, choice shuttleengine.ModelChoice, engine string) (sh
 }
 
 // RenderPrompt renders the agent's opening prompt for engine.
-// The implementer PATTERN directive is rendered from WorktreeRoot, since the agent may change and commit code.
+// The implementer PATTERN directive is rendered since the agent may change and commit code.
+// Its overview is read at AnchorPath, and at WorktreeRoot when the anchor holds none.
 // It refuses an empty required input by name, and returns an error when a stencil or directive cannot be rendered.
 func RenderPrompt(in Inputs, engine string) (string, error) {
 	required := []struct{ field, value string }{
@@ -112,7 +115,7 @@ func RenderPrompt(in Inputs, engine string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	patternDirective, err := pattern.Directive(in.WorktreeRoot, in.StencilsDir, pattern.RoleImplementer, nil)
+	patternDirective, err := pattern.Directive(in.AnchorPath, in.WorktreeRoot, in.StencilsDir, pattern.RoleImplementer, nil)
 	if err != nil {
 		return "", err
 	}

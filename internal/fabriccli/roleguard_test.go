@@ -434,6 +434,29 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		// A worktree anchored at its subdirectory sub keeps its `.lym` link, and so its sandbox root, at the anchor.
+		anchoredHubs := t.TempDir()
+		recordShortname(t, anchoredHubs, "ly")
+		anchored := fakeWorktree(t, anchoredHubs, "slug")
+		anchoredLym := filepath.Join(anchored+weftname.Suffix, "sub", lymdirs.DotLymDirName)
+		if err := os.MkdirAll(filepath.Join(anchoredLym, lymdirs.HardenSandboxDirName, "hub-1"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(anchored+weftname.Suffix, lymcwd.AnchorFileName), []byte("sub\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(anchored, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := fslink.CreateDirLink(filepath.Join(anchored, "sub", lymdirs.DotLymDirName), anchoredLym); err != nil {
+			t.Fatal(err)
+		}
+		anchoredSandboxHub := filepath.Join(anchored, "sub", lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName, "hub-1")
+		rootOfAnchoredHub := filepath.Join(anchored, lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName, "hub-1")
+		if err := os.MkdirAll(rootOfAnchoredHub, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
 		// Each form fails at its own worktree resolution once the guard lets it through, so none spawns;
 		// clone's three URLs stop it at its usage check.
 		mutatingForms := [][]string{
@@ -454,6 +477,8 @@ func TestSandboxedRoleGuard(t *testing.T) {
 			{"OwnWorktreeOutsideItsSandboxRoot", own, true},
 			{"SandboxRootBelowASubdirectoryOfOwnWorktree", nestedHub, true},
 			{"LinkInsideOwnSandboxRootPointingOut", escape, true},
+			{"OwnSandboxHubAtASubfolderAnchor", anchoredSandboxHub, false},
+			{"SandboxRootAtTheRootOfASubfolderAnchoredWorktree", rootOfAnchoredHub, true},
 		}
 		for _, tt := range tests {
 			for _, args := range mutatingForms {

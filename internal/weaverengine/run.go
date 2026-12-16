@@ -487,6 +487,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 			Cards:              batch.Cards,
 			PlanDirDisplay:     planDirDisplay(geom),
 			Gate:               gate,
+			AnchorPath:         geom.PaneCwd,
 			RepoRoot:           geom.WorktreeRoot,
 			DecisionRecordPath: geom.DecisionRecordPath,
 			JournalPath:        JournalPath(geom.RunDir),

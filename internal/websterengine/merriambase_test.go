@@ -196,11 +196,11 @@ func TestMerriamBase(t *testing.T) {
 		if err != nil || len(bullets) != 1 {
 			t.Fatalf("DeclaredPatternChanges() = %v, %v; want one bullet, nil", bullets, err)
 		}
-		with, err := pattern.Directive(repoRoot, stencilsDir, pattern.RoleOrchestrator, bullets)
+		with, err := pattern.Directive(repoRoot, repoRoot, stencilsDir, pattern.RoleOrchestrator, bullets)
 		if err != nil {
 			t.Fatalf("pattern.Directive() with the bullet error = %v; want nil", err)
 		}
-		without, err := pattern.Directive(repoRoot, stencilsDir, pattern.RoleOrchestrator, nil)
+		without, err := pattern.Directive(repoRoot, repoRoot, stencilsDir, pattern.RoleOrchestrator, nil)
 		if err != nil {
 			t.Fatalf("pattern.Directive() with no bullet error = %v; want nil", err)
 		}

@@ -37,7 +37,9 @@ type PromptInputs struct {
 	// ReportPath is the report the fixer reads, and ReplyPath the reply file it writes; both are required.
 	ReportPath string
 	ReplyPath  string
-	// RepoRoot and PatternChanges render the PATTERN directive.
+	// AnchorPath, RepoRoot and PatternChanges render the PATTERN directive.
+	// PATTERN.md is read at the anchor, and at the repository root when the anchor holds none.
+	AnchorPath     string
 	RepoRoot       string
 	PatternChanges []string
 	// ParentName renders the hand-back parent directive; an empty one renders its no-parent variant.
@@ -76,7 +78,7 @@ func RenderPrompt(in PromptInputs) ([]byte, error) {
 	}
 	template := []byte(stencil.StripLeadingComment(string(frame)) + "\n\n" + stencil.StripLeadingComment(string(body)))
 
-	patternDirective, err := pattern.Directive(in.RepoRoot, in.StencilsDir, pattern.RoleFixer, in.PatternChanges)
+	patternDirective, err := pattern.Directive(in.AnchorPath, in.RepoRoot, in.StencilsDir, pattern.RoleFixer, in.PatternChanges)
 	if err != nil {
 		return nil, fmt.Errorf("gatefixer: the %s prompt's PATTERN directive: %w", in.BodyStencil, err)
 	}

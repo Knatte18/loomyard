@@ -81,7 +81,7 @@ func PartsPlanTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg C
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: PartsPlanTable: %w re-step the row with %q", err, "lym loom start")
 	}
-	patternDirective, err := pattern.Directive(layout.WorktreePath(), stencilsDir, pattern.RoleImplementer, declaredChanges)
+	patternDirective, err := pattern.Directive(layout.AnchorPath(), layout.WorktreePath(), stencilsDir, pattern.RoleImplementer, declaredChanges)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("loom: PartsPlanTable: %w", err)
 	}

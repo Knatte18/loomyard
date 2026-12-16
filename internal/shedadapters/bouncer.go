@@ -94,8 +94,8 @@ type BouncerConfig struct {
 	// StencilsDir is the absolute stencils directory this Bouncer reads its prompt templates from.
 	// The rubric is read from there too.
 	StencilsDir string
-	// WorktreeRoot is the absolute repository worktree root holding PATTERN.md, read for the judge's PATTERN directive.
-	// Empty means no directive.
+	// WorktreeRoot is the absolute repository worktree root.
+	// The judge's PATTERN directive reads PATTERN.md there when the anchor holds none; empty means no directive.
 	WorktreeRoot string
 	// PatternRecordPath is the decision record whose declared PATTERN changes the judge's PATTERN directive renders.
 	// Empty renders none.
@@ -2190,7 +2190,7 @@ func (b *Bouncer) RenderJudgePrompt(engine string, round int) (string, error) {
 	if err != nil {
 		return "", &promptRenderError{fmt.Sprintf("shedadapters: bouncer declared PATTERN changes unreadable: %v run `lym loom start` to re-step the row", err), err}
 	}
-	patternDirective, err := pattern.Directive(b.cfg.WorktreeRoot, b.cfg.StencilsDir, pattern.RoleJudge, declaredChanges)
+	patternDirective, err := pattern.Directive(b.cfg.AnchorPath, b.cfg.WorktreeRoot, b.cfg.StencilsDir, pattern.RoleJudge, declaredChanges)
 	if err != nil {
 		return "", &promptRenderError{"shedadapters: bouncer pattern directive unreadable", err}
 	}

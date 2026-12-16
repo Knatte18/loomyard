@@ -1352,8 +1352,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	c.languageSkills = languageSkills
 	c.language = language
 
-	// A recipe whose verify_source is tree_scope has the tree-scope verify seams filled.
-	// A recipe with a Darn-Write row has its Darn-Write seams filled.
+	// A tree_scope verify_source fills the tree-scope verify seams, and a Darn-Write row fills the Darn-Write seams.
 	// Any other recipe leaves both sets nil.
 	verifySourceKey, err := loomrecipe.VerifySource(c.recipe)
 	if err != nil {
@@ -1392,6 +1391,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 				ParentName:         c.parentName,
 				Slug:               seedSlug(location.WorktreeName),
 				WorktreeRoot:       location.WorktreePath(),
+				AnchorPath:         location.AnchorPath(),
 				DecisionRecordPath: record.path,
 				LanguageSkills:     languageSkills,
 				Engines:            engines,

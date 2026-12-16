@@ -37,6 +37,8 @@ type SessionInputs struct {
 	Slug string
 	// WorktreeRoot is the task worktree the agent works in.
 	WorktreeRoot string
+	// AnchorPath is the task worktree's anchor, where the PATTERN overview is read first.
+	AnchorPath string
 	// DecisionRecordPath is the decision record the agent reads as the task's brief.
 	DecisionRecordPath string
 	// LanguageSkills are the hub's language skills the agent loads after the sampler role's agents.yaml skills.
@@ -101,7 +103,8 @@ func SessionSpec(in SessionInputs, cfg Config, reg modelspec.Registry) (shuttlee
 // RenderSessionPrompt renders the sampler agent's opening prompt for engine.
 // It needs only the stencils and the worktree on disk, so it runs with no shuttle or session; in.Engines is unused.
 // The prompt carries paths only, never file content, bar the PATTERN overview.
-// The implementer directive renders that overview from WorktreeRoot, since the agent writes and commits code.
+// The implementer directive renders that overview since the agent writes and commits code.
+// The overview is read at AnchorPath, and at WorktreeRoot when the anchor holds none.
 // It returns an error when a stencil or directive cannot be rendered.
 func RenderSessionPrompt(in SessionInputs, engine string) (string, error) {
 	template, err := stencilstore.ReadForEngine(in.StencilsDir, engine, stencilName)
@@ -116,7 +119,7 @@ func RenderSessionPrompt(in SessionInputs, engine string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	patternDirective, err := pattern.Directive(in.WorktreeRoot, in.StencilsDir, pattern.RoleImplementer, nil)
+	patternDirective, err := pattern.Directive(in.AnchorPath, in.WorktreeRoot, in.StencilsDir, pattern.RoleImplementer, nil)
 	if err != nil {
 		return "", err
 	}

@@ -174,7 +174,7 @@
 // # Sandboxed-role guard
 //
 // A task session's strand, any role but the driver and the orch, runs only the reader verbs on the real hub.
-// It runs every verb in a hub under its own worktree's sandbox root, `.lym/harden-sandbox`.
+// It runs every verb in a hub under its own worktree's sandbox root, `.lym/harden-sandbox` at the worktree's anchor.
 // A hardener round builds its throwaway hubs there.
 // The guard judges the directory the verb acts in: the cwd or a clone's `--into` destination.
 // The same verb aimed at any other hub is refused.

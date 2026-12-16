@@ -131,7 +131,7 @@ func TestSandboxVerbs(t *testing.T) {
 	}
 
 	hardener := pairOf(t, "hardened", shedrun.RecipeHardener)
-	root := hardenshed.SandboxRoot(hardener.WorktreePath())
+	root := hardenshed.SandboxRoot(hardener.AnchorPath())
 	beside := filepath.Join(filepath.Dir(root), "beside-the-root")
 	if err := os.MkdirAll(beside, 0o755); err != nil {
 		t.Fatal(err)
@@ -277,7 +277,7 @@ func TestSandboxVerbs(t *testing.T) {
 
 	t.Run("a worktree holding a root but no hardener seed may clear it and may not make or list", func(t *testing.T) {
 		location := pairOf(t, "rooted", "")
-		if err := os.MkdirAll(hardenshed.SandboxRoot(location.WorktreePath()), 0o755); err != nil {
+		if err := os.MkdirAll(hardenshed.SandboxRoot(location.AnchorPath()), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if code, answer := run(t, location, "clear"); code != 0 {

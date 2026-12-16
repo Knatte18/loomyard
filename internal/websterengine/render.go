@@ -186,8 +186,8 @@ func RenderForkPrompt(batch batcher.Batch, cardGates, batchGate, prevDigest, rep
 // The recovery strand inherits nothing;
 // its prompt orients from plan/00-overview.md and from any PATTERN entries before the shared implementer-job body runs.
 // {{.worktree_root}} is filled from the caller-supplied promptWorktreeRoot, the pane's own cwd;
-// the card pointers are spelled relative to it.
-// repoRoot is the repository's worktree root holding PATTERN.md, and it feeds pattern.Directive alone.
+// the card pointers are spelled relative to it, and PATTERN.md is read there first.
+// repoRoot is the repository's worktree root, where PATTERN.md is read when the pane's cwd holds none.
 // pattern_directive is injected if PATTERN is active.
 // notePath is the caller-composed friction note path (friction.NotePath), or "" when Tier 2 is off;
 // friction_directive is injected via friction.RoleImplementer when Tier 2 is on;
@@ -230,7 +230,7 @@ func RenderRecoveryPrompt(batch batcher.Batch, cardGates, batchGate, prevDigest,
 		answersBlock = "none"
 	}
 
-	directive, err := pattern.Directive(repoRoot, stencilsDir, pattern.RoleImplementer, patternChanges)
+	directive, err := pattern.Directive(promptWorktreeRoot, repoRoot, stencilsDir, pattern.RoleImplementer, patternChanges)
 	if err != nil {
 		return nil, fmt.Errorf("webster: recovery prompt directive: %w", err)
 	}
@@ -438,8 +438,8 @@ func masterPlanDirDisplay(paneCwd, planDir string) string {
 // It reads the template from the caller-supplied stencilsDir.
 // batches is the execution order, the batchifier's own order; nothing in this function reorders it.
 // It fills no {{.worktree_root}} key.
-// repoRoot, the repository's worktree root holding PATTERN.md, feeds pattern.Directive alone;
-// worktreeRoot, the pane's own cwd, feeds only the plan directory's display spelling.
+// repoRoot is the repository's worktree root, where PATTERN.md is read when the pane's cwd holds none;
+// worktreeRoot, the pane's own cwd, where PATTERN.md is read first, also feeds the plan directory's display spelling.
 // planDir is the told plan directory (Geometry.PlanDir).
 // It is rendered so a standalone Master can find what the prompt tells it to read;
 // its plan lives in the derived state directory, not at the pane's own `_lym/plan`.
@@ -458,7 +458,7 @@ func masterPlanDirDisplay(paneCwd, planDir string) string {
 // a friction.Directive error is logged as a warning rather than returned.
 // engine names the engine Master launches on; the prompt is worded for it and the edit directive is that engine's copy.
 func RenderMasterPrompt(batches []batcher.Batch, st *State, outcomePath, summaryPath, verifyFixPromptPath, planDir string, selfFixCap int, worktreeRoot, repoRoot, stencilsDir, engine string, patternChanges, parentDecisions []string, notePath, parentName string) ([]byte, error) {
-	directive, err := pattern.Directive(repoRoot, stencilsDir, pattern.RoleOrchestrator, patternChanges)
+	directive, err := pattern.Directive(worktreeRoot, repoRoot, stencilsDir, pattern.RoleOrchestrator, patternChanges)
 	if err != nil {
 		return nil, fmt.Errorf("webster: master prompt directive: %w", err)
 	}

@@ -37,7 +37,7 @@ Example:
 			}
 			out := cmd.OutOrStdout()
 
-			finding, found, err := patternlint.Lint(c.env.WorktreeRoot, base)
+			finding, found, err := patternlint.Lint(c.env.WorktreeRoot, c.env.AnchorPath, base)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: lint pattern in "+c.env.WorktreeRoot+": "+err.Error()))
 				return nil

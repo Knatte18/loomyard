@@ -13,11 +13,11 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/pattern"
 )
 
 const mergeRecordFile = "merge-record.yaml"
@@ -28,7 +28,7 @@ type Overlap struct {
 	Files []string `yaml:"files,omitempty"`
 	// Packages are the directories in which both sides changed a Go file, sorted.
 	Packages []string `yaml:"packages,omitempty"`
-	// Pattern are the parent-side paths that are PATTERN.md or under pattern/, sorted.
+	// Pattern are the parent-side paths that are PATTERN.md or under pattern/, at the anchor or the worktree root, sorted.
 	Pattern []string `yaml:"pattern,omitempty"`
 }
 
@@ -120,7 +120,8 @@ func writeBytesAtomic(path, kind string, data []byte) error {
 
 // computeOverlap returns where the parent's changed paths and the task's changed paths meet.
 // A package is a directory where both sides change a source file of a row of languages whose scope kind is Go packages.
-func computeOverlap(languages langtable.Table, parentPaths, taskPaths []string) Overlap {
+// A pattern path is the overview or a background file in one of patternDirs, which are relative to the worktree root.
+func computeOverlap(languages langtable.Table, patternDirs, parentPaths, taskPaths []string) Overlap {
 	packageExtensions := languages.SourceExtensionsOf(langtable.ScopeGoPackages)
 	isPackageFile := func(p string) bool { return slices.Contains(packageExtensions, path.Ext(p)) }
 	var overlap Overlap
@@ -139,7 +140,7 @@ func computeOverlap(languages langtable.Table, parentPaths, taskPaths []string) 
 		if isPackageFile(p) && taskPackageDirs[path.Dir(p)] {
 			overlap.Packages = append(overlap.Packages, path.Dir(p))
 		}
-		if p == "PATTERN.md" || strings.HasPrefix(p, "pattern/") {
+		if pattern.InTree(p, patternDirs) {
 			overlap.Pattern = append(overlap.Pattern, p)
 		}
 	}

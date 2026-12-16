@@ -1,12 +1,10 @@
 package pairteardown
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -20,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -498,10 +495,13 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 
 	t.archive(req.Slug)
 	if _, err := t.clearSandbox(req.Slug); err != nil {
-		worktree := fabricengine.WorktreePath(t.prime, req.Slug)
+		dir := fabricengine.WorktreePath(t.prime, req.Slug)
+		if pair, anchorErr := lymcwd.NamedWorktree(t.prime.HubPath, req.Slug); anchorErr == nil {
+			dir = pair.AnchorPath()
+		}
 		return snap.applyTo(fabriclayout.RemoveResult{}), fmt.Errorf(
 			"clear the sandbox root of pair %q: %w; way forward: run `lym harden sandbox clear` in %s, then run the removal again: `lym fabric remove %s`, or `lym loom resume` for a batten run's Worktree-Teardown",
-			req.Slug, err, worktree, req.Slug)
+			req.Slug, err, dir, req.Slug)
 	}
 	res, err := t.remove(removal)
 	res = snap.applyTo(res)
@@ -531,35 +531,6 @@ func (t *Teardown) dropAccountRow(slug string) {
 	if err := keeper.DropAccount(); err != nil {
 		logger.Warn("pairteardown: dropping the removed pair's Claude account row failed", "slug", slug, "error", err)
 	}
-}
-
-// clearWorktreeSandbox runs `lym harden sandbox clear` in the slug's task worktree when it holds a sandbox root,
-// and it waits for the verb to end.
-// A worktree with no root, or none at all, answers false and starts nothing.
-func (t *Teardown) clearWorktreeSandbox(slug string) (bool, error) {
-	worktree := fabricengine.WorktreePath(t.prime, slug)
-	if !fileExists(filepath.Join(worktree, lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName)) {
-		return false, nil
-	}
-	exe, err := t.lymBinary()
-	if err != nil {
-		return false, err
-	}
-	args := []string{"harden", "sandbox", "clear"}
-	cmd := exec.Command(exe, args...)
-	cmd.Dir = worktree
-	var output bytes.Buffer
-	cmd.Stdout = &output
-	cmd.Stderr = &output
-	if err := cmd.Start(); err != nil {
-		logger.Warn("pairteardown: spawn sandbox clear failed", "slug", slug, "exe", exe, "args", args, "error", err)
-		return false, err
-	}
-	logger.Info("pairteardown: spawned sandbox clear", "slug", slug, "exe", exe, "args", args, "dir", worktree, "pid", cmd.Process.Pid)
-	if err := cmd.Wait(); err != nil {
-		return false, fmt.Errorf("%w: %s", err, strings.TrimSpace(output.String()))
-	}
-	return true, nil
 }
 
 // clearStray deletes a directory at the task worktree's path that is no worktree, after a removal left the pair gone.

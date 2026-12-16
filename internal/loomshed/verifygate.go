@@ -47,6 +47,7 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // Before either lint, a worktree with uncommitted or untracked paths fails the arrival with those paths.
 // The lints read only commits, so a fix left uncommitted would otherwise go unseen behind a finding it already fixed.
 // It keeps its record, marker and log in verifyDir.
+// Its headroom lint reads PATTERN.md at anchorPath, and at worktreeRoot when the anchor holds none.
 // siteLabel names the call site in the running marker, and the closure's own count of its calls is the attempt.
 // command is the told verify-command source: the site's own `lym gate test --wait --gate <key>` call.
 // It is read at each arrival and runs as it is, since the gate derives its own diff base.
@@ -107,7 +108,7 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // A command, merge base, tree scope or comment extension read error is a returned error.
 // So is a failure to read git, a lint run error or a cancelled verify.
 // None is a defect the writer can fix.
-func NewVerifyGate(worktreeRoot, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, commentExtensions func() ([]string, error), budget VerifyBudget) shuttleengine.Gate {
+func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, commentExtensions func() ([]string, error), budget VerifyBudget) shuttleengine.Gate {
 	attempt := 0
 	darnForm := treeScope != nil
 	paths := verifytree.NewPaths(worktreeRoot, verifyDir)
@@ -155,7 +156,7 @@ func NewVerifyGate(worktreeRoot, verifyDir, siteLabel string, command, mergeBase
 			lintBase = headroomBase
 		}
 		if mergeBase != nil {
-			finding, found, err := patternlint.Lint(worktreeRoot, headroomBase)
+			finding, found, err := patternlint.Lint(worktreeRoot, anchorPath, headroomBase)
 			if err != nil {
 				return shuttleengine.GateResult{}, fmt.Errorf("loomshed: verify gate: lint the overview headroom: %w", err)
 			}

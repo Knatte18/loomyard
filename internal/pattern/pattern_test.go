@@ -73,7 +73,7 @@ func TestDirective_PerRole(t *testing.T) {
 	texts := make(map[string]string, len(tests))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Directive(root, stencilsDir, tt.role, nil)
+			got, err := Directive(root, root, stencilsDir, tt.role, nil)
 			if err != nil {
 				t.Fatalf("Directive(active, %v) = _, %v; want nil error", tt.role, err)
 			}
@@ -101,7 +101,7 @@ func TestDirective_PerRole(t *testing.T) {
 				t.Errorf("Directive(%v) = %q; want %q (the embedded default, banner stripped, overview filled and changes empty)", tt.role, got, want)
 			}
 
-			withChanges, err := Directive(root, stencilsDir, tt.role, []string{declaredBullet})
+			withChanges, err := Directive(root, root, stencilsDir, tt.role, []string{declaredBullet})
 			if err != nil {
 				t.Fatalf("Directive(active, %v, declared) = _, %v; want nil error", tt.role, err)
 			}
@@ -115,7 +115,7 @@ func TestDirective_PerRole(t *testing.T) {
 				t.Errorf("Directive(%v, declared) = %q; want the overview or its pointer, then the fragment heading, then the declared bullet", tt.role, withChanges)
 			}
 
-			got, err = Directive(root, emptyStencilsDir, tt.role, nil)
+			got, err = Directive(root, root, emptyStencilsDir, tt.role, nil)
 			if err == nil {
 				t.Fatalf("Directive(active, %v, empty stencilsDir) = %q, nil; want a non-nil error", tt.role, got)
 			}
@@ -137,7 +137,7 @@ func TestDirective_PerRole(t *testing.T) {
 	declared := []string{declaredBullet}
 	missingFragmentDir := newTestStencilsDir(t)
 	stencilkit.Remove(t, missingFragmentDir, changesFragmentStencil)
-	if got, err := Directive(root, missingFragmentDir, RoleImplementer, declared); err == nil || !strings.Contains(err.Error(), changesFragmentStencil) {
+	if got, err := Directive(root, root, missingFragmentDir, RoleImplementer, declared); err == nil || !strings.Contains(err.Error(), changesFragmentStencil) {
 		t.Errorf("Directive(declared, no fragment stencil) = %q, %v; want an error naming %q", got, err, changesFragmentStencil)
 	}
 
@@ -146,7 +146,7 @@ func TestDirective_PerRole(t *testing.T) {
 	if err := os.WriteFile(stencilstore.Path(extraMarkerDir, changesFragmentStencil), []byte(extraMarker), 0o644); err != nil {
 		t.Fatalf("WriteFile(fragment) = %v", err)
 	}
-	if got, err := Directive(root, extraMarkerDir, RoleImplementer, declared); err == nil || !strings.Contains(err.Error(), "fill changes fragment stencil") {
+	if got, err := Directive(root, root, extraMarkerDir, RoleImplementer, declared); err == nil || !strings.Contains(err.Error(), "fill changes fragment stencil") {
 		t.Errorf("Directive(declared, fragment with an extra required marker) = %q, %v; want an error naming the fragment's fill", got, err)
 	}
 }
@@ -155,7 +155,12 @@ func TestDirective_PerRole(t *testing.T) {
 const declaredBullet = "- `PATTERN-cwd-resolution` — changes: resolve the cwd in `internal/lymcwd` only."
 
 // TestDirective_RendersNothing pins every case that renders no directive and reads no stencil, asserted by pointing stencilsDir at a path that does not exist:
-// a stray directory without PATTERN.md, nothing at all, an empty or whitespace-only file (neither carries an overview to inline), PATTERN.md as a directory (not a readable index), a subdirectory of a root that holds the overview (Directive reads <root>/PATTERN.md and nothing else, so callers pass the worktree root, never an anchor path), an empty root, and an unknown or zero Role even when PATTERN is active.
+// a stray directory without PATTERN.md, nothing at all, and an empty or whitespace-only file.
+// Neither of those files carries an overview to inline.
+// It also pins PATTERN.md as a directory, which is not a readable index.
+// It pins a subdirectory of a directory that holds the overview: Directive reads nothing above the paths it is told.
+// Last come an empty root, and an unknown or zero Role even when PATTERN is active.
+// Each case passes the one directory its setup returns as both the anchor and the worktree root.
 // An eager-read refactor that would break the engines' inactive-PATTERN fixtures fails here first, locally.
 func TestDirective_RendersNothing(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -268,7 +273,7 @@ func TestDirective_RendersNothing(t *testing.T) {
 			t.Parallel()
 			root := tt.setup(t, t.TempDir())
 
-			got, err := Directive(root, missingStencilsDir, tt.role, tt.declared)
+			got, err := Directive(root, root, missingStencilsDir, tt.role, tt.declared)
 			if err != nil {
 				t.Fatalf("Directive(%s, %v) = _, %v; want nil error", tt.name, tt.role, err)
 			}
@@ -315,9 +320,52 @@ func TestDirective_FilesystemFailuresAreErrors(t *testing.T) {
 			writePatternFile(t, root, "content")
 			tt.swap(t)
 
-			got, err := Directive(root, newTestStencilsDir(t), RoleImplementer, nil)
+			got, err := Directive(root, root, newTestStencilsDir(t), RoleImplementer, nil)
 			if err == nil {
 				t.Fatalf("Directive(%s) = %q, nil; want a non-nil error", tt.name, got)
+			}
+		})
+	}
+}
+
+// TestReadOverview pins where the overview is read: at the anchor first, then at the worktree root.
+func TestReadOverview(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// anchorRel is the anchor's path below the worktree root, "." for the root itself.
+		anchorRel string
+		// overviews maps a directory below the worktree root, "." for the root itself, to the overview written there.
+		overviews map[string]string
+		// want is the overview read; empty means none is read.
+		want string
+	}{
+		{"AnchorOverviewWinsOverTheRootOverview", "sub", map[string]string{"sub": "anchor", ".": "root"}, "anchor"},
+		{"RootOverviewIsReadWhenTheAnchorHoldsNone", "sub", map[string]string{".": "root"}, "root"},
+		{"AnchorOverviewIsReadWhenTheRootHoldsNone", "sub", map[string]string{"sub": "anchor"}, "anchor"},
+		{"AnchorAtTheRootReadsTheRootOverview", ".", map[string]string{".": "root"}, "root"},
+		{"OverviewBetweenTheRootAndTheAnchorIsNotRead", "sub/dir", map[string]string{"sub": "between"}, ""},
+		{"NeitherHoldsAnOverview", "sub", nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			anchor := filepath.Join(root, filepath.FromSlash(tt.anchorRel))
+			if err := os.MkdirAll(anchor, 0o755); err != nil {
+				t.Fatalf("MkdirAll(%q) = %v", anchor, err)
+			}
+			for dir, overview := range tt.overviews {
+				writePatternFile(t, filepath.Join(root, filepath.FromSlash(dir)), overview)
+			}
+
+			got, err := ReadOverview(anchor, root)
+			if err != nil {
+				t.Fatalf("ReadOverview(%q, %q) = _, %v; want nil error", anchor, root, err)
+			}
+			if string(got) != tt.want || (tt.want == "" && got != nil) {
+				t.Errorf("ReadOverview(%q, %q) = %q; want %q", anchor, root, got, tt.want)
 			}
 		})
 	}
@@ -336,7 +384,7 @@ func TestDirective_EmptyRoot(t *testing.T) {
 	}
 	t.Cleanup(func() { statFile = original })
 
-	got, err := Directive("", newTestStencilsDir(t), RoleImplementer, []string{declaredBullet})
+	got, err := Directive("", "", newTestStencilsDir(t), RoleImplementer, []string{declaredBullet})
 	if err != nil {
 		t.Fatalf("Directive(\"\", RoleImplementer) = _, %v; want nil error", err)
 	}

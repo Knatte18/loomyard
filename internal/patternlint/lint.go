@@ -5,11 +5,8 @@ package patternlint
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
+	"path"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -17,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pattern"
 )
 
-// overviewPath is the overview's path at the worktree root.
+// overviewPath is the overview's file name in the directory that holds it.
 const overviewPath = "PATTERN.md"
 
 // WayForward is the remedy a headroom finding carries, telling the author how to bring the overview back under the line.
@@ -34,17 +31,18 @@ type Base struct {
 }
 
 // Lint reports growth of the overview past the headroom line in worktree's working tree.
+// anchorPath is the worktree's anchor, where the overview is read first; the worktree root is read when it holds none.
 // It measures from the commit base, or from HEAD when base is empty.
 // The bool result is false when there is no finding; a git or read error is returned as an error, never as a finding.
-func Lint(worktree, base string) (pattern.Finding, bool, error) {
+func Lint(worktree, anchorPath, base string) (pattern.Finding, bool, error) {
 	if base == "" {
 		base = "HEAD"
 	}
-	from, err := BaseAt(worktree, base)
+	from, err := BaseAt(worktree, anchorPath, base)
 	if err != nil {
 		return pattern.Finding{}, false, err
 	}
-	head, err := readOverview(worktree, "")
+	head, err := readOverview(worktree, anchorPath, "")
 	if err != nil {
 		return pattern.Finding{}, false, err
 	}
@@ -53,16 +51,17 @@ func Lint(worktree, base string) (pattern.Finding, bool, error) {
 }
 
 // BaseAt returns what the growth of worktree's branch since revision is measured from.
+// anchorPath is the worktree's anchor, where the overview is read first; the worktree root is read when it holds none.
 // An empty revision is an error, since the working tree is no base to read.
-func BaseAt(worktree, revision string) (Base, error) {
+func BaseAt(worktree, anchorPath, revision string) (Base, error) {
 	if revision == "" {
 		return Base{}, fmt.Errorf("patternlint: no revision to read %s at; the working tree is not a base", overviewPath)
 	}
-	overview, err := readOverview(worktree, revision)
+	overview, err := readOverview(worktree, anchorPath, revision)
 	if err != nil {
 		return Base{}, err
 	}
-	merged, err := mergedBytes(worktree, revision, "HEAD")
+	merged, err := mergedBytes(worktree, anchorPath, revision, "HEAD")
 	if err != nil {
 		return Base{}, err
 	}
@@ -79,7 +78,7 @@ type parentMerge struct {
 // The bytes the branch was over its limit before that merge are taken off, but only those the merge still holds,
 // so a merge never clears growth the branch had to cut anyway, and never asks for bytes the merge already cut.
 // It returns 0 when no such merge exists.
-func mergedBytes(worktree, base, tip string) (int, error) {
+func mergedBytes(worktree, anchorPath, base, tip string) (int, error) {
 	merge, found, err := latestParentMerge(worktree, base, tip)
 	if err != nil || !found {
 		return 0, err
@@ -88,23 +87,23 @@ func mergedBytes(worktree, base, tip string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("patternlint: read the fork point of the merge %s: %w", merge.commit, err)
 	}
-	atFork, err := readOverview(worktree, fork)
+	atFork, err := readOverview(worktree, anchorPath, fork)
 	if err != nil {
 		return 0, err
 	}
-	earlierMerged, err := mergedBytes(worktree, fork, merge.branchTip)
+	earlierMerged, err := mergedBytes(worktree, anchorPath, fork, merge.branchTip)
 	if err != nil {
 		return 0, err
 	}
-	before, err := readOverview(worktree, merge.branchTip)
+	before, err := readOverview(worktree, anchorPath, merge.branchTip)
 	if err != nil {
 		return 0, err
 	}
-	after, err := readOverview(worktree, merge.commit)
+	after, err := readOverview(worktree, anchorPath, merge.commit)
 	if err != nil {
 		return 0, err
 	}
-	atParent, err := readOverview(worktree, merge.parentTip)
+	atParent, err := readOverview(worktree, anchorPath, merge.parentTip)
 	if err != nil {
 		return 0, err
 	}
@@ -141,31 +140,30 @@ func latestParentMerge(worktree, base, tip string) (parentMerge, bool, error) {
 }
 
 // readOverview returns the overview's bytes at revision, or from the working tree when revision is empty.
-// An overview absent there answers nil, and every CRLF in the result is turned into LF.
-func readOverview(worktree, revision string) ([]byte, error) {
-	var data []byte
+// Each side reads the overview at the anchor, and at the worktree root when the anchor holds none.
+// An overview absent from both answers nil, and every CRLF in the result is turned into LF.
+func readOverview(worktree, anchorPath, revision string) ([]byte, error) {
 	if revision == "" {
-		var err error
-		data, err = os.ReadFile(filepath.Join(worktree, overviewPath))
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
+		data, err := pattern.ReadOverview(anchorPath, worktree)
 		if err != nil {
-			return nil, fmt.Errorf("patternlint: read %s: %w", overviewPath, err)
+			return nil, fmt.Errorf("patternlint: %w", err)
 		}
-	} else {
-		listing, err := gitexec.Run([]string{"ls-tree", revision, "--", overviewPath}, worktree)
+		return bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), nil
+	}
+	for _, dir := range pattern.TreeDirs(anchorPath, worktree) {
+		treePath := path.Join(dir, overviewPath)
+		listing, err := gitexec.Run([]string{"ls-tree", revision, "--", treePath}, worktree)
 		if err != nil {
-			return nil, fmt.Errorf("patternlint: list %s at %s: %w", overviewPath, revision, err)
+			return nil, fmt.Errorf("patternlint: list %s at %s: %w", treePath, revision, err)
 		}
 		if listing == "" {
-			return nil, nil
+			continue
 		}
-		shown, err := gitexec.Run([]string{"show", revision + ":" + overviewPath}, worktree)
+		shown, err := gitexec.Run([]string{"show", revision + ":" + treePath}, worktree)
 		if err != nil {
-			return nil, fmt.Errorf("patternlint: read %s at %s: %w", overviewPath, revision, err)
+			return nil, fmt.Errorf("patternlint: read %s at %s: %w", treePath, revision, err)
 		}
-		data = []byte(shown)
+		return bytes.ReplaceAll([]byte(shown), []byte("\r\n"), []byte("\n")), nil
 	}
-	return bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), nil
+	return nil, nil
 }

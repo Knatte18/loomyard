@@ -117,7 +117,7 @@ func (e *Engine) Review(p Profile, opts RunOpts) (ReviewResult, error) {
 	if err != nil {
 		return ReviewResult{}, fmt.Errorf("burler: %w re-step the review row with %q", err, "lym loom start")
 	}
-	directive, err := pattern.Directive(e.geom.RepoRoot, e.stencilsDir, pattern.RoleReviewFix, declared)
+	directive, err := pattern.Directive(e.geom.WorktreeRoot, e.geom.RepoRoot, e.stencilsDir, pattern.RoleReviewFix, declared)
 	if err != nil {
 		return ReviewResult{}, fmt.Errorf("burler: %w", err)
 	}

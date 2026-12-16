@@ -4,6 +4,7 @@ package loomshed
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -22,26 +23,32 @@ func TestPatternBaseReader(t *testing.T) {
 	const firstOverview = "- `PATTERN-a` — a.\n"
 	const grownOverview = firstOverview + "- `PATTERN-b` — b.\n"
 	first := gitkit.CommitFile(t, worktree, "PATTERN.md", firstOverview, "overview")
-	gitkit.CommitFile(t, worktree, "PATTERN.md", grownOverview, "grown overview")
+	grown := gitkit.CommitFile(t, worktree, "PATTERN.md", grownOverview, "grown overview")
+	const anchoredOverview = grownOverview + "- `PATTERN-c` — c.\n"
+	gitkit.CommitFile(t, worktree, "sub/PATTERN.md", anchoredOverview, "overview at the anchor")
+	anchor := filepath.Join(worktree, "sub")
 
 	mergeBaseFault := errors.New("no merge base")
 	tests := []struct {
 		name      string
+		anchor    string
 		mergeBase func() (string, error)
 		want      string
 		// wantErr is a fragment the returned error holds; empty means no error.
 		wantErr string
 	}{
-		{"nil merge base reads HEAD", nil, grownOverview, ""},
-		{"merge base naming the first commit reads its bytes", func() (string, error) { return first, nil }, firstOverview, ""},
-		{"revision without the overview reads nil", func() (string, error) { return withoutPattern, nil }, "", ""},
-		{"merge base error is returned", func() (string, error) { return "", mergeBaseFault }, "", mergeBaseFault.Error()},
-		{"empty merge base is refused", func() (string, error) { return "", nil }, "", "no revision"},
+		{"nil merge base reads HEAD", worktree, nil, grownOverview, ""},
+		{"merge base naming the first commit reads its bytes", worktree, func() (string, error) { return first, nil }, firstOverview, ""},
+		{"revision without the overview reads nil", worktree, func() (string, error) { return withoutPattern, nil }, "", ""},
+		{"merge base error is returned", worktree, func() (string, error) { return "", mergeBaseFault }, "", mergeBaseFault.Error()},
+		{"empty merge base is refused", worktree, func() (string, error) { return "", nil }, "", "no revision"},
+		{"overview at the anchor is read before the root's", anchor, nil, anchoredOverview, ""},
+		{"revision with no overview at the anchor reads the root's", anchor, func() (string, error) { return grown, nil }, grownOverview, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := PatternBaseReader(worktree, tt.mergeBase)()
+			got, err := PatternBaseReader(worktree, tt.anchor, tt.mergeBase)()
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Errorf("PatternBaseReader()() error = %v; want one holding %q", err, tt.wantErr)

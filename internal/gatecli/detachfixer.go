@@ -288,6 +288,7 @@ func cardFixerSpec(kit cardFixerKit, request detachRequest, reportPath, replyPat
 		},
 		ReportPath: reportPath,
 		ReplyPath:  replyPath,
+		AnchorPath: kit.anchorPath,
 		RepoRoot:   kit.worktreeRoot,
 		Engine:     kit.engine,
 		Timeout:    kit.timeout,

@@ -24,7 +24,8 @@ var errNoIndex = errors.New("webster: the geometry carries no code index; the CL
 type Geometry struct {
 	// AnchorRoot is the base every _lym/.lym join and every module config read hangs off.
 	AnchorRoot string
-	// WorktreeRoot is the git worktree's root, the directory holding `.git`, PATTERN.md and go.mod.
+	// WorktreeRoot is the git worktree's root, the directory holding `.git` and go.mod.
+	// PATTERN.md is read there when PaneCwd holds none.
 	// Every git call opens the repository here, and the plan's card paths resolve against it.
 	// In a hub whose anchor sits in a subdirectory it is above PaneCwd and AnchorRoot, never equal to them.
 	// An empty WorktreeRoot yields no PATTERN directive.

@@ -374,6 +374,7 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 			StencilsDir:        stencilsDir,
 			SpecsDir:           specsDir,
 			WorktreeRoot:       location.WorktreePath(),
+			AnchorPath:         location.AnchorPath(),
 			FrictionDir:        frictionDir,
 			Slug:               seedSlug(location.WorktreeName),
 			DescriptionPath:    summaryparser.Path(loomengine.LandingDir(location)),

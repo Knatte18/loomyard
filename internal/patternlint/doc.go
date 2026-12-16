@@ -1,7 +1,9 @@
 // Package patternlint finds growth of the PATTERN overview past its headroom line.
 //
-// Lint is told the worktree and the base and resolves no cwd.
+// Lint is told the worktree, its anchor and the base and resolves no cwd.
 // It compares the working tree's overview with the base commit's, or with HEAD's when the base is empty.
+// Each side reads the overview at the anchor, and at the worktree root when the anchor holds none,
+// so a branch that moves the overview from the root to the anchor is measured across the move.
 // An overview absent at a side counts as zero bytes there.
 // CRLF line endings are read as LF, so a checkout under `core.autocrlf` never counts as growth.
 //

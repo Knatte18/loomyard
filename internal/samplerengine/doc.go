@@ -25,7 +25,7 @@
 // The agent reads the decision record as the task's brief and starts its first step at once.
 // It works through the brief with the operator in the task worktree.
 // The agent writes and commits code, so the spec also renders the implementer PATTERN directive.
-// The spec renders it from the task worktree's PATTERN overview.
+// The spec renders it from the PATTERN overview at the task worktree's anchor, or at its root when the anchor holds none.
 // It also carries the hub's language skills the caller passes, which the agent loads before it edits code.
 //
 // The package is told every path it reads and imports no resolver.

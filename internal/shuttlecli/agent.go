@@ -82,6 +82,7 @@ Example:
 				HubShortname:   geometry.NameShortname,
 				HubPath:        geometry.HubPath,
 				WorktreeRoot:   geometry.WorktreeRoot,
+				AnchorPath:     geometry.PaneCwd,
 				Slug:           geometry.NameSlug,
 				ParentName:     geometry.ParentName,
 				LanguageSkills: language.Skills,

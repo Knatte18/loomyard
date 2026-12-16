@@ -4,6 +4,7 @@ package samplerengine
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -89,15 +90,19 @@ func TestSessionSpec(t *testing.T) {
 		t.Parallel()
 		in := valid
 		in.WorktreeRoot = t.TempDir()
+		in.AnchorPath = filepath.Join(in.WorktreeRoot, "sub")
+		if err := os.MkdirAll(in.AnchorPath, 0o755); err != nil {
+			t.Fatal(err)
+		}
 		const overview = "# PATTERN\n\n- `PATTERN-example` — an entry the sampler agent must follow.\n"
-		if err := os.WriteFile(pattern.File(in.WorktreeRoot), []byte(overview), 0o644); err != nil {
+		if err := os.WriteFile(pattern.File(in.AnchorPath), []byte(overview), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		spec, err := SessionSpec(in, cfg, registry)
 		if err != nil {
 			t.Fatalf("SessionSpec() = _, %v; want nil error", err)
 		}
-		directive, err := pattern.Directive(in.WorktreeRoot, stencilsDir, pattern.RoleImplementer, nil)
+		directive, err := pattern.Directive(in.AnchorPath, in.WorktreeRoot, stencilsDir, pattern.RoleImplementer, nil)
 		if err != nil {
 			t.Fatalf("pattern.Directive() = _, %v; want nil error", err)
 		}

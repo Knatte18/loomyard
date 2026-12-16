@@ -52,6 +52,8 @@ type cardFixerKit struct {
 	timeout time.Duration
 	// worktreeRoot is the worktree the fixer works in, whose tree identity the re-run starts on.
 	worktreeRoot string
+	// anchorPath is the worktree's anchor, where the fixer's PATTERN directive reads PATTERN.md first.
+	anchorPath string
 	// stencilsDir is the directory the fixer prompt's stencils are read from.
 	stencilsDir string
 	// model is the model the fixer runs on, and skills are the language skills it loads.
@@ -224,6 +226,7 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 		fixer:          fixer,
 		timeout:        cfg.FixerTimeout(),
 		worktreeRoot:   location.WorktreePath(),
+		anchorPath:     location.AnchorPath(),
 		stencilsDir:    fabriclayout.StencilsDir(location.HubPath),
 		model:          model,
 		skills:         language.Skills,

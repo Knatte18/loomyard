@@ -24,14 +24,18 @@ func TestClearWorktreeSandbox(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// binary is the stand-in for lym: it runs with `harden sandbox clear` as its arguments, in the task worktree.
-		binary      string
-		withRoot    bool
+		// binary is the stand-in for lym: it runs with `harden sandbox clear` as its arguments, at the worktree's anchor.
+		binary   string
+		withRoot bool
+		// anchorRel is the worktree's recorded anchor; empty records none, so the anchor is the worktree root.
+		anchorRel   string
 		wantCleared bool
 		wantErr     []string
 	}{
 		{name: "WorktreeWithNoRootStartsNothing", binary: "false"},
 		{name: "RootClearedWhenTheVerbExitsZero", binary: "true", withRoot: true, wantCleared: true},
+		// The shell reads its script `harden` from its working directory, which only the anchor holds.
+		{name: "RootAtASubfolderAnchorIsCleared", binary: "sh", withRoot: true, anchorRel: "sub", wantCleared: true},
 		{name: "FailingVerbReportsItsExitAndItsOutput", binary: "ls", withRoot: true, wantErr: []string{"exit status", "harden"}},
 	}
 	for _, tt := range tests {
@@ -43,8 +47,22 @@ func TestClearWorktreeSandbox(t *testing.T) {
 			if err := os.MkdirAll(worktree, 0o755); err != nil {
 				t.Fatal(err)
 			}
+			if tt.anchorRel != "" {
+				records := fabricengine.RecordsWorktreePath(prime, slug)
+				if err := os.MkdirAll(records, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(records, lymcwd.AnchorFileName), []byte(tt.anchorRel+"\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if tt.withRoot {
-				if err := os.MkdirAll(filepath.Join(worktree, lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName), 0o755); err != nil {
+				if err := os.MkdirAll(filepath.Join(worktree, tt.anchorRel, lymdirs.DotLymDirName, lymdirs.HardenSandboxDirName), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.binary == "sh" {
+				if err := os.WriteFile(filepath.Join(worktree, tt.anchorRel, "harden"), []byte("exit 0\n"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}

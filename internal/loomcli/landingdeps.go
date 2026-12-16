@@ -120,6 +120,7 @@ func landingDeps(
 		ParentName:          parentName,
 		LanguageSkills:      languageSkills,
 		WorktreeRoot:        l.WorktreePath(),
+		AnchorPath:          l.AnchorPath(),
 		TaskBranch:          taskBranch,
 		ParentBranch:        parentBranch,
 		DescriptionPath:     summaryparser.Path(loomengine.LandingDir(l)),
@@ -138,8 +139,7 @@ func landingDeps(
 		},
 		// CommitStatus commits loom's own phase-machine status file, which Shed rewrites on every producer transition.
 		// The Shed.CommitStatus seam already keeps that file current on the ordinary path.
-		// Both landing producers call this before they merge.
-		// That protects the file only when a product wires Shed.CommitStatus as nil.
+		// Both landing producers call this before they merge, which protects the file only when a product wires that seam as nil.
 		//
 		// The commit discards the (sha, committed) pair and returns the error alone.
 		// A second call over an already-committed, clean path is therefore a no-op, not a failure.

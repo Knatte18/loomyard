@@ -355,7 +355,8 @@ func (c *loomCLI) planContext() (loomshed.PlanContext, error) {
 		TierTags:           tierTags,
 		SeamTests:          loomshed.SeamTestReader(c.env.WorktreeRoot),
 		DecisionRecordPath: c.env.PatternRecordPath,
-		PatternBase:        loomshed.PatternBaseReader(c.env.WorktreeRoot, c.env.VerifyMergeBase),
+		PatternBase:        loomshed.PatternBaseReader(c.env.WorktreeRoot, c.env.AnchorPath, c.env.VerifyMergeBase),
+		AnchorPath:         c.env.AnchorPath,
 		Progress:           c.progress.report,
 	}, nil
 }

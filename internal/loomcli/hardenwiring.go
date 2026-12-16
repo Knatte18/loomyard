@@ -217,7 +217,7 @@ func HardenReapDeps(location *lymcwd.Location, row string, point hardenshed.Reap
 		return hardenshed.ReapDeps{}, fmt.Errorf("find the tmux binary %q the reed config names: %w", reedCfg.Tmux, err)
 	}
 	deps := hardenshed.ReapDeps{
-		Root:  hardenshed.SandboxRoot(location.WorktreePath()),
+		Root:  hardenshed.SandboxRoot(location.AnchorPath()),
 		Row:   row,
 		Point: point,
 		Owners: func(hubPath string) (map[string][]runproc.Record, error) {
