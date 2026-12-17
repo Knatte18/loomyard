@@ -70,18 +70,14 @@ func TestLookup_GateCarriesTheOwnScopeReinterpretationAfterTheRetiredCopiesOne(t
 	}
 }
 
-// TestLookup_BatcherRetiresActiveAndChecksEveryProfile pins a registration of the batcher module.
-// Dropping the reinterpretation leaves a hub whose batcher.yaml sets active refusing every load.
+// TestLookup_BatcherChecksEveryProfile pins the batcher module's load check.
 // The load check builds every profile, so it refuses a broken one no implementer names.
-func TestLookup_BatcherRetiresActiveAndChecksEveryProfile(t *testing.T) {
+func TestLookup_BatcherChecksEveryProfile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	module, ok := Lookup("batcher")
 	if !ok {
 		t.Fatal("Lookup(batcher) found = false; want true")
-	}
-	if len(module.Reinterpretations) != 1 || module.Reinterpretations[0].ID != "batcher-active-retired" || module.Reinterpretations[0].Rewrite == nil {
-		t.Errorf("Lookup(batcher).Reinterpretations = %+v; want one %q with a Rewrite", module.Reinterpretations, "batcher-active-retired")
 	}
 
 	anchor := t.TempDir()
@@ -185,48 +181,39 @@ func TestModules_SeedOnlyAndHubWideFlags(t *testing.T) {
 	}
 }
 
-// TestModules_OrchRegistersRemoteControlReinterpretation pins the orch module's remote-control reinterpretation.
-// Every hub gets the notice that its orch's remote control is now off only while the orch row declares it.
+// TestModules_RowsRegisterTheirReinterpretation pins the reinterpretation each listed module registers.
+// The hub walk runs a module's reinterpretation only while its row declares it.
 //
-//testtiming:keep pins the orch row's Reinterpretations entry, which no walk test reads
-func TestModules_OrchRegistersRemoteControlReinterpretation(t *testing.T) {
+//testtiming:keep pins the orch, loom, drift and batcher rows' Reinterpretations entries, which no walk test reads
+func TestModules_RowsRegisterTheirReinterpretation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	orch, found := Lookup("orch")
-	if !found {
-		t.Fatal("Lookup(\"orch\") found no module; want the orch module registered")
+	tests := []struct {
+		module string
+		wantID string
+	}{
+		{"orch", "orch-remote-control-off-by-default"},
+		{"loom", "loom-code-auto-accept-escalates-blocking"},
+		{"drift", "drift-skip-file-retired"},
+		{"batcher", "batcher-active-retired"},
 	}
-	if len(orch.Reinterpretations) != 1 {
-		t.Fatalf("orch Reinterpretations = %d entries; want 1", len(orch.Reinterpretations))
-	}
-	if got := orch.Reinterpretations[0].ID; got != "orch-remote-control-off-by-default" {
-		t.Errorf("orch Reinterpretations[0].ID = %q; want %q", got, "orch-remote-control-off-by-default")
-	}
-	if orch.Reinterpretations[0].Rewrite == nil {
-		t.Error("orch Reinterpretations[0].Rewrite is nil; want the rewrite function")
-	}
-}
-
-// TestModules_LoomRegistersCodeAutoAcceptReinterpretation pins the loom module's loom.code.auto_accept reinterpretation.
-// A hub that sets loom.code.auto_accept: true gets the notice that an open BLOCKING finding now escalates.
-// It does so only while the row declares the reinterpretation.
-//
-//testtiming:keep pins the loom row's Reinterpretations entry, which no walk test reads
-func TestModules_LoomRegistersCodeAutoAcceptReinterpretation(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	loom, found := Lookup("loom")
-	if !found {
-		t.Fatal("Lookup(\"loom\") found no module; want the loom module registered")
-	}
-	if len(loom.Reinterpretations) != 1 {
-		t.Fatalf("loom Reinterpretations = %d entries; want 1", len(loom.Reinterpretations))
-	}
-	if got := loom.Reinterpretations[0].ID; got != "loom-code-auto-accept-escalates-blocking" {
-		t.Errorf("loom Reinterpretations[0].ID = %q; want %q", got, "loom-code-auto-accept-escalates-blocking")
-	}
-	if loom.Reinterpretations[0].Rewrite == nil {
-		t.Error("loom Reinterpretations[0].Rewrite is nil; want the rewrite function")
+	for _, tt := range tests {
+		t.Run(tt.module, func(t *testing.T) {
+			t.Parallel()
+			m, found := Lookup(tt.module)
+			if !found {
+				t.Fatalf("Lookup(%q) found no module; want it registered", tt.module)
+			}
+			if len(m.Reinterpretations) != 1 {
+				t.Fatalf("%s Reinterpretations = %d entries; want 1", tt.module, len(m.Reinterpretations))
+			}
+			if got := m.Reinterpretations[0].ID; got != tt.wantID {
+				t.Errorf("%s Reinterpretations[0].ID = %q; want %q", tt.module, got, tt.wantID)
+			}
+			if m.Reinterpretations[0].Rewrite == nil {
+				t.Errorf("%s Reinterpretations[0].Rewrite is nil; want the rewrite function", tt.module)
+			}
+		})
 	}
 }
 

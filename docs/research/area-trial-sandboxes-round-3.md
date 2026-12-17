@@ -7,6 +7,7 @@ by: area-trial-sandboxes-round-3, darn writer on claude-sonnet-5-5
 status: open
 outcome: >-
   open; a tented start is now refused while the hub's host git policy is missing or not approved, before any session starts;
+  a hub's reconcile now removes a `{skip_file}` argument left in its drift commands and tells the hub's orch;
   nothing has yet acted on the other findings.
 ```
 

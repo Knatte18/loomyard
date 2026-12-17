@@ -25,6 +25,11 @@
 // It may hold `{meta_dir}`, the capture's metadata directory, where a harness writes provenance.
 // Drift keeps that directory with the capture but never lists, compares or shows it to an agent.
 // A command holding the retired `{skip_file}` placeholder is refused before any run.
+// DropSkipFileArguments, the module's reinterpretation, removes each argument that hands the placeholder over.
+// One kind assigns it to a variable, as `-e NAME={skip_file}` does.
+// The other is a long option's value, written `--name={skip_file}`,
+// or `--skip-file {skip_file}` where the option's name says it takes a skip file.
+// It flags any other use and leaves that command whole for the operator.
 // A step's `dir` resolves like a gate tier's `dir` and must be an existing directory.
 // Every row and verb that runs a command takes its step from Config.StepWithHubEnv.
 //
