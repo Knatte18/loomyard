@@ -100,11 +100,13 @@ type HostGit struct {
 // It refuses the prime worktree.
 // It refuses with nothing changed while the hub's host git policy is missing or not approved.
 func OpenHostGit(l *lymcwd.Location) (*HostGit, error) {
-	return openHostGitAt(l.HubPath, l.WorktreePath())
+	return openHostGitAt(l.HubPath, l.WorktreePath(), true)
 }
 
 // openHostGitAt prepares a HostGit for the worktree at worktree, which belongs to the hub at hubPath.
-func openHostGitAt(hubPath, worktree string) (*HostGit, error) {
+// With checkStart set, it starts tenter once under the policy, so a policy tenter refuses is refused here.
+// That start costs about as much as one confined git run.
+func openHostGitAt(hubPath, worktree string, checkStart bool) (*HostGit, error) {
 	geometry, err := dotgit.Read(worktree)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: find the git data of %s: %w", worktree, err)
@@ -132,19 +134,26 @@ func openHostGitAt(hubPath, worktree string) (*HostGit, error) {
 	if err != nil {
 		return nil, errors.Join(err, h.Close())
 	}
-	// A start before any wrapped git makes an unapproved policy refuse here, with nothing changed.
-	_, err = h.confinement.CheckLine(worktree, "true")
-	if errors.Is(err, tenting.ErrRefused) {
-		err = fmt.Errorf("%w: %w", tenting.HostGitRefusal(configDir), err)
-	}
-	if errors.Is(err, tenting.ErrCheckTimedOut) {
-		err = fmt.Errorf("fabricengine: check the host git start, with nothing changed: %w; way forward: run the same command again once the machine is less busy", err)
-	}
-	if err != nil {
-		return nil, errors.Join(err, h.Close())
+	if checkStart {
+		if err := checkHostGitStart(h.confinement, worktree, configDir); err != nil {
+			return nil, errors.Join(err, h.Close())
+		}
 	}
 	h.confined = gitrepo.NewConfined(worktree, h.confinement.Wrap)
 	return h, nil
+}
+
+// checkHostGitStart starts tenter once under confinement from worktree, before any wrapped git,
+// so an unapproved policy in configDir refuses with nothing changed.
+func checkHostGitStart(confinement tenting.Confinement, worktree, configDir string) error {
+	_, err := confinement.CheckLine(worktree, "true")
+	if errors.Is(err, tenting.ErrRefused) {
+		return fmt.Errorf("%w: %w", tenting.HostGitRefusal(configDir), err)
+	}
+	if errors.Is(err, tenting.ErrCheckTimedOut) {
+		return fmt.Errorf("fabricengine: check the host git start, with nothing changed: %w; way forward: run the same command again once the machine is less busy", err)
+	}
+	return err
 }
 
 // hostStageRoot returns the host-private directory holding the stage directories of the hub at hubPath.
@@ -211,6 +220,12 @@ func (h *HostGit) Commit(rec *Mutations, own OwnBranch, extraParents []string, m
 	if err != nil {
 		return "", h.asRefusal(err)
 	}
+	return h.commitTree(rec, own, tree, extraParents, message)
+}
+
+// commitTree commits tree on the own branch, with own's tip and then extraParents as its parents, and returns the commit.
+// A branch that no longer holds own's tip is gitrepo.ErrRefMoved, with the branch unmoved.
+func (h *HostGit) commitTree(rec *Mutations, own OwnBranch, tree string, extraParents []string, message string) (string, error) {
 	sha, err := h.store.WriteCommitTree(tree, append([]string{own.Tip}, extraParents...), message)
 	if err != nil {
 		return "", err

@@ -22,4 +22,8 @@
 // Measured on the machine Neve on 2026-12-14, each the median of 20 runs:
 // a passed git rev-parse HEAD took 14 ms through the shim and 1 ms with the real git,
 // and a git commit -m of one changed file took 201 ms through the broker and 5 ms with the real git.
+// The host's part of such a commit was measured on Neve on 2026-12-17, under a real tenter on a test hub.
+// Its median of 20 runs fell from 394 ms to 140 ms.
+// The setup differs from the one above, so these two figures do not compare with the 201 ms.
+// The host now starts tenter once in place of three times, and that one start is nearly all of what is left.
 package gitshim

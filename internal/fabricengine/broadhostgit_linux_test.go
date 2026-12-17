@@ -133,6 +133,28 @@ func TestHostGit_RunsEachOperationOnTheOwnBranchUnderThePolicy(t *testing.T) {
 		hostrunkit.InstallHostGitPolicy(t, l.HubPath)
 		requireRefusal(t, "not approved")
 
+		// A commit's opener starts no check, so its confined write-tree is what refuses.
+		host, err := fabricengine.OpenHostGitFor(l, fabricengine.HostGitCommit)
+		if err != nil {
+			t.Fatalf("OpenHostGitFor(commit) with the policy not approved = %v; want nil", err)
+		}
+		commit := fabricengine.HostGitOp{Kind: fabricengine.HostGitCommit, Message: "refused", AllowEmpty: true}
+		facts, err := fabricengine.ReadHostGitFacts(host, l, commit)
+		if err != nil {
+			t.Fatalf("ReadHostGitFacts(commit) = %v; want nil", err)
+		}
+		tipBefore := branchTip(t)
+		got := fabricengine.RunHostGitOperation(host, l, commit, facts)
+		if err := host.Close(); err != nil {
+			t.Errorf("Close() = %v; want nil", err)
+		}
+		if got.ExitCode != 1 || !strings.Contains(got.Stderr, "hostgitpolicy/grants.yaml") || !strings.Contains(got.Stderr, "tenter approve") {
+			t.Errorf("RunHostGitOperation(commit) with the policy not approved = %+v; want exit 1 naming the policy to copy and the approve line", got)
+		}
+		if tip := branchTip(t); tip != tipBefore {
+			t.Errorf("the own branch after the refused commit = %s; want %s", tip, tipBefore)
+		}
+
 		if after := readIndex(t); after != before {
 			t.Error("a refused open changed the index")
 		}

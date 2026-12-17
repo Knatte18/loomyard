@@ -19,7 +19,7 @@ const commitIndexFileName = "commit-index"
 // OpenHostRecordsGit prepares a HostGit for the records worktree of the pair at l.
 // It refuses with nothing changed while the hub's host git policy is missing or not approved.
 func OpenHostRecordsGit(l *lymcwd.Location) (*HostGit, error) {
-	return openHostGitAt(l.HubPath, RecordsWorktree(l))
+	return openHostGitAt(l.HubPath, RecordsWorktree(l), true)
 }
 
 // ReadHostRecordsFacts reads what judging the records commit or records pull op takes.

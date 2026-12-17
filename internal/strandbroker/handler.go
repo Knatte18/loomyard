@@ -167,7 +167,10 @@ func (h *Handler) gitFacts(caller Record, facts *Facts, req Request) (*fabriceng
 		}
 		return nil, location, nil
 	}
-	open, read := fabricengine.OpenHostGit, fabricengine.ReadHostGitFacts
+	open := func(l *lymcwd.Location) (*fabricengine.HostGit, error) {
+		return fabricengine.OpenHostGitFor(l, op.Kind)
+	}
+	read := fabricengine.ReadHostGitFacts
 	if op.Kind == fabricengine.HostGitRecordsCommit || op.Kind == fabricengine.HostGitRecordsPull {
 		open, read = fabricengine.OpenHostRecordsGit, fabricengine.ReadHostRecordsFacts
 	}
@@ -198,6 +201,7 @@ func hostGitOpOf(req *GitRequest) fabricengine.HostGitOp {
 
 // logGitServed records one git verb served, refused or run, with its caller, operation and outcome.
 // The outcome is the exit status of a run operation, the rule of a broker refusal, or the text of any other failure.
+// A run operation that exits non-zero also logs its stderr, which says why it failed.
 // It logs at Warn because the daemon's log threshold drops every Info line.
 func logGitServed(caller Record, req *GitRequest, answer *GitAnswer, err error) {
 	var operation string
@@ -205,7 +209,11 @@ func logGitServed(caller Record, req *GitRequest, answer *GitAnswer, err error) 
 		operation = req.Op
 	}
 	outcome := servedOutcome(err, func() int { return answer.ExitCode })
-	logger.Warn("strand broker: served a git operation", "caller", caller.Name, "operation", operation, "outcome", outcome)
+	attrs := []any{"caller", caller.Name, "operation", operation, "outcome", outcome}
+	if err == nil && answer.ExitCode != 0 {
+		attrs = append(attrs, "stderr", strings.TrimSpace(answer.Stderr))
+	}
+	logger.Warn("strand broker: served a git operation", attrs...)
 }
 
 // logSandboxServed records one sandbox request served, refused or run, with its caller, target, row and outcome.

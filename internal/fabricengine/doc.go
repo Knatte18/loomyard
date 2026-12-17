@@ -86,6 +86,9 @@
 //
 // `ReadHostGitFacts` reads what an admission rule judges one such stage, commit or reset by, running no filter.
 // `RunHostGitOperation` runs the admitted operation and answers as git would, with an exit status and two streams.
+// Each confined git run starts tenter, which costs far more than the git it runs,
+// so `OpenHostGitFor` lets a stage or a commit skip the policy check whose refusal its first confined run already gives,
+// and a commit writes its tree once.
 //
 // `OpenHostRecordsGit` and `ReadHostRecordsFacts` do the same for the pair's records worktree.
 // Its own branch is the records branch of the own code branch.

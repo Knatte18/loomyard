@@ -136,6 +136,15 @@ func ReadUnfinishedOperations(gitDir string) (HostGitFacts, error) {
 	return facts, nil
 }
 
+// OpenHostGitFor prepares a HostGit for running an operation of kind in the worktree of l.
+// It refuses the prime worktree and a missing host git policy with nothing changed.
+// A stage or a commit starts no tenter before its first confined git run, which changes nothing:
+// a policy tenter refuses is refused at that run, with the same refusal.
+// Every other kind first starts tenter once to check the policy, which costs about as much as a confined git run.
+func OpenHostGitFor(l *lymcwd.Location, kind HostGitOpKind) (*HostGit, error) {
+	return openHostGitAt(l.HubPath, l.WorktreePath(), kind != HostGitStage && kind != HostGitCommit)
+}
+
 // ReadHostGitFacts reads what judging op in the worktree of l takes, with host open on that worktree.
 // The own branch is found by the worktree's name, never by following HEAD.
 // No read runs a filter of the worktree or of a repository nested in it.
@@ -494,7 +503,7 @@ func runHostCommit(rec *Mutations, host *HostGit, own OwnBranch, op HostGitOp) (
 	if tree == tipTree && !op.AllowEmpty {
 		return "", errors.New("nothing to commit; way forward: stage a change first, or pass --allow-empty")
 	}
-	sha, err := host.Commit(rec, own, nil, op.Message)
+	sha, err := host.commitTree(rec, own, tree, nil, op.Message)
 	if err != nil {
 		return "", err
 	}
