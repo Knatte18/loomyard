@@ -13,7 +13,7 @@
 // Some failures are read from the named error their own package raises, never from the error's text.
 // They are a never-ready agent start, a lost strand, a fixer whose spawn failed and a refused board claim push.
 // A board write whose push a held board lock deferred past its retries is read the same way.
-// An agent death in an API-error stall is read the same way.
+// An agent's death or run end in an API-error stall is read the same way.
 //
 // Import allowlist: stdlib, shedengine, shuttleengine, websterengine, boardengine, gitexec, githubclient and proc.
 // Nothing else is imported; seam_enforcement_test.go enforces the list.

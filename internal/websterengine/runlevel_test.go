@@ -1867,8 +1867,18 @@ func TestRun_MasterEndedEarly(t *testing.T) {
 
 	tests := []struct {
 		outcome shuttleengine.Outcome
-		check   func(t *testing.T, err error, wantSessionID, wantRunDir string)
+		// deathCause and apiError are the result's stall report.
+		deathCause, apiError string
+		check                func(t *testing.T, err error, wantSessionID, wantRunDir string)
 	}{
+		{
+			outcome: shuttleengine.OutcomeAPIError, deathCause: shuttleengine.SessionCauseAPIError, apiError: "overloaded",
+			check: func(t *testing.T, err error, wantSessionID, wantRunDir string) {
+				if !errors.Is(err, shuttleengine.ErrAgentDiedOnAPIError) || !strings.Contains(err.Error(), "overloaded") {
+					t.Errorf("Run() error = %v; want one wrapping ErrAgentDiedOnAPIError that names the error", err)
+				}
+			},
+		},
 		{
 			outcome: shuttleengine.OutcomeDied,
 			check: func(t *testing.T, err error, wantSessionID, wantRunDir string) {
@@ -1915,7 +1925,7 @@ func TestRun_MasterEndedEarly(t *testing.T) {
 			})
 			fx.Starter.handle = &runFakeHandle{
 				strandGUID: strand,
-				result:     shuttleengine.Result{Outcome: tt.outcome, SessionID: session, RunDir: runDir, LastAssistantMessage: "why do you ask?"},
+				result:     shuttleengine.Result{Outcome: tt.outcome, SessionID: session, RunDir: runDir, LastAssistantMessage: "why do you ask?", DeathCause: tt.deathCause, APIError: tt.apiError},
 			}
 			seedShuttleRunState(t, fx.ShuttleRunRoot, strand, session)
 

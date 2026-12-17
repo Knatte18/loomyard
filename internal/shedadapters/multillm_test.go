@@ -383,6 +383,14 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantDiedOnAPIError: true,
 		},
 		{
+			name:               "an uncleared API-error stall maps as a death in one",
+			result:             shuttleengine.Result{Outcome: shuttleengine.OutcomeAPIError, DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded"},
+			wantErr:            "shuttle run outcome api-error: shuttle: the agent died before it wrote its outputs (shuttle: the agent's session stood stalled on an API error: overloaded)",
+			wantDied:           true,
+			wantDiedOnAPIError: true,
+		},
+		{name: "a rejected model stays unrecognized", result: shuttleengine.Result{Outcome: shuttleengine.OutcomeAPIError, APIError: "model_not_found"}, wantErr: `unrecognized shuttle outcome "api-error"`},
+		{
 			name: "a timeout reads the elapsed time, the table's limit and the last session state",
 			result: shuttleengine.Result{
 				Outcome:       shuttleengine.OutcomeTimeout,
@@ -537,6 +545,15 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			name: "a died run in an API-error stall names the error",
 			seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDied, Result: shuttleengine.Result{
 				Outcome: shuttleengine.OutcomeDied, DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded",
+			}},
+			wantErr:            "(shuttle: the agent's session stood stalled on an API error: overloaded)",
+			wantDied:           true,
+			wantDiedOnAPIError: true,
+		},
+		{
+			name: "a run ended on an uncleared API-error stall names the error",
+			seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeAPIError, Result: shuttleengine.Result{
+				Outcome: shuttleengine.OutcomeAPIError, DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded",
 			}},
 			wantErr:            "(shuttle: the agent's session stood stalled on an API error: overloaded)",
 			wantDied:           true,

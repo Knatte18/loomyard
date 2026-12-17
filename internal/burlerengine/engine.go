@@ -74,6 +74,10 @@ type Half struct {
 	SessionID            string
 	StrandGUID           string
 	LastAssistantMessage string
+	// APIError is the provider's error text when the half ended or died stalled on an API error.
+	// DeathCause is shuttleengine.SessionCauseAPIError when it did so with a stall a re-run may clear.
+	APIError   string
+	DeathCause string
 	// RunDir is the kept shuttle run directory.
 	// A caller surfaces it when the half dies or times out, so an operator can inspect the run's artifacts.
 	RunDir string

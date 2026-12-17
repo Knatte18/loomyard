@@ -66,6 +66,8 @@ func halfOf(result shuttleengine.Result, strandGUID, runDir string) Half {
 		SessionID:            result.SessionID,
 		StrandGUID:           result.StrandGUID,
 		LastAssistantMessage: result.LastAssistantMessage,
+		APIError:             result.APIError,
+		DeathCause:           result.DeathCause,
 		RunDir:               result.RunDir,
 		StartedAt:            result.StartedAt,
 		EndedAt:              result.EndedAt,

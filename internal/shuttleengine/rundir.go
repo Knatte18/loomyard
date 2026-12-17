@@ -219,6 +219,19 @@ type RunState struct {
 	// UsageLimitWaits holds each wait of the run at a usage limit that no account switch took, oldest first.
 	// A caller that bounds the run by a deadline of its own extends it by them, as it does by the paused time.
 	UsageLimitWaits []UsageLimitWait `json:"usageLimitWaits,omitempty"`
+	// APIErrorResend is the re-send a run with no APIErrorRetries made for an API-error stall, nil when none stands.
+	// A later wait over the same stall keeps its bound and types no second line.
+	APIErrorResend *APIErrorResend `json:"apiErrorResend,omitempty"`
+}
+
+// APIErrorResend is the re-send of a turn that stood stalled on an API error.
+type APIErrorResend struct {
+	// Offset is the events-file offset past the turn end that was re-sent.
+	Offset int64 `json:"offset"`
+	// At is when the turn was re-sent.
+	At time.Time `json:"at"`
+	// Excluded is the time the run's deadline had excluded by then.
+	Excluded time.Duration `json:"excluded,omitempty"`
 }
 
 // relaunchBound is how long a record's relaunching mark holds its run live: twice the startup timeout.

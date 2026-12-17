@@ -244,43 +244,6 @@ func newRunGUID() (string, error) {
 // state.json keeps every terminal batch, so a fresh Master resumes and re-drives each batch without a done record.
 const runExitWayForward = "; way forward: re-run `lym webster run`; a fresh Master resumes from state.json and re-drives every batch without a done record"
 
-// masterRerunWayForward is the trailing way-forward clause of the Master-ended-early errors.
-const masterRerunWayForward = "; way forward: re-run `lym webster run` (re-step the Weave row); a fresh Master resumes from state.json"
-
-// MasterDiedError marks a Master spawn whose shuttle outcome was OutcomeDied.
-// The Master pane died, or never became ready, before it reached its outcome-file final action.
-type MasterDiedError struct {
-	SessionID string
-	RunDir    string
-}
-
-func (e *MasterDiedError) Error() string {
-	return fmt.Sprintf("webster: master pane died (session %s, kept run dir %s)%s", e.SessionID, e.RunDir, masterRerunWayForward)
-}
-
-// Unwrap lets a caller match this error via errors.Is(err, ErrMasterDied).
-func (e *MasterDiedError) Unwrap() error { return ErrMasterDied }
-
-// ErrMasterDied reports that a Master pane died before its run finished.
-var ErrMasterDied = errors.New("webster: master died")
-
-// MasterTimeoutError marks a Master spawn whose shuttle outcome was OutcomeTimeout.
-// The run exceeded its wall-clock timeout, MasterTimeoutMin, before it reached its outcome-file final action.
-type MasterTimeoutError struct {
-	SessionID string
-	RunDir    string
-}
-
-func (e *MasterTimeoutError) Error() string {
-	return fmt.Sprintf("webster: master run timed out (session %s, kept run dir %s)%s", e.SessionID, e.RunDir, masterRerunWayForward)
-}
-
-// Unwrap lets a caller match this error via errors.Is(err, ErrMasterTimeout).
-func (e *MasterTimeoutError) Unwrap() error { return ErrMasterTimeout }
-
-// ErrMasterTimeout reports that a Master run exceeded its wall-clock timeout.
-var ErrMasterTimeout = errors.New("webster: master timed out")
-
 // clearRenderedPrompts removes every fork prompt file in promptsDir, as part of Run's --fresh escape.
 // The files are derived and cheap to reproduce, so they are deleted rather than archived.
 // BeginBatch rewrites each batch's prompt when the batch begins.
@@ -850,6 +813,14 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 		if err := writeBackgroundShellFrictionNote(deps.FrictionDir, result.EndedShells, outcome); err != nil {
 			logger.Warn("websterengine: background shell friction note not written", "err", err)
 		}
+	}
+
+	// Ahead of the switch, since a rejected model's api-error stays unrecognized.
+	if shuttleengine.EndedOnAPIErrorStall(result.Outcome, result.DeathCause) {
+		err := masterStalledError(result)
+		logger.Warn("websterengine: master run ended on an API-error stall", "outcome", result.Outcome, "sessionID", result.SessionID, "runDir", result.RunDir, "error", result.APIError)
+		noteExpiredShells(errorShellOutcome(err, true))
+		return RunResult{}, err
 	}
 
 	switch result.Outcome {

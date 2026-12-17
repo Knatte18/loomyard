@@ -10,7 +10,8 @@ outcome: >-
   a halted batten run is chased by its batten verbs, and a standing stall is chased again each interval,
   posted under full autonomy after its second chase, and quieted only by a wait the orch sets with `lym beam chase-wait`.
   Cause 5 is fixed by `piecer-hold-own-run`: a piecer may pause, hold, resume and revive the run it was started for, and no other.
-  Cause 1 waits on `step-loop-idle-stalled-unbounded`.
+  Cause 1 is fixed by `step-loop-idle-stalled-unbounded`: the activity reading reads an API error that ends a run's first turn,
+  and a run with no API-error re-sends re-sends a standing stall once after ten minutes and ends when that does not clear it.
 ```
 
 The dobby should catch a run that stands still:

@@ -912,6 +912,7 @@ var _ ReedOps = (*skillReed)(nil)
 // TurnStartInterrupt answers interrupted and interruptAt for any turn start.
 // TurnEndActivity marks a turn end as an API error when its line is apiErrorLine.
 // TurnEndUsageLimited reads a turn end as usage-limited when its line is usageLimitLine.
+// With usageLimitLanded set, such a line reads as limited only once it reports true.
 // TurnStartProgress answers progress for any turn start.
 // With markEvents set, ParseSessionSignals also reads "@<RFC 3339 time>" as the stamp of the next line.
 // It sets Event, with that time, on "STOP:", "WAIT:" and "ASK:<message>" lines the event parser yields events from.
@@ -925,8 +926,10 @@ type sessionFakeEngine struct {
 	interruptAt    time.Time
 	apiErrorLine   string
 	usageLimitLine string
-	progress       TurnProgress
-	markEvents     bool
+	// usageLimitLanded reports whether what the usage-limit reading is taken from has been written.
+	usageLimitLanded func() bool
+	progress         TurnProgress
+	markEvents       bool
 }
 
 func (e *sessionFakeEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
@@ -1031,7 +1034,10 @@ func (e *sessionFakeEngine) TurnEndActivity(turnEnd Event) TurnEndActivity {
 }
 
 func (e *sessionFakeEngine) TurnEndUsageLimited(turnEnd Event) bool {
-	return e.usageLimitLine != "" && strings.TrimSpace(string(turnEnd.Raw)) == e.usageLimitLine
+	if e.usageLimitLine == "" || strings.TrimSpace(string(turnEnd.Raw)) != e.usageLimitLine {
+		return false
+	}
+	return e.usageLimitLanded == nil || e.usageLimitLanded()
 }
 
 var (

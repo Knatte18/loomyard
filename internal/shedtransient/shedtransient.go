@@ -27,7 +27,7 @@ const spawnRefusalWindow = 2 * time.Minute
 // For every other error a mark already on err wins, so a class set closer to the failure is never overridden.
 // Otherwise err is matched in this order:
 //   - a never-ready agent start, a lost strand, a refused board claim push, a board push a held lock deferred,
-//     or an agent death in an API-error stall;
+//     or an agent's death or run end in an API-error stall;
 //   - a spawn the host refused for EAGAIN, or an agent death within spawnRefusalWindow of one seen in this process;
 //   - a git transport failure;
 //   - a transient GitHub API failure.

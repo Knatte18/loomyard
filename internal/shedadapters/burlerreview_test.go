@@ -814,6 +814,7 @@ func TestBurlerReviewProducer_Call_FailureExits(t *testing.T) {
 	died := burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeDied}
 	timeout := burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeTimeout}
 	notStarted := burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeDied, NotStarted: true}
+	stalled := burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeAPIError, Review: burlerengine.Half{DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded"}}
 	mismatchErr := func(spawned int) error {
 		return fmt.Errorf("burler: %w (requested 2, spawned %d)", burlerengine.ErrClusterForksMissing, spawned)
 	}
@@ -861,6 +862,9 @@ func TestBurlerReviewProducer_Call_FailureExits(t *testing.T) {
 		// The first is archived before the second attempt; the second is archived on the failure exit.
 		{name: "two died/timeout outcomes in a row", results: []burlerengine.ReviewResult{died, timeout}, wantErr: "two consecutive died/timeout outcomes", wantCalls: 2, wantArchived: 2},
 		{name: "two not-started deaths wrap ErrNotStarted", results: []burlerengine.ReviewResult{notStarted, notStarted}, wantErr: "two consecutive", wantErrIs: shuttleengine.ErrNotStarted, wantCalls: 2, wantArchived: 2},
+		{name: "an API-error stall then done is retried", results: []burlerengine.ReviewResult{stalled, reviewDone("d")}, wantCalls: 2, wantRetry: true},
+		{name: "two API-error stalls in a row name the stall", results: []burlerengine.ReviewResult{stalled, stalled}, wantErr: "two consecutive", wantErrAll: []string{"overloaded"}, wantErrIs: shuttleengine.ErrAgentDiedOnAPIError, wantCalls: 2, wantArchived: 2},
+		{name: "a fork-count mismatch then an API-error stall names the stall", results: []burlerengine.ReviewResult{chairEnded("strand-a"), stalled}, errs: []error{mismatchErr(1), nil}, wantErr: "two failed attempts", wantErrIs: shuttleengine.ErrAgentDiedOnAPIError, wantCalls: 2, wantArchived: 2},
 		{name: "a runner error is not retried", errs: []error{errors.New("strict parse refused")}, wantErr: "strict parse refused", wantCalls: 1, wantArchived: 1},
 		{name: "an unrecognized outcome", results: []burlerengine.ReviewResult{{Outcome: "weird"}}, wantErr: `unrecognized burler outcome "weird"`, wantCalls: 1, wantArchived: 1},
 		{
@@ -1017,6 +1021,7 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 			wantAttempts: &two, wantSpans: []shedengine.GateSpan{{Gate: "review", Kind: shedengine.GateSpanKindGate, Start: "2026-08-16T15:00:00Z", End: "2026-08-16T15:00:01Z"}},
 		},
 		{name: "a resumed death falls through to a fresh attempt", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeDied}, wantResumes: 1, wantReviews: 1, wantArchived: 1, wantRecorded: "spawned"},
+		{name: "a resumed API-error stall falls through to a fresh attempt", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeAPIError, Review: burlerengine.Half{DeathCause: shuttleengine.SessionCauseAPIError}}, wantResumes: 1, wantReviews: 1, wantArchived: 1, wantRecorded: "spawned"},
 		{name: "a resumed review that fails with the fork-count sentinel falls through to a fresh attempt", probe: []burlerengine.LiveHalf{live}, resumeErr: fmt.Errorf("burler: %w (requested 2, spawned 1)", burlerengine.ErrClusterForksMissing), wantResumes: 1, wantReviews: 1, wantArchived: 1, wantRecorded: "spawned"},
 		{name: "a resumed unrecognized outcome archives the round", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.ReviewResult{Outcome: "weird"}, wantErr: "unrecognized outcome", wantResumes: 1, wantArchived: 1},
 		{name: "a probe error returns bare", probeErr: errors.New("reed unreadable"), wantErr: "probe the reviewer"},

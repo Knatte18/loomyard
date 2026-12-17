@@ -36,7 +36,8 @@ const (
 	TransientStrandLost TransientClass = "strand-lost"
 	// TransientFixerFork is a fixer the run's agent asked for whose spawn failed.
 	TransientFixerFork TransientClass = "fixer-fork"
-	// TransientAgentAPIError is an agent session that started, stalled on an error from its provider's API, and then died.
+	// TransientAgentAPIError is an agent session that started and stalled on an error from its provider's API.
+	// The session then died, or its run was ended on that stall.
 	// A death after any other stall, or after none, never qualifies.
 	TransientAgentAPIError TransientClass = "agent-api-error"
 )

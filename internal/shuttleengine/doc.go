@@ -246,6 +246,7 @@
 // A run ends only as done, died, timeout, api-error or a mechanism failure.
 // A died run whose session stood stalled on an API error when it died says so on Result.DeathCause.
 // Result.APIError carries that error's text.
+// An api-error run whose re-sends did not clear its stall says so on Result.DeathCause too.
 // A hold never extends the run's deadline, and each Attach starts a fresh deadline.
 // RunState.Outcome records whether a run ever ended, so "has this run already ended?" is a fact on disk.
 // The run deadline counts awake, unpaused time.
@@ -279,6 +280,9 @@
 // That holds for every autonomous run, with or without a notifier.
 // A turn end that is an API error across a detected sleep is first given one automatic continue line.
 // A run with Spec.APIErrorRetries re-sends such a turn after a back-off, then ends OutcomeAPIError.
+// A run with none re-sends it once after the stall has stood for a bound.
+// It ends OutcomeAPIError once that re-send does not clear the stall, or when no re-send can be delivered.
+// A usage-limit stall is left standing.
 // A turn end the engine marks ModelRejected ends the run OutcomeAPIError at once.
 //
 // # Pause

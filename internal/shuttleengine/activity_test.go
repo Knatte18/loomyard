@@ -33,6 +33,7 @@ func (e *activityEngine) TurnEndActivity(turnEnd Event) TurnEndActivity {
 // STOP: and ASK: lines are unstamped Stop and ask records.
 // SIG-STOP@<time> is a stamped Stop record.
 // SIG-IDLE@<time> is a stamped idle notice, not a record.
+// SIG-APIERR:<text> is an API-error turn end carrying <text> as its error, which yields no event.
 type signalActivityEngine struct {
 	*activityEngine
 }
@@ -41,6 +42,8 @@ func (e signalActivityEngine) ParseSessionSignals(data []byte) ([]SessionSignal,
 	var signals []SessionSignal
 	for _, line := range strings.Split(string(data), "\n") {
 		switch {
+		case strings.HasPrefix(line, "SIG-APIERR:"):
+			signals = append(signals, SessionSignal{Kind: SessionSignalAPIErrorTurnEnd, ErrorText: strings.TrimPrefix(line, "SIG-APIERR:"), Raw: []byte(line)})
 		case strings.HasPrefix(line, "STOP:"), strings.HasPrefix(line, "ASK:"):
 			signals = append(signals, SessionSignal{Kind: SessionSignalTurnEnd, Event: true})
 		case strings.HasPrefix(line, "SIG-STOP@"):
@@ -211,6 +214,23 @@ func TestReadAgentActivity(t *testing.T) {
 				"skill": {TranscriptModTime: transcriptWritten, APIError: true, APIErrorText: "from the skill load"},
 			},
 			want: []AgentActivity{{StrandName: "hub:task:driver", LastActivity: transcriptWritten}},
+		},
+		{
+			name: "an API error that ends the run's first turn is the run's own, read from its hook line",
+			runs: map[string]activityRun{"run-a": {
+				outcome: runOutcomeRunning, pid: livePID, strandName: "hub:task:driver",
+				events: "STOP:skill\nSIG-APIERR:overloaded\n", promptOffset: int64(len("STOP:skill\n")),
+			}},
+			transcript: map[string]TurnEndActivity{"skill": {TranscriptModTime: transcriptWritten}},
+			signals:    true,
+			want:       []AgentActivity{{StrandName: "hub:task:driver", LastActivity: eventsWritten, APIError: true, APIErrorText: "overloaded"}},
+		},
+		{
+			name:       "a turn end newer than an API-error turn end reads no API error",
+			runs:       map[string]activityRun{"run-a": {outcome: runOutcomeRunning, pid: livePID, strandName: "hub:task:driver", events: "SIG-APIERR:overloaded\nSTOP:turn\n"}},
+			transcript: map[string]TurnEndActivity{"turn": {TranscriptModTime: transcriptWritten}},
+			signals:    true,
+			want:       []AgentActivity{{StrandName: "hub:task:driver", LastActivity: transcriptWritten}},
 		},
 		{
 			name: "a prompt offset past the end of the file reads the whole file as the session's earlier activity",

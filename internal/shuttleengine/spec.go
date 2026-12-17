@@ -128,7 +128,12 @@ type Spec struct {
 	// Re-sends apply only while an output file is missing.
 	// Each re-send waits a back-off that doubles with each API-error turn end of the run.
 	// The API-error turn end past the last re-send ends the run as OutcomeAPIError, whose Result names the error.
-	// Zero re-sends nothing, so such a turn end waits out the run's deadline.
+	// Zero re-sends once, after the stall has stood for a fixed bound of minutes of awake, unpaused time.
+	// The run then ends as OutcomeAPIError when the stall still stands a bound later.
+	// It also ends so when the re-sent turn ends on an API error within that bound; a later one starts a new stall.
+	// It also ends so when no re-send could be delivered within twice the bound.
+	// An ungated run whose output files all exist ends done at once, and a gated one stays under the bound.
+	// A stall the provider's usage limit caused waits out the run's deadline instead.
 	// A turn end marked as rejecting the session's model ends the run as OutcomeAPIError at once.
 	APIErrorRetries int
 	// HoldDeferral, when set, reports whether outstanding work elsewhere defers this run's held-turn parent notice.

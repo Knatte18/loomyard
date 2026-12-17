@@ -288,8 +288,8 @@ type Result struct {
 	// On an OutcomeDied run it is the text of the API-error stall the session stood in when it died.
 	// It is empty on every other run.
 	APIError string
-	// DeathCause is SessionCauseAPIError on an OutcomeDied run whose session stood stalled on an API error when it died.
-	// It is empty on every other run, a stopped one included.
+	// DeathCause is SessionCauseAPIError on a run that died, or ended api-error, on an API-error stall that stood.
+	// It is empty on every other run, one a rejected model ended or a stop ended included.
 	DeathCause string
 	// EndedShells holds each background shell outstanding at the run's end, whatever ended it, in turn-end order.
 	EndedShells []EndedShell

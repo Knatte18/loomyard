@@ -476,6 +476,7 @@ func TestBurlerFixProducer_Call_FailureExits(t *testing.T) {
 	died := burlerengine.FixResult{Outcome: shuttleengine.OutcomeDied}
 	timeout := burlerengine.FixResult{Outcome: shuttleengine.OutcomeTimeout}
 	notStarted := burlerengine.FixResult{Outcome: shuttleengine.OutcomeDied, NotStarted: true}
+	stalled := burlerengine.FixResult{Outcome: shuttleengine.OutcomeAPIError, Fix: burlerengine.Half{DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded"}}
 
 	tests := []struct {
 		name         string
@@ -490,6 +491,8 @@ func TestBurlerFixProducer_Call_FailureExits(t *testing.T) {
 		// Each attempt leaves a report: the first is archived before the second, the second on the failure exit.
 		{name: "two died/timeout outcomes in a row", results: []burlerengine.FixResult{died, timeout}, wantErr: "two consecutive died/timeout outcomes", wantCalls: 2, wantArchived: 2},
 		{name: "two not-started deaths wrap ErrNotStarted", results: []burlerengine.FixResult{notStarted, notStarted}, wantErr: "two consecutive", wantErrIs: shuttleengine.ErrNotStarted, wantCalls: 2, wantArchived: 2},
+		{name: "an API-error stall then done is retried", results: []burlerengine.FixResult{stalled, fixDone}, wantCalls: 2, wantArchived: 1},
+		{name: "two API-error stalls in a row name the stall", results: []burlerengine.FixResult{stalled, stalled}, wantErr: "two consecutive", wantErrIs: shuttleengine.ErrAgentDiedOnAPIError, wantCalls: 2, wantArchived: 2},
 		{name: "a runner error is not retried", errs: []error{errors.New("gate closure failed")}, wantErr: "gate closure failed", wantCalls: 1, wantArchived: 1},
 		{name: "an unrecognized outcome", results: []burlerengine.FixResult{{Outcome: "weird"}}, wantErr: `unrecognized burler outcome "weird"`, wantCalls: 1, wantArchived: 1},
 		{name: "a fixer that could not be stopped", errs: []error{burlerengine.ErrHalfNotStopped}, wantErrIs: burlerengine.ErrHalfNotStopped, wantCalls: 1},
@@ -781,6 +784,7 @@ func TestBurlerFixProducer_Call_ProbeAndResume(t *testing.T) {
 		{name: "a live fixer is resumed without a decision notice", probe: []burlerengine.LiveHalf{live}, resume: fixDone, wantResumes: 1, decisionReview: true},
 		{name: "a live fixer is resumed and finishes", probe: []burlerengine.LiveHalf{live}, resume: fixDone, wantResumes: 1},
 		{name: "a resumed death falls through to a fresh attempt", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.FixResult{Outcome: shuttleengine.OutcomeTimeout}, wantResumes: 1, wantFixes: 1},
+		{name: "a resumed API-error stall falls through to a fresh attempt", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.FixResult{Outcome: shuttleengine.OutcomeAPIError, Fix: burlerengine.Half{DeathCause: shuttleengine.SessionCauseAPIError}}, wantResumes: 1, wantFixes: 1},
 		{name: "a resumed unrecognized outcome is a hard error", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.FixResult{Outcome: "weird"}, wantErr: "unrecognized outcome", wantResumes: 1},
 		{name: "a probe error returns bare", probeErr: errors.New("reed unreadable"), wantErr: "probe the fixer"},
 		{name: "an unstoppable fixer returns bare", probe: []burlerengine.LiveHalf{live}, resumeErr: burlerengine.ErrHalfNotStopped, wantErrIs: burlerengine.ErrHalfNotStopped, wantResumes: 1},

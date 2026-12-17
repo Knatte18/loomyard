@@ -475,7 +475,11 @@ func (p *BurlerReviewProducer) Call(ctx context.Context) (shedengine.Outcome, sh
 			return failureExit(fmt.Errorf("shedadapters: %s (%s): round %d attempt %s: review: %w", p.name, burlerReviewEngineLabel, round, attemptToken, runErr))
 		}
 
-		switch result.Outcome {
+		ended := result.Outcome
+		if shuttleengine.EndedOnAPIErrorStall(ended, result.Review.DeathCause) {
+			ended = shuttleengine.OutcomeDied
+		}
+		switch ended {
 		case shuttleengine.OutcomeDone:
 			return p.acceptedExit(ctx, round, result, parentAsk, archiveRound)
 
@@ -490,13 +494,13 @@ func (p *BurlerReviewProducer) Call(ctx context.Context) (shedengine.Outcome, sh
 				if result.NotStarted {
 					failed = fmt.Errorf("%w: %w", failed, shuttleengine.ErrNotStarted)
 				}
-				return failureExit(failed)
+				return failureExit(wrapAPIErrorStall(failed, result.Review))
 			}
 			twice := fmt.Errorf("shedadapters: %s (%s): round %d: two consecutive died/timeout outcomes (attempt %s outcome %s %s; attempt %s outcome %s %s)", p.name, burlerReviewEngineLabel, round, priorToken, priorResult.Outcome, describeHalf("review", priorResult.Review), attemptToken, result.Outcome, describeHalf("review", result.Review))
 			if result.NotStarted {
 				twice = fmt.Errorf("%w: %w", twice, shuttleengine.ErrNotStarted)
 			}
-			return failureExit(twice)
+			return failureExit(wrapAPIErrorStall(twice, result.Review))
 
 		default:
 			return failureExit(fmt.Errorf("shedadapters: %s (%s): round %d attempt %s: unrecognized burler outcome %q", p.name, burlerReviewEngineLabel, round, attemptToken, result.Outcome))
@@ -675,7 +679,11 @@ func (p *BurlerReviewProducer) probeLiveReview(ctx context.Context, round int, p
 
 	logger.Info("shedadapters: resumed a live burler reviewer instead of respawning", "producer", p.name, "engine", burlerReviewEngineLabel, "round", round, "review", describeHalf("review", result.Review))
 
-	switch result.Outcome {
+	ended := result.Outcome
+	if shuttleengine.EndedOnAPIErrorStall(ended, result.Review.DeathCause) {
+		ended = shuttleengine.OutcomeDied
+	}
+	switch ended {
 	case shuttleengine.OutcomeDone:
 		outcome, ptr, exitErr := p.acceptedExit(ctx, round, result, parentAsk, archiveRound)
 		return outcome, ptr, exitErr, true

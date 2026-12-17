@@ -23,9 +23,8 @@ const (
 )
 
 // SettlerAPIErrorRetries is how many times a judge re-sends its turn after the API ends it on an error.
-// A judge holds its stop alone, so a session idle after an API error would hold the stop silently until its deadline.
-// Only judges opt in, since each hands its stop on to a parent that can act on the api-error cause.
-// Any other caller reads every outcome other than done as one more failure, so a re-send there would only delay it.
+// A judge opts in to be re-sent sooner and more than once than a run with no re-send limit is.
+// It holds its stop alone, and hands that stop on to a parent that can act on the api-error cause.
 const SettlerAPIErrorRetries = 3
 
 // HandBackQuestionCause returns the cause that a judge call's hand-back question names.

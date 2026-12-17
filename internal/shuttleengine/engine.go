@@ -34,11 +34,18 @@ const (
 	// So does a start whose skill-load turn is still open when the run's deadline passes.
 	OutcomeTimeout Outcome = "timeout"
 	// OutcomeAPIError: the provider's API ended the agent's turn on an error once the spec's re-send limit was spent.
+	// Under a spec with no re-send limit, it ends a stall that one re-send did not clear or could not reach.
 	// It also ends the turn at once when the provider rejects the model, a skill-load turn's included.
 	// A start whose skill-load hold read its cap of API errors ends here too.
 	// Each applies only before output files are written.
 	OutcomeAPIError Outcome = "api-error"
 )
+
+// EndedOnAPIErrorStall reports whether a run ended api-error on a stall its re-sends left standing.
+// Such a run is worth running again, which one that ended on a rejected model is not.
+func EndedOnAPIErrorStall(outcome Outcome, deathCause string) bool {
+	return outcome == OutcomeAPIError && deathCause == SessionCauseAPIError
+}
 
 // Launch carries the opaque, provider-specific command strings that a provider's preparation step produces.
 // Cmd is typed into a fresh pane to start the session, and ResumeCmd reattaches an existing one;

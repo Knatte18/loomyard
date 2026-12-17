@@ -255,6 +255,7 @@ func TestEngine_Review_Outcomes(t *testing.T) {
 		{name: "a cluster audit with too few forks wraps the sentinel and keeps the chair's strand and states", script: halfScript{result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, StrandGUID: "strand-chair", ForkAudit: tooFewAudit, SessionStates: chairStates}, writes: approvedReview}, clusterFan: "standard", wantOutcome: shuttleengine.OutcomeDone, wantErrIs: ErrClusterForksMissing, wantAudit: tooFewAudit, wantStrand: "strand-chair", wantStates: chairStates},
 		{name: "a clean cluster audit passes its warnings through", script: halfScript{result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, ForkAudit: cleanAudit}, writes: approvedReview}, clusterFan: "standard", wantOutcome: shuttleengine.OutcomeDone, wantVerdict: VerdictApproved, wantAudit: cleanAudit, wantWarnings: 1},
 		{name: "a reviewer that died", script: halfScript{result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDied}}, wantOutcome: shuttleengine.OutcomeDied, wantNilGate: true},
+		{name: "a reviewer stalled on an API error carries the stall", script: halfScript{result: shuttleengine.Result{Outcome: shuttleengine.OutcomeAPIError, DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded"}}, wantOutcome: shuttleengine.OutcomeAPIError, wantNilGate: true},
 		{name: "a reviewer that timed out", script: halfScript{result: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout}}, wantOutcome: shuttleengine.OutcomeTimeout, wantNilGate: true},
 		{name: "a provider that never came up is a not-started death", script: halfScript{startErr: notStarted}, wantOutcome: shuttleengine.OutcomeDied, wantNotStart: true, wantNilGate: true},
 		{name: "any other start error is wrapped", script: halfScript{startErr: errors.New("reed: add strand failed")}, wantErrText: "burler: shuttle run: ", wantNilGate: true},
@@ -297,6 +298,9 @@ func TestEngine_Review_Outcomes(t *testing.T) {
 			}
 			if (got.Gate == nil) != tt.wantNilGate || (got.Gate != nil && got.Gate.Reason != tt.wantGateReason) {
 				t.Errorf("Gate = %+v; want the reviewer's gate with reason %q, nil %v", got.Gate, tt.wantGateReason, tt.wantNilGate)
+			}
+			if want := tt.script.result; got.Review.DeathCause != want.DeathCause || got.Review.APIError != want.APIError {
+				t.Errorf("Review.DeathCause, APIError = %q, %q; want %q, %q", got.Review.DeathCause, got.Review.APIError, want.DeathCause, want.APIError)
 			}
 			if tt.wantStrand != "" && got.Review.StrandGUID != tt.wantStrand {
 				t.Errorf("Review.StrandGUID = %q; want %q", got.Review.StrandGUID, tt.wantStrand)

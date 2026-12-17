@@ -180,7 +180,8 @@ func (p *MultiLLMProducer) errorExit(ctx context.Context, what string, err error
 // a chair that never started is an engine-level error wrapping shuttleengine.ErrNotStarted;
 // that error carries the chair's start error text when shuttle reported one;
 // a chair that started and died is an engine-level error wrapping shuttleengine.ErrAgentDied.
-// A chair whose session died stalled on an API error also wraps shuttleengine.ErrAgentDiedOnAPIError and its text.
+// A chair whose session died stalled on an API error also wraps shuttleengine.ErrAgentDiedOnAPIError and its text,
+// and a chair that ended api-error on an uncleared stall maps the same way.
 // A genuine success survives cancellation, the one exception cancelErr never applies to.
 func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Table, result seatengine.Result) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	for _, advisor := range result.Advisors {
@@ -194,7 +195,11 @@ func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Tabl
 	}
 
 	chair := result.Chair
-	switch chair.Outcome {
+	ended := chair.Outcome
+	if shuttleengine.EndedOnAPIErrorStall(ended, chair.DeathCause) {
+		ended = shuttleengine.OutcomeDied
+	}
+	switch ended {
 	case shuttleengine.OutcomeDone:
 		if len(result.ChairOutputs) == 0 {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle reported %s but the chair has no outputs", p.name, multiLLMEngineLabel, shuttleengine.OutcomeDone)
@@ -219,7 +224,7 @@ func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Tabl
 			}
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w", p.name, multiLLMEngineLabel, chair.Outcome, chair.NotStartedCause())
 		}
-		if chair.Outcome == shuttleengine.OutcomeDied {
+		if ended == shuttleengine.OutcomeDied {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): shuttle run outcome %s: %w", p.name, multiLLMEngineLabel, chair.Outcome, diedError(chair))
 		}
 		reason := fmt.Sprintf("%s (%s): the chair's session timed out and was stopped; %s; %s", p.name, multiLLMEngineLabel, timeoutDetail(chair, table.Chair().Timeout, table.Timeout), timeoutWayForward)
@@ -235,7 +240,7 @@ func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Tabl
 }
 
 // diedError returns the error a died run's mapping wraps, which is shuttleengine.ErrAgentDied.
-// A run whose session died stalled on an API error also gets shuttleengine.ErrAgentDiedOnAPIError and its text.
+// A run whose session died or ended stalled on an API error also gets shuttleengine.ErrAgentDiedOnAPIError and its text.
 func diedError(run shuttleengine.Result) error {
 	switch {
 	case run.DeathCause != shuttleengine.SessionCauseAPIError:
@@ -286,7 +291,8 @@ func timeoutDetail(run shuttleengine.Result, seatTimeout, tableTimeout time.Dura
 // A start failure wraps shuttleengine.ErrNotStarted.
 // It wraps shuttleengine.ErrSetupScreen too when the provider showed its setup screen.
 // A died run or a wait error wraps shuttleengine.ErrAgentDied and names the writer;
-// a run whose session died stalled on an API error also wraps shuttleengine.ErrAgentDiedOnAPIError with the error's text.
+// a run whose session died stalled on an API error also wraps shuttleengine.ErrAgentDiedOnAPIError with the error's text,
+// and a run that ended api-error on an uncleared stall maps the same way.
 // A timeout, a failed gate, an Accept error, and a writer lost at resume with its outputs missing are Stuck.
 // The pointer is the seat's first output, so the part's files are committed.
 // The reason names the seat and its part; a timeout's reason adds the elapsed time, the limit and the last session state.
@@ -308,7 +314,7 @@ func (p *MultiLLMProducer) writerExit(ctx context.Context, table seatengine.Tabl
 	switch {
 	case seat.StartError != "":
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %s did not start: %w: %s; %s", p.name, multiLLMEngineLabel, label, shuttleengine.Result{SetupScreen: seat.SetupScreen}.NotStartedCause(), seat.StartError, writerResumeWayForward)
-	case seat.Outcome == shuttleengine.OutcomeDied || seat.WaitErr != nil:
+	case seat.Outcome == shuttleengine.OutcomeDied || shuttleengine.EndedOnAPIErrorStall(seat.Outcome, seat.Result.DeathCause) || seat.WaitErr != nil:
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %s ended without finishing (outcome %q, wait error %v): %w; %s", p.name, multiLLMEngineLabel, label, seat.Outcome, seat.WaitErr, diedError(seat.Result), writerResumeWayForward)
 	case seat.Outcome == shuttleengine.OutcomeTimeout:
 		var seatTimeout time.Duration

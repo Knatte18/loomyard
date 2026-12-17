@@ -28,6 +28,8 @@
 //     Only the judge decides that a round is finished.
 //     Hand-ons are BudgetExempt, so the Bouncer's own budget check is the segment's one budget.
 //     A non-done shuttle outcome that survives the bounded retry is an engine-level error.
+//     A half that ended on an uncleared API-error stall is retried like a died one.
+//     An error that ends the round on such a stall also wraps shuttleengine.ErrAgentDiedOnAPIError.
 //   - MultiLLMProducer: the chair's done outcome is Done with the chair's first output as the path.
 //     A done chair whose gate failed is Stuck.
 //     A chair that started and timed out is Stuck with an empty path, because its outputs may not exist.
@@ -36,7 +38,8 @@
 //     it also names the elapsed time, the limit and the last session state.
 //     A chair that never started, or that started and died, is an engine-level error
 //     wrapping shuttleengine.ErrNotStarted or ErrAgentDied.
-//     A death in an API-error stall also wraps shuttleengine.ErrAgentDiedOnAPIError and names the error,
+//     A death in an API-error stall, or an api-error end on an uncleared one,
+//     also wraps shuttleengine.ErrAgentDiedOnAPIError and names the error,
 //     so the step's failure classes as transient and the step loop re-steps it.
 //     A writer seat that ended the step decides it instead of the chair.
 //     Every such Stuck reason ends with the way forward of running `lym loom resume`.
@@ -45,7 +48,8 @@
 //     CONTINUE maps to Stuck, and CIRCLING to Awaiting.
 //     All three report the round's ledger path.
 //     Every other path reports an empty Path.
-//     A judge that died with no verdict is an engine-level error wrapping shuttleengine.ErrNotStarted or ErrAgentDied.
+//     A judge that died or ended api-error with no verdict is an engine-level error
+//     wrapping shuttleengine.ErrNotStarted or ErrAgentDied.
 //
 // A pointer is either an existing file or empty, because Shed never stats a pointer.
 // A gated producer is a gate carrier: its pointers carry the gate count and spans of the run.

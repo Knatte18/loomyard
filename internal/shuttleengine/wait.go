@@ -17,7 +17,7 @@
 // its Wait ends OutcomeDied, which finalize records as stopped unless the files show the run done.
 // A turn end without every output file never ends the run: Wait logs the hold and keeps polling the same agent.
 // The run ends only through the other exits: OutcomeDone, OutcomeDied, a liveness mechanism failure or OutcomeTimeout.
-// OutcomeAPIError ends it only for a spec with APIErrorRetries, or for a turn end the engine marks ModelRejected.
+// OutcomeAPIError ends it once API-error re-sends are spent, or at once for a turn end the engine marks ModelRejected.
 // A turn end the usage limit ended, whose account switch answers false, is waited out instead:
 // it is neither counted nor re-sent as an API error until the limit's reset, capped.
 // The turn is then sent again once.
@@ -252,21 +252,21 @@ var ErrNotStarted = errors.New("shuttle: the provider never became ready")
 // so a classifier can tell the death from other failures.
 var ErrAgentDied = errors.New("shuttle: the agent died before it wrote its outputs")
 
-// ErrAgentDiedOnAPIError reports that a run's agent died while its session stood stalled on an API error.
+// ErrAgentDiedOnAPIError reports that a run's agent died, or its run ended api-error, on an API-error stall.
 // shuttle never returns it.
-// A caller that turns such a died result into an error wraps it,
-// so a classifier can tell a death that followed a failure of the provider's API from any other.
+// A caller that turns such a result into an error wraps it,
+// so a classifier can tell an end that followed a failure of the provider's API from any other.
 var ErrAgentDiedOnAPIError = errors.New("shuttle: the agent's session stood stalled on an API error")
 
 // Wait blocks until run reaches a terminal outcome.
 // It returns an error only for a mechanism failure that leaves no classifiable outcome.
 // A turn end without every output file is held, never terminal: Wait logs the hold and keeps polling.
 // It terminates on OutcomeDone, OutcomeDied, a liveness mechanism failure or OutcomeTimeout.
-// It also terminates on OutcomeAPIError once a spec's APIErrorRetries re-sends of API-error turn ends are spent.
+// It terminates on OutcomeAPIError once a spec's APIErrorRetries re-sends of API-error turn ends are spent.
+// With no APIErrorRetries, one re-send follows a stall that stood for a bound, and an uncleared stall ends the run.
 // It terminates at once on a turn end the engine marks ModelRejected.
 //
-// A result with an error still carries the run's identity: SessionID, StrandGUID and RunDir.
-// Its Outcome is empty.
+// A result with an error has an empty Outcome but still carries the run's identity: SessionID, StrandGUID and RunDir.
 // The caller needs them most then: no cleanup ran,
 // so the run directory is still on disk and the strand may still be registered.
 // Without them the caller cannot diagnose, resume or tear down the run.

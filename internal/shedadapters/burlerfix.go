@@ -329,7 +329,11 @@ func (p *BurlerFixProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 			return p.errorExit(ctx, round, attemptToken, "fix", runErr)
 		}
 
-		switch result.Outcome {
+		ended := result.Outcome
+		if shuttleengine.EndedOnAPIErrorStall(ended, result.Fix.DeathCause) {
+			ended = shuttleengine.OutcomeDied
+		}
+		switch ended {
 		case shuttleengine.OutcomeDone:
 			return p.fixedExit(ctx, round, result, archiveRound)
 
@@ -343,7 +347,7 @@ func (p *BurlerFixProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 			if result.NotStarted {
 				twice = fmt.Errorf("%w: %w", twice, shuttleengine.ErrNotStarted)
 			}
-			return p.reportFailureExit(ctx, round, twice)
+			return p.reportFailureExit(ctx, round, wrapAPIErrorStall(twice, result.Fix))
 
 		default:
 			return p.reportFailureExit(ctx, round, fmt.Errorf("shedadapters: %s (%s): round %d attempt %s: unrecognized burler outcome %q", p.name, burlerFixEngineLabel, round, attemptToken, result.Outcome))
@@ -455,7 +459,11 @@ func (p *BurlerFixProducer) probeLiveFix(ctx context.Context, round int, profile
 
 	logger.Info("shedadapters: resumed a live burler fixer instead of respawning", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "fix", describeHalf("fix", result.Fix))
 
-	switch result.Outcome {
+	ended := result.Outcome
+	if shuttleengine.EndedOnAPIErrorStall(ended, result.Fix.DeathCause) {
+		ended = shuttleengine.OutcomeDied
+	}
+	switch ended {
 	case shuttleengine.OutcomeDone:
 		outcome, ptr, exitErr := p.fixedExit(ctx, round, result, archiveRound)
 		return outcome, ptr, exitErr, true

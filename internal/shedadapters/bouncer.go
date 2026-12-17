@@ -2266,7 +2266,7 @@ func (b *Bouncer) renderParentReviewBlock() (string, error) {
 // The judge's prompt then tells the judge to wait for the answer.
 // It then runs the judge spawn and harvests whatever the spawn produced.
 // A judgment that provably happened after the run returns is acted on whatever the run reported.
-// Without such a judgment, a judge run that died fails the call with the error judgeDiedError builds,
+// Without such a judgment, a judge run that died or ended api-error fails the call with the error judgeDiedError builds,
 // so a judge that never gave a verdict spends no bounce budget.
 // A run error without such a judgment fails the call the same way, with an error wrapping it.
 // The call degrades on any other non-done outcome.
@@ -2365,7 +2365,7 @@ func (b *Bouncer) judgeCall(ctx context.Context, n int) (shedengine.Outcome, she
 		// Wrapped so the driver can still class the start failure, such as a spawn the host refused for now.
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): judge run: %w", b.cfg.Name, bouncerEngineLabel, runErr)
 	}
-	if result.Outcome == shuttleengine.OutcomeDied {
+	if result.Outcome == shuttleengine.OutcomeDied || result.Outcome == shuttleengine.OutcomeAPIError {
 		// A judge that died before its verdict judged nothing, so its round is no bounce:
 		// the call fails as an infrastructure failure, which spends none of the row's bounce budget.
 		if cerr := cancelErr(ctx, b.cfg.Name, bouncerEngineLabel); cerr != nil {

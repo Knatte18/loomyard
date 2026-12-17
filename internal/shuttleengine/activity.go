@@ -6,6 +6,7 @@
 package shuttleengine
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"time"
@@ -77,6 +78,8 @@ var unreadableFiles logger.EpisodeSet
 // Each run is read through the engine its record names, the set's default for a record naming none:
 // its events past its prompt offset are parsed through that engine, and the newest turn end among them is handed to the engine's ActivityReader;
 // a run with no turn end past the offset hands over the newest one before it, a skill-load turn end of the same session, for its last activity only, so a first turn spent in a fork still reads active.
+// An engine that parses session signals also reads an API-error turn end, which yields no event.
+// So an API error that ends the run's first turn is the run's own.
 // A run with no turn end at all, or an engine without the capability, is judged by its events file alone.
 // A run whose record names an engine the set does not hold is skipped and logged once per episode.
 // A run whose record carries a relaunching mark within its bound is read as live.
@@ -216,9 +219,10 @@ func readRunActivity(runDir string, rs RunState, engine Engine, reader ActivityR
 	var eventsActivity time.Time
 	var turnEnd *Event
 	var ownTurnEnd bool
+	var apiError *SessionSignal
 	if info, err := os.Stat(rs.EventsPath); err == nil {
 		eventsActivity = eventsFileActivity(rs, engine, info.ModTime())
-		turnEnd, ownTurnEnd = newestTurnEnd(rs, engine)
+		turnEnd, ownTurnEnd, apiError = newestTurnEnd(rs, engine)
 	}
 
 	var activity TurnEndActivity
@@ -228,6 +232,11 @@ func readRunActivity(runDir string, rs RunState, engine Engine, reader ActivityR
 	// A turn end before the prompt offset stands in only for the session's last activity: its API error is not the run's own.
 	if ownTurnEnd {
 		reading.APIError, reading.APIErrorText, reading.UsageLimit = activity.APIError, activity.APIErrorText, activity.UsageLimit
+	}
+	// The hook line names the error even when the transcript cannot be read or does not hold it yet.
+	if apiError != nil {
+		reading.APIError = true
+		reading.APIErrorText = cmp.Or(reading.APIErrorText, apiError.ErrorText)
 	}
 
 	reading.LastActivity = activity.TranscriptModTime
@@ -281,14 +290,20 @@ func eventsFileActivity(rs RunState, engine Engine, modTime time.Time) time.Time
 }
 
 // newestTurnEnd returns the newest turn end in the run's events file past its prompt offset, with own true.
+// The event parser yields no event from an API-error turn end, so the session signals are read first.
+// A newest turn end past the offset that is an API-error one is returned as an event built from its line.
+// apiError is then its signal.
 // When none follows the offset it returns the newest turn end before it, with own false: that one names the same session, so its transcript and forks can be read before the run's first own turn ends.
 // It returns nil when the file holds no turn end or cannot be parsed.
-func newestTurnEnd(rs RunState, engine Engine) (turnEnd *Event, own bool) {
+func newestTurnEnd(rs RunState, engine Engine) (turnEnd *Event, own bool, apiError *SessionSignal) {
 	data, err := os.ReadFile(rs.EventsPath)
 	if err != nil {
-		return nil, false
+		return nil, false, nil
 	}
 	offset := min(max(rs.PromptOffset, 0), int64(len(data)))
+	if signal, found := newestAPIErrorTurnEnd(data[offset:], engine); found {
+		return &Event{Kind: EventStop, Raw: signal.Raw}, true, &signal
+	}
 	for _, part := range []struct {
 		data []byte
 		own  bool
@@ -296,17 +311,37 @@ func newestTurnEnd(rs RunState, engine Engine) (turnEnd *Event, own bool) {
 		events, err := engine.ParseEvents(part.data)
 		if err != nil {
 			unreadableFiles.Fail(rs.EventsPath, "shuttle: could not parse a run's events for its activity", "eventsPath", rs.EventsPath, "cause", err)
-			return nil, false
+			return nil, false, nil
 		}
 		for i := len(events) - 1; i >= 0; i-- {
 			if events[i].Kind == EventStop || events[i].Kind == EventWaiting {
 				// Recovery is logged only when the parts read so far have all parsed,
 				// so a part that fails cannot end and restart the episode on each poll.
 				unreadableFiles.Recover(rs.EventsPath, "shuttle: run events parse again", "eventsPath", rs.EventsPath)
-				return &events[i], part.own
+				return &events[i], part.own, nil
 			}
 		}
 	}
 	unreadableFiles.Recover(rs.EventsPath, "shuttle: run events parse again", "eventsPath", rs.EventsPath)
-	return nil, false
+	return nil, false, nil
+}
+
+// newestAPIErrorTurnEnd returns the newest turn-end signal in data, and true, when it is an API-error turn end.
+// It returns false when a turn end that is no API error is newer or data holds no turn end.
+// It also returns false for an engine that parses no session signals.
+func newestAPIErrorTurnEnd(data []byte, engine Engine) (SessionSignal, bool) {
+	parser, ok := engine.(SessionSignalParser)
+	if !ok {
+		return SessionSignal{}, false
+	}
+	signals, _ := parser.ParseSessionSignals(data)
+	for i := len(signals) - 1; i >= 0; i-- {
+		switch signals[i].Kind {
+		case SessionSignalAPIErrorTurnEnd:
+			return signals[i], true
+		case SessionSignalTurnEnd:
+			return SessionSignal{}, false
+		}
+	}
+	return SessionSignal{}, false
 }

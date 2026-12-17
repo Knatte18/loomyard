@@ -12,7 +12,18 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
+
+// wrapAPIErrorStall marks err as the failure of a half that ended stalled on an API error.
+// The result also wraps shuttleengine.ErrAgentDiedOnAPIError and names the error's text.
+// It returns err unchanged for any other half.
+func wrapAPIErrorStall(err error, half burlerengine.Half) error {
+	if half.DeathCause != shuttleengine.SessionCauseAPIError {
+		return err
+	}
+	return fmt.Errorf("%w: %w: %s", err, shuttleengine.ErrAgentDiedOnAPIError, half.APIError)
+}
 
 // roundReviewFilePrefix and roundReviewFileSuffix are the literal text on either side of a round's decimal token.
 const (
