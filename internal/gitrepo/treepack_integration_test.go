@@ -7,7 +7,9 @@ package gitrepo_test
 import (
 	"archive/tar"
 	"bytes"
+	"crypto/sha1"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -19,18 +21,24 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// checkOutInto checks tree out of store into a new directory and returns the directory.
-func checkOutInto(t *testing.T, store *gitrepo.Repo, tree string) string {
+// checkOutInto checks tree out into a new clone of the store at storeDir and returns the clone's directory.
+func checkOutInto(t *testing.T, storeDir, tree string) string {
 	t.Helper()
 	dir := t.TempDir()
-	index := filepath.Join(t.TempDir(), "index")
-	if err := store.CheckOutTree(tree, dir, index); err != nil {
-		t.Fatalf("CheckOutTree(%s): %v", tree, err)
-	}
-	if _, err := os.Stat(index); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("Stat(index) error = %v; want the index removed", err)
-	}
+	gitkit.Git(t, storeDir, "clone", "--quiet", ".", dir)
+	gitkit.Git(t, dir, "read-tree", "-u", "--reset", tree)
 	return dir
+}
+
+// storePack keeps pack in the repository at storeDir and indexes it.
+func storePack(t *testing.T, storeDir string, pack []byte) {
+	t.Helper()
+	// A pack ends with its checksum, which its file name carries.
+	name := filepath.Join(storeDir, ".git", "objects", "pack", fmt.Sprintf("pack-%x.pack", pack[len(pack)-sha1.Size:]))
+	if err := os.WriteFile(name, pack, 0o644); err != nil {
+		t.Fatalf("WriteFile(%s): %v", name, err)
+	}
+	gitkit.Git(t, storeDir, "index-pack", name)
 }
 
 // readFile returns the content of the file name below dir.
@@ -66,10 +74,8 @@ func TestTreePackCarriesACommitsTreeToAStore(t *testing.T) {
 		t.Fatalf("HeadTree(): %v", err)
 	}
 	storeDir := t.TempDir()
+	gitkit.Git(t, storeDir, "init", "--quiet")
 	store := gitrepo.New(storeDir)
-	if err := store.InitEmpty(nil); err != nil {
-		t.Fatalf("InitEmpty(): %v", err)
-	}
 
 	if present, err := store.PresentTrees([]string{first}); err != nil || len(present) != 0 {
 		t.Errorf("PresentTrees() of an empty store = %q, %v; want none", present, err)
@@ -78,14 +84,12 @@ func TestTreePackCarriesACommitsTreeToAStore(t *testing.T) {
 	if err != nil || len(pack) == 0 {
 		t.Fatalf("TreePack(first, none) = %d bytes, %v; want a pack", len(pack), err)
 	}
-	if err := store.TakePack(pack); err != nil {
-		t.Fatalf("TakePack(first): %v", err)
-	}
+	storePack(t, storeDir, pack)
 	present, err := store.PresentTrees([]string{"HEAD", first, "ffffffffffffffffffffffffffffffffffffffff"})
 	if err != nil || !slices.Equal(present, []string{first}) {
 		t.Errorf("PresentTrees() = %q, %v; want only %s", present, err, first)
 	}
-	dir := checkOutInto(t, store, first)
+	dir := checkOutInto(t, storeDir, first)
 	if got := readFile(t, dir, "d/b.txt"); got != "first\n" {
 		t.Errorf("d/b.txt = %q; want %q", got, "first\n")
 	}
@@ -106,10 +110,8 @@ func TestTreePackCarriesACommitsTreeToAStore(t *testing.T) {
 	if err != nil || len(delta) == 0 || len(delta) >= len(pack) {
 		t.Fatalf("TreePack(second, first) = %d bytes, %v; want a pack smaller than the first one's %d bytes", len(delta), err, len(pack))
 	}
-	if err := store.TakePack(delta); err != nil {
-		t.Fatalf("TakePack(second): %v", err)
-	}
-	dir = checkOutInto(t, store, second)
+	storePack(t, storeDir, delta)
+	dir = checkOutInto(t, storeDir, second)
 	if got := readFile(t, dir, "d/b.txt"); got != "second\n" {
 		t.Errorf("d/b.txt = %q; want %q", got, "second\n")
 	}

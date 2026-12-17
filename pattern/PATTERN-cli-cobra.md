@@ -39,8 +39,10 @@ Every lym CLI module is a cobra subtree assembled under one root in `cmd/lym/mai
   A command's own local `--envelope` flag, such as `lym creel read`, shadows it.
 
 `lym farm <mode>` runs the gate farm server's modes, such as `lym farm serve`, on the farm machine.
-`main` in `cmd/lym/main.go` runs them from `cmd/lym/farm.go` for a first argument `farm`, before `newRoot` is built:
+`main` in `cmd/lym/main.go` runs them for a first argument `farm`, before `newRoot` is built:
 the farm machine holds no hub, and the run mode runs as the init of a PID namespace.
+`cmd/lym/farm.go` hands lym's facts to `lymnet/farmserve`, which serves the modes;
+lym serves `watch` itself.
 The modes parse their own flags and mount no cobra tree,
 so none of the root's hooks, flags, log setup or exit steps run there, and `newRoot`'s checks do not walk them.
 `main` runs the bare `serve` and `--probe` modes the same way,
@@ -79,7 +81,7 @@ Deviations:
 - `adoptcli` calls the functions of `fabricengine`, `pairteardown`, `boardengine`, `tenderengine`, `tendercli`, `battencli`, `battenshed`, `buildvcs` and `landingshed`, with no engine package of its own.
 - `beamcli` calls the functions of `fabricengine`, `boardengine`, `hubgeom` and `battencli`, with no engine package of its own.
 - `machinecli` calls the functions of `machinename`, `machinesetup`, `beamcli`, `boardengine`, `fabricengine`, `hubregistry`, `hubgeom`, `pairteardown`, `lymrelease`, `netstate` and `tenting`, with no engine package of its own.
-- `peercli` uses `lymnet/peerengine` and calls the functions of `netstate`, `farmcore`, `gateslot`, `fabricengine`, `machinename`, `tenting`, `agentname`, `lymcwd`, `lymdirs`, `selfexec`, `gatecli`, `hubregistry` and `hubgeom`.
+- `peercli` uses `lymnet/peerengine` and calls the functions of `netstate`, `farmcore`, `gateslot`, `fabricengine`, `machinename`, `tenting`, `agentname`, `lymcwd`, `lymdirs`, `selfexec`, `gatecli`, `hubregistry`, `hubgeom` and `sshdest`.
 - `reviewcli` uses `internal/reviewtask`, with no engine package of its own.
 - `sandboxcli` uses `internal/sandboxhub`, with no engine package of its own.
 - `viewcli` uses `internal/hubview` and calls the functions of `hubgeom`, `hubregistry`, `fabricengine`, `fabriclayout`, `boardengine`, `standalonestate`, `selfexec`, `proc`, `logger`, `shuttleengines`, `gatecli`, `gateslot`, `dobbyengine`, `orchcli`, `reedengine`, `shuttleengine`, `loomrecipe`, `shedrun`, `pairteardown`, `runfsm`, `burlerengine`, `landingshed`, `reportcli`, `reportengine`, `hubboard`, `farmserve` and `peerengine`, with no `viewengine`.

@@ -3,41 +3,10 @@
 package farmcore
 
 import (
-	"net/url"
 	"slices"
-	"strings"
+
+	"github.com/Knatte18/lymnet/sshdest"
 )
-
-const defaultSSHPort = "22"
-
-// Endpoint is the user, host and port an SSH destination names.
-type Endpoint struct {
-	// User is the login name.
-	User string
-	// Host is the machine's host name or address.
-	Host string
-	// Port is the TCP port, 22 when the destination names none.
-	Port string
-}
-
-// ParseDestination reads an SSH destination of the form ssh://user@host[:port] or user@host.
-// The port is 22 when the destination names none.
-// It reports false for a destination that names no user or no host.
-func ParseDestination(destination string) (Endpoint, bool) {
-	rest := strings.TrimPrefix(destination, "ssh://")
-	if rest == "" {
-		return Endpoint{}, false
-	}
-	parsed, err := url.Parse("ssh://" + rest)
-	if err != nil || parsed.User == nil || parsed.User.Username() == "" || parsed.Hostname() == "" {
-		return Endpoint{}, false
-	}
-	port := parsed.Port()
-	if port == "" {
-		port = defaultSSHPort
-	}
-	return Endpoint{User: parsed.User.Username(), Host: parsed.Hostname(), Port: port}, true
-}
 
 // PeerEntry is a peer the sender's record approves.
 type PeerEntry struct {
@@ -135,9 +104,9 @@ func ChoosePeer(facts PeerFacts) PeerChoice {
 	}
 
 	var matched []string
-	if hubSSH, ok := ParseDestination(facts.SSH); ok {
+	if hubSSH, ok := sshdest.Parse(facts.SSH); ok {
 		for _, entry := range facts.Entries {
-			if endpoint, ok := ParseDestination(entry.Destination); ok && endpoint == hubSSH {
+			if endpoint, ok := sshdest.Parse(entry.Destination); ok && endpoint == hubSSH {
 				matched = append(matched, entry.Name)
 			}
 		}
@@ -175,7 +144,7 @@ func ChoosePeer(facts PeerFacts) PeerChoice {
 			choice.Live = append(choice.Live, PeerEntry{Name: name, OwnUser: true})
 			continue
 		}
-		endpoint, parsed := ParseDestination(entry.Destination)
+		endpoint, parsed := sshdest.Parse(entry.Destination)
 		if !parsed || endpoint.User != facts.FarmUser {
 			choice.Skipped = append(choice.Skipped, name)
 			continue

@@ -36,8 +36,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -48,14 +46,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tenterkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/lymnet/farmlisten"
+	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
 const (
@@ -487,7 +487,7 @@ func (r *farmRig) startLeaseRun(t *testing.T, line string, output io.Writer) <-c
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
 	t.Cleanup(cancel)
-	lease, err := gateslot.RequestFarmLease(ctx, r.paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier0"})
+	lease, err := farmlisten.RequestFarmLease(ctx, r.paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier0"})
 	if err != nil {
 		t.Fatalf("RequestFarmLease() error = %v", err)
 	}
@@ -631,8 +631,8 @@ func (r *farmRig) refuseASecondFarmAndDrain(t *testing.T, port int) []*exec.Cmd 
 		t.Errorf("farm status while draining = %+v; want a live listener that is down for its drain", got)
 	}
 
-	_, err := gateslot.RequestFarmLease(context.Background(), r.paths.Socket, farmwire.LeaseRequest{Slots: 1})
-	var refusal *gateslot.FarmRefusal
+	_, err := farmlisten.RequestFarmLease(context.Background(), r.paths.Socket, farmwire.LeaseRequest{Slots: 1})
+	var refusal *farmlisten.FarmRefusal
 	if !errors.As(err, &refusal) || !strings.Contains(refusal.Reason, "draining") {
 		t.Errorf("RequestFarmLease() while draining error = %v; want a refusal naming the drain", err)
 	}
@@ -1219,7 +1219,7 @@ func (r *farmRig) showAWaitThatMovesToThisMachine(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
 	t.Cleanup(cancel)
 	// A request for more slots than the farm has takes every one of them for an expected 100 s, so the call below queues.
-	lease, err := gateslot.RequestFarmLease(ctx, r.paths.Socket, farmwire.LeaseRequest{Slots: 1 << 16, Tier: "tier9", Worktree: r.prime, ExpectedSeconds: 100})
+	lease, err := farmlisten.RequestFarmLease(ctx, r.paths.Socket, farmwire.LeaseRequest{Slots: 1 << 16, Tier: "tier9", Worktree: r.prime, ExpectedSeconds: 100})
 	if err != nil {
 		t.Fatalf("RequestFarmLease() error = %v", err)
 	}

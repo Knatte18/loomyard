@@ -18,8 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -27,7 +25,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/farmlisten"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // hostFlag is the `lym gate test` flag, without its dashes, that replaces beam.gate_host for one call.
@@ -146,7 +147,7 @@ func awaitedDial(paths farmlisten.Paths, record farmlisten.State, now time.Time,
 // Request implements farmLeaser over the listener's unix socket.
 func (l listenerLeaser) Request(ctx context.Context, request farmwire.LeaseRequest) (farmLease, error) {
 	request.Peer = l.peer
-	lease, err := gateslot.RequestFarmLease(ctx, farmPaths(l.location).Socket, request)
+	lease, err := farmlisten.RequestFarmLease(ctx, farmPaths(l.location).Socket, request)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +213,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 		// A cancelled call kills the toolchain's programs, so its failed read says nothing of the toolchain.
 		if _, err := e.worktreeToolchain(); err != nil && e.ctx.Err() == nil {
 			build := buildCommandLine(cfg.Build, e.location.AnchorRel, ".")
-			return farmlisten.UnreadToolchainCause(cfg.Languages, farmLanguage(cfg), "the worktree "+e.request.root, build, err), true
+			return farmcaller.UnreadToolchainCause(gateslot.FarmFacts(cfg.Languages), farmLanguage(cfg), "the worktree "+e.request.root, build, err), true
 		}
 		return e.dependencyCause(), false
 	case farmcore.BarFarmOff:

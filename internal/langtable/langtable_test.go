@@ -346,7 +346,7 @@ const farmRows = `  - name: user
 `
 
 // TestParse_AFarmReferenceTakesTheOwnersBlock pins that a row naming another's farm block runs as that row's language.
-// It also pins that the block's settings fill in each placeholder.
+// It also pins that the block keeps its run settings as spelled, each placeholder included.
 func TestParse_AFarmReferenceTakesTheOwnersBlock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -364,10 +364,9 @@ func TestParse_AFarmReferenceTakesTheOwnersBlock(t *testing.T) {
 	if user.Gate.FarmLanguage != "owner" || user.Farm == nil || user.Farm.ProgramPath != "bin/tool" {
 		t.Fatalf("Lookup(\"user\") farm language = %q, farm = %+v; want owner's block", user.Gate.FarmLanguage, user.Farm)
 	}
-	got := user.Farm.Settings("/h", "/t", "/r", "/bin/tool")
-	want := []string{"HOME_OF=/h", "CACHE=/r/c", "TOOL=/bin/tool", "TMP=/t/t", "FIXED=1"}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("Settings() mismatch (-want +got):\n%s", diff)
+	want := []string{"HOME_OF={home}", "CACHE={root}/c", "TOOL={toolchain}", "TMP={temp}/t", "FIXED=1"}
+	if diff := cmp.Diff(want, user.Farm.RunSettings); diff != "" {
+		t.Errorf("Lookup(\"user\").Farm.RunSettings mismatch (-want +got):\n%s", diff)
 	}
 }
 

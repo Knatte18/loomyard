@@ -48,6 +48,10 @@ var networkOwnedCalls = map[string]string{
 var allowedNetworkEncoders = []scankit.Entry{
 	{Key: scankit.NetworkModuleDir + "/peerengine/policy.go", Why: "the policy is derived whole from the peer record at every change and holds no key of its own to keep"},
 	{Key: scankit.NetworkModuleDir + "/peerengine/offer.go", Why: "it encodes an offer token and writes key files, never a record"},
+	{Key: scankit.NetworkModuleDir + "/farmlisten/repin.go", Why: "it encodes onto a socket and writes an unrelated file"},
+	{Key: scankit.NetworkModuleDir + "/farmserve/entry.go", Why: "it encodes onto a pipe and writes an unrelated file"},
+	{Key: scankit.NetworkModuleDir + "/farmserve/runsession.go", Why: "it encodes onto a socket and writes an unrelated file"},
+	{Key: scankit.NetworkModuleDir + "/farmserve/peerruns.go", Why: "the status record is derived whole at every change and holds no key to keep"},
 }
 
 // networkOwnedImport returns the directory that alone may import importPath, or "" when any file may.

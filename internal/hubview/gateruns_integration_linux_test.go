@@ -9,13 +9,12 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
-	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmlisten"
+	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
 func TestGateRows_ShowTheHubsRunOfItsListenersQueueReport(t *testing.T) {
@@ -27,7 +26,7 @@ func TestGateRows_ShowTheHubsRunOfItsListenersQueueReport(t *testing.T) {
 	farm := farmkit.ConnectFarm(t, lymbin.InstallFarm(t, lymbin.Build(t)), 2, lymbin.StartFarm,
 		func(opts *farmlisten.Options) { opts.Paths = farmlisten.NewPaths(fabriclayout.HubScratchDir(hubPath)) })
 	for _, worktree := range []string{filepath.Join(hubPath, "ours"), "/elsewhere/hub/theirs"} {
-		lease, err := gateslot.RequestFarmLease(t.Context(), farm.Paths.Socket,
+		lease, err := farmlisten.RequestFarmLease(t.Context(), farm.Paths.Socket,
 			farmwire.LeaseRequest{Slots: 1, Tier: "tier1", Worktree: worktree, ExpectedSeconds: 120})
 		if err != nil {
 			t.Fatalf("RequestFarmLease(%s) error = %v", worktree, err)

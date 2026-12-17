@@ -21,8 +21,6 @@ import (
 	"unicode/utf16"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -31,11 +29,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tenting"
-	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/farmlisten"
+	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
 // TestFarmStartRepinRefuses pins the refusals of a start asked to repin, which come before any hub is resolved.

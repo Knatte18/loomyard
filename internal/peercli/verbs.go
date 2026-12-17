@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/sshdest"
 )
 
 const (
@@ -81,9 +82,9 @@ func farmUserNote(dirs peerengine.Dirs, record peerengine.Record, written peeren
 // farmDestination returns destination written as the farm user's ssh:// destination, with its host and port.
 // A destination that names no host reads as a placeholder.
 func farmDestination(destination string) string {
-	endpoint, ok := farmcore.ParseDestination(destination)
+	endpoint, ok := sshdest.Parse(destination)
 	if !ok {
-		endpoint, ok = farmcore.ParseDestination(lymdirs.FarmUserName + "@" + strings.TrimPrefix(destination, "ssh://"))
+		endpoint, ok = sshdest.Parse(lymdirs.FarmUserName + "@" + strings.TrimPrefix(destination, "ssh://"))
 	}
 	if !ok {
 		return "ssh://" + lymdirs.FarmUserName + "@<host>:<port>"
@@ -130,7 +131,7 @@ func runOffer(out io.Writer, d deps, peer, ssh string) int {
 		return outputErr(out, "offer", "ssh does not reach the destination "+ssh+" as written; way forward: pass --ssh "+farmDestination(ssh))
 	}
 	if mode == peerengine.ModeFarmUser && ssh != "" {
-		if endpoint, _ := farmcore.ParseDestination(ssh); endpoint.User != lymdirs.FarmUserName {
+		if endpoint, _ := sshdest.Parse(ssh); endpoint.User != lymdirs.FarmUserName {
 			return outputErr(out, "offer", "the destination "+ssh+" logs in as "+quoted(endpoint.User)+
 				", and a sender matches the farm by the farm user; way forward: pass --ssh "+farmDestination(ssh))
 		}

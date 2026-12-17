@@ -98,7 +98,18 @@ var bannedTokens = []string{
 	"lymbin.",
 	"spawn.Command",
 	"spawn.Run",
+	"spawn.Start",
+	"spawn.Output",
+	"spawn.OutputQuiet",
 	"gitstore.Run",
+	"gitstore.InitEmpty",
+	"gitstore.TakePack",
+	"gitstore.CheckOutTree",
+	"gitstore.VersionLine",
+	"farmstart.Run",
+	"farmstart.StartFarm",
+	"farmstart.StartUnprivilegedFarm",
+	"farmstart.StartSSHD",
 }
 
 // TestTierPurity_UntaggedTestsSpawnNothing walks every `*_test.go` file under the module root.

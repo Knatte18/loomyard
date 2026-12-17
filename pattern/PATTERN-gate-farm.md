@@ -9,47 +9,54 @@ Rule: Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`, both mac
 
 Each clause below names what holds it.
 
-- Only via `farmlisten` and `farmserve` over `farmwire`: `TestFarmRunRoute` in `internal/farmwire` holds it.
+- Only via `farmlisten` and `farmserve` over `farmwire`: `TestFarmRunRoute` in `cmd/lym` holds it.
   Besides the two ends and `cmd/lym`, which runs the farm's modes, its allowed list admits the packages that take part in the route:
-  `internal/gatecli` asks for a run, `internal/gateslot` holds the lease and talks to the listener,
-  and `internal/testkit/farmkit` drives both ends in tests.
+  `internal/gatecli` asks for a run through the lease client that `lymnet/farmlisten` holds,
+  `internal/gateslot` weighs the farm's queue reports for the hub's slots,
+  `lymnet/farmcaller` provisions a farm from the calling machine,
+  `lymnet/farmjob` declares the job a run's commands go in as,
+  `lymnet/farmlang` lays out the dependencies the messages name,
+  `lymnet/testkit/farmstart` starts the farm's modes in tests,
+  and `lymnet/testkit/farmkit` drives both ends in tests.
 - `/run` masked: `TestFarmRunRoute` also holds that the runner's default mount steps mask `/run`.
-- Vsock refused and a run's caches and environment kept in the run: `TestRunnerMode` in `internal/farmserve`,
+- Vsock refused and a run's caches and environment kept in the run: `TestRunnerMode` in `lymnet/farmserve`,
   which runs in `tier1`, holds them.
-- Loopback only: `TestRunnerNamespacesAndMounts` in `internal/farmserve` holds that a runner's network namespace has loopback alone.
+- Loopback only: `TestRunnerNamespacesAndMounts` in `lymnet/farmserve` holds that a runner's network namespace has loopback alone.
 - No other run or peer: the server keeps each peer's pairings, runs and caches in directories of that peer's,
   and a runner binds its own run's directory and its peer's caches alone into an empty view of the RAM root.
-  `TestRunnerNamespacesAndMounts` in `internal/farmserve` holds the view.
+  `TestRunnerNamespacesAndMounts` in `lymnet/farmserve` holds the view.
 - No view of the other peers' work: the status record names every peer's runs, so every runner masks its directory.
-  `TestServerLogsToItsRAMRoot` in `internal/farmserve` holds it under a farm user,
+  `TestServerLogsToItsRAMRoot` in `lymnet/farmserve` holds it under a farm user,
   and `TestOwnUserServerConfinesAPeersRun` there in own-user mode.
 - The operator's own user: own-user mode runs no peer's command as that user.
   Each peer's runs get a subordinate id of their own and an empty tmpfs over the operator's home.
   Of the server's environment they get its `PATH` alone.
-  `TestOwnUserServerConfinesAPeersRun` in `internal/farmserve` holds that.
+  `TestOwnUserServerConfinesAPeersRun` in `lymnet/farmserve` holds that.
   A machine that cannot start a runner so serves no peer.
-  `TestOwnUserModeRefusesAMachineThatLacksItsNeeds` in `internal/farmserve` holds that.
+  `TestOwnUserModeRefusesAMachineThatLacksItsNeeds` in `lymnet/farmserve` holds that.
   A peer's caches are its runs' to write, so the server reads, fills and trims them through `runIdentity.act` alone.
   It acts there as the peer's own id with no capability, so a planted link leads it no further than the run could go;
   held by review alone.
   The caches lie on disk in this mode, under the install directory, while every run's own files stay in RAM.
 - Never root: root in the farm's WSL distribution reaches the Windows host's files, so the hub logs in as the farm user alone.
-  A start probe in `internal/farmserve` refuses a server run as root, which that package's tests hold,
+  A start probe in `lymnet/farmserve` refuses a server run as root, which that package's tests hold,
   and `internal/gatecli` refuses an SSH destination of any other user, which its tests hold.
   Under a farm user a run's commands share the server's user, so every runner masks the server's install directory
-  and starts the commands with no capability; `internal/farmserve`'s namespace tests hold both.
+  and starts the commands with no capability; `lymnet/farmserve`'s namespace tests hold both.
 - Root steps lie in two scripts, the farm setup script and the peer setup script:
   what needs root, such as installing OS packages, creating the farm user, mounting its RAM root and writing sshd's settings,
   is a step of one of them, which the operator runs on the farm machine; held by review alone.
 - Both machines approve the hub: the sender's `gate.farm.peers` and record, and the server's policy at every lease.
 - Forced-command logins: `lym farm entry` and `lym peer link` serve the command words of their session alone,
   and refuse a peer their machine's record does not approve.
-  `TestFarmEntryServesItsCommandWordsAlone` in `internal/farmserve` and `TestPeerLinkRefusesAllButAnApprovedPeersHub` in `internal/peercli`
+  `TestFarmEntryServesItsCommandWordsAlone` in `lymnet/farmserve` and `TestPeerLinkRefusesAllButAnApprovedPeersHub` in `internal/peercli`
   hold their refusals.
-  sshd's own denials rest on sshd(8), held by review alone.
+  `TestAPeersLoginIsHeldToItsForcedCommandAndPorts` in `lymnet/farmserve` holds a real sshd to the forced command,
+  the `permitlisten` ports and the refusal of an unnamed key.
+  Keepalive and the service's own start rest on sshd(8), held by review alone.
 - Dialling out: the server dials the sender or the one pinned loopback port, or holds an outbound SSH session in own-user mode.
   A session's pairing is taken only if it names the peer the server logged in to and the hub it asked for;
-  `TestALinksPairingIsTakenOnlyFromItsOwnPeerAndHub` in `internal/farmserve` holds that.
+  `TestALinksPairingIsTakenOnlyFromItsOwnPeerAndHub` in `lymnet/farmserve` holds that.
   Under the SSH transport the farm dials a port on its own loopback,
   which the reverse forward of the SSH session the hub's listener keeps carries to the listener.
 - Which of the caller's files travel: held by review alone; no test enforces it.
@@ -62,7 +69,7 @@ A tented session reaches the listener's unix socket like any other process of th
   holds it by its SO_PEERPIDFD, where the kernel hands one out, and then refuses one that has exited,
   counts one in another network namespace as tented, and places it in its strand through `strandbroker.Placer`.
   The placement reads the reed server's panes and the strand identity records, which no tent writes.
-  `TestSocket_TentedPeer` in `internal/farmlisten` holds the refusals given a placement.
+  `TestSocket_TentedPeer` in `lymnet/farmlisten` holds the refusals given a placement.
   The refusal of an exited process, the placement through `strandbroker.Placer` and the records it reads
   are held by review alone.
   An untented call's worktree goes unchecked, since such a process can already do whatever a lease does.

@@ -1,0 +1,87 @@
+// doc.go carries the package-level doc comment for farmcaller.
+
+// Package farmcaller is what the calling machine provides a farm with:
+// its toolchain distributions and the dependency files its worktrees name.
+//
+// # Toolchains
+//
+// ProvisionChannel's channel sends a farm it is opened on a Provision.
+// The Provision names this machine's toolchain of the hub's language and the hub's packages.
+// CallerToolchain reads that toolchain.
+// Go's comes from `go env GOVERSION GOROOT`.
+// Every go run of the hub side sets `GOTOOLCHAIN=local`, so a go.mod's `go` or `toolchain` line starts no other release,
+// and the toolchain read names the go on PATH.
+// .NET's comes from `dotnet --version` and the directory `dotnet --list-sdks` names for that SDK.
+// It resolves in a directory the caller names, so a worktree's global.json decides the SDK it reports.
+// Python's is a uv-managed CPython install, below the directory `uv python dir` prints.
+// It is the install the interpreter `uv python find` prints resolves into.
+// Its version is the interpreter's, `+uv` and uv's, so a change of either provisions again.
+// An interpreter outside that directory, such as a system Python, is no toolchain a farm can be sent.
+// A node-dist toolchain is the official Node.js distribution two levels above the node program on PATH, resolved.
+// Its version is what `node --version` prints.
+// A root of /usr or /usr/local, a root not laid out as the official tarball, or a version manager's shim is none.
+// A rustup toolchain is the sysroot `rustc --print sysroot` prints in the directory, resolved.
+// Its version is rustc's release, a pre-release's commit date after it, `+nextest` and cargo-nextest's version.
+// A sysroot of /usr or /usr/local, or one that lacks bin/rustc, bin/cargo or lib/rustlib, is none.
+// UnreadToolchainCause names a failed read and the way forward of the toolchain's kind:
+// go or dotnet on PATH, an official Node tarball, nvm or fnm, rustup and cargo-nextest,
+// or a worktree's .venv made by the hub's build step, whose command it names.
+// When the farm's Hello lacks that toolchain, this machine's distribution of it follows as a tar stream.
+// A .NET distribution travels with that one SDK of its sdk directory's SDKs.
+// A CPython install travels with the uv on this machine's PATH in its bin directory.
+// A Node distribution travels with bin/node and npm's package alone.
+// Its bin/npm and bin/npx travel as scripts that run npm's own files with that node.
+// A rustup toolchain travels without share and lib/rustlib/src, with the cargo-nextest on this machine's PATH in its bin.
+// Every symbolic link in it is resolved, so a link's target content travels under the link's name.
+// The Provision also names this machine's toolchains of the other languages the hub's runs need on PATH,
+// and the distribution of each one the Hello lacks follows in turn.
+// ToolchainCause tells a call, before it sends anything, that the farm takes no run of its worktree's toolchain.
+//
+// # Dependencies
+//
+// Each worktree names its dependencies in the files of its language.
+// WorktreeDependencies reads them, and a lease request carries them.
+// A Go worktree names the module versions of the go.sum of each module of the worktree.
+// A .NET worktree names the NuGet packages of its projects' packages.lock.json files.
+// It also names those of the project.assets.json files a restore wrote into their obj directories.
+// A targeting pack an assets file names for download is among them.
+// So is the lowest version each package dependency of an assets file admits, if no lock file is beside its project.
+// A restore with no lock file reads that version while it resolves, even when a higher one wins.
+// A .NET project with no lock file beside it and no assets file as new as itself makes the read fail.
+// The packages it needs are unknown.
+// A Python worktree names the registry packages of its uv.lock, of version 1, that an install on the farm reaches.
+// The install starts from the lock's projects and follows each dependency edge whose marker holds on the farm.
+// It follows every extra's and development group's edges of a lock's own project.
+// Of any other package it follows the edges of the extras a followed edge asks for.
+// A package's wheels travel under a marker per CPython.
+// A farm that holds a package for one CPython is sent it again for another.
+// A marker is judged for Linux, this machine's architecture and the worktree toolchain's CPython.
+// A reached package from git or a URL makes the read fail, as does one with no wheel whose tags fit the farm.
+// A TypeScript worktree names the registry tarballs of its package-lock.json, of lockfileVersion 2 or 3.
+// Those are the entries of its packages map installed below a node_modules directory, at any depth.
+// The root, the workspace packages, the links and the bundled packages are no such tarball.
+// Nor is an entry whose os, cpu or libc excludes the farm: Linux with glibc, on this machine's architecture.
+// An npm dependency's version carries its tarball's SHA-512, by which the farm's npm cache keeps it.
+// An entry with no https source, such as one from git or a file, makes the read fail.
+// So does an entry with no SHA-512 integrity.
+// A Rust worktree names the crates.io crates of its Cargo.lock, whose source is crates.io's git or sparse index.
+// A package with no source, a workspace member or a path dependency, is none.
+// A package from git or another registry, or a crates.io package with no SHA-256 checksum, makes the read fail.
+// LocalCause names why, and the call keeps the run on its own machine.
+// DependencySource writes the files of the dependencies a grant names as missing, from this machine's dependency cache.
+// They form the stream that opens the run's data, one stream per language.
+// For Go it runs `go mod download` first for those the module cache lacks.
+// It fails for a module that download does not fetch.
+// For .NET it reads the global packages folder `dotnet nuget locals global-packages --list` names.
+// It fails for a package that folder lacks, naming `dotnet restore` as the way forward.
+// For Python it fetches each fitting wheel this machine's wheel root lacks from the URL the lock names.
+// The wheel root is the uv-lock kind's directory of the fetch root the source names.
+// It checks each against the lock's SHA-256, and it writes the package's marker after its wheels.
+// For TypeScript it fetches each tarball the npm-lock kind's directory lacks from the URL the lock names.
+// It checks each against the lock's SHA-512.
+// A registry that refuses the fetch as unauthorized or forbidden fails it with an error naming the entry and the host.
+// For Rust it fetches each crate the cargo-lock kind's directory lacks from crates.io's download URL.
+// It checks the archive against the lock's SHA-256 and unpacks it there as a cargo directory source keeps a crate.
+// The unpacked crate holds a checksum file naming the lock's checksum.
+// A package travels whole, the files that mark it whole last, so a farm never fetches one from a feed.
+package farmcaller

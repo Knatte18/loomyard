@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/lymnet/internal/filelock"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
@@ -25,12 +26,37 @@ func TestLocksExcludeEachOther(t *testing.T) {
 		}
 	}
 
+	requireShared := func(wantTaken bool) {
+		t.Helper()
+		lock, taken, err := filelock.TryAcquireShared(path)
+		if err != nil || taken != wantTaken {
+			t.Fatalf("TryAcquireShared = %v, %v; want %v, nil", taken, err, wantTaken)
+		}
+		if taken {
+			release(t, lock)
+		}
+	}
+
 	exclusive, err := filelock.Acquire(path)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
 	requireExclusive(false)
-	release(t, exclusive)
+	requireShared(false)
+	if _, taken, err := filelock.AcquireWithin(path, 20*time.Millisecond); err != nil || taken {
+		t.Fatalf("AcquireWithin beside a holder that stays = %v, %v; want false, nil", taken, err)
+	}
+
+	released := make(chan error, 1)
+	go func() { released <- exclusive.Release() }()
+	within, taken, err := filelock.AcquireWithin(path, time.Minute)
+	if err != nil || !taken {
+		t.Fatalf("AcquireWithin beside a holder that releases = %v, %v; want true, nil", taken, err)
+	}
+	if err := <-released; err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	release(t, within)
 	requireExclusive(true)
 
 	var shared []*filelock.Lock
@@ -42,6 +68,7 @@ func TestLocksExcludeEachOther(t *testing.T) {
 		shared = append(shared, lock)
 	}
 	requireExclusive(false)
+	requireShared(true)
 	for _, lock := range shared {
 		release(t, lock)
 	}

@@ -1,13 +1,16 @@
-// networkmodule_test.go holds the nested network module's go.mod to the bounds the root go.mod sets.
-// The bounds cover its path, requirements, versions and go line.
+// networkmodule_test.go holds the nested network module apart from the CLI and its two layers apart from each other.
+// It holds the module's go.mod to the path, requirements, versions and go line the root go.mod allows,
+// and its imports to the direction the layers take.
 
 package main
 
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -80,6 +83,140 @@ func goLine(file *modfile.File) string {
 		return ""
 	}
 	return file.Go.Version
+}
+
+// lymImportPath is the root module's path, which no file of the network module imports from.
+const lymImportPath = "github.com/Knatte18/loomyard"
+
+// The layer of each package directory of the network module, relative to the module.
+// A farm-layer package builds on the network layer, and no network-layer package builds on a farm-layer one.
+var (
+	networkLayerPackages = []string{
+		"farmlisten", "farmwire", "lymrelease", "netdirs", "netlog", "peerengine", "spawn", "sshdest",
+	}
+	farmLayerPackages = []string{"farmcaller", "farmcore", "farmjob", "farmlang", "farmserve"}
+)
+
+// networkLayerFailures returns one failure line per break of the module's layering by one file, each naming its fix.
+// rel is the file's slash-separated path from the repository root, and imports are the paths it imports.
+// A test file is held to the ban on the root module alone.
+func networkLayerFailures(rel string, imports []string) []string {
+	var failures []string
+	dir := strings.TrimPrefix(path.Dir(rel), scankit.NetworkModuleDir+"/")
+	top, _, _ := strings.Cut(dir, "/")
+	// Test support and the module's internal packages belong to neither layer by name.
+	placed := top == "testkit" || top == "internal" ||
+		slices.Contains(networkLayerPackages, dir) || slices.Contains(farmLayerPackages, dir)
+	if !placed {
+		failures = append(failures, fmt.Sprintf("%s/%s is in neither layer; add it to networkLayerPackages or farmLayerPackages",
+			scankit.NetworkModuleDir, dir))
+	}
+	belowFarm := !strings.HasSuffix(rel, "_test.go") &&
+		(top == "internal" || slices.Contains(networkLayerPackages, dir))
+	for _, imported := range imports {
+		if imported == lymImportPath || strings.HasPrefix(imported, lymImportPath+"/") {
+			failures = append(failures, fmt.Sprintf("%s imports %s; hand the fact in or move the code", rel, imported))
+		}
+		if inModule, ok := strings.CutPrefix(imported, scankit.NetworkModulePath+"/"); ok && belowFarm &&
+			slices.Contains(farmLayerPackages, inModule) {
+			failures = append(failures, fmt.Sprintf("%s imports %s of the farm layer; move the code to the farm layer", rel, imported))
+		}
+	}
+	return failures
+}
+
+// staleLayerFailures returns one failure line per listed package directory that holds no Go file.
+// holdsGo names the directories of the module that hold one.
+func staleLayerFailures(holdsGo map[string]bool) []string {
+	var failures []string
+	for _, dir := range slices.Concat(networkLayerPackages, farmLayerPackages) {
+		if !holdsGo[dir] {
+			failures = append(failures, fmt.Sprintf("%s/%s holds no Go file; drop the stale entry", scankit.NetworkModuleDir, dir))
+		}
+	}
+	return failures
+}
+
+// TestNetworkModule_ImportsKeepTheModuleAndItsLayersApart holds the module's imports to its bounds and layering.
+// It also proves from literals which breaks are found.
+//
+//lym:guard
+func TestNetworkModule_ImportsKeepTheModuleAndItsLayersApart(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("Breaks", func(t *testing.T) {
+		t.Parallel()
+		const (
+			lymPackage  = lymImportPath + "/internal/lock"
+			farmPackage = scankit.NetworkModulePath + "/farmserve"
+		)
+		tests := []struct {
+			name, rel, imported string
+			want                []string
+		}{
+			{"RootModule", "lymnet/farmserve/a_test.go", lymImportPath, []string{
+				"lymnet/farmserve/a_test.go imports github.com/Knatte18/loomyard; hand the fact in or move the code",
+			}},
+			{"UnderTheRootModule", "lymnet/testkit/netkit/a.go", lymPackage, []string{
+				"lymnet/testkit/netkit/a.go imports github.com/Knatte18/loomyard/internal/lock; hand the fact in or move the code",
+			}},
+			{"NetworkImportsFarm", "lymnet/farmlisten/a.go", farmPackage, []string{
+				"lymnet/farmlisten/a.go imports github.com/Knatte18/lymnet/farmserve of the farm layer; move the code to the farm layer",
+			}},
+			{"InternalImportsFarm", "lymnet/internal/records/a.go", farmPackage, []string{
+				"lymnet/internal/records/a.go imports github.com/Knatte18/lymnet/farmserve of the farm layer; move the code to the farm layer",
+			}},
+			{"Unplaced", "lymnet/newpkg/a.go", "os", []string{
+				"lymnet/newpkg is in neither layer; add it to networkLayerPackages or farmLayerPackages",
+			}},
+			{"NetworkTestImportsFarm", "lymnet/farmlisten/a_test.go", farmPackage, nil},
+			{"FarmImportsFarm", "lymnet/farmcaller/a.go", farmPackage, nil},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				if got := networkLayerFailures(tt.rel, []string{tt.imported}); !slices.Equal(got, tt.want) {
+					t.Errorf("networkLayerFailures(%q, %q) = %q; want %q", tt.rel, tt.imported, got, tt.want)
+				}
+			})
+		}
+
+		holdsGo := map[string]bool{}
+		for _, dir := range slices.Concat(networkLayerPackages, farmLayerPackages) {
+			holdsGo[dir] = dir != "spawn"
+		}
+		want := []string{"lymnet/spawn holds no Go file; drop the stale entry"}
+		if got := staleLayerFailures(holdsGo); !slices.Equal(got, want) {
+			t.Errorf("staleLayerFailures() = %q; want %q", got, want)
+		}
+	})
+
+	t.Run("Tree", func(t *testing.T) {
+		t.Parallel()
+		var failures []string
+		holdsGo := map[string]bool{}
+		options := scankit.Options{Roots: []string{scankit.NetworkModuleDir}, Filter: scankit.All}
+		scanned := scankit.Walk(t, options, func(f *scankit.File) {
+			holdsGo[strings.TrimPrefix(path.Dir(f.Rel), scankit.NetworkModuleDir+"/")] = true
+			var imports []string
+			for _, spec := range f.AST(t, scankit.SharedMode).Imports {
+				imported, err := strconv.Unquote(spec.Path.Value)
+				if err != nil {
+					t.Fatalf("unquote the import %s of %s: %v", spec.Path.Value, f.Rel, err)
+				}
+				imports = append(imports, imported)
+			}
+			failures = append(failures, networkLayerFailures(f.Rel, imports)...)
+		})
+		scankit.RequireFloor(t, scanned, 20, "network module layer guard")
+		failures = append(failures, staleLayerFailures(holdsGo)...)
+		// Every file of an unplaced directory reports the same line.
+		slices.Sort(failures)
+		if failures = slices.Compact(failures); len(failures) > 0 {
+			t.Errorf("the network module's imports break its layering:\n%s", strings.Join(failures, "\n"))
+		}
+	})
 }
 
 // TestNetworkModule_GoModKeepsItsBounds holds the two go.mod files to the network module's bounds.

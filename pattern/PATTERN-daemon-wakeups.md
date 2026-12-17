@@ -147,43 +147,43 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the park wait of `lym loom start` and `lym loom resume` in `internal/loomcli/parkwait.go`:
   it waits from one second, doubling to eight seconds, until the keep-warm cap of the caller's role,
   and gives up the bootstrap lock while it waits,
-- the farm connection's heartbeat and silence wait in `internal/farmwire/heartbeat.go`:
+- the farm connection's heartbeat and silence wait in `lymnet/farmwire/heartbeat.go`:
   it wakes once per heartbeat period, 5 seconds in production, while the connection lives;
   it spawns nothing,
-- the farm server's dial loop in `internal/farmserve/dial.go`:
+- the farm server's dial loop in `lymnet/farmserve/dial.go`:
   while no candidate completes a handshake its wait runs from 1 second doubling to 30 seconds,
   and at least 1 second separates a lost connection's dial from the redial after it,
-- the farm server's policy recheck in `internal/farmserve/connection.go`, one per held connection:
+- the farm server's policy recheck in `lymnet/farmserve/connection.go`, one per held connection:
   it waits from five seconds, doubling to a minute while the refusal and the slots it reports are unchanged;
-  an `internal/fswatch` event on the policy file also wakes it, never within a second of its previous read,
+  a `lymnet/internal/watch` event on the policy file also wakes it, never within a second of its previous read,
   and it spawns nothing,
-- the farm server's free-space sampler in `internal/farmserve/freespace.go`:
+- the farm server's free-space sampler in `lymnet/farmserve/freespace.go`:
   it wakes once a second, only while a run is active,
-- the farm listener's accept loop in `internal/farmlisten/accept.go`:
+- the farm listener's accept loop in `lymnet/farmlisten/accept.go`:
   it blocks on accept with no timed wake;
   it spawns nothing,
-- the farm listener's drain wait in `internal/farmlisten/drain.go`:
+- the farm listener's drain wait in `lymnet/farmlisten/drain.go`:
   it reads whether to drain from one second, doubling to eight seconds while the listener does not drain;
-  an `internal/fswatch` event on the gate config or the farm token file also wakes it,
+  a `lymnet/internal/watch` event on the gate config or the farm token file also wakes it,
   never within a second of the previous read;
   it spawns nothing,
-- the farm listener's SSH forward in `internal/farmlisten/forward.go`:
+- the farm listener's SSH forward in `lymnet/farmlisten/forward.go`:
   it starts the next SSH session a second after one whose forward held,
   and from one second doubling to 30 seconds while no session's forward holds;
   each round first asks the farm machine for its pinned port, a bounded login;
   it gives up after a capped count of such sessions in a row, marking the forward given up,
   and goes on at the 30-second ceiling wait; it does not wake while a session holds,
-- the farm server's handoff in `internal/farmserve/handoff.go`:
+- the farm server's handoff in `lymnet/farmserve/handoff.go`:
   its accept loop blocks on accept with no timed wake and spawns nothing;
   a handing start's wait for a draining server wakes from one second, doubling to eight seconds while that server drains,
   and spawns nothing,
-- the own-user farm server's sender loops in `internal/farmserve/link.go`:
+- the own-user farm server's sender loops in `lymnet/farmserve/link.go`:
   each loop asks its sender for the hubs once a minute, at least a second apart,
   waits by the doubling backoff, from one second to 30 seconds, after a failed ask,
   and spawns one ssh per ask,
-- the own-user farm server's read of the release its machine installed in `internal/farmserve/installedrelease.go`:
+- the own-user farm server's read of the release its machine installed in `lymnet/farmserve/installedrelease.go`:
   it waits from five seconds, doubling to a minute while no other release is installed;
-  an `internal/fswatch` event on the release directory also wakes it, never within a second of that event,
+  a `lymnet/internal/watch` event on the release directory also wakes it, never within a second of that event,
   and it spawns nothing,
 - the `lymfarm watch` window's retry in the farm setup script of `internal/gatecli/farmssh.go`:
   it runs `lym farm watch` again after each failure, from 5 seconds doubling to 60 seconds,

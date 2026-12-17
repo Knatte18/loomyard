@@ -22,7 +22,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/envconfig"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -33,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // siteLabelPrefix starts every holder and wait record this verb writes.

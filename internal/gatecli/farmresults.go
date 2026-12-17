@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // farmResultsFile is the JUnit XML file of one farm attempt, written from the chunks the farm sends.
@@ -44,7 +44,7 @@ func newFarmResultsFile(callerFile string) (*farmResultsFile, error) {
 	return &farmResultsFile{path: filepath.Join(dir, junitFileName), dir: dir}, nil
 }
 
-// ReceiveResults implements gateslot.FarmResultsReceiver by writing chunk at the end of the file.
+// ReceiveResults implements farmlisten.FarmResultsReceiver by writing chunk at the end of the file.
 // A chunk that leaves the file incomplete is dropped and gives no error, so the run still finishes with its result.
 // It returns an error only when writing the file fails.
 func (f *farmResultsFile) ReceiveResults(chunk farmwire.ResultsChunk) error {

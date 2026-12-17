@@ -12,10 +12,13 @@ import (
 // fabricVocabularyNameCheck is the Check ID of a declared name that breaks the fabric vocabulary.
 const fabricVocabularyNameCheck = "fabric-vocabulary-name"
 
+// networkModuleDir is the network module's directory, whose production code the scan polices as it does `internal/`.
+const networkModuleDir = "lymnet"
+
 // CheckFabricVocabularyName reports a finding per declared name the fabric-vocabulary scan would refuse once it lands.
 // A name is the member half of a Create handle or of a Rename pair's New handle.
 // It fails when the name is a bare fabric side token in a file the scan polices.
-// It also fails when it is a retired host-geometry identifier in non-test code under `internal/` or `cmd/`.
+// It also fails when it is a retired host-geometry identifier in non-test code under `internal/`, `lymnet/` or `cmd/`.
 // A handle that does not split into a unit and a member is skipped, because the handle checks already report it.
 // A name that breaks both rules gets one finding, and the way forward is to rename the member.
 // It is not part of plan validation, so a caller runs it as its own check.
@@ -71,11 +74,12 @@ func brokenFabricVocabularyRule(unit, member, last string, goToolchain bool) str
 	}
 	isTestName := hasTestPrefix(last)
 
-	bareScope := first == "internal" || fabricvocab.IsDocRoot(first) || isTestName
+	inProduct := first == "internal" || first == networkModuleDir
+	bareScope := inProduct || fabricvocab.IsDocRoot(first) || isTestName
 	if fabricvocab.BareToken(member) && !fabricvocab.SkipsBareCheck(dir) && bareScope {
 		return "a bare fabric side token"
 	}
-	if !isTestName && fabricvocab.IsHostGeometryIdentifier(last) && (first == "internal" || first == "cmd") {
+	if !isTestName && fabricvocab.IsHostGeometryIdentifier(last) && (inProduct || first == "cmd") {
 		return "a retired host-geometry identifier"
 	}
 	return ""

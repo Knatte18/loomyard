@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // nextestRunner is cargo-nextest, which ends with exit code 4 when no test was selected to run.

@@ -655,10 +655,11 @@ func vocabScanAllowlisted(rel string) bool {
 // root when empty) and returns one failure line per violation plus how many files it visited.
 //
 // Bare weft/warp rule, outside the owner set (configsync's literal-and-comment carve-out aside):
-// every *_test.go file anywhere; every non-test .go file under internal/ and the doc roots; every
+// every *_test.go file anywhere; every non-test .go file under internal/, the network module and the doc roots; every
 // .md and .yaml file under the doc roots; every .md under internal/; README.md, which may name the records repository loomyard-weft.
-// Host-phrase rule: non-test .go under internal/ and cmd/, and .md under internal/ and contracts/stencils/.
-// Weftname import rule: non-test .go under internal/ and cmd/, and every test file but weftnameTestImporter.
+// The production .go scope is every non-test .go file under internal/, the network module and cmd/.
+// Host-phrase rule: the production .go scope, and .md under internal/ and contracts/stencils/.
+// Weftname import rule: the production .go scope, and every test file but weftnameTestImporter.
 func fabricVocabularyFailures(t *testing.T, base string) ([]string, int) {
 	t.Helper()
 	var failures []string
@@ -674,13 +675,14 @@ func fabricVocabularyFailures(t *testing.T, base string) ([]string, int) {
 		}
 		dir := filepath.ToSlash(filepath.Dir(rel))
 		inInternal := first == "internal"
+		inNetworkModule := first == scankit.NetworkModuleDir
 		inDocRoot := fabricvocab.IsDocRoot(first)
 
 		switch filepath.Ext(rel) {
 		case ".go":
 			isTest := strings.HasSuffix(rel, "_test.go")
-			bareScope := isTest || inInternal || inDocRoot
-			hostScope := !isTest && (inInternal || first == "cmd")
+			bareScope := isTest || inInternal || inNetworkModule || inDocRoot
+			hostScope := !isTest && (inInternal || inNetworkModule || first == "cmd")
 			if !bareScope && !hostScope {
 				return
 			}

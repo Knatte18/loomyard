@@ -22,8 +22,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -35,6 +33,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/farmlisten"
+	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/sshdest"
 )
 
 const (
@@ -232,7 +233,7 @@ func throttleOf(paired []pairedFarmMachine, now time.Time) (activeThrottle, erro
 // A record that cannot be read matches none.
 // A destination whose host ssh resolves to another name than it is written with matches no record of the second kind.
 func (m pairedFarmMachine) reachedAt(destination string) bool {
-	want, parsed := farmcore.ParseDestination(destination)
+	want, parsed := sshdest.Parse(destination)
 	if !parsed {
 		return false
 	}
@@ -243,7 +244,7 @@ func (m pairedFarmMachine) reachedAt(destination string) bool {
 		return false
 	}
 	if record.SSH != "" {
-		got, parsed := farmcore.ParseDestination(record.SSH)
+		got, parsed := sshdest.Parse(record.SSH)
 		return parsed && got == want
 	}
 	return m.name == farmMachineDirChars.ReplaceAllString(want.Host, "_")+"-"+want.Port

@@ -16,7 +16,7 @@ Rule: Naming the wired composite: "fabric". (test)
 - `internal/fabricvocab` is the home of the predicates the scan and the plan check share; neither declares its own.
 - Scope of the bare weft and warp rule outside the owner set:
   - every `*_test.go` file anywhere in the module;
-  - every non-test `.go` file under `internal/` and the doc roots;
+  - every non-test `.go` file under `internal/`, `lymnet/` and the doc roots;
   - every `.md` and `.yaml` file under `contracts/`, `docs/`, `plugins/` and `cmd/`;
   - every `.md` file under `internal/`;
   - `README.md`:

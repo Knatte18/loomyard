@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/sshdest"
 )
 
 // unlinkedWayForward is the steps that make a machine a peer, ended with the one that carries them to its farm user.
@@ -212,11 +213,11 @@ func unlinkedHubPeers(record peerengine.Record, hub hubFarm, machine string) []s
 	if hub.SSH == "" {
 		return lines
 	}
-	hubEndpoint, hubParsed := farmcore.ParseDestination(hub.SSH)
+	hubEndpoint, hubParsed := sshdest.Parse(hub.SSH)
 	matches := 0
 	var ownUserMatches []string
 	for _, peer := range record.Peers {
-		endpoint, parsed := farmcore.ParseDestination(peer.SSH)
+		endpoint, parsed := sshdest.Parse(peer.SSH)
 		if !hubParsed || !parsed || endpoint != hubEndpoint {
 			continue
 		}

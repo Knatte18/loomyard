@@ -31,9 +31,9 @@ Rule: Code that a row cannot say as data sits behind a kind the row names, and a
   - plan kinds: `planKinds` in `internal/planparser`;
   - formatter kinds: `formatters` in `internal/sourceformat`;
   - import remover kinds: `removers` in `internal/unusedimports`;
-  - farm toolchain kinds: `hubToolchains` in `internal/farmlisten` and `serverToolchains` in `internal/farmserve`;
-  - farm dependency kinds: `dependencyLayouts` in `internal/farmwire`, `hubDependencyKinds` in `internal/farmlisten`
-    and `serverDependencyKinds` in `internal/farmserve`;
+  - farm toolchain kinds: `hubToolchains` in `lymnet/farmcaller` and `serverToolchains` in `lymnet/farmserve`;
+  - farm dependency kinds: `dependencyLayouts` in `lymnet/farmlang`, `hubDependencyKinds` in `lymnet/farmcaller`
+    and `serverDependencyKinds` in `lymnet/farmserve`;
   - counter kinds: `counterKinds` in `internal/gatecli`.
 - A counter kind is named by a hub's tier, not by a row, whatever row the hub names.
   Its declaration states the results format its tier sets, whether it may keep a test cache,
@@ -43,6 +43,9 @@ Rule: Code that a row cannot say as data sits behind a kind the row names, and a
   The closure reads the hub's row for the source extensions, tool paths and test-file names.
 - A farm kind's code spans both ends of a farm run, so it has one registry in each farm package that holds code for it.
 - A new kind is a new name in `internal/langtable` and a new entry in its concern's registry.
+- The farm layer reads no table: it names its farm toolchain and dependency kinds in `lymnet/farmlang`
+  and takes each language's facts as plain data, which `gateslot.FarmFacts` alone builds from the rows.
+  A tier0 contract test in `cmd/lym` holds the two kind lists, and the fact sets the module's tests take, to the table.
 - A row's glyph alphabet keys the code of the glyph checks, since quarry supplies the closed set of alphabets:
   `alphabetCodes` in `internal/planglyph` holds one entry per alphabet, no alphabet stands in for another,
   and a tier0 test there fails when an alphabet a row names has no entry.

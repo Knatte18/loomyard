@@ -43,6 +43,8 @@ func TestCheckFabricVocabularyName(t *testing.T) {
 			{name: "csharp test name before a parameter list", language: "csharp", card: declare("plan:Ns#Renderer.Test" + capitalized + "Thing(System.Text.Rune)"), ref: "plan:Ns#Renderer.Test" + capitalized + "Thing(System.Text.Rune)", want: 1},
 			{name: "test name outside internal", card: declare("plan:tools/x#Test" + capitalized + "Thing"), ref: "plan:tools/x#Test" + capitalized + "Thing", want: 1},
 			{name: "token under internal", card: declare("plan:internal/foo#" + side + "Thing"), ref: "plan:internal/foo#" + side + "Thing", want: 1},
+			{name: "token in the network module", card: declare("plan:lymnet/foo#" + side + "Thing"), ref: "plan:lymnet/foo#" + side + "Thing", want: 1},
+			{name: "host geometry identifier in the network module", card: declare("plan:lymnet/foo#hostBranch"), ref: "plan:lymnet/foo#hostBranch", want: 1},
 			{name: "token under cmd", card: declare("plan:cmd/lym#" + capitalized + "Thing"), ref: "plan:cmd/lym#" + capitalized + "Thing", want: 1},
 			{name: "token in configsync", card: declare("plan:internal/configsync#" + capitalized + "Thing"), ref: "plan:internal/configsync#" + capitalized + "Thing", want: 1},
 			{name: "test name in configsync external test package", card: declare("plan:internal/configsync_test#Test" + capitalized + "Thing"), ref: "plan:internal/configsync_test#Test" + capitalized + "Thing", want: 1},

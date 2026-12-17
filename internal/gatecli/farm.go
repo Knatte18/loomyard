@@ -27,12 +27,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -45,7 +42,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
+	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/farmlang"
+	"github.com/Knatte18/lymnet/farmlisten"
+	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
 )
 
@@ -376,12 +377,13 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	tokenPath := farmTokenPath(location)
 	boundDigest := farmlisten.TokenDigest(token)
 	language := farmLanguage(cfg)
+	languages := gateslot.FarmFacts(cfg.Languages)
 	toolchain, toolchainRoot := farmwire.Toolchain{Language: language}, ""
 	if language == "" {
 		logger.Info("gate farm listen: the hub's scoper names no farm language, so the farm runs none of its tiers", "scoper", cfg.Scoper)
-	} else if own, root, err := farmlisten.CallerToolchain(ctx, cfg.Languages, language, location.AnchorPath()); err != nil {
+	} else if own, root, err := farmcaller.CallerToolchain(ctx, languages, language, location.AnchorPath()); err != nil {
 		logger.Warn("gate farm listen: the farm's runs use the farm's own toolchain, since this machine's is unknown",
-			"cause", farmlisten.UnreadToolchainCause(cfg.Languages, language, "the hub's anchor worktree "+location.AnchorPath(), buildCommandLine(cfg.Build, location.AnchorRel, location.AnchorRel), err))
+			"cause", farmcaller.UnreadToolchainCause(languages, language, "the hub's anchor worktree "+location.AnchorPath(), buildCommandLine(cfg.Build, location.AnchorRel, location.AnchorRel), err))
 	} else {
 		toolchain, toolchainRoot = own, root
 	}
@@ -399,7 +401,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		}
 		if language != "" && time.Since(anchorRead) >= anchorToolchainRecheck {
 			anchorRead = time.Now()
-			if current, _, err := farmlisten.CallerToolchain(farmlisten.ProbeContext(ctx), cfg.Languages, language, location.AnchorPath()); err != nil {
+			if current, _, err := farmcaller.CallerToolchain(farmcaller.ProbeContext(ctx), languages, language, location.AnchorPath()); err != nil {
 				logger.Debug("gate farm listen: cannot read the anchor worktree's toolchain again", "err", err)
 			} else {
 				anchor = current
@@ -424,16 +426,24 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 			forwards = append(forwards, peerForward(location, link.Peer, link.Destination, cfg.Farm.Listen))
 		}
 	}
+	provision := farmcaller.Provision{
+		Toolchain: toolchain, Root: toolchainRoot, Packages: cfg.Farm.Packages,
+		Extras: farmExtraToolchains(ctx, languages, cfg.Farm.Toolchains, language, location.AnchorPath()),
+	}
+	machine, err := machinename.Name()
+	if err != nil {
+		logger.Warn("gate farm listen: this machine's name is not read, so a farm is told none", "err", err)
+	}
 	err = farmlisten.Run(ctx, farmlisten.Options{
-		Addr:     cfg.Farm.Listen,
-		Token:    token,
-		Peers:    peers,
-		Forwards: forwards,
-		Provision: farmlisten.Provision{
-			Toolchain: toolchain, Root: toolchainRoot, Packages: cfg.Farm.Packages,
-			Extras: farmExtraToolchains(ctx, cfg.Languages, cfg.Farm.Toolchains, language, location.AnchorPath()),
-		},
-		Languages: cfg.Languages,
+		Addr:            cfg.Farm.Listen,
+		Token:           token,
+		Peers:           peers,
+		Forwards:        forwards,
+		Toolchain:       toolchain,
+		ExtraToolchains: provision.ExtraToolchains(),
+		Channels:        []farmlisten.Channel{farmcaller.ProvisionChannel(provision, languages)},
+		Machine:         machine,
+		AddrKey:         keyName(gateslot.FarmListenKey),
 		Candidates: func() []string {
 			if len(candidates) > 0 {
 				return candidates
@@ -473,20 +483,20 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 // Each is a farm language of languages.
 // The hub's own language own is left out.
 // So is a language whose toolchain this machine cannot read, such as one with no program on PATH, with a warning.
-func farmExtraToolchains(ctx context.Context, languages langtable.Table, names []string, own farmwire.Language, dir string) []farmlisten.ExtraToolchain {
-	var extras []farmlisten.ExtraToolchain
+func farmExtraToolchains(ctx context.Context, languages farmlang.Table, names []string, own farmwire.Language, dir string) []farmcaller.ExtraToolchain {
+	var extras []farmcaller.ExtraToolchain
 	for _, name := range names {
 		language := farmwire.Language(name)
 		if language == own {
 			continue
 		}
-		toolchain, root, err := farmlisten.CallerToolchain(ctx, languages, language, dir)
+		toolchain, root, err := farmcaller.CallerToolchain(ctx, languages, language, dir)
 		if err != nil {
 			logger.Warn("gate farm listen: the farm's runs get no toolchain of a language the gate config names, since this machine's is unknown",
-				"language", language, "cause", farmlisten.UnreadToolchainCause(languages, language, dir, "", err))
+				"language", language, "cause", farmcaller.UnreadToolchainCause(languages, language, dir, "", err))
 			continue
 		}
-		extras = append(extras, farmlisten.ExtraToolchain{Toolchain: toolchain, Root: root})
+		extras = append(extras, farmcaller.ExtraToolchain{Toolchain: toolchain, Root: root})
 	}
 	return extras
 }

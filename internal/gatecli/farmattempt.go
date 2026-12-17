@@ -24,8 +24,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -33,7 +31,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/farmlisten"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // farmDroppedEnv names the variables that reach a user session bus, which no farm command gets:
@@ -69,7 +70,7 @@ type farmTree interface {
 	// an empty language is the run's own.
 	// This machine's dependency cache of that language holds them, or for Go `go mod download` fetches them into it.
 	// It returns an error when one of them can be neither.
-	Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error)
+	Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmcaller.DependencyArchive, error)
 	// Toolchain returns this machine's toolchain as it resolves for the worktree, which the farm's run must use.
 	Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 }
@@ -98,7 +99,7 @@ type worktreeTree struct {
 	// env is the environment of the toolchain program that finds and fetches dependencies; nil means this process's.
 	env []string
 	// toolchain returns the worktree's toolchain of language; nil reads it at each call.
-	toolchain farmlisten.ToolchainReader
+	toolchain farmcaller.ToolchainReader
 	// listener names the farm listener's state record, whose toolchains decide whether the worktree's may go to the farm.
 	listener farmlisten.Paths
 	// fetchRoot is this machine's fetch root, which keeps the dependencies fetched for the farm.
@@ -186,11 +187,12 @@ func newDependencyFetchClient() *http.Client {
 }
 
 // Dependencies implements farmTree.
-func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error) {
+func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmcaller.DependencyArchive, error) {
 	if language == "" {
 		language = t.language
 	}
-	program := farmlisten.DependencyProgram(t.languages, language, t.goBinary)
+	facts := gateslot.FarmFacts(t.languages)
+	program := farmcaller.DependencyProgram(facts, language, t.goBinary)
 	toolchain := unversionedToolchain(language)
 	if language == t.language {
 		toolchain = func() (farmwire.Toolchain, error) { return t.Toolchain(ctx) }
@@ -201,8 +203,8 @@ func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Langua
 			logger.Warn("gate test: could not remove the retired fetch root of the farm's dependencies", "dir", retired, "cause", err)
 		}
 	}
-	source := farmlisten.DependencySource{
-		Language: language, Languages: t.languages, Program: program, Dir: t.root, Env: t.env, Toolchain: toolchain, FetchRoot: t.fetchRoot,
+	source := farmcaller.DependencySource{
+		Language: language, Languages: facts, Program: program, Dir: t.root, Env: t.env, Toolchain: toolchain, FetchRoot: t.fetchRoot,
 		Client: dependencyFetchClient,
 	}
 	return source.Archive(ctx, missing)
@@ -242,7 +244,7 @@ func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 	read := t.toolchain
 	if read == nil {
 		read = func() (farmwire.Toolchain, error) {
-			toolchain, _, err := farmlisten.CallerToolchain(ctx, t.languages, t.language, t.root)
+			toolchain, _, err := farmcaller.CallerToolchain(ctx, gateslot.FarmFacts(t.languages), t.language, t.root)
 			return toolchain, err
 		}
 	}
@@ -257,7 +259,7 @@ func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 	if err != nil || !found {
 		return toolchain, nil
 	}
-	if cause := record.ToolchainCause(t.languages, toolchain, t.build); cause != "" {
+	if cause := farmcaller.ToolchainCause(record, gateslot.FarmFacts(t.languages), toolchain, t.build); cause != "" {
 		return farmwire.Toolchain{}, toolchainStaysLocal(cause)
 	}
 	return toolchain, nil
@@ -566,7 +568,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		return fmt.Sprintf("gathering the dependencies the farm lacks took longer than %s: %v", dependencyBound, err)
 	}
 	dependencies, err := tree.Dependencies(dependencyCtx, "", ownMissing)
-	if errors.Is(err, farmlisten.ErrPackagesLacking) {
+	if errors.Is(err, farmcaller.ErrPackagesLacking) {
 		// A restore cannot clear every such package, such as one only a deleted project's obj directory still names.
 		return tierResult{refusal: fmt.Sprintf("gate test: %s cannot run on the farm: %v; if a restore leaves the refusal standing, pass --%s %s to run the tier on this machine",
 			tierName(run.number), err, hostFlag, beamsetting.GateHostLocal)}
@@ -579,7 +581,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	}
 	farmRequest.DependencyBytes = dependencies.Size()
 	sentMissing := ownMissing
-	var extraArchives []*farmlisten.DependencyArchive
+	var extraArchives []*farmcaller.DependencyArchive
 	for _, group := range extraGroups {
 		archive, err := tree.Dependencies(dependencyCtx, group.language, group.missing)
 		if fallback := boundFallback(err); fallback != "" {
@@ -659,7 +661,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	dependenciesSent := false
 	sendTree := func(w io.Writer) error {
 		sending := time.Now()
-		for _, archive := range slices.Concat([]*farmlisten.DependencyArchive{dependencies}, extraArchives) {
+		for _, archive := range slices.Concat([]*farmcaller.DependencyArchive{dependencies}, extraArchives) {
 			if err := archive.Write(w); err != nil {
 				return fmt.Errorf("send the dependencies the farm lacks: %w", err)
 			}

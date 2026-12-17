@@ -334,7 +334,7 @@ type Farm struct {
 	// ProgramPath is the slash path of the first program inside a distribution of the toolchain.
 	ProgramPath string
 	// RunSettings are the environment entries the language sets over every build and command of a farm run.
-	// Settings fills in their placeholders.
+	// A run fills in their placeholders.
 	RunSettings []string
 	// GoFlags are appended to GOFLAGS of every build and command of a farm run.
 	GoFlags []string
@@ -348,7 +348,7 @@ type Farm struct {
 	Dependencies DependencyKind
 }
 
-// The placeholders a run setting may hold, which Settings fills in.
+// The placeholders a run setting may hold.
 const (
 	homePlaceholder      = "{home}"
 	tempPlaceholder      = "{temp}"
@@ -358,18 +358,6 @@ const (
 
 // placeholderPattern matches each placeholder of a run setting.
 var placeholderPattern = regexp.MustCompile(`\{[^{}]*\}`)
-
-// Settings returns the block's run settings for one run.
-// home and temp are the run's own directories, and root is the farm's RAM root.
-// toolchain is the toolchain program the run uses.
-func (f Farm) Settings(home, temp, root, toolchain string) []string {
-	filler := strings.NewReplacer(homePlaceholder, home, tempPlaceholder, temp, rootPlaceholder, root, toolchainPlaceholder, toolchain)
-	settings := make([]string, len(f.RunSettings))
-	for i, setting := range f.RunSettings {
-		settings[i] = filler.Replace(setting)
-	}
-	return settings
-}
 
 // Files are the facts about one language's files.
 type Files struct {

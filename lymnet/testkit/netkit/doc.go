@@ -1,6 +1,7 @@
 // doc.go carries the package-level doc comment for lymnet/testkit/netkit and the source of its recording.
 
 // Package netkit makes releases, and the machines that sign or receive them, for tests.
+// It also holds named sets of farm language facts.
 // Every record it writes goes through the release package's own writers, the release key of a fixed seed included.
 // A machine it makes is handed temporary directories of the test for its state and for an install to unpack into.
 //

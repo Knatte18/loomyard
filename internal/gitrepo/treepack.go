@@ -1,6 +1,5 @@
 // treepack.go carries the tree of a checkout's commit to a store of tree objects elsewhere, with no commit or history.
 // The checkout packs the objects of the tree that the store lacks, and lists the worktree's files that differ from it.
-// The store takes such a pack and checks a tree it holds out into a directory.
 
 package gitrepo
 
@@ -227,32 +226,4 @@ func (r *Repo) trustsExecutableBit() (bool, error) {
 // That mode reads one path per line and unquotes a line that opens with a double quote.
 func listableByLine(path string) bool {
 	return !strings.ContainsAny(path, "\n\r") && !strings.HasPrefix(path, `"`)
-}
-
-// TakePack keeps the objects of pack in the repository.
-func (r *Repo) TakePack(pack []byte) error {
-	if _, err := r.runCheckedStdin(string(pack), "index-pack", "--stdin"); err != nil {
-		return fmt.Errorf("gitrepo: git index-pack: %w", err)
-	}
-	return nil
-}
-
-// CheckOutTree writes the files of tree, which the repository holds, into dir, an empty directory.
-// Each file lands under its path in tree.
-// A regular file keeps its executable bit, and a symlink is made a symlink.
-// indexFile is where the checkout keeps its index, which is removed before it returns.
-func (r *Repo) CheckOutTree(tree, dir, indexFile string) (err error) {
-	env := []string{"GIT_WORK_TREE=" + dir, "GIT_INDEX_FILE=" + indexFile}
-	defer func() {
-		if removeErr := os.Remove(indexFile); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-			err = errors.Join(err, fmt.Errorf("gitrepo: remove the checkout's index: %w", removeErr))
-		}
-	}()
-	if _, err := r.runCheckedEnv(env, "read-tree", tree); err != nil {
-		return fmt.Errorf("gitrepo: git read-tree %s: %w", tree, err)
-	}
-	if _, err := r.runCheckedEnv(env, "checkout-index", "--all", "--force"); err != nil {
-		return fmt.Errorf("gitrepo: git checkout-index: %w", err)
-	}
-	return nil
 }

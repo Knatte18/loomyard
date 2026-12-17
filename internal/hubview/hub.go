@@ -9,8 +9,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/lymnet/farmserve"
 )
 
 // Hub is one hub of the machine as the hub view's pages show it.

@@ -411,7 +411,7 @@ const HardenDirName = "harden"
 // FarmDirName is the directory under the hub's board-level `.lym`, on the calling machine, for the hub's gate farm.
 // It holds the hub's farm token, the kept farm server binaries and the listener's state record, locks, log and socket.
 // It also keeps the dependencies fetched on this machine for its farm.
-const FarmDirName = "farm"
+const FarmDirName = netdirs.FarmDirName
 
 // FarmTokenFileName is the file under the farm directory, on the calling machine, that holds the hub's farm token.
 // The token is this machine's alone and the file has mode 0600.
@@ -423,11 +423,11 @@ const FarmServerBinDirName = "lymfarm-bin"
 
 // FarmListenerStateName is the file under the farm directory that holds the farm listener's state record.
 // It sits on the calling machine.
-const FarmListenerStateName = "listener.json"
+const FarmListenerStateName = netdirs.FarmListenerStateName
 
 // FarmListenerLockName is the file under the farm directory that the farm listener holds locked while it runs.
 // It sits on the calling machine.
-const FarmListenerLockName = "listener.lock"
+const FarmListenerLockName = netdirs.FarmListenerLockName
 
 // FarmListenerStartLockName is the file under the farm directory that a starter of the farm listener holds locked.
 // The lock makes concurrent starters start one listener.
@@ -435,11 +435,11 @@ const FarmListenerLockName = "listener.lock"
 const FarmListenerStartLockName = "listener-start.lock"
 
 // FarmListenerLogName is the file under the farm directory, on the calling machine, that holds the farm listener's log.
-const FarmListenerLogName = "listener.log"
+const FarmListenerLogName = netdirs.FarmListenerLogName
 
 // FarmListenerSocketName is the unix socket under the farm directory that the farm listener serves.
 // It sits on the calling machine.
-const FarmListenerSocketName = "listener.sock"
+const FarmListenerSocketName = netdirs.FarmListenerSocketName
 
 // FarmStartLockName is the file under the farm directory that a start of the farm's server over SSH holds locked.
 // The lock makes concurrent starts run one.
@@ -506,7 +506,7 @@ const FarmInstallDir = netdirs.FarmInstallDir
 
 // FarmToolchainParent is the absolute directory that holds the farm's toolchain directory of each language.
 // It lies on the farm machine, inside its Linux file system, and the farm machine's setup creates it for the farm user.
-const FarmToolchainParent = "/var/lib/lymfarm-toolchains"
+const FarmToolchainParent = netdirs.FarmToolchainParent
 
 // FarmStatusDir is the absolute directory on a farm-user machine that holds the status record of the runs for peers.
 // The peer setup script makes it, owned by the farm user and readable by every user, and each run's runner masks it.
@@ -514,69 +514,61 @@ const FarmStatusDir = netdirs.FarmStatusDir
 
 // OwnFarmStatusDirName is the directory of that record in own-user mode, under the per-user lym state directory.
 // The server makes it at its start, closed to every other user.
-const OwnFarmStatusDirName = "farm-own-user-status"
+const OwnFarmStatusDirName = netdirs.OwnFarmStatusDirName
 
 // FarmStatusRecordName is the status record in either directory.
 // It names each run the farm server runs for a peer, and the server rewrites it at every change.
-const FarmStatusRecordName = "peer-runs.json"
+const FarmStatusRecordName = netdirs.FarmStatusRecordName
 
 // OwnFarmInstallDirName is the directory under the per-user lym state directory of a farm server in own-user mode.
 // It holds that server's lock, pid file, log and stored pairings, and each peer's caches.
 // A peer's caches belong to that peer's subordinate id, so only the server removes them.
-const OwnFarmInstallDirName = "farm-own-user"
+const OwnFarmInstallDirName = netdirs.OwnFarmInstallDirName
 
 // OwnFarmToolchainDirName is the toolchain parent of own-user mode under the per-user lym state directory.
-const OwnFarmToolchainDirName = "farm-own-user-toolchains"
+const OwnFarmToolchainDirName = netdirs.OwnFarmToolchainDirName
 
 // OwnFarmStoresDirName is the directory under own-user mode's install directory that holds a directory per peer.
 // Each holds the caches that peer's runs share.
-const OwnFarmStoresDirName = "stores"
+const OwnFarmStoresDirName = netdirs.OwnFarmStoresDirName
 
 // OwnFarmStartLogName is the file under own-user mode's install directory that holds the output of the server's start.
 const OwnFarmStartLogName = "start.log"
 
 // OwnFarmMountParent is the directory an own-user server covers with a tmpfs in its own mount namespace.
 // Its mount points and the RAM root lie there, outside the operator's home, which every runner masks.
-const OwnFarmMountParent = "/srv"
+const OwnFarmMountParent = netdirs.OwnFarmMountParent
 
 // OwnFarmInstallMount is where an own-user server mounts its install directory.
-const OwnFarmInstallMount = OwnFarmMountParent + "/lfi"
+const OwnFarmInstallMount = netdirs.OwnFarmInstallMount
 
 // OwnFarmToolchainMount is where an own-user server mounts its toolchain parent.
-const OwnFarmToolchainMount = OwnFarmMountParent + "/lft"
+const OwnFarmToolchainMount = netdirs.OwnFarmToolchainMount
 
 // OwnFarmBinaryMount is where an own-user server mounts the lym it runs, which its runners run too.
-const OwnFarmBinaryMount = OwnFarmMountParent + "/lfb"
+const OwnFarmBinaryMount = netdirs.OwnFarmBinaryMount
 
 // FarmDpkgStatusFile is the dpkg database of the farm distribution's installed packages, on the farm machine.
-const FarmDpkgStatusFile = "/var/lib/dpkg/status"
+const FarmDpkgStatusFile = netdirs.FarmDpkgStatusFile
 
 // FarmUserName is the farm machine's farm user: the unprivileged account the hub logs in as over SSH.
 // The farm server and every run's commands run as it.
 // The farm machine's setup creates it, and its SSH key is never authorized for root.
 const FarmUserName = netdirs.FarmUserName
 
-// farmToolchainDirPrefix opens the name of a language's toolchain directory under FarmToolchainParent.
-const farmToolchainDirPrefix = "lymfarm-"
-
-// FarmToolchainDirName returns the name, under the toolchain parent, of the directory that holds language's toolchains.
-func FarmToolchainDirName(language string) string {
-	return farmToolchainDirPrefix + language
-}
-
 // FarmToolchainIncomingPattern is the os.MkdirTemp pattern of a staging directory under a farm's toolchain directory.
 // A toolchain distribution a caller sends is unpacked there before it takes its version's name.
-const FarmToolchainIncomingPattern = ".incoming-*"
+const FarmToolchainIncomingPattern = netdirs.FarmToolchainIncomingPattern
 
 // FarmToolchainLiveLockName is a lock file under the farm's toolchain parent.
 // Every live farm server holds it shared.
 // A start that takes it exclusive knows no other live server shares the parent.
-const FarmToolchainLiveLockName = "lymfarm-toolchains.lock"
+const FarmToolchainLiveLockName = netdirs.FarmToolchainLiveLockName
 
 // FarmToolchainStoreLockName is a lock file under the farm's toolchain parent.
 // A farm server holds it while it keeps a toolchain distribution there.
 // So servers that share the parent keep one version at a time.
-const FarmToolchainStoreLockName = "lymfarm-toolchains-store.lock"
+const FarmToolchainStoreLockName = netdirs.FarmToolchainStoreLockName
 
 // FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
 // The lock keeps a second server from starting beside it.
@@ -588,7 +580,7 @@ const FarmServerPidName = netdirs.FarmServerPidName
 
 // FarmHandoffSocketName is the unix socket under the farm's install directory.
 // A newly started farm server reaches the running one over it.
-const FarmHandoffSocketName = "handoff.sock"
+const FarmHandoffSocketName = netdirs.FarmHandoffSocketName
 
 // FarmServerName is the file under the farm's install directory that holds the installed farm server, a lym binary.
 // The server and each run's runner are its farm modes.
@@ -597,15 +589,15 @@ const FarmServerName = netdirs.FarmServerName
 // FarmPreviousServerName is the file under the farm's install directory.
 // It keeps the farm server an update replaced.
 // A server whose swapped start fails its start probes puts it back.
-const FarmPreviousServerName = "lymfarm.previous"
+const FarmPreviousServerName = netdirs.FarmPreviousServerName
 
 // FarmPreviousReleaseDirName is the directory under the farm's install directory.
 // It keeps the record of the release whose server the previous server file holds.
-const FarmPreviousReleaseDirName = "lym-release.previous"
+const FarmPreviousReleaseDirName = netdirs.FarmPreviousReleaseDirName
 
 // FarmRepinMarkName is the mark in a hub's farm directory that a farm start asking for a new pin leaves.
 // The hub's listener reads it.
-const FarmRepinMarkName = "repin"
+const FarmRepinMarkName = netdirs.FarmRepinMarkName
 
 // FarmFetchPrefix opens the temporary name of a fetched farm server in the farm's install directory.
 // A start script of an earlier build fetched to such a name, and the prefix names what it left there.
@@ -615,77 +607,77 @@ const FarmFetchPrefix = ".fetch-"
 // Those are an update's binary and a pushed plugin tar.
 // A release directory staged or set aside has such a name too, as has the previous server a swap sets aside.
 // A start of the server removes what is left under such a name.
-const FarmUpdatePrefix = ".update-"
+const FarmUpdatePrefix = netdirs.FarmUpdatePrefix
 
 // FarmUpdateRecordName is the file under the farm's install directory that records the farm server's updates:
 // when it last put one in place, and each build it refused for good, with its cause, within a bound.
-const FarmUpdateRecordName = "update.json"
+const FarmUpdateRecordName = netdirs.FarmUpdateRecordName
 
 // FarmPairingsDirName is the directory under the farm's install directory that holds one stored pairing per hub.
-const FarmPairingsDirName = "pairings"
+const FarmPairingsDirName = netdirs.FarmPairingsDirName
 
 // FarmStartScriptPrefix opens the name of each hub's start log under the farm's install directory;
 // the hub's short name follows it.
 // The farm entry writes the log in the directory of the hub machine's peer name under the install directory.
-const FarmStartScriptPrefix = "start-"
+const FarmStartScriptPrefix = netdirs.FarmStartScriptPrefix
 
 // FarmStartLogSuffix closes the name of a hub's start log.
 // The log holds the output of the farm server the entry starts for that hub.
-const FarmStartLogSuffix = ".log"
+const FarmStartLogSuffix = netdirs.FarmStartLogSuffix
 
 // FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of a run on the farm.
 // A tmpfs of the farm user is mounted at it at every start of the distribution, as the farm machine's setup writes it,
 // and its path is short so that a unix socket path below a run directory stays within limits.
-const FarmRAMRootDir = "/srv/lf"
+const FarmRAMRootDir = netdirs.FarmRAMRootDir
 
 // FarmRAMRootSize is the size of the tmpfs mounted at the farm's RAM root, in the form the tmpfs mount option takes.
-const FarmRAMRootSize = "16g"
+const FarmRAMRootSize = netdirs.FarmRAMRootSize
 
 // FarmRunTreeName is the directory under a run's directory in the farm's RAM root that holds the run's source tree.
-const FarmRunTreeName = "tree"
+const FarmRunTreeName = netdirs.FarmRunTreeName
 
 // FarmRunPoolName is the directory under a run's directory in the farm's RAM root that holds the run's slot pool.
-const FarmRunPoolName = "pool"
+const FarmRunPoolName = netdirs.FarmRunPoolName
 
 // FarmRunHomeName is the directory under a run's directory in the farm's RAM root that serves as the run's HOME.
-const FarmRunHomeName = "home"
+const FarmRunHomeName = netdirs.FarmRunHomeName
 
 // FarmRunTmpName is the directory under a run's directory in the farm's RAM root that holds the run's temporary files.
-const FarmRunTmpName = "tmp"
+const FarmRunTmpName = netdirs.FarmRunTmpName
 
 // FarmRunBuildName is the directory under a farm run's directory that holds a copy of the run's built tree.
 // The copy is whole, as the run's build left the tree, and the farm server keeps it once the run ends.
-const FarmRunBuildName = "build"
+const FarmRunBuildName = netdirs.FarmRunBuildName
 
 // FarmRunBuildIncomingName is the directory under a farm run's directory that a built tree is copied to first.
 // The copy takes FarmRunBuildName once it is whole.
-const FarmRunBuildIncomingName = "build-incoming"
+const FarmRunBuildIncomingName = netdirs.FarmRunBuildIncomingName
 
 // FarmPeersDirName is the directory under the farm's RAM root that holds one directory per peer.
 // Each holds that peer's run directories, caches, tree stores and kept builds.
-const FarmPeersDirName = "peers"
+const FarmPeersDirName = netdirs.FarmPeersDirName
 
 // FarmPrebuiltDirName is the directory of a peer's caches that holds the store of prebuilt `lym` binaries and its lock.
-const FarmPrebuiltDirName = "prebuilt"
+const FarmPrebuiltDirName = netdirs.FarmPrebuiltDirName
 
 // FarmPrebuiltStoreName is the store in that directory, which keeps the binaries by content hash.
 // It also holds an index entry per source key that names the binary built from that source.
-const FarmPrebuiltStoreName = "store"
+const FarmPrebuiltStoreName = netdirs.FarmPrebuiltStoreName
 
 // FarmGoCacheDirName is the directory of a peer's caches that holds the Go build cache the peer's runs share.
-const FarmGoCacheDirName = "gocache"
+const FarmGoCacheDirName = netdirs.FarmGoCacheDirName
 
 // FarmGoModCacheDirName is the directory of a peer's caches that holds the Go module cache the peer's runs share.
-const FarmGoModCacheDirName = "gomodcache"
+const FarmGoModCacheDirName = netdirs.FarmGoModCacheDirName
 
 // FarmNuGetPackagesDirName is the directory of a peer's caches for the NuGet global packages folder.
 // Every .NET run of the peer shares that folder.
-const FarmNuGetPackagesDirName = "nugetpackages"
+const FarmNuGetPackagesDirName = netdirs.FarmNuGetPackagesDirName
 
 // FarmDependencyRootName is the directory of a peer's caches that keeps the dependencies the peer's runs share.
 // A dependency kind that keeps its files there keeps them in a directory of its own, named after the kind.
 // The kind's settings, or its preparation of each run, point a run at that directory.
-const FarmDependencyRootName = "deps"
+const FarmDependencyRootName = netdirs.FarmDependencyRootName
 
 // FarmFetchRootName is the directory under the farm directory that keeps the dependencies fetched for the farm.
 // A dependency kind keeps its fetched files in a directory of its own there, named after the kind.
@@ -699,15 +691,15 @@ const FarmRetiredFetchRootName = "wheels"
 
 // FarmLogName is the file under the farm's RAM root that holds the log of the farm server and its runners.
 // In own-user mode it lies under the install directory, where the operator's user reads it.
-const FarmLogName = "lymfarm.log"
+const FarmLogName = netdirs.FarmLogName
 
 // FarmTreeStoreDirName is the directory under a peer's directory in the farm's RAM root that holds its hubs' tree stores.
 // Each hub's store of the tree objects of its runs lies under the hub's short name.
-const FarmTreeStoreDirName = "trees"
+const FarmTreeStoreDirName = netdirs.FarmTreeStoreDirName
 
 // FarmBuildStoreDirName is the directory under a peer's directory in the farm's RAM root for its hubs' kept builds.
 // Each hub's kept builds lie under the hub's short name, a directory per build key.
-const FarmBuildStoreDirName = "builds"
+const FarmBuildStoreDirName = netdirs.FarmBuildStoreDirName
 
 // FarmTreeListName is the file in a hub's tree store that lists the trees the store holds whole, newest first.
-const FarmTreeListName = "held"
+const FarmTreeListName = netdirs.FarmTreeListName

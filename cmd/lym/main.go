@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/lymnet/netlog"
 	"github.com/Knatte18/lymnet/spawn"
 	tentercli "github.com/Knatte18/tenter/cli"
 	"github.com/spf13/cobra"
@@ -79,6 +80,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/viewcli"
 	"github.com/Knatte18/loomyard/internal/weavercli"
 	"github.com/Knatte18/loomyard/internal/webstercli"
+	"github.com/Knatte18/lymnet/farmserve"
 )
 
 func main() {
@@ -89,9 +91,12 @@ func main() {
 	}
 	// The network module's process starts, those of the farm modes included, are logged in lym's trace.
 	spawn.SetLog(logger.Info)
+	spawn.SetQuietLog(logger.Debug)
+	// The module's other log lines go to lym's logger, handed in ahead of the farm modes so that no farm line is lost.
+	netlog.Set(netlog.Sink{Debug: logger.Debug, Info: logger.Info, Warn: logger.Warn, SetOutput: logger.SetOutput})
 	// The farm modes run on a farm machine with no hub, and the run mode runs as the init of a PID namespace.
 	// So none of the root's hooks, flags, log setup or exit steps run for them either.
-	if args, ok := farmModeArgs(os.Args[1:]); ok {
+	if args, ok := farmserve.ModeArgs(os.Args[1:]); ok {
 		runFarm(args)
 	}
 	gitexec.SetKillReporter(logGitKill)

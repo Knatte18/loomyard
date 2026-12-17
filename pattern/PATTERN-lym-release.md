@@ -10,21 +10,21 @@ Rule: Another machine's lym installs only as a verified, newer release, probed b
 Each clause below names what holds it.
 
 - Only a release `lymrelease` verifies against the pinned key: `lymrelease`'s install tests
-  and `TestFarmReleaseRecords` in `internal/farmserve` hold it.
-- Newer than the one held: `TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn` in `internal/farmserve` holds it on the farm,
-  and `lymrelease`'s decide tests hold it on the receiver.
-- Over `farmwire` alone: `TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne` in `internal/farmlisten`
+  and `TestFarmReleaseRecords` in `lymnet/farmserve` hold it.
+- Newer than the one held: `TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn` in `internal/farmlive`
+  holds it on the farm, and `lymrelease`'s decide tests hold it on the receiver.
+- Over `farmwire` alone: `TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne` in `lymnet/farmlisten`
   and `TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn` hold it.
-- A new `lym` is probed before it replaces the old: `TestAProbedReleaseIsInstalled` in `internal/farmlisten`
-  and `TestUpdate` in `internal/farmserve` hold it.
+- A new `lym` is probed before it replaces the old: `TestAProbedReleaseIsInstalled`
+  and `TestUpdate` in `internal/farmlive` hold it.
 - A farm holding a release swaps only to such a release:
-  `TestACallerOfAnotherBuildIsGrantedNoRun`
-  and `TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn` in `internal/farmserve` hold it.
+  `TestACallerOfAnotherBuildIsGrantedNoRun` in `lymnet/farmserve`
+  and `TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn` hold it.
 - Both ways over every peer link: a caller pushes the release it holds, and a farm offers the one it runs.
   A caller takes the offers of several peers one after another, so a stalled peer costs no other peer's offer;
-  `TestAReleaseOfferShortOfTheProbeInstallsNothing` in `internal/farmlisten` holds that.
+  `TestAReleaseOfferShortOfTheProbeInstallsNothing` in `lymnet/farmlisten` holds that.
   An own-user server restarts as a release its machine installed by another way, and then offers it;
-  `TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes` in `internal/farmserve` holds that.
+  `TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes` in `internal/farmlive` holds that.
 
 ## Outside the rule
 

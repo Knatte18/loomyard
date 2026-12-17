@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/lymrelease"
 )
 

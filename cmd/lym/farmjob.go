@@ -1,0 +1,85 @@
+// farmjob.go runs the jobs of a farm's runs as gate attempts, the farm server's side of the job interface.
+
+package main
+
+import (
+	"context"
+	"io"
+	"strings"
+
+	"github.com/Knatte18/lymnet/farmjob"
+	"github.com/Knatte18/lymnet/farmwire"
+
+	"github.com/Knatte18/loomyard/internal/buildvcs"
+	"github.com/Knatte18/loomyard/internal/gaterun"
+)
+
+var _ farmjob.Jobs = gateJobs{}
+
+// gateJobs runs a farm's jobs under the gate's guards and prebuild, and keeps their prebuilt binaries the gate's way.
+type gateJobs struct{}
+
+// Run implements farmjob.Jobs.
+// The job's logs name its tier alone, and no directory, path or command line.
+func (gateJobs) Run(ctx context.Context, job farmjob.Job, output io.Writer) farmwire.RunResult {
+	commands := make([]gaterun.Command, len(job.Commands))
+	for i, command := range job.Commands {
+		commands[i] = gaterun.Command{Line: command.Line, Dir: command.Dir, Env: command.Env}
+	}
+	attempt := gaterun.Attempt{
+		Tier:     job.Tier,
+		Commands: commands,
+		Guards: gaterun.Guards{
+			PipeWaitDelay:  job.Guards.PipeWaitDelay,
+			SamplePeriod:   job.Guards.SamplePeriod,
+			BusyQuit:       job.Guards.BusyQuit,
+			Watching:       job.Guards.Watching,
+			MemoryQuit:     job.Guards.MemoryQuit,
+			MemoryGuarding: job.Guards.MemoryGuarding,
+		},
+		Timeout:      job.Timeout,
+		Root:         job.Tree,
+		Final:        gaterun.FinalEnv{Set: job.Final.Set, Unset: job.Final.Unset, GoFlags: job.Final.GoFlags},
+		TierOnlyLogs: true,
+		FirstPassed:  job.FirstPassed,
+	}
+	if prebuild := job.Prebuild; prebuild != nil {
+		attempt.BuildRoot = job.Tree
+		attempt.GoBinary = job.Toolchain
+		attempt.Parallel = prebuild.Parallel
+		attempt.StoreDir = prebuild.StoreDir
+		attempt.BuildEnv = prebuild.Env
+		attempt.BuildFlags = buildvcs.StampFlags(buildvcs.Identity{Revision: prebuild.Revision, Modified: prebuild.Modified})
+	}
+
+	ran := gaterun.RunAttempt(ctx, attempt, output)
+	var kills []farmwire.GuardKill
+	for _, kill := range ran.Stops.GuardKills {
+		kills = append(kills, farmwire.GuardKill{
+			Line: kill.Line, SlicePressure: kill.Killed.SlicePressure,
+			Binary: kill.Killed.Binary, PID: kill.Killed.PID, Dir: kill.Killed.Dir, Filter: kill.Killed.Filter, HeldMB: kill.Killed.HeldMB,
+		})
+	}
+	return farmwire.RunResult{
+		Started:         ran.Started,
+		ExitCode:        ran.ExitCode,
+		GuardKills:      kills,
+		ProcessCap:      ran.Stops.ProcessCap,
+		MemoryCap:       ran.Stops.MemoryCap,
+		TimedOut:        ran.TimedOut,
+		StrayFiles:      ran.StrayLine,
+		Refusal:         ran.Refusal,
+		PrebuildSeconds: ran.PrebuildSeconds,
+		CommandSeconds:  ran.CommandSeconds,
+	}
+}
+
+// RemovePrebuilt implements farmjob.Jobs.
+func (gateJobs) RemovePrebuilt(path string) bool {
+	return gaterun.RemoveUnheldPrebuilt(path)
+}
+
+// IsPrebuiltHold implements farmjob.Jobs.
+func (gateJobs) IsPrebuiltHold(path string) bool {
+	return strings.HasSuffix(path, gaterun.PrebuiltHoldSuffix)
+}

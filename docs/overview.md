@@ -301,13 +301,21 @@ Records paths are computed on demand from geometry and do not require a registry
 github.com/Knatte18/loomyard/
 ├── cmd/lym/
 │   ├── main.go                   entrypoint: routes the <module> argument to a module
-│   └── farm.go                   the gate farm server's modes, run ahead of the root: `lym farm serve` on the farm machine, `lym farm run` for one attempt of a tier there and `lym farm watch`, the terminal view of what that machine runs for its peers
+│   └── farm.go                   hands lym's facts to the farm server's modes, which run ahead of the root, and serves `lym farm watch`, the terminal view of what that machine runs for its peers
 ├── lymnet/                       the network module, a Go module of its own that the root module requires: what machines that work together need, standing apart from the CLI's own packages
+│   ├── farmcaller/               the calling machine's half of provisioning a gate farm: its toolchains, the dependencies and lock files of a worktree, and the channel that sends a farm what a hub's runs need
+│   ├── farmlisten/               the caller's farm listener: the farm it holds for each peer, an own-user runner's relayed session included, the bootstrap request it answers, the unix socket it relays gate calls' runs over with that socket's lease client, its state record and its lock
+│   ├── farmserve/                the farm side: the command line modes, such as `lym farm serve` on the farm machine and `lym farm run` for one attempt of a tier there, served with the facts the program hands in, the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, the runner mode that runs one attempt, the status record of the runs for peers with its reader, and own-user mode, which serves peers as the operator's user with each peer's runs under a subordinate id and holds an outbound SSH session to each hub of each sender its record approves
 │   ├── farmcore/                 the hub side's gate farm decisions as functions from plain facts, with no I/O, tested as table rows at tier0: a tier run's placement bar, the listener's and farm server's starts, the listen verb's refusals, the listener's drain and what a farm attempt's end makes of its run
+│   ├── farmjob/                  the job interface, the one seam through which a farm runs a tier's commands: a job goes in as a tree, its commands and its toolchain, and a result comes out
+│   ├── farmlang/                 the facts a gate farm keeps of a language, as plain data, the names of the toolchain and dependency kinds behind them and how each dependency kind's cache lays out its files
+│   ├── farmwire/                 the protocol between the farm server and its caller: the handshake, the authenticated frames, the frozen messages, the lease, run and queue messages and the stored pairing
 │   ├── lymrelease/               a signed release: its manifest and signature, the release key and pin, the plugin tar, mirror and tree hash, the serial, the release directory's reader and writer, the verified-release check and the install
 │   ├── netdirs/                  the names of the release, peer and farm directories, files, ports and accounts
+│   ├── netlog/                   the module's debug, info and warning lines and their output, carried into functions lym hands in
 │   ├── peerengine/               the machine-wide peer record, the offer token, this machine's key for each peer, the loopback ports pinned per accepted hub and the policy file a serving process reads
-│   └── spawn/                    the module's process starts, logged through a function lym hands in
+│   ├── spawn/                    the module's process starts, logged through a function lym hands in
+│   └── sshdest/                  the parser of an SSH destination into its user, host and port
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
@@ -329,9 +337,7 @@ github.com/Knatte18/loomyard/
 ├── internal/fabricengine/        the fabric domain kernel
 ├── internal/gatecli/             the gate CLI command (`lym gate test`, the tier runner: the hub's test tiers over a scope, slotted, bounded, counted and logged; `lym gate status`, the holders of the hub's gate slots, the worktree's waits and the farm; `lym gate farm`, the hub's gate farm; `lym gate report`, the machine's run records totalled per slug, gate key and host, beside each slug's gate fixer episodes and each test package's cost baseline; `lym gate red-first`, the tests the worktree's diff adds or changes, run once on the merge base's code; `lym gate baseline raise`, the stated rise of test packages' cost)
 ├── internal/gaterun/             the machinery of one tier attempt that `lym gate test` and the farm server share: the tied child shell, the CPU watchdog, the memory guard, the process cap, the memory cap lines, the prebuilt `lym` and the stray-file check
-├── internal/farmwire/            the protocol between the farm server and its caller: the handshake, the authenticated frames, the frozen messages, the lease, run and queue messages and the stored pairing
-├── internal/farmserve/           the farm side: the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, the runner mode that runs one attempt, the status record of the runs for peers with its reader, and own-user mode, which serves peers as the operator's user with each peer's runs under a subordinate id and holds an outbound SSH session to each hub of each sender its record approves
-├── internal/farmlisten/          the caller's farm listener: the farm it holds for each peer, an own-user runner's relayed session included, the bootstrap request it answers, the unix socket it relays gate calls' runs over, its state record and its lock
+├── internal/farmlive/            tests alone: the farm tests that need a built `lym`, those that install or push a release and those of what a run does around its commands
 ├── internal/gatecore/            `lym gate test`'s decisions outside the farm as functions from plain facts, with no I/O, tested as table rows at tier0: a call's scope shares and diff bases, the tests a gate key holds, whether a tier starts its tests or reuses a green pass, the shared build, and how a detached call's front and runner answer and exit
 ├── internal/helpcli/             the help CLI command (`lym help [<command>...]`, `lym help index`)
 ├── internal/shortcutcli/         the top-level operator shortcuts (`lym a`, `lym s`, `lym p`, `lym r`) from one embedded file
@@ -2927,13 +2933,15 @@ through `reedengine.NewOver`.
 `internal/testkit/ghrec` replays recorded GitHub answers below `pullrequest.Client`,
 through the go-github client its replay hands `pullrequest.NewWithClient`.
 `internal/testkit/kdekit` answers `kwinplace`'s placement checks from a recorded KDE Plasma session.
-`internal/testkit/farmkit` starts a real farm listener in a test's process and connects a built farm server to it.
-It also reads a frame for a test that plays one end of a connection, and fails the test when none arrives in time.
 `internal/testkit/ptykit` opens a pseudo-terminal, on Linux only, for a test whose subject must see a terminal.
 
 The network module holds its own test support under `lymnet/testkit`.
 `testmain` is the entry point its test packages run through, `tiercheck` selects the tiers its tests run in,
-and `netkit` makes releases, and the machines that sign or receive them.
+and `netkit` makes releases, and the machines that sign or receive them, and holds the named sets of farm language facts.
+`farmstart` starts the test binary as the farm server, since the module's tests build no `lym`,
+and stands in for the job interface.
+`farmkit` starts a real farm listener in a test's process and connects a built farm server to it.
+It also reads a frame for a test that plays one end of a connection, and fails the test when none arrives in time.
 
 ## Sandbox Hub
 

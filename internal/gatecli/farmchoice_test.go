@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -27,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // lineSignal sends each write to it on the channel.
@@ -249,9 +249,11 @@ func TestPlaceTier_FarmRequestLostWithTheFarm(t *testing.T) {
 				location: &lymcwd.Location{HubPath: t.TempDir()},
 				request:  testRequest{root: t.TempDir(), stderr: lines},
 				// An unreadable pool sends a run that waits nowhere yet to the farm.
-				pool:         &gateslot.Pool{Dir: t.TempDir(), Limits: func() (gateslot.Limits, error) { return gateslot.Limits{}, errors.New("unreadable pool") }},
-				runLogDir:    t.TempDir(),
-				choicePeriod: time.Millisecond,
+				pool:      &gateslot.Pool{Dir: t.TempDir(), Limits: func() (gateslot.Limits, error) { return gateslot.Limits{}, errors.New("unreadable pool") }},
+				runLogDir: t.TempDir(),
+				// The first request fails at once, so a long period keeps a periodic read from coming before the failure's.
+				// A periodic read there would take the one up reading a refusing farm gives after the failure.
+				choicePeriod: 200 * time.Millisecond,
 				reportLag:    time.Millisecond,
 				keptOff:      tt.keptOff,
 				farmLeaser:   leaser,

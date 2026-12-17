@@ -1,5 +1,5 @@
 // treestream_integration_test.go covers the tree stream's methods against real git repositories.
-// The methods are WriteWorktreeTar, ExcludePatterns, HasUncommittedChanges and InitEmpty.
+// The methods are WriteWorktreeTar, ExcludePatterns and HasUncommittedChanges.
 // It reuses gitrepo_test.go's fixture helpers.
 
 package gitrepo_test
@@ -12,11 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -147,28 +145,5 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 	writeFile(t, cleanDir, "new.txt", "x\n")
 	if changed, err := clean.HasUncommittedChanges(); err != nil || !changed {
 		t.Errorf("HasUncommittedChanges() with an untracked file = (%v, %v); want true", changed, err)
-	}
-}
-
-func TestInitEmpty(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	dir := t.TempDir()
-	if err := gitrepo.New(dir).InitEmpty([]string{"info.log", "global.log"}); err != nil {
-		t.Fatalf("InitEmpty() error = %v", err)
-	}
-
-	if _, _, code, err := runGit(t, dir, "rev-parse", "--verify", "-q", "HEAD"); err != nil || code == 0 {
-		t.Errorf("rev-parse HEAD = (exit %d, %v); want a repository with no commit", code, err)
-	}
-	exclude, err := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
-	if err != nil || string(exclude) != "info.log\nglobal.log\n" {
-		t.Errorf("info/exclude = (%q, %v); want the two patterns, one per line", exclude, err)
-	}
-	writeFile(t, dir, "seen.txt", "x\n")
-	writeFile(t, dir, "info.log", "x\n")
-	if status := gitkit.GitStatusPorcelain(t, dir); strings.TrimSpace(status) != "?? seen.txt" {
-		t.Errorf("git status = %q; want seen.txt alone listed as untracked", status)
 	}
 }

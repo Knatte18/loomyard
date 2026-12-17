@@ -30,6 +30,18 @@ and the test keeps passing against a module that no longer exists.
 - A kit under `internal/testkit/` may build fixtures through a module's real code;
   it holds no stand-in for a module.
 
+### The exception: the network module's stand-ins for lym
+
+The network module `lymnet` imports no lym package, so its tests cannot drive what lym hands it.
+It stands in for lym in these places alone, and a contract test of lym holds each to the real module.
+
+- The job interface: `farmstart.Jobs` in `lymnet/testkit/farmstart`,
+  held by `TestFarmJobs_TheStandInAnswersAsTheGateDoes` in `cmd/lym`.
+- The farm's language facts: the named sets of `lymnet/testkit/netkit`,
+  held by `TestFarmLanguageFacts_MatchTheShippedTable` in `cmd/lym`.
+
+The hub facts reader's stand-in comes with the peer service, its one caller.
+
 What is not a stand-in:
 
 - A module's own state, built by hand for its own rules: values of types it declares and files it alone writes or parses.

@@ -19,17 +19,17 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/envconfig"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmcaller"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // sourcedTree is a farm tree whose dependency streams come from a source per language, and whose worktree is one word.
 type sourcedTree struct {
 	// sources holds the source of each language, the run's own under the empty language.
-	sources map[farmwire.Language]farmlisten.DependencySource
+	sources map[farmwire.Language]farmcaller.DependencySource
 }
 
 // Identity implements farmTree.
@@ -48,7 +48,7 @@ func (sourcedTree) Write(w io.Writer, _ treeDelta) error {
 }
 
 // Dependencies implements farmTree.
-func (s sourcedTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error) {
+func (s sourcedTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmcaller.DependencyArchive, error) {
 	return s.sources[language].Archive(ctx, missing)
 }
 
@@ -66,9 +66,9 @@ type stalledTree struct {
 }
 
 // Dependencies implements farmTree.
-func (s stalledTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmlisten.DependencyArchive, error) {
+func (s stalledTree) Dependencies(ctx context.Context, language farmwire.Language, missing []farmwire.Dependency) (*farmcaller.DependencyArchive, error) {
 	if language != s.language {
-		return &farmlisten.DependencyArchive{}, nil
+		return &farmcaller.DependencyArchive{}, nil
 	}
 	select {
 	case <-ctx.Done():
@@ -218,8 +218,8 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			// The farm names no missing dependency, so the source's archive is empty and starts no program.
-			var tree farmTree = sourcedTree{sources: map[farmwire.Language]farmlisten.DependencySource{
-				"": {Language: farmwire.LanguageGo, Languages: langtable.Shipped(), Dir: root, Env: append(os.Environ(), "GOMODCACHE="+root)},
+			var tree farmTree = sourcedTree{sources: map[farmwire.Language]farmcaller.DependencySource{
+				"": {Language: farmwire.LanguageGo, Languages: gateslot.FarmFacts(langtable.Shipped()), Dir: root, Env: append(os.Environ(), "GOMODCACHE="+root)},
 			}}
 			if tt.tree != nil {
 				tree = tt.tree

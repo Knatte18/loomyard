@@ -32,6 +32,7 @@
 // They hold the install directory and the toolchains of a farm server in own-user mode.
 // FarmStatusDir, and OwnFarmStatusDirName under the per-user lym state directory, hold the record of the runs for peers.
 // lymnet/netdirs names what the network module keeps under the directories lym hands it.
+// It also names the farm's directories and files.
 // PeerPortFirst and PeerPortLast bound the loopback ports the peer record pins for the hubs peers send work from.
 // FarmPolicyDir and FarmPolicyFileName name the policy file a farm-user machine's server reads.
 // PusherDirName holds each push target's pusher lock and the record of the process holding it.

@@ -202,9 +202,10 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
     in an unprivileged user and mount namespace, or as the test's own user with no capability.
     It builds `lym` at most once per test binary and per ldflags, or returns the binary `gateslot.PrebuiltLymEnv` names.
     A gate run builds the `lym` binary once for every package of a tagged run.
-    A test starts a farm server or its start script only through `lymbin.StartFarm` or `lymbin.StartUnprivilegedFarm`.
-    A `farmserve` test may start the runner mode `lym farm run` from `lymbin.Build` itself,
-    or through the `runSession` under test, and ends it at cleanup.
+    A test of the root module starts a farm server or its start script only through `lymbin.StartFarm`
+    or `lymbin.StartUnprivilegedFarm`.
+    In `lymnet` a farm server starts only through `lymnet/testkit/farmstart`.
+    An `internal/farmlive` test may start the commands mode `lym farm commands` from `lymbin.Build` the same way.
     Banning its import keeps the kit-on-kit exemption from handing another kit a transitive `go build`.
   - `internal/testkit/tmuxkit` is also exempt from the `os/exec` ban alone, bounded to these uses:
     running the `tmux` binary against sockets under its own directory or its own fixture keys;
@@ -221,9 +222,16 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
 - `internal/testkit/permkit` imports the standard library only.
 - The network module `lymnet` has its own test support under `lymnet/testkit/`:
   `testmain` is its test main, `tiercheck` its tier check and `netkit` its plain test-support package.
+  `farmstart` is its starter, the counterpart of `internal/testkit/lymbin` for a module that builds no `lym`:
+  it installs the test binary as the farm server, starts it, and stands in for the job interface.
+  `farmkit` is its farm kit, which runs the real listener in the test's process and connects a built server to it.
 - No non-test file outside `lymnet/testkit/` imports a path under it, in either module.
-  `internal/testkit/farmkit` is exempt until the kit moves into the module.
 - No non-test file under `lymnet/testkit/` imports `os/exec`, `lymnet/spawn` or `lymnet/internal/gitstore`.
+  - `lymnet/testkit/farmstart` alone is exempt from the `os/exec` and `lymnet/spawn` bans.
+    The exemption covers running an installed copy of the test binary, or a program that starts one,
+    ended at cleanup or at a timeout, and running a job's shell commands.
+- No non-test file of either module's test support imports `lymnet/testkit/farmstart`,
+  so no kit hands another a process start.
 
 ### Enforcement
 

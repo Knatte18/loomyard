@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/sshdest"
 )
 
 // resolvePeer returns the peers the hub of cfg sends its farm runs to, chosen from this machine's peer record.
@@ -95,8 +96,8 @@ func otherPeerLine(asked string, peer farmcore.PeerChoice) string {
 			"way forward: run `lym gate farm pair` without --%s, then `lym machine start` on %s once each machine approves the other",
 			sshFlag, asked, peer.Name, sshFlag, peer.Name)
 	}
-	first, firstParsed := farmcore.ParseDestination(asked)
-	second, secondParsed := farmcore.ParseDestination(peer.Destination)
+	first, firstParsed := sshdest.Parse(asked)
+	second, secondParsed := sshdest.Parse(peer.Destination)
 	if firstParsed && secondParsed && first == second {
 		return ""
 	}

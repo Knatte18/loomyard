@@ -23,11 +23,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // InheritEnv names the environment variable that carries the lock path of the slot a gate run holds,
 // so a nested gate run inside it does not acquire a second slot.
-const InheritEnv = "LYM_GATE_SLOT"
+const InheritEnv = farmwire.GateSlotEnv
 
 // PrebuiltLymEnv names the environment variable that carries the path of the `lym` binary.
 // A tagged gate run whose tests may use the binary builds it once for all packages,

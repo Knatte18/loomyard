@@ -28,12 +28,6 @@ import (
 // loomyardModulePath is the module path the guard strips to name a package by its directory.
 const loomyardModulePath = "github.com/Knatte18/loomyard"
 
-// networkInternalDir is the directory of the network module's internal packages.
-const networkInternalDir = scankit.NetworkModuleDir + "/internal/"
-
-// networkNoCaller closes the reason of a temporary allowlist entry of the network module.
-const networkNoCaller = "; its production caller is not written yet"
-
 // repositoryDirectory returns the directory in the repository of the package at importPath.
 // It reports false for a package of neither the root module nor the network module.
 func repositoryDirectory(importPath string) (string, bool) {
@@ -85,13 +79,8 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/gitrepo.SetRemoteRefsWaitHook", Why: "installs gitrepo's own remote-refs lock wait hook for internal/fabricengine's lock interleaving tests"},
 	{Key: "internal/gitexec.SetHostGate", Why: "swaps gitexec's own host gate for internal/gitrepo's HoldRemoteRefs test"},
 	{Key: "internal/gitexec.SetHostProbe", Why: "swaps gitexec's own host probe for internal/gitrepo's HoldRemoteRefs test"},
-	{Key: networkInternalDir + "watch.Watch", Why: "only the watch tests call it so far" + networkNoCaller},
-	{Key: networkInternalDir + "watch.Watcher.Events", Why: "only the watch tests call it so far" + networkNoCaller},
-	{Key: networkInternalDir + "watch.Watcher.Close", Why: "only the watch tests call it so far" + networkNoCaller},
-	{Key: networkInternalDir + "watch.Watcher.forward", Why: "only Watch starts it" + networkNoCaller},
-	{Key: networkInternalDir + "watch.operationName", Why: "only Watcher.forward calls it" + networkNoCaller},
-	{Key: networkInternalDir + "gitstore.Run", Why: "only the gitstore tests call it so far" + networkNoCaller},
-	{Key: networkInternalDir + "gitstore.environ", Why: "only gitstore.Run calls it" + networkNoCaller},
+	{Key: scankit.NetworkModuleDir + "/farmlang.ToolchainKinds", Why: "oracle of the farm layer's registry tests and of cmd/lym's farm facts contract test"},
+	{Key: scankit.NetworkModuleDir + "/farmlang.DependencyKinds", Why: "oracle of the farm layer's registry tests and of cmd/lym's farm facts contract test"},
 }
 
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.

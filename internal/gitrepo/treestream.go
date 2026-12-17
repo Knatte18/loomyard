@@ -1,6 +1,6 @@
 // treestream.go carries a checkout's files and ignore patterns to a copy without history.
 // It writes the files, all of them or those at given paths, as one tar stream and reads the exclude patterns.
-// It also reports uncommitted changes and initializes an empty repository.
+// It also reports uncommitted changes.
 
 package gitrepo
 
@@ -188,28 +188,4 @@ func patternLines(content []byte) []string {
 		patterns = append(patterns, line)
 	}
 	return patterns
-}
-
-// InitEmpty makes the Repo's directory a new git repository whose `info/exclude` holds excludes, one per line.
-// It commits nothing, so the repository holds no history and no object.
-func (r *Repo) InitEmpty(excludes []string) error {
-	if _, err := r.runChecked("init"); err != nil {
-		return fmt.Errorf("gitrepo: git init: %w", err)
-	}
-	commonDir, err := r.CommonDir()
-	if err != nil {
-		return err
-	}
-	infoDir := filepath.Join(commonDir, "info")
-	if err := os.MkdirAll(infoDir, 0o755); err != nil {
-		return fmt.Errorf("gitrepo: create info directory: %w", err)
-	}
-	var content strings.Builder
-	for _, pattern := range excludes {
-		content.WriteString(pattern + "\n")
-	}
-	if err := os.WriteFile(filepath.Join(infoDir, "exclude"), []byte(content.String()), 0o644); err != nil {
-		return fmt.Errorf("gitrepo: write info/exclude: %w", err)
-	}
-	return nil
 }

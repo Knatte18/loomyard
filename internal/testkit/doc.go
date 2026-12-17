@@ -12,6 +12,8 @@
 //
 // The network module cannot import these kits and has its own under lymnet/testkit:
 // testmain is its test main, tiercheck its tier check and netkit its plain test-support package.
+// farmstart is its starter, which starts the farm's programs for tests and alone there may start a process.
+// farmkit is its farm kit, which runs the real listener in the test's process.
 //
 // PATTERN-test-isolation states the rules; enforcement_test.go scans the import rules.
 package testkit

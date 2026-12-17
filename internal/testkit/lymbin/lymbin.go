@@ -1,5 +1,7 @@
 // Package lymbin builds the `lym` binary from `./cmd/lym` for `integration`, `tmux` and `llm` tests.
 // It also installs and starts that binary as the farm server, `lym farm serve`, for tests.
+// StartFarm serves the tests of this module.
+// The network module's tests start their farm through lymnet/testkit/farmstart.
 //
 // It is exempt from the Testkit Invariant's spawn-import rule, within these bounds.
 // It runs the `go build` of ./cmd/lym.

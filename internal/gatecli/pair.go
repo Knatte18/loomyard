@@ -32,7 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -47,7 +46,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
+	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/farmlisten"
 )
 
 // farmTokenBytes is the length of a farm token.
@@ -385,12 +386,13 @@ func anchorToolchainLine(ctx context.Context, cfg gateslot.Config, location *lym
 		return ""
 	}
 	anchor := location.AnchorPath()
-	if _, _, err := farmlisten.CallerToolchain(ctx, cfg.Languages, language, anchor); err != nil {
+	facts := gateslot.FarmFacts(cfg.Languages)
+	if _, _, err := farmcaller.CallerToolchain(ctx, facts, language, anchor); err != nil {
 		build := buildCommandLine(cfg.Build, location.AnchorRel, location.AnchorRel)
 		return fmt.Sprintf("The farm listener reads no %s toolchain in the hub's anchor worktree, "+
 			"so a tier run whose toolchain the farm does not already hold stays on this machine: %s; "+
 			"the farm listener then drains, and the next gate call starts one that provisions it.",
-			language, farmlisten.UnreadToolchainCause(cfg.Languages, language, "the hub's anchor worktree "+anchor, build, err))
+			language, farmcaller.UnreadToolchainCause(facts, language, "the hub's anchor worktree "+anchor, build, err))
 	}
 	return ""
 }

@@ -1,0 +1,539 @@
+// doc.go carries the package-level doc comment for farmserve.
+
+// Package farmserve is the farm side of the gate farm.
+// Its serve mode is the server on the farm machine that dials each paired hub's listener and holds a connection to it.
+// Its runner mode runs one attempt of a tier in a run directory.
+//
+// # Modes
+//
+// RunMode serves the command lines of the farm server's modes, and ModeArgs tells which command lines are those.
+// The program that runs them hands in a Host: its jobs, language facts, tool floors and build kind,
+// and the functions that find its path, the machine's name, its peer link and its temp directory.
+// The watch view of the status record is the program's own.
+//
+// # Start probes
+//
+// ProbeMachine refuses a machine set up wrongly for a farm.
+// It reports a line per failed probe, naming its cause and way forward.
+// The server runs it before it starts.
+// The server must not run as root, since root in the farm's distribution reaches the Windows host's files.
+// A connect to a closed loopback port must be refused within a second, which WSL's mirrored networking hangs.
+// The swap table must list no swap, and the WSL settings file must hold `[interop] enabled=false`.
+// The interop probe reads that setting, never WSL's binfmt entry, which may stay registered for the whole VM.
+// A run's protection from interop rests on neither: the runner masks /run and refuses a vsock socket.
+// The mount table must hold no drvfs or 9p mount whose source is a Windows drive: a drive letter and a colon.
+// A process of the server's binary, started as each runner is, must make a runner's namespaces.
+// It must also take its mount steps, set its core file size and install its seccomp filter.
+// A failed filter step names `wsl --update` as the way forward, since WSL2's kernel ships with WSL.
+// The probes read their files and the closed port through one set, which tests point at recordings.
+// SelfCheck runs the handshake between a farm end and a caller end of the binary over a fixed test token.
+//
+// # Lock, handoff and drain
+//
+// One server runs per install directory.
+// Run takes an exclusive lock there before anything else.
+// It then runs the start probes and writes its pid to a file beside the lock.
+// It listens on a handoff socket in the install directory, which only its owner, the farm user, may connect to.
+// A start that finds the lock held reads its pairing and hands it to the running server over that socket, and then ends.
+// The running server stores the pairing and serves it beside its others, so none of its live runs is cut;
+// a pairing of a hub it serves already replaces that hub's for the next dial.
+// A handoff of another handshake version, or one that names more slots than the server offers, makes it drain instead:
+// it refuses every queued and later lease, and ends once no run holds slots.
+// The handing start waits for the lock meanwhile, and then serves as any start does.
+// A start whose handoff the socket answers on none of its tries, a second apart, returns ErrRunning.
+// The error names the holder's pid and the command that stops it.
+//
+// # Update
+//
+// The server changes its binary only by a release a caller pushes: the signed manifest, the plugin tar and the lym.
+// A request to update to another build by its SHA-256 alone is refused, and its caller is granted no run.
+// A push is refused, and its caller granted no run, when its release fails a check.
+// The release must verify against the pin and be of the server's platform.
+// Its serial must be above the running and pending ones, and the release must not be refused for good already.
+// The farm judges the release so again once its plugin tar arrived,
+// and it neither stores nor swaps to a release below the stored one's serial.
+// A push of the release the server runs closes the connection.
+// A push of the release the farm takes from another caller is refused, and its connection closed once that update ends.
+// The plugin tar arrives into a file in the install directory and must unpack to the manifest's tree hash.
+// A release that fails that check, or the pin's once more, is dropped and its connection closed.
+// A release whose lym the server runs already comes without it.
+// The server stores that release at once and closes the connection.
+// It takes one update at a time, and takes the next as soon as the last one ended, with no gap between them.
+// While it takes one, every new grant of every caller waits, and the queue report names the update as its hold.
+// The lym arrives in chunks into a file in the install directory, and must match the manifest's SHA-256.
+// Once no run holds slots and no provision runs, the server runs the binary's probe mode with its own flags.
+// A probe refused at its start because the binary is open for writing is started again until it starts.
+// The restarts stay within the probe's bound, after waits that grow to a second.
+// A child the server forks while it writes the binary holds that file open until the child execs.
+// A probe that passes and prints the server's handshake version puts the binary in place.
+// The new binary takes the installed server's path, the pushed release becomes the stored one,
+// and the process restarts as the new binary with the swapped flag.
+// A server that ran a release keeps its own binary as the previous one, with that release's record.
+// One that ran none keeps no previous binary, unless a start script of an earlier build started it as that binary.
+// A release that cannot be put in place or stored leaves the binaries and both releases' records as they were.
+// The restart keeps the pid, the namespaces and the RAM root, reads no pairing and serves the stored ones.
+// Once it has connected to a caller it removes the previous binary, unless that is an earlier release's lym.
+// A swapped start whose start probes fail puts the previous binary back and restarts as it.
+// A release whose lym fails the probe, or whose swapped start failed so, is refused for good by its build and serial,
+// and its caller is told the cause.
+// An update the farm cannot receive or put in place, for a cause on the farm machine, is refused for a retry span.
+// The farm then closes that caller's connection, so its next one pushes again.
+// The install directory's update record keeps each release refused for good across restarts.
+// It keeps the latest refused builds within a bound, each with its own cause, and drops the oldest past it.
+// A release pushed while another is taken is refused, and its connection is closed once that one ends.
+// A lost connection, a chunk out of order or a binary that does not match gives an update up before it arrived whole.
+// A repin to another key gives up a pending update of the old key whose swap has not begun.
+// A start removes what an earlier server left in the install directory of releases it received or stored.
+//
+// # Release
+//
+// The farm keeps a pinned release key and at most one stored release in its install directory.
+// It keeps the record of one earlier release too, the release whose lym is the previous binary.
+// Every change of them runs under a lock file in the install directory, beside the release directory.
+// The first caller that reports a release key has it pinned.
+// A caller of another key is granted no run, and is told both keys.
+// A repin to another key drops the stored and earlier release that do not verify against it.
+// It also clears every refused build and closes its connection, so the caller is told the new pin.
+// Every other connection is judged anew.
+// One whose key now differs is refused runs, and one refused for its key that now matches is closed.
+// A repin to the pinned key changes nothing.
+// The farm runs the stored release when it verifies against the pin and its lym is the server's own build.
+// It offers the release it runs, as the signed manifest alone, to each caller that reports an older one or none.
+// A caller of another release key is offered nothing, and neither is one that holds a newer release.
+// When the farm stores a release, it offers it again to each connected caller.
+// A caller that fetches the offered release is sent its plugin tar and the server's own binary.
+// The Hello names the pin, the running release's serial, the pending one's,
+// and each release refused above the running one with its cause.
+// A release is refused by its lym's build and its serial, in the update record.
+// Giving the stored release up records it so, and then makes the earlier release the stored one or removes both.
+// A swapped start that runs the stored release and fails its start probes gives it up.
+// When that cannot be recorded it puts nothing back and ends with the error.
+//
+// # RAM root
+//
+// The files of a run live in a tmpfs at the RAM root.
+// The farm machine's setup mounts it for the farm user at every start of the distribution.
+// Once the server holds its lock, it keeps a tmpfs it finds mounted there as it is.
+// Where none is mounted it mounts one of its own, which only a server that may mount does, as a test's server does.
+// It holds a directory per peer, with that peer's runs, its hubs' tree stores and kept builds, and its caches:
+// every language's and the prebuilt binaries.
+// So no two peers share a cache, and a trim's bound covers the caches of all of them.
+// A start removes everything in the root but each peer's stores and caches.
+// It also removes, here and among the pairings, the directory of each peer the policy no longer approves.
+// A policy that is missing or cannot be read removes nothing.
+// A test server may keep every language's caches in a directory outside the root.
+// Each peer's directory then links to each cache there,
+// so the test servers that name one such directory share their caches.
+// A trim follows no such link, so no server removes a cache file another server's run may read.
+// Each lease has a directory of its own in its peer's, emptied when a run under it ends and deleted when the lease ends.
+// In own-user mode an emptied directory is made anew, so a handle an earlier run passed on reaches no later run.
+// A server that finds no tmpfs there and cannot mount one serves without a root.
+// Once the root is ready, the server's log lines and its runners' standard error go to a file in it.
+// Lines before that go to the server's standard error.
+// The logger's durable trace sink writes only inside a lym worktree.
+// A server started from its install directory never runs in one.
+// The log names connections, slots, updates and installs, never a command's output.
+//
+// # Farm user
+//
+// Outside own-user mode the server runs as the farm machine's unprivileged farm user.
+// Every run's commands run as that user too.
+// The farm machine's setup creates the user, its install directory, its toolchain parent and its RAM root.
+// The install directory is the farm user's alone.
+// Each runner masks the install directory, which holds the pairings' tokens,
+// and sees of the RAM root its own run's directory and its peer's caches alone.
+// So no run's command reaches the server's own files, another run or another peer's directory.
+//
+// # Own-user mode
+//
+// A machine with no farm user serves its peers as the operator's own user, with no root step.
+// EnterOwnUser starts the server in a user namespace and a mount namespace of its own.
+// newuidmap and newgidmap map the operator's ids and subordinate ranges there, each to itself, as a rootless container's.
+// The server holds capabilities over that namespace alone.
+// MountOwnUser covers /srv with a tmpfs there, which needs no right to write /srv, and mounts the RAM root below it.
+// It binds the install directory, the toolchain parent and the running lym there too.
+// A runner's identity cannot pass the operator's home to reach them.
+// The first two lie under the per-user lym state directory and survive the server; the RAM root does not.
+// Each peer gets one subordinate id, which its runs run as, with no supplementary group.
+// The owner of the peer's caches is the only record of that id.
+// The caches lie in the install directory, and the run directories and the hubs' stores in the RAM root.
+// A runner masks the operator's home beside what every runner masks,
+// and its environment holds nothing of the server's but the PATH.
+// The server lays a run's tree out as itself and then hands the run directory to the peer's id.
+// A peer's caches are its runs' to write, so the server touches them only as that id, with no capability:
+// a link planted there leads it nowhere the run could not go.
+// The start probe starts a runner with a subordinate id, the masks and the RAM root.
+// A machine that refuses it, or the namespaces, ranges or mapping ahead of it, serves no peer.
+// The refusal names the kernel settings, the files and the package to check, and no runner is ever started without them.
+// The policy is the peer record itself.
+// The server reads no pairing from its starter and serves the stored ones, and a handoff may join one.
+// It also logs in to each peer of the record over SSH, as the operator's own user with its key for that peer.
+// Each login names the operator's ssh config, or none, since the system's files are owned by no known user there.
+// A peer whose offer names no destination, and one whose destination logs in as the farm user, is not asked.
+// The server asks a peer for its hubs at once and then once per recheck, a failed ask waiting by the doubling backoff.
+// For each hub a peer lists it holds one session and speaks the handshake over it, as over a dialled connection.
+// Each redial reads the record anew and asks the peer for its hubs.
+// A replaced offer, a revoked peer and an unlisted hub take effect at the next redial;
+// a session under way ends by itself and its active run finishes.
+// The session opens with one line, the hub's pairing, which names the peer logged in to and the hub asked for.
+// A pairing that names another peer or hub is refused.
+// A peer could otherwise take another peer's slots, hubs and caches.
+// A failed login is worded by its cause: a refused key, a changed host key or an unreachable peer.
+// The cause is the server's log line, warned once per episode and logged at debug while it repeats.
+// It trusts the release key its machine trusts, so a caller neither pins nor repins one.
+// A release a caller pushes is installed through lymrelease.Install, under the lock every install on the machine takes.
+// The server then ends, once no run holds slots, and the process that started it restarts as the installed lym.
+// Its machine may also install a release by another way, such as a deploy there or a listener of its own hubs.
+// The server then holds new grants and restarts so as well.
+// It offers that release to each caller that holds an older one.
+// Bound: the mode confines the runs, not the server.
+// A file outside the operator's home that every user may read stays readable to a run.
+//
+// # Pairing store
+//
+// A start reads one pairing and stores it as `<hub>.json` in a directory per peer under the pairings directory.
+// A pairing names the sender's machine as its peer and the hub's origin repository, and both must be set.
+// The peer and the hub are plain base names, so the pairing's key `<peer>/<hub>` is its own.
+// The file is readable by its owner alone and replaces that peer's earlier pairing of the hub.
+// A pairing file an earlier build stored directly in the pairings directory names no peer and no origin.
+// A start removes it, and a `-swapped` start too.
+// It warns with the peer setup script and the two approvals as the way forward.
+// It then serves every stored pairing; one it cannot read is warned about and left out.
+// A caller that sends a new candidate list replaces the stored pairing's candidates,
+// so the next dial reaches a caller whose address or port changed.
+//
+// # Dial loop
+//
+// Each pairing has one dial loop, which holds at most one connection to its caller.
+// A pass dials the candidates in order and ends at the first one that completes the handshake;
+// a candidate that refuses the dial or fails the handshake is closed, and the pass goes on.
+// The farm then says Hello and serves the connection until it ends.
+// A lost connection is redialled at once, but never within a second of the previous dial's start.
+// A candidate is the caller's word,
+// so the server dials a loopback address, or `localhost`, only at one port.
+// That port is the one the policy pins for the pairing's origin under its peer.
+// A policy that cannot be read, an unapproved peer and an origin the peer may not send pin no port,
+// so no loopback candidate is dialled.
+// The default dial refuses a host name that resolves to such a loopback address before it connects.
+// A dial the options inject is checked by its connection's remote address,
+// and that connection is closed before a byte is sent.
+// A candidate so passed over is logged as one that refuses the dial is.
+// The test-only mode dials any loopback port.
+// A dial of one candidate gives up after 15 seconds, so an unreachable candidate delays a pass for no longer than that.
+// A pass in which no candidate completes the handshake waits out a doubling backoff.
+//
+// # Policy
+//
+// The server reads a policy file at every lease and at every recheck of a connection.
+// A change of the file wakes a recheck, and so does a timer.
+// The timer starts at five seconds by default and doubles to a minute while the connection's verdict is unchanged.
+// On a farm-user machine it is the file the operator's peer verbs write, in the policy directory.
+// A missing or unreadable file approves no peer.
+// The policy holds the serving switch and, for each approved peer, the hubs' origins it may run and its slot cap.
+// A pairing whose peer the policy does not approve is still dialled, so its listener is told why.
+// It is granted no lease.
+// A lease is refused at once with the cause and way forward when serving is off, the peer is not approved,
+// or the pairing's origin is not among the peer's hubs.
+// It is refused too when the machine keeps the hub's language row off, which the pairing names beside its origin.
+// The kept-off rows are those of the policy file on a farm-user machine and of the peer record in own-user mode.
+// While any row is kept off, a pairing that names no row is refused, as one of an earlier build does.
+// The caller's Provision of such a hub is answered down with that refusal, and no toolchain is taken for it.
+// A grant is admitted again before it is answered.
+// A lease queued before a revoke or `serve off` is therefore released and refused.
+// One queued before the peer's cap was lowered is queued again under the new cap.
+// A lease already granted keeps its grant.
+// The peer's runs never hold more slots than its cap; a request that would pass it waits,
+// and the requests of other peers behind it are granted meanwhile.
+// The pairing's peer is the one the forced command of the sender's login names, which RunEntry checks.
+//
+// # Entry
+//
+// A peer's SSH login as the farm user runs `lym farm entry <peer>` as its forced command, and RunEntry serves it.
+// It refuses a peer the policy does not approve before anything else.
+// It then serves the one command the session asked for, which sshd leaves in SSH_ORIGINAL_COMMAND.
+// `forward` holds while stdin stays open.
+// `port <origin>` prints the loopback port the policy pins for that hub.
+// `start` reads a handoff on stdin.
+// `packages <name>…` prints the named OS packages the machine lacks.
+// A start refuses a pairing whose peer is not the forced command's, so a pairing's peer name cannot be forged.
+// It starts the server detached with the pairing on its stdin and the slot count of the handoff.
+// It appends the server's output to a log in the peer's directory under the install directory.
+// It prints the log's path.
+// A server that runs already takes the pairing through the handoff socket, so one server serves every peer.
+// Any other command is refused with the words that are served.
+//
+// # Leases
+//
+// One queue holds the slot requests of every caller, so the farm's slot count holds across them.
+// A request waits behind those of a higher priority and those of its own that arrived before it.
+// It is granted once it is first and its slots are free, and a grant comes with a new run directory.
+// A farm with no RAM root refuses instead of granting.
+// Every language's caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log share one bound.
+// The bound is DefaultCacheBoundMB by default.
+// A grant that finds them over it holds every new grant until no run holds slots.
+// So does a grant that finds the root's free space under its floor.
+// The queue report names the hold meanwhile.
+// A trim then removes their least recently used items until they hold three quarters of the bound.
+// It never removes a binary a live process runs, nor a prebuilt binary a run holds.
+// No other item takes a held binary's place, so the caches may then stay over that target.
+// A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.
+// A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
+// So is a package version of the NuGet global packages folder, and a crate of the cargo directory source.
+// So is a held dependency: its marker, removed first, with the parts it lists.
+// A Python package version for one CPython is one.
+// Its last use is the latest grant that named the package, which touches the marker.
+// A hub's tree store is one item too, removed whole, and its last use is when it last took a tree.
+// So is a kept build, whose last use is when it was kept or last laid out.
+// A trim runs only while no run holds slots, so it never removes a kept build a run lays out.
+// Bound: an extracted module or package counts as used when it was extracted.
+// Neither Go nor NuGet marks a later use.
+// A crate's last use is the latest grant that named it, which touches its directory.
+// After the trim a root whose free space is still under its floor answers busy; any other is granted.
+// A grant names the dependencies of the request that the dependency cache of each one's language lacks:
+// the request's language, or the language a dependency names of its own.
+// It also names the trees the hub's tree store holds whole, the newest of them first.
+// A Go module needed whole is lacking without its go.mod or its zip in the module cache's download directory;
+// any other is lacking without its go.mod.
+// A NuGet package lacks its `.nupkg.metadata` file in the global packages folder.
+// A Python package lacks its marker in the wheel root, which names its version and the CPython its wheels fit.
+// A crate lacks its checksum file in the cargo directory source.
+// A request of a language the farm does not run lacks every dependency it names.
+// Each caller is sent the queue's state when it connects, before any lease answer, and whenever it changes.
+// The state holds the caller's own holders and requests alone, and the slots it can take:
+// the farm's less those other peers' runs hold, within its cap.
+// It also holds the refusal the policy gives the peer, empty while it is admitted.
+// A recheck of the policy sends a state only when that refusal or those slots changed.
+//
+// # Status record
+//
+// The server writes a record of the runs that hold its slots at every change of them.
+// Each run carries the sending machine, its hub, the tier and the slot numbers.
+// It also carries the start and the sender's expected duration.
+// The record lies in a directory of its own, outside the install directory and the RAM root, and every runner masks it.
+// The peer setup script makes that directory on a farm-user machine, where the operator's user reads the record.
+// An own-user server makes it itself under the per-user lym state directory, closed to every other user.
+// The record names the server's process, so a reader drops the runs a killed server left in it.
+// The `lym farm watch` mode shows the record in a terminal.
+//
+// # Languages
+//
+// The farm runs each language whose facts its process was handed through UseLanguages, ahead of any mode.
+// The facts name the form of the toolchain's versions, its program's path in a distribution and the run settings.
+// It also names the added Go flags, whether a run prebuilds, the system packages, a toolchain kind and a dependency kind.
+// The toolchain kind owns its caches in the RAM root and the settings it derives at run time.
+// .NET's DOTNET_ROOT is one, resolved from the program the run uses.
+// The toolchain kind also names the crash reports its runtime writes in a run's temp directory, if any.
+// Once a run's commands end, the runner copies such reports into the run's output and names them in the result.
+// It bounds how many it takes, so the result still fits in its one frame.
+// The toolchain kind also names the directories its program needs in a run's home, which every run's home holds:
+// .NET's is the runtime's shared-memory directory, which runtimes that start at once in a fresh home race to create.
+// The dependency kind owns the dependency cache, its settings and preparation of a run, and the walk of its items.
+// Go's toolchain is a Go distribution with its go binary at `bin/go`.
+// Its version is a release as `go env GOVERSION` prints it.
+// Its caches are the build cache and the module cache, and its dependency cache is the module cache's download directory.
+// .NET's toolchain is a .NET distribution with its `dotnet` host at its root and one SDK, and its version is the SDK's.
+// Its cache and dependency cache is one NuGet global packages folder.
+// Python's toolchain is a uv-managed CPython install with its interpreter at `bin/python3` and the caller's uv beside it.
+// Its version is the interpreter's, `+uv` and uv's, such as 3.12.7+uv0.13.9.
+// Its dependency cache is a wheel root: a flat wheel directory, and a marker per package version and CPython.
+// A marker lists the wheels of its package version that fit its CPython.
+// The node-dist toolchain is an official Node.js distribution with node at the row's program path, and npm beside it.
+// Its version is what `node --version` prints, such as v20.11.1, and it keeps no cache of its own.
+// The npm-lock dependency cache is an npm cache that holds a content directory alone.
+// There each package tarball lies under its SHA-512, where npm's cache reads it by the integrity a lock names.
+// The tarball is its own marker, and its modification time its last use.
+// The rustup toolchain is a rustup toolchain directory with rustc at the row's program path.
+// Its cargo and the caller's cargo-nextest lie beside rustc.
+// Its version is rustc's release, a pre-release's commit date after it, `+nextest` and cargo-nextest's version.
+// It keeps no cache of its own.
+// The cargo-lock dependency cache is a cargo directory source: a directory per crate, `<name>-<version>`.
+// A crate's checksum file marks it whole, and its directory's modification time is its last use.
+// A dependency kind that keeps its files in the dependency root keeps them in a directory named after the kind.
+// uv-lock's wheel root, npm-lock's npm cache and cargo-lock's directory source are such directories.
+// The server's start sweeps away a cache directory no kind names any more, such as the wheel root's old place.
+// Each language's toolchains sit in a toolchain directory of its own, a version per directory,
+// and the toolchain parent holds those directories.
+//
+// # Provisioning
+//
+// The Hello names the toolchains each language's toolchain directory holds a distribution of.
+// It also names the Go versions alone.
+// It also names the machine's git and tmux version lines.
+// It names the packages the dpkg status holds as installed too, of those the caller's last connection asked for.
+// Those include its language's own.
+// It names the machine's hardware thread count too.
+// A connection grants no lease until the caller's Provision is met.
+// A Provision may name toolchains of other languages too, and the caller sends the distributions the Hello lacks in turn.
+// A toolchain distribution the caller sends is spooled and unpacked in a staging directory.
+// That directory lies under its language's toolchain directory.
+// The distribution then takes its version's name there.
+// One that holds no toolchain program where its language has it is refused.
+// A version directory that holds no toolchain program is replaced by a distribution sent for that version.
+// Its stream may carry regular files and directories alone.
+// Whatever the server's umask, its directories and the files their owner may execute become mode 0755,
+// and its other files 0644.
+// A send of a version already kept opens a distribution kept with closed modes the same way.
+// A language the farm does not run is refused, as is a version that is no release of the language.
+// Servers on one machine may share a toolchain parent, and each live one holds a lock in it shared.
+// A start removes the staging directories an earlier server left only when no other live server shares the parent,
+// so no server removes a distribution another is still unpacking.
+// A distribution takes its version's name under a second lock in the parent.
+// So two servers never replace a version the other just kept.
+// The server installs no package, since an install needs root.
+// The farm machine's setup script installs the packages the caller names, and git and tmux.
+// It also installs each package of a library that a toolchain of the caller's languages loads at run time.
+// ICU is one, for .NET.
+// A Provision that finds a package of those the machine lacks logs it and serves without it.
+// A git or tmux below the floor the options name fails the Provision.
+// A Provision that fails refuses every lease of its connection, and the farm's answer names the cause.
+// No provision starts while an update is put in place, and the update waits for those in progress.
+// A provision that arrives meanwhile waits for the update to end, and fails once the server ends first.
+//
+// # Runs
+//
+// A started run's data frames carry its tree, ended by an empty run end frame.
+// They are spooled to disk, so an unpack that lags never holds back the other runs' frames.
+// When the request names a dependency stream, that stream comes first, of the length it names.
+// Its files are kept in the dependency cache of the run's language, and a file the cache holds already stays.
+// The request's dependency streams of other languages follow in order, each kept in its own language's cache.
+// A file that marks a NuGet package, Python package version or crate whole is kept after the stream's other files,
+// so a run that reads the cache meanwhile never takes a part of a package for the whole.
+// A file its owner may execute is kept executable by every user.
+// A dependency stream that holds anything but the language's dependency files, or ends short, refuses the tree.
+// A request that names no base tree sends the tar stream of the whole tree next.
+// One that names a base tree sends a pack of tree objects next, which the hub's tree store keeps.
+// The base tree is then checked out of the store, which lists it as held from then on.
+// The paths the request names as removed are removed,
+// and a tar stream of the files that differ is unpacked over the tree.
+// Each hub's tree store is a repository in its peer's directory, and it holds no commit.
+// A checkout that fails in the store removes it, so the next run makes it anew.
+// While another granted lease was told which trees it holds, only its list is emptied;
+// the last of those leases to end removes it.
+// The unpack writes only below the run's tree, whatever the stream holds, and the tree becomes an empty repository.
+// A request may name a build key, which names its first command as the caller's build.
+// Once that command passed, the runner copies the tree into the run directory,
+// and once the run ends the server keeps that copy under the key in the hub's build store.
+// A key the store keeps already keeps its first copy.
+// A later request of a kept key lays the kept tree out in place of the tree it sends, whose data is read and dropped.
+// It runs the commands after the first, and its result reports the reuse.
+// A kept tree that cannot be copied is cleared from the run's tree, and the run lays out the tree it sends and builds.
+// A run whose tree cannot be cleared ends with no result.
+// A key that is no single name, or one beside no command, is dropped, and the run neither reuses nor keeps a build.
+// A runner then runs the request, and its result is the body of the run end frame the farm sends.
+// A run whose request names the JUnit results format sends back its JUnit file of at most 32 MiB.
+// The file travels in results chunks ahead of the run's end frame.
+// The file is junit.xml in the run's temporary directory, outside its tree,
+// and a file that is missing, linked, of another kind than a regular file or larger sends nothing.
+// A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
+// or the run was cancelled.
+// A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.
+// That ends every process in the namespace, whatever group or environment it has.
+// The runner's end is waited for, and the kernel ends it only once its namespace is empty;
+// only then is the run directory emptied.
+// The lease then keeps its slots and directory, and a further run request of it runs there as a follow-up run.
+// The caller's cancel of the lease, or the end of its connection, removes the directory and releases the slots.
+//
+// # Runner
+//
+// A runner is a process of the server's own binary, so it carries the same guard code as the caller's build.
+// The server starts it in new network, PID and mount namespaces inside a user namespace of their own.
+// That user namespace maps the server's uid and gid, and lets a server without root make the others.
+// Go makes every mount of its mount namespace private before it runs, so no mount it makes reaches the server.
+// As its PID namespace's init it takes the mount steps, which PrepareRunNamespace holds.
+// They mount a fresh /proc and an empty tmpfs over each masked path, the server's own files among them.
+// They lay an empty tmpfs over the RAM root too and bind there the run's directory and each of its peer's caches.
+// A run so finds its directory directly below the RAM root, which keeps the unix socket paths in it short.
+// They cover the directory of the files ssh's system config includes with a tmpfs of copies that the run's user owns.
+// In the runner's user namespace a root-owned file reads as owned by the overflow uid.
+// ssh refuses an included file of an owner other than root or its own user.
+// They remount /, every disk mount and each copy read-only with bind remounts, and bring loopback up.
+// A request that names the JUnit results format gets the JUnit file's path in every command's environment.
+// The variable that holds it is farmwire.JUnitFileEnv.
+// When the request also carries a results config file, the runner writes it beside the JUnit file.
+// Each farmwire.JUnitFilePlaceholder of its text becomes the JUnit file's path.
+// The variable farmwire.ResultsConfigEnv names the written file.
+// A config file whose name is no plain base name, or is the JUnit file's, refuses the run.
+// The run's own settings win over a sent entry of those names.
+// It then sets its core file size to 1, soft and hard, as the server sets its own.
+// The kernel ignores a limit of 0 for a core dump piped to a helper but aborts any dump at 1.
+// A runner that may not raise its hard limit ends before any command.
+// Only the test-only mode keeps a hard limit below 1 as both limits instead.
+// It then sets no_new_privs and installs a seccomp filter, which every process of the run inherits.
+// The filter refuses a vsock socket, the transport to the Windows host.
+// It also refuses io_uring_setup, whose rings can create sockets past the filter.
+// It refuses every system call of a foreign ABI as well.
+// The filter is built for amd64 and arm64; on another architecture the runner ends before any command.
+// Bound: no test issues a call of another audit architecture, such as i386's int 0x80.
+// A Go program cannot make such a call without assembly.
+// On amd64 a probe row issues an x32 call.
+// It keeps the core file size at 1: a command that sets it, such as `ulimit -c 0`, succeeds and leaves it at 1.
+// It then clears its ambient capabilities, so the run's processes start with no capability and cannot unmount a mask.
+// It leaves the session keyring its server was started with for an empty one.
+// A runner started as the start probe ends there.
+// Any other then starts the commands' process.
+// That process starts without any run marker the runner inherited.
+// A pid repeats across PID namespaces, so an inherited marker could name its own pid,
+// and the process cap of its run would then count and kill it.
+// It reaps every orphan of the namespace.
+// A step that fails ends the runner before any command.
+// When the kernel refuses the runner a user namespace of its own, its namespaces sit in the server's.
+// Only a server that holds the capabilities can make them there, as a test's server does.
+// A start that fails there too reports both starts' errors.
+// In the test-only mode each read-only path the test names is first bound onto itself, standing in for a disk mount.
+// The commands' process reads one run request from its input.
+// It hands the request's commands and the run's tree to the Jobs of its options as one job.
+// The job interface also removes a prebuilt binary and tells its hold file, for the trim.
+// The process's temp directory is the one its options name, never the system's.
+// The commands run under the guards and the timeout the request sends, with its grace added.
+// A command's environment starts from a PATH.
+// It holds the toolchain program's directory first.
+// The directory of each extra toolchain's program the request names follows.
+// The distribution's program directories come last.
+// An extra toolchain is one of another language, such as the .NET SDK a Go hub's tests run;
+// the run gets that language's settings too.
+// It starts with a SHELL of /bin/bash and a LANG of C.UTF-8 too, which tmux needs to start a pane and to write tabs.
+// Bash replaces itself with a pane's command, so tmux names the command a pane runs.
+// The toolchain program is that of the toolchain the request names, in its language's toolchain directory;
+// a request that names no version takes the language's program on the server's PATH.
+// It then takes the entries the caller sent.
+// Those hold every variable the gate set.
+// Any other entry is there only when the caller's session does not hold it unchanged.
+// A command's own sent entries, such as a build step's env, then replace those of the same names.
+// The attempt's final override set then sets these, so none of them points outside the run:
+// HOME, the XDG directories under it, TMPDIR, the run marker, the run's slot and the settings of the run's language.
+// It also sets `farmwire.RunEnv`, by which a test tells that it runs inside a farm run.
+// A Go run's settings are the Go caches and GOPROXY as a file proxy of the module cache.
+// They leave GOTMPDIR unset, so `t.TempDir` follows TMPDIR as on a local run.
+// They also turn GOSUMDB and GOTELEMETRY off, set GOTOOLCHAIN to local and append `-mod=readonly` to GOFLAGS.
+// A .NET run's settings include DOTNET_ROOT, the resolved directory of its `dotnet`.
+// They put the CLI's home in the run's HOME and name the global packages folder as NUGET_PACKAGES.
+// They keep NuGet's other caches in the run's temp directory.
+// They also turn off telemetry, first-run notices, the developer certificate, workload notices and build node reuse.
+// A .NET runtime that crashes writes a crash report of its threads' stacks in the run's temp directory, and no dump.
+// A .NET restore so takes its packages from the global packages folder alone, since the run reaches no feed.
+// A Python run's settings make uv offline, with the run's interpreter and its cache in the run's temp directory.
+// The uv-lock kind's settings name the wheel root's wheel directory as uv's find-links directory.
+// An install so takes its wheels from there alone.
+// A dependency kind may ready a run before its first command, in the run's own directories, and set entries of its own.
+// The npm-lock kind makes the run's own npm cache in the run's temp directory and names it as npm_config_cache.
+// That cache's content directory is a link to the farm's.
+// An offline npm install so reads the farm's tarballs and writes its index and temporary files in the run alone.
+// The cargo-lock kind makes a directory source in the run's temp directory.
+// It holds a link to each crate the run's lease names that the farm holds whole.
+// It makes the run's cargo home there too, whose config replaces crates.io with that source, and names it as CARGO_HOME.
+// A Rust run's settings set cargo offline, so its builds read the farm's crates alone.
+// The override set removes the session bus variables, which a sent entry could still carry.
+// A command that sees one starts in a scope of that bus, which the farm has none of.
+// The override set removes GOTMPDIR too, so a sent one cannot point a run's temp files outside the run.
+// A sent entry or a tier env entry for any of these is overridden.
+// The spawn lines of the build and the commands name the tier alone, with no directory, path or command.
+// Every run of a peer shares that peer's caches.
+// A prebuild builds lym with go, so a run of another language that asks for one is refused.
+// The commands' process holds an exclusive lock on the run's one slot file, in the run's directory.
+// The run's tree is a bare repository in no hub, so a nested gate call there takes no slot,
+// and the run's own slot on the server bounds it.
+// The input's end ends the commands' process tree, and a run ended so has no result.
+// A run whose toolchain, or extra toolchain, its language's toolchain directory lacks is refused before anything runs.
+// So is a run of a language the farm does not run,
+// and a run that names no version on a machine with no program of its language on its PATH.
+package farmserve

@@ -15,6 +15,6 @@
 // Keep-off never lifts a bar: RunBar reads no keep-off, so a barred tier of a kept-off row runs here.
 // It runs no git, starts no process, touches no filesystem and takes no lock,
 // so each decision is tested as table rows that build their facts by hand.
-// It imports only the standard library.
+// It imports only the standard library and `lymnet/sshdest`.
 // The verb that reads the hub converts what it read into a decision's facts, and renders and acts on the result.
 package farmcore

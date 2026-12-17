@@ -17,8 +17,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/lymnet/farmlisten"
 )
 
 const farmPanelName = "farm"

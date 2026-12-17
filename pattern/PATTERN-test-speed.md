@@ -123,7 +123,10 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - No `gitexec` run function, such as `gitexec.Run` or `RunGit`, and no `exec.Command` or `CommandContext`, appears in a file of `tier0` tests.
   Each banned name is matched whole, so a longer name it only prefixes passes.
   Nor does `hubforge.NewHub`, `hubforge.CopyHub`, `hubforge.SharedHub` or a gitkit spawn.
-  Nor do the network module's `spawn.Command`, `spawn.Run` and `gitstore.Run`.
+  Nor do the network module's `spawn.Command`, `spawn.Run`, `spawn.Start`, `spawn.Output` and `spawn.OutputQuiet`,
+  nor its `gitstore.Run`, `gitstore.InitEmpty`, `gitstore.TakePack`, `gitstore.CheckOutTree` and `gitstore.VersionLine`.
+  Nor do its test starts `farmstart.Run`, `farmstart.StartFarm`, `farmstart.StartUnprivilegedFarm` and `farmstart.StartSSHD`.
+  `farmstart.Jobs` is allowed there, since a `tier0` test may hand it on and runs no job.
 - The bar holds for a call refused before git starts, such as a `RunGit` that rejects its arguments.
   The scan reads source text and cannot tell a refused call from one that spawns,
   and a test that relies on the refusal would start git at `tier0` unseen the day the refusal stops working.

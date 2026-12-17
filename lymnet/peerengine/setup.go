@@ -12,9 +12,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/internal/records"
 	"github.com/Knatte18/lymnet/netdirs"
+	"github.com/Knatte18/lymnet/sshdest"
 )
 
 const (
@@ -40,7 +40,7 @@ const (
 // SetupPort returns the sshd port this machine's offers name, and false when the record names no usable destination.
 // A usable port is a number from 1 to 65535, since the setup script takes nothing else of the destination.
 func (r Record) SetupPort() (string, bool) {
-	endpoint, ok := farmcore.ParseDestination(r.SSH)
+	endpoint, ok := sshdest.Parse(r.SSH)
 	if !ok {
 		return "", false
 	}
@@ -56,7 +56,7 @@ func (r Record) SetupPort() (string, bool) {
 // It refuses a destination that logs in as another user than the farm user, and one without a usable port.
 func storeSetupDestination(dirs Dirs, destination string) error {
 	const wayForward = "way forward: pass --ssh ssh://" + netdirs.FarmUserName + "@<host>:<port> with a port from 1 to 65535"
-	endpoint, ok := farmcore.ParseDestination(destination)
+	endpoint, ok := sshdest.Parse(destination)
 	if !ok || endpoint.User != netdirs.FarmUserName {
 		return fmt.Errorf("the destination %q does not log in as the farm user %s; %s", destination, netdirs.FarmUserName, wayForward)
 	}

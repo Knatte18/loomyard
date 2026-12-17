@@ -68,15 +68,12 @@
 // The check holds only while the slot's holder record names the nested run's own process or an ancestor of it.
 // A process that outlived the run which set the variable takes a slot of its own.
 //
-// # Farm lease
+// # Farm
 //
-// Beside the pool's lease on this machine, RequestFarmLease asks a farm listener's unix socket for slots on the farm.
-// The farm queues the request by its priority and then by arrival.
-// FarmLease.Run sends the run and its tree over the same connection and copies the output back.
-// A run that ends with a result leaves the lease held, so a further Run runs a follow-up on the same slots.
-// A *FarmRefusal says the farm took no part, before or after the grant but before the run started.
-// Closing the connection, by Release or an ended context, cancels the request, the run or the lease.
-// A farm lease holds no slot of the pool and no priority ticket.
+// A lease of slots on a farm holds no slot of the pool and no priority ticket.
+// The package weighs the farm's queue reports against this machine's pool, as the machine choice below says.
+//
+// FarmFacts builds the farm's language facts from the language table, for the farm code that does not read it.
 //
 // # Farm throttle
 //

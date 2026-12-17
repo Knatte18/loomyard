@@ -191,13 +191,28 @@ It also holds the autonomy levels, the action rows and the alias reader of a sta
 Imports only the standard library and does no I/O.
 It holds the loom verbs' decisions as functions from plain facts; the verb that reads the hub hands them in.
 
-## `lymnet/farmcore`
+## `lymnet/sshdest`
 
 Imports only the standard library and does no I/O.
+It reads an SSH destination into its user, host and port.
+
+## `lymnet/farmcore`
+
+Imports only the standard library and `lymnet/sshdest`, and does no I/O.
 It holds the hub side's gate farm decisions as functions from plain facts: a tier run's placement bar,
 the listener's and the farm server's starts, the listen verb's refusals, the listener's drain
 and what a farm attempt's end makes of its tier run.
 `internal/gatecli` reads the hub, hands the facts in and renders the result.
+
+## `lymnet/farmjob`
+
+Imports only the standard library and `lymnet/farmwire`.
+It declares the job a run's commands go in as, so the farm server and its test starter share it without importing each other.
+
+## `lymnet/farmlang`
+
+Imports only the standard library and `lymnet/farmwire`, and does no I/O.
+It holds the farm's language facts and dependency layouts, so test support imports them without the farm server.
 
 ## `internal/gatecore`
 

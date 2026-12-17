@@ -11,19 +11,20 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/statuspane"
+	"github.com/Knatte18/lymnet/farmserve"
 )
 
 // showCursor brings back the cursor the pane hides.
 const showCursor = "\x1b[?25h"
 
-// farmWatchCommand draws the farm server's status record until a signal ends it.
-func farmWatchCommand() {
+// farmWatchCommand draws the farm server's status record until a signal ends it, and returns the exit code.
+func farmWatchCommand() int {
 	dirs, err := netstate.PeerDirs()
 	if err != nil {
-		farmFail(farmExitFailure, err)
+		fmt.Fprintln(os.Stderr, "lym farm:", err)
+		return 1
 	}
 	statusDirs := farmserve.StatusDirs(dirs.State)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -42,4 +43,5 @@ func farmWatchCommand() {
 		return statuspane.Frame{Lines: lines}
 	})
 	fmt.Println(showCursor)
+	return 0
 }

@@ -19,7 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
 // proxyVersion is the one version of each module the test's proxy serves.

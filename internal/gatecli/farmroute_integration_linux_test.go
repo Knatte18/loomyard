@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -26,6 +25,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmlisten"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // scriptedLease is a scripted run's lease on the farm named machine.
@@ -83,7 +84,7 @@ func (l recordingLease) Run(ctx context.Context, request farmwire.RunRequest, tr
 	l.leaser.runs++
 	l.leaser.ranAfterRelease = l.leaser.ranAfterRelease || l.leaser.released
 	if l.leaser.refuseFollowUp != "" && l.leaser.runs > 1 {
-		return farmwire.RunResult{}, false, &gateslot.FarmRefusal{Reason: l.leaser.refuseFollowUp}
+		return farmwire.RunResult{}, false, &farmlisten.FarmRefusal{Reason: l.leaser.refuseFollowUp}
 	}
 	if l.leaser.followUpNoVerdict != "" && l.leaser.runs > 1 {
 		return farmwire.RunResult{Refusal: l.leaser.followUpNoVerdict}, true, nil

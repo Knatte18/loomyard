@@ -20,12 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmcaller"
+	"github.com/Knatte18/lymnet/farmlisten"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // keepingLease is a lease of a farm that keeps the request and the data of its run, which ends with no result.
@@ -87,9 +88,9 @@ func TestRunFarmAttemptSendsTheDependencyStreamsAheadOfTheTree(t *testing.T) {
 	}
 	dotnet := filepath.Join(programs, "dotnet")
 	lymbin.CopyExecutable(t, script, dotnet)
-	tree := sourcedTree{sources: map[farmwire.Language]farmlisten.DependencySource{
-		"":       {Language: farmwire.LanguageGo, Languages: langtable.Shipped(), Dir: programs, Env: append(os.Environ(), "GOMODCACHE="+modules)},
-		"dotnet": {Language: "dotnet", Languages: langtable.Shipped(), Program: dotnet, Dir: programs},
+	tree := sourcedTree{sources: map[farmwire.Language]farmcaller.DependencySource{
+		"":       {Language: farmwire.LanguageGo, Languages: gateslot.FarmFacts(langtable.Shipped()), Dir: programs, Env: append(os.Environ(), "GOMODCACHE="+modules)},
+		"dotnet": {Language: "dotnet", Languages: gateslot.FarmFacts(langtable.Shipped()), Program: dotnet, Dir: programs},
 	}}
 	// The extra language's dependency is named first, so only the attempt's own ordering puts the run's stream ahead.
 	lease := &keepingLease{answer: farmwire.LeaseAnswer{Tree: "/farm/tree", MissingDependencies: []farmwire.Dependency{
@@ -182,7 +183,7 @@ type attemptCase struct {
 // attempt runs the case's tier once on the farm under a lease of its own, which it releases once the attempt ends.
 func (c *attemptCase) attempt(t *testing.T, out io.Writer) tierResult {
 	t.Helper()
-	lease, err := gateslot.RequestFarmLease(c.ctx, c.rig.paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: tierName(c.run.number)})
+	lease, err := farmlisten.RequestFarmLease(c.ctx, c.rig.paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: tierName(c.run.number)})
 	if err != nil {
 		t.Fatalf("RequestFarmLease() error = %v", err)
 	}

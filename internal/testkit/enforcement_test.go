@@ -19,16 +19,20 @@ const (
 
 	moduleTestkitImport = scankit.NetworkModulePath + "/testkit"
 	moduleTestkitDir    = scankit.NetworkModuleDir + "/testkit/"
-	// moduleTestkitImporter is the one directory outside the network module's test support that may import it.
-	// Its kit builds a farm on the module's release kit; the exemption ends when the kit moves into the module.
-	moduleTestkitImporter = "internal/testkit/farmkit/"
+
+	// starterImport is the module's test support that starts processes, and starterDir the directory holding it.
+	starterImport = moduleTestkitImport + "/farmstart"
+	starterDir    = moduleTestkitDir + "farmstart/"
+	spawnImport   = scankit.NetworkModulePath + "/spawn"
 )
 
 // moduleKitDeniedImports are the imports no non-test file of the network module's test support may carry.
+// The starter alone may import `os/exec` and the spawn package.
 var moduleKitDeniedImports = []string{
 	"os/exec",
-	scankit.NetworkModulePath + "/spawn",
+	spawnImport,
 	scankit.NetworkModulePath + "/internal/gitstore",
+	starterImport,
 }
 
 // kitDeniedImports are the imports no kit's non-test file may carry.
@@ -40,6 +44,7 @@ var kitDeniedImports = []string{
 	lymbinImport,
 	tmuxkitImport,
 	llmkitImport,
+	starterImport,
 }
 
 func isTestkitPath(p string) bool {
@@ -88,15 +93,15 @@ func testkitFindings(rel string, imports []string) (importer, cli, spawning []st
 	rest, inKit := strings.CutPrefix(rel, "internal/testkit/")
 	kit, _, _ := strings.Cut(rest, "/")
 	inModuleKit := strings.HasPrefix(rel, moduleTestkitDir)
-	mayImportModuleKit := inModuleKit || strings.HasPrefix(rel, moduleTestkitImporter)
 
 	for _, ip := range imports {
 		finding := rel + ": " + ip
 		isModuleKit := ip == moduleTestkitImport || strings.HasPrefix(ip, moduleTestkitImport+"/")
-		if !inKit && isTestkitPath(ip) || !mayImportModuleKit && isModuleKit {
+		if !inKit && isTestkitPath(ip) || !inModuleKit && isModuleKit {
 			importer = append(importer, finding)
 		}
-		if inModuleKit && slices.Contains(moduleKitDeniedImports, ip) {
+		starterMayImport := strings.HasPrefix(rel, starterDir) && (ip == "os/exec" || ip == spawnImport)
+		if inModuleKit && slices.Contains(moduleKitDeniedImports, ip) && !starterMayImport {
 			spawning = append(spawning, finding)
 		}
 		if !inKit {
@@ -118,7 +123,6 @@ func TestTestkitFindings(t *testing.T) {
 	t.Parallel()
 
 	const netkit = moduleTestkitImport + "/netkit"
-	const spawnImport = scankit.NetworkModulePath + "/spawn"
 	tests := []struct {
 		name         string
 		rel          string
@@ -129,10 +133,13 @@ func TestTestkitFindings(t *testing.T) {
 		{"ACommandImportingTheModuleKit", "cmd/lym/a.go", []string{netkit}, []string{"cmd/lym/a.go: " + netkit}, nil},
 		{"AModulePackageImportingTheModuleKit", "lymnet/peerengine/a.go", []string{netkit}, []string{"lymnet/peerengine/a.go: " + netkit}, nil},
 		{"AnotherKitImportingTheModuleKit", "internal/testkit/envkit/a.go", []string{netkit}, []string{"internal/testkit/envkit/a.go: " + netkit}, nil},
-		{"TheExemptKitImportingTheModuleKit", "internal/testkit/farmkit/a.go", []string{netkit}, nil, nil},
 		{"TheModuleKitImportingExec", "lymnet/testkit/netkit/a.go", []string{"os/exec"}, nil, []string{"lymnet/testkit/netkit/a.go: os/exec"}},
 		{"TheModuleKitImportingSpawn", "lymnet/testkit/netkit/a.go", []string{spawnImport}, nil, []string{"lymnet/testkit/netkit/a.go: " + spawnImport}},
 		{"ACleanModuleKit", "lymnet/testkit/netkit/a.go", []string{"testing", moduleTestkitImport + "/tiercheck", scankit.NetworkModulePath + "/lymrelease"}, nil, nil},
+		{"TheStarterImportingSpawn", "lymnet/testkit/farmstart/a.go", []string{spawnImport}, nil, nil},
+		{"TheModuleKitImportingTheStarter", "lymnet/testkit/netkit/a.go", []string{starterImport}, nil, []string{"lymnet/testkit/netkit/a.go: " + starterImport}},
+		{"ARootKitImportingTheStarter", "internal/testkit/envkit/a.go", []string{starterImport},
+			[]string{"internal/testkit/envkit/a.go: " + starterImport}, []string{"internal/testkit/envkit/a.go: " + starterImport}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

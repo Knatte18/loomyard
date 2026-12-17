@@ -9,9 +9,9 @@ import (
 	"io"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // counterKind is the gate's code for one counter kind.
