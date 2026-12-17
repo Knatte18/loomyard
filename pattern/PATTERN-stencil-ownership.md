@@ -36,6 +36,14 @@ Any other instruction text goes through the registries above.
 An instruction file that needs another producer's format points at that producer's format contract.
 It never restates the format.
 
+### Shared job texts
+
+A job's rules that several roles share, such as what each entry type becomes or how a triage line is settled,
+are one deployed spec under `contracts/specs`.
+`internal/specverb` builds the read-only verb that prints the hub's copy of it.
+Each role's stencil, role file or skill points at that verb and restates none of the rules.
+Held by review alone; no test enforces it.
+
 ## Engine blocks
 
 Rule: Writing one engine's wording into a stencil, a spec or prompt text Go fills in: in that engine's engine block, with a copy for every registered engine, read for the launch's engine by `internal/stencilstore`'s one resolver; Go text is chosen per engine or worded for any engine. (test)

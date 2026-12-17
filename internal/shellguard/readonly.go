@@ -27,7 +27,7 @@ const lymConfigReadFlag = "--resolved"
 // The config module is listed for its module word alone: lymConfigReadFlag decides which of its calls pass.
 // Each word is lowercase letters and dashes only, which notWordPattern relies on.
 var lymReadOnlyAllowed = map[string][]string{
-	"board":         {"find", "get", "labels", "list", "list-full", "profiles"},
+	"board":         {"entry-types", "find", "get", "labels", "list", "list-full", "profiles"},
 	lymConfigModule: nil,
 	"heddle":        {"get", "glossary", "list", "show"},
 	"help":          nil,

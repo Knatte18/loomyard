@@ -732,7 +732,7 @@ func TestRaddleStartRefusal(t *testing.T) {
 	}{
 		{
 			name:       "NoStoredRecordRefusedNamingTheMotifUpsertAndTheRaddlePromote",
-			wantErrors: []string{"holds none", `lym board upsert '{"slug":"some-slug","recipe":"motif"}'`, `lym board promote '{"slug":"some-slug"}'`},
+			wantErrors: []string{"holds none", `lym board upsert '{"slug":"some-slug","recipe":"motif"}'`, `"motif_reason":"<reason>"`, `lym board promote '{"slug":"some-slug"}'`},
 		},
 		{
 			name:         "SlugFiledByAnotherSketchRefusedNamingTheRename",
@@ -825,7 +825,8 @@ func TestReadStoredRecordStartRefusal(t *testing.T) {
 	}
 	refusal := "some-slug runs the arras recipe, which builds from a stored decision record, and it holds none; " +
 		"way forward: run its Discussion first as motif: " +
-		"`lym board upsert '{\"slug\":\"some-slug\",\"recipe\":\"motif\"}'`, then `lym batten run some-slug`"
+		"`lym board upsert '{\"slug\":\"some-slug\",\"recipe\":\"motif\"}'` " +
+		"(a bug or enhancement entry also needs \"motif_reason\":\"<reason>\" in that payload), then `lym batten run some-slug`"
 	tests := []struct {
 		name string
 		// board is the entry list of board.json, or the whole file when rawBoard is set.

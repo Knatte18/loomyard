@@ -116,8 +116,8 @@ func (b *Board) judgeIntakeAdd(task Task, listing IntakeListing) error {
 			"way forward: name the issue of the listing the note comes from", b.strandName, task.Slug, listing.numbers())
 	}
 	if task.Status != nil || len(task.RunSettings) > 0 || len(task.DependsOn) > 0 ||
-		task.Project != "" || task.Lane != "" || len(task.Order) > 0 || task.Recipe != "" || task.Priority != "" || task.Front || task.Discussed || task.Recur != "" {
-		return fmt.Errorf("the intake strand %s's new note %q may carry no status, run_settings, depends_on, project, lane, order, recipe, priority, front, discussed or recur; %s",
+		task.Project != "" || task.Lane != "" || len(task.Order) > 0 || task.Recipe != "" || task.MotifReason != "" || task.Priority != "" || task.Front || task.Discussed || task.Recur != "" {
+		return fmt.Errorf("the intake strand %s's new note %q may carry no status, run_settings, depends_on, project, lane, order, recipe, motif_reason, priority, front, discussed or recur; %s",
 			b.strandName, task.Slug, intakeOutcomes)
 	}
 	return nil

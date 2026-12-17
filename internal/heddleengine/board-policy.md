@@ -45,50 +45,24 @@ Any other session follows the rules below at every level.
   the operator decides which notes become tasks and when a task is released:
   propose the bundle and its release, and merge, promote or release only on the operator's go-ahead naming that step,
   never inferred from a question, a rejected alternative or an answer to another question.
-- A `feature` note needs design and the operator's input:
-  making a task of one, or releasing a draft task labelled `feature`, is the `feature-note` row's.
+- Making a task of a `feature` note, or releasing a draft task labelled `feature`, is the `feature-note` row's.
   Where that row reads `operator`, propose the step and take it only on the operator's go-ahead naming it.
 - A `research` note's work, a trial included, runs only where the board shows it running:
   no session carries it out by hand while the note stands waiting.
   A `research` note whose `depends_on` names no open entry is the `research-note` row's:
   as that row gives you, promote it to a darn task and release that task, so its run does the work.
-  Give a study, bench, spike or measurement profile `research`,
-  and a trial, walk or test drive against a real hub profile `driver`.
   When a dedicated agent does the work instead, first set the note's status to `running under <agent name>`
   with `lym board set-status`, and clear it with a null status once the work ends.
   Triage and the sweep leave such a note to you, so find it on your own reads of the board.
-- Fewer, larger tasks: one run for notes whose fixes touch the same packages;
-  notes about different packages stay apart, whatever theme they share.
 - A rename is a task of its own, mechanical and by script, with nothing else in it and no other run in flight:
   it depends on every task released before it, and every task made before it lands depends on it.
 - A full body is no reason to lower a task's Discussion rounds.
 
-## Recipes
+## Entry types, recipes and profiles
 
-- Propose a motif only for building something new whose scope needs real planning, or whose design needs a Discussion with the operator;
-  never for a bug fix or a light enhancement inside the frames and patterns the code already has.
-  Such work runs darn with no motif first, with profile `solid` when it needs more review.
-- Never set `recipe: arras` on an entry: arras runs only on a part a raddle run files from a motif's stored record.
-  Never set `recipe: tapestry`.
-- Never change raddle's choice of a part's recipe, arras or darn, on your own judgment; the operator may name darn.
-
-## Profiles
-
-Read the change's size in the code before choosing a profile, and set it before the task's run starts.
-A part that looks large raises the task's profile and stays in it.
-`lym board profiles` lists what each profile sets:
-
-- `speed`: a trivial change.
-- `light`: an ordinary change.
-- `solid`: data risk, a wide change, a bundle, several bugs, or any change that needs more review.
-- `wide`: a change whose errors would cost the most, which needs more review than `solid` gives.
-- `lean`: an `arras` task whose plan is plain, such as mechanical steps in known patterns, with a lighter plan review.
-- `docs`: documentation that writes no report.
-- `research`: a study, bench, spike or measurement, or the analysis of a driver's report, whose writer commits a report.
-- `driver`: work that runs things against a real hub, such as trials, walks and test drives,
-  whose writer commits its own report of what it ran and recorded.
-
-Hand-write `run_settings` review bounds only when no profile fits.
+`lym board entry-types` prints the one rule set for what each entry type becomes as a task,
+with which recipe and profile, and how notes bundle into tasks.
+Read it, and follow it, whenever you make, promote, bundle or change a task.
 
 ## Benches and measurements
 

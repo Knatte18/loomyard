@@ -300,7 +300,8 @@ func (c *loomCLI) refuseMissingStoredRecord(slug, recipe, driver, parent string)
 func noStoredRecordStartRefusal(slug, seedPath, driver, parent string) error {
 	return fmt.Errorf("loom: %s; way forward: run the task as %s, which discusses it first. "+
 		"For a pair batten made, from the hub's prime worktree: \"lym batten cancel %s --remove\", "+
-		"\"lym board upsert '{\"slug\":\"%s\",\"recipe\":\"%s\"}'\", "+
+		"\"lym board upsert '{\"slug\":\"%s\",\"recipe\":\"%s\"}'\" "+
+		"(a bug or enhancement entry also needs \"motif_reason\":\"<reason>\" in that payload), "+
 		"\"lym board set-status '{\"slug\":\"%s\",\"status\":null}'\", then \"lym batten run %s\". "+
 		"For any other pair, from its task worktree: \"rm '%s'\", "+
 		"\"lym shed seed self --recipe %s --driver %s --param %s=%s\", then \"lym loom start\"",

@@ -205,6 +205,8 @@ func (b *Board) judgeTriageRemove(record TriageRecord, before map[string]Task, t
 
 // judgeTriageCreate refuses the create write that makes the listed note prior the task task and folds in removed.
 // It passes a draft darn or motif task of an allowed profile that changes only what a create write may.
+// A motif task with no stated reason is refused when any note it is made from is a bug or enhancement.
+// The labels the write leaves on the task do not change that.
 // A note that waits on an open note of before, the entries ahead of the write, stays a note;
 // a wait on any other entry the task carries on, and the queue holds the task until that entry lands.
 // Its body, labels, kind, recipe, profile and status may change.
@@ -224,6 +226,11 @@ func (b *Board) judgeTriageCreate(before map[string]Task, prior, task Task, remo
 	if !slices.Contains(triageRecipes, task.Recipe) || !slices.Contains(triageProfiles, task.Profile) {
 		return fmt.Errorf("the triage strand %s's task %q must take recipe %s and profile %s, not recipe %q and profile %q; %s",
 			b.strandName, task.Slug, strings.Join(triageRecipes, " or "), strings.Join(triageProfiles, " or "), task.Recipe, task.Profile, triageWrites)
+	}
+	if task.Recipe == shedrun.RecipeMotif && task.MotifReason == "" && (isBugOrEnhancement(prior) || slices.ContainsFunc(removed, isBugOrEnhancement)) {
+		return fmt.Errorf("the triage strand %s cannot make %q a %s task, since a note of it carries the %s or %s label with no %s; "+
+			"way forward: give it recipe %s, or leave it a note and report to the orch that it needs a Discussion, with your reason",
+			b.strandName, task.Slug, shedrun.RecipeMotif, LabelBug, LabelEnhancement, MotifReasonKey, shedrun.RecipeDarn)
 	}
 	if !isDraft(task) {
 		return fmt.Errorf("the triage strand %s's task %q must read %s, not %q; way forward: leave the status unset, so the board drafts the task",

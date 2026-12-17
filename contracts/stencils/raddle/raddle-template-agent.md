@@ -76,7 +76,7 @@ Put no design question to the operator before the proposal passes the spec's che
   so the approver sees what each part adds.
   The checks read the first `<N> runs` the line states, and refuse it when it differs from the number of parts.
 - `darn` is the recipe of every part that can run as darns.
-  A bug fix, or an enhancement inside frames and patterns the code already has, is a `darn` part.
+  `lym board entry-types` prints what each entry type becomes; the rules here add a split's own bounds on its parts.
   Choose `arras` for a part only when it cannot be cut into at most four chained `darn` parts,
   and state why in its `cost_line` as `not four darns: <why>`, naming the interface or data shape a single plan must fix.
   The checks refuse an `arras` part whose `cost_line` states no such reason.

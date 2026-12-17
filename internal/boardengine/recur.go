@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
 // The periods a recurring note's recur field names.
@@ -47,7 +49,7 @@ func recurPeriodKey(period string, at time.Time) string {
 }
 
 // recurGuardedFields names the board.json fields that decide how often a recurring note files a task and what it holds.
-var recurGuardedFields = []string{recurKey, "title", "brief", "body", "labels", "recipe", "run_settings", "profile", "account", "project"}
+var recurGuardedFields = []string{recurKey, "title", "brief", "body", "labels", "recipe", MotifReasonKey, "run_settings", "profile", "account", "project"}
 
 // checkRecurChanges judges a write from the session strandName against the recurring notes it leaves.
 // It refuses one that makes a note recur, takes such a note out of done, or changes its period or a filed field.
@@ -173,6 +175,14 @@ func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error
 		if _, taken := store.GetTask(slug); taken {
 			return nil, nil
 		}
+		// The write's own check would name the task's slug, which the refused write never stores.
+		filing := note
+		filing.Kind = KindTask
+		if lacksMotifReason(filing, b.out.recipeOf) {
+			return nil, fmt.Errorf("it carries the %s or %s label and runs the %s recipe with no %s, so the task it owes cannot be filed; "+
+				"way forward: give the note recipe %s, or state the reason with `lym board upsert '{\"slug\":\"%s\",\"%s\":\"<reason>\"}'`",
+				LabelBug, LabelEnhancement, shedrun.RecipeMotif, MotifReasonKey, shedrun.RecipeDarn, note.Slug, MotifReasonKey)
+		}
 		if _, err := store.UpsertTask(recurringTaskFields(note, slug)); err != nil {
 			return nil, err
 		}
@@ -189,12 +199,14 @@ func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error
 }
 
 // recurringTaskFields returns the upsert fields of the task slug that note files:
-// a task with the note's title, brief, body, labels, recipe, run_settings, profile, account and project.
+// a task with the note's title, brief, body, labels, recipe, motif_reason, run_settings, profile, account and project.
 func recurringTaskFields(note Task, slug string) map[string]any {
 	fields := map[string]any{
 		"slug": slug, "kind": KindTask, "title": note.Title, "brief": note.Brief, "body": note.Body, "labels": slices.Clone(note.Labels),
 	}
-	for key, value := range map[string]string{"recipe": note.Recipe, "profile": note.Profile, "account": note.Account, "project": note.Project} {
+	for key, value := range map[string]string{
+		"recipe": note.Recipe, MotifReasonKey: note.MotifReason, "profile": note.Profile, "account": note.Account, "project": note.Project,
+	} {
 		if value != "" {
 			fields[key] = value
 		}

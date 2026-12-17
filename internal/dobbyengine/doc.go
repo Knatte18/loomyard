@@ -927,11 +927,9 @@
 //     on the model beam.triage_agent names, read from the dobby's own beam.yaml at each start,
 //     for beam.triage_agent_timeout_min, with no cap on its context.
 //     Its prompt names only the board writes whose settlement-table row answers lym at the line's level.
-//   - Its prompt groups a note that waits on an open task like any other, its task carrying that wait,
-//     and leaves out a note that waits on an open note.
-//   - Its prompt has each package group of the listing become one task on that line, due or not:
-//     a group of one note with profile `light`, keeping its title,
-//     and a bundle of two or more with profile `solid`, titled to cover every note in it.
+//   - The grouping and the notes left out come from `lym beam triage-rules`,
+//     and each task's recipe and profile from `lym board entry-types`.
+//     Its prompt's writes bound those profiles to light or solid.
 //   - The dobby writes the triage record naming the agent's strand and its listing under the record's lock,
 //     held from before the launch, so the board bounds the strand's writes from its first one.
 //     The state record keeps the agent, so a restarted dobby concludes it.
@@ -953,7 +951,7 @@
 //     and it is posted on every tick until it posts.
 //   - The notes the line marked new enter the seen set and leave the held set, and the due ones the due-listed set,
 //     only once the agent settles or its hand-on posts.
-//   - Its prompt opens a motif task for a note whose work needs a Discussion where the motif-from-note row answers lym.
+//   - Its prompt opens the motif create write where the motif-from-note row answers lym.
 //
 // The sweep line:
 //

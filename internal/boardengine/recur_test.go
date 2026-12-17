@@ -39,16 +39,24 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 		// first and samePeriod fall in one period, and next in the period after it.
 		first, samePeriod, next string
 		wantFirst, wantNext     string
+		// motifReason, when set, makes the bug note recur on recipe motif with that stated reason.
+		motifReason string
 	}{
-		{"Daily", boardengine.RecurDaily, "2026-12-14T00:00:00Z", "2026-12-14T23:59:59Z", "2026-12-15T00:00:00Z", "upkeep-20261214", "upkeep-20261215"},
-		{"Weekly_AcrossAYearEnd", boardengine.RecurWeekly, "2026-12-28T00:00:00Z", "2027-01-03T23:59:59Z", "2027-01-04T00:00:00Z", "upkeep-2026w53", "upkeep-2027w01"},
-		{"Monthly", boardengine.RecurMonthly, "2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z", "upkeep-202612", "upkeep-202701"},
+		{"Daily", boardengine.RecurDaily, "2026-12-14T00:00:00Z", "2026-12-14T23:59:59Z", "2026-12-15T00:00:00Z", "upkeep-20261214", "upkeep-20261215", ""},
+		{"Weekly_AcrossAYearEnd", boardengine.RecurWeekly, "2026-12-28T00:00:00Z", "2027-01-03T23:59:59Z", "2027-01-04T00:00:00Z", "upkeep-2026w53", "upkeep-2027w01", ""},
+		{"Monthly", boardengine.RecurMonthly, "2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z", "upkeep-202612", "upkeep-202701", ""},
+		{"Daily_MotifBugNoteWithAReason", boardengine.RecurDaily, "2026-12-14T00:00:00Z", "2026-12-14T23:59:59Z", "2026-12-15T00:00:00Z", "upkeep-20261214", "upkeep-20261215", "needs a new store"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			b, _ := newTestBoard(t)
-			if _, err := b.UpsertTask(recurringNote("upkeep", tt.period)); err != nil {
+			payload, wantRecipe := recurringNote("upkeep", tt.period), "darn"
+			if tt.motifReason != "" {
+				wantRecipe = "motif"
+				payload["recipe"], payload["motif_reason"] = wantRecipe, tt.motifReason
+			}
+			if _, err := b.UpsertTask(payload); err != nil {
 				t.Fatalf("UpsertTask(recurring note) = %v; want nil", err)
 			}
 			steps := []struct {
@@ -66,7 +74,8 @@ func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 				t.Fatalf("GetTask(%q) = %v, %v; want the filed task", tt.wantNext, found, err)
 			}
 			if task.Kind != boardengine.KindTask || task.Status != nil || task.Title != "Weekly upkeep" || task.Brief != "Upkeep" ||
-				task.Body != "Run the upkeep." || task.Recipe != "darn" || task.Profile != "driver" || !slices.Equal(task.Labels, bugLabels) || task.Recur != "" {
+				task.Body != "Run the upkeep." || task.Recipe != wantRecipe || task.MotifReason != tt.motifReason ||
+				task.Profile != "driver" || !slices.Equal(task.Labels, bugLabels) || task.Recur != "" {
 				t.Errorf("GetTask(%q) = %+v; want a released task carrying the note's fields and no recur", tt.wantNext, task)
 			}
 			note, _, err := b.GetTask("upkeep")
@@ -169,6 +178,15 @@ func TestRecurRuleRefusesWrites(t *testing.T) {
 			_, err := b.Rename("upkeep", "abcdefghijklmnopqrstuvwx")
 			return err
 		}, "holds at most 23 characters"},
+		{"FileAMotifBugNoteWithNoReason", func(b *boardengine.Board) error {
+			payload := recurringNote("upkeep", boardengine.RecurWeekly)
+			payload["recipe"] = "motif"
+			if _, err := b.UpsertTask(payload); err != nil {
+				return err
+			}
+			_, err := b.FileRecurring(time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC))
+			return err
+		}, `"slug":"upkeep","motif_reason"`},
 		{"RecurFiledInPayload", func(b *boardengine.Board) error {
 			payload := recurringNote("upkeep", boardengine.RecurWeekly)
 			payload["recur_filed"] = "2026w51"

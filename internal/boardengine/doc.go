@@ -374,6 +374,10 @@
 // The triage_skip field holds a note's reason full autonomy's triage leaves it out; empty means none.
 // Any session sets or clears it, and a write that makes the entry a task or a project drops it.
 // The replay merges it as a field.
+// The motif_reason field holds the stated reason a bug or enhancement task runs the motif recipe; empty means none.
+// A write is refused that leaves such a task with no reason on the motif recipe, its own or the board's default.
+// A task that stood so before the write still takes other writes.
+// A run's agent session cannot set, change or clear the reason, and the replay merges it as a field.
 //
 // # Recurring notes
 //
@@ -381,8 +385,9 @@
 // Board.FileRecurring files one task from it for the period that holds when it is called, read in UTC.
 // A week is an ISO week, and a period no call fell in gets no task.
 // The task's slug is the note's with the period's key appended, such as `-20261214`, `-2026w51` or `-202612`.
-// It takes the note's title, brief, body, labels, recipe, run_settings, profile, account, project and outsider mark,
-// and the one write that files it releases it and stamps the period's key on the note as recur_filed.
+// It takes the note's title, brief, body, labels, recipe, motif_reason and outsider mark.
+// It takes the note's run_settings, profile, account and project too.
+// The one write that files it releases it and stamps the period's key on the note as recur_filed.
 // A note that is done or under a park files nothing,
 // and a period whose slug the board already holds is stamped with no task filed.
 // A write refuses recur on any entry but a note, on a Sketch, a period of another name,

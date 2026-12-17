@@ -280,7 +280,8 @@ func readStoredRecordStartRefusal(location *lymcwd.Location, slug string) error 
 // storedRecordStartRefusal refuses the start of slug, whose recipe builds from a stored decision record its entry lacks.
 // Its way forward sets the entry's recipe to motif, whose Discussion stores the record, and runs it again.
 func storedRecordStartRefusal(slug string) error {
-	return startRefusal{fmt.Sprintf("%s; way forward: run its Discussion first as %s: `lym board upsert '{\"slug\":\"%s\",\"recipe\":\"%s\"}'`, then `lym batten run %s`",
+	return startRefusal{fmt.Sprintf("%s; way forward: run its Discussion first as %s: `lym board upsert '{\"slug\":\"%s\",\"recipe\":\"%s\"}'` "+
+		"(a bug or enhancement entry also needs \"motif_reason\":\"<reason>\" in that payload), then `lym batten run %s`",
 		loomrecipe.NoStoredRecordRefusal(slug), shedrun.RecipeMotif, slug, shedrun.RecipeMotif, slug)}
 }
 
@@ -295,7 +296,7 @@ func storedRecordStartRefusal(slug string) error {
 func raddleStartRefusal(entry boardengine.Task, recordStored bool, store boardengine.RaddleStore) error {
 	slug := entry.Slug
 	if !recordStored {
-		return startRefusal{fmt.Sprintf("%s runs the raddle recipe, which splits a Sketch's stored decision record, and it holds none; way forward: run its Discussion first with a motif run: `lym board upsert '{\"slug\":\"%s\",\"recipe\":\"motif\"}'`, release it with `lym board set-status '{\"slug\":\"%s\",\"status\":null}'`, and once the motif run has made it a Sketch, `%s`", slug, slug, slug, boardengine.SketchPromoteCommand(slug))}
+		return startRefusal{fmt.Sprintf("%s runs the raddle recipe, which splits a Sketch's stored decision record, and it holds none; way forward: run its Discussion first with a motif run: `lym board upsert '{\"slug\":\"%s\",\"recipe\":\"motif\"}'` (a bug or enhancement entry also needs \"motif_reason\":\"<reason>\" in that payload), release it with `lym board set-status '{\"slug\":\"%s\",\"status\":null}'`, and once the motif run has made it a Sketch, `%s`", slug, slug, slug, boardengine.SketchPromoteCommand(slug))}
 	}
 	held, isHeld := store.Holds(slug)
 	if !isHeld || (held.Sketch == slug && held.Created.Equal(entry.Created)) {

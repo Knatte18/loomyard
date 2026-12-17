@@ -15,6 +15,8 @@
 //   - `lym beam chase-wait <slug> <stall-key> --until <time>` answers a `[dobby chase]` with a wait:
 //     it records the wait in the state record of the nearest dobby above the run that chased that stall,
 //     which keeps the stall quiet until the time;
+//   - `lym beam triage-rules` prints the hub's copy of the one triage instruction the triage agent and the orch follow,
+//     and runs from any worktree of the hub;
 //   - the hidden `lym beam dobby` is the dobby process itself;
 //   - the hidden `lym beam autonomy-set <button>`, which a click on one of reed's autonomy buttons runs,
 //     sets the orch's `beam.autonomy` level to the clicked button's.
@@ -39,7 +41,7 @@
 // It runs in the dobby's worktree on the model `beam.triage_agent` names.
 // Only the prime's dobby is wired with the issue intake, whose seams also read the hub repository's open issues.
 // The module is hub-only, so it declares no `cliwire.Module`.
-// Every verb but `start` and `stop` resolves its location through `battencli.ResolveBattenPrime`,
+// Every verb but `start`, `stop` and `triage-rules` resolves its location through `battencli.ResolveBattenPrime`,
 // so it runs from the hub's prime and from any beam, and acts on the prime's location.
 //
 // # create

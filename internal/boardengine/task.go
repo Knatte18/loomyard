@@ -112,6 +112,9 @@ type Task struct {
 	// TriageSkip is the reason full autonomy's triage leaves the note out, empty when the note is not skipped.
 	// Only a note carries it, and any session may set or clear it.
 	TriageSkip string `json:"triage_skip,omitempty"`
+	// MotifReason is the stated reason a bug or enhancement task runs the motif recipe, empty when none is stated.
+	// A bug or enhancement task on that recipe needs one, and no run's agent sets, changes or clears it.
+	MotifReason string `json:"motif_reason,omitempty"`
 	// Recur is the period a recurring note files a task for: RecurDaily, RecurWeekly or RecurMonthly; empty for none.
 	// Only a note carries it.
 	Recur string `json:"recur,omitempty"`
@@ -417,6 +420,7 @@ func normalizeTask(t *Task) error {
 	}
 	t.Parked = strings.TrimSpace(t.Parked)
 	t.TriageSkip = strings.TrimSpace(t.TriageSkip)
+	t.MotifReason = strings.TrimSpace(t.MotifReason)
 	if t.Kind != KindNote {
 		t.TriageSkip = ""
 	}

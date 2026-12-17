@@ -1,0 +1,104 @@
+// picklists.go builds the read-only verbs a session consults to fill in an entry:
+// labels, profiles and entry-types.
+
+package boardcli
+
+import (
+	"context"
+	"errors"
+	"io"
+
+	"github.com/Knatte18/loomyard/contracts/specs"
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/specverb"
+	"github.com/spf13/cobra"
+)
+
+// pickListCommands builds the labels, profiles and entry-types verbs.
+// config, profiles and location are read when a verb runs, after the board's configuration is resolved;
+// location returns nil under --board-path, where entry-types is refused.
+func pickListCommands(config *boardengine.Config, profiles func() (runprofile.Profiles, error),
+	location func() *lymcwd.Location) []*cobra.Command {
+	labelsCmd := &cobra.Command{
+		Use:         "labels",
+		Short:       "print the configured types and labels with their descriptions, to pick an entry's labels",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Print the type labels and the other labels configured in board.yaml, each list in file order
+with its descriptions. An empty list prints as []. Takes no payload.
+
+Output:
+  {"ok":true,"types":[{"label":"bug","description":"..."}],"labels":[{"label":"quarry","description":"..."}]}
+
+Example:
+  lym board labels`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			return output.Ok(out, map[string]any{
+				"types":  labelEntries(config.Types),
+				"labels": labelEntries(config.Labels),
+			})
+		}),
+	}
+
+	profilesCmd := &cobra.Command{
+		Use:         "profiles",
+		Short:       "print the hub's run profiles with their settings and each recipe's default, to pick a task's profile",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Print every run profile in the hub's profiles.yaml, in name order, with its settings:
+one block per recipe, each module name to config keys, the shape of a task's run_settings. An empty list prints as [].
+Seed-Child writes only the task recipe's block; defaults maps a recipe to the profile its task takes naming none, a discussed task taking light instead.
+docs, research and driver are darn-only; "lym board entry-types" says when to choose each profile.
+Takes no payload. Edit the profiles with "lym config profiles".
+
+Output:
+  {"ok":true,"defaults":{"tapestry":"light"},"profiles":[{"name":"light","settings":{"tapestry":{"arras":{"plan":{"max_bounces":1}}}}}]}
+
+Example:
+  lym board profiles`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			loaded, err := profiles()
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			entries := []map[string]any{}
+			for _, name := range loaded.Names() {
+				entries = append(entries, map[string]any{"name": name, "settings": loaded.ByName[name]})
+			}
+			return output.Ok(out, map[string]any{"profiles": entries, "defaults": loaded.Defaults})
+		}),
+	}
+
+	entryTypesCmd := specverb.Command("entry-types",
+		"print the rule set for what each entry type becomes as a task, with which recipe and profile",
+		`Print the hub's copy of the rule set for what a board entry of each type becomes as a task:
+its recipe and profile, the profiles to choose from, and how notes bundle into tasks.
+Every session that makes, promotes, bundles or changes a task follows it.
+The rule set is the spec `+specs.BoardEntryTypesSpecName+`, read at call time from the hub's specs directory.
+It prints as markdown, not JSON; an error prints as JSON. Takes no payload.
+
+Example:
+  lym board entry-types`,
+		specs.BoardEntryTypesSpecName,
+		func(context.Context) (string, error) {
+			resolved := location()
+			if resolved == nil {
+				return "", errors.New("the rule set is read only from a hub worktree, not under --board-path: run the verb from a worktree of the hub")
+			}
+			return resolved.HubPath, nil
+		})
+
+	return []*cobra.Command{labelsCmd, profilesCmd, entryTypesCmd}
+}
+
+// labelEntries returns labels for JSON output, an empty list rather than null when there are none.
+func labelEntries(labels []boardengine.Label) []boardengine.Label {
+	if labels == nil {
+		return []boardengine.Label{}
+	}
+	return labels
+}

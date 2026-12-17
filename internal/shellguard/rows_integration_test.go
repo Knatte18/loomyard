@@ -492,6 +492,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"read-only-lym", "board_find", "lym board find some text", false},
 		{"read-only-lym", "board_labels", "lym board labels", false},
 		{"read-only-lym", "board_profiles", "lym board profiles", false},
+		{"read-only-lym", "board_entry_types", "lym board entry-types", false},
 		{"read-only-lym", "board_list", "lym board list", false},
 		{"read-only-lym", "board_list_full", "lym board list-full", false},
 		{"read-only-lym", "board_with_no_subcommand", "lym board", false},

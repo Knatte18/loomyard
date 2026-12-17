@@ -56,7 +56,7 @@ func TestMakeSketch(t *testing.T) {
 		b := newSketchBoard(t)
 		mustUpsertEntry(t, b, map[string]any{"slug": "base", "title": "Base", "kind": "task", "labels": bugLabels})
 		mustUpsertEntry(t, b, map[string]any{"slug": "grouping", "title": "Grouping", "kind": "project", "labels": bugLabels})
-		mustUpsertEntry(t, b, map[string]any{"slug": "motif", "title": "Motif", "kind": "task", "labels": []string{"bug", "board"}, "recipe": "motif", "depends_on": []string{"base"}, "run_settings": map[string]any{"loom": map[string]any{"code_max_bounces": 1}},
+		mustUpsertEntry(t, b, map[string]any{"slug": "motif", "title": "Motif", "kind": "task", "labels": []string{"bug", "board"}, "recipe": "motif", "motif_reason": "needs a Discussion", "depends_on": []string{"base"}, "run_settings": map[string]any{"loom": map[string]any{"code_max_bounces": 1}},
 			"isolated": true, "profile": "light",
 			"brief": "short", "body": "The body.", "issues": []int{3}})
 		mustUpsertEntry(t, b, map[string]any{"slug": "motif", "project": "grouping"})

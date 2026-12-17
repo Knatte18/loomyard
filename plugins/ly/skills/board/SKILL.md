@@ -78,6 +78,8 @@ triage breaks a Sketch down into tasks or a project.
 A run profile goes in `profile`, never in `run_settings`.
 `lym board profiles` prints the hub's profiles with one settings block per recipe,
 and a task without a profile takes its recipe's default profile, listed under `defaults`.
+`lym board entry-types` prints the rule set for what each entry type becomes, with which recipe and profile.
+`motif_reason` holds the stated reason the rule set asks for.
 
 ## Verbs
 

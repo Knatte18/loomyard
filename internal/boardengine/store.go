@@ -423,12 +423,12 @@ type MergeStatusUpdate struct {
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
 // "outsider_text" is output only too: a merge and a recurring filing carry it over from an entry that holds it.
 // "filed_by" is output only as well: the write that adds a note from one of the hub's own run agents stamps it.
-// "parked" is accepted; the write critical section lets only the operator's or an orch's session change it.
+// "parked" and "motif_reason" are accepted; the write critical section limits which sessions change each.
 // "triage_skip" is accepted from any session: a note's reason full autonomy's triage leaves it out, "" clearing it.
 // "recur" is accepted on a note alone: the period it files a task for, "" clearing it.
 // "recur_filed" is output only as well: the write that files a recurring note's task stamps it.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, recurKey, OriginBranchKey, ReviewPullRequestKey}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts, enforced at the store boundary.

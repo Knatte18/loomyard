@@ -306,6 +306,7 @@ github.com/Knatte18/loomyard/
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while tenting is on)
 ├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while tenting is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
 ├── internal/boardcli/            the board CLI command, whose `intake close` refuses inside a tent
+├── internal/specverb/            the read-only verb that prints one deployed spec, the one text of a job several roles share, such as `lym board entry-types` and `lym beam triage-rules`
 ├── internal/hubboard/            a hub's board config: the `board` module's config with the layout and foreign-hub seams set, shared by the board and view CLIs
 ├── internal/boardengine/         the board domain kernel
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark, and the web log beside the record, one line per web search or page fetch an agent asked for
@@ -604,6 +605,8 @@ User-facing modules each get one `lym <module>` namespace:
   The priority orders the entry first or last within its section.
   A task may name a run profile in its `profile` field,
   and `lym board profiles` prints the hub's profiles with their settings and each recipe's default profile.
+  `lym board entry-types` prints the rule set for what each entry type becomes, with which recipe and profile.
+  The board refuses a `bug` or `enhancement` task on recipe `motif` with no `motif_reason`.
   Agents use the board through the `ly:board` skill.
   A session keeping it for the operator follows the `board-policy` skill:
   every role that works on the board's entries, the orch among them, and the board agent the prime's `board` status-bar button opens for a short talk about one or a few entries.
@@ -2556,8 +2559,8 @@ while it runs, a further line at `full` waits and its notes stay fresh.
 Its model is the worktree-wide `beam.triage_agent`, `sonnet` by default, read at each start,
 and `beam.triage_agent_timeout_min`, 20 by default, bounds its run.
 The settlement table's triage-agent rows open its board writes:
-it makes each package group of the line's notes one draft darn task, profile `light` for a lone note and `solid` for a bundle,
-or a draft motif task for a note that needs a Discussion, and sets `triage_skip` on a note it leaves out.
+it makes each package group of the line's notes one draft darn or motif task,
+with the recipe and profile `lym board entry-types` gives, and sets `triage_skip` on a note it leaves out.
 A note that waits on an open task is grouped like any other, and its task carries that wait in `depends_on`;
 a note that waits on an open note stays out of every group.
 Where the `release-draft` row gives the release for the line's notes, a release write opens too:
@@ -2683,7 +2686,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `promote-sketch` | promote a motif run's Sketch to its raddle run | operator | orch | orch | text: contracts/orchrole/orch-role.md |
 | `discussion` | run a Discussion with no operator interview; motif.discussion.interactive decides at the level off | setting: motif.discussion.interactive | lym | lym | code |
 | `raddle-proposal` | approve a raddle proposal at Raddle-Write, which files it; loom.raddle.auto_approve decides at the level off | setting: loom.raddle.auto_approve | orch | orch | text: contracts/orchrole/orch-role.md |
-| `motif-from-note` | hand a note that needs a Discussion to the triage agent, to bundle into a motif task | operator | operator | lym | text: contracts/orchrole/role-triage.md |
+| `motif-from-note` | hand a note the rule set makes a motif task to the triage agent, as a task of its own | operator | operator | lym | text: contracts/orchrole/role-triage.md |
 | `task-from-note` | the orch triages notes itself: bundles notes into a draft task, promotes a note to one, or sets `triage_skip` on a note; a `feature` note is the `feature-note` row's | operator | operator | orch, reports | text: contracts/orchrole/role-triage.md |
 | `feature-note` | make a task of a `feature` note, by triage or by hand, or release a draft task labelled `feature` | operator | operator | operator | text: internal/heddleengine/board-policy.md |
 | `research-note` | promote a `research` note whose `depends_on` names no open entry to a task, and release that task | operator | operator | orch, reports | text: internal/heddleengine/board-policy.md |

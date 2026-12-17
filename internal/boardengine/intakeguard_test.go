@@ -96,6 +96,8 @@ func TestIntakeStrandGuard(t *testing.T) {
 		{name: "TypeLabelAddOnANote", act: upsert(map[string]any{"slug": "idea", "labels": []string{"enhancement"}}), wayForward: `"kind":"note"`},
 		{name: "NewNoteWithPlacementFields", act: upsert(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}, "issues": []int{1}, "priority": "high"}),
 			wayForward: "priority"},
+		{name: "NewNoteWithAMotifReason", act: upsert(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}, "issues": []int{1}, "motif_reason": "needs a new store"}),
+			wayForward: "motif_reason"},
 		{name: "BodyEdit", act: upsert(map[string]any{"slug": "idea", "body": "rewritten"}), wayForward: "lym board intake close"},
 		{name: "ImportOutsideTheListing", act: importIssue(9, "stray", ""), wayForward: "only an issue of the listing"},
 		{name: "ImportOfAnIssueWaitingForVetting", listing: mixed, act: importIssue(2, "theirs", ""), wayForward: "report it `waiting`"},

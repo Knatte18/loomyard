@@ -289,6 +289,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkRecurChanges(b.strandName, loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}
+	if err := checkMotifReasons(b.strandName, loaded, store.Tasks(), b.out.recipeOf); err != nil {
+		return nil, "", err
+	}
 	if err := checkParkedReleases(loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}

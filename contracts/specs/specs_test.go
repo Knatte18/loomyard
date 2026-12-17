@@ -22,7 +22,7 @@ func TestRegistry_NamesAndDefaults(t *testing.T) {
 
 	reg := Registry()
 
-	want := []string{"loom-plan-spec", "loom-plan-checks-spec", "loom-plan-csharp-spec", "loom-parts-spec", "loom-final-summary-spec", "loom-discussion-spec", "landing-fixer-report-spec", "landing-fix-review-spec", "twill-lens-report-spec", "raddle-proposal-spec"}
+	want := []string{"loom-plan-spec", "loom-plan-checks-spec", "loom-plan-csharp-spec", "loom-parts-spec", "loom-final-summary-spec", "loom-discussion-spec", "landing-fixer-report-spec", "landing-fix-review-spec", "twill-lens-report-spec", "raddle-proposal-spec", "board-entry-types-spec", "beam-triage-spec"}
 	got := reg.Names()
 	if len(got) != len(want) {
 		t.Fatalf("Registry().Names() = %v; want %v", got, want)
@@ -66,6 +66,8 @@ func TestRegistry_RelPathPlacesBothUnderLoomFamily(t *testing.T) {
 		{"landing-fixer-report-spec", "landing/landing-fixer-report-spec.md"},
 		{"landing-fix-review-spec", "landing/landing-fix-review-spec.md"},
 		{"twill-lens-report-spec", "twill/twill-lens-report-spec.md"},
+		{"board-entry-types-spec", "board/board-entry-types-spec.md"},
+		{"beam-triage-spec", "beam/beam-triage-spec.md"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

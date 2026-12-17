@@ -1,0 +1,46 @@
+# Board entry types — what each type of entry becomes
+
+> **Status: Contract — pinned.** This doc is the one statement of what a board entry of each type becomes as a task, with which recipe and profile, and of how notes bundle into tasks.
+> `lym board entry-types` prints it. Every session that makes, promotes, bundles or changes a task follows it; every other text points here and restates none of it.
+
+## By type
+
+- `bug` and `enhancement`: a `darn` task with profile `light`, or `solid` where the change needs more review.
+  Such a task runs `motif` only for an extremely good reason, stated on the entry as its `motif_reason`.
+  The board refuses a `bug` or `enhancement` task on the `motif` recipe that carries no `motif_reason`,
+  and it refuses a `motif_reason` from a run's agent, the triage agent included.
+  An agent that believes such an entry needs a Discussion reports it to the orch, with its reason, and makes no motif task.
+- `feature`: a `motif` task only when it is new design whose scope needs real planning,
+  or whose design needs a Discussion with the operator; otherwise a `darn` task.
+  Making a task of a `feature` note is the `feature-note` row's, which `lym beam autonomy` prints.
+- `research`: a `darn` task with profile `research`, or profile `driver` for a trial against a real hub.
+- `sketch`: only its raddle task, made by promoting the Sketch with `lym board promote`.
+- `user`: never a task.
+- Any other type the hub adds: a `darn` task, unless the type's description, which `lym board labels` prints, says otherwise.
+
+Never set recipe `arras`: arras runs only on a part a raddle run files from a motif's stored record.
+Never set recipe `tapestry`.
+Never change raddle's choice of a part's recipe, arras or darn, on your own judgment; the operator may name darn.
+
+## Profiles
+
+Read the change's size in the code before choosing a profile, and set it before the task's run starts.
+A part that looks large raises the task's profile and stays in it.
+`lym board profiles` lists what each profile sets:
+
+- `speed`: a trivial change.
+- `light`: an ordinary change.
+- `solid`: data risk, a wide change, a bundle, several bugs, or any change that needs more review.
+- `wide`: a change whose errors would cost the most, which needs more review than `solid` gives.
+- `lean`: an `arras` task whose plan is plain, such as mechanical steps in known patterns, with a lighter plan review.
+- `docs`: documentation that writes no report.
+- `research`: a study, bench, spike or measurement, or the analysis of a driver's report, whose writer commits a report.
+- `driver`: work that runs things against a real hub, such as trials, walks and test drives,
+  whose writer commits its own report of what it ran and recorded.
+
+Hand-write `run_settings` review bounds only when no profile fits.
+
+## Bundling
+
+Fewer, larger tasks: one task for notes whose fixes touch the same packages.
+Notes about different packages stay apart, whatever theme they share.

@@ -25,12 +25,13 @@ const triageStrand = "ly:some-beam:triage"
 // The listed notes are plain, kept, urgent with priority high, folded with issue 7 in proj, and member in proj.
 // So are outsider with outsider text, the parked parked-note, and skipped with a triage skip.
 // So is dependent, with depends_on naming the task waiting, and note-dependent, with depends_on naming the note unlisted.
-// So are the draft tasks made and made-feature, labelled feature, which the strand made from notes of its listing.
+// So are doc-note, labelled docs, and the draft tasks made and made-feature, labelled feature.
+// The strand made both of those tasks from notes of its listing.
 // The unlisted entries are the note unlisted, the draft task waiting and the draft task proj-task in proj.
 func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine.Config, string) {
 	t.Helper()
 	boardPath := t.TempDir()
-	types := append(slices.Clone(testTypes), boardengine.Label{Name: boardengine.LabelFeature})
+	types := append(slices.Clone(testTypes), boardengine.Label{Name: boardengine.LabelFeature}, boardengine.Label{Name: "docs"})
 	config := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: testLabels, SkipGit: true}
 	// No board write sets the outsider mark, so the marked note is in the board file before the writers run.
 	seedBoardJSON(t, boardPath, `{"id":0,"slug":"outsider","title":"Issue","kind":"note","labels":["bug"],"issues":[5],"outsider_text":true}`)
@@ -44,6 +45,7 @@ func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine
 		{"slug": "proj", "title": "Proj", "kind": "project", "labels": []string{"bug"}},
 		note("plain", nil),
 		note("kept", nil),
+		note("doc-note", map[string]any{"labels": []string{"docs"}}),
 		note("urgent", map[string]any{"priority": "high"}),
 		note("folded", map[string]any{"issues": []int{7}, "project": "proj"}),
 		note("member", map[string]any{"project": "proj"}),
@@ -83,7 +85,7 @@ func TestTriageStrandGuard(t *testing.T) {
 
 	listed := &boardengine.TriageRecord{Strand: triageStrand,
 		Listing: []string{"plain", "kept", "urgent", "folded", "member", "outsider", "parked-note", "skipped", "dependent", "note-dependent",
-			"made", "made-feature", "vanished"}}
+			"made", "made-feature", "vanished", "doc-note"}}
 	releasing := &boardengine.TriageRecord{Strand: triageStrand, Listing: listed.Listing, Releases: true}
 	darn := func(slug string, extra map[string]any) map[string]any {
 		fields := map[string]any{"slug": slug, "kind": "task", "recipe": "darn", "profile": "light"}
@@ -140,12 +142,18 @@ func TestTriageStrandGuard(t *testing.T) {
 					t.Errorf("kept title = %q; want %q", got, "Kept and plain")
 				}
 			}},
-		{name: "MotifTaskOfAListedNote", act: upsert(darn("kept", map[string]any{"recipe": "motif"})),
+		{name: "MotifTaskOfAListedNoteOfAnotherType", act: upsert(darn("doc-note", map[string]any{"recipe": "motif"})),
 			want: func(t *testing.T, entries map[string]boardengine.Task) {
-				if task := entries["kept"]; task.Kind != boardengine.KindTask || task.Recipe != "motif" || task.Status == nil || *task.Status != boardengine.StatusDraft {
-					t.Errorf("kept = kind %q, recipe %q, status %v; want a draft task of recipe motif", task.Kind, task.Recipe, task.Status)
+				if task := entries["doc-note"]; task.Kind != boardengine.KindTask || task.Recipe != "motif" || task.Status == nil || *task.Status != boardengine.StatusDraft {
+					t.Errorf("doc-note = kind %q, recipe %q, status %v; want a draft task of recipe motif", task.Kind, task.Recipe, task.Status)
 				}
 			}},
+		{name: "MotifTaskOfAListedBugNote", act: upsert(darn("kept", map[string]any{"recipe": "motif"})),
+			wayForward: "give it recipe darn"},
+		{name: "MotifTaskOfARelabelledBugNote", act: upsert(darn("kept", map[string]any{"recipe": "motif", "labels": []string{boardengine.LabelFeature}})),
+			wayForward: "give it recipe darn"},
+		{name: "MotifTaskFoldingABugNote", act: merge([]string{"plain"}, darn("doc-note", map[string]any{"recipe": "motif"})),
+			wayForward: "give it recipe darn"},
 		{name: "UpsertWithANullStatusInALiveProject", act: upsert(darn("member", map[string]any{"status": nil})),
 			want: func(t *testing.T, entries map[string]boardengine.Task) { wantDraftTask(t, entries, "member", "proj") }},
 		{name: "SkipOfAListedNote", act: upsert(map[string]any{"slug": "kept", "triage_skip": "waits on the operator"}),

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/Knatte18/loomyard/contracts/specs"
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -26,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/specverb"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/spf13/cobra"
 )
@@ -48,8 +50,37 @@ merge-parent and chase-wait from anywhere in the hub, and all act on the prime's
 location.`,
 		RunE: clihelp.GroupRunE,
 	}
-	beam.AddCommand(createCmd(), describeCmd(), prCmd(), readyCmd(), landCmd(), mergeParentCmd(), startCmd(), stopCmd(), statusCmd(), autonomyCmd(), chaseWaitCmd(), dobbyCmd(), autonomySetCmd())
+	beam.AddCommand(createCmd(), describeCmd(), prCmd(), readyCmd(), landCmd(), mergeParentCmd(), startCmd(), stopCmd(), statusCmd(), autonomyCmd(), chaseWaitCmd(), dobbyCmd(), autonomySetCmd(), triageRulesCmd())
 	return beam
+}
+
+// triageRulesCmd returns `beam triage-rules`, which prints the one triage instruction.
+// Every reader of a triage line, the triage agent and the orch alike, follows it.
+func triageRulesCmd() *cobra.Command {
+	return specverb.Command("triage-rules",
+		"print the one triage instruction the triage agent and the orch follow to make tasks of a triage line's notes",
+		`Print the hub's copy of the triage instruction: how the notes of a [dobby triage] line or sweep line become tasks,
+with sections for every reader and one each for the triage agent and the orch.
+What each entry type becomes is the rule set "lym board entry-types" prints.
+The instruction is the spec `+specs.BeamTriageSpecName+`, read at call time from the hub's specs directory.
+It prints as markdown, not JSON; an error prints as JSON. It runs from any worktree of the hub and writes nothing.
+
+Example:
+  lym beam triage-rules`,
+		specs.BeamTriageSpecName, hubOfCwd)
+}
+
+// hubOfCwd resolves the hub that holds the command's cwd.
+func hubOfCwd(ctx context.Context) (string, error) {
+	cwd, err := lymcwd.CwdFrom(ctx)
+	if err != nil {
+		return "", err
+	}
+	location, err := lymcwd.Resolve(cwd)
+	if err != nil {
+		return "", fmt.Errorf("%w; way forward: run it inside a worktree of the hub", err)
+	}
+	return location.HubPath, nil
 }
 
 // prCmd returns the `beam pr` group, whose verbs act on the pull request from a beam's branch into its parent.

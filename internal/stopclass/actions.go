@@ -60,7 +60,7 @@ const (
 	ActionDiscussion Action = "discussion"
 	// ActionRaddleProposal is approving a raddle proposal at Raddle-Write, which files it.
 	ActionRaddleProposal Action = "raddle-proposal"
-	// ActionMotifFromNote is bundling a note that needs a Discussion into a motif task.
+	// ActionMotifFromNote is making a motif task of a note that the entry-type rule set gives one.
 	// Where lym takes it, the note goes to the triage agent on a sweep line.
 	ActionMotifFromNote Action = "motif-from-note"
 	// ActionTaskFromNote is the orch's own triage of notes.
@@ -360,7 +360,7 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionMotifFromNote: {
-		text: "hand a note that needs a Discussion to the triage agent, to bundle into a motif task",
+		text: "hand a note the rule set makes a motif task to the triage agent, as a task of its own",
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: VerdictOperator,
 		enforcedBy: enforcedByRoleTriage,
 	},

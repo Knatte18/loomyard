@@ -70,6 +70,25 @@ var TwillLensReportSpec []byte
 //go:embed raddle-proposal-spec.md
 var RaddleProposalSpec []byte
 
+// BoardEntryTypesSpec is the shipped-default rule set for what each board entry type becomes as a task.
+// It names the recipe and profile of each type and the bundling rule,
+// and every session that makes, promotes, bundles or changes a task reads it through `lym board entry-types`.
+//
+//go:embed board-entry-types-spec.md
+var BoardEntryTypesSpec []byte
+
+// BoardEntryTypesSpecName is the registered name of the entry-type rule set, which a reader passes to stencilstore.
+const BoardEntryTypesSpecName = "board-entry-types-spec"
+
+// BeamTriageSpec is the shipped-default triage instruction: how the notes of a triage line become tasks.
+// The triage agent and the orch both settle a triage line by it, reading it through `lym beam triage-rules`.
+//
+//go:embed beam-triage-spec.md
+var BeamTriageSpec []byte
+
+// BeamTriageSpecName is the registered name of the triage instruction, which a reader passes to stencilstore.
+const BeamTriageSpecName = "beam-triage-spec"
+
 // registryEntry pairs one spec's registered name with the embedded default bytes behind it.
 type registryEntry struct {
 	name string
@@ -91,6 +110,8 @@ var entries = []registryEntry{
 	{"landing-fix-review-spec", &LandingFixReviewSpec},
 	{"twill-lens-report-spec", &TwillLensReportSpec},
 	{"raddle-proposal-spec", &RaddleProposalSpec},
+	{BoardEntryTypesSpecName, &BoardEntryTypesSpec},
+	{BeamTriageSpecName, &BeamTriageSpec},
 }
 
 // registry implements stencilstore.Registry over entries.

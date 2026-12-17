@@ -97,7 +97,9 @@ func TestNoStoredRecordStartRefusal(t *testing.T) {
 	want := `loom: t1 runs the arras recipe, which builds from a stored decision record, and it holds none; ` +
 		`way forward: run the task as motif, which discusses it first. ` +
 		`For a pair batten made, from the hub's prime worktree: "lym batten cancel t1 --remove", ` +
-		`"lym board upsert '{"slug":"t1","recipe":"motif"}'", "lym board set-status '{"slug":"t1","status":null}'", ` +
+		`"lym board upsert '{"slug":"t1","recipe":"motif"}'" ` +
+		`(a bug or enhancement entry also needs "motif_reason":"<reason>" in that payload), ` +
+		`"lym board set-status '{"slug":"t1","status":null}'", ` +
 		`then "lym batten run t1". ` +
 		`For any other pair, from its task worktree: "rm '/hub/t1/_lym/shed/self/seed.json'", ` +
 		`"lym shed seed self --recipe motif --driver go --param parent=main", then "lym loom start"`

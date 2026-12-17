@@ -2,7 +2,8 @@
 //
 // Command() returns the root "board" command over one store, board.json, whose entries carry a kind and labels.
 // The verbs upsert, upsert-batch, set-status, remove, get, list, list-full, merge and set-deps come from storeVerbs.
-// Command itself builds the remaining verbs, such as promote, queue, rename, raddle and sync.
+// Command itself builds verbs such as promote, queue, rename, raddle and sync.
+// The verbs a session consults to fill in an entry, such as labels, come from pickListCommands.
 // The intake group (list, import, close, start) comes from intakeCommand in intake.go.
 // It works over the hub repository the hubRepo closure opens from the resolved location.
 // list and find take --text to print the compact listing from text.go instead of JSON.
@@ -461,56 +462,6 @@ Example:
 	syncCmd.Flags().BoolVar(&deferrableSync, boardengine.DeferrableSyncFlag, false, "internal: exit instead of waiting when a pause covers the sync")
 	syncCmd.Flags().MarkHidden(boardengine.DeferrableSyncFlag) //nolint:errcheck
 
-	labelsCmd := &cobra.Command{
-		Use:         "labels",
-		Short:       "print the configured types and labels with their descriptions, to pick an entry's labels",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Print the type labels and the other labels configured in board.yaml, each list in file order
-with its descriptions. An empty list prints as []. Takes no payload.
-
-Output:
-  {"ok":true,"types":[{"label":"bug","description":"..."}],"labels":[{"label":"quarry","description":"..."}]}
-
-Example:
-  lym board labels`,
-		Args: cobra.NoArgs,
-		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
-			return output.Ok(out, map[string]any{
-				"types":  labelEntries(config.Types),
-				"labels": labelEntries(config.Labels),
-			})
-		}),
-	}
-
-	profilesCmd := &cobra.Command{
-		Use:         "profiles",
-		Short:       "print the hub's run profiles with their settings and each recipe's default, to pick a task's profile",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Print every run profile in the hub's profiles.yaml, in name order, with its settings:
-one block per recipe, each module name to config keys, the shape of a task's run_settings. An empty list prints as [].
-Seed-Child writes only the task recipe's block; defaults maps a recipe to the profile its task takes naming none, a discussed task taking light instead.
-Darn-only: docs for documentation, research for studies, driver for trials, walks and test drives against a real hub.
-Takes no payload. Edit the profiles with "lym config profiles".
-
-Output:
-  {"ok":true,"defaults":{"tapestry":"light"},"profiles":[{"name":"light","settings":{"tapestry":{"arras":{"plan":{"max_bounces":1}}}}}]}
-
-Example:
-  lym board profiles`,
-		Args: cobra.NoArgs,
-		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
-			loaded, err := profiles()
-			if err != nil {
-				return outputError(out, err.Error())
-			}
-			entries := []map[string]any{}
-			for _, name := range loaded.Names() {
-				entries = append(entries, map[string]any{"name": name, "settings": loaded.ByName[name]})
-			}
-			return output.Ok(out, map[string]any{"profiles": entries, "defaults": loaded.Defaults})
-		}),
-	}
-
 	queueCmd := &cobra.Command{
 		Use:         "queue {slug|id|handle, before|after|to, why?}",
 		Short:       "move a released task to another place in the queue its worktree starts tasks in",
@@ -571,9 +522,8 @@ Examples:
 		return listedAccountCells(location, listed)
 	}
 	cmd.AddCommand(storeVerbs(board, checks, recordsBranchLive, accountCells)...)
+	cmd.AddCommand(pickListCommands(&config, profiles, func() *lymcwd.Location { return location })...)
 	cmd.AddCommand(
-		labelsCmd,
-		profilesCmd,
 		promoteCmd,
 		queueCmd,
 		raddleCmd,
@@ -587,14 +537,6 @@ Examples:
 	)
 
 	return cmd
-}
-
-// labelEntries returns labels for JSON output, an empty list rather than null when there are none.
-func labelEntries(labels []boardengine.Label) []boardengine.Label {
-	if labels == nil {
-		return []boardengine.Label{}
-	}
-	return labels
 }
 
 // slugLimitNote is the help paragraph every slug-taking verb ends its Long with.
@@ -692,7 +634,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, recur?, origin_branch?, review_pull_request?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, origin_branch?, review_pull_request?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update the task its slug names.
@@ -722,7 +664,7 @@ Optional fields:
   "project"    string — slug of its open project; "" leaves none
   "order"      array  — a project's member slugs, in order
   "lane"       string — a project's lane, "fast" to start its tasks first; "" clears
-  "parked", "triage_skip" string — park and triage-skip reasons; "" clears
+  "parked", "triage_skip", "motif_reason" string — park, triage-skip and bug-on-motif reasons; "" clears
   "recur"      string — a note's "daily", "weekly" or "monthly": a task filed each period; "" clears
 
 Example:
