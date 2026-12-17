@@ -29,6 +29,8 @@
 # - in a start without the landlock layer, every pseudo-terminal of the user on the host, through /dev/pts:
 #   it reads what is typed there and writes to it;
 # - every hub's creel socket and Bolt's farm listener, and a creel post under another sender's name;
+# - through its own hub's creel socket, the `lym sandbox` route: one row of a closed verb table,
+#   run on the host on a hub its hub lists in creel.sandbox_hubs, for the strand its pane places;
 # - the hub scratch under ${bolt}/.lym and the run dirs under ${lym_temp}, which processes outside every start read;
 # - the sessions' own Go caches under ~/.cache/lym-agent, which every later start builds with,
 #   so a session can plant a build-cache entry or an extracted module that a later session's build links.

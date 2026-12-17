@@ -65,6 +65,8 @@ const (
 	VerbBrokerRelaunch = "broker-relaunch"
 	// VerbBrokerGit asks the broker to run one typed git operation in the caller's own worktree.
 	VerbBrokerGit = "broker-git"
+	// VerbBrokerSandbox asks the broker to run one typed row of the sandbox verb table on a hub the caller's hub owns.
+	VerbBrokerSandbox = "broker-sandbox"
 )
 
 // CodeStrandClaimOutsidePane is the Response.Code of a refused strand claim for a listed strand, from no strand pane.

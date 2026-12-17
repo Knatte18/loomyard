@@ -4,6 +4,7 @@
 package strandbroker
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -46,8 +48,9 @@ func New(deps Deps) *Handler {
 // Serve answers one broker verb of the peer.
 // It places the caller from the peer's process tree and the identity records of the hub's reed server alone.
 // It decides the request against the caller's scope and carries out the admitted action.
+// A sandbox row's child runs until its end or until ctx ends, and is waited on either way.
 // An error is a refusal that names its rule and a way forward, or the failure of an effect.
-func (h *Handler) Serve(verb string, peer creelengine.BrokerPeer, request json.RawMessage) (encoded json.RawMessage, err error) {
+func (h *Handler) Serve(ctx context.Context, verb string, peer creelengine.BrokerPeer, request json.RawMessage) (encoded json.RawMessage, err error) {
 	brokerVerb, err := brokerVerbOf(verb)
 	if err != nil {
 		return nil, err
@@ -55,8 +58,11 @@ func (h *Handler) Serve(verb string, peer creelengine.BrokerPeer, request json.R
 	var req Request
 	var caller Record
 	var answer Answer
-	if brokerVerb == VerbGit {
+	switch brokerVerb {
+	case VerbGit:
 		defer func() { logGitServed(caller, req.Git, answer.Git, err) }()
+	case VerbSandbox:
+		defer func() { logSandboxServed(caller, req.Sandbox, answer.Sandbox, err) }()
 	}
 	if err := json.Unmarshal(request, &req); err != nil {
 		return nil, refuse(RuleRequest, fmt.Sprintf("the request does not decode: %v", err), "send a JSON body of the shape the verb takes")
@@ -101,11 +107,18 @@ func (h *Handler) Serve(verb string, peer creelengine.BrokerPeer, request json.R
 			}
 		}()
 	}
+	if brokerVerb == VerbSandbox && req.Sandbox != nil {
+		// Decide runs the caller check again; running it first keeps a refused caller from any read of the target hub.
+		if _, err := sandboxCallerScope(caller, facts); err != nil {
+			return nil, err
+		}
+		facts.Sandbox = sandboxhub.ReadFacts(caller.Name, req.Sandbox.Target)
+	}
 	action, err := Decide(brokerVerb, caller, req, facts)
 	if err != nil {
 		return nil, err
 	}
-	answer, err = h.carryOut(action, host, location, facts)
+	answer, err = h.carryOut(ctx, action, host, location, facts)
 	if err != nil {
 		return nil, err
 	}
@@ -129,8 +142,10 @@ func brokerVerbOf(verb string) (string, error) {
 		return VerbRelaunch, nil
 	case creelengine.VerbBrokerGit:
 		return VerbGit, nil
+	case creelengine.VerbBrokerSandbox:
+		return VerbSandbox, nil
 	}
-	return "", refuse(RuleRequest, fmt.Sprintf("%q is no broker verb", verb), "ask for start, list, end, relaunch or git")
+	return "", refuse(RuleRequest, fmt.Sprintf("%q is no broker verb", verb), "ask for start, list, end, relaunch, git or sandbox")
 }
 
 // gitFacts opens the host git of the caller's own worktree, or of its records worktree for a records commit or pull.
@@ -189,17 +204,33 @@ func logGitServed(caller Record, req *GitRequest, answer *GitAnswer, err error) 
 	if req != nil {
 		operation = req.Op
 	}
-	var outcome any
+	outcome := servedOutcome(err, func() int { return answer.ExitCode })
+	logger.Warn("strand broker: served a git operation", "caller", caller.Name, "operation", operation, "outcome", outcome)
+}
+
+// logSandboxServed records one sandbox request served, refused or run, with its caller, target, row and outcome.
+// The outcome is the exit status of a run row, the rule of a broker refusal, or the text of any other failure.
+// It logs at Warn because the daemon's log threshold drops every Info line.
+func logSandboxServed(caller Record, req *SandboxRequest, answer *SandboxAnswer, err error) {
+	var target, row string
+	if req != nil {
+		target, row = req.Target, req.Row
+	}
+	outcome := servedOutcome(err, func() int { return answer.ExitStatus })
+	logger.Warn("strand broker: served a sandbox row", "caller", caller.Name, "target", target, "row", row, "outcome", outcome)
+}
+
+// servedOutcome answers a served verb's outcome for its log line:
+// the rule of a broker refusal, the text of any other failure, or the status a verb that ran answers.
+func servedOutcome(err error, status func() int) any {
 	var refusal *Refusal
 	switch {
 	case errors.As(err, &refusal):
-		outcome = refusal.Rule
+		return refusal.Rule
 	case err != nil:
-		outcome = err
-	default:
-		outcome = answer.ExitCode
+		return err
 	}
-	logger.Warn("strand broker: served a git operation", "caller", caller.Name, "operation", operation, "outcome", outcome)
+	return status()
 }
 
 // placeCaller finds the strand whose pane holds the peer, from the peer's ancestry and the gathered facts.
@@ -212,11 +243,13 @@ func (h *Handler) placeCaller(peer creelengine.BrokerPeer, facts Facts) (Record,
 }
 
 // carryOut runs the effects of an admitted action and answers what the verb answers.
-// host, location and facts are read for a git action alone.
-func (h *Handler) carryOut(action Action, host *fabricengine.HostGit, location *lymcwd.Location, facts Facts) (Answer, error) {
+// ctx is read for a sandbox action alone, and host, location and facts for a git action alone.
+func (h *Handler) carryOut(ctx context.Context, action Action, host *fabricengine.HostGit, location *lymcwd.Location, facts Facts) (Answer, error) {
 	switch action.Verb {
 	case VerbGit:
 		return h.runGit(action, host, location, facts), nil
+	case VerbSandbox:
+		return runSandbox(ctx, action)
 	case VerbList:
 		return h.list(action)
 	case VerbEnd:

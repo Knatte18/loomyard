@@ -3,6 +3,7 @@
 package creelengine
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -12,9 +13,11 @@ import (
 // The engine learns nothing of a request's or an answer's shape, so it reaches no strand, run or pane.
 type Broker interface {
 	// Serve answers one broker verb of the peer.
+	// ctx ends when the daemon stops, and the daemon waits for Serve to return before it exits,
+	// so a child process Serve runs and waits on is ended at the stop and waited on.
 	// request is the bytes the client sent as Request.Broker, unchanged, and the answer returns as Response.Broker.
 	// An error is the refusal the client is told.
-	Serve(verb string, peer BrokerPeer, request json.RawMessage) (json.RawMessage, error)
+	Serve(ctx context.Context, verb string, peer BrokerPeer, request json.RawMessage) (json.RawMessage, error)
 }
 
 // BrokerPeer is the process that sent a broker verb, as the daemon read it from the connection.
@@ -33,7 +36,7 @@ type BrokerPeer struct {
 // IsBrokerVerb reports whether verb is one of the strand broker's verbs.
 func IsBrokerVerb(verb string) bool {
 	switch verb {
-	case VerbBrokerStart, VerbBrokerList, VerbBrokerEnd, VerbBrokerRelaunch, VerbBrokerGit:
+	case VerbBrokerStart, VerbBrokerList, VerbBrokerEnd, VerbBrokerRelaunch, VerbBrokerGit, VerbBrokerSandbox:
 		return true
 	}
 	return false
@@ -56,7 +59,7 @@ func (d *daemon) serveBroker(conn *net.UnixConn, req Request) error {
 		return err
 	}
 	d.recordHub()
-	answer, err := d.opts.Broker.Serve(req.Verb, BrokerPeer{PID: peer.pid, Program: program, GOOS: d.opts.GOOS, Gone: peer.gone}, req.Broker)
+	answer, err := d.opts.Broker.Serve(d.ctx, req.Verb, BrokerPeer{PID: peer.pid, Program: program, GOOS: d.opts.GOOS, Gone: peer.gone}, req.Broker)
 	if err != nil {
 		return err
 	}

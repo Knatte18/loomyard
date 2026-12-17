@@ -1,11 +1,13 @@
-// sandboxhub_test.go covers the decision of whether a run session may write another hub, and its reading of hubs on disk.
+// sandboxhub_test.go covers the permit to write another hub, hubs read from disk and the reading of a child's end.
 
 package sandboxhub_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -63,6 +65,48 @@ func TestPermits(t *testing.T) {
 			}
 			if read != tt.wantRead {
 				t.Errorf("Permits(%q, %q) read the list = %v; want %v", tt.strandName, tt.target, read, tt.wantRead)
+			}
+		})
+	}
+}
+
+// TestChildStatus pins what a run answers when its context ended, before or after the child started.
+func TestChildStatus(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const read = "check with the row's read"
+	tests := []struct {
+		name    string
+		writes  bool
+		started bool
+		ctxErr  error
+		runErr  error
+		// wantErr is a fragment of the error; an empty one wants none.
+		wantErr  string
+		wantRead bool
+	}{
+		{name: "ChildThatEndedOnItsOwn", writes: true, started: true},
+		{name: "WriteThatExitedCleanlyAfterTheSignal", writes: true, started: true, ctxErr: context.Canceled, runErr: context.Canceled, wantErr: "was asked to end", wantRead: true},
+		{name: "ReadThatWasAskedToEnd", started: true, ctxErr: context.Canceled, runErr: context.Canceled, wantErr: "was asked to end"},
+		{name: "WriteThatNeverStarted", writes: true, ctxErr: context.Canceled, runErr: context.Canceled, wantErr: "way forward: re-run"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			admission := sandboxhub.Admission{Target: "lyt", Row: sandboxhub.Row{ID: "board upsert", Writes: tt.writes}}
+
+			status, err := sandboxhub.ChildStatus(admission, tt.started, tt.ctxErr, tt.runErr)
+
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if status != 0 || (err != nil) != (tt.wantErr != "") || !strings.Contains(got, tt.wantErr) {
+				t.Errorf("childStatus() = %d, %q; want status 0 and an error holding %q", status, got, tt.wantErr)
+			}
+			if strings.Contains(got, read) != tt.wantRead {
+				t.Errorf("childStatus() = %q; want it to say %q: %v", got, read, tt.wantRead)
 			}
 		})
 	}

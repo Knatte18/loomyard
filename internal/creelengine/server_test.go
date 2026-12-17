@@ -67,7 +67,7 @@ type recordingBroker struct {
 	goneErr error
 }
 
-func (b *recordingBroker) Serve(verb string, peer creelengine.BrokerPeer, request json.RawMessage) (json.RawMessage, error) {
+func (b *recordingBroker) Serve(_ context.Context, verb string, peer creelengine.BrokerPeer, request json.RawMessage) (json.RawMessage, error) {
 	gone, goneErr := peer.Gone()
 	b.mu.Lock()
 	defer b.mu.Unlock()

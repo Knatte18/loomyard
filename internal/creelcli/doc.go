@@ -11,7 +11,7 @@
 // A Go caller with no request to send starts the daemon through `StartHubDaemon`.
 // A tented verb reaches the strand broker through the dial `BrokerDial` returns.
 // The dial's client claims nothing and starts no daemon.
-// `GitBroker` returns the same client directly, for its git request.
+// `BrokerClient` returns the same client directly, for its git and sandbox requests.
 // `TentHost` answers the routes a tented verb's writes of the records store's git take to the host.
 // `CommitRecordsOnHost` and `PullRecordsOnHost` send its commit and pull of its own pair's records worktree.
 // `CommitBoardOnHost` and `PullBoardOnHost` send its commit and pull of its hub's board.

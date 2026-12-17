@@ -1,5 +1,5 @@
 // smoke_broker_test.go proves on real servers that a tented caller reaches the host only through creel's strand broker.
-// It holds the one tented flow, over one hub, one tenter approval and one daemon, and the rig that flow runs on.
+// It holds the one tented flow and its rig: one hub and its sandbox, one tenter approval and one daemon.
 // A shell strand of a task pair stands in for the caller.
 // Every tented command is typed into its pane as one line that sets the tent mark and an empty tmux directory,
 // so the command sees no tmux server.
@@ -645,7 +645,8 @@ func (h *brokerHub) brokerRunnerPIDs(t *testing.T) []int {
 // The caller's strand relaunches a child it started, and another strand's pane and records stay out of its reach.
 // A tented post --parent reads no reed, and reed's list, status and remove answer through the broker.
 // The flow goes on to a merge task's steps and Master's report-head reset on the host.
-// It ends with a tented session's git through the shim, each subtest from the branches the one before left.
+// It goes on to a tented session's git through the shim, each subtest from the branches the one before left.
+// It ends with a tented strand driving a second hub, which the first lists as its sandbox, through `lym sandbox`.
 // It sets HOME and XDG_STATE_HOME, so neither it nor its subtests run in parallel.
 func TestSmokeTentedCallerReachesTheHostOnlyThroughTheBroker(t *testing.T) {
 	tiergate.Require(t, 2)
@@ -920,6 +921,9 @@ func TestSmokeTentedCallerReachesTheHostOnlyThroughTheBroker(t *testing.T) {
 	})
 	t.Run("GitReachesTheHostThroughTheShim", func(t *testing.T) {
 		checkGitReachesTheHostThroughTheShim(t, hub)
+	})
+	t.Run("ASandboxHubIsDrivenThroughTheBroker", func(t *testing.T) {
+		checkSandboxIsDrivenThroughTheBroker(t, hub)
 	})
 }
 

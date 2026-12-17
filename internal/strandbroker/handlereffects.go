@@ -1,8 +1,9 @@
-// handlereffects.go carries out an admitted action's effects: ending strands and spawning a host runner.
+// handlereffects.go carries out the effects of an admitted end, start, relaunch or sandbox action.
 
 package strandbroker
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -18,8 +19,23 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
+
+// runSandbox runs the admitted sandbox row for the action's starter and answers the child's status and outputs.
+// It waits for the child's end.
+// ctx's end asks the child to end first, and the answer is then an error.
+// The child runs on when the caller's connection drops, so a write it started lands.
+func runSandbox(ctx context.Context, action Action) (Answer, error) {
+	result, err := sandboxhub.Run(ctx, action.Starter, *action.Sandbox)
+	if err != nil {
+		return Answer{}, err
+	}
+	return Answer{Sandbox: &SandboxAnswer{
+		ExitStatus: result.ExitStatus, Stdout: result.Stdout, Stderr: result.Stderr, StdoutCut: result.StdoutCut, StderrCut: result.StderrCut,
+	}}, nil
+}
 
 // runWide reports whether the action ends every strand of a worktree, not one named strand.
 func runWide(action Action) bool {

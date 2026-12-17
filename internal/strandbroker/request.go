@@ -21,7 +21,40 @@ const (
 	VerbRelaunch = "relaunch"
 	// VerbGit runs one typed git operation in the caller's own worktree.
 	VerbGit = "git"
+	// VerbSandbox runs one typed row of the sandbox verb table on a hub the caller's hub owns as a sandbox.
+	VerbSandbox = "sandbox"
 )
+
+// SandboxRequest is the row of the sandbox verb table a sandbox request asks the host to run.
+// It carries typed fields alone, never an argv, an environment, a directory or a key.
+type SandboxRequest struct {
+	// Target is the sandbox hub's shortname.
+	Target string `json:"target,omitempty"`
+	// Row is the row's verb path, such as "board get".
+	Row string `json:"row,omitempty"`
+	// Slug names a task worktree of the sandbox, for a row that takes one.
+	Slug string `json:"slug,omitempty"`
+	// Payload is the row's one positional: a board verb's JSON, a config module, or the path the records row prints.
+	Payload string `json:"payload,omitempty"`
+	// Flags are the flags the request gives, in order, each with its value.
+	Flags []SandboxFlag `json:"flags,omitempty"`
+}
+
+// SandboxFlag is one flag of a sandbox request with its value; a switch's value is true or false.
+type SandboxFlag struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// SandboxAnswer is what a run sandbox row answers: the child's exit status and its outputs, each cut at the runner's cap.
+type SandboxAnswer struct {
+	ExitStatus int    `json:"exitStatus,omitempty"`
+	Stdout     []byte `json:"stdout,omitempty"`
+	Stderr     []byte `json:"stderr,omitempty"`
+	// StdoutCut and StderrCut mark an output cut at the cap, which then ends with the cut mark.
+	StdoutCut bool `json:"stdoutCut,omitempty"`
+	StderrCut bool `json:"stderrCut,omitempty"`
+}
 
 // GitRequest is the git operation a request asks for.
 // It carries no argv, environment, config, directory or file name; a field its Op does not take stays empty.
@@ -124,6 +157,8 @@ type Request struct {
 	Prompt string `json:"prompt,omitempty"`
 	// Git is the operation of a git request.
 	Git *GitRequest `json:"git,omitempty"`
+	// Sandbox is the row of a sandbox request.
+	Sandbox *SandboxRequest `json:"sandbox,omitempty"`
 }
 
 // Spec is the spec a request carries for an ungated start.
@@ -190,6 +225,8 @@ type Answer struct {
 	Ended []string `json:"ended,omitempty"`
 	// Git is what a git request answers.
 	Git *GitAnswer `json:"git,omitempty"`
+	// Sandbox is what a sandbox request answers.
+	Sandbox *SandboxAnswer `json:"sandbox,omitempty"`
 	// Listing is what a list answers.
 	Listing
 }

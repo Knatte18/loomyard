@@ -2,7 +2,10 @@
 
 package strandbroker
 
-import "github.com/Knatte18/loomyard/internal/fabricengine"
+import (
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
+)
 
 // Record is a strand's identity as the broker reads it from the identity records of the daemon's own server.
 type Record struct {
@@ -86,6 +89,8 @@ type Facts struct {
 	Runs      []BrokeredRun
 	// Git is what was read of the caller's own worktree, filled for a git request alone.
 	Git fabricengine.HostGitFacts
+	// Sandbox is what was read on the host for a sandbox request alone: the caller's sandbox list and the target hub.
+	Sandbox sandboxhub.Facts
 }
 
 // StrandTarget is a strand an Action acts on, with the pane its record binds when that pane is live on the server.
@@ -150,4 +155,6 @@ type Action struct {
 	Listing Listing
 	// Git is the operation of an admitted git request.
 	Git *GitRequest
+	// Sandbox is the admitted row of a sandbox request, with the child's argv the judge built.
+	Sandbox *sandboxhub.Admission
 }

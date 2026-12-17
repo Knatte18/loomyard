@@ -11,7 +11,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// Client implements shuttleengine.Broker over a creel client, and sends the git request.
+// Client implements shuttleengine.Broker over a creel client, and sends the git and sandbox requests.
 // Each call builds one Request and sends it as a broker verb of the creel daemon.
 // The daemon places the caller from its peer and identity record alone.
 type Client struct {
@@ -104,6 +104,19 @@ func (c *Client) Git(req GitRequest) (GitAnswer, error) {
 		return GitAnswer{}, fmt.Errorf("strand broker: the answer to %s holds no git result", creelengine.VerbBrokerGit)
 	}
 	return *answer.Git, nil
+}
+
+// Sandbox asks the broker to run one row of the sandbox verb table and answers the row's exit status and outputs.
+// A row whose child fails answers its exit status with a nil error; an error is a refusal or an unreachable broker.
+func (c *Client) Sandbox(req SandboxRequest) (SandboxAnswer, error) {
+	answer, err := c.call(creelengine.VerbBrokerSandbox, Request{Sandbox: &req})
+	if err != nil {
+		return SandboxAnswer{}, err
+	}
+	if answer.Sandbox == nil {
+		return SandboxAnswer{}, fmt.Errorf("strand broker: the answer to %s holds no sandbox result", creelengine.VerbBrokerSandbox)
+	}
+	return *answer.Sandbox, nil
 }
 
 // call sends request as the broker verb and decodes the answer.

@@ -29,7 +29,7 @@ type recordingBroker struct {
 	answer  []byte
 }
 
-func (b *recordingBroker) Serve(verb string, _ creelengine.BrokerPeer, request json.RawMessage) (json.RawMessage, error) {
+func (b *recordingBroker) Serve(_ context.Context, verb string, _ creelengine.BrokerPeer, request json.RawMessage) (json.RawMessage, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.verb = verb
@@ -188,6 +188,25 @@ func TestClient_SpeaksTheBrokerVerbs(t *testing.T) {
 		verb, request := broker.last()
 		if want := (strandbroker.Request{Git: &sent}); verb != creelengine.VerbBrokerGit || !reflect.DeepEqual(request, want) {
 			t.Errorf("Git sent %s %+v; want %s %+v", verb, request, creelengine.VerbBrokerGit, want)
+		}
+	})
+
+	t.Run("SandboxSendsItsRowAndAnswersTheChildsStatusAndOutputs", func(t *testing.T) {
+		wantAnswer := strandbroker.SandboxAnswer{ExitStatus: 3, Stdout: []byte("out\n"), Stderr: []byte("err\n"), StderrCut: true}
+		broker.answerWith(t, strandbroker.Answer{Sandbox: &wantAnswer})
+		sent := strandbroker.SandboxRequest{
+			Target: "sb", Row: "tender pause", Slug: "t1", Flags: []strandbroker.SandboxFlag{{Name: "why", Value: "trial"}},
+		}
+		got, err := client.Sandbox(sent)
+		if err != nil {
+			t.Fatalf("Sandbox: %v", err)
+		}
+		if !reflect.DeepEqual(got, wantAnswer) {
+			t.Errorf("Sandbox() = %+v; want %+v", got, wantAnswer)
+		}
+		verb, request := broker.last()
+		if want := (strandbroker.Request{Sandbox: &sent}); verb != creelengine.VerbBrokerSandbox || !reflect.DeepEqual(request, want) {
+			t.Errorf("Sandbox sent %s %+v; want %s %+v", verb, request, creelengine.VerbBrokerSandbox, want)
 		}
 	})
 

@@ -324,11 +324,14 @@
 // # Broker
 //
 // The strand broker's requests travel on the same socket.
-// They use the verbs broker-start, broker-list, broker-end, broker-relaunch and broker-git.
+// They use the verbs broker-start, broker-list, broker-end, broker-relaunch, broker-git and broker-sandbox.
 // The daemon hands each to Options.Broker with the request bytes unread, and returns the answer bytes unread.
 // A nil Broker refuses the verbs, since the daemon's wiring always fills it.
 // The Broker is handed a BrokerPeer: the connecting process's pid, its validated program claim, the platform,
 // and a poll of the peer's pidfd that stays valid until the call returns.
+// It is also handed a context that ends when the daemon starts to stop.
+// The daemon waits for every call in flight before it exits,
+// so a child the Broker runs for a call is ended at the stop and waited on.
 // The daemon resolves no sender and lists no strands for a broker verb,
 // so no worktree's unreadable state blocks a broker request, and the broker places the caller itself.
 // The request line stays under the same byte limit as every other verb.
@@ -348,6 +351,8 @@
 // A daemon that exited mid-request may already have acted on it, and a second send could act twice.
 // The way forward goes by the verb.
 // For broker-git it is a check with `git log` and `git status` before a retry, since the operation may have landed.
+// For broker-sandbox it is a check with the row's read before a retry, such as `board get` or `tender status`.
+// The row's child runs on to its end, so its write may land after the connection is lost.
 // For every other verb it is the run's id from a list of the runs, or `lym shuttle join <id>`.
 //
 // # Post to the parent

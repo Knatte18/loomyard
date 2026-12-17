@@ -12,6 +12,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -94,6 +96,8 @@ type wantAction struct {
 	runs     []string
 	ended    []string
 	git      *strandbroker.GitRequest
+	// sandboxArgs is the argv after the lym binary that an admitted sandbox row's child runs.
+	sandboxArgs []string
 }
 
 type placeCase struct {
@@ -186,6 +190,18 @@ func TestDecide(t *testing.T) {
 	}
 	servedGit := func(git *strandbroker.GitRequest) wantAction {
 		return wantAction{worktree: "a", starter: "ly:a:impl", owner: "a", git: git}
+	}
+	// sandboxHost holds the host facts of a caller hub listing the sandbox sb, whose tented prime holds the task t1.
+	sandboxHost := func(f *strandbroker.Facts) {
+		f.Sandbox = sandboxhub.Facts{
+			Sandboxes: []string{"sb"}, HubPath: "/hubs/sb.lym", TaskWorktrees: []string{"t1"}, Tenting: shuttleengine.TentingOn,
+		}
+	}
+	sandboxReq := func(target, row, slug, payload string, flags ...strandbroker.SandboxFlag) strandbroker.Request {
+		return strandbroker.Request{Sandbox: &strandbroker.SandboxRequest{Target: target, Row: row, Slug: slug, Payload: payload, Flags: flags}}
+	}
+	servedSandbox := func(args ...string) wantAction {
+		return wantAction{worktree: "a", starter: "ly:a:impl", owner: "a", sandboxArgs: args}
 	}
 
 	tests := []struct {
@@ -484,6 +500,32 @@ func TestDecide(t *testing.T) {
 		{name: "CommitByAPrimeStrandThatIsNoOrchRefused", verb: strandbroker.VerbGit,
 			caller: record("ly:planner", "/hub/main", "", "%1", 101), req: gitReq(commit), wantRule: strandbroker.RuleGitPrime},
 
+		{name: "SandboxWriteFromATaskStrandOfAListingHubServed", verb: strandbroker.VerbSandbox, caller: taskA,
+			req: sandboxReq("sb", "board upsert", "", `{"title":"t"}`), facts: sandboxHost,
+			want: servedSandbox("board", "upsert", "--", `{"title":"t"}`)},
+		{name: "SandboxSlugTheRowsVerbTakesFollowsTheSeparator", verb: strandbroker.VerbSandbox, caller: taskA,
+			req: sandboxReq("sb", "tender pause", "t1", "", strandbroker.SandboxFlag{Name: "why", Value: "trial"}), facts: sandboxHost,
+			want: servedSandbox("tender", "pause", "--why=trial", "--", "t1")},
+		{name: "SandboxSlugThatOnlySelectsTheWorktreeStaysOutOfTheArgv", verb: strandbroker.VerbSandbox, caller: taskA,
+			req: sandboxReq("sb", "loom status", "t1", ""), facts: sandboxHost,
+			want: servedSandbox("loom", "status", "--")},
+		{name: "SandboxFromThePrimeOrchRefused", verb: strandbroker.VerbSandbox, caller: orchMain,
+			req: sandboxReq("sb", "board list", "", ""), facts: sandboxHost, wantRule: strandbroker.RuleCaller},
+		{name: "SandboxFromATaskOrchRefused", verb: strandbroker.VerbSandbox, caller: orchA,
+			req: sandboxReq("sb", "board list", "", ""), facts: sandboxHost, wantRule: strandbroker.RuleCaller},
+		{name: "SandboxFromAProgramRefused", verb: strandbroker.VerbSandbox, caller: taskA,
+			req: sandboxReq("sb", "board list", "", ""),
+			facts: func(f *strandbroker.Facts) {
+				sandboxHost(f)
+				f.Program = true
+			},
+			wantRule: strandbroker.RuleProgram},
+		{name: "SandboxOnTheCallersOwnHubRefused", verb: strandbroker.VerbSandbox, caller: taskA,
+			req: sandboxReq("ly", "board list", "", ""), facts: sandboxHost, wantRule: strandbroker.RuleSandbox, wantWay: "run the verb itself"},
+		{name: "SandboxOnAHubTheListLacksRefused", verb: strandbroker.VerbSandbox, caller: taskA,
+			req: sandboxReq("other", "board list", "", ""), facts: sandboxHost, wantRule: strandbroker.RuleSandbox, wantWay: "ask the operator to add other"},
+		{name: "SandboxWithNoRowRefused", verb: strandbroker.VerbSandbox, caller: taskA, facts: sandboxHost, wantRule: strandbroker.RuleRequest},
+
 		{name: "RequestFromAProgramRefused", verb: strandbroker.VerbList, caller: taskA,
 			facts: func(f *strandbroker.Facts) { f.Program = true }, wantRule: strandbroker.RuleProgram},
 		{name: "RequestOffLinuxRefused", verb: strandbroker.VerbList, caller: taskA,
@@ -563,6 +605,13 @@ func assertAction(t *testing.T, got strandbroker.Action, want wantAction, placeO
 	}
 	if got.Join != want.join {
 		t.Errorf("join = %q; want %q", got.Join, want.join)
+	}
+	var sandboxArgs []string
+	if got.Sandbox != nil {
+		sandboxArgs = got.Sandbox.Args
+	}
+	if !slices.Equal(sandboxArgs, want.sandboxArgs) {
+		t.Errorf("sandbox args = %q; want %q", sandboxArgs, want.sandboxArgs)
 	}
 	if got.Step != want.step || !slices.Equal(got.Paths, want.paths) || got.Batch != want.batch {
 		t.Errorf("step, paths, batch = %q, %v, %d; want %q, %v, %d", got.Step, got.Paths, got.Batch, want.step, want.paths, want.batch)

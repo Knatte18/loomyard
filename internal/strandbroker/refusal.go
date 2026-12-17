@@ -66,6 +66,8 @@ const (
 	RuleGitHistory Rule = "git-history"
 	// RuleGitSoft refuses a soft reset over an unfinished merge or an unresolved conflict.
 	RuleGitSoft Rule = "git-soft"
+	// RuleSandbox refuses a sandbox request whose target, row, flags, slug or payload the sandbox judge refuses.
+	RuleSandbox Rule = "sandbox"
 )
 
 // Refusal is the error a rule answers with.

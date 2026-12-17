@@ -27,13 +27,21 @@ type callerScope struct {
 // A start also refuses a role, spec or gated kind the typed request set does not admit.
 // A start or relaunch is refused while tenting is off or no tenter is found.
 // A git request is refused in the prime, and where it would reach past what the caller's own branch admits.
+// A sandbox request is refused from the prime and from an orchestrator, and where the sandbox judge refuses its row.
 func Decide(verb string, caller Record, req Request, facts Facts) (Action, error) {
-	if verb == VerbGit {
+	switch verb {
+	case VerbGit:
 		scope, err := gitCallerScope(caller, facts)
 		if err != nil {
 			return Action{}, err
 		}
 		return scope.decideGit(req)
+	case VerbSandbox:
+		scope, err := sandboxCallerScope(caller, facts)
+		if err != nil {
+			return Action{}, err
+		}
+		return scope.decideSandbox(req)
 	}
 	if err := checkBrokerPeer(facts); err != nil {
 		return Action{}, err
@@ -52,7 +60,7 @@ func Decide(verb string, caller Record, req Request, facts Facts) (Action, error
 	case VerbRelaunch:
 		return scope.decideRelaunch(req)
 	}
-	return Action{}, refuse(RuleRequest, fmt.Sprintf("%q is no broker verb", verb), "ask for start, list, end, relaunch or git")
+	return Action{}, refuse(RuleRequest, fmt.Sprintf("%q is no broker verb", verb), "ask for start, list, end, relaunch, git or sandbox")
 }
 
 // checkBrokerPeer refuses a platform that cannot place callers and a program sender.

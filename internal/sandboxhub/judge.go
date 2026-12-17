@@ -73,7 +73,7 @@ type Admission struct {
 
 // Admit reads the host facts for req on this machine and judges req from caller, the placed strand name, on them.
 func Admit(caller string, req Request) (Admission, error) {
-	return Judge(caller, req, readFacts(caller, req.Target))
+	return Judge(caller, req, ReadFacts(caller, req.Target))
 }
 
 // Judge admits req from caller, a strand name, on facts, or refuses it naming the way forward.
@@ -276,9 +276,11 @@ func childArgs(row Row, req Request) []string {
 	return args
 }
 
-// readFacts reads on this machine what Judge needs for a request from caller on the hub target.
+// ReadFacts reads on this machine what Judge needs for a request from caller, a strand name, on the hub target.
 // It reads the target's worktrees and tenting only once the caller's sandbox list permits the target.
-func readFacts(caller, target string) Facts {
+// It checks that the Bolt record of the hub the machine records under target reads that shortname.
+// A read that fails is kept as its fact's error, for Judge to refuse with.
+func ReadFacts(caller, target string) Facts {
 	var facts Facts
 	name, err := agentname.Parse(caller)
 	if err != nil || name.Slug == "" {

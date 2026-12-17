@@ -14,11 +14,13 @@
 //   - relaunch starts one strand again, in one of the RelaunchKind values;
 //   - git runs one typed stage, commit or reset in the caller's own worktree,
 //     one records commit or records pull in the records worktree of the caller's own pair,
-//     or one board commit or board pull in the hub's Bolt checkout.
+//     or one board commit or board pull in the hub's Bolt checkout;
+//   - sandbox runs one typed row of the sandbox verb table on a hub of the machine the caller's hub owns as a sandbox.
 //
 // No request carries a command line, an argv, an environment or a key.
 // The only caller text is what a kind states:
-// fabric-merge's step, merge-stage's paths, and the git request's commit message and pathspecs.
+// fabric-merge's step, merge-stage's paths, the git request's commit message and pathspecs,
+// and the sandbox request's slug, payload, flag values and records path.
 // All are checked against facts read on the host.
 // A fabric-merge start is admitted only from a merge task's writer,
 // and a webster-reset start only from the worktree's Master strand, each by the name of the caller's identity record.
@@ -55,6 +57,11 @@
 // Each of these operations is refused while HEAD is off its branch or a git operation is unfinished there.
 // A commit whose pathspecs reach a nested repository or gitlink is refused.
 //
+// A sandbox request is admitted only from a task strand placed outside the prime whose own hub lists the target.
+// internal/sandboxhub's judge decides that from creel.sandbox_hubs, on the placed name.
+// An orchestrator, a strand of the prime and a target that is the caller's own hub are refused.
+// The judge's refusal of a row, flag, slug or payload becomes the broker's, with its way forward.
+//
 // # Handler
 //
 // Handler is the shell that serves creel's broker verbs.
@@ -73,6 +80,9 @@
 // A board pull takes the board's push lock and write lock itself, as every Bolt pull does,
 // and the tented verb asks for it holding neither.
 // Every git request served, refused or run, leaves one Warn line in the daemon's log.
+// A sandbox request reads the caller's sandbox list and the target hub's facts only once the caller check passed.
+// It runs the admitted row through internal/sandboxhub's runner and waits on its child, which the daemon's stop ends.
+// It too leaves one Warn line in the daemon's log.
 // A list answers the strands in scope.
 // An end stops and removes strands through reed and shuttle.
 // A start or relaunch writes a run directory and spawns a detached host runner registered under its owner.
@@ -99,4 +109,5 @@
 // a run whose runner is gone with no result reads as ended, and a recorded gate verdict reads as a gate outcome.
 // It carries every field of a typed spec, the ones the broker refuses included, so the broker refuses them with its rule.
 // Client.Git sends one git operation and answers what git answered.
+// Client.Sandbox sends one sandbox row and answers its child's exit status and outputs.
 package strandbroker

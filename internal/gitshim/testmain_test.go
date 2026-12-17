@@ -18,7 +18,7 @@ const shimMarker = "run-as-git-shim"
 
 // dialOutsideAHub fails as the real dial does for a call outside every hub, so it reaches no broker.
 func dialOutsideAHub() (gitshim.Broker, error) {
-	return creelcli.GitBroker(nil)
+	return creelcli.BrokerClient(nil)
 }
 
 func TestMain(m *testing.M) {

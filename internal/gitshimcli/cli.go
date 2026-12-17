@@ -43,7 +43,7 @@ func dialBroker() (gitshim.Broker, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := creelcli.GitBroker(location)
+	client, err := creelcli.BrokerClient(location)
 	if err != nil {
 		return nil, err
 	}

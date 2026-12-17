@@ -80,8 +80,13 @@ func (c *Client) Broker(verb string, request json.RawMessage, retryCap time.Dura
 
 // afterAcceptWayForward answers what to do when a broker verb's exchange is lost after the daemon may have acted on it.
 func afterAcceptWayForward(verb string) string {
-	if verb == VerbBrokerGit {
+	switch verb {
+	case VerbBrokerGit:
 		return "the operation may have landed, so check with git log and git status before a retry"
+	case VerbBrokerSandbox:
+		return "the row's child runs on to its end and its write may have landed, so check with the row's read before a retry:" +
+			" board get or board list for a board row, config <module> --resolved for a config row, tender status for a tender row," +
+			" drift status <slug> for drift defer, and loom status <slug> for loom resume"
 	}
 	return "take the run's id from a list of the runs, or call lym shuttle join <id>"
 }

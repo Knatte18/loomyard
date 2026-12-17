@@ -43,6 +43,14 @@
 // Its environment is a closed list of variables that locate the user's session and hold no secret.
 // The strand name in it is the caller's, and no token of the host or variable a config marker could print reaches it.
 // It has no standard input and no terminal, and its standard output and error are each cut at [OutputCap] with a mark.
+// The runner waits for the child's end.
+// When its context ends first, the child gets SIGTERM, is killed after a grace period, and is waited on.
+// The runner then answers an error instead of the child's status.
+// For a write row it says to check with the row's read before a retry.
+// The creel daemon that runs a row for a tented caller ends that context at its stop.
+//
+// A tented session sends its request through the strand broker, which places the caller by its pane's identity record.
+// There the caller's strand name is the placed one, so the permit is a boundary, not only a guard.
 //
 // The records row reads in process, with no child.
 // It lists or prints the files of a sandbox task's records and logs.

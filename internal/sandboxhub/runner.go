@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -23,6 +25,10 @@ import (
 
 // OutputCap is the most bytes of standard output, and of standard error, an answer carries before its cut mark.
 const OutputCap = 8 << 20
+
+// childStopGrace is how long a child asked to end, by the end of Run's context, has before it is killed.
+// A board or config write it is in the middle of then finishes under its own lock.
+const childStopGrace = 10 * time.Second
 
 // cutMark ends an output cut at the cap.
 var cutMark = fmt.Sprintf("\n[output cut at %d bytes]\n", OutputCap)
@@ -78,8 +84,10 @@ func keepsEnvName(kept, name string) bool {
 
 // Run answers admission for caller, the placed strand name.
 // It reads the records row in process, and runs any other row as a lym child, waiting for its end.
-// A child's non-zero exit is its answer's status, not an error;
-// an error is a refusal of the records row or a child that could not start.
+// When ctx ends first, the child is sent SIGTERM, killed after a grace period, and waited on,
+// and the answer is an error that names that end, whatever status the child left.
+// Otherwise a child's non-zero exit is its answer's status, not an error,
+// and an error is a refusal of the records row or a child that could not start.
 func Run(ctx context.Context, caller string, admission Admission) (Result, error) {
 	stdout, stderr := &cappedBuffer{}, &cappedBuffer{}
 	if admission.Row.Place == PlaceInProcess {
@@ -100,20 +108,43 @@ func Run(ctx context.Context, caller string, admission Admission) (Result, error
 	child.Dir = dir
 	child.Env = ChildEnv(os.Environ(), caller)
 	child.Stdout, child.Stderr = stdout, stderr
+	child.Cancel = func() error { return child.Process.Signal(syscall.SIGTERM) }
+	child.WaitDelay = childStopGrace
 	// A new session holds no controlling terminal, and a nil Stdin reads the null device.
 	proc.Detach(child)
 	logger.Info("sandbox: start the row's lym child", "hub", admission.Target, "row", admission.Row.ID, "dir", dir, "caller", caller)
 	runErr := child.Run()
-	status := 0
-	if runErr != nil {
-		var exitErr *exec.ExitError
-		if !errors.As(runErr, &exitErr) {
-			return Result{}, fmt.Errorf("sandbox: run the row %s on %s: %w; way forward: re-run", admission.Row.ID, admission.Target, runErr)
-		}
-		status = exitErr.ExitCode()
+	status, err := childStatus(admission, child.ProcessState != nil, ctx.Err(), runErr)
+	if err != nil {
+		logger.Info("sandbox: the row's lym child gave no status", "hub", admission.Target, "row", admission.Row.ID, "err", err)
+		return Result{}, err
 	}
 	logger.Info("sandbox: the row's lym child ended", "hub", admission.Target, "row", admission.Row.ID, "status", status)
 	return answer(status, stdout, stderr), nil
+}
+
+// childStatus reads the exit status of the admitted row's child from how its run ended.
+// started says whether the child's process ran, ctxErr is the error of its context and runErr is what the run returned.
+// A child that ran while its context ended gives an error whatever it left,
+// and a write row's error says to read before a retry, since the write may have landed.
+func childStatus(admission Admission, started bool, ctxErr, runErr error) (int, error) {
+	// A run answers the context's error for a child that exited 0 after it was signalled,
+	// so the context is read before runErr.
+	if started && ctxErr != nil {
+		way := "re-run"
+		if admission.Row.Writes {
+			way = "its write may have landed, so check with the row's read, such as board get or tender status, before a retry"
+		}
+		return 0, fmt.Errorf("sandbox: the row %s on %s was asked to end because its context ended (%w); way forward: %s", admission.Row.ID, admission.Target, ctxErr, way)
+	}
+	if runErr == nil {
+		return 0, nil
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(runErr, &exitErr) {
+		return 0, fmt.Errorf("sandbox: run the row %s on %s: %w; way forward: re-run", admission.Row.ID, admission.Target, runErr)
+	}
+	return exitErr.ExitCode(), nil
 }
 
 // childDir answers the directory the admitted row's child runs in: the anchor of the prime or of the slug's worktree.

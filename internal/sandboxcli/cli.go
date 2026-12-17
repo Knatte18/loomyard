@@ -12,9 +12,12 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelconfig"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
+	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
@@ -37,6 +40,8 @@ environment marker, and of any key a module classifies outside none are refused.
 The row runs as a lym child on the host, in the sandbox's prime or in the task
 worktree <slug> names, with no standard input, no terminal and a closed
 environment; the records row reads the task's records and logs in process.
+Inside a tent the verb sends the request to its own hub's creel daemon, which
+places the caller by its pane and runs the row on the host.
 The verb prints the child's output and exits with its status.
 
 --help lists every row of the table and the refused config writes.`, creelconfig.KeyName(creelconfig.SandboxHubsKey)),
@@ -62,9 +67,10 @@ The verb prints the child's output and exits with its status.
 }
 
 // run judges request from the calling session and runs it, printing the answer; it returns the exit status.
+// Inside a tent the strand broker of the session's own hub judges and runs it on the host.
 func run(cmd *cobra.Command, request sandboxhub.Request) int {
 	if tenting.Inside() {
-		return output.Err(cmd.OutOrStdout(), "sandbox: this session runs inside a tent, which reaches no sandbox hub's files; way forward: run the verb from an untented session of your hub")
+		return runThroughBroker(cmd, request)
 	}
 	caller := os.Getenv(agentname.StrandNameEnv)
 	admission, err := sandboxhub.Admit(caller, request)
@@ -75,9 +81,32 @@ func run(cmd *cobra.Command, request sandboxhub.Request) int {
 	if err != nil {
 		return output.Err(cmd.OutOrStdout(), err.Error())
 	}
-	_, _ = cmd.OutOrStdout().Write(result.Stdout)
-	_, _ = cmd.ErrOrStderr().Write(result.Stderr)
-	return result.ExitStatus
+	return printAnswer(cmd, result.Stdout, result.Stderr, result.ExitStatus)
+}
+
+// runThroughBroker sends request as a sandbox request to the strand broker of the hub of the session's worktree.
+// The broker places the caller by its pane, never by the strand name this process holds.
+func runThroughBroker(cmd *cobra.Command, request sandboxhub.Request) int {
+	location, err := lymcwd.ResolveWorktree(os.Getenv(tenting.WorktreeEnv))
+	if err != nil {
+		return output.Err(cmd.OutOrStdout(), err.Error())
+	}
+	client, err := creelcli.BrokerClient(location)
+	if err != nil {
+		return output.Err(cmd.OutOrStdout(), err.Error())
+	}
+	answer, err := client.Sandbox(strandbroker.SandboxRequestOf(request))
+	if err != nil {
+		return output.Err(cmd.OutOrStdout(), err.Error())
+	}
+	return printAnswer(cmd, answer.Stdout, answer.Stderr, answer.ExitStatus)
+}
+
+// printAnswer prints a row's standard output and standard error to the command's own and returns the row's status.
+func printAnswer(cmd *cobra.Command, stdout, stderr []byte, status int) int {
+	_, _ = cmd.OutOrStdout().Write(stdout)
+	_, _ = cmd.ErrOrStderr().Write(stderr)
+	return status
 }
 
 // showHelp prints the command's help, as JSON when jsonValue is set, else followed by the table's help text.

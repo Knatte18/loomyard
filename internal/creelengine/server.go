@@ -127,6 +127,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
+	srv.ctx = runCtx
 	scheduler := NewScheduler(store, opts.Delivery, opts.Clock)
 	scheduler.Start()
 	srv.wg.Add(2)
@@ -218,7 +219,9 @@ type daemon struct {
 	store *Store
 	// done is closed when the daemon shuts down, which ends every waiting connection.
 	done chan struct{}
-	wg   sync.WaitGroup
+	// ctx ends when the daemon starts to shut down; the broker ends the children it waits on by it.
+	ctx context.Context
+	wg  sync.WaitGroup
 	// hubRecord is what the daemon remembers of recording its hub.
 	// The daemon records its hub at startup and again on each request that resolves a sender.
 	hubRecord hubRecordState

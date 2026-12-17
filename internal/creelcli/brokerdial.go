@@ -20,7 +20,7 @@ import (
 // BrokerDial returns the dial that builds the strand broker's client for the hub of location.
 func BrokerDial(location *lymcwd.Location) func() (shuttleengine.Broker, error) {
 	return func() (shuttleengine.Broker, error) {
-		client, err := GitBroker(location)
+		client, err := BrokerClient(location)
 		if err != nil {
 			return nil, err
 		}
@@ -28,11 +28,11 @@ func BrokerDial(location *lymcwd.Location) func() (shuttleengine.Broker, error) 
 	}
 }
 
-// GitBroker builds the strand broker's client for the hub of location.
+// BrokerClient builds the strand broker's client for the hub of location, for its git and sandbox requests.
 // The client sends no program claim, since the broker places the caller from its peer and identity record alone.
 // It starts no daemon: a process in a tent may not, so an absent daemon is retried and then refused with the way forward.
 // Its retry cap is the keep-warm cap of the caller's strand, named by the strand-name environment value.
-func GitBroker(location *lymcwd.Location) (*strandbroker.Client, error) {
+func BrokerClient(location *lymcwd.Location) (*strandbroker.Client, error) {
 	if location == nil || location.HubPath == "" {
 		return nil, errors.New("creel: the strand broker needs a hub, and this location is not in one; way forward: call it from a worktree of a lym hub")
 	}

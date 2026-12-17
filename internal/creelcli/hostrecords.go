@@ -71,7 +71,7 @@ func PullBoardOnHost(own *lymcwd.Location) (fabriclayout.BoltSkip, string, error
 // askHostGit sends req to the strand broker for the pair at own and answers what the host ran.
 // An operation the host ran and failed is an error naming what, with the host's text.
 func askHostGit(own *lymcwd.Location, what string, req strandbroker.GitRequest) (strandbroker.GitAnswer, error) {
-	client, err := GitBroker(own)
+	client, err := BrokerClient(own)
 	if err != nil {
 		return strandbroker.GitAnswer{}, err
 	}
