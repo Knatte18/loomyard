@@ -30,7 +30,7 @@ func manifestItemsOf(m shuttleengine.Manifest, channel shuttleengine.ManifestCha
 // shellRowNames returns the names of the shell guard rows hanging on sw, for a hub whose refuse list is empty.
 func shellRowNames(sw shellguard.Switch) []string {
 	var names []string
-	for _, row := range shellguard.Rows(foregroundPhrase, nil) {
+	for _, row := range shellguard.Rows(foregroundPhrase, nil, shellguard.StrayLymDirs{}) {
 		if row.Switch == sw {
 			names = append(names, row.Name)
 		}

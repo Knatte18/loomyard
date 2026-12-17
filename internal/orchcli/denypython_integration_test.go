@@ -28,7 +28,7 @@ func TestOrchIntegration_WireCLILaunchFollowsDenyPythonAtTheDefaultLayer(t *test
 
 	const engine = "claude"
 	var pythonNotices []string
-	for _, row := range shellguard.Rows("", nil) {
+	for _, row := range shellguard.Rows("", nil, shellguard.StrayLymDirs{}) {
 		if row.Switch == shellguard.SwitchDenyPython {
 			pythonNotices = append(pythonNotices, row.NoticeFor(engine))
 		}

@@ -583,7 +583,8 @@
 // so every test run in an agent session goes through `lym gate test`.
 // Prepare reads `gate.refuse_raw` over the engine's dirs through `gateslot.LoadRefuseRaw`.
 // It fills `shuttleengine.Config.RefuseRaw` on its copy of the config.
-// It renders `standingDeniesFor(cfg.RefuseRaw, lymPath)`.
+// It renders `standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, lymPath)`.
+// The lym directory row is installed in every run whose config names a worktree root that is not its anchor.
 // An absent file leaves the list empty and renders no row.
 // A failure in a key the launch does not read is logged as a warning and the launch goes on.
 // A file that does not merge refuses the spawn with the loader's way forward before an artifact is written.

@@ -208,6 +208,12 @@
 // It holds while it lists every such file of the change and none differs between that head and the current task head.
 // The approval of a change listing a symlink or a nested repository holds at the approved head alone.
 // It sits outside every worktree, so no confined session forges it.
+// Before that check, Finalize halts a change that adds a path under the _lym or .lym directory.
+// It halts only on such a directory at the worktree root, when the anchor is a subdirectory of that root.
+// lym keeps both directories under the anchor alone, so such a path is a write that missed the anchor.
+// A path is added when the task head's tree holds it and the branch point's tree does not.
+// What the task worktree holds does not matter.
+// The way forward is to remove the paths from the task branch and resume the run.
 //
 // Landing config is hub-wide.
 // Finalize reads it from the board dir, never from a task worktree's `_lym/config/`.

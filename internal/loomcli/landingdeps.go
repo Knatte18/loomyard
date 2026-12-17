@@ -335,13 +335,8 @@ func landingDeps(
 		Lock:         lock,
 		// The parent reads run over the task pair, opened at call time.
 		ReadParentTips: parentTipsReader(l, parentBranch),
-		ChangedPaths: func(from, to string) ([]string, error) {
-			f, err := fabricengine.Open(l)
-			if err != nil {
-				return nil, err
-			}
-			return f.ChangedPaths(from, to)
-		},
+		ChangedPaths:   changedPathsReader(l),
+		PathsAt:        pathsAtReader(l),
 		MergeBase: func(ref string) (string, error) {
 			f, err := fabricengine.Open(l)
 			if err != nil {

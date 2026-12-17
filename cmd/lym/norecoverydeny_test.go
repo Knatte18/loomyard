@@ -37,7 +37,7 @@ var operatorDeniedForms = [][]string{
 // The refuse-raw row is built from loomyard's own gate.refuse_raw value.
 func shellGuardForms() [][]string {
 	var forms [][]string
-	for _, row := range shellguard.Rows("", []string{"go test"}) {
+	for _, row := range shellguard.Rows("", []string{"go test"}, shellguard.StrayLymDirs{}) {
 		forms = append(forms, row.Forms...)
 	}
 	return forms

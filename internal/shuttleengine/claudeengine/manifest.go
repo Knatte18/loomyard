@@ -192,7 +192,7 @@ func (c *Claude) manifestInputsFor(launched launchArtifacts) (manifestInputs, er
 	in.candidates = append(in.candidates, promptEngineCandidate(spec))
 	in.candidates = append(in.candidates, standingCandidates(launched.standing)...)
 	in.candidates = append(in.candidates, noticeCandidates(launched)...)
-	in.candidates = append(in.candidates, guardCandidates(launched.cfg.RefuseRaw, launched.lymPath, launched.spec.OutputFiles)...)
+	in.candidates = append(in.candidates, guardCandidates(launched.cfg.RefuseRaw, launched.cfg.StrayLymDirs, launched.lymPath, launched.spec.OutputFiles)...)
 	in.candidates = append(in.candidates, manifestCandidate{
 		item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelBatchingNudge, Key: shuttleengine.BatchingNudgeKey, Delivery: shuttleengine.DeliveryDelivered},
 		in:    inPostToolUseHooks,
@@ -289,8 +289,9 @@ const readOnlyEditDenyKey = "read-only-edit-deny"
 // guardCandidates returns one item per PreToolUse deny lym may install, keyed by its engine-neutral name.
 // The settings document holds a command only for a deny the run installs.
 // A live check in a command runs the lym binary at lymPath.
+// The shell guard rows are rendered over the hub's refuse list and the stray root the launch was told.
 // The read-only edit deny is rendered over outputFiles, the run's absolute output files.
-func guardCandidates(refuseRaw []string, lymPath string, outputFiles []string) []manifestCandidate {
+func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, lymPath string, outputFiles []string) []manifestCandidate {
 	guard := func(key, command string) manifestCandidate {
 		return manifestCandidate{
 			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: key, Delivery: shuttleengine.DeliveryDelivered},
@@ -307,7 +308,7 @@ func guardCandidates(refuseRaw []string, lymPath string, outputFiles []string) [
 		}
 		candidates = append(candidates, candidate)
 	}
-	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw) {
+	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw, stray) {
 		candidates = append(candidates, guard(row.Name, renderShellGuard(row, lymPath).command))
 	}
 	readOnlyEdit := guard(readOnlyEditDenyKey, readOnlyEditDenyCommand(outputFiles))

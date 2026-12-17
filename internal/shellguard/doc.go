@@ -116,5 +116,11 @@
 // The hub tmux server row refuses a tmux -L or -S aimed at a server named as lym names every hub's,
 // so a session that may start tmux servers of its own still reaches no hub's agents.
 //
+// The lym directory row, a SwitchNone row, is added only when Rows is told a worktree root that is not its anchor.
+// lym keeps its _lym and .lym directories under the anchor alone,
+// so the row refuses a shell write, create or move into either directory at that root.
+// Its way forward names the same path under the anchor.
+// A remove, and a move out of such a directory, pass, since either clears the misplaced path.
+//
 // It imports the standard library and the packages that own the environment variables the raw go row's pattern names.
 package shellguard

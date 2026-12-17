@@ -81,6 +81,22 @@ func (f *Fabric) ChangedPaths(from, to string) ([]string, error) {
 	return paths, nil
 }
 
+// PathsAt returns the paths of paths that commit's tree in the pair's code repo holds, in the order given.
+// Each path is slash-separated and repository-relative.
+func (f *Fabric) PathsAt(commit string, paths []string) ([]string, error) {
+	var held []string
+	for _, path := range paths {
+		present, err := f.code.TreeHasPath(commit, path)
+		if err != nil {
+			return nil, fmt.Errorf("fabricengine: paths at %s: %w", commit, err)
+		}
+		if present {
+			held = append(held, path)
+		}
+	}
+	return held, nil
+}
+
 // ChangedPathsBothSides returns the sorted, deduplicated paths that differ between from and to.
 // A rename is reported by both its old and its new path, so a move out of a tree is seen by the tree it left.
 // Paths arrive verbatim, never C-quoted.

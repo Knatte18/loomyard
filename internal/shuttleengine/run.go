@@ -151,12 +151,12 @@ func (r *Runner) SetClock(c Clock) {
 // A set whose default engine does not resolve is held on the same verdict as an unusable told path.
 // NewRunner is told anchorPath and worktreeRoot as plain strings and derives neither;
 // populating both with usable absolute paths is the caller's obligation.
-// paneCwd is derived here rather than told.
-// It is set to a copy of anchorPath, which is the hub geometry's shape: the pane always runs at the anchor.
+// paneCwd is derived here rather than told, as a copy of anchorPath: in the hub geometry the pane runs at the anchor.
 // The standalone shape has its pane at the worktree root and its anchor outside it.
 // That shape needs paneCwd told explicitly, so this constructor does not serve it.
 // The pair is validated when the Runner is built.
 // An unusable one is reported by every public method rather than by this constructor, which stays total.
+// An anchor below the worktree root makes every session started refuse a shell write into the root's lym directories.
 func NewRunner(reed ReedOps, engines EngineSet, anchorPath, worktreeRoot string, cfg Config) *Runner {
 	_, engineErr := engines.Lookup("")
 	return &Runner{
@@ -165,7 +165,7 @@ func NewRunner(reed ReedOps, engines EngineSet, anchorPath, worktreeRoot string,
 		anchorPath:   anchorPath,
 		worktreeRoot: worktreeRoot,
 		paneCwd:      anchorPath,
-		cfg:          cfg,
+		cfg:          cfg.withStrayLymDirs(anchorPath, worktreeRoot),
 		toldErr:      errors.Join(validateToldPaths(anchorPath, worktreeRoot), engineErr),
 		clock:        realClock{},
 	}

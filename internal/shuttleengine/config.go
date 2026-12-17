@@ -9,11 +9,14 @@ package shuttleengine
 
 import (
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/shellguard"
 	"gopkg.in/yaml.v3"
 )
 
@@ -109,6 +112,11 @@ type Config struct {
 	// No config file sets it: an engine fills it on its own copy of the config, so it has no yaml key.
 	RefuseRaw []string `yaml:"-"`
 
+	// StrayLymDirs names the worktree root when it is not the anchor.
+	// The shell guard then refuses a write into the lym directories there.
+	// No config file sets it: a hub runner fills it from the geometry it is told, so it has no yaml key.
+	StrayLymDirs shellguard.StrayLymDirs `yaml:"-"`
+
 	// Agents is the hub's agents.yaml, loaded from the same directories as shuttle.yaml.
 	// It answers the skills of a spec's config role and the efforts an engine gives a launch and its subagents.
 	// No shuttle.yaml key sets it.
@@ -127,6 +135,21 @@ type Config struct {
 	// source is where the config was loaded from, the zero value for a config built in code.
 	// A long-lived runner reads the tenting switch from it again at each launch.
 	source configSource
+}
+
+// withStrayLymDirs returns the config with StrayLymDirs naming worktreeRoot when anchorPath is another directory.
+// Paths the shell guard row cannot carry in its texts leave StrayLymDirs unset, with a warning.
+func (c Config) withStrayLymDirs(anchorPath, worktreeRoot string) Config {
+	if filepath.Clean(anchorPath) == filepath.Clean(worktreeRoot) {
+		return c
+	}
+	stray := shellguard.StrayLymDirs{Root: worktreeRoot, Anchor: anchorPath, DirNames: []string{lymdirs.LymDirName, lymdirs.DotLymDirName}}
+	if err := stray.Check(); err != nil {
+		logger.Warn("shuttle: the shell guard row for lym directories at the worktree root is left out", "cause", err)
+		return c
+	}
+	c.StrayLymDirs = stray
+	return c
 }
 
 // StartAllowance returns the longest a start may take:

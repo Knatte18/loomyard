@@ -256,6 +256,7 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 			return fabriclayout.ParentTips{Local: "tip", Upstream: "tip", Relation: fabriclayout.ParentEqual}, nil
 		},
 		ChangedPaths:       func(string, string) ([]string, error) { return nil, nil },
+		PathsAt:            func(string, []string) ([]string, error) { return nil, nil },
 		MergeBase:          func(string) (string, error) { return "base", nil },
 		MergeRecordPath:    landingshed.MergeRecordPath(filepath.Join(dir, "landing-scratch")),
 		AutorunApproval:    func() (landingshed.AutorunApproval, bool, error) { return landingshed.AutorunApproval{}, false, nil },

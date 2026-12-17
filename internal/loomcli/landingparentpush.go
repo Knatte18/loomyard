@@ -1,5 +1,6 @@
 // landingparentpush.go reads the tips and the push state of the parent branch a run lands on:
 // whether its landing tips are still owed to origin, whether a refused push stands, and that refusal's way forward.
+// It also builds the landing's readers of the paths that commits of the task pair hold.
 
 package loomcli
 
@@ -25,6 +26,30 @@ func parentTipsReader(l *lymcwd.Location, parentBranch string) func(fetch bool) 
 			return fabriclayout.ParentTips{}, err
 		}
 		return f.ReadParentTips(parentBranch, fetch)
+	}
+}
+
+// changedPathsReader returns the reader of the paths that differ between two commits of the task pair of l.
+// It opens the pair's fabric at call time.
+func changedPathsReader(l *lymcwd.Location) func(from, to string) ([]string, error) {
+	return func(from, to string) ([]string, error) {
+		f, err := fabricengine.Open(l)
+		if err != nil {
+			return nil, err
+		}
+		return f.ChangedPaths(from, to)
+	}
+}
+
+// pathsAtReader returns the reader of which of the given paths a commit's tree holds, over the task pair of l.
+// It opens the pair's fabric at call time.
+func pathsAtReader(l *lymcwd.Location) func(commit string, paths []string) ([]string, error) {
+	return func(commit string, paths []string) ([]string, error) {
+		f, err := fabricengine.Open(l)
+		if err != nil {
+			return nil, err
+		}
+		return f.PathsAt(commit, paths)
 	}
 }
 

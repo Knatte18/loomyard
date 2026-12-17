@@ -487,6 +487,9 @@ type Deps struct {
 	ReadParentTips func(fetch bool) (fabriclayout.ParentTips, error)
 	// ChangedPaths returns the sorted paths that differ between from and to, over the task pair.
 	ChangedPaths func(from, to string) ([]string, error)
+	// PathsAt returns the paths of paths that commit's tree holds, over the task pair.
+	// `internal/loomcli`'s `landingDeps` fills it, and its drift guard keeps it filled.
+	PathsAt func(commit string, paths []string) ([]string, error)
 	// MergeBase returns the best common ancestor of the task pair's HEAD and ref.
 	MergeBase func(ref string) (string, error)
 	// MergeRecordPath is the told merge record file, in the run's scratch directory.

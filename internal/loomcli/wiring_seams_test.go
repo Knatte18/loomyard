@@ -30,6 +30,7 @@ var intentionallyNil = map[string]string{
 	"Landing.ReadParentTips":              "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.ChangedPaths":                "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.MergeBase":                   "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
+	"Landing.PathsAt":                     "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.AutorunApproval":             "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.FixerSeats":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.LineChange":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
@@ -212,6 +213,7 @@ var intentionallyNil = map[string]string{
 //lym:seam internal/shedadapters#CommandDeps
 //lym:seam internal/shedrecipe#Env
 //lym:seam internal/shedrecipe#RaddleWriteEnv
+//lym:seam internal/shellguard#StrayLymDirs
 //lym:seam internal/shuttleengine#Config
 //lym:seam internal/weaverengine#ActiveDeps
 //lym:seam internal/weaverengine#Config

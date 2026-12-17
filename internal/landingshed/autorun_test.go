@@ -1,4 +1,5 @@
-// autorun_test.go covers Finalize's halt on a change that adds or changes an autorun file, and the operator's approval.
+// autorun_test.go covers Finalize's halts on the paths of a change:
+// an autorun file and the operator's approval, and a lym directory path at a worktree root that is not the anchor.
 
 package landingshed
 
@@ -7,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,6 +144,87 @@ func TestFinalize_AutorunFiles(t *testing.T) {
 			}
 			if strings.Contains(reason, "main.go") {
 				t.Errorf("autorun stop reason %q names main.go; want only the autorun files", reason)
+			}
+		})
+	}
+}
+
+// TestFinalize_LymDirsOutsideTheAnchor pins when Finalize halts on a path under a lym directory at the worktree root.
+// It halts before landing a _lym or .lym path the change adds there when the root is not the anchor.
+// The halt holds whether or not the worktree holds the path.
+// A path the task head no longer holds lands, and so does one the branch point already holds.
+// So does a lym directory path under the anchor, and one at a root that is the anchor.
+func TestFinalize_LymDirsOutsideTheAnchor(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// anchor is the anchor's slash-separated path relative to the worktree root.
+		anchor string
+		// changed are the paths that differ from the branch point to the task head.
+		changed []string
+		// atHead and atBase are the paths the task head's tree and the branch point's tree hold.
+		atHead []string
+		atBase []string
+		want   shedengine.Outcome
+		// wantPaths are the quoted paths a halt's reason names.
+		wantPaths []string
+	}{
+		{name: "SummaryAtTheRootHalts", anchor: "src/app", changed: []string{"_lym/landing/summary.md", "src/app/main.go"}, atHead: []string{"_lym/landing/summary.md", "src/app/main.go"}, want: shedengine.Stuck, wantPaths: []string{`"_lym/landing/summary.md"`}},
+		{name: "CacheFileAtTheRootHalts", anchor: "src/app", changed: []string{".lym/x"}, atHead: []string{".lym/x"}, want: shedengine.Stuck, wantPaths: []string{`".lym/x"`}},
+		{name: "LymPathUnderTheAnchorLands", anchor: "src/app", changed: []string{"src/app/_lym/landing/summary.md"}, atHead: []string{"src/app/_lym/landing/summary.md"}, want: shedengine.Done},
+		{name: "RemovedPathAtTheRootLands", anchor: "src/app", changed: []string{"_lym/landing/summary.md"}, atBase: []string{"_lym/landing/summary.md"}, want: shedengine.Done},
+		{name: "ModifiedPathTheBranchPointHoldsLands", anchor: "src/app", changed: []string{"_lym/landing/summary.md"}, atHead: []string{"_lym/landing/summary.md"}, atBase: []string{"_lym/landing/summary.md"}, want: shedengine.Done},
+		{name: "AnchorAtTheRootLands", anchor: ".", changed: []string{"_lym/landing/summary.md"}, atHead: []string{"_lym/landing/summary.md"}, want: shedengine.Done},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			deps := newTestDeps(t)
+			deps.AnchorPath = filepath.Join(deps.WorktreeRoot, filepath.FromSlash(tt.anchor))
+			trees := map[string][]string{"task-head": tt.atHead, testParentTip: tt.atBase}
+			deps.PathsAt = func(commit string, paths []string) ([]string, error) {
+				var held []string
+				for _, path := range paths {
+					if slices.Contains(trees[commit], path) {
+						held = append(held, path)
+					}
+				}
+				return held, nil
+			}
+			deps.TaskHead = func() (string, error) { return "task-head", nil }
+			deps.MergeBase = func(string) (string, error) { return "unused-merge-base", nil }
+			deps.ChangedPaths = func(from, to string) ([]string, error) {
+				if from == testParentTip && to == "task-head" {
+					return tt.changed, nil
+				}
+				return nil, nil
+			}
+			deps.Slug = "me"
+			deps.RecordsHead = func() (string, error) { return "records-head", nil }
+			deps.Queue = &landingqueue.Store{Dir: t.TempDir(), Branch: "main", Alive: func(int, string) bool { return true }}
+			resolver := &lockedMergeResolver{recordingResolver: recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeResolved}}}
+			merger := &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}, headSHA: "landed1", preMergeHeadSHA: stringPointer("parent0")}
+			fz := &Finalize{deps: deps, resolver: resolver, guard: newParentGuard(deps), parentOpener: func() (parentMerger, error) { return merger, nil }}
+
+			ptr := shedfake.RequireOutcome(t, fz, tt.want)
+			if tt.want != shedengine.Stuck {
+				return
+			}
+			if !ptr.Halt {
+				t.Error("lym directory stop Halt = false; want true")
+			}
+			if len(merger.calls) != 0 {
+				t.Errorf("parent-side merge calls = %d; want none", len(merger.calls))
+			}
+			reason := requireFinalizeReason(t, ptr)
+			for _, want := range append([]string{deps.AnchorPath, "git rm", "lym loom resume"}, tt.wantPaths...) {
+				if !strings.Contains(reason, want) {
+					t.Errorf("lym directory stop reason %q does not carry %q", reason, want)
+				}
+			}
+			if strings.Contains(reason, "main.go") {
+				t.Errorf("lym directory stop reason %q names main.go; want only the lym directory paths", reason)
 			}
 		})
 	}

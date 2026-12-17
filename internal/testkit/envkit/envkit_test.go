@@ -56,6 +56,7 @@ import (
 //lym:seam internal/shedadapters#CommandDeps
 //lym:seam internal/shedrecipe#Env
 //lym:seam internal/shedrecipe#RaddleWriteEnv
+//lym:seam internal/shellguard#StrayLymDirs
 //lym:seam internal/shuttleengine#Config
 //lym:seam internal/weaverengine#ActiveDeps
 //lym:seam internal/weaverengine#Config
@@ -143,6 +144,7 @@ func TestFullEnv_FillsEverySeam(t *testing.T) {
 //lym:seam internal/shedadapters#CommandDeps
 //lym:seam internal/shedrecipe#Env
 //lym:seam internal/shedrecipe#RaddleWriteEnv
+//lym:seam internal/shellguard#StrayLymDirs
 //lym:seam internal/shuttleengine#Config
 //lym:seam internal/weaverengine#ActiveDeps
 //lym:seam internal/weaverengine#Config
@@ -203,6 +205,7 @@ func TestNilSeams_ReportsExactPaths(t *testing.T) {
 //lym:seam internal/shedadapters#CommandDeps
 //lym:seam internal/shedrecipe#Env
 //lym:seam internal/shedrecipe#RaddleWriteEnv
+//lym:seam internal/shellguard#StrayLymDirs
 //lym:seam internal/shuttleengine#Config
 //lym:seam internal/weaverengine#ActiveDeps
 //lym:seam internal/weaverengine#Config

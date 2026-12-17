@@ -374,11 +374,12 @@ func claudeDenies() []standingDeny {
 }
 
 // standingDeniesFor lists lym's denies in the order their PreToolUse entries appear:
-// the Claude denies, then every shell guard row, the refuse-raw row among them when refuseRaw is non-empty.
+// the Claude denies, then every shell guard row, the refuse-raw row among them when refuseRaw is non-empty,
+// and the lym directory row when stray names a root.
 // An interactive run's AskUserQuestion hook only records, never denies, so it stays outside the list.
 // A live check in a deny's command runs the lym binary at lymPath.
-func standingDeniesFor(refuseRaw []string, lymPath string) []standingDeny {
-	return append(claudeDenies(), shellGuardDenies(refuseRaw, lymPath)...)
+func standingDeniesFor(refuseRaw []string, stray shellguard.StrayLymDirs, lymPath string) []standingDeny {
+	return append(claudeDenies(), shellGuardDenies(refuseRaw, stray, lymPath)...)
 }
 
 // bashForegroundPhrase is Claude's phrase for running a long command in the foreground.
@@ -438,11 +439,12 @@ func shellGuardAnnounced(sw shellguard.Switch, in denyInputs) bool {
 	return known && announced(in)
 }
 
-// shellGuardDenies renders every shellguard row for the told refuse list as a standing deny, in table order.
+// shellGuardDenies renders every shellguard row as a standing deny, in table order.
+// The rows are built over the told refuse list and stray root.
 // A live check in a row's command runs the lym binary at lymPath.
-func shellGuardDenies(refuseRaw []string, lymPath string) []standingDeny {
+func shellGuardDenies(refuseRaw []string, stray shellguard.StrayLymDirs, lymPath string) []standingDeny {
 	var denies []standingDeny
-	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw) {
+	for _, row := range shellguard.Rows(bashForegroundPhrase, refuseRaw, stray) {
 		denies = append(denies, renderShellGuard(row, lymPath))
 	}
 	return denies
@@ -486,7 +488,7 @@ func buildDenyNotice(interactive bool, cfg shuttleengine.Config, claude Config, 
 	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, forkSubagents: forkSubagents, denyPublish: denyPublish, readOnly: readOnly, allowRawTmux: allowRawTmux}
 	var sentences []string
 	// The notice reads no command, so the denies are rendered over no lym path.
-	for _, deny := range standingDeniesFor(cfg.RefuseRaw, "") {
+	for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, "") {
 		announced := deny.installed
 		if deny.announced != nil {
 			announced = deny.announced
@@ -604,7 +606,7 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 	}
 
 	in := denyInputs{interactive: interactive, cfg: cfg, claude: claude, forkSubagents: forkSubagents, denyPublish: denyPublish, readOnly: readOnly, allowRawTmux: allowRawTmux}
-	for _, deny := range standingDeniesFor(cfg.RefuseRaw, lymPath) {
+	for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, lymPath) {
 		if deny.installed(in) {
 			doc.Hooks.PreToolUse = append(doc.Hooks.PreToolUse, hookEntry{
 				Matcher: deny.matcher,
@@ -684,7 +686,7 @@ func init() {
 		panic(fmt.Sprintf("claudeengine: the creel trust sentence holds a line break, which the append-system-prompt file's single line cannot carry: %q", shuttleengine.CreelTrustSentence))
 	}
 	sampleRefuseRaw := []string{"go test"}
-	for _, row := range shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw) {
+	for _, row := range shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}) {
 		if _, known := shellSwitchInstalled[row.Switch]; !known {
 			panic(fmt.Sprintf("claudeengine: shellguard row %q hangs on switch %q, which shellGuardInstalled does not know, so the row would stay uninstalled", row.Name, row.Switch))
 		}
@@ -692,7 +694,7 @@ func init() {
 			panic(fmt.Sprintf("claudeengine: shellguard row %q hangs on switch %q, which shellGuardAnnounced does not know, so the row would stay unannounced", row.Name, row.Switch))
 		}
 	}
-	for _, deny := range standingDeniesFor(sampleRefuseRaw, "") {
+	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, "") {
 		if strings.ContainsAny(deny.steer, steerTextForbiddenChars) {
 			panic(fmt.Sprintf("claudeengine: steer text contains a forbidden character (one of %q), which would break the JSON payload or the echo hook command: %q", steerTextForbiddenChars, deny.steer))
 		}

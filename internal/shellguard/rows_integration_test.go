@@ -59,15 +59,18 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 	t.Parallel()
 
 	rows := map[string]Row{}
-	for _, row := range Rows("with a long timeout", []string{"go test", "dotnet test"}) {
+	for _, row := range Rows("with a long timeout", []string{"go test", "dotnet test"}, sampleStray) {
 		rows[row.Name] = row
 	}
 	if steer := rows["raw-go"].Steer; !strings.Contains(steer, "--tier") || strings.Contains(steer, "--tags") {
 		t.Errorf("raw-go steer = %q; want it to name --tier and not --tags", steer)
 	}
-	for _, row := range Rows("with a long timeout", nil) {
-		if row.Name == "refuse-raw" {
-			t.Errorf("Rows() with an empty refuse list renders a %q row; want none", row.Name)
+	if steer := rows["lym-dir-outside-anchor"].Steer; !strings.Contains(steer, "/home/u/hub/task/src/app/_lym or /home/u/hub/task/src/app/.lym instead") {
+		t.Errorf("lym-dir-outside-anchor steer = %q; want it to name the lym directories under the anchor as the way forward", steer)
+	}
+	for _, row := range Rows("with a long timeout", nil, StrayLymDirs{}) {
+		if row.Name == "refuse-raw" || row.Name == "lym-dir-outside-anchor" {
+			t.Errorf("Rows() with an empty refuse list and no stray root renders a %q row; want none", row.Name)
 		}
 	}
 	tests := []struct {
@@ -619,6 +622,30 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"amend", "other_subcommand", "git rebase --amend", false},
 		{"amend", "commit_tree", "git commit-tree --amend", false},
 		{"amend", "amend_in_a_later_shell_script_command", "bash -c 'git commit -m x' && echo '--amend'", false},
+		{"lym-dir-outside-anchor", "redirect_into_the_root_lym_dir", "echo x > /home/u/hub/task/_lym/landing/summary.md", true},
+		{"lym-dir-outside-anchor", "quoted_redirect_into_the_root_cache_dir", `printf x >"/home/u/hub/task/.lym/x"`, true},
+		{"lym-dir-outside-anchor", "mkdir_of_the_root_lym_dir", "mkdir -p /home/u/hub/task/_lym", true},
+		{"lym-dir-outside-anchor", "tee_into_the_root_lym_dir", "echo x | tee /home/u/hub/task/_lym/x", true},
+		{"lym-dir-outside-anchor", "move_into_the_root_lym_dir", "mv /tmp/s.md /home/u/hub/task/_lym/landing/summary.md", true},
+		{"lym-dir-outside-anchor", "copy_into_the_root_lym_dir_by_target_flag", "cp -t /home/u/hub/task/_lym a b", true},
+		{"lym-dir-outside-anchor", "mkdir_in_a_shell_script", "bash -c 'mkdir /home/u/hub/task/.lym'", true},
+		{"lym-dir-outside-anchor", "move_in_before_an_error_redirect", "mv a /home/u/hub/task/_lym/x 2>/dev/null", true},
+		{"lym-dir-outside-anchor", "move_in_before_a_comment", "mv a /home/u/hub/task/_lym/x # keep", true},
+		{"lym-dir-outside-anchor", "copy_into_a_double_quoted_name_with_a_space", `cp a "/home/u/hub/task/_lym/my file"`, true},
+		{"lym-dir-outside-anchor", "copy_into_a_single_quoted_name_with_a_space", "cp a '/home/u/hub/task/_lym/my file'", true},
+		{"lym-dir-outside-anchor", "copy_in_by_a_target_flag_cluster", "cp -rt /home/u/hub/task/_lym a", true},
+		{"lym-dir-outside-anchor", "git_move_in", "git mv a /home/u/hub/task/_lym/x", true},
+		{"lym-dir-outside-anchor", "git_move_in_after_dash_c", "git -C /home/u/hub/task mv a /home/u/hub/task/_lym/x", true},
+		{"lym-dir-outside-anchor", "copy_into_a_quoted_path_ending_a_double_quoted_shell_script", `bash -c "cp a '/home/u/hub/task/_lym/x'"`, true},
+		{"lym-dir-outside-anchor", "move_out_of_a_single_quoted_path", "mv '/home/u/hub/task/_lym/x' /tmp/y", false},
+		{"lym-dir-outside-anchor", "redirect_after_a_dir_sharing_a_prefix_and_a_digit", "cp a /home/u/hub/task/_lym2>log", false},
+		{"lym-dir-outside-anchor", "move_out_to_a_double_quoted_path", `mv /home/u/hub/task/_lym/x "/tmp/y"`, false},
+		{"lym-dir-outside-anchor", "move_out_to_a_single_quoted_path", "mv /home/u/hub/task/_lym/x '/tmp/y'", false},
+		{"lym-dir-outside-anchor", "redirect_into_the_anchor_lym_dir", "echo x > /home/u/hub/task/src/app/_lym/landing/summary.md", false},
+		{"lym-dir-outside-anchor", "move_out_to_the_anchor", "mv /home/u/hub/task/_lym/landing/summary.md /home/u/hub/task/src/app/_lym/landing/summary.md", false},
+		{"lym-dir-outside-anchor", "remove_the_root_lym_dir", "rm -r /home/u/hub/task/_lym", false},
+		{"lym-dir-outside-anchor", "read_from_the_root_lym_dir", "cat /home/u/hub/task/_lym/x > /tmp/y", false},
+		{"lym-dir-outside-anchor", "dir_sharing_a_prefix", "mkdir /home/u/hub/task/_lymx", false},
 	}
 	// Each description names a command the row would deny as a command, in the payload's description field, beside a command that is harmless.
 	descriptionTests := []struct {
@@ -640,6 +667,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"read-only-git", "x; git push"},
 		{"read-only-write", "x; rm f > g"},
 		{"amend", "x; git commit --amend"},
+		{"lym-dir-outside-anchor", "x; mkdir /home/u/hub/task/_lym"},
 	}
 	// The hub tmux server row refuses the server name lym derives for a hub, so the two cannot drift apart.
 	hubServer := reedengine.ServerName("/home/u/Code/hub")

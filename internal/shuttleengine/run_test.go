@@ -39,6 +39,7 @@ import (
 // The rows with no wantIn pin the other side:
 // every pair hubgeom.ReedGeometry can produce must pass.
 // That includes the anchor-at-worktree-root case (AnchorRel "."), where the two values are equal and a swap is a no-op.
+// An accepted pair also pins the directory names the shell guard is told to refuse at the worktree root.
 func TestNewRunner_RefusesUnusableToldPaths(t *testing.T) {
 	tiergate.Require(t, 0)
 	worktreeRoot := t.TempDir()
@@ -52,17 +53,18 @@ func TestNewRunner_RefusesUnusableToldPaths(t *testing.T) {
 		anchorPath   string
 		worktreeRoot string
 		wantIn       string
+		wantDirNames []string
 	}{
-		{"swapped_pair", worktreeRoot, anchorPath, "most likely swapped"},
-		{"empty_anchor", "", worktreeRoot, "empty path"},
-		{"empty_worktree_root", anchorPath, "", "empty path"},
-		{"relative_anchor", filepath.Join("sub", "dir"), worktreeRoot, "relative path"},
-		{"anchor_in_a_sibling_tree", t.TempDir(), worktreeRoot, "outside its worktree root"},
+		{"swapped_pair", worktreeRoot, anchorPath, "most likely swapped", nil},
+		{"empty_anchor", "", worktreeRoot, "empty path", nil},
+		{"empty_worktree_root", anchorPath, "", "empty path", nil},
+		{"relative_anchor", filepath.Join("sub", "dir"), worktreeRoot, "relative path", nil},
+		{"anchor_in_a_sibling_tree", t.TempDir(), worktreeRoot, "outside its worktree root", nil},
 		// A standalone shape, with anchor and worktree root disjoint, must be refused by NewRunner.
 		// NewDetachedRunner accepts it, so the two constructors must not be interchangeable.
-		{"standalone_pair_disjoint_dirs", t.TempDir(), t.TempDir(), "outside its worktree root"},
-		{"anchored_at_worktree_root", worktreeRoot, worktreeRoot, ""},
-		{"subpath_anchored", anchorPath, worktreeRoot, ""},
+		{"standalone_pair_disjoint_dirs", t.TempDir(), t.TempDir(), "outside its worktree root", nil},
+		{"anchored_at_worktree_root", worktreeRoot, worktreeRoot, "", nil},
+		{"subpath_anchored", anchorPath, worktreeRoot, "", []string{"_lym", ".lym"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -71,6 +73,9 @@ func TestNewRunner_RefusesUnusableToldPaths(t *testing.T) {
 			if tt.wantIn == "" {
 				if runner.toldErr != nil {
 					t.Errorf("NewRunner(%q, %q).toldErr = %v; want nil", tt.anchorPath, tt.worktreeRoot, runner.toldErr)
+				}
+				if got := runner.cfg.StrayLymDirs.DirNames; !slices.Equal(got, tt.wantDirNames) {
+					t.Errorf("NewRunner(%q, %q) StrayLymDirs.DirNames = %q; want %q", tt.anchorPath, tt.worktreeRoot, got, tt.wantDirNames)
 				}
 				return
 			}

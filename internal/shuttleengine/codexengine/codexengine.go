@@ -188,7 +188,7 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("codexengine: resolve the lym binary the python guard hook runs: %w", err)
 	}
-	guardIn := guardInputs{denyPython: cfg.DenyPython, denyPublish: spec.DenyPublish, readOnly: spec.ReadOnly, allowRawTmux: spec.AllowRawTmux}
+	guardIn := guardInputs{denyPython: cfg.DenyPython, denyPublish: spec.DenyPublish, readOnly: spec.ReadOnly, allowRawTmux: spec.AllowRawTmux, strayLymDirs: cfg.StrayLymDirs}
 	tools := toolHooks{
 		guards:       installedGuards(refuseRaw, guardIn),
 		lymPath:      lymPath,
@@ -302,6 +302,7 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		spec:            spec,
 		codex:           codex,
 		refuseRaw:       refuseRaw,
+		strayLymDirs:    cfg.StrayLymDirs,
 		lymPath:         lymPath,
 		setup:           setup,
 		standing:        standing,

@@ -58,11 +58,11 @@ var comparedChannels = []shuttleengine.ManifestChannel{
 // refuseRawRowNames returns the names of the shell guard rows a non-empty refuse list adds.
 func refuseRawRowNames() []string {
 	without := map[string]bool{}
-	for _, row := range shellguard.Rows("", nil) {
+	for _, row := range shellguard.Rows("", nil, shellguard.StrayLymDirs{}) {
 		without[row.Name] = true
 	}
 	var names []string
-	for _, row := range shellguard.Rows("", []string{fixtureRefuseRaw}) {
+	for _, row := range shellguard.Rows("", []string{fixtureRefuseRaw}, shellguard.StrayLymDirs{}) {
 		if !without[row.Name] {
 			names = append(names, row.Name)
 		}

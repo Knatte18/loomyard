@@ -21,6 +21,9 @@ var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/langtable",
 }
 
+// sampleStray is a worktree root whose anchor is a subdirectory, which adds the lym directory row.
+var sampleStray = StrayLymDirs{Root: "/home/u/hub/task", Anchor: "/home/u/hub/task/src/app", DirNames: []string{"_lym", ".lym"}}
+
 // TestLeafInvariant_AllowlistOnly verifies that every non-test .go file imports only stdlib or an entry in allowedImports.
 func TestLeafInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -42,7 +45,7 @@ func TestCheckTexts(t *testing.T) {
 		t.Parallel()
 		found := false
 		gateRuleNotices, editRuleNotices := 0, 0
-		for _, row := range Rows("with a long timeout", []string{"go test", "dotnet test"}) {
+		for _, row := range Rows("with a long timeout", []string{"go test", "dotnet test"}, sampleStray) {
 			if err := checkTexts([]Row{row}); err != nil {
 				t.Errorf("checkTexts(%q row) = %v; want nil", row.Name, err)
 			}
@@ -156,7 +159,7 @@ func TestRows_EngineTexts(t *testing.T) {
 	t.Parallel()
 
 	codexEditRuleNotices := 0
-	for _, row := range Rows("with a long timeout", []string{"go test"}) {
+	for _, row := range Rows("with a long timeout", []string{"go test"}, sampleStray) {
 		steer, notice := row.SteerFor(engineCodex), row.NoticeFor(engineCodex)
 		for _, claudeTool := range []string{"Read", "Edit", "Write", "Agent tool"} {
 			if strings.Contains(steer, claudeTool) || strings.Contains(notice, claudeTool) {
@@ -199,7 +202,7 @@ func TestRows_RawGoSteerNamesOnlyUnrefusedCompileChecks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			for _, row := range Rows("with a long timeout", tt.refuseRaw) {
+			for _, row := range Rows("with a long timeout", tt.refuseRaw, StrayLymDirs{}) {
 				if row.Name != "raw-go" {
 					continue
 				}
@@ -222,7 +225,7 @@ func TestRows_RawGoSteerNamesOnlyUnrefusedCompileChecks(t *testing.T) {
 func TestRows_SteersOpenWithWholeCommandRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	for _, row := range Rows("with a long timeout", []string{"go test"}) {
+	for _, row := range Rows("with a long timeout", []string{"go test"}, sampleStray) {
 		for _, engine := range []string{"claude", engineCodex} {
 			steer := row.SteerFor(engine)
 			refusedPart, ok := strings.CutPrefix(steer, "Nothing in this command ran: the guard refuses the whole command for one part, so run the parts you still need again without it. The refused part: ")

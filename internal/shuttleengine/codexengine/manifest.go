@@ -120,6 +120,8 @@ type launchFacts struct {
 	codex Config
 	// refuseRaw is the hub's refuse list, which the shell guard rows are built over.
 	refuseRaw []string
+	// strayLymDirs is the worktree root the shell guard rows are built over when it is not the anchor.
+	strayLymDirs shellguard.StrayLymDirs
 	// lymPath is the lym binary the guard rows' live checks run.
 	lymPath  string
 	setup    shuttleengine.UserSetup
@@ -255,7 +257,7 @@ func guardCandidates(launched launchFacts) []manifestCandidate {
 		}
 	}
 	candidates := []manifestCandidate{guard(shuttleengine.QuestionDenyKey, questionDenyCommand())}
-	for _, row := range shellguard.Rows(foregroundPhrase, launched.refuseRaw) {
+	for _, row := range shellguard.Rows(foregroundPhrase, launched.refuseRaw, launched.strayLymDirs) {
 		candidates = append(candidates, guard(row.Name, guardCommand(row, launched.lymPath)))
 	}
 	return candidates

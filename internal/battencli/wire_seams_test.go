@@ -116,6 +116,7 @@ var intentionallyNil = map[string]string{
 	"Landing.ReadParentTips":              "loom-only seam, batten lands no branch",
 	"Landing.ChangedPaths":                "loom-only seam, batten lands no branch",
 	"Landing.MergeBase":                   "loom-only seam, batten lands no branch",
+	"Landing.PathsAt":                     "loom-only seam, batten lands no branch",
 	"Landing.AutorunApproval":             "loom-only seam, batten lands no branch",
 	"Landing.FixerSeats":                  "loom-only seam, batten lands no branch",
 	"Landing.LineChange":                  "loom-only seam, batten lands no branch",
@@ -306,6 +307,7 @@ var intentionallyNil = map[string]string{
 //lym:seam internal/shedadapters#CommandDeps
 //lym:seam internal/shedrecipe#Env
 //lym:seam internal/shedrecipe#RaddleWriteEnv
+//lym:seam internal/shellguard#StrayLymDirs
 //lym:seam internal/shuttleengine#Config
 //lym:seam internal/weaverengine#ActiveDeps
 //lym:seam internal/weaverengine#Config

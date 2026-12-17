@@ -35,7 +35,7 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	every := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw))
+	every := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}))
 	// switchedRows are the rows a launch spec turns on: the publish row and the read-only rows.
 	switchedRows := []string{"publish", "read-only-lym", "read-only-git", "read-only-write"}
 	tests := []struct {

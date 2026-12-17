@@ -531,8 +531,8 @@ func TestStandingDenies_RenderEveryShellGuardRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	rows := shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw)
-	denies := standingDeniesFor(sampleRefuseRaw, testLymPath)
+	rows := shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{})
+	denies := standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, testLymPath)
 	claudeCount := len(claudeDenies())
 	if len(denies) != claudeCount+len(rows) {
 		t.Fatalf("standingDeniesFor has %d entries; want %d Claude entries plus %d shell guard rows", len(denies), claudeCount, len(rows))
@@ -563,7 +563,7 @@ func TestBuildSettings_NoForbiddenCharsInSteerText(t *testing.T) {
 	// Each steer constant rides inside a JSON string literal, so a literal `"` or `\` would corrupt the payload.
 	// The JSON sits inside a single-quoted echo argument under git-bash, so a literal `'` would corrupt the hook command.
 	// All three characters must stay absent.
-	for _, deny := range standingDeniesFor(sampleRefuseRaw, testLymPath) {
+	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, testLymPath) {
 		if strings.ContainsAny(deny.steer, steerTextForbiddenChars) {
 			t.Errorf("steer text contains a forbidden character (one of %q): %q", steerTextForbiddenChars, deny.steer)
 		}
@@ -1067,7 +1067,7 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	// a seeded list reaches settings.json and the notice, also when a gate key the launch does not read fails to load;
 	// an absent file adds no row, and an unparsable file refuses the spawn before any artifact.
 	var refuseRow shellguard.Row
-	for _, row := range shellguard.Rows(bashForegroundPhrase, []string{"go test"}) {
+	for _, row := range shellguard.Rows(bashForegroundPhrase, []string{"go test"}, shellguard.StrayLymDirs{}) {
 		if row.Name == "refuse-raw" {
 			refuseRow = row
 		}
@@ -1159,7 +1159,7 @@ func TestBuildDenyNotice_MatchesInstalledDenies(t *testing.T) {
 						hooks, _ := entry["hooks"].([]any)
 						cmd, _ := hooks[0].(map[string]any)
 						command, _ := cmd["command"].(string)
-						for _, deny := range standingDeniesFor(cfg.RefuseRaw, testLymPath) {
+						for _, deny := range standingDeniesFor(cfg.RefuseRaw, cfg.StrayLymDirs, testLymPath) {
 							if deny.command == command && deny.notice != "" && (pythonDeny || deny.notice != shellRow(t, "python").Notice) {
 								wantSentences = append(wantSentences, deny.notice)
 							}

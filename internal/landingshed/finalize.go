@@ -246,7 +246,7 @@ func (fz *Finalize) flakySection() string {
 // A Done removes the entry.
 //
 // A task worktree left detached with uncommitted paths or no detach marker is Stuck before anything moves.
-// After each lock-free merge, a change that adds or changes an autorun file the operator has not approved halts.
+// After each lock-free merge, a change with a lym directory path off the anchor, or an unapproved autorun file, halts.
 //
 // Finalize takes the parent lock before anything that moves the parent, and releases it on every way out.
 // A paused lock wait or an unreadable lock record is a halting Stuck.
@@ -378,7 +378,7 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		if end := fz.mergeUnlocked(ctx, front); end != nil {
 			return end.result()
 		}
-		if end := fz.autorunStop(ctx); end != nil {
+		if end := fz.changeStop(ctx); end != nil {
 			return end.result()
 		}
 		if end := fz.joinQueue(ctx, *summary, credit); end != nil {
@@ -685,7 +685,7 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		}
 		// The merge above can run the conflict session, so the head it left is checked before anything lands it.
 		// A queue entry may already name that head, so a halted run is kept out of other leaders' batches.
-		if end := fz.autorunStop(ctx); end != nil {
+		if end := fz.changeStop(ctx); end != nil {
 			if kept := fz.keepOutOfBatches(ctx); kept != nil {
 				return kept
 			}

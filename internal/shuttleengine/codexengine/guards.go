@@ -36,6 +36,8 @@ type guardInputs struct {
 	readOnly bool
 	// allowRawTmux follows the `AllowRawTmux` field of the launch spec; it leaves out the tmux and script row.
 	allowRawTmux bool
+	// strayLymDirs follows the `StrayLymDirs` field of the shuttle config; a root it names adds the lym directory row.
+	strayLymDirs shellguard.StrayLymDirs
 }
 
 // pythonAllowedCheck returns the command the python row's hook runs on a matching call.
@@ -82,7 +84,7 @@ var switchLiveCheck = map[shellguard.Switch]func(lymPath string) string{
 // Such a row would otherwise stay uninstalled or unannounced unseen.
 func installedGuards(refuseRaw []string, in guardInputs) []shellguard.Row {
 	var rows []shellguard.Row
-	for _, row := range shellguard.Rows(foregroundPhrase, refuseRaw) {
+	for _, row := range shellguard.Rows(foregroundPhrase, refuseRaw, in.strayLymDirs) {
 		installed, known := switchInstalled[row.Switch]
 		_, announcedKnown := switchAnnounced[row.Switch]
 		if !known || !announcedKnown {

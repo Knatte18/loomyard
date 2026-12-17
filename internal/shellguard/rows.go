@@ -632,13 +632,18 @@ const forbiddenNoticeChars = forbiddenSteerChars + "\n\r"
 // refuseRaw lists the command prefixes the hub refuses to run raw;
 // a non-empty list adds the refuse-raw row after the raw go row, and an empty one adds none.
 // The raw go row's steer names only the compile checks refuseRaw does not refuse.
-func Rows(foreground string, refuseRaw []string) []Row {
+// A stray naming a root adds the lym directory row last, and the zero stray adds none.
+func Rows(foreground string, refuseRaw []string, stray StrayLymDirs) []Row {
 	rawGoSteer := "raw module-wide, tmux-tier and llm-tier go runs are refused here." + compileCheckSentence(refuseRaw) + " Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, for example lym gate test ./internal/x, and use its --tier flag for a tier. When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls. Run every other check in the foreground too, and never cd into the directory you already work in. The slot, strand and prebuilt-binary environment variables belong to lym, and a command setting or reading any of them is refused"
 	rows := rowsBeforeRefuseRaw(rawGoSteer)
 	if len(refuseRaw) > 0 {
 		rows = append(rows, refuseRawRow(foreground, refuseRaw))
 	}
-	return openSteersWithWholeCommandRefusal(append(append(rows, rowsAfterRawGo()...), readOnlyRows()...))
+	rows = append(append(rows, rowsAfterRawGo()...), readOnlyRows()...)
+	if stray.Root != "" {
+		rows = append(rows, strayLymDirsRow(stray))
+	}
+	return openSteersWithWholeCommandRefusal(rows)
 }
 
 // compileCheckForms are the package-scoped compile checks the raw go row's steer offers in place of a refused ./... or all run.
@@ -927,7 +932,7 @@ func checkTexts(rows []Row) error {
 
 // init panics if any shipped row's text holds a forbidden character (checked at package load).
 func init() {
-	if err := checkTexts(Rows("", []string{"go test"})); err != nil {
+	if err := checkTexts(Rows("", []string{"go test"}, StrayLymDirs{})); err != nil {
 		panic(err.Error())
 	}
 }
