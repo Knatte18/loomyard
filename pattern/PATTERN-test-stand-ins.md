@@ -42,10 +42,23 @@ What is not a stand-in:
 - A clock, a sleeper and a random or id source: they hand the module a value it reads as data.
 - A wrapper that records or counts calls and passes each one to the real module.
 
+## Git, hubs and repositories are always real
+
+- A test never puts a recording, a snapshot or a replay of earlier behaviour
+  in place of git, a hub, a pair or the state of any repository:
+  it goes stale the moment the code that builds that state changes.
+- A test runs real git over a hub or repository its own run builds through the repository's real code,
+  such as `internal/hubforge`.
+  A copy of a template the same test binary built counts as built in that run.
+- Test time is cut by fewer or broader tests, by rules moved into a pure core and by reads made in process,
+  never by a recorded stand-in.
+  Discussion and review reject a proposal of one.
+
 ## Something outside the repository
 
-An LLM agent session, tmux, git, GitHub, Slack, the operating system
+An LLM agent session, tmux, GitHub, Slack, the operating system
 and a library of another repository are outside.
+Git is not: the section above holds it.
 A test may stand in for one, under these rules.
 
 - The stand-in replaces the outside thing alone, below the one module that reaches it in production.
