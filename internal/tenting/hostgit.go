@@ -134,6 +134,23 @@ func HostGitRefusal(configDir string) error {
 		configDir, hostGitPolicyFile, configDir, Confinement{ConfigDir: configDir}.ApproveLine())
 }
 
+// HostGitStartRefusal returns the refusal of a host git operation whose start tenter refused.
+// The start ran under the policy in configDir.
+// cause is the start's error, which holds tenter's output.
+// A layer missing since the approval is named as such, with the repair of the machine as its way forward.
+// Any other cause gets the refusal of a policy missing or not approved.
+func HostGitStartRefusal(configDir string, cause error) error {
+	layer := MissingLayer(cause.Error())
+	if layer == "" {
+		return fmt.Errorf("%w: %w", HostGitRefusal(configDir), cause)
+	}
+	return fmt.Errorf("tenting: the host git policy in %s is installed and approved, but this machine does not enforce the %s layer now, "+
+		"which it did at the approval, so nothing was changed; "+
+		"way forward: run the same command again, and if it is refused again, make the machine enforce the layer as before; "+
+		"%s from a host shell shows why the layer is missing: answer no there, since yes approves starts without it: %w",
+		configDir, layer, Confinement{ConfigDir: configDir}.ApproveLine(), cause)
+}
+
 // Wrap returns the program and arguments that run program with args inside c,
 // and the NAME=value entries of tenter's own environment, which name c's ConfigDir.
 // The zero Confinement returns program and args unchanged and no entry.

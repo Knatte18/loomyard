@@ -108,7 +108,7 @@ func OpenHostGit(l *lymcwd.Location) (*HostGit, error) {
 	return openHostGitAt(l.HubPath, l.WorktreePath(), true)
 }
 
-// HostGitCheck makes one check start of tenter under confinement from dir.
+// HostGitCheck makes a check start of tenter under confinement from dir.
 // A start tenter refuses is an error matching tenting.ErrRefused.
 type HostGitCheck func(confinement tenting.Confinement, dir string) error
 
@@ -116,6 +116,7 @@ type HostGitCheck func(confinement tenting.Confinement, dir string) error
 // It lets a caller refuse a confined session before the session does work it could never commit.
 // tenterPath is the lym binary that runs tenter, and a nil check makes the start every host git operation makes.
 // The error for a host git policy missing or not approved names the config directory and how to install and approve it.
+// The error for an approved policy whose approval had a layer the machine lacks now names that layer and its repair.
 // The prime worktree and one with no git data are errors too.
 // It changes nothing in the worktree or its repository.
 func CheckHostGit(tenterPath, hubPath, worktree string, check HostGitCheck) error {
@@ -215,7 +216,7 @@ func (h *HostGit) addInOwnStart(add func(*gitrepo.Repo, string, []string) error,
 func checkHostGitStartUnder(check HostGitCheck, confinement tenting.Confinement, worktree, configDir string) error {
 	err := check(confinement, worktree)
 	if errors.Is(err, tenting.ErrRefused) {
-		return fmt.Errorf("%w: %w", tenting.HostGitRefusal(configDir), err)
+		return tenting.HostGitStartRefusal(configDir, err)
 	}
 	if errors.Is(err, tenting.ErrCheckTimedOut) {
 		return startTimedOutRefusal(err)
@@ -287,7 +288,7 @@ func (h *HostGit) asRefusal(err error) error {
 	switch {
 	case errors.As(err, &gitErr) && gitErr.ExitCode == tenting.RefusedExitStatus,
 		errors.As(err, &verbErr) && tenting.RefusesPolicy(verbErr.Stderr):
-		return fmt.Errorf("%w: %w", tenting.HostGitRefusal(h.confinement.ConfigDir), err)
+		return tenting.HostGitStartRefusal(h.confinement.ConfigDir, err)
 	}
 	return err
 }

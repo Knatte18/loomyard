@@ -103,6 +103,10 @@ no host git follows the worktree's HEAD.
   read from its config directory under `tenter-git` in lym's per-user state directory, one per hub.
   It grants no write on the store's `refs` or `logs`, and no network.
   While that policy is missing or not approved, each operation refuses with nothing changed, naming the copy and `lym tenter approve`.
+- A layer the machine enforced at the approval and lacks now refuses each operation too.
+  That refusal names the layer and the machine's repair, and never calls the policy missing or not approved.
+  Only a refusal whose lym binary was replaced on disk during the start is tried again, under the same policy and approval:
+  tenter cannot mount a replaced binary by its name, and so reports a layer missing that the machine enforces.
 - A stage runs `git add` against a private copy of the index in a stage directory under `lym-host`,
   and refuses a gitlink under its pathspecs before and after the add.
 - The host opens a file the tent can write without following a link, and takes only a regular file.
@@ -139,6 +143,9 @@ naming the host shell or `shuttle.tenting` off.
 A tented launch or revival in a hub is refused while the hub's host git policy is missing or not approved,
 naming its directory, the copy and `lym tenter approve`; lym installs and approves no policy itself.
 A launch or revival at shim in a hub is refused for a missing or unapproved host git policy too.
+A launch or revival in a hub, tented or at shim, is also refused under an approved policy
+whose approval had a layer the machine lacks now,
+and that refusal names the layer and the machine's repair.
 The prime gets no shim and no such check.
 
 - In tenting state n/a, on a kernel that cannot enforce tenter's file grants, no start makes a check start,

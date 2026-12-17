@@ -869,6 +869,7 @@ User-facing modules each get one `lym <module>` namespace:
   and names the layers on the strand's status bar button.
   A launch or revival in a hub is also refused while the hub's host git policy, which the host runs a tented session's commits under,
   is missing or not approved, and the refusal names its directory and how the operator installs and approves it.
+  An approved policy whose approval had a layer the machine lacks now is refused under a text of its own, naming the layer and its repair.
   So is a launch or revival at `shim`, whose forwarded writes run under that policy.
   A worktree root that holds no git checkout has no host git, so a start from it is not refused for that policy.
   The prime's dobby also tells the orch when the policy's content changes.

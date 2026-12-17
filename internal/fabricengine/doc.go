@@ -81,6 +81,7 @@
 // `HostGit` commits, resets and stages on it for a confined session, whose worktree, index and admin dir it writes.
 // What reads or writes the worktree or its index runs confined under the hub's host git policy.
 // `CheckHostGit` tells ahead of any operation whether that policy is installed and approved.
+// An approved policy gets a refusal of its own while the machine lacks a layer it enforced at the approval.
 // Ref moves and commit objects are made outside it, on the common git dir.
 // Each move is a compare-and-swap from the tip read.
 // Every file the session can write is opened without following a symlink, and a linked git file of the branch refuses.

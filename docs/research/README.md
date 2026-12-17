@@ -397,6 +397,7 @@ and leaves the rest of the report as it was.
 - [area-trial-sandboxes-round-3](area-trial-sandboxes-round-3.md) — a third trial of tenter on the sandbox hubs `lyt`, `cs` and `sbone`: daily use and cost on `lyt`, and steps 1 to 5 on the other two.
   Outcome: open; a tented start is now refused while the hub's host git policy is missing or not approved, before any session starts;
   a hub's reconcile now removes a `{skip_file}` argument left in its drift commands and tells the hub's orch;
+  the commit refused under an approved policy met a `lym` binary replaced while tenter started, which is now started again;
   nothing has yet acted on the other findings; `lyt` pause, resume and a hub restart are green and a tenting-on run took 6.6 min against 5.3 min off,
   while step 3 is red on `cs` and `sbone`, where no tented writer could commit before the host git policy was approved;
   after the approval a tented dotnet build failed the gate on `cs`, and on `sbone` the commit was refused again;

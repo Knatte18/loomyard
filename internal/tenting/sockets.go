@@ -58,7 +58,7 @@ type SocketProbe struct {
 	Bind []string
 }
 
-// CheckSockets starts tenter under c once from dir, running the socket probe verb of the lym binary at lym inside it.
+// CheckSockets starts tenter under c from dir, running the socket probe verb of the lym binary at lym inside it.
 // It answers each path the started program reaches: a canary's directory when it connects to that canary.
 // It also answers each other socket it connects to, and each directory it binds a socket in.
 // The paths come once each, connects first, in the order the probe gives them.
