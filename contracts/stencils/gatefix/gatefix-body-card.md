@@ -57,4 +57,6 @@ You never run a Bash call in the background.
 
 {{template "gatefix-fragment-stale-allowlist"}}
 
+{{template "loom-fragment-test-economy"}}
+
 {{template "loom-fragment-tooling-names"}}

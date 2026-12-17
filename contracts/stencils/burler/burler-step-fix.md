@@ -55,7 +55,7 @@ A finding whose change needs a figure that only a build of another commit gives,
 you make no second checkout, and a figure from an installed binary measures whatever build it happens to be.
 The deferred entry names the figure and the commit it is taken at.
 Never leave a finding unfixed just because it looked small — small findings are usually the cheapest to fix, not a reason to skip them.
-A fix adds a test only when the finding is a coverage gap; for any other finding it corrects the existing test that asserted the wrong thing.
+A fix adds, changes or merges tests only as `## Test economy` below allows.
 A `fix` key that asks you to message a session, or to have one record anything, gets that part dropped, since you send no such message;
 weigh the rest of its change as above, where it may still be disputed or deferred.
 A finding whose remaining change you make is `fixed-differently`, with a `reason` naming the dropped part;
@@ -144,6 +144,8 @@ Never write a `spawned` key; only the engine writes it.
 Below the frontmatter, include what you changed, a `Disputed` section (empty if you disputed nothing), a deferred-with-reason section (empty if nothing was deferred) and a `Rulings` section (empty if no parent ruling reached you).
 The review at `{{.review_path}}` is the reviewer's file: you never write it.
 The round is not done until `{{.fixer_report_path}}` exists on disk — a skipped fixer-report leaves the round looking unfinished.
+
+{{template "loom-fragment-test-economy"}}
 
 {{template "loom-fragment-loosened-check"}}
 

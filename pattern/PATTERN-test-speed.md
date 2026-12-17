@@ -319,43 +319,23 @@ its test binaries' run times summed over the run's commands, builds and cached r
 
 ## Test economy
 
-The repository keeps few broad tests that catch most breaks, never a test for every corner.
-A test exists for a behavior, not for a symbol, and no two tests cover the same behavior.
+The rule on which tests a change adds, keeps or merges, and what a review raises about them,
+holds for every repository and stands once, in the shipped stencil `contracts/stencils/loom/loom-fragment-test-economy.md`.
+A brief includes it by name, and a review rubric points at it, so neither restates it.
 Enforcement is review discipline, not a test.
-The general rules live in `scribe:testing` and `scribe:golang-testing`;
-this section keeps what is project-specific, and it wins where it differs from them:
-no rule here asks to cover every path, case or edge.
+That rule wins where `scribe:testing` and `scribe:golang-testing` differ from it:
+no rule asks to cover every path, case or edge.
+This section keeps only this repository's own parts.
 
-- A broad test drives a module's public surface through many behaviors, branches and refusals,
-  and it asserts what each one produces.
-  The surface is the exported API, a CLI verb or a file contract.
-  An unexported helper is tested through the surface that uses it.
-- A case gets a test or a row of its own only when it broke before or guards something critical.
-  Critical means a break that lands wrong code, loses data, or corrupts a record or run state.
-  Any other case, branch, refusal or key is caught by a broad test or goes untested.
-- A missing test for a single case, branch, refusal or key is never a blocking review finding,
-  and it is no finding at all unless that case broke before or guards something critical.
-  A review may ask to merge narrow tests into a broad one, or to drop a narrow test a broad one already catches.
 - A behavior is tested at the lowest tier its real modules run in.
   An in-memory or temp-dir fixture of the module's own state, or a stand-in for something outside the repository,
   keeps it at `tier0`; such a behavior is never tested through a real hub.
   Another module is never faked to lower a tier:
   when the real one spawns, the test takes its tier, per [PATTERN-test-stand-ins](PATTERN-test-stand-ins.md).
-- A new test function or file must cover a behavior no existing test covers.
-  Otherwise it becomes a row in an existing table-driven test, or an assertion in an existing test of that behavior.
-- Many items of one kind (refusals, claims, rows, verbs, keys) are covered by one table-driven or contract-level test.
-  They never get one test each, and that test need not hold a row for every item.
-- No test pins a stencil's static prose.
-  A stencil test may pin only:
+- A stencil test may pin only:
   a marker set, a Fill round-trip or a Go-filled marker's position;
   a value Go fills, reads or names, a fragment Go chooses, or a rule across a stencil family.
   Review guards the wording.
-- A review fix adds a test only when the finding is a coverage gap:
-  a case that broke before or guards something critical, with no test that catches its break.
-  For any other finding it corrects the existing test that asserted the wrong thing.
-- A redundant test is a finding, as a missing test for a case that broke before or guards something critical is.
-  The finding names the existing test that already covers the behavior,
-  so it stays grounded and fixable by folding or deleting.
 - `go run ./cmd/testtiming -redundancy` writes the per-test coverage report, `docs/benchmarks/test-redundancy.md`.
   A run narrowed with `-pkg` rewrites the header and only its own packages' sections of the existing report,
   so parallel tasks pruning different packages merge cleanly.

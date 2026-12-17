@@ -99,16 +99,9 @@ Do not flag any of the following as a finding:
   The reviewer runs the card's search, or one of its own when the card names none;
   the finding names each instance the search finds outside the card's targets.
 - **Test economy.**
-  A card that plans a new test function or file for behavior an existing test already covers, one test per symbol,
-  or a test or row per case, branch, refusal or key that one broad test could reach, is a finding;
-  so is a card that plans a test asserting the static prose of a stencil, spec, doc or other text.
-  The finding names the existing test that covers the behavior, for a per-symbol test the public-surface test that covers the symbol,
-  and for narrow tests the broad test to merge them into or the test that already catches what one to drop pins;
-  a vague "seems redundant" is not a finding.
-  A card that plans no test for a single case, branch, refusal or key is no finding, so it is never BLOCKING,
-  unless that case broke before or guards something critical:
-  a break that lands wrong code, loses data, or corrupts a record or run state;
-  the finding it then raises is never BLOCKING.
+  The test-economy rule is `{{.stencils_dir}}/loom/loom-fragment-test-economy.md`: read it before judging a card's tests.
+  A card that plans a test the rule does not admit is a finding, raised and grounded as that rule's review list says;
+  a per-symbol test's finding names the public-surface test that covers the symbol.
   An acceptance criterion about wording in such text, whether or not its bullet opens with `Review:`, is met by the code review reading the text:
   a card plans no test for it, a card that does is a finding whose fix cuts the test, and a criterion of that kind with no planned test is never a finding.
   Before a finding relies on a claim, the plan's or the reviewer's own, that an existing scan or test already covers a wording, the reviewer reads that scan or test in the code and confirms it checks that wording;
@@ -178,10 +171,8 @@ Do not flag any of the following as a finding:
 - **Reachability of a prescribed refusal.**
   A card that prescribes a refusal or guard branch with no named input that reaches it is a finding.
   A card whose named input an upstream check rejects is a finding too; the finding names that upstream check.
-  A card that names no test reaching the refusal is no finding, unless the refusal broke before or guards something critical:
-  one broad test may reach many refusals, and the finding it then raises is never BLOCKING.
+  Whether the refusal needs a reaching test of its own is the test-economy rule's call, never this bullet's.
   A propagated raw I/O error, which `refusal-spec.md` exempts as transient, is exempt, and so is a fail-loud wiring guard in that file's sense, which takes no reaching test.
-  A test that calls only the refusal's error constructor does not reach the refusal.
 - **The writer/reviewer symmetry note.**
   The plan writer's own stencil is `{{.stencils_dir}}/loom/loom-template-plan.md`, which includes the plan-format blocks `{{.stencils_dir}}/loom/loom-block-plan-format.md`, `{{.stencils_dir}}/loom/loom-block-plan-overview.md` and `{{.stencils_dir}}/loom/loom-block-plan-cards.md`.
   Whatever it says not to write, this rubric must not flag as missing.

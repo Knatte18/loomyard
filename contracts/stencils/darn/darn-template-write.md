@@ -111,6 +111,8 @@ unless a parent's ruling in the record's `## Rulings` section says the scope is 
 The route admits a drop of an own-entry step only: no other step is left out through it.
 A note that waits on another entry, this task included, names that wait in its `depends_on`, set with `lym board set-deps`, never in its body.{{.sealed_expectation}}{{.bug_entry}}
 
+{{template "loom-fragment-test-economy"}}
+
 {{template "loom-fragment-loosened-check"}}
 
 {{template "loom-fragment-tooling-names"}}

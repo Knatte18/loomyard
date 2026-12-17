@@ -40,12 +40,9 @@ A test run that ends in go's own exit code is not a refusal either.
 
 ## Reaching tests
 
-Refusals are tested broadly, never one test per refusal.
-A broad test drives a verb through the states a run produces and asserts the message of each refusal it meets, way forward included;
-one table-driven test may reach many refusals.
-A refusal gets a test or a row of its own only when it broke before, or when it guards something critical:
-a correctness halt whose miss would land wrong code, lose data or corrupt a record or run state.
-A refusal no test reaches is never a blocking review finding.
+A test that reaches a refusal asserts its message, way forward included.
+Which refusals a test reaches, which get a test or a row of their own and what a review raises about them is the test-economy rule,
+in the shipped stencil `loom/loom-fragment-test-economy.md`.
 Two kinds of refusal take no reaching test at all:
 
 - a transient raw I/O failure (`stat`, `mkdir`, `read`, `write`, `rename`, `remove`) propagated with its context;

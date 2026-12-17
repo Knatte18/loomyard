@@ -429,7 +429,7 @@ func TestConfigTemplate_DecodesAndIsSelfConsistent(t *testing.T) {
 
 	for lensName, wantSentences := range map[string][]string{
 		"coverage": {
-			"a missing test for any other branch is no finding.",
+			"`loom-fragment-test-economy`",
 			"uses the operand the record names, not a near one",
 		},
 		"forced-edits": {"a registration no card lists is a finding"},

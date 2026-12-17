@@ -74,6 +74,7 @@ func fixStepIncludes() map[string][]byte {
 	return map[string][]byte{
 		"loom-fragment-loosened-check": stencils.LoomFragmentLoosenedCheck,
 		"loom-fragment-tooling-names":  stencils.LoomFragmentToolingNames,
+		"loom-fragment-test-economy":   stencils.LoomFragmentTestEconomy,
 	}
 }
 

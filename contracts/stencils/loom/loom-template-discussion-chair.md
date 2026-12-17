@@ -8,13 +8,15 @@
      It declares no marker of its own;
      every marker reaches it through the blocks it includes, each rendered whole from that same map:
      loom-template-discussion, the interview prompt, and seat-directive-chair.
-     It also includes loom-fragment-no-record-later, which carries no marker;
-     it sits here, since a block's own plain includes are not read. -->
+     It also includes loom-fragment-no-record-later and loom-fragment-test-economy, which carry no marker;
+     they sit here, since a block's own plain includes are not read. -->
 
 {{template "loom-template-discussion"}}
 {{template "seat-directive-chair"}}
 
 {{template "loom-fragment-no-record-later"}}
+
+{{template "loom-fragment-test-economy"}}
 
 ## Working with your advisors
 

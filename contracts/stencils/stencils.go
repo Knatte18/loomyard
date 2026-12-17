@@ -266,6 +266,12 @@ var LoomFragmentToolingNames []byte
 //go:embed loom/loom-fragment-no-record-later.md
 var LoomFragmentNoRecordLater []byte
 
+// LoomFragmentTestEconomy is the rule on which tests a change adds, keeps or merges, and what a review raises about them.
+// A brief includes it by name, and a review rubric points at it, so neither restates it.
+//
+//go:embed loom/loom-fragment-test-economy.md
+var LoomFragmentTestEconomy []byte
+
 // LoomRubricDiscussionReview is the Discussion-Review rubric, read by every row of the Discussion-Review perch.
 //
 //go:embed loom/loom-rubric-discussion-review.md
@@ -1213,6 +1219,7 @@ var entries = []registryEntry{
 	{"loom-fragment-loosened-check", &LoomFragmentLoosenedCheck},
 	{"loom-fragment-tooling-names", &LoomFragmentToolingNames},
 	{"loom-fragment-no-record-later", &LoomFragmentNoRecordLater},
+	{"loom-fragment-test-economy", &LoomFragmentTestEconomy},
 	{"loom-rubric-discussion-review", &LoomRubricDiscussionReview},
 	{"loom-rubric-plan-review", &LoomRubricPlanReview},
 	{"loom-rubric-code-review", &LoomRubricCodeReview},

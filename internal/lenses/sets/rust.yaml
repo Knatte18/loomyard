@@ -11,15 +11,13 @@ lenses:
     leave state inconsistent. Report anything else you notice too —
     emphasis, never exclusion.
   test-gaps: |
-    Focus on test coverage in the cargo test style, kept to few broad tests:
-    a behavior that broke before or guards something critical (a break that
-    lands wrong code, loses data, or corrupts a record or run state) with no
-    test that would catch its break, narrow tests one table of cases could
-    hold, tests that share files, environment or global state and so fail
-    when run in parallel, and assertions weak enough to pass even if the code
-    under test regressed. A missing test for any other single case, branch
-    or edge is no finding. Report anything else you notice too — emphasis,
-    never exclusion.
+    Focus on test coverage in the cargo test style, judged by the test-economy
+    rule, the stencil `loom-fragment-test-economy`, whose path
+    `lym stencil list` prints: read it first. Look for a missing test the rule makes
+    a finding, narrow tests one table of cases could hold, tests that share
+    files, environment or global state and so fail when run in parallel, and
+    assertions weak enough to pass even if the code under test regressed.
+    Report anything else you notice too — emphasis, never exclusion.
   performance: |
     Focus on runtime performance: clones and allocations in a hot loop where
     a borrow serves, a collect into a Vec only to iterate it once, a Vec or

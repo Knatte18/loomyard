@@ -58,6 +58,8 @@ Create `{{.plan_dir}}` if it does not exist, and write your part there as a plan
 {{template "loom-block-plan-overview"}}
 {{template "loom-block-plan-cards"}}
 
+{{template "loom-fragment-test-economy"}}
+
 ## Step 4 — Write `{{.overview_path}}` last, then check your part
 
 Write `{{.overview_path}}` only after every card file of your part exists.

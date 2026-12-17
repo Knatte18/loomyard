@@ -6,10 +6,8 @@ Another module joins by a change to this entry.
 - Every refusal reachable through a bound module's verbs names its way forward in a trailing `way forward:` clause.
   `contracts/specs/refusal-spec.md` defines that clause.
 - A guard in a bound module that does not protect correctness warns and records rather than halts.
-- Refusals are tested broadly, never one test per refusal:
-  a broad test drives a verb through the states a run produces and asserts the messages of the refusals it meets.
-  A refusal gets a test or a row of its own only when it broke before or guards something critical, per that spec.
-- A new refusal no test reaches is never a blocking review finding.
+- A test that reaches a refusal asserts its message, way forward included.
+  Which refusals get a test follows [PATTERN-test-speed](PATTERN-test-speed.md#test-economy).
 - The message is the record: no table lists the refusals.
 - Enforcement is review discipline; there is no scan.
 

@@ -43,6 +43,8 @@ When the landing failure record holds `build: true`, the gate failed in its buil
 - Never push, whatever the editing passage above permits: lym pushes the task branch's commits for you.
 - Leave the working tree clean when you end your turn.
 
+{{template "loom-fragment-test-economy"}}
+
 {{template "loom-fragment-loosened-check"}}
 
 {{template "loom-fragment-tooling-names"}}

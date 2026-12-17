@@ -43,6 +43,8 @@ You never run a Bash call in the background, and you end your turn only after yo
 
 {{template "gatefix-fragment-stale-allowlist"}}
 
+{{template "loom-fragment-test-economy"}}
+
 {{template "loom-fragment-loosened-check"}}
 
 {{template "loom-fragment-tooling-names"}}

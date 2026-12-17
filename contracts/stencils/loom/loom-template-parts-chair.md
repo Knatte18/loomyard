@@ -72,6 +72,8 @@ The verbs above are the whole of what `lym quarry` offers you — there is no fu
 {{template "loom-block-plan-overview"}}
 {{template "loom-block-plan-cards"}}
 
+{{template "loom-fragment-test-economy"}}
+
 ## Step 5 — Check the plan, then write the join record last
 
 Run `lym loom validate-plan`, which takes no arguments, and fix what it reports until it passes.

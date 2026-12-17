@@ -24,11 +24,8 @@ Do not flag any of the following as a finding:
 - **Incomplete call-site or cross-reference enumeration.**
   That enumeration belongs to the compiler and to `Plan-Write`'s own quarry lookups, not to `Discussion-Review`.
 - **A missing test for a single case.**
-  A record that asks for no test of a single case, branch, refusal or key is not deficient,
-  unless that case broke before or guards something critical:
-  a break that lands wrong code, loses data, or corrupts a record or run state;
-  the finding it then raises is never BLOCKING.
-  The repository keeps few broad tests, never one test per case.
+  A record that asks for no test of a single case, branch, refusal or key is deficient only where the test-economy rule,
+  `{{.stencils_dir}}/loom/loom-fragment-test-economy.md`, makes its absence a finding.
 
 ## Also flag
 
@@ -65,9 +62,8 @@ Do not flag any of the following as a finding:
   One that names the command alone is a finding,
   because a command that reads a cached or saved record skips the work it is meant to measure.
 - **A test asked per case.**
-  A Decision or acceptance criterion that asks for a test of its own for each case, branch, refusal or key is a finding,
-  and so is one that asks for narrow tests one broad test could hold.
-  Its fix asks for the broad test, keeping a test of its own only for a case that broke before or guards something critical.
+  A Decision or acceptance criterion that asks for a test the test-economy rule does not admit is a finding,
+  raised and grounded as that rule's review list says; its fix asks for the test the rule admits.
 - **A Decision that edits the task's own board entry.**
   A Decision that asks the run to change this task's own board entry's body or scope, through `lym board` or otherwise, is a finding, because the run's board lock refuses such a change.
   A Decision that writes another entry, the entry's status or its `run_settings`, or changes board-module code is not flagged by this bullet.

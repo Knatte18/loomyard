@@ -6,7 +6,7 @@ commit: f3a30d6b2
 by: one-instruction-per-job, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; job 4, test economy, landed as the shipped fragment `loom-fragment-test-economy`, and the other jobs are not yet acted on.
 ```
 
 ## Result

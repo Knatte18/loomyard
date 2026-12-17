@@ -3,7 +3,9 @@
      The fill hands it the including seat's value map,
      so it declares two required markers: {{.specs_dir}} and {{.gate_tiers}}.
      It names no step of the stencil around it;
-     each including stencil states its own rule for the lines this block leaves out. -->
+     each including stencil states its own rule for the lines this block leaves out.
+     Its test rules point at the `## Test economy` heading of loom-fragment-test-economy, which each including stencil includes,
+     since a block's own includes would resolve two levels deep. -->
 
 A symbol `Rename` needs the hub's `language.rename_tools`; the plan gate refuses one when the list is empty.
 
@@ -18,7 +20,7 @@ a required, multi-line `**Intent:**` (prose — what, and why);
 optionally `**Commit:**` (must start `N: `) and `**Verify:**`.
 
 An implementation card lists the implementation's member glyphs under `**Edit:**`, beside the test members it changes or the `**Create:**` handles of the tests it adds.
-A new test file is a `**Create:**` path, written only for a surface no existing test file covers.
+A new test file is a `**Create:**` path, and a card plans a new test file or function only as `## Test economy` allows.
 
 `**Edit:**` lists the member glyphs the card changes, and a file path only for a file with no symbol to name: a non-Go file, a file `lym quarry toc` lists with no symbol, or a whole file the card creates or deletes.
 A `_test.go` path with a symbol to name under `**Edit:**` is refused by `edit-test-file` in `{{.specs_dir}}/loom/loom-plan-checks-spec.md`, which holds the way forward.
@@ -47,11 +49,9 @@ A card that introduces a new verb, flag, escape hatch or routing edge, or remove
 Plan-Review flags one left unbounded.
 
 A card that prescribes a refusal or guard branch names in its `**Intent:**` the input that reaches it after every upstream check passes.
-It names a test that reaches the refusal only when the refusal broke before or guards something critical;
-one broad test may reach many refusals, and no refusal needs a test of its own otherwise.
+It names a test that reaches the refusal only where `## Test economy` gives the refusal a test of its own.
 A propagated raw I/O error, which `refusal-spec.md` exempts as transient, needs no named input and no test.
 A branch that upstream validation already rules out is not prescribed: drop it, or, when it guards an invariant, write it as a fail-loud wiring guard in `refusal-spec.md`'s sense, which takes no reaching test.
-A test that calls only the refusal's error constructor does not reach it.
 
 A card whose `**Intent:**` covers every instance of one kind across the repository lists every file holding one.
 Its Intent names the repository search that found them, so a reviewer can re-run it to prove the list complete.

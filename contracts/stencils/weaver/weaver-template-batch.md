@@ -113,6 +113,8 @@ For each card above, in the order listed:
 
 A card that departs from its own text because a PATTERN entry forbids the card's way records the departure as a `Pattern-Departure:` trailer in that card's commit.
 
+{{template "loom-fragment-test-economy"}}
+
 {{template "loom-fragment-loosened-check"}}
 
 {{template "loom-fragment-tooling-names"}}

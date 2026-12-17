@@ -97,6 +97,8 @@ Insert or remove a card only with `lym loom insert-card` or `lym loom remove-car
 When the decision record has a `## PATTERN changes` section, copy its bullets into the overview's `## PATTERN changes` section, one per entry, without the added-after-Discussion suffix; the plan gate refuses a mismatch.
 {{template "loom-block-plan-cards"}}
 
+{{template "loom-fragment-test-economy"}}
+
 ## Step 4 — Write `{{.overview_path}}` LAST
 
 Write `{{.overview_path}}` only after every `NN-<card-slug>.md` card file already exists on disk — its existence is the sole signal that the plan is complete.
