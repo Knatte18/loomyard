@@ -7,6 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -81,6 +85,18 @@ func pairOf(hubPath, run string) (pair *lymcwd.Location, standing bool, err erro
 	}
 	gone, err := worktreeGone(pair.WorktreePath())
 	return pair, err == nil && !gone, err
+}
+
+// lockHeld reports whether a process holds the lock at path; a lock whose directory is absent reads as free.
+func lockHeld(path string) (bool, error) {
+	if _, err := os.Stat(filepath.Dir(path)); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	probe, acquired, err := lock.TryAcquireWriteLock(path)
+	if err != nil || !acquired {
+		return err == nil, err
+	}
+	return false, probe.Release()
 }
 
 // resetUnderParentLock resets branch, checked out at parent, to its tracking ref while holding that branch's parent lock,
@@ -247,6 +263,23 @@ func parentSeams(t Target) ParentDeps {
 			}
 			status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(pair, run), shedrun.StatusLock(pair, run))
 			return found && status.State == shedengine.StateDone, err
+		},
+		RunLanding: func(run string) (bool, error) {
+			pair, standing, err := pairOf(hubPath, run)
+			if err != nil || !standing {
+				return false, err
+			}
+			status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(pair, run), shedrun.StatusLock(pair, run))
+			if err != nil || !found || status.State != shedengine.StateRunning {
+				return false, err
+			}
+			for _, path := range []string{shedrun.DriverLock(pair, run), shedrun.RunLock(pair, run)} {
+				held, err := lockHeld(path)
+				if err != nil || held {
+					return held, err
+				}
+			}
+			return false, nil
 		},
 		Carries: func(tip, commit string) (bool, error) {
 			if tip == "" {

@@ -1,5 +1,6 @@
-// seams_test.go drives the real reads and the lock behind the pusher's start, and its restart episodes.
-// The fake-driven tests of Start and Run leave these out.
+// seams_test.go drives the real reads and the locks behind the pusher's start and its parent step,
+// and its restart episodes.
+// The fake-driven tests leave these out.
 
 package runpusher
 
@@ -14,8 +15,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -201,6 +206,63 @@ func TestReadPause_HoldsThePushOnlyOnABoltHold(t *testing.T) {
 
 			if err != nil || got != tt.want {
 				t.Errorf("readPause() = %+v, %v; want %+v, nil", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// TestParentSeams_RunLandingReadsTheStatusAndTheDriverLocks covers the live read of whether a run is still landing.
+// Each row writes the status and takes a lock as a run in its pair does, under the run's own id for itself.
+func TestParentSeams_RunLandingReadsTheStatusAndTheDriverLocks(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		state shedengine.State
+		// held is the lock a process holds; nil holds none.
+		held      func(*lymcwd.Location, string) string
+		noScratch bool
+		want      bool
+	}{
+		{name: "RunningUnderItsDriverLock", state: shedengine.StateRunning, held: shedrun.DriverLock, want: true},
+		{name: "RunningUnderItsRunLock", state: shedengine.StateRunning, held: shedrun.RunLock, want: true},
+		{name: "RunningWithBothLocksFree", state: shedengine.StateRunning},
+		{name: "BlockedUnderItsDriverLock", state: shedengine.StateBlocked, held: shedrun.DriverLock},
+		{name: "RunningWithNoScratchDirectory", state: shedengine.StateRunning, noScratch: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			target := pairTargetIn(t)
+			pair := target.Location
+			statusPath := shedrun.StatusFile(pair, shedrun.SelfRunID)
+			status := shedengine.Status{State: tt.state}
+			if err := state.WriteJSON(statusPath, shedrun.StatusLock(pair, shedrun.SelfRunID), status); err != nil {
+				t.Fatalf("write the status: %v", err)
+			}
+			if tt.noScratch {
+				if err := os.RemoveAll(shedrun.ScratchDir(pair, shedrun.SelfRunID)); err != nil {
+					t.Fatalf("remove the scratch directory: %v", err)
+				}
+			}
+			if tt.held != nil {
+				held, err := lock.AcquireWriteLock(tt.held(pair, shedrun.SelfRunID))
+				if err != nil {
+					t.Fatalf("take the run's lock: %v", err)
+				}
+				t.Cleanup(func() {
+					if err := held.Release(); err != nil {
+						t.Errorf("release the run's lock: %v", err)
+					}
+				})
+			}
+
+			got, err := parentSeams(target).RunLanding(target.Slug)
+
+			if err != nil || got != tt.want {
+				t.Errorf("RunLanding() = %v, %v; want %v, nil", got, err, tt.want)
 			}
 		})
 	}

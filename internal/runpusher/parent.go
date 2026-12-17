@@ -50,6 +50,10 @@ type ParentDeps struct {
 	RunDone func(run string) (bool, error)
 	// RunPastFinalize reports whether the run is done in its task worktree, or its pair is gone from this machine.
 	RunPastFinalize func(run string) (bool, error)
+	// RunLanding reports whether the run is still landing: its status reads running and its driver holds its lock.
+	// A run makes its landing commit at its Finalize and records the landing before that row ends.
+	// So such a run records its landing commit itself.
+	RunLanding func(run string) (bool, error)
 	// Carries reports whether the first commit holds the second; an empty first commit reads the parent's head.
 	Carries func(tip, commit string) (bool, error)
 	// AheadByOnly reports whether the parent is ahead of origin by none but tips.
@@ -79,14 +83,41 @@ type ParentDeps struct {
 }
 
 // refusal gathers what holds a parent push back, one reason and one way forward per cause.
+// awaited lists the causes that clear with no hand, each a landing commit whose run is still landing;
+// they hold the push back with no refusal recorded.
 type refusal struct {
-	reasons, waysForward []string
+	reasons, waysForward, awaited []string
 }
 
 func (r *refusal) add(reason, wayForward string) {
 	if !slices.Contains(r.reasons, reason) {
 		r.reasons = append(r.reasons, reason)
 		r.waysForward = append(r.waysForward, wayForward)
+	}
+}
+
+func (r *refusal) await(reason string) {
+	if !slices.Contains(r.awaited, reason) {
+		r.awaited = append(r.awaited, reason)
+	}
+}
+
+// hold adds the cause of b: awaited when its run is still landing, a reason and a way forward otherwise.
+func (r *refusal) hold(b blocker) {
+	if b.landing {
+		r.await(b.reason)
+		return
+	}
+	r.add(b.reason, b.wayForward)
+}
+
+// merge adds every cause of other.
+func (r *refusal) merge(other refusal) {
+	for i, reason := range other.reasons {
+		r.add(reason, other.waysForward[i])
+	}
+	for _, reason := range other.awaited {
+		r.await(reason)
 	}
 }
 
@@ -468,9 +499,12 @@ type blocker struct {
 	commit, reason, wayForward string
 	// elsewhere is set when another machine owns the run whose landing this is.
 	elsewhere bool
+	// landing is set when the run of this unrecorded landing commit is still landing and records the commit itself.
+	landing bool
 }
 
 // unrecordedBlockers returns the landing commits of runs still at their Finalize that no landing records.
+// One whose run is still landing is marked so, since that run's own record clears it.
 func unrecordedBlockers(deps Deps, entry pushledger.Entry) ([]blocker, error) {
 	p := deps.Parent
 	commits, err := p.LandingCommits()
@@ -496,11 +530,26 @@ func unrecordedBlockers(deps Deps, entry pushledger.Entry) ([]blocker, error) {
 		if past {
 			continue
 		}
+		landing, err := p.RunLanding(run)
+		if err != nil {
+			return nil, err
+		}
+		if !landing {
+			// A run can finish after the first read, and one past its Finalize is no blocker.
+			past, err = p.RunPastFinalize(run)
+			if err != nil {
+				return nil, err
+			}
+			if past {
+				continue
+			}
+		}
 		blockers = append(blockers, blocker{
 			commit: commits[run],
 			reason: fmt.Sprintf(unrecordedReasonFormat, commits[run], run),
 			wayForward: fmt.Sprintf("run `lym loom resume` in the task worktree of %s, which records its landing, "+
 				"or rebase the parent's worktree to drop %s, then run %s", run, commits[run], p.PushStep),
+			landing: landing,
 		})
 	}
 	return blockers, nil
@@ -578,6 +627,12 @@ func pushParent(t Target, deps Deps) (held refusal, pushed bool, err error) {
 		candidates = append(candidates, candidate)
 	}
 	held, allowed := decideParentPush(t.Kind, p.PushStep, candidates)
+	// A still-landing commit newer than every candidate is carried by none, yet its own push waits.
+	for _, b := range blockers {
+		if b.landing {
+			held.await(b.reason)
+		}
+	}
 	if allowed == "" {
 		return held, false, nil
 	}
@@ -615,7 +670,7 @@ func decideParentPush(kind TargetKind, pushStep string, candidates []pushCandida
 			continue
 		}
 		for _, b := range candidate.blockedBy {
-			held.add(b.reason, b.wayForward)
+			held.hold(b)
 			wholeHeld = wholeHeld || (kind != KindLanding && b.elsewhere)
 		}
 		if len(candidate.blockedBy) == 0 {
@@ -640,7 +695,7 @@ func holdWholeParentPush(t Target, parentOwner, pushStep string, anyLanding bool
 		return held, false
 	}
 	for _, b := range blockers {
-		held.add(b.reason, b.wayForward)
+		held.hold(b)
 	}
 	return held, true
 }
@@ -701,6 +756,8 @@ func hasParentWork(deps Deps) (bool, error) {
 // A held-back push records its refusal and returns errParentRefused;
 // a step to retry returns an error wrapping errParentOwed, or the push's own owed failure.
 // A landing left unsettled holds back no push of the others, and its retry is returned once the pass pushed.
+// An unrecorded landing commit of a run still landing holds back every tip carrying it and records no refusal;
+// its retry is returned the same way, so the push waits for the run's record with no notice.
 func settleParent(ctx context.Context, t Target, deps Deps) (pushed bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -723,17 +780,19 @@ func settleParent(ctx context.Context, t Target, deps Deps) (pushed bool, err er
 			return true, err
 		}
 	}
-	for i, reason := range pushHeld.reasons {
-		held.add(reason, pushHeld.waysForward[i])
-	}
+	held.merge(pushHeld)
 	if held.standing() {
 		if err := held.record(deps.Parent); err != nil {
 			return pushed, err
 		}
 		return pushed, errParentRefused
 	}
-	if unsettled != nil {
-		return pushed, owed(unsettled)
+	retry := unsettled
+	if len(held.awaited) > 0 {
+		retry = errors.Join(unsettled, fmt.Errorf("waiting for the landing record of a run still landing: %s", strings.Join(held.awaited, reasonSeparator)))
+	}
+	if retry != nil {
+		return pushed, owed(retry)
 	}
 	return pushed, nil
 }

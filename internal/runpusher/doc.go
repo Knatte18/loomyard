@@ -116,6 +116,9 @@
 // The reset is made under the parent lock of the branch, the lock a landing holds while it moves that branch.
 // It waits for no one: a lock that is not free at the first attempt leaves the reset owing.
 // It pushes the newest tip nothing holds back, and never a commit the parent no longer holds.
+// A landing commit no landing records holds back every tip that carries it.
+// While its run is still landing, running with a live driver, the run records the landing itself.
+// The push is then owed and retried with no notice; otherwise the push is refused.
 // Nothing moves while another machine owns the parent or a carried run: the push is refused and recorded.
 // A parent target TargetRefused reads as refused starts no pusher; SettleRefused settles it once its way forward ran.
 // DecideParentPushRead and StandingFailedPush decide how a landing reads its parent's push from facts already read:
