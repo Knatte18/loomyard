@@ -69,7 +69,7 @@ func (f *Fabric) RecordCorrespondence(warpSHA, weftSHA string) error {
 	}
 	entry := corrEntry{WarpSHA: warpSHA, WeftSHA: weftSHA, WarpSeq: seq}
 	if f.hostRecords {
-		return recordHostCorrespondence(path, entry)
+		return f.recordHostCorrespondence(path, entry)
 	}
 	ix, err := loadCorrIndex(path)
 	if err != nil {

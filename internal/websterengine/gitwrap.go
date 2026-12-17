@@ -722,26 +722,26 @@ func isHex(s string) bool {
 	return s != ""
 }
 
-// wrappedGit implements Git over the repository on disk with every git process started through wrap.
+// wrappedGit implements Git over the repository on disk with every git process run through runner.
 // No read is answered in process from the git dirs, where a link planted by another writer would be followed.
 type wrappedGit struct {
-	wrap gitexec.Wrap
+	runner *gitexec.Runner
 }
 
 var _ Git = wrappedGit{}
 
-// NewWrappedGit returns the Git over the repository on disk whose every git process starts through wrap.
-// wrap is, for example, a confinement.
-func NewWrappedGit(wrap gitexec.Wrap) Git {
-	return wrappedGit{wrap: wrap}
+// NewWrappedGit returns the Git over the repository on disk whose every git process runs through runner.
+// The runner's one wrapper start, such as a confinement, runs them all.
+func NewWrappedGit(runner *gitexec.Runner) Git {
+	return wrappedGit{runner: runner}
 }
 
 func (g wrappedGit) run(args []string, cwd, stdin string) (string, error) {
-	return gitexec.RunWrapped(g.wrap, args, cwd, stdin, nil)
+	return g.runner.Run(args, cwd, stdin, nil)
 }
 
 func (g wrappedGit) repo(worktree string) *gitrepo.Repo {
-	return gitrepo.NewConfined(worktree, g.wrap)
+	return gitrepo.NewThroughRunner(worktree, g.runner)
 }
 
 // resolve returns the object rev names in worktree, and "" when git resolves none.

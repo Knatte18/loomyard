@@ -117,12 +117,26 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 			target, strings.Join(names, ", "), websterengine.ResetToReportHead, websterengine.ResetToBatchStart))
 	}
 
+	// The lease is taken before the host git opens, since that git's start may hold the lease's holder frozen.
+	acquireLease := websterengine.AcquireStateMutation
+	if c.hostReset != nil {
+		acquireLease = websterengine.AcquireStateMutationNoFollow
+	}
+	mutateLock, err := acquireLease(c.geom.ScratchDir)
+	if err != nil {
+		return fail(err.Error())
+	}
+	mutateHeld := true
+	defer func() {
+		if mutateHeld {
+			_ = mutateLock.Release()
+		}
+	}()
+
 	var host *fabricengine.HostGit
 	var own fabricengine.OwnBranch
-	acquireLease := websterengine.AcquireStateMutation
 	openFabric := c.openFabric
 	if c.hostReset != nil {
-		var err error
 		if own, err = fabricengine.HostHeadOnOwn(c.hostReset); err != nil {
 			return fail(err.Error())
 		}
@@ -138,9 +152,8 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 		recordsAnchor := filepath.Join(fabricengine.RecordsWorktree(c.hostReset), c.hostReset.AnchorRel)
 		c.geom.WebsterDir = websterengine.Dir(recordsAnchor)
 		c.geom.ReportsDir = websterengine.ReportsDir(recordsAnchor)
-		c.geom.Git = websterengine.NewWrappedGit(host.Wrap())
+		c.geom.Git = websterengine.NewWrappedGit(host.Runner())
 		c.geom.NoFollow = true
-		acquireLease = websterengine.AcquireStateMutationNoFollow
 		openFabric = func() (*fabricengine.Fabric, error) {
 			f, err := c.openFabric()
 			if err != nil {
@@ -152,17 +165,6 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 			return f, nil
 		}
 	}
-
-	mutateLock, err := acquireLease(c.geom.ScratchDir)
-	if err != nil {
-		return fail(err.Error())
-	}
-	mutateHeld := true
-	defer func() {
-		if mutateHeld {
-			_ = mutateLock.Release()
-		}
-	}()
 
 	st, err := c.loadResetState()
 	if err != nil {
@@ -274,7 +276,14 @@ func (c *websterCLI) reset(cmd *cobra.Command, target websterengine.ResetTarget,
 	if c.runID != "" {
 		transition = append(transition, fabriclayout.Trailer{Key: fabriclayout.TransitionTrailerKey, Value: c.runID})
 	}
-	if committed, syncErr := fabricSync(openFabric, c.anchorRel, c.syncOptions, "reset", transition...); syncErr != nil {
+	committed, syncErr := fabricSync(openFabric, c.anchorRel, c.syncOptions, "reset", transition...)
+	// The push below waits without bound for a push of the pair, whose holder the host git's start may hold frozen.
+	if host != nil {
+		if err := host.Runner().Suspend(); err != nil {
+			logger.Warn("webstercli: the host git of the reset was not suspended", "error", err)
+		}
+	}
+	if syncErr != nil {
 		msg := fmt.Sprintf("webster: the branch was reset but the fabric sync failed: %v; %s", syncErr, fabricSyncWayForward)
 		if !committed {
 			return fail(msg)

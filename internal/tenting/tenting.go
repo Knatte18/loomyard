@@ -25,6 +25,7 @@
 // A test holds it to tenter's lym-agent test data at the tenter version go.mod requires.
 // tenter's escape tests then prove the policy lym ships.
 // Its hostgitpolicy directory holds lym's policy for a git it runs outside every session on a worktree a session writes.
+// A host git Confinement reads that policy's env.keep, so a process inside its start can pass on only what a start would.
 package tenting
 
 import (
@@ -199,6 +200,8 @@ type Confinement struct {
 	GitCheck bool
 	// checkLimit bounds a check start and the wait for the probe's lock; zero takes checkTimeout.
 	checkLimit time.Duration
+	// envKeep is the policy's env.keep, read for a host git child alone.
+	envKeep []string
 }
 
 // Inside reports whether this process runs inside a tent an agent session was started in.
@@ -774,6 +777,11 @@ func (c Confinement) Check(dir string, guarded, readGuarded []string) (Check, er
 func (c Confinement) CheckLine(dir, line string) (Check, error) {
 	report, _, err := c.runCheck(dir, innerShell, []string{innerFlag, line})
 	return report, err
+}
+
+// StartLimit answers the bound of a start under c that a caller waits on.
+func (c Confinement) StartLimit() time.Duration {
+	return c.timeLimit()
 }
 
 // timeLimit answers the bound of a check start under c and of its wait for the probe's lock.

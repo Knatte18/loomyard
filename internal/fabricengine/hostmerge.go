@@ -209,9 +209,9 @@ func writeTentJSON[T any](dir, name string, value T) error {
 }
 
 // recordHostCorrespondence upserts entry into the correspondence index at path without following a link.
-func recordHostCorrespondence(path string, entry corrEntry) (err error) {
+func (f *Fabric) recordHostCorrespondence(path string, entry corrEntry) (err error) {
 	dir, name := filepath.Dir(path), filepath.Base(path)
-	held, err := lock.AcquireWriteLockNoFollow(dir, name+".lock")
+	held, err := f.lockHostFile(dir, name+".lock")
 	if err != nil {
 		return err
 	}
@@ -255,11 +255,24 @@ func (f *Fabric) lockHostRecords() (*lock.FileLock, error) {
 	}
 	rel := filepath.Join(fabriclayout.RecordsLockDirName, weftWriteLockFile)
 	signalLockWait(filepath.Join(f.weftPath, rel))
-	held, err := lock.AcquireWriteLockNoFollow(f.weftPath, rel)
+	held, err := f.lockHostFile(f.weftPath, rel)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
 	}
 	return held, nil
+}
+
+// lockHostFile takes the exclusive lock on the file rel below dir without following a link.
+// Before it waits for a holder, it ends the start of the host git, which may hold that holder frozen.
+func (f *Fabric) lockHostFile(dir, rel string) (*lock.FileLock, error) {
+	held, acquired, err := lock.TryAcquireWriteLockNoFollow(dir, rel)
+	if err != nil || acquired {
+		return held, err
+	}
+	if err := f.host.runner.Suspend(); err != nil {
+		return nil, err
+	}
+	return lock.AcquireWriteLockNoFollow(dir, rel)
 }
 
 // fetchHostParent fetches origin into the code repository, on its common git dir.

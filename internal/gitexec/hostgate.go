@@ -210,7 +210,7 @@ func probeHostWithLsRemote(repository, cwd string) bool {
 	args := []string{"ls-remote", repository, "HEAD"}
 	_, done := pauserecord.Network(subcommand(args))
 	defer done()
-	_, stderr, exitCode, stalled, err := runSpawning(nil, args, cwd, "", nil, true, probeDeadline)
+	_, stderr, exitCode, stalled, err := runSpawning(args, cwd, "", nil, true, probeDeadline)
 	if err != nil || stalled {
 		return false
 	}

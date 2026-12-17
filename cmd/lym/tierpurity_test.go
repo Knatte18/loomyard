@@ -89,7 +89,6 @@ var bannedTokens = []string{
 	"gitexec.RunStdin",
 	"gitexec.RunWithin",
 	"gitexec.RunWithEnv",
-	"gitexec.RunWrapped",
 	"exec.Command",
 	"exec.CommandContext",
 	"hubforge.NewHub",

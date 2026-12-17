@@ -9,6 +9,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/Knatte18/tenter/tenter"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -88,6 +91,10 @@ func ForHostGit(tenterPath, configDir, worktreeRoot, stageDir string) (Confineme
 	if err != nil {
 		return Confinement{}, fmt.Errorf("tenting: look for the host git policy: %w; way forward: make %s readable", err, configDir)
 	}
+	sections, err := readGrantsSections(configDir)
+	if err != nil {
+		return Confinement{}, err
+	}
 	geometry, err := dotgit.Read(worktreeRoot)
 	if err != nil {
 		return Confinement{}, fmt.Errorf("tenting: find the git data of %s: %w; way forward: repair the .git entry of %s", worktreeRoot, err, worktreeRoot)
@@ -101,7 +108,21 @@ func ForHostGit(tenterPath, configDir, worktreeRoot, stageDir string) (Confineme
 			PlaceholderGitCommonDir: geometry.CommonDir,
 			PlaceholderStageDir:     stageDir,
 		},
+		envKeep: sections.envKeep,
 	}, nil
+}
+
+// KeptEnv returns the NAME=value entries of env that the policy's env.keep passes on to a program started under c.
+// A process already inside the start, which sets them for a program of its own, so gets no variable a start would drop.
+// It reads the policy a Confinement of ForHostGit read; any other Confinement keeps no entry.
+func (c Confinement) KeptEnv(env []string) []string {
+	return tenter.KeptEnvironment(env, c.envKeep)
+}
+
+// RefusesPolicy reports whether output, a refused start's standard error, refuses its config directory for its approval.
+// It serves a caller whose exit status does not tell tenter's refusal from another program's.
+func RefusesPolicy(output string) bool {
+	return strings.Contains(output, "run tenter approve")
 }
 
 // HostGitRefusal returns the refusal of a host git operation while the policy in configDir is missing or not approved.

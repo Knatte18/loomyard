@@ -1,4 +1,5 @@
-// grantssections.go reads the sections of a grants file that an agent's start acts on before tenter reads the file.
+// grantssections.go reads the sections of a grants file that lym acts on itself for a start under that file:
+// an agent's start, and a host git child for env.keep.
 // It also creates the Go caches the file's env section points the started program at.
 
 package tenting
@@ -21,7 +22,8 @@ const (
 	goModuleCacheEnv = "GOMODCACHE"
 )
 
-// grantsSections holds what an agent's start reads from a grants file before tenter reads it.
+// grantsSections holds what lym reads from a grants file itself:
+// for an agent's start before tenter reads the file, and for a host git child the variables env.keep names.
 type grantsSections struct {
 	// declared holds the name of each placeholder the file declares.
 	declared map[string]bool
@@ -29,9 +31,12 @@ type grantsSections struct {
 	gitCheck bool
 	// envSet maps each variable the file's env.set gives the started program to its value, as the file writes it.
 	envSet map[string]string
+	// envKeep lists the names, or the prefixes ending in `*`, of the variables the file's env.keep passes on.
+	envKeep []string
 }
 
-// readGrantsSections answers the placeholders, the `git_check` section and the env.set of the grants file in configDir.
+// readGrantsSections reads the grants file in configDir.
+// It answers the file's placeholders, its `git_check` section and its env section.
 // It reads those sections alone and leaves every other check of the file to tenter.
 // A missing config directory or grants file declares nothing and holds no section.
 // Tenter refuses the start that finds either one missing.
@@ -48,7 +53,8 @@ func readGrantsSections(configDir string) (grantsSections, error) {
 		Placeholders map[string]yaml.Node `yaml:"placeholders"`
 		GitCheck     yaml.Node            `yaml:"git_check"`
 		Env          struct {
-			Set map[string]string `yaml:"set"`
+			Set  map[string]string `yaml:"set"`
+			Keep []string          `yaml:"keep"`
 		} `yaml:"env"`
 	}
 	if err := yaml.Unmarshal(data, &file); err != nil {
@@ -62,6 +68,7 @@ func readGrantsSections(configDir string) (grantsSections, error) {
 		declared: declared,
 		gitCheck: !file.GitCheck.IsZero() && file.GitCheck.ShortTag() != "!!null",
 		envSet:   file.Env.Set,
+		envKeep:  file.Env.Keep,
 	}, nil
 }
 

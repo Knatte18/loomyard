@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -88,6 +89,19 @@ func runHostRecordsPull(rec *Mutations, host *HostGit, own OwnBranch) error {
 	if err := refuseLinkedRecordsGitFiles(host.worktree); err != nil {
 		return err
 	}
+	// The fetch waits for the remote-refs lock, whose holder the host git's start may hold frozen.
+	release, free, err := host.store.TryHoldRemoteRefs()
+	if err != nil {
+		return err
+	}
+	if free {
+		err = release()
+	} else {
+		err = host.runner.Suspend()
+	}
+	if err != nil {
+		return err
+	}
 	if err := host.store.Fetch(); err != nil {
 		return fmt.Errorf("fabricengine: fetch the records store for %s: %w", own.Name, err)
 	}
@@ -153,7 +167,7 @@ func (h *HostGit) treeOverTip(tipTree string, pathspecs []string) (string, error
 	if err := h.confined.ReadTreeIntoIndex(indexPath, tipTree); err != nil {
 		return "", h.asRefusal(err)
 	}
-	if err := h.confined.StageIntoIndex(indexPath, pathspecs); err != nil {
+	if err := h.addInOwnStart((*gitrepo.Repo).StageIntoIndex, indexPath, pathspecs); err != nil {
 		return "", h.asRefusal(err)
 	}
 	if err := h.refuseGitlinks(indexPath, pathspecs); err != nil {

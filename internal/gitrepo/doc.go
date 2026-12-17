@@ -100,7 +100,7 @@
 //
 // # Confined and git-dir handles, and plumbing writes
 //
-// NewConfined returns a handle whose every local git starts through a wrapper program.
+// NewThroughRunner returns a handle whose every local git runs inside a wrapper program that a Runner starts for many.
 // The wrapper can, for one, confine git to a worktree and its index.
 // NewAtGitDir returns a handle on a git directory, named with --git-dir on every run;
 // on a common git dir, HEAD is the main worktree's, and no linked worktree's reflog is written.

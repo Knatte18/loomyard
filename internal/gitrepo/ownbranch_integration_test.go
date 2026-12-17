@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -46,11 +47,20 @@ func TestOwnBranchPlumbing(t *testing.T) {
 
 	t.Run("ConfinedHandleStartsGitThroughTheWrap", func(t *testing.T) {
 		t.Parallel()
+		if runtime.GOOS != "linux" {
+			t.Skip("a runner opens its spool files without following a link, which needs Linux")
+		}
 		dir, _, _, _ := twoCommits(t)
 		absentIndex := filepath.Join(t.TempDir(), "absent-index")
-		confined := gitrepo.NewConfined(dir, func(program string, args []string) (string, []string, []string) {
+		runner := gitexec.NewRunner(func(program string, args []string) (string, []string, []string) {
 			return "env", append([]string{"GIT_INDEX_FILE=" + absentIndex, program}, args...), nil
+		}, nil, dir, t.TempDir(), time.Minute)
+		t.Cleanup(func() {
+			if err := runner.Close(); err != nil {
+				t.Errorf("Close() = %v; want nil", err)
+			}
 		})
+		confined := gitrepo.NewThroughRunner(dir, runner)
 
 		tree, err := confined.WriteTreeFromIndex()
 		if err != nil || tree != emptyTreeSHA {

@@ -138,9 +138,10 @@ func ReadUnfinishedOperations(gitDir string) (HostGitFacts, error) {
 
 // OpenHostGitFor prepares a HostGit for running an operation of kind in the worktree of l.
 // It refuses the prime worktree and a missing host git policy with nothing changed.
-// A stage or a commit starts no tenter before its first confined git run, which changes nothing:
+// The confined git runs of the operation share a tenter start, but for a stage's add, which has one of its own.
+// A stage or a commit makes that start at its first confined git run, which changes nothing:
 // a policy tenter refuses is refused at that run, with the same refusal.
-// Every other kind first starts tenter once to check the policy, which costs about as much as a confined git run.
+// Every other kind makes it here, so a policy tenter refuses is refused before any read.
 func OpenHostGitFor(l *lymcwd.Location, kind HostGitOpKind) (*HostGit, error) {
 	return openHostGitAt(l.HubPath, l.WorktreePath(), kind != HostGitStage && kind != HostGitCommit)
 }

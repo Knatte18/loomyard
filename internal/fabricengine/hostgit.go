@@ -83,6 +83,10 @@ const (
 
 // HostGit runs git on the host for one operation on a linked worktree that a confined session writes.
 // Every run that reads or writes the worktree or its index is confined under the hub's host git policy.
+// Those runs go through one start of tenter, made at the first of them or when the HostGit opens.
+// A stage's add is the exception: it has a start of its own, so the add has ended when that start has.
+// Another start is made only after a wait on a lock another process holds ended the first.
+// One is also made to put the runs under tenter's freeze verb once a start that checks git trees registers.
 // Ref moves and commit objects are made outside that confinement, on the common git dir.
 // It is not safe for concurrent use, and the caller must call Close.
 type HostGit struct {
@@ -91,6 +95,7 @@ type HostGit struct {
 	commonDir   string
 	stageDir    string
 	confinement tenting.Confinement
+	runner      *gitexec.Runner
 	confined    *gitrepo.Repo
 	store       *gitrepo.Repo
 	stageLock   *lock.FileLock
@@ -131,14 +136,22 @@ func checkHostGitStart(confinement tenting.Confinement, dir string) error {
 }
 
 // openHostGitAt prepares a HostGit for the worktree at worktree, which belongs to the hub at hubPath.
-// With checkStart set, it starts tenter once under the policy, so a policy tenter refuses is refused here.
-// That start costs about as much as one confined git run.
+// With checkStart set, it makes the first tenter start of its confined git runs now,
+// so a policy tenter refuses is refused here with nothing changed.
 func openHostGitAt(hubPath, worktree string, checkStart bool) (*HostGit, error) {
-	var check HostGitCheck
-	if checkStart {
-		check = checkHostGitStart
+	host, err := openHostGitUnder(tenting.Look(), hubPath, worktree, nil)
+	if err != nil || !checkStart {
+		return host, err
 	}
-	return openHostGitUnder(tenting.Look(), hubPath, worktree, check)
+	if err := host.runner.Start(); err != nil {
+		refusal := host.asRefusal(err)
+		// Only here is it known that a start out of time left everything unchanged.
+		if errors.Is(err, tenting.ErrCheckTimedOut) {
+			refusal = startTimedOutRefusal(err)
+		}
+		return nil, errors.Join(refusal, host.Close())
+	}
+	return host, nil
 }
 
 // openHostGitUnder prepares a HostGit for the worktree at worktree, which belongs to the hub at hubPath.
@@ -178,8 +191,23 @@ func openHostGitUnder(tenterPath, hubPath, worktree string, check HostGitCheck) 
 			return nil, errors.Join(err, h.Close())
 		}
 	}
-	h.confined = gitrepo.NewConfined(worktree, h.confinement.Wrap)
+	h.runner = h.newRunner()
+	h.confined = gitrepo.NewThroughRunner(worktree, h.runner)
 	return h, nil
+}
+
+// newRunner returns a runner whose tenter start runs git in the worktree under the confinement.
+func (h *HostGit) newRunner() *gitexec.Runner {
+	return gitexec.NewRunner(h.confinement.Wrap, h.confinement.KeptEnv, h.worktree, h.stageDir, h.confinement.StartLimit())
+}
+
+// addInOwnStart runs add, which stages pathspecs into the index file indexPath, in a tenter start of its own.
+// It returns once that start has exited.
+// Inside tenter's PID namespace, no process the add left runs after it returns.
+func (h *HostGit) addInOwnStart(add func(*gitrepo.Repo, string, []string) error, indexPath string, pathspecs []string) error {
+	runner := h.newRunner()
+	err := add(gitrepo.NewThroughRunner(h.worktree, runner), indexPath, pathspecs)
+	return errors.Join(err, runner.Close())
 }
 
 // checkHostGitStartUnder makes check's start under confinement from worktree, before any wrapped git,
@@ -190,9 +218,14 @@ func checkHostGitStartUnder(check HostGitCheck, confinement tenting.Confinement,
 		return fmt.Errorf("%w: %w", tenting.HostGitRefusal(configDir), err)
 	}
 	if errors.Is(err, tenting.ErrCheckTimedOut) {
-		return fmt.Errorf("fabricengine: check the host git start, with nothing changed: %w; way forward: run the same command again once the machine is less busy", err)
+		return startTimedOutRefusal(err)
 	}
 	return err
+}
+
+// startTimedOutRefusal is the refusal of a host git start that its time limit ended.
+func startTimedOutRefusal(err error) error {
+	return fmt.Errorf("fabricengine: check the host git start, with nothing changed: %w; way forward: run the same command again once the machine is less busy", err)
 }
 
 // hostStageRoot returns the host-private directory holding the stage directories of the hub at hubPath.
@@ -232,20 +265,28 @@ func makeStageDir(hubPath string) (string, *lock.FileLock, error) {
 	return dir, stageLock, nil
 }
 
-// Close removes the operation's private directory and releases its lock.
+// Close ends the tenter start of the confined git runs, removes the operation's private directory and releases its lock.
 func (h *HostGit) Close() error {
-	return errors.Join(removeStageDir(nil, h.stageDir), h.stageLock.Release())
+	var runnerErr error
+	if h.runner != nil {
+		runnerErr = h.runner.Close()
+	}
+	return errors.Join(runnerErr, removeStageDir(nil, h.stageDir), h.stageLock.Release())
 }
 
-// Wrap returns the wrapper that starts a git child of the worktree inside the confinement.
-func (h *HostGit) Wrap() gitexec.Wrap {
-	return h.confinement.Wrap
+// Runner returns the runner that runs every git child of the worktree inside the confinement.
+func (h *HostGit) Runner() *gitexec.Runner {
+	return h.runner
 }
 
-// asRefusal turns a confined git's exit on a start tenter refused into the policy's refusal.
+// asRefusal turns the error of a start tenter refused into the policy's refusal.
+// Under tenter's freeze verb a refused start exits as a refusal of the verb does, so its output tells them apart.
 func (h *HostGit) asRefusal(err error) error {
 	var gitErr *gitexec.GitError
-	if errors.As(err, &gitErr) && gitErr.ExitCode == tenting.RefusedExitStatus {
+	var verbErr *gitexec.FreezeRefusedError
+	switch {
+	case errors.As(err, &gitErr) && gitErr.ExitCode == tenting.RefusedExitStatus,
+		errors.As(err, &verbErr) && tenting.RefusesPolicy(verbErr.Stderr):
 		return fmt.Errorf("%w: %w", tenting.HostGitRefusal(h.confinement.ConfigDir), err)
 	}
 	return err
@@ -479,18 +520,18 @@ var hostStageHook atomic.Pointer[func(stageDir string)]
 // It refuses the same way an index that is not a regular file.
 // Pathspecs that reach a submodule or a nested repository are refused too.
 func (h *HostGit) Stage(rec *Mutations, pathspecs []string) error {
-	return h.stageThroughCopy(rec, pathspecs, h.confined.StageIntoIndex)
+	return h.stageThroughCopy(rec, pathspecs, (*gitrepo.Repo).StageIntoIndex)
 }
 
 // StageUpdate stages the changes of the tracked files under pathspecs into the worktree's index, adding no new file.
 // An empty list stages nothing.
 // It locks, refuses and replaces the index as a stage of every change does.
 func (h *HostGit) StageUpdate(rec *Mutations, pathspecs []string) error {
-	return h.stageThroughCopy(rec, pathspecs, h.confined.StageUpdateIntoIndex)
+	return h.stageThroughCopy(rec, pathspecs, (*gitrepo.Repo).StageUpdateIntoIndex)
 }
 
 // stageThroughCopy runs add on a private copy of the index under the index lock and renames the copy over the index.
-func (h *HostGit) stageThroughCopy(rec *Mutations, pathspecs []string, add func(indexFile string, pathspecs []string) error) (err error) {
+func (h *HostGit) stageThroughCopy(rec *Mutations, pathspecs []string, add func(*gitrepo.Repo, string, []string) error) (err error) {
 	if len(pathspecs) == 0 {
 		return nil
 	}
@@ -517,7 +558,7 @@ func (h *HostGit) stageThroughCopy(rec *Mutations, pathspecs []string, add func(
 	if err := h.refuseGitlinks(copyPath, pathspecs); err != nil {
 		return err
 	}
-	if err := add(copyPath, pathspecs); err != nil {
+	if err := h.addInOwnStart(add, copyPath, pathspecs); err != nil {
 		return h.asRefusal(err)
 	}
 	if err := h.refuseGitlinks(copyPath, pathspecs); err != nil {

@@ -87,9 +87,16 @@
 //
 // `ReadHostGitFacts` reads what an admission rule judges one such stage, commit or reset by, running no filter.
 // `RunHostGitOperation` runs the admitted operation and answers as git would, with an exit status and two streams.
-// Each confined git run starts tenter, which costs far more than the git it runs,
-// so `OpenHostGitFor` lets a stage or a commit skip the policy check whose refusal its first confined run already gives,
-// and a commit writes its tree once.
+// A tenter start costs far more than the git it runs,
+// so the confined git runs of one `HostGit` share a tenter start, which runs them one after another.
+// The exception is a stage's add, in the index stage and in the records commit, which has a start of its own.
+// That start has exited before the gitlink check that follows the add, so the add cannot answer for the check.
+// A later start otherwise follows only a wait on a lock another process holds,
+// or a registering start that checks git trees.
+// Inside tenter's PID namespace, no process a git leaves behind outlives that git.
+// `OpenHostGitFor` makes that start as it opens for any kind but a stage or a commit.
+// A refused policy so changes nothing.
+// A stage or a commit makes it at its first confined run, whose refusal is the same, and a commit writes its tree once.
 //
 // `OpenHostRecordsGit` and `ReadHostRecordsFacts` do the same for the pair's records worktree.
 // Its own branch is the records branch of the own code branch.

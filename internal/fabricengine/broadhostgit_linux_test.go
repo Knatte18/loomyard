@@ -1,5 +1,6 @@
 // broadhostgit_linux_test.go pins the host git verbs on a pair's own branch under the shipped policy:
 // the refusals while the policy is not in force, a stage, a commit, the two kinds of reset, and the stage sweep.
+// It also pins that no process a confined git leaves outlives that git.
 
 package fabricengine_test
 
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -149,6 +151,19 @@ func TestHostGit_RunsEachOperationOnTheOwnBranchUnderThePolicy(t *testing.T) {
 			t.Fatalf("ReadHostGitFacts(commit) = %v; want nil", err)
 		}
 		tipBefore := branchTip(t)
+		// Under tenter's freeze verb the refused start reads as the verb's refusal, holding tenter's own line.
+		confinement, err := tenting.ForHostGit(tenter, configDir, worktree, t.TempDir())
+		if err != nil {
+			t.Fatalf("ForHostGit() = %v", err)
+		}
+		_, checkErr := confinement.CheckLine(worktree, "true")
+		if checkErr == nil {
+			t.Fatal("CheckLine(true) with the policy not approved = nil; want a refusal")
+		}
+		underVerb := fabricengine.AsHostGitRefusalForTest(host, &gitexec.FreezeRefusedError{Stderr: checkErr.Error()})
+		if !strings.Contains(underVerb.Error(), "hostgitpolicy/grants.yaml") {
+			t.Errorf("the refusal of a start under the freeze verb = %v; want it naming the policy to copy", underVerb)
+		}
 		got := fabricengine.RunHostGitOperation(host, l, commit, facts)
 		if err := host.Close(); err != nil {
 			t.Errorf("Close() = %v; want nil", err)
@@ -231,6 +246,33 @@ func TestHostGit_RunsEachOperationOnTheOwnBranchUnderThePolicy(t *testing.T) {
 		}
 		if data, err := os.ReadFile(commondir); err != nil || strings.TrimSpace(string(data)) != "../.." {
 			t.Errorf("commondir = %q, %v; want it unchanged", data, err)
+		}
+	})
+
+	t.Run("NoProcessAConfinedGitLeavesOutlivesThatGit", func(t *testing.T) {
+		confinement, err := tenting.ForHostGit(tenter, configDir, worktree, t.TempDir())
+		if err != nil {
+			t.Fatalf("ForHostGit() = %v", err)
+		}
+		check, err := confinement.CheckLine(worktree, "true")
+		if err != nil {
+			t.Fatalf("CheckLine(true) = %v; want nil", err)
+		}
+		if strings.Contains(check.NotEnforced, "namespaces") {
+			t.Skipf("tenter does not enforce here: %s", check.NotEnforced)
+		}
+		runner := open(t).Runner()
+		leave := []string{"-c", "alias.leave=!sleep 300 >/dev/null 2>&1 & echo $!", "leave"}
+		out, err := runner.Run(leave, worktree, "", nil)
+		pid := strings.TrimSpace(out)
+		if err != nil || pid == "" {
+			t.Fatalf("Runner.Run(a git leaving a process) = %q, %v; want its pid, nil", out, err)
+		}
+
+		// The namespace's init reaps the killed process, so the probe waits up to 5 s for it to go.
+		probe := "!i=0; while kill -0 " + pid + " 2>/dev/null; do i=$((i+1)); [ $i -lt 50 ] || exit 1; sleep 0.1; done"
+		if _, err := runner.Run([]string{"-c", "alias.gone=" + probe, "gone"}, worktree, "", nil); err != nil {
+			t.Errorf("the next git found the process the last one left, pid %s: %v; want it gone", pid, err)
 		}
 	})
 
