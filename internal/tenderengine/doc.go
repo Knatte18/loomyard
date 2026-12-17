@@ -67,6 +67,14 @@
 // A session a live entry covers is reported `paused` and sent nothing, since resume gives it its line.
 // No send is retried, so a second revive finds a revived session busy or done and sends nothing.
 //
+// A session a revive leaves stopped is listed under `stopped` too, with the reason and the way out.
+// One kind is stalled on an API error behind a draft or another held pane.
+// The other waits on an answer or ended its turn unfinished.
+// A busy or finished session, an orch, and a session a live entry covers are no such stop.
+// Nor is a session with no turn since its start or clear, one whose process is gone, or one whose state is unsettled;
+// these stay under `skipped` with the state read.
+// The engine tells no one of a stop: the caller tells the run's parent and fills in what became of that.
+//
 // For the hub scope only, Revive then revives each orch `Deps.Orchs` lists.
 // It uses a checked creel inject, `Orch.InjectRevive`, and never types into the orch's pane.
 // Two concurrent revives inject at most once.

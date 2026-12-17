@@ -62,7 +62,7 @@ func TestPrimeSegments(t *testing.T) {
 	beam := locationkit.Location(hub, "b", "")
 	segments := segmentsOver(t.Context(), location, func(*lymcwd.Location) ([]*lymcwd.Location, error) {
 		return []*lymcwd.Location{location, beam}, nil
-	})
+	}, sweepNoTemp)
 
 	var names []string
 	for _, s := range segments {

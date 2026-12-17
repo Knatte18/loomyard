@@ -112,7 +112,7 @@ func TestShuttlePairReadings(t *testing.T) {
 func TestRevivePending(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	posted := creelengine.LogEntry{Event: "posted", ID: 7}
+	posted := creelengine.LogEntry{Event: "posted", Kind: "inject", ID: 7}
 	outcome := func(kind creelengine.OutcomeKind) creelengine.LogEntry {
 		return creelengine.LogEntry{Event: string(kind), ID: 7}
 	}
@@ -126,6 +126,7 @@ func TestRevivePending(t *testing.T) {
 		{"PostedThenInjected", []creelengine.LogEntry{posted, outcome(creelengine.OutcomeInjected)}, false},
 		{"PostedThenUnconfirmed", []creelengine.LogEntry{posted, outcome(creelengine.OutcomeUnconfirmed)}, false},
 		{"PostedThenExpired", []creelengine.LogEntry{posted, outcome(creelengine.OutcomeExpired)}, false},
+		{"PostedMailIsNoInject", []creelengine.LogEntry{{Event: "posted", Kind: "mail", ID: 7}}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -74,6 +74,10 @@
 // `revive` types a fixed carry-on line only into a session that reads stalled on an API error,
 // and gives the orch a checked creel inject.
 // It sends no key and kills nothing.
+// A session it leaves stopped is listed with the reason and the way out,
+// and the orch above the session's run gets both as creel mail.
+// A mail that fails is named in the report and fails no revive.
+// `ReviveStalled` tells the orch the same way.
 // See the tenderengine documentation for the sequence and its bound.
 //
 // # Network gate

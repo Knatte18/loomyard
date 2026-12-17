@@ -16,6 +16,11 @@ import (
 
 // Command returns the cobra command for the cleanup module.
 func Command() *cobra.Command {
+	return commandSweepingTemp(sweepUserTemp)
+}
+
+// commandSweepingTemp returns the cleanup command with sweepTemp as its temp segment's sweep.
+func commandSweepingTemp(sweepTemp tempSweep) *cobra.Command {
 	var apply bool
 	cmd := &cobra.Command{
 		Use:         "cleanup",
@@ -105,7 +110,7 @@ Example:
 				fields["reconcile_error"] = reconcileErr.Error()
 			}
 
-			results, allSucceeded := runSegments(primeSegments(ctx, location), apply)
+			results, allSucceeded := runSegments(primeSegments(ctx, location, sweepTemp), apply)
 			fields["segments"] = results
 			if allSucceeded {
 				clihelp.SetExit(ctx, output.Ok(out, fields))

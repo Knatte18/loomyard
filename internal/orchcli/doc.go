@@ -175,6 +175,7 @@
 // the orch the walk starts at while reed holds its strand, else the nearest live orch above.
 // They route to the prime's orch when none is live.
 // `NotifyAsker` routes a hold notice to the orch the held agent's own question reached.
+// `NotifyAskerHalt` routes a notice of a stopped session the same way.
 // `PostAsProgram` signs a post as a lym program alone.
 // `HubOrchs` lists every worktree an orch may run in, skipping a pair still being created.
 // The root pre-run's installers wire notices to those routes:

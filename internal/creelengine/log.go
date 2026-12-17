@@ -60,6 +60,11 @@ func (entry LogEntry) RecordsPost() bool {
 	return entry.Event == eventPosted
 }
 
+// RecordsInject reports whether the entry records an inject being posted from its From to its To.
+func (entry LogEntry) RecordsInject() bool {
+	return entry.Event == eventPosted && entry.Kind == kindInject
+}
+
 // LogFilter narrows the log; a zero field filters nothing.
 type LogFilter struct {
 	ID    int64

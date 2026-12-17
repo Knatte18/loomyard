@@ -66,15 +66,31 @@ func battenListed(report battencli.CleanupReport) map[string]any {
 	return map[string]any{"removed": report.Removed, "emptied": report.Emptied, "skipped": report.Skipped, "push_spawned": report.PushSpawned, "push_error": report.PushError}
 }
 
-// primeSegments returns the cleanup segments of the hub prime at location and of the handoffs of every orch of the hub.
-// The verb runs them in the order they are listed here.
-func primeSegments(ctx context.Context, location *lymcwd.Location) []segment {
-	return segmentsOver(ctx, location, orchcli.HubOrchs)
+// tempSweep finds the temp directories dead lym processes left, and removes them when apply is true.
+// The error means the temp root could not be opened; an entry that could not be swept is in the report.
+type tempSweep func(apply bool) (lymtemp.SweepReport, error)
+
+// sweepUserTemp sweeps the current user's temp root, which every lym process on the machine shares.
+// It finds the temp directories dead lym processes left there, and removes them when apply is true.
+// The error means the temp root could not be opened; an entry that could not be swept is in the report.
+func sweepUserTemp(apply bool) (lymtemp.SweepReport, error) {
+	root, err := lymtemp.ProcessRoot()
+	if err != nil {
+		return lymtemp.SweepReport{}, err
+	}
+	return root.Sweep(apply), nil
 }
 
-// segmentsOver returns the cleanup segments for location, with hubOrchs listing the orch worktrees to clean.
+// primeSegments returns the cleanup segments of the hub prime at location and of the handoffs of every orch of the hub.
+// The verb runs them in the order they are listed here.
+func primeSegments(ctx context.Context, location *lymcwd.Location, sweepTemp tempSweep) []segment {
+	return segmentsOver(ctx, location, orchcli.HubOrchs, sweepTemp)
+}
+
+// segmentsOver returns the cleanup segments for location.
+// hubOrchs lists the orch worktrees to clean, and sweepTemp is the temp segment's sweep.
 // ctx bounds the processes a segment starts.
-func segmentsOver(ctx context.Context, location *lymcwd.Location, hubOrchs func(*lymcwd.Location) ([]*lymcwd.Location, error)) []segment {
+func segmentsOver(ctx context.Context, location *lymcwd.Location, hubOrchs func(*lymcwd.Location) ([]*lymcwd.Location, error), sweepTemp tempSweep) []segment {
 	openBoard := func() (*boardengine.Board, error) {
 		return boardengine.OpenHub(location.HubPath)
 	}
@@ -154,11 +170,10 @@ func segmentsOver(ctx context.Context, location *lymcwd.Location, hubOrchs func(
 			return buildcache.Trim(ctx, cfg.Language(), time.Now(), apply)
 		}},
 		{name: "temp", run: func(apply bool) (any, error) {
-			root, err := lymtemp.ProcessRoot()
+			report, err := sweepTemp(apply)
 			if err != nil {
 				return nil, err
 			}
-			report := root.Sweep(apply)
 			removed := report.Candidates
 			if removed == nil {
 				removed = []string{}

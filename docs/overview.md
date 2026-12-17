@@ -1210,6 +1210,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym tender revive [<slug>]` gives one fixed carry-on line to each session stalled on an API error, and the orch a checked creel inject, reported with its id;
   each send runs under the pause record's write lock, one at a time,
   so it types only while the session still reads stalled, sends no key and kills nothing.
+  A session it leaves stopped, as behind a draft or on an unanswered question, is listed under `stopped` with the reason and the way out, and the orch above its run is told by creel mail.
   `lym tender status` lists the live entries, the network operations in flight and the parent locks held, every live session in the hub with its state, cause and whether an entry covers it, each pair with no reed session under `skipped`, the lym processes running a replaced binary, the processes registered to runs with their orphans, and each pair's owner machine with the run-held entries owned by another machine;
   it changes nothing, and any caller may run it.
   `lym tender reap` ends the orphans of one fresh reading of that processes part, which are the processes of a slug with no pair and no running batten and the unregistered lym processes in a deleted hub directory, never a hub-owner process or one working inside a registered worktree;

@@ -426,6 +426,10 @@ the line as a checked creel inject, reported with its id. With a slug it covers 
 the session no longer reads stalled, or when a draft, operator activity or an
 open rewind picker holds the pane; none is retried.
 
+A session left stopped, as behind a draft or on an unanswered question, is
+listed under "stopped" with the reason and the way out. The orch above its run
+is told by creel mail: "parent_told" says whether it was, "not_told" why not.
+
 Example:
   lym tender revive
   lym tender revive my-task`,
@@ -462,7 +466,7 @@ Example:
 			if slug != "" && !slices.Contains(slugs, slug) {
 				return fail(fmt.Errorf("revive: %q has no pair in this hub; way forward: name one of the pairs: %s", slug, strings.Join(slugs, ", ")))
 			}
-			report, err := tenderengine.Revive(deps, tenderengine.ReviveRequest{Slug: slug})
+			report, err := reviveAndTell(location, deps, slug)
 			if err != nil {
 				return fail(err)
 			}

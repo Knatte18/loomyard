@@ -135,6 +135,7 @@ type RunNoticeDeps struct {
 	Pause func(slug string) (pauserecord.Coverage, error)
 	// ReviveAPIError sends the revive line to the child's sessions stalled on an API error.
 	// A nil ReviveAPIError revives nothing, and an api-error notice then goes at its first sight.
+	// The revive may itself tell the orch of a session it leaves stopped.
 	ReviveAPIError func(ctx context.Context, slug string) error
 	// MarkerPath returns the path of the marker holding the episode keys of the notices sent for slug, one per line.
 	MarkerPath func(slug string) string
@@ -439,7 +440,7 @@ func logSessionStatesAtNotice(slug string, runs []AgentRun, condition string) {
 
 // apiErrorNoticeDue revives the stalled sessions of slug when the api-error episode key has not been revived yet.
 // It reports whether the orch is noticed now.
-// The first sight of an episode revives and notices nothing;
+// The first sight of an episode revives and sends no run notice of the dobby's own;
 // the same episode standing at a later probe tick after its revive is noticed.
 // From the apiErrorReviveStreak-th revive in a row on, the episode is noticed too;
 // that revive is sent as well, and a write of the child's status file ends the row.

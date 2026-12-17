@@ -123,6 +123,18 @@ func NotifyAsker(location *lymcwd.Location, run, program, line string) (posted b
 	return postNotice(location, "", program, line, creelengine.PostTags{Run: run}, func() (string, bool, error) { return askerOrchStrand(location, OrchLive) })
 }
 
+// NotifyAskerHalt sends line, stamped with the autonomy of the worktree of location, as creel mail carrying tags.
+// It goes to the orch the agents of location reach as their parent, and is signed as program.
+// It serves a notice about a session of location that stopped, and reports whether it was posted.
+// The walk up the beam chain starts at the pair's recorded parent when location is a pair.
+// Otherwise, for a beam or the prime, it starts at location itself.
+// A destination with no orch strand recorded is not an error: the notice is logged and nothing is posted.
+// A refusal or failure comes back as an error carrying the full line, and the notice is not retried.
+func NotifyAskerHalt(location *lymcwd.Location, program string, tags creelengine.PostTags, line string) (posted bool, err error) {
+	line = WithRunAutonomy(location, location.WorktreeName, line)
+	return postNotice(location, "", program, line, tags, func() (string, bool, error) { return askerOrchStrand(location, OrchLive) })
+}
+
 // NotifyOrchAt sends line as creel mail to the orch strand of worktree itself.
 // It is signed as program, and it reports whether the notice was posted.
 // It takes no walk up the beam chain.
@@ -232,7 +244,8 @@ func nearestLiveParent(pair *lymcwd.Location, live func(worktree *lymcwd.Locatio
 	return orchroute.Destination(start, live)
 }
 
-// askerOrchStrand answers the orch strand a hold notice of location goes to, and whether that orch's state records one.
+// askerOrchStrand answers the orch strand the agents of location reach as their parent.
+// It also reports whether that orch's state records one.
 func askerOrchStrand(location *lymcwd.Location, live func(worktree *lymcwd.Location) (bool, error)) (name string, recorded bool, err error) {
 	return orchroute.Asker(location, live)
 }

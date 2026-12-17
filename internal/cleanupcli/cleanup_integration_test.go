@@ -1,5 +1,6 @@
-// cleanup_integration_test.go drives "lym cleanup" through clihelp.ExecuteIn over a hubforge hub.
-// The hub is seeded with one leftover for every segment.
+// cleanup_integration_test.go drives "lym cleanup" through clihelp.ExecuteIn over a hubforge hub seeded with leftovers.
+// Its temp segment runs a stand-in sweep that finds nothing.
+// The reason is that every test binary on the machine shares the user's temp root.
 
 package cleanupcli
 
@@ -25,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -52,6 +54,13 @@ func writeAged(t *testing.T, path, content string, age time.Duration) {
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// sweepNoTemp is a temp sweep that finds nothing.
+// The user's temp root is shared by every test binary on the machine,
+// so a sweep of it would remove what other runs left and fail on what they left unremovable.
+func sweepNoTemp(bool) (lymtemp.SweepReport, error) {
+	return lymtemp.SweepReport{}, nil
 }
 
 func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLeftover(t *testing.T) {
@@ -161,7 +170,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 
 	run := func(cwd string, args ...string) (envelope.Envelope, int) {
 		var out bytes.Buffer
-		code := clihelp.ExecuteIn(Command(), cwd, &out, args)
+		code := clihelp.ExecuteIn(commandSweepingTemp(sweepNoTemp), cwd, &out, args)
 		return envelope.Decode(t, out.String()), code
 	}
 
@@ -444,7 +453,7 @@ func TestCleanupVerb_ScratchSegmentSweepsTheAnchorOfASubpathHub(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	code := clihelp.ExecuteIn(Command(), h.Location.AnchorPath(), &out, []string{"--apply"})
+	code := clihelp.ExecuteIn(commandSweepingTemp(sweepNoTemp), h.Location.AnchorPath(), &out, []string{"--apply"})
 	applied := envelope.Decode(t, out.String())
 
 	if !applied.OK || code != 0 {

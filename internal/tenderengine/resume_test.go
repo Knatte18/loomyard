@@ -682,8 +682,8 @@ func TestRevive(t *testing.T) {
 
 			report := revive(t, e, "")
 
-			empty := len(report.Sent)+len(report.SentNoTurnStart)+len(report.NotLanded)+len(report.Paused)+len(report.Skipped)+len(report.Refused) == 0
-			if !empty || report.Sent == nil || len(report.Orchs) != 0 || len(p.conditioned) != 0 {
+			empty := len(report.Sent)+len(report.SentNoTurnStart)+len(report.NotLanded)+len(report.Paused)+len(report.Skipped)+len(report.Refused)+len(report.Stopped) == 0
+			if !empty || report.Sent == nil || report.Stopped == nil || len(report.Orchs) != 0 || len(p.conditioned) != 0 {
 				t.Errorf("report %+v, sent to %v; want every list empty, no orch part and nothing sent", report, p.conditioned)
 			}
 		}},
@@ -701,6 +701,31 @@ func TestRevive(t *testing.T) {
 			}
 			if report.Skipped[0].Reason != "busy (turn)" {
 				t.Errorf("b's skip reason = %q; want the state read", report.Skipped[0].Reason)
+			}
+		}},
+		{"a skipped session that stands stopped is listed with the way out, and a busy, finished, covered or orch one is not", func(t *testing.T) {
+			p := newPair("p1", "writer", "asker", "reviewer", "busy", "done", "lym:p1:orch")
+			p.states["g-reviewer"] = shuttleengine.SessionState{Name: shuttleengine.SessionAsking, Cause: shuttleengine.SessionCauseAwaitingInput}
+			waiting := shuttleengine.SessionState{Name: shuttleengine.SessionIdleStalled, Cause: shuttleengine.SessionCauseNoOutput}
+			p.states["g-writer"], p.states["g-lym:p1:orch"] = waiting, waiting
+			p.states["g-asker"] = shuttleengine.SessionState{Name: shuttleengine.SessionAsking, Cause: shuttleengine.SessionCauseAsk}
+			p.states["g-busy"] = shuttleengine.SessionState{Name: shuttleengine.SessionBusy, Cause: shuttleengine.SessionCauseTurn}
+			covered := newPair("p2", "held")
+			covered.states["g-held"] = waiting
+			e := newEnv(t, p, covered)
+			now := e.clock.Now()
+			e.seedLive(pauserecord.Entry{Scope: "p2", PausedAt: now, GraceEnd: now, Caller: "EXTERNAL"})
+
+			report := revive(t, e, "")
+
+			waitsOnAnswer := "a question it mailed is answered with `lym creel post --reply <id> \"<text>\"`; anything else the operator answers in its pane"
+			want := []StoppedSession{
+				{Strand: "writer", Slug: "p1", Reason: "idle-stalled (no-output), which is no API-error stall", WayOut: "answer the question it waits on, or tell it to carry on, with `lym creel post writer \"<text>\"`"},
+				{Strand: "asker", Slug: "p1", Reason: "asking (ask), which is no API-error stall", WayOut: waitsOnAnswer},
+				{Strand: "reviewer", Slug: "p1", Reason: "asking (awaiting-input), which is no API-error stall", WayOut: waitsOnAnswer},
+			}
+			if !reflect.DeepEqual(report.Stopped, want) || len(p.conditioned)+len(covered.conditioned) != 0 {
+				t.Errorf("stopped = %+v, sent to %v and %v; want %+v and nothing sent", report.Stopped, p.conditioned, covered.conditioned, want)
 			}
 		}},
 		{"a pair with no reed session is skipped and the other pairs are still revived", func(t *testing.T) {
@@ -780,7 +805,7 @@ func TestRevive(t *testing.T) {
 		{"a refused or unlanded send is reported with its reason and sent once", func(t *testing.T) {
 			p := newPair("p1", "a", "b")
 			p.states["g-a"], p.states["g-b"] = stalled, stalled
-			p.conditionedErr["g-a"] = &shuttleengine.SessionBusyError{Reason: "the input box holds a draft", Err: shuttleengine.ErrSessionBusy}
+			p.conditionedErr["g-a"] = &shuttleengine.SessionBusyError{Reason: "the input box holds a draft", Draft: true, Err: shuttleengine.ErrSessionBusy}
 			p.conditionedErr["g-b"] = fmt.Errorf("%w: strand g-b: the text stayed in the box", shuttleengine.ErrSubmissionNotLanded)
 			e := newEnv(t, p)
 
@@ -792,8 +817,41 @@ func TestRevive(t *testing.T) {
 			if len(report.NotLanded) != 1 || report.NotLanded[0].Strand != "b" || !strings.Contains(report.NotLanded[0].Reason, "the text stayed in the box") {
 				t.Errorf("not landed = %+v; want b with its reason", report.NotLanded)
 			}
+			wayOut := "clear the text in its pane's input box, then run `lym tender revive p1`"
+			wantStopped := []StoppedSession{
+				{Strand: "a", Slug: "p1", Reason: "the input box holds a draft", WayOut: wayOut},
+				{Strand: "b", Slug: "p1", Reason: p.conditionedErr["g-b"].Error(), WayOut: wayOut},
+			}
+			if !reflect.DeepEqual(report.Stopped, wantStopped) {
+				t.Errorf("stopped = %+v; want %+v", report.Stopped, wantStopped)
+			}
 			if !reflect.DeepEqual(p.conditioned, []string{"g-a", "g-b"}) {
 				t.Errorf("sent to %v; want each session once", p.conditioned)
+			}
+		}},
+		{"the way out of a refused send follows its cause", func(t *testing.T) {
+			p := newPair("p1", "foreign", "merged", "picker", "nobox", "gate")
+			for _, strand := range []string{"foreign", "merged", "picker", "nobox", "gate"} {
+				p.states["g-"+strand] = stalled
+			}
+			p.conditionedErr["g-foreign"] = shuttleengine.ErrForeignBoxText
+			p.conditionedErr["g-merged"] = shuttleengine.ErrSentTextInDraft
+			p.conditionedErr["g-picker"] = shuttleengine.ErrRewindPickerOpen
+			p.conditionedErr["g-nobox"] = &shuttleengine.SessionBusyError{Reason: "no input box", NoInputBox: true, Err: shuttleengine.ErrSessionBusy}
+			p.conditionedErr["g-gate"] = &shuttleengine.SessionBusyError{Reason: "the run's gate is evaluating", Err: shuttleengine.ErrSessionBusy}
+			e := newEnv(t, p)
+
+			report := revive(t, e, "")
+
+			got := []string{}
+			for _, stop := range report.Stopped {
+				got = append(got, stop.WayOut)
+			}
+			clearBox := "clear the text in its pane's input box, then run `lym tender revive p1`"
+			closeMenu := "close the menu open in its pane, then run `lym tender revive p1`"
+			want := []string{clearBox, clearBox, closeMenu, closeMenu, "wait for or clear the cause the reason names, then run `lym tender revive p1`"}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("ways out = %q; want %q", got, want)
 			}
 		}},
 		{"a session that turned busy before the send is skipped, and a second revive sends nothing", func(t *testing.T) {

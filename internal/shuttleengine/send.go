@@ -228,7 +228,7 @@ func awaitIdleSession(sc sendContext) error {
 		}
 		now := sc.clock.Now()
 		if !now.Before(limit) || poll >= maxPolls {
-			return &SessionBusyError{Reason: busy.reason, Draft: busy.draft, NoInputBox: busy.noInputBox || busy.reason == readinessReasonNoInputBox, Err: fmt.Errorf("%w: strand %q: %s; retry once the session is idle. The pane's last lines:\n%s", ErrSessionBusy, sc.guid, busy.reason, paneTail(sc.reed, sc.guid))}
+			return &SessionBusyError{Reason: busy.reason, Draft: busy.draft, NoInputBox: busy.noInputBox || busy.reason == readinessReasonNoInputBox, Err: fmt.Errorf("%w: strand %q: %s; retry once the session is idle"+PaneTailLabel+"\n%s", ErrSessionBusy, sc.guid, busy.reason, paneTail(sc.reed, sc.guid))}
 		}
 		sc.clock.Sleep(min(interval, limit.Sub(now)))
 		interval = min(interval*2, idlePollMax)
@@ -860,7 +860,7 @@ func withPaneTail(err error, note string, sc sendContext) error {
 	if note != "" {
 		note = "; " + note
 	}
-	return fmt.Errorf("%w%s. The pane's last lines:\n%s", err, note, paneTail(sc.reed, sc.guid))
+	return fmt.Errorf("%w%s"+PaneTailLabel+"\n%s", err, note, paneTail(sc.reed, sc.guid))
 }
 
 // awaitSettledBox reads the input box every Config.SubmitSettleMS until two consecutive reads agree.

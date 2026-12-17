@@ -127,6 +127,9 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 		{"NotifyParentHalt", func() (bool, error) { return NotifyParentHalt(task, "CHECK", "a halt") }},
 		{"NotifyAsker", func() (bool, error) { return NotifyAsker(task, "halt-task", "CHECK", "a hold") }},
 		{"NotifyFrom", func() (bool, error) { return NotifyFrom(beam, "halt-task", "CHECK", "an absent pair") }},
+		{"NotifyAskerHalt", func() (bool, error) {
+			return NotifyAskerHalt(task, "CHECK", creelengine.PostTags{Run: "halt-task"}, "a stopped session")
+		}},
 	}
 	postNotices := func(t *testing.T) {
 		t.Helper()
@@ -153,6 +156,7 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 		"a halt; autonomy: halts | " + beamOrch,
 		"a hold | " + beamOrch,
 		"an absent pair | " + beamOrch,
+		"a stopped session; autonomy: halts | " + beamOrch,
 	}
 	if strings.Join(rerouted, "\n") != strings.Join(wantRerouted, "\n") {
 		t.Errorf("mail of %s at halts = %q; want %q", module, rerouted, wantRerouted)
@@ -165,7 +169,7 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 	for _, mail := range postedMails(t, h)[before:] {
 		receivers = append(receivers, mail.To)
 	}
-	wantReceivers := []string{beamOrch, beamOrch, beamOrch}
+	wantReceivers := []string{beamOrch, beamOrch, beamOrch, beamOrch}
 	if strings.Join(receivers, "\n") != strings.Join(wantReceivers, "\n") {
 		t.Errorf("receivers of the notices at off = %q; want %q", receivers, wantReceivers)
 	}

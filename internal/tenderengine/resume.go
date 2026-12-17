@@ -493,6 +493,9 @@ type ReviveReport struct {
 	Skipped []SessionNote `json:"skipped"`
 	// Refused holds the sessions whose state reading or guarded send was refused, each with the reason.
 	Refused []SessionNote `json:"refused"`
+	// Stopped holds each session of the lists above that stands stopped with no live entry covering it.
+	// Each names why it got no line and the way out.
+	Stopped []StoppedSession `json:"stopped"`
 	// Orchs holds the result for each orch of the hub that records a strand; empty for a pair revive.
 	Orchs []OrchRevive `json:"orchs,omitempty"`
 }
@@ -516,6 +519,7 @@ type OrchRevive struct {
 func Revive(deps Deps, req ReviveRequest) (ReviveReport, error) {
 	report := ReviveReport{
 		Sent: []string{}, SentNoTurnStart: []string{}, NotLanded: []SessionNote{}, Paused: []SessionNote{}, Skipped: []SessionNote{}, Refused: []SessionNote{},
+		Stopped: []StoppedSession{},
 	}
 	scope := pauserecord.ScopeHub
 	if req.Slug != "" {
@@ -551,7 +555,11 @@ func reviveSession(deps Deps, s session, report *ReviveReport) error {
 	}
 	if !stalledOnAPIError(state) {
 		report.Skipped = append(report.Skipped, SessionNote{s.Strand, s.Slug, describeState(state)})
-		return nil
+		stop, stopped, err := skippedStop(deps, s, state)
+		if stopped {
+			report.Stopped = append(report.Stopped, stop)
+		}
+		return err
 	}
 	var (
 		covered     bool
@@ -578,12 +586,15 @@ func reviveSession(deps Deps, s session, report *ReviveReport) error {
 		report.SentNoTurnStart = append(report.SentNoTurnStart, s.Strand)
 	case errors.Is(sendErr, shuttleengine.ErrSubmissionNotLanded):
 		report.NotLanded = append(report.NotLanded, SessionNote{s.Strand, s.Slug, sendErr.Error()})
+		report.Stopped = append(report.Stopped, sendStop(s, sendErr.Error(), sendErr))
 	case errors.Is(sendErr, shuttleengine.ErrSendConditionUnmet):
 		report.Skipped = append(report.Skipped, SessionNote{s.Strand, s.Slug, "the session changed state before the send"})
 	case errors.As(sendErr, &busy):
 		report.Refused = append(report.Refused, SessionNote{s.Strand, s.Slug, busy.Reason})
+		report.Stopped = append(report.Stopped, sendStop(s, busy.Reason, sendErr))
 	default:
 		report.Refused = append(report.Refused, SessionNote{s.Strand, s.Slug, sendErr.Error()})
+		report.Stopped = append(report.Stopped, sendStop(s, sendErr.Error(), sendErr))
 	}
 	return nil
 }

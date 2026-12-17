@@ -265,12 +265,13 @@ func HoldRun(location *lymcwd.Location, slug, reason string) error {
 // It goes through the conditioned send.
 // It returns an error when the revive sent nothing and a session refused or did not land the line,
 // so a caller that revives once per episode can warn.
+// The run's parent is told of each session left stopped.
 func ReviveStalled(location *lymcwd.Location, slug string) error {
 	deps, _, err := HubDeps(location, os.Getenv(agentname.StrandNameEnv))
 	if err != nil {
 		return err
 	}
-	report, err := tenderengine.Revive(deps, tenderengine.ReviveRequest{Slug: slug})
+	report, err := reviveAndTell(location, deps, slug)
 	if err != nil {
 		return err
 	}
@@ -296,9 +297,6 @@ const tenderProgram = "TENDER"
 
 // orchReviveTTL is how long a revive inject waits for the orch's next idle before it expires.
 const orchReviveTTL = time.Minute
-
-// postedEvent is the log event of a message or inject being left in creel.
-const postedEvent = "posted"
 
 // orchReviveTarget returns a creel client that signs as tender.
 // It also returns the name of the orch strand of worktree that the revive injects into.
@@ -376,12 +374,14 @@ func hubOrchs(location *lymcwd.Location, pairByWorktree map[string]tenderengine.
 // revivePending reports whether entries hold an inject that is still pending.
 // entries is tender's log to the orch strand.
 // An inject is pending when its posted event has no injected, unconfirmed or expired event for its id after it.
+// A posted mail is no inject, so it is never pending.
 func revivePending(entries []creelengine.LogEntry) bool {
 	pending := map[int64]bool{}
 	for _, entry := range entries {
-		switch entry.Event {
-		case postedEvent:
+		if entry.RecordsInject() {
 			pending[entry.ID] = true
+		}
+		switch entry.Event {
 		case string(creelengine.OutcomeInjected), string(creelengine.OutcomeUnconfirmed), string(creelengine.OutcomeExpired):
 			delete(pending, entry.ID)
 		}

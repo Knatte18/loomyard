@@ -148,7 +148,7 @@ Filing a follow-up note is the `scope-note` row.
 
 ## Notices
 
-Each mail body or line whose text starts with `[batten notice]`, `[dobby notice]` or `[run watch]` is a notice.
+Each mail body or line whose text starts with `[batten notice]`, `[dobby notice]`, `[tender notice]` or `[run watch]` is a notice.
 Handle each under Investigating a stop.
 Only these reach you:
 
@@ -159,6 +159,8 @@ Only these reach you:
   a dead driver, an API-error stall, a usage limit, and a quiet notice (informational).
   Also for a run, a gate slot it holds past its bound, naming the holder's process tree
   and any process outside it that carries its marker: you decide what to end.
+- `[tender notice]`: a session `lym tender revive` left stopped, with the reason and the way out.
+  A way out that clears a pane's input box, closes a menu or answers in a pane is the operator's: relay it.
 - Dobby's own lines, from the same senders:
   a refused start, a pass that keeps failing, landings into a beam, the board tidy's report path,
   and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
