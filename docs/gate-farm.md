@@ -50,7 +50,8 @@ or a run of the farm machine's peer setup script with the operator's `lym`.
 
 - a farm machine that does not answer, or refuses the hub machine's key, needs both scripts run there,
   the farm setup script first, and the verb says so;
-- one that trusts the key and holds every package needs no step there for this hub;
+- one that trusts the key and holds every package needs no step there for this hub,
+  unless the script's last run there registered no task `lymfarm SSH`, which one more run does;
 - one that trusts the key but lacks a package the hub needs, such as one `gate.farm.packages` gained,
   needs the script run once more, and the verb names the packages it lacks.
 
@@ -59,8 +60,7 @@ the verb says the farm listener reads none, so a tier run whose toolchain the fa
 It names what the anchor lacks and the way forward: a program on `PATH`, or, for a Python hub's `.venv`, the `gate.build` command that makes it.
 A gate call whose worktree's toolchain cannot be read names it the same way, on an `auto` call as on a `farm` one.
 
-Copy the setup script to the farm machine and run it when the verb asks for it,
-and again after a reboot or after its `lymfarm SSH` window was closed.
+Copy the setup script to the farm machine and run it when the verb asks for it.
 It asks for administrator rights, and then:
 
 - in `%UserProfile%\.wslconfig`, under `[wsl2]`, adds `networkingMode=nat`, `vmIdleTimeout=-1` and `swap=0` where the key is missing;
@@ -72,12 +72,16 @@ It asks for administrator rights, and then:
 - creates the farm user's install directory `/var/lib/lymfarm` and toolchain directory `/var/lib/lymfarm-toolchains`;
 - adds to `/etc/fstab` the farm's RAM root: a 16 GB tmpfs at `/srv/lf`, owned by the farm user and mounted at every start of the distribution, and mounts it;
 - stops a farm server still running as root from an earlier setup, drops the RAM root it mounted, and hands its install directory to the farm user;
-- keeps the distribution running in a minimized window titled `lymfarm SSH`;
+- unregisters every scheduled task an earlier setup registered to run the script at logon, any task whose action runs a `lymfarm-setup.cmd`,
+  and names each it removed;
 - points the port, on every Windows address, at WSL's current NAT address, and allows it inbound in the Windows firewall,
   removing the proxy and firewall rule an earlier port left;
+- registers the scheduled task `lymfarm SSH`, which starts at every boot, whether or not a user is logged on,
+  points the port at WSL's current address as the step above does, and keeps the distribution running;
+  it first updates the task in place, so a failed registration leaves the earlier keeper running,
+  then stops the keeper an earlier run left, the task's run or an earlier setup's `lymfarm SSH` window,
+  and starts the task, so one keeper runs;
 - turns hibernation off, which also turns fast startup off;
-- unregisters every scheduled task an earlier setup registered, the task `lymfarm SSH` and any task whose action runs a `lymfarm-setup.cmd`,
-  and names each it removed;
 - on a machine that only serves, one whose distribution holds no hub, keeps a window titled `lymfarm watch` open,
   see Watching what a machine runs for its peers below.
 
@@ -85,9 +89,16 @@ It ends with `Ready` when every step succeeded, and otherwise with `Setup failed
 It writes no SSH key and no sshd setting:
 the peer setup script, run inside the distribution, opens the login.
 
-The farm runs only while the script's `lymfarm SSH` window is open.
-Nothing the script writes starts the farm at boot or logon:
-closing that window, or a reboot, leaves the farm down until the script runs again.
+The farm comes back after a reboot with no window open:
+the `lymfarm SSH` task keeps WSL running,
+and once WSL stops it points the port at WSL's new address and holds WSL up again a minute later.
+The task appends its errors, each with its time, to `%ProgramData%\lymfarm\keeper.log`.
+Should the farm not answer after a reboot, read that log.
+Where its entries after the reboot read `WSL has no address` or `netsh did not point port`,
+`wsl.exe` may not start with no one logged on,
+and the task `lymfarm SSH` may need to run with the account's stored password, set in Task Scheduler;
+a later run of the setup script sets that back.
+A machine whose disk asks for a PIN at boot still needs someone at its keyboard to enter it before the task starts.
 The script never holds the farm token, so it may be copied over any channel.
 
 Once the farm machine answers `ssh <destination>`, `lym gate farm pair` or `lym gate farm start` starts the farm,
@@ -114,8 +125,10 @@ and several such machines are a refusal that names `--ssh` and `gate.farm.peers`
 A gate call in a hub with `gate.farm.enabled` true and `gate.farm.listen` empty runs that pairing detached,
 at most once per `farmcore.JoinRetry`, and logs its output to `.lym/farm/join.log` beside `start.log`.
 The farm machine already trusts the machine's key, so the second hub sets up its own token and listener, and starts its farm server over SSH,
-with no step on the farm machine unless the farm machine lacks one of its packages.
-The farm user cannot install a package, since that needs root, so a lacking package is the one case that runs the setup script again.
+with no step on the farm machine unless the farm machine lacks one of its packages,
+or the setup script's last run there registered no task `lymfarm SSH`.
+The farm user cannot install a package or register that task, since each needs root or an administrator,
+so those two cases run the setup script again.
 A pairing that reaches the farm machine records the packages it lacks in `.lym/farm/lacking.json`,
 and every gate call that may send tier runs to the farm prints a line naming them and the setup script,
 so the notice of a detached pairing reaches the operator, not only `join.log`.
@@ -213,7 +226,7 @@ It redraws at most once a second and ends with Ctrl-C.
 The hub view shows the same runs on every hub's page, as one group of its `gate-runs` panel,
 and its `farm` panel lists this machine's peers, see [hub-view.md](hub-view.md).
 
-On a machine that only serves, the farm setup script keeps a window titled `lymfarm watch` open beside `lymfarm SSH`.
+On a machine that only serves, the farm setup script keeps a window titled `lymfarm watch` open.
 The script takes a machine for such a one when no user of its distribution has a hub
 in the default lym state directory, `~/.local/state/lym`.
 The window waits until the peer setup script has installed `lym`.

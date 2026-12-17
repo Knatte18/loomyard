@@ -49,17 +49,20 @@
 // The script installs every hub's packages.
 // A pairing drops from the record each hub whose path no longer exists.
 // A record naming a package that is no Debian package name is a refusal.
-// The operator runs that script on the farm machine, and again after a reboot or a closed keeper window.
+// The operator runs that script on the farm machine, and again when a pairing asks for it.
 // It writes no SSH key and no sshd setting.
 // The farm machine's peer setup script, run inside the distribution, does, and until it ran the machine takes no login.
 // It installs sshd, git, tmux and the packages `gate.farm.packages` names.
 // It also installs those of the libraries the toolchains of the hub's farm languages load.
 // It creates the farm user, its install directory and toolchain parent, and its RAM root as a tmpfs `/etc/fstab` mounts.
 // It stops a farm server still running as root and hands that server's install directory to the farm user.
-// It keeps WSL running under NAT networking while its keeper window is open.
+// It keeps WSL running under NAT networking through a scheduled task.
+// That task starts at every boot, whether or not a user is logged on.
+// That task also points the port at WSL's current address, so the farm comes back after a reboot with no window open.
 // On a machine whose distribution holds no hub it also keeps a window open that runs `lym farm watch`.
 // It points the port at WSL's current address.
-// It starts nothing at boot or logon, and unregisters every scheduled task an earlier setup registered.
+// A rerun updates the task in place and stops the keeper an earlier run left, so one keeper runs.
+// It unregisters every scheduled task an earlier setup registered to run the script at logon.
 // It removes the proxy and firewall rule an earlier port left, and ends saying Ready only when no step failed.
 // pair then logs in to the farm machine over SSH as the farm user, with this machine's key for the hub's chosen peer.
 // With the word `packages`, it asks which of the hub's packages that machine lacks.
@@ -69,7 +72,8 @@
 // A farm machine that does not answer or refuses this machine's key is no refusal:
 // pair asks for both setup scripts to run there, starts nothing, and the hub's gate calls start the farm later.
 // A machine whose peer setup script has not run holds no line for the key, so it refuses the login.
-// One that trusts the key needs no setup step for this hub, unless it lacks a package, which pair names.
+// One that trusts the key needs no setup step for this hub, unless it lacks a package, which pair names,
+// or the setup script's last run there registered no keeper task.
 // pair records the lacking packages in the farm directory's lacking-package notice,
 // and a pairing that finds none lacking clears it.
 // While the notice names a package, a gate call that may send tier runs to the farm prints a line.

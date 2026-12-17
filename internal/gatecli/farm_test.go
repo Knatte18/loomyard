@@ -5,6 +5,7 @@ package gatecli
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
+	"unicode/utf16"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
@@ -781,7 +783,7 @@ func TestRenderFarmSetupScript(t *testing.T) {
 	}
 	for _, placeholder := range []string{
 		"{port}", "{title}", "{script}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}",
-		"{watchtitle}", "{watch}", "{hubs}", "{hubkey}",
+		"{watchtitle}", "{watch}", "{hubs}", "{hubkey}", "{point}", "{keeper}", "{hold}", "{log}",
 	} {
 		if strings.Contains(script, placeholder) {
 			t.Errorf("setup script keeps the placeholder %s", placeholder)
@@ -794,8 +796,15 @@ func TestRenderFarmSetupScript(t *testing.T) {
 		",mode=0700,uid=$(id -u lymfarm),gid=$(id -g lymfarm),nosuid,nodev 0 0 >>/etc/fstab",
 		"/var/lib/lymfarm-toolchains",
 		"$name=[regex]::Escape('lymfarm-setup.cmd')",
-		"$task.TaskName -eq 'lymfarm SSH'",
 		"Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false",
+		"-Command \"$ErrorActionPreference='Stop'; $ip=([string](wsl -u root -e hostname -I))",
+		// The task is registered before the earlier keeper is stopped, so a failed registration leaves it running.
+		"-Force | Out-Null; Get-ScheduledTask -TaskName 'lymfarm SSH' | Stop-ScheduledTask; Get-CimInstance Win32_Process |",
+		"($_.Name -eq 'cmd.exe' -and $_.CommandLine -match 'lymfarm SSH') -or ($_.Name -eq 'wsl.exe' -and $_.CommandLine -match '-u root -e sleep infinity')",
+		"$trigger=New-ScheduledTaskTrigger -AtStartup;",
+		"-LogonType S4U -RunLevel Highest;",
+		"Register-ScheduledTask -TaskName 'lymfarm SSH' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force",
+		"Start-ScheduledTask -TaskName 'lymfarm SSH';",
 		"grep -qs hub_path /home/*/.local/state/lym/hubs/hubs.json",
 		"if not defined hubs powershell",
 		"/c title lymfarm watch & ",
@@ -807,9 +816,32 @@ func TestRenderFarmSetupScript(t *testing.T) {
 			t.Errorf("setup script lacks %q; want it to hold that step", want)
 		}
 	}
-	for _, startsAtLogon := range []string{" Register-ScheduledTask", "New-ScheduledTaskTrigger", "-AtLogOn", "-AtStartup"} {
-		if strings.Contains(script, startsAtLogon) {
-			t.Errorf("setup script holds %q; want nothing it writes to start the farm at boot or logon", startsAtLogon)
+	if strings.Contains(script, "Start-Process cmd.exe -ArgumentList '/c title lymfarm SSH") {
+		t.Errorf("setup script opens a keeper window; want the scheduled task to keep WSL running in its place")
+	}
+	// The keeper task's command travels base64-encoded as UTF-16LE.
+	_, encodedFrom, found := strings.Cut(script, "-EncodedCommand ")
+	encoded, _, _ := strings.Cut(encodedFrom, "'")
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if !found || err != nil || len(raw)%2 != 0 {
+		t.Fatalf("setup script's keeper command %q is no base64 of UTF-16LE text: found %t, err %v", encoded, found, err)
+	}
+	units := make([]uint16, len(raw)/2)
+	for i := range units {
+		units[i] = uint16(raw[2*i]) | uint16(raw[2*i+1])<<8
+	}
+	keeper := string(utf16.Decode(units))
+	for _, want := range []string{
+		"while ($true) { try { $ErrorActionPreference='Stop'; $ip=",
+		"netsh interface portproxy add v4tov4 listenport=2222 listenaddress=0.0.0.0 connectport=2222 connectaddress=$ip;",
+		"New-NetFirewallRule -DisplayName 'lymfarm SSH 2222' -Direction Inbound -Protocol TCP -LocalPort 2222 -Action Allow",
+		"; wsl.exe -u root -e sleep infinity; if ($LASTEXITCODE -ne 0) { throw ('wsl.exe ended with exit code ' + $LASTEXITCODE) } }",
+		"catch { $log=Join-Path $env:ProgramData 'lymfarm\\keeper.log';",
+		"New-Item -ItemType Directory -Force -Path (Split-Path $log)",
+		"Add-Content -Path $log -Value ((Get-Date -Format o) + ' ' + $_) -ErrorAction SilentlyContinue }; Start-Sleep 60 }",
+	} {
+		if !strings.Contains(keeper, want) {
+			t.Errorf("keeper task's command %q lacks %q; want it to point the port and hold WSL up", keeper, want)
 		}
 	}
 	for _, forbidden := range []string{"authorized_keys", "sshd_config", "PermitRootLogin", ">>/root/.ssh", ">>~root", ">> /root/.ssh", "-u root -e sh -c \"mkdir -p /root/.ssh"} {

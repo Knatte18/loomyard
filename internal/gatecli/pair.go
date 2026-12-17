@@ -287,8 +287,8 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		setupLine = fmt.Sprintf("Run %s on the farm machine's Windows host, "+
 			"then the peer setup script that `lym peer approve` names there, inside its WSL distribution.\n"+
 			"The first asks for administrator rights, installs %s, creates the farm user %s and its RAM root, "+
-			"points port %s at the distribution, and keeps WSL running while its window %s is open; the second opens the login. "+
-			"A reboot leaves the farm down until the first runs again. It serves every hub on this machine paired with that farm machine.",
+			"points port %s at the distribution, and registers the task %s, which keeps WSL running from every boot; the second opens the login. "+
+			"It serves every hub on this machine paired with that farm machine.",
 			setupScript, strings.Join(setupPackages, ", "), lymdirs.FarmUserName, target.port, farmSetupTitle)
 		startsOnce := "the farm machine answers over SSH"
 		switch {
@@ -305,7 +305,8 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 			"run %s on it once more, which installs them.", cfg.Farm.SSH, strings.Join(lacking, ", "), setupScript)
 	default:
 		setupLine = fmt.Sprintf("The farm machine at %s already trusts this machine's key and holds this hub's packages, so this hub needs no setup step there; "+
-			"%s, the farm machine's one setup script, runs there again after a reboot or a closed %s window.", cfg.Farm.SSH, setupScript, farmSetupTitle)
+			"if %s was last run there before it registered the task %s, run it once more, so the task keeps the farm reachable from every boot.",
+			cfg.Farm.SSH, setupScript, farmSetupTitle)
 	}
 	if probeErr == nil {
 		notice := farmLackingNotice{SSH: cfg.Farm.SSH, SetupScript: setupScript, Packages: lacking}

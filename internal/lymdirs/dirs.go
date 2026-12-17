@@ -476,7 +476,7 @@ const FarmJoinLogName = "join.log"
 const FarmLackingName = "lacking.json"
 
 // FarmSetupScriptName is the file under a farm machine's directory that holds that farm machine's setup script.
-// The operator runs it on the farm machine, and again after a reboot or a closed keeper window.
+// The operator runs it on the farm machine, and again when a pairing asks for it.
 // It sits on the calling machine.
 const FarmSetupScriptName = "lymfarm-setup.cmd"
 

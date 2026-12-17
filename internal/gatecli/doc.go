@@ -433,8 +433,9 @@
 // While no peer is chosen, each tier run stays on this machine and names the cause and the operator's way forward.
 //
 // Pairing a hub with a farm machine leaves its pairings with the others in place.
-// A farm machine that trusts this machine's key needs nothing more for a hub,
-// or the setup script run once more when it lacks a package the hub names.
+// A farm machine that trusts this machine's key needs nothing more for a hub.
+// The setup script runs there once more when the machine lacks a package the hub names.
+// It also runs once more when its last run there registered no keeper task.
 // With no `--ssh`, pair for a chosen peer that serves as its own user serves this machine's loopback by default.
 // The peer's relay reaches that loopback.
 // Pair writes no setup script for that peer and logs in nowhere.

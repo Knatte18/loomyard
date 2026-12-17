@@ -1352,7 +1352,8 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener,
   writes the farm machine's setup script, and starts the farm over SSH.
   The setup script is one per farm machine, in the per-user lym state directory, for every hub on the machine paired with it;
-  the operator runs it there once, and again only when pair, asking over SSH, finds a package a hub needs lacking.
+  the operator runs it there once, and again when pair, asking over SSH, finds a package a hub needs lacking,
+  or when the script's last run there registered no task `lymfarm SSH`.
   The setup script installs the OS packages and creates the farm user and its RAM root.
   It writes no SSH key and no sshd setting, which the machine's peer setup script, run inside the distribution, does.
   The farm server runs as the farm user and refuses to start as root.
