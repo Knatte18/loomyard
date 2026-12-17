@@ -75,6 +75,11 @@
 // A start tenter refuses fails the launch with `lym tenter approve` as the operator's way forward, and no session starts.
 // A policy not approved, or approved on a layer missing now, is refused.
 // A policy changed by a pull therefore stops the next launch until the operator approves it.
+// The host runs a session's commits under the hub's host git policy.
+// While that policy is missing or not approved, a launch, revival or restart into tenter in the hub is refused.
+// A worktree root that holds no git checkout has no host git, so a start from it is not refused for the policy.
+// The refusal names that policy's directory and how the operator installs and approves it; lym does neither itself.
+// A code run starts no session and does not need it.
 // The check start also probes, from inside tenter, the paths lym runs or trusts outside every tent.
 // They are the files of the engine's account, such as a Claude account's plugin tree and settings;
 // Bolt's `_lym/config/` and `.lym/config/`; lym's install directory, which the daemons execute again;
@@ -167,6 +172,7 @@
 // Inside tenter, the line includes the steps that end an opened session's strand.
 // Only a trailing exit of the pane's shell stays outside.
 // A shuttle config that does not load, or a check start tenter refuses, replays nothing.
+// Nor does a revival the hub's host git policy refuses.
 // A shared account link that cannot be put back replays nothing while tenting is on.
 // The rewrite also answers whether the strand's pane must run in a scope of its own, from the policy read at that moment.
 // A revival that starts a session also records in the strand's run record whether that session runs inside tenter.

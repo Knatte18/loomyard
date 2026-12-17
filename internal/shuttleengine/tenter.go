@@ -3,6 +3,7 @@
 // It refuses one whose tent could reach a tmux server's socket of the user's, or bind a socket in a directory lym guards.
 // It refuses a launch, a code run or a revival whose tent could read lym's or gh's credentials.
 // It refuses one whose tent could write the code store's objects, refs or logs, and a session's start in the prime.
+// It refuses a session's start from a git checkout in a hub whose host git policy is missing or not approved.
 // It also resolves the tenter lym's own programs run a worktree's code inside.
 // Every start creates the hub directories a policy names read-only before tenter reads the policy.
 // The shuttle config's tenting switch turns the sessions' tenter and the code's tenter on alike.
@@ -334,6 +335,8 @@ func (s tenterSeams) look() string {
 // They are the switch off, tenting state n/a, the switch on with no lym binary to run tenter,
 // and a strand whose run record keeps its session outside tenter.
 // A config that does not load, or a start tenter refuses, is an error with the way forward, and nothing is replayed.
+// Made outside every tent from a git checkout in a hub, it is also refused for a host git policy missing or not approved.
+// That error names the policy's directory and how the operator installs and approves it.
 // The rewrite also answers whether the strand's pane must run in a scope of its own.
 // That holds for a start inside tenter under a policy that now holds a `git_check` section, and for no other start.
 // The revived session's temp directory lasts as long as the strand's run directory or its opened session's directory.
@@ -565,6 +568,9 @@ func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner,
 	if err != nil {
 		return "", revivalStartsNothing, false, err
 	}
+	if err := checkHostGit(cfg, worktreeRoot, tenterPath, seams); err != nil {
+		return "", revivalStartsNothing, false, err
+	}
 	if report.NotEnforced != "" {
 		logger.Warn("shuttle: a revived session starts under "+tenting.Program+", which does not enforce: "+report.NotEnforced, "worktree", worktreeRoot, "layers", report.NotEnforced)
 	}
@@ -650,6 +656,8 @@ func (r *Runner) createGoCachesAhead() {
 // So is a start whose program could write or redirect a path lym runs or trusts outside every tent.
 // So is one whose program could reach a guarded socket.
 // That error names each such path or socket.
+// So is one made outside every tent from a git checkout in a hub whose host git policy is missing or not approved.
+// That error names the policy's directory and how the operator installs and approves it.
 // No session starts then.
 // A shared account link of the launch that does not name its shared entry is an error too.
 // A start tenter lets go on without some layers is logged at Warn and noticed to the run's parent.
@@ -718,6 +726,7 @@ func (r *Runner) checkSessionStart(tenterPath string, launch Launch, engine Engi
 // That error names the operator's approval as the way forward, or in the prime the host shell or the switch off.
 // A confinement that cannot be resolved, or a check that cannot start tenter, is an error too.
 // So is every refusal of checkStart.
+// So, outside every tent and from a git checkout in a hub, is a host git policy missing or not approved.
 func (r *Runner) checkTenterStart(tenterPath string, guard tentGuard, engine Engine, recordDir string) (tenting.Confinement, tenting.Check, error) {
 	reader := tentAccountReaderOf(engine)
 	path, err := sessionPath(r.tenter, tenterPath)
@@ -731,6 +740,9 @@ func (r *Runner) checkTenterStart(tenterPath string, guard tentGuard, engine Eng
 	confinement.Session = true
 	report, err := checkStart(confinement, r.paneCwd, guard, r.tenter, sessionStartRefused)
 	if err != nil {
+		return tenting.Confinement{}, tenting.Check{}, err
+	}
+	if err := checkHostGit(r.cfg, r.worktreeRoot, tenterPath, r.tenter); err != nil {
 		return tenting.Confinement{}, tenting.Check{}, err
 	}
 	return confinement, report, nil

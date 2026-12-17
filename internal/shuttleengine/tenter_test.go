@@ -13,10 +13,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/loomyard/internal/testkit/hostrunkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -119,6 +121,16 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	}
 	inGitCheckHub := inHub
 	inGitCheckHub.BoltDir = gitCheckBolt
+	for _, dir := range []string{bolt, gitCheckBolt} {
+		hostrunkit.InstallHostGitPolicy(t, hubOfBolt(dir))
+	}
+	inHubWithNoHostGitPolicy := inHub
+	inHubWithNoHostGitPolicy.BoltDir = boltWithNoHostGitPolicy(t, "grants: {}\n")
+	// hostGitRefusal holds the texts that refuse a start for the host git policy of the hub whose Bolt checkout is at dir.
+	hostGitRefusal := func(dir string) []string {
+		hostGitDir := hostGitConfigDir(t, dir)
+		return []string{"no session starts", "the host git policy in " + hostGitDir + " is missing or not approved", "copy internal/tenting/hostgitpolicy/grants.yaml", "TENTER_CONFIG_DIR=" + hostGitDir + " lym tenter approve"}
+	}
 	gitCheckLine := func(line string) func(string, string) string {
 		return func(worktree, codeStore string) string {
 			return "TENTER_CONFIG_DIR='" + gitCheckConfigDir + "' " + wrappedLine(line, tentVars(worktree, codeStore))
@@ -139,9 +151,11 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		cfg    Config
 		tenter string
 		// required sets RequireTenter on the runner.
-		required      bool
-		check         tenting.Check
-		checkErr      error
+		required bool
+		check    tenting.Check
+		checkErr error
+		// hostGitErr is what the check start under the hub's host git policy fails with; nil lets it go on.
+		hostGitErr    error
 		wantCmd       func(worktree, codeStore string) string
 		wantResumeCmd func(worktree, codeStore string) string
 		// wantGuarded answers the paths the check start probes, sorted, beside the user's tmux socket directories;
@@ -208,6 +222,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			wantWarning:   "tenter lacks terminal",
 		},
 		{name: "ARefusedStartStartsNoSession", cfg: inHub, tenter: tenter, checkErr: refusal, wantErr: tenting.ErrRefused, wantErrText: []string{"tenter approve"}},
+		{name: "AHubWithNoHostGitPolicyStartsNoSession", cfg: inHubWithNoHostGitPolicy, tenter: tenter, wantErrText: hostGitRefusal(inHubWithNoHostGitPolicy.BoltDir)},
+		{name: "AHubWhoseHostGitPolicyIsNotApprovedStartsNoSession", cfg: inHub, tenter: tenter, hostGitErr: refusal, wantErr: tenting.ErrRefused, wantErrText: hostGitRefusal(bolt)},
 		{name: "ATimedOutCheckStartsNoSessionAndNamesALessBusyMachine", cfg: tentingCfg, tenter: tenter, checkErr: timedOut, wantErr: tenting.ErrCheckTimedOut, wantErrText: []string{"limit of 2m0s", "way forward: start it again once the machine is less busy"}},
 		{
 			name:        "AWritableGuardedPathStartsNoSession",
@@ -236,7 +252,10 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 				fx.Runner.RequireTenter()
 			}
 			var guarded []string
-			fx.Runner.tenter.check = func(_ tenting.Confinement, _ string, paths, _ []string) (tenting.Check, error) {
+			fx.Runner.tenter.check = func(confinement tenting.Confinement, _ string, paths, _ []string) (tenting.Check, error) {
+				if tt.cfg.BoltDir != "" && confinement.ConfigDir == hostGitConfigDir(t, tt.cfg.BoltDir) {
+					return tenting.Check{}, tt.hostGitErr
+				}
 				guarded = paths
 				return tt.check, tt.checkErr
 			}
@@ -475,12 +494,14 @@ func TestRevivalLine(t *testing.T) {
 	const tenter = "/opt/bin/lym"
 	const wrapped = `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1'`
 	paneDir := t.TempDir()
+	codeStore := linkedCheckout(t, paneDir)
 	bolt := boltDeclaringRecords(t)
 	gitCheckBolt := boltWithPolicy(t, "git_check:\n  trees: [src]\ngrants: {}\n")
+	noHostGitBolt := boltWithNoHostGitPolicy(t, "grants: {}\n")
 	records := t.TempDir()
-	// rewrapped is a revived line under a fresh wrap; the pane's directory has no git data.
+	// rewrapped is a revived line under a fresh wrap.
 	rewrapped := func(line string) string {
-		return `'/opt/bin/lym' tenter run -- 'env' ` + tentVars(paneDir, "") + `'sh' -c '` + line + `'`
+		return `'/opt/bin/lym' tenter run -- 'env' ` + tentVars(paneDir, codeStore) + `'sh' -c '` + line + `'`
 	}
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 	tests := []struct {
@@ -490,7 +511,9 @@ func TestRevivalLine(t *testing.T) {
 		inHub bool
 		// gitCheck revives under the policy of a Bolt checkout whose policy holds a git_check section.
 		gitCheck bool
-		tenter   string
+		// noHostGitPolicy revives in a hub with no host git policy installed.
+		noHostGitPolicy bool
+		tenter          string
 		// required refuses a line that would run without tenter for want of one.
 		required bool
 		checkErr error
@@ -553,7 +576,7 @@ func TestRevivalLine(t *testing.T) {
 			inHub:  true,
 			tenter: tenter,
 			line:   "claude --resume s1",
-			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'records=" + records + "' -- 'env' " + tentVars(paneDir, "") + "'sh' -c 'claude --resume s1'",
+			want:   "TENTER_CONFIG_DIR='" + filepath.Join(bolt, lymdirs.TenterConfigDirName) + "' '/opt/bin/lym' tenter run --set 'records=" + records + "' -- 'env' " + tentVars(paneDir, codeStore) + "'sh' -c 'claude --resume s1'",
 		},
 		{
 			name:              "AGitCheckPolicyRequiresThePanesScopeWhateverTheStrandLaunchedUnder",
@@ -571,6 +594,7 @@ func TestRevivalLine(t *testing.T) {
 		{name: "SwitchOnWithNoTenterRunsTheLineWithoutItsWrap", on: true, line: wrapped, want: "claude --resume s1"},
 		{name: "SwitchOnWithNoTenterMarksTheTentedRunUntented", on: true, line: wrapped, want: "claude --resume s1", record: true, startTented: true},
 		{name: "ARefusedStartReplaysNothing", on: true, tenter: tenter, checkErr: refusal, line: wrapped, wantErr: "tenter approve"},
+		{name: "AHubWithNoHostGitPolicyReplaysNothing", on: true, noHostGitPolicy: true, tenter: tenter, line: wrapped, wantErr: "TENTER_CONFIG_DIR=" + hostGitConfigDir(t, noHostGitBolt) + " lym tenter approve"},
 		{name: "SwitchOnWithNoTenterAndRequiredReplaysNothing", on: true, required: true, line: wrapped, wantErr: "way forward: restart creel's daemon from a host shell", record: true, startTented: true, wantTented: true},
 		{name: "SwitchOffAndRequiredRunsTheLineWithoutItsWrap", tenter: tenter, required: true, line: wrapped, want: "claude --resume s1"},
 	}
@@ -593,6 +617,9 @@ func TestRevivalLine(t *testing.T) {
 			}
 			if tt.gitCheck {
 				cfg.BoltDir = gitCheckBolt
+			}
+			if tt.noHostGitPolicy {
+				cfg.BoltDir = noHostGitBolt
 			}
 			runRoot := t.TempDir()
 			runDir := filepath.Join(runRoot, "run-1")
@@ -1005,12 +1032,32 @@ func boltDeclaringRecords(t *testing.T) string {
 	return boltWithPolicy(t, "placeholders:\n  records: {kind: dir}\n")
 }
 
-// boltWithPolicy returns a Bolt checkout whose policy's grants file holds grants.
+// boltWithPolicy returns the Bolt checkout of a hub of its own whose policy's grants file holds grants.
+// The hub has the shipped host git policy installed.
 func boltWithPolicy(t *testing.T, grants string) string {
 	t.Helper()
-	bolt := t.TempDir()
+	bolt := boltWithNoHostGitPolicy(t, grants)
+	hostrunkit.InstallHostGitPolicy(t, hubOfBolt(bolt))
+	return bolt
+}
+
+// hostGitConfigDir returns the directory the host git policy of the hub whose Bolt checkout is bolt is read from.
+func hostGitConfigDir(t *testing.T, bolt string) string {
+	t.Helper()
+	dir, err := tenting.HostGitConfigDir(hubOfBolt(bolt))
+	if err != nil {
+		t.Fatalf("HostGitConfigDir() error = %v", err)
+	}
+	return dir
+}
+
+// boltWithNoHostGitPolicy returns the Bolt checkout of a hub of its own whose policy's grants file holds grants.
+// The hub has no host git policy installed.
+func boltWithNoHostGitPolicy(t *testing.T, grants string) string {
+	t.Helper()
+	bolt := filepath.Join(t.TempDir(), fabriclayout.BoltDirName)
 	configDir := filepath.Join(bolt, lymdirs.TenterConfigDirName)
-	if err := os.Mkdir(configDir, 0o755); err != nil {
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatalf("create the config directory: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(configDir, "grants.yaml"), []byte(grants), 0o644); err != nil {

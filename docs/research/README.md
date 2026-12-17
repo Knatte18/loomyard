@@ -394,7 +394,8 @@ and leaves the rest of the report as it was.
   a tented session's shell commands no longer read `~/.bashrc`, so none prints that it was denied;
   nothing has yet acted on the other findings.
 - [area-trial-sandboxes-round-3](area-trial-sandboxes-round-3.md) — a third trial of tenter on the sandbox hubs `lyt`, `cs` and `sbone`: daily use and cost on `lyt`, and steps 1 to 5 on the other two.
-  Outcome: open; nothing has yet acted on the study; `lyt` pause, resume and a hub restart are green and a tenting-on run took 6.6 min against 5.3 min off,
+  Outcome: open; a tented start is now refused while the hub's host git policy is missing or not approved, before any session starts;
+  nothing has yet acted on the other findings; `lyt` pause, resume and a hub restart are green and a tenting-on run took 6.6 min against 5.3 min off,
   while step 3 is red on `cs` and `sbone`, where no tented writer could commit before the host git policy was approved;
   after the approval a tented dotnet build failed the gate on `cs`, and on `sbone` the commit was refused again;
   step 4 is green on `sbone`, and step 5 ran on neither.

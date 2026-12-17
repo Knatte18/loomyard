@@ -123,9 +123,14 @@ func TestHostGit_RunsEachOperationOnTheOwnBranchUnderThePolicy(t *testing.T) {
 		before := readIndex(t)
 		requireRefusal := func(t *testing.T, state string) {
 			t.Helper()
-			_, err := fabricengine.OpenHostGit(l)
-			if err == nil || !strings.Contains(err.Error(), "hostgitpolicy/grants.yaml") || !strings.Contains(err.Error(), "tenter approve") {
-				t.Errorf("OpenHostGit() with the policy %s = %v; want a refusal naming the policy to copy and the approve line", state, err)
+			_, openErr := fabricengine.OpenHostGit(l)
+			for call, err := range map[string]error{
+				"OpenHostGit":  openErr,
+				"CheckHostGit": fabricengine.CheckHostGit(tenter, l.HubPath, worktree, nil),
+			} {
+				if err == nil || !strings.Contains(err.Error(), "hostgitpolicy/grants.yaml") || !strings.Contains(err.Error(), "tenter approve") {
+					t.Errorf("%s() with the policy %s = %v; want a refusal naming the policy to copy and the approve line", call, state, err)
+				}
 			}
 		}
 
@@ -164,6 +169,9 @@ func TestHostGit_RunsEachOperationOnTheOwnBranchUnderThePolicy(t *testing.T) {
 	})
 
 	lymbin.ApproveTenter(t, tenter, configDir)
+	if err := fabricengine.CheckHostGit(tenter, l.HubPath, worktree, nil); err != nil {
+		t.Errorf("CheckHostGit() with the policy approved = %v; want nil", err)
+	}
 
 	t.Run("StagesThroughACopyInAHostPrivateDirectory", func(t *testing.T) {
 		writeUntracked(t, worktree, "staged.txt", "staged\n")

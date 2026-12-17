@@ -6,7 +6,8 @@ commit: f1b57e31a
 by: area-trial-sandboxes-round-3, darn writer on claude-sonnet-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; a tented start is now refused while the hub's host git policy is missing or not approved, before any session starts;
+  nothing has yet acted on the other findings.
 ```
 
 The plan of [the first trial](area-trial-lyt.md) and [the second](area-trial-lyt-steps-4-7.md), run on three sandbox hubs

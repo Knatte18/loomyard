@@ -129,12 +129,16 @@ of the code store or, in a hub, of the records store, the git shim root or the r
 the refusal names the shipped agent policy's copy over the start's grants file and `lym tenter approve` as the way forward.
 A tented launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails,
 naming the host shell or `shuttle.tenting` off.
+A tented launch or revival in a hub is refused while the hub's host git policy is missing or not approved,
+naming its directory, the copy and `lym tenter approve`; lym installs and approves no policy itself.
 
 - In tenting state n/a, on a kernel that cannot enforce tenter's file grants, no start makes a check start,
-  so neither refusal applies.
-- A code run in the prime starts no session and is not refused.
+  so none of these refusals applies.
+- A code run starts no session, so it is refused neither in the prime nor for the host git policy.
+- A worktree root that holds no git checkout has no host git, so a start from it is not refused for the host git policy.
 
-Held by `TestTentReach` in `internal/shuttleengine/tenterreach_test.go`.
+Held by `TestTentReach` in `internal/shuttleengine/tenterreach_test.go`,
+and `TestRunner_StartsSessionsInTenter` and `TestRevivalLine` in `internal/shuttleengine/tenter_test.go`.
 
 ## lym's own writes
 

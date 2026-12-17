@@ -103,10 +103,49 @@ func OpenHostGit(l *lymcwd.Location) (*HostGit, error) {
 	return openHostGitAt(l.HubPath, l.WorktreePath(), true)
 }
 
+// HostGitCheck makes one check start of tenter under confinement from dir.
+// A start tenter refuses is an error matching tenting.ErrRefused.
+type HostGitCheck func(confinement tenting.Confinement, dir string) error
+
+// CheckHostGit reports whether host git can run for the linked worktree at worktree of the hub at hubPath.
+// It lets a caller refuse a confined session before the session does work it could never commit.
+// tenterPath is the lym binary that runs tenter, and a nil check makes the start every host git operation makes.
+// The error for a host git policy missing or not approved names the config directory and how to install and approve it.
+// The prime worktree and one with no git data are errors too.
+// It changes nothing in the worktree or its repository.
+func CheckHostGit(tenterPath, hubPath, worktree string, check HostGitCheck) error {
+	if check == nil {
+		check = checkHostGitStart
+	}
+	host, err := openHostGitUnder(tenterPath, hubPath, worktree, check)
+	if err != nil {
+		return err
+	}
+	return host.Close()
+}
+
+// checkHostGitStart makes a check start that runs no git.
+func checkHostGitStart(confinement tenting.Confinement, dir string) error {
+	_, err := confinement.CheckLine(dir, "true")
+	return err
+}
+
 // openHostGitAt prepares a HostGit for the worktree at worktree, which belongs to the hub at hubPath.
 // With checkStart set, it starts tenter once under the policy, so a policy tenter refuses is refused here.
 // That start costs about as much as one confined git run.
 func openHostGitAt(hubPath, worktree string, checkStart bool) (*HostGit, error) {
+	var check HostGitCheck
+	if checkStart {
+		check = checkHostGitStart
+	}
+	return openHostGitUnder(tenting.Look(), hubPath, worktree, check)
+}
+
+// openHostGitUnder prepares a HostGit for the worktree at worktree, which belongs to the hub at hubPath.
+// Its git runs under the tenter at tenterPath.
+// A non-nil check makes a start before any wrapped git, and the HostGit opens only once that start goes on;
+// a nil check makes no start.
+func openHostGitUnder(tenterPath, hubPath, worktree string, check HostGitCheck) (*HostGit, error) {
 	geometry, err := dotgit.Read(worktree)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: find the git data of %s: %w", worktree, err)
@@ -130,12 +169,12 @@ func openHostGitAt(hubPath, worktree string, checkStart bool) (*HostGit, error) 
 		store:     gitrepo.NewAtGitDir(geometry.CommonDir),
 		stageLock: stageLock,
 	}
-	h.confinement, err = tenting.ForHostGit(tenting.Look(), configDir, worktree, stageDir)
+	h.confinement, err = tenting.ForHostGit(tenterPath, configDir, worktree, stageDir)
 	if err != nil {
 		return nil, errors.Join(err, h.Close())
 	}
-	if checkStart {
-		if err := checkHostGitStart(h.confinement, worktree, configDir); err != nil {
+	if check != nil {
+		if err := checkHostGitStartUnder(check, h.confinement, worktree, configDir); err != nil {
 			return nil, errors.Join(err, h.Close())
 		}
 	}
@@ -143,10 +182,10 @@ func openHostGitAt(hubPath, worktree string, checkStart bool) (*HostGit, error) 
 	return h, nil
 }
 
-// checkHostGitStart starts tenter once under confinement from worktree, before any wrapped git,
+// checkHostGitStartUnder makes check's start under confinement from worktree, before any wrapped git,
 // so an unapproved policy in configDir refuses with nothing changed.
-func checkHostGitStart(confinement tenting.Confinement, worktree, configDir string) error {
-	_, err := confinement.CheckLine(worktree, "true")
+func checkHostGitStartUnder(check HostGitCheck, confinement tenting.Confinement, worktree, configDir string) error {
+	err := check(confinement, worktree)
 	if errors.Is(err, tenting.ErrRefused) {
 		return fmt.Errorf("%w: %w", tenting.HostGitRefusal(configDir), err)
 	}

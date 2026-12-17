@@ -856,6 +856,9 @@ User-facing modules each get one `lym <module>` namespace:
   except in the prime, where no session starts tented and the way forward is a host shell or the switch off,
   and one tenter lets go on without some layers warns, tells the run's parent where the launching program sends it notices,
   and names the layers on the strand's status bar button.
+  A launch or revival in a hub is also refused while the hub's host git policy, which the host runs a tented session's commits under,
+  is missing or not approved, and the refusal names its directory and how the operator installs and approves it.
+  A worktree root that holds no git checkout has no host git, so a start from it is not refused for that policy.
   The prime's dobby also tells the orch when the policy's content changes.
   With the switch on and no lym binary to run tenter, the session starts without tenter and the launch logs a warning;
   with it off, every session starts as before.

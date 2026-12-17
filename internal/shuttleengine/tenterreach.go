@@ -1,6 +1,7 @@
 // tenterreach.go names what a check start of tenter probes a start for.
 // A start must not write or redirect a path lym runs or trusts outside every tent.
 // Nor may it reach the socket of a tmux server of the user's, or bind a socket in a directory lym guards.
+// It also checks, for a session's start, that the host can run the git the session commits through.
 
 package shuttleengine
 
@@ -153,6 +154,35 @@ func outsideTentGuards(cfg Config, worktreeRoot, tenterPath string, seams tenter
 		return tentGuard{}, nil
 	}
 	return tentGuards(cfg, worktreeRoot, tenterPath, nil, seams)
+}
+
+// checkHostGit refuses a session's start in the worktree at worktreeRoot while the host can run no git for it.
+// A session inside tenter commits only through git the host runs under the hub's host git policy.
+// With that policy missing or not approved, the session would do its work and then fail at its first commit.
+// A failed check is an error.
+// For a missing or unapproved policy it names the policy's directory and how the operator installs and approves it.
+// Outside a hub, and for a worktree root that holds no git checkout, no host git runs, so neither is checked.
+// Inside a tent the outer start passed this check, so it is not made again.
+// The check start runs through seams' check under the tenter at tenterPath, nil meaning the real one.
+func checkHostGit(cfg Config, worktreeRoot, tenterPath string, seams tenterSeams) error {
+	if cfg.BoltDir == "" || seams.insideTent() {
+		return nil
+	}
+	// Any other failure to read the git data is left to the check, which reports it.
+	if _, err := dotgit.Read(worktreeRoot); errors.Is(err, dotgit.ErrNotRepository) {
+		return nil
+	}
+	var check fabricengine.HostGitCheck
+	if seams.check != nil {
+		check = func(confinement tenting.Confinement, dir string) error {
+			_, err := seams.check(confinement, dir, nil, nil)
+			return err
+		}
+	}
+	if err := fabricengine.CheckHostGit(tenterPath, hubOfBolt(cfg.BoltDir), worktreeRoot, check); err != nil {
+		return fmt.Errorf("shuttle: no session starts inside %s, since the check that the host can run the git its commits go through failed: %w", tenting.Program, err)
+	}
+	return nil
 }
 
 // hubOfBolt answers the hub whose Bolt checkout is boltDir, which lies directly inside the hub.
