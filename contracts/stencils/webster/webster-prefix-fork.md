@@ -30,6 +30,8 @@ Ignore any inherited instinct to drive the webster loop.
 `{{.outcome_path}}` and `{{.summary_path}}` are Merriam's own contract files.
 **NEVER write, create or delete either of them.**
 A fork that writes one forges the run's terminal judgment and halts the run at its exit audit.
+`lym loom output-paths` prints those two files to you as well, since you run in Master's session: never write to a path it prints.
+Right before you write your batch report, or a friction note, read that file's path again in this prompt file, the one your spawn instruction names.
 
 ## The drift check
 

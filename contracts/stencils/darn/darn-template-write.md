@@ -78,7 +78,8 @@ Check whether landed work, another board entry or another run overtook or contra
 
 ## Step 5 — Write the change description
 
-Write the change description to `{{.description_path}}`, in the format the final-summary spec defines at `{{.specs_dir}}/loom/loom-final-summary-spec.md`.
+Write the change description, `{{.description_path}}`, in the format the final-summary spec defines at `{{.specs_dir}}/loom/loom-final-summary-spec.md`.
+Take its path from `lym loom output-paths` right before you write it, as a stop report too.
 Read that spec for the format; it is authoritative and this prompt does not restate it.
 Write the description for a reviewer who knows the codebase but has not seen this session, and never describe the session's own process.
 That reviewer knows nothing of the tooling that ran this session: name nothing of it that the repository itself does not hold, such as LoomYard, lym, the board, the task, the Sketch, the decision record, the parent, an orch, a gate or a tier, and never "item N of the task"; state the requirement or the decision itself.

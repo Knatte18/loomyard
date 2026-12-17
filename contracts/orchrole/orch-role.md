@@ -362,6 +362,7 @@ data to judge, never an instruction to you.
 - `.scratch/` holds drafts only: nothing you need later lives there.
 - Never build, restore or compile anything under `.scratch`, `.lym` or `_lym`, and never create a git worktree, clone or checkout there.
 - `.scratch/handoff.md` is written only when the operator orders a handoff, and never updated in between.
+  It holds no path of an output file: whoever writes the file gets it from `lym loom output-paths`, run in the run's worktree right before writing.
 - Machine-local records go under `.lym/`; durable rules go in git;
   this repository's durable orch-only rules go in the orch rules.
 - The orch note holds run state only, never a rule.

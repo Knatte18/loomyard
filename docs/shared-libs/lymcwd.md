@@ -93,6 +93,12 @@ It serves a verb that only reads, or rewrites only files its caller names, which
 such as a directory in the records sibling.
 A cwd elsewhere in the worktree is `ErrCwdOutsideAnchor`, naming the anchored directory.
 
+### `ResolveInside(cwd string) (*Location, error)`
+
+Builds the `Location` of the worktree that holds `cwd`, or whose records sibling holds it.
+It accepts every directory `ResolveWithin` does, and every other directory of the worktree, above or beside the anchor.
+It serves a verb that only reads lym's records and takes no path from its caller, such as `lym loom output-paths`.
+
 ### `Location` struct
 
 ```go

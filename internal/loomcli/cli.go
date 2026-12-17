@@ -6,9 +6,11 @@ package loomcli
 
 import (
 	"io"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -157,6 +159,9 @@ type loomCLI struct {
 	// caller is the caller label armAt classifies from the strand variable and specFor copies onto the Spec;
 	// empty on a hand-populated receiver, which records none.
 	caller string
+	// strandName is the name of the strand the invocation runs in, empty outside every strand.
+	// A test sets it, since a parallel test cannot set the variable it comes from.
+	strandName string
 	// routing is the recipe's producer-graph projection, which armAt loads through loadRouting.
 	// specFor copies it onto the Spec; it is zero on a hand-populated receiver, which reports no progress.
 	routing shedengine.Routing
@@ -221,6 +226,7 @@ func newLoomCLI() *loomCLI {
 		spawnWatchdog:         reedengine.SpawnWatchdog,
 		midMerge:              fabricengine.MidMerge,
 		recordedParentBranch:  readRecordedParentBranch,
+		strandName:            os.Getenv(agentname.StrandNameEnv),
 		spec:                  &shedverbs.Spec{},
 	}
 	c.parentCodeDirt = c.parentCodeDirtFromFabric
@@ -276,9 +282,10 @@ func (s runnerMasterStarter) StartMaster(spec shuttleengine.Spec, gate shuttleen
 // So is the pusher verb, which resolves the worktree its flag names and arms no run.
 // So is the hidden broker-run verb, whose cwd is a target worktree that may hold no loom run.
 // Arming it would abort before its RunE.
+// So is the output-paths verb, which resolves its worktree from any directory inside it and needs no loom run.
 //
 // It reconciles the hub's config after a binary change, ahead of any config load.
-// The reconcile comes before the groups' skip, so their verbs are covered too.
+// The reconcile comes before the skip of the groups and of output-paths, so their verbs are covered too.
 // The bare group, checklist and pusher load no loom or arras config and reconcile nothing.
 // A cwd that is no git repository reconciles nothing either.
 func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) error {
@@ -293,14 +300,17 @@ func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 	if err == nil {
 		// A cwd the verb's resolver refuses is left to the verb's own resolve.
 		resolve := lymcwd.Resolve
-		if verbActsOnWorktreeFiles(cmd.Name()) {
+		switch {
+		case cmd.Name() == shuttleengine.OutputPathsVerb:
+			resolve = lymcwd.ResolveInside
+		case verbActsOnWorktreeFiles(cmd.Name()):
 			resolve = lymcwd.ResolveWithin
 		}
 		if location, resolveErr := resolve(cwd); resolveErr == nil {
 			hubgeom.ReconcileBeforeLoad(location)
 		}
 	}
-	if inReviewGroup(cmd) {
+	if inReviewGroup(cmd) || cmd.Name() == shuttleengine.OutputPathsVerb {
 		return nil
 	}
 	if err != nil {
@@ -589,7 +599,7 @@ Example:
 	gotoVerb.Args = cobra.MaximumNArgs(1)
 	c.addGotoWhy(gotoVerb)
 
-	parent.AddCommand(c.startCmd(), c.resumeCmd(), runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.stripNotebooksCmd(), c.commitRecordsCmd(), c.prContinueCmd(), c.autorunApproveCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd(), c.brokerRunCmd())
+	parent.AddCommand(c.startCmd(), c.resumeCmd(), runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), c.outputPathsCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.stripNotebooksCmd(), c.commitRecordsCmd(), c.prContinueCmd(), c.autorunApproveCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd(), c.brokerRunCmd())
 
 	return parent
 }

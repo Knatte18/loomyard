@@ -11,10 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
@@ -40,11 +42,13 @@ func yamlKey(t *testing.T, field string) string {
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
 //lym:watch contracts/stencils/*/*/*/*.md contracts/orchrole/* internal/stencil/*.go internal/stencilstore/*.go
 //lym:watch internal/gatecli/*.go internal/shuttleengine/*.go internal/shedrun/*.go internal/websterengine/*.go
-//lym:watch internal/gateslot/*.go
+//lym:watch internal/gateslot/*.go internal/editdirective/*.go
 func TestStencils_NameGoValues(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	// outputPathsCommand is the command every agent that writes an output file takes its path from.
+	const outputPathsCommand = "`lym loom " + shuttleengine.OutputPathsVerb + "`"
 	tests := []struct {
 		stencil string
 		value   string
@@ -57,6 +61,10 @@ func TestStencils_NameGoValues(t *testing.T) {
 		{"shed-template-driver", "`" + shedrun.ParkMarkerFileName + "`"},
 		{"webster-body-implementer", yamlKey(t, "Status")},
 		{"webster-body-implementer", yamlKey(t, "HeadSHA")},
+		{stencilstore.EngineBlockName("claude", editdirective.EngineBlock), outputPathsCommand},
+		{stencilstore.EngineBlockName("codex", editdirective.EngineBlock), outputPathsCommand},
+		{"darn-template-write", outputPathsCommand},
+		{"orch-template-note", outputPathsCommand},
 	}
 	if len(tests) == 0 {
 		t.Fatal("the Go-value table is empty")

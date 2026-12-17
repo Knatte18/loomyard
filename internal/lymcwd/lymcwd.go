@@ -142,6 +142,22 @@ func resolveCore(cwd string, applyGate bool) (*Location, error) {
 // It returns ErrCwdOutsideAnchor when cwd lies in a worktree but outside its anchored directory.
 // That error names the anchored directory.
 func ResolveWithin(cwd string) (*Location, error) {
+	return resolveTolerant(cwd, true)
+}
+
+// ResolveInside builds the Location of the worktree that holds cwd, or whose records sibling holds it.
+// It accepts every directory of the worktree, one above or beside a subdirectory anchor included.
+// It serves a verb that only reads lym's records and takes no path from its caller,
+// so its answer is the same wherever in the worktree the caller stands.
+//
+// It returns ErrNotAGitRepo when cwd is outside a git repo.
+func ResolveInside(cwd string) (*Location, error) {
+	return resolveTolerant(cwd, false)
+}
+
+// resolveTolerant builds the Location of the worktree that holds cwd, or whose records sibling holds it.
+// When withinAnchor is set, a cwd in the worktree itself must lie at or below the anchored directory.
+func resolveTolerant(cwd string, withinAnchor bool) (*Location, error) {
 	workTreeRoot, err := gitWorktreeRoot(cwd)
 	if err != nil {
 		return nil, err
@@ -155,7 +171,7 @@ func ResolveWithin(cwd string) (*Location, error) {
 	}
 
 	ownerRoot := filepath.Join(hubPath, ownerName)
-	if !inRecordsSibling {
+	if withinAnchor && !inRecordsSibling {
 		if err := checkCwdWithinAnchor(filepath.Clean(cwd), anchorRel, ownerRoot); err != nil {
 			return nil, err
 		}

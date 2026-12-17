@@ -90,8 +90,12 @@ in the copy of the engine its launch resolves to.
 
 - The engine copies, `engine/<engine>/edit-directive`, are the directive's only statement;
   each carries every rule in its engine's tool wording, and no shared copy exists.
+- The directive also states the output-path rule, so each spawned role carries it:
+  the agent takes an output file's path from `lym loom output-paths` right before it writes,
+  and copies no output path into a handoff or note.
+  A stencil that asks an agent for a handoff or note of its own work keeps output paths out of it and names the verb.
 - The orch stencils are exempt.
-- A test enforces the edit rule.
+- A test enforces the edit rule, and another that each copy names the verb.
 
 ### Role skills
 

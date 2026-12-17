@@ -500,6 +500,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"read-only-lym", "board_list_full", "lym board list-full", false},
 		{"read-only-lym", "board_with_no_subcommand", "lym board", false},
 		{"read-only-lym", "loom_peers", "lym loom peers", false},
+		{"read-only-lym", "loom_output_paths", "lym loom output-paths", false},
 		{"read-only-lym", "tender_status", "lym tender status", false},
 		{"read-only-lym", "heddle_list", "lym heddle list", false},
 		{"read-only-lym", "config_resolved", "lym config shuttle --resolved", false},

@@ -2,6 +2,7 @@
 // It covers Resolve's record-wins + strict cwd-equals-anchor gate and the marker-absent "." fallback.
 // It covers ResolveWorktree, the gate-free counterpart for callers holding a worktree root rather than an acting cwd.
 // It covers ResolveWithin's anchor-subtree and records-sibling acceptance and the stale-marker refusal.
+// It covers ResolveInside, which accepts every directory of the checkout, over the same directories.
 // It covers ResolveWithin's fallbacks for a suffixed name with no owner beside it.
 // It covers the same fallback for a checkout with no recorded marker.
 // It covers the ErrNotAGitRepo path for directories outside a git repo.
@@ -301,6 +302,7 @@ func TestResolve_AnchorScenario(t *testing.T) {
 // A cwd at or below the anchored directory resolves to the checkout's own Location.
 // So does a cwd anywhere in the records sibling or under the anchor's link into the records sibling.
 // A cwd elsewhere in the checkout is refused with an error naming the anchored directory.
+// ResolveInside resolves every one of these directories, the refused ones included, to the same Location.
 func TestResolveWithin(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -352,6 +354,10 @@ func TestResolveWithin(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
+			if inside, err := lymcwd.ResolveInside(tt.cwd); err != nil || *inside != *want {
+				t.Errorf("ResolveInside(%q) = %+v, %v; want %+v, nil", tt.cwd, inside, err, *want)
+			}
 
 			got, err := lymcwd.ResolveWithin(tt.cwd)
 			if tt.wantErr {

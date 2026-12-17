@@ -211,6 +211,15 @@
 // `lint-comments` runs from the anchored directory, any directory below it, or anywhere in the records sibling.
 // From each it acts on the same worktree's code checkout.
 //
+// # Output paths
+//
+// `lym loom output-paths` prints the output files of the caller's run as absolute paths, by name.
+// An agent asks it right before it writes, so no output path has to survive a context cycle in the agent's handoff.
+// It reads the shuttle run records of the worktree, the caller's own by its strand name.
+// A caller no record names gets the runs of the row in progress, unless it is a strand and a record does not read.
+// It runs from any directory of the worktree or its records sibling, above a subdirectory anchor too.
+// It arms no run and needs no loom seed.
+//
 // # Validate plan card checks
 //
 // Every `lym loom validate-plan` mode but `--require-approved` also runs these card checks:

@@ -5,6 +5,7 @@
 # Orch note
 
 Runs, the board and anything else `lym` can read stay out of this note: the next session reads them from `lym`.
+The path of an output file stays out too: whoever writes the file gets it from `lym loom output-paths`, run in the run's worktree right before writing.
 
 ## Doing now
 

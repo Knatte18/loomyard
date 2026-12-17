@@ -23,3 +23,11 @@ Work only in your own worktree: never edit, commit or push in another, and never
 Pushing your own worktree's commits is allowed.
 If such a push fails, leave it: lym pushes your commits later, so a failed push asks nothing of you.
 When work belongs in another worktree, say so to your parent instead.
+
+### Output files
+
+Right before you write an output file, run `lym loom output-paths` and write to the absolute path it prints beside the file's name.
+It answers from any directory of your worktree, so never write an output file to a path you remember, shortened or made relative.
+A file your instructions tell you to write that it does not list has its path in the prompt file it names as `prompt_path`, or in an instruction file that prompt names: read the path there again.
+When it refuses, read the path in your instructions again.
+Never copy an output path into a handoff, a note or a summary of your context: name the verb there instead.

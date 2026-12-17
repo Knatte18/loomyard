@@ -90,6 +90,8 @@ the module that constructs each of those owns it.
   It serves callers that hold a worktree root rather than an acting cwd; see `docs/shared-libs/lymcwd.md`.
 - `ResolveWithin(cwd)` — accepts a cwd anywhere under the anchored directory or in the records sibling.
   It serves a verb that only reads, or rewrites only files its caller names, which a session runs from wherever its harness moved the cwd.
+- `ResolveInside(cwd)` — accepts a cwd anywhere in the worktree, above a subdirectory anchor too, or in the records sibling.
+  It serves a verb that only reads lym's records and takes no path from its caller.
 - `NamedWorktree(hubPath, name)` → `*Location` — the coordinates of another worktree of the hub, at that worktree's own anchor.
 
 `Location` carries `RepoName`, `HubPath`, `WorktreeName` and `AnchorRel`, plus the derived accessors `WorktreePath()` and `AnchorPath()`.
@@ -1501,7 +1503,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli` + `internal/loomengine` + `internal/loomshed`.
   Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
-  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
+  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|output-paths|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the approval of a proposal that passed:
   the operator's, or under `beam.autonomy` halts or full the run's parent's, which the raddle agent asks for with a creel post that expects a reply.
@@ -1771,6 +1773,11 @@ User-facing modules each get one `lym <module>` namespace:
   They run inside that key's `lym gate test` call.
   `lint-comments` runs from the anchored directory, any directory below it, or anywhere in the records sibling,
   and from each it acts on the same worktree's code checkout.
+  `output-paths` prints the output files of the caller's run as absolute paths, by name, from the run's shuttle record.
+  An agent asks it right before it writes an output file, from any directory of the worktree,
+  so no handoff or note of an agent carries an output path.
+  A caller that is no agent of the worktree gets the runs of the row in progress,
+  unless it is a strand and a record there does not read.
   A review segment's escalation to the run's parent halts the run `awaiting`, the planned hand-off state:
   it behaves like `blocked` for resume.
   It spends no bounce budget, triggers no friction reflection and raises no anomaly.

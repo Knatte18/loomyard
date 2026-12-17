@@ -163,6 +163,7 @@ On every wake (a resume line, a background job's exit, a context compaction), th
 
 A resume line names a report path.
 On it, stop your own watch job, remove the marker if still present, reset the repair budget, write every later stop report of this attempt to that path, and launch the loop at once.
+That path replaces, for the stop report, the one the edit directive's `output-paths` verb prints, which stays the first attempt's: write to the path of the latest resume line.
 At a resume line over an `awaiting` run the driver launches the loop at once and never inspects the pull request or judges a decision, since the gate reads the recorded decision.
 A resume line that arrives while the loop job is in flight starts no second loop; its report path and budget reset apply to the next stop.
 

@@ -23,6 +23,7 @@ const lymConfigReadFlag = "--resolved"
 // lymReadOnlyAllowed maps each lym module the read-only lym row lets through to the subcommands it lets through.
 // A nil list lets through every subcommand.
 // They read the board, the hub's instruction entries, the glyph alphabet, the peers and the pause state.
+// The loom verbs also read the caller's output paths.
 // Every other module and subcommand is refused.
 // The config module is listed for its module word alone: lymConfigReadFlag decides which of its calls pass.
 // Each word is lowercase letters and dashes only, which notWordPattern relies on.
@@ -31,7 +32,7 @@ var lymReadOnlyAllowed = map[string][]string{
 	lymConfigModule: nil,
 	"heddle":        {"get", "glossary", "list", "show"},
 	"help":          nil,
-	"loom":          {"peers"},
+	"loom":          {"output-paths", "peers"},
 	"quarry":        nil,
 	"tender":        {"status"},
 }
