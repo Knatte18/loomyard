@@ -22,12 +22,20 @@
 // Such a binary cannot count its git calls and prints no cost line.
 // Nor does one off Windows whose socket did not open.
 //
+// A git census run passes the test binary the flag -costkit.git-census=<file>.
+// The kit then writes four trace2 events of every git process it counts to the file, one event per line:
+// start, cmd_name, def_repo and def_param, which give the process's argv, subcommand, repository and variables.
+// The flag -costkit.git-census-env=<names> lists the environment variables each def_param event records.
+// One such variable is a fixture marker, which tells fixture setup from code under test.
+//
 // The kit starts no process, so it is no exception to the Testkit Invariant's `os/exec` ban.
 package costkit
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -46,6 +54,8 @@ const (
 	traceSocketName = "git-trace2.sock"
 	// trace2EventEnv names git's trace2 event target.
 	trace2EventEnv = "GIT_TRACE2_EVENT"
+	// trace2EnvVarsEnv names git's list of environment variables each trace2 event target records.
+	trace2EnvVarsEnv = "GIT_TRACE2_ENV_VARS"
 	// traceDatagramLimit is the largest trace2 event the kit reads whole; a longer one is cut, its start kept.
 	traceDatagramLimit = 64 << 10
 	// traceDrain is how long Report goes on reading the events git sent before it, once no more are expected.
@@ -59,6 +69,18 @@ const (
 
 // gitStartEvent marks the trace2 event a git process sends once as it starts.
 var gitStartEvent = []byte(`"event":"start"`)
+
+// censusEvents mark the trace2 events a git census writes:
+// the process's argv, its subcommand, its repository and the environment variables it records.
+var censusEvents = [][]byte{gitStartEvent, []byte(`"event":"cmd_name"`), []byte(`"event":"def_repo"`), []byte(`"event":"def_param"`)}
+
+// The flags of a git census run; with gitCensusFile empty the run writes no census.
+var (
+	gitCensusFile = flag.String("costkit.git-census", "",
+		"file a git census writes the start, cmd_name, def_repo and def_param trace2 events of every git process to")
+	gitCensusEnv = flag.String("costkit.git-census-env", "",
+		"comma-separated environment variables whose values a git census records for each git process")
+)
 
 // sleepingGoroutine marks a goroutine asleep in time.Sleep in a stack dump's header line, such as `goroutine 7 [sleep]:`.
 var sleepingGoroutine = []byte(" [sleep")
@@ -87,6 +109,9 @@ type measurement struct {
 	sampled   chan struct{}
 	// uncounted is set when git calls cannot be counted, so the run has no cost line.
 	uncounted bool
+	// census is the git census file and censusOut its writer; both nil outside a census run.
+	census    *os.File
+	censusOut *bufio.Writer
 }
 
 // Start begins measuring this test binary's run, with dir its run directory.
@@ -101,10 +126,60 @@ func Start(dir string) {
 		m.uncounted = true
 		close(m.traceDone)
 	} else {
+		m.openCensus()
 		m.listen(filepath.Join(dir, traceSocketName))
 	}
 	go m.sampleSleep()
 	running = m
+}
+
+// openCensus opens the git census file a census run's flags name and sets the variables git's events record.
+// It parses the test binary's flags, which the run would otherwise parse once its tests start.
+// A file that cannot be created leaves the run without a census and says so on stderr.
+func (m *measurement) openCensus() {
+	if !flag.Parsed() {
+		flag.Parse()
+	}
+	if *gitCensusFile == "" {
+		return
+	}
+	file, err := os.Create(*gitCensusFile)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "costkit: no git census is written: %v\n", err)
+		return
+	}
+	m.census = file
+	m.censusOut = bufio.NewWriter(file)
+	if *gitCensusEnv != "" {
+		os.Setenv(trace2EnvVarsEnv, *gitCensusEnv)
+	}
+}
+
+// writeCensus writes event to the git census when it is one of censusEvents.
+func (m *measurement) writeCensus(event []byte) {
+	for _, kind := range censusEvents {
+		if bytes.Contains(event, kind) {
+			m.censusOut.Write(bytes.TrimRight(event, "\n"))
+			m.censusOut.WriteByte('\n')
+			return
+		}
+	}
+}
+
+// closeCensus flushes and closes the git census file, and unsets the variables openCensus set.
+func (m *measurement) closeCensus() {
+	if m.census == nil {
+		return
+	}
+	if err := m.censusOut.Flush(); err != nil {
+		fmt.Fprintf(os.Stderr, "costkit: write the git census: %v\n", err)
+	}
+	if err := m.census.Close(); err != nil {
+		fmt.Fprintf(os.Stderr, "costkit: close the git census: %v\n", err)
+	}
+	if *gitCensusEnv != "" {
+		os.Unsetenv(trace2EnvVarsEnv)
+	}
 }
 
 // listen opens the trace socket at path, points git's event target at it and starts its reader.
@@ -187,6 +262,7 @@ func (m *measurement) end() {
 		m.trace.Close()
 		os.Unsetenv(trace2EventEnv)
 	}
+	m.closeCensus()
 }
 
 // readTrace counts the start event of every git process until the socket's read deadline passes or it closes.
@@ -201,6 +277,9 @@ func (m *measurement) readTrace() {
 		if bytes.Contains(event[:n], gitStartEvent) {
 			gitCalls.Add(1)
 			processes.Add(1)
+		}
+		if m.censusOut != nil {
+			m.writeCensus(event[:n])
 		}
 	}
 }
