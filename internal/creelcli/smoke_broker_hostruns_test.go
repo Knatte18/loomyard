@@ -211,6 +211,8 @@ func (h *brokerHub) addPair(t *testing.T, slug, parent string) {
 // Refs are read on the host after each call.
 // Each step's corners are held by the host-side tests of the step itself, so this flow holds one call per step:
 // that it crosses the broker and runs on the host, and that the broker refuses a strand of another role.
+// It also holds a continue refused over a conflict.
+// That refusal's unresolved paths cross the broker in an answer of their own.
 // The subtests run in order, each from the branches the one before left.
 func checkGatedKindsRunOnTheHost(t *testing.T, hub *brokerHub) {
 	const beam, task, conflicted = "beam", "beam-merge-in", "conflict.txt"
@@ -251,7 +253,9 @@ func checkGatedKindsRunOnTheHost(t *testing.T, hub *brokerHub) {
 		t.Helper()
 		writeTestFile(t, filepath.Join(code, conflicted), "resolved\n")
 		requireStep(t, []string{hub.lym, "fabric", "merge-stage", conflicted})
-		requireStep(t, continueMerge)
+		if out := requireStep(t, continueMerge); !strings.Contains(out, `"committed":true`) {
+			t.Errorf("tented continue = %s; want it committed", out)
+		}
 	}
 	requireMergeCommit := func(t *testing.T, before string) {
 		t.Helper()
@@ -260,17 +264,6 @@ func checkGatedKindsRunOnTheHost(t *testing.T, hub *brokerHub) {
 			t.Errorf("parents of the own branch's tip = %q; want %q", got, want)
 		}
 	}
-
-	t.Run("ACleanMergeConcludesInTheSameRun", func(t *testing.T) {
-		gitkit.CommitFile(t, prime, "parent.txt", "parent\n", "parent")
-		before := gitkit.CommitFile(t, code, "own.txt", "own\n", "own")
-
-		if out := requireStep(t, mergeIn); !strings.Contains(out, `"committed":true`) {
-			t.Errorf("tented merge-in = %s; want it committed", out)
-		}
-
-		requireMergeCommit(t, before)
-	})
 
 	t.Run("AConflictIsStagedAndContinued", func(t *testing.T) {
 		gitkit.CommitFile(t, prime, conflicted, "parent\n", "parent side")

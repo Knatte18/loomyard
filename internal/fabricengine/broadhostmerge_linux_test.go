@@ -144,13 +144,16 @@ func TestHostMerge_StepsActOnTheOwnBranchOnly(t *testing.T) {
 		}
 	}
 
-	t.Run("AFastForwardMovesTheOwnBranch", func(t *testing.T) {
-		want := commitFile(t, prime, "parent.txt", "parent\n")
+	t.Run("AFastForwardTakesTheParentCommitOnlyOriginHolds", func(t *testing.T) {
+		commitFile(t, prime, "parent.txt", "parent\n")
+		syncGit(t, prime, "push", "-q", "origin", parent)
+		pushCommitToOrigin(t, h.CodeBare, parent)
+		want := refAt(t, h.CodeBare, "refs/heads/"+parent)
 
 		got := mergeIn(t)
 
 		if got.Committed || tip(t, own) != want {
-			t.Errorf("committed = %v, own tip %s; want a fast-forward to %s", got.Committed, tip(t, own), want)
+			t.Errorf("committed = %v, own tip %s; want a fast-forward to origin's parent tip %s", got.Committed, tip(t, own), want)
 		}
 		requireStands(t, filepath.Join(code, "parent.txt"), true)
 		requireStands(t, recordPath, false)
@@ -160,17 +163,6 @@ func TestHostMerge_StepsActOnTheOwnBranchOnly(t *testing.T) {
 		}
 		if weft, err := f.WeftSHAForWarpSHA(want); err != nil || weft != syncGit(t, records, "rev-parse", "HEAD") {
 			t.Errorf("WeftSHAForWarpSHA(own tip) = %q, %v; want the records head", weft, err)
-		}
-	})
-
-	t.Run("AParentCommitOnlyOriginHoldsIsMerged", func(t *testing.T) {
-		syncGit(t, prime, "push", "-q", "origin", parent)
-		pushCommitToOrigin(t, h.CodeBare, parent)
-
-		mergeIn(t)
-
-		if got, want := tip(t, own), refAt(t, h.CodeBare, "refs/heads/"+parent); got != want {
-			t.Errorf("own tip = %s; want origin's parent tip %s", got, want)
 		}
 		syncGit(t, prime, "merge", "-q", "--ff-only", "origin/"+parent)
 	})
@@ -231,14 +223,10 @@ func TestHostMerge_StepsActOnTheOwnBranchOnly(t *testing.T) {
 		requireNoCommit(t, "HostMergeIn()", before, err)
 	})
 
-	t.Run("NoFetchWritesTheRecordsFetchHead", func(t *testing.T) {
+	t.Run("ADetachedHeadStillMergesOntoTheOwnBranch", func(t *testing.T) {
+		// No fetch writes the records FETCH_HEAD, where a confined session could have planted a link.
 		lift := plantLink(t, filepath.Join(recordsGitDir, "FETCH_HEAD"))
 		defer lift()
-
-		mergeIn(t)
-	})
-
-	t.Run("ADetachedHeadStillMergesOntoTheOwnBranch", func(t *testing.T) {
 		syncGit(t, code, "switch", "-q", "--detach")
 		want := commitFile(t, prime, "fourth.txt", "fourth\n")
 
@@ -264,12 +252,16 @@ func TestHostMerge_StepsActOnTheOwnBranchOnly(t *testing.T) {
 		}
 	})
 
-	t.Run("AConflictIsStagedAndContinued", func(t *testing.T) {
+	t.Run("AConflictIsStagedAndContinuedWithTheHeadOnAnotherPairsBranch", func(t *testing.T) {
 		commitFile(t, prime, conflicted, "base\n")
 		mergeIn(t)
 		diverge(t, "one")
 		writeUntracked(t, code, "app/i.txt", "beside\n")
 		before := tip(t, own)
+		// The other branch holds the own tip, so the checkout stays clean against the HEAD it now names.
+		syncGit(t, code, "update-ref", "refs/heads/"+bystander, before)
+		syncGit(t, code, "symbolic-ref", "HEAD", "refs/heads/"+bystander)
+		defer syncGit(t, code, "symbolic-ref", "HEAD", "refs/heads/"+own)
 
 		got := mergeIn(t)
 
@@ -297,12 +289,21 @@ func TestHostMerge_StepsActOnTheOwnBranchOnly(t *testing.T) {
 		if got := syncGit(t, code, "status", "--porcelain", "app/i.txt"); got != "?? app/i.txt" {
 			t.Errorf("status of the file the pattern matches = %q; want it untracked", got)
 		}
+		restore := rewriteRecord(t, "warp_source", before)
+		_, err := fabricengine.HostMergeContinue(l)
+		requireNoCommit(t, "HostMergeContinue() with a source off the parent", before, err)
+		restore()
 		if _, err := fabricengine.HostMergeContinue(l); err != nil {
 			t.Fatalf("HostMergeContinue() = %v; want nil", err)
 		}
 		requireMergeCommit(t, before)
+		if got := tip(t, bystander); got != before {
+			t.Errorf("the other pair's branch = %s; want %s unmoved", got, before)
+		}
 	})
 
+	// abortedRecord holds the record of the merge the abort below discards.
+	var abortedRecord string
 	t.Run("AnAbortRestoresTheStartAndRefusesAnotherTarget", func(t *testing.T) {
 		diverge(t, "two")
 		before := tip(t, own)
@@ -312,6 +313,11 @@ func TestHostMerge_StepsActOnTheOwnBranchOnly(t *testing.T) {
 		_, err := fabricengine.HostMergeAbort(l)
 		requireNoCommit(t, "HostMergeAbort() with another start", before, err)
 		restore()
+		record, err := os.ReadFile(recordPath)
+		if err != nil {
+			t.Fatalf("read the merge record: %v", err)
+		}
+		abortedRecord = string(record)
 
 		if _, err := fabricengine.HostMergeAbort(l); err != nil {
 			t.Fatalf("HostMergeAbort() = %v; want nil", err)
@@ -323,21 +329,11 @@ func TestHostMerge_StepsActOnTheOwnBranchOnly(t *testing.T) {
 		requireStands(t, recordPath, false)
 	})
 
-	t.Run("AContinueRefusesASourceOffTheParent", func(t *testing.T) {
-		before := tip(t, own)
-		mergeIn(t)
-		resolve(t)
-		restore := rewriteRecord(t, "warp_source", before)
-		defer restore()
-
-		_, err := fabricengine.HostMergeContinue(l)
-
-		requireNoCommit(t, "HostMergeContinue()", before, err)
-	})
-
 	t.Run("AContinueRefusesAMergeNoLongerInProgress", func(t *testing.T) {
 		before := tip(t, own)
-		syncGit(t, code, "reset", "-q", "--hard")
+		// The aborted merge's record written back stands for a merge a reset ended behind the record's back:
+		// the record names a merge, and the checkout holds none.
+		writeFile(t, recordPath, abortedRecord)
 
 		_, err := fabricengine.HostMergeContinue(l)
 		requireNoCommit(t, "HostMergeContinue() after a reset", before, err)
@@ -352,24 +348,6 @@ func TestHostMerge_StepsActOnTheOwnBranchOnly(t *testing.T) {
 		syncGit(t, code, "checkout", "-q", "--", ".")
 		if _, err := fabricengine.HostMergeAbort(l); err != nil {
 			t.Fatalf("HostMergeAbort() = %v; want nil", err)
-		}
-	})
-
-	t.Run("AHeadOnAnotherPairsBranchNeverMovesIt", func(t *testing.T) {
-		before := tip(t, own)
-		// The other branch holds the own tip, so the checkout stays clean against the HEAD it now names.
-		syncGit(t, code, "update-ref", "refs/heads/"+bystander, before)
-		syncGit(t, code, "symbolic-ref", "HEAD", "refs/heads/"+bystander)
-
-		mergeIn(t)
-		resolve(t)
-		if _, err := fabricengine.HostMergeContinue(l); err != nil {
-			t.Fatalf("HostMergeContinue() = %v; want nil", err)
-		}
-
-		requireMergeCommit(t, before)
-		if got := tip(t, bystander); got != before {
-			t.Errorf("the other pair's branch = %s; want %s unmoved", got, before)
 		}
 	})
 }

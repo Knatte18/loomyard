@@ -314,16 +314,16 @@ func TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts(t *testing.T) {
 		gitkit.MustRun(t, worktree, "git", "commit", "-q", "-m", "a gitlink")
 		_, untrackedMarker := nestedRepository(t, worktree, untracked)
 
-		for _, name := range []string{gitlink, untracked} {
-			forms := map[string]fabricengine.HostGitOp{
-				"paths":    {Pathspecs: []string{name}},
-				"all":      {All: true},
-				"update":   {Update: true, Pathspecs: []string{name}},
-				"commit_a": {Update: true},
-			}
-			for form, op := range forms {
-				op.Kind = fabricengine.HostGitStage
-				facts, _ := read(t, op)
+		forms := map[string]fabricengine.HostGitOp{
+			"paths":    {Pathspecs: []string{gitlink, untracked}},
+			"all":      {All: true},
+			"update":   {Update: true, Pathspecs: []string{gitlink, untracked}},
+			"commit_a": {Update: true},
+		}
+		for form, op := range forms {
+			op.Kind = fabricengine.HostGitStage
+			facts, _ := read(t, op)
+			for _, name := range []string{gitlink, untracked} {
 				if !slices.Contains(facts.Embedded, name) {
 					t.Errorf("Embedded of the %s stage = %v; want it naming %s", form, facts.Embedded, name)
 				}
