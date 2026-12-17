@@ -74,6 +74,7 @@
 // It forms one Stop classed by the anomaly.
 // A change with no note is a no-note stop; an unmatched note is a stop of its own class without a change.
 // A change into awaiting is an awaiting stop and no failure.
+// A deliberate stop, one lym made on purpose, is a stop of its own class and no failure.
 // Without the halt-note source, Stops and Failures are absent whatever the batten changes.
 //
 // Automatic steps are batten's own.

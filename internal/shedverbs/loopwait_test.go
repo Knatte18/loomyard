@@ -448,13 +448,32 @@ func deadLoopWorld(t *testing.T) *waitWorld {
 // assertLoopExited checks env is the interrupted loop-exited stop and the status file records it.
 func assertLoopExited(t *testing.T, w *waitWorld, env map[string]any, code int) {
 	t.Helper()
-	wantError := "shedverbs: step " + w.readStatus().CurrentProducer + " interrupted (loop-exited); way forward: read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step run-1 --until-stop"
+	assertLoopStop(t, w, env, code, "loop-exited")
+}
+
+// assertLoopStop checks env is the interrupted stop of cause and the status file records it.
+// Only a stop of cause loop-ended-by-lym carries deliberate_stop.
+func assertLoopStop(t *testing.T, w *waitWorld, env map[string]any, code int, cause string) {
+	t.Helper()
+	deliberate := cause == "loop-ended-by-lym"
+	wayForward := "read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step run-1 --until-stop"
+	if deliberate {
+		wayForward = "lym ended the loop on purpose, so re-run lym shed step run-1 --until-stop only when the run is meant to go on"
+	}
+	// The teardown's mark stays in the pid file, and no re-run steps such a run.
+	if record, found, err := ReadLoopPIDRecord(w.spec.Loop.PIDPath); err == nil && found && record.LoopID == TeardownLoopID {
+		wayForward = "no re-run steps the run, since no loop runs until the pair is removed"
+	}
+	wantError := "shedverbs: step " + w.readStatus().CurrentProducer + " interrupted (" + cause + "); way forward: " + wayForward
 	loop := loopOf(t, env)
 	if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantError || loop["stop"] != string(LoopStopInterrupted) {
-		t.Errorf("exit/kind/error/stop = %d/%v/%v/%v; want the interrupted loop-exited stop", code, env["kind"], env["error"], loop["stop"])
+		t.Errorf("exit/kind/error/stop = %d/%v/%v/%v; want the interrupted %s stop", code, env["kind"], env["error"], loop["stop"], cause)
 	}
 	if st := w.readStatus(); st.State != shedengine.StateFailed || st.Error != wantError {
 		t.Errorf("status state/error = %s/%q; want failed with the stop's text", st.State, st.Error)
+	}
+	if got, set := loop["deliberate_stop"]; set != deliberate || (set && got != true) {
+		t.Errorf("loop deliberate_stop = %v, present %v; want present and true only for a deliberate stop (%v)", got, set, deliberate)
 	}
 }
 
@@ -475,6 +494,36 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 		}
 		if len(w.spawnedIDs()) != 0 {
 			t.Errorf("spawned loops = %v; want none over a dead loop's pid file", w.spawnedIDs())
+		}
+	})
+
+	t.Run("a dead loop a lym end signalled stops as deliberate, still failed, naming the ending process", func(t *testing.T) {
+		w := deadLoopWorld(t)
+		loopLog := loopLogMark("dead-1", loopStartingMark) +
+			loopLogMark("dead-1", "received signal terminated from lym's end of the run's processes by process 77 (lym batten cancel run-1) and ends without an envelope") +
+			loopLogMark("dead-1", "process 9 exited: signal: terminated")
+		if err := os.WriteFile(w.spec.Loop.LogPath, []byte(loopLog), 0o644); err != nil {
+			t.Fatalf("write the loop log: %v", err)
+		}
+		var cause string
+		w.spec.Hooks.AfterInterrupt = func(_ context.Context, _, gotCause, _ string) string {
+			cause = gotCause
+			return "noted"
+		}
+
+		env, code := w.wait()
+
+		const wantError = "shedverbs: step B interrupted (loop-ended-by-lym); way forward: lym ended the loop on purpose, so re-run lym shed step run-1 --until-stop only when the run is meant to go on"
+		loop := loopOf(t, env)
+		if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantError || loop["stop"] != string(LoopStopInterrupted) || loop["deliberate_stop"] != true {
+			t.Errorf("exit/kind/error/stop/deliberate_stop = %d/%v/%v/%v/%v; want the interrupted deliberate stop", code, env["kind"], env["error"], loop["stop"], loop["deliberate_stop"])
+		}
+		if st := w.readStatus(); st.State != shedengine.StateFailed || st.Error != wantError {
+			t.Errorf("status state/error = %s/%q; want failed with the stop's text, so no driver restarts the loop", st.State, st.Error)
+		}
+		const wantSender = "by process 77 (lym batten cancel run-1)"
+		if !strings.HasPrefix(cause, "loop-ended-by-lym: loop dead-1 ended without an envelope") || !strings.Contains(cause, wantSender) {
+			t.Errorf("AfterInterrupt cause = %q; want the deliberate stop's cause naming %q", cause, wantSender)
 		}
 	})
 
@@ -620,11 +669,11 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 				traceID: "trace-10",
 				loopLog: "lym shed: loop old-1 starting\npanic: old crash\nlym shed: loop old-1 process 7 exited: exit status 2\n" +
 					"lym shed: loop dead-1 starting\nlym shed: loop old-1 process 8 exited: exit status 1\n{\"ok\":true}\npanic: boom\n\ngoroutine 1 [running]:\nmain.main()\n\tmain.go:3\n" +
-					"lym shed: loop dead-1 received signal terminated and ends without an envelope\nlym shed: loop dead-1 process 9 exited: signal: terminated\n",
+					"lym shed: loop dead-1 received signal terminated from a sender outside lym's ends of the run's processes, as the host, the operator or a stray kill, and ends without an envelope\nlym shed: loop dead-1 process 9 exited: signal: terminated\n",
 				stepStderr:   "one\ntwo\nthree\nfour\n",
 				wantProducer: "A",
 				wantCause: "; step A was in flight under trace trace-10" +
-					"; loop exit: lym shed: loop dead-1 received signal terminated and ends without an envelope | lym shed: loop dead-1 process 9 exited: signal: terminated" +
+					"; loop exit: lym shed: loop dead-1 received signal terminated from a sender outside lym's ends of the run's processes, as the host, the operator or a stray kill, and ends without an envelope | lym shed: loop dead-1 process 9 exited: signal: terminated" +
 					"; loop log: panic: boom | goroutine 1 [running]: | main.main()" +
 					"; step stderr: two | three | four",
 				wantFile: func(w *waitWorld) string { return w.spec.Loop.LogPath },
@@ -926,7 +975,7 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 			for invocation := 1; invocation <= 3; invocation++ {
 				env, code := w.wait()
 
-				assertLoopExited(t, w, env, code)
+				assertLoopStop(t, w, env, code, "loop-ended-by-lym")
 				if !strings.Contains(loopOf(t, env)["detail"].(string), "session end") {
 					t.Errorf("invocation %d detail = %v; want the teardown named", invocation, loopOf(t, env)["detail"])
 				}
@@ -965,7 +1014,7 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 
 		env, code := w.wait()
 
-		assertLoopExited(t, w, env, code)
+		assertLoopStop(t, w, env, code, "loop-ended-by-lym")
 		if len(w.spawnedIDs()) != 0 {
 			t.Errorf("spawned loops = %v; want none beside the mark", w.spawnedIDs())
 		}

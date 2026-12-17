@@ -33,6 +33,8 @@ type haltNote struct {
 	TraceFile string
 	// Interrupted is true for the halt of a step that ended without an envelope.
 	Interrupted bool
+	// Deliberate is true for an interrupted halt whose loop a lym end of the run's processes signalled on purpose.
+	Deliberate bool
 	// BuildSkew is true for a failed halt on a board stencil that a lym build newer than the running one wrote.
 	// It is also true for one on a config refusal of a hub such a build reconciled.
 	BuildSkew bool
@@ -73,7 +75,7 @@ func writeHaltNote(frictionDir string, n haltNote) error {
 		HistoryEntries: len(n.History),
 		TraceFile:      n.TraceFile,
 	}
-	if kind, ok := loomengine.ClassifyHalt(n.State, n.Reason, n.Interrupted, n.BuildSkew, n.Transient); ok {
+	if kind, ok := loomengine.ClassifyHalt(n.State, n.Reason, n.Interrupted, n.Deliberate, n.BuildSkew, n.Transient); ok {
 		note.Anomaly = string(kind)
 	}
 	for _, h := range n.History {

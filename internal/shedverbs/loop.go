@@ -125,6 +125,10 @@ type LoopSpec struct {
 	Signals func() (<-chan os.Signal, func())
 	// Raise ends the loop process by sig once the loop has recorded it in the loop log; nil restores sig's default action and sends it to the process again, and exits with status 128 plus sig's number if the process outlives a second.
 	Raise func(sig os.Signal)
+	// EndedBy names the lym process whose end of the run's processes signalled the loop.
+	// It reports false when no such end named the loop, and nil reports false.
+	// The loop's mark of a terminating signal names that sender, or says the signal came from outside lym's ends.
+	EndedBy func() (string, bool)
 	// LockGrace is how long the loop waits for the loop lock before it ends without an envelope.
 	// Zero selects the default of a few seconds.
 	LockGrace time.Duration
@@ -179,6 +183,21 @@ const (
 	// LoopStopBusy means another holder owns the run, so the loop wrote and decided nothing.
 	LoopStopBusy LoopStop = "busy"
 )
+
+// DeliberateStopCause is the cause of an interrupted stop whose loop lym ended on purpose.
+// A cancel, a teardown or a hand-over to another machine ends a loop that way.
+const DeliberateStopCause = "loop-ended-by-lym"
+
+// loopExitedCause is the cause of an interrupted stop whose loop is gone without an envelope.
+// No lym end signalled such a loop.
+const loopExitedCause = "loop-exited"
+
+// endedByLymMarkText opens the sender clause of a signal mark when a lym end signalled the loop.
+// The name of the ending process follows it.
+const endedByLymMarkText = " from lym's end of the run's processes by "
+
+// outsideLymMarkText is the sender clause of the signal mark of a loop that no lym end of the run's processes named.
+const outsideLymMarkText = " from a sender outside lym's ends of the run's processes, as the host, the operator or a stray kill,"
 
 // childResult is what one child iteration left behind.
 // It holds the step's full envelope and the path it was read from, or the cause the child is reported interrupted for when it left none.
@@ -498,6 +517,7 @@ func stepUntilStop(ctx context.Context, spec *Spec, loopID string, argv []string
 
 // recordTerminatingSignals watches for a terminating signal until the function it returns first is called.
 // A signal that arrives is written to the loop log as a mark of loopID, and then ends the process through LoopSpec.Raise.
+// The mark names the lym process LoopSpec.EndedBy reports as the sender, or says the sender was outside lym's ends.
 // Such a signal comes from whatever ends the run's processes, as a cancel, a teardown or a reap does, and it reaches the step child too, so the loop writes no envelope and leaves the stop to the waiter's dead-loop stop, which reads the mark.
 // The second function reports whether a signal has arrived; once one has, it waits for Raise to return before it answers true, so the caller leaves the ending of the process to Raise.
 func recordTerminatingSignals(loop LoopSpec, loopID string) (stop func(), signalled func() bool) {
@@ -517,8 +537,9 @@ func recordTerminatingSignals(loop LoopSpec, loopID string) (stop func(), signal
 		select {
 		case sig := <-received:
 			arrived.Store(true)
-			logger.Warn("shed: loop received a terminating signal and ends without an envelope", "loop_id", loopID, "signal", sig.String())
-			appendLoopLogMark(loop.LogPath, loopLogMark(loopID, "received signal "+sig.String()+" and ends without an envelope"))
+			sender := signalSenderClause(loop)
+			logger.Warn("shed: loop received a terminating signal and ends without an envelope", "loop_id", loopID, "signal", sig.String(), "sender", sender)
+			appendLoopLogMark(loop.LogPath, loopLogMark(loopID, "received signal "+sig.String()+sender+" and ends without an envelope"))
 			raise(sig)
 			close(raised)
 		case <-done:
@@ -536,6 +557,17 @@ func recordTerminatingSignals(loop LoopSpec, loopID string) (stop func(), signal
 		return true
 	}
 	return stop, signalled
+}
+
+// signalSenderClause returns the clause of a signal mark that names the signal's sender:
+// the lym process loop.EndedBy reports, or a sender outside lym's ends when it reports none.
+func signalSenderClause(loop LoopSpec) string {
+	if loop.EndedBy != nil {
+		if by, ok := loop.EndedBy(); ok {
+			return endedByLymMarkText + by
+		}
+	}
+	return outsideLymMarkText
 }
 
 // notifyTerminatingSignals is the production Signals: SIGINT, SIGTERM and SIGHUP through os/signal.

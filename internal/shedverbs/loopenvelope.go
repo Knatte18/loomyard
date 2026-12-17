@@ -53,9 +53,11 @@ type loopObject struct {
 	TraceCopy       string
 	StderrPath      string
 	PauseReason     string
+	DeliberateStop  bool
 }
 
-// fields renders the object as its envelope keys; restep is omitted when no re-step ran.
+// fields renders the object as its envelope keys.
+// restep is omitted when no re-step ran, and deliberate_stop unless a lym end of the run's processes stopped the loop.
 func (o loopObject) fields() map[string]any {
 	fields := map[string]any{
 		"steps":            o.Steps,
@@ -76,6 +78,9 @@ func (o loopObject) fields() map[string]any {
 	if o.Restep != nil {
 		fields["restep"] = map[string]any{"producer": o.Restep.Producer, "error": o.Restep.Error, "transient": o.Restep.Transient}
 	}
+	if o.DeliberateStop {
+		fields["deliberate_stop"] = true
+	}
 	return fields
 }
 
@@ -91,8 +96,13 @@ func loopEnvelope(step map[string]any, loop loopObject) map[string]any {
 
 // interruptedError returns the message of an interrupted stop and the way-forward clause that follows it.
 // The envelope and the status file's error both name that way forward.
+// For DeliberateStopCause the way forward says lym ended the loop on purpose,
+// so the run is stepped again only when it is meant to go on.
 func interruptedError(runID, producer, cause string) (string, string) {
 	message := fmt.Sprintf("shedverbs: step %s interrupted (%s)", producer, cause)
+	if cause == DeliberateStopCause {
+		return message, fmt.Sprintf("lym ended the loop on purpose, so re-run lym shed step %s --until-stop only when the run is meant to go on", runID)
+	}
 	wayForward := fmt.Sprintf("read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step %s --until-stop", runID)
 	return message, wayForward
 }

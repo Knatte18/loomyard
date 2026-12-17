@@ -119,11 +119,30 @@ func TestClassifyHalt(t *testing.T) {
 		state       shedengine.State
 		reason      string
 		interrupted bool
+		deliberate  bool
 		buildSkew   bool
 		transient   bool
 		wantKind    AnomalyKind
 		wantOK      bool
 	}{
+		{
+			name:        "FailedInterruptedDeliberate_DeliberateStop",
+			state:       shedengine.StateFailed,
+			reason:      "loop-ended-by-lym: loop 1 ended without an envelope",
+			interrupted: true,
+			deliberate:  true,
+			wantKind:    AnomalyDeliberateStop,
+			wantOK:      true,
+		},
+		{
+			name:        "BlockedInterruptedDeliberate_Escalation",
+			state:       shedengine.StateBlocked,
+			reason:      "webster stuck on batch 3",
+			interrupted: true,
+			deliberate:  true,
+			wantKind:    AnomalyEscalation,
+			wantOK:      true,
+		},
 		{
 			name:     "BlockedGenericFallback_Escalation",
 			state:    shedengine.StateBlocked,
@@ -277,9 +296,9 @@ func TestClassifyHalt(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			kind, ok := ClassifyHalt(tt.state, tt.reason, tt.interrupted, tt.buildSkew, tt.transient)
+			kind, ok := ClassifyHalt(tt.state, tt.reason, tt.interrupted, tt.deliberate, tt.buildSkew, tt.transient)
 			if kind != tt.wantKind || ok != tt.wantOK {
-				t.Errorf("ClassifyHalt(%q, %q, %v, %v, %v) = (%q, %v); want (%q, %v)", tt.state, tt.reason, tt.interrupted, tt.buildSkew, tt.transient, kind, ok, tt.wantKind, tt.wantOK)
+				t.Errorf("ClassifyHalt(%q, %q, %v, %v, %v, %v) = (%q, %v); want (%q, %v)", tt.state, tt.reason, tt.interrupted, tt.deliberate, tt.buildSkew, tt.transient, kind, ok, tt.wantKind, tt.wantOK)
 			}
 		})
 	}

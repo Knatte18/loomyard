@@ -96,6 +96,7 @@
 // and the stop is interrupted with the cause loop-panicked.
 // A terminating signal received through Spec.Loop.Signals is marked in the loop log,
 // and the process ends through Spec.Loop.Raise with no failed stop, no interrupt hook and no envelope.
+// The mark names the sender: the lym process Spec.Loop.EndedBy reports, or a sender outside lym's ends.
 // Every such end marks its reason in the loop log, with marks opening "lym shed: loop <loop id> ".
 // The loop appends a finished child's output to the loop log, each line opening "lym shed: step <trace id> output: ".
 //
@@ -113,6 +114,10 @@
 // It writes the run failed while the status file still reads running.
 // A failed write makes the stop a hard one, with no kind.
 // It reports an interrupted stop with cause loop-exited, which Spec.Hooks.AfterInterrupt receives with the detail.
+// A loop whose signal mark names a lym end as its sender stops with DeliberateStopCause instead.
+// So does the teardown's mark, which is a deliberate stop too.
+// The envelope's loop object then carries deliberate_stop, and its way forward says the loop was ended on purpose.
+// The run is still written failed, and a driver hands a deliberate stop back.
 // loop.detail names the loop log, the in-flight child, how the loop ended and an excerpt of the child's stderr;
 // after a failed write it opens with the stop's error.
 // How the loop ended comes from the marks in the loop log.

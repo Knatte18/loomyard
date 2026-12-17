@@ -35,6 +35,7 @@ const (
 // Change is true when batten recorded the halt as a child state change.
 // Note is the tree path of the halt note, empty when the stop has none.
 // Failure is the failure class of the note's reason.
+// It is empty for a deliberate stop, one lym made on purpose, which is a stop of its own class and no failure.
 type Stop struct {
 	Class    string `json:"class"`
 	State    string `json:"state"`
@@ -151,11 +152,15 @@ func noteStop(held haltNote, change bool) Stop {
 	if class == "" {
 		class = stopClassUnclassified
 	}
+	failure := ""
+	if class != string(loomengine.AnomalyDeliberateStop) {
+		failure = failureClass(held.note.Producer, held.note.Reason)
+	}
 	return Stop{
 		Class:    class,
 		State:    held.note.State,
 		Producer: held.note.Producer,
-		Failure:  failureClass(held.note.Producer, held.note.Reason),
+		Failure:  failure,
 		Change:   change,
 		Note:     held.file,
 	}

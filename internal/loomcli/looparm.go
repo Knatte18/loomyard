@@ -59,6 +59,10 @@ func loopSpecFor(loc *lymcwd.Location, runID, executable string, idle time.Durat
 		IdleTimeout:   idle,
 		Activity:      activity,
 		OnStart:       func() { registerRunProcess(loc, loc.WorktreeName, runproc.RoleLoop) },
+		EndedBy: func() (string, bool) {
+			notice, found := runproc.ReadOwnEndNotice(fabriclayout.RunProcDir(loc.HubPath), loc.WorktreeName)
+			return notice.String(), found
+		},
 		// Only a Go-driven run has a rule table to settle these; a prompt-driven one keeps the loop's re-step.
 		LeavesToDriver: func(class shedengine.TransientClass) bool {
 			seed, found, err := shedrun.ReadSeed(loc, runID)
@@ -298,6 +302,7 @@ func runWaitsOnOperator(loc *lymcwd.Location, runID string) bool {
 
 // loomAfterInterrupt is loom's AfterInterrupt hook and returns the envelope's "friction" key.
 // It writes a halt note classified as an interrupted stop, with the cause as the reason;
+// a cause opening with shedverbs.DeliberateStopCause classifies the note as a deliberate stop instead;
 // it spawns no reflection, and the note stays in the run's friction directory.
 // The note records the state the status file holds after the stop, or `failed` when the file is unreadable.
 // When the file holds an error the stop did not write, such as the child's own producer failure;
@@ -310,6 +315,7 @@ func (c *loomCLI) loomAfterInterrupt(_ context.Context, producer, cause, traceFi
 		Reason:      cause,
 		TraceFile:   traceFile,
 		Interrupted: true,
+		Deliberate:  strings.HasPrefix(cause, shedverbs.DeliberateStopCause+":"),
 	}
 	if st, found, err := state.ReadJSON[shedengine.Status](c.shedPaths.StatusPath, c.shedPaths.StatusLockPath); err == nil && found {
 		note.State = st.State

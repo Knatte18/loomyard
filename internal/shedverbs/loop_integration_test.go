@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 	"github.com/spf13/cobra"
 )
@@ -69,9 +70,23 @@ func runHelperRole() (int, bool) {
 // It returns the command's exit code.
 func executeHelperStep(dir string, args []string) int {
 	root := &cobra.Command{Use: "helper"}
-	root.AddCommand(stepCmd(stepTexts(), helperSpec(dir, os.Args[0])))
+	spec := helperSpec(dir, os.Args[0])
+	procs := filepath.Join(dir, helperProcsDir)
+	spec.Loop.OnStart = func() {
+		if err := runproc.Register(procs, spec.RunID, runproc.SelfRecord(runproc.RoleLoop)); err != nil {
+			logger.Warn("helper: could not register the loop process", "error", err.Error())
+		}
+	}
+	spec.Loop.EndedBy = func() (string, bool) {
+		notice, found := runproc.ReadOwnEndNotice(procs, spec.RunID)
+		return notice.String(), found
+	}
+	root.AddCommand(stepCmd(stepTexts(), spec))
 	return clihelp.Execute(root, os.Stdout, args)
 }
+
+// helperProcsDir is the directory in a helper directory that holds the records of the loop and its keeper.
+const helperProcsDir = "procs"
 
 // runHelperChild is a step child that starts a grandchild, records its pid and the trace id it runs under, and never ends on its own.
 func runHelperChild(dir string) int {

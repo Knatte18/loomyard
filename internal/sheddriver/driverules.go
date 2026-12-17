@@ -77,6 +77,8 @@ type Stop struct {
 	Restep bool
 	// HandBack is true on a blocked stop that is a landing halt only the orch's resume lifts, as the loop's envelope marks it or the driver's told check answers for a status.
 	HandBack bool
+	// DeliberateStop is true when the loop's envelope marks the stop as one lym made on purpose.
+	DeliberateStop bool
 	// HaltStamp and HaltKey are the stamps and the halt key a hand-back recorded for the stop, for a recipe's notify seam.
 	// Both are empty before the hand-back and for a stop outside the settlement table.
 	HaltStamp string
@@ -110,6 +112,7 @@ func parseDriveStop(envelope []byte) (Stop, error) {
 			StderrPath      string `json:"stderr_path"`
 			PauseReason     string `json:"pause_reason"`
 			HandBack        bool   `json:"hand_back"`
+			DeliberateStop  bool   `json:"deliberate_stop"`
 		} `json:"loop"`
 	}
 	if err := json.Unmarshal(envelope, &decoded); err != nil {
@@ -140,6 +143,7 @@ func parseDriveStop(envelope []byte) (Stop, error) {
 		TraceCopy:       decoded.Loop.TraceCopy,
 		StderrPath:      decoded.Loop.StderrPath,
 		HandBack:        decoded.Loop.HandBack,
+		DeliberateStop:  decoded.Loop.DeliberateStop,
 		Raw:             envelope,
 	}, nil
 }
@@ -292,6 +296,8 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 		return driveDecision{Action: driveActionHandBack, Rule: "an ownership error, or an error with no kind: hand back"}
 	case state == string(shedengine.StatePaused):
 		return driveDecision{Action: driveActionHandBack, Rule: "the run is paused: hold and hand back", FrictionNote: stop.Reason == ""}
+	case stop.DeliberateStop:
+		return driveDecision{Action: driveActionHandBack, Rule: "lym ended the loop on purpose: hand back"}
 	case stop.HandBack && state == string(shedengine.StateBlocked) && facts.LandingRerun:
 		return driveDecision{Action: driveActionLandingRerun, Rule: "a landing halt of a transient kind, the first of its row's visit, that the settlement table gives lym: re-run the landing once"}
 	case stop.HandBack && state == string(shedengine.StateBlocked):

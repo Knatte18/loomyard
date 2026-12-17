@@ -8,6 +8,7 @@ package runproc
 import (
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"slices"
 	"strconv"
@@ -55,6 +56,8 @@ func (e *SurvivorsError) Error() string {
 
 // End ends every live process registered under owner in dir.
 // It also ends the processes below them, except callerPID and its ancestors.
+// Before the first signal it writes an EndNotice naming the caller for each process it is about to signal,
+// so a process that catches the signal reads who sent it.
 // Each process is sent SIGTERM and, once the grace is spent, SIGKILL.
 // A signal reaches a pid only while its start time matches the last reading.
 // A process group receives a signal only while a live process still reports it.
@@ -180,10 +183,13 @@ type ender struct {
 	sleep         func(time.Duration)
 	now           func() time.Time
 	goos          string
+	// callerArgv is the command line an end notice names the caller by.
+	callerArgv []string
 }
 
 func productionEnder() ender {
 	return ender{
+		callerArgv:    os.Args,
 		stats:         proc.ListStats,
 		startTime:     proc.StartTime,
 		isAlive:       proc.IsAlive,
@@ -230,6 +236,8 @@ func (e ender) end(dir, owner string, callerPID int, ends func(Record) bool) ([]
 	list := e.recordLister()
 	attempted := map[string]bool{}
 	var ended, survivors []Ended
+	var unrecorded []watched
+	defer func() { e.removeNotices(dir, owner, unrecorded) }()
 	for pass := 0; pass < endPasses; pass++ {
 		records, err := list.list(dir, owner)
 		if err != nil {
@@ -261,7 +269,9 @@ func (e ender) end(dir, owner string, callerPID int, ends func(Record) bool) ([]
 			return ended, fmt.Errorf("runproc: read processes: %w", err)
 		}
 		skip := func(pid int) bool { return pid == callerPID || e.isAncestor(pid) || spared[pid] }
-		passEnded, passSurvivors, err := e.runUnits(planRecords(todo, stats, skip), stats)
+		units := planRecords(todo, stats, skip)
+		unrecorded = append(unrecorded, e.writeNotices(dir, owner, records, todo, units, callerPID)...)
+		passEnded, passSurvivors, err := e.runUnits(units, stats)
 		ended = append(ended, passEnded...)
 		for _, survivor := range passSurvivors {
 			if !slices.Contains(survivors, survivor) {

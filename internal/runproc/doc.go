@@ -37,6 +37,8 @@
 // End, EndSparing, EndRole, EndRecord, EndSubject and QuitRecord are the only ways registered processes are signalled;
 // End is the base sequence.
 // For an owner's live records, leaving out the caller and its ancestors, End reads every process once.
+// Before its first signal it writes an EndNotice for each record it ends and each process below one.
+// The notice file is `<pid>-<start time>.end`.
 // It then sends SIGTERM to each recorded leader's group and each recorded non-leader by pid.
 // It sends SIGTERM to every process below a record too.
 // It waits up to `endGrace` for the signalled processes to disappear, then sends SIGKILL to what is left.
@@ -46,6 +48,12 @@
 // A pid that is a zombie, absent or carries another start time counts as gone.
 // End re-lists the owner up to `endPasses` times, so a process registered during the end is reached.
 // It returns each process it ended and, for processes that survive SIGKILL, a SurvivorsError that names them.
+// A notice is written under the ended owner, and under every other owner whose live record names the same process.
+// It names the caller's pid and command line and the time.
+// A process that catches the signal reads its own notice through `ReadOwnEndNotice`, so it can name its sender;
+// a signal with no notice came from outside lym's ends.
+// List prunes a notice with its record, and Remove removes it.
+// The end itself removes a notice of a process with no record under the ended owner once that process is gone.
 // EndSparing is End with named roles left alone, the processes below them included.
 // The session end that is not a teardown uses it to spare `RoleDobby`.
 // EndRole is End for one role.

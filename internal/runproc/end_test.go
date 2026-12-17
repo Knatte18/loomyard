@@ -179,6 +179,13 @@ func TestEnd(t *testing.T) {
 		wantEnded     []Ended
 		wantSurvivors []Ended
 		wantSpent     time.Duration
+		// otherRecords are registered under a second owner.
+		otherRecords []Record
+		// wantNotices lists the pids of the table that hold an end notice naming the caller under the ended owner.
+		// It is read at the first signal, or after the end when none is sent; nil leaves the notices unchecked.
+		wantNotices []int
+		// wantOtherNotices lists the pids of otherRecords that hold one under the second owner; nil leaves them unchecked.
+		wantOtherNotices []int
 	}{
 		{
 			name:        "a recorded leader ends with one group signal",
@@ -186,6 +193,18 @@ func TestEnd(t *testing.T) {
 			records:     []Record{{PID: 10, PGID: 10, StartTime: "100", Role: RoleLoop}},
 			wantSignals: []string{"term group 10"},
 			wantEnded:   []Ended{{10, RoleLoop}, {11, "descendant of loop"}},
+			wantNotices: []int{10, 11},
+		},
+		{
+			name:             "a loop registered under a second owner below an ended record gets a notice under both owners",
+			table:            []proc.StatEntry{entry(190, 1, 5, "1900"), entry(191, 190, 191, "1910")},
+			records:          []Record{{PID: 190, StartTime: "1900", Role: RoleDobby}},
+			otherRecords:     []Record{{PID: 191, PGID: 191, StartTime: "1910", Role: RoleLoop}},
+			role:             RoleDobby,
+			wantSignals:      []string{"term pid 190", "term group 191"},
+			wantEnded:        []Ended{{190, RoleDobby}, {191, "descendant of dobby"}},
+			wantNotices:      []int{190, 191},
+			wantOtherNotices: []int{191},
 		},
 		{
 			name:        "a group member that ignores SIGTERM after its leader exits gets the group SIGKILL",
@@ -235,6 +254,7 @@ func TestEnd(t *testing.T) {
 			caller:      41,
 			wantSignals: []string{"term pid 42"},
 			wantEnded:   []Ended{{42, RoleLoop}},
+			wantNotices: []int{42},
 		},
 		{
 			name:        "a spared role is left alone with the processes below it",
@@ -243,6 +263,7 @@ func TestEnd(t *testing.T) {
 			spare:       []string{RoleDobby},
 			wantSignals: []string{"term pid 66"},
 			wantEnded:   []Ended{{66, RoleBatten}},
+			wantNotices: []int{66},
 		},
 		{
 			name:        "an owner ended with no spared role reaches its dobby and the processes below it",
@@ -361,10 +382,11 @@ func TestEnd(t *testing.T) {
 			wantSpent:     endGrace + killBound,
 		},
 		{
-			name:    "Windows signals nothing",
-			table:   []proc.StatEntry{entry(160, 1, 160, "1600")},
-			records: []Record{{PID: 160, PGID: 160, StartTime: "1600", Role: RoleLoop}},
-			goos:    "windows",
+			name:        "Windows signals nothing",
+			table:       []proc.StatEntry{entry(160, 1, 160, "1600")},
+			records:     []Record{{PID: 160, PGID: 160, StartTime: "1600", Role: RoleLoop}},
+			goos:        "windows",
+			wantNotices: []int{},
 		},
 		{
 			name:     "an unsupported process listing signals nothing",
@@ -431,11 +453,43 @@ func TestEnd(t *testing.T) {
 			for _, current := range tt.table {
 				w.table[current.PID] = current
 			}
-			if tt.onFirstSignal != nil {
-				w.onFirstSignal = func(w *world) { tt.onFirstSignal(w, dir) }
+			// The notices are read while the signalled processes still live: a listing prunes a gone process's notice.
+			var noticed, otherNoticed []int
+			tableProcesses := []Record{}
+			for _, current := range tt.table {
+				tableProcesses = append(tableProcesses, Record{PID: current.PID, StartTime: current.StartTime})
+			}
+			noticedUnder := func(owner string, processes []Record) []int {
+				pids := []int{}
+				for _, process := range processes {
+					notice, found := readEndNotice(dir, owner, process)
+					if !found {
+						continue
+					}
+					pids = append(pids, process.PID)
+					if notice.CallerPID != tt.caller || !notice.At.Equal(begin) {
+						t.Errorf("end notice of %d under %s = %+v; want caller %d at %v", process.PID, owner, notice, tt.caller, begin)
+					}
+				}
+				return pids
+			}
+			readNotices := func() {
+				noticed = noticedUnder("slug", tableProcesses)
+				otherNoticed = noticedUnder("beam", tt.otherRecords)
+			}
+			w.onFirstSignal = func(w *world) {
+				readNotices()
+				if tt.onFirstSignal != nil {
+					tt.onFirstSignal(w, dir)
+				}
 			}
 			for _, record := range tt.records {
 				if err := Register(dir, "slug", record); err != nil {
+					t.Fatalf("Register(%+v): %v", record, err)
+				}
+			}
+			for _, record := range tt.otherRecords {
+				if err := Register(dir, "beam", record); err != nil {
 					t.Fatalf("Register(%+v): %v", record, err)
 				}
 			}
@@ -474,6 +528,25 @@ func TestEnd(t *testing.T) {
 			}
 			if spent := w.clock.Sub(w.start); spent < tt.wantSpent {
 				t.Errorf("clock advanced %v; want at least %v", spent, tt.wantSpent)
+			}
+			if len(w.signals) == 0 {
+				readNotices()
+			}
+			if tt.wantNotices != nil && !slices.Equal(noticed, tt.wantNotices) {
+				t.Errorf("processes with an end notice = %v; want %v", noticed, tt.wantNotices)
+			}
+			if tt.wantOtherNotices != nil && !slices.Equal(otherNoticed, tt.wantOtherNotices) {
+				t.Errorf("processes with an end notice under the second owner = %v; want %v", otherNoticed, tt.wantOtherNotices)
+			}
+			// No listing prunes the notice of a process the ended owner holds no record of, so the end removes it.
+			for _, process := range tableProcesses {
+				_, live := w.table[process.PID]
+				if live || slices.ContainsFunc(tt.records, func(record Record) bool { return record.PID == process.PID }) {
+					continue
+				}
+				if _, found := readEndNotice(dir, "slug", process); found {
+					t.Errorf("end notice of the unrecorded %d is left after it ended", process.PID)
+				}
 			}
 		})
 	}

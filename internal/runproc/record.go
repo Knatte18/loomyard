@@ -159,7 +159,7 @@ func Register(dir, owner string, rec Record) error {
 	return nil
 }
 
-// Remove deletes the record of one process of owner under dir, with its lock file.
+// Remove deletes the record of one process of owner under dir, with its lock file and its end notice.
 // It is for the process that waited on a registered child and saw it end; it signals nothing.
 // A file already gone is no error, since a listing may have pruned it first.
 func Remove(dir, owner string, rec Record) error {
@@ -169,7 +169,7 @@ func Remove(dir, owner string, rec Record) error {
 			return fmt.Errorf("runproc: remove the %s record of %s: %w", rec.Role, owner, err)
 		}
 	}
-	return nil
+	return removeEndNotice(dir, owner, rec)
 }
 
 // recordPath returns the file holding rec under owner's directory in dir.
@@ -193,8 +193,8 @@ func productionLister() lister {
 }
 
 // List returns the live records of one owner, ordered by pid.
-// It removes, with its lock file, every record whose process is gone or whose pid now carries another start time;
-// a record file that does not decode is skipped.
+// It removes every record whose process is gone or whose pid now carries another start time.
+// It removes the record's lock file and end notice with it, and skips a record file that does not decode.
 // A record whose process is a zombie is left out of the result but kept on disk.
 // Members of its group may still run and an end must still reach them,
 // so the record is removed once the zombie is reaped.
@@ -255,6 +255,7 @@ func (l lister) list(dir, owner string) ([]Record, error) {
 		if !present {
 			_ = os.Remove(path)
 			_ = os.Remove(path + ".lock")
+			_ = removeEndNotice(dir, owner, record)
 			continue
 		}
 		if running {

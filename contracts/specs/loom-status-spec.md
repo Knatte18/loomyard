@@ -152,6 +152,13 @@ a blocked stop at Finalize whose reason opens with the landing-escalate prefix.
 A true key marks a halt the LLM driver's own build re-launch and binary watch leave alone;
 it still goes to the arbiter first, and only the arbiter's `resume` or the orch's `lym loom resume` moves it.
 
+## The `deliberate_stop` key
+
+The loop's stop envelope carries `loop.deliberate_stop`, set to true, only when lym ended the loop on purpose; `lym loom status` carries no such key.
+It is set when the loop log marks a lym end of the run's processes as the sender of the loop's signal, and for the teardown's mark.
+A busy stop never carries it.
+A true key marks a stop every driver hands back, with no re-step and no re-launch.
+
 ## The `waiting` key
 
 `lym loom status` adds a `waiting` key to its envelope while the run's state is `running` and one of the waits below is present.

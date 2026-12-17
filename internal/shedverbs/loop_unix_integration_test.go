@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -29,6 +30,41 @@ import (
 
 func TestLoopIntegration_ChildTreeDiesWithLoop(t *testing.T) {
 	tiergate.Require(t, 1)
+	t.Run("a signal from outside lym stops the run as loop-exited", func(t *testing.T) {
+		dir, record := killWaiterOfStuckLoop(t)
+		if err := syscall.Kill(record.Loop.PID, syscall.SIGTERM); err != nil {
+			t.Fatalf("terminate the loop: %v", err)
+		}
+
+		loopObj := assertDeadLoopOfSignal(t, dir, record, "loop-exited")
+
+		detail, _ := loopObj["detail"].(string)
+		wantMark := strings.TrimSuffix(loopLogMark(record.LoopID, "received signal terminated"+outsideLymMarkText+" and ends without an envelope"), "\n")
+		if !strings.Contains(detail, "; loop exit: "+wantMark+" | ") || !strings.Contains(detail, "; its step tree was still running and was killed") {
+			t.Errorf("second waiter loop.detail = %q; want the outside signal mark %q and the killed step tree", detail, wantMark)
+		}
+	})
+	t.Run("a lym end stops the run as deliberate, naming the ending process", func(t *testing.T) {
+		dir, record := killWaiterOfStuckLoop(t)
+		if _, err := runproc.End(filepath.Join(dir, helperProcsDir), "run-1", os.Getpid()); err != nil {
+			t.Fatalf("end the run's processes: %v", err)
+		}
+
+		loopObj := assertDeadLoopOfSignal(t, dir, record, "loop-ended-by-lym")
+
+		detail, _ := loopObj["detail"].(string)
+		wantSender := fmt.Sprintf("received signal terminated from lym's end of the run's processes by process %d (", os.Getpid())
+		if loopObj["deliberate_stop"] != true || !strings.Contains(detail, wantSender) {
+			t.Errorf("second waiter loop deliberate_stop/detail = %v/%q; want true, naming %q", loopObj["deliberate_stop"], detail, wantSender)
+		}
+	})
+}
+
+// killWaiterOfStuckLoop starts a waiter whose loop runs a step that never ends and kills the waiter.
+// It checks that the loop and its step tree outlive it.
+// It returns the helper directory and the loop's pid record.
+func killWaiterOfStuckLoop(t *testing.T) (string, LoopPIDRecord) {
+	t.Helper()
 	dir := t.TempDir()
 	spec := helperSpec(dir, "")
 	status := shedengine.Status{CurrentProducer: "A", State: shedengine.StateRunning, History: []shedengine.HistoryEntry{}}
@@ -88,9 +124,22 @@ func TestLoopIntegration_ChildTreeDiesWithLoop(t *testing.T) {
 	if loopLockFree(spec.Loop.LockPath) || processEnded(record.Loop.PID) || processEnded(record.Child.PID) || processEnded(grandchild) {
 		t.Fatalf("after the waiter's death the loop, its child or the grandchild ended; want all three to outlive the waiter")
 	}
+	return dir, record
+}
 
-	if err := syscall.Kill(record.Loop.PID, syscall.SIGTERM); err != nil {
-		t.Fatalf("terminate the loop: %v", err)
+// assertDeadLoopOfSignal waits for the signalled loop of dir to be gone and runs a second waiter over it.
+// It checks that the waiter stops the run failed with cause, names the in-flight step and leaves no step tree.
+// It returns the stop's loop object.
+func assertDeadLoopOfSignal(t *testing.T, dir string, record LoopPIDRecord, cause string) map[string]any {
+	t.Helper()
+	spec := helperSpec(dir, "")
+	grandchildData, err := os.ReadFile(filepath.Join(dir, "grandchild.pid"))
+	if err != nil {
+		t.Fatalf("read the grandchild's pid: %v", err)
+	}
+	grandchild, err := strconv.Atoi(string(grandchildData))
+	if err != nil {
+		t.Fatalf("decode the grandchild's pid %q: %v", grandchildData, err)
 	}
 	waitUntil(t, 30*time.Second, "the step child to die with the loop", func() bool { return processEnded(record.Child.PID) })
 	// The waiter that spawned the keeper is dead, so only the keeper can record the loop's exit status.
@@ -106,7 +155,7 @@ func TestLoopIntegration_ChildTreeDiesWithLoop(t *testing.T) {
 	select {
 	case err := <-secondExit:
 		if err == nil {
-			t.Errorf("the second waiter exited 0; want the loop-exited stop's exit 1")
+			t.Errorf("the second waiter exited 0; want the interrupted stop's exit 1")
 		}
 	case <-time.After(loopStepBound):
 		_ = second.Process.Kill()
@@ -117,19 +166,19 @@ func TestLoopIntegration_ChildTreeDiesWithLoop(t *testing.T) {
 	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &env); err != nil {
 		t.Fatalf("decode the second waiter's envelope from %q: %v", out.String(), err)
 	}
-	if env["kind"] != KindInterrupted || !strings.Contains(env["error"].(string), "(loop-exited)") {
-		t.Errorf("second waiter kind/error = %v/%v; want the loop-exited stop", env["kind"], env["error"])
+	if errText, _ := env["error"].(string); env["kind"] != KindInterrupted || !strings.Contains(errText, "("+cause+")") {
+		t.Errorf("second waiter kind/error = %v/%v; want the %s stop", env["kind"], env["error"], cause)
 	}
 	loopObj, _ := env["loop"].(map[string]any)
 	detail, _ := loopObj["detail"].(string)
-	wantExit := "; loop exit: " + strings.TrimSuffix(loopLogMark(record.LoopID, "received signal terminated and ends without an envelope"), "\n") + " | " + exitMark
-	if !strings.Contains(detail, "; step A was in flight under trace "+record.TraceID) || !strings.Contains(detail, wantExit) || !strings.Contains(detail, "; its step tree was still running and was killed") {
-		t.Errorf("second waiter loop.detail = %q; want the in-flight step with its trace, the loop's signal and exit marks and the killed step tree", detail)
+	if !strings.Contains(detail, "; step A was in flight under trace "+record.TraceID) || !strings.Contains(detail, " | "+exitMark) {
+		t.Errorf("second waiter loop.detail = %q; want the in-flight step with its trace and the loop's exit mark", detail)
 	}
 	waitUntil(t, 30*time.Second, "the dead loop's step tree to be killed", func() bool { return processEnded(grandchild) })
 	if st, found, err := state.ReadJSON[shedengine.Status](spec.StatusPath, spec.StatusLockPath); err != nil || !found || st.State != shedengine.StateFailed {
 		t.Errorf("status = %+v, %v, %v; want failed", st, found, err)
 	}
+	return loopObj
 }
 
 // groupChild is a Child whose record names a real process group.

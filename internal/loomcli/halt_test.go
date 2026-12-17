@@ -604,13 +604,25 @@ func TestLoomAfterInterrupt_WritesTheHaltNoteAndNoReflection(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		state      shedengine.State
-		unseeded   bool
-		errText    string
-		want       []string
-		wantAbsent string
+		name     string
+		state    shedengine.State
+		unseeded bool
+		errText  string
+		// cause is the cause the hook receives; empty selects a watchdog kill's.
+		cause string
+		want  []string
+		// wantAnomaly is the note's anomaly kind; empty selects the interrupted stop's.
+		wantAnomaly loomengine.AnomalyKind
+		wantAbsent  string
 	}{
+		{
+			name:        "LoopEndedByLym_DeliberateStop",
+			state:       shedengine.StateFailed,
+			errText:     "shedverbs: step Plan-Write interrupted (loop-ended-by-lym); way forward: re-run",
+			cause:       shedverbs.DeliberateStopCause + ": loop 1 ended without an envelope",
+			want:        []string{"loom halted failed at Plan-Write", "state: failed"},
+			wantAnomaly: loomengine.AnomalyDeliberateStop,
+		},
 		{
 			name:       "FailedByTheStop",
 			state:      shedengine.StateFailed,
@@ -646,13 +658,21 @@ func TestLoomAfterInterrupt_WritesTheHaltNoteAndNoReflection(t *testing.T) {
 				f.seedStatus(t, "Plan-Write", tt.state, tt.errText)
 			}
 
-			got := f.c.specFor("step").Hooks.AfterInterrupt(t.Context(), "Plan-Write", "watchdog", "/logs/child.log")
+			cause := tt.cause
+			if cause == "" {
+				cause = "watchdog"
+			}
+			anomaly := tt.wantAnomaly
+			if anomaly == "" {
+				anomaly = loomengine.AnomalyInterrupted
+			}
+			got := f.c.specFor("step").Hooks.AfterInterrupt(t.Context(), "Plan-Write", cause, "/logs/child.log")
 
 			if got != frictionengine.StatusSkipped {
 				t.Errorf("AfterInterrupt() = %q; want %q", got, frictionengine.StatusSkipped)
 			}
 			note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
-			for _, want := range append(tt.want, "anomaly: "+string(loomengine.AnomalyInterrupted), "watchdog", "trace_file: /logs/child.log") {
+			for _, want := range append(tt.want, "anomaly: "+string(anomaly), cause, "trace_file: /logs/child.log") {
 				if !strings.Contains(note, want) {
 					t.Errorf("halt note %q does not contain %q", note, want)
 				}

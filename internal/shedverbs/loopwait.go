@@ -272,6 +272,15 @@ func currentBootID(loop LoopSpec) (string, bool) {
 	return loop.BootID()
 }
 
+// loopEndedByLym reports whether the loop log at logPath marks loop loopID as signalled by a lym end.
+func loopEndedByLym(logPath, loopID string) bool {
+	marks, _, _ := loopLogLinesOf(logPath, loopID)
+	prefix := loopLogMarkPrefix + loopID + " received signal "
+	return slices.ContainsFunc(marks, func(mark string) bool {
+		return strings.HasPrefix(mark, prefix) && strings.Contains(mark, endedByLymMarkText)
+	})
+}
+
 // loopProcessExitRecorded reports whether the loop log at logPath holds the mark of the exit of loop loopID's process.
 func loopProcessExitRecorded(logPath, loopID string) bool {
 	marks, _, _ := loopLogLinesOf(logPath, loopID)
@@ -587,6 +596,9 @@ func awaitLoopProcessExitMark(ctx context.Context, loop LoopSpec, loopID string)
 }
 
 // deadLoopStop reports a loop that is gone without an envelope, or the teardown's mark, as an interrupted stop with cause loop-exited.
+// The cause is DeliberateStopCause instead for the teardown's mark,
+// and when the loop log marks a lym end as the loop's sender.
+// The envelope's loop object then carries deliberate_stop.
 // It first kills what is left of the loop's step tree, then writes the run failed while the status file reads running.
 // The stop's detail names the step the pid file records in flight, with its trace id.
 // It also names the status file's step when the status file has moved to another producer since that child started.
@@ -602,8 +614,10 @@ func awaitLoopProcessExitMark(ctx context.Context, loop LoopSpec, loopID string)
 // Another holder of the run lock makes the stop busy: nothing is written and the pid file stays for the next invocation to retry.
 func deadLoopStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, out io.Writer) int {
 	teardown := rec.LoopID == TeardownLoopID
+	cause := loopExitedCause
 	detail := fmt.Sprintf("loop %s ended without an envelope; its output is in %s", rec.LoopID, spec.Loop.LogPath)
 	if teardown {
+		cause = DeliberateStopCause
 		detail = "the pair's session end stopped the loop; no loop runs again until the pair is removed"
 	} else {
 		status, _ := readStatusFile(spec)
@@ -618,6 +632,9 @@ func deadLoopStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, out io.Wri
 			}
 		}
 		awaitLoopProcessExitMark(ctx, spec.Loop, rec.LoopID)
+		if loopEndedByLym(spec.Loop.LogPath, rec.LoopID) {
+			cause = DeliberateStopCause
+		}
 		detail += loopExitEvidence(spec.Loop, rec.LoopID, rec.BootID)
 		if inFlight {
 			if _, stderrPath := recordedStopFiles(spec.Loop, rec); stderrPath != "" {
@@ -636,7 +653,7 @@ func deadLoopStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, out io.Wri
 		}
 	}
 
-	envelope, busy := loopExitStop(ctx, spec, rec, detail)
+	envelope, busy := loopExitStop(ctx, spec, rec, cause, detail)
 	if busy || teardown {
 		_, _ = out.Write(envelope)
 		return 1
@@ -651,23 +668,30 @@ func deadLoopStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, out io.Wri
 }
 
 // loopExitedEarlyStop reports a loop the waiter spawned that exited before it recorded itself, as an interrupted stop with cause loop-exited.
+// The cause is DeliberateStopCause instead when the loop log marks a lym end as the loop's sender.
 // Its detail names the loop log and how the loop ended, from the loop log.
 // The waiter saw its own keeper exit, so the keeper's exit mark is already written and no wait for it is needed.
 // It writes the run failed while the status file reads running, writes no loop envelope and leaves no pid file to retire.
 func loopExitedEarlyStop(ctx context.Context, spec *Spec, loopID string, out io.Writer) int {
 	detail := fmt.Sprintf("loop %s exited before it recorded itself; its output is in %s", loopID, spec.Loop.LogPath) + loopExitEvidence(spec.Loop, loopID, "")
-	envelope, _ := loopExitStop(ctx, spec, LoopPIDRecord{LoopID: loopID}, detail)
+	cause := loopExitedCause
+	if loopEndedByLym(spec.Loop.LogPath, loopID) {
+		cause = DeliberateStopCause
+	}
+	envelope, _ := loopExitStop(ctx, spec, LoopPIDRecord{LoopID: loopID}, cause, detail)
 	_, _ = out.Write(envelope)
 	return 1
 }
 
 // loopExitStop writes failed over a run a gone loop left reading running and builds the interrupted envelope of that stop.
+// cause is the stop's cause, loop-exited or DeliberateStopCause; the latter sets the loop object's deliberate_stop.
+// The teardown's mark has a way forward of its own, since no re-run steps such a run.
 // A status file in any other state is left as it is and the stop is reported all the same.
 // A failed write makes the stop a hard one.
 // Its error names the write's error and ends with a way forward to the run's parent;
 // loop.detail opens with that error.
 // The envelope then carries no kind, so a driver hands the stop back instead of re-launching it.
-// The interrupt hook gets loop-exited and detail as the cause.
+// The interrupt hook gets cause and detail as the cause.
 // It also gets the first trace file of the child rec records in flight.
 // It gets the loop log when rec records no child in flight or that child has no trace file.
 // loop.stderr_path names that child's captured stderr, and loop.trace_copy a copy of its trace files when it has any.
@@ -675,10 +699,13 @@ func loopExitedEarlyStop(ctx context.Context, spec *Spec, loopID string, out io.
 // With a child in flight under a trace id it also keeps that child's interrupted record in the steps directory.
 // It writes none when one exists.
 // It reports busy, with the busy stop as its envelope, when another holder has the run lock; nothing is written then.
-func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, detail string) (envelope []byte, busy bool) {
+func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, cause, detail string) (envelope []byte, busy bool) {
 	before, _ := readStatusFile(spec)
 	producer := cmp.Or(before.CurrentProducer, rec.CurrentProducer)
-	message, wayForward := interruptedError(spec.RunID, producer, "loop-exited")
+	message, wayForward := interruptedError(spec.RunID, producer, cause)
+	if rec.LoopID == TeardownLoopID {
+		wayForward = "no re-run steps the run, since no loop runs until the pair is removed"
+	}
 	failed, err := shedengine.WriteFailedStop(shedengine.FailedStopRequest{
 		StatusPath:     spec.StatusPath,
 		LockPath:       spec.LockPath,
@@ -701,6 +728,7 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, detail str
 		HistoryLength:   len(after.History),
 		State:           string(after.State),
 		PauseReason:     after.PauseReason,
+		DeliberateStop:  cause == DeliberateStopCause,
 	}
 	if unrecorded {
 		obj.Detail = "error: " + errText + "\n" + detail
@@ -720,7 +748,8 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, detail str
 	var buf bytes.Buffer
 	if failed.Busy {
 		text := fmt.Sprintf("shedverbs: the run lock is held, so the dead loop of run %s is not yet stopped; way forward: re-run lym shed step %s --until-stop once the holder ends", spec.RunID, spec.RunID)
-		obj.Stop, obj.Detail = LoopStopBusy, text
+		// A busy stop stopped nothing, so it is no deliberate stop.
+		obj.Stop, obj.Detail, obj.DeliberateStop = LoopStopBusy, text, false
 		step := map[string]any{"kind": KindBusy, "transient": "", "run_id": spec.RunID, "trace_file": logger.TraceFile(), "envelope_path": ""}
 		output.ErrFields(&buf, text, loopEnvelope(step, obj))
 		return buf.Bytes(), true
@@ -734,7 +763,7 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, detail str
 		}
 	}
 	if rec.LoopID != TeardownLoopID && spec.Hooks.AfterInterrupt != nil {
-		friction = spec.Hooks.AfterInterrupt(ctx, producer, "loop-exited: "+detail, traceFile)
+		friction = spec.Hooks.AfterInterrupt(ctx, producer, cause+": "+detail, traceFile)
 	}
 	// The in-flight child died before it wrote its record.
 	// The stop keeps one under its trace id, as an interrupted child in the loop gets.

@@ -27,6 +27,8 @@ func TestDecideDrive(t *testing.T) {
 		stop.InterruptPolicy = policy
 		return stop
 	}
+	deliberateStop := interruptedStop(shedverbs.InterruptPolicyReinvoke)
+	deliberateStop.DeliberateStop = true
 	awaitingStop := func(notice string) Stop {
 		return Stop{OK: true, State: "awaiting", LoopState: "awaiting", ParentNotice: notice}
 	}
@@ -150,6 +152,7 @@ func TestDecideDrive(t *testing.T) {
 			},
 			want: driveActionTackler,
 		},
+		{name: "a deliberate stop under reinvoke on a changed build hands back", stop: deliberateStop, facts: driveFacts{BuildChanged: true}, want: driveActionHandBack},
 		{name: "interrupted under handback hands back", stop: interruptedStop(shedverbs.InterruptPolicyHandback), want: driveActionHandBack},
 		{name: "interrupted with an empty policy hands back", stop: interruptedStop(""), want: driveActionHandBack},
 		{name: "producer error goes to the tackler", stop: errorStop(shedverbs.KindProducer, ""), want: driveActionTackler},
@@ -216,9 +219,9 @@ func TestParseDriveStop(t *testing.T) {
 		},
 		{
 			name:     "interrupted loop object with its trace paths",
-			envelope: `{"ok":false,"error":"interrupted","kind":"interrupted","state":"failed","loop":{"stop":"interrupted","current_producer":"Plan-Write","history_length":2,"interrupt_policy":"reinvoke","status_moved":true,"trace_copy":"/t.log","stderr_path":"/s.log"}}`,
+			envelope: `{"ok":false,"error":"interrupted","kind":"interrupted","state":"failed","loop":{"stop":"interrupted","current_producer":"Plan-Write","history_length":2,"interrupt_policy":"reinvoke","status_moved":true,"trace_copy":"/t.log","stderr_path":"/s.log","deliberate_stop":true}}`,
 			want: Stop{
-				State: "failed", Error: "interrupted", Kind: "interrupted",
+				State: "failed", Error: "interrupted", Kind: "interrupted", DeliberateStop: true,
 				Stop: "interrupted", CurrentProducer: "Plan-Write", HistoryLength: 2, InterruptPolicy: "reinvoke", StatusMoved: true, TraceCopy: "/t.log", StderrPath: "/s.log",
 			},
 			wantKey: StopKey{CurrentProducer: "Plan-Write", HistoryLength: 2, State: "failed"},

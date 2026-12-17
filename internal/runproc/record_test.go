@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -78,17 +79,36 @@ func TestRegisterAndList(t *testing.T) {
 	if err := Register(dir, "removed", self); err != nil {
 		t.Fatalf("Register(removed): %v", err)
 	}
+	writeEndNotice(dir, "removed", self, EndNotice{CallerPID: 1})
 	if err := Remove(dir, "removed", self); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if files := dirEntries(t, filepath.Join(dir, "removed")); len(files) != 0 {
-		t.Errorf("owner directory after Remove = %v; want the record file and its lock file gone", files)
+		t.Errorf("owner directory after Remove = %v; want the record file, its lock file and its end notice gone", files)
 	}
 	if listed, err := List(dir, "removed"); err != nil || len(listed) != 0 {
 		t.Errorf("List(removed) after Remove = %+v, %v; want nothing", listed, err)
 	}
 	if err := Remove(dir, "removed", self); err != nil {
 		t.Errorf("Remove of a removed record = %v; want nil", err)
+	}
+
+	if _, found := ReadOwnEndNotice(dir, "slug"); found {
+		t.Errorf("ReadOwnEndNotice(slug) before any end = found; want none")
+	}
+	sent := EndNotice{CallerPID: 77, CallerArgv: []string{"lym", "tender", "reap"}, At: time.Unix(1_000_000, 0).UTC()}
+	writeEndNotice(dir, "slug", self, sent)
+	if got, found := ReadOwnEndNotice(dir, "slug"); !found || got.CallerPID != sent.CallerPID || !slices.Equal(got.CallerArgv, sent.CallerArgv) || !got.At.Equal(sent.At) {
+		t.Errorf("ReadOwnEndNotice(slug) = %+v, %v; want %+v", got, found, sent)
+	}
+	if files := dirEntries(t, filepath.Join(dir, "slug")); len(files) != 4 {
+		t.Errorf("owner directory with an end notice = %v; want the record and the notice, each with its lock file", files)
+	}
+	if listed, err := List(dir, "slug"); err != nil || len(listed) != 1 {
+		t.Errorf("List(slug) beside an end notice = %+v, %v; want the one record, the notice not read as one", listed, err)
+	}
+	if err := removeEndNotice(dir, "slug", self); err != nil {
+		t.Fatalf("removeEndNotice: %v", err)
 	}
 
 	child := ChildRecord(os.Getpid(), RolePush, []string{"git", "push"})
@@ -104,13 +124,15 @@ func TestRegisterAndList(t *testing.T) {
 		if err := Register(dir, "slug", record); err != nil {
 			t.Fatalf("Register(%+v): %v", record, err)
 		}
+		writeEndNotice(dir, "slug", record, EndNotice{CallerPID: 1})
 	}
 	if listed, err = List(dir, "slug"); err != nil || !slices.Equal(listPIDs(t, listed), []int{os.Getpid()}) {
 		t.Errorf("List(slug) with a dead pid and a reused pid = %v, %v; want only the live record", listed, err)
 	}
 	for _, record := range stale {
 		path := recordPath(dir, "slug", record)
-		for _, name := range []string{path, path + ".lock"} {
+		notice := endNoticePath(dir, "slug", record)
+		for _, name := range []string{path, path + ".lock", notice, notice + ".lock"} {
 			if _, err := os.Stat(name); !os.IsNotExist(err) {
 				t.Errorf("Stat(%s) after the read = %v; want the stale record's file removed", name, err)
 			}

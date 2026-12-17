@@ -42,6 +42,9 @@ const (
 	// AnomalyInterrupted marks a non-blocked halt of a step that ended without an envelope, from outside its producer.
 	// That covers a killed or crashed step, a stalled one the watchdog killed, or a loop that died under it.
 	AnomalyInterrupted AnomalyKind = "interrupted-stop"
+	// AnomalyDeliberateStop marks a non-blocked halt of a step whose loop lym ended on purpose.
+	// A cancel, a teardown or a hand-over ends a loop that way, so neither a producer nor the infrastructure failed.
+	AnomalyDeliberateStop AnomalyKind = "deliberate-stop"
 )
 
 // EntryObservation is the entry-time observation of a task, gathered by the caller before any read.
@@ -89,13 +92,14 @@ func DetectCrashResume(entry EntryObservation) bool {
 
 // ClassifyHalt names the kind of a run's final halt, and reports whether one applies.
 // It reads the final state, the reason the state was persisted with, and whether the stop was interrupted.
+// deliberate reports whether a lym end of the run's processes interrupted the stop on purpose.
 // buildSkew reports whether the failure is a board stencil that a lym build newer than the running one wrote,
 // or a config refusal of a hub such a build reconciled.
 // transient reports whether the failure carries a transient class.
 // At most one kind fires, since the cases partition the state.
 // A blocked state with shedengine.ReasonBounceBudgetExhausted is budget-exhausted.
 // Any other blocked state is an escalation, and the interrupted flag changes no blocked kind.
-// Otherwise an interrupted stop is AnomalyInterrupted.
+// Otherwise an interrupted stop is AnomalyDeliberateStop when deliberate is set, and AnomalyInterrupted when it is not.
 // A failed state is AnomalyBuildSkew when buildSkew is set.
 // With buildSkew unset, a failed state is AnomalyTransientStop when transient is set.
 // With both unset, a failed state is AnomalyProducerFailure.
@@ -108,12 +112,14 @@ func DetectCrashResume(entry EntryObservation) bool {
 // The budget prefix is the one text still matched, with strings.HasPrefix.
 // The persisted reason carries the exhausted row and the way forward after it.
 // A producer reason starting with the prefix would read as budget exhaustion, and no shipped producer returns one.
-func ClassifyHalt(state shedengine.State, reason string, interrupted, buildSkew, transient bool) (AnomalyKind, bool) {
+func ClassifyHalt(state shedengine.State, reason string, interrupted, deliberate, buildSkew, transient bool) (AnomalyKind, bool) {
 	switch {
 	case state == shedengine.StateBlocked && strings.HasPrefix(reason, shedengine.ReasonBounceBudgetExhausted):
 		return AnomalyBudgetExhausted, true
 	case state == shedengine.StateBlocked:
 		return AnomalyEscalation, true
+	case interrupted && deliberate:
+		return AnomalyDeliberateStop, true
 	case interrupted:
 		return AnomalyInterrupted, true
 	case state == shedengine.StateFailed && buildSkew:

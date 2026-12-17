@@ -1597,29 +1597,55 @@ func TestLoop_ExitHookRunsOnceAtEveryStop(t *testing.T) {
 
 func TestLoop_TerminatingSignalIsMarkedInTheLoopLog(t *testing.T) {
 	tiergate.Require(t, 0)
-	received := make(chan os.Signal, 1)
-	raised := make(chan os.Signal, 1)
-	var raisedSignal os.Signal
-	fx := newLoopFixture(t, func(fx *loopFixture, traceID string, req ChildRequest) error {
-		received <- syscall.SIGTERM
-		raisedSignal = <-raised
-		return halting(shedengine.StateDone, "", 1)(fx, traceID, req)
-	})
-	fx.spec.Loop.Signals = func() (<-chan os.Signal, func()) { return received, func() {} }
-	fx.spec.Loop.Raise = func(sig os.Signal) { raised <- sig }
-
-	var out bytes.Buffer
-	clihelp.Execute(stepCmd(stepTexts(), fx.spec), &out, detachedArgs(detachedLoopID))
-
-	if raisedSignal != syscall.SIGTERM {
-		t.Errorf("raised signal = %v; want SIGTERM, raised once the loop recorded it", raisedSignal)
+	tests := []struct {
+		name    string
+		endedBy func() (string, bool)
+		// wantSender is the mark's clause between the signal and the end of the mark.
+		wantSender string
+	}{
+		{
+			name:       "NoLymEnd_NamesASenderOutsideLym",
+			wantSender: " from a sender outside lym's ends of the run's processes, as the host, the operator or a stray kill,",
+		},
+		{
+			name:       "LymEndNamesNoSender_NamesASenderOutsideLym",
+			endedBy:    func() (string, bool) { return "", false },
+			wantSender: " from a sender outside lym's ends of the run's processes, as the host, the operator or a stray kill,",
+		},
+		{
+			name:       "LymEnd_NamesTheEndingProcess",
+			endedBy:    func() (string, bool) { return "process 77 (lym batten cancel run-1)", true },
+			wantSender: " from lym's end of the run's processes by process 77 (lym batten cancel run-1)",
+		},
 	}
-	if _, found := readLoopEnvelopeFile(fx.spec.Loop.EnvelopePath); found || out.Len() != 0 || !fileExists(fx.spec.Loop.PIDPath) {
-		t.Errorf("envelope found %v, output %q, pid file present %v; want no envelope and the dead loop's pid file left for the waiter", found, out.String(), fileExists(fx.spec.Loop.PIDPath))
-	}
-	log, err := os.ReadFile(fx.spec.Loop.LogPath)
-	if want := loopLogMark(detachedLoopID, "received signal "+syscall.SIGTERM.String()+" and ends without an envelope"); err != nil || string(log) != want {
-		t.Errorf("loop log = %q, %v; want the signal's mark %q", log, err, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			received := make(chan os.Signal, 1)
+			raised := make(chan os.Signal, 1)
+			var raisedSignal os.Signal
+			fx := newLoopFixture(t, func(fx *loopFixture, traceID string, req ChildRequest) error {
+				received <- syscall.SIGTERM
+				raisedSignal = <-raised
+				return halting(shedengine.StateDone, "", 1)(fx, traceID, req)
+			})
+			fx.spec.Loop.Signals = func() (<-chan os.Signal, func()) { return received, func() {} }
+			fx.spec.Loop.Raise = func(sig os.Signal) { raised <- sig }
+			fx.spec.Loop.EndedBy = tt.endedBy
+
+			var out bytes.Buffer
+			clihelp.Execute(stepCmd(stepTexts(), fx.spec), &out, detachedArgs(detachedLoopID))
+
+			if raisedSignal != syscall.SIGTERM {
+				t.Errorf("raised signal = %v; want SIGTERM, raised once the loop recorded it", raisedSignal)
+			}
+			if _, found := readLoopEnvelopeFile(fx.spec.Loop.EnvelopePath); found || out.Len() != 0 || !fileExists(fx.spec.Loop.PIDPath) {
+				t.Errorf("envelope found %v, output %q, pid file present %v; want no envelope and the dead loop's pid file left for the waiter", found, out.String(), fileExists(fx.spec.Loop.PIDPath))
+			}
+			log, err := os.ReadFile(fx.spec.Loop.LogPath)
+			if want := "lym shed: loop " + detachedLoopID + " received signal terminated" + tt.wantSender + " and ends without an envelope\n"; err != nil || string(log) != want {
+				t.Errorf("loop log = %q, %v; want the signal's mark %q", log, err, want)
+			}
+		})
 	}
 }
 

@@ -10,6 +10,9 @@
 // A `blocked` or `failed` halt and an interrupted stop write their Go halt note and spawn no reflection,
 // so no stop holds the driver lock for a friction session and `lym loom resume` never waits on one.
 // An interrupted stop's note carries the `interrupted-stop` anomaly kind, never `producer-hard-failure`.
+// A lym end of the run's processes, as a cancel, a teardown or a hand-over, stops a loop on purpose.
+// The note of such a stop carries `deliberate-stop` instead.
+// Its run still reads failed, and a driver hands the stop back.
 // A failed halt carries `build-skew` when it is on a board stencil that a newer lym build wrote.
 // So does one on a config refusal of a hub such a build reconciled.
 // In both, the run's lym was older than a board stencil or a config it read.
