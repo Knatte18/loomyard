@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubview"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // farmOf returns the reader of the farm facts of the hub whose prime is prime.

@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/lymnet/spawn"
 	tentercli "github.com/Knatte18/tenter/cli"
 	"github.com/spf13/cobra"
 
@@ -86,6 +87,8 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == tenting.Program {
 		os.Exit(runTenter(os.Args[1:], os.Stderr))
 	}
+	// The network module's process starts, those of the farm modes included, are logged in lym's trace.
+	spawn.SetLog(logger.Info)
 	// The farm modes run on a farm machine with no hub, and the run mode runs as the init of a PID namespace.
 	// So none of the root's hooks, flags, log setup or exit steps run for them either.
 	if args, ok := farmModeArgs(os.Args[1:]); ok {

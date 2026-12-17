@@ -27,6 +27,21 @@ import (
 	"testing"
 )
 
+// The nested network module, as scans of the repository name it.
+const (
+	// NetworkModuleDir is the module's directory, relative to the module root.
+	NetworkModuleDir = "lymnet"
+	// NetworkModulePath is the module's path.
+	NetworkModulePath = "github.com/Knatte18/lymnet"
+)
+
+// SourceRoots returns the directories that hold the repository's Go source, then more.
+// The paths are relative to the module root.
+// A guard that walks them binds the network module's files as well as the root module's.
+func SourceRoots(more ...string) []string {
+	return append([]string{"internal", "cmd", NetworkModuleDir}, more...)
+}
+
 // SharedMode is the parse mode the module's guards share, so one parse of each file serves all of them.
 // It keeps comments and skips object resolution.
 const SharedMode = parser.ParseComments | parser.SkipObjectResolution

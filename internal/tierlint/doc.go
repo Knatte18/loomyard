@@ -1,5 +1,6 @@
 // Package tierlint checks Go test files against the repository's test tier rule.
 // Each test function opens with `tiergate.Require` naming its tier, and the test functions of one file name one tier.
+// A test of the network module names its tier through `tiercheck.Require`.
 // No test file holds an `Example` function, and no file's build constraint names a tier tag or a retired tier spelling.
 // The check parses each file, so a function inside a string literal is not a function of the file.
 //

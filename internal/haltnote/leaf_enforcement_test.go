@@ -22,7 +22,7 @@ func TestLeafInvariant_AllowlistOnly(t *testing.T) {
 
 func TestSoleParser_NoOtherProductionFileSpellsTheNoteTitle(t *testing.T) {
 	tiergate.Require(t, 0)
-	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal"}, Filter: scankit.Prod}, func(f *scankit.File) {
+	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal", scankit.NetworkModuleDir}, Filter: scankit.Prod}, func(f *scankit.File) {
 		if strings.HasPrefix(f.Rel, "internal/haltnote/") {
 			return
 		}
@@ -30,5 +30,5 @@ func TestSoleParser_NoOtherProductionFileSpellsTheNoteTitle(t *testing.T) {
 			t.Errorf("%s spells the halt note title; only internal/haltnote renders it", f.Rel)
 		}
 	})
-	scankit.RequireFloor(t, scanned, 100, "production files under internal/")
+	scankit.RequireFloor(t, scanned, 100, "production files under internal/ and the network module")
 }

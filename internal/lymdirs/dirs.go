@@ -7,6 +7,8 @@
 
 package lymdirs
 
+import "github.com/Knatte18/lymnet/netdirs"
+
 // LymDirName is the durable, fabric-synced, git-tracked lym directory within a worktree.
 const LymDirName = "_lym"
 
@@ -35,7 +37,7 @@ const TenterConfigDirName = "_tenter"
 // CredentialDirName is the directory under the per-user lym state directory that holds lym's secrets.
 // These are GitHub's token cache, the Slack token file, the release private key and this machine's SSH key for each peer.
 // No tent may read it.
-const CredentialDirName = "lym-credentials"
+const CredentialDirName = netdirs.CredentialDirName
 
 // CredentialMigrationLockName is the lock file in the credential directory that a move of token files into it holds.
 const CredentialMigrationLockName = "migration.lock"
@@ -44,46 +46,21 @@ const CredentialMigrationLockName = "migration.lock"
 // It holds the bot token, the app-level token and the app id.
 const SlackTokenFileName = "slack.json"
 
-// ReleaseKeyFileName is the file in the credential directory that holds the machine's ed25519 release private key.
-// No tent may read it.
-const ReleaseKeyFileName = "release-key"
-
 // ReleaseDirName is the release directory under the per-user lym state directory.
 // It holds one release, its manifest, signature and plugin tar, and the install lock beside them.
 // A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
 // The farm keeps its stored release under this name in its install directory.
-const ReleaseDirName = "lym-release"
-
-// ReleaseManifestFileName is the file in the release directory that holds the release's manifest.
-// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
-const ReleaseManifestFileName = "manifest.json"
-
-// ReleaseSignatureFileName is the file in the release directory that holds the signature over the manifest.
-// A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
-const ReleaseSignatureFileName = "manifest.sig"
+const ReleaseDirName = netdirs.ReleaseDirName
 
 // ReleasePluginTarFileName is the file in the release directory that holds a tar of the plugin's tracked files.
 // A signed production deploy writes it on the signing machine, and a listener's install writes it on a receiving machine.
-const ReleasePluginTarFileName = "plugin.tar"
+const ReleasePluginTarFileName = netdirs.ReleasePluginTarFileName
 
 // ReleaseInstallLockName is the machine-wide lock file in the release directory that an install holds.
 // It makes two hubs' listeners on one machine install once.
 // The farm server takes a lock of this name around every change of its release records.
 // That lock lies in its install directory, beside the release directory.
-const ReleaseInstallLockName = "install.lock"
-
-// ReleasePinDirName is the pin directory under the per-user lym state directory, beside the release directory.
-// It holds the pin file and the refused-serial record, each with its lock beside it.
-// A confined session writes nothing there.
-const ReleasePinDirName = "lym-release-pin"
-
-// ReleasePinFileName is the pin file in the pin directory.
-// It names the trusted machine and its public key, and the operator's trust command writes it.
-const ReleasePinFileName = "pin.json"
-
-// ReleaseRefusedFileName is the file in the pin directory that records the release serials an install refused.
-// A listener writes it, and a change of the pin clears it.
-const ReleaseRefusedFileName = "refused.json"
+const ReleaseInstallLockName = netdirs.ReleaseInstallLockName
 
 // OldLayoutBoardDirName is the board directory a hub of an earlier layout holds beside its pairs, with no Bolt checkout.
 // No lym reads such a hub; the name serves to tell one apart and name its way forward.
@@ -356,44 +333,19 @@ const HostWaitDirName = "host-wait"
 // The record holds the server's token, so the files are its owner's alone.
 const HubViewDirName = "hub-view"
 
-// PeersDirName is the directory under the per-user lym state directory that holds the machine-wide peer record.
-// The record's lock sits beside it.
-const PeersDirName = "peers"
-
-// PeerRecordName is the machine-wide peer record in the peers directory.
-// It names each peer this machine approved, what it accepts from each and the loopback ports it pinned for them.
-const PeerRecordName = "peers.json"
-
-// PeerSetupScriptName is the peer setup script of a machine with the farm user, in the peers directory beside the record.
-// The operator runs it as root, and every locked change of the record rewrites it.
-const PeerSetupScriptName = "peer-setup.sh"
-
-// PeerSetupAppliedName is the file in the policy directory that holds the revision of the last peer setup script run.
-// The script writes it as its last step.
-// The peer record frees a revoked peer's ports only for a revision at or below it.
-const PeerSetupAppliedName = "setup-applied"
-
-// PeerKeyPrefix opens the name of this machine's key for a peer in the credential directory;
-// the peer's machine name follows it, and the public half sits beside it with a `.pub` suffix.
-const PeerKeyPrefix = "peer-"
-
-// PeerForwardsDirName is the directory in the peers directory that holds the claims on the ports a sender forwards.
-// A claim is a lock file and a record of the hub that holds it, which the kernel frees with its holder.
-const PeerForwardsDirName = "forwards"
-
 // PeerPortFirst is the lowest loopback port the peer record pins for a hub a peer sends work from.
-const PeerPortFirst = 42100
+const PeerPortFirst = netdirs.PeerPortFirst
 
 // PeerPortLast is the highest loopback port the peer record pins for such a hub.
-const PeerPortLast = 42999
+const PeerPortLast = netdirs.PeerPortLast
 
 // FarmPolicyDir is the absolute directory on a farm-user machine that holds the policy file.
 // The peer setup script makes it, owned by the operator's user and readable by the farm user, which writes nothing there.
-const FarmPolicyDir = "/var/lib/lymfarm-policy"
+const FarmPolicyDir = netdirs.FarmPolicyDir
 
 // FarmPolicyFileName is the policy file in the policy directory.
 // It names each approved peer, the hubs and ports it may use and its slot cap, for the farm user's server to read.
-const FarmPolicyFileName = "policy.json"
+const FarmPolicyFileName = netdirs.FarmPolicyFileName
 
 // ParentReviewDirName is the directory under a worktree's `.lym` that holds a run's parent-review asks.
 // It holds the ask record and the parent orch's report for each answered ask.
@@ -550,7 +502,7 @@ const FarmThrottleSlotLockName = "throttle-slot.lock"
 // It holds the installed farm server and that server's lock, pid file and handoff socket.
 // It also holds the stored pairings, each hub's start log, the server an update replaced and the update record.
 // The farm machine's setup creates it for the farm user, readable by that user alone.
-const FarmInstallDir = "/var/lib/lymfarm"
+const FarmInstallDir = netdirs.FarmInstallDir
 
 // FarmToolchainParent is the absolute directory that holds the farm's toolchain directory of each language.
 // It lies on the farm machine, inside its Linux file system, and the farm machine's setup creates it for the farm user.
@@ -558,7 +510,7 @@ const FarmToolchainParent = "/var/lib/lymfarm-toolchains"
 
 // FarmStatusDir is the absolute directory on a farm-user machine that holds the status record of the runs for peers.
 // The peer setup script makes it, owned by the farm user and readable by every user, and each run's runner masks it.
-const FarmStatusDir = "/var/lib/lymfarm-status"
+const FarmStatusDir = netdirs.FarmStatusDir
 
 // OwnFarmStatusDirName is the directory of that record in own-user mode, under the per-user lym state directory.
 // The server makes it at its start, closed to every other user.
@@ -602,7 +554,7 @@ const FarmDpkgStatusFile = "/var/lib/dpkg/status"
 // FarmUserName is the farm machine's farm user: the unprivileged account the hub logs in as over SSH.
 // The farm server and every run's commands run as it.
 // The farm machine's setup creates it, and its SSH key is never authorized for root.
-const FarmUserName = "lymfarm"
+const FarmUserName = netdirs.FarmUserName
 
 // farmToolchainDirPrefix opens the name of a language's toolchain directory under FarmToolchainParent.
 const farmToolchainDirPrefix = "lymfarm-"
@@ -629,10 +581,10 @@ const FarmToolchainStoreLockName = "lymfarm-toolchains-store.lock"
 // FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
 // The lock keeps a second server from starting beside it.
 // The peer setup script takes it briefly to replace the installed server while no server runs.
-const FarmServerLockName = "lymfarm.lock"
+const FarmServerLockName = netdirs.FarmServerLockName
 
 // FarmServerPidName is the file under the farm's install directory that holds the pid of the farm server's lock holder.
-const FarmServerPidName = "lymfarm.pid"
+const FarmServerPidName = netdirs.FarmServerPidName
 
 // FarmHandoffSocketName is the unix socket under the farm's install directory.
 // A newly started farm server reaches the running one over it.
@@ -640,7 +592,7 @@ const FarmHandoffSocketName = "handoff.sock"
 
 // FarmServerName is the file under the farm's install directory that holds the installed farm server, a lym binary.
 // The server and each run's runner are its farm modes.
-const FarmServerName = "lym"
+const FarmServerName = netdirs.FarmServerName
 
 // FarmPreviousServerName is the file under the farm's install directory.
 // It keeps the farm server an update replaced.

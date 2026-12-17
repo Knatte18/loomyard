@@ -1,6 +1,6 @@
 // update_test.go covers what the listener sends two kinds of farm.
 // One takes releases, and the other runs a build that differs from the hub's lym.
-// The farm end is in the test, and the releases are those of releasekit.
+// The farm end is in the test, and the releases are those of netkit.
 
 package farmlisten_test
 
@@ -22,11 +22,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
-	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
 // greetAs dials address as a farm, says hello and reads the candidates the listener sends back.
@@ -139,7 +139,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 	sum := sha256.Sum256(binary)
 	build := hex.EncodeToString(sum[:])
 	otherBuild := strings.Repeat("0", 64)
-	signer, other := releasekit.Signer(1), releasekit.Signer(2)
+	signer, other := netkit.Signer(1), netkit.Signer(2)
 	keyOf := func(key ed25519.PrivateKey) string {
 		return lymrelease.EncodeKey(key.Public().(ed25519.PublicKey))
 	}
@@ -152,10 +152,10 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 	// The machine pins signer, and the release is serial 5 of the binary.
 	receiving := func(t *testing.T) (lymrelease.Machine, []byte) {
 		t.Helper()
-		machine := releasekit.Machine(t, path)
-		releasekit.Pin(t, machine, signer)
-		ref, tar := releasekit.Plugin(t, "the plugin of the release")
-		releasekit.Hold(t, machine, releasekit.Release(t, signer, 5, "c0ffee", path, ref, tar), tar)
+		machine := netkit.Machine(t, path)
+		netkit.Pin(t, machine, signer)
+		ref, tar := netkit.Plugin(t, "the plugin of the release")
+		netkit.Hold(t, machine, netkit.Release(t, signer, 5, "c0ffee", path, ref, tar), tar)
 		return machine, tar
 	}
 	start := func(t *testing.T, farmBinary string, machine *lymrelease.Machine) (farmlisten.Options, func()) {
@@ -221,7 +221,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 	}{
 		{
 			"AFarmThatTakesNoReleasesIsSentNothingWithoutOne",
-			func(t *testing.T) lymrelease.Machine { return releasekit.Machine(t, path) },
+			func(t *testing.T) lymrelease.Machine { return netkit.Machine(t, path) },
 			"this machine holds no verified release",
 		},
 		{
@@ -313,8 +313,8 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		if err := os.WriteFile(newerLym, []byte("a newer lym"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		ref, tar := releasekit.Plugin(t, "a newer plugin")
-		newer := releasekit.Release(t, signer, 9, "c0ffee", newerLym, ref, tar)
+		ref, tar := netkit.Plugin(t, "a newer plugin")
+		newer := netkit.Release(t, signer, 9, "c0ffee", newerLym, ref, tar)
 		send(t, conn, frameOf(farmwire.FrameReleaseOffer, 0, farmwire.ReleaseOffer{Manifest: newer.Manifest, Signature: newer.Signature}))
 		receiveMessage[farmwire.ReleaseFetch](t, conn, farmwire.FrameReleaseFetch)
 		record := waitState(t, opts.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
@@ -331,8 +331,8 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 
 	t.Run("ARepinMarkIsSentUntilAHelloNamesTheKeyAsPinned", func(t *testing.T) {
 		t.Parallel()
-		machine := releasekit.Machine(t, path)
-		releasekit.OwnKey(t, machine, signer)
+		machine := netkit.Machine(t, path)
+		netkit.OwnKey(t, machine, signer)
 		opts, _ := start(t, path, &machine)
 		if err := os.MkdirAll(filepath.Dir(opts.Paths.Repin), 0o700); err != nil {
 			t.Fatal(err)
@@ -370,8 +370,8 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 	for _, tt := range askedRepins {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			machine := releasekit.Machine(t, path)
-			releasekit.OwnKey(t, machine, signer)
+			machine := netkit.Machine(t, path)
+			netkit.OwnKey(t, machine, signer)
 			opts, _ := start(t, path, &machine)
 			hello := releasesHello(build, 0)
 			hello.ReleasePin = tt.pinned
@@ -437,9 +437,9 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 	t.Run("TheRecordedPluginReadsAsInstalled", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
-		ref, _ := releasekit.Plugin(t, "unused")
+		ref, _ := netkit.Plugin(t, "unused")
 
-		releasekit.RecordPlugin(t, home)
+		netkit.RecordPlugin(t, home)
 
 		if installed, err := lymrelease.PluginInstalled(home, ref); err != nil || !installed {
 			t.Errorf("PluginInstalled(%+v) = %v, %v; want true", ref, installed, err)

@@ -109,7 +109,8 @@ Rules on targets:
 
 - A new test file is a `**Create:**` file target.
   The card's Intent states its tier, such as `tier0`, on a line that names no other test file (`test-tier-unstated`).
-  The tier is the one its test functions name in their opening `tiergate.Require` call.
+  The tier is the one its test functions name in their opening `tiergate.Require` call,
+  or `tiercheck.Require` in the network module.
 - When the tiers the planner is given hold a plan tier0 budget line, set by `gate.plan_tier0_budget_sec`,
   a card that creates or widens a `tier0` test states, in its Intent, the seconds the test adds to one `tier0` run.
   The plan's estimates together stay within that budget;

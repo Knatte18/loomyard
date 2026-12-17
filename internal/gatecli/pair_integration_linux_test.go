@@ -27,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shell"
@@ -37,6 +36,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/sshkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // requireMode checks that path has the permission bits want.

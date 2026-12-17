@@ -18,17 +18,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/kwinplace"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/machinesetup"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/vscode"
+	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // forgetFormerFlag is the name verb's flag that drops a former name.
@@ -155,7 +156,7 @@ func productionDeps() deps {
 		farmServer:     spawnOwnUserServer,
 		setup:          setupDeps(),
 		inTent:         tenting.Inside,
-		releaseDirs:    lymrelease.UserDirs,
+		releaseDirs:    netstate.ReleaseDirs,
 	}
 }
 

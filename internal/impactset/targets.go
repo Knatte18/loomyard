@@ -23,7 +23,7 @@ type Targets struct {
 	Base string
 	// Modules are the impacted packages per module; empty with Whole, and empty when only Markdown files changed.
 	Modules []ModuleTargets
-	// Guards maps the directory of each package outside the set to its `//lym:guard` tests, sorted by name.
+	// Guards maps the directory of each root-module package outside the set to its `//lym:guard` tests, sorted by name.
 	// Each test carries its file's tier.
 	Guards map[string][]GuardTest
 	// InsideGuards maps the directory of each package inside the set to its `//lym:guard` tests, sorted by name.
@@ -88,19 +88,32 @@ func deriveTargetSet(ctx context.Context, worktree, base string, changedOnly boo
 	if err != nil {
 		return Targets{}, err
 	}
-	pkgs, err := listPackages(ctx, worktree)
+	nested, err := NestedModules(worktree)
 	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return Targets{}, ctxErr
+		// A fallback and no error: a refusal would ask for a re-run that cannot succeed.
+		return wholeTargets(resolvedBase, "reading the nested modules failed: "+err.Error()), nil
+	}
+	var pkgs []pkg
+	for _, module := range append([]string{"."}, nested...) {
+		listed, err := listPackages(ctx, worktree, module)
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return Targets{}, ctxErr
+			}
+			return wholeTargets(resolvedBase, "go list failed: "+err.Error()), nil
 		}
-		return wholeTargets(resolvedBase, "go list failed: "+err.Error()), nil
+		pkgs = append(pkgs, listed...)
 	}
 	graph := newModuleGraph(pkgs)
-	dirs := make([]string, 0, len(pkgs))
+	var dirs, rootDirs []string
 	for _, p := range pkgs {
 		dirs = append(dirs, p.Dir)
+		// The guard step runs in the root module, so no other module's guard markers count.
+		if p.ModuleDir == "" {
+			rootDirs = append(rootDirs, p.Dir)
+		}
 	}
-	guards, err := FindGuardTests(worktree, dirs)
+	guards, err := FindGuardTests(worktree, rootDirs)
 	if err != nil {
 		return Targets{}, err
 	}
@@ -147,7 +160,7 @@ func ChangedPaths(ctx context.Context, worktree, base string) ([]string, error) 
 }
 
 // targetsFor is the pure core of the target-set derivation:
-// the changed paths' set over the graph, as root-module targets, or a Whole fallback.
+// the changed paths' set over the graph, as targets per module, or a Whole fallback.
 // The set is the changed packages alone under changedOnly, and the impacted set otherwise.
 // guards and watched map a package directory to its guard tests and its watched tests.
 func targetsFor(graph moduleGraph, changedPaths []string, guards map[string][]GuardTest, watched map[string][]WatchedTest, changedOnly bool) Targets {
@@ -156,9 +169,10 @@ func targetsFor(graph moduleGraph, changedPaths []string, guards map[string][]Gu
 		return wholeTargets("", fallback)
 	}
 
-	targets := Targets{Guards: map[string][]GuardTest{}, BinaryTests: graph.addBinaryBuildingTests(map[string]bool{})}
-	if len(set) > 0 {
-		targets.Modules = []ModuleTargets{{Dir: ".", Packages: packageArgs(graph.packageDirs(set))}}
+	targets := Targets{
+		Modules:     graph.moduleTargets(set),
+		Guards:      map[string][]GuardTest{},
+		BinaryTests: graph.addBinaryBuildingTests(map[string]bool{}),
 	}
 	unwatched := UnwatchedTests(watched, changedPaths)
 	for dir, tests := range guards {

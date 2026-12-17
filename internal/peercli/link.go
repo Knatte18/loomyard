@@ -17,8 +17,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // linkedHub is one live hub of this machine with the part of its gate config that decides who may link to it.
@@ -44,7 +45,7 @@ type linkedHub struct {
 // liveHubs returns every live hub of this machine's record of hubs whose gate config reads, in shortname order.
 // A hub whose prime or gate config does not read is left out, with the cause logged.
 func liveHubs() ([]linkedHub, error) {
-	dirs, err := peerengine.UserDirs()
+	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return nil, err
 	}

@@ -18,8 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // shortBuildDigits is how many hex digits of a build id a message names.

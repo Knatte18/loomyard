@@ -21,9 +21,9 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
-	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
 // awaitDeadline bounds how long a test waits for what a server that works answers at once.
@@ -128,7 +128,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	// farm returns a connection, with the caller's end, of a farm that pins signer's key and runs its release of serial 20.
-	signer := releasekit.Signer(1)
+	signer := netkit.Signer(1)
 	farm := func(t *testing.T) (*connection, *farmwire.Conn, *updater) {
 		t.Helper()
 		installDir := t.TempDir()
@@ -147,8 +147,8 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		t.Helper()
 		lym := filepath.Join(t.TempDir(), "lym")
 		mustDo(t, os.WriteFile(lym, []byte("pushed lym"), 0o600))
-		ref, tar := releasekit.Plugin(t, "plugin")
-		signed := releasekit.Release(t, key, serial, "commit", lym, ref, tar)
+		ref, tar := netkit.Plugin(t, "plugin")
+		signed := netkit.Release(t, key, serial, "commit", lym, ref, tar)
 		return farmwire.ReleasePush{Manifest: signed.Manifest, Signature: signed.Signature}, tar
 	}
 
@@ -184,7 +184,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		refused uint64
 		want    string
 	}{
-		{"APushSignedByAnotherKeyThanThePinIsRefused", releasekit.Signer(2), 30, 0, "does not verify"},
+		{"APushSignedByAnotherKeyThanThePinIsRefused", netkit.Signer(2), 30, 0, "does not verify"},
 		{"APushWhoseSerialIsBelowTheRunningOneIsRefused", signer, 10, 0, "is not above"},
 		{"APushOfARefusedSerialIsRefused", signer, 30, 30, "its probe failed on serial 30"},
 	}
@@ -218,7 +218,7 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		t.Parallel()
 		c, callerEnd, u := farm(t)
 		message, _ := push(t, signer, 30)
-		_, otherTar := releasekit.Plugin(t, "another plugin")
+		_, otherTar := netkit.Plugin(t, "another plugin")
 		closed := closedBy(callerEnd)
 
 		farmFrame(t, c, farmwire.FrameReleasePush, message)
@@ -444,7 +444,7 @@ func TestRestorePreviousWithNoPreviousBinaryRestoresNothing(t *testing.T) {
 			}
 			var want []refusedBuild
 			if tt.storesOwn {
-				signer := releasekit.Signer(1)
+				signer := netkit.Signer(1)
 				pinRelease(t, installDir, signer)
 				opts.BuildID = storeRelease(t, releaseDirs(installDir).ReleaseDir(), signer, 20, "own lym")
 				want = []refusedBuild{{Build: opts.BuildID, Serial: 20}}

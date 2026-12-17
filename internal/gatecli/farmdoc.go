@@ -305,7 +305,7 @@
 // It also replaces a `GOMAXPROCS` the tier's env sets, and a tier that sets none keeps Go's default on the farm.
 // A farm that names no thread count runs the tier with this machine's settings, and a rerun here always does.
 // A farm request names the dependencies of the hub's language that the worktree names:
-// Go's module versions of its go.sum, .NET's NuGet packages of its lock and assets files,
+// Go's module versions of the go.sum of each module of the worktree, .NET's NuGet packages of its lock and assets files,
 // or the registry packages of a Python hub's uv.lock that an install reaches.
 // This machine fetches a Python package's wheels and checks them against the lock's SHA-256.
 // It keeps them in the uv-lock kind's directory of the hub's fetch root, `fetched` in the farm directory.

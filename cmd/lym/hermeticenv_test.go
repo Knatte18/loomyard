@@ -66,6 +66,10 @@ var gitSpawnTokens = []string{
 // the semantic half, a real TestMain that calls the helper before m.Run(), is a review obligation.
 const hermeticPresenceToken = "HermeticGitEnv"
 
+// moduleHermeticToken is the raw substring that proves a package of the network module is hermetic:
+// the module's test main sets the hermetic git environment itself.
+const moduleHermeticToken = "testmain.Main("
+
 // pkgHermeticStatus holds, per package directory, the evidence the guard's walk collects across its *_test.go files.
 // It records whether any file marks the package git-spawning, and which file and token did so for the failure message.
 // It also records whether any file proves the hermetic presence token is there.
@@ -76,7 +80,7 @@ type pkgHermeticStatus struct {
 }
 
 // TestHermeticGitEnv_GitSpawningPackagesHaveTestMain walks every *_test.go file under the module root.
-// It fails for each package that spawns git and lacks the hermetic presence token.
+// It fails for each package that spawns git and lacks the presence token of its module.
 // A git-spawn token counts directly or via the gitkit fixture helpers.
 // A package on the allowedNonHermetic allowlist is exempt.
 // The walk reads every test file, whatever its tier or build constraint.
@@ -121,7 +125,11 @@ func TestHermeticGitEnv_GitSpawningPackagesHaveTestMain(t *testing.T) {
 				status.spawningToken = token
 			}
 		}
-		if strings.Contains(content, hermeticPresenceToken) {
+		token := hermeticPresenceToken
+		if underNetworkModule(dir) {
+			token = moduleHermeticToken
+		}
+		if strings.Contains(content, token) {
 			status.hermetic = true
 		}
 	})
@@ -140,9 +148,13 @@ func TestHermeticGitEnv_GitSpawningPackagesHaveTestMain(t *testing.T) {
 		if exemptPackages.Allowed(dir + "/") {
 			continue
 		}
+		token, fix := hermeticPresenceToken, "gitkit.HermeticGitEnv()"
+		if underNetworkModule(dir) {
+			token, fix = moduleHermeticToken, "testmain.Main"
+		}
 		failures = append(failures, fmt.Sprintf(
-			"%s: contains git-spawning token %q (in %s) but no test file in the package contains %s — add a testmain_test.go calling gitkit.HermeticGitEnv(), or add an allowedNonHermetic entry in cmd/lym/hermeticenv_test.go with a reason",
-			dir, status.spawningToken, status.spawningFile, hermeticPresenceToken,
+			"%s: contains git-spawning token %q (in %s) but no test file in the package contains %s — add a testmain_test.go calling %s, or add an allowedNonHermetic entry in cmd/lym/hermeticenv_test.go with a reason",
+			dir, status.spawningToken, status.spawningFile, token, fix,
 		))
 	}
 	// Map iteration order is random; sort the failures so the message is stable.

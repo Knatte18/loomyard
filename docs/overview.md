@@ -300,6 +300,12 @@ github.com/Knatte18/loomyard/
 ├── cmd/lym/
 │   ├── main.go                   entrypoint: routes the <module> argument to a module
 │   └── farm.go                   the gate farm server's modes, run ahead of the root: `lym farm serve` on the farm machine, `lym farm run` for one attempt of a tier there and `lym farm watch`, the terminal view of what that machine runs for its peers
+├── lymnet/                       the network module, a Go module of its own that the root module requires: what machines that work together need, standing apart from the CLI's own packages
+│   ├── farmcore/                 the hub side's gate farm decisions as functions from plain facts, with no I/O, tested as table rows at tier0: a tier run's placement bar, the listener's and farm server's starts, the listen verb's refusals, the listener's drain and what a farm attempt's end makes of its run
+│   ├── lymrelease/               a signed release: its manifest and signature, the release key and pin, the plugin tar, mirror and tree hash, the serial, the release directory's reader and writer, the verified-release check and the install
+│   ├── netdirs/                  the names of the release, peer and farm directories, files, ports and accounts
+│   ├── peerengine/               the machine-wide peer record, the offer token, this machine's key for each peer, the loopback ports pinned per accepted hub and the policy file a serving process reads
+│   └── spawn/                    the module's process starts, logged through a function lym hands in
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
@@ -324,8 +330,6 @@ github.com/Knatte18/loomyard/
 ├── internal/farmwire/            the protocol between the farm server and its caller: the handshake, the authenticated frames, the frozen messages, the lease, run and queue messages and the stored pairing
 ├── internal/farmserve/           the farm side: the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, the runner mode that runs one attempt, the status record of the runs for peers with its reader, and own-user mode, which serves peers as the operator's user with each peer's runs under a subordinate id and holds an outbound SSH session to each hub of each sender its record approves
 ├── internal/farmlisten/          the caller's farm listener: the farm it holds for each peer, an own-user runner's relayed session included, the bootstrap request it answers, the unix socket it relays gate calls' runs over, its state record and its lock
-├── internal/farmcore/            the hub side's gate farm decisions as functions from plain facts, with no I/O, tested as table rows at tier0: a tier run's placement bar, the listener's and farm server's starts, the listen verb's refusals, the listener's drain and what a farm attempt's end makes of its run
-├── internal/lymrelease/          a signed release: its manifest and signature, the release key and pin, the plugin tar, mirror and tree hash, the serial, the release directory's reader and writer, the verified-release check and the install
 ├── internal/gatecore/            `lym gate test`'s decisions outside the farm as functions from plain facts, with no I/O, tested as table rows at tier0: a call's scope shares and diff bases, the tests a gate key holds, whether a tier starts its tests or reuses a green pass, the shared build, and how a detached call's front and runner answer and exit
 ├── internal/helpcli/             the help CLI command (`lym help [<command>...]`, `lym help index`)
 ├── internal/shortcutcli/         the top-level operator shortcuts (`lym a`, `lym s`, `lym p`, `lym r`) from one embedded file
@@ -399,11 +403,11 @@ github.com/Knatte18/loomyard/
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
 ├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub, keeps the desktop launchers and starts the own-user farm server, `lym machine setup`, `lym machine release key` and `lym machine release trust`
-├── internal/peerengine/          the machine-wide peer record, the offer token, this machine's key for each peer, the loopback ports pinned per accepted hub and the policy file a serving process reads
-├── internal/peercli/             the `lym peer` command: `offer`, `approve`, `revoke`, `keep-off`, `list`, `serve on|off` and the forced command `link`, which lists the hubs an own-user runner may link to and relays its session to a hub's listener, thin calls into `internal/peerengine`
+├── internal/peercli/             the `lym peer` command: `offer`, `approve`, `revoke`, `keep-off`, `list`, `serve on|off` and the forced command `link`, which lists the hubs an own-user runner may link to and relays its session to a hub's listener, thin calls into `lymnet/peerengine`
+├── internal/netstate/            lym's resolver of the per-user state directory it hands to the release and peer packages
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token, the Claude accounts and tenter's kernel checks, each with its fix
 ├── internal/sleepjournal/        the machine's suspends and hibernates read from systemd-sleep's journal entries, spawning no process, a stdlib-only leaf
-├── internal/lymdirs/             the two directory-name tokens (`_lym` durable, `.lym` ephemeral), a zero-import leaf
+├── internal/lymdirs/             the two directory-name tokens (`_lym` durable, `.lym` ephemeral), a leaf that imports only the network module's names
 ├── internal/buildinfo/           the ldflags-stamped build channel, a zero-import leaf
 ├── internal/buildvcs/            the running binary's VCS identity, a stdlib-only leaf
 ├── internal/standalonestate/     target-path-to-hash8-and-state-directory derivation, also resolving the per-user config directory, a stdlib-only leaf
@@ -453,7 +457,7 @@ github.com/Knatte18/loomyard/
 ├── internal/commentlint/        the comment line lint: fixed-column wraps and over-long lines in the `//` comment blocks a diff creates, over a told worktree and base
 ├── internal/patternlint/        the PATTERN headroom lint: growth of the overview past its headroom line, over a told worktree and base
 ├── internal/notebooklint/       the Jupyter notebook lint and strip: a notebook a change touches that holds outputs, and the clearing of its outputs and execution counts, over a told worktree and base
-├── internal/tierlint/           the test tier lint: a test file whose functions do not each name one tier through `tiergate.Require`, over one file's source or the test files a told worktree changes against a told base
+├── internal/tierlint/           the test tier lint: a test file whose functions do not each name one tier through `tiergate.Require` (`tiercheck.Require` in the network module), over one file's source or the test files a told worktree changes against a told base
 ├── internal/impactset/          the impacted-set command a gate key's `diff` scope runs: the packages a diff reaches over the import graph, plus the `//lym:guard` tests, or a fallback reason to run the full verify
 ├── internal/testcover/          the per-test coverage engine of `cmd/testtiming -redundancy`: runs each test of a package alone under a coverage binary and judges contained and removable tests
 ├── internal/testreach/          the tests a diff adds or changes, found from the file contents of both sides; runs no git
@@ -1241,7 +1245,7 @@ User-facing modules each get one `lym <module>` namespace:
   since tenting is `n/a` there and sessions start untented.
   `lym machine release key` creates this machine's release key when it has none and prints its public key,
   and `lym machine release trust <machine> <public-key>` pins another machine's key, which `--clear` removes;
-  both refuse inside a tent (`internal/lymrelease`).
+  both refuse inside a tent (`lymnet/lymrelease`).
   ✅ Implemented. See the `internal/machinecli` package documentation.
 - **creel** — the per-hub message daemon, the one way to reach an agent:
   mail to a Claude strand shuttle launched with creel's hooks arrives in full through those hooks, while every other strand, a hand-added one or a session launched without those hooks included, gets a typed notice or reminder and pulls its mail with `lym creel read`, and lines are injected into a pane, each opening with its sender unless it is a slash command with no argument whose name holds only ASCII letters, digits, `-`, `_` and `:` (`internal/creelcli` + `internal/creelengine` + `internal/creelconfig`; `lym creel post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release` and `hubs`, from any worktree of the hub, and the hidden `lym creel daemon`, `lym creel hook-read` and `lym creel hook-wait`).
@@ -2912,6 +2916,10 @@ through the go-github client its replay hands `pullrequest.NewWithClient`.
 `internal/testkit/farmkit` starts a real farm listener in a test's process and connects a built farm server to it.
 It also reads a frame for a test that plays one end of a connection, and fails the test when none arrives in time.
 `internal/testkit/ptykit` opens a pseudo-terminal, on Linux only, for a test whose subject must see a terminal.
+
+The network module holds its own test support under `lymnet/testkit`.
+`testmain` is the entry point its test packages run through, `tiercheck` selects the tiers its tests run in,
+and `netkit` makes releases, and the machines that sign or receive them.
 
 ## Sandbox Hub
 

@@ -22,7 +22,10 @@ func withRerootedTargets(plan []tierRun, request testRequest) []tierRun {
 			continue
 		}
 		for i, inv := range run.invocations {
-			targets := request.targetsIn(resolveRunDir(request.root, inv.dir))
+			// An invocation holds its own share of the call's targets.
+			share := request
+			share.targets = inv.targets
+			targets := share.targetsIn(resolveRunDir(request.root, inv.dir))
 			if slices.Equal(targets, inv.targets) {
 				continue
 			}

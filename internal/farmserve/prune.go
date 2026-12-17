@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // pruneRevokedPeers removes the directory of each peer the policy does not approve, from each place root and opts name.

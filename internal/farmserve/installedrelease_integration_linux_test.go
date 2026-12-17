@@ -13,11 +13,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
-	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
-	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
 // TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes deploys on the serving machine while its server runs.
@@ -26,16 +26,16 @@ func TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	bin := lymbin.Build(t)
-	signer := releasekit.Signer(1)
+	signer := netkit.Signer(1)
 	earlier, _ := buildOf(t, bin, "earlier")
 	deployed, deployedBuild := buildOf(t, bin, "deployed")
 	older, _ := buildOf(t, bin, "older")
 
-	serving := releasekit.Machine(t, earlier)
-	releasekit.OwnKey(t, serving, signer)
+	serving := netkit.Machine(t, earlier)
+	netkit.OwnKey(t, serving, signer)
 	mustDo(t, os.MkdirAll(serving.Dirs.ReleaseDir(), 0o700))
-	receiver := releasekit.Machine(t, older)
-	releasekit.Pin(t, receiver, signer)
+	receiver := netkit.Machine(t, older)
+	netkit.Pin(t, receiver, signer)
 	listener, _ := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t), holding(receiver))
 
 	installDir := farmkit.ShortDir(t)
@@ -69,10 +69,10 @@ func TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes(t *testing.T) {
 
 	first := serve()
 	farmkit.WaitState(t, listener.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-	ref, pluginTar := releasekit.Plugin(t, "the plugin of the release")
-	release := releasekit.Release(t, signer, 10, releasekit.ProbedCommit(t, bin), deployed, ref, pluginTar)
+	ref, pluginTar := netkit.Plugin(t, "the plugin of the release")
+	release := netkit.Release(t, signer, 10, netkit.ProbedCommit(t, bin), deployed, ref, pluginTar)
 	mustDo(t, os.Rename(deployed, serving.Lym))
-	releasekit.Hold(t, serving, release, pluginTar)
+	netkit.Hold(t, serving, release, pluginTar)
 
 	select {
 	case err := <-first:

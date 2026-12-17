@@ -1,5 +1,5 @@
 // spawnobservability_test.go enforces the mechanical half of `PATTERN-child-processes`.
-// A production .go file under internal/ or cmd/ that makes a real spawn must import internal/logger.
+// A production .go file under internal/, cmd/ or the network module that makes a real spawn must import internal/logger.
 // A spawn is an exec.Command or exec.CommandContext call.
 // Otherwise the file needs a written-reason entry in spawnObservabilityAllowedSpawners.
 // The guard parses each file with go/parser and counts only real *ast.CallExpr calls.
@@ -31,7 +31,7 @@ import (
 const spawnObservabilityLoggerImportPath = "github.com/Knatte18/loomyard/internal/logger"
 
 // spawnObservabilityScanRoots are the module-relative directories this guard walks.
-var spawnObservabilityScanRoots = []string{"internal", "cmd"}
+var spawnObservabilityScanRoots = scankit.SourceRoots()
 
 // spawnObservabilityAllowedSpawners is the Live-Substrate Spawn Observability allowlist.
 // It holds the module-relative, slash-separated paths of files allowed to make a real, unlogged spawn:
@@ -41,7 +41,7 @@ var spawnObservabilityScanRoots = []string{"internal", "cmd"}
 // Each is a real spawn site that the invariant would otherwise require to be logged,
 // but it is structurally barred from logging.
 // Not-governed entries are outside the rule.
-// The walk reaches them because they live under internal/ or cmd/, but this invariant never governed them.
+// The walk reaches them because they live under a scan root, but this invariant never governed them.
 // Each is test tooling, not a code path reachable from a lym command,
 // or a builder that returns an unstarted command whose callers start it and log the spawn.
 // tools/ sites need no entry at all: the walk never visits tools/.
@@ -75,9 +75,9 @@ var spawnObservabilityAllowedSpawners = []scankit.Entry{
 			"close an import cycle; the callers of CapProcessMemory and OOMKillsInCgroup log the busctl and journalctl spawns",
 	},
 	{
-		Key: "internal/peerengine/ssh.go",
-		Why: "not governed: SSHCommand builds an ssh login and never starts it; " +
-			"each caller starts the command and logs the spawn and its end",
+		Key: scankit.NetworkModuleDir + "/spawn/spawn.go",
+		Why: "structurally barred: the network module's spawn owner, which cannot import internal/logger " +
+			"and logs through the function lym hands in",
 	},
 	{
 		Key: "internal/hubforge/hub.go",
@@ -109,11 +109,11 @@ var spawnObservabilityAllowedSpawners = []scankit.Entry{
 	},
 }
 
-// spawnObservabilityMinScannedFiles is the minimum number of files the walk over internal/ and cmd/ must scan.
+// spawnObservabilityMinScannedFiles is the minimum number of files the walk over the scan roots must scan.
 // A misconfigured walk fails loudly rather than silently passing on a near-empty scan.
 const spawnObservabilityMinScannedFiles = 200
 
-// TestSpawnObservability_ProductionSpawnsAreLogged walks every non-test .go file under internal/ and cmd/.
+// TestSpawnObservability_ProductionSpawnsAreLogged walks every non-test .go file under the scan roots.
 // It fails on each file with a real exec.Command or exec.CommandContext call that does not import internal/logger.
 // A file listed in spawnObservabilityAllowedSpawners is exempt.
 //

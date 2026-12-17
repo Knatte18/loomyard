@@ -332,7 +332,10 @@ func watchSkipArgs(names []string) []string {
 // scopeInvocations returns the invocations one tier makes over sc, and whether its command ignores the scope's narrowing.
 // Explicit targets run in the -C directory, else the tier's dir, under the call's class filter terms.
 // Terms make the invocation partial.
+// Without -C, a target that lies in a module nested in the tier's module runs in that module's directory,
+// and the tier's own invocation is left out when no target is left for it.
 // A whole scope runs the tier's all_targets, split at spaces, in the tier's dir.
+// It then runs `./...` in the directory of each nested module.
 // A narrower scope runs the tier once per module in that module's directory, and the empty scope makes none.
 // A dotnet share's module is a selected project, whose invocation carries its class filter terms and is partial.
 // A python share's module is the tier's directory with the selected test files as its targets.
@@ -344,15 +347,30 @@ func watchSkipArgs(names []string) []string {
 // A marked scope makes none, whatever the tier's settings, since only its guard step runs tests.
 func scopeInvocations(tier gateslot.Tier, request testRequest, sc scope) (invocations []invocation, ignoresTargets bool) {
 	runsWhole := []invocation{{dir: tier.Dir, targets: strings.Fields(tier.AllTargets)}}
+	if gateslot.HoldsTargets(tier.Command) {
+		for _, dir := range sc.nested[tier.Dir] {
+			runsWhole = append(runsWhole, invocation{dir: dir, targets: []string{nestedAllTargets}})
+		}
+	}
 	switch {
 	case sc.form == scopeMarked:
 		return nil, false
 	case sc.form == scopeTargets:
-		dir := tier.Dir
-		if request.dir != "" {
+		dir, own := tier.Dir, request.targets
+		var modules []moduleTargets
+		switch {
+		case request.dir != "":
 			dir = request.dir
+		case gateslot.HoldsTargets(tier.Command):
+			own, modules = splitNestedTargets(request.root, tier.Dir, sc.nested[tier.Dir], request.targets)
 		}
-		return []invocation{{dir: dir, targets: request.targets, terms: request.terms, partial: len(request.terms) > 0}}, !gateslot.HoldsTargets(tier.Command)
+		if len(own) > 0 {
+			invocations = append(invocations, invocation{dir: dir, targets: own, terms: request.terms, partial: len(request.terms) > 0})
+		}
+		for _, module := range modules {
+			invocations = append(invocations, invocation{dir: module.dir, targets: module.targets})
+		}
+		return invocations, !gateslot.HoldsTargets(tier.Command)
 	case sc.whole, tier.NoCarry:
 		return runsWhole, false
 	case sc.noTests && tier.SharedBuild:

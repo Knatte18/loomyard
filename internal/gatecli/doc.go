@@ -146,6 +146,7 @@
 // It renders each invocation's targets narrowed to the packages that hold a test function the tier runs,
 // so a pass starts no test binary that would find no test of its tier.
 // A test function opening with `tiergate.Require(t, N)` counts for tier N alone, and any other for every tier.
+// A test of the network module opens with `tiercheck.Require(t, N)`, which counts the same way.
 // An invocation with no package left runs no command and says so on stderr.
 // Bound: a tier whose `LYM_TEST_TIER` names a range runs the tests of tiers it does not `covers`,
 // and a package holding only those is left out.
@@ -213,9 +214,10 @@
 // # Scoper
 //
 // `gate.scoper` decides what the computed, `--base` and `--card` forms mean.
-// The computed form takes its base per listed tier:
-// the newest ancestor of HEAD the green record holds whole-green for the tier under its current fingerprint;
-// else the merge base of HEAD with the parent branch.
+// The computed form takes its base per listed tier.
+// The base is the newest ancestor of HEAD the green record holds whole-green for the tier.
+// Whole-green there means under the tier's current fingerprint, in its own module and in every nested module it covers.
+// With no such ancestor, the base is the merge base of HEAD with the parent branch.
 // A tier with neither base, such as the prime on `main`, runs whole.
 // A dirty worktree reads no record, so it takes the merge base.
 // A `--gate` call of `gateslot.FinalizeGateKey` takes the merge base too, never a green ancestor.
@@ -249,6 +251,21 @@
 // A tier that runs whole is neither narrowed nor named there.
 // The gates that run the whole tree run the slower tests of the dependent packages once per plan.
 // A narrower scope runs each listed tier once per module, in that module's directory.
+//
+// Under the `go` scoper a tier whose command takes targets also covers its nested modules.
+// A nested module is one that the go.mod of the tier's module replaces with a directory inside that module.
+// A whole run makes the tier's own invocation and then one over `./...` in each such nested module's directory.
+// That holds for `--all`, a fallback, a `carry: false` tier and every tier a gate key runs whole.
+// Explicit targets without `-C` are split by module.
+// A target at or under a nested module's directory runs in that module's directory.
+// It may be spelled from the worktree root, from the tier's `dir` or as an absolute path.
+// The invocation spells it relative to the module's directory, with a trailing `/...` kept.
+// The other targets stay in the tier's own invocation, which is left out when none is left for it.
+// A wildcard typed above a nested module, such as `./...`, holds no package of it, as `go` reads it.
+// The guard step, `//lym:only` and `--guards` read the root module alone.
+// A tier run stops at its first failing invocation,
+// so a failure in the root module leaves the nested ones unrun until it is fixed and the call is run again.
+//
 // One slot hold and one `gate.tiers.<tier>.timeout_min` cover every invocation.
 // An empty scope, such as a diff of Markdown files only, runs no listed tier's command, bar a tier with `carry: false`:
 // each other listed tier passes with zero discovered and takes no slot, and only the guard step runs.
@@ -556,8 +573,10 @@
 // A pass in which a test skipped for a program or host capability its host lacks is not recorded,
 // and a line after its summary line names the first such test and the way to run it.
 // Nor is a pass whose package budget re-run neither machine could run, so a later call measures the package again.
-// A tier writes a whole entry when its carried part and passed remainder cover every package of its `all_targets`;
-// else the packages it ran.
+// A whole run makes `all_targets` in the tier's own module and `./...` in a nested one.
+// An invocation writes a whole entry when its carried part and passed remainder cover all of those in its module.
+// Else it writes the packages it ran.
+// A diff base needs a whole entry at one commit for the tier's module and for every nested one.
 // Each write keeps the current tree's entries and each fingerprint's 20 newest whole-green commits;
 // only a whole entry with empty args outlives its tree and can serve as a base.
 // The record only saves time, so a failure around it is logged and decides nothing: every tier runs.
@@ -691,7 +710,8 @@
 // A package whose tests belong to one covered caching tier alone runs first under that tier's own command and env.
 // The exception is a split that would leave the tier's own command no package.
 // `go test` then reuses the result a run of the covered tier kept, and the tier's own command takes the other packages.
-// A test function without `tiergate.Require` counts for every tier, so its package stays with the tier's own command.
+// A test function without `tiergate.Require`, or `tiercheck.Require` in the network module, counts for every tier,
+// so its package stays with the tier's own command.
 // The split needs a covered command that takes targets and `{args}`, and the same counter as the tier.
 // A run that must start its tests splits off nothing, nor does a run on the farm, whose commands share one env.
 // An invocation whose packages would all go to covered tiers runs unsplit under the tier's own command.

@@ -1,9 +1,12 @@
-// graph.go reads the module's package graph from `go list` and answers the reachability questions the impacted set needs.
+// graph.go reads a worktree's package graph from `go list` and answers the reachability questions the impacted set needs.
 
 package impactset
 
 import (
+	"maps"
+	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -19,11 +22,14 @@ const (
 // Fields are tab-separated, and the imports within one field are joined by a semicolon.
 const goListFormat = `{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\t"}}{{join .Imports ";"}}{{"\t"}}{{join .TestImports ";"}}{{"\t"}}{{join .XTestImports ";"}}`
 
-// pkg is one package of the module, as `go list` reports it.
+// pkg is one package of a module of the worktree, as `go list` reports it.
 type pkg struct {
 	ImportPath string
 	// Dir is the slash-separated directory relative to the worktree, `.` for the root.
 	Dir string
+	// ModuleDir is the slash-separated directory of the package's module relative to the worktree.
+	// It is empty for the root module.
+	ModuleDir string
 	// Imports are the import paths of the package's own files, under every tag.
 	Imports []string
 	// TestImports are the import paths of its in-package and external test files, under every tag.
@@ -61,7 +67,8 @@ func splitImports(joined string) []string {
 	return strings.Split(joined, ";")
 }
 
-// moduleGraph indexes packages by import path and directory.
+// moduleGraph indexes the packages of one or more modules by import path and worktree-relative directory,
+// so an import across a module boundary is an edge like any other.
 type moduleGraph struct {
 	byImportPath map[string]pkg
 	byDir        map[string]pkg
@@ -142,6 +149,24 @@ func (g moduleGraph) addBinaryBuildingTests(set map[string]bool) []string {
 	}
 	sort.Strings(dirs)
 	return dirs
+}
+
+// moduleTargets splits the packages of importPaths into one entry per module, the root first and the rest by directory.
+// Each entry's package arguments are relative to its own module.
+// An empty set yields nil.
+func (g moduleGraph) moduleTargets(importPaths map[string]bool) []ModuleTargets {
+	relativeDirs := map[string][]string{}
+	for _, dir := range g.packageDirs(importPaths) {
+		moduleDir := g.byDir[dir].ModuleDir
+		relative := path.Clean(strings.TrimPrefix(strings.TrimPrefix(dir, moduleDir), "/"))
+		relativeDirs[moduleDir] = append(relativeDirs[moduleDir], relative)
+	}
+	var modules []ModuleTargets
+	// The root module's empty directory sorts ahead of every other.
+	for _, moduleDir := range slices.Sorted(maps.Keys(relativeDirs)) {
+		modules = append(modules, ModuleTargets{Dir: path.Clean(moduleDir), Packages: packageArgs(relativeDirs[moduleDir])})
+	}
+	return modules
 }
 
 // packageDirs returns the directories of the import paths, sorted.

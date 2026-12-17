@@ -10,10 +10,10 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
-	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
 func TestOwnUserFarmInstallsAReleaseAsItsMachineDoes(t *testing.T) {
@@ -22,7 +22,7 @@ func TestOwnUserFarmInstallsAReleaseAsItsMachineDoes(t *testing.T) {
 	bin := lymbin.Build(t)
 	build, err := lymrelease.FileSHA256(bin)
 	mustDo(t, err)
-	signer := releasekit.Signer(1)
+	signer := netkit.Signer(1)
 	tests := []struct {
 		name, commit string
 		// held says the machine holds the release's lym before the release arrives, and records no release.
@@ -30,8 +30,8 @@ func TestOwnUserFarmInstallsAReleaseAsItsMachineDoes(t *testing.T) {
 		// wantRefusal is part of the refusal, empty for an installed release.
 		wantRefusal string
 	}{
-		{"AReleaseWhoseLymPassesItsProbe", releasekit.ProbedCommit(t, bin), false, ""},
-		{"AReleaseWhoseLymTheMachineHoldsAlready", releasekit.ProbedCommit(t, bin), true, ""},
+		{"AReleaseWhoseLymPassesItsProbe", netkit.ProbedCommit(t, bin), false, ""},
+		{"AReleaseWhoseLymTheMachineHoldsAlready", netkit.ProbedCommit(t, bin), true, ""},
 		{"AReleaseWhoseLymNamesAnotherCommit", "another", false, `the release names "another"`},
 	}
 	for _, tt := range tests {
@@ -43,10 +43,10 @@ func TestOwnUserFarmInstallsAReleaseAsItsMachineDoes(t *testing.T) {
 			} else {
 				mustDo(t, os.WriteFile(installed, []byte("earlier lym"), 0o755))
 			}
-			receiver := releasekit.Machine(t, installed)
-			releasekit.Pin(t, receiver, signer)
-			ref, pluginTar := releasekit.Plugin(t, "plugin")
-			signed := releasekit.Release(t, signer, 30, tt.commit, bin, ref, pluginTar)
+			receiver := netkit.Machine(t, installed)
+			netkit.Pin(t, receiver, signer)
+			ref, pluginTar := netkit.Plugin(t, "plugin")
+			signed := netkit.Release(t, signer, 30, tt.commit, bin, ref, pluginTar)
 			manifest, err := lymrelease.Verify(signed, signer.Public().(ed25519.PublicKey), lymrelease.ThisPlatform())
 			mustDo(t, err)
 			u := updaterIn(t, t.TempDir())

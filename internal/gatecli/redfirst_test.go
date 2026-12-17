@@ -18,6 +18,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testreach"
 )
@@ -66,8 +67,14 @@ func TestChangedTestsAt_ComparesTheTestFilesOfEachPackageHoldingAChangedOne(t *t
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	module := goModule{dir: "/w/sub", rel: "sub", path: "example.com/m"}
+	moduleDir := t.TempDir()
+	plankit.WriteTree(t, moduleDir, map[string]string{
+		"go.mod":        "module example.com/m\n\ngo 1.22\n\nreplace example.com/n => ./nested\n",
+		"nested/go.mod": "module example.com/n\n\ngo 1.22\n",
+	})
+	module := goModule{dir: moduleDir, rel: "sub", path: "example.com/m"}
 	base := memoryTree{
+		"sub/nested/d/d_test.go": []byte("package d\n\nfunc TestNested(t *testing.T) { _ = 1 }\n"),
 		"sub/a/a_test.go":        []byte("package a\n\nfunc TestKept(t *testing.T) {}\n\nfunc TestFixed(t *testing.T) { _ = 1 }\n"),
 		"sub/a/a.go":             []byte("package a\n"),
 		"sub/b/b_test.go":        []byte("package b\n\nfunc TestUntouched(t *testing.T) { _ = 1 }\n"),
@@ -75,6 +82,7 @@ func TestChangedTestsAt_ComparesTheTestFilesOfEachPackageHoldingAChangedOne(t *t
 		"sub/c/c_test.go":        []byte("package c\n\nfunc TestCovered(t *testing.T) { _ = 1 }\n"),
 	}
 	head := memoryTree{
+		"sub/nested/d/d_test.go": []byte("package d\n\nfunc TestNested(t *testing.T) { _ = 2 }\n"),
 		"sub/c/c_test.go":        []byte("package c\n\nfunc TestCovered(t *testing.T) { _ = 2 }\n"),
 		"sub/a/a_test.go":        []byte("package a\n\nfunc TestKept(t *testing.T) {}\n\nfunc TestFixed(t *testing.T) { _ = 2 }\n"),
 		"sub/a/other_test.go":    []byte("package a\n\nfunc TestFresh(t *testing.T) {}\n"),
@@ -84,7 +92,8 @@ func TestChangedTestsAt_ComparesTheTestFilesOfEachPackageHoldingAChangedOne(t *t
 	}
 	// sub/b's test file differs but is not among the changed paths, so its package is not read.
 	// sub/c holds a changed test file and no changed production file, so only its test path selects the package.
-	changed := []string{"sub/a/a_test.go", "sub/a/other_test.go", "sub/a/a.go", "sub/testdata/x_test.go", "sub/c/c_test.go"}
+	// sub/nested is a module of its own, so its test goes by that module's import path.
+	changed := []string{"sub/a/a_test.go", "sub/a/other_test.go", "sub/a/a.go", "sub/testdata/x_test.go", "sub/c/c_test.go", "sub/nested/d/d_test.go"}
 
 	got, err := changedTestsAt(base, head, module, changed)
 	if err != nil {
@@ -94,6 +103,7 @@ func TestChangedTestsAt_ComparesTheTestFilesOfEachPackageHoldingAChangedOne(t *t
 		{Package: "example.com/m/a", File: "a_test.go", Name: "TestFixed"},
 		{Package: "example.com/m/a", File: "other_test.go", Name: "TestFresh", New: true},
 		{Package: "example.com/m/c", File: "c_test.go", Name: "TestCovered"},
+		{Package: "example.com/n/d", File: "d_test.go", Name: "TestNested"},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("changedTestsAt() mismatch (-want +got):\n%s", diff)
@@ -328,16 +338,25 @@ func TestRedFirstCallRun_JudgesTheTierRunsOfTheChangedTestsOnTheBase(t *testing.
 	clamp := testreach.ChangedTest{Package: pkg, File: "calc_test.go", Name: "TestClamp", New: true}
 	redReport := gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  " + pkg + " TestClamp:\n"
 
+	const nestedPkg = "example.com/n/calc"
+
 	rows := []struct {
 		name         string
 		tierExit     int
 		tierOutput   string
 		wantExit     int
 		wantContains []string
+		// nested moves the test to a module nested in the root one.
+		nested bool
 	}{
 		{
 			name: "ATestThatFailedOnTheBaseExitsZeroNamingIt", tierExit: 1, tierOutput: redReport,
 			wantExit: 0, wantContains: []string{`"ok":true`, pkg + ".TestClamp"},
+		},
+		{
+			name: "ATestOfANestedModuleRunsInThatModule", tierExit: 1, nested: true,
+			tierOutput: gateslot.FailureReportHeader + "\ntier0 (exit 1), log /l/tier0.log:\n  " + nestedPkg + " TestClamp:\n",
+			wantExit:   0, wantContains: []string{`"ok":true`, nestedPkg + ".TestClamp"},
 		},
 		{
 			name: "ATestThatPassedOnTheBaseExitsWithTheGreenCodeNamingBothWaysForward", tierExit: 0, tierOutput: "ok\n",
@@ -355,10 +374,22 @@ func TestRedFirstCallRun_JudgesTheTierRunsOfTheChangedTestsOnTheBase(t *testing.
 	for _, tt := range rows {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			root := t.TempDir()
+			plankit.WriteTree(t, root, map[string]string{
+				"go.mod":        "module example.com/m\n\ngo 1.22\n\nreplace example.com/n => ./nested\n",
+				"nested/go.mod": "module example.com/n\n\ngo 1.22\n",
+			})
+			test, wantDir := clamp, root
+			if tt.nested {
+				test.Package, wantDir = nestedPkg, filepath.Join(root, "nested")
+			}
 			call := redFirstCall{
-				module: goModule{dir: t.TempDir(), rel: ".", path: "example.com/m"}, root: t.TempDir(), base: "abc123",
-				tests: []testreach.ChangedTest{clamp}, baseTree: memoryTree{},
-				runTiers: func(_ context.Context, out io.Writer, _ testRequest) int {
+				module: goModule{dir: root, rel: ".", path: "example.com/m"}, root: root, base: "abc123",
+				tests: []testreach.ChangedTest{test}, baseTree: memoryTree{},
+				runTiers: func(_ context.Context, out io.Writer, request testRequest) int {
+					if request.dir != wantDir || !slices.Equal(request.targets, []string{"./calc"}) {
+						t.Errorf("tier run of %s in %q; want ./calc in %q", request.targets, request.dir, wantDir)
+					}
 					_, _ = io.WriteString(out, tt.tierOutput)
 					return tt.tierExit
 				},

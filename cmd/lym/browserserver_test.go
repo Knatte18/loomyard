@@ -59,7 +59,7 @@ func netHTTPServerUses(fset *token.FileSet, file *ast.File) []string {
 	return uses
 }
 
-// TestBrowserServer_OnlyTheHubViewStartsOne walks the production Go files under internal, cmd and tools.
+// TestBrowserServer_OnlyTheHubViewStartsOne walks the production Go files under the source roots and tools.
 // A use of a `net/http` server name outside internal/hubview fails and names the file, the line and the entry.
 // A use inside it must exist, so a scan that stops seeing servers fails too.
 //
@@ -100,7 +100,7 @@ func TestBrowserServer_OnlyTheHubViewStartsOne(t *testing.T) {
 
 	var failures []string
 	insideUses := 0
-	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal", "cmd", "tools"}}, func(f *scankit.File) {
+	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots("tools")}, func(f *scankit.File) {
 		uses := netHTTPServerUses(f.FileSet(), f.AST(t, scankit.SharedMode))
 		if strings.HasPrefix(f.Rel, browserServerDir) {
 			insideUses += len(uses)

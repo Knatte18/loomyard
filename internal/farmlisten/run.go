@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // ErrRunning says another listener holds the hub's listener lock.

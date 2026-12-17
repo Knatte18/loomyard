@@ -6,7 +6,9 @@ A function only tests call lives in a `_test.go` file or a test-support package,
 
 - Every function of a production file is reachable from a `main` package of the module, one under `cmd/` or `tools/`,
   unless it sits in a test-support package.
-- The test-support packages are `internal/testkit` with its kits, `internal/gitkit` and `internal/hubforge`.
+  The rule covers the network module `lymnet` too, whose functions those `main` packages reach.
+- The test-support packages are `internal/testkit` with its kits, `internal/gitkit`, `internal/hubforge`
+  and `lymnet/testkit`.
   `gitkit` spawns git and `hubforge` builds hubs through `fabriccli`,
   imports `PATTERN-test-isolation` bars from a kit, so both sit outside `internal/testkit`.
 - A helper, fixture builder or reference that the tests of one package share lives in a `_test.go` file of that package.
@@ -24,6 +26,7 @@ A function only tests call lives in a `_test.go` file or a test-support package,
 `cmd/lym/testonlycode_linux_test.go` runs `deadcode`'s analysis in process:
 rapid type analysis over SSA, rooted at the `init` and `main` of every main package under `cmd/` and `tools/`.
 Every function of a test-support package is a root too, so a function such a package alone calls counts as reached.
+It loads every package of `lymnet`, so one that no `main` imports is examined too.
 It fails naming each function of a production file that no root reaches, outside the test-support packages.
 An entry of its allowlist admits a function, with the reason naming the tests it serves or what reaches it that the analysis cannot see.
 An entry that matches no unreachable function fails the guard.

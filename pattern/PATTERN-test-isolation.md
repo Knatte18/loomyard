@@ -5,6 +5,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 ## Hermetic git
 
 - `TestMain` calls `gitkit.HermeticGitEnv()` before `m.Run()`, or the package is allowlisted (`internal/proc`).
+- A test package of the network module `lymnet`, which cannot import `internal/`,
+  runs through `testmain.Main` of `lymnet/testkit/testmain` instead.
 - A package is git-spawning when a test file references a gitkit spawn, by the same definition `PATTERN-test-speed` uses.
 - Enforced by `cmd/lym/hermeticenv_test.go`.
 - `HermeticGitEnv` also lets git use only the file transport,
@@ -22,8 +24,9 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 - Every test package runs its tests through `tmuxkit.Main`,
   so no test touches the operator's default tmux socket directory;
   its `t.TempDir` trees live in the process run directory.
+  In `lymnet` the entry point is `testmain.Main`.
 - On every platform that compiles any of the package's test files, a file declaring `TestMain` compiles,
-  and every `TestMain` in the package calls `tmuxkit.Main`.
+  and every `TestMain` in the package calls `tmuxkit.Main`, or `testmain.Main` in `lymnet`.
 - The rule covers every test package, not only those that start tmux:
   starting tmux has no static shape, so every package carries the one call;
   it costs one run directory per test binary.
@@ -211,6 +214,11 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
   and a fixture used by one package stays in that package's `_test.go` files.
 - `internal/testkit/scankit` imports the standard library only, so every package's tests can import it.
 - `internal/testkit/permkit` imports the standard library only.
+- The network module `lymnet` has its own test support under `lymnet/testkit/`:
+  `testmain` is its test main, `tiercheck` its tier check and `netkit` its plain test-support package.
+- No non-test file outside `lymnet/testkit/` imports a path under it, in either module.
+  `internal/testkit/farmkit` is exempt until the kit moves into the module.
+- No non-test file under `lymnet/testkit/` imports `os/exec`, `lymnet/spawn` or `lymnet/internal/gitstore`.
 
 ### Enforcement
 

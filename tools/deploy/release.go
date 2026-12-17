@@ -21,8 +21,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // releasePlugin is the marketplace name of the plugin a release carries.

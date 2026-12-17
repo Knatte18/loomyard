@@ -10,12 +10,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 const (

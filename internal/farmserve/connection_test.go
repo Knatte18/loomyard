@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmwire"
-	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // mustDo fails the test on err.

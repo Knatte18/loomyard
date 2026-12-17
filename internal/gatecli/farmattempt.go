@@ -24,7 +24,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
-	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
@@ -34,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/lymnet/farmcore"
 )
 
 // farmDroppedEnv names the variables that reach a user session bus, which no farm command gets:

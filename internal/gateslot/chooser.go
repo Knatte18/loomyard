@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/lymnet/farmcore"
 )
 
 // Machine is a machine a tier run may wait on for its slots.

@@ -339,7 +339,7 @@ func (noDependencies) archive(_ context.Context, source DependencySource, missin
 // goSumDependencies is the dependency kind of the Go module versions a go.sum names.
 type goSumDependencies struct{}
 
-// worktreeDependencies implements hubDependencies: the module versions of the go.sum at the worktree's root.
+// worktreeDependencies implements hubDependencies: the module versions of the go.sum of each module of the worktree.
 func (goSumDependencies) worktreeDependencies(root string, _ ToolchainReader) ([]farmwire.Dependency, error) {
 	return worktreeModules(root)
 }

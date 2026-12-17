@@ -29,6 +29,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gocmdenv"
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -65,8 +66,11 @@ const globalPackagesPrefix = "global-packages:"
 
 // WorktreeDependencies returns the dependencies of language that the worktree at root names.
 // language is a farm language of languages, whose dependency kind decides how.
-// A Go worktree names the module versions of the go.sum at its root, each once, in the file's order;
-// a version whose every line names its go.mod alone is MetadataOnly, and a worktree with no go.sum names none.
+// A Go worktree names the module versions of the go.sum of each module of the worktree:
+// its root, then each nested module the root's go.mod replaces.
+// Each version is named once, in the order first read.
+// One whose every line in every file names its go.mod alone is MetadataOnly, and a module with no go.sum names none.
+// It returns an error for a go.mod at the root that does not parse.
 // A .NET worktree names the packages in its lock files and assets files.
 // Those are every packages.lock.json in it and every project.assets.json in an obj directory.
 // An assets file of a project with no lock file beside it also names the lowest version each package dependency admits.
@@ -103,31 +107,37 @@ func LocalCause(languages langtable.Table, language farmwire.Language, root stri
 	return row.dependencies.localCause(root, toolchain)
 }
 
-// worktreeModules returns the module versions the go.sum at the root of the worktree at root names.
+// worktreeModules returns the module versions that the go.sum of each module of the worktree at root names.
 func worktreeModules(root string) ([]farmwire.Dependency, error) {
-	data, err := os.ReadFile(filepath.Join(root, goSumName))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
+	nested, err := impactset.NestedModules(root)
 	if err != nil {
-		return nil, fmt.Errorf("farmlisten: read the worktree's go.sum: %w", err)
+		return nil, fmt.Errorf("farmlisten: read the worktree's nested modules: %w", err)
 	}
 	var modules []farmwire.Dependency
 	at := map[[2]string]int{}
-	for line := range strings.Lines(string(data)) {
-		// A go.sum line is a module path, a version and a hash; any other line names nothing.
-		fields := strings.Fields(line)
-		if len(fields) != 3 {
+	for _, dir := range append([]string{"."}, nested...) {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(dir), goSumName))
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		version, goModOnly := strings.CutSuffix(fields[1], goModSuffix)
-		key := [2]string{fields[0], version}
-		if index, seen := at[key]; seen {
-			modules[index].MetadataOnly = modules[index].MetadataOnly && goModOnly
-			continue
+		if err != nil {
+			return nil, fmt.Errorf("farmlisten: read the worktree's go.sum: %w", err)
 		}
-		at[key] = len(modules)
-		modules = append(modules, farmwire.Dependency{Name: fields[0], Version: version, MetadataOnly: goModOnly})
+		for line := range strings.Lines(string(data)) {
+			// A go.sum line is a module path, a version and a hash; any other line names nothing.
+			fields := strings.Fields(line)
+			if len(fields) != 3 {
+				continue
+			}
+			version, goModOnly := strings.CutSuffix(fields[1], goModSuffix)
+			key := [2]string{fields[0], version}
+			if index, seen := at[key]; seen {
+				modules[index].MetadataOnly = modules[index].MetadataOnly && goModOnly
+				continue
+			}
+			at[key] = len(modules)
+			modules = append(modules, farmwire.Dependency{Name: fields[0], Version: version, MetadataOnly: goModOnly})
+		}
 	}
 	return modules, nil
 }

@@ -5,8 +5,8 @@ package machinecli
 import (
 	"io"
 
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 const (

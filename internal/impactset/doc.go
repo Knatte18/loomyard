@@ -9,14 +9,19 @@
 // and its module-relative package arguments in the order the graph lists them, test-less packages included.
 // Targets also names the base it diffed from whenever that base was usable.
 //
+// The graph joins the packages of the root module with those of each nested module NestedModules returns.
+// Those are the modules the root go.mod replaces with a path inside it.
+// So an import across a module boundary carries a change both ways round.
+//
 // DeriveTargets falls back to Whole, with the reason, when any of these holds:
 // there is no `go.mod` at the worktree root;
 // the base is empty, or is not an ancestor of HEAD;
-// `go.mod` or `go.sum` changed since the base;
+// the root go.mod does not parse;
+// the `go.mod` or `go.sum` of any module of the graph changed since the base;
 // a changed file, by its new or its old path, is neither `.md` nor under a Go package directory;
-// or `go list` fails.
+// or `go list` fails in any of those modules.
 // A deleted file whose directory is not a package any more counts as a file outside a Go package directory.
-// So does a file of a nested module, because the root `go list` does not list it.
+// So does a file of a nested module the root does not replace with a local path, because no listing holds it.
 //
 // Otherwise the set is the packages the diff changed.
 // It adds every package whose dependencies reach one of them, test imports included.
@@ -39,13 +44,19 @@
 //
 // DependentPackages widens a named set of a module's packages, such as a plan card's, over the same graph and rules.
 // It adds every package whose build or tests reach one of them, and keeps a named package the module does not hold yet.
+// It stays inside that one module.
+// DependentsAcrossModules widens per-module packages over one graph of the worktree's modules,
+// so an importer in another module joins under its own module.
 //
 // Every top-level test marked `//lym:guard` runs by name in its own package, even outside the set.
 // A repository-scanning test can fail on a change far from its package.
+// The markers are looked for in the root module alone, since the guard step runs there.
+// So a guard over a nested module's files lives in the root module, and that module's own scans run with their package.
 // Guards holds, per directory, the `//lym:guard` tests of the packages outside the set, sorted by name.
 // InsideGuards holds those of the packages inside it, which a run of another tier than theirs leaves out.
 // Each GuardTest carries the tier of its file.
 // FileTier reads it from the `tiergate.Require` call opening the file's test functions.
+// A test of the network module names its tier through `tiercheck.Require`.
 // For a file making no such call, the tier is the N of the `tierN` tag in its `//go:build` line.
 // The tier is 0 when the line names none.
 //

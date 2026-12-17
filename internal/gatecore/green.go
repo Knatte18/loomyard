@@ -80,9 +80,9 @@ type InertCarryFacts struct {
 	Partial bool
 	// HoldsTargets is set when the tier's command takes targets.
 	HoldsTargets bool
-	// InTierModule is set when the invocation's module is the tier's own.
+	// InTierModule is set when the invocation's module is one the tier covers.
 	InTierModule bool
-	// RanAllTargets is set when the invocation runs exactly the tier's all_targets.
+	// RanAllTargets is set when the invocation runs exactly the targets a whole run of the tier makes in that module.
 	RanAllTargets bool
 }
 
@@ -90,7 +90,7 @@ type InertCarryFacts struct {
 // The caller then still has to find that ancestor and check that its diff to the working tree is inert.
 // Only a whole invocation qualifies: not the guard or vet step, not a run with args, not a partial invocation.
 // A hub with no inert paths carries nothing this way.
-// A command that takes targets qualifies only when it runs all_targets in the tier's module.
+// A command that takes targets qualifies only when it runs a whole run's targets in a module the tier covers.
 func CarriesOverInert(facts InertCarryFacts) bool {
 	if !facts.InertConfigured || facts.HasArgs || facts.GuardStep || facts.VetStep || facts.Partial {
 		return false
@@ -151,9 +151,9 @@ type EntryFacts struct {
 	HoldsTargets bool
 	// CarriedPackages is how many packages of the invocation's module the record already held green.
 	CarriedPackages int
-	// RanAllTargets is set when the invocation ran exactly the tier's all_targets.
+	// RanAllTargets is set when the invocation ran exactly the targets a whole run of the tier makes in its module.
 	RanAllTargets bool
-	// InTierModule is set when the invocation's module is the tier's own.
+	// InTierModule is set when the invocation's module is one the tier covers.
 	InTierModule bool
 	// ScoperGo is set when the hub's scoper takes Go's extras, so an entry may carry packages.
 	ScoperGo bool
@@ -162,14 +162,15 @@ type EntryFacts struct {
 // PassEntry is the entry one invocation's pass writes.
 type PassEntry struct {
 	Kind EntryKind
-	// CheckWhole is set for EntryListedPackages when the packages that ran and the carried ones may cover all_targets.
-	// Covering them makes the entry whole.
+	// CheckWhole is set for EntryListedPackages when the ran and carried packages may cover a whole run's targets.
+	// Covering every one of those targets in the module makes the entry whole.
 	CheckWhole bool
 }
 
 // EntryForPass returns the entry the pass of one invocation writes.
 // A partial invocation is never recorded, so a filtered pass never stands in for a whole run.
-// An invocation is whole when its tier's command takes no targets, or when it ran every target of its tier's module.
+// An invocation is whole in two cases.
+// Its tier's command takes no targets, or it ran every target of a whole run in a module the tier covers.
 // Under a scoper that is not Go's, any other pass is not recorded.
 func EntryForPass(facts EntryFacts) PassEntry {
 	switch {

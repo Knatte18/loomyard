@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -148,6 +149,33 @@ func goModuleOf(cfg gateslot.Config, root string) (goModule, error) {
 		return goModule{dir: dir, rel: filepath.ToSlash(rel), path: modulePath}, nil
 	}
 	return goModule{}, errors.New("the hub declares neither tier0 nor tier1, so no Go module is known")
+}
+
+// goModulesWithNested returns module followed by the modules nested in it that its go.mod builds with, by directory.
+func goModulesWithNested(module goModule) ([]goModule, error) {
+	nested, err := impactset.NestedModules(module.dir)
+	if err != nil {
+		return nil, err
+	}
+	modules := []goModule{module}
+	for _, rel := range nested {
+		dir := filepath.Join(module.dir, filepath.FromSlash(rel))
+		modules = append(modules, goModule{dir: dir, rel: path.Join(module.rel, rel), path: impactset.ModulePath(dir)})
+	}
+	return modules, nil
+}
+
+// moduleOfPackage returns the module of modules that holds the package at importPath, the deepest when several do.
+// A package none of them holds gets the first.
+func moduleOfPackage(modules []goModule, importPath string) goModule {
+	holder := modules[0]
+	longest := 0
+	for _, module := range modules {
+		if (importPath == module.path || strings.HasPrefix(importPath, module.path+"/")) && len(module.path) > longest {
+			holder, longest = module, len(module.path)
+		}
+	}
+	return holder
 }
 
 // testreachModule returns module as the testreach package names it.

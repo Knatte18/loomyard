@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // refusedHere returns why this machine takes no release signed, with the way forward, and "" when it takes it.

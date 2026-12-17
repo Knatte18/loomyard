@@ -329,7 +329,7 @@ func TestLeafInvariant_AllowlistOnly(t *testing.T) {
 func TestSoleSource_NoOtherProductionFileReadsTheHostname(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal", "cmd"}, Filter: scankit.Prod}, func(f *scankit.File) {
+	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots(), Filter: scankit.Prod}, func(f *scankit.File) {
 		if strings.HasPrefix(f.Rel, "internal/machinename/") {
 			return
 		}
@@ -337,5 +337,5 @@ func TestSoleSource_NoOtherProductionFileReadsTheHostname(t *testing.T) {
 			t.Errorf("%s reads the hostname; only internal/machinename does", f.Rel)
 		}
 	})
-	scankit.RequireFloor(t, scanned, 100, "production files under internal/ and cmd/")
+	scankit.RequireFloor(t, scanned, 100, "production files under the source roots")
 }

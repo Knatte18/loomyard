@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/mod/sumdb/dirhash"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 )
@@ -97,9 +98,11 @@ func moduleCacheDir(t *testing.T) string {
 	return dir
 }
 
-// getTheModulesItLacks runs tier0 on the rig's live farm over a fixture that requires a module from the test's proxy.
+// getTheModulesItLacks runs tier0 on the rig's live farm over a fixture that requires modules from the test's proxy.
 // It checks that a module this machine can get is sent to the farm, and that one it cannot get keeps the run here.
-// Once it ends, the fixture's module requires nothing and its one package's one test passes again.
+// It checks too that the modules of a nested module the fixture replaces are sent.
+// Once it ends, the fixture's module requires nothing and holds no nested module,
+// and its one package's one test passes again.
 func getTheModulesItLacks(t *testing.T, rig *farmRig) {
 	t.Helper()
 	t.Cleanup(func() {
@@ -108,27 +111,34 @@ func getTheModulesItLacks(t *testing.T, rig *farmRig) {
 		if err := os.Remove(filepath.Join(rig.prime, "go.sum")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			t.Error(err)
 		}
+		if err := os.RemoveAll(filepath.Join(rig.prime, "net")); err != nil {
+			t.Error(err)
+		}
 	})
 	proxy := t.TempDir()
 	oneSums, twoSums := writeProxyModule(t, proxy, "example.com/one", "one"), writeProxyModule(t, proxy, "example.com/two", "two")
-	// uses makes the fixture's one test depend on the module example.com/<name>, whose go.sum lines are sums.
-	uses := func(name, sums string) {
-		rig.write(t, "go.mod", farmFixtureModule+"\nrequire example.com/"+name+" "+proxyVersion+"\n")
-		rig.write(t, "go.sum", sums)
-		rig.write(t, "pkg/p_test.go", `package pkg
+	// usingTest is a test file of package pkg whose one test depends on the module example.com/<name>.
+	usingTest := func(pkg, name string) string {
+		return `package ` + pkg + `
 
 import (
 	"testing"
 
-	"example.com/`+name+`"
+	"example.com/` + name + `"
 )
 
 func TestUses(t *testing.T) {
-	if `+name+`.Value() != "`+name+`" {
+	if ` + name + `.Value() != "` + name + `" {
 		t.Error("the module gave the wrong value")
 	}
 }
-`)
+`
+	}
+	// uses makes the fixture's one test depend on the module example.com/<name>, whose go.sum lines are sums.
+	uses := func(name, sums string) {
+		rig.write(t, "go.mod", farmFixtureModule+"\nrequire example.com/"+name+" "+proxyVersion+"\n")
+		rig.write(t, "go.sum", sums)
+		rig.write(t, "pkg/p_test.go", usingTest("pkg", name))
 	}
 	// recordKey names a run record by what no two runs share.
 	recordKey := func(r gateslot.RunRecord) string { return fmt.Sprint(r.Start.UnixNano(), r.Tier, r.Host) }
@@ -149,7 +159,7 @@ func TestUses(t *testing.T) {
 		return out
 	}
 	// lastRecordHost returns the host of the record the latest gate call wrote, whatever order the records are listed in.
-	lastRecordHost := func(t *testing.T, out string) string {
+	lastRecordHost := func(t *testing.T, out string, passed int) string {
 		t.Helper()
 		var fresh []gateslot.RunRecord
 		for _, r := range rig.records(t) {
@@ -161,8 +171,8 @@ func TestUses(t *testing.T) {
 			t.Fatalf("the gate call wrote no run record; it printed:\n%s", out)
 		}
 		last := slices.MaxFunc(fresh, func(a, b gateslot.RunRecord) int { return a.Start.Compare(b.Start) })
-		if last.Outcome != "passed" || last.Passed != 1 {
-			t.Errorf("last record = %+v; want a passing run of its one test; the gate call printed:\n%s", last, out)
+		if last.Outcome != "passed" || last.Passed != passed {
+			t.Errorf("last record = %+v; want a passing run of %d tests; the gate call printed:\n%s", last, passed, out)
 		}
 		return last.Host
 	}
@@ -174,7 +184,7 @@ func TestUses(t *testing.T) {
 
 		out := gate(t, 0, "GOMODCACHE="+cache, "GOPROXY=file://"+proxy)
 
-		if host := lastRecordHost(t, out); host != rig.machine {
+		if host := lastRecordHost(t, out, 1); host != rig.machine {
 			t.Errorf("the run went to %q; want the farm %s; the gate call printed:\n%s", host, rig.machine, out)
 		}
 		if _, err := os.Stat(filepath.Join(cache, "cache", "download", "example.com", "two", "@v", proxyVersion+".zip")); err != nil {
@@ -190,11 +200,32 @@ func TestUses(t *testing.T) {
 
 		out := gate(t, 0, "GOMODCACHE="+cache, "GOPROXY=file://"+proxy)
 
-		if host := lastRecordHost(t, out); host != "" {
+		if host := lastRecordHost(t, out, 1); host != "" {
 			t.Errorf("the run went to %q; want this machine; the gate call printed:\n%s", host, out)
 		}
 		if want := "runs on this machine, not the farm: the farm lacks dependencies this machine cannot send it"; !strings.Contains(out, want) {
 			t.Errorf("gate test = %s; want it to hold %q", out, want)
+		}
+	})
+
+	t.Run("TheModulesOfAReplacedNestedModuleAreSentToo", func(t *testing.T) {
+		// A whole run reaches a nested module only under the go scoper.
+		setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", "go")
+		t.Cleanup(func() { setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", "none") })
+		rig.write(t, "go.mod", farmFixtureModule+
+			"\nrequire (\n\texample.com/net v0.0.0\n\texample.com/one "+proxyVersion+"\n)\n"+
+			"\nreplace example.com/net => ./net\n")
+		rig.write(t, "go.sum", oneSums)
+		rig.write(t, "pkg/p_test.go", usingTest("pkg", "one"))
+		rig.write(t, "net/go.mod", "module example.com/net\n\ngo 1.24\n\nrequire example.com/two "+proxyVersion+"\n")
+		rig.write(t, "net/go.sum", twoSums)
+		rig.write(t, "net/p_test.go", usingTest("net", "two"))
+		cache := moduleCacheDir(t)
+
+		out := gate(t, 0, "GOMODCACHE="+cache, "GOPROXY=file://"+proxy)
+
+		if host := lastRecordHost(t, out, 2); host != rig.machine {
+			t.Errorf("the run went to %q; want the farm %s; the gate call printed:\n%s", host, rig.machine, out)
 		}
 	})
 }

@@ -28,11 +28,11 @@ var removeStrandAllowlist = []scankit.Entry{
 }
 
 // removeStrandSelectors returns "file:line" for every selector that selects RemoveStrand:
-// non-test Go files under base's internal and cmd, minus the files the allowlist permits.
+// non-test Go files under base's source roots, minus the files the allowlist permits.
 func removeStrandSelectors(t *testing.T, base string, allow *scankit.Allowlist) []string {
 	t.Helper()
 	var found []string
-	scankit.Walk(t, scankit.Options{Base: base, Roots: []string{"internal", "cmd"}}, func(f *scankit.File) {
+	scankit.Walk(t, scankit.Options{Base: base, Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 		tree := f.AST(t, scankit.SharedMode)
 		ast.Inspect(tree, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
@@ -73,8 +73,11 @@ func TestShuttleStop_RemoveStrandOnlyInAllowedPackages(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := os.MkdirAll(filepath.Join(base, "cmd"), 0o755); err != nil {
-			t.Fatal(err)
+		// Every scan root must exist, and the planted files make only internal.
+		for _, root := range scankit.SourceRoots() {
+			if err := os.MkdirAll(filepath.Join(base, root), 0o755); err != nil {
+				t.Fatal(err)
+			}
 		}
 
 		got := removeStrandSelectors(t, base, scankit.NewAllowlist(removeStrandAllowlist))

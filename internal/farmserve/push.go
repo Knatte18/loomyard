@@ -14,8 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // incomingRelease is a release a caller pushes, from its push until the farm stored or dropped it.

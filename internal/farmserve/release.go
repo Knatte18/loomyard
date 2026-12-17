@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // releaseStore is the farm server's view of the release records in its install directory.

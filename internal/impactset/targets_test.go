@@ -42,6 +42,16 @@ func TestTargetsFor(t *testing.T) {
 	graphWithImportingBuilder := newModuleGraph(withBuilderPackages)
 	builtByEAndF := []string{"internal/e", "internal/f"}
 
+	// The nested-module graph is the test graph plus package p of a module at nested, which internal/g imports.
+	var nestedPackages []pkg
+	for _, p := range testGraph().byImportPath {
+		nestedPackages = append(nestedPackages, p)
+	}
+	nestedPackages = append(nestedPackages,
+		pkg{ImportPath: "n/p", Dir: "nested/p", ModuleDir: "nested"},
+		pkg{ImportPath: "m/internal/g", Dir: "internal/g", Imports: []string{"n/p"}})
+	graphWithNestedModule := newModuleGraph(nestedPackages)
+
 	tests := []struct {
 		name        string
 		graph       *moduleGraph
@@ -179,6 +189,28 @@ func TestTargetsFor(t *testing.T) {
 			name:    "a go.sum change falls back",
 			changed: []string{"go.sum"},
 			want:    Targets{Whole: true, Fallback: "go.sum changed"},
+		},
+		{
+			name:    "a change to a nested module's package gives it and its root importer their module's targets",
+			graph:   &graphWithNestedModule,
+			changed: []string{"nested/p/p.go"},
+			want: Targets{
+				Modules:     []ModuleTargets{{Dir: ".", Packages: []string{"./internal/g"}}, {Dir: "nested", Packages: []string{"./p"}}},
+				Guards:      map[string][]GuardTest{},
+				BinaryTests: binaryTests,
+			},
+		},
+		{
+			name:    "a change to the root importer of a nested package gives the root alone",
+			graph:   &graphWithNestedModule,
+			changed: []string{"internal/g/g.go"},
+			want:    Targets{Modules: root("./internal/g"), Guards: map[string][]GuardTest{}, BinaryTests: binaryTests},
+		},
+		{
+			name:    "a nested module's go.sum change falls back",
+			graph:   &graphWithNestedModule,
+			changed: []string{"nested/go.sum"},
+			want:    Targets{Whole: true, Fallback: "nested/go.sum changed"},
 		},
 		{
 			name:    "a watched test in the set that no changed path matches is unwatched under its directory",

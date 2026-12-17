@@ -401,6 +401,44 @@ type greenRun struct {
 	// It carries over inert-only history only from an ancestor's entry that a run passed on the ancestor's tree.
 	// It takes no green ancestor as its diff base.
 	exactTreeOnly bool
+	// nested maps a tier's dir to the worktree-relative directories of the modules nested in its module.
+	// The tier covers those modules beside its own.
+	nested map[string][]string
+}
+
+// allTargetsOf returns the targets a whole run of tier makes in the module of key.
+// The boolean reports whether tier covers that module: its own, or one nested in it.
+func (g *greenRun) allTargetsOf(tier gateslot.Tier, key string) ([]string, bool) {
+	switch {
+	case key == moduleKey(g.root, tier.Dir):
+		return strings.Fields(tier.AllTargets), true
+	case slices.Contains(g.nested[tier.Dir], key):
+		return []string{nestedAllTargets}, true
+	}
+	return nil, false
+}
+
+// wholeBase returns the newest whole entry of tier's own module that a computed scope may diff from.
+// Its commit is an ancestor of HEAD.
+// The commit also holds a whole entry for every nested module tier covers.
+// Each of those entries has the same fingerprint, empty args and held tests within heldTests.
+// A tier whose command takes no targets covers no nested module.
+// The boolean reports whether there is such an entry.
+func (g *greenRun) wholeBase(tier gateslot.Tier, heldTests []string, isAncestor func(commit, of string) bool) (greenEntry, bool) {
+	fingerprint := g.fingerprint(tier)
+	var nested []string
+	if gateslot.HoldsTargets(tier.Command) {
+		nested = g.nested[tier.Dir]
+	}
+	wholeAt := func(commit, key string) bool {
+		return slices.ContainsFunc(g.record.Entries, func(held greenEntry) bool {
+			return held.Whole && held.Fingerprint == fingerprint && held.Commit == commit && held.ModuleDir == key && len(held.Args) == 0 && heldWithin(held.Held, heldTests)
+		})
+	}
+	covering := greenRecord{Entries: slices.DeleteFunc(slices.Clone(g.record.Entries), func(held greenEntry) bool {
+		return slices.ContainsFunc(nested, func(key string) bool { return !wholeAt(held.Commit, key) })
+	})}
+	return covering.newestWholeAncestor(fingerprint, moduleKey(g.root, tier.Dir), heldTests, false, isAncestor)
 }
 
 // fingerprint returns the fingerprint a pass of tier is recorded and looked up under.
@@ -587,11 +625,12 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 // It takes only an ancestor's entry that a run passed on the ancestor's tree.
 // So the gate that lands a change stands on a run whose tree differs from its own by inert files alone.
 func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invocation, key, fingerprint string) (greenEntry, bool) {
+	allTargets, covered := g.allTargetsOf(run.tier, key)
 	if !gatecore.CarriesOverInert(gatecore.InertCarryFacts{
 		InertConfigured: len(g.cfg.InertPaths) > 0, HasArgs: len(run.greenArgs()) > 0,
 		GuardStep: run.guardStep, VetStep: run.vetStep, Partial: inv.partial,
-		HoldsTargets: gateslot.HoldsTargets(run.tier.Command), InTierModule: key == moduleKey(g.root, run.tier.Dir),
-		RanAllTargets: slices.Equal(inv.targets, strings.Fields(run.tier.AllTargets)),
+		HoldsTargets: gateslot.HoldsTargets(run.tier.Command), InTierModule: covered,
+		RanAllTargets: covered && slices.Equal(inv.targets, allTargets),
 	}) {
 		return greenEntry{}, false
 	}
@@ -653,8 +692,8 @@ func (g *greenRun) stillOnTree() bool {
 // Each entry goes to the worktree's record and, for a call in a hub, to the hub's record.
 // Each entry names the pass's log path, log, which is "" for a pass that wrote none.
 // The carried packages that plan names count toward a whole entry, which then also names the runs that passed them.
-// An invocation is recorded whole when it ran every target of its tier.
-// It is also recorded whole when the packages it ran and the carried ones cover all_targets.
+// An invocation is recorded whole when it ran every target a whole run of its tier makes in its module.
+// It is also recorded whole when the packages it ran and the carried ones cover those targets.
 // Otherwise, under the go scoper, it records the packages it ran.
 // A partial invocation, one narrowed to a selected project and its classes, is never recorded.
 // A filtered pass therefore never stands in for a whole run.
@@ -669,10 +708,11 @@ func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation
 	for _, inv := range ran {
 		key := moduleKey(g.root, inv.dir)
 		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: key, Args: run.greenArgs(), Held: run.held, Runs: []string{log}, RanOnTree: true}
+		allTargets, covered := g.allTargetsOf(run.tier, key)
 		pass := gatecore.EntryForPass(gatecore.EntryFacts{
 			NoCarry: run.tier.NoCarry, Partial: inv.partial, GuardStep: run.guardStep, HoldsTargets: gateslot.HoldsTargets(run.tier.Command),
-			CarriedPackages: len(plan.carried[key]), RanAllTargets: slices.Equal(inv.targets, strings.Fields(run.tier.AllTargets)),
-			InTierModule: key == moduleKey(g.root, run.tier.Dir), ScoperGo: g.scoperGo,
+			CarriedPackages: len(plan.carried[key]), RanAllTargets: covered && slices.Equal(inv.targets, allTargets),
+			InTierModule: covered, ScoperGo: g.scoperGo,
 		})
 		switch pass.Kind {
 		case gatecore.EntrySkipped:
@@ -689,7 +729,7 @@ func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation
 			}
 			entry.Packages = packages
 			if pass.CheckWhole {
-				entry.Whole = g.coversAllTargets(ctx, run.tier, unionSorted(packages, plan.carried[key]), env)
+				entry.Whole = g.coversAllTargets(ctx, run.tier, key, unionSorted(packages, plan.carried[key]), env)
 			}
 		}
 		if entry.Whole {
@@ -708,9 +748,14 @@ func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation
 	}
 }
 
-// coversAllTargets reports whether packages hold every package the tier's all_targets expand to.
-func (g *greenRun) coversAllTargets(ctx context.Context, tier gateslot.Tier, packages []string, env []string) bool {
-	all, err := expandPackages(ctx, g.goBinary, resolveRunDir(g.root, tier.Dir), tier, strings.Fields(tier.AllTargets), env)
+// coversAllTargets reports whether packages hold every package that a whole run of tier in the module of key expands to.
+// It reports false for a module tier does not cover.
+func (g *greenRun) coversAllTargets(ctx context.Context, tier gateslot.Tier, key string, packages []string, env []string) bool {
+	targets, covered := g.allTargetsOf(tier, key)
+	if !covered {
+		return false
+	}
+	all, err := expandPackages(ctx, g.goBinary, resolveRunDir(g.root, key), tier, targets, env)
 	if err != nil || len(all) == 0 {
 		return false
 	}

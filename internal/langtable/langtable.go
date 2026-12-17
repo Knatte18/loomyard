@@ -133,7 +133,7 @@ type DependencyKind int
 const (
 	// DependenciesNone names no dependency, and a farm keeps no dependency cache for the language.
 	DependenciesNone DependencyKind = iota
-	// DependenciesGoSum names the module versions of the worktree's go.sum, kept in a Go module cache.
+	// DependenciesGoSum names the module versions of the go.sum of each module of the worktree, kept in a Go module cache.
 	DependenciesGoSum
 	// DependenciesNuGetLock names the NuGet packages of the worktree's lock and assets files.
 	// A farm keeps them in a global packages folder.

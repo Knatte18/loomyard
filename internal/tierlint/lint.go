@@ -26,10 +26,11 @@ import (
 
 // WayForward is the fix a tier finding calls for.
 const WayForward = "open each test function with tiergate.Require naming its tier, keep one tier per test file, " +
-	"and drop every tier tag from the file's build constraint"
+	"and drop every tier tag from the file's build constraint; " +
+	"a test of the network module opens with tiercheck.Require instead"
 
 // tierTagNames are the build tags a test file must not name in its constraint.
-// `tiergate.Require` selects the tier at run time, so no file names one.
+// `tiergate.Require`, or `tiercheck.Require` in the network module, selects the tier at run time, so no file names one.
 var tierTagNames = []string{"tier0", "tier1", "tier2", "tier3"}
 
 // retiredTierSpellings maps each old build tag, superseded by the `tierN` tags, to the tier it named.

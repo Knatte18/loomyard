@@ -384,6 +384,46 @@ func TestGreenRecord(t *testing.T) {
 	})
 }
 
+// TestGreenRun_WholeBase covers which commit a tier with a nested module may diff from.
+// Only one whose pass was whole in every module qualifies, since an older base runs more and a newer one skips code.
+func TestGreenRun_WholeBase(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	fingerprint := tierFingerprint(greenTier(), gateslot.BuildStep{}, nil)
+	whole := func(commit, module string) greenEntry {
+		return greenEntry{Fingerprint: fingerprint, Commit: commit, ModuleDir: module, Whole: true}
+	}
+	otherFingerprint := whole("new", "nested")
+	otherFingerprint.Fingerprint = "other"
+	// "old" is an ancestor of "new", and both are ancestors of HEAD.
+	isAncestor := func(commit, of string) bool { return of == "HEAD" || commit == "old" || commit == of }
+	nested := map[string][]string{".": {"nested"}}
+
+	tests := []struct {
+		name    string
+		nested  map[string][]string
+		entries []greenEntry
+		want    string
+	}{
+		{"with no nested module the root's whole pass is the base", nil, []greenEntry{whole("new", ".")}, "new"},
+		{"the root's whole pass alone gives no base", nested, []greenEntry{whole("new", ".")}, ""},
+		{"both modules whole at one commit give it", nested, []greenEntry{whole("new", "."), whole("new", "nested")}, "new"},
+		{"the newest commit whole in both modules wins over a newer one whole in the root", nested, []greenEntry{whole("old", "."), whole("new", "."), whole("old", "nested")}, "old"},
+		{"a nested entry under another fingerprint gives none", nested, []greenEntry{whole("new", "."), otherFingerprint}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			green := &greenRun{root: "/repo", nested: tt.nested, record: greenRecord{Entries: tt.entries}}
+			got, found := green.wholeBase(greenTier(), nil, isAncestor)
+			if got.Commit != tt.want || found != (tt.want != "") {
+				t.Errorf("wholeBase() = (%q, %v); want (%q, %v)", got.Commit, found, tt.want, tt.want != "")
+			}
+		})
+	}
+}
+
 // TestGreenRecord_NewestWholeAncestor covers which entries become a diff base.
 // Only a whole pass with empty args qualifies.
 // It must match the tier's current fingerprint and module directory, and it must lie on an ancestor.

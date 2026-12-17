@@ -14,8 +14,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/tools/internal/devbin"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 func main() {
@@ -51,7 +52,7 @@ func run(dev bool) error {
 		if err := syncPlugins(root); err != nil {
 			return err
 		}
-		if releaseDirs, err = lymrelease.UserDirs(); err != nil {
+		if releaseDirs, err = netstate.ReleaseDirs(); err != nil {
 			return err
 		}
 		if _, signing, err = lymrelease.PrivateKey(releaseDirs); err != nil {

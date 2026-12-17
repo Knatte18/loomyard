@@ -18,9 +18,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 const (
@@ -73,7 +74,7 @@ type deps struct {
 // productionDirs returns the current user's places, with the running lym as the one the peer setup script installs.
 // It names the operator's own authorized keys file, which follows HOME, and the PATH of this process.
 func productionDirs() (peerengine.Dirs, error) {
-	dirs, err := peerengine.UserDirs()
+	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return peerengine.Dirs{}, err
 	}

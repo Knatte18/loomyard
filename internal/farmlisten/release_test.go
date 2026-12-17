@@ -21,9 +21,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // receiver is a machine holding an old lym that pins the key of signer.
@@ -34,7 +34,7 @@ type receiver struct {
 
 func newReceiver(t *testing.T) receiver {
 	t.Helper()
-	state, bin := t.TempDir(), t.TempDir()
+	state, bin, temp := t.TempDir(), t.TempDir(), t.TempDir()
 	r := receiver{
 		signer: ed25519.NewKeyFromSeed(bytes.Repeat([]byte{2}, ed25519.SeedSize)),
 		machine: lymrelease.Machine{
@@ -42,6 +42,7 @@ func newReceiver(t *testing.T) receiver {
 			Lym:        filepath.Join(bin, "lym"),
 			Home:       t.TempDir(),
 			Production: true,
+			TempDir:    func() (string, error) { return temp, nil },
 		},
 	}
 	if err := os.WriteFile(r.machine.Lym, []byte("old lym"), 0o755); err != nil {

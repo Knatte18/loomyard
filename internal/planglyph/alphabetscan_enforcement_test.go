@@ -147,7 +147,7 @@ func TestGlyphAlphabets_StayInTheAlphabetRegistryAndPlanKinds(t *testing.T) {
 	})
 
 	exempt := scankit.NewAllowlist(alphabetExemptions)
-	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"cmd", "internal"}}, func(f *scankit.File) {
+	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 		for _, found := range alphabetReferences(f.AST(t, parser.SkipObjectResolution)) {
 			if exempt.Allowed(f.Rel) {
 				continue
@@ -157,5 +157,5 @@ func TestGlyphAlphabets_StayInTheAlphabetRegistryAndPlanKinds(t *testing.T) {
 		}
 	})
 	exempt.RequireNoStale(t)
-	scankit.RequireFloor(t, scanned, minScannedAlphabetFiles, "production Go files under cmd/ and internal/")
+	scankit.RequireFloor(t, scanned, minScannedAlphabetFiles, "production Go files under the source roots")
 }

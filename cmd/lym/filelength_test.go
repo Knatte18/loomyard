@@ -1,5 +1,5 @@
 // filelength_test.go guards `PATTERN-file-length`:
-// a production Go file under internal/ or cmd/ holds at most fileLengthCap lines,
+// a production Go file under internal/, cmd/ or lymnet/ holds at most fileLengthCap lines,
 // and a file over the cap holds the lines its ratchet entry records, never more.
 
 package main
@@ -19,7 +19,7 @@ import (
 const fileLengthCap = 1000
 
 // fileLengthRoots are the directories whose production Go files the cap binds.
-var fileLengthRoots = []string{"internal", "cmd"}
+var fileLengthRoots = scankit.SourceRoots()
 
 // fileLengthRatchet maps each production Go file over fileLengthCap to its line count.
 // A listed file may only shrink: its entry is lowered to its new count as it does,
@@ -96,8 +96,9 @@ func fileLengthFailures(lengths, ratchet map[string]int) []string {
 }
 
 // TestFileLength_ProductionFilesKeepToTheCapAndTheRatchet holds production Go files to their allowed length.
-// It fails for each file under internal/ or cmd/ past the line cap or its ratchet entry.
+// It fails for each file under internal/, cmd/ or lymnet/ past the line cap or its ratchet entry.
 // It also fails for each ratchet entry that no longer matches its file.
+// A walk that yields no file under lymnet/ fails it too.
 //
 //lym:guard
 //lym:only darn-guards finalize
@@ -105,10 +106,15 @@ func TestFileLength_ProductionFilesKeepToTheCapAndTheRatchet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	lengths := map[string]int{}
+	moduleScanned := false
 	scanned := scankit.Walk(t, scankit.Options{Roots: fileLengthRoots}, func(f *scankit.File) {
 		lengths[f.Rel] = lineCount(f.Data)
+		moduleScanned = moduleScanned || strings.HasPrefix(f.Rel, scankit.NetworkModuleDir+"/")
 	})
 	scankit.RequireFloor(t, scanned, fileLengthMinFiles, "production Go file length scan")
+	if !moduleScanned {
+		t.Errorf("production Go file length scan yielded no file under %s/", scankit.NetworkModuleDir)
+	}
 	if failures := fileLengthFailures(lengths, fileLengthRatchet); len(failures) > 0 {
 		t.Errorf("`PATTERN-file-length` violated:\n%s", strings.Join(failures, "\n"))
 	}

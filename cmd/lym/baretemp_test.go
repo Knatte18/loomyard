@@ -1,6 +1,6 @@
 // baretemp_test.go enforces the Lym Temp Root Invariant:
-// no Go file outside internal/lymtemp creates a temp file or directory directly in the bare system temp directory.
-// A creation goes through lymtemp.MkdirTemp or lymtemp.CreateTemp,
+// no Go file outside the temp owners creates a temp file or directory directly in the bare system temp directory.
+// A creation goes through lymtemp.MkdirTemp or lymtemp.CreateTemp, or tempdir.Make in the network module,
 // so it lands in the process run directory and is removed with it.
 // Failures cite `PATTERN-lym-files`.
 
@@ -28,6 +28,9 @@ var allowedBareTemp = []scankit.Entry{}
 
 // lymtempDir is the temp package's own directory, whose files create the run directories and so call the bare forms.
 const lymtempDir = "internal/lymtemp/"
+
+// moduleTempDir is the network module's temp owner, whose files call the bare forms for the same reason.
+const moduleTempDir = scankit.NetworkModuleDir + "/internal/tempdir/"
 
 // osImportName returns the name the file binds the "os" import to, or "" when it does not import os under a usable name.
 func osImportName(file *ast.File) string {
@@ -70,8 +73,12 @@ func bareTempFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowli
 	opts.Filter = scankit.All
 	scanned = scankit.Walk(t, opts, func(f *scankit.File) {
 		rel := filepath.ToSlash(f.Rel)
-		if strings.HasPrefix(rel, lymtempDir) {
+		if strings.HasPrefix(rel, lymtempDir) || strings.HasPrefix(rel, moduleTempDir) {
 			return
+		}
+		fix := "lymtemp.MkdirTemp or lymtemp.CreateTemp"
+		if underNetworkModule(rel) {
+			fix = "tempdir.Make"
 		}
 		file := f.AST(t, scankit.SharedMode)
 		osName := osImportName(file)
@@ -94,7 +101,7 @@ func bareTempFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowli
 			if allow.Allowed(rel + ":" + name) {
 				return true
 			}
-			failures = append(failures, fmt.Sprintf("%s:%d: %s with the bare system temp directory; create it through lymtemp.MkdirTemp or lymtemp.CreateTemp", rel, f.FileSet().Position(call.Pos()).Line, name))
+			failures = append(failures, fmt.Sprintf("%s:%d: %s with the bare system temp directory; create it through %s", rel, f.FileSet().Position(call.Pos()).Line, name, fix))
 			return true
 		})
 	})
@@ -102,7 +109,7 @@ func bareTempFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowli
 	return failures, scanned
 }
 
-// TestBareTemp_NoCreationInTheBareSystemTempDirectory fails on every temp creation outside internal/lymtemp.
+// TestBareTemp_NoCreationInTheBareSystemTempDirectory fails on every bare temp creation outside the temp owners.
 // A creation is bare when its directory is "" or os.TempDir(); the allowlist admits the exceptions.
 //
 //lym:guard
@@ -139,6 +146,8 @@ func TestBareTemp_FixtureTrees(t *testing.T) {
 		{"t.TempDir", map[string]string{"p/a_test.go": "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestX(t *testing.T) { os.MkdirTemp(t.TempDir(), \"x\") }\n"}, 0},
 		{"named dir", map[string]string{"p/a.go": header + "func f(dir string) { os.MkdirTemp(dir, \"x\"); os.CreateTemp(os.Getenv(\"D\"), \"x\") }\n"}, 0},
 		{"bare call inside lymtemp", map[string]string{"internal/lymtemp/a.go": header + "func f() { os.MkdirTemp(\"\", \"x\") }\n"}, 0},
+		{"bare call inside the module's temp owner", map[string]string{"lymnet/internal/tempdir/a.go": header + "func f() { os.MkdirTemp(\"\", \"x\") }\n"}, 0},
+		{"bare call elsewhere in the module", map[string]string{"lymnet/p/a.go": header + "func f() { os.MkdirTemp(\"\", \"x\") }\n"}, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -4,7 +4,7 @@
 
 - `PATTERN-code-conventions` — Writing code: a package's `doc.go` documents only that package; a name or path that can go stale is one named constant; no language, engine or code branch is hard-coded, and a branch lym owns in its records namespace is one named constant in fabric. — [background](pattern/PATTERN-code-conventions.md)
 - `PATTERN-language-table` — Choosing behaviour by a hub's language: only `langtable`'s rows, from one shipped file; code only behind a declared kind, a row's or, for a counter, a tier's; one registry per concern, covering every kind it declares; no row's file-name literal or named glyph alphabet elsewhere. (test) — [background](pattern/PATTERN-language-table.md)
-- `PATTERN-file-length` — Writing a production Go file under `internal/` or `cmd/`: at most 1000 lines; a file the ratchet lists may only shrink. (test) — [background](pattern/PATTERN-file-length.md)
+- `PATTERN-file-length` — Production Go file under `internal/`, `cmd/` or `lymnet/`: at most 1000 lines; a file the ratchet lists may only shrink. (test) — [background](pattern/PATTERN-file-length.md)
 
 ## Docs
 
@@ -72,7 +72,7 @@
 
 ## Testing
 
-- `PATTERN-test-speed` — Writing or running a test: via `lym gate test` by key; one `tiergate.Require` tier, lowest that fits; which tests to write as the shipped test-economy stencil rules; a package within the gate's time budget. (test) — [background](pattern/PATTERN-test-speed.md)
+- `PATTERN-test-speed` — Writing or running a test: via `lym gate test` by key; one `tiergate.Require` tier (`lymnet`: its tier check), lowest that fits; which tests to write as the shipped test-economy stencil rules; a package within the gate's time budget. (test) — [background](pattern/PATTERN-test-speed.md)
 - `PATTERN-test-stand-ins` — A stand-in: never for a repository module's state, records, config or output; drive that module or move the test there. Outside: below the one module reaching it, one per boundary, only recordings, held by a contract test. — [background](pattern/PATTERN-test-stand-ins.md)
 - `PATTERN-test-isolation` — Testing package: hermetic git and `tmuxkit.Main`; shared support in one `internal/testkit/<kit>/`; a read-only or unreadable directory via `permkit.Chmod`; hub fixtures via `hubforge`; a farm server started only through `lymbin`. (test) — [background](pattern/PATTERN-test-isolation.md)
 - `PATTERN-test-only-code` — Writing a function only tests call: it lives in a `_test.go` file or a test-support package, never a production file; every other function is reachable from a `main` package. (test) — [background](pattern/PATTERN-test-only-code.md)

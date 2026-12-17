@@ -51,18 +51,21 @@ func parseChangedPaths(output string) []string {
 	return paths
 }
 
-// listPackages runs `go list` over the module under every tag and returns its packages.
+// listPackages runs `go list` under every tag over one module of the worktree and returns its packages.
+// Every directory it returns is relative to the worktree.
+// module is the module's slash-separated directory relative to the worktree, `.` for the root.
 // ctx bounds the spawn: a cancelled ctx kills a stalled `go list`.
-func listPackages(ctx context.Context, worktree string) ([]pkg, error) {
+func listPackages(ctx context.Context, worktree, module string) ([]pkg, error) {
 	absolute, err := filepath.Abs(worktree)
 	if err != nil {
 		return nil, err
 	}
+	moduleDir := filepath.Join(worktree, filepath.FromSlash(module))
 	cmd := exec.CommandContext(ctx, "go", "list", "-tags", "tier0,tier1,tier2,tier3", "-f", goListFormat, "./...")
-	cmd.Dir, cmd.Env = worktree, gocmdenv.LocalReadOnly(nil)
-	logger.Info("impactset: spawning go list", "dir", worktree)
+	cmd.Dir, cmd.Env = moduleDir, gocmdenv.LocalReadOnly(nil)
+	logger.Info("impactset: spawning go list", "dir", moduleDir)
 	output, err := cmd.Output()
-	logger.Info("impactset: go list exited", "dir", worktree, "err", err)
+	logger.Info("impactset: go list exited", "dir", moduleDir, "err", err)
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
@@ -70,16 +73,26 @@ func listPackages(ctx context.Context, worktree string) ([]pkg, error) {
 		}
 		return nil, err
 	}
-	return parseGoList(string(output), absolute), nil
+	pkgs := parseGoList(string(output), absolute)
+	if module != "." {
+		for i := range pkgs {
+			pkgs[i].ModuleDir = module
+		}
+	}
+	return pkgs, nil
 }
 
 // impactedFor returns the impacted set of the changed paths over the graph.
 // Under changedOnly it returns the changed packages alone.
 // When the diff cannot be narrowed to packages, it returns a nil set and the reason as fallback.
 func impactedFor(graph moduleGraph, changedPaths []string, changedOnly bool) (set map[string]bool, fallback string) {
+	moduleDirs := map[string]bool{".": true}
+	for _, p := range graph.byDir {
+		moduleDirs[path.Clean(p.ModuleDir)] = true
+	}
 	changed := map[string]bool{}
 	for _, changedPath := range changedPaths {
-		if changedPath == "go.mod" || changedPath == "go.sum" {
+		if name := path.Base(changedPath); (name == goModFile || name == "go.sum") && moduleDirs[path.Dir(changedPath)] {
 			return nil, changedPath + " changed"
 		}
 		importPath, mapped, ok := packageOfPath(graph, changedPath)

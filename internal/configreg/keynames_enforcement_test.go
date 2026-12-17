@@ -266,7 +266,7 @@ func TestKeyNames_StringLiteralsNameEveryConfigKeyWithItsModule(t *testing.T) {
 	t.Parallel()
 	index := buildKeyNameIndex(t)
 	allowlist := scankit.NewAllowlist(bareKeyNameAllowlist)
-	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"cmd", "internal"}}, func(f *scankit.File) {
+	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 		file := f.AST(t, parser.SkipObjectResolution)
 		for _, literal := range stringLiterals(file) {
 			value, err := strconv.Unquote(literal.Value)
@@ -286,6 +286,6 @@ func TestKeyNames_StringLiteralsNameEveryConfigKeyWithItsModule(t *testing.T) {
 			}
 		}
 	})
-	scankit.RequireFloor(t, scanned, minScannedKeyNameFiles, "production Go files under cmd/ and internal/")
+	scankit.RequireFloor(t, scanned, minScannedKeyNameFiles, "production Go files under the source roots")
 	allowlist.RequireNoStale(t)
 }

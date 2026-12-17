@@ -1,5 +1,6 @@
 // testonlycode_linux_test.go guards `PATTERN-test-only-code`:
-// every function of a production file is reachable from a main package of the module, outside the test-support packages.
+// every function of a production file is reachable from a main package, outside the test-support packages.
+// It examines the root module and the network module, whose main packages all lie in the root.
 // The analysis is deadcode's: rapid type analysis over SSA, rooted at each main package's init and main.
 // Every function of a test-support package is a root too, so a function only such a package calls counts as reached.
 // It reads the Linux build alone, so the file compiles on Linux only.
@@ -27,6 +28,24 @@ import (
 // loomyardModulePath is the module path the guard strips to name a package by its directory.
 const loomyardModulePath = "github.com/Knatte18/loomyard"
 
+// networkInternalDir is the directory of the network module's internal packages.
+const networkInternalDir = scankit.NetworkModuleDir + "/internal/"
+
+// networkNoCaller closes the reason of a temporary allowlist entry of the network module.
+const networkNoCaller = "; its production caller is not written yet"
+
+// repositoryDirectory returns the directory in the repository of the package at importPath.
+// It reports false for a package of neither the root module nor the network module.
+func repositoryDirectory(importPath string) (string, bool) {
+	if directory, inRoot := strings.CutPrefix(importPath, loomyardModulePath+"/"); inRoot {
+		return directory, true
+	}
+	if directory, inNetwork := strings.CutPrefix(importPath, scankit.NetworkModulePath+"/"); inNetwork {
+		return scankit.NetworkModuleDir + "/" + directory, true
+	}
+	return "", false
+}
+
 // mainPackagePatterns name every main package of the module, the roots of the analysis.
 var mainPackagePatterns = []string{"./cmd/...", "./tools/..."}
 
@@ -37,6 +56,7 @@ var testSupportPackages = []scankit.Entry{
 	{Key: "internal/testkit", Why: "the kits tests of several packages share"},
 	{Key: "internal/gitkit", Why: "test git plumbing that spawns git, which internal/testkit's import rules bar"},
 	{Key: "internal/hubforge", Why: "hub fixtures built through fabriccli, which internal/testkit's import rules bar"},
+	{Key: scankit.NetworkModuleDir + "/testkit", Why: "the network module's test support, which cannot import from internal/testkit"},
 }
 
 // testOnlyCodeAllowed admits a function of a production file that no main reaches.
@@ -46,8 +66,7 @@ var testSupportPackages = []scankit.Entry{
 // A kit cannot hold it because it reads its package's own state or writes a record its package alone writes.
 // The reason names the tests that use it.
 // A second, temporary kind of entry is a function that only tests reach so far.
-// A named later part adds its first production caller.
-// Its reason names that part's slug, and that part removes the entry in the change that adds the caller.
+// Its reason says its production caller is not written yet, and the change that adds the caller removes the entry.
 var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/loomrecipe.RecipeEngines", Why: "oracle of internal/shedrecipe's coverage guard test"},
 	{Key: "internal/shedrecipe.Names", Why: "oracle of internal/shedbuild's engine test and internal/shedrecipe's coverage guard test"},
@@ -66,6 +85,13 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/gitrepo.SetRemoteRefsWaitHook", Why: "installs gitrepo's own remote-refs lock wait hook for internal/fabricengine's lock interleaving tests"},
 	{Key: "internal/gitexec.SetHostGate", Why: "swaps gitexec's own host gate for internal/gitrepo's HoldRemoteRefs test"},
 	{Key: "internal/gitexec.SetHostProbe", Why: "swaps gitexec's own host probe for internal/gitrepo's HoldRemoteRefs test"},
+	{Key: networkInternalDir + "watch.Watch", Why: "only the watch tests call it so far" + networkNoCaller},
+	{Key: networkInternalDir + "watch.Watcher.Events", Why: "only the watch tests call it so far" + networkNoCaller},
+	{Key: networkInternalDir + "watch.Watcher.Close", Why: "only the watch tests call it so far" + networkNoCaller},
+	{Key: networkInternalDir + "watch.Watcher.forward", Why: "only Watch starts it" + networkNoCaller},
+	{Key: networkInternalDir + "watch.operationName", Why: "only Watcher.forward calls it" + networkNoCaller},
+	{Key: networkInternalDir + "gitstore.Run", Why: "only the gitstore tests call it so far" + networkNoCaller},
+	{Key: networkInternalDir + "gitstore.environ", Why: "only gitstore.Run calls it" + networkNoCaller},
 }
 
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.
@@ -117,8 +143,8 @@ func TestTestOnlyCode_EveryProductionFunctionIsReachableFromAMain(t *testing.T) 
 	allowed.RequireNoStale(t)
 }
 
-// unreachableProductionFunctions loads every main package and test-support package of the module from root.
-// It returns the functions of the module's production files that neither a main nor a test-support package reaches.
+// unreachableProductionFunctions loads the root module's main and test-support packages and all of lymnet from root.
+// It returns the functions of both modules' production files that neither a main nor a test-support package reaches.
 // The test-support packages' own functions are left out.
 // It also returns how many such functions it examined.
 func unreachableProductionFunctions(t *testing.T, root string) ([]unreachableFunction, int) {
@@ -127,9 +153,12 @@ func unreachableProductionFunctions(t *testing.T, root string) ([]unreachableFun
 		Mode: packages.LoadAllSyntax | packages.NeedModule,
 		Dir:  root,
 	}
-	patterns := append([]string{}, mainPackagePatterns...)
+	// A root-relative pattern does not enter the network module, so the module is named by its path, whole.
+	patterns := append([]string{scankit.NetworkModulePath + "/..."}, mainPackagePatterns...)
 	for _, entry := range testSupportPackages {
-		patterns = append(patterns, "./"+entry.Key+"/...")
+		if !underNetworkModule(entry.Key) {
+			patterns = append(patterns, "./"+entry.Key+"/...")
+		}
 	}
 	logger.Info("cmd/lym test: spawning go list for the test-only code guard", "dir", root)
 	initial, err := packages.Load(config, patterns...)
@@ -151,8 +180,8 @@ func unreachableProductionFunctions(t *testing.T, root string) ([]unreachableFun
 		if ssaPackage == nil {
 			continue
 		}
-		directory, inModule := strings.CutPrefix(ssaPackage.Pkg.Path(), loomyardModulePath+"/")
-		if inModule && inTestSupportPackage(directory) {
+		directory, inRepository := repositoryDirectory(ssaPackage.Pkg.Path())
+		if inRepository && inTestSupportPackage(directory) {
 			roots = append(roots, packageFunctions(program, ssaPackage)...)
 		}
 	}
@@ -166,8 +195,8 @@ func unreachableProductionFunctions(t *testing.T, root string) ([]unreachableFun
 	var unreachable []unreachableFunction
 	examined := 0
 	packages.Visit(initial, nil, func(p *packages.Package) {
-		directory, inModule := strings.CutPrefix(p.PkgPath, loomyardModulePath+"/")
-		if !inModule || inTestSupportPackage(directory) {
+		directory, inRepository := repositoryDirectory(p.PkgPath)
+		if !inRepository || inTestSupportPackage(directory) {
 			return
 		}
 		for _, file := range p.Syntax {

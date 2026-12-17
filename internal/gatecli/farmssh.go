@@ -26,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -37,14 +36,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // sshProgram is the client that reaches the farm machine.
@@ -99,7 +100,7 @@ var errFarmUnasked = errors.New("this machine has no approved peer at that desti
 
 // peerKeyPath returns the path of this machine's private key file for peer.
 func peerKeyPath(peer string) (string, error) {
-	dirs, err := peerengine.UserDirs()
+	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return "", err
 	}
@@ -359,7 +360,7 @@ func peerForward(location *lymcwd.Location, peer, destination, listen string) fa
 			return askFarmPort(ctx, peer, destination, origin)
 		},
 		Claim: func(port int) (func(), error) {
-			dirs, err := peerengine.UserDirs()
+			dirs, err := netstate.PeerDirs()
 			if err != nil {
 				return nil, fmt.Errorf("locate this machine's peer directories: %w; way forward: set HOME, or on Windows LOCALAPPDATA, to an absolute path", err)
 			}
@@ -701,7 +702,7 @@ func runFarmStart(ctx context.Context, out io.Writer, repin bool) int {
 		return refuse("%v", err)
 	}
 	if repin {
-		dirs, err := lymrelease.UserDirs()
+		dirs, err := netstate.ReleaseDirs()
 		if err != nil {
 			return refuse("resolve this machine's state directory: %v; way forward: take the step it names, then re-run the same command", err)
 		}

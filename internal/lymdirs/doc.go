@@ -1,8 +1,8 @@
 // doc.go carries the package-level doc comment for internal/lymdirs.
 
-// Package lymdirs is a stdlib-free leaf that names the lym directory tokens for every package that needs them.
+// Package lymdirs is a leaf that names the lym directory tokens for every package that needs them.
 // It exists so no engine owns them.
-// Naming them from it cannot create an import cycle through internal/logger or internal/lymcwd.
+// It imports the network module's names alone, which import nothing in turn, so no import cycle through it is possible.
 // LymDirName is the tracked directory in a worktree, and DotLymDirName is the one git never tracks.
 // BoltDirName names the Bolt checkout inside a hub.
 // OldLayoutBoardDirName names the board directory of an earlier hub layout, which lym only recognizes to refuse.
@@ -31,12 +31,8 @@
 // OwnFarmInstallDirName and OwnFarmToolchainDirName sit under the per-user lym state directory too.
 // They hold the install directory and the toolchains of a farm server in own-user mode.
 // FarmStatusDir, and OwnFarmStatusDirName under the per-user lym state directory, hold the record of the runs for peers.
-// PeersDirName sits under the per-user lym state directory and holds the machine-wide peer record, PeerRecordName.
-// PeerSetupScriptName names the peer setup script, which sits in that directory beside the record.
-// PeerSetupAppliedName names the file in the policy directory that holds the revision of the script that ran last.
-// PeerKeyPrefix opens the names of this machine's keys for its peers in the credential directory.
-// PeerForwardsDirName names the directory in that one that holds the claims on the ports a sender forwards.
-// PeerPortFirst and PeerPortLast bound the loopback ports the record pins for the hubs peers send work from.
+// lymnet/netdirs names what the network module keeps under the directories lym hands it.
+// PeerPortFirst and PeerPortLast bound the loopback ports the peer record pins for the hubs peers send work from.
 // FarmPolicyDir and FarmPolicyFileName name the policy file a farm-user machine's server reads.
 // PusherDirName holds each push target's pusher lock and the record of the process holding it.
 // PushLedgerDirName holds the ledger of owed pushes, one entry per push target.

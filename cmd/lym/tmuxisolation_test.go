@@ -1,5 +1,7 @@
 // tmuxisolation_test.go enforces the Tmux Test Isolation Invariant (`PATTERN-test-isolation`).
-// Every test package runs its tests through `tmuxkit.Main`, under every tag set and platform that builds its test files.
+// Every test package runs its tests through its test main kit:
+// `tmuxkit.Main`, or `testmain.Main` in the network module.
+// The rule holds under every tag set and platform that builds the package's test files.
 // "Starts tmux" has no static shape, and a package's `t.TempDir` trees belong in the process run directory.
 // So the rule covers every test package, at the cost of one run directory per test binary.
 
@@ -10,6 +12,7 @@ import (
 	"go/ast"
 	"go/build/constraint"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -150,24 +153,39 @@ const (
 	tmuxkitDir = "internal/testkit/tmuxkit"
 )
 
+// underNetworkModule reports whether the slash-separated path is the network module's directory or lies under it.
+func underNetworkModule(rel string) bool {
+	return rel == scankit.NetworkModuleDir || strings.HasPrefix(rel, scankit.NetworkModuleDir+"/")
+}
+
+// testMainKitOf returns the test main kit the package directory must run through:
+// its import path, and its own directory when the kit's tests call it unqualified.
+func testMainKitOf(dir string) (importPath, kitDir string) {
+	if underNetworkModule(dir) {
+		return scankit.NetworkModulePath + "/testkit/testmain", ""
+	}
+	return tmuxkitImportPath, tmuxkitDir
+}
+
 // kitImportName returns the name the file binds the kit's import path to, or "" when it does not import the kit.
-func kitImportName(file *ast.File) string {
+func kitImportName(file *ast.File, importPath string) string {
 	for _, imp := range file.Imports {
-		if strings.Trim(imp.Path.Value, `"`) != tmuxkitImportPath {
+		if strings.Trim(imp.Path.Value, `"`) != importPath {
 			continue
 		}
 		if imp.Name != nil {
 			return imp.Name.Name
 		}
-		return "tmuxkit"
+		return path.Base(importPath)
 	}
 	return ""
 }
 
 // declaresTestMain reports whether the file, in package directory dir, declares TestMain;
-// and whether that function calls tmuxkit.Main.
+// and whether that function calls the Main of the directory's test main kit.
 func declaresTestMain(file *ast.File, dir string) (declared, callsKitMain bool) {
-	kitName := kitImportName(file)
+	importPath, kitDir := testMainKitOf(dir)
+	kitName := kitImportName(file, importPath)
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Recv != nil || fn.Name.Name != "TestMain" || fn.Body == nil {
@@ -185,7 +203,7 @@ func declaresTestMain(file *ast.File, dir string) (declared, callsKitMain bool) 
 					callsKitMain = true
 				}
 			case *ast.Ident:
-				if dir == tmuxkitDir && fun.Name == "Main" {
+				if dir == kitDir && fun.Name == "Main" {
 					callsKitMain = true
 				}
 			}
@@ -229,9 +247,11 @@ func tmuxIsolationFailures(t *testing.T, opts scankit.Options, allow *scankit.Al
 		if allow.Allowed(dir + "/") {
 			continue
 		}
+		importPath, _ := testMainKitOf(dir)
+		kitMain := path.Base(importPath) + ".Main"
 		for _, f := range files {
 			if f.testMain && !f.callsKitMain {
-				failures = append(failures, fmt.Sprintf("%s: TestMain in %s does not call tmuxkit.Main", dir, f.rel))
+				failures = append(failures, fmt.Sprintf("%s: TestMain in %s does not call %s", dir, f.rel, kitMain))
 			}
 		}
 		for _, tags := range isolationTagSets {
@@ -249,7 +269,7 @@ func tmuxIsolationFailures(t *testing.T, opts scankit.Options, allow *scankit.Al
 				}
 			}
 			if len(missing) > 0 {
-				failures = append(failures, fmt.Sprintf("%s: no TestMain compiles under tags [%s] on %s", dir, strings.Join(tags, ","), strings.Join(missing, ", ")))
+				failures = append(failures, fmt.Sprintf("%s: no TestMain calling %s compiles under tags [%s] on %s", dir, kitMain, strings.Join(tags, ","), strings.Join(missing, ", ")))
 			}
 		}
 	}
@@ -257,9 +277,9 @@ func tmuxIsolationFailures(t *testing.T, opts scankit.Options, allow *scankit.Al
 	return failures, tagged, scanned
 }
 
-// TestTmuxIsolation_EveryTestPackageRunsThroughTmuxkitMain enforces that every test package runs through tmuxkit.Main.
+// TestTmuxIsolation_EveryTestPackageRunsThroughTmuxkitMain enforces that every test package runs through its kit's Main.
 // A package fails unless a TestMain compiles under each tag set and platform its test files compile for,
-// and every TestMain in it calls tmuxkit.Main.
+// and every TestMain in it calls that Main.
 //
 //lym:guard
 //lym:only darn-guards finalize
@@ -271,7 +291,7 @@ func TestTmuxIsolation_EveryTestPackageRunsThroughTmuxkitMain(t *testing.T) {
 	scankit.RequireFloor(t, scanned, 1, "tmux isolation scan")
 	allow.RequireNoStale(t)
 	if len(failures) > 0 {
-		t.Errorf("`PATTERN-test-isolation` violated:\n%s\nadd a TestMain calling os.Exit(tmuxkit.Main(m)) that compiles under every tag set the package's tests compile under", strings.Join(failures, "\n"))
+		t.Errorf("`PATTERN-test-isolation` violated:\n%s\nadd a TestMain calling os.Exit of the Main each line names, compiled under every tag set the package's tests compile under", strings.Join(failures, "\n"))
 	}
 }
 
@@ -306,6 +326,7 @@ func TestTmuxIsolation_FixtureTrees(t *testing.T) {
 	const unrelatedMain = "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n\n\t\"example.com/tmuxkit\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(tmuxkit.Main(m)) }\n"
 	const unqualifiedMain = "package tmuxkit\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(Main(m)) }\n"
 	const kitTaggedTest = "//go:build tier1\n\npackage tmuxkit\n"
+	const moduleMain = "package p_test\n\nimport (\n\t\"os\"\n\t\"testing\"\n\n\t\"github.com/Knatte18/lymnet/testkit/testmain\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(testmain.Main(m)) }\n"
 
 	cases := []struct {
 		name       string
@@ -329,6 +350,9 @@ func TestTmuxIsolation_FixtureTrees(t *testing.T) {
 		{"tier2-only tag with the paired mains", map[string]string{"p/main_test.go": "//go:build !tier1\n\n" + withMain, "p/main_tier1_test.go": "//go:build tier1\n\n" + withMain, "p/t_test.go": "//go:build tier2\n\npackage p\n"}, 1, 0},
 		{"tier0 and tier2 files without a TestMain", map[string]string{"p/a_test.go": "//go:build tier0\n\npackage p\n", "p/t_test.go": "//go:build tier2\n\npackage p\n"}, 1, 3},
 		{"tier0 and tier2 files with a main confined to them", map[string]string{"p/main_test.go": "//go:build tier0 || tier2\n\n" + withMain, "p/a_test.go": "//go:build tier0\n\npackage p\n", "p/t_test.go": "//go:build tier2\n\npackage p\n"}, 1, 0},
+		{"module package with the module's main", map[string]string{"lymnet/p/a_test.go": untaggedTest, "lymnet/p/main_test.go": moduleMain}, 0, 0},
+		{"module package with a bare TestMain", map[string]string{"lymnet/p/main_test.go": bareMain}, 0, 1},
+		{"the module's main outside the module", map[string]string{"p/main_test.go": moduleMain}, 0, 1},
 		{"tier2-only tag without the !tier1 main", map[string]string{"p/main_tier1_test.go": "//go:build tier1\n\n" + withMain, "p/t_test.go": "//go:build tier2\n\npackage p\n"}, 1, 1},
 	}
 	for _, tc := range cases {

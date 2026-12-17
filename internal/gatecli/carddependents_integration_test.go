@@ -43,7 +43,10 @@ func TestImportersOf_NamesThePackagesWhoseBuildOrTestsImportTheChange(t *testing
 
 	root := t.TempDir()
 	plankit.WriteTree(t, root, map[string]string{
-		"go.mod":              "module example.com/m\n\ngo 1.22\n",
+		"go.mod":              "module example.com/m\n\ngo 1.22\n\nrequire example.com/n v0.0.0\n\nreplace example.com/n => ./nested\n",
+		"nested/go.mod":       "module example.com/n\n\ngo 1.22\n",
+		"nested/dep/dep.go":   "package dep\n\nconst X = 1\n",
+		"usesdep/usesdep.go":  "package usesdep\n\nimport \"example.com/n/dep\"\n\nvar Y = dep.X\n",
 		"lib/lib.go":          "package lib\n\nconst X = 1\n",
 		"user/user.go":        "package user\n\nimport \"example.com/m/lib\"\n\nvar Y = lib.X\n",
 		"other/other.go":      "package other\n",
@@ -52,11 +55,12 @@ func TestImportersOf_NamesThePackagesWhoseBuildOrTestsImportTheChange(t *testing
 	})
 	var stderr bytes.Buffer
 
-	got := importersOf(context.Background(), root, []moduleTargets{{dir: ".", targets: []string{"./lib"}}}, &stderr)
-	if want := []moduleTargets{{dir: ".", targets: []string{"./other", "./user"}}}; !reflect.DeepEqual(got, want) {
+	own := []moduleTargets{{dir: ".", targets: []string{"./lib"}}, {dir: "nested", targets: []string{"./dep"}}}
+	got := importersOf(context.Background(), root, own, &stderr)
+	if want := []moduleTargets{{dir: ".", targets: []string{"./other", "./user", "./usesdep"}}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("importersOf() = %+v; want %+v", got, want)
 	}
-	if got, want := stderr.String(), "gate test: go vet compiles other, user, whose build or tests import the change's packages, with their tests\n"; got != want {
+	if got, want := stderr.String(), "gate test: go vet compiles other, user, usesdep, whose build or tests import the change's packages, with their tests\n"; got != want {
 		t.Errorf("importersOf() stderr = %q; want %q", got, want)
 	}
 }

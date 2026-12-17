@@ -1,4 +1,5 @@
 // tiergate_test.go pins how LYM_TEST_TIER parses into a selection and how Require skips a test outside it.
+// The Require tests hold the network module's `tiercheck.Require` to the same rows.
 // The tests set LYM_TEST_TIER, a process-global variable, so none of them runs in parallel.
 
 package tiergate_test
@@ -10,7 +11,17 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
+
+// requireChecks are the tier checks that read one selection and must treat it alike.
+var requireChecks = []struct {
+	name    string
+	require func(testing.TB, int)
+}{
+	{"tiergate", tiergate.Require},
+	{"tiercheck", tiercheck.Require},
+}
 
 // recordingTB stands in for a *testing.T to observe whether Require skips or fails it.
 // Fatal and Skipf end the calling goroutine, as the real ones do.
@@ -74,23 +85,28 @@ func TestRequire_FailsOnAMalformedSelection(t *testing.T) {
 		{"Word", "tier1"},
 		{"DescendingRange", "2-0"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(tiergate.EnvVar, tt.value)
-			recorder := &recordingTB{}
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				tiergate.Require(recorder, 1)
-			}()
-			<-done
-			if !recorder.failed || recorder.skipped {
-				t.Errorf("Require with %s=%q failed = %v, skipped = %v; want failed and not skipped", tiergate.EnvVar, tt.value, recorder.failed, recorder.skipped)
-			}
-			if !strings.Contains(recorder.message, tiergate.EnvVar) {
-				t.Errorf("Require with %s=%q failure message = %q; want it to name %s", tiergate.EnvVar, tt.value, recorder.message, tiergate.EnvVar)
-			}
-		})
+	if tiercheck.EnvVar != tiergate.EnvVar {
+		t.Errorf("tiercheck.EnvVar = %q; want %q", tiercheck.EnvVar, tiergate.EnvVar)
+	}
+	for _, check := range requireChecks {
+		for _, tt := range tests {
+			t.Run(check.name+"/"+tt.name, func(t *testing.T) {
+				t.Setenv(tiergate.EnvVar, tt.value)
+				recorder := &recordingTB{}
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					check.require(recorder, 1)
+				}()
+				<-done
+				if !recorder.failed || recorder.skipped {
+					t.Errorf("Require with %s=%q failed = %v, skipped = %v; want failed and not skipped", tiergate.EnvVar, tt.value, recorder.failed, recorder.skipped)
+				}
+				if !strings.Contains(recorder.message, tiergate.EnvVar) || !strings.Contains(recorder.message, tt.value) {
+					t.Errorf("Require with %s=%q failure message = %q; want it to name the variable and the value", tiergate.EnvVar, tt.value, recorder.message)
+				}
+			})
+		}
 	}
 }
 
@@ -109,17 +125,19 @@ func TestRequire_RunsOnlySelectedTiers(t *testing.T) {
 		{"UnsetRunsTier0", "", 0, true},
 		{"UnsetSkipsTier1", "", 1, false},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(tiergate.EnvVar, tt.value)
-			ran := false
-			t.Run("Inner", func(t *testing.T) {
-				tiergate.Require(t, tt.tier)
-				ran = true
+	for _, check := range requireChecks {
+		for _, tt := range tests {
+			t.Run(check.name+"/"+tt.name, func(t *testing.T) {
+				t.Setenv(tiergate.EnvVar, tt.value)
+				ran := false
+				t.Run("Inner", func(t *testing.T) {
+					check.require(t, tt.tier)
+					ran = true
+				})
+				if ran != tt.wantRun {
+					t.Errorf("Require(t, %d) with %s=%q ran = %v; want %v", tt.tier, tiergate.EnvVar, tt.value, ran, tt.wantRun)
+				}
 			})
-			if ran != tt.wantRun {
-				t.Errorf("Require(t, %d) with %s=%q ran = %v; want %v", tt.tier, tiergate.EnvVar, tt.value, ran, tt.wantRun)
-			}
-		})
+		}
 	}
 }

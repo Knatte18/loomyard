@@ -47,14 +47,14 @@ var checkedCallPinnedRawSites = map[string]int{
 // cmd/ is walked too, though it is meant to carry no pinned raw sites.
 // A command package that calls gitexec.RunGit or a bespoke r.run( helper bypasses the checked entry point,
 // and this guard catches that only in a directory it visits.
-var checkedCallScanRoots = []string{"internal", "cmd"}
+var checkedCallScanRoots = scankit.SourceRoots()
 
-// checkedCallMinScannedFiles is the minimum file count this guard's walk of internal/ and cmd/ must reach.
+// checkedCallMinScannedFiles is the minimum file count this guard's walk of the scan roots must reach.
 // It sits far below the non-test .go file count under those roots and above zero,
 // so a misconfigured walk fails loudly rather than passing on a near-empty scan.
 const checkedCallMinScannedFiles = 200
 
-// TestCheckedCallInvariant_RawSitesMarkedAndPinned walks every non-test .go file under internal/ and cmd/.
+// TestCheckedCallInvariant_RawSitesMarkedAndPinned walks every non-test .go file under the scan roots.
 // It asserts two things.
 // Every line containing a checkedCallRawTokens substring carries an adjacent //gitexec:raw marker:
 // on the same line or the line immediately above.

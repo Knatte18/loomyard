@@ -1,6 +1,6 @@
 // linkcalls_enforcement_test.go enforces `PATTERN-lym-files`:
-// no production Go file outside internal/fslink calls `os.Symlink` or `os.Link` unless allowlisted.
-// A link is created through fslink.CreateDirLink or fslink.CreateFileLink.
+// no production Go file outside the link owners calls `os.Symlink` or `os.Link` unless allowlisted.
+// A link is created through fslink.CreateDirLink or fslink.CreateFileLink, or links.Create in the network module.
 // The scan lives in this package's small test binary, so every task gate can afford to run it.
 
 package fslink_test
@@ -24,7 +24,6 @@ import (
 var allowedLinkCalls = []scankit.Entry{
 	{Key: "docs/research/platform/seccomp-connect-probe/main.go:os.Symlink", Why: "a //go:build ignore research probe that records one measured run links to Unix sockets in its scratch directory to measure a connect through a symlink; it makes no lym link"},
 	{Key: "internal/shedadapters/circling.go:os.Link", Why: "publishes a fully written temp file under its final name with a hard link, which refuses a name already taken; fslink makes only symbolic links and junctions, which cannot publish a file whole and exclusively"},
-	{Key: "internal/lymrelease/mirror.go:os.Symlink", Why: "copies a plugin-tree symlink verbatim, keeping its raw target without reading whether it names a file or a directory, which fslink's primitives each need to know"},
 	{Key: "docs/research/platform/seccomp-connect-probe/main.go:os.Symlink", Why: "a study's standalone probe, built only by go run, links to Unix sockets, which fslink's directory links cannot name"},
 	{Key: "docs/research/platform/account-dir-trials/", Why: "the account-directory trials are //go:build ignore binaries built only by their run.sh; they link a stand-in account directory's files and a shared directory in their scratch directory to measure a session's and a restricted child's file access, and make no lym link"},
 	{Key: "docs/research/platform/landlock-trials/", Why: "the Landlock trials are //go:build ignore binaries built only by their run.sh; they link to Unix sockets and to a stand-in account directory's files in their scratch directory to measure Landlock through a symlink, and make no lym link"},
@@ -32,6 +31,9 @@ var allowedLinkCalls = []scankit.Entry{
 
 // fslinkDir is the link package's own directory, whose files make the raw link calls.
 const fslinkDir = "internal/fslink/"
+
+// moduleLinkDir is the network module's link owner, whose files make the raw link calls too.
+const moduleLinkDir = scankit.NetworkModuleDir + "/internal/links/"
 
 // osImportName returns the name file binds the os package to, or "" when it imports os blank, dot or not at all.
 func osImportName(file *ast.File) string {
@@ -51,14 +53,18 @@ func osImportName(file *ast.File) string {
 }
 
 // linkCallFailures walks the production Go files under opts.
-// It returns a failure line for each osName.Symlink or osName.Link call outside internal/fslink.
+// It returns a failure line for each osName.Symlink or osName.Link call outside the link owners.
 // It also returns how many files it scanned.
 func linkCallFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowlist) (failures []string, scanned int) {
 	t.Helper()
 	scanned = scankit.Walk(t, opts, func(f *scankit.File) {
 		rel := filepath.ToSlash(f.Rel)
-		if strings.HasPrefix(rel, fslinkDir) {
+		if strings.HasPrefix(rel, fslinkDir) || strings.HasPrefix(rel, moduleLinkDir) {
 			return
+		}
+		fix := "outside internal/fslink; create the link through fslink.CreateDirLink"
+		if strings.HasPrefix(rel, scankit.NetworkModuleDir+"/") {
+			fix = "outside " + strings.TrimSuffix(moduleLinkDir, "/") + "; create the link through links.Create"
 		}
 		file := f.AST(t, parser.SkipObjectResolution)
 		for _, imp := range file.Imports {
@@ -86,7 +92,7 @@ func linkCallFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowli
 			if allow.Allowed(rel + ":" + name) {
 				return true
 			}
-			failures = append(failures, fmt.Sprintf("%s:%d: %s outside internal/fslink; create the link through fslink.CreateDirLink", rel, f.FileSet().Position(call.Pos()).Line, name))
+			failures = append(failures, fmt.Sprintf("%s:%d: %s %s", rel, f.FileSet().Position(call.Pos()).Line, name, fix))
 			return true
 		})
 	})
@@ -94,7 +100,7 @@ func linkCallFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowli
 	return failures, scanned
 }
 
-// TestFslinkOnly_NoRawLinkCalls fails for every production os.Symlink or os.Link call outside internal/fslink.
+// TestFslinkOnly_NoRawLinkCalls fails for every production os.Symlink or os.Link call outside the link owners.
 // Calls named in allowedLinkCalls are exempt.
 //
 //lym:guard
@@ -126,6 +132,8 @@ func TestFslinkOnly_FixtureTrees(t *testing.T) {
 		{"blank import of os", map[string]string{"p/a.go": "package p\n\nimport _ \"os\"\n"}, 0},
 		{"call inside fslink", map[string]string{"internal/fslink/a.go": header + "func f() { os.Symlink(\"t\", \"l\") }\n"}, 0},
 		{"mention in a comment", map[string]string{"p/a.go": header + "// os.Symlink(\"t\", \"l\") is raw.\nfunc f() { _ = os.Args }\n"}, 0},
+		{"call inside the module's link owner", map[string]string{"lymnet/internal/links/a.go": header + "func f() { os.Symlink(\"t\", \"l\") }\n"}, 0},
+		{"call elsewhere in the module", map[string]string{"lymnet/p/a.go": header + "func f() { os.Symlink(\"t\", \"l\") }\n"}, 1},
 		{"Readlink", map[string]string{"p/a.go": header + "func f() { os.Readlink(\"l\") }\n"}, 0},
 		{"test file is not scanned", map[string]string{"p/a_test.go": header + "func f() { os.Symlink(\"t\", \"l\") }\n"}, 0},
 	}

@@ -15,8 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // startRunning is the outcome of a farm server that serves already.
@@ -60,7 +61,7 @@ func startOwnUserServer(d deps, lymPath string) *startFarmServer {
 
 // readPeerRecord reads this machine's peer record.
 func readPeerRecord() (peerengine.Record, error) {
-	dirs, err := peerengine.UserDirs()
+	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return peerengine.Record{}, err
 	}
@@ -71,7 +72,7 @@ func readPeerRecord() (peerengine.Record, error) {
 // It returns once the server serves, and reports true when another one does already.
 // Any other end of the process is an error that carries what it wrote, its refusal and way forward among it.
 func spawnOwnUserServer(lymPath string) (bool, error) {
-	dirs, err := peerengine.UserDirs()
+	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return false, err
 	}

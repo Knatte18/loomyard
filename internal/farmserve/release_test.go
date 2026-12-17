@@ -19,10 +19,10 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
-	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
 // encodedKey returns the public key of signer as a frame carries it.
@@ -33,7 +33,7 @@ func encodedKey(signer ed25519.PrivateKey) string {
 // pinRelease writes signer's key as the pin of installDir.
 func pinRelease(t *testing.T, installDir string, signer ed25519.PrivateKey) {
 	t.Helper()
-	releasekit.Pin(t, lymrelease.Machine{Dirs: releaseDirs(installDir)}, signer)
+	netkit.Pin(t, lymrelease.Machine{Dirs: releaseDirs(installDir)}, signer)
 }
 
 // storeRelease writes into dir a release signed by signer whose lym holds lym, and returns that lym's SHA-256.
@@ -41,8 +41,8 @@ func storeRelease(t *testing.T, dir string, signer ed25519.PrivateKey, serial ui
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "lym")
 	mustDo(t, os.WriteFile(path, []byte(lym), 0o600))
-	ref, pluginTar := releasekit.Plugin(t, "plugin")
-	signed := releasekit.Release(t, signer, serial, "commit", path, ref, pluginTar)
+	ref, pluginTar := netkit.Plugin(t, "plugin")
+	signed := netkit.Release(t, signer, serial, "commit", path, ref, pluginTar)
 	mustDo(t, os.MkdirAll(dir, 0o700))
 	mustDo(t, lymrelease.WriteRelease(dir, signed, bytes.NewReader(pluginTar)))
 	sum, err := lymrelease.FileSHA256(path)
@@ -69,7 +69,7 @@ func storedSerial(t *testing.T, dir string) uint64 {
 func TestFarmReleaseRecords(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	signer, other := releasekit.Signer(1), releasekit.Signer(2)
+	signer, other := netkit.Signer(1), netkit.Signer(2)
 	refusedEntry := refusedBuild{Build: strings.Repeat("c", 64), Cause: "cause", Serial: 30}
 	// farm returns a connection of a farm over an empty install directory, with the caller's end.
 	farm := func(t *testing.T) (*connection, *farmwire.Conn, *updater, string) {
@@ -117,8 +117,8 @@ func TestFarmReleaseRecords(t *testing.T) {
 	t.Run("AnOwnUserFarmKeepsToTheKeyItsMachineTrusts", func(t *testing.T) {
 		t.Parallel()
 		c, callerEnd, u, _ := farm(t)
-		receiver := releasekit.Machine(t, "lym")
-		releasekit.Pin(t, receiver, signer)
+		receiver := netkit.Machine(t, "lym")
+		netkit.Pin(t, receiver, signer)
 		u.opts.OwnUser = &OwnUser{Release: receiver}
 		u.releases.machine = &receiver
 		retry := make(chan time.Time)

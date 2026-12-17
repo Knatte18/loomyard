@@ -15,11 +15,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/lymnet/farmcore"
 )
 
 // defaultPolicyRecheck is a connection's first wait before it rereads the policy when the options name no interval.

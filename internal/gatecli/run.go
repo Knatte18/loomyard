@@ -5,6 +5,7 @@
 package gatecli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -21,7 +22,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/envconfig"
-	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gaterun"
@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/lymnet/farmcore"
 )
 
 // siteLabelPrefix starts every holder and wait record this verb writes.
@@ -149,12 +150,23 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
+	// The diff base depends on the nested modules, so they are read before the scope.
+	// Their notes are held back, so a call the scope refuses prints its refusal alone.
+	var nestedNotes bytes.Buffer
+	nested := nestedModuleDirs(cfg, request.root, &nestedNotes)
+	if green != nil {
+		green.nested = nested
+	}
 	sc, err := computeScope(preCtx, cfg, location, request.root, request, green)
 	if refusal := preTierExpiry(preCtx, runCtx, request, "computing the scope"); refusal != "" {
 		return output.Err(out, refusal)
 	}
 	if err != nil {
 		return output.Err(out, err.Error())
+	}
+	sc.nested = nested
+	if nestedNotes.Len() > 0 {
+		printLine(request.stderr, strings.TrimSuffix(nestedNotes.String(), "\n"))
 	}
 
 	// The guard groups come from the scan's tiers, so the scan runs before the plan.

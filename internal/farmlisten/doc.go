@@ -152,7 +152,7 @@
 // The relay carries the run's results chunks with the output, in the order they came.
 // A client that takes no results chunks drops them.
 // WorktreeDependencies reads the dependencies a worktree names, which a lease request carries.
-// A Go worktree names the module versions of its go.sum.
+// A Go worktree names the module versions of the go.sum of each module of the worktree.
 // A .NET worktree names the NuGet packages of its projects' packages.lock.json files.
 // It also names those of the project.assets.json files a restore wrote into their obj directories.
 // A targeting pack an assets file names for download is among them.

@@ -276,6 +276,7 @@ func testFunctionTiers(file string) map[int][]string {
 
 // parsedTestTiers maps each tier to the names of the top-level tests of the parsed test file that run in it.
 // A test runs in the tier its opening `tiergate.Require` call names, else in the tier the file's build constraint names.
+// A test of the network module names its tier through `tiercheck.Require`.
 func parsedTestTiers(parsed *ast.File) map[int][]string {
 	tiers := map[int][]string{}
 	for _, decl := range parsed.Decls {
@@ -310,7 +311,8 @@ func packageTestTiers(dir string) []int {
 }
 
 // testFileTiers returns the tiers of the test file at file, ascending.
-// They are the tiers its functions name in an opening `tiergate.Require` call.
+// They are the tiers its functions name in an opening Require call.
+// That call is `tiergate.Require`, or `tiercheck.Require` in the network module.
 // A file with no such call has the one tier its build constraint names, 0 when it names none.
 // A file that is gone or does not parse has none, since the listed tiers' compile reports it.
 func testFileTiers(file string) []int {

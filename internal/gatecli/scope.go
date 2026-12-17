@@ -111,6 +111,9 @@ type scope struct {
 	// The guard scan drops the watched guard tests they leave alone.
 	changed     []string
 	changesRead bool
+	// nested maps a tier's dir to the worktree-relative directories of the modules nested in its module.
+	// A whole run of the tier and an explicit target reach those modules.
+	nested map[string][]string
 }
 
 // forTier returns s with the narrowing of tier number in place of its own whole, modules, noTests and skip.
@@ -831,6 +834,7 @@ func allInertSince(ctx context.Context, cfg gateslot.Config, root, base string) 
 // The second result holds the tiers with no base, which run whole.
 // A --base call gives every tier its one base.
 // Under the computed form, a tier's base is the newest ancestor of HEAD that the green record holds whole-green for it.
+// Whole-green there covers the tier's own module and every nested module it covers.
 // Only an entry that held back no test the request runs counts for this.
 // With no such ancestor, the base is the merge base with the parent branch.
 // A dirty worktree holds no green record, so every tier takes the merge base.
@@ -854,7 +858,7 @@ func diffBaseGroups(cfg gateslot.Config, location *lymcwd.Location, root string,
 	needParent := len(numbers) == 0
 	for i, number := range numbers {
 		if tier, err := cfg.Tier(number); err == nil && green != nil && !green.exactTreeOnly {
-			if entry, ok := green.record.newestWholeAncestor(green.fingerprint(tier), moduleKey(root, tier.Dir), request.held, false, isAncestor); ok {
+			if entry, ok := green.wholeBase(tier, request.held, isAncestor); ok {
 				facts.Tiers[i].Green = entry.Commit
 			}
 		}

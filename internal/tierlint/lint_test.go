@@ -17,6 +17,9 @@ func TestFileFailure_FixtureSources(t *testing.T) {
 	const tier1Func = header + "func TestY(t *testing.T) {\n\ttiergate.Require(t, 1)\n}\n"
 	const mainOnly = "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMain(m *testing.M) { os.Exit(m.Run()) }\n\nfunc helper() {}\n"
 	const literalOnly = "package p\n\nconst src = \"func TestX(t *testing.T) {}\"\n"
+	const moduleFunc = "func TestX(t *testing.T) {\n\ttiercheck.Require(t, 0)\n}\n"
+	const moduleCheck = "package p\n\nimport (\n\t\"testing\"\n\n\t\"github.com/Knatte18/lymnet/testkit/tiercheck\"\n)\n\n" + moduleFunc
+	const otherModuleCheck = "package p\n\nimport (\n\t\"testing\"\n\n\t\"github.com/example/other/testkit/tiercheck\"\n)\n\n" + moduleFunc
 
 	tests := []struct {
 		name     string
@@ -36,6 +39,8 @@ func TestFileFailure_FixtureSources(t *testing.T) {
 		{"PlatformTermOnly", "//go:build !windows\n\n" + tier1Func, false},
 		{"MainAndHelpers", mainOnly, false},
 		{"FunctionInsideStringLiteral", literalOnly, false},
+		{"ModuleTierCheck", moduleCheck, false},
+		{"TierCheckOfAnotherModule", otherModuleCheck, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,5 +1,6 @@
 // tiertests.go reads what the test files of a package directory hold, without `go list`:
-// which tiers' tests, from the `tiergate.Require` call opening each test, and whether they use the `lym` binary.
+// which tiers' tests they hold and whether they use the `lym` binary.
+// A test's tier is in its opening `tiergate.Require` call, or `tiercheck.Require` in the network module.
 
 package impactset
 
@@ -52,7 +53,8 @@ var testFunctionPrefixes = []string{"Test", "Benchmark", "Fuzz", "Example"}
 
 // HoldsTierTest reports whether a `_test.go` file directly in dir declares a test function that tiers' runs execute.
 // A test function is a top-level Test, Benchmark, Fuzz or Example function, TestMain apart.
-// One opening with `tiergate.Require(t, N)` runs in tier N alone, and any other runs in every tier.
+// A function opening with a Require call for tier N runs in tier N alone, and any other runs in every tier.
+// That call is `tiergate.Require(t, N)`, or `tiercheck.Require(t, N)` in the network module.
 // Build constraints are not read, so a file only another platform compiles still counts.
 // A directory or test file that cannot be read or parsed counts as holding one, so the test run reports it.
 func HoldsTierTest(dir string, tiers []int) bool {

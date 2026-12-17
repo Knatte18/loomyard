@@ -39,28 +39,30 @@ func cardDependents(ctx context.Context, root string, module planparser.ModulePa
 
 // importersOf returns, per module of own, the packages whose build or tests reach a package of own, own's left out.
 // Test imports count, so a package whose test files alone import a changed package is among them.
+// An importer in another module than the package it imports is among them too, under its own module.
 // own's targets are module-relative package arguments, and a module may appear in own more than once.
 // A module whose packages cannot be listed adds none, and a line on stderr says so.
 // A line on stderr names the packages returned, which a vet run compiles with their tests.
 func importersOf(ctx context.Context, root string, own []moduleTargets, stderr io.Writer) []moduleTargets {
-	var dirs []string
+	if len(own) == 0 {
+		return nil
+	}
+	named := make([]impactset.ModuleTargets, len(own))
 	byDir := map[string][]string{}
-	for _, module := range own {
-		if _, seen := byDir[module.dir]; !seen {
-			dirs = append(dirs, module.dir)
-		}
-		byDir[module.dir] = append(byDir[module.dir], module.targets...)
+	for i, module := range own {
+		named[i] = impactset.ModuleTargets{Dir: module.dir, Packages: module.targets}
+		dir := path.Clean(module.dir)
+		byDir[dir] = append(byDir[dir], module.targets...)
+	}
+	dependents, err := impactset.DependentsAcrossModules(ctx, root, named)
+	if err != nil {
+		logger.Warn("gate test: could not list every package that imports the change's packages; no vet run compiles the unlisted ones", "cause", err)
+		printLine(stderr, fmt.Sprintf("gate test: no vet run compiles the unlisted packages that import the change's packages: cannot list them: %v", err))
 	}
 	var importers []moduleTargets
-	for _, dir := range dirs {
-		dependents, err := impactset.DependentPackages(ctx, resolveRunDir(root, dir), byDir[dir])
-		if err != nil {
-			logger.Warn("gate test: could not list the packages that import the change's packages; no vet run compiles them", "module", dir, "cause", err)
-			printLine(stderr, fmt.Sprintf("gate test: no vet run compiles the packages that import the change's packages in %s: cannot list them: %v", dir, err))
-			continue
-		}
-		if outside := packagesOutside(dependents, byDir[dir]); len(outside) > 0 {
-			importers = append(importers, moduleTargets{dir: dir, targets: outside})
+	for _, module := range dependents {
+		if outside := packagesOutside(module.Packages, byDir[module.Dir]); len(outside) > 0 {
+			importers = append(importers, moduleTargets{dir: module.Dir, targets: outside})
 		}
 	}
 	if named := packageDirs(importers); len(named) > 0 {

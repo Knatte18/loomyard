@@ -8,7 +8,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 const (

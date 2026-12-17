@@ -14,8 +14,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // MarkRepin leaves the mark that asks the listener of paths to send its farm a new release pin.

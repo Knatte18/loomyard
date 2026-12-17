@@ -9,12 +9,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/loomyard/internal/netstate"
+	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // resolvePeer returns the peers the hub of cfg sends its farm runs to, chosen from this machine's peer record.
@@ -25,7 +26,7 @@ func resolvePeer(cfg gateslot.Config) (farmcore.PeerChoice, error) {
 	if err != nil {
 		return farmcore.PeerChoice{}, fmt.Errorf("read this machine's name: %w", err)
 	}
-	dirs, err := peerengine.UserDirs()
+	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return farmcore.PeerChoice{}, err
 	}
@@ -62,7 +63,7 @@ func choosePeerFarm(cfg gateslot.Config) (gateslot.Config, farmcore.PeerChoice) 
 // Those are the row itself and farmcore.KeepOffAll, each when the record holds it, the row's first.
 // It returns none when no entry does, and when the record cannot be read, whose hub then has no peer to send a run to.
 func keptOffEntries(cfg gateslot.Config) []string {
-	dirs, err := peerengine.UserDirs()
+	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return nil
 	}
@@ -152,7 +153,7 @@ func reapprovalSteps(peers []string) []string {
 		machine = "<this machine>"
 	}
 	var record peerengine.Record
-	dirs, err := peerengine.UserDirs()
+	dirs, err := netstate.PeerDirs()
 	if err == nil {
 		record, err = peerengine.ReadRecord(dirs)
 	}

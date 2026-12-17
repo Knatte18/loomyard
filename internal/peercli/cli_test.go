@@ -17,10 +17,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
-	"github.com/Knatte18/loomyard/internal/peerengine"
-	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
 const (
@@ -64,7 +64,7 @@ func newHarness(t *testing.T, name string, farmUser bool) *harness {
 	if err := os.WriteFile(dirs.AuthorizedKeys, []byte(foreignKeyLine), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := lymrelease.StoreKey(dirs.Release, releasekit.Signer(releaseSeed)); err != nil {
+	if err := lymrelease.StoreKey(dirs.Release, netkit.Signer(releaseSeed)); err != nil {
 		t.Fatal(err)
 	}
 	return &harness{dirs: dirs, d: deps{

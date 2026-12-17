@@ -23,8 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // The farm server's modes, each the word after `lym farm`.

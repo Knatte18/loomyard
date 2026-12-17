@@ -85,7 +85,7 @@ func TestGlyphConversionChokepoint_NoLocalConversion(t *testing.T) {
 	t.Parallel()
 	var failures []string
 
-	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal", "cmd"}}, func(f *scankit.File) {
+	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 		if line, reason := glyphChokepointViolation(f.Data); line != 0 {
 			failures = append(failures, f.Rel+": line "+strconv.Itoa(line)+": "+reason)
 		}

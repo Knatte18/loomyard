@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // TestSignRelease holds that a release is signed above every known serial, and refused when none can be known.

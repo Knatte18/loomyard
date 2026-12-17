@@ -1,5 +1,6 @@
 // tierpurity_test.go enforces the Test Tier Purity Invariant.
 // A *_test.go file whose tests are `tier0` (their opening tiergate.Require names tier 0) performs no expensive spawn.
+// A test of the network module names its tier through tiercheck.Require.
 // The banned spawns are gitexec's run functions, exec.Command, exec.CommandContext and hubforge.NewHub.
 // hubforge.NewHub builds a real hub.
 // Every gitkit export is banned except the hermetic-environment helper.
@@ -47,6 +48,7 @@ var allowedSpawners = []scankit.Entry{
 	{Key: "internal/shuttleengines/shuttleengines_test.go", Why: "references the kit's spawn-free ServerEnviron, a pure environment filter that starts no server"},
 	{Key: "cmd/lym/spawnobservability_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as its own scan data (Live-Substrate Spawn Observability guard)"},
 	{Key: "cmd/lym/interactivespawn_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as fixture source for the headless-spawn scan, which only parses it (`PATTERN-reed-panes` guard)"},
+	{Key: "cmd/lym/networkowner_test.go", Why: "contains the banned `exec.Command` token strings as fixture source for the network module's owner scan, which only parses it"},
 }
 
 // allowedTmuxkitOutsideTmuxTier lists tier1 test files that reference a tmuxkit export.
@@ -95,11 +97,15 @@ var bannedTokens = []string{
 	"hubforge.SharedHub",
 	"DeltaGit",
 	"lymbin.",
+	"spawn.Command",
+	"spawn.Run",
+	"gitstore.Run",
 }
 
 // TestTierPurity_UntaggedTestsSpawnNothing walks every `*_test.go` file under the module root.
 // It fails if a tier0 file contains a banned spawn token as a whole name.
 // A tier0 file is one whose tests `impactset.FileTier` reads as tier 0.
+// It reads the tier from their opening `tiergate.Require` call, or `tiercheck.Require` in the network module.
 // The file or its containing directory may still contain one if it is on the `allowedSpawners` allowlist.
 // It also fails if a tier1 file references a tmuxkit spawn, unless `allowedTmuxkitOutsideTmuxTier` lists it.
 // A support file holding no test function is skipped.
@@ -196,11 +202,15 @@ func tierPurityFailures(rel string, fset *token.FileSet, data []byte, file *ast.
 		return nil
 	}
 	var failures []string
+	tierCall := "tiergate.Require"
+	if underNetworkModule(rel) {
+		tierCall = "tiercheck.Require"
+	}
 	if tier := impactset.FileTier(file); tier > 0 {
 		if ref, found := tmuxkitSpawnReference(string(data)); found && tier < tmuxTier && !tmuxless.Allowed(rel) {
 			failures = append(failures, fmt.Sprintf(
-				"%s: references tmuxkit spawn %q in a tier%d test file — make its tests tier2 with tiergate.Require(t, 2), or split the reed-starting half into a tier2 file",
-				rel, ref, tier,
+				"%s: references tmuxkit spawn %q in a tier%d test file — make its tests tier2 with %s(t, 2), or split the reed-starting half into a tier2 file",
+				rel, ref, tier, tierCall,
 			))
 		}
 		return failures
@@ -215,8 +225,8 @@ func tierPurityFailures(rel string, fset *token.FileSet, data []byte, file *ast.
 	}
 	if bad && !spawners.Allowed(rel) {
 		failures = append(failures, fmt.Sprintf(
-			"%s: contains banned token %q in a tier0 test file — make the spawning tests tier1 or higher with tiergate.Require in a file of their own, or add an allowedSpawners entry in cmd/lym/tierpurity_test.go with a reason",
-			rel, bannedTok,
+			"%s: contains banned token %q in a tier0 test file — make the spawning tests tier1 or higher with %s in a file of their own, or add an allowedSpawners entry in cmd/lym/tierpurity_test.go with a reason",
+			rel, bannedTok, tierCall,
 		))
 	}
 

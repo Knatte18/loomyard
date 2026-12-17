@@ -46,6 +46,9 @@ var scopesCircleTestsArgs = []string{"cs/Lib.Tests/Lib.Tests.csproj", "--filter"
 // scopesTier1File is a tier1-tagged test file of package lib calling the function the verb names.
 const scopesTier1File = "//go:build tier1\n\npackage lib\n\nimport \"testing\"\n\nfunc TestUse(t *testing.T) { _ = %s() }\n"
 
+// scopesReplacingGoMod is the seed module's go.mod with the nested module replaced, so the root module builds with it.
+const scopesReplacingGoMod = "module example.com/scopes\n\ngo 1.21\n\nreplace example.com/scopes/nested => ./nested\n"
+
 // scopesTreeDirs are the top-level directories of the seed module and the files a step adds.
 // reset removes untracked files under them.
 var scopesTreeDirs = []string{"lib", "user", "other", "guardpkg", "watched", "nested", "docs", "cs", "consumer", "tool", "heldpkg", "samename", "deep"}
@@ -773,6 +776,38 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
+	f.step(t, "a module the root go.mod replaces runs on a whole run, a computed scope and an explicit target", func(t *testing.T) {
+		f.commitOnPrime(t, "go.mod", scopesReplacingGoMod, "replace the nested module")
+		nested := filepath.Join(f.prime, "nested")
+		wantCwds := func(g *runningGate, want ...string) {
+			t.Helper()
+			var cwds []string
+			for _, record := range g.tierRecords(t) {
+				cwds = append(cwds, record.Cwd)
+			}
+			if !slices.Equal(cwds, want) {
+				t.Errorf("tier cwds = %q; want %q", cwds, want)
+			}
+		}
+
+		// A dirty tree records no pass, so the stand-in go command sees the tier's invocations alone.
+		if err := os.WriteFile(filepath.Join(f.prime, "docs", "note.md"), []byte("uncommitted note\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		whole := f.gate(t, f.prime, nil)
+		f.wantArgs(t, whole, []string{"./..."}, []string{"./..."})
+		wantCwds(whole, f.prime, nested)
+
+		f.edit(t, "nested/n.go", "package nested\n\nvar Changed = true\n")
+		computed := f.gate(t, f.pair, nil)
+		f.wantArgs(t, computed, []string{"."}, scopesGuardInvocation)
+		wantCwds(computed, filepath.Join(f.pair, "nested"), f.pair)
+
+		targets := f.gate(t, f.pair, nil, "./lib", "./nested")
+		f.wantArgs(t, targets, []string{"./lib"}, []string{"."})
+		wantCwds(targets, f.pair, filepath.Join(f.pair, "nested"))
+	})
+
 	f.greenCarrySteps(t)
 }
 
@@ -897,6 +932,24 @@ func (f *scopesHub) greenCarrySteps(t *testing.T) {
 		f.wantCarried(t, f.real(t, "--all"))
 	})
 
+	f.step(t, "with a replaced nested module, a nested pass carried and run is whole and serves the next diff base", func(t *testing.T) {
+		f.commitChange(t, "go.mod", scopesReplacingGoMod)
+		// The recorded commits lie above the merge base, so a derivation from one of them is told apart from it.
+		first := f.commitChange(t, "nested/second/s.go", "package second\n")
+		f.commitChange(t, "nested/n.go", "package nested\n\nvar Changed = true\n")
+
+		narrowed := f.real(t, "--base", first)
+		f.wantArgs(t, narrowed, []string{"."}, scopesGuardInvocation)
+
+		all := f.real(t, "--all")
+		f.wantArgs(t, all, []string{"./..."}, []string{"./second"})
+		allCommit := gitkit.RevParse(t, f.pair, "HEAD")
+
+		f.commitChange(t, "lib/lib.go", "package lib\n\nfunc One() int { return 9 }\n")
+		computed := f.real(t)
+		f.wantArgs(t, computed, []string{"./lib", "./user"}, scopesGuardInvocation)
+		f.wantDerivation(t, computed, allCommit, "tier0")
+	})
 }
 
 // TestGateTest_FailureAndObserverFlows runs the live failures of a call and the in-process gate over one hub:

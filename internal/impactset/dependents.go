@@ -1,13 +1,66 @@
-// dependents.go widens a named set of packages to every package of its module whose build or tests reach one of them.
+// dependents.go widens named packages to every package that reaches them, in one module or across a worktree's modules.
 
 package impactset
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 )
+
+// DependentsAcrossModules returns, per module, the packages of own and those whose build or tests reach one of them.
+// An import across a module boundary counts.
+// Each entry of own names a module by its worktree-relative directory and holds module-relative package arguments.
+// The result has one entry per module, the root first and the rest by directory, its packages sorted by directory.
+// The graph holds the modules of own, the worktree's root module when it has one, and the modules nested in each.
+// A package the worktree does not hold yet adds nothing and is left out.
+// A module that cannot be listed gives the graph no package; the error then names each such module,
+// and the result still holds what the listed ones give.
+// ctx bounds the `go list` runs, so a stalled one is killed when it ends.
+func DependentsAcrossModules(ctx context.Context, worktree string, own []ModuleTargets) ([]ModuleTargets, error) {
+	var modules []string
+	if ModulePath(worktree) != "" {
+		modules = append(modules, ".")
+	}
+	for _, module := range own {
+		modules = append(modules, path.Clean(module.Dir))
+	}
+	var failures []error
+	for _, module := range slices.Clone(modules) {
+		nested, err := NestedModules(filepath.Join(worktree, filepath.FromSlash(module)))
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		for _, dir := range nested {
+			modules = append(modules, path.Join(module, dir))
+		}
+	}
+	slices.Sort(modules)
+
+	var pkgs []pkg
+	for _, module := range slices.Compact(modules) {
+		listed, err := listPackages(ctx, worktree, module)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("impactset: list the packages of %s: %w", filepath.Join(worktree, filepath.FromSlash(module)), err))
+			continue
+		}
+		pkgs = append(pkgs, listed...)
+	}
+	graph := newModuleGraph(pkgs)
+	seeds := map[string]bool{}
+	for _, module := range own {
+		for _, arg := range module.Packages {
+			if p, ok := graph.byDir[path.Join(module.Dir, arg)]; ok {
+				seeds[p.ImportPath] = true
+			}
+		}
+	}
+	return graph.moduleTargets(graph.impactedSet(seeds)), errors.Join(failures...)
+}
 
 // DependentPackages returns packages and every package of the module at moduleDir whose build or tests reach one of them.
 // packages and the result are module-relative `go` package arguments, such as `./internal/x`, or `.` for the module root.
@@ -18,7 +71,7 @@ import (
 // and the `cmd/lym` main package reaches every package whose tests import `internal/testkit/lymbin`.
 // A failed `go list` run is an error naming moduleDir; ctx bounds the run, so a stalled `go list` is killed when it ends.
 func DependentPackages(ctx context.Context, moduleDir string, packages []string) ([]string, error) {
-	pkgs, err := listPackages(ctx, moduleDir)
+	pkgs, err := listPackages(ctx, moduleDir, ".")
 	if err != nil {
 		return nil, fmt.Errorf("impactset: list the packages of %s: %w", moduleDir, err)
 	}

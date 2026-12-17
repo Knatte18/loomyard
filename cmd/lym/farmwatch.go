@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmserve"
-	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/statuspane"
 )
 
@@ -21,7 +21,7 @@ const showCursor = "\x1b[?25h"
 
 // farmWatchCommand draws the farm server's status record until a signal ends it.
 func farmWatchCommand() {
-	dirs, err := peerengine.UserDirs()
+	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		farmFail(farmExitFailure, err)
 	}

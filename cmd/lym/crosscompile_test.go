@@ -1,7 +1,7 @@
 // crosscompile_test.go is the in-repo cross-compile gate for Linux support.
-// It runs the real `go` toolchain with GOOS=linux and fails if any package in the module does not build.
+// It runs the real `go` toolchain with GOOS=linux and fails if any package of the root or network module does not build.
 // That includes every `_linux.go` file, which a native `go test` on Windows never compiles.
-// It is the mechanical proof that the whole module cross-compiles for Linux.
+// It is the mechanical proof that both modules cross-compile for Linux.
 // The test runs at tier1, never in the offline tier0 run.
 // A whole-module `GOOS=linux go build ./...` does not belong in the offline loop (Test Tier Purity Invariant).
 // The per-batch `GOOS=linux go build` development gates mirror it.
@@ -14,6 +14,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"testing"
 
@@ -21,9 +22,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCrossCompileLinux cross-compiles the entire module for GOOS=linux.
+// TestCrossCompileLinux cross-compiles the root module and the network module for GOOS=linux.
 // It fails on any non-zero exit and surfaces the compiler's combined output.
-// It builds every package together, so a Linux-tagged file in any package fails it.
+// It builds every package of each module, so a Linux-tagged file in any package fails it.
 // Only the darn-guards and finalize gate keys run it;
 // a darn-guards call, and a finalize call over the whole tree, always does.
 // A narrowed call that names one of them runs it only when a file a native Windows build leaves out changes.
@@ -55,11 +56,15 @@ func TestCrossCompileLinux(t *testing.T) {
 	defer heavyMemoryTurn.Unlock()
 
 	// quarry's internal/cgoguard refuses CGO_ENABLED=0, so the build sets CGO_ENABLED=1.
-	cmd := exec.Command("go", "build", "-ldflags=-w", "-o", os.DevNull, "./...")
-	cmd.Dir = scankit.Root(t)
-	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=1")
-	buildOut, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("GOOS=linux go build ./... failed:\n%s", buildOut)
+	// The root's ./... holds only the network module packages a root package imports, so that module is built on its own.
+	root := scankit.Root(t)
+	for _, directory := range []string{root, filepath.Join(root, scankit.NetworkModuleDir)} {
+		cmd := exec.Command("go", "build", "-ldflags=-w", "-o", os.DevNull, "./...")
+		cmd.Dir = directory
+		cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=1")
+		buildOut, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("GOOS=linux go build ./... in %s failed:\n%s", directory, buildOut)
+		}
 	}
 }

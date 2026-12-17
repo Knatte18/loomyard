@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // probeRecordingsDir holds the recordings, module-relative, beside the sources.yaml that names the source of each.

@@ -80,8 +80,12 @@ func TestTolerantRecords_NoStrictJSONDecode(t *testing.T) {
 		t.Parallel()
 		var failures []string
 		scanned := scankit.Walk(t, scankit.Options{}, func(f *scankit.File) {
+			owner := "internal/state"
+			if underNetworkModule(f.Rel) {
+				owner = networkRecordsOwner
+			}
 			for _, finding := range strictDecodeFindings(f.Rel, f.FileSet(), f.AST(t, scankit.SharedMode)) {
-				failures = append(failures, finding+"; decode tolerantly, and rewrite the record through internal/state")
+				failures = append(failures, finding+"; decode tolerantly, and rewrite the record through "+owner)
 			}
 		})
 		scankit.RequireFloor(t, scanned, tolerantRecordsMinScannedFiles, "tolerant-records guard")

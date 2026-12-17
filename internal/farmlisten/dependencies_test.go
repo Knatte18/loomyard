@@ -70,6 +70,21 @@ func TestWorktreeDependencies(t *testing.T) {
 			{Name: "b.com/y", Version: "v2.0.0", MetadataOnly: true},
 			{Name: "c.com/z", Version: "v3.0.0"},
 		}, "", ""},
+		{"GoNamesTheVersionsOfAReplacedNestedModuleToo", farmwire.LanguageGo, map[string]string{
+			"go.mod": "module app\n\nrequire example.com/net v0.0.0\n\nreplace example.com/net => ./net\n",
+			"go.sum": "a.com/x v1.0.0 h1:zip\n" +
+				"both.com/b v1.0.0 h1:zip\n" +
+				"m.com/m v1.0.0/go.mod h1:mod\n",
+			"net/go.mod": "module example.com/net\n",
+			"net/go.sum": "both.com/b v1.0.0 h1:zip\n" +
+				"n.com/n v1.0.0 h1:zip\n" +
+				"m.com/m v1.0.0 h1:zip\n",
+		}, []farmwire.Dependency{
+			{Name: "a.com/x", Version: "v1.0.0"},
+			{Name: "both.com/b", Version: "v1.0.0"},
+			{Name: "m.com/m", Version: "v1.0.0"},
+			{Name: "n.com/n", Version: "v1.0.0"},
+		}, "", ""},
 		{"GoWithNoGoSumNamesNone", farmwire.LanguageGo, map[string]string{"main.go": "package main"}, nil, "", ""},
 		{"DotnetReadsLockAndAssetsFilesAndSkipsBinAndTestdata", farmwire.Language("dotnet"), map[string]string{
 			"packages.lock.json":              rootLock,

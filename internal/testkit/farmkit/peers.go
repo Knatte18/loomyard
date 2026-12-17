@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
-	"github.com/Knatte18/loomyard/internal/peerengine"
-	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
+	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
 // FarmPeer is the name the kit's pairing gives the farm machine, which a sender's record approves it under.
@@ -90,7 +90,7 @@ func peerDirs(t testing.TB, stateDir, policyFile string) peerengine.Dirs {
 	t.Helper()
 	keys := t.TempDir()
 	release := lymrelease.Dirs{State: keys, Credential: filepath.Join(keys, lymdirs.CredentialDirName)}
-	releasekit.OwnKey(t, lymrelease.Machine{Dirs: release}, releasekit.Signer(releaseSeed))
+	netkit.OwnKey(t, lymrelease.Machine{Dirs: release}, netkit.Signer(releaseSeed))
 	return peerengine.Dirs{Release: release, State: stateDir, PolicyFile: policyFile}
 }
 

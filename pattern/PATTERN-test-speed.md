@@ -18,9 +18,12 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier4`, and
 - A package builds one test binary that holds every tier's tests, and the tier is chosen at run time.
   `internal/testkit/tiergate` reads `LYM_TEST_TIER`, one tier (`1`) or a range up to a tier (`0-2`),
   and an unset variable selects `tier0`.
+- A test of the network module, `lymnet/`, opens with `tiercheck.Require`, which reads the same variable,
+  and `internal/testkit/tiergate`'s tests hold the two together.
 - Each tier in `gate.yaml` sets `LYM_TEST_TIER` in its `env`, so each test runs in exactly one tier;
   a key that wants two tiers lists both.
-- Every `Test`, `Benchmark` and `Fuzz` function opens with `tiergate.Require(t, N)` for its tier.
+- Every `Test`, `Benchmark` and `Fuzz` function opens with `tiergate.Require(t, N)` for its tier,
+  or in the network module with `tiercheck.Require(t, N)`.
   `Require` skips the function when the selection does not hold N.
   The functions of one test file name one tier, and no test file holds an `Example` function.
   No test file's build constraint names a tier tag or `integration`, `tmux` or `llm`,
@@ -37,8 +40,11 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier4`, and
 - A test that reads `LYM_TEST_TIER` keys the Go test cache on it,
   so each tier's run of an unchanged binary misses the cache once.
 - A tier's command hands its packages to `go test` through `{test_targets}`.
-  `lym gate test` fills it with the packages holding a test of the tier, read from each test's `tiergate.Require`,
+  `lym gate test` fills it with the packages holding a test of the tier,
+  read from each test's `tiergate.Require`, or `tiercheck.Require` in the network module,
   so a pass starts no test binary without one, and a package's first test of a tier joins with no hand edit.
+- A `lym gate test` with no target and every whole tier run cover the network module,
+  and `lym gate test ./lymnet/<pkg>` runs one package of it; `./...` from the root holds none.
 
 ### Gate keys
 
@@ -117,6 +123,7 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - No `gitexec` run function, such as `gitexec.Run` or `RunGit`, and no `exec.Command` or `CommandContext`, appears in a file of `tier0` tests.
   Each banned name is matched whole, so a longer name it only prefixes passes.
   Nor does `hubforge.NewHub`, `hubforge.CopyHub`, `hubforge.SharedHub` or a gitkit spawn.
+  Nor do the network module's `spawn.Command`, `spawn.Run` and `gitstore.Run`.
 - The bar holds for a call refused before git starts, such as a `RunGit` that rejects its arguments.
   The scan reads source text and cannot tell a refused call from one that spawns,
   and a test that relies on the refusal would start git at `tier0` unseen the day the refusal stops working.
@@ -142,6 +149,7 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 
 - A test that reads repository files outside its own package directory carries `//lym:guard`.
   The marker sits directly above the test's `func Test…` line, the way `//testtiming:keep` sits above a kept test.
+- A `//lym:guard` or `//lym:only` marker in the network module marks nothing, so a guard over its files lives in lym.
 - The `card` gate key's guard step runs only the guard tests of the tiers the key lists or they cover.
   A card's break of a cheap repository-wide guard so fails its own gate, before its commit.
   The `batch` key's call after the batch's last card runs every guard test, a higher tier's included.

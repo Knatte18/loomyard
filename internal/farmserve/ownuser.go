@@ -12,7 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // OwnUserFlag is the serve and probe modes' flag that selects own-user mode.

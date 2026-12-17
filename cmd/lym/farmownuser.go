@@ -19,10 +19,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // farmExitRestart is the exit code of an own-user server that installed a release and ended to restart as its lym.
@@ -110,7 +112,7 @@ func farmOwnUserOptions(opts farmserve.Options) (farmserve.Options, error) {
 	if err != nil {
 		return opts, err
 	}
-	dirs, err := peerengine.UserDirs()
+	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return opts, err
 	}
@@ -125,6 +127,7 @@ func farmOwnUserOptions(opts farmserve.Options) (farmserve.Options, error) {
 		Probe: func(ctx context.Context, binary string) (string, error) {
 			return lymrelease.RunProbe(ctx, binary, farmwire.UpdateProbeBound)
 		},
+		TempDir: lymtemp.Dir,
 	}
 	if err := farmserve.MountOwnUser(dirs.State, lymdirs.FarmRAMRootSize); err != nil {
 		return opts, err

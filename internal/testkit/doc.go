@@ -10,5 +10,8 @@
 // A fixture used by one package stays in that package's _test.go files.
 // A package an import cycle bars from a kit keeps exactly one local copy.
 //
+// The network module cannot import these kits and has its own under lymnet/testkit:
+// testmain is its test main, tiercheck its tier check and netkit its plain test-support package.
+//
 // PATTERN-test-isolation states the rules; enforcement_test.go scans the import rules.
 package testkit

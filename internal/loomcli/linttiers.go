@@ -25,9 +25,10 @@ envelope. It lints the _test.go files the working tree changes, uncommitted
 edits and untracked files included, so a fix is checked before it is
 committed: against HEAD without --base, and against that commit with --base.
 A finding is a changed test file with a test function that does not open
-with tiergate.Require naming its tier, test functions naming two tiers, an
-Example function, or a build constraint naming a tier tag; the envelope
-lists each as the file's path and the break. It takes no arguments.
+with tiergate.Require naming its tier (tiercheck.Require in the network
+module), test functions naming two tiers, an Example function, or a build
+constraint naming a tier tag; the envelope lists each as the file's path and
+the break. It takes no arguments.
 
 Example:
   lym loom lint-tiers

@@ -212,4 +212,16 @@ func TestDerive_OverARepository(t *testing.T) {
 			t.Errorf("DeriveTargets() error = %v; want a *GuardScanError", err)
 		}
 	})
+
+	t.Run("a file of a nested module the root replaces selects that module's package", func(t *testing.T) {
+		writeRepoFile(t, dir, "go.mod", "module example.com/m\n\ngo 1.26\n\nreplace example.com/tools => ./tools\n")
+		writeRepoFile(t, dir, "tools/go.mod", "module example.com/tools\n\ngo 1.26\n")
+		writeRepoFile(t, dir, "tools/x/x.go", "package x\n")
+		replaced := commitAll(t, dir, "replace tools")
+		writeRepoFile(t, dir, "tools/x/x.go", "package x\n\nfunc F() {}\n")
+		want := []ModuleTargets{{Dir: "tools", Packages: []string{"./x"}}}
+		if got := deriveTargets(t, dir, replaced); got.Whole || !reflect.DeepEqual(got.Modules, want) {
+			t.Errorf("DeriveTargets() = %+v; want modules %+v", got, want)
+		}
+	})
 }

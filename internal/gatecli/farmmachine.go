@@ -24,8 +24,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/peerengine"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // farmMachine is the machine-wide record of one farm machine that hubs on this machine pair with.

@@ -49,8 +49,9 @@ type LeaseRequest struct {
 	Tier string `json:"tier"`
 	// Language is the language of the caller's runs, whose dependency cache Dependencies are looked up in.
 	Language Language `json:"language"`
-	// Dependencies are the dependencies the caller's worktree names, which the run's builds may need:
-	// the module versions of its go.sum, the NuGet packages of its lock and assets files or the crates of its Cargo.lock.
+	// Dependencies are the dependencies the caller's worktree names, which the run's builds may need.
+	// They include the module versions of the go.sum of each module of the worktree.
+	// They include the NuGet packages of its lock and assets files and the crates of its Cargo.lock.
 	// A Rust run's cargo reads the crates named here alone.
 	// A dependency that names its own Language is one of a language whose toolchain the run gets beside its own.
 	Dependencies []Dependency `json:"dependencies"`

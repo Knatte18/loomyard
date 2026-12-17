@@ -99,7 +99,7 @@ func TestVerifiedTree_NoOtherVerifyRunCaller(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	allowedSeen := map[string]bool{}
-	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal", "cmd"}}, func(f *scankit.File) {
+	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 		if strings.HasPrefix(f.Rel, "internal/verifytree/") || !callsAny(f.Data, "verifyrun.Run(") {
 			return
 		}
@@ -124,7 +124,7 @@ func TestVerifiedTree_NoOtherVerifyRunCaller(t *testing.T) {
 func TestVerifiedTree_NoRetiredMarker(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal", "cmd"}}, func(f *scankit.File) {
+	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 		if callsAny(f.Data, retiredMarkerName) {
 			t.Errorf("`PATTERN-gate-slot` violated: %s names the retired %s marker", f.Rel, retiredMarkerName)
 		}

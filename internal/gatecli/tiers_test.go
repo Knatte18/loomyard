@@ -136,6 +136,7 @@ func TestPlanTierRuns(t *testing.T) {
 		cfg.Gates = map[string]gateslot.GateKey{"finalize": {Tiers: []int{0}, Scope: "all"}}
 	}
 	heldLine := `gate test: tier0 skips TestH, since their //lym:only markers do not name --gate "finalize"`
+	nestedUnderRoot := map[string][]string{".": {"nested"}}
 	tests := []struct {
 		name    string
 		mutate  func(*gateslot.Config)
@@ -560,6 +561,52 @@ func TestPlanTierRuns(t *testing.T) {
 			mutate:  noCarry,
 			request: testRequest{tiers: []int{0}, targets: []string{"./a"}},
 			want:    []string{"tier0 targets dir=. ./a"},
+		},
+		{
+			name:  "a whole tier runs its all_targets, then ./... in each nested module",
+			scope: scope{form: scopeAll, whole: true, nested: nestedUnderRoot},
+			want:  []string{"tier0 all dir=. ./... | dir=nested ./..."},
+		},
+		{
+			name:    "a tier in another dir takes no nested module of the root's",
+			request: testRequest{tiers: []int{1}},
+			scope:   scope{form: scopeAll, whole: true, nested: nestedUnderRoot},
+			want:    []string{"tier1 all dir=sub ./... ./x/..."},
+		},
+		{
+			name:   "a command without {targets} runs once over a whole scope with a nested module",
+			mutate: wholeTier0,
+			scope:  scope{form: scopeAll, whole: true, nested: nestedUnderRoot},
+			want:   []string{"tier0 all dir=. ./..."},
+		},
+		{
+			name:    "explicit targets in both modules run one invocation each",
+			request: testRequest{targets: []string{"./a", "./nested/b"}},
+			scope:   scope{form: scopeTargets, nested: nestedUnderRoot},
+			want:    []string{"tier0 targets dir=. ./a | dir=nested ./b"},
+		},
+		{
+			name:    "a target in a nested module alone leaves out the tier's own invocation",
+			request: testRequest{targets: []string{"./nested"}},
+			scope:   scope{form: scopeTargets, nested: nestedUnderRoot},
+			want:    []string{"tier0 targets dir=nested ."},
+		},
+		{
+			name:    "a wildcard and an absolute target reach a nested module",
+			request: testRequest{root: "/work", targets: []string{"./nested/...", "/work/nested/c"}},
+			scope:   scope{form: scopeTargets, nested: nestedUnderRoot},
+			want:    []string{"tier0 targets dir=nested ./... ./c"},
+		},
+		{
+			name:    "a target spelled from the tier's dir reaches its nested module",
+			request: testRequest{tiers: []int{1}, targets: []string{"./nested"}},
+			scope:   scope{form: scopeTargets, nested: map[string][]string{"sub": {"sub/nested"}}},
+			want:    []string{"tier1 targets dir=sub/nested ."},
+		},
+		{
+			name:  "a narrowed share gains no invocation from a nested module",
+			scope: scope{form: scopeComputed, modules: narrower.modules, nested: nestedUnderRoot},
+			want:  []string{"tier0 computed dir=. ./a ./b share | dir=nested . share"},
 		},
 	}
 	for _, tc := range tests {

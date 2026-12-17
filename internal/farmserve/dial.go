@@ -20,7 +20,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/peerengine"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // redialFloor separates the start of a lost connection's dial from the redial after it,

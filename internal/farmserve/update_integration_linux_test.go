@@ -27,11 +27,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
-	"github.com/Knatte18/loomyard/internal/testkit/releasekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
 // buildOf writes the farm server binary bin with extra appended to a file of its own, and returns its path and build id.
@@ -77,22 +77,22 @@ type updatingFarm struct {
 // releaseMachine returns a machine that signs releases and holds one with serial of the binary at path lym.
 func releaseMachine(t *testing.T, lym string, serial uint64) lymrelease.Machine {
 	t.Helper()
-	signer := releasekit.Signer(1)
-	machine := releasekit.Machine(t, lym)
-	releasekit.OwnKey(t, machine, signer)
-	ref, tar := releasekit.Plugin(t, "the plugin of the release")
-	releasekit.Hold(t, machine, releasekit.Release(t, signer, serial, "c0ffee", lym, ref, tar), tar)
+	signer := netkit.Signer(1)
+	machine := netkit.Machine(t, lym)
+	netkit.OwnKey(t, machine, signer)
+	ref, tar := netkit.Plugin(t, "the plugin of the release")
+	netkit.Hold(t, machine, netkit.Release(t, signer, serial, "c0ffee", lym, ref, tar), tar)
 	return machine
 }
 
 // storeOnFarm pins the release machines' key in installDir and stores there a release with serial of the binary at lym.
 func storeOnFarm(t *testing.T, installDir, lym string, serial uint64) {
 	t.Helper()
-	signer := releasekit.Signer(1)
+	signer := netkit.Signer(1)
 	pinRelease(t, installDir, signer)
-	ref, tar := releasekit.Plugin(t, "the plugin of the release")
+	ref, tar := netkit.Plugin(t, "the plugin of the release")
 	farm := lymrelease.Machine{Dirs: releaseDirs(installDir)}
-	releasekit.Hold(t, farm, releasekit.Release(t, signer, serial, "c0ffee", lym, ref, tar), tar)
+	netkit.Hold(t, farm, netkit.Release(t, signer, serial, "c0ffee", lym, ref, tar), tar)
 }
 
 // holding returns the option change of a listener whose lym is machine's and which holds machine's release.
@@ -267,9 +267,9 @@ func checkRuns(t *testing.T, paths farmlisten.Paths) {
 // Its plugin spool is in installDir.
 func releaseOfScript(t *testing.T, installDir, path string, serial uint64) *incomingRelease {
 	t.Helper()
-	signer := releasekit.Signer(1)
-	ref, pluginTar := releasekit.Plugin(t, "plugin")
-	signed := releasekit.Release(t, signer, serial, "commit", path, ref, pluginTar)
+	signer := netkit.Signer(1)
+	ref, pluginTar := netkit.Plugin(t, "plugin")
+	signed := netkit.Release(t, signer, serial, "commit", path, ref, pluginTar)
 	manifest, err := lymrelease.Verify(signed, signer.Public().(ed25519.PublicKey), lymrelease.ThisPlatform())
 	mustDo(t, err)
 	tarPath := filepath.Join(installDir, lymdirs.FarmUpdatePrefix+"plugin")
@@ -295,7 +295,7 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 	mustDo(t, os.WriteFile(u.opts.RunnerBinary, []byte("own lym"), 0o600))
 	mustDo(t, os.MkdirAll(filepath.Join(installDir, lymdirs.FarmServerName, "blocking"), 0o700))
 	// An earlier release and its binary are kept, which the failed swap must leave.
-	storeRelease(t, previousReleaseDir(installDir), releasekit.Signer(1), 3, "earlier lym")
+	storeRelease(t, previousReleaseDir(installDir), netkit.Signer(1), 3, "earlier lym")
 	previous := filepath.Join(installDir, lymdirs.FarmPreviousServerName)
 	mustDo(t, os.WriteFile(previous, []byte("earlier lym"), 0o600))
 	// The farm runs a release of its own, whose record the swap copies before the rename fails.
@@ -388,26 +388,26 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	r0Build := buildIDOf(t, r0)
 	r1, r1Build := buildOf(t, r0, "R1")
 	r3, r3Build := buildOf(t, r0, "R3")
-	commit := releasekit.ProbedCommit(t, r0)
+	commit := netkit.ProbedCommit(t, r0)
 
-	signer, second, stranger := releasekit.Signer(1), releasekit.Signer(2), releasekit.Signer(3)
+	signer, second, stranger := netkit.Signer(1), netkit.Signer(2), netkit.Signer(3)
 	const content = "the plugin of the release"
-	ref, pluginTar := releasekit.Plugin(t, content)
+	ref, pluginTar := netkit.Plugin(t, content)
 	release := func(key ed25519.PrivateKey, serial uint64, lym, commit string) lymrelease.Signed {
-		return releasekit.Release(t, key, serial, commit, lym, ref, pluginTar)
+		return netkit.Release(t, key, serial, commit, lym, ref, pluginTar)
 	}
 	signs := func(key ed25519.PrivateKey, lym string, held lymrelease.Signed) lymrelease.Machine {
-		machine := releasekit.Machine(t, lym)
-		releasekit.OwnKey(t, machine, key)
-		releasekit.Hold(t, machine, held, pluginTar)
+		machine := netkit.Machine(t, lym)
+		netkit.OwnKey(t, machine, key)
+		netkit.Hold(t, machine, held, pluginTar)
 		return machine
 	}
 	// receives returns a machine that trusts key, whose lym is a file of its own for an install to replace.
 	// That file is the build at path with extra appended.
 	receives := func(key ed25519.PrivateKey, path, extra string) lymrelease.Machine {
 		lym, _ := buildOf(t, path, extra)
-		machine := releasekit.Machine(t, lym)
-		releasekit.Pin(t, machine, key)
+		machine := netkit.Machine(t, lym)
+		netkit.Pin(t, machine, key)
 		return machine
 	}
 	installs := func(machine lymrelease.Machine, build string) {
@@ -444,7 +444,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 
 	// The first listener restarts on its address below, so the address must stay free while it is down.
 	first, stopFirst := farmkit.StartOnAddressFrom(t, addressBelowEphemeralPorts, farmkit.ShortPaths(t),
-		holding(releasekit.Machine(t, r0)))
+		holding(netkit.Machine(t, r0)))
 	farm := serveUpdatingFarm(t, first, stopFirst, installed)
 	farmkit.WaitState(t, first.Paths, farmOf(r0Build, ""))
 	restartFirst := func(machine lymrelease.Machine) {
@@ -484,7 +484,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	checkRuns(t, first.Paths)
 
 	receiver := receives(signer, r0, "receiver")
-	releasekit.RecordPlugin(t, receiver.Home)
+	netkit.RecordPlugin(t, receiver.Home)
 	receiverPaths := joinHub(t, installed, "receiver", receiver)
 	installs(receiver, r1Build)
 	checkPlugin(receiver)
@@ -493,7 +493,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	}
 
 	matching := receives(signer, r1, "")
-	releasekit.RecordPlugin(t, matching.Home)
+	netkit.RecordPlugin(t, matching.Home)
 	mustDo(t, os.MkdirAll(filepath.Dir(cached(matching)), 0o700))
 	mustDo(t, os.WriteFile(cached(matching), []byte("other content"), 0o600))
 	joinHub(t, installed, "matching", matching)
@@ -511,7 +511,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	})
 
 	behind := receives(signer, r0, "")
-	releasekit.Hold(t, behind, signed0, pluginTar)
+	netkit.Hold(t, behind, signed0, pluginTar)
 	behindPaths := joinHub(t, installed, "behind", behind)
 	installs(behind, r1Build)
 	behindState := farmkit.WaitState(t, behindPaths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
@@ -520,7 +520,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	}
 
 	other, _ := buildOf(t, r0, "no release")
-	bare := joinHub(t, installed, "bare", releasekit.Machine(t, other),
+	bare := joinHub(t, installed, "bare", netkit.Machine(t, other),
 		func(opts *farmlisten.Options) { opts.Release = nil })
 	farmkit.WaitState(t, bare, func(s farmlisten.State) bool { return len(s.Farms) == 1 && s.Farms[0].BuildDown != "" })
 	checkFarm(r1Build, 10)
@@ -550,8 +550,8 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 
 	// The second key's listener first joins with the repin mark and no release,
 	// so the farm is seen between the repin and that key's release.
-	unreleased := releasekit.Machine(t, r3)
-	releasekit.OwnKey(t, unreleased, second)
+	unreleased := netkit.Machine(t, r3)
+	netkit.OwnKey(t, unreleased, second)
 	secondListener, stopSecond := farmkit.StartOnAddressFrom(t, addressBelowEphemeralPorts, farmkit.ShortPaths(t),
 		holding(unreleased), func(opts *farmlisten.Options) { mustDo(t, farmlisten.MarkRepin(opts.Paths)) })
 	handPairing(t, installed, "second", secondListener.Addr)

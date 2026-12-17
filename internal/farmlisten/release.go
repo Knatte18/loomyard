@@ -16,8 +16,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // ReleaseFetchBound is the longest a release fetch may take from its request to its last chunk.

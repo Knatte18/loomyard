@@ -144,7 +144,7 @@ func TestLanguageLiterals_StayInTheTableAndItsAdapters(t *testing.T) {
 	})
 
 	exempt := scankit.NewAllowlist(literalExemptions)
-	scanned := scankit.Walk(t, scankit.Options{Roots: []string{"cmd", "internal"}}, func(f *scankit.File) {
+	scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 		file := f.AST(t, parser.SkipObjectResolution)
 		for _, found := range languageLiterals(file, literals) {
 			if exempt.Allowed(f.Rel) || found.function != "" && exempt.Allowed(f.Rel+"#"+found.function) {
@@ -155,5 +155,5 @@ func TestLanguageLiterals_StayInTheTableAndItsAdapters(t *testing.T) {
 		}
 	})
 	exempt.RequireNoStale(t)
-	scankit.RequireFloor(t, scanned, minScannedLiteralFiles, "production Go files under cmd/ and internal/")
+	scankit.RequireFloor(t, scanned, minScannedLiteralFiles, "production Go files under the source roots")
 }

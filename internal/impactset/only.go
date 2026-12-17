@@ -27,6 +27,7 @@ type OnlyTest struct {
 	// Name is the top-level test function's name.
 	Name string
 	// Tier is the tier of the file declaring the test, from its `tiergate.Require` calls or else its build constraint.
+	// A file of the network module names it through `tiercheck.Require`.
 	Tier int
 	// Keys are the gate keys the marker names, sorted and without repeats.
 	Keys []string

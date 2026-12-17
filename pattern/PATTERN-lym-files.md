@@ -81,7 +81,9 @@ a confined session is granted its worktree's `.lym`,
 and its start is refused when a write grant covers the directory that holds that state.
 
 - The per-user lym state directory is `standalonestate.UserStateDir`.
-  Its subdirectories are named only by `internal/lymdirs`, beside the worktree and hub names.
+  Its subdirectories are named only by `internal/lymdirs`, beside the worktree and hub names,
+  bar those the network module keeps there, which `lymnet/netdirs` names.
+  `lymdirs` takes the names both modules use from `netdirs`.
 - The hub directory `lymdirs.HubsDirName` holds the machine record of hubs.
 - The hub view's directory `lymdirs.HubViewDirName` holds the machine-wide server's owner-only state file with its token,
   its locks, launcher page and log.
@@ -119,21 +121,22 @@ and its start is refused when a write grant covers the directory that holds that
 - The host-private directory `lymdirs.LymHostDirName` holds one directory per hub, named by `standalonestate.Hash8` of the hub's path,
   and in it one private directory per host git operation, such as the index copy of a stage.
   A confined session does not write it.
-- The release directory `lymdirs.ReleaseDirName` holds one release:
+- The release directory `netdirs.ReleaseDirName` holds one release:
   the manifest, its signature, the plugin tar and the machine-wide install lock.
   A confined session does not write it.
-- The pin directory `lymdirs.ReleasePinDirName` holds the pin file, naming the trusted machine and its public key,
+- The pin directory `netdirs.ReleasePinDirName` holds the pin file, naming the trusted machine and its public key,
   and the record of refused release serials.
   A confined session does not write it, and the pin is a receiving machine's whole trust root.
-- The credential directory `lymdirs.CredentialDirName` holds lym's token files
-  the release private key `lymdirs.ReleaseKeyFileName` and this machine's SSH key for each peer,
-  each named with `lymdirs.PeerKeyPrefix`, and no tent may read it.
-- The peers directory `lymdirs.PeersDirName` holds the machine-wide peer record and its lock.
+- The credential directory `netdirs.CredentialDirName` holds lym's token files,
+  the release private key `netdirs.ReleaseKeyFileName` and this machine's SSH key for each peer,
+  each named with `netdirs.PeerKeyPrefix`, and no tent may read it.
+- The peers directory `netdirs.PeersDirName` holds the machine-wide peer record and its lock.
   It also holds the lock that guards the relay key lines of the operator's own `authorized_keys`, named from the record's path.
-  On a machine with the farm user it also holds the peer setup script `lymdirs.PeerSetupScriptName`, which the operator runs as root.
-  The script's last step writes `lymdirs.PeerSetupAppliedName` into the farm user's policy directory.
-  Its subdirectory `lymdirs.PeerForwardsDirName` holds one claim lock and one record per forwarded peer port,
-  taken through `lock` and rewritten through `internal/state`.
+  On a machine with the farm user it also holds the peer setup script `netdirs.PeerSetupScriptName`,
+  which the operator runs as root.
+  The script's last step writes `netdirs.PeerSetupAppliedName` into the farm user's policy directory.
+  Its subdirectory `netdirs.PeerForwardsDirName` holds one claim lock and one record per forwarded peer port,
+  taken through the module's `filelock` and rewritten through its `records`.
 - The own-user farm server's directory `lymdirs.OwnFarmInstallDirName` holds its lock, pid file and logs.
   It also holds the stored pairings with their tokens, and each peer's caches, which belong to that peer's subordinate id.
   Its toolchain parent is `lymdirs.OwnFarmToolchainDirName`.
@@ -194,7 +197,8 @@ It never lives directly in the system temp directory.
   `creel` is an unprefixed entry, which `Root.Sweep` never touches, so it never removes a socket.
 - Bound: a killed process skips its removal.
   Its directory waits for the next start's sweep once the OS has released the lock.
-- The scan in `cmd/lym/baretemp_test.go` covers every Go file outside `internal/lymtemp`, production or test.
+- The scan in `cmd/lym/baretemp_test.go` covers every Go file outside `internal/lymtemp`, production or test,
+  and outside the network module's owner, `lymnet/internal/tempdir`, whose `tempdir.Make` the module's files use.
   It fails an `os.MkdirTemp` or `os.CreateTemp` call whose first argument is `""` or `os.TempDir()`.
   `t.TempDir()` and a dir naming any other directory stay allowed.
 - The scan's allowlist is keyed `<file>:<call>` and admits one call with a reason naming the obstacle.
@@ -231,13 +235,15 @@ They own the platform difference between link kinds.
 - `CreateFileLink` links a file as a symlink, and refuses on Windows, where a file symlink needs elevated privileges.
 - The scan in `internal/fslink/linkcalls_enforcement_test.go` parses every production Go file of the module, `tools/` included.
   It sits in that package's small test binary rather than `cmd/lym`'s, so every task gate's guard step runs it.
-  It reports each `os.Symlink` or `os.Link` call outside `internal/fslink`, under any name the file binds `os` to.
+  It reports each `os.Symlink` or `os.Link` call outside `internal/fslink`
+  and the network module's owner, `lymnet/internal/links`, under any name the file binds `os` to.
   A dot import of `os` binds no name, so the scan reports the import line itself.
 - The scan's allowlist is keyed `<file>:<call>` and admits one call with a reason.
   The reason names the obstacle to going through `internal/fslink`.
-  `internal/lymrelease/mirror.go` is admitted for `os.Symlink`: it copies a plugin-tree symlink verbatim.
-  It keeps the raw target without reading whether it names a file or a directory.
-  `ExtractPluginTar` creates a tar's symlink entry through `os.Root.Symlink` for the same reason.
+- The mirror in `lymnet/lymrelease` copies a plugin-tree symlink through the module's `links`,
+  which keeps its raw target without reading whether it names a file or a directory.
+  `ExtractPluginTar` creates a tar's symlink entry through `os.Root.Symlink`,
+  which confines the link to its root and which the scan does not count.
 - Bound: test files are not scanned.
   Tests plant links as hostile or foreign fixtures that fslink's refusals would block.
 - The entry claims nothing about how a link behaves on Windows.

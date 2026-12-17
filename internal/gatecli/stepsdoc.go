@@ -17,7 +17,8 @@
 //
 // Under the `go` scoper a scope whose listed runs hold the change's packages alone also compiles their importers.
 // Such a scope is a `--gate card` call's, a `--gate` key of scope `own`'s, and that of a key a low-risk change narrows.
-// The importers are every package of the module whose build or tests reach a changed package, test imports included.
+// The importers are every package whose build or tests reach a changed package, test imports included.
+// An importer in another module of the worktree than the changed package counts.
 // For a key the changed packages are those of its derivation, and for the card key the cards' packages.
 // A vet run, `go vet -tags tier0`, compiles them and their tests, after the listed tiers and before the guard step.
 // So a change that closes an import cycle through another package's test files fails its own gate.
@@ -45,6 +46,7 @@
 // The change is the diff from the merge base with the parent branch, untracked files included.
 // A call that cannot read it adds no such run.
 // A test file's tiers are those its functions name in an opening `tiergate.Require` call.
+// The network module's form of that call is `tiercheck.Require`.
 // A file with no such call has the one `tierN` tag its build constraint names.
 // Tier1 is not manual, and no listed tier is or covers it.
 // Its run must narrow to packages, so it is left out when its command takes no targets or it sets `carry: false`.
@@ -60,6 +62,7 @@
 // A run of its tier, or of a covering tier, runs it when it holds the test's package and does not skip it as held,
 // and the guard step runs it when it lists it under that tier.
 // Its tier is the one its opening `tiergate.Require` call names, else the one its file's build constraint names.
+// A test of the network module names its tier through `tiercheck.Require`.
 // One stderr line per tier and package names the tests and the call that runs them through their tier:
 // `lym gate test --tier <n> <package> -- -run '^(<names>)$'`.
 // A command that takes targets and no `{args}` gets `--tier <n> <package>`.

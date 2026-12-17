@@ -27,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/farmcore"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -38,13 +37,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
+	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // farmCmd builds the `lym gate farm` group.
@@ -218,7 +220,7 @@ func runningBinaryDigest() (string, error) {
 
 // farmReleaseMachine returns this machine's facts for installing a release a farm offers.
 func farmReleaseMachine() (*lymrelease.Machine, error) {
-	dirs, err := lymrelease.UserDirs()
+	dirs, err := netstate.ReleaseDirs()
 	if err != nil {
 		return nil, err
 	}
@@ -234,6 +236,7 @@ func farmReleaseMachine() (*lymrelease.Machine, error) {
 		Dirs: dirs, Lym: lym, Home: home,
 		Production: buildinfo.IsProduction(),
 		ProbeBound: farmwire.UpdateProbeBound,
+		TempDir:    lymtemp.Dir,
 	}
 	machine.Probe = func(ctx context.Context, binary string) (string, error) {
 		return lymrelease.RunProbe(ctx, binary, machine.ProbeBound)

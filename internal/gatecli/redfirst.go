@@ -216,6 +216,7 @@ type redFirstDiff struct {
 	// tiers are the tier numbers of the gate key.
 	tiers []int
 	// root is the worktree root, and module the Go module a kind that reads one runs the tests in.
+	// A test of a module nested in it runs in that nested module.
 	root   string
 	module goModule
 	// base is the commit whose code the tests run on.
@@ -319,7 +320,7 @@ type redFirstCall struct {
 	request redFirstRequest
 	// tiers are the tier numbers of the gate key, which run the tests.
 	tiers []int
-	// root is the worktree root and module the Go module the tests belong to.
+	// root is the worktree root and module the Go module the tests belong to, or are nested in.
 	root   string
 	module goModule
 	// base is the commit whose production code the tests run on.
@@ -346,6 +347,10 @@ func (c redFirstCall) run(ctx context.Context, out io.Writer) int {
 		return output.Err(out, fmt.Sprintf("%s: cannot make the overlay directory: %v; way forward: re-run the same command", redFirstVerb, err))
 	}
 	defer os.RemoveAll(dir)
+	modules, err := goModulesWithNested(c.module)
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("%s: %v; way forward: fix the go.mod it names, then re-run the same command", redFirstVerb, err))
+	}
 	replace, err := baseOverlay(dir, c.root, c.module, c.changed, c.baseTree)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: %v; way forward: re-run the same command", redFirstVerb, err))
@@ -371,8 +376,10 @@ func (c redFirstCall) run(ctx context.Context, out io.Writer) int {
 		sink := &lockedWriter{w: io.MultiWriter(&captured, stderr)}
 		run := c.request.run
 		run.tiers = c.tiers
-		run.dir = c.module.dir
-		run.targets = testTargetsOf(c.module, group)
+		// `go test` takes a package only from the module it runs in.
+		module := moduleOfPackage(modules, group[0].Package)
+		run.dir = module.dir
+		run.targets = testTargetsOf(module, group)
 		run.args = []string{"-overlay=" + overlayPath, "-run=^(" + strings.Join(testNamesOf(group), "|") + ")$"}
 		run.stderr = sink
 		code := c.runTiers(runCtx, sink, run)
@@ -457,19 +464,34 @@ func judgeRedFirst(exitCode int, captured string, tests []testreach.ChangedTest)
 // changedTestsAt returns the tests the working tree head adds or changes against the tree base.
 // changed are the worktree-relative slash paths that differ between the two.
 // It reads the `_test.go` files of each package of module that holds a changed one, in both trees.
+// The packages of the modules nested in module count, each test under its own module's import path.
 func changedTestsAt(base, head sourceTree, module goModule, changed []string) ([]testreach.ChangedTest, error) {
+	modules, err := goModulesWithNested(module)
+	if err != nil {
+		return nil, err
+	}
 	dirs := map[string]bool{}
 	for _, rel := range changed {
 		if dir := path.Dir(rel); strings.HasSuffix(rel, "_test.go") && isModulePackage(module.rel, dir) {
 			dirs[dir] = true
 		}
 	}
-	baseFiles, headFiles := testreach.FileSet{}, testreach.FileSet{}
+	baseFiles, headFiles := make([]testreach.FileSet, len(modules)), make([]testreach.FileSet, len(modules))
+	for i := range modules {
+		baseFiles[i], headFiles[i] = testreach.FileSet{}, testreach.FileSet{}
+	}
 	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
+		// The modules are sorted by directory, so the last one holding dir is the deepest.
+		holder := 0
+		for i, nested := range modules {
+			if inModule(nested.rel, dir) {
+				holder = i
+			}
+		}
 		for _, side := range []struct {
 			tree  sourceTree
 			files testreach.FileSet
-		}{{base, baseFiles}, {head, headFiles}} {
+		}{{base, baseFiles[holder]}, {head, headFiles[holder]}} {
 			names, err := side.tree.goFiles(dir)
 			if err != nil {
 				return nil, fmt.Errorf("list the Go files of %s: %w", dir, err)
@@ -488,7 +510,15 @@ func changedTestsAt(base, head sourceTree, module goModule, changed []string) ([
 			}
 		}
 	}
-	return testreach.ChangedTests(testreachModule(module), baseFiles, headFiles)
+	var tests []testreach.ChangedTest
+	for i, holder := range modules {
+		changedTests, err := testreach.ChangedTests(testreachModule(holder), baseFiles[i], headFiles[i])
+		if err != nil {
+			return nil, err
+		}
+		tests = append(tests, changedTests...)
+	}
+	return tests, nil
 }
 
 // baseOverlay writes into dir the base's text of each changed file of module that the base's build reads.

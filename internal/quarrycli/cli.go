@@ -14,9 +14,9 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/preflight"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // Command returns the cobra command tree for the quarry module.

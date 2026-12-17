@@ -256,7 +256,7 @@ func TestDaemonWakeups_UnboundedWaitsStayAboveTheFloor(t *testing.T) {
 	t.Run("tickers stay in declared files", func(t *testing.T) {
 		t.Parallel()
 		var failures []string
-		scanned := scankit.Walk(t, scankit.Options{Roots: []string{"internal", "cmd"}}, func(f *scankit.File) {
+		scanned := scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots()}, func(f *scankit.File) {
 			if slices.Contains(unboundedWaitFiles, f.Rel) {
 				return
 			}

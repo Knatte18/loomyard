@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,7 +30,12 @@ const (
 )
 
 // RequireImportPath is the import path of the test kit whose Require call opens every test function with its tier.
+// A test of the network module opens with `tiercheck.Require` instead.
 const RequireImportPath = "github.com/Knatte18/loomyard/internal/testkit/tiergate"
+
+// ModuleRequireImportPath is the import path of the network module's test kit.
+// The kit's Require call opens every test function of that module with its tier.
+const ModuleRequireImportPath = "github.com/Knatte18/lymnet/testkit/tiercheck"
 
 // GuardScanKind classifies a GuardScanError by the failure it reports.
 type GuardScanKind string
@@ -48,6 +54,7 @@ type GuardTest struct {
 	// Name is the top-level test function's name.
 	Name string
 	// Tier is the tier of the file declaring the test, from its `tiergate.Require` calls or else its build constraint.
+	// A file of the network module names it through `tiercheck.Require`.
 	Tier int
 }
 
@@ -219,7 +226,8 @@ func guardNamesInFile(path, rel string) ([]GuardTest, error) {
 }
 
 // FileTier returns the tier of a test file.
-// It is the lowest tier that the file's top-level functions name in an opening `tiergate.Require` call.
+// It is the lowest tier that the file's top-level functions name in an opening Require call.
+// That call is `tiergate.Require`, or `tiercheck.Require` in the network module.
 // A file making no such call takes its tier from its `//go:build` constraint.
 // That is the N of the `tierN` tag it names, or 0 when it names none.
 // A negated tag does not count, and a constraint naming several tier tags reads as the lowest.
@@ -250,20 +258,23 @@ func FileTier(file *ast.File) int {
 }
 
 // RequiredTier returns the tier that the first statement of fn names in a `tiergate.Require(t, N)` call.
+// The network module's form, `tiercheck.Require(t, N)`, counts the same.
 // The N must be an integer literal, and the call uses whatever name the file imports the kit as.
 // It reports false when the first statement is no such call.
 func RequiredTier(file *ast.File, fn *ast.FuncDecl) (int, bool) {
-	kitName := ""
+	var kitNames []string
 	for _, imp := range file.Imports {
-		if strings.Trim(imp.Path.Value, `"`) != RequireImportPath {
+		importPath := strings.Trim(imp.Path.Value, `"`)
+		if importPath != RequireImportPath && importPath != ModuleRequireImportPath {
 			continue
 		}
-		kitName = path.Base(RequireImportPath)
+		kitName := path.Base(importPath)
 		if imp.Name != nil {
 			kitName = imp.Name.Name
 		}
+		kitNames = append(kitNames, kitName)
 	}
-	if kitName == "" || fn.Body == nil || len(fn.Body.List) == 0 {
+	if fn.Body == nil || len(fn.Body.List) == 0 {
 		return 0, false
 	}
 	statement, ok := fn.Body.List[0].(*ast.ExprStmt)
@@ -278,7 +289,7 @@ func RequiredTier(file *ast.File, fn *ast.FuncDecl) (int, bool) {
 	if !ok || selector.Sel.Name != "Require" {
 		return 0, false
 	}
-	if pkg, ok := selector.X.(*ast.Ident); !ok || pkg.Name != kitName {
+	if pkg, ok := selector.X.(*ast.Ident); !ok || !slices.Contains(kitNames, pkg.Name) {
 		return 0, false
 	}
 	literal, ok := call.Args[1].(*ast.BasicLit)

@@ -27,9 +27,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/lymrelease"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/lymnet/lymrelease"
 )
 
 // maxUpdateBytes bounds the binary an update may send, so a broken caller cannot fill the install directory.
