@@ -4,6 +4,7 @@
 package sandboxhub
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -87,6 +89,10 @@ func Judge(caller string, req Request, facts Facts) (Admission, error) {
 		return Admission{}, err
 	}
 	if facts.HubPathErr != nil {
+		// The machine record's refusal of a shortname several hubs read names its own way forward.
+		if errors.Is(facts.HubPathErr, hubregistry.ErrSharedShortname) {
+			return Admission{}, fmt.Errorf("sandbox: find the hub %s on this machine: %w", req.Target, facts.HubPathErr)
+		}
 		return Admission{}, fmt.Errorf("sandbox: find the hub %s on this machine: %w; way forward: name a hub this machine records under that shortname", req.Target, facts.HubPathErr)
 	}
 	// The flags are judged first: a refused flag may have taken the word the row's positional needs.
@@ -144,6 +150,9 @@ func rowOf(req Request) (Row, error) {
 func judgeCaller(caller, target string, facts Facts) error {
 	listKey := creelconfig.KeyName(creelconfig.SandboxHubsKey)
 	permitted, err := Permits(caller, target, func(string) ([]string, error) { return facts.Sandboxes, facts.SandboxesErr })
+	if errors.Is(err, hubregistry.ErrUnresolved) {
+		return fmt.Errorf("sandbox: read %s of the caller's hub: %w", listKey, err)
+	}
 	if err != nil {
 		return fmt.Errorf("sandbox: read %s of the caller's hub: %w; way forward: fix that hub's config file the error names, then re-run", listKey, err)
 	}

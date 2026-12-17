@@ -35,12 +35,38 @@ const lockFileName = "hubs.lock"
 // A record that cannot be read does not match it.
 var ErrUnresolved = errors.New("creel: shortname does not name exactly one hub")
 
+// ErrSharedShortname is wrapped by the refusal of a shortname that several hubs on this machine read.
+// Such a refusal matches ErrUnresolved too.
+var ErrSharedShortname = errors.New("creel: several hubs read one shortname")
+
 // unresolvedError carries a refusal's own text and matches ErrUnresolved.
 type unresolvedError string
 
 func (e unresolvedError) Error() string { return string(e) }
 
 func (e unresolvedError) Is(target error) bool { return target == ErrUnresolved }
+
+// sharedShortnameError carries a refusal's own text and matches ErrSharedShortname and ErrUnresolved.
+type sharedShortnameError string
+
+func (e sharedShortnameError) Error() string { return string(e) }
+
+func (e sharedShortnameError) Is(target error) bool {
+	return target == ErrSharedShortname || target == ErrUnresolved
+}
+
+// SharedShortnameWayForward is the way forward of a refusal of a shortname that several hubs on this machine read.
+// No lym verb removes a hub or changes a recorded shortname, so the operator removes every hub but one by hand.
+const SharedShortnameWayForward = "way forward: the operator keeps the hub in use and deletes or moves the directory of each other hub, " +
+	"from a shell outside any lym session; no lym verb removes a hub or changes a recorded shortname, " +
+	"and a hub whose directory is gone no longer counts"
+
+// SharedShortnameRefusal answers the refusal of a shortname that every hub at paths reads.
+// It names the paths and the way forward.
+func SharedShortnameRefusal(shortname string, paths []string) string {
+	return fmt.Sprintf("hubs need distinct shortnames, but %d hubs on this machine read the shortname %q: %s; %s",
+		len(paths), shortname, strings.Join(paths, ", "), SharedShortnameWayForward)
+}
 
 // Entry is one hub of the machine record.
 type Entry struct {
@@ -137,7 +163,7 @@ func (r Records) Lookup(shortname string) (string, error) {
 	case 0:
 		return "", unresolvedError(fmt.Sprintf("creel: no hub with the shortname %q is recorded on this machine; way forward: run lym creel inbox in that hub once", shortname))
 	default:
-		return "", unresolvedError(fmt.Sprintf("creel: mail across hubs needs distinct shortnames, but %d hubs on this machine read the shortname %q; way forward: remove the extra clone, since a recorded shortname never changes; the hubs are %s", len(paths), shortname, strings.Join(paths, ", ")))
+		return "", sharedShortnameError("creel: " + SharedShortnameRefusal(shortname, paths))
 	}
 }
 

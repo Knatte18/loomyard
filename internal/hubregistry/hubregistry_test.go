@@ -335,8 +335,12 @@ func TestLookup(t *testing.T) {
 			record(t, records, path, "aa", now)
 		}
 		_, err := records.Lookup("aa")
-		if !errors.Is(err, hubregistry.ErrUnresolved) || !strings.Contains(err.Error(), first) || !strings.Contains(err.Error(), second) || !strings.Contains(err.Error(), "distinct shortnames") {
-			t.Errorf("Lookup(aa) error = %v; want ErrUnresolved naming distinct shortnames and both paths", err)
+		want := `creel: hubs need distinct shortnames, but 2 hubs on this machine read the shortname "aa": ` + first + ", " + second +
+			"; way forward: the operator keeps the hub in use and deletes or moves the directory of each other hub, " +
+			"from a shell outside any lym session; no lym verb removes a hub or changes a recorded shortname, " +
+			"and a hub whose directory is gone no longer counts"
+		if !errors.Is(err, hubregistry.ErrUnresolved) || !errors.Is(err, hubregistry.ErrSharedShortname) || err.Error() != want {
+			t.Errorf("Lookup(aa) error = %v; want ErrUnresolved and ErrSharedShortname reading %q", err, want)
 		}
 	})
 

@@ -178,8 +178,9 @@ func (s *Server) lookupHub(w http.ResponseWriter, r *http.Request) (Hub, []Hub, 
 		}
 		writeRefusal(w, s.dev, http.StatusConflict, refusalPage{
 			Title: "Two hubs of one shortname",
-			Lines: append(lines, "Way forward: remove the extra clone, since a recorded shortname never changes."),
-			Hubs:  otherHubLinks(hubs, shortname),
+			Lines: append(lines, "Way forward: keep the hub in use and delete or move the directory of each other hub from a shell; "+
+				"no lym verb removes a hub or changes a recorded shortname."),
+			Hubs: otherHubLinks(hubs, shortname),
 		})
 	case named[0].Cause != "":
 		writeRefusal(w, s.dev, http.StatusUnprocessableEntity, refusalPage{

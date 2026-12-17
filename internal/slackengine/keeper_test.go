@@ -370,7 +370,7 @@ func TestChannelKeeper(t *testing.T) {
 			{"ChannelOfTheSecondHubsMap", func(k *keeperHarness) {
 				k.slack.seedChannel(slackengine.ChannelInfo{ID: "CX", Name: primeChannelName, Creator: "UBOT", IsMember: true})
 				k.seedEntry(k.other, primeOrch, slackengine.ChannelEntry{ID: "CX", Name: primeChannelName})
-			}, []string{"", "remove the extra clone of the hub"}},
+			}, []string{"", "deletes or moves the directory of the other hub"}},
 			{"ChannelOfAnotherOrchOfThisHub", func(k *keeperHarness) {
 				k.slack.seedChannel(slackengine.ChannelInfo{ID: "CX", Name: primeChannelName, Creator: "UBOT", IsMember: true})
 				k.seedEntry(k.geom, paymentsOrch, slackengine.ChannelEntry{ID: "CX", Name: primeChannelName})

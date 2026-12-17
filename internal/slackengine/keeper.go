@@ -214,9 +214,10 @@ func (k *channelKeeper) adopt(ctx context.Context, orch, name string) (ChannelEn
 	switch {
 	case strings.HasPrefix(holder, heldByHubPrefix):
 		return ChannelEntry{}, k.refuse(refusalKey, name, fmt.Sprintf(
-			"the channel %s (%s) is held by the hub %s, which records the same shortname %q; "+
-				"way forward: remove the extra clone of the hub, since a recorded shortname never changes",
-			name, info.ID, strings.TrimPrefix(holder, heldByHubPrefix), k.geom.Shortname))
+			"the channel %s (%s) is held by the hub %s, which records the same shortname %q as this hub %s; "+
+				"way forward: the operator keeps the hub in use and deletes or moves the directory of the other hub, "+
+				"from a shell outside any lym session; no lym verb removes a hub or changes a recorded shortname",
+			name, info.ID, strings.TrimPrefix(holder, heldByHubPrefix), k.geom.Shortname, k.geom.HubPath))
 	case holder != "":
 		return ChannelEntry{}, k.refuse(refusalKey, name, fmt.Sprintf(
 			"the channel %s (%s) is held by %s of this hub; way forward: rename that channel in Slack, which frees the name",

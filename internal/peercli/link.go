@@ -175,10 +175,9 @@ func hubToLink(hubs []linkedHub, name, peer string) (linkedHub, string) {
 	case len(named) > 1:
 		paths := make([]string, len(named))
 		for at, hub := range named {
-			paths[at] = hub.Prime.WorktreePath()
+			paths[at] = hub.Prime.HubPath
 		}
-		return linkedHub{}, fmt.Sprintf("%d live hubs of this machine have the short name %s, so none is linked; way forward: remove the extra clone; the hubs are %s",
-			len(named), name, strings.Join(paths, ", "))
+		return linkedHub{}, "no hub is linked, since " + hubregistry.SharedShortnameRefusal(name, paths)
 	}
 	hub := named[0]
 	if !hub.Enabled {

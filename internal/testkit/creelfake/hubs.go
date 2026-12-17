@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 )
 
 var _ creelengine.HubDirectory = (*Hubs)(nil)
@@ -144,7 +144,7 @@ func (h *Hubs) Lookup(shortname string) (string, error) {
 	case 0:
 		return "", creelengine.NewHubUnresolved(fmt.Sprintf("creel: no hub with the shortname %q is recorded on this machine; way forward: run lym creel inbox in that hub once", shortname))
 	default:
-		return "", creelengine.NewHubUnresolved(fmt.Sprintf("creel: mail across hubs needs distinct shortnames, but %d hubs on this machine read the shortname %q; way forward: remove the extra clone, since a recorded shortname never changes; the hubs are %s", len(paths), shortname, strings.Join(paths, ", ")))
+		return "", creelengine.NewHubUnresolved("creel: " + hubregistry.SharedShortnameRefusal(shortname, paths))
 	}
 }
 

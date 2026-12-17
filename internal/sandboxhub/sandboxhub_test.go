@@ -162,21 +162,27 @@ func TestRunMayWrite(t *testing.T) {
 		strandName string
 		hubPath    string
 		want       bool
-		wantErr    bool
+		// wantErr is a text the error holds, its way forward for a refusal; empty for no error.
+		wantErr string
 	}{
 		{name: "RunOfOwnerWritesListedSandbox", strandName: "ly:some-task:darn", hubPath: sandbox, want: true},
 		{name: "RunOfOwnerOnUnlistedHub", strandName: "ly:some-task:darn", hubPath: other},
-		{name: "SecondCloneOfAListedSandbox", strandName: "ly:some-task:darn", hubPath: secondClone, wantErr: true},
-		{name: "ListedSandboxTheRecordLacks", strandName: "ly:some-task:darn", hubPath: unrecorded, wantErr: true},
+		{
+			name: "SecondCloneOfAListedSandbox", strandName: "ly:some-task:darn", hubPath: secondClone,
+			wantErr: "way forward: write the hub at " + sandbox + " instead; or, to keep " + secondClone +
+				", the operator deletes or moves the directory " + sandbox + " from a shell outside any lym session and runs lym creel inbox once in a worktree of " +
+				secondClone + ", since no lym verb removes a hub or changes a recorded shortname",
+		},
+		{name: "ListedSandboxTheRecordLacks", strandName: "ly:some-task:darn", hubPath: unrecorded, wantErr: "way forward: run lym creel inbox in that hub once"},
 		{name: "HubWithNoShortnameRecord", strandName: "ly:some-task:darn", hubPath: filepath.Join(t.TempDir(), "bare")},
-		{name: "RunOfHubTheRecordLacks", strandName: "zz:some-task:darn", hubPath: sandbox, wantErr: true},
+		{name: "RunOfHubTheRecordLacks", strandName: "zz:some-task:darn", hubPath: sandbox, wantErr: "way forward: run lym creel inbox in that hub once"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := sandboxhub.RunMayWrite(tt.strandName, tt.hubPath)
 
-			if got != tt.want || (err != nil) != tt.wantErr {
-				t.Errorf("RunMayWrite(%q, %s) = %v, %v; want %v and an error %v", tt.strandName, tt.hubPath, got, err, tt.want, tt.wantErr)
+			if got != tt.want || (err == nil) != (tt.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Errorf("RunMayWrite(%q, %s) = %v, %v; want %v and an error holding %q", tt.strandName, tt.hubPath, got, err, tt.want, tt.wantErr)
 			}
 		})
 	}

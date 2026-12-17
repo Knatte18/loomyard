@@ -52,8 +52,11 @@ func RunMayWrite(strandName, hubPath string) (bool, error) {
 		return false, err
 	}
 	if filepath.Clean(recorded) != filepath.Clean(hubPath) {
-		return false, fmt.Errorf("the machine record holds the hub %s at %s, not at %s; way forward: write the recorded hub, or remove the extra clone",
-			target, recorded, hubPath)
+		return false, fmt.Errorf("two hubs on this machine read the shortname %s: %s, which the machine record holds, and %s; "+
+			"way forward: write the hub at %s instead; or, to keep %s, the operator deletes or moves the directory %s "+
+			"from a shell outside any lym session and runs lym creel inbox once in a worktree of %s, "+
+			"since no lym verb removes a hub or changes a recorded shortname",
+			target, recorded, hubPath, recorded, hubPath, recorded, hubPath)
 	}
 	return true, nil
 }
