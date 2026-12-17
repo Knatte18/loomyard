@@ -45,7 +45,8 @@ type HubNeeds struct {
 	Scoper string
 	// Toolchains name the rows whose toolchains a tier run of the hub needs besides its own.
 	Toolchains []string
-	// Tenting reports whether the hub starts its sessions inside tenter, which needs the kernel items.
+	// Tenting reports whether the hub starts its sessions inside tenter or with the git shim.
+	// Either needs the kernel items, since the shim's writes run through the host's git, which runs inside tenter.
 	Tenting bool
 }
 

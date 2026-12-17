@@ -43,7 +43,7 @@ func (c *Client) Broker(verb string, request json.RawMessage, retryCap time.Dura
 			if !errors.As(err, &lost) {
 				return nil, err
 			}
-			reason = fmt.Sprintf("%v; the prime dobby starts creel's daemon on its next tick while tenting is on,"+
+			reason = fmt.Sprintf("%v; the prime dobby starts creel's daemon on its next tick while shuttle.tenting is on or shim,"+
 				" and any lym creel verb run from a host shell, such as lym creel inbox, starts it", err)
 		} else {
 			// A connection that takes no deadline is already broken, which the exchange reports.

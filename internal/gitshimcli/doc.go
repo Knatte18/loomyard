@@ -1,2 +1,2 @@
-// Package gitshimcli is the cobra module of the hidden gitshim verb, which the git script of a tented session runs.
+// Package gitshimcli is the cobra module of the hidden gitshim verb, which a session's git shim script runs.
 package gitshimcli

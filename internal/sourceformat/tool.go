@@ -46,10 +46,7 @@ func (t Tool) Run(ctx context.Context) (int, error) {
 		}
 		quoted = append(quoted, q)
 	}
-	var env []string
-	if len(t.Env) > 0 {
-		env = slices.Concat(os.Environ(), t.Env)
-	}
+	env := slices.Concat(tenting.StripGitShimEnv(os.Environ()), t.Env)
 	line := t.Confinement.LineWithEnv(shell.Posix(), strings.Join(quoted, " "), t.Env)
 	ctx, cancel := context.WithTimeout(ctx, t.Timeout)
 	defer cancel()

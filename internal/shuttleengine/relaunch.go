@@ -69,7 +69,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	if err != nil {
 		return Result{}, false, fmt.Errorf("prepare the resumed session: %w", err)
 	}
-	launch, err = runner.launchWithTenter(spec.Role, launch, run.engine, run.runDir, spec.Confined)
+	launch, err = runner.launchWithTenter(spec.Role, launch, run.engine, run.runDir, spec.Confined, spec.OutsideTenter)
 	if err != nil {
 		return Result{}, false, err
 	}

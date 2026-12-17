@@ -14,7 +14,7 @@
 // The report-only items are the claude program, the GitHub token and the Claude accounts the machine-wide registry holds.
 // A token that no source yields is missing.
 // A token check that refuses to look reads refused, with the way forward the refusal names.
-// While a live hub turns tenting on, the kernel's Landlock ABI and its legacy TIOCSTI setting are items too.
+// While a live hub's switch is on or shim, the kernel's Landlock ABI and its legacy TIOCSTI setting are items too.
 // tenter judges both, and a refusal carries the way forward its owner names.
 // A kernel whose Landlock tenter refuses puts tenting in state n/a: sessions start outside tenter there.
 // Both kernel items then read n/a, which leaves the report complete.

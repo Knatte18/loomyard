@@ -68,6 +68,7 @@ func readHeader(prime *lymcwd.Location) (hubview.HeaderFacts, error) {
 	}
 	state := shuttle.TentingState()
 	facts.Tenting = state == shuttleengine.TentingOn
+	facts.TentingShim = state == shuttleengine.TentingShim
 	facts.TentingNotApplicable = state == shuttleengine.TentingNotApplicable
 	return facts, nil
 }

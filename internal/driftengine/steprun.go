@@ -134,7 +134,7 @@ func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 	}
 	defer logFile.Close()
 
-	environ := slices.Concat(os.Environ(), renderEnv(run.Step.Env))
+	environ := slices.Concat(tenting.StripGitShimEnv(os.Environ()), renderEnv(run.Step.Env))
 	if run.Slot.inherited != "" {
 		environ = append(environ, gateslot.InheritEnv+"="+run.Slot.inherited)
 	}

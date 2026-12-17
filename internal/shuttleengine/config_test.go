@@ -95,8 +95,8 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 	if !cfg.DenyPython {
 		t.Error("DenyPython = false, want true")
 	}
-	if cfg.Tenting {
-		t.Error("Tenting = true, want false")
+	if cfg.Tenting != shuttleengine.TentingSwitchOff {
+		t.Errorf("Tenting = %q, want %q", cfg.Tenting, shuttleengine.TentingSwitchOff)
 	}
 	for _, line := range strings.Split(shuttleengine.ConfigTemplate(), "\n") {
 		if strings.HasPrefix(line, "claude") {
@@ -345,10 +345,20 @@ func TestLoadConfig_TentingOnlyFromTheHubDefault(t *testing.T) {
 		name                      string
 		defaultBody, worktreeBody string
 		localBody                 string
-		wantTenting               bool
-		wantErr                   bool
+		wantTenting               shuttleengine.TentingSwitch
+		// wantErr is set for a layer the key is refused in; wantErrText holds the texts of any other refusal.
+		wantErr     bool
+		wantErrText []string
 	}{
-		{name: "the default layer turns it on", defaultBody: "tenting: true\n", worktreeBody: "# none\n", wantTenting: true},
+		{name: "the default layer turns it on", defaultBody: "tenting: true\n", worktreeBody: "# none\n", wantTenting: shuttleengine.TentingSwitchOn},
+		{name: "the default layer sets the shim alone", defaultBody: "tenting: shim\n", worktreeBody: "# none\n", wantTenting: shuttleengine.TentingSwitchShim},
+		{name: "another spelling of true turns it on", defaultBody: "tenting: on\n", worktreeBody: "# none\n", wantTenting: shuttleengine.TentingSwitchOn},
+		{
+			name:         "a value other than a boolean or shim is refused",
+			defaultBody:  "tenting: tent\n",
+			worktreeBody: "# none\n",
+			wantErrText:  []string{`shuttle.tenting must be true, false or shim, got "tent"`, "--set tenting=<value>"},
+		},
 		{name: "a worktree file turning it off is refused", defaultBody: "tenting: true\n", worktreeBody: "tenting: false\n", wantErr: true},
 		{name: "a local file turning it on is refused", defaultBody: "# none\n", worktreeBody: "# none\n", localBody: "tenting: true\n", wantErr: true},
 	}
@@ -378,11 +388,19 @@ func TestLoadConfig_TentingOnlyFromTheHubDefault(t *testing.T) {
 				}
 				return
 			}
+			if len(tt.wantErrText) > 0 {
+				for _, want := range tt.wantErrText {
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Errorf("LoadConfig err = %v; want it to hold %q", err, want)
+					}
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("LoadConfig: %v", err)
 			}
 			if cfg.Tenting != tt.wantTenting {
-				t.Errorf("LoadConfig Tenting = %v; want %v", cfg.Tenting, tt.wantTenting)
+				t.Errorf("LoadConfig Tenting = %q; want %q", cfg.Tenting, tt.wantTenting)
 			}
 		})
 	}

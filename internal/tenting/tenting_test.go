@@ -196,6 +196,21 @@ func TestConfinement_Line(t *testing.T) {
 	}
 }
 
+// TestShimLine pins the pane line of a session with the git shim and no tenter.
+func TestShimLine(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	env := map[string]string{"LYM_WORKTREE": "/w/it's", "LYM_GIT_SHIM_DIR": "/shim/x"}
+	const line = "claude --resume 's1'"
+	const want = `'env' 'LYM_GIT_SHIM_DIR=/shim/x' 'LYM_WORKTREE=/w/it'\''s' 'PATH=/shim/x':"$PATH" 'sh' -c 'claude --resume '\''s1'\'''`
+
+	got := tenting.ShimLine(shell.Posix(), env, "/shim/x", line)
+
+	if got != want {
+		t.Errorf("ShimLine(%q) = %q; want %q", line, got, want)
+	}
+}
+
 func TestUnwrap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -238,6 +253,13 @@ func TestUnwrap(t *testing.T) {
 			`claude; : > '/r/m'; 'lym' reed remove --name "$LYM_STRAND_NAME" --detach; exit`,
 			true,
 		},
+		{
+			"ReadsTheShimShapeAndKeepsWhatRunsAfterIt",
+			`'env' 'LYM_GIT_SHIM_DIR=/shim/x' 'LYM_WORKTREE=/w/it'\''s' 'PATH=/shim/x':"$PATH" 'sh' -c 'claude --resume '\''s1'\'''; exit`,
+			`claude --resume 's1'; exit`,
+			true,
+		},
+		{"AnEnvLineWithNoInnerShellIsNoStart", `'env' 'A=1' claude`, `'env' 'A=1' claude`, false},
 		{"AnUnclosedQuoteIsNoStart", `'/opt/bin/lym' tenter run -- 'sh' -c 'claude`, `'/opt/bin/lym' tenter run -- 'sh' -c 'claude`, false},
 		{
 			"AStartAfterAnotherCommandIsNoStart",

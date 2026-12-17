@@ -7,6 +7,7 @@
 // It also resolves the tenter lym's own programs run a worktree's code inside.
 // Every start creates the hub directories a policy names read-only before tenter reads the policy.
 // The shuttle config's tenting switch turns the sessions' tenter and the code's tenter on alike.
+// At shim it starts neither: a session then starts outside tenter with lym's git shim alone.
 
 package shuttleengine
 
@@ -43,7 +44,7 @@ const codeRunRefused = "lym runs no code of the worktree under it"
 // Such code runs in the worktree at worktreeRoot, as a gate's tier commands do.
 // dirs names the records worktree paired with it, and anchorPath is the anchor whose run directory root holds its runs.
 // The tenting switch is read through the config layers under dirs.
-// With it off the zero Confinement comes back, and the code runs outside tenter.
+// With it off or at shim the zero Confinement comes back, and the code runs outside tenter.
 // So it does in tenting state n/a, on a kernel that cannot enforce tenter's file grants, whatever the switch says.
 // With it on the code reads the policy every session of the hub reads, in the Bolt checkout dirs names,
 // and a check start of tenter from worktreeRoot comes first.
@@ -283,20 +284,22 @@ type tenterSeams struct {
 	inside func() bool
 	// path answers this process's PATH.
 	path func() string
-	// gitShimDir names the git shim directory of the lym binary at a path.
+	// gitShimDir names the git shim directory of the lym binary at a path, whose script is in place.
+	// The real one writes that script first for a start with the shim and no tenter.
 	gitShimDir func(lymBinary string) (string, error)
 	// kernel reports whether the kernel enforces tenter's file grants, which tenting state on needs.
 	kernel func() bool
-	// required makes a launch or revival that finds no tenter while tenting is on an error instead of a warning.
-	// The zero value keeps the warning and starts the session without tenter.
+	// required makes a launch or revival that finds no lym binary at tenting on or shim an error instead of a warning.
+	// The zero value keeps the warning and starts the session without tenter or the git shim.
 	required bool
 }
 
-// tenterRequiredError is the refusal of a launch or revival that must run inside tenter and finds none.
-// what names what the refusal stops.
-func tenterRequiredError(what string) error {
-	return fmt.Errorf("shuttle: %s is on but %s, so %s; way forward: restart creel's daemon from a host shell once the running lym binary's path resolves, or turn %s off",
-		keyName(TentingKey), tenting.Absence(), what, keyName(TentingKey))
+// tenterRequiredError is the refusal of a launch or revival that finds no lym binary to run it.
+// Such a start must run inside tenter, or with the git shim.
+// value is the switch's value, and what names what the refusal stops.
+func tenterRequiredError(value TentingSwitch, what string) error {
+	return fmt.Errorf("shuttle: %s is %s but %s, so %s; way forward: restart creel's daemon from a host shell once the running lym binary's path resolves, or turn %s off",
+		keyName(TentingKey), value, tenting.Absence(), what, keyName(TentingKey))
 }
 
 // look answers the path of the binary that runs tenter through find, or the running lym binary while find is nil;
@@ -331,9 +334,11 @@ func (s tenterSeams) look() string {
 // The provider account's files a launch guards are not probed, since only the engine's launch names them.
 // The shared account links the session's record names are put back first where its ended session ran inside tenter.
 // While the switch is on, one that still does not name its target refuses the revival.
-// The line runs without tenter, as a fresh launch's does, in four cases.
-// They are the switch off, tenting state n/a, the switch on with no lym binary to run tenter,
+// The line runs without tenter and without the git shim, as a fresh launch's does, in four cases.
+// They are the switch off, tenting state n/a, the switch on or at shim with no lym binary to run either,
 // and a strand whose run record keeps its session outside tenter.
+// At shim any other line runs outside tenter with lym's git shim first on its PATH.
+// A line of the prime's checkout is the exception, and runs as with the switch off.
 // A config that does not load, or a start tenter refuses, is an error with the way forward, and nothing is replayed.
 // Made outside every tent from a git checkout in a hub, it is also refused for a host git policy missing or not approved.
 // That error names the policy's directory and how the operator installs and approves it.
@@ -384,7 +389,7 @@ func revivalWrapUnder(dirs configengine.Dirs, worktreeRoot, paneDir string, filt
 // A run record that keeps its session outside tenter revives the line as the switch off does.
 func reviveRecordingTented(sh shell.Shell, cfg Config, worktreeRoot, paneDir, line string, filter func(string) string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams, runRoot, strandGUID string) (string, bool, error) {
 	if strandKeptOutsideTenter(runRoot, strandGUID) {
-		cfg.Tenting = false
+		cfg.Tenting = TentingSwitchOff
 	}
 	sessionOwner := worktreeRoot
 	on := seams.state(cfg.Tenting) == TentingOn
@@ -532,6 +537,7 @@ const (
 // Its temp directory lasts as long as sessionOwner.
 // seams replace how tenter is found, the kernel checked and a start checked; a nil field keeps the real one.
 // With seams.required set, a switch on that finds no tenter is an error and the line starts nothing.
+// At shim the line runs outside tenter with lym's git shim first on its PATH, as reviveWithShim rewrites it.
 func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner, line string, filter func(string) string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams) (string, revivalOutcome, bool, error) {
 	unwrapped, _ := tenting.Unwrap(line)
 	// The filter reads the unwrapped line: inside a wrap the line is quoted, and an edit there can break the quoting.
@@ -541,13 +547,17 @@ func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner,
 	if unwrapped == "" || unwrapped == sh.Exit() {
 		return unwrapped, revivalStartsNothing, false, nil
 	}
-	if seams.state(cfg.Tenting) != TentingOn {
+	switch seams.state(cfg.Tenting) {
+	case TentingShim:
+		return reviveWithShim(sh, cfg, worktreeRoot, unwrapped, seams)
+	case TentingOn:
+	default:
 		return unwrapped, revivalUntented, false, nil
 	}
 	tenterPath := seams.look()
 	if tenterPath == "" {
 		if seams.required {
-			return "", revivalStartsNothing, false, tenterRequiredError("the session is not revived")
+			return "", revivalStartsNothing, false, tenterRequiredError(TentingSwitchOn, "the session is not revived")
 		}
 		logger.Warn("shuttle: "+keyName(TentingKey)+" is on but "+tenting.Absence()+", so the revived session starts without tenter", "key", TentingKey, "program", tenting.Program)
 		return unwrapped, revivalUntented, false, nil
@@ -579,14 +589,16 @@ func reviveLine(sh shell.Shell, cfg Config, worktreeRoot, paneDir, sessionOwner,
 
 // RequireTenter makes a launch or relaunch of this runner an error when no tenter is found.
 // Without it the runner logs a warning and starts the session without tenter.
-// The error names the way forward, and applies only while tenting is on.
-// It is for a runner whose caller must never run outside tenter, and is set before the runner starts any session.
+// The error names the way forward, and applies only while tenting is on or at shim.
+// It is for a runner whose caller must never run without what the switch asks for.
+// It is set before the runner starts any session.
 func (r *Runner) RequireTenter() {
 	r.tenter.required = true
 }
 
 // prepareLaunch prepares engine's launch of spec in runDir and runs it inside tenter while tenting is on.
-// A spec that keeps the launch outside tenter runs it outside.
+// At shim it runs the launch with lym's git shim first on its PATH instead.
+// A spec that keeps the launch outside tenter runs it outside, with no git shim.
 // The engine is told whether the launch runs inside tenter through spec.Confined.
 // Where spec asks for it, the launch's lines mark the session's end.
 func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch, error) {
@@ -596,7 +608,7 @@ func (r *Runner) prepareLaunch(engine Engine, runDir string, spec Spec) (Launch,
 	if err != nil {
 		return Launch{}, fmt.Errorf("shuttle: prepare run: %w", err)
 	}
-	launch, err = r.launchWithTenter(spec.Role, launch, engine, runDir, spec.Confined)
+	launch, err = r.launchWithTenter(spec.Role, launch, engine, runDir, spec.Confined, spec.OutsideTenter)
 	if err != nil {
 		return Launch{}, err
 	}
@@ -619,14 +631,20 @@ func (r *Runner) specConfined(spec Spec) bool {
 // tentingSwitchOn reports whether tenting is on, with the switch as the config's layers hold it now.
 // A switch that cannot be read again counts as the value the runner loaded, and logs a warning when logFailure is set.
 func (r *Runner) tentingSwitchOn(logFailure bool) bool {
-	on, err := r.cfg.tentingNow()
+	return r.tentingStateNow(logFailure) == TentingOn
+}
+
+// tentingStateNow answers the tenting state, with the switch as the config's layers hold it now.
+// A switch that cannot be read again counts as the value the runner loaded, and logs a warning when logFailure is set.
+func (r *Runner) tentingStateNow(logFailure bool) TentingState {
+	value, err := r.cfg.tentingNow()
 	if err != nil {
 		if logFailure {
 			logger.Warn("shuttle: "+keyName(TentingKey)+" could not be read again, so the launch keeps the value the runner loaded", "error", err)
 		}
-		on = r.cfg.Tenting
+		value = r.cfg.Tenting
 	}
-	return r.tenter.state(on) == TentingOn
+	return r.tenter.state(value)
 }
 
 // createGoCachesAhead makes the Go caches of the hub's tent policy while tenting is on.
@@ -666,18 +684,24 @@ func (r *Runner) createGoCachesAhead() {
 // tenter freezes and kills such a session through a child cgroup of the pane's scope.
 // confined is the decision launchConfined made for this launch before its engine prepared it:
 // the launch is wrapped exactly when it is set, so the wrap always matches the config directory the engine prepared.
+// With confined unset and the switch at shim, the launch gets lym's git shim first on its PATH from launchWithShim.
+// Set outside marks a launch its spec keeps outside tenter, which gets no shim and runs as with the switch off.
 // With confined unset and the switch off, or in tenting state n/a, it returns launch unchanged.
 // It makes no check start and logs no warning then.
 // With confined unset and the switch on, no lym binary was found to run tenter.
 // It then logs a warning and returns launch unchanged.
 // On a runner RequireTenter set, it returns an error naming the way forward instead.
-func (r *Runner) launchWithTenter(role string, launch Launch, engine Engine, recordDir string, confined bool) (Launch, error) {
+func (r *Runner) launchWithTenter(role string, launch Launch, engine Engine, recordDir string, confined, outside bool) (Launch, error) {
 	if !confined {
-		if r.tenter.look() != "" || !r.tentingSwitchOn(true) {
+		state := r.tentingStateNow(true)
+		if state == TentingShim && !outside {
+			return r.launchWithShim(launch)
+		}
+		if r.tenter.look() != "" || state != TentingOn {
 			return launch, nil
 		}
 		if r.tenter.required {
-			return Launch{}, tenterRequiredError("no session starts")
+			return Launch{}, tenterRequiredError(TentingSwitchOn, "no session starts")
 		}
 		logger.Warn("shuttle: "+keyName(TentingKey)+" is on but "+tenting.Absence()+", so the session starts without tenter", "key", TentingKey, "program", tenting.Program)
 		return launch, nil
@@ -774,13 +798,21 @@ func launchInTenter(sh shell.Shell, confinement tenting.Confinement, launch Laun
 // A line that ends by exiting the pane's shell keeps that exit outside tenter, so the pane's shell still exits after it.
 // An empty line, or one that only exits the pane's shell, starts no session and is returned unchanged.
 func lineInTenter(sh shell.Shell, confinement tenting.Confinement, line string) string {
+	return wrapPaneLine(sh, line, func(body string) string { return confinement.Line(sh, body) })
+}
+
+// wrapPaneLine returns the pane line, in sh's dialect, that runs line through wrap.
+// A line that ends by exiting the pane's shell keeps that exit outside the wrap.
+// So the pane's shell still exits after it.
+// An empty line, or one that only exits the pane's shell, starts no session and is returned unchanged.
+func wrapPaneLine(sh shell.Shell, line string, wrap func(body string) string) string {
 	if line == "" || line == sh.Exit() {
 		return line
 	}
 	const probe = "x"
 	exitTail := strings.TrimPrefix(sh.Chain(probe, sh.Exit()), probe)
 	body, endsWithExit := strings.CutSuffix(line, exitTail)
-	wrapped := confinement.Line(sh, body)
+	wrapped := wrap(body)
 	if endsWithExit {
 		return sh.Chain(wrapped, sh.Exit())
 	}

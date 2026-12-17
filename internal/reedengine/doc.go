@@ -228,8 +228,9 @@
 // The bar only draws those options and runs no `#()` job, so a redraw starts no process.
 // The farm field says whether the hub's farm is up, the prime's beam.gate_host and the farm machine's throttle;
 // a click on it runs `lym gate farm throttle on`, or `off` while the field shows the throttle.
-// The tenting switch says whether the hub's sessions start inside tenter: on, off, or n/a where tenting cannot be on.
-// While it holds on or off it is a pair of buttons, and a click on one runs the hidden `lym shuttle tenting-set`.
+// The tenting switch says whether the hub's sessions start inside tenter: on, shim, off, or n/a.
+// At shim they start outside tenter with the git shim alone, and n/a is a machine where tenting cannot be on.
+// While it holds on, shim or off it is a row of buttons, and a click on one runs the hidden `lym shuttle tenting-set`.
 // While it holds n/a it draws a plain n/a with no click range.
 // A click on a toggle, an autonomy button or a tenting button writes the bar signal BarSignalFileName.
 // So does a change of a farm machine's throttle, in every hub paired with the machine.

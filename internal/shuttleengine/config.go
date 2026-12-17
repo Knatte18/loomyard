@@ -25,7 +25,7 @@ type configSource struct {
 
 // tentingNow reads the tenting switch as the config's layers hold it now, so a change reaches a runner already running.
 // A config built in code, with no source, answers the value it holds.
-func (c Config) tentingNow() (bool, error) {
+func (c Config) tentingNow() (TentingSwitch, error) {
 	if c.source.module == "" {
 		return c.Tenting, nil
 	}
@@ -33,13 +33,13 @@ func (c Config) tentingNow() (bool, error) {
 	spec.Name = c.source.module
 	resolved, err := configengine.LoadOrTemplate(c.source.dirs, spec)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	var read struct {
-		Tenting bool `yaml:"tenting"`
+		Tenting TentingSwitch `yaml:"tenting"`
 	}
 	if err := yaml.Unmarshal(resolved, &read); err != nil {
-		return false, fmt.Errorf("unmarshal shuttle config: %w", err)
+		return "", fmt.Errorf("unmarshal shuttle config: %w", err)
 	}
 	return read.Tenting, nil
 }
@@ -86,9 +86,11 @@ type Config struct {
 	// Leave it off for a hub whose work needs Python.
 	DenyPython bool `yaml:"deny_python"`
 
-	// Tenting switches starting every session inside tenter, the confinement the lym binary runs as `lym tenter`, on.
+	// Tenting is the tenting switch.
+	// On starts every session inside tenter, the confinement the lym binary runs as `lym tenter`.
+	// Shim starts every session outside tenter with lym's git shim first on its PATH.
 	// It is off by default, and only the hub's default layer sets it, so no worktree turns its own confinement off or on.
-	Tenting bool `yaml:"tenting"`
+	Tenting TentingSwitch `yaml:"tenting"`
 
 	// EditLoopEdits is how many repeat edits of one file by one agent within EditLoopWindowS make an edit loop.
 	// A repeat is an edit that redoes content an earlier edit of the file in the window undid.

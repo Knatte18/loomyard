@@ -303,7 +303,7 @@ github.com/Knatte18/loomyard/
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
-├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while tenting is on)
+├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while tenting is on or at shim)
 ├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while tenting is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
 ├── internal/boardcli/            the board CLI command, whose `intake close` refuses inside a tent
 ├── internal/specverb/            the read-only verb that prints one deployed spec, the one text of a job several roles share, such as `lym board entry-types` and `lym beam triage-rules`
@@ -413,7 +413,7 @@ github.com/Knatte18/loomyard/
 ├── internal/fswatch/             the one file-change event source over fsnotify, a leaf
 ├── internal/configengine/        shared config resolution
 ├── internal/gitexec/             shared git operations
-├── internal/gitshim/             the git a tented session finds first on PATH: it passes each call to the real git, forwards a write of the session's repository to the strand broker after running the commit hooks, or refuses it
+├── internal/gitshim/             the git that a tented session, or one started with the shim, finds first on PATH: it passes each call to the real git, forwards a write of the session's repository to the strand broker after running the commit hooks, or refuses it
 ├── internal/gitshimcli/          the hidden `lym gitshim` verb, which the session's git script runs
 ├── internal/toolfloor/           the git and tmux version floor and its version-line parser, a stdlib-only leaf
 ├── internal/gocmdenv/            the `GOTOOLCHAIN=local` and `-mod=readonly` pins of a go command run on a worktree's module, a stdlib-only leaf
@@ -815,11 +815,14 @@ User-facing modules each get one `lym <module>` namespace:
   While tenting is on, every such session but the orch's starts inside `lym tenter run` on Linux.
   The orch starts outside tenter whatever the switch says, since no session starts under tenter in the prime,
   and its run record keeps it outside through every resume, restart and revival.
-  Tenting has three states: `on`, `shuttle.tenting` on (it is off by default) and a kernel that enforces tenter; `off`, the switch off;
+  Tenting has four states: `on`, `shuttle.tenting` on (it is off by default) and a kernel that enforces tenter;
+  `shim`, the switch at `shim` on such a kernel, where sessions start outside tenter with the git shim first on PATH;
+  `off`, the switch off;
   and `n/a`, a kernel without the Landlock ABI tenter needs, older than Linux 7.1, or a host tenter does not run on.
   lym asks the kernel once per process, and in state `n/a` every session and code run starts untented whatever the switch says,
   with no check start, guard, refusal or warning.
-  Reed's status bar shows the state after the autonomy buttons: an `on` and an `off` button, the current one lit, or a plain `n/a`;
+  Reed's status bar shows the state after the autonomy buttons:
+  an `on`, a `shim` and an `off` button, the current one lit, or a plain `n/a`;
   a click on a button runs the hidden `lym shuttle tenting-set`, which writes `shuttle.tenting` in the hub's default layer, and does nothing in state `n/a`.
   The hub view's tenting switch writes the same layer and shows `n/a` the same way.
   tenter is part of the lym binary: `main` runs tenter's own command for a first argument `tenter`, before lym's root is built,
@@ -842,6 +845,7 @@ User-facing modules each get one `lym <module>` namespace:
   and a tent writes nothing there.
   That directory goes first on a tented session's PATH, so the `git` the session finds is the shim,
   and it is off the PATH of every code run lym starts.
+  A start at `shim` makes the directory too and puts it first on that session's PATH.
   A tented start also sets `SHLVL`, so no non-interactive bash inside on a socket reads `~/.bashrc`, which the shipped policy does not grant.
   It also creates the Go build and module caches that `GOCACHE` and `GOMODCACHE` name in the policy's `env.set`.
   The shipped policy points them at the sessions' own caches under `~/.cache/lym-agent`, apart from the host's,
@@ -858,6 +862,7 @@ User-facing modules each get one `lym <module>` namespace:
   and names the layers on the strand's status bar button.
   A launch or revival in a hub is also refused while the hub's host git policy, which the host runs a tented session's commits under,
   is missing or not approved, and the refusal names its directory and how the operator installs and approves it.
+  So is a launch or revival at `shim`, whose forwarded writes run under that policy.
   A worktree root that holds no git checkout has no host git, so a start from it is not refused for that policy.
   The prime's dobby also tells the orch when the policy's content changes.
   With the switch on and no lym binary to run tenter, the session starts without tenter and the launch logs a warning;
@@ -1232,7 +1237,7 @@ User-facing modules each get one `lym <module>` namespace:
   shows the commands that install what has a route, and runs them only at a terminal after the operator answers y or yes.
   After an install it checks every item again,
   and it exits non-zero while an item of its last check is missing, below its floor or refused (`internal/machinesetup`).
-  For a hub with `shuttle.tenting` on, a kernel without the Landlock ABI tenter needs reads its kernel items `n/a`, not refused,
+  For a hub with `shuttle.tenting` on or shim, a kernel without the Landlock ABI tenter needs reads its kernel items `n/a`, not refused,
   since tenting is `n/a` there and sessions start untented.
   `lym machine release key` creates this machine's release key when it has none and prints its public key,
   and `lym machine release trust <machine> <public-key>` pins another machine's key, which `--clear` removes;

@@ -227,7 +227,7 @@ func (c checker) accountItems() []Item {
 	return items
 }
 
-// kernelItems judges the kernel settings tenter needs, for the hubs that turn tenting on.
+// kernelItems judges the kernel settings tenter needs, for the hubs whose tenting switch is on or shim.
 // A kernel whose Landlock tenter refuses puts tenting in state n/a, so both items read not applicable:
 // sessions there start outside tenter, and tenter's terminal setting goes unjudged.
 func (c checker) kernelItems(tented []string) []Item {

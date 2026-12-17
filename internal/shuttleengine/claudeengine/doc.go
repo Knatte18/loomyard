@@ -40,7 +40,7 @@
 // The file also prepends the parent directory of `agentname.LymBinEnv` to `PATH`,
 // so the Bash tool shadows the executables the pane shell shadows;
 // a resumed session follows its pane's latest binary.
-// In a tented session it then prepends the git shim directory `tenting.GitShimDirEnv` names,
+// In a session with the git shim it then prepends the shim directory `tenting.GitShimDirEnv` names,
 // so the shim stays ahead of that directory.
 // It changes only the default stdin and `PATH` of the tool's own shell and grants or denies nothing.
 // A `CLAUDE_ENV_FILE` the operator's own environment exports is overridden for lym-spawned sessions only.

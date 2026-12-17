@@ -54,7 +54,8 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 // They are drawn only while that line holds an autonomy word, after the label auto, one button per level.
 // Only the current level's button is lit: off white, halts green and full red.
 // The tenting switch ends the line and reads the server-global tenting state line.
-// While that line holds tenting-on or tenting-off it draws the on and off buttons, the matching one lit.
+// While that line holds tenting-on, tenting-shim or tenting-off it draws the on, shim and off buttons.
+// The button that matches the line is lit.
 // While it holds tenting-n/a it draws a plain n/a with no range, and while it is empty nothing.
 func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -70,9 +71,10 @@ func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	const autonomyShownWhen = "#{?#{||:" + autonomyOff + ",#{||:" + autonomyHalts + "," + autonomyFull + "}},"
 	const tentingJob = "#{@lym_tenting_state}"
 	const tentingOn = "#{m:*tenting-on*," + tentingJob + "}"
+	const tentingShim = "#{m:*tenting-shim*," + tentingJob + "}"
 	const tentingOff = "#{m:*tenting-off*," + tentingJob + "}"
 	const tentingNotApplicable = "#{m:*tenting-n/a*," + tentingJob + "}"
-	const tentingShownWhen = "#{?#{||:" + tentingOn + "," + tentingOff + "},"
+	const tentingShownWhen = "#{?#{||:" + tentingOn + ",#{||:" + tentingShim + "," + tentingOff + "}},"
 	markers := []string{"#[range=user|follow ", "#[range=user|slack ", rcShownWhen, "#[range=user|rc ", "#[range=user|away ", autonomyShownWhen, tentingShownWhen}
 	at := make([]int, len(markers))
 	for i, marker := range markers {
@@ -95,6 +97,7 @@ func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 
 	wantTenting := tentingShownWhen + "tenting " +
 		"#[range=user|tenting-on #{?" + tentingOn + ",bg=green fg=black bold,bg=colour236 fg=white}] on #[norange list=on default] " +
+		"#[range=user|tenting-shim #{?" + tentingShim + ",bg=yellow fg=black bold,bg=colour236 fg=white}] shim #[norange list=on default] " +
 		"#[range=user|tenting-off #{?" + tentingOff + ",bg=white fg=black bold,bg=colour236 fg=white}] off #[norange list=on default] " +
 		",#{?" + tentingNotApplicable + ",tenting n/a ,}}"
 	if got := statusFormatToggles[at[6]:]; got != wantTenting {
@@ -105,6 +108,7 @@ func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 		name, condition, wantDrawn string
 	}{
 		{"On", tentingOn, "#[range=user|tenting-on #{?" + tentingOn + ",bg=green"},
+		{"Shim", tentingShim, "#[range=user|tenting-shim #{?" + tentingShim + ",bg=yellow"},
 		{"Off", tentingOff, "#[range=user|tenting-off #{?" + tentingOff + ",bg=white"},
 		{"NotApplicable", tentingNotApplicable, ",tenting n/a ,}}"},
 	}

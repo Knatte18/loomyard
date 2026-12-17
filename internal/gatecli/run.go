@@ -19,7 +19,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/farmcore"
@@ -32,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
 // siteLabelPrefix starts every holder and wait record this verb writes.
@@ -123,7 +123,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if refusal := request.resolveConfinement("gate test", location, inHub, root); refusal != "" {
 		return output.Err(out, refusal)
 	}
-	request.sessionEnv = os.Environ()
+	// The children's environment holds no git shim, so a comparison that did would read PATH as the call's own change.
+	request.sessionEnv = tenting.StripGitShimEnv(os.Environ())
 	request.tierTestsUnread = !scopeKindOf(cfg).readsTierTests
 
 	// The green record lives in the wait dir of location, the hub's worktree, beside the hub's record in its gate dir.
@@ -967,34 +968,4 @@ func catchTerminatingSignals(ctx context.Context) (context.Context, *atomic.Int3
 // Otherwise it returns code.
 func exitAfterSignal(caught *atomic.Int32, code int) int {
 	return gatecore.ExitAfterSignal(int(caught.Load()), code)
-}
-
-// gateEnv returns the environment a gate call's children start from.
-// It is base without the strand name, this process's trace id and an inherited prebuilt `lym`.
-// The hub env module's variables follow, then the build-server switches.
-// Without the strand name a test driving `lym fabric` never meets a role guard that reads it.
-// The trace id is new at every run, and it would change the test cache key of every package that reads it.
-// The module's variables replace inherited ones of the same name.
-// A tier's or a build's own env, appended later, replaces them.
-// The build-server switches come last, so a variable of the module never undoes them.
-func gateEnv(base []string, hubEnv envconfig.Config) []string {
-	env := slices.DeleteFunc(slices.Clone(base), func(entry string) bool {
-		return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") || strings.HasPrefix(entry, logger.TraceIDEnv+"=")
-	})
-	env = gateslot.StripPrebuilt(env)
-	env = append(env, hubEnv.Entries()...)
-	return withBuildServerOff(env)
-}
-
-// withBuildServerOff returns env with every proc.BuildServerOffEnv variable set to its value.
-// It replaces any inherited value of the same name.
-// This keeps any .NET build a run starts from leaving MSBuild servers behind.
-func withBuildServerOff(env []string) []string {
-	env = slices.DeleteFunc(env, func(entry string) bool {
-		return slices.ContainsFunc(proc.BuildServerOffEnv, func(v proc.EnvVar) bool { return strings.HasPrefix(entry, v.Name+"=") })
-	})
-	for _, v := range proc.BuildServerOffEnv {
-		env = append(env, v.Name+"="+v.Value)
-	}
-	return env
 }

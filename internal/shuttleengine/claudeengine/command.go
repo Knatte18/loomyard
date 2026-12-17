@@ -347,7 +347,7 @@ const envFileName = "bash-env.sh"
 // reed's pane prelude exports LYM_BIN as that binary's absolute path.
 // It adds nothing when LYM_BIN is unset or empty.
 // Its third statement prepends LYM_GIT_SHIM_DIR to PATH when that is set and not empty,
-// so a tented session's git shim stays ahead of lym's install directory.
+// so the git shim of a session that has one stays ahead of lym's install directory.
 // The file runs those three statements and nothing else.
 // Every expansion is double-quoted, so a path with spaces holds.
 // It changes only the default stdin and PATH of the tool's own shell.

@@ -103,8 +103,8 @@ func hubTenterBudget(prime *lymcwd.Location) dobbyengine.TenterBudgetDeps {
 	}
 }
 
-// ensureCreelWhileTenting starts creel's daemon for prime's hub when none answers, while tenting is on.
-// A tented session reaches creel's daemon for the strand broker.
+// ensureCreelWhileTenting starts creel's daemon for prime's hub when none answers, while tenting is on or at shim.
+// A tented session and the git shim of a session at shim reach creel's daemon for the strand broker.
 // A daemon that exited on a binary replace must therefore come back.
 // With tenting off or n/a it starts nothing, and a switch that does not read returns its error and starts nothing.
 func ensureCreelWhileTenting(prime *lymcwd.Location) error {
@@ -112,10 +112,11 @@ func ensureCreelWhileTenting(prime *lymcwd.Location) error {
 	if err != nil {
 		return shuttleengine.TentingUnreadable(err)
 	}
-	if cfg.TentingState() != shuttleengine.TentingOn {
-		return nil
+	switch cfg.TentingState() {
+	case shuttleengine.TentingOn, shuttleengine.TentingShim:
+		return creelcli.StartHubDaemon(prime)
 	}
-	return creelcli.StartHubDaemon(prime)
+	return nil
 }
 
 // primeTick returns the prime dobby's Tick.
@@ -123,7 +124,7 @@ func ensureCreelWhileTenting(prime *lymcwd.Location) error {
 // It runs the autonomy module's tick.
 // It also reads where the hub's terminal windows stand, at most every few minutes and off the tick.
 // It carries the hub's hibernate request and keeps the Slack relay up.
-// While tenting is on it also keeps creel's daemon up.
+// While tenting is on or at shim it also keeps creel's daemon up.
 // It returns their errors joined.
 func primeTick(prime *lymcwd.Location, module *autonomyengine.Module, carrier *hibernateengine.Carrier, startPusher func(runpusher.Target) (bool, error)) func(context.Context, dobbyengine.TickInput) (bool, error) {
 	var relayEpisodes logger.EpisodeSet

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -299,8 +301,16 @@ func TestGateEnv_DropsTheSessionsIdentityAndLaysTheHubsVariablesBeforeTheBuildSe
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	shimDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(shimDir, "git"), []byte(tenting.GitShimScriptHeader), 0o755); err != nil {
+		t.Fatalf("write the shim script: %v", err)
+	}
 	base := []string{
 		"KEEP=1",
+		"PATH=" + shimDir + string(os.PathListSeparator) + "/usr/bin",
+		tenting.GitShimDirEnv + "=" + shimDir,
+		tenting.WorktreeEnv + "=/hub/task",
+		tenting.CodeStoreEnv + "=/hub/store.git",
 		agentname.StrandNameEnv + "=a-strand",
 		logger.TraceIDEnv + "=0123456789abcdef",
 		gateslot.PrebuiltLymEnv + "=/stale/lym",
@@ -312,6 +322,7 @@ func TestGateEnv_DropsTheSessionsIdentityAndLaysTheHubsVariablesBeforeTheBuildSe
 
 	want := []string{
 		"KEEP=1",
+		"PATH=/usr/bin",
 		"BUILD_MARK=inherited",
 		"BUILD_MARK=from-hub",
 		"MSBUILDDISABLENODEREUSE=1",

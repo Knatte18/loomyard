@@ -129,7 +129,7 @@
 // A trailing exit of the pane's shell, and the lines that end an opened session's strand, stay outside tenter.
 // With the switch on and no lym binary to run tenter, the session starts without tenter after a warning.
 // With the switch off, every session starts unconfined.
-// Tenting has three states, which Config.TentingState answers: on, off and n/a.
+// Tenting has four states, which Config.TentingState answers: on, shim, off and n/a.
 // State n/a is a kernel that cannot enforce tenter's file grants, one without Landlock at the ABI tenter needs,
 // or a host tenter does not run on.
 // There every session, revival and code run starts unconfined whatever the switch says.
@@ -142,6 +142,8 @@
 // It probes the engine's paths the session's latest launch recorded beside lym's own.
 // A refusal leaves the session running as it is.
 // So does a guarded path the session could write or redirect, or a socket it could reach.
+// A restart out of tenter at shim likewise gets the check of a launch with the git shim first,
+// so a missing or unapproved host git policy leaves the session running inside tenter.
 // Any of these is noticed through the runner's notifier.
 // An account the worktree resolves to since that launch is first probed at the restart's launch.
 // A session opened with no run record is not compared.
@@ -182,8 +184,8 @@
 // It is logged at Warn when the session starts inside tenter.
 //
 // Runner.RequireTenter and RevivalWrapRequiringTenter are the required-tenter mode.
-// With the switch on and no lym binary to run tenter, a launch or revival then fails.
-// The error names the way forward, and no session starts without tenter.
+// With the switch on or at shim and no lym binary, a launch or revival then fails.
+// The error names the way forward, and no session starts without tenter or the git shim the switch asks for.
 // With the switch off, sessions still start unconfined.
 // Runner.RelaunchUnderAccount relaunches a held strand's session under the account its worktree resolves to now.
 // It finds the strand's run from its run record and waits the run to its end.
@@ -208,6 +210,15 @@
 // `tenting.GitShimDirEnv` names that directory.
 // So the `git` that the program and those its shells start find is the shim.
 // Code lym runs gets a PATH with every shim directory removed, and no such variable.
+//
+// The switch's third value, shim, starts a session outside tenter with that same shim directory first on its PATH.
+// The session gets the shim, worktree and code store variables a tented session gets, through `tenting.ShimLine`,
+// so the shim sends its git writes to the code store through the strand broker as it does inside tenter.
+// Nothing confines the session: a call of the real git by its path skips the shim.
+// A start at shim checks the hub's host git policy as a tented start does, since the broker's git runs under it.
+// A session of the prime's checkout gets no shim, since the broker runs no git there.
+// Neither does a run whose Spec keeps it outside tenter.
+// Code lym runs, and every rule that asks whether tenting is on, take shim as off.
 //
 // CodeRunConfinement answers the tenter that lym's own programs run a worktree's code inside, under the same switch.
 // That code is an LLM's even when a program outside every tent starts it.

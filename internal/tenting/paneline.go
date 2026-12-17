@@ -1,5 +1,5 @@
-// paneline.go renders the pane line that runs a shell line inside tenter.
-// It reads such a line back to the line it runs.
+// paneline.go renders the pane line that runs a shell line inside tenter, or with the git shim and no tenter.
+// It reads either line back to the line it runs.
 
 package tenting
 
@@ -79,36 +79,38 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 // outerPathTail ends a PATH word with the PATH of the shell that runs the line, which that shell expands.
 const outerPathTail = `:"$PATH"`
 
-// Unwrap answers the line that line, a POSIX pane line, runs inside tenter, followed by what line runs after tenter.
-// It also reports whether line opens with a tenter start.
+// ShimLine returns the line, in sh's dialect, that runs line through a POSIX shell outside every tent.
+// That shell gets env's variables, set in name order with their values.
+// Its PATH is shimDir followed by the PATH of the shell that runs the returned line.
+// It is the pane line of a session that finds lym's git shim first on its PATH and runs under no confinement.
+func ShimLine(sh shell.Shell, env map[string]string, shimDir, line string) string {
+	words := []string{sh.Quote(envProgram)}
+	for _, name := range slices.Sorted(maps.Keys(env)) {
+		words = append(words, sh.Quote(name+"="+env[name]))
+	}
+	words = append(words, sh.Quote("PATH="+shimDir)+outerPathTail, sh.Quote(innerShell), innerFlag, sh.Quote(line))
+	return strings.Join(words, " ")
+}
+
+// Unwrap answers the line that line, a POSIX pane line, runs inside its wrap, followed by what line runs after the wrap.
+// It also reports whether line opens with a wrap: a tenter start, or the shape ShimLine writes.
 // It reads the start in the shape Line writes in the POSIX dialect.
 // It also reads that shape without the Program verb, as a line stored when tenter was a program of its own holds it.
 // Any binary path, config directory and placeholders are read past.
 // So are the quoted variables set or removed inside the confinement, a PATH that ends in the shell's own included.
-// A line that does not open with either shape comes back unchanged, with false.
-// The answer starts no tenter: a caller that must keep it confined wraps it again.
+// A ShimLine shape's quoted variables are read past the same way.
+// A line that opens with none of these shapes comes back unchanged, with false.
+// The answer starts no tenter and puts no shim on PATH: a caller that must keep either wraps it again.
 func Unwrap(line string) (string, bool) {
-	rest, ok := line, true
-	if after, found := strings.CutPrefix(rest, ConfigDirEnv+"="); found {
-		rest, ok = skipQuoted(after, " ")
-	}
-	if ok {
-		rest, ok = skipQuoted(rest, "")
-	}
-	if ok {
-		rest = strings.TrimPrefix(rest, " "+Program)
-		rest, ok = strings.CutPrefix(rest, " run")
-	}
-	setWord := " " + setFlag + " "
-	for ok && strings.HasPrefix(rest, setWord) {
-		rest, ok = skipQuoted(strings.TrimPrefix(rest, setWord), "")
-	}
-	if ok {
-		rest, ok = strings.CutPrefix(rest, " -- ")
-	}
 	posix := shell.Posix()
+	envWord := posix.Quote(envProgram) + " "
+	rest, ok := line, true
+	// A ShimLine shape opens with the env program, where a tenter start opens with tenter's binary.
+	if !strings.HasPrefix(line, envWord) {
+		rest, ok = cutTenterStart(line)
+	}
 	shellWords := posix.Quote(innerShell) + " " + innerFlag + " "
-	if after, found := strings.CutPrefix(rest, posix.Quote(envProgram)+" "); ok && found {
+	if after, found := strings.CutPrefix(rest, envWord); ok && found {
 		rest = after
 		for ok && !strings.HasPrefix(rest, shellWords) {
 			rest, ok = skipQuoted(rest, "")
@@ -128,6 +130,30 @@ func Unwrap(line string) (string, bool) {
 		return line, false
 	}
 	return inner + tail, true
+}
+
+// cutTenterStart drops a tenter start from the front of line, up to and including the `--` that ends its options.
+// It reports whether line opens with one.
+func cutTenterStart(line string) (string, bool) {
+	rest, ok := line, true
+	if after, found := strings.CutPrefix(rest, ConfigDirEnv+"="); found {
+		rest, ok = skipQuoted(after, " ")
+	}
+	if ok {
+		rest, ok = skipQuoted(rest, "")
+	}
+	if ok {
+		rest = strings.TrimPrefix(rest, " "+Program)
+		rest, ok = strings.CutPrefix(rest, " run")
+	}
+	setWord := " " + setFlag + " "
+	for ok && strings.HasPrefix(rest, setWord) {
+		rest, ok = skipQuoted(strings.TrimPrefix(rest, setWord), "")
+	}
+	if ok {
+		rest, ok = strings.CutPrefix(rest, " -- ")
+	}
+	return rest, ok
 }
 
 // skipQuoted drops one POSIX-quoted word from the front of s, then next, and reports whether both were there.

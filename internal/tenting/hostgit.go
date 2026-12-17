@@ -25,7 +25,7 @@ const RefusedExitStatus = refusedStatus
 // hostGitPolicyFile is the shipped host git policy, relative to the root of lym's repository.
 const hostGitPolicyFile = "internal/tenting/hostgitpolicy/" + grantsFileName
 
-// The variables an agent session started inside tenter carries about the checkout it starts from.
+// The variables an agent session started inside tenter or with the git shim carries about the checkout it starts from.
 const (
 	// CodeStoreEnv names the git common dir of the session's worktree; a worktree with no git data sets none.
 	CodeStoreEnv = "LYM_CODE_STORE"

@@ -76,9 +76,10 @@ func deployDevBin(worktreeRoot string, confinement tenting.Confinement) error {
 	program, args := confinement.Argv(program, devDeployArgs, nil)
 	cmd := exec.Command(program, args...)
 	cmd.Dir = worktreeRoot
+	cmd.Env = tenting.StripGitShimEnv(os.Environ())
 	if confinement.ConfigDir != "" {
 		// The config directory is tenter's own variable, set on the process the deploy starts, which is tenter.
-		cmd.Env = append(os.Environ(), tenting.ConfigDirEnv+"="+confinement.ConfigDir)
+		cmd.Env = append(cmd.Env, tenting.ConfigDirEnv+"="+confinement.ConfigDir)
 	}
 	logger.Info("hardencli: deploying the .dev-bin lym", "dir", worktreeRoot, "exe", program, "args", args)
 	if combined, err := cmd.CombinedOutput(); err != nil {

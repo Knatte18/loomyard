@@ -365,7 +365,7 @@ func TestHubDobbyDeps_TicksStartThePrimesPushersAndRunEveryModule(t *testing.T) 
 // TestHubDobbyDeps_PrimeTickEnsuresRelay pins that the prime's tick starts the Slack relay.
 // It does so while the presence is slack and the relay is down.
 // It starts nothing in the states `lym slack stop` and a gave-up relay leave.
-// It also pins that the tick starts creel's daemon only while tenting is on.
+// It also pins that the tick starts creel's daemon only while tenting is on or at shim.
 // The switch alone does not turn tenting on where the kernel cannot enforce tenter's grants.
 // It redirects the credential directory with t.Setenv, which is process-global state, so it does not run in parallel.
 func TestHubDobbyDeps_PrimeTickEnsuresRelay(t *testing.T) {
@@ -438,20 +438,22 @@ func TestHubDobbyDeps_PrimeTickEnsuresRelay(t *testing.T) {
 		t.Errorf("prime Tick() with presence terminal = %v, %v; want false, nil", inFlight, err)
 	}
 
-	// With tenting on and no creel daemon answering, the tick reaches the daemon's spawn.
+	// With tenting on or at shim and no creel daemon answering, the tick reaches the daemon's spawn.
 	// With the switch off it starts none, and with a daemon answering it returns no creel error.
-	// On a kernel that cannot enforce tenter's grants the switch turned on starts none either.
-	switchOn := []yamlengine.KV{{Key: shuttleengine.TentingKey, Value: "true"}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(prime), shuttleengine.ConfigSpec(), configengine.LayerDefault, switchOn); err != nil {
-		t.Fatalf("set the tenting switch on: %v", err)
-	}
-	_, err = primeDeps.Tick(t.Context(), dobbyengine.TickInput{})
-	if tenting.KernelEnforces() {
-		if !errors.Is(err, creelcli.ErrDaemonNotSpawnedUnderTest) {
-			t.Errorf("prime Tick() with tenting on and no creel daemon = %v; want an error matching ErrDaemonNotSpawnedUnderTest", err)
+	// On a kernel that cannot enforce tenter's grants the switch turned on or to shim starts none either.
+	for _, value := range []string{"shim", "true"} {
+		set := []yamlengine.KV{{Key: shuttleengine.TentingKey, Value: value}}
+		if _, err := configengine.Set(fabricengine.ConfigDirs(prime), shuttleengine.ConfigSpec(), configengine.LayerDefault, set); err != nil {
+			t.Fatalf("set the tenting switch to %s: %v", value, err)
 		}
-	} else if err != nil {
-		t.Errorf("prime Tick() in tenting state n/a and no creel daemon = %v; want nil, since it starts no daemon", err)
+		_, err = primeDeps.Tick(t.Context(), dobbyengine.TickInput{})
+		if tenting.KernelEnforces() {
+			if !errors.Is(err, creelcli.ErrDaemonNotSpawnedUnderTest) {
+				t.Errorf("prime Tick() with tenting %s and no creel daemon = %v; want an error matching ErrDaemonNotSpawnedUnderTest", value, err)
+			}
+		} else if err != nil {
+			t.Errorf("prime Tick() in tenting state n/a and no creel daemon = %v; want nil, since it starts no daemon", err)
+		}
 	}
 	startCreelDaemon(t, h, "ly:orch")
 	if _, err := primeDeps.Tick(t.Context(), dobbyengine.TickInput{}); errors.Is(err, creelcli.ErrDaemonNotSpawnedUnderTest) {

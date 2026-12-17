@@ -157,7 +157,7 @@ func outsideTentGuards(cfg Config, worktreeRoot, tenterPath string, seams tenter
 }
 
 // checkHostGit refuses a session's start in the worktree at worktreeRoot while the host can run no git for it.
-// A session inside tenter commits only through git the host runs under the hub's host git policy.
+// A session inside tenter or at shim commits through git the host runs under the hub's host git policy.
 // With that policy missing or not approved, the session would do its work and then fail at its first commit.
 // A failed check is an error.
 // For a missing or unapproved policy it names the policy's directory and how the operator installs and approves it.
@@ -180,7 +180,7 @@ func checkHostGit(cfg Config, worktreeRoot, tenterPath string, seams tenterSeams
 		}
 	}
 	if err := fabricengine.CheckHostGit(tenterPath, hubOfBolt(cfg.BoltDir), worktreeRoot, check); err != nil {
-		return fmt.Errorf("shuttle: no session starts inside %s, since the check that the host can run the git its commits go through failed: %w", tenting.Program, err)
+		return fmt.Errorf("shuttle: no session starts, since the check that the host can run the git its commits go through failed: %w", err)
 	}
 	return nil
 }

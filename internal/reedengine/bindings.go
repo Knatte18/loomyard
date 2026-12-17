@@ -81,8 +81,9 @@ const farmClickCommandOption = "@lym_farm_click_command"
 // The click reads it through `#{E:...}` inside run-shell, like followCommandOption.
 const tentingClickCommandOption = "@lym_tenting_click_command"
 
-// tentingButtonCondition is true for a click on either tenting button, and false for one on the n/a word.
-const tentingButtonCondition = "#{||:#{==:#{mouse_status_range}," + TentingButtonOn + "},#{==:#{mouse_status_range}," + TentingButtonOff + "}}"
+// tentingButtonCondition is true for a click on any tenting button, and false for one on the n/a word.
+const tentingButtonCondition = "#{||:#{==:#{mouse_status_range}," + TentingButtonOn + "},#{||:#{==:#{mouse_status_range}," +
+	TentingButtonShim + "},#{==:#{mouse_status_range}," + TentingButtonOff + "}}}"
 
 // bindingsBuildOption is the server-global user option naming the build whose bindings the server holds.
 // Its value is the build's VCS commit time in RFC 3339 UTC, a space, then its revision label.
@@ -171,7 +172,7 @@ func followClickCommand(followJump bool) string {
 // When remoteControlClick holds, a click on the RC button then runs the line pinned in remoteControlClickCommandOption.
 // When autonomyClick holds, a click on an autonomy button then runs the line pinned in autonomyClickCommandOption.
 // When farmClick holds, a click on the farm field then runs the line pinned in farmClickCommandOption.
-// When tentingClick holds, a click on either tenting button then runs the line pinned in tentingClickCommandOption.
+// When tentingClick holds, a click on any tenting button then runs the line pinned in tentingClickCommandOption.
 // Each reports that its line is pinned; when false its branch is not bound.
 func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackClick, remoteControlClick, autonomyClick, farmClick, tentingClick bool) [][]string {
 	argvs := [][]string{

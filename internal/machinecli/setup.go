@@ -84,5 +84,6 @@ func hubSetupNeeds(hub string) (machinesetup.HubNeeds, error) {
 	if err != nil {
 		return machinesetup.HubNeeds{}, shuttleengine.TentingUnreadable(err)
 	}
-	return machinesetup.HubNeeds{Scoper: gate.Scoper, Toolchains: gate.Farm.Toolchains, Tenting: shuttle.Tenting}, nil
+	tenting := shuttle.Tenting != shuttleengine.TentingSwitchOff
+	return machinesetup.HubNeeds{Scoper: gate.Scoper, Toolchains: gate.Farm.Toolchains, Tenting: tenting}, nil
 }

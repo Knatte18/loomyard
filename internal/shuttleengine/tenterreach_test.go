@@ -203,7 +203,7 @@ func TestTentReach(t *testing.T) {
 			switch tt.start {
 			case launch:
 				tentingCfg := fastConfig
-				tentingCfg.Tenting = true
+				tentingCfg.Tenting = TentingSwitchOn
 				reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
 				engine := &fakeEngine{PrepareLaunch: Launch{Cmd: "launch-cmd", ResumeCmd: "resume-cmd", SessionID: "s1"}}
 				var runnerEngine Engine = engine
@@ -219,10 +219,10 @@ func TestTentReach(t *testing.T) {
 				run, err = fx.Runner.Start(spec)
 			case revival:
 				checkoutIn(root)
-				_, _, _, err = reviveLine(shell.Posix(), Config{Tenting: true}, root, root, root, "claude --resume s1", nil, nil, nil, seams)
+				_, _, _, err = reviveLine(shell.Posix(), Config{Tenting: TentingSwitchOn}, root, root, root, "claude --resume s1", nil, nil, nil, seams)
 			case codeRun:
 				checkoutIn(root)
-				_, err = codeRunConfinement(Config{Tenting: true, BoltDir: boltDir}, root, root, nil, nil, seams)
+				_, err = codeRunConfinement(Config{Tenting: TentingSwitchOn, BoltDir: boltDir}, root, root, nil, nil, seams)
 			}
 
 			if tt.wantRefused != "" {

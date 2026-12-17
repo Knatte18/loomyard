@@ -67,7 +67,7 @@ func RenameCheckRunnerWithEnv(vars func() ([]string, error), confine func() (ten
 		for _, v := range proc.BuildServerOffEnv {
 			set = append(set, v.Name+"="+v.Value)
 		}
-		return runRenameCheckIn(append(os.Environ(), set...), confinement.LineWithEnv(shell.Posix(), command, set), dir)
+		return runRenameCheckIn(append(tenting.StripGitShimEnv(os.Environ()), set...), confinement.LineWithEnv(shell.Posix(), command, set), dir)
 	}
 }
 

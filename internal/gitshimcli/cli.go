@@ -14,12 +14,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
-// Command returns the hidden gitshim verb, which runs its arguments as one git call of a tented session.
+// Command returns the hidden gitshim verb, which runs its arguments as one git call of a session that has the git shim.
 // Every argument reaches the shim unparsed, and the process takes the call's exit status.
 func Command() *cobra.Command {
 	return &cobra.Command{
 		Use:    "gitshim [<arg>...]",
-		Short:  "run one git call of a tented session",
+		Short:  "run one git call of a session that has the git shim",
 		Hidden: true,
 		Annotations: map[string]string{
 			clihelp.AudienceAnnotation:        clihelp.AudienceInternal,

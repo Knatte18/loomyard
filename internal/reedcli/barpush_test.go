@@ -51,6 +51,7 @@ func TestAutonomyButtonWords_DrawsEachLevel(t *testing.T) {
 		want  string
 	}{
 		{"TentingOn", shuttleengine.TentingOn, "tenting-on"},
+		{"TentingShim", shuttleengine.TentingShim, "tenting-shim"},
 		{"TentingOff", shuttleengine.TentingOff, "tenting-off"},
 		{"TentingNotApplicable", shuttleengine.TentingNotApplicable, "tenting-n/a"},
 	}

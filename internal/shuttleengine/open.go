@@ -215,7 +215,7 @@ func (r *Runner) Open(spec OpenSpec) (OpenResult, error) {
 	if err := os.MkdirAll(sessionDir, 0o755); err != nil {
 		return OpenResult{}, fmt.Errorf("shuttle: open: create the session directory: %w", err)
 	}
-	launch, err = r.launchWithTenter(spec.Role, launch, engine, sessionDir, spec.Confined)
+	launch, err = r.launchWithTenter(spec.Role, launch, engine, sessionDir, spec.Confined, false)
 	if err != nil {
 		_ = os.RemoveAll(sessionDir)
 		return OpenResult{}, err

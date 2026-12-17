@@ -76,7 +76,15 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		return wrappedLine("resume-cmd", tentVars(worktree, codeStore))
 	}
 	tentingCfg := fastConfig
-	tentingCfg.Tenting = true
+	tentingCfg.Tenting = TentingSwitchOn
+	shimCfg := fastConfig
+	shimCfg.Tenting = TentingSwitchShim
+	// shimmedLine is the pane line of a session at shim, which runs outside tenter with the shim first on its PATH.
+	shimmedLine := func(line string) func(string, string) string {
+		return func(worktree, codeStore string) string {
+			return shimLine(worktree, codeStore, line)
+		}
+	}
 
 	// Bolt is a linked worktree of the records store, whose main git dir and one other worktree hold a worktree config.
 	bolt := t.TempDir()
@@ -126,6 +134,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 	}
 	inHubWithNoHostGitPolicy := inHub
 	inHubWithNoHostGitPolicy.BoltDir = boltWithNoHostGitPolicy(t, "grants: {}\n")
+	shimInHubWithNoHostGitPolicy := inHubWithNoHostGitPolicy
+	shimInHubWithNoHostGitPolicy.Tenting = TentingSwitchShim
 	// hostGitRefusal holds the texts that refuse a start for the host git policy of the hub whose Bolt checkout is at dir.
 	hostGitRefusal := func(dir string) []string {
 		hostGitDir := hostGitConfigDir(t, dir)
@@ -174,6 +184,10 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		{name: "SwitchOnWithNoTenterStartsOutside", cfg: tentingCfg, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
 		{name: "SwitchOnWithNoTenterAndRequiredStartsNoSession", cfg: tentingCfg, required: true, wantErrText: []string{"is on but", "way forward: restart creel's daemon from a host shell"}},
 		{name: "SwitchOffAndRequiredStartsOutside", cfg: fastConfig, tenter: tenter, required: true, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
+		{name: "SwitchAtShimStartsOutsideTenterWithTheShim", cfg: shimCfg, tenter: tenter, wantCmd: shimmedLine("launch-cmd"), wantResumeCmd: shimmedLine("resume-cmd")},
+		{name: "SwitchAtShimWithNoLymBinaryStartsWithoutTheShim", cfg: shimCfg, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
+		{name: "SwitchAtShimWithNoLymBinaryAndRequiredStartsNoSession", cfg: shimCfg, required: true, wantErrText: []string{"is shim but", "way forward: restart creel's daemon from a host shell"}},
+		{name: "SwitchAtShimInAHubWithNoHostGitPolicyStartsNoSession", cfg: shimInHubWithNoHostGitPolicy, tenter: tenter, wantErrText: hostGitRefusal(shimInHubWithNoHostGitPolicy.BoltDir)},
 		{
 			name:          "InAHubReadsBoltsConfigWithThisMachinesPathsAndProbesTheGuardedPaths",
 			cfg:           inHub,
@@ -430,7 +444,7 @@ func TestCodeRunConfinement(t *testing.T) {
 	refusal := errors.Join(tenting.ErrRefused, errors.New("tenter: config directory not approved"))
 	tests := []struct {
 		name     string
-		on       bool
+		tenting  TentingSwitch
 		tenter   string
 		checkErr error
 		// wantConfigDir is the confinement's config directory; empty wants the zero Confinement.
@@ -438,10 +452,11 @@ func TestCodeRunConfinement(t *testing.T) {
 		// wantErr is a part of the error's text, which names its way forward; empty wants no error.
 		wantErr string
 	}{
-		{name: "SwitchOffRunsOutsideAnInstalledTenter", tenter: tenter},
-		{name: "SwitchOnRunsUnderTheHubsOnePolicy", on: true, tenter: tenter, wantConfigDir: filepath.Join(bolt, lymdirs.TenterConfigDirName)},
-		{name: "SwitchOnWithNoTenterRunsNothing", on: true, wantErr: "way forward: run lym from its installed binary on Linux, or turn shuttle.tenting off"},
-		{name: "ARefusedStartRunsNothing", on: true, tenter: tenter, checkErr: refusal, wantErr: "so lym runs no code of the worktree under it; way forward: for a config not approved"},
+		{name: "SwitchOffRunsOutsideAnInstalledTenter", tenting: TentingSwitchOff, tenter: tenter},
+		{name: "SwitchAtShimRunsOutsideAnInstalledTenter", tenting: TentingSwitchShim, tenter: tenter},
+		{name: "SwitchOnRunsUnderTheHubsOnePolicy", tenting: TentingSwitchOn, tenter: tenter, wantConfigDir: filepath.Join(bolt, lymdirs.TenterConfigDirName)},
+		{name: "SwitchOnWithNoTenterRunsNothing", tenting: TentingSwitchOn, wantErr: "way forward: run lym from its installed binary on Linux, or turn shuttle.tenting off"},
+		{name: "ARefusedStartRunsNothing", tenting: TentingSwitchOn, tenter: tenter, checkErr: refusal, wantErr: "so lym runs no code of the worktree under it; way forward: for a config not approved"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -455,7 +470,7 @@ func TestCodeRunConfinement(t *testing.T) {
 				},
 			})
 
-			got, err := codeRunConfinement(Config{Tenting: tt.on, BoltDir: bolt, RecordsDir: records}, worktree, worktree, nil, nil, seams)
+			got, err := codeRunConfinement(Config{Tenting: tt.tenting, BoltDir: bolt, RecordsDir: records}, worktree, worktree, nil, nil, seams)
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got.Tenter != "" {
@@ -485,7 +500,7 @@ func TestCodeRunConfinement(t *testing.T) {
 	}
 }
 
-// TestRevivalLine pins that a replayed line runs inside the tenter rebuilt from the switch.
+// TestRevivalLine pins that a replayed line runs inside the tenter rebuilt from the switch, or with the shim at shim.
 // That holds whatever wrap the stored line holds or lacks.
 // The filter reads the line inside that wrap, and a line that starts nothing gets no check start.
 func TestRevivalLine(t *testing.T) {
@@ -495,6 +510,11 @@ func TestRevivalLine(t *testing.T) {
 	const wrapped = `'/opt/bin/lym' tenter run -- 'sh' -c 'claude --resume s1'`
 	paneDir := t.TempDir()
 	codeStore := linkedCheckout(t, paneDir)
+	// primeDir is a repository's prime checkout, whose git dir is its common dir.
+	primeDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(primeDir, ".git"), 0o755); err != nil {
+		t.Fatalf("create the prime's git dir: %v", err)
+	}
 	bolt := boltDeclaringRecords(t)
 	gitCheckBolt := boltWithPolicy(t, "git_check:\n  trees: [src]\ngrants: {}\n")
 	noHostGitBolt := boltWithNoHostGitPolicy(t, "grants: {}\n")
@@ -507,6 +527,10 @@ func TestRevivalLine(t *testing.T) {
 	tests := []struct {
 		name string
 		on   bool
+		// shim sets the switch at shim, where on is unset.
+		shim bool
+		// prime revives a strand of the prime's checkout.
+		prime bool
 		// inHub revives under the policy of a Bolt checkout, beside a records worktree.
 		inHub bool
 		// gitCheck revives under the policy of a Bolt checkout whose policy holds a git_check section.
@@ -597,6 +621,19 @@ func TestRevivalLine(t *testing.T) {
 		{name: "AHubWithNoHostGitPolicyReplaysNothing", on: true, noHostGitPolicy: true, tenter: tenter, line: wrapped, wantErr: "TENTER_CONFIG_DIR=" + hostGitConfigDir(t, noHostGitBolt) + " lym tenter approve"},
 		{name: "SwitchOnWithNoTenterAndRequiredReplaysNothing", on: true, required: true, line: wrapped, wantErr: "way forward: restart creel's daemon from a host shell", record: true, startTented: true, wantTented: true},
 		{name: "SwitchOffAndRequiredRunsTheLineWithoutItsWrap", tenter: tenter, required: true, line: wrapped, want: "claude --resume s1"},
+		{
+			name:   "SwitchAtShimRunsTheLineOutsideTenterWithTheShimAndMarksTheRunUntented",
+			shim:   true,
+			tenter: tenter,
+			line:   wrapped,
+			want:   shimLine(paneDir, codeStore, "claude --resume s1"),
+			record: true, startTented: true,
+		},
+		{name: "SwitchAtShimRunsALineOfThePrimeWithoutTheShim", shim: true, prime: true, tenter: tenter, line: wrapped, want: "claude --resume s1"},
+		{name: "SwitchAtShimRevivesARunKeptOutsideTenterWithoutTheShim", shim: true, tenter: tenter, line: wrapped, want: "claude --resume s1", record: true, outside: true},
+		{name: "SwitchAtShimWithNoLymBinaryRunsTheLineWithoutItsWrap", shim: true, line: wrapped, want: "claude --resume s1"},
+		{name: "SwitchAtShimWithNoLymBinaryAndRequiredReplaysNothing", shim: true, required: true, line: wrapped, wantErr: "is shim but"},
+		{name: "SwitchAtShimInAHubWithNoHostGitPolicyReplaysNothing", shim: true, noHostGitPolicy: true, tenter: tenter, line: wrapped, wantErr: "TENTER_CONFIG_DIR=" + hostGitConfigDir(t, noHostGitBolt) + " lym tenter approve"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -611,7 +648,17 @@ func TestRevivalLine(t *testing.T) {
 				},
 			})
 
-			cfg := Config{Tenting: tt.on}
+			cfg := Config{Tenting: TentingSwitchOff}
+			if tt.on {
+				cfg.Tenting = TentingSwitchOn
+			}
+			if tt.shim {
+				cfg.Tenting = TentingSwitchShim
+			}
+			worktree := paneDir
+			if tt.prime {
+				worktree = primeDir
+			}
 			if tt.inHub {
 				cfg.BoltDir, cfg.RecordsDir = bolt, records
 			}
@@ -640,7 +687,7 @@ func TestRevivalLine(t *testing.T) {
 					t.Fatalf("write the damaged run record: %v", err)
 				}
 			}
-			got, scopeRequired, err := reviveRecordingTented(shell.Posix(), cfg, paneDir, paneDir, tt.line, tt.filter, nil, nil, seams, runRoot, "strand-1")
+			got, scopeRequired, err := reviveRecordingTented(shell.Posix(), cfg, worktree, worktree, tt.line, tt.filter, nil, nil, seams, runRoot, "strand-1")
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || got != "" {
@@ -834,7 +881,10 @@ func TestTentAccount(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			bolt := boltWithPolicy(t, tt.grants)
-			cfg := Config{Tenting: !tt.off, BoltDir: bolt, RecordsDir: t.TempDir()}
+			cfg := Config{Tenting: TentingSwitchOn, BoltDir: bolt, RecordsDir: t.TempDir()}
+			if tt.off {
+				cfg.Tenting = TentingSwitchOff
+			}
 			root := t.TempDir()
 			for name, rs := range tt.runs {
 				runDir := filepath.Join(root, name)
@@ -951,6 +1001,12 @@ func tentVars(worktree, codeStore string) string {
 	return words
 }
 
+// shimLine returns the pane line of a session at shim that runs line in the worktree whose code store is codeStore.
+// The session runs outside tenter, with every lym binary's git shim directory, /shim/x, first on its PATH.
+func shimLine(worktree, codeStore, line string) string {
+	return "'env' 'LYM_CODE_STORE=" + codeStore + "' 'LYM_GIT_SHIM_DIR=/shim/x' 'LYM_WORKTREE=" + worktree + "' 'PATH=/shim/x':\"$PATH\" 'sh' -c '" + line + "'"
+}
+
 // codeRunVars returns the words a tented code run gets for its worktree, code store, PATH and shell level.
 // Each word is followed by a space.
 func codeRunVars(worktree, codeStore string) string {
@@ -983,8 +1039,8 @@ func startTentSession(t *testing.T, cfg Config, tenter string, accounts *scripte
 	if len(reed.AddStrandCalls) != 1 {
 		t.Fatalf("AddStrand calls = %d; want 1", len(reed.AddStrandCalls))
 	}
-	if got := fake.PrepareCalls[0].Spec.Confined; got != cfg.Tenting {
-		t.Errorf("prepared Spec.Confined = %v; want %v, whether the session starts inside tenter", got, cfg.Tenting)
+	if got, want := fake.PrepareCalls[0].Spec.Confined, cfg.Tenting == TentingSwitchOn; got != want {
+		t.Errorf("prepared Spec.Confined = %v; want %v, whether the session starts inside tenter", got, want)
 	}
 	return reed.AddStrandCalls[0].Cmd, fx.Worktree, codeStore, nil
 }

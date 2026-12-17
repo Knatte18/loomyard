@@ -79,6 +79,8 @@ func (r Runner) runLine(ctx context.Context, line, site string, out io.Writer) s
 		r.phase(false)
 		return r.execute(ctx, line, env, out, 0)
 	}
+	// Any other line runs the worktree's code, which reaches the real git.
+	env = tenting.StripGitShimEnv(env)
 	confinement, err := r.confinement()
 	if err != nil {
 		return fmt.Sprintf("failed to start: %v", err)

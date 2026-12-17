@@ -1,6 +1,6 @@
 # PATTERN-gitrepo-client-boundary
 
-Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites; every git child of lym's takes lym's own hooks and runs no program of the repository's, the program-running keys gitexec's package doc lists being overridden, while the tent's git shim passes the agent's own git calls through and runs the commit hooks inside the tent; a git child runs under tenter's freeze while a `git_check` start runs; fabric parses no git output, `gitrepo` and `dotgit` do; fetch, pull and push run under the remote-refs lock.
+Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites; every git child of lym's takes lym's own hooks and runs no program of the repository's, the program-running keys gitexec's package doc lists being overridden, while the agent's git shim passes the agent's own git calls through and runs the commit hooks in the session, inside its tent where it has one; a git child runs under tenter's freeze while a `git_check` start runs; fabric parses no git output, `gitrepo` and `dotgit` do; fetch, pull and push run under the remote-refs lock.
 
 ## Git client boundary
 
@@ -98,7 +98,7 @@ outside every tent.
   and the verb cannot run inside a runner's namespaces.
 - The tent's git shim is the one exception to the rule for a repository's own programs.
   `lym gitshim` passes the agent's own git calls through to the real git, raw,
-  and runs the repository's commit hooks inside the tent, while the host runs none.
+  and runs the repository's commit hooks in the session, inside its tent where it has one, while the host runs none.
 - `internal/gitexec/freeze_linux_test.go` drives tenter's real verb over a registration that covers the repository.
 
 ## Remote-refs lock

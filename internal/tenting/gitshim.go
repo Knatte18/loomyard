@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
-// GitShimDirEnv is the variable a tented session carries to name its git shim directory,
+// GitShimDirEnv is the variable a session started inside tenter or with the git shim carries to name its shim directory,
 // so that whatever rebuilds the session's PATH can keep that directory first.
 const GitShimDirEnv = "LYM_GIT_SHIM_DIR"
 
@@ -123,6 +123,27 @@ func StripGitShimDirs(pathValue, root string) string {
 		return IsGitShimDir(entry, root)
 	})
 	return strings.Join(kept, string(os.PathListSeparator))
+}
+
+// StripGitShimEnv returns env, NAME=value entries, with a session's git shim taken off.
+// The shim's variables are dropped, and no git shim directory stays on PATH.
+// It is the environment of a program that such a session starts and that reaches the real git.
+// env is left as it is.
+func StripGitShimEnv(env []string) []string {
+	// With no root, a shim directory is still known by its script.
+	root, _ := GitShimRoot()
+	stripped := make([]string, 0, len(env))
+	for _, entry := range env {
+		name, value, _ := strings.Cut(entry, "=")
+		switch name {
+		case GitShimDirEnv, WorktreeEnv, CodeStoreEnv:
+			continue
+		case "PATH":
+			entry = name + "=" + StripGitShimDirs(value, root)
+		}
+		stripped = append(stripped, entry)
+	}
+	return stripped
 }
 
 // resolvedPath returns path cleaned, with its links resolved where it resolves.

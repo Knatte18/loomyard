@@ -78,7 +78,7 @@ func TestRunner_ChecksSharedAccountLinksBeforeATentedStart(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tentingCfg := fastConfig
-	tentingCfg.Tenting = true
+	tentingCfg.Tenting = TentingSwitchOn
 	tests := []struct {
 		name string
 		// change alters the account directory before the start.

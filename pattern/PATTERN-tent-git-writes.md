@@ -18,8 +18,14 @@ code lym runs gets a PATH without it.
 - The agent policy grants the directory `[read, exec]` through its `git_shim_dir` placeholder, and no grant writes it.
 - Gate tiers, `lym gate test` and `lym gate card-verify` children, verify lines and every other code-run confinement
   run with each shim directory taken off PATH.
+  A verify or card line that is one `lym gate test --wait` call keeps the session's environment,
+  and that call takes the shim off what it runs.
 - The shim is a convenience, never the boundary:
   a session that calls the real git by its full path skips it, and the grants refuse that git's writes.
+- With `shuttle.tenting` at shim, a session lym starts outside tenter finds the same shim first on its PATH,
+  written before each such start, and its code-store writes go through the broker the same way.
+  Nothing confines that session, so the real git called past the shim writes the store.
+  A session of the prime's checkout, and a run kept outside tenter, get no shim.
 
 Held by `TestGitShimDirs` in `internal/tenting/gitshim_test.go`, `TestForAgent_FillsTheGitShimDir` in `internal/tenting/tenting_test.go`
 and `TestTentAccount` in `internal/shuttleengine/tenter_test.go`.
@@ -56,7 +62,8 @@ and passes every other subcommand to the real git.
   The list is a message aid: a write form it misses fails on the grants.
 - The shim rewrites each pathspec relative to the worktree root, reads a `-F` file or standard input itself,
   and forwards `commit -a` as a stage and then a commit.
-- Before it forwards a commit, it runs the repository's `pre-commit`, `prepare-commit-msg` and `commit-msg` hooks inside the tent;
+- Before it forwards a commit, it runs the repository's `pre-commit`, `prepare-commit-msg` and `commit-msg` hooks
+  in the session, inside its tent where it has one;
   the host runs no hook, and `post-commit` does not run.
 - A `reset` given paths, and every other form that writes only the worktree, the index and the worktree's admin dir, passes through.
 
@@ -131,6 +138,8 @@ A tented launch or revival in the prime is refused whatever the probes find, and
 naming the host shell or `shuttle.tenting` off.
 A tented launch or revival in a hub is refused while the hub's host git policy is missing or not approved,
 naming its directory, the copy and `lym tenter approve`; lym installs and approves no policy itself.
+A launch or revival at shim in a hub is refused for a missing or unapproved host git policy too.
+The prime gets no shim and no such check.
 
 - In tenting state n/a, on a kernel that cannot enforce tenter's file grants, no start makes a check start,
   so none of these refusals applies.

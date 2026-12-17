@@ -202,7 +202,7 @@ func (s callerScope) outOfScope(subject string) error {
 func (s callerScope) requireTenting() error {
 	if !s.facts.Tenting {
 		return refuse(RuleTenting,
-			fmt.Sprintf("tenting is not on: %s is off, or this machine's kernel cannot enforce tenter; a tented caller lives only until the switch restart reaches it", s.facts.TentingKeyName),
+			fmt.Sprintf("tenting is not on: %s is off or shim, or this machine's kernel cannot enforce tenter; a tented caller lives only until the switch restart reaches it", s.facts.TentingKeyName),
 			"restart the session, or run the verb from a host shell")
 	}
 	if !s.facts.TenterFound {
