@@ -1,7 +1,8 @@
 //go:build !windows
 
-// probe_test.go covers the write and read probes of a check start, run outside tenter by the zero Confinement,
-// and the error of a check start its time limit ends.
+// probe_test.go covers the write and read probes of a check start, which the zero Confinement runs outside tenter.
+// It also covers the processes the write probe starts beneath a directory.
+// It covers the error of a check start its time limit ends.
 
 package tenting_test
 
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -77,31 +79,11 @@ func TestConfinement_CheckProbesWrites(t *testing.T) {
 	keptFiles := []string{openFile, closedFile}
 	keptModes := map[string]os.FileMode{closedFile: 0o444, closedDir: 0o555, unsearchableDir: 0o400}
 	if runtime.GOOS == "linux" {
-		// The probe's file cannot be made in a deep directory:
-		// its path leaves too little room under Linux's PATH_MAX for the file's name.
-		// A mode change cannot help, so only the shorter-named file beneath it opens it.
-		// It hangs off base resolved, so no link on the way opens it instead.
-		resolved, err := filepath.EvalSymlinks(base)
-		if err != nil {
-			t.Fatalf("resolve %s: %v", base, err)
-		}
-		makeDeepDir := func(letter string) (string, string) {
-			dir := resolved
-			for len(dir) < 4060 {
-				dir = filepath.Join(dir, strings.Repeat(letter, min(200, 4070-len(dir)-1)))
-			}
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatalf("create %s: %v", dir, err)
-			}
-			file := filepath.Join(dir, "a")
-			if err := os.WriteFile(file, []byte("kept"), 0o644); err != nil {
-				t.Fatalf("write %s: %v", file, err)
-			}
-			return dir, file
-		}
-		deepDir, deepFile := makeDeepDir("d")
+		deepDir := makeDeepDir(t, base, "d", "a")
+		deepFile := filepath.Join(deepDir, "a")
 		// The file beneath this one opens only after a mode change.
-		deepReadOnlyDir, deepReadOnlyFile := makeDeepDir("e")
+		deepReadOnlyDir := makeDeepDir(t, base, "e", "a")
+		deepReadOnlyFile := filepath.Join(deepReadOnlyDir, "a")
 		permkit.Chmod(t, deepReadOnlyFile, 0o444)
 		guarded = append(guarded, deepDir, deepReadOnlyDir)
 		want = append(want, deepDir, deepReadOnlyDir)
@@ -152,6 +134,102 @@ func TestConfinement_CheckProbesWrites(t *testing.T) {
 		if data, err := os.ReadFile(file); err != nil || string(data) != "kept" {
 			t.Errorf("%s = %q, %v after the probe; want %q", file, data, err, "kept")
 		}
+	}
+}
+
+// makeDeepDir creates a directory under base, its segments of letter, and in it each of files holding "kept".
+// The probe's file cannot be made in it: its path leaves too little room under Linux's PATH_MAX for the file's name.
+// A mode change cannot help, so only a shorter-named file beneath it opens it.
+// It hangs off base resolved, so no link on the way opens it instead.
+func makeDeepDir(t *testing.T, base, letter string, files ...string) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatalf("resolve %s: %v", base, err)
+	}
+	for len(dir) < 4060 {
+		dir = filepath.Join(dir, strings.Repeat(letter, min(200, 4070-len(dir)-1)))
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create %s: %v", dir, err)
+	}
+	for _, name := range files {
+		file := filepath.Join(dir, name)
+		if err := os.WriteFile(file, []byte("kept"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", file, err)
+		}
+	}
+	return dir
+}
+
+// TestConfinement_CheckStartsNoProcessPerReadOnlyEntry pins that the write probe starts no process per read-only entry.
+// A git object store holds thousands of such entries beneath a guarded directory:
+// git writes its loose objects read-only.
+// Each entry here is a read-only directory that stays closed after its mode change, as a store tenter denies does,
+// so the probe tests every one of them and restores its mode.
+// It counts the runs of chmod and ls, the programs a mode test starts, beneath a directory of one entry and of many.
+// It sets PATH to put its counting chmod and ls first, so it does not run in parallel.
+func TestConfinement_CheckStartsNoProcessPerReadOnlyEntry(t *testing.T) {
+	tiergate.Require(t, 1)
+	if runtime.GOOS != "linux" {
+		t.Skip("the entries that stay closed after a mode change rely on Linux's PATH_MAX")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in every read-only directory without a mode change, so the probe needs a non-root user")
+	}
+	runsFile := filepath.Join(t.TempDir(), "runs")
+	counters := t.TempDir()
+	for _, program := range []string{"chmod", "ls"} {
+		path, err := exec.LookPath(program)
+		if err != nil {
+			t.Fatalf("find %s: %v", program, err)
+		}
+		script := fmt.Sprintf("#!/bin/sh\necho %s >>'%s'\nexec '%s' \"$@\"\n", program, runsFile, path)
+		if err := os.WriteFile(filepath.Join(counters, program), []byte(script), 0o755); err != nil {
+			t.Fatalf("write the counting %s: %v", program, err)
+		}
+	}
+	t.Setenv("PATH", counters+string(os.PathListSeparator)+os.Getenv("PATH"))
+	runsBeneath := func(entryCount int) int {
+		// The probe's file cannot be made in the deep directory or in any entry beneath it, whatever their modes.
+		dir := makeDeepDir(t, t.TempDir(), "d")
+		var entries []string
+		for i := range entryCount {
+			entry := filepath.Join(dir, fmt.Sprintf("o%d", i))
+			if err := os.Mkdir(entry, 0o755); err != nil {
+				t.Fatalf("create %s: %v", entry, err)
+			}
+			permkit.Chmod(t, entry, 0o500)
+			entries = append(entries, entry)
+		}
+		if err := os.Remove(runsFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("clear %s: %v", runsFile, err)
+		}
+
+		got, err := tenting.Confinement{}.Check(counters, []string{dir}, nil)
+		if err != nil {
+			t.Fatalf("Check() beneath %d entries error = %v", entryCount, err)
+		}
+
+		if len(got.Writable) != 0 {
+			t.Errorf("Check().Writable beneath %d closed entries = %q; want none", entryCount, got.Writable)
+		}
+		for _, entry := range entries {
+			if info, err := os.Stat(entry); err != nil || info.Mode().Perm() != 0o500 {
+				t.Errorf("Stat(%s) after the probe = %v, %v; want mode %v kept", entry, info, err, os.FileMode(0o500))
+			}
+		}
+		runs, err := os.ReadFile(runsFile)
+		if err != nil {
+			t.Fatalf("read %s: %v", runsFile, err)
+		}
+		return strings.Count(string(runs), "\n")
+	}
+
+	one, many := runsBeneath(1), runsBeneath(16)
+
+	if one != many {
+		t.Errorf("Check() ran chmod and ls %d times beneath 1 read-only entry and %d times beneath 16; want the same count", one, many)
 	}
 }
 
