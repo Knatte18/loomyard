@@ -288,6 +288,8 @@ and leaves the rest of the report as it was.
   Outcome: the send of a Node distribution, which the study did not exercise, was then run and seen (`ts-farm-node-too-followup-f07ee1`).
 - [ts-farm-node-dist-send](ts-farm-node-dist-send.md) — a gate call with a Node version the farm lacked: the listener's lines for the send, and the vitest tier's result on the farm.
   Outcome: open; nothing has yet acted on the study.
+- [finalize-webster-gate-time](finalize-webster-gate-time.md) — where finalize and webster gate time goes per host and package, why Neve takes about three times Septim's time, and running the reached packages alone against splitting one call across both machines.
+  Outcome: open; nothing has yet acted on the study.
 
 ## glyph — what Webster forks read
 
