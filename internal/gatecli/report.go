@@ -1,5 +1,6 @@
 // report.go implements `lym gate report`, the totals of this machine's tier run records.
 // It totals them per slug, gate key and the machine the tiers ran on, and gives each gate call's test counts.
+// It also gives each Go test package's cost baseline beside its newest measured cost.
 // It also tallies the row gate fixers the runs of those slugs kept.
 // The tally reads the archive tags the records repository or its origin holds, fetching the commits only origin holds.
 
@@ -7,6 +8,7 @@ package gatecli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -23,10 +25,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reportengine"
+	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testcost"
 )
 
 // sinceLayout is the date form `lym gate report --since` takes.
@@ -42,15 +47,15 @@ func reportCmd() *cobra.Command {
 		Long: `report reads this machine's tier run records, from the board's gate run directory inside a hub and the worktree's own outside every hub, and prints one row per slug, gate key and host, the machine the tiers ran on; a record that names no host counts as this machine's.
 A run that ended with no verdict counts apart, in no_verdict_runs, and adds nothing to the other totals.
 A row holds the tier runs, the carried tiers, the partly carried tiers, the summed slot wait, the summed wall time, and the launch time with its share of the package time.
-A partly carried tier ran only what no earlier pass covered; it counts in partly_carried and not in tier_runs.
-farm_first_runs counts the tier runs farm-first sent to a free farm slot without weighing.
+partly_carried counts the tiers that ran only what no earlier pass covered, outside tier_runs; farm_first_runs the runs farm-first sent to a free farm slot unweighed.
 The build step's records count apart, in build_runs and build_seconds, and add nothing to tier_runs or wall_seconds.
-A record written after its call was cancelled counts apart, in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds, and adds nothing to the other totals, the build step's included.
+A record written after its call was cancelled counts only in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds.
 A record from before --gate has no key and groups under its tier list and scope form, such as "tiers 0,1 all".
 After the rows, calls gives each gate call's slug, gate key, start and test counts by call_id, oldest first.
 droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec, with the newest such time.
+package_costs gives each Go test package's baseline per tier inside a hub (raised_by: its rise), stated rises and newest cost.
 Inside a hub, fixers lists one row per slug of the rows and run row, such as Darn-Write, whose gate fixers that slug's runs kept.
-fixer_findings lists each fixer records file that does not decode and each fixer directory that names no run row.
+fixer_findings lists undecodable fixer records files and fixer directories of no run row.
 --slug keeps one slug's records, and --since YYYY-MM-DD drops the records started, and the fixers spawned, before that day.
 The fixer tally reads the archive tags the records repository or its origin holds, fetching the commits only origin holds.
 It takes no slot and changes no branch or tag.`,
@@ -110,7 +115,20 @@ func runReportVerb(ctx context.Context, out io.Writer, slug string, since time.T
 			return output.Err(out, fmt.Sprintf("gate report: %v; way forward: re-run the same command", err))
 		}
 	}
-	return runReport(out, records, slug, since, caller, fixers)
+	var baselines gateslot.PackageBaselines
+	if inHub {
+		path := gateslot.BaselinesPath(hubGateDirOf(location, inHub))
+		baselines, err = gateslot.ReadBaselines(path)
+		switch {
+		// The next gate call or raise replaces a malformed record, so the report goes on without it.
+		case errors.Is(err, state.ErrDecode):
+			logger.Warn("gate report: the cost baseline record does not decode, so no baseline is shown", "path", path, "cause", err)
+			baselines = gateslot.PackageBaselines{}
+		case err != nil:
+			return output.Err(out, fmt.Sprintf("gate report: read the cost baselines %s: %v; way forward: re-run the same command", path, err))
+		}
+	}
+	return runReport(out, records, slug, since, caller, fixers, baselines)
 }
 
 // fixerSection is the row gate fixer tallies a report shows after its rows, with the records that did not read.
@@ -227,11 +245,14 @@ func recordLabel(record gateslot.RunRecord) string {
 // A rerun that counts so replaces its first attempt in the call, while the row counts both.
 // droppable_exemptions lists each package whose exemption a kept record noticed can go.
 // It is sorted by package, with each one's newest such measurement.
+// package_costs joins baselines with the newest cost each package's runs of a tier measured in a kept record.
+// A tier run counts toward it where it counts toward a row's figures.
 // fixers and fixer_findings carry fixers' tallies and findings as they are.
-func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since time.Time, caller string, fixers fixerSection) int {
+func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since time.Time, caller string, fixers fixerSection, baselines gateslot.PackageBaselines) int {
 	var groups []*reportGroup
 	calls := map[string]*callCounts{}
 	droppable := map[string]droppableExemption{}
+	latest := map[costKey]latestCost{}
 	rerun := map[callRun]bool{}
 	for _, record := range records {
 		if record.Rerun && !record.Abandoned && record.Outcome != gateslot.OutcomeNoVerdict && !record.Build {
@@ -287,6 +308,12 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		}
 		group.waitSeconds += record.SlotWaitSeconds()
 		group.wallSeconds += record.WallSec
+		for _, cost := range record.PackageCosts {
+			key := costKey{pkg: cost.Package, tier: record.Tier}
+			if kept, seen := latest[key]; !seen || record.Start.After(kept.Measured) {
+				latest[key] = latestCost{Cost: cost.Cost, Host: host, Measured: record.Start}
+			}
+		}
 		for _, launch := range record.Launches {
 			group.hasLaunches = true
 			group.launchSeconds += launch.LaunchSeconds
@@ -361,9 +388,69 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		})
 	}
 	return output.Ok(out, map[string]any{
-		"rows": rows, "calls": callRows, "droppable_exemptions": exemptions,
+		"rows": rows, "calls": callRows, "droppable_exemptions": exemptions, "package_costs": packageCostRows(baselines, latest),
 		"fixers": fixers.tallies, "fixer_findings": fixers.findings,
 	})
+}
+
+// costKey names one package's runs of one tier.
+type costKey struct {
+	pkg  string
+	tier int
+}
+
+// latestCost is the newest cost a kept record measured of one package in one tier, with that run's host and start.
+type latestCost struct {
+	testcost.Cost
+	Host     string    `json:"host"`
+	Measured time.Time `json:"measured"`
+}
+
+// packageCostRow is one row of a report's package_costs.
+// A row of a package and tier holds its baseline and newest cost where they exist, and the package's stated rises.
+// A package a stated rise holds with no baseline and no newest cost of any tier gets one row with no tier.
+type packageCostRow struct {
+	Package  string                   `json:"package"`
+	Tier     *int                     `json:"tier,omitempty"`
+	Baseline *gateslot.TierBaseline   `json:"baseline,omitempty"`
+	Raise    []gateslot.BaselineRaise `json:"raise,omitempty"`
+	Latest   *latestCost              `json:"latest,omitempty"`
+}
+
+// packageCostRows joins baselines with latest into the report's rows, sorted by package and then tier.
+func packageCostRows(baselines gateslot.PackageBaselines, latest map[costKey]latestCost) []packageCostRow {
+	keys := map[costKey]bool{}
+	for pkg, entry := range baselines.Packages {
+		for tier := range entry.Tiers {
+			keys[costKey{pkg: pkg, tier: tier}] = true
+		}
+	}
+	for key := range latest {
+		keys[key] = true
+	}
+	rows := []packageCostRow{}
+	for key := range keys {
+		row := packageCostRow{Package: key.pkg, Tier: &key.tier, Raise: baselines.Packages[key.pkg].Raise}
+		if baseline, found := baselines.Packages[key.pkg].Tiers[key.tier]; found {
+			row.Baseline = &baseline
+		}
+		if cost, found := latest[key]; found {
+			row.Latest = &cost
+		}
+		rows = append(rows, row)
+	}
+	for pkg, entry := range baselines.Packages {
+		if len(entry.Raise) > 0 && !slices.ContainsFunc(rows, func(row packageCostRow) bool { return row.Package == pkg }) {
+			rows = append(rows, packageCostRow{Package: pkg, Raise: entry.Raise})
+		}
+	}
+	slices.SortFunc(rows, func(a, b packageCostRow) int {
+		if order := strings.Compare(a.Package, b.Package); order != 0 || a.Tier == nil || b.Tier == nil {
+			return order
+		}
+		return *a.Tier - *b.Tier
+	})
+	return rows
 }
 
 // callRun identifies one run of a tier within a gate call, which its first attempt and its rerun share.

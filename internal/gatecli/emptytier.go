@@ -24,6 +24,28 @@ import (
 // so a run that carries one cannot tell a missing tag from an empty match.
 var filterFlags = []string{"run", "skip", "list", "bench"}
 
+// costFlags are the go test flags that multiply or cut a run's cost without filtering its tests.
+var costFlags = []string{"count", "race", "short", "cpu", "cover", "covermode", "coverpkg", "coverprofile", "msan"}
+
+// changesCost reports whether args, a call's words after `--`, hold one of costFlags.
+// A count of 1, which only turns the test cache off, does not count.
+func changesCost(args []string) bool {
+	for i, arg := range args {
+		name := testFlagName(arg)
+		if !slices.Contains(costFlags, name) {
+			continue
+		}
+		_, value, joined := strings.Cut(arg, "=")
+		if !joined && i+1 < len(args) {
+			value = args[i+1]
+		}
+		if name != "count" || value != "1" {
+			return true
+		}
+	}
+	return false
+}
+
 // emptyTierFailure returns the failure line of a passing go-json tier run whose package ran no test.
 // Such a package holds a Test function in a file that matches the tier's tag `tierN` on the host's GOOS and GOARCH.
 // It returns "" when no package does.

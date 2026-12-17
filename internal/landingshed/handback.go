@@ -39,7 +39,7 @@ const (
 	HaltConfigRefused HaltKind = "config-refused"
 	// HaltPrebuiltLost is a landing gate run whose prebuilt lym binary vanished while its tests used it, as in its one rerun.
 	HaltPrebuiltLost HaltKind = "prebuilt-lost"
-	// HaltBudgetOnly is a landing gate whose only failures are test packages over their time budget.
+	// HaltBudgetOnly is a landing gate whose only failures are test packages over their time budget or cost baseline.
 	HaltBudgetOnly HaltKind = "budget-only"
 	// HaltFixerSpent is a landing gate that still fails once the fixer spent every attempt.
 	HaltFixerSpent HaltKind = "fixer-spent"
@@ -79,7 +79,8 @@ const (
 )
 
 // Transient reports whether a landing halt of kind k can pass when the landing gate runs again, with nothing changed.
-// It is true for a gate whose only failures are test packages over their time budget, and for a memory pressure stop:
+// It is true for a gate whose only failures are test packages over their time budget or cost baseline.
+// It is true for a memory pressure stop too:
 // load on the machine causes both, and neither judges the code.
 // It is true too for a lost prebuilt binary, which judges no code and which another gate's store prune causes.
 func (k HaltKind) Transient() bool {

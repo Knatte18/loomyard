@@ -7,6 +7,7 @@
 // It approves a tenter config directory with a copy of `lym` named `tenter`, on a pseudo-terminal and under group kill.
 // It starts an installed farm server and ends it at cleanup.
 // That start runs in an unprivileged user and mount namespace, or as the test's own user with no capability.
+// Every process it starts counts as one through costkit.
 // A test binary builds `lym` at most once.
 // Without ldflags it skips the build when `gateslot.PrebuiltLymEnv` names a gate-run binary built from the same tree.
 // Only tagged test files may call it; Test Tier Purity bans the `lymbin.` token elsewhere.
@@ -32,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/costkit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 )
 
@@ -93,9 +95,11 @@ func compile(dir, ldflags string) (string, error) {
 
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
+	costkit.CountProcess()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("go build ./cmd/lym: %w\n%s", err, out)
 	}
+	costkit.DiscountBuild(cmd.ProcessState)
 	return bin, nil
 }
 
@@ -208,6 +212,7 @@ func runInto(ctx context.Context, bin, dir string, extraEnv []string, stdout, st
 	}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	proc.ConfigureGroupKill(cmd, func(int, error) {})
+	costkit.CountProcess()
 	runErr := cmd.Run()
 	if cause := context.Cause(ctx); errors.Is(cause, ErrTimeout) {
 		soFar := stdout.String()

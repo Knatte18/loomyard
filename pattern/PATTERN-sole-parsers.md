@@ -36,6 +36,10 @@ Each on-disk format has one parser; consumers read only its model.
   every other check of the file is tenter's own.
 - A pane line that starts a program inside tenter, as a stored strand line holds it: `internal/tenting`, through `Unwrap`;
   `Confinement.Line` writes the shape it reads.
+- The cost line a test binary prints: `internal/testcost`, through `Parse`;
+  `internal/testkit/costkit`'s `Report` writes it.
+- The hub's cost baseline record: `internal/gateslot`, through `ReadBaselines`,
+  with `KeepMeasurement`, `SettleMeasurement` and `RaiseBaselines` its writers.
 
 A format another task adds joins this list with its sole parser.
 

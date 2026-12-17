@@ -325,7 +325,7 @@ github.com/Knatte18/loomyard/
 ├── internal/buildcache/          the trim of the hub scoper's shared build cache, such as the go command's GOCACHE, of entries unused for a day, run by `lym cleanup --apply` and by the prime's dobby daily and after a landing
 ├── internal/fabriccli/           the fabric CLI command (git coordination of code and records)
 ├── internal/fabricengine/        the fabric domain kernel
-├── internal/gatecli/             the gate CLI command (`lym gate test`, the tier runner: the hub's test tiers over a scope, slotted, bounded, counted and logged; `lym gate status`, the holders of the hub's gate slots, the worktree's waits and the farm; `lym gate farm`, the hub's gate farm; `lym gate report`, the machine's run records totalled per slug, gate key and host, beside each slug's gate fixer episodes; `lym gate red-first`, the tests the worktree's diff adds or changes, run once on the merge base's code)
+├── internal/gatecli/             the gate CLI command (`lym gate test`, the tier runner: the hub's test tiers over a scope, slotted, bounded, counted and logged; `lym gate status`, the holders of the hub's gate slots, the worktree's waits and the farm; `lym gate farm`, the hub's gate farm; `lym gate report`, the machine's run records totalled per slug, gate key and host, beside each slug's gate fixer episodes and each test package's cost baseline; `lym gate red-first`, the tests the worktree's diff adds or changes, run once on the merge base's code; `lym gate baseline raise`, the stated rise of test packages' cost)
 ├── internal/gaterun/             the machinery of one tier attempt that `lym gate test` and the farm server share: the tied child shell, the CPU watchdog, the memory guard, the process cap, the memory cap lines, the prebuilt `lym` and the stray-file check
 ├── internal/farmwire/            the protocol between the farm server and its caller: the handshake, the authenticated frames, the frozen messages, the lease, run and queue messages and the stored pairing
 ├── internal/farmserve/           the farm side: the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, the runner mode that runs one attempt, the status record of the runs for peers with its reader, and own-user mode, which serves peers as the operator's user with each peer's runs under a subordinate id and holds an outbound SSH session to each hub of each sender its record approves
@@ -425,7 +425,7 @@ github.com/Knatte18/loomyard/
 ├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction, the token's own login, the credential directory outside every tent and the proxy route a tented call takes — no other per-operation wrappers
 ├── internal/lock/                shared file locking
 ├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories, a session directory for a process that outlives its starter, swept once the owner path it names is gone, a leaf over the standard library and `internal/lock`
-├── internal/gateslot/            the hub-wide pool of gate slots: file-lock slots, holder records, the inherited-slot environment and wait records
+├── internal/gateslot/            the hub-wide pool of gate slots: file-lock slots, holder records, the inherited-slot environment and wait records, and the test packages' cost baselines
 ├── internal/cardverify/          the runner of a plan card's `**Verify:**` lines, shared by webster's record-batch re-run and `lym gate card-verify`: a gate call runs unslotted, any other line takes one slot under a timeout
 ├── internal/parentlock/          the per-branch parent lock: one record valid while its owner process lives, a ticket queue and compare-and-release
 ├── internal/tendercli/           the `lym tender` commands (`pause`, `resume`, `revive`, `status` and `reap`) and the network gate every lym process in a hub runs under
@@ -459,6 +459,7 @@ github.com/Knatte18/loomyard/
 ├── internal/notebooklint/       the Jupyter notebook lint and strip: a notebook a change touches that holds outputs, and the clearing of its outputs and execution counts, over a told worktree and base
 ├── internal/tierlint/           the test tier lint: a test file whose functions do not each name one tier through `tiergate.Require` (`tiercheck.Require` in the network module), over one file's source or the test files a told worktree changes against a told base
 ├── internal/impactset/          the impacted-set command a gate key's `diff` scope runs: the packages a diff reaches over the import graph, plus the `//lym:guard` tests, or a fallback reason to run the full verify
+├── internal/testcost/           the cost line a test binary prints once its tests have run, and its sole parser: counts of the costly operations its tests made and its CPU time
 ├── internal/testcover/          the per-test coverage engine of `cmd/testtiming -redundancy`: runs each test of a package alone under a coverage binary and judges contained and removable tests
 ├── internal/testreach/          the tests a diff adds or changes, found from the file contents of both sides; runs no git
 ├── internal/dotnetimpact/       the `dotnet` scoper's derivation: the test projects and test classes a C# diff or a card's targets reach, by type-name closure over the source, or a fallback reason to run the tier whole
@@ -2905,6 +2906,8 @@ It also provides a vacuity floor and an import-allowlist assertion.
 It also holds the file-tree fixture glyph resolution needs.
 `internal/testkit/tmuxkit` gives each test package one isolated tmux socket directory through `Main`.
 It gives each test a self-cleaning `-L` key through `Socket`.
+`internal/testkit/costkit` measures each test binary that runs through `tmuxkit.Main` and prints its cost line:
+the git processes, the processes the kits start, the tmux servers, the sampled sleep and the CPU time.
 `internal/testkit/stencilkit` seeds stencil fixtures from the registry through `stencilstore`.
 Seeded files carry production's hash stamp.
 `internal/testkit/shedcheckkit` checks an assembled OnDone/OnStuck producer graph for structural defects.

@@ -1,5 +1,6 @@
 // report_test.go covers `lym gate report`.
-// It tests the grouping and totals of run records, the filters, the date refusal and the tolerant record reader.
+// It tests the grouping and totals of run records and the package costs beside their baselines.
+// It also tests the filters, the date refusal and the tolerant record reader.
 
 package gatecli
 
@@ -14,9 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/reportengine"
+	"github.com/Knatte18/loomyard/internal/testcost"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -25,6 +29,15 @@ func TestGateReport(t *testing.T) {
 	t.Parallel()
 
 	at := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	newerCostA := testcost.Cost{Counts: testcost.Counts{Processes: 12, GitCalls: 10}, UserSeconds: 2}
+	olderCostA := testcost.Cost{Counts: testcost.Counts{Processes: 60, GitCalls: 50}, UserSeconds: 5}
+	costB := testcost.Cost{Counts: testcost.Counts{Processes: 3, GitCalls: 3}, UserSeconds: 1}
+	baselineA := gateslot.TierBaseline{Counts: testcost.Counts{Processes: 12, GitCalls: 10}, CPUSeconds: map[string]float64{"neve": 2}, Updated: at}
+	raiseZ := gateslot.BaselineRaise{Slug: "s9", Reason: "a new broad test", At: at}
+	baselines := gateslot.PackageBaselines{Packages: map[string]gateslot.PackageBaseline{
+		"m/a": {Tiers: map[int]gateslot.TierBaseline{0: baselineA}},
+		"m/z": {Raise: []gateslot.BaselineRaise{raiseZ}},
+	}}
 	records := []gateslot.RunRecord{
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(2 * time.Second), WallSec: 10,
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 0.5, ElapsedSeconds: 2}, {Package: "b", LaunchSeconds: 0.5, ElapsedSeconds: 2}},
@@ -36,14 +49,16 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s1", TierList: []int{0, 1}, ScopeForm: "all", Start: at, WallSec: 3},
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 5,
 			BudgetNotices: []gateslot.BudgetNotice{{Package: "m/a", Kind: gateslot.BudgetNoticeDroppable, Seconds: 5, Host: "neve", BudgetSec: 300, Exempt: true}},
+			PackageCosts:  []gateslot.PackageCost{{Package: "m/a", Cost: newerCostA}},
 			CallID:        "c4", Discovered: 5, Passed: 5},
-		// The older record's time of m/a gives way to the newer one, and m/b's is the only one of it.
+		// The older record's time and cost of m/a give way to the newer ones, and m/b's are the only ones of it.
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", Start: at.Add(-72 * time.Hour), WallSec: 7, CallID: "c0", Discovered: 7, Passed: 6, Skipped: 1,
 			BudgetNotices: []gateslot.BudgetNotice{
 				{Package: "m/a", Kind: gateslot.BudgetNoticeDroppable, Seconds: 9, Host: "neve", BudgetSec: 300, Exempt: true},
 				{Package: "m/b", Kind: gateslot.BudgetNoticeDroppable, Seconds: 2, Host: "septim", BudgetSec: 120, Exempt: true},
 				{Package: "m/c", Kind: gateslot.BudgetNoticeUntouched, Seconds: 90, Host: "neve", BudgetSec: 60},
-			}},
+			},
+			PackageCosts: []gateslot.PackageCost{{Package: "m/a", Cost: olderCostA}, {Package: "m/b", Cost: costB}}},
 		{Slug: "s3", GateKey: "batch", TierList: []int{0}, ScopeForm: "build", Build: true, WaitStart: at.Add(-time.Second), Start: at, WallSec: 4},
 		// Abandoned records count only in their row's abandoned totals, and in no call.
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(3 * time.Second), WallSec: 6, Abandoned: true,
@@ -137,6 +152,24 @@ func TestGateReport(t *testing.T) {
 	wantFixers := []fixerRow{{Slug: "s1", Row: "Darn-Write", Episodes: 2, Timeouts: 1, HandedBack: 1, Seconds: 600}}
 	wantFixerFindings := []reportengine.Finding{{Tag: "s1-records", File: "records.json", Error: "does not decode"}}
 
+	type latest struct {
+		testcost.Cost
+		Host     string `json:"host"`
+		Measured string `json:"measured"`
+	}
+	type costRow struct {
+		Package  string                   `json:"package"`
+		Tier     *int                     `json:"tier"`
+		Baseline *gateslot.TierBaseline   `json:"baseline"`
+		Raise    []gateslot.BaselineRaise `json:"raise"`
+		Latest   *latest                  `json:"latest"`
+	}
+	tierZero := 0
+	// m/a's row joins its baseline with the newer record's cost, m/b's holds a cost alone and m/z's a stated rise alone.
+	costsA := costRow{Package: "m/a", Tier: &tierZero, Baseline: &baselineA, Latest: &latest{Cost: newerCostA, Host: "neve", Measured: "2026-10-20T12:00:00Z"}}
+	costsB := costRow{Package: "m/b", Tier: &tierZero, Latest: &latest{Cost: costB, Host: "neve", Measured: "2026-10-17T12:00:00Z"}}
+	raisedZ := costRow{Package: "m/z", Raise: []gateslot.BaselineRaise{raiseZ}}
+
 	tests := []struct {
 		name          string
 		slug          string
@@ -144,19 +177,22 @@ func TestGateReport(t *testing.T) {
 		want          []row
 		wantCalls     []call
 		wantDroppable []droppable
+		wantCosts     []costRow
 	}{
 		{"every group in slug, key then host order, and every call by start then id", "", time.Time{},
-			[]row{unkeyed, keyed, finalize, build, local, farm}, []call{olderFinalize, rerunCard, fix, newerFinalize}, []droppable{newestA, onlyB}},
-		{"a slug keeps only that slug's groups and calls", "s2", time.Time{}, []row{finalize}, []call{olderFinalize, newerFinalize}, []droppable{newestA, onlyB}},
+			[]row{unkeyed, keyed, finalize, build, local, farm}, []call{olderFinalize, rerunCard, fix, newerFinalize}, []droppable{newestA, onlyB},
+			[]costRow{costsA, costsB, raisedZ}},
+		{"a slug keeps only that slug's groups and calls", "s2", time.Time{}, []row{finalize}, []call{olderFinalize, newerFinalize}, []droppable{newestA, onlyB},
+			[]costRow{costsA, costsB, raisedZ}},
 		{"a since drops a record started before it", "", at.Add(-24 * time.Hour),
 			[]row{unkeyed, keyed, {Slug: "s2", GateKey: "finalize", Host: "neve", TierRuns: 1, WaitSeconds: 1, WallSeconds: 5}, build, local, farm},
-			[]call{rerunCard, fix, newerFinalize}, []droppable{newestA}},
+			[]call{rerunCard, fix, newerFinalize}, []droppable{newestA}, []costRow{costsA, raisedZ}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
-			if code := runReport(&out, records, tt.slug, tt.since, "neve", fixers); code != 0 {
+			if code := runReport(&out, records, tt.slug, tt.since, "neve", fixers, baselines); code != 0 {
 				t.Fatalf("runReport() = %d, stdout %q; want 0", code, out.String())
 			}
 			var envelope struct {
@@ -164,6 +200,7 @@ func TestGateReport(t *testing.T) {
 				Rows          []row                  `json:"rows"`
 				Calls         []call                 `json:"calls"`
 				Droppable     []droppable            `json:"droppable_exemptions"`
+				Costs         []costRow              `json:"package_costs"`
 				Fixers        []fixerRow             `json:"fixers"`
 				FixerFindings []reportengine.Finding `json:"fixer_findings"`
 			}
@@ -178,6 +215,9 @@ func TestGateReport(t *testing.T) {
 			}
 			if !reflect.DeepEqual(envelope.Droppable, tt.wantDroppable) {
 				t.Errorf("runReport() droppable_exemptions = %+v; want %+v", envelope.Droppable, tt.wantDroppable)
+			}
+			if diff := cmp.Diff(tt.wantCosts, envelope.Costs); diff != "" {
+				t.Errorf("runReport() package_costs mismatch (-want +got):\n%s", diff)
 			}
 			if !reflect.DeepEqual(envelope.Fixers, wantFixers) || !reflect.DeepEqual(envelope.FixerFindings, wantFixerFindings) {
 				t.Errorf("runReport() fixers = %+v, fixer_findings = %+v; want %+v, %+v", envelope.Fixers, envelope.FixerFindings, wantFixers, wantFixerFindings)

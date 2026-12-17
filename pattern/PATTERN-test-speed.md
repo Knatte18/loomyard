@@ -324,6 +324,38 @@ its test binaries' run times summed over the run's commands, builds and cached r
   so a slow package fails only the change that touches it.
 - A `finalize` call over the whole tree notices an exempt package that ran within the default,
   and `lym gate report` lists those exemptions, which can go.
+- The budget is an upper bound in wall seconds on every machine, for a test that hangs.
+  Seconds depend on the machine and its load, so the cost baseline below holds a package to what it cost.
+
+## A package holds to its cost baseline
+
+Every test binary that runs through `tmuxkit.Main` prints its cost once its tests have run:
+counts of the costly operations its tests made, which do not depend on the machine or its load,
+and the CPU time of the binary and the children it waited for, which depends on the machine but little on its load.
+`internal/testkit/costkit` measures it, and `internal/testcost` declares the line and is its sole parser.
+
+- The counts are every git process in the binary's process tree, the processes and tmux servers the kits start,
+  and the time its goroutines spend asleep.
+  A rise names why a package got slower.
+- The hub keeps a baseline of each package's counts per tier, and of its CPU time per tier and machine.
+  A passing `finalize` call keeps what its runs measured, and the change's landing sets a missing baseline from it
+  and lowers one the package now beats, so a baseline follows its package down and never rises by itself.
+  Only a run of a whole package counts: one that skipped tests for what the host lacks, or watched tests, does not.
+- A tier with no baseline of a package is judged against that of the lowest tier covering it.
+  That tier runs at least the same tests, so its figures are an upper bound.
+- A package the change touches that rises past its baseline runs once more,
+  and fails the call with a cost finding for the measures past their allowance in both runs:
+  a count past `gate.package_count_margin`'s share and its own floor,
+  or CPU time past `gate.package_cpu_factor` times its baseline on the same machine.
+  The sleep time is sampled, so its floor grows with the square root of the baseline.
+  An untouched one passes with a notice, and a package with no baseline is judged by its time budget alone.
+  Both keys are guard keys.
+- A change that must make a package costlier, such as a new broad test, states why with
+  `lym gate baseline raise <package>... --reason <why>`.
+  The rise drops the package's baselines and keeps them open for the change's task,
+  whose landing sets them again; a rise whose task never lands lapses.
+  No other step raises a baseline.
+- `lym gate report` shows each package's baseline with the rise that set it, its stated rises and its newest cost.
 
 ## Test economy
 

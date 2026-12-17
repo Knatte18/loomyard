@@ -1,6 +1,5 @@
 // runlog.go writes the diagnostic record and log of each tier run under the gate directory.
-// It also renders and finds the timeout, runner crash, memory pressure, budget and tier summary lines of a log.
-// It renders the line of one package's budget finding too.
+// It also renders and finds the timeout, runner crash, memory pressure and tier summary lines of a log.
 
 package gateslot
 
@@ -159,6 +158,12 @@ type RunRecord struct {
 	// BudgetRerun lists the launches of the run's budget re-run of the touched packages over their budget.
 	// The re-run writes no record of its own, and its launches are never in Launches.
 	BudgetRerun []PackageLaunch `json:"budget_rerun,omitempty"`
+	// PackageCosts lists, sorted by package, what each package whose test binary printed its cost line cost in the run.
+	PackageCosts []PackageCost `json:"package_costs,omitempty"`
+	// CostFindings lists the packages the run fails for rising past their cost baseline, sorted by package.
+	CostFindings []CostOverrun `json:"cost_findings,omitempty"`
+	// CostNotices lists the packages past their cost baseline that the change under test does not touch, sorted by package.
+	CostNotices []CostOverrun `json:"cost_notices,omitempty"`
 	// Placement is how the run's machine was decided: the bar or cause that kept it here, and the weighing that placed it.
 	// It is nil on a record of a run never placed, such as a carried tier, and on one written before the field existed.
 	Placement *PlacementRecord `json:"placement,omitempty"`
@@ -436,96 +441,6 @@ func MemoryPressureLine(runs string) string {
 // FindMemoryPressureStop returns the runs the first memory pressure line in log names, and false when log holds none.
 func FindMemoryPressureStop(log string) (runs string, ok bool) {
 	return findClosingRuns(log, memoryPressurePrefix)
-}
-
-const (
-	// budgetFindingsPrefix opens the budget line, which FindBudgetFindings documents.
-	budgetFindingsPrefix = "budget findings: "
-	// budgetOthersClause opens the budget line's second clause, which states whether another failure stands.
-	budgetOthersClause = " other failures: "
-	// budgetOthersNone is the second clause's word when no other failure stands beside the findings.
-	budgetOthersNone = "none"
-	// budgetOthersStand is the second clause's word when another failure stands beside the findings.
-	budgetOthersStand = "stand"
-	// budgetFindingPrefix opens the line of one package's budget finding.
-	budgetFindingPrefix = "gate test: budget finding: "
-	// budgetWayForward is the way forward of a budget finding and of the budget line.
-	// It names no exemption, since a run's agent cannot write one.
-	budgetWayForward = "cut each over-budget package's tests to fewer, broader ones, as PATTERN-test-speed asks, until it runs within its time budget"
-)
-
-// BudgetLine renders the budget line a gate call prints for a result holding a budget finding.
-// packages are the import paths of the packages over their budget, which the line names sorted and once each.
-// othersStand says another failure stands beside the findings, such as a failed test, build or lint step.
-func BudgetLine(packages []string, othersStand bool) string {
-	others := budgetOthersNone
-	if othersStand {
-		others = budgetOthersStand
-	}
-	named := slices.Compact(slices.Sorted(slices.Values(packages)))
-	return fmt.Sprintf("%s%s;%s%s; way forward: %s", budgetFindingsPrefix, strings.Join(named, ", "), budgetOthersClause, others, budgetWayForward)
-}
-
-// BudgetFindingLine renders the line of finding in the tier or guard run labelled run.
-// It names the package, each measured time with its host, the budget and the slowest tests of the time that counted.
-// It never ends with a colon, so no failure report reader takes it for a failed test.
-func BudgetFindingLine(run string, finding BudgetFinding) string {
-	took := fmt.Sprintf("%s took %.1fs on %s", finding.Package, finding.FirstSeconds, finding.FirstHost)
-	if finding.RerunVoid != "" {
-		took += fmt.Sprintf(" and its re-run judged no time, since %s, so that time stands", finding.RerunVoid)
-	} else {
-		took += fmt.Sprintf(" and %.1fs on %s in its re-run", finding.RerunSeconds, finding.RerunHost)
-	}
-	slowest := "no top-level test of it passed"
-	if len(finding.SlowestTests) > 0 {
-		tests := make([]string, len(finding.SlowestTests))
-		for i, test := range finding.SlowestTests {
-			tests[i] = fmt.Sprintf("%s %.1fs", test.Test, test.Seconds)
-		}
-		slowest = "slowest tests: " + strings.Join(tests, ", ")
-	}
-	return fmt.Sprintf("%s%s %s, over its budget of %ds, %s; %s; way forward: %s",
-		budgetFindingPrefix, run, took, finding.BudgetSec, budgetSource(finding.Exempt), slowest, budgetWayForward)
-}
-
-// budgetSource names where a budget comes from: the package's own exemption or the default.
-func budgetSource(exempt bool) string {
-	if exempt {
-		return "its exemption"
-	}
-	return "the default"
-}
-
-// FindBudgetFindings reads the first budget line in log.
-// A gate call prints it for every result holding a test package over its time budget, with or without other failures.
-// The line opens with budgetFindingsPrefix and names the over-budget packages' import paths joined by ", ".
-// It goes on with `; other failures: none` or `; other failures: stand`, then `; way forward: ` and the way forward.
-// The package list holds no semicolon.
-// packages is that list, and othersStand reports whether another failure stands beside the findings;
-// a second clause naming neither word reads as standing, so a malformed line never hides a failure.
-// ok is false when log holds no budget line.
-func FindBudgetFindings(log string) (packages string, othersStand bool, ok bool) {
-	for _, line := range strings.Split(log, "\n") {
-		rest, found := strings.CutPrefix(strings.TrimRight(line, "\r"), budgetFindingsPrefix)
-		if !found {
-			continue
-		}
-		packages, rest, _ = strings.Cut(rest, ";")
-		others, _, _ := strings.Cut(strings.TrimPrefix(rest, budgetOthersClause), ";")
-		return packages, others != budgetOthersNone, true
-	}
-	return "", false, false
-}
-
-// WithoutBudgetLines returns log with every budget line and every budget finding's line left out.
-// That includes the indented ones of a failure report.
-// It serves a reader that must never act on one, such as a cold fixer handed the test failures beside it.
-func WithoutBudgetLines(log string) string {
-	lines := strings.SplitAfter(log, "\n")
-	lines = slices.DeleteFunc(lines, func(line string) bool {
-		return strings.HasPrefix(line, budgetFindingsPrefix) || strings.HasPrefix(strings.TrimLeft(line, " "), budgetFindingPrefix)
-	})
-	return strings.Join(lines, "")
 }
 
 // findClosingRuns returns the runs the first line of log opening with prefix names, up to its first semicolon.

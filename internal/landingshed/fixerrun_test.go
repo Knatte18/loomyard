@@ -442,7 +442,7 @@ func TestFixerRun_Outcomes(t *testing.T) {
 				fx.seats.turns = []func(){report, report}
 			},
 			wantEnd: fixerEndGateHalt, wantSpent: 1, wantTurns: 1,
-			wantReason: []string{LandingStopPrefix, "over their time budget: example.com/m/slow", "cut each named package's tests"},
+			wantReason: []string{LandingStopPrefix, "over their time budget or their cost baseline: example.com/m/slow", "cut each named package's tests"},
 		},
 		{
 			name: "a remote tip that moved during the session to a commit the task head lacks is the pushed end",

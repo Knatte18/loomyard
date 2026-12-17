@@ -1,0 +1,36 @@
+// landingrecords.go builds the landing seams that write a run's measurements of its landed work.
+
+package loomcli
+
+import (
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+)
+
+// settleBaselines returns the seam that folds what l's gate measured into the hub's cost baselines.
+func settleBaselines(l *lymcwd.Location) func(landed []string) error {
+	return func(landed []string) error {
+		return gateslot.SettleMeasurement(gateslot.BaselinesPath(hubgeom.GateDir(l)), l.WorktreeName, landed, time.Now())
+	}
+}
+
+// recordLandedSize returns the seam that writes the size of the landed diff into l's usage directory.
+// The landed record rides the run's last status commit.
+func recordLandedSize(l *lymcwd.Location) func(from, to string) error {
+	return func(from, to string) error {
+		f, err := fabricengine.Open(l)
+		if err != nil {
+			return err
+		}
+		size, err := f.DiffSize(from, to)
+		if err != nil {
+			return err
+		}
+		return shedrun.WriteLandedSize(shedrun.UsageDir(l), shedrun.LandedSizeRecord{LinesAdded: size.LinesAdded, LinesDeleted: size.LinesDeleted, FilesChanged: size.FilesChanged})
+	}
+}

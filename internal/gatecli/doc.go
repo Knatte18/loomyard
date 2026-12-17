@@ -4,6 +4,7 @@
 // Its verb `card-verify` runs a plan card's `**Verify:**` line.
 // Its verb `red-first` runs the tests the worktree's diff adds or changes on the base's code.
 // It reports whether any of them failed there.
+// Its verb `baseline raise` states a rise of Go test packages' cost, the one way their cost baselines go up.
 //
 // The module is not standalone-capable and does not go through internal/cliwire.
 // It has no target directory, state, plan or stencils to wire, and it resolves hub membership itself.
@@ -127,7 +128,7 @@
 // the line lets a site tell a runtime's crash or a full memory limit from a failing test.
 // Bound: one rerun per tier run, and a test that aborts its own runner is reported as a crash, not a failing test.
 // The shared build gets the same one rerun after such a crash, and its rerun's verdict is the build's.
-// The budget re-run of Package time budget below is a run of its own, after the run whose verdict stands.
+// The budget re-run of the Package time budget section is a run of its own, after the run whose verdict stands.
 //
 // A tier is one shell command that may hold these placeholders:
 // `{targets}`, `{test_targets}`, `{parallel}`, `{args}`, `{filter}` and `{test_timeout}`.
@@ -603,43 +604,6 @@
 // The work before the first tier is bounded by a ceiling;
 // a step that outlives it fails naming the step, and the way forward is to run the same command again.
 //
-// # Package time budget
-//
-// A `go-json` tier run measures each Go test package's time:
-// the elapsed time of its closing `pass` events summed over the run's commands, so a build adds nothing.
-// A package whose output says `(cached)` adds nothing either, and one with only cached results is unmeasured.
-// The counter keeps each top-level test's time too.
-// A package that failed or was killed is not judged.
-// A package's budget is its `gate.package_budget_exempt` entry, else `gate.package_budget_sec`;
-// a default of 0 turns the check off, and a `--copies` call, a temp checkout and a carried tier check none.
-// The check judges the run whose verdict stands, after any rerun of the tier.
-// A package over its budget that the change under test does not touch passes with a notice line on stderr.
-// The change is the diff from the merge base with the parent branch,
-// and a package is touched when its directory, or a directory under it that no package owns, holds a changed file;
-// a call with no parent branch touches none.
-// The touched packages over their budget run once more together, alone, with the test cache off:
-// the budget re-run keeps the run's args, filter and skips, and has its own tier timeout inside the run's slots.
-// A farm run's budget re-run runs on the farm under the attempt's own lease, as a follow-up run,
-// so it adds no slot holder on either machine.
-// When the farm cannot start a follow-up run, such as one a draining listener refuses, or it ends with no verdict there,
-// the run gives the lease up and the budget re-run runs on local slots of its own instead.
-// When it cannot run there either, the farm time is unconfirmed, with a notice naming both causes and no finding.
-// A build that fails there still fails the run, with the build's exit code.
-// A re-run on this machine is unconfirmed too when other work kept half its CPU time busy just after it,
-// or just before it when the first run was on this machine.
-// A package's time is the lower of its two;
-// a re-run that was stopped or killed judged no time, so the first time stands.
-// A re-run that fails, or any re-run that leaves a stray file, fails the call as a failure of its own.
-// A touched package still over is a budget finding, and one under passes with a notice.
-// Each finding fails the run, as a budget-only failure when nothing else failed it.
-// Its line, `gateslot.BudgetFindingLine`, joins the run's causes in the failure report.
-// The line names both times with their hosts, the budget and the slowest tests of the time that counted.
-// The record holds the findings, the notices and the re-run's launches apart from `launches`;
-// the re-run writes no record of its own.
-// A call with a finding closes with `gateslot.BudgetLine`, which states whether other failures stand.
-// A `finalize` call over the whole tree notices an exempt package measured within the default, whose exemption can go.
-// Bound: one budget re-run per tier run.
-//
 // # Stray files
 //
 // The listing of the worktree's files and the line naming the stray ones live in `internal/gaterun`.
@@ -913,6 +877,9 @@
 // A record that is abandoned, has no verdict or is the build step's adds nothing to a call's counts.
 // A tier's rerun replaces its first attempt in its call's counts.
 // `droppable_exemptions` lists each package whose exemption a kept record noticed can go, with its newest such time.
+// `package_costs` gives, per package and tier, its cost baseline inside a hub, its stated rises,
+// and its newest cost a kept record measured, with that run's host and start.
+// A baseline set under a rise names it in `raised_by`.
 // Inside a hub, `fixers` tallies the gate fixers of each reported slug from the hub's records repository.
 // It reads each archive tag and records branch of the slug, and counts a fixer kept at several of them once.
 // A fixer row holds the episodes, the replies, the ends without a reply with their timeouts and interruptions,

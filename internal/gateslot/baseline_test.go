@@ -1,0 +1,167 @@
+// baseline_test.go covers the cost baseline record: how a settled measurement sets and lowers a package's baselines.
+// It also covers how a stated rise keeps them open for the task that stated it until it lapses.
+
+package gateslot_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testcost"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// TestPackageBaselines drives one record through a sequence of measurements and rises, each step reading it back.
+func TestPackageBaselines(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const pkg = "example.com/m/a"
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	cost := func(git, processes int, cpu float64) testcost.Cost {
+		return testcost.Cost{Counts: testcost.Counts{Processes: processes, GitCalls: git, SleepSeconds: 1.5}, UserSeconds: cpu}
+	}
+	baseline := func(git, processes int, cpu map[string]float64, updated time.Time) gateslot.TierBaseline {
+		return gateslot.TierBaseline{Counts: testcost.Counts{Processes: processes, GitCalls: git, SleepSeconds: 1.5}, CPUSeconds: cpu, Updated: updated}
+	}
+	raisedBy := func(slug string, raisedAt time.Time, b gateslot.TierBaseline) gateslot.TierBaseline {
+		b.RaisedBy = &gateslot.BaselineRaise{Slug: slug, Reason: "a new broad test", At: raisedAt}
+		return b
+	}
+	path := gateslot.BaselinesPath(t.TempDir())
+	lapsed := at.Add(10*time.Hour + gateslot.BaselineRaiseHold)
+
+	steps := []struct {
+		name string
+		// keep, settle and raise are the step's writes.
+		// They keep a measurement of tier 1 on host for slug, land slug, and raise pkg by slug.
+		keep   bool
+		settle bool
+		raise  bool
+		host   string
+		slug   string
+		cost   testcost.Cost
+		now    time.Time
+		// want is pkg's baseline in tier 1 after the step, and wantFound whether it has one.
+		want      gateslot.TierBaseline
+		wantFound bool
+	}{
+		{name: "a pending measurement changes no baseline", keep: true, host: "neve", slug: "s1", cost: cost(30, 40, 9), now: at},
+		{
+			name: "its landing sets the baseline", settle: true, slug: "s1", now: at,
+			want: baseline(30, 40, map[string]float64{"neve": 9}, at), wantFound: true,
+		},
+		{
+			name: "a costlier measurement leaves each count and the CPU time where they were", keep: true, settle: true, host: "neve", slug: "s2",
+			cost: cost(50, 60, 12), now: at.Add(time.Hour),
+			want: baseline(30, 40, map[string]float64{"neve": 9}, at.Add(time.Hour)), wantFound: true,
+		},
+		{
+			name: "a cheaper count follows down while the CPU time of another machine joins beside", keep: true, settle: true, host: "septim", slug: "s2",
+			cost: cost(20, 45, 3), now: at.Add(2 * time.Hour),
+			want: baseline(20, 40, map[string]float64{"neve": 9, "septim": 3}, at.Add(2*time.Hour)), wantFound: true,
+		},
+		{name: "a stated rise drops the baseline", raise: true, slug: "s3", now: at.Add(3 * time.Hour)},
+		{name: "a second task's rise stands beside it", raise: true, slug: "s4", now: at.Add(3 * time.Hour)},
+		{name: "a third task's landing leaves the package open", keep: true, settle: true, host: "neve", slug: "s5", cost: cost(10, 10, 1), now: at.Add(4 * time.Hour)},
+		{name: "one raising task's landing leaves it open for the other", keep: true, settle: true, host: "neve", slug: "s4", cost: cost(60, 70, 18), now: at.Add(4 * time.Hour)},
+		{
+			name: "the last raising task's landing sets the baseline afresh", keep: true, settle: true, host: "neve", slug: "s3",
+			cost: cost(80, 90, 20), now: at.Add(5 * time.Hour),
+			want: raisedBy("s3", at.Add(3*time.Hour), baseline(80, 90, map[string]float64{"neve": 20}, at.Add(5*time.Hour))), wantFound: true,
+		},
+		{
+			name: "a later lower measurement keeps the rise that set the baseline", keep: true, settle: true, host: "neve", slug: "s5",
+			cost: cost(75, 90, 20), now: at.Add(6 * time.Hour),
+			want: raisedBy("s3", at.Add(3*time.Hour), baseline(75, 90, map[string]float64{"neve": 20}, at.Add(6*time.Hour))), wantFound: true,
+		},
+		{name: "another rise drops it again", raise: true, slug: "s6", now: at.Add(10 * time.Hour)},
+		{
+			name: "a rise past its hold has lapsed, so any task's landing sets the baseline", keep: true, settle: true, host: "neve", slug: "s7",
+			cost: cost(70, 70, 15), now: lapsed,
+			// The lapsed rise leaves the record holding no baseline to lower, and no rise to name.
+			want: baseline(70, 70, map[string]float64{"neve": 15}, lapsed), wantFound: true,
+		},
+		{name: "one more rise drops it", raise: true, slug: "s8", now: lapsed},
+		{name: "its task's landing with no measurement of the package ends the rise", settle: true, slug: "s8", now: lapsed},
+		{
+			name: "the next landing of any task sets the baseline", keep: true, settle: true, host: "neve", slug: "s9",
+			cost: cost(72, 72, 16), now: lapsed,
+			want: baseline(72, 72, map[string]float64{"neve": 16}, lapsed), wantFound: true,
+		},
+	}
+	for _, step := range steps {
+		if step.raise {
+			if err := gateslot.RaiseBaselines(path, []string{pkg}, step.slug, "a new broad test", step.now); err != nil {
+				t.Fatalf("%s: RaiseBaselines() = %v; want nil", step.name, err)
+			}
+		}
+		if step.keep {
+			measured := []gateslot.Measurement{{Tier: 1, Host: step.host, Costs: map[string]testcost.Cost{pkg: step.cost}}}
+			if err := gateslot.KeepMeasurement(path, step.slug, measured, step.now); err != nil {
+				t.Fatalf("%s: KeepMeasurement() = %v; want nil", step.name, err)
+			}
+		}
+		if step.settle {
+			if err := gateslot.SettleMeasurement(path, step.slug, nil, step.now); err != nil {
+				t.Fatalf("%s: SettleMeasurement() = %v; want nil", step.name, err)
+			}
+		}
+		baselines, err := gateslot.ReadBaselines(path)
+		if err != nil {
+			t.Fatalf("%s: ReadBaselines() = %v; want nil", step.name, err)
+		}
+		got, found := baselines.Of(pkg, 1, step.now)
+		if found != step.wantFound {
+			t.Fatalf("%s: Of() found = %v; want %v", step.name, found, step.wantFound)
+		}
+		if diff := cmp.Diff(step.want, got); diff != "" {
+			t.Errorf("%s: Of() mismatch (-want +got):\n%s", step.name, diff)
+		}
+	}
+
+	t.Run("a sleep time follows down only past its sampling error", func(t *testing.T) {
+		t.Parallel()
+		sleeping := gateslot.BaselinesPath(t.TempDir())
+		for _, tt := range []struct{ measured, want float64 }{{100, 100}, {90, 100}, {50, 50}} {
+			costs := map[string]testcost.Cost{pkg: {Counts: testcost.Counts{SleepSeconds: tt.measured}}}
+			if err := gateslot.KeepMeasurement(sleeping, "s1", []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: costs}}, at); err != nil {
+				t.Fatalf("KeepMeasurement() = %v; want nil", err)
+			}
+			if err := gateslot.SettleMeasurement(sleeping, "s1", nil, at); err != nil {
+				t.Fatalf("SettleMeasurement() = %v; want nil", err)
+			}
+			baselines, err := gateslot.ReadBaselines(sleeping)
+			if err != nil {
+				t.Fatalf("ReadBaselines() = %v; want nil", err)
+			}
+			if got, _ := baselines.Of(pkg, 0, at); got.Counts.SleepSeconds != tt.want {
+				t.Errorf("sleep baseline after measuring %v = %v; want %v", tt.measured, got.Counts.SleepSeconds, tt.want)
+			}
+		}
+	})
+
+	t.Run("a malformed record is replaced by the measurement", func(t *testing.T) {
+		t.Parallel()
+		malformed := filepath.Join(t.TempDir(), "baselines.json")
+		if err := os.WriteFile(malformed, []byte("{not json"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		measured := []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: map[string]testcost.Cost{pkg: cost(1, 1, 1)}}}
+		if err := gateslot.KeepMeasurement(malformed, "s1", measured, at); err != nil {
+			t.Fatalf("KeepMeasurement() = %v; want nil", err)
+		}
+		if err := gateslot.SettleMeasurement(malformed, "s1", nil, at); err != nil {
+			t.Fatalf("SettleMeasurement() = %v; want nil", err)
+		}
+		baselines, err := gateslot.ReadBaselines(malformed)
+		if _, found := baselines.Of(pkg, 0, at); err != nil || !found {
+			t.Errorf("ReadBaselines() = %+v, %v; want the measured package's baseline", baselines, err)
+		}
+	})
+}

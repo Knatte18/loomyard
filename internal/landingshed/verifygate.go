@@ -320,7 +320,7 @@ func (g verifyGate) runMarked(ctx context.Context, producer string, site verifyt
 // It returns ("", false, nil) when the producer may proceed.
 // halting is set when the failed call's result is unjudged.
 // That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
-// It is also set when the result is budget-only, its only failures being test packages over their time budget.
+// It is also set for a budget-only result, whose only failures are test packages over time budget or cost baseline.
 // The reason is then a halt reason opening with `LandingStopPrefix`,
 // and the producer halts with it instead of spawning a fixer.
 // A pass, and a skip over a tree already recorded as passed, remove a landing failure record an earlier failed call left.
@@ -494,7 +494,7 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 // A dirty result returns the dirty reason.
 // halting is set when the failed call's result is unjudged.
 // That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
-// It is also set when the result is budget-only, its only failures being test packages over their time budget.
+// It is also set for a budget-only result, whose only failures are test packages over time budget or cost baseline.
 // No commit of a fix mends any of them, so the reason is a halt reason opening with `LandingStopPrefix`.
 // The caller halts the row with that reason as it stands.
 func (g verifyGate) checkHead(ctx context.Context, producer string) (reason string, halting bool, err error) {
@@ -528,7 +528,7 @@ func (g verifyGate) checkHead(ctx context.Context, producer string) (reason stri
 // None of them names a failing test.
 // An unjudged run is a halt reason opening with `LandingStopPrefix`:
 // no change to the code mends it, and there is no commit to make.
-// A budget-only run is one too, naming the packages and the way forward of cutting their tests.
+// A budget-only run is one too, naming the packages and the way forward: cut their tests or state a cost rise.
 func (g verifyGate) headFailureReason(result verifytree.Result) string {
 	switch {
 	case result.TimedOut:
@@ -617,7 +617,7 @@ func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBran
 
 // gateHaltKind returns the landing-halt kind of a failed verify result the row halts on with no fixer.
 // Such a result judged no code, by a memory pressure stop, a gate config refusal, a runner crash or a lost binary.
-// Or its only failures are test packages over their time budget.
+// Or its only failures are test packages over their time budget or cost baseline.
 // It returns none for any other result.
 func gateHaltKind(result verifytree.Result) HaltKind {
 	switch {

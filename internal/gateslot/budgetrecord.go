@@ -1,6 +1,18 @@
-// budgetrecord.go holds the package time budget findings and notices a tier run record keeps.
+// budgetrecord.go holds what a tier run record keeps of the package budget and the cost ratchet:
+// the time budget's findings and notices, the packages' measured costs and the rises past their cost baselines.
+// It renders and finds the budget line, and renders the line of one package's finding.
 
 package gateslot
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/testcost"
+)
 
 // BudgetFinding is one Go test package that ran over its time budget in a tier run and in that run's budget re-run.
 // A re-run that judged no time leaves the first run's time standing.
@@ -65,4 +77,153 @@ type BudgetNotice struct {
 	BudgetSec int `json:"budget_sec"`
 	// Exempt says BudgetSec is the package's own gate.package_budget_exempt entry.
 	Exempt bool `json:"exempt,omitempty"`
+}
+
+// PackageCost is what one Go test package's test binary runs cost in a tier run, summed over the run's commands.
+type PackageCost struct {
+	Package string `json:"package"`
+	testcost.Cost
+}
+
+// CostOverrun is one Go test package whose cost in a tier run rose past what its cost baseline allows.
+type CostOverrun struct {
+	Package string `json:"package"`
+	// Host is the machine the run measured the package on, whose CPU baseline it was judged against.
+	Host string `json:"host"`
+	// Rises are the measures past their allowance.
+	Rises []CostRise `json:"rises"`
+}
+
+// CostRise is one measure of a package past what its baseline allows.
+type CostRise struct {
+	// Measure names the measure, such as `git calls` or `CPU seconds`.
+	Measure  string  `json:"measure"`
+	Baseline float64 `json:"baseline"`
+	Measured float64 `json:"measured"`
+	// Allowed is the most the measure could reach without counting as a rise.
+	Allowed float64 `json:"allowed"`
+}
+
+const (
+	// budgetFindingsPrefix opens the budget line, which FindBudgetFindings documents.
+	budgetFindingsPrefix = "budget findings: "
+	// budgetOthersClause opens the budget line's second clause, which states whether another failure stands.
+	budgetOthersClause = " other failures: "
+	// budgetOthersNone is the second clause's word when no other failure stands beside the findings.
+	budgetOthersNone = "none"
+	// budgetOthersStand is the second clause's word when another failure stands beside the findings.
+	budgetOthersStand = "stand"
+	// budgetFindingPrefix opens the line of one package's budget finding, of its time or of its cost.
+	budgetFindingPrefix = "gate test: budget finding: "
+	// budgetWayForward is the way forward of a time budget finding.
+	// It names no exemption, since a run's agent cannot write one.
+	budgetWayForward = "cut each over-budget package's tests to fewer, broader ones, as PATTERN-test-speed asks, until it runs within its time budget"
+	// costWayForward is the way forward of a cost finding.
+	costWayForward = "cut its tests to fewer, broader ones, as PATTERN-test-speed asks, until it costs no more than its baseline allows; " +
+		"when the change must make it costlier, state why with lym gate baseline raise <package> --reason <why>, then re-run the same command"
+	// budgetLineWayForward is the way forward of the budget line, which may name packages of both kinds of finding.
+	budgetLineWayForward = "act on each named package's budget finding line: cut its tests to fewer, broader ones, as PATTERN-test-speed asks, " +
+		"or, for a cost the change must raise, state why with lym gate baseline raise <package> --reason <why>"
+)
+
+// BudgetLine renders the budget line a gate call prints for a result holding a budget finding, of time or of cost.
+// packages are the import paths of the packages the findings name, which the line names sorted and once each.
+// othersStand says another failure stands beside the findings, such as a failed test, build or lint step.
+func BudgetLine(packages []string, othersStand bool) string {
+	others := budgetOthersNone
+	if othersStand {
+		others = budgetOthersStand
+	}
+	named := slices.Compact(slices.Sorted(slices.Values(packages)))
+	return fmt.Sprintf("%s%s;%s%s; way forward: %s", budgetFindingsPrefix, strings.Join(named, ", "), budgetOthersClause, others, budgetLineWayForward)
+}
+
+// BudgetFindingLine renders the line of finding in the tier or guard run labelled run.
+// It names the package, each measured time with its host, the budget and the slowest tests of the time that counted.
+// It never ends with a colon, so no failure report reader takes it for a failed test.
+func BudgetFindingLine(run string, finding BudgetFinding) string {
+	took := fmt.Sprintf("%s took %.1fs on %s", finding.Package, finding.FirstSeconds, finding.FirstHost)
+	if finding.RerunVoid != "" {
+		took += fmt.Sprintf(" and its re-run judged no time, since %s, so that time stands", finding.RerunVoid)
+	} else {
+		took += fmt.Sprintf(" and %.1fs on %s in its re-run", finding.RerunSeconds, finding.RerunHost)
+	}
+	slowest := "no top-level test of it passed"
+	if len(finding.SlowestTests) > 0 {
+		tests := make([]string, len(finding.SlowestTests))
+		for i, test := range finding.SlowestTests {
+			tests[i] = fmt.Sprintf("%s %.1fs", test.Test, test.Seconds)
+		}
+		slowest = "slowest tests: " + strings.Join(tests, ", ")
+	}
+	return fmt.Sprintf("%s%s %s, over its budget of %ds, %s; %s; way forward: %s",
+		budgetFindingPrefix, run, took, finding.BudgetSec, budgetSource(finding.Exempt), slowest, budgetWayForward)
+}
+
+// CostFindingLine renders the line of overrun, a cost finding in the tier run labelled run.
+// It opens as a time budget finding's line does, so every reader that drops or finds those lines treats it alike.
+// It names the package, the machine and each rise with its baseline and allowance.
+func CostFindingLine(run string, overrun CostOverrun) string {
+	return fmt.Sprintf("%s%s %s rose past its cost baseline on %s: %s; way forward: %s",
+		budgetFindingPrefix, run, overrun.Package, overrun.Host, RisesText(overrun.Rises), costWayForward)
+}
+
+// RisesText renders rises as one clause per rise, joined by commas.
+// A clause reads such as `git calls 40 over a baseline of 30 and 36 allowed`.
+func RisesText(rises []CostRise) string {
+	clauses := make([]string, len(rises))
+	for i, rise := range rises {
+		clauses[i] = fmt.Sprintf("%s %s over a baseline of %s and %s allowed",
+			rise.Measure, measureText(rise.Measured), measureText(rise.Baseline), measureText(rise.Allowed))
+	}
+	return strings.Join(clauses, ", ")
+}
+
+// measureText renders a measure's value: a whole number without a fraction, any other with one decimal.
+func measureText(value float64) string {
+	if value == math.Trunc(value) {
+		return strconv.FormatFloat(value, 'f', 0, 64)
+	}
+	return strconv.FormatFloat(value, 'f', 1, 64)
+}
+
+// budgetSource names where a budget comes from: the package's own exemption or the default.
+func budgetSource(exempt bool) string {
+	if exempt {
+		return "its exemption"
+	}
+	return "the default"
+}
+
+// FindBudgetFindings reads the first budget line in log.
+// A gate call prints it for every result holding a test package over its time budget or its cost baseline.
+// It prints it with or without other failures.
+// The line opens with budgetFindingsPrefix and names the packages' import paths joined by ", ".
+// It goes on with `; other failures: none` or `; other failures: stand`, then `; way forward: ` and the way forward.
+// The package list holds no semicolon.
+// packages is that list, and othersStand reports whether another failure stands beside the findings;
+// a second clause naming neither word reads as standing, so a malformed line never hides a failure.
+// ok is false when log holds no budget line.
+func FindBudgetFindings(log string) (packages string, othersStand bool, ok bool) {
+	for _, line := range strings.Split(log, "\n") {
+		rest, found := strings.CutPrefix(strings.TrimRight(line, "\r"), budgetFindingsPrefix)
+		if !found {
+			continue
+		}
+		packages, rest, _ = strings.Cut(rest, ";")
+		others, _, _ := strings.Cut(strings.TrimPrefix(rest, budgetOthersClause), ";")
+		return packages, others != budgetOthersNone, true
+	}
+	return "", false, false
+}
+
+// WithoutBudgetLines returns log with every budget line and every budget finding's line left out.
+// That includes the indented ones of a failure report.
+// It serves a reader that must never act on one, such as a cold fixer handed the test failures beside it.
+func WithoutBudgetLines(log string) string {
+	lines := strings.SplitAfter(log, "\n")
+	lines = slices.DeleteFunc(lines, func(line string) bool {
+		return strings.HasPrefix(line, budgetFindingsPrefix) || strings.HasPrefix(strings.TrimLeft(line, " "), budgetFindingPrefix)
+	})
+	return strings.Join(lines, "")
 }

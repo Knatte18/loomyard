@@ -7,8 +7,9 @@
 // A command that judged no code is an error envelope too.
 // That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
 // The envelope names those runs and says to run the verb again rather than fix the code.
-// A command whose only failures are test packages over their time budget is an error envelope too;
-// it names those packages under `findings.budget_findings`, and the way forward is to cut their tests.
+// A command whose only failures are test packages over their time budget or their cost baseline is an error envelope too;
+// it names those packages under `findings.budget_findings`,
+// and the way forward is to cut their tests or state a cost rise.
 
 package webstercli
 
@@ -48,9 +49,9 @@ whose prebuilt lym binary vanished while its tests used it, judged no code: it
 is refused naming those runs under "findings", and the way forward is to run
 the verb again.
 
-A command whose only failures are test packages over their time budget is
-refused naming those packages under "findings.budget_findings", and the way
-forward is to cut those packages' tests.
+A command whose only failures are test packages over their time budget or
+cost baseline is refused naming them under "findings.budget_findings"; the way
+forward is to cut their tests or to run "lym gate baseline raise".
 
 A pause covering the worktree holds the run until the resume: the verify waits
 before its command, and stops a running command at the pause's grace end.

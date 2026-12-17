@@ -88,6 +88,7 @@ var nilLegal = map[string]bool{
 	"Landing.MarkTaskDone":                true,
 	"Landing.RecordLanding":               true,
 	"Landing.RecordLandedSize":            true,
+	"Landing.SettleBaselines":             true,
 	"Landing.FindLanding":                 true,
 	"Landing.CommitTime":                  true,
 	"Landing.IndexRowBase":                true,

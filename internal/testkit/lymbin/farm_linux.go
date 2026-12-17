@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/testkit/costkit"
 )
 
 // farmPipeWaitDelay bounds how long Wait goes on reading a started process's output after the process exited.
@@ -59,6 +60,7 @@ func startFarmProcess(tb testing.TB, argv []string, stdin []byte, stderr io.Writ
 	cmd.Stderr = stderr
 	cmd.WaitDelay = farmPipeWaitDelay
 	cmd.SysProcAttr = attributes
+	costkit.CountProcess()
 	if err := cmd.Start(); err != nil {
 		if attributes.Cloneflags&syscall.CLONE_NEWUSER != 0 {
 			tb.Fatalf("lymbin: start %v; the test needs a host that allows an unprivileged user namespace: %v", argv, err)

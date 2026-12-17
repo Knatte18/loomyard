@@ -119,7 +119,8 @@ type Result struct {
 	// PrebuiltLost is set when the failed command's log holds the gate's prebuilt-lost line; the status stays StatusFailed.
 	// It means a failed run's prebuilt lym binary vanished while its tests used it, so they failed whatever the code.
 	PrebuiltLost bool
-	// BudgetFindings names, joined by ", ", the test packages the failed command's log finds over their time budget.
+	// BudgetFindings names, joined by ", ", the test packages over budget that the failed command's log finds.
+	// Those are over their time budget or their cost baseline.
 	// It is empty when the log holds no budget line.
 	BudgetFindings string
 	// OtherFailuresStand is set when the budget line states that a test, build or other failure stands beside the findings.
@@ -161,19 +162,19 @@ func (r Result) UnjudgedAdvice() string {
 	return "when the runner crashes again, find the runtime's own fault in the output"
 }
 
-// BudgetOnly reports whether the failed command's only failures are test packages over their time budget.
+// BudgetOnly reports whether the failed command's only failures are test packages over time budget or cost baseline.
 // No rerun mends such a result and no fixer gets it:
-// cutting a package's tests to meet a time is a design call for the writer, never a cold fix.
+// cutting a package's tests, or raising its cost, is a design call for the writer, never a cold fix.
 func (r Result) BudgetOnly() bool { return r.BudgetFindings != "" && !r.OtherFailuresStand }
 
 // BudgetStop says what stopped a budget-only result, as words that follow a possessive such as "the verify command's".
 func (r Result) BudgetStop() string {
-	return "only failures are test packages over their time budget: " + r.BudgetFindings
+	return "only failures are test packages over their time budget or their cost baseline: " + r.BudgetFindings
 }
 
 // BudgetAdvice is the way forward of a budget-only result, which goes back to its writer.
 func (r Result) BudgetAdvice() string {
-	return "send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, then resume it; the budget finding in the output names each package's measured times, budget and slowest tests"
+	return "send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, or, for a cost the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", then resume it; each package's budget finding line in the output names what rose"
 }
 
 // CarriedBudget returns the budget-only result a site judges in place of a rerun's pass.

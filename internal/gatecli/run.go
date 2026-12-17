@@ -218,6 +218,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		guards:    sc.guards,
 		callID:    fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid()),
 		budget:    newBudgetPolicy(cfg, request),
+		ratchet:   newRatchetPolicy(cfg, request, hubGateDirOf(location, inHub), time.Now()),
 	}
 	if inHub {
 		exe.pool = hubgeom.GateSlots(location)
@@ -324,6 +325,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 	budget.printLine(request.stderr)
 	code := failed.code
+	exe.keepMeasurements(code)
 	if sc.form == scopeCard {
 		printLines(request.stderr, unrunEditedTestLines(cfg, request.root, sc, reached))
 		if code == 0 {
@@ -366,7 +368,7 @@ type runEnd struct {
 	fallback string
 	// localOnly is set with fallback when the run cannot be sent to any farm, so no other peer would take it either.
 	localOnly bool
-	// budget names the packages the run's budget findings name, sorted; empty when it has none.
+	// budget names the packages the run's budget and cost findings name; empty when it has none.
 	budget []string
 	// budgetOnly is set when the run's only failure is a budget finding.
 	budgetOnly bool
@@ -599,6 +601,10 @@ type execution struct {
 	listUntracked func(root string) (map[string]bool, error)
 	// budget is the call's package time budget.
 	budget budgetPolicy
+	// ratchet is the call's cost ratchet.
+	ratchet ratchetPolicy
+	// measured are the package costs a finalize call's passing runs measured, kept once the call has passed.
+	measured []gateslot.Measurement
 	// touched holds the directories of the packages the change under test touches, once a budget check read them.
 	touched map[string]bool
 	// host is this machine's name, once a budget check read it.
@@ -864,6 +870,9 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	var budget []string
 	for _, finding := range record.BudgetFindings {
 		budget = append(budget, finding.Package)
+	}
+	for _, overrun := range record.CostFindings {
+		budget = append(budget, overrun.Package)
 	}
 	return runEnd{
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,

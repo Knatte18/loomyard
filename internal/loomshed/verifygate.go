@@ -100,7 +100,8 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // So is one whose runs lost their prebuilt lym binary while no failed run judged the code.
 // That fails terminally and names those runs.
 // No change the writer makes mends it, so no fixer gets it.
-// A `StatusFailed` result whose only failures are test packages over their time budget fails terminally too.
+// A `StatusFailed` result fails terminally too when its only failures are test packages over budget.
+// That is the time budget or the cost baseline.
 // It names the packages, since cutting tests to a time is a call for the run's parent to send back.
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
 // A notebook finding fails with each notebook and the strip command over the merge base.

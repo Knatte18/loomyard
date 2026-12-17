@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/costkit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -66,5 +67,6 @@ func TestCrossCompileLinux(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GOOS=linux go build ./... in %s failed:\n%s", directory, buildOut)
 		}
+		costkit.DiscountBuild(cmd.ProcessState)
 	}
 }

@@ -92,6 +92,11 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   and the next start's sweep of `internal/lymtemp` removes its directory once the OS has released its lock.
   The sweep first gives every directory in that tree owner read, write and search permission,
   so a directory the killed test left read-only or unreadable is removed with the rest.
+- `Main` measures the run's cost.
+  It points `GIT_TRACE2_EVENT` at a datagram socket in the run directory for the length of the run,
+  and prints the package's cost line on stdout before its sweep.
+  A test that sets the variable itself takes its own git calls out of the count.
+  A binary that inherits a value keeps it, opens no socket and prints no cost line.
 - A test that makes a directory read-only or unreadable takes the change from `permkit.Chmod`,
   which registers the restore that lets the test's temp tree be removed.
 - After the run `Main` sweeps the servers.

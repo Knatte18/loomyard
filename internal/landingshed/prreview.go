@@ -738,7 +738,8 @@ func gateRefusalReason(number int, head, reason string) string {
 // A runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary judges no code.
 // It halts the row naming it and mails nothing;
 // the resume gates the head again.
-// A result whose only failures are test packages over their time budget halts the same way, naming the packages.
+// A result whose only failures are test packages over their time budget or cost baseline halts the same way.
+// Its reason names the packages.
 // A head moved or a tree dirtied during the gate discards the verdict.
 // It returns nil when the wait goes on.
 func (p *PRReview) gateHead(ctx context.Context, head string, rec pullrequest.Record, label string, mailable bool) *ending {

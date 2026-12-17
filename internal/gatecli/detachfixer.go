@@ -106,7 +106,7 @@ func (d detachRun) watchPhase(ctx context.Context, leaseRead time.Duration) (con
 // A refusal leaves such an exit.
 // It also ends the call for a red verdict in which no failed run judged the code:
 // each crashed its test runner, was stopped by the memory guard or lost its prebuilt lym binary.
-// It ends the call for one whose only failures are test packages over their time budget too.
+// It ends the call for one whose only failures are test packages over their time budget or cost baseline too.
 // It also ends the call for a request that is not `test`, and for a request the seam turns down or errors on.
 func (d detachRun) runWithFixer(ctx context.Context, request detachRequest, gateTree func() *cobra.Command, seams detachSeams) detachExit {
 	if request.Verb != verbTest {

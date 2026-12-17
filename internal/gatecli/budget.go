@@ -1,5 +1,6 @@
 // budget.go holds the package time budget of a tier run.
 // It reads the policy from the call's gate config and judges each Go test package's measured time against it.
+// The cost ratchet judges the costs after it.
 // It also re-runs the touched packages over their budget once and renders the budget line that closes a call.
 
 package gatecli
@@ -19,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/testcost"
 )
 
 // packageTime is one Go test package's measured time in a tier run.
@@ -31,6 +33,9 @@ type packageTime struct {
 	failed bool
 	// tests sums each top-level test's elapsed time over its passes outside the test cache.
 	tests map[string]float64
+	// cost sums the cost lines of the test binary runs that added to seconds; costed is set once one of them printed a line.
+	cost   testcost.Cost
+	costed bool
 }
 
 // slowestTestsListed caps the tests a budget finding names.
@@ -222,25 +227,52 @@ func (p budgetPolicy) noticeLine(run string, notice gateslot.BudgetNotice) strin
 // A result with buildFailed set beside a cause says the build the re-run needed failed.
 type budgetRerunner func(run tierRun) (tierResult, string)
 
-// checkBudget judges the package times of result, the run of run whose verdict stands, against the call's budget.
-// It runs the touched packages over their budget once more through rerunner.
+// checkBudget judges the package times and costs of result, the run of run whose verdict stands.
+// It judges the times against the call's time budget, and the costs against the cost baselines.
+// It runs the touched packages past either once more through rerunner, both kinds in one run.
+// A result that judged no code, a vet run and a run that measured no package are left as they are.
+func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetRerunner) tierResult {
+	if run.vetStep || result.packageTimes == nil || result.refusal != "" || result.buildFailed || result.noVerdict != "" ||
+		result.shortage != "" || result.crash != "" || result.pressureStop || e.ctx.Err() != nil {
+		return result
+	}
+	var first measurement
+	var slow map[string]bool
+	if !e.budget.off {
+		first = measurement{times: result.packageTimes, host: e.hostOf(result.record)}
+		slow = e.touchedPackages(run, e.budget.overBudget(first.times))
+	}
+	judged := e.judgeCosts(run, result)
+	again := maps.Clone(judged.touched)
+	if again == nil {
+		again = map[string]bool{}
+	}
+	maps.Copy(again, slow)
+	var rerun *measurement
+	if len(again) > 0 {
+		var past []string
+		if len(slow) > 0 {
+			past = append(past, "over its time budget")
+		}
+		if len(judged.touched) > 0 {
+			past = append(past, "past its cost baseline")
+		}
+		measured := e.budgetRerun(run, slices.Sorted(maps.Keys(again)), strings.Join(past, " or "), rerunner, &result)
+		rerun = &measured
+	}
+	if !e.budget.off {
+		result = e.checkTimes(run, result, first, slow, rerun)
+	}
+	return e.checkCosts(run, result, judged, rerun)
+}
+
+// checkTimes judges first, the package times of result, the run of run whose verdict stands, against the call's budget.
+// touched holds the packages over their budget that the change under test touches, and rerun is their re-run.
 // It writes the findings and notices into the result's record.
 // The result then fails on a finding, as a budget-only result when nothing else failed it.
 // Each finding's line joins its causes and log.
 // A guard run, which times only the tests it names, gives no notice that an exemption can go.
-// A result that judged no code, a vet run and a run that measured no package are left as they are.
-func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetRerunner) tierResult {
-	if e.budget.off || run.vetStep || result.packageTimes == nil || result.refusal != "" || result.buildFailed || result.noVerdict != "" ||
-		result.shortage != "" || result.crash != "" || result.pressureStop || e.ctx.Err() != nil {
-		return result
-	}
-	first := measurement{times: result.packageTimes, host: e.hostOf(result.record)}
-	touched := e.touchedPackages(run, e.budget.overBudget(first.times))
-	var rerun *measurement
-	if len(touched) > 0 {
-		measured := e.budgetRerun(run, slices.Sorted(maps.Keys(touched)), rerunner, &result)
-		rerun = &measured
-	}
+func (e *execution) checkTimes(run tierRun, result tierResult, first measurement, touched map[string]bool, rerun *measurement) tierResult {
 	policy := e.budget
 	policy.droppable = policy.droppable && !run.guardStep
 	findings, notices := judgeBudget(policy, first, touched, rerun)
@@ -266,21 +298,21 @@ func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetR
 	return result
 }
 
-// budgetRerun runs packages, the touched packages of run over their budget, once more alone with the test cache off.
+// budgetRerun runs packages, the touched packages of run that past names, once more alone with the test cache off.
 // It returns their measurement, which names why it judged no time when the re-run could not run or was stopped.
 // A re-run on this machine also carries the load other work put on it, read just after the re-run.
 // It is read just before the re-run too when the run of result was on this machine.
 // The re-run's log and launches join result's.
 // A re-run that failed, or any re-run that left a file, fails result as a failure of its own.
 // So does a failed build the re-run needed, with the build's exit code.
-func (e *execution) budgetRerun(run tierRun, packages []string, rerunner budgetRerunner, result *tierResult) measurement {
+func (e *execution) budgetRerun(run tierRun, packages []string, past string, rerunner budgetRerunner, result *tierResult) measurement {
 	narrowed, ok := narrowToPackages(run, e.request.root, packages)
 	if !ok {
 		return measurement{void: "the tier's command takes no package targets, so the package could not run alone"}
 	}
-	const rerunLine = "gate test: %s ran %s over its time budget, and the change touches it; running it once more alone with the test cache off"
-	printLine(e.request.stderr, fmt.Sprintf(rerunLine, runLabel(run), renderTargetList(packages, ", ", "packages")))
-	result.log = append(result.log, fmt.Sprintf(rerunLine, runLabel(run), strings.Join(packages, ", "))+"\n"...)
+	const rerunLine = "gate test: %s ran %s %s, and the change touches it; running it once more alone with the test cache off"
+	printLine(e.request.stderr, fmt.Sprintf(rerunLine, runLabel(run), renderTargetList(packages, ", ", "packages"), past))
+	result.log = append(result.log, fmt.Sprintf(rerunLine, runLabel(run), strings.Join(packages, ", "), past)+"\n"...)
 	// A farm run's re-run is sent to the farm first, where this machine's load says nothing,
 	// so no probe window is spent before it.
 	var busyBefore float64

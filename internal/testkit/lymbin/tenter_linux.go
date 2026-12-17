@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/testkit/costkit"
 	"github.com/Knatte18/loomyard/internal/testkit/ptykit"
 )
 
@@ -48,6 +49,7 @@ func ApproveTenter(t *testing.T, tenter, configDir string) {
 	// The new session leads its own process group, which the cancel kills whole.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	costkit.CountProcess()
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start tenter approve: %v", err)
 	}

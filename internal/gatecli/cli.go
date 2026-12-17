@@ -164,6 +164,7 @@ Examples:
 	cmd.AddCommand(statusCmd())
 	cmd.AddCommand(farmCmd())
 	cmd.AddCommand(reportCmd())
+	cmd.AddCommand(baselineCmd())
 	cmd.AddCommand(cardVerifyCmd(seams))
 	cmd.AddCommand(redFirstCmd(goBinary, samplePeriod, preTierCeiling, timeoutUnit, rerunDelay, pipeWaitDelay))
 	cmd.AddCommand(runnerCmd(func() *cobra.Command {

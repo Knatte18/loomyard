@@ -1,0 +1,281 @@
+// baseline.go keeps the cost baselines of a hub's Go test packages in the hub's gate directory.
+// A baseline holds a package's counts per tier and its CPU time per tier and machine, and only a stated rise lifts it.
+// A task's measurement waits in the record beside the baselines until the task's work lands.
+
+package gateslot
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testcost"
+)
+
+// baselineFileName is the cost baseline record's file name in the hub's gate directory.
+const baselineFileName = "package-baselines.json"
+
+// BaselineRaiseHold is how long a stated rise keeps a package's baselines open for the task that stated it.
+// A rise whose task never lands lapses after it, so the package's next measurement sets its baselines again.
+// A pending measurement older than it is dropped.
+const BaselineRaiseHold = 14 * 24 * time.Hour
+
+// PackageBaselines is the cost baseline record of a hub's Go test packages.
+type PackageBaselines struct {
+	// Packages maps a package's import path, as `go test -json` names it, to its baselines.
+	Packages map[string]PackageBaseline `json:"packages,omitempty"`
+	// Pending maps a task's slug to what its newest passing gate measured, which no baseline holds yet.
+	Pending map[string]PendingMeasurement `json:"pending,omitempty"`
+}
+
+// PackageBaseline is one package's baseline in each tier, and the stated rises that keep them open.
+type PackageBaseline struct {
+	// Tiers maps a tier number to the package's baseline in that tier's runs.
+	Tiers map[int]TierBaseline `json:"tiers,omitempty"`
+	// Raise holds the stated rises that keep the package's baselines open, at most one per task.
+	Raise []BaselineRaise `json:"raise,omitempty"`
+}
+
+// TierBaseline is the least one package cost in the measured runs of one tier.
+type TierBaseline struct {
+	// Counts holds, per count, the least any measured run made.
+	// The sleep time is lowered only by a measurement below it by more than SleepSlack.
+	Counts testcost.Counts `json:"counts"`
+	// CPUSeconds maps a machine name to the least CPU time a measured run on that machine took.
+	CPUSeconds map[string]float64 `json:"cpu_seconds,omitempty"`
+	// Updated is when a measurement last set or lowered the baseline.
+	Updated time.Time `json:"updated"`
+	// RaisedBy is the stated rise the baseline was set under, nil for one no rise set.
+	RaisedBy *BaselineRaise `json:"raised_by,omitempty"`
+}
+
+// BaselineRaise is a stated rise of one package's cost.
+// While it holds, the package has no baseline, so a call judges it by its time budget alone.
+// Only a landing of the task that stated it sets its baselines again before the rise lapses.
+type BaselineRaise struct {
+	// Slug is the task that stated the rise, empty for a worktree with no task.
+	Slug string `json:"slug"`
+	// Reason is the rise's stated cause, such as the broad test the change adds.
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
+}
+
+// Measurement is what one passing tier run measured per package on one machine.
+type Measurement struct {
+	Tier  int                      `json:"tier"`
+	Host  string                   `json:"host"`
+	Costs map[string]testcost.Cost `json:"costs"`
+}
+
+// PendingMeasurement is what a task's passing gate measured, kept until the task's work lands.
+type PendingMeasurement struct {
+	At           time.Time     `json:"at"`
+	Measurements []Measurement `json:"measurements"`
+}
+
+// SleepSlack returns how far a sampled sleep time may differ from base, in seconds, by sampling error alone.
+func SleepSlack(base float64) float64 {
+	return 3 * math.Sqrt(base+1)
+}
+
+// BaselinesPath returns the path of the cost baseline record in the hub's gate directory gateDir.
+func BaselinesPath(gateDir string) string {
+	return filepath.Join(gateDir, baselineFileName)
+}
+
+// ReadBaselines reads the cost baseline record at path; an absent file reads as a record with no baseline.
+func ReadBaselines(path string) (PackageBaselines, error) {
+	baselines, _, err := state.ReadJSON[PackageBaselines](path, path+".lock")
+	return baselines, err
+}
+
+// holds reports whether the rise still keeps its package open at now.
+func (r BaselineRaise) holds(now time.Time) bool {
+	return now.Before(r.At.Add(BaselineRaiseHold))
+}
+
+// Holds reports whether a stated rise keeps pkg's baselines open at now.
+func (b PackageBaselines) Holds(pkg string, now time.Time) bool {
+	return slices.ContainsFunc(b.Packages[pkg].Raise, func(raise BaselineRaise) bool { return raise.holds(now) })
+}
+
+// Of returns pkg's baseline in tier, and false when it has none there or a stated rise keeps it open at now.
+func (b PackageBaselines) Of(pkg string, tier int, now time.Time) (TierBaseline, bool) {
+	if b.Holds(pkg, now) {
+		return TierBaseline{}, false
+	}
+	baseline, ok := b.Packages[pkg].Tiers[tier]
+	return baseline, ok
+}
+
+// KeepMeasurement keeps measured in the record at path as the pending measurement of the task slug.
+// It replaces the task's earlier one and changes no baseline; an empty measured keeps the earlier one.
+// A malformed record is replaced.
+func KeepMeasurement(path, slug string, measured []Measurement, now time.Time) error {
+	return updateBaselines(path, func(b PackageBaselines) PackageBaselines {
+		dropStalePending(b, now)
+		if len(measured) == 0 {
+			return b
+		}
+		if b.Pending == nil {
+			b.Pending = map[string]PendingMeasurement{}
+		}
+		b.Pending[slug] = PendingMeasurement{At: now, Measurements: measured}
+		return b
+	})
+}
+
+// SettleMeasurement folds the pending measurement of the task slug into the baselines of the record at path.
+// It is for a landing of the work of slug and of every task of landed, which slug's gate covered.
+// A package with no baseline in a tier takes the measured cost as its baseline there.
+// One with a baseline keeps the lower of the two values of each count and the lower CPU time on the host,
+// so a baseline follows its package down and never rises by itself.
+// A rise of slug or of a task of landed ends, and the measured costs become the package's baselines afresh.
+// A raised package the measurement lacks is left with no baseline, for a later landing to set.
+// A package another task's rise still holds stays open, and is left as it is unless a settled task raised it too.
+// The pending measurements of slug and landed are dropped.
+func SettleMeasurement(path, slug string, landed []string, now time.Time) error {
+	return updateBaselines(path, func(b PackageBaselines) PackageBaselines {
+		dropStalePending(b, now)
+		pending := b.Pending[slug]
+		for _, done := range landed {
+			delete(b.Pending, done)
+		}
+		delete(b.Pending, slug)
+		packages := map[string]bool{}
+		for pkg, entry := range b.Packages {
+			if slices.ContainsFunc(entry.Raise, func(raise BaselineRaise) bool { return raise.Slug == slug || slices.Contains(landed, raise.Slug) }) {
+				packages[pkg] = true
+			}
+		}
+		for _, measurement := range pending.Measurements {
+			for pkg := range measurement.Costs {
+				packages[pkg] = true
+			}
+		}
+		for _, pkg := range slices.Sorted(maps.Keys(packages)) {
+			foldPackage(&b, pkg, pending.Measurements, slug, landed, now)
+		}
+		return b
+	})
+}
+
+// foldPackage folds what measurements hold of pkg into its baselines in b, as SettleMeasurement states.
+func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, slug string, landed []string, now time.Time) {
+	entry := b.Packages[pkg]
+	var ended *BaselineRaise
+	var live []BaselineRaise
+	for _, raise := range entry.Raise {
+		switch {
+		case !raise.holds(now):
+		case raise.Slug == slug || slices.Contains(landed, raise.Slug):
+			if ended == nil || raise.Slug == slug {
+				ended = &raise
+			}
+		default:
+			live = append(live, raise)
+		}
+	}
+	entry.Raise = live
+	if ended == nil && len(live) > 0 {
+		b.Packages[pkg] = entry
+		return
+	}
+	if ended != nil {
+		entry.Tiers = nil
+	}
+	for _, measurement := range measurements {
+		cost, measured := measurement.Costs[pkg]
+		if !measured {
+			continue
+		}
+		current, found := entry.Tiers[measurement.Tier]
+		if found {
+			current.Counts = lowerCounts(current.Counts, cost.Counts)
+		} else {
+			current = TierBaseline{Counts: cost.Counts, RaisedBy: ended}
+		}
+		if held, ok := current.CPUSeconds[measurement.Host]; !ok || cost.CPUSeconds() < held {
+			if current.CPUSeconds == nil {
+				current.CPUSeconds = map[string]float64{}
+			}
+			current.CPUSeconds[measurement.Host] = cost.CPUSeconds()
+		}
+		current.Updated = now
+		if entry.Tiers == nil {
+			entry.Tiers = map[int]TierBaseline{}
+		}
+		entry.Tiers[measurement.Tier] = current
+	}
+	if b.Packages == nil {
+		b.Packages = map[string]PackageBaseline{}
+	}
+	b.Packages[pkg] = entry
+}
+
+// dropStalePending drops b's pending measurements older than BaselineRaiseHold.
+func dropStalePending(b PackageBaselines, now time.Time) {
+	maps.DeleteFunc(b.Pending, func(_ string, pending PendingMeasurement) bool {
+		return !now.Before(pending.At.Add(BaselineRaiseHold))
+	})
+}
+
+// RaiseBaselines states a rise of each of packages' cost in the record at path, for the task slug, with reason.
+// It drops the packages' baselines in every tier and keeps them open for slug until BaselineRaiseHold has passed.
+// It replaces slug's earlier rise of a package and leaves another task's standing.
+// It drops the packages from slug's pending measurement, which was measured before the rise.
+// A malformed record is replaced.
+func RaiseBaselines(path string, packages []string, slug, reason string, now time.Time) error {
+	return updateBaselines(path, func(b PackageBaselines) PackageBaselines {
+		if b.Packages == nil {
+			b.Packages = map[string]PackageBaseline{}
+		}
+		for _, pkg := range packages {
+			raises := slices.DeleteFunc(b.Packages[pkg].Raise, func(raise BaselineRaise) bool { return raise.Slug == slug })
+			b.Packages[pkg] = PackageBaseline{Raise: append(raises, BaselineRaise{Slug: slug, Reason: reason, At: now})}
+			for _, measurement := range b.Pending[slug].Measurements {
+				delete(measurement.Costs, pkg)
+			}
+		}
+		return b
+	})
+}
+
+// updateBaselines rewrites the record at path to what change makes of it, under the record's lock.
+// A malformed file is removed first and changed as an empty record.
+// A lost baseline only waits for the package's next measurement.
+func updateBaselines(path string, change func(PackageBaselines) PackageBaselines) error {
+	update := func(current PackageBaselines, _ bool) (PackageBaselines, error) {
+		return change(current), nil
+	}
+	err := state.UpdateJSON(path, path+".lock", update)
+	if errors.Is(err, state.ErrDecode) {
+		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
+			return fmt.Errorf("replace a malformed cost baseline record: %w", removeErr)
+		}
+		err = state.UpdateJSON(path, path+".lock", update)
+	}
+	return err
+}
+
+// lowerCounts returns baseline with each count lowered to measured's where that is lower.
+// The sleep time is lowered only when measured's is lower by more than SleepSlack.
+func lowerCounts(baseline, measured testcost.Counts) testcost.Counts {
+	sleep := baseline.SleepSeconds
+	if measured.SleepSeconds < sleep-SleepSlack(sleep) {
+		sleep = measured.SleepSeconds
+	}
+	return testcost.Counts{
+		Processes:    min(baseline.Processes, measured.Processes),
+		GitCalls:     min(baseline.GitCalls, measured.GitCalls),
+		TmuxServers:  min(baseline.TmuxServers, measured.TmuxServers),
+		SleepSeconds: sleep,
+	}
+}

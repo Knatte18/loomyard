@@ -75,7 +75,7 @@ func TestVerifyFailureFindings(t *testing.T) {
 		{
 			name:    "a budget-only result names the packages and the way forward of cutting their tests",
 			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/slow"},
-			want:    []string{"over their time budget: example.com/mod/slow", "the run stops here", "cut each named package's tests"},
+			want:    []string{"over their time budget or their cost baseline: example.com/mod/slow", "the run stops here", "cut each named package's tests"},
 			wantNot: []string{"failed with exit code", "crashed", "timed out"},
 		},
 		{

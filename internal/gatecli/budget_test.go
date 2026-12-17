@@ -1,5 +1,6 @@
-// budget_test.go covers the package time budget of a tier run.
-// It covers the measured times, their judgment against the budget and the re-run of a touched package over it.
+// budget_test.go covers the package time budget and the cost ratchet of a tier run.
+// It covers the measured times, their judgment against the budget and the re-run of a touched package over it,
+// and the measured costs, their judgment against the cost baselines and what a finalize run keeps for them.
 
 package gatecli
 
@@ -7,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,9 +18,11 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testcost"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -60,7 +64,11 @@ func TestBudgetJudgment(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg := gateslot.Config{PackageBudgetSec: 1, PackageBudgetExempt: []gateslot.BudgetExemption{{Package: exempt, BudgetSec: 600}}}
+	cfg := gateslot.Config{
+		PackageBudgetSec: 1, PackageBudgetExempt: []gateslot.BudgetExemption{{Package: exempt, BudgetSec: 600}},
+		PackageCountMargin: 0.2, PackageCPUFactor: 1.5,
+		Tiers: map[string]gateslot.Tier{"tier0": {}, "tier2": {Covers: []int{0}}},
+	}
 	run := tierRun{
 		number: 0, tier: gateslot.Tier{Command: "go test -json {targets} {args}", Counter: counterGoJSON, TestCache: true},
 		invocations: []invocation{{dir: root, targets: []string{"./..."}}},
@@ -79,6 +87,33 @@ func TestBudgetJudgment(t *testing.T) {
 	slowestA := func(test float64) []gateslot.TestTime {
 		return []gateslot.TestTime{{Test: "TestSlow", Seconds: test}, {Test: "TestFast", Seconds: 0.01}}
 	}
+	// costed is a passing run of pkg within its time budget whose test binary printed a cost line:
+	// 40 processes, gitCalls git calls and cpu CPU seconds.
+	costed := func(pkg string, gitCalls int, cpu float64) []string {
+		line := fmt.Sprintf(`lym test cost: {"processes":40,"git_calls":%d,"tmux_servers":0,"sleep_seconds":0,"user_seconds":%g,"system_seconds":0}`+"\n", gitCalls, cpu)
+		return []string{goPackageEvent(pkg, "start", "", 0, 0), goPackageEvent(pkg, "output", line, 0, 0), goPackageEvent(pkg, "pass", "", 0, 0.5)}
+	}
+	costOf := func(gitCalls int, cpu float64) testcost.Cost {
+		return testcost.Cost{Counts: testcost.Counts{Processes: 40, GitCalls: gitCalls}, UserSeconds: cpu}
+	}
+	// rerunCosted is a re-run whose output is lines.
+	rerunCosted := func(lines []string) func(*testing.T) (tierResult, string) {
+		return func(t *testing.T) (tierResult, string) {
+			return tierResult{packageTimes: measuredTimes(t, lines...)}, ""
+		}
+	}
+	// costSeed is one baseline the record holds before the run: of pkg in tier on host.
+	type costSeed struct {
+		tier     int
+		host     string
+		pkg      string
+		gitCalls int
+		cpu      float64
+	}
+	// Package a's baseline is 30 git calls, 4 CPU seconds on neve and 6 on septim.
+	// Package b's is 30 git calls and 4 CPU seconds on neve.
+	seedsA := []costSeed{{host: "neve", pkg: pkgA, gitCalls: 30, cpu: 4}, {host: "septim", pkg: pkgA, gitCalls: 30, cpu: 6}}
+	seedB := []costSeed{{host: "neve", pkg: pkgB, gitCalls: 30, cpu: 4}}
 
 	tests := []struct {
 		name string
@@ -104,6 +139,17 @@ func TestBudgetJudgment(t *testing.T) {
 		firstExit int
 		// wantLost is whether the run reads as one that lost its prebuilt binary.
 		wantLost bool
+		// firstHost is the machine the tier run ran on, empty for this machine.
+		firstHost string
+		// seeds are the measurements the cost baseline record holds before the run.
+		seeds []costSeed
+		// toolSkips are the tier run's skips for a missing program.
+		toolSkips        []toolSkip
+		wantPackageCosts []gateslot.PackageCost
+		wantCostFindings []gateslot.CostOverrun
+		wantCostNotices  []gateslot.CostOverrun
+		// wantBaselineA is package a's baseline in tier0 after the run, its update time aside; nil when it has none.
+		wantBaselineA *gateslot.TierBaseline
 	}{
 		{
 			name: "a touched package over its budget whose re-run comes in within it passes with a notice", first: slowA(2, 1.5),
@@ -255,6 +301,68 @@ func TestBudgetJudgment(t *testing.T) {
 			name: "another key's call notices no droppable exemption", gate: "card",
 			first: []string{goPackageEvent(exempt, "start", "", 0, 0), goPackageEvent(exempt, "pass", "", 0, 0.5)},
 		},
+		{
+			name: "a touched package whose git calls rise past their margin over the baseline fails with a cost finding, and no other call records it",
+			gate: "card", first: costed(pkgA, 40, 4), seeds: seedsA,
+			rerun: rerunCosted(costed(pkgA, 40, 4)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 4)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}}}},
+			wantExit:         1, wantBudgetOnly: true,
+			wantBaselineA: &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 30}, CPUSeconds: map[string]float64{"neve": 4, "septim": 6}},
+		},
+		{
+			name: "an untouched package past its cost baseline passes with a notice", first: costed(pkgB, 40, 4), seeds: seedB,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgB, Cost: costOf(40, 4)}},
+			wantCostNotices:  []gateslot.CostOverrun{{Package: pkgB, Host: "neve", Rises: []gateslot.CostRise{{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}}}},
+		},
+		{
+			name: "a touched package's CPU time past its factor over this machine's baseline fails", first: costed(pkgA, 30, 7), seeds: seedsA,
+			rerun: rerunCosted(costed(pkgA, 30, 7)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "CPU seconds", Baseline: 4, Measured: 7, Allowed: 6}}}},
+			wantExit:         1, wantBudgetOnly: true,
+		},
+		{
+			name: "the same CPU time on a machine whose own baseline allows it passes", first: costed(pkgA, 30, 7), firstHost: "septim", seeds: seedsA,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
+		},
+		{
+			name: "a package with no baseline is judged by its time budget alone", first: costed(pkgA, 400, 70),
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(400, 70)}},
+		},
+		{
+			name: "a passing finalize run's costs lower the baselines at landing, a lower count and CPU time following down",
+			gate: gateslot.FinalizeGateKey, first: costed(pkgA, 20, 3), seeds: seedsA,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(20, 3)}},
+			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 20}, CPUSeconds: map[string]float64{"neve": 3, "septim": 6}},
+		},
+		{
+			name: "a tier with no baseline is judged against a covering tier's", first: costed(pkgB, 40, 4),
+			seeds:            []costSeed{{tier: 2, host: "neve", pkg: pkgB, gitCalls: 30, cpu: 4}},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgB, Cost: costOf(40, 4)}},
+			wantCostNotices:  []gateslot.CostOverrun{{Package: pkgB, Host: "neve", Rises: []gateslot.CostRise{{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}}}},
+		},
+		{
+			name: "a touched package past its baseline whose re-run comes in within it passes", first: costed(pkgA, 40, 4), seeds: seedsA,
+			rerun: rerunCosted(costed(pkgA, 30, 4)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 4)}},
+		},
+		{
+			name: "a CPU rise stands when the re-run lands on another machine", first: costed(pkgA, 30, 7), seeds: seedsA,
+			rerun: func(t *testing.T) (tierResult, string) {
+				return tierResult{record: gateslot.RunRecord{Host: "kiln"}, packageTimes: measuredTimes(t, costed(pkgA, 30, 1)...)}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "CPU seconds", Baseline: 4, Measured: 7, Allowed: 6}}}},
+			wantExit:         1, wantBudgetOnly: true,
+		},
+		{
+			name: "a finalize run with a test skipped for a missing program moves no baseline of its package",
+			gate: gateslot.FinalizeGateKey, first: costed(pkgA, 20, 3), seeds: seedsA, toolSkips: []toolSkip{{pkg: pkgA, test: "TestGit"}},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(20, 3)}},
+			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 30}, CPUSeconds: map[string]float64{"neve": 4, "septim": 6}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -268,7 +376,22 @@ func TestBudgetJudgment(t *testing.T) {
 				}
 				return tt.hostBusy[probes-1]
 			}}
-			e := &execution{ctx: t.Context(), request: request, budget: newBudgetPolicy(cfg, request), touched: touched, host: "neve", runLogDir: t.TempDir()}
+			gateDir := t.TempDir()
+			now := time.Now()
+			for _, seed := range tt.seeds {
+				path := gateslot.BaselinesPath(gateDir)
+				costs := map[string]testcost.Cost{seed.pkg: costOf(seed.gitCalls, seed.cpu)}
+				if err := gateslot.KeepMeasurement(path, "seed", []gateslot.Measurement{{Tier: seed.tier, Host: seed.host, Costs: costs}}, now); err != nil {
+					t.Fatal(err)
+				}
+				if err := gateslot.SettleMeasurement(path, "seed", nil, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e := &execution{
+				ctx: t.Context(), request: request, budget: newBudgetPolicy(cfg, request), ratchet: newRatchetPolicy(cfg, request, gateDir, now),
+				touched: touched, host: "neve", runLogDir: t.TempDir(),
+			}
 			var rerunTargets []string
 			rerunner := func(narrowed tierRun) (tierResult, string) {
 				if tt.rerun == nil {
@@ -281,7 +404,13 @@ func TestBudgetJudgment(t *testing.T) {
 				return tt.rerun(t)
 			}
 
-			got := e.checkBudget(run, tierResult{record: gateslot.RunRecord{ExitCode: tt.firstExit}, packageTimes: measuredTimes(t, tt.first...)}, rerunner)
+			first := tierResult{record: gateslot.RunRecord{ExitCode: tt.firstExit, Host: tt.firstHost}, packageTimes: measuredTimes(t, tt.first...), toolSkips: tt.toolSkips}
+			got := e.checkBudget(run, first, rerunner)
+			// What the passing call keeps becomes the baseline once its work lands.
+			e.keepMeasurements(got.record.ExitCode)
+			if err := gateslot.SettleMeasurement(gateslot.BaselinesPath(gateDir), "", nil, now); err != nil {
+				t.Fatal(err)
+			}
 			if diff := cmp.Diff(tt.wantRerunTargets, rerunTargets); diff != "" {
 				t.Errorf("re-run targets mismatch (-want +got):\n%s", diff)
 			}
@@ -290,6 +419,25 @@ func TestBudgetJudgment(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantNotices, got.record.BudgetNotices); diff != "" {
 				t.Errorf("BudgetNotices mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantPackageCosts, got.record.PackageCosts); diff != "" {
+				t.Errorf("PackageCosts mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantCostFindings, got.record.CostFindings); diff != "" {
+				t.Errorf("CostFindings mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantCostNotices, got.record.CostNotices); diff != "" {
+				t.Errorf("CostNotices mismatch (-want +got):\n%s", diff)
+			}
+			if tt.wantBaselineA != nil {
+				baselines, err := gateslot.ReadBaselines(gateslot.BaselinesPath(gateDir))
+				if err != nil {
+					t.Fatal(err)
+				}
+				baseline, _ := baselines.Of(pkgA, 0, now)
+				if diff := cmp.Diff(*tt.wantBaselineA, baseline, cmpopts.IgnoreFields(gateslot.TierBaseline{}, "Updated")); diff != "" {
+					t.Errorf("package a's baseline after the run mismatch (-want +got):\n%s", diff)
+				}
 			}
 			if got.record.ExitCode != tt.wantExit || got.budgetOnly != tt.wantBudgetOnly || len(got.failures) != tt.wantFailures {
 				t.Errorf("checkBudget() exit %d, budget-only %v, %d failures; want %d, %v, %d",

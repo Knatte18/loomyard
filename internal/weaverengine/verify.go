@@ -160,7 +160,7 @@ type verifyOutcome struct {
 	Report runplan.VerifyGateReport
 	// Halts reports that no fixer can mend the verify, so the row stops on Findings:
 	// it judged no code, by a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary,
-	// or its only failures are test packages over their time budget.
+	// or its only failures are test packages over their time budget or cost baseline.
 	Halts bool
 }
 

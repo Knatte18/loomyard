@@ -384,7 +384,7 @@ func TestVerifyGate_CrashOrBudgetFailsTerminalWithoutFixer(t *testing.T) {
 	t.Parallel()
 
 	const crashDetail = "gate test runner crashed with no failing test: tier1 (exit 134, SIGABRT)"
-	const budgetDetail = "over their time budget: example.com/mod/internal/slow"
+	const budgetDetail = "over their time budget or their cost baseline: example.com/mod/internal/slow"
 	const budgetNoFixer = "No rerun or fixer mends it"
 	crashed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true, Detail: crashDetail}
 	budgetOnly := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/internal/slow"}

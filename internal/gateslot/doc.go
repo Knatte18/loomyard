@@ -217,6 +217,10 @@
 // Both are guard keys, so no run's agent lifts its own package's budget.
 // LoadConfig refuses a negative budget and a package listed twice.
 // It drops an entry whose budget is not above the default, with a warning that it can go.
+// `gate.package_count_margin` is the share by which a package's counts may rise over their cost baseline.
+// `gate.package_cpu_factor` is the factor by which its CPU time may rise over its baseline on one machine;
+// 0 turns that check off.
+// Both are guard keys too; LoadConfig refuses a negative margin and a factor between 0 and 1.
 // `gate.risk` ranks a task's change by the paths it touches, with patterns that match as the inert ones do.
 // Config.RiskOf ranks a change high when one path matches `gate.risk.high_paths`.
 // It ranks a change low when every path matches `gate.risk.low_paths`.
@@ -247,10 +251,25 @@
 // Each such line has one renderer.
 // It also has one finder.
 // A site therefore tells a runtime's crash, or a memory limit other load filled, from a failing test.
-// BudgetLine renders the budget line, which names the test packages over their time budget.
+// BudgetLine renders the budget line, which names the test packages over their time budget or their cost baseline.
 // FindBudgetFindings finds it.
 // The line says whether another failure stands beside them, so a site tells a result whose only failures they are.
-// BudgetFindingLine renders the line of one package's finding, and WithoutBudgetLines drops both kinds of line.
+// BudgetFindingLine renders the line of one package's time finding and CostFindingLine of its cost finding;
+// both open alike, and WithoutBudgetLines drops them and the budget line.
+//
+// # Cost baselines
+//
+// The cost baseline record, BaselinesPath in the hub's gate directory, holds each Go test package's least measured cost.
+// Per tier it keeps the package's counts, and its CPU time per machine.
+// KeepMeasurement keeps what a task's passing gate measured, which changes no baseline.
+// SettleMeasurement folds it in once the task's work has landed.
+// A baseline so follows its package down and never rises by itself.
+// The sleep time is sampled, so it follows down only past SleepSlack.
+// RaiseBaselines is the one way up: a stated rise drops a package's baselines and keeps them open for its task.
+// Each task's rise of a package stands beside the others.
+// Only a landing of a task that raised it sets them again, until BaselineRaiseHold lapses the rise,
+// and the baseline so set names the rise in `raised_by`.
+// The record lives in the board's never-tracked `.lym`, so each machine keeps its own.
 //
 // # Red-first call
 //
@@ -268,6 +287,7 @@
 // A farm attempt that judged no code has the outcome OutcomeNoVerdict.
 // One in which a Go toolchain program crashed also carries `toolchain_crash`, beside the farm machine it names.
 // A record holds its run's budget findings and notices, and the launches of its budget re-run apart from Launches.
+// It also holds each package's measured cost and the packages that rose past their cost baseline.
 // ReadRunRecords skips a file that does not decode.
 // The record is a domain log that no run reads to proceed.
 // Each write first sweeps the directory, and SweepRunLog runs the same sweep for a cleanup's dry run or apply.

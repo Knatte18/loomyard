@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testcost"
 )
 
 // vstestSummary matches a VSTest summary line, whose `Passed!` and `Failed!` forms carry the same four counts.
@@ -245,6 +246,9 @@ type goJSONCounter struct {
 	cachedRun map[string]bool
 	// pendingTests holds, per package, the top-level test times since its latest start event, until its closing event.
 	pendingTests map[string]map[string]float64
+	// pendingCosts holds, per package, the cost line its output carried since its latest start event.
+	// It holds it until the package's closing event.
+	pendingCosts map[string]testcost.Cost
 	// toolSkips holds the tests whose skip reason missingToolSkip or missingCapabilitySkip matches.
 	toolSkips []toolSkip
 	// latestLines holds, per test in flight, its latest printed line except go test's status lines.
@@ -343,12 +347,15 @@ func (c *goJSONCounter) PackageTimes() map[string]packageTime {
 // A closing fail marks the package failed.
 // A top-level test's pass is held until its package closes, since `(cached)` follows the replayed passes.
 // A closing pass outside a cached result adds the held times to the package's tests; a cached or failed close drops them.
+// The cost line a test binary prints is held the same way;
+// a closing pass outside a cached result adds it to the package's cost.
 func (c *goJSONCounter) observeBudget(event goTestEvent) {
 	if event.Package == "" {
 		return
 	}
 	if c.times == nil {
 		c.times, c.cachedRun, c.pendingTests = map[string]*packageTime{}, map[string]bool{}, map[string]map[string]float64{}
+		c.pendingCosts = map[string]testcost.Cost{}
 	}
 	timing := c.times[event.Package]
 	if timing == nil {
@@ -360,8 +367,13 @@ func (c *goJSONCounter) observeBudget(event goTestEvent) {
 	case event.Test == "" && event.Action == "start":
 		c.cachedRun[event.Package] = false
 		delete(c.pendingTests, event.Package)
+		delete(c.pendingCosts, event.Package)
 	case event.Test == "" && event.Action == "output" && strings.Contains(event.Output, "(cached)"):
 		c.cachedRun[event.Package] = true
+	case event.Test == "" && event.Action == "output":
+		if cost, ok := testcost.Parse(event.Output); ok {
+			c.pendingCosts[event.Package] = cost
+		}
 	case event.Test == "" && event.Action == "pass":
 		if !cached {
 			timing.seconds += event.Elapsed
@@ -372,11 +384,16 @@ func (c *goJSONCounter) observeBudget(event goTestEvent) {
 			for test, seconds := range c.pendingTests[event.Package] {
 				timing.tests[test] += seconds
 			}
+			if cost, ok := c.pendingCosts[event.Package]; ok {
+				timing.cost, timing.costed = timing.cost.Add(cost), true
+			}
 		}
 		delete(c.pendingTests, event.Package)
+		delete(c.pendingCosts, event.Package)
 	case event.Test == "" && event.Action == "fail":
 		timing.failed = true
 		delete(c.pendingTests, event.Package)
+		delete(c.pendingCosts, event.Package)
 	case event.Test != "" && event.Action == "pass" && !strings.Contains(event.Test, "/"):
 		if c.pendingTests[event.Package] == nil {
 			c.pendingTests[event.Package] = map[string]float64{}
@@ -525,10 +542,11 @@ func appendKept(held map[string]keptLines, key, line string) map[string]keptLine
 
 // isStatusLine reports whether line, already trimmed, is empty or one of go test's own status or summary lines.
 // Such a line names no cause.
-// It is a `=== ` or `--- ` test status, a bare `PASS` or `FAIL`, or a package's `ok`, `FAIL` or `?` result line.
+// It is a `=== ` or `--- ` test status, a bare `PASS` or `FAIL`, or a package's `ok`, `FAIL` or `?` result line,
+// or the cost line a test binary prints once its tests have run.
 func isStatusLine(line string) bool {
 	switch {
-	case line == "", line == "PASS", line == "FAIL":
+	case line == "", line == "PASS", line == "FAIL", strings.HasPrefix(line, testcost.Prefix):
 		return true
 	case strings.HasPrefix(line, "=== "), strings.HasPrefix(line, "--- "), strings.HasPrefix(line, "ok  "), strings.HasPrefix(line, "FAIL\t"), strings.HasPrefix(line, "?   "):
 		return true

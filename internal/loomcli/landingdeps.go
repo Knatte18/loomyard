@@ -285,19 +285,8 @@ func landingDeps(
 			}
 			return shedrun.RecordLandedCommit(prime, seedSlug(l.WorktreeName), shedrun.LandedCommit{Commit: commit, EmptyDiff: emptyDiff})
 		},
-		// RecordLandedSize writes the size of the landed diff into the worktree's usage directory.
-		// The landed record rides the run's last status commit.
-		RecordLandedSize: func(from, to string) error {
-			f, err := fabricengine.Open(l)
-			if err != nil {
-				return err
-			}
-			size, err := f.DiffSize(from, to)
-			if err != nil {
-				return err
-			}
-			return shedrun.WriteLandedSize(shedrun.UsageDir(l), shedrun.LandedSizeRecord{LinesAdded: size.LinesAdded, LinesDeleted: size.LinesDeleted, FilesChanged: size.FilesChanged})
-		},
+		SettleBaselines:  settleBaselines(l),
+		RecordLandedSize: recordLandedSize(l),
 		// FindLanding and CommitTime read over the task pair, whose code repository holds the parent branch.
 		FindLanding: func(keptTip string) (fabricengine.LandingSearch, error) {
 			f, err := fabricengine.Open(l)

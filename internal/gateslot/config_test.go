@@ -31,7 +31,7 @@ import (
 func TestConfigSpec_SetNestedKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	for _, key := range []string{PackageBudgetSecKey, PackageBudgetExemptKey} {
+	for _, key := range []string{PackageBudgetSecKey, PackageBudgetExemptKey, PackageCountMarginKey, PackageCPUFactorKey} {
 		if got := ConfigSpec().Categories[key]; got != configengine.CategoryGuard {
 			t.Errorf("ConfigSpec().Categories[%q] = %v; want the guard category, so no run's agent lifts its package's budget", key, got)
 		}
@@ -74,7 +74,8 @@ func TestConfigSpec_SetNestedKeys(t *testing.T) {
 }
 
 var templateDefaults = Config{
-	Slots: 2, BusyQuitSec: 120, MemoryQuitMB: 4096, FixerTimeoutMin: 30, PlanTier0BudgetSec: 60, PackageBudgetSec: 60, Format: true,
+	Slots: 2, BusyQuitSec: 120, MemoryQuitMB: 4096, FixerTimeoutMin: 30, PlanTier0BudgetSec: 60, PackageBudgetSec: 60,
+	PackageCountMargin: 0.2, PackageCPUFactor: 1.5, Format: true,
 	Gates: map[string]GateKey{
 		"card":            {Tiers: []int{0}, Scope: "card", Lints: []string{"comments", "pattern"}, Fixer: "sonnet[medium]"},
 		"batch":           {Tiers: []int{0}, Scope: "card"},
@@ -426,6 +427,11 @@ func TestLoadConfig(t *testing.T) {
 		{"fixer_timeout_min zero", baseKeys + "fixer_timeout_min: 0\n", Config{}, `config key "gate.fixer_timeout_min": 0; want at least 1` + fixIt},
 		{"plan_tier0_budget_sec negative", baseKeys + "plan_tier0_budget_sec: -1\n", Config{}, `config key "gate.plan_tier0_budget_sec": -1; want at least 0` + fixIt},
 		{"package_budget_sec negative", baseKeys + "package_budget_sec: -1\n", Config{}, `config key "gate.package_budget_sec": -1; want at least 0` + fixIt},
+		{"package_count_margin negative", baseKeys + "package_count_margin: -0.1\n", Config{}, `config key "gate.package_count_margin": -0.1; want at least 0` + fixIt},
+		{
+			"package_cpu_factor below 1", baseKeys + "package_cpu_factor: 0.5\n", Config{},
+			`config key "gate.package_cpu_factor": 0.5; want at least 1, or 0 to turn the CPU check off` + fixIt,
+		},
 		{
 			"a negative exemption budget", baseKeys + "package_budget_exempt: [{package: example.com/m/a, budget_sec: -5}]\n", Config{},
 			`config key "gate.package_budget_exempt": package "example.com/m/a" has budget_sec "-5"; want an integer of at least 0` + fixIt,

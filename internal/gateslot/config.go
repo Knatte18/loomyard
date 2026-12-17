@@ -53,6 +53,11 @@ type Config struct {
 	// PackageBudgetExempt holds the packages with a budget of their own above PackageBudgetSec, in file order.
 	// The load drops an entry whose budget is not above PackageBudgetSec, with a warning that it can go.
 	PackageBudgetExempt []BudgetExemption `yaml:"package_budget_exempt"`
+	// PackageCountMargin is the share by which a Go test package's counts in one tier run may rise over their baseline.
+	PackageCountMargin float64 `yaml:"package_count_margin"`
+	// PackageCPUFactor is the factor by which a package's CPU time in one tier run may rise over its baseline.
+	// The baseline is the one of the machine the run ran on, and 0 turns the CPU check off.
+	PackageCPUFactor float64 `yaml:"package_cpu_factor"`
 	// Format is whether a run formats and commits the source files its branch changed.
 	// The run does so once the gates of a row that writes code have passed and no agent of the row edits again.
 	Format bool `yaml:"format"`
@@ -106,6 +111,12 @@ const PackageBudgetExemptKey = "package_budget_exempt"
 func PackageBudgetExemptKeyName() string {
 	return keyName(PackageBudgetExemptKey)
 }
+
+// PackageCountMarginKey is the gate.yaml key of the share by which a package's counts may rise over their baseline.
+const PackageCountMarginKey = "package_count_margin"
+
+// PackageCPUFactorKey is the gate.yaml key of the factor by which a package's CPU time may rise over its baseline.
+const PackageCPUFactorKey = "package_cpu_factor"
 
 // FarmConfig is the gate.yaml farm mapping; its zero value sends no run to a farm.
 type FarmConfig struct {
@@ -241,6 +252,8 @@ type configFile struct {
 	PlanTier0BudgetSec int                   `yaml:"plan_tier0_budget_sec"`
 	PackageBudgetSec   int                   `yaml:"package_budget_sec"`
 	PackageBudget      []budgetExemptionFile `yaml:"package_budget_exempt"`
+	PackageCountMargin float64               `yaml:"package_count_margin"`
+	PackageCPUFactor   float64               `yaml:"package_cpu_factor"`
 	Format             bool                  `yaml:"format"`
 	UnusedImports      UnusedImportsConfig   `yaml:"unused_imports"`
 	Tiers              map[string]tierFile   `yaml:"tiers"`
@@ -278,6 +291,7 @@ func ConfigPerNameMaps() []string {
 // Every key stays closed to the local layer.
 // `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
 // So are `gate.package_budget_sec` and `gate.package_budget_exempt`, so no run's agent lifts its own package's budget.
+// So are `gate.package_count_margin` and `gate.package_cpu_factor`, so none widens its own package's cost allowance.
 // `gate.fixer_timeout_min` and `gate.memory_quit_mb` are cross-pair like `gate.busy_quit_sec`;
 // a gate key's `fixer` sits inside `gate.gates`, a guard key.
 // `gate.format` and the `gate.unused_imports` keys are cross-pair too, since their commits land with the change.
@@ -312,6 +326,8 @@ func ConfigSpec() configengine.Spec {
 			"plan_tier0_budget_sec":    configengine.CategoryGuard,
 			PackageBudgetSecKey:        configengine.CategoryGuard,
 			PackageBudgetExemptKey:     configengine.CategoryGuard,
+			PackageCountMarginKey:      configengine.CategoryGuard,
+			PackageCPUFactorKey:        configengine.CategoryGuard,
 			"tiers":                    configengine.CategoryExecutable,
 			GatesKey:                   configengine.CategoryGuard,
 			ScoperKey:                  configengine.CategoryGuard,
@@ -511,6 +527,12 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	if err != nil {
 		return Config{}, err
 	}
+	if file.PackageCountMargin < 0 {
+		return Config{}, fmt.Errorf("config key %q: %g; want at least 0", keyName(PackageCountMarginKey), file.PackageCountMargin)
+	}
+	if file.PackageCPUFactor != 0 && file.PackageCPUFactor < 1 {
+		return Config{}, fmt.Errorf("config key %q: %g; want at least 1, or 0 to turn the CPU check off", keyName(PackageCPUFactorKey), file.PackageCPUFactor)
+	}
 	tiers, err := decodeTiers(file.Tiers)
 	if err != nil {
 		return Config{}, err
@@ -581,6 +603,8 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 		PlanTier0BudgetSec:  file.PlanTier0BudgetSec,
 		PackageBudgetSec:    file.PackageBudgetSec,
 		PackageBudgetExempt: exempt,
+		PackageCountMargin:  file.PackageCountMargin,
+		PackageCPUFactor:    file.PackageCPUFactor,
 		Format:              file.Format,
 		UnusedImports:       file.UnusedImports,
 		Tiers:               tiers,

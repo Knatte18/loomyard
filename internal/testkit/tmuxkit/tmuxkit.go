@@ -26,6 +26,8 @@
 //
 // Main runs in the process run directory of `internal/lymtemp` and points `TMPDIR` at it,
 // so every temp file a test creates lands there.
+// It measures the run through costkit and prints the cost line on stdout once the tests have run, before its sweep.
+// Every tmux command the kit runs counts as a process, and every server start as a tmux server.
 // It also sets `GIT_CEILING_DIRECTORIES` to the directory,
 // so no repository discovery from a temp fixture climbs above it.
 // After the run it sweeps the servers, killing every process their panes' sessions still hold.
@@ -96,6 +98,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/costkit"
 )
 
 // lymStateHomeEnv names lym's own state base variable.
@@ -150,7 +153,9 @@ func Main(m *testing.M) int {
 
 	if runtime.GOOS == "windows" {
 		setTempEnv(dir)
+		costkit.Start(dir)
 		code := runCheckingGitEntries(os.Stderr, shared, snapshotProcesses, m.Run)
+		costkit.Report(os.Stdout)
 		return afterRun(os.Stderr, dir, code, runStart, leftoverGrace, func() {}, removeRunDirectory)
 	}
 
@@ -161,7 +166,9 @@ func Main(m *testing.M) int {
 	}
 	setEnv(dir)
 
+	costkit.Start(dir)
 	code := runCheckingGitEntries(os.Stderr, shared, snapshotProcesses, m.Run)
+	costkit.Report(os.Stdout)
 
 	return afterRun(os.Stderr, dir, code, runStart, leftoverGrace, func() { sweep(dir, os.Getuid()) }, removeRunDirectory)
 }
@@ -355,6 +362,7 @@ func sweep(dir string, uid int) {
 // so `kill-server` alone can leave such a process running.
 func killServer(tmux, sock string, address ...string) {
 	panes := panePIDs(tmux, address...)
+	costkit.CountProcess()
 	_ = exec.Command(tmux, append(address, "kill-server")...).Run()
 	removeDeadSocket(sock, deadSocketWait)
 	killSessionMembers(panes)
@@ -362,6 +370,7 @@ func killServer(tmux, sock string, address ...string) {
 
 // panePIDs returns the pid of every pane on the server address names, none when the server is not running.
 func panePIDs(tmux string, address ...string) []int {
+	costkit.CountProcess()
 	out, err := exec.Command(tmux, append(address, "list-panes", "-a", "-F", "#{pane_pid}")...).Output()
 	if err != nil {
 		return nil
@@ -526,6 +535,7 @@ func startServer(tmux, key string) error {
 	cmd := exec.Command(tmux, "-f", config, "-L", key, "start-server")
 	cmd.Dir = filepath.Dir(config)
 	cmd.Env = ServerEnviron(os.Environ())
+	costkit.CountTmuxServer()
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("start tmux server on %q: %w\n%s", key, err, out)
 	}
