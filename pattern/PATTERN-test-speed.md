@@ -356,6 +356,9 @@ and the CPU time of the binary and the children it waited for, which depends on 
   whose landing sets them again; a rise whose task never lands lapses.
   No other step raises a baseline.
 - `lym gate report` shows each package's baseline with the rise that set it, its stated rises and its newest cost.
+- A task or decision that aims to make a package's tests cheaper states its aim and its result in these counts,
+  read from `lym gate report`'s `package_costs`.
+  It never states a target in wall seconds, which depend on the machine and its load.
 
 ## Test economy
 
