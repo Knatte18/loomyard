@@ -1,4 +1,5 @@
-// repoconfig.go reads the config a git child in a directory sees and keeps, per directory, the overrides it yields.
+// repoconfig.go reads the config a git child in a directory sees, and keeps it with its overrides per directory.
+// The read runs in process and asks git only where it cannot answer as git would.
 // A kept answer stands until a file the config was read from, or one it could be read from, changes.
 
 package gitexec
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -20,11 +22,33 @@ import (
 // configListArgs lists every config entry git sees in a directory, with its scope and the file it came from.
 var configListArgs = []string{"config", "--list", "--show-scope", "--show-origin", "-z"}
 
+// systemConfigArgs print the system config file of git's build.
+var systemConfigArgs = []string{"var", "GIT_CONFIG_SYSTEM"}
+
 // configFileOrigin prefixes the origin of an entry read from a file; the rest is the file's path.
 const configFileOrigin = "file:"
 
 // configEnvPrefixes open the environment entries that change which config files git reads or what the overrides hold.
-var configEnvPrefixes = []string{"GIT_CONFIG", "HOME=", "XDG_CONFIG_HOME=", "GIT_SSH"}
+var configEnvPrefixes = []string{
+	"GIT_CONFIG", "HOME=", "XDG_CONFIG_HOME=", "GIT_SSH",
+	"GIT_COMMON_DIR=", "GIT_CEILING_DIRECTORIES=", "GIT_DISCOVERY_ACROSS_FILESYSTEM=", "GIT_OBJECT_DIRECTORY=",
+}
+
+// Environment variables that place the config files git reads outside a repository.
+const (
+	globalConfigEnv   = "GIT_CONFIG_GLOBAL"
+	systemConfigEnv   = "GIT_CONFIG_SYSTEM"
+	noSystemConfigEnv = "GIT_CONFIG_NOSYSTEM"
+	homeEnv           = "HOME"
+	xdgConfigHomeEnv  = "XDG_CONFIG_HOME"
+)
+
+// unfollowedConfigEnv are the environment variables that add config or change which repository git finds.
+// The in-process read does not follow them; while one is set, git lists the config itself.
+var unfollowedConfigEnv = []string{
+	"GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+	"GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_OBJECT_DIRECTORY",
+}
 
 // fileStamp is what a file looked like when it was stamped; a nil info means it was absent.
 // A stale stamp never matches, so the answer it guards is read again.
@@ -55,14 +79,17 @@ func (s fileStamp) current() bool {
 	return os.SameFile(s.info, now.info) && s.info.Size() == now.info.Size() && s.info.ModTime().Equal(now.info.ModTime())
 }
 
-// keptOverrides is one directory's overrides with the stamps of the files they were read from.
-type keptOverrides struct {
-	overrides []string
-	stamps    []fileStamp
+// keptConfig is the config one directory's git children see, with its overrides and the stamps of its files.
+// overridesErr is the reason no overrides could be built, such as a key no -c can name.
+type keptConfig struct {
+	entries      []dotgit.ConfigEntry
+	overrides    []string
+	overridesErr error
+	stamps       []fileStamp
 }
 
 // current reports whether every stamped file still looks as it did.
-func (k keptOverrides) current() bool {
+func (k keptConfig) current() bool {
 	for _, stamp := range k.stamps {
 		if !stamp.current() {
 			return false
@@ -71,35 +98,43 @@ func (k keptOverrides) current() bool {
 	return true
 }
 
-// overrideStore keeps the overrides of each directory and environment git ran in; it is safe for concurrent use.
-type overrideStore struct {
+// configStore keeps the config of each directory and environment git ran in; it is safe for concurrent use.
+type configStore struct {
 	mu   sync.Mutex
-	kept map[string]keptOverrides
+	kept map[string]keptConfig
 }
 
-// repoOverrides is the process's store of overrides.
-var repoOverrides = overrideStore{kept: map[string]keptOverrides{}}
+// repoConfigs is the process's store of config.
+var repoConfigs = configStore{kept: map[string]keptConfig{}}
 
 // overridesFor returns the -c arguments that override the program-running keys the repository's config sets for cwd.
+// It fails when the config cannot be read, or for a key no -c can name.
+func (s *configStore) overridesFor(cwd string) ([]string, error) {
+	kept, err := s.configFor("", cwd)
+	if err != nil {
+		return nil, err
+	}
+	return kept.overrides, kept.overridesErr
+}
+
+// configFor returns the config a git child in cwd sees.
+// gitDir names the repository's git directory, and empty leaves the repository to be found from cwd.
 // It reads the config again unless every file of the last read still looks as it did.
 // A file is stamped before the read that depends on it;
 // one the read first names is stamped stale, so the next call reads again with it stamped.
-// It fails when git cannot list the config, or for a key no -c can name.
-func (s *overrideStore) overridesFor(cwd string) ([]string, error) {
-	storeKey := overrideStoreKey(cwd)
+// It fails when the config cannot be read.
+func (s *configStore) configFor(gitDir, cwd string) (keptConfig, error) {
+	storeKey := configStoreKey(gitDir, cwd)
 	s.mu.Lock()
 	kept, found := s.kept[storeKey]
 	s.mu.Unlock()
 	if found && kept.current() {
-		return kept.overrides, nil
+		return kept, nil
 	}
 
-	top, geometry, rootErr := dotgit.FindRoot(cwd)
 	var watched []string
-	if rootErr == nil {
+	if _, geometry, err := dotgit.FindRoot(cwd); err == nil {
 		watched = candidateConfigFiles(geometry)
-	} else {
-		top = cwd
 	}
 	for _, stamp := range kept.stamps {
 		watched = append(watched, stamp.path)
@@ -108,18 +143,15 @@ func (s *overrideStore) overridesFor(cwd string) ([]string, error) {
 	for _, path := range watched {
 		before[path] = stampFile(path)
 	}
-	entries, err := listConfig(cwd)
+	entries, files, err := readConfig(gitDir, cwd)
 	if err != nil {
-		return nil, err
+		return keptConfig{}, err
 	}
-	overrides, err := repositoryOverrides(entries, os.Getenv)
-	if err != nil {
-		return nil, err
-	}
+	kept = keptConfig{entries: entries}
+	kept.overrides, kept.overridesErr = repositoryOverrides(entries, os.Getenv)
 
-	var stamps []fileStamp
 	seen := map[string]bool{}
-	for _, path := range append(watched, configFiles(top, entries)...) {
+	for _, path := range append(watched, files...) {
 		if seen[path] {
 			continue
 		}
@@ -128,17 +160,17 @@ func (s *overrideStore) overridesFor(cwd string) ([]string, error) {
 		if !stamped {
 			stamp = fileStamp{path: path, stale: true}
 		}
-		stamps = append(stamps, stamp)
+		kept.stamps = append(kept.stamps, stamp)
 	}
 	s.mu.Lock()
-	s.kept[storeKey] = keptOverrides{overrides: overrides, stamps: stamps}
+	s.kept[storeKey] = kept
 	s.mu.Unlock()
-	return overrides, nil
+	return kept, nil
 }
 
-// overrideStoreKey keys a directory's overrides by the directory and the environment that changes them.
-func overrideStoreKey(cwd string) string {
-	key := []string{cwd}
+// configStoreKey keys a directory's config by the git directory named, the directory and the environment that changes it.
+func configStoreKey(gitDir, cwd string) string {
+	key := []string{gitDir, cwd}
 	for _, entry := range os.Environ() {
 		for _, prefix := range configEnvPrefixes {
 			if strings.HasPrefix(entry, prefix) {
@@ -160,22 +192,94 @@ func candidateConfigFiles(geometry dotgit.Geometry) []string {
 	}
 }
 
+// readConfig returns the config a git child in cwd sees, and the files it depends on, present or not.
+// gitDir names the repository's git directory, and empty leaves the repository to be found from cwd.
+// It reads the config in process and lists it with git only where that read cannot answer as git would.
+// It fails when git cannot list the config.
+func readConfig(gitDir, cwd string) (entries []dotgit.ConfigEntry, files []string, err error) {
+	sources, err := configSources()
+	if err == nil {
+		listing, listErr := dotgit.ListConfig(cwd, gitDir, sources)
+		if listErr == nil {
+			return listing.Entries, listing.Files, nil
+		}
+		err = listErr
+	}
+	logger.Debug("gitexec: git lists the config", "dir", cwd, "reason", err)
+	entries, err = listConfig(gitDir, cwd)
+	if err != nil {
+		return nil, nil, err
+	}
+	top := cwd
+	if root, _, rootErr := dotgit.FindRoot(cwd); rootErr == nil {
+		top = root
+	}
+	return entries, configFiles(top, entries), nil
+}
+
+// configSources returns the config files git reads outside a repository, as the environment and git's build place them.
+// The system file's place comes from the environment, or else from `git var` once per process.
+// It fails for an environment the in-process read does not follow, and when git cannot name its system file.
+func configSources() (dotgit.ConfigSources, error) {
+	for _, name := range unfollowedConfigEnv {
+		if _, set := os.LookupEnv(name); set {
+			return dotgit.ConfigSources{}, errors.New("gitexec: " + name + " is set, so git reads config the in-process read does not")
+		}
+	}
+	home := os.Getenv(homeEnv)
+	if home == "" {
+		return dotgit.ConfigSources{}, errors.New("gitexec: no home is set, so git places the global config itself")
+	}
+	sources := dotgit.ConfigSources{Home: home}
+	noSystem, err := dotgit.ParseConfigBool(os.Getenv(noSystemConfigEnv), true)
+	if err != nil {
+		return dotgit.ConfigSources{}, err
+	}
+	if !noSystem {
+		if path, set := os.LookupEnv(systemConfigEnv); set {
+			sources.System = path
+		} else if sources.System, err = systemConfigFile(); err != nil {
+			return dotgit.ConfigSources{}, err
+		}
+	}
+	if path, set := os.LookupEnv(globalConfigEnv); set {
+		sources.Global = []string{path}
+		return sources, nil
+	}
+	xdgHome := os.Getenv(xdgConfigHomeEnv)
+	if xdgHome == "" {
+		xdgHome = filepath.Join(home, ".config")
+	}
+	sources.Global = []string{filepath.Join(xdgHome, "git", "config"), filepath.Join(home, ".gitconfig")}
+	return sources, nil
+}
+
+// systemConfigFile answers the system config file of the git RealGit resolves, asked of `git var` once per process.
+// git runs in the temporary directory, so no repository's config can fail the call.
+var systemConfigFile = sync.OnceValues(func() (string, error) {
+	out, err := runUnconfined(systemConfigArgs, os.TempDir())
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(out, "\r\n"), nil
+})
+
 // configFiles returns the files entries were read from, and the files their includes name, present or not.
-// A relative origin is read against top, the worktree's top directory, which git prints it against.
+// A relative file is read against top, the worktree's top directory, which git prints it against.
 // A relative include is read against the directory of the file naming it.
-func configFiles(top string, entries []configEntry) []string {
+func configFiles(top string, entries []dotgit.ConfigEntry) []string {
 	var files []string
 	for _, entry := range entries {
-		origin, fromFile := strings.CutPrefix(entry.origin, configFileOrigin)
-		if !fromFile {
+		if entry.File == "" {
 			continue
 		}
-		if !filepath.IsAbs(origin) {
-			origin = filepath.Join(top, origin)
+		file := entry.File
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(top, file)
 		}
-		files = append(files, origin)
-		if isIncludePath(entry.key) {
-			files = append(files, includeTarget(origin, entry.value))
+		files = append(files, file)
+		if isIncludePath(entry.Key) {
+			files = append(files, includeTarget(file, entry.Value))
 		}
 	}
 	return files
@@ -189,7 +293,7 @@ func isIncludePath(key string) bool {
 // includeTarget resolves the include path value named in the config file at origin, as git does.
 func includeTarget(origin, value string) string {
 	if rest, home := strings.CutPrefix(value, "~/"); home {
-		return filepath.Join(os.Getenv("HOME"), rest)
+		return filepath.Join(os.Getenv(homeEnv), rest)
 	}
 	if filepath.IsAbs(value) {
 		return value
@@ -197,16 +301,31 @@ func includeTarget(origin, value string) string {
 	return filepath.Join(filepath.Dir(origin), value)
 }
 
-// listConfig runs `git config --list` in cwd and returns its entries.
+// listConfig runs `git config --list` in cwd, naming gitDir with --git-dir when it is set, and returns its entries.
 // A git that exits non-zero, as on a malformed config file, returns a *GitError;
 // a git that could not run returns the exec error.
-func listConfig(cwd string) ([]configEntry, error) {
-	logger.Debug("gitexec: spawn", "subcommand", unconfinedSubcommand, "dir", cwd)
-	git, err := RealGit()
+func listConfig(gitDir, cwd string) ([]dotgit.ConfigEntry, error) {
+	args := configListArgs
+	if gitDir != "" {
+		args = slices.Concat([]string{gitDirOption + gitDir}, configListArgs)
+	}
+	out, err := runUnconfined(args, cwd)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(git, configListArgs...)
+	return parseConfigList(out), nil
+}
+
+// runUnconfined runs git with args in cwd, without lym's hooks, overrides or tenter's freeze, and returns its stdout.
+// It serves the reads that run no hook and no program a repository's config names.
+// A git that exits non-zero returns a *GitError; a git that could not run returns the exec error.
+func runUnconfined(args []string, cwd string) (string, error) {
+	logger.Debug("gitexec: spawn", "subcommand", subcommand(args), "dir", cwd)
+	git, err := RealGit()
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command(git, args...)
 	cmd.Dir = cwd
 	cmd.Env = childEnv(nil)
 	var stdout, stderr bytes.Buffer
@@ -215,10 +334,10 @@ func listConfig(cwd string) ([]configEntry, error) {
 	err = cmd.Run()
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
-		return nil, &GitError{Args: configListArgs, Dir: cwd, ExitCode: exitErr.ExitCode(), Stderr: stderr.String()}
+		return stdout.String(), &GitError{Args: args, Dir: cwd, ExitCode: exitErr.ExitCode(), Stderr: stderr.String()}
 	}
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return parseConfigList(stdout.String()), nil
+	return stdout.String(), nil
 }

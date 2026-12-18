@@ -7,10 +7,11 @@ package gitrepo
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+
+	"github.com/Knatte18/loomyard/internal/gitexec"
 )
 
 // defaultPushRemote is the remote a default push goes to.
@@ -86,11 +87,11 @@ func (r *Repo) resolvePushDestination(remote, branch string, ns RefNamespace) (p
 	if dest.url != "" {
 		return dest, nil
 	}
-	url, err := r.runChecked("remote", "get-url", "--push", dest.remote)
+	url, err := gitexec.RemoteURL(r.gitDirArgs, r.path, dest.remote, true)
 	if err != nil {
 		return pushDestination{}, fmt.Errorf("gitrepo: read the push URL of remote %s in %s: %w", dest.remote, r.path, err)
 	}
-	dest.url = strings.TrimSpace(url)
+	dest.url = url
 	return dest, nil
 }
 
