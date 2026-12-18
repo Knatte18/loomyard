@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lock/oslock"
 )
 
 const (
@@ -35,7 +35,7 @@ const (
 // run is a run directory and the lock its owner holds on it.
 type run struct {
 	dir  string
-	lock *lock.FileLock
+	lock *oslock.Lock
 }
 
 // newRun sweeps the root, then creates a run directory and locks it.
@@ -60,7 +60,7 @@ func (r *Root) newRun() (*run, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("create run directory under %q: %d names taken", r.path, runNameAttempts)
 	}
-	held, err := lock.AcquireWriteLock(filepath.Join(dir, lockFileName))
+	held, err := oslock.AcquireWrite(filepath.Join(dir, lockFileName))
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("lock run directory %q: %w", dir, err), os.RemoveAll(dir))
 	}

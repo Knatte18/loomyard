@@ -43,5 +43,7 @@
 // The wait is reached only while something keeps re-adding entries to a dead directory,
 // and every new run pays it for as long as it lasts.
 //
-// The package imports the standard library and `internal/lock` only.
+// A run directory's lock refuses no tracked tree, since the root lies in the system temp directory.
+// The package imports the standard library and `internal/lock/oslock` only,
+// so every test binary's entry point can take its run directory without lym's directory names.
 package lymtemp
