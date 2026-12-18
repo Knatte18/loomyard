@@ -12,6 +12,7 @@ outcome: >-
   the commit refused under an approved policy met a `lym` binary replaced while tenter started, which is now started again;
   the orch of a hub that lists a sandbox hub may now defer a run's drift baseline there,
   on the host and through the strand broker;
+  step 3 was rerun on `cs` and `sbone` and is still red (trial-step3-rerun-cs-sbone);
   nothing has yet acted on the other findings.
 ```
 
