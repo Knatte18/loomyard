@@ -31,12 +31,17 @@ func (c *connection) offerRelease(held farmwire.ReleaseHeld) {
 			return
 		}
 	}
+	c.mu.Lock()
+	c.offered = manifest.Serial
+	c.mu.Unlock()
 	offer := farmwire.ReleaseOffer{Manifest: signed.Manifest, Signature: signed.Signature}
 	c.dialer.running.Go(func() { c.send(farmwire.FrameReleaseOffer, 0, offer) })
 }
 
 // sendRelease sends the caller the parts of the release body asks for, when it is the one the farm runs.
 // The parts are the stored release's plugin tar and the server's own binary.
+// A caller that was not offered that release is sent its offer ahead of the parts,
+// so a caller that keeps the release gets its signed manifest.
 // It sends aside, since a send can block on the peer.
 func (c *connection) sendRelease(body []byte) {
 	var fetch farmwire.ReleaseFetch
@@ -45,13 +50,21 @@ func (c *connection) sendRelease(body []byte) {
 		return
 	}
 	releases := c.dialer.updates.releases
-	_, manifest, runs := releases.running()
+	signed, manifest, runs := releases.running()
 	if !runs || manifest.Serial != fetch.Serial {
 		netlog.Warn("farmserve: ignored a fetch of a release the farm does not run", "hub", c.dialer.hub, "serial", fetch.Serial)
 		return
 	}
+	c.mu.Lock()
+	unoffered := c.offered != fetch.Serial
+	c.offered = fetch.Serial
+	c.mu.Unlock()
+	offer := farmwire.ReleaseOffer{Manifest: signed.Manifest, Signature: signed.Signature}
 	tar := filepath.Join(releases.dirs().ReleaseDir(), netdirs.ReleasePluginTarFileName)
 	c.dialer.running.Go(func() {
+		if unoffered {
+			c.send(farmwire.FrameReleaseOffer, 0, offer)
+		}
 		err := c.sendReleasePart(farmwire.ReleasePartPlugin, tar)
 		if err == nil {
 			err = c.sendReleasePart(farmwire.ReleasePartLym, c.dialer.opts.RunnerBinary)

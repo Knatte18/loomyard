@@ -70,6 +70,21 @@ func Install(ctx context.Context, machine Machine, signed Signed, parts Parts) e
 	}
 }
 
+// CheckParts returns an error when a fetched part of a release differs from what manifest names.
+// It unpacks the plugin tar into a temporary directory under tempDir, which it removes again.
+func CheckParts(manifest Manifest, parts Parts, tempDir string) error {
+	if err := checkPart(parts.Lym, manifest.LymSHA256); err != nil {
+		return err
+	}
+	extracted, err := tempdir.Make(tempDir, "lym-release-plugin-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(extracted)
+	_, err = extractCheckedPlugin(parts.Plugin, extracted, manifest.PluginTreeHash)
+	return err
+}
+
 // installParts checks every part against manifest and then replaces each installed file that differs, lym last.
 func installParts(ctx context.Context, machine Machine, manifest Manifest, signed Signed, parts Parts) error {
 	// The checked copy is what gets probed and renamed, so no later change of the part reaches the installed lym.

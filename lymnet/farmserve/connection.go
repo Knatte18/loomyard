@@ -67,11 +67,13 @@ type connection struct {
 	// pinFailure belongs to that goroutine too: why the farm could not pin the caller's release key, nil when it could.
 	pinFailure error
 
-	// mu guards held, runs, waiting, mismatch, keyRefused, keptOffRefused and the fields of each run.
+	// mu guards held, offered, runs, waiting, mismatch, keyRefused, keptOffRefused and the fields of each run.
 	mu sync.Mutex
 	// held is the caller's last report of the release its machine holds, nil before the first.
 	held *farmwire.ReleaseHeld
-	runs map[uint32]*callerRun
+	// offered is the serial of the release last offered to the caller, 0 before the first offer.
+	offered uint64
+	runs    map[uint32]*callerRun
 	// waiting are the lease requests that arrived before provisioned closed and are not yet queued, in arrival order.
 	waiting []waitingLease
 	// mismatch says why the farm grants no run of the caller, whose build or release it does not take; empty while it may.

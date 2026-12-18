@@ -74,6 +74,9 @@ type deployLink struct {
 	busy bool
 	// unusable says why the farm machine's login serves no install, so later releases go over the link instead.
 	unusable string
+	// fetchFailed is set once a fetch of the farm's running release to keep failed.
+	// While no release is kept, this listener's releases then go to the peer over the link.
+	fetchFailed bool
 	// installFailure says why the deploy under way installed nothing, empty while its install has not failed.
 	installFailure string
 	// failed is the serial of the last release whose check failed under this listener, 0 for none.
@@ -171,9 +174,9 @@ func (d Deploy) keptSerial() (uint64, bool) {
 	return serial, err == nil && found
 }
 
-// keep makes signed, the release machine holds, the kept one, with its plugin tar and lym.
+// keep makes signed the kept release, with the plugin tar at pluginTar and the lym at lym.
 // The signature goes first and returns last, so a kept release with a signature always has its own lym beside it.
-func (d Deploy) keep(machine lymrelease.Machine, signed lymrelease.Signed) error {
+func (d Deploy) keep(signed lymrelease.Signed, lym, pluginTar string) error {
 	if err := os.MkdirAll(d.keptDir(), 0o700); err != nil {
 		return fmt.Errorf("farmlisten: make the kept release directory: %w", err)
 	}
@@ -181,15 +184,20 @@ func (d Deploy) keep(machine lymrelease.Machine, signed lymrelease.Signed) error
 	if err := os.Remove(signature); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("farmlisten: remove the kept release's signature: %w", err)
 	}
-	if err := copyExecutable(machine.Lym, d.keptLym()); err != nil {
+	if err := copyExecutable(lym, d.keptLym()); err != nil {
 		return fmt.Errorf("farmlisten: keep the release's lym: %w", err)
 	}
-	pluginTar, err := os.Open(filepath.Join(machine.Dirs.ReleaseDir(), netdirs.ReleasePluginTarFileName))
+	tar, err := os.Open(pluginTar)
 	if err != nil {
 		return fmt.Errorf("farmlisten: read the release's plugin tar: %w", err)
 	}
-	defer pluginTar.Close()
-	return lymrelease.WriteRelease(d.keptDir(), signed, pluginTar)
+	defer tar.Close()
+	return lymrelease.WriteRelease(d.keptDir(), signed, tar)
+}
+
+// heldParts returns the lym and the plugin tar of the release machine holds.
+func heldParts(machine lymrelease.Machine) (string, string) {
+	return machine.Lym, filepath.Join(machine.Dirs.ReleaseDir(), netdirs.ReleasePluginTarFileName)
 }
 
 // copyExecutable copies the file src to dst through a temporary file beside dst and a rename, owner-executable.
@@ -279,10 +287,125 @@ func (h *hub) keepServed(link *deployLink, machine lymrelease.Machine, signed ly
 		if kept, found := d.keptSerial(); found && kept >= serial {
 			return
 		}
-		if err := d.keep(machine, signed); err != nil {
+		lym, pluginTar := heldParts(machine)
+		if err := d.keep(signed, lym, pluginTar); err != nil {
 			netlog.Warn("farmlisten: the release the farm machine serves is not kept to swap back to", "peer", d.Peer, "serial", serial, "err", err)
 		}
 	})
+}
+
+// fetchToKeep starts a fetch of the release held's farm runs, of serial running, to keep it to swap back to.
+// That lets this machine's release of serial reach the farm machine by a deploy.
+// It starts none for a farm that runs no release, and none while a release is kept.
+// Nor does it once link's login serves no install or such a fetch of this listener failed.
+// It reports whether it started one, and marks held's farm down meanwhile.
+func (h *hub) fetchToKeep(held *heldFarm, link *deployLink, running, serial uint64) bool {
+	if running == 0 {
+		return false
+	}
+	if _, found := link.deploy.keptSerial(); found {
+		return false
+	}
+	h.mu.Lock()
+	skip := link.unusable != "" || link.fetchFailed
+	h.mu.Unlock()
+	if skip {
+		return false
+	}
+	h.markDown(held, fmt.Sprintf("this machine fetches release %d, which the farm machine runs, to keep it to swap back to "+
+		"ahead of a deploy of its release %d over SSH; way forward: wait for the farm to connect again", running, serial))
+	h.offers.Go(func() { h.takeInTurn(releaseOffer{held: held, keep: link, running: running}) })
+	return true
+}
+
+// keepRunning fetches the release held's farm runs, of serial running, and keeps it for link when it verifies.
+// Its caller holds the claim on the offers.
+// It then closes the farm's connection, so the farm's next Hello deploys once a release is kept.
+// A fetch that fails while the farm stays held marks link, so the next Hello pushes over the link instead.
+// A fetch whose request was never sent marks nothing, since the connection broke.
+// A farm of an earlier build fails it: it sends the parts without the signed manifest.
+func (h *hub) keepRunning(held *heldFarm, link *deployLink, running uint64) {
+	var fetch *releaseFetch
+	defer func() {
+		h.mu.Lock()
+		h.fetch = nil
+		h.mu.Unlock()
+		if fetch != nil {
+			fetch.discard()
+		}
+		held.conn.Close()
+	}()
+	var err error
+	fetch, err = newReleaseFetch(held, h.opts.Release.TempDir)
+	if err == nil {
+		fetch.keeping, fetch.running = true, running
+		err = h.awaitParts(fetch, running)
+	}
+	if err == nil {
+		err = h.keepFetched(link, fetch, running)
+	}
+	if err == nil {
+		return
+	}
+	select {
+	case <-held.lost:
+		netlog.Info("farmlisten: the farm's connection ended during the fetch of its release to keep", "peer", link.deploy.Peer, "err", err)
+		return
+	default:
+	}
+	if errors.Is(err, errFetchNotSent) {
+		netlog.Info("farmlisten: the farm's connection broke before the fetch of its release to keep", "peer", link.deploy.Peer, "err", err)
+		return
+	}
+	netlog.Warn("farmlisten: the release the farm machine runs is not kept to swap back to, so this listener pushes over the link",
+		"peer", link.deploy.Peer, "serial", running, "err", err)
+	h.mu.Lock()
+	link.fetchFailed = true
+	h.mu.Unlock()
+}
+
+// keepFetched makes the release fetch spooled, of serial running, link's kept release, under the peer's deploy lock.
+// The release must verify against the key this machine trusts, and its parts must match its manifest.
+// It keeps nothing while another deploy holds the lock or a release as new is kept.
+func (h *hub) keepFetched(link *deployLink, fetch *releaseFetch, running uint64) error {
+	machine := *h.opts.Release
+	signed, ok := fetch.signedRelease()
+	if !ok {
+		return errNoSignedRelease
+	}
+	trust, linked, err := lymrelease.Trusted(machine.Dirs)
+	if err != nil {
+		return fmt.Errorf("farmlisten: read the release trust: %w", err)
+	}
+	if !linked {
+		return errors.New("farmlisten: this machine trusts no release key")
+	}
+	manifest, err := lymrelease.Verify(signed, trust.Key, lymrelease.ThisPlatform())
+	if err != nil {
+		return fmt.Errorf("farmlisten: the farm's release does not verify: %w", err)
+	}
+	if manifest.Serial != running {
+		return fmt.Errorf("farmlisten: the farm sent release %d for its running %d", manifest.Serial, running)
+	}
+	tempDir, err := machine.TempDir()
+	if err != nil {
+		return fmt.Errorf("farmlisten: check the farm's release: %w", err)
+	}
+	parts := fetch.parts()
+	if err := lymrelease.CheckParts(manifest, parts, tempDir); err != nil {
+		return fmt.Errorf("farmlisten: check the farm's release: %w", err)
+	}
+	d := link.deploy
+	lock, locked, err := d.lock(h.deployCtx, false)
+	if err != nil || !locked {
+		return err
+	}
+	defer lock.Release()
+	if kept, found := d.keptSerial(); found && kept >= running {
+		return nil
+	}
+	netlog.Info("farmlisten: keeping the release the farm machine runs to swap back to", "peer", d.Peer, "serial", running)
+	return d.keep(signed, parts.Lym, parts.Plugin)
 }
 
 // failedSerial returns the serial of the last release that failed its check on link's farm machine, 0 for none.
@@ -478,7 +601,8 @@ func (h *hub) checkDeploy(link *deployLink, serial uint64, fresh, installed bool
 	if cause == "" {
 		netlog.Info("farmlisten: a deployed release passed its check", "peer", d.Peer, "serial", serial)
 		if signed, manifest, holds, err := heldRelease(*h.opts.Release); err == nil && holds && manifest.Serial == serial {
-			if err := d.keep(*h.opts.Release, signed); err != nil {
+			lym, pluginTar := heldParts(*h.opts.Release)
+			if err := d.keep(signed, lym, pluginTar); err != nil {
 				netlog.Warn("farmlisten: the deployed release is not kept to swap back to", "peer", d.Peer, "serial", serial, "err", err)
 			}
 		}

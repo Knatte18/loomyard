@@ -353,6 +353,9 @@ once it keeps a release to swap back to:
    and `lym gate status` names the failed release in the farm's build cause.
 
 The caller keeps a release once the farm machine's server reports running it.
+A caller that keeps no release and holds a newer one than the farm's first fetches the release that server runs.
+It keeps that release once it verifies against the caller's trusted key and its parts match the manifest,
+and its next deploy then goes over the login.
 It keeps it in `peers/deploys/<peer>/` under the per-user lym state directory, which every hub on the machine shares.
 A deploy holds a lock there from its install to the end of its check, so two hubs deploy one at a time.
 A listener that ends during an install or a check leaves a record there, and the next listener takes the check up.
@@ -360,7 +363,8 @@ An install that fails otherwise has the caller start the server,
 and swap back to the kept release only when no server then connects.
 The farm's next connection deploys again,
 which `lym gate farm replace-listener` brings about once the cause is fixed.
-A caller that keeps no release yet pushes over the link as before,
+A caller that keeps no release and could not fetch one pushes over the link as before,
+as with a farm server of a build that does not answer that fetch,
 and so does one whose farm machine's login does not serve `release-install`,
 as on a machine whose peer setup script has not run since the login came.
 The login takes a release of any serial, which lets the caller swap back.

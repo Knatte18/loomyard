@@ -164,7 +164,7 @@ type ReleaseOffer struct {
 	Signature []byte `json:"signature"`
 }
 
-// ReleaseFetch asks for the parts of the offered release with the serial it names.
+// ReleaseFetch asks for the parts of the release with the serial it names: an offered release, or the one the farm runs.
 type ReleaseFetch struct {
 	Serial uint64 `json:"serial"`
 }

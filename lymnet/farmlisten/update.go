@@ -129,6 +129,7 @@ func heldRelease(machine lymrelease.Machine) (lymrelease.Signed, lymrelease.Mani
 // The push is a deploy over SSH where Options.Deploys reaches the peer, and goes over the link otherwise.
 // No release up to the last that failed its check after a deploy is pushed.
 // A release the farm runs is kept to swap back to where a deploy reaches the peer.
+// Where none is kept yet, the push waits for a fetch of the farm's running release to keep.
 // It first sends the repin a start of the farm asked for.
 // own is the build id of this hub's lym.
 // It reports whether the farm is then sent no Provision: it is pushed a release, or its build differs from own.
@@ -190,6 +191,9 @@ func (h *hub) report(held *heldFarm, hello farmwire.Hello, own string) bool {
 	}
 	if holds && machine.Production && !refused && !otherPin && manifest.Serial > failed &&
 		manifest.Serial > hello.ReleaseRunning && manifest.Serial > hello.ReleasePending {
+		if deploy != nil && h.fetchToKeep(held, deploy, hello.ReleaseRunning, manifest.Serial) {
+			return true
+		}
 		if deploy != nil && h.deployRelease(held, deploy, manifest.Serial) {
 			return true
 		}

@@ -143,6 +143,9 @@
 // The parts are ReleasePartLym and ReleasePartPlugin.
 // Every part travels in order from offset 0, and its last chunk is marked.
 // A part holds at most MaxReleasePartBytes, and a caller ends the fetch of a longer one.
+// A caller may also fetch, unoffered, the release the Hello names as running.
+// The farm then sends a FrameReleaseOffer of that release ahead of the chunks, so the caller gets its signed manifest.
+// A farm of an earlier build sends the chunks alone, by which the caller knows it gets no signed manifest.
 // The release frames carry no run id and are frozen.
 // A farm of a later build therefore offers a release to any caller that knows them.
 // An end that predates them drops them, so they bump no ProtocolVersion.

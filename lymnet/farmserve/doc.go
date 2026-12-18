@@ -126,6 +126,7 @@
 // A caller of another release key is offered nothing, and neither is one that holds a newer release.
 // When the farm stores a release, it offers it again to each connected caller.
 // A caller that fetches the offered release is sent its plugin tar and the server's own binary.
+// A caller that fetches the running release unoffered is sent its offer first, so it gets the signed manifest.
 // The Hello names the pin, the running release's serial, the pending one's,
 // and each release refused above the running one with its cause.
 // A release is refused by its lym's build and its serial, in the update record.

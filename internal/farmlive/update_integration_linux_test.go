@@ -511,6 +511,21 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 		}
 	}
 	checkFarm(r3Build, second, 30)
+
+	// A caller that keeps no release, and whose release 60 is newer than the farm's 30, first keeps the farm's.
+	// It then deploys release 60 over SSH, whose server passes the check, and keeps 60 in its place.
+	lym60, r60Build := buildOf(t, r3, "R60")
+	freshDir := t.TempDir()
+	stopSecond()
+	secondListener.Deploys[0].Dir = freshDir
+	holding(signs(second, lym60, release(second, 60, lym60, commit)))(&secondListener)
+	stopSecond = farmkit.RestartListener(t, secondListener)
+	freshKept := filepath.Join(freshDir, lymdirs.DeployKeptDirName)
+	waitUntil(t, "the keep of the farm's release 30", func() bool { return storedSerial(t, freshKept, second) == 30 })
+	serveStarted()
+	farmkit.WaitState(t, secondListener.Paths, farmHolding(r60Build, 60))
+	waitUntil(t, "the keep of release 60", func() bool { return storedSerial(t, freshKept, second) == 60 })
+	checkFarm(r60Build, second, 60)
 }
 
 func TestUpdate(t *testing.T) {

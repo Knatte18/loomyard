@@ -220,7 +220,8 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 
 // control takes a frame of held that belongs to no run's receiver:
 // a queue report and a provision state go to the state record and a lease answer to the lease that waits for it.
-// A release offer is taken aside from the caller, and a release chunk is spooled before control returns.
+// A release offer is taken aside from the caller, unless a fetch of the farm's running release takes it as its manifest.
+// A release chunk is spooled before control returns.
 // Any other frame goes to the channel that claims its type, and is dropped when none does.
 func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
 	switch frame.Type {
@@ -267,6 +268,9 @@ func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
 			}
 		}
 	case farmwire.FrameReleaseOffer:
+		if h.signKeep(held, frame.Body) {
+			return
+		}
 		if h.opts.Release != nil {
 			h.offers.Go(func() { h.offer(held, frame.Body) })
 		}

@@ -102,7 +102,7 @@
 // The farm's offer at its next connection fetches again.
 // lymrelease.Install then installs the parts, under a context that the listener's end does not cancel.
 // An offer made while another is being taken waits for it, so a peer that stalls never costs another peer's offer.
-// One farm has at most its latest offer waiting, and a farm that is lost has none.
+// One farm has at most its latest offer and one fetch of its running release waiting, and a farm that is lost has none.
 //
 // A farm's release down cause keeps the farm from taking runs, ahead of the cause the farm itself gave.
 // A dev build that trusts another machine's releases sets it.
@@ -118,13 +118,17 @@
 // Options.Deploys names the peers whose farm machines take this machine's release over SSH.
 // It reaches the farm user's login there, which runs no lym.
 // To such a peer the release goes that way instead of over the link, once a release is kept to swap back to.
+// While none is kept, a listener whose release is newer than the one the peer's farm runs first fetches the farm's.
+// That release must verify against the trusted key and its parts match its manifest, and the listener then keeps it.
+// It closes the farm's connection either way, so the farm's next Hello deploys or, when nothing was kept, pushes.
+// After a failed fetch, as from a farm of a build that sends no signed manifest, the listener pushes over the link.
 // A deploy installs the release, starts the farm server and checks that the server connects and reports the release.
 // Deploy.CheckBound bounds the start, which is tried again when it fails, and then the wait for the report.
 // A server that does not fails the check: the release is recorded as failed.
 // The kept release is then installed and started.
 // Deploy.Report then gets one line naming the failure and the swap back, and Options.RecordEvent the failure.
 // No release up to the failed one is pushed to that peer again, and the farm's build down cause names it.
-// The kept release is the one the peer's farm last reported running while this machine held it.
+// The kept release is the one the peer's farm last reported running while this machine held it, or fetched from it.
 // Every hub on the machine shares the peer's deploy directory and its lock, so deploys there run one at a time.
 // A deploy is pending from before its install, and the next listener takes up one left pending.
 // Its failed check records no failed release while the install is not confirmed.
