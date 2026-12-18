@@ -33,6 +33,10 @@ type Task struct {
 	Recipe    string   `json:"recipe,omitempty"` // recipe name for the task's child worktree; empty takes board.default_recipe. Resolved (and validated against the recipe vocabulary) at the seeding site, not here.
 	Priority  string   `json:"priority,omitempty"`
 	DependsOn []string `json:"depends_on"`
+	// Touches are the repository-relative paths, directories or files, the entry's change is expected to touch;
+	// nil when none are recorded.
+	// The chaining rule compares two tasks by them, and a project carries none.
+	Touches   []string `json:"touches,omitempty"`
 	Isolated  bool     `json:"isolated"`
 	Brief     string   `json:"brief"`
 	Body      string   `json:"body"`
@@ -398,11 +402,12 @@ func CheckAccount(value string) error {
 // A normal priority and empty run settings are stored as the empty value,
 // and the dates are stored in whole UTC seconds.
 // A park's reason and a note's triage skip reason are stored trimmed.
+// Touches are stored cleaned, each once, and a malformed path is refused.
 // An entry that is not a note holds no triage skip, and one that does not recur holds no recur_filed.
 // The owner and beam color are cleared unless t is a beam project.
 // An entry with no run status holds no ahead_of.
 // Only a project carries order, beam or lane, and a task's recipe is never the project recipe.
-// A project carries none of depends_on, profile or priority, and a beam project carries no run_settings.
+// A project carries none of depends_on, touches, profile or priority, and a beam project carries no run_settings.
 // A plain project's run_settings hold only the per-task beam keys other than account.
 // No entry's run_settings hold beam.task_account, which only the prime's and a beam's beam.yaml set.
 // An account takes one of its forms, and a beam project carries none.
@@ -412,6 +417,11 @@ func normalizeTask(t *Task) error {
 	if t.Kind != KindTask && t.Kind != KindNote && t.Kind != KindProject {
 		return fmt.Errorf("kind %q is not one of %s, %s, %s", t.Kind, KindTask, KindNote, KindProject)
 	}
+	touches, err := normalizeTouches(t.Kind, t.Slug, t.Touches)
+	if err != nil {
+		return err
+	}
+	t.Touches = touches
 	if t.Priority == PriorityNormal {
 		t.Priority = ""
 	}
@@ -528,6 +538,7 @@ func checkProjectFields(t Task) error {
 		present bool
 	}{
 		{"depends_on", len(t.DependsOn) > 0},
+		{TouchesKey, len(t.Touches) > 0},
 		{"profile", t.Profile != ""},
 		{"priority", t.Priority != ""},
 	}

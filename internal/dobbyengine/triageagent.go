@@ -542,7 +542,7 @@ func (d *daemon) endTriageAgent(agent triageagent.Record) bool {
 func (note NoteView) TriageNote() triageagent.Note {
 	return triageagent.Note{
 		Slug: note.Slug, Handle: note.Handle, Created: note.Created, Labels: note.Labels, TriageTypes: note.Triage.Types,
-		ModuleLabels: note.ModuleLabels, ModuleWaits: note.ModuleWaits,
+		ModuleLabels: note.ModuleLabels, Touches: note.Touches, ModuleWaits: note.ModuleWaits,
 	}
 }
 

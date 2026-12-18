@@ -22,7 +22,7 @@ type ReleaseOffer struct {
 	Tasks []string `json:"tasks"`
 	// DependsOn maps a task of Tasks to its depends_on, and a task with none is absent.
 	DependsOn map[string][]string `json:"depends_on,omitempty"`
-	// Waits maps a task of Tasks to the tasks sharing a module label with it that run or stand released.
+	// Waits maps a task of Tasks to the tasks that run or stand released and overlap it by ExpectedOverlap.
 	// It holds only those its depends_on lacks, and a task with none is absent.
 	Waits map[string][]string `json:"waits,omitempty"`
 	// Revised maps Slug and each task of Tasks to its revised time, the change that offers the release again.
@@ -75,7 +75,7 @@ func PlanReleases(board *Board, config Config, beam string, level func(slug stri
 		}
 		return stopclass.Decide(stopclass.ActionReleaseDraft, reading) == stopclass.VerdictOrch
 	}
-	plan := ReleasePlan{Offers: planOffers(tasks, config.Vocabulary(), config.BundledFixesProject, beam, raddleFiled, offered)}
+	plan := ReleasePlan{Offers: planOffers(tasks, config.Vocabulary(), board.expectedPaths(), config.BundledFixesProject, beam, raddleFiled, offered)}
 	parks := NewParks(tasks)
 	for _, task := range tasks {
 		if !isDraftTask(task) {
@@ -105,10 +105,11 @@ func PlanReleases(board *Board, config Config, beam string, level func(slug stri
 // A task in any other project is offered only through its project:
 // once the project carries no status, stands under no park, offered answers true for the project itself,
 // and every draft member task qualifies.
-// Each offered task's waits name every task that shares a module label with it and runs or stands released.
+// Each offered task's waits name every task that runs or stands released and overlaps it by ExpectedOverlap.
+// The overlap reads the paths pathsOf gives and the module labels vocabulary leaves.
 // A task that waits on it already is left out, since the board refuses a cycle.
 // It waits directly or through other entries, a project waiting on its member tasks and projects.
-func planOffers(tasks []Task, vocabulary Vocabulary, bundledFixes, beam string, raddleFiled, offered func(slug string) bool) []ReleaseOffer {
+func planOffers(tasks []Task, vocabulary Vocabulary, pathsOf func(Task) []string, bundledFixes, beam string, raddleFiled, offered func(slug string) bool) []ReleaseOffer {
 	bySlug := make(map[string]Task, len(tasks))
 	for _, task := range tasks {
 		bySlug[task.Slug] = task
@@ -172,7 +173,8 @@ func planOffers(tasks []Task, vocabulary Vocabulary, bundledFixes, beam string, 
 			var waits []string
 			for _, other := range tasks {
 				if other.Slug == slug || other.Kind != KindTask || !isStartable(other) || slices.Contains(task.DependsOn, other.Slug) ||
-					len(SharedModuleLabels(task, other, vocabulary)) == 0 || Reaches(waitsOn, other.Slug, slug) {
+					!ExpectedOverlap(pathsOf(task), pathsOf(other), ModuleLabels(task, vocabulary), ModuleLabels(other, vocabulary)).Found() ||
+					Reaches(waitsOn, other.Slug, slug) {
 					continue
 				}
 				waits = append(waits, other.Slug)

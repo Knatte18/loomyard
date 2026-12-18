@@ -33,7 +33,8 @@ A task of a project other than a done project, a beam or the project ` + boardKe
 is offered only through its project, once every draft member qualifies and the project's own level does too.
 
 Prints {"offers", "drafts", "parked"}. Each offer names its "slug", whether it is a "project", its draft "tasks",
-each task's "depends_on" and its "waits", the tasks sharing a module label with it that run or stand released,
+each task's "depends_on" and its "waits", the tasks that run or stand released and overlap it by paths,
+or share a module label with it where either has none,
 and the "revised" time of the slug and of each task, which offers the release again once it changes.
 "drafts" names every entry that is a draft task or a project with a draft member task,
 and "parked" each of those a park holds.

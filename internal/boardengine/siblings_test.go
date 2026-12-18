@@ -23,6 +23,11 @@ func siblingEntry(slug string, moduleLabels []string, extra map[string]any) map[
 	return fields
 }
 
+// onLabels returns the sibling of a pair judged on module labels because neither task has paths.
+func onLabels(task, sibling string, deps, labels []string) boardengine.Sibling {
+	return boardengine.Sibling{Task: task, Sibling: sibling, Deps: deps, Labels: labels, Unpathed: []string{task, sibling}}
+}
+
 // TestWriteSiblings pins which tasks a depends_on write reports as siblings, and that a refused write reports none.
 func TestWriteSiblings(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -31,7 +36,12 @@ func TestWriteSiblings(t *testing.T) {
 	board := []string{"board"}
 	waitsOnD := map[string]any{"depends_on": []string{"D"}}
 	running := "running · Webster"
-	pair := boardengine.Sibling{Task: "X", Sibling: "Y", Deps: []string{"D"}, Labels: []string{"board"}}
+	pair := onLabels("X", "Y", []string{"D"}, board)
+	touching := func(extra map[string]any, paths ...string) map[string]any {
+		fields := map[string]any{"touches": paths}
+		maps.Copy(fields, extra)
+		return fields
+	}
 
 	setDeps := func(selector string, deps ...string) func(b *boardengine.Board) ([]boardengine.Sibling, error) {
 		return func(b *boardengine.Board) ([]boardengine.Sibling, error) {
@@ -62,8 +72,10 @@ func TestWriteSiblings(t *testing.T) {
 	rows := []struct {
 		name string
 		seed []map[string]any
-		act  func(b *boardengine.Board) ([]boardengine.Sibling, error)
-		want []boardengine.Sibling
+		// runPaths maps a slug to the paths its started run reads.
+		runPaths map[string][]string
+		act      func(b *boardengine.Board) ([]boardengine.Sibling, error)
+		want     []boardengine.Sibling
 		// stored maps a slug to the depends_on the board must hold after a successful write.
 		stored map[string][]string
 		// refused expects a non-nil error and no siblings; refusedWith, when set, must also match through errors.Is.
@@ -104,10 +116,42 @@ func TestWriteSiblings(t *testing.T) {
 			name: "two siblings come in board order",
 			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y1", board, waitsOnD), siblingEntry("Y2", board, waitsOnD)},
 			act:  setDeps("X", "D"),
-			want: []boardengine.Sibling{
-				{Task: "X", Sibling: "Y1", Deps: []string{"D"}, Labels: board},
-				{Task: "X", Sibling: "Y2", Deps: []string{"D"}, Labels: board},
+			want: []boardengine.Sibling{onLabels("X", "Y1", []string{"D"}, board), onLabels("X", "Y2", []string{"D"}, board)},
+		},
+		{
+			name: "touches one under the other make siblings on the narrower path whatever the labels",
+			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", nil, touching(nil, "internal/board")), siblingEntry("Y", []string{"cli"}, touching(waitsOnD, "docs", "internal/board/siblings.go"))},
+			act:  setDeps("X", "D"),
+			want: []boardengine.Sibling{{Task: "X", Sibling: "Y", Deps: []string{"D"}, Paths: []string{"internal/board/siblings.go"}}},
+		},
+		{
+			name: "touches apart make no sibling though a module label is shared",
+			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, touching(nil, "internal/board")), siblingEntry("Y", board, touching(waitsOnD, "internal/boardcli"))},
+			act:  setDeps("X", "D"),
+		},
+		{
+			name: "one side without touches falls back to the shared module label",
+			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, touching(nil, "internal/board")), siblingEntry("Y", board, waitsOnD)},
+			act:  setDeps("X", "D"),
+			want: []boardengine.Sibling{{Task: "X", Sibling: "Y", Deps: []string{"D"}, Labels: board, Unpathed: []string{"Y"}}},
+		},
+		{
+			name: "a started run's paths stand over its touches",
+			seed: []map[string]any{
+				siblingEntry("D", nil, nil), siblingEntry("X", board, touching(nil, "internal/board")),
+				siblingEntry("Y", board, touching(map[string]any{"depends_on": []string{"D"}, "status": running}, "internal/board")),
 			},
+			runPaths: map[string][]string{"Y": {"internal/boardcli/cli.go"}},
+			act:      setDeps("X", "D"),
+		},
+		{
+			name: "a started run that reads no paths keeps its touches",
+			seed: []map[string]any{
+				siblingEntry("D", nil, nil), siblingEntry("X", board, touching(nil, "internal/board")),
+				siblingEntry("Y", board, touching(map[string]any{"depends_on": []string{"D"}, "status": running}, "internal/board")),
+			},
+			act:  setDeps("X", "D"),
+			want: []boardengine.Sibling{{Task: "X", Sibling: "Y", Deps: []string{"D"}, Paths: []string{"internal/board"}}},
 		},
 		{
 			name: "only the type label shared",
@@ -152,7 +196,7 @@ func TestWriteSiblings(t *testing.T) {
 		{
 			name: "only the newly added dependency is reported",
 			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("E", nil, nil), siblingEntry("X", board, waitsOnD), siblingEntry("Y", board, map[string]any{"depends_on": []string{"D", "E"}})},
-			act:  setDeps("X", "D", "E"), want: []boardengine.Sibling{{Task: "X", Sibling: "Y", Deps: []string{"E"}, Labels: board}},
+			act:  setDeps("X", "D", "E"), want: []boardengine.Sibling{onLabels("X", "Y", []string{"E"}, board)},
 		},
 		{
 			name: "upsert without depends_on adding the shared label",
@@ -168,7 +212,7 @@ func TestWriteSiblings(t *testing.T) {
 			name: "labels as the write left them",
 			seed: []map[string]any{siblingEntry("D", nil, nil), siblingEntry("X", board, nil), siblingEntry("Y", []string{"cli"}, waitsOnD)},
 			act:  upsert(map[string]any{"slug": "X", "depends_on": []string{"D"}, "labels": []string{"bug", "cli"}}),
-			want: []boardengine.Sibling{{Task: "X", Sibling: "Y", Deps: []string{"D"}, Labels: []string{"cli"}}},
+			want: []boardengine.Sibling{onLabels("X", "Y", []string{"D"}, []string{"cli"})},
 		},
 		{
 			name: "batch reports a pair once with both sides' dependencies",
@@ -180,7 +224,7 @@ func TestWriteSiblings(t *testing.T) {
 				})
 				return report.Siblings, err
 			},
-			want: []boardengine.Sibling{{Task: "X", Sibling: "Z", Deps: []string{"D", "E"}, Labels: board}},
+			want: []boardengine.Sibling{onLabels("X", "Z", []string{"D", "E"}, board)},
 		},
 		{
 			name: "merge whose set_status marks the written task done",
@@ -205,12 +249,12 @@ func TestWriteSiblings(t *testing.T) {
 		{
 			name: "a dependency on a project whose member an open sibling waits on",
 			seed: []map[string]any{siblingEntry("P", nil, map[string]any{"kind": "project"}), siblingEntry("M", nil, map[string]any{"project": "P"}), siblingEntry("X", board, nil), siblingEntry("Y", board, map[string]any{"depends_on": []string{"M"}})},
-			act:  setDeps("X", "P"), want: []boardengine.Sibling{{Task: "X", Sibling: "Y", Deps: []string{"P"}, Labels: board}},
+			act:  setDeps("X", "P"), want: []boardengine.Sibling{onLabels("X", "Y", []string{"P"}, board)},
 		},
 		{
 			name: "a dependency on a member of a project an open sibling waits on",
 			seed: []map[string]any{siblingEntry("P", nil, map[string]any{"kind": "project"}), siblingEntry("M", nil, map[string]any{"project": "P"}), siblingEntry("X", board, nil), siblingEntry("Y", board, map[string]any{"depends_on": []string{"P"}})},
-			act:  setDeps("X", "M"), want: []boardengine.Sibling{{Task: "X", Sibling: "Y", Deps: []string{"M"}, Labels: board}},
+			act:  setDeps("X", "M"), want: []boardengine.Sibling{onLabels("X", "Y", []string{"M"}, board)},
 		},
 		{
 			name: "a dependency on a project whose member a sibling waits on is done",
@@ -244,6 +288,7 @@ func TestWriteSiblings(t *testing.T) {
 			cfg := boardengine.Config{
 				Path: t.TempDir(), Readme: "Home.md", DesignPrefix: "proposal-", SkipGit: true,
 				Types: testTypes, Labels: []boardengine.Label{{Name: "board"}, {Name: "cli"}},
+				RunPaths: func(task boardengine.Task) []string { return tt.runPaths[task.Slug] },
 			}
 			b := boardengine.New(cfg)
 			for _, fields := range tt.seed {
@@ -282,4 +327,84 @@ func TestWriteSiblings(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTouchesAndPathFreeLinks pins the stored form of touches and the paths refused.
+// It also pins which depends_on links PathFreeLinks lists as sharing no expected path.
+func TestTouchesAndPathFreeLinks(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	newBoard := func(t *testing.T, runPaths map[string][]string) *boardengine.Board {
+		t.Helper()
+		return boardengine.New(boardengine.Config{
+			Path: t.TempDir(), Readme: "Home.md", DesignPrefix: "proposal-", SkipGit: true, Types: testTypes,
+			RunPaths: func(task boardengine.Task) []string { return runPaths[task.Slug] },
+		})
+	}
+
+	t.Run("StoredForm", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name    string
+			fields  map[string]any
+			want    []string
+			refused bool
+		}{
+			{"CleanedOnceInOrder", siblingEntry("X", nil, map[string]any{"touches": []string{" internal/board/ ", "./docs", "internal/board"}}), []string{"internal/board", "docs"}, false},
+			{"EmptyListStoresNone", siblingEntry("X", nil, map[string]any{"touches": []string{}}), nil, false},
+			{"AbsoluteRefused", siblingEntry("X", nil, map[string]any{"touches": []string{"/etc"}}), nil, true},
+			{"ClimbingRefused", siblingEntry("X", nil, map[string]any{"touches": []string{"internal/../../x"}}), nil, true},
+			{"BackslashRefused", siblingEntry("X", nil, map[string]any{"touches": []string{`internal\board`}}), nil, true},
+			{"EmptyPathRefused", siblingEntry("X", nil, map[string]any{"touches": []string{" "}}), nil, true},
+			{"ProjectRefused", map[string]any{"slug": "P", "title": "P", "kind": "project", "labels": []string{"bug"}, "touches": []string{"internal/board"}}, nil, true},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				task, err := newBoard(t, nil).UpsertTask(tt.fields)
+				if tt.refused {
+					if err == nil {
+						t.Errorf("UpsertTask(%v) err = nil; want a refusal", tt.fields)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("UpsertTask(%v): %v", tt.fields, err)
+				}
+				if !reflect.DeepEqual(task.Touches, tt.want) {
+					t.Errorf("touches = %#v; want %#v", task.Touches, tt.want)
+				}
+			})
+		}
+	})
+
+	t.Run("PathFreeLinks", func(t *testing.T) {
+		t.Parallel()
+		running := "running · Darn-Write"
+		b := newBoard(t, map[string][]string{"ran": {"lymnet/farm/serve.go"}})
+		for _, fields := range []map[string]any{
+			siblingEntry("base", nil, map[string]any{"touches": []string{"internal/board"}}),
+			siblingEntry("ran", nil, map[string]any{"touches": []string{"internal/board"}, "status": running}),
+			siblingEntry("unpathed", nil, nil),
+			siblingEntry("finished", nil, map[string]any{"touches": []string{"cmd"}, "status": "done"}),
+			siblingEntry("apart", nil, map[string]any{"touches": []string{"cmd/lym"}, "depends_on": []string{"base", "ran", "unpathed", "finished"}}),
+			siblingEntry("under", nil, map[string]any{"touches": []string{"internal/board/x.go"}, "depends_on": []string{"base"}}),
+		} {
+			if _, err := b.UpsertTask(fields); err != nil {
+				t.Fatalf("seed %v: %v", fields["slug"], err)
+			}
+		}
+		got, err := b.PathFreeLinks()
+		if err != nil {
+			t.Fatalf("PathFreeLinks: %v", err)
+		}
+		want := []boardengine.PathFreeLink{
+			{Task: "apart", Dependency: "base", TaskPaths: []string{"cmd/lym"}, DependencyPaths: []string{"internal/board"}},
+			{Task: "apart", Dependency: "ran", TaskPaths: []string{"cmd/lym"}, DependencyPaths: []string{"lymnet/farm/serve.go"}},
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("PathFreeLinks() = %+v; want %+v", got, want)
+		}
+	})
 }

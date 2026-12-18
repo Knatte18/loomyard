@@ -1,0 +1,100 @@
+// runpaths.go reads the paths a started run is expected to change, from its branch and its plan.
+
+package hubboard
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/planparser"
+)
+
+// RunPathsReader returns the reader of the paths a started run of the hub at location is expected to change.
+// They are the paths its branch changed since its merge base with its parent branch,
+// and the paths its plan's cards target once the run holds a plan.
+// A run whose worktree is not on this machine, or whose branch or plan does not read, gives the paths that did read,
+// so the caller falls back to the task's touches where none did.
+// A read that fails for any reason but a missing worktree or a missing origin record is logged with the task's slug.
+// It returns nil when location is nil, where no hub resolves.
+func RunPathsReader(location *lymcwd.Location) func(boardengine.Task) []string {
+	if location == nil {
+		return nil
+	}
+	return func(task boardengine.Task) []string {
+		root := fabricengine.WorktreePath(location, task.Slug)
+		if _, err := os.Stat(root); err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				warnRunPathsUnread(task.Slug, "the run's worktree", err)
+			}
+			return nil
+		}
+		peer, err := lymcwd.ResolveWorktree(root)
+		if err != nil {
+			warnRunPathsUnread(task.Slug, "the run's worktree location", err)
+			return nil
+		}
+		return append(branchChangedPaths(location, peer, task.Slug), planTargetPaths(peer)...)
+	}
+}
+
+// warnRunPathsUnread logs that the read of what for the run of slug failed, so its paths fall back to its touches.
+func warnRunPathsUnread(slug, what string, err error) {
+	logger.Warn("hubboard: a started run's paths do not read, so its touches stand in for them", "task", slug, "read", what, "error", err)
+}
+
+// branchChangedPaths returns the paths the branch of the pair slug at peer changed since its merge base with its parent.
+// It returns none when the pair has no origin record or its git history does not read.
+func branchChangedPaths(location, peer *lymcwd.Location, slug string) []string {
+	origin, found, err := fabricengine.ReadOriginFor(location, slug)
+	if err != nil {
+		warnRunPathsUnread(slug, "the pair's origin record", err)
+		return nil
+	}
+	if !found {
+		return nil
+	}
+	pair, err := fabricengine.Open(peer)
+	if err != nil {
+		warnRunPathsUnread(slug, "the pair", err)
+		return nil
+	}
+	base, err := pair.MergeBase(origin.ParentBranch)
+	if err != nil {
+		warnRunPathsUnread(slug, "the merge base with the parent branch", err)
+		return nil
+	}
+	head, err := pair.HeadSHA()
+	if err != nil {
+		warnRunPathsUnread(slug, "the branch head", err)
+		return nil
+	}
+	paths, err := pair.ChangedPaths(base, head)
+	if err != nil {
+		warnRunPathsUnread(slug, "the branch's changed paths", err)
+		return nil
+	}
+	return paths
+}
+
+// planTargetPaths returns the paths the cards of the plan at peer target, none when it holds no plan that parses.
+// The repository root is left out: a target there names no path another path could lie under.
+func planTargetPaths(peer *lymcwd.Location) []string {
+	plan, err := planparser.ParsePlan(planparser.PlanDir(peer.AnchorPath()))
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	for _, card := range plan.Cards {
+		for _, target := range planparser.CardTargetPaths(plan, card) {
+			if target != "." {
+				paths = append(paths, target)
+			}
+		}
+	}
+	return paths
+}

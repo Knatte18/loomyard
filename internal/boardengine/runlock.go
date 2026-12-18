@@ -221,7 +221,7 @@ func removedDoneSlugs(loaded, after []Task) map[string]bool {
 // Project, Order and Beam are compared, so a held entry takes no membership or beam change.
 // Front and OnLand are compared as Kind is: they never change after the filing,
 // and a run-held entry takes no change to them.
-// RunSettings, Profile, Account, Lane, OwnerMachine and Discussed are never compared.
+// RunSettings, Profile, Account, Lane, OwnerMachine, Discussed and Touches are never compared.
 // Nor are RecordBodySHA256, AheadOf, Parked and MotifReason.
 // A change to any of these fields is no scope change, so a run-held entry takes it.
 // Unknown is never compared either, since this binary cannot change a kept key.
@@ -288,6 +288,7 @@ func cloneTasks(tasks []Task) []Task {
 		task.Labels = slices.Clone(task.Labels)
 		task.Issues = slices.Clone(task.Issues)
 		task.DependsOn = slices.Clone(task.DependsOn)
+		task.Touches = slices.Clone(task.Touches)
 		task.Order = slices.Clone(task.Order)
 		task.AheadOf = slices.Clone(task.AheadOf)
 		task.RunSettings = cloneSettings(task.RunSettings)

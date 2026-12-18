@@ -1,33 +1,25 @@
 // siblings.go reports the siblings a depends_on write creates.
-// A sibling is an open task that shares a module label with the written task and waits on a dependency the write added.
+// A sibling is an open task that waits on a dependency the write added.
+// Its expected changes overlap the written task's by the chaining rule.
 // A note never runs, so its depends_on makes no sibling.
 
 package boardengine
 
 import "slices"
 
-// Sibling is one reported pair of open tasks that wait on the same dependency and share a module label.
+// Sibling is one reported pair of open tasks that wait on the same dependency and whose expected changes overlap.
 // Task is the slug of the written task and Sibling the slug of the other task.
 // Deps are the dependencies that make the pair siblings, each once, in the written task's depends_on order.
-// Labels are the module labels both carry, in the written task's label order.
 type Sibling struct {
 	Task    string   `json:"task"`
 	Sibling string   `json:"sibling"`
 	Deps    []string `json:"deps"`
-	Labels  []string `json:"labels"`
-}
-
-// SharedModuleLabels returns the labels a and b both carry that v does not report as type labels, in a's order.
-// It returns nil when there are none.
-func SharedModuleLabels(a, b Task, v Vocabulary) []string {
-	var shared []string
-	for _, label := range a.Labels {
-		if v.IsType(label) || !slices.Contains(b.Labels, label) || slices.Contains(shared, label) {
-			continue
-		}
-		shared = append(shared, label)
-	}
-	return shared
+	// Paths are the paths both tasks are expected to change, set when both have paths.
+	Paths []string `json:"paths,omitempty"`
+	// Labels are the module labels both tasks carry, in the written task's label order, set when either has no paths.
+	Labels []string `json:"labels,omitempty"`
+	// Unpathed names each task of the pair that has no paths, Task first; it is set beside Labels.
+	Unpathed []string `json:"unpathed,omitempty"`
 }
 
 // addedSiblings returns the siblings one write creates.
@@ -37,12 +29,14 @@ func SharedModuleLabels(a, b Task, v Vocabulary) []string {
 // X's baseline is the depends_on that X and every before task absent from after held as tasks in before,
 // so a merge warns only on dependencies none of the merged tasks had,
 // and a promoted note's own dependencies count as added.
-// Another task in after is a sibling of X when it is neither done nor abandoned and shares a module label with X.
-// It must also wait on an entry an added dependency waits on.
+// Another task in after is a sibling of X when it is neither done nor abandoned.
+// It must wait on an entry an added dependency waits on.
+// Its expected changes must also overlap X's by ExpectedOverlap.
+// The overlap reads the paths pathsOf gives and the module labels v leaves.
 // A dependency on a project waits on the project and on each of its landing members not yet done.
 // A pair found from both sides is reported once, in the first orientation in after order, with both sides' dependencies.
 // A write that adds no dependency returns nil.
-func addedSiblings(before, after []Task, v Vocabulary) []Sibling {
+func addedSiblings(before, after []Task, v Vocabulary, pathsOf func(Task) []string) []Sibling {
 	dependencies := NewDependencies(after)
 	afterSlugs := make(map[string]Task, len(after))
 	for _, task := range after {
@@ -92,8 +86,12 @@ func addedSiblings(before, after []Task, v Vocabulary) []Sibling {
 					shared = append(shared, dep)
 				}
 			}
-			labels := SharedModuleLabels(x, y, v)
-			if len(shared) == 0 || len(labels) == 0 {
+			if len(shared) == 0 {
+				continue
+			}
+			xPaths, yPaths := pathsOf(x), pathsOf(y)
+			overlap := ExpectedOverlap(xPaths, yPaths, ModuleLabels(x, v), ModuleLabels(y, v))
+			if !overlap.Found() {
 				continue
 			}
 			if index, seen := reported[[2]string{y.Slug, x.Slug}]; seen {
@@ -104,8 +102,17 @@ func addedSiblings(before, after []Task, v Vocabulary) []Sibling {
 				}
 				continue
 			}
+			var unpathed []string
+			for _, side := range []struct {
+				slug  string
+				paths []string
+			}{{x.Slug, xPaths}, {y.Slug, yPaths}} {
+				if len(side.paths) == 0 {
+					unpathed = append(unpathed, side.slug)
+				}
+			}
 			reported[[2]string{x.Slug, y.Slug}] = len(siblings)
-			siblings = append(siblings, Sibling{Task: x.Slug, Sibling: y.Slug, Deps: shared, Labels: labels})
+			siblings = append(siblings, Sibling{Task: x.Slug, Sibling: y.Slug, Deps: shared, Paths: overlap.Paths, Labels: overlap.Labels, Unpathed: unpathed})
 		}
 	}
 	return siblings
@@ -131,7 +138,7 @@ type WriteReport struct {
 
 // report returns the report of one write, from the entries as loaded and as the write left them.
 func (b *Board) report(before, after []Task) WriteReport {
-	return WriteReport{Siblings: addedSiblings(before, after, b.vocab), StepsWarning: addedStepsWarnings(before, after, b.stepsWarning)}
+	return WriteReport{Siblings: addedSiblings(before, after, b.vocab, b.expectedPaths()), StepsWarning: addedStepsWarnings(before, after, b.stepsWarning)}
 }
 
 // writeReporting runs fn as a board write under the write lock.

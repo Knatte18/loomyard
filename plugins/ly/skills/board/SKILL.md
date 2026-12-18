@@ -305,8 +305,17 @@ and a note's After column from its own; `lym board list --text` shows `after` an
 followed by `q<n>` for a released task.
 It drops a finished entry from After, and `prune` strips it;
 a dependency written as prose goes stale once that entry lands.
+Give a task `touches` when you make or release it:
+the repository-relative directories or files its change is expected to touch, read from its body and the code.
+Two tasks overlap when a path of one is equal to or under a path of the other.
+A task whose run has started is judged by the paths its branch changed and its plan targets, over its `touches`.
 Whenever you set `depends_on`, check the other tasks waiting on the same entry for overlap, not only the running ones.
-Act on the `notice` that `set-deps` and the upsert verbs print: chain overlapping tasks with `lym board set-deps`.
+Act on the `notice` that `set-deps` and the upsert verbs print:
+chain the tasks it names on shared paths with `lym board set-deps`.
+A notice on shared module labels alone means a task records no `touches`:
+set them with `lym board upsert` and judge the pair by paths, rather than chain on the label.
+`lym board deps audit` lists the `depends_on` links whose two tasks share no path.
+Drop such a link with `lym board set-deps` only when the waiting task needs nothing the other makes.
 A note may depend on another note, set with `lym board set-deps`.
 A task waiting on a note waits until the note becomes a task and lands, or is removed.
 A body holds an entry's design while it is unbuilt.

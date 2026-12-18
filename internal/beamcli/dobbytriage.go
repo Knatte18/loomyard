@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -59,7 +60,9 @@ func readTriageNotes(prime, worktree *lymcwd.Location, boardDir string, reads *l
 // triageNotes reads every open note on the board at boardDir, whatever its labels.
 // It leaves out a recurring note, whose work is the tasks it files.
 // Each note carries the beam it belongs to and its labels, its module labels being those vocabulary reports as no type.
-// It carries the open tasks that share a module label with it, run or stand released and do not wait on it.
+// It carries its touches and the open tasks that overlap it by boardengine.ExpectedOverlap.
+// Those tasks run or stand released and do not wait on it.
+// A started run is judged by its own paths, as the board judges it.
 // It also carries the beam.autonomy, cell overrides and triage settings its board chain resolves to.
 // It carries the autonomy reading of the project bundledFixes names, the empty slug naming none.
 // It carries its issues, whether a driver run's agent filed it, and whether that run is still in flight too.
@@ -75,6 +78,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 	inFlight := filingRunsInFlight(prime, tasks, isDriverRun, reads)
 	bundledReading := bundledFixesReading(prime, tasks, bundledFixes, reads)
 	waitsOn := boardengine.NewDependencies(tasks).WaitEdges()
+	expectedPaths := expectedPathsReader(prime)
 	var notes []dobbyengine.NoteView
 	for _, task := range tasks {
 		if task.Kind != boardengine.KindNote || boardengine.IsDoneStatus(task.Status) || task.Recur != "" {
@@ -99,7 +103,12 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 		var moduleWaits []string
 		for _, other := range tasks {
 			startable := boardengine.IsRunStatus(other.Status) || boardengine.IsEmptyStatus(other.Status)
-			if other.Kind != boardengine.KindTask || !startable || len(boardengine.SharedModuleLabels(task, other, vocabulary)) == 0 {
+			if other.Kind != boardengine.KindTask || !startable {
+				continue
+			}
+			overlap := boardengine.ExpectedOverlap(task.Touches, expectedPaths(other),
+				boardengine.ModuleLabels(task, vocabulary), boardengine.ModuleLabels(other, vocabulary))
+			if !overlap.Found() {
 				continue
 			}
 			// The board refuses a cycle, and a promoted note keeps its slug and joins its project's members.
@@ -117,6 +126,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 			ParentBeam:   boardengine.DrivingBeam(tasks, task.Slug),
 			Labels:       slices.Clone(task.Labels),
 			ModuleLabels: slices.DeleteFunc(slices.Clone(task.Labels), vocabulary.IsType),
+			Touches:      slices.Clone(task.Touches),
 			ModuleWaits:  moduleWaits,
 			Sketch:       boardengine.IsSketch(task.Kind, task.Labels),
 			OutsiderText: task.OutsiderText,
@@ -134,6 +144,28 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 		})
 	}
 	return notes, nil
+}
+
+// expectedPathsReader returns the reader of the paths a task is expected to change over the hub of prime.
+// A task with a run status gives the paths its branch and plan name.
+// Any other task, or a run whose paths do not read, gives its recorded touches.
+// Each started run is read once.
+func expectedPathsReader(prime *lymcwd.Location) func(boardengine.Task) []string {
+	runPaths := hubboard.RunPathsReader(prime)
+	read := map[string][]string{}
+	return func(task boardengine.Task) []string {
+		if runPaths != nil && boardengine.IsRunStatus(task.Status) {
+			paths, seen := read[task.Slug]
+			if !seen {
+				paths = runPaths(task)
+				read[task.Slug] = paths
+			}
+			if len(paths) > 0 {
+				return paths
+			}
+		}
+		return task.Touches
+	}
 }
 
 // bundledFixesReading returns the autonomy reading of the project slug, which bundled fixes go to, nil for an empty slug.

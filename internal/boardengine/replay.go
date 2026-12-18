@@ -206,6 +206,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: "recipe", Get: func(t Task) any { return t.Recipe }, Set: func(dst *Task, src Task) { dst.Recipe = src.Recipe }},
 		{Name: "priority", Get: func(t Task) any { return t.Priority }, Set: func(dst *Task, src Task) { dst.Priority = src.Priority }},
 		{Name: "depends_on", Get: func(t Task) any { return orEmpty(t.DependsOn) }, Set: func(dst *Task, src Task) { dst.DependsOn = slices.Clone(src.DependsOn) }},
+		{Name: TouchesKey, Get: func(t Task) any { return orEmpty(t.Touches) }, Set: func(dst *Task, src Task) { dst.Touches = slices.Clone(src.Touches) }},
 		{Name: "isolated", Get: func(t Task) any { return t.Isolated }, Set: func(dst *Task, src Task) { dst.Isolated = src.Isolated }},
 		{Name: "brief", Get: func(t Task) any { return t.Brief }, Set: func(dst *Task, src Task) { dst.Brief = src.Brief }},
 		{Name: "body", Get: func(t Task) any { return t.Body }, Set: func(dst *Task, src Task) { dst.Body = src.Body }},

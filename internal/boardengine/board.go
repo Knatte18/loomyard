@@ -54,6 +54,8 @@ type Board struct {
 	foreignEntries func(hub string) ([]Task, error)
 	// gateCallRefused reports whether the hub's gate refuses a run's agent a `lym gate test` call; nil refuses none.
 	gateCallRefused func(words []string) bool
+	// runPaths reads the paths a started run is expected to change; nil reads none.
+	runPaths func(task Task) []string
 	// expected is the entry revision the write section checks, nil for a board that expects none; Expecting sets it.
 	expected *expectedRevision
 	// why is the reason the hub's event record keeps beside each write; WithWhy sets it.
@@ -90,6 +92,7 @@ func New(cfg Config) *Board {
 		foreignHub:      cfg.ForeignHub,
 		foreignEntries:  cfg.ForeignEntries,
 		gateCallRefused: cfg.GateCallRefused,
+		runPaths:        cfg.RunPaths,
 	}
 }
 

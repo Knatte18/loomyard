@@ -62,7 +62,10 @@ type NoteView struct {
 	Labels []string
 	// ModuleLabels are the labels of Labels the board's vocabulary does not report as type labels.
 	ModuleLabels []string
-	// ModuleWaits are the open tasks that share a module label with the note, run or stand released and do not wait on it.
+	// Touches are the repository-relative paths the note's change is expected to touch, none when it records none.
+	Touches []string
+	// ModuleWaits are the open tasks that overlap the note, run or stand released and do not wait on it.
+	// Two entries overlap on their touches, or on their module labels where either records no touches.
 	ModuleWaits []string
 	// BundledFixesReading is the autonomy reading of the project bundled fixes go to, nil when the board names none.
 	// A task bundled from the note may move there.

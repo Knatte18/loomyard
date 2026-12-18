@@ -152,7 +152,7 @@ requiring a git repo.
 	cmd.RunE = clihelp.GroupRunE
 
 	cmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		if cmd.Name() == "board" || cmd.Name() == "intake" || cmd.Name() == "triage" {
+		if cmd.Name() == "board" || cmd.Name() == "intake" || cmd.Name() == "triage" || cmd.Name() == depsGroup {
 			return nil
 		}
 
@@ -199,6 +199,7 @@ requiring a git repo.
 			}
 		}
 		cfg.TriageListing = triageListing(cfg.StrandName, location)
+		cfg.RunPaths = hubboard.RunPathsReader(location)
 		config = cfg
 		b = boardengine.New(cfg)
 		return nil
@@ -222,7 +223,7 @@ Such a task takes no depends_on, since its run only splits the record and reads 
 stands: a promote that leaves it one is refused, and the parts the run files carry the waits.
 On an entry that is already a task, a "depends_on" other than its own is refused; change it with
 "lym board set-deps". An --account other than its own is refused too; change it with "lym board upsert".
-The "notice" names siblings sharing a new depends_on and a label; a "warning" names steps left to the operator or orch.
+The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names steps left to the operator or orch.
 Demotion goes through "lym board upsert" with "kind":"note".
 
 Fields:
@@ -533,7 +534,7 @@ Examples:
 		syncCmd,
 		intakeCommand(board, hubRepo, intakePlaces),
 		triageCommand(&location), releaseOffersCommand(board, &config, &location),
-		openCommand(func() *lymcwd.Location { return location }),
+		openCommand(func() *lymcwd.Location { return location }), depsCommand(board),
 	)
 
 	return cmd
@@ -634,11 +635,11 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, origin_branch?, review_pull_request?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, origin_branch?, review_pull_request?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update the task its slug names.
-A "notice" names siblings sharing a new depends_on and a label, a "warning" steps left to the operator or orch.
+A "notice" names siblings to chain or to give touches; a "warning" lists operator or orch steps.
 
 Required field:
   "slug"       string — unique task identifier
@@ -648,6 +649,7 @@ Optional fields:
   "brief"      string — one-line summary
   "body"       string — markdown body
   "depends_on" array  — slugs waited on; <hub shortname>:<slug> for a hub in lym creel hubs
+  "touches"    array  — paths the change touches; [] clears
   "isolated"   bool   — no dependencies by design
   "status"     string — lifecycle status
   "kind"       string — "task", "note" or "project", default "note"
@@ -664,8 +666,8 @@ Optional fields:
   "project"    string — slug of its open project; "" leaves none
   "order"      array  — a project's member slugs, in order
   "lane"       string — a project's lane, "fast" to start its tasks first; "" clears
-  "parked", "triage_skip", "motif_reason" string — park, triage-skip and bug-on-motif reasons; "" clears
-  "recur"      string — a note's "daily", "weekly" or "monthly": a task filed each period; "" clears
+  "parked", "triage_skip", "motif_reason" string — park, triage-skip and motif reasons; "" clears
+  "recur"      string — a note's "daily", "weekly" or "monthly"; "" clears
 
 Example:
   lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),
@@ -733,7 +735,7 @@ Example:
 		Long: `Create or update multiple tasks in one atomic write.
 An absent or empty "tasks" array is an error. Each task element uses the same fields as
 "lym board upsert" ("slug" required per element).
-The "notice" names siblings sharing a new depends_on and a label; a "warning" names, per task, steps left to the operator or orch.
+The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names, per task, steps left to the operator or orch.
 
 Required wrapper field:
   "tasks" array — one or more task objects (each with "slug" required)
@@ -1085,7 +1087,7 @@ Examples:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Remove tasks, upsert a task, and optionally set status in one atomic write.
 The inner "set_status" object takes what the standalone "set-status" command takes.
-The "notice" names siblings sharing a new depends_on and a label; a "warning" names steps left to the operator or orch.
+The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names steps left to the operator or orch.
 
 Fields:
   "remove_slugs" array  — slug strings to remove (optional; omit to skip)
@@ -1211,7 +1213,7 @@ Example:
 		Long: `Replace the full depends_on list for a task or a note wholesale.
 A note's depends_on names what it waits for on the board; promote keeps it.
 An absent "depends_on" is an error; an explicit [] clears the list.
-The "notice" names siblings sharing a new depends_on and a label.
+The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing.
 
 Fields:
   "slug"       string  — task slug (one of slug, id or handle)
@@ -1406,19 +1408,6 @@ func outputError(out io.Writer, message string) int {
 // outputSuccess writes {"ok":true} and returns exit code 0.
 func outputSuccess(out io.Writer) int {
 	return output.Ok(out, map[string]any{})
-}
-
-// siblingNotice formats siblings as one line per pair, joined by newlines, and is empty when there are none.
-// Each line names the written task, the dependencies it newly waits on, and the sibling that waits on them too.
-// The line also names the module labels the two share.
-func siblingNotice(siblings []boardengine.Sibling) string {
-	lines := make([]string, len(siblings))
-	for i, sibling := range siblings {
-		lines[i] = fmt.Sprintf(
-			`%q now waits on %s, which %q also waits on, and the two share module labels %s: chain one after the other with "lym board set-deps", or leave both if they do not overlap`,
-			sibling.Task, strings.Join(sibling.Deps, ", "), sibling.Sibling, strings.Join(sibling.Labels, ", "))
-	}
-	return strings.Join(lines, "\n")
 }
 
 // joinNotices joins its non-empty notices with newlines.

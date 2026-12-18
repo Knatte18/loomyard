@@ -484,14 +484,14 @@
 // A create write makes one note of the listing a draft task of recipe darn and profile light or solid.
 // That note is not parked, carries no outsider text and waits on no open note;
 // a wait on any other entry stays in the task's depends_on, and the queue holds the task until it lands.
-// It may change the task's body and labels, clear its priority, and keep its project or take a removed note's.
+// It may change the task's body, labels and touches, clear its priority, and keep its project or take a removed note's.
 // A create write that folds in other notes may also change the task's title, so a bundle's title covers every note in it.
 // It may remove other notes of the listing without outsider text that wait on no open note.
 // It folds them in as a merge does: their issues, and in the write's payload their depends_on, join the task's,
 // and a project order naming one of them names the task in its place.
 // A skip write sets triage_skip on a note of the listing that carries none, and changes nothing else.
 // A release write is open while the record's Releases is set.
-// It changes only the depends_on of a draft task of the listing and that task's release from draft.
+// It changes only the depends_on and touches of a draft task of the listing and that task's release from draft.
 // A task labelled feature is never released.
 // Every other change is refused naming its way forward.
 // So is every write once the record no longer names the strand or marks it ended.
@@ -595,9 +595,16 @@
 //
 // # Siblings
 //
+// A task or note's touches are the repository-relative paths its change is expected to touch, stored cleaned.
+// A task whose run has started is expected to change the paths Config.RunPaths reads for it, when it reads any:
+// those its branch changed against its parent and those its plan's cards target.
+// The chaining rule judges two tasks by those paths:
+// they overlap when a path of one is equal to or under a path of the other.
+// When either has no paths, they overlap on a shared module label instead, a label the vocabulary reports as no type.
+//
 // A write that gives an open task a depends_on entry it did not have reports its siblings:
-// the other open tasks that wait on that same entry while sharing a module label with the written task.
-// A module label is a label the vocabulary does not report as a type label.
+// the other open tasks that wait on that same entry and overlap the written task by the chaining rule.
+// A sibling judged on labels names the tasks with no paths.
 // SetDeps, UpsertTaskReporting, UpsertTasksBatch and MergeTasks return the siblings.
 // The check never refuses, never changes a stored record and returns no siblings for a refused write.
 //

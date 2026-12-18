@@ -1,0 +1,80 @@
+// touches.go words the sibling notice and builds `lym board deps`.
+
+package boardcli
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/spf13/cobra"
+)
+
+// depsGroup is the name of the `lym board deps` group.
+const depsGroup = "deps"
+
+// siblingNotice formats siblings as one line per pair, joined by newlines, and is empty when there are none.
+// Each line names the written task, the dependencies it newly waits on, and the sibling that waits on them too.
+// A pair judged on paths names the shared paths and asks for a chain.
+// A pair judged on module labels names the labels and each task with no touches, and asks for touches, not a chain.
+func siblingNotice(siblings []boardengine.Sibling) string {
+	lines := make([]string, len(siblings))
+	for i, sibling := range siblings {
+		waits := fmt.Sprintf(`%q now waits on %s, which %q also waits on`, sibling.Task, strings.Join(sibling.Deps, ", "), sibling.Sibling)
+		if len(sibling.Paths) > 0 {
+			lines[i] = fmt.Sprintf(`%s, and the two are expected to change %s: chain one after the other with "lym board set-deps"`,
+				waits, strings.Join(sibling.Paths, ", "))
+			continue
+		}
+		unpathed := make([]string, len(sibling.Unpathed))
+		for j, slug := range sibling.Unpathed {
+			unpathed[j] = fmt.Sprintf("%q", slug)
+		}
+		records := "records"
+		if len(unpathed) > 1 {
+			records = "record"
+		}
+		lines[i] = fmt.Sprintf(`%s, and the two share module labels %s, but %s %s no %s: set %s with "lym board upsert" and judge the pair by paths, rather than chain on the label alone`,
+			waits, strings.Join(sibling.Labels, ", "), strings.Join(unpathed, " and "), records, boardengine.TouchesKey, boardengine.TouchesKey)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// depsCommand builds the `deps` group, with `audit` beneath it, over the one store board returns.
+func depsCommand(board func() *boardengine.Board) *cobra.Command {
+	group := &cobra.Command{
+		Use:   depsGroup,
+		Short: "audit the depends_on links between tasks",
+		Long:  `deps reads the depends_on links between the board's tasks. audit lists the links whose two tasks share no expected path.`,
+		RunE:  clihelp.GroupRunE,
+	}
+	audit := &cobra.Command{
+		Use:         "audit",
+		Short:       "list depends_on links whose two tasks share no expected path",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `List each open task's depends_on links to an open task of this board whose expected paths
+share none: no path of one is equal to or under a path of the other. A task's expected paths
+are its "` + boardengine.TouchesKey + `", or, once its run has started on this machine, the paths its branch
+changed and its plan's cards target. A link where either task has no paths is left out, and so
+is a link to a project, a note, another hub's entry or a done task. Each link carries both
+tasks' paths. Takes no payload, and writes nothing: a task that builds on another's result
+needs its link whatever paths the two share, so drop a listed link with "lym board set-deps"
+only when the waiting task needs nothing the other makes.
+
+Example:
+  lym board deps audit`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			links, err := board().PathFreeLinks()
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			return output.Ok(out, map[string]any{"links": links})
+		}),
+	}
+	group.AddCommand(audit)
+	return group
+}

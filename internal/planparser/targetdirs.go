@@ -84,6 +84,44 @@ func CardTargetDirs(plan *Plan, card Card, isFile func(path string) bool) []Targ
 	return dirs
 }
 
+// CardTargetPaths returns the worktree-relative path each of the card's targets names, in first-seen order.
+// Each path is slash-separated.
+// A path target is itself, whether it names a file or a directory.
+// A glyph or `plan:` handle is its unit's path, the package directory for a Go package unit.
+// A Rename group contributes its pairs' New side alone.
+// Uses is excluded, since it is read rather than written.
+// A nil plan reads as the default language.
+func CardTargetPaths(plan *Plan, card Card) []string {
+	if plan == nil {
+		plan = &Plan{}
+	}
+	var paths []string
+	add := func(raw string) {
+		unit, fromGlyph, ok := refUnit(plan, raw)
+		if !ok || unit == "" {
+			return
+		}
+		if fromGlyph && plan.GoToolchain() {
+			unit = GoPackageDir(unit)
+		}
+		if cleaned := path.Clean(unit); !slices.Contains(paths, cleaned) {
+			paths = append(paths, cleaned)
+		}
+	}
+	for _, g := range card.TargetGroups {
+		if g.Type == CardTypeRename {
+			for _, p := range g.Pairs {
+				add(p.New)
+			}
+			continue
+		}
+		for _, ref := range g.Refs {
+			add(ref)
+		}
+	}
+	return paths
+}
+
 // ModulePackages is one module's Go package arguments among a set of cards' targets.
 type ModulePackages struct {
 	// Dir is the module directory relative to the worktree, "." for the root module.

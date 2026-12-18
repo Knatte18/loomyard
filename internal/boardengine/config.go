@@ -99,6 +99,10 @@ type Config struct {
 	// A write that leaves a task whose body asks its run for such a call warns, naming the call;
 	// nil refuses no call.
 	GateCallRefused func(words []string) bool `yaml:"-"`
+	// RunPaths returns the paths the started run of a task is expected to change:
+	// those its branch changed against its parent and those its plan's cards target.
+	// The chaining rule reads them over the task's touches; nil, or none returned, leaves the touches.
+	RunPaths func(task Task) []string `yaml:"-"`
 }
 
 // Label is one configured label with its description, which is empty when board.yaml gives none.

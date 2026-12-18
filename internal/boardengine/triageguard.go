@@ -175,7 +175,7 @@ func (b *Board) judgeTriageRemove(record TriageRecord, before map[string]Task, t
 // The labels the write leaves on the task do not change that.
 // A note that waits on an open note of before, the entries ahead of the write, stays a note;
 // a wait on any other entry the task carries on, and the queue holds the task until that entry lands.
-// Its body, labels, kind, recipe, profile and status may change.
+// Its body, labels, touches, kind, recipe, profile and status may change.
 // Its title may change when the write folds in other notes, so a bundle's title can cover them all.
 // Its issues may grow by the removed notes' issues, and its depends_on by the removed notes' depends_on.
 // Its priority may be cleared, and its project may stay or take the project of a removed note.
@@ -214,7 +214,7 @@ func (b *Board) judgeTriageCreate(before map[string]Task, prior, task Task, remo
 	}
 	for _, field := range changedFields(prior, task) {
 		switch {
-		case slices.Contains([]string{"kind", "body", "labels", "recipe", "profile", "status"}, field):
+		case slices.Contains([]string{"kind", "body", "labels", TouchesKey, "recipe", "profile", "status"}, field):
 		case field == "title" && len(removed) > 0:
 		case field == "issues" && sameIssues(task.Issues, carried):
 		case field == "depends_on" && !slices.ContainsFunc(task.DependsOn, func(dep string) bool { return !slices.Contains(waits, dep) }):
@@ -228,7 +228,7 @@ func (b *Board) judgeTriageCreate(before map[string]Task, prior, task Task, remo
 }
 
 // judgeTriageRelease refuses a change to prior, a task of the listing, unless it is the release write the record opens.
-// That write changes only a draft task's depends_on and its status, the status from draft to released.
+// That write changes only a draft task's depends_on, its touches and its status, the status from draft to released.
 // It never releases a task labelled feature, whose release stays the operator's.
 func (b *Board) judgeTriageRelease(record TriageRecord, prior, task Task) error {
 	if !record.Releases {
@@ -238,10 +238,10 @@ func (b *Board) judgeTriageRelease(record TriageRecord, prior, task Task) error 
 	for _, field := range changedFields(prior, task) {
 		switch field {
 		case "released":
-		case "depends_on":
+		case "depends_on", TouchesKey:
 			if !isDraft(prior) {
-				return fmt.Errorf("the triage strand %s cannot change the depends_on of %q, which is no longer a draft; "+
-					"way forward: leave a task that is no longer a draft as it stands", b.strandName, task.Slug)
+				return fmt.Errorf("the triage strand %s cannot change the %s of %q, which is no longer a draft; "+
+					"way forward: leave a task that is no longer a draft as it stands", b.strandName, field, task.Slug)
 			}
 		case "status":
 			if !isDraft(prior) || task.Status != nil {

@@ -916,7 +916,8 @@
 //     A line of two or more notes asks so only where the row also gives the release
 //     at NoteView.BundledFixesReading, since a bundle may move to that project.
 //     Each note's item then ends with its waits: NoteView.ModuleWaits,
-//     and the task made from each older note of the line that shares a module label with it.
+//     and the task made from each older note of the line that overlaps it by paths,
+//     or shares a module label where either has none.
 //     Otherwise the line asks for draft tasks alone, since each comes back as the autonomy module's draft offer.
 //     A sweep line, or a line the triage agent hands on, asks the same way.
 //   - A note enters the seen set, or is recorded as listed due, only once its line goes, and a line not sent is retried.

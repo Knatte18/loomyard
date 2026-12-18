@@ -23,14 +23,18 @@ type Note struct {
 	TriageTypes []string
 	// ModuleLabels are the labels of Labels that are no type label.
 	ModuleLabels []string
-	// ModuleWaits are the open tasks that share a module label with the note, run or stand released and do not wait on it.
+	// Touches are the repository-relative paths the note's change is expected to touch, none when it records none.
+	Touches []string
+	// ModuleWaits are the open tasks that overlap the note, run or stand released and do not wait on it.
+	// Two entries overlap on their touches, or on their module labels where either records no touches.
 	ModuleWaits []string
 }
 
 // Items words each note of listed, oldest first, as its handle, slug, labels less its triage types and age.
 // A note is marked new when fresh holds it and due when due does.
 // With waits set, each item ends with what the note's task waits on before its release.
-// That is each task of its ModuleWaits, and the task made from each older note of listed sharing a module label with it.
+// That is each task of its ModuleWaits, and the task made from each older note of listed that overlaps it.
+// Two notes overlap by boardengine.ExpectedOverlap.
 func Items(listed []Note, fresh, due []string, now time.Time, waits bool) []string {
 	listed = oldestFirst(listed)
 	items := make([]string, len(listed))
@@ -72,7 +76,7 @@ func releaseWaits(note Note, older []Note) string {
 		waits = append(waits, "`"+task+"`")
 	}
 	for _, other := range older {
-		if slices.ContainsFunc(note.ModuleLabels, func(label string) bool { return slices.Contains(other.ModuleLabels, label) }) {
+		if boardengine.ExpectedOverlap(note.Touches, other.Touches, note.ModuleLabels, other.ModuleLabels).Found() {
 			waits = append(waits, fmt.Sprintf("the task made from `%s`", other.Slug))
 		}
 	}

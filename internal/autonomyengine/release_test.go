@@ -293,12 +293,12 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 			t.Errorf("offer %d reads:\n%s\nwant the orch verdict", i, forward)
 		}
 	}
-	if blocked := forwards[0]; strings.Contains(blocked, "blocked shares a module label") {
-		t.Errorf("the offer of blocked reads:\n%s\nwant it offered with no module-label wait, since blocker already waits on it", blocked)
+	if blocked := forwards[0]; strings.Contains(blocked, "blocked overlaps") {
+		t.Errorf("the offer of blocked reads:\n%s\nwant it offered with no overlap wait, since blocker already waits on it", blocked)
 	}
 	if draft := forwards[0]; !strings.Contains(draft,
-		"draft task draft can be released; draft depends on typed; draft shares a module label with running, which run or stand released") {
-		t.Errorf("the first offer of draft reads:\n%s\nwant its depends_on and running named as a module-label wait", draft)
+		"draft task draft can be released; draft depends on typed; draft overlaps running, which run or stand released") {
+		t.Errorf("the first offer of draft reads:\n%s\nwant its depends_on and running named as an overlap wait", draft)
 	}
 	if proj := forwards[1]; !strings.Contains(proj, "project proj can be released with its draft member tasks first, second") {
 		t.Errorf("the offer of proj reads:\n%s\nwant the project offered with both its draft members", proj)

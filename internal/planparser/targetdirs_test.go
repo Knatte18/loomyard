@@ -143,6 +143,26 @@ func TestCardTargetDirs(t *testing.T) {
 	})
 }
 
+func TestCardTargetPaths(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	card := planparser.Card{
+		Number: 1,
+		Slug:   "a",
+		TargetGroups: []planparser.TargetGroup{
+			{Type: planparser.CardTypeEdit, Refs: []string{"internal/a/a.go", "internal/b", "internal/a/a.go"}},
+			{Type: planparser.CardTypeRename, Pairs: []planparser.MovePair{{Old: "internal/c/old.go", New: "internal/c/new.go"}}},
+		},
+		Uses: []string{"internal/u/u.go"},
+	}
+	got := planparser.CardTargetPaths(&planparser.Plan{Language: "go"}, card)
+	want := []string{"internal/a/a.go", "internal/b", "internal/c/new.go"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CardTargetPaths() = %v; want %v", got, want)
+	}
+}
+
 func TestRefCovers(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -1159,8 +1159,9 @@ User-facing modules each get one `lym <module>` namespace:
   a line of two or more notes asks so only where the row also gives it
   at the level of the project `board.bundled_fixes_project` names.
   Each note then names what its task waits on:
-  the open tasks sharing a module label with it that run or stand released and do not wait on it,
-  and the task made from each older note of the line that shares one.
+  the open tasks that run or stand released, do not wait on it and overlap it by paths,
+  or share a module label with it where either has none,
+  and the task made from each older note of the line that overlaps it the same way.
   Otherwise each task stays a draft and reaches the orch as the autonomy module's draft offer.
   At `full` the triage also covers enhancement notes, and leaves out a note whose `triage_skip` holds a reason,
   a `feature` note, which the `feature-note` row keeps for the operator, and a note titled `Decision for <slug>:`.
@@ -2723,7 +2724,7 @@ Once a draft has waited three windows, every draft whose own entries have stood 
 so a draft edited without end holds back no other.
 Every draft due at one tick goes out in one `[autonomy] draft-offer` line, which names the slug when it offers one draft.
 Its forward file holds one line per draft, naming what each task depends on
-and the running or released tasks sharing one of its module labels.
+and the running or released tasks overlapping it by paths, or sharing one of its module labels where either has none.
 Its instruction has the orch release the draft only when its body records no operator hold:
 an `Operator decision` passage that keeps it waiting, a wait on the farm or another machine, or a disabled tool.
 The module learns the drafts from `lym board release-offers`, a read-only verb it runs as a child at most once a minute,

@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -166,8 +167,9 @@ func TestCLI(t *testing.T) {
 }
 
 // stepSiblingWarning tests the sibling warning in the success envelope's notice:
-// each write verb that sets depends_on names the sibling, the dependency and the shared label,
+// each write verb that sets depends_on names the sibling, the dependency and the shared paths or label,
 // and a write without a sibling prints no notice.
+// It also tests that `deps audit` lists a link whose two tasks share no path.
 func stepSiblingWarning(t *testing.T, f *cliFixture) {
 	seed := func(t *testing.T, extra ...string) {
 		t.Helper()
@@ -182,7 +184,7 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 	wantSibling := func(t *testing.T, result map[string]any) {
 		t.Helper()
 		notice, _ := result["notice"].(string)
-		for _, want := range []string{"X", "Y", "D", "board", "lym board set-deps"} {
+		for _, want := range []string{"X", "Y", "D", "board", "touches"} {
 			if !strings.Contains(notice, want) {
 				t.Errorf("notice = %q; want it to contain %q", notice, want)
 			}
@@ -212,9 +214,25 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 	t.Run("promote names the sibling", func(t *testing.T) {
 		seed(t, `{"slug":"N","title":"N","kind":"note","labels":["bug","board"]}`)
 		notice, _ := runJSON(t, 0, "promote", `{"slug":"N","depends_on":["D"]}`)["notice"].(string)
-		want := `"N" now waits on D, which "Y" also waits on, and the two share module labels board: chain one after the other with "lym board set-deps", or leave both if they do not overlap`
+		want := `"N" now waits on D, which "Y" also waits on, and the two share module labels board, but "N" and "Y" record no touches: set touches with "lym board upsert" and judge the pair by paths, rather than chain on the label alone`
 		if notice != want {
 			t.Errorf("notice = %q; want %q", notice, want)
+		}
+	})
+	t.Run("touches one under the other ask for a chain", func(t *testing.T) {
+		seed(t, `{"slug":"X","touches":["internal/board"]}`, `{"slug":"Y","touches":["internal/board/siblings.go"]}`)
+		notice, _ := runJSON(t, 0, "set-deps", `{"slug":"X","depends_on":["D"]}`)["notice"].(string)
+		want := `"X" now waits on D, which "Y" also waits on, and the two are expected to change internal/board/siblings.go: chain one after the other with "lym board set-deps"`
+		if notice != want {
+			t.Errorf("notice = %q; want %q", notice, want)
+		}
+	})
+	t.Run("deps audit lists a link whose tasks share no path", func(t *testing.T) {
+		seed(t, `{"slug":"D","touches":["internal/board"]}`, `{"slug":"X","touches":["cmd/lym"],"depends_on":["D"]}`)
+		links, _ := runJSON(t, 0, "deps", "audit")["links"].([]any)
+		want := []any{map[string]any{"task": "X", "dependency": "D", "task_paths": []any{"cmd/lym"}, "dependency_paths": []any{"internal/board"}}}
+		if !reflect.DeepEqual(links, want) {
+			t.Errorf("deps audit links = %v; want %v", links, want)
 		}
 	})
 	t.Run("two siblings are two lines", func(t *testing.T) {

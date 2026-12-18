@@ -82,6 +82,15 @@
 //
 // `promote` takes `--recipe <name>`, `--account <value>` and an optional `depends_on`, all set in the promotion's write.
 // The promoted task keeps the note's own `depends_on` unless the payload gives one.
+//
+// A payload's `touches` lists the repository-relative paths the entry's change is expected to touch.
+// The board reads a started run's own paths over them, through a reader this package wires.
+// They are the paths its branch changed since its parent, read through `fabricengine`.
+// They also hold its plan's card targets, read through `planparser`.
+// A run whose worktree is not on this machine reads no paths, and its task keeps its touches.
+// The sibling notice of a write asks for a chain on shared paths;
+// where either task records no paths, it names the shared module labels and asks for touches instead.
+// `deps audit` lists each open task's `depends_on` links whose two tasks share no path, and writes nothing.
 // `list --text` ends the row of an entry, task or note, that waits on an unmet dependency with `after` and their names:
 // a slug of this board, or another hub's entry as its shortname and handle, such as `ten:T3`.
 // It shows an entry's project after the labels, as `project <slug>`, then a project's lane, as `lane <lane>`,
