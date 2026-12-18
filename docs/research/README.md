@@ -291,6 +291,8 @@ and leaves the rest of the report as it was.
   Outcome: open; nothing has yet acted on the study.
 - [finalize-webster-gate-time](finalize-webster-gate-time.md) — where finalize and webster gate time goes per host and package, why Neve takes about three times Septim's time, and running the reached packages alone against splitting one call across both machines.
   Outcome: open; nothing has yet acted on the study.
+- [neve-gate-parallelism-bench](neve-gate-parallelism-bench.md) — whole-tree `tier2` on Neve at `-p=4`, 6 and 8: wall time, CPU, processes and load per setting, and a `-p=8` call that failed a load-bound test.
+  Outcome: open; nothing has yet acted on the study.
 
 ## glyph — what Webster forks read
 
