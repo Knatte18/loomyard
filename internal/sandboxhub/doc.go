@@ -6,7 +6,7 @@
 // A hub names the hubs it owns as sandboxes, by shortname, in its creel.sandbox_hubs,
 // and its run sessions write the hubs listed there alone, never their own hub.
 // Such a write is one a run session is otherwise refused there.
-// These are writes of its hub-wide config and new tasks on its board.
+// These are writes of its hub-wide config, and of new tasks and a task's profile on its board.
 // They are also a pause, resume or revive of its runs, and the deferral of a run's drift baseline.
 // The permit leaves a hub's creel.yaml refused, since its lists would let an owner run reach its own hub.
 // A run session is a session whose strand name carries a task slug; its shortname names the hub it runs in.

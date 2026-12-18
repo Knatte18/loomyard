@@ -438,6 +438,7 @@
 // A name carrying a task slug under any role but the orch's is a run agent's; every other name is unrestricted.
 // The triage strand a triage record names is the one run agent that creates tasks, within its guard below.
 // A run of another hub that owns this board's hub as a sandbox creates tasks too, as Config.SandboxOwnerRun reports.
+// Board.SandboxOwnerRun answers the same report to a caller that judges a write the board does not guard.
 // The write critical section refuses a run agent's net change that leaves a task whose slug held no task before.
 // The refusal names the session, the entry and the way forward, a note with "kind":"note".
 // A dobby's run relay, signed `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`, writes only a user note:
@@ -605,6 +606,7 @@
 // A run's session is refused cloning a hub, writing hub-wide config and creating tasks on another hub.
 // The exception is a hub its own hub lists in `creel.sandbox_hubs`:
 // the run may write that hub's hub-wide config, bar its `creel.yaml`, and create tasks on its board.
+// It may also set a task's profile there.
 // Every write that files a task or changes one reports a steps warning in its result:
 // the upserts, the batch upsert, the merge, the promote and the raddle filing.
 // A task warns when a paragraph of its body holds the words of such a step, such as a form of clone beside the word hub,

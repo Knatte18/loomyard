@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"os"
+	"slices"
 	"strconv"
 
 	"gopkg.in/yaml.v3"
@@ -16,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -64,12 +67,13 @@ func prepareEntrySettings(b *boardengine.Board, fields map[string]any, strandNam
 	if profilePresent && !isString {
 		return "", fmt.Errorf("profile must be a string naming a run profile, got %T", profileValue)
 	}
+	var chosen runprofile.Profile
 	if profile != "" {
 		profiles, err := checks.profiles()
 		if err != nil {
 			return "", err
 		}
-		if _, err := profiles.Lookup(profile); err != nil {
+		if chosen, err = profiles.Lookup(profile); err != nil {
 			return "", err
 		}
 	}
@@ -90,19 +94,24 @@ func prepareEntrySettings(b *boardengine.Board, fields map[string]any, strandNam
 	if !found {
 		stored = boardengine.Task{}
 	}
-	settingsChanged := profilePresent && profile != stored.Profile
+	runSettingsChanged := false
 	if settingsPresent {
 		same, err := sameRunSettings(stored.RunSettings, validated)
 		if err != nil {
 			return "", err
 		}
-		settingsChanged = settingsChanged || !same
+		runSettingsChanged = !same
 	}
+	settingsChanged := runSettingsChanged || (profilePresent && profile != stored.Profile)
 	accountChanged := accountPresent && account != stored.Account
 	if !settingsChanged && !accountChanged {
 		return "", nil
 	}
-	if err := refuseRunSettingsCaller(b, strandName, fields, stored); err != nil {
+	var profileAlone *profileWrite
+	if !runSettingsChanged && !accountChanged {
+		profileAlone = &profileWrite{name: profile, profile: chosen}
+	}
+	if err := refuseRunSettingsCaller(b, strandName, fields, stored, profileAlone); err != nil {
 		return "", err
 	}
 	if accountChanged {
@@ -172,9 +181,12 @@ func checkAccountValue(b *boardengine.Board, fields map[string]any, stored board
 // The beam's orch may set the profile of the tasks it files under its beam, but it moves no change past the beam's edge.
 // Its refusal names the orch of the beam's parent as the way forward, since that orch decides where the work goes.
 // A triage-role session may too, since the board's triage guard judges its profile and refuses other changes.
+// A run session may change the profile alone on a hub its own hub owns as a sandbox.
+// The profile it names must have no block that sets beam.autonomy.
 // Every other session whose strand name carries a slug is refused.
 // stored is the zero entry when the board does not yet hold the entry.
-func refuseRunSettingsCaller(b *boardengine.Board, strandName string, fields map[string]any, stored boardengine.Task) error {
+// profileAlone is the payload's profile when the profile is the one value that changes, nil otherwise.
+func refuseRunSettingsCaller(b *boardengine.Board, strandName string, fields map[string]any, stored boardengine.Task, profileAlone *profileWrite) error {
 	name, err := agentname.Parse(strandName)
 	if err != nil || name.Slug == "" {
 		return nil
@@ -185,7 +197,10 @@ func refuseRunSettingsCaller(b *boardengine.Board, strandName string, fields map
 	}
 	refusal := fmt.Errorf("a run_settings, profile or account change is refused from the session %s, which is no orch of the entry's beam; way forward: the operator, the hub orch or the orch of the entry's beam makes the change", strandName)
 	if !agentname.MatchesRole(name.Role, agentname.RoleOrch) {
-		return refusal
+		if profileAlone == nil {
+			return refusal
+		}
+		return refuseSandboxProfile(b, strandName, *profileAlone, refusal)
 	}
 	project := stored.Project
 	if value, present := fields["project"]; present {
@@ -205,6 +220,49 @@ func refuseRunSettingsCaller(b *boardengine.Board, strandName string, fields map
 		}
 	}
 	return nil
+}
+
+// profileWrite is a change of an entry's profile alone: the profile's name, and its blocks, nil for the empty clear.
+type profileWrite struct {
+	name    string
+	profile runprofile.Profile
+}
+
+// refuseSandboxProfile judges a run session's change of an entry's profile alone.
+// It returns nil when the session may make it.
+// It may on a hub its own hub owns as a sandbox, as the board reports, the empty clear included.
+// A profile with a block that sets beam.autonomy stays refused there.
+// That key decides which of the run's steps go to the operator.
+// On any other hub it returns refusal, and a sandbox check that fails returns an error naming its cause.
+func refuseSandboxProfile(b *boardengine.Board, strandName string, change profileWrite, refusal error) error {
+	permitted, err := b.SandboxOwnerRun()
+	if err != nil {
+		return fmt.Errorf("a profile change is refused from the session %s: whether the session's hub owns this hub as a sandbox cannot be settled: %w; "+
+			"way forward: resolve the cause above, or the operator, the hub orch or the orch of the entry's beam makes the change", strandName, err)
+	}
+	if !permitted {
+		return refusal
+	}
+	recipe, sets := autonomyBlock(change.profile)
+	if !sets {
+		return nil
+	}
+	key := configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey)
+	return fmt.Errorf("the profile %q is refused from the session %s: its %s block sets %s, which a run session never sets; "+
+		"way forward: name a profile that sets no %s, or the operator or this hub's orch sets the profile",
+		change.name, strandName, recipe, key, key)
+}
+
+// autonomyBlock returns the first recipe, in sorted order, whose block in profile sets beam.autonomy.
+// It also reports whether one does.
+func autonomyBlock(profile runprofile.Profile) (string, bool) {
+	for _, recipe := range slices.Sorted(maps.Keys(profile)) {
+		keys, _ := profile[recipe][beamsetting.Module].(map[string]any)
+		if _, sets := keys[beamsetting.AutonomyKey]; sets {
+			return recipe, true
+		}
+	}
+	return "", false
 }
 
 // refuseBeamOrchOutsideBeam returns the refusal of a change a beam's orch makes outside its own beam.

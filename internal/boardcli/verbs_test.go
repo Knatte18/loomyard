@@ -18,8 +18,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/creelconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
 
 // runJSON runs the CLI and decodes its stdout as one JSON object.
@@ -1255,6 +1258,7 @@ func stepProfiles(t *testing.T, f *cliFixture) {
 // A valid setting or known profile is stored, and each refusal names the module, the key or the profile.
 // A task session's change is refused, while an identical re-write passes.
 // A beam's orch changes the entries of its own beam and no other, and its refusal names its beam's parent orch.
+// A run of a hub owning this hub as a sandbox sets a profile alone, bar a profile that sets beam.autonomy.
 // A change on an entry past Seed-Child returns the notice.
 func stepRunSettings(t *testing.T, f *cliFixture) {
 	const loomBounces = `{"slug":"rs","title":"RS","kind":"task","labels":["bug"],"run_settings":{"loom":{"review":{"max_bounces":2}}}}`
@@ -1393,6 +1397,83 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 		mustUpsert(t, `{"slug":"rs","title":"RS","kind":"task","labels":["bug"],"profile":"light"}`)
 		t.Setenv(agentname.StrandNameEnv, "ly:task-a:loom")
 		runJSON(t, 0, "upsert", `{"slug":"rs","profile":"light"}`)
+	})
+
+	t.Run("a run of a hub owning this hub as a sandbox sets a profile alone, bar one setting beam.autonomy", func(t *testing.T) {
+		f.reset(t)
+		hub := filepath.Dir(f.cwd)
+		profiles := "plain:\n  darn: {}\nsecond:\n  darn: {}\nauto:\n  darn:\n    beam: {autonomy: full}\n"
+		if err := os.WriteFile(configengine.ConfigFile(fabriclayout.BoardDir(hub), "profiles"), []byte(profiles), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		const sandboxShortname, ownerShortname = "sbx", "own"
+		boltDir := fabriclayout.BoltDir(hub)
+		if err := os.MkdirAll(boltDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := fabricengine.WriteShortname(boltDir, sandboxShortname); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := os.Remove(filepath.Join(boltDir, fabriclayout.ShortnameFileName)); err != nil {
+				t.Errorf("remove the shortname record: %v", err)
+			}
+		})
+		ownerBolt := fabriclayout.BoltDir(t.TempDir())
+		if err := os.MkdirAll(configengine.ConfigDir(ownerBolt), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := fabricengine.WriteShortname(ownerBolt, ownerShortname); err != nil {
+			t.Fatal(err)
+		}
+		stateDir, err := standalonestate.UserStateDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		records, err := hubregistry.Open(stateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range []hubregistry.Entry{
+			{HubPath: filepath.Dir(ownerBolt), Shortname: ownerShortname},
+			{HubPath: hub, Shortname: sandboxShortname},
+		} {
+			if err := records.Record(entry); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sandboxRun, err := agentname.Format(ownerShortname, "driver-task", "worker")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv(agentname.StrandNameEnv, sandboxRun)
+
+		const create = `{"slug":"trial","title":"Trial","kind":"task","labels":["bug"],"profile":"plain"}`
+		if message, _ := runJSON(t, 1, "upsert", create)["error"].(string); !strings.Contains(message, sandboxRun) || !strings.Contains(message, "no orch of the entry's beam") {
+			t.Errorf("profile error before the hub is listed = %q; want it to name the session and %q", message, "no orch of the entry's beam")
+		}
+		creelYAML := creelconfig.SandboxHubsKey + ": [" + sandboxShortname + "]\n"
+		if err := os.WriteFile(configengine.ConfigFile(ownerBolt, creelconfig.Module), []byte(creelYAML), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runJSON(t, 0, "upsert", create)
+		runJSON(t, 0, "upsert", `{"slug":"trial","profile":"second"}`)
+		if task, _ := runJSON(t, 0, "get", `{"slug":"trial"}`)["task"].(map[string]any); task["profile"] != "second" {
+			t.Errorf("stored task = %v, want profile second", task)
+		}
+		refusals := []struct {
+			name    string
+			payload string
+			want    string
+		}{
+			{name: "a profile setting beam.autonomy", payload: `{"slug":"trial","profile":"auto"}`, want: "beam.autonomy"},
+			{name: "a profile beside a run_settings change", payload: `{"slug":"trial","profile":"plain","run_settings":{"loom":{"review":{"max_bounces":2}}}}`, want: "no orch of the entry's beam"},
+		}
+		for _, tt := range refusals {
+			if message, _ := runJSON(t, 1, "upsert", tt.payload)["error"].(string); !strings.Contains(message, sandboxRun) || !strings.Contains(message, tt.want) {
+				t.Errorf("%s: error %q; want it to name the session and %q", tt.name, message, tt.want)
+			}
+		}
 	})
 
 	t.Run("a known profile is stored and an empty one clears it", func(t *testing.T) {

@@ -42,7 +42,7 @@ type Board struct {
 	strandName string
 	// hubShortname is the shortname of the board's hub, which the stamp of a run agent's note judges strandName against.
 	hubShortname string
-	// sandboxOwnerRun lifts the task-creation refusal for a run of a hub that owns this one as a sandbox; nil lifts nothing.
+	// sandboxOwnerRun reports whether the session is a run of a hub that owns this one as a sandbox; nil reports false.
 	sandboxOwnerRun func() (bool, error)
 	// intakeListing reads the intake agent's record for an intake strand's board, nil for every other board.
 	intakeListing func() (IntakeListing, bool, error)
@@ -91,6 +91,16 @@ func New(cfg Config) *Board {
 		foreignEntries:  cfg.ForeignEntries,
 		gateCallRefused: cfg.GateCallRefused,
 	}
+}
+
+// SandboxOwnerRun reports whether the writing session is a run of another hub that owns this board's hub as a sandbox.
+// A caller judging a write the board itself does not guard asks it to lift a run session's refusal there.
+// A board built with no such check reports false.
+func (b *Board) SandboxOwnerRun() (bool, error) {
+	if b.sandboxOwnerRun == nil {
+		return false, nil
+	}
+	return b.sandboxOwnerRun()
 }
 
 // RecipeOf returns the recipe task runs: its own recipe field, or board.default_recipe when the field is empty.

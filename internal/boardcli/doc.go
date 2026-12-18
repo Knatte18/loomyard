@@ -76,6 +76,8 @@
 // Both checks read `shuttleengines.AccountKeeper`; a write from another machine leaves the second to the owner machine.
 // A session whose `LYM_STRAND_NAME` carries a slug cannot change any of the three stored values.
 // The exception is a beam's orch, on an entry that belongs to its beam both as stored and after the write.
+// A run session of a hub that lists this board's hub in `creel.sandbox_hubs` may change the profile alone.
+// It may do so on create and on a later write, to any profile none of whose blocks sets `beam.autonomy`.
 // The guard stops a mistaken write, not a determined one.
 //
 // `promote` takes `--recipe <name>`, `--account <value>` and an optional `depends_on`, all set in the promotion's write.

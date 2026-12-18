@@ -74,8 +74,8 @@ type Config struct {
 	// A note a run agent adds carries filed_by only when StrandName carries this shortname.
 	HubShortname string `yaml:"-"`
 	// SandboxOwnerRun reports whether the session is a run of another hub that owns this board's hub as a sandbox.
-	// Such a run may create and promote tasks.
-	// It is read only for a write otherwise refused for creating a task, and nil reports false.
+	// Such a run may create and promote tasks, and a caller judging another write may read the same report.
+	// It is read only for a write otherwise refused, and nil reports false.
 	// An error refuses the write, naming it.
 	SandboxOwnerRun func() (bool, error) `yaml:"-"`
 	// IntakeListing reads the intake agent's record, reporting false when none stands.
