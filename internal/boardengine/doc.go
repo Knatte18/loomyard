@@ -349,6 +349,7 @@
 // A write that releases an arras task with no stored decision record is refused.
 // The recipe is the task's own or the board's default.
 // Arras runs only after a motif run has discussed the work and stored its record, and the refusal names that run.
+// For a bug or enhancement task with no motif reason, it names the darn recipe first and the motif run with a reason.
 //
 // # Park
 //
