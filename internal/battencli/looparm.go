@@ -37,6 +37,8 @@ func battenLoopSpec(location *lymcwd.Location, slug string) shedverbs.LoopSpec {
 		TraceFiles:    func(traceID string) ([]string, error) { return logger.TraceFilesFor(logger.TraceDir(), traceID) },
 		LoopTraceFile: logger.TraceFile,
 		Executable:    executable,
+		// A pass a dobby runs in process shares the dobby's working directory, which is no worktree.
+		Dir: location.AnchorPath(),
 		// Batten's own run is always Go-driven.
 		LeavesToDriver: shedengine.TransientClass.DriverBounded,
 		OnStart: func() {

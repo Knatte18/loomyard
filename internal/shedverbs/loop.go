@@ -73,6 +73,8 @@ type LoopSpec struct {
 	ReadStatus func(statusPath, statusLockPath string) (shedengine.Status, bool, error)
 	// Executable is the program a child runs, and the program the loop's keeper and the loop process itself are.
 	Executable string
+	// Dir is the working directory the loop's keeper starts in, and the loop with it; empty keeps the caller's.
+	Dir string
 	// ChildFlags are the step flags every child of the loop carries.
 	// The keeper and the loop process carry them too, so each arms from the same flags.
 	ChildFlags []string

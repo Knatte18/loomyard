@@ -155,10 +155,14 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // Another hold then holds it.
 // While the beam is flagged ready, the step starts no task at all.
 // Nor does it while the catch-up from origin is owed, which a first pass read earlier in the tick can owe.
+// Nor does it while a replaced binary holds the passes; a task's account wait then stands for the next start step.
 // Otherwise the step first rereads the waits on other hubs' entries, so a task whose wait ended can start in it.
 func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	if d.catchUpOwed {
 		return d.clearEveryAccountWait()
+	}
+	if d.passesHeld {
+		return nil
 	}
 	d.foreignWaits(ctx, now)
 	cfg, err := d.deps.LoadConfig()

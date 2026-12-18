@@ -500,10 +500,29 @@ func liveUnsparedChild(runProcDir string, parents []int) (int, bool, error) {
 	return 0, false, nil
 }
 
+// inProcessPassOf returns the run of a batten pass that a process of parents runs inside itself.
+// It reports whether there is one.
+// Such a pass is a batten record marked in-process, filed under its run's owner, whose pid is one of parents.
+func inProcessPassOf(runProcDir string, parents []int) (run string, found bool, err error) {
+	owners, err := runproc.Owners(runProcDir)
+	if err != nil {
+		return "", false, err
+	}
+	for owner, records := range owners {
+		for _, record := range records {
+			if record.Role == runproc.RoleBatten && record.InProcess && slices.Contains(parents, record.PID) {
+				return owner, true, nil
+			}
+		}
+	}
+	return "", false, nil
+}
+
 // dobbyPassInFlight describes the pass of the dobby of worktree that is in flight, or returns empty when none is.
 // A pass is in flight while a run the dobby drives holds its driver lock.
-// It is also in flight while the dobby has a live child process other than a registered push or board sync.
-// A pass that is spawned but does not yet hold its lock is such a process.
+// It is also in flight while the dobby has a live child process other than a registered push or board sync,
+// or while a pass the dobby runs in its own process has registered its in-process record.
+// A pass that is started but holds no lock and has no record yet reads as no pass in flight.
 func dobbyPassInFlight(acting *lymcwd.Location, primeName, runProcDir, owner, worktree string) (string, error) {
 	records, err := runproc.List(runProcDir, owner)
 	if err != nil {
@@ -517,6 +536,14 @@ func dobbyPassInFlight(acting *lymcwd.Location, primeName, runProcDir, owner, wo
 	}
 	if len(dobbyPIDs) == 0 {
 		return "", nil
+	}
+
+	run, inProcess, err := inProcessPassOf(runProcDir, dobbyPIDs)
+	if err != nil {
+		return "", err
+	}
+	if inProcess {
+		return fmt.Sprintf("a pass of the dobby of %s (run %s)", worktree, run), nil
 	}
 
 	childPID, found, err := liveUnsparedChild(runProcDir, dobbyPIDs)

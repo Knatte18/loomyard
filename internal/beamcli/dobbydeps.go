@@ -1,5 +1,5 @@
 // dobbydeps.go fills the seams of dobbyengine.Run over a hub.
-// It covers the runs and tasks it reads, the pass it spawns, and the notices it sends.
+// It covers the runs and tasks it reads, the pass it runs, and the notices it sends.
 // It also covers the board tidy it sends, a beam's description rewrite, and the teardown of the leftover pairs it starts.
 // It also covers the hibernate request the prime's dobby carries, and the registration of the dobby process itself.
 
@@ -7,18 +7,14 @@ package beamcli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/contracts/recipes"
@@ -80,10 +76,6 @@ const (
 	describeGateName = "Beam-Describe-Gate"
 	// describeGateAttempts is how many times the gate re-prompts the describer agent over a draft with a finding.
 	describeGateAttempts = 3
-	// passErrorTailBytes bounds how much of a pass's output dobby keeps to read its error text from.
-	passErrorTailBytes = 16 << 10
-	// passErrorTextRunes bounds the error text of a pass that printed no envelope.
-	passErrorTextRunes = 500
 )
 
 // runNoticeTags returns the creel tags of dobby's notice about the run slug.
@@ -392,7 +384,7 @@ func hubDobbyDeps(prime *lymcwd.Location, geom dobbyengine.Geometry) (dobbyengin
 // The dobby's ticks and run reads start the pushers of the worktrees that are ahead of origin through startPusher.
 // Its log lines are appended to the file the dobby tells.
 // The dobby's own working directory is the hub root, so every path comes from prime and geom.
-// Only the pass spawn starts its process in the prime's anchor.
+// Only the pass runs in the prime's anchor.
 func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, startPusher func(runpusher.Target) (bool, error)) (dobbyengine.Deps, error) {
 	worktree, err := lymcwd.ResolveWorktree(geom.WorktreeRoot)
 	if err != nil {
@@ -461,8 +453,10 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		Watch: func() (<-chan struct{}, func() dobbyengine.WatchChanges, func(), error) {
 			return openDobbyWatch(dobbyWatchDirs(prime, pause.RecordPath, boardDir, hibernateRequestPath))
 		},
-		CheckBinary:   selfexec.New().CheckWith,
-		ProbeInterval: probe,
+		CheckBinary: selfexec.New().CheckWith,
+		// A watcher of its own, so its sightings never count toward the re-exec's two.
+		BinaryReplaced: selfexec.New().Replaced,
+		ProbeInterval:  probe,
 		Owner: func() (string, bool, error) {
 			read, err := owners()
 			if err != nil {
@@ -1140,99 +1134,4 @@ func pairLocation(prime *lymcwd.Location, slug string) (*lymcwd.Location, error)
 		return nil, fmt.Errorf("locate the pair %s: %w", slug, err)
 	}
 	return pair, nil
-}
-
-// passArgs returns the arguments of a `lym batten run <slug>` pass with the hidden flags asked for.
-// resumeParked marks the dobby's resume pass of a parked run, which sets the park aside.
-func passArgs(slug string, continuePass, noReopen, resumeParked bool) []string {
-	args := []string{"batten", "run", slug}
-	if continuePass {
-		args = append(args, "--continue-pass")
-	}
-	if noReopen {
-		args = append(args, "--no-reopen")
-	}
-	if resumeParked {
-		args = append(args, "--"+shedrun.ResumeParkedFlag)
-	}
-	return args
-}
-
-// spawnPass starts `<lym>` with args, a batten pass passArgs built, for geom as its own process, in the prime's anchor.
-// It delivers the process's exit once, which reaps it.
-// The pass registers itself in the run-process registry as the run's batten, so dobby registers nothing.
-func spawnPass(geom dobbyengine.Geometry, args []string) (<-chan dobbyengine.PassExit, error) {
-	if testing.Testing() {
-		return nil, dobbyengine.ErrSpawnUnderTest
-	}
-	output := &tailBuffer{limit: passErrorTailBytes}
-	cmd := exec.Command(geom.LymExecutable, args...)
-	cmd.Dir = geom.PrimeAnchor
-	cmd.Stdout = output
-	cmd.Stderr = output
-	proc.Detach(cmd)
-	if err := cmd.Start(); err != nil {
-		logger.Warn("beamcli: spawn batten pass failed", "exe", geom.LymExecutable, "args", args, "dir", geom.PrimeAnchor, "error", err)
-		return nil, err
-	}
-	logger.Info("beamcli: spawned batten pass", "exe", geom.LymExecutable, "args", args, "dir", geom.PrimeAnchor, "pid", cmd.Process.Pid)
-	exit := make(chan dobbyengine.PassExit, 1)
-	go func() {
-		waitErr := cmd.Wait()
-		exit <- dobbyengine.PassExit{Code: cmd.ProcessState.ExitCode(), Error: passErrorText(output.Bytes(), waitErr)}
-	}()
-	return exit, nil
-}
-
-// tailBuffer keeps the last limit bytes written to it.
-type tailBuffer struct {
-	mu    sync.Mutex
-	limit int
-	data  []byte
-}
-
-func (b *tailBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.data = append(b.data, p...)
-	if extra := len(b.data) - b.limit; extra > 0 {
-		b.data = b.data[extra:]
-	}
-	return len(p), nil
-}
-
-// Bytes returns a copy of what the buffer holds.
-func (b *tailBuffer) Bytes() []byte {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return slices.Clone(b.data)
-}
-
-// passErrorText reads the error text of a pass from what it printed:
-// the error of the last JSON envelope line, else the tail of the output, else the wait error.
-func passErrorText(printed []byte, waitErr error) string {
-	lines := strings.Split(strings.TrimSpace(string(printed)), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
-		if !strings.HasPrefix(line, "{") {
-			continue
-		}
-		var envelope struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal([]byte(line), &envelope) == nil && envelope.Error != "" {
-			return envelope.Error
-		}
-	}
-	if text := strings.TrimSpace(string(printed)); text != "" {
-		runes := []rune(text)
-		if len(runes) > passErrorTextRunes {
-			runes = runes[len(runes)-passErrorTextRunes:]
-		}
-		return string(runes)
-	}
-	if waitErr != nil {
-		return waitErr.Error()
-	}
-	return ""
 }

@@ -40,6 +40,8 @@ and a run's processes are ended or signalled only through `runproc`'s `End`, `En
   A process that belongs to the hub, such as a detached board sync or the Slack relay, sits under `runproc.HubOwner`.
 - A spawner registers a child it starts with `runproc.ChildRecord`;
   a process that runs for a run registers itself with `runproc.SelfRecord`, under a role the package names.
+- Work a process runs for a run inside itself, as a dobby runs each batten pass on a goroutine, registers with `runproc.InProcessRecord`.
+  No end signals such a record's process, and the host removes the record once the work ends.
 - The orch's start registers the provider process of the worktree's orch session with `runproc.RegisterOrch`.
   The record sits under the beam's slug, or `runproc.HubOwner` for the prime, since that process runs in its pane.
 - `End`, `EndSparing`, `EndRole`, `SuspendRole`, `EndRecord` and `EndSubject` end the processes an owner holds,

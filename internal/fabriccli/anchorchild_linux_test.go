@@ -56,6 +56,53 @@ func childOfFreshParent(t *testing.T) (parentPID, childPID int) {
 	return parent.Process.Pid, childPID
 }
 
+// TestInProcessPassOf pins that only an in-process batten record of one of the parents counts as a pass the dobby runs.
+func TestInProcessPassOf(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// role and inProcess describe the record registered under the run "run-a".
+		role      string
+		inProcess bool
+		// otherParent registers the record under a pid that is none of the parents.
+		otherParent bool
+		wantFound   bool
+	}{
+		{name: "an in-process batten record of a parent counts", role: runproc.RoleBatten, inProcess: true, wantFound: true},
+		{name: "a batten record of a process of its own does not count", role: runproc.RoleBatten},
+		{name: "an in-process record of another role does not count", role: runproc.RolePush, inProcess: true},
+		{name: "an in-process batten record of another process does not count", role: runproc.RoleBatten, inProcess: true, otherParent: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			runProcDir := t.TempDir()
+			record := runproc.SelfRecord(tt.role)
+			if tt.inProcess {
+				record = runproc.InProcessRecord(tt.role)
+			}
+			if err := runproc.Register(runProcDir, "run-a", record); err != nil {
+				t.Fatalf("Register() = %v; want nil", err)
+			}
+			parent := os.Getpid()
+			if tt.otherParent {
+				parent++
+			}
+
+			run, found, err := fabriccli.InProcessPassOfForTest(runProcDir, []int{parent})
+
+			if err != nil || found != tt.wantFound {
+				t.Fatalf("InProcessPassOf() = %q, %v, %v; want found %v", run, found, err, tt.wantFound)
+			}
+			if tt.wantFound && run != "run-a" {
+				t.Errorf("InProcessPassOf() run = %q; want run-a", run)
+			}
+		})
+	}
+}
+
 func TestLiveUnsparedChild(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

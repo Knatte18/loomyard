@@ -6,6 +6,10 @@ This cluster guards how a board task's run is started or held: only its parent's
 
 Rule: Starting or driving a board task's run: its parent's dobby, from an empty status, in batten passes; a hand `lym batten run` is one pass.
 
+The dobby runs each pass inside its own process, on a goroutine of its own, so its runs share one process's memory.
+A pass's own children, its step loop, its agents and its gate calls, are processes as before.
+A pass's panic or error ends that pass alone, and the dobby counts it as a failing pass of that run.
+
 ## Dobby and orch pair
 
 Rule: Starting a worktree's dobby: only with its orch, through `orchcli.BeamUp`, or `orchcli.BeamUpWorktree` or a `lym beam start` child from a verb that needs the dobby live; never `dobbyengine.EnsureLive` or `SpawnDetached` alone.

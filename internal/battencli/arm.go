@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -28,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runfsm"
-	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -256,19 +254,6 @@ func (c *battenCLI) armSeed(location *lymcwd.Location, runID, verb string) error
 	}
 	c.registerSeededRun(location, runID, verb)
 	return nil
-}
-
-// registerSeededRun records the calling process as batten for runID in the hub's owner record, for verb "run" only.
-// It runs once a seed agrees with this invocation or is written;
-// a start refused before or at the seed registers nothing.
-// A failed registration is logged and the run goes on.
-func (c *battenCLI) registerSeededRun(location *lymcwd.Location, runID, verb string) {
-	if verb != "run" {
-		return
-	}
-	if err := runproc.Register(fabriclayout.RunProcDir(location.HubPath), runID, runproc.SelfRecord(runproc.RoleBatten)); err != nil {
-		logger.Warn("battencli: could not register the batten process", "slug", runID, "error", err.Error())
-	}
 }
 
 // refuseBattenOwnDriverLLM refuses driver when it is shedrun.DriverLLM and BootstrapVerb is empty.

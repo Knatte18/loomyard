@@ -119,8 +119,9 @@
 // Both name when the dobby wrote a record the runs were drawn from, unless that record carries no write time.
 //
 // "lym batten run <slug>" is one pass: it runs the run to its next halt or yield and exits.
-// Its parent worktree's dobby starts it, or it is started by hand.
-// After the pass it makes sure the parent worktree's dobby is live.
+// The dobby that drives the run runs each pass inside its own process, on a goroutine, through `RunPassInProcess`.
+// Such a pass registers an in-process record, watches for a cancel of its run, and leaves the dobby alone at its end.
+// A pass started by hand runs in a process of its own and afterwards makes sure the parent worktree's dobby is live.
 // It brings up a dobby that is down, with its orch, through `orchcli.BeamUpWorktree`, as `lym beam start` does.
 // It never brings up the dobby alone.
 // `StartFirstPass` is the in-process start of a first pass.
@@ -364,6 +365,8 @@ type battenCLI struct {
 	// pusherStart is the pusher start startPusher runs for each worktree.
 	// Nil selects runpusher.Start.
 	pusherStart func(runpusher.Target) (bool, error)
+	// inProcess carries a pass that runs inside its caller's process, as a dobby runs each pass; nil for a pass in its own.
+	inProcess *inProcessPass
 }
 
 // battenVerbTexts carries the Use, Short and Long text of batten's shedverbs-driven verbs.
@@ -502,11 +505,20 @@ Example:
 
 // Command returns the cobra command tree for the batten module.
 func Command() *cobra.Command {
+	return newBattenCLI().command()
+}
+
+// newBattenCLI returns a receiver whose resume runs the run-scope origin reconcile under the run-start bounds.
+func newBattenCLI() *battenCLI {
 	c := &battenCLI{spec: &shedverbs.Spec{}, reconcileOptions: fabricengine.RunStartReconcileOptions()}
 	c.reconcile = func(slug string) (fabriclayout.OriginReport, error) {
 		return reconcileRun(c.location, slug, false, c.reconcileOptions)
 	}
+	return c
+}
 
+// command builds the batten command tree over c.
+func (c *battenCLI) command() *cobra.Command {
 	parent := &cobra.Command{
 		Use:   "batten",
 		Short: "drive one task worktree's whole lifecycle as a single Shed run",
@@ -860,10 +872,8 @@ type FirstPassOptions struct {
 // The returned error is reserved for a failure to arm the run or to read the envelope back.
 // The run's own driver lock, inside the pass, refuses a second driver.
 func StartFirstPass(location *lymcwd.Location, slug string, opts FirstPassOptions) (map[string]any, error) {
-	c := &battenCLI{spec: &shedverbs.Spec{}, firstPassAnchor: opts.Anchor, reconcileOptions: fabricengine.RunStartReconcileOptions()}
-	c.reconcile = func(slug string) (fabriclayout.OriginReport, error) {
-		return reconcileRun(c.location, slug, false, c.reconcileOptions)
-	}
+	c := newBattenCLI()
+	c.firstPassAnchor = opts.Anchor
 	armed, err := c.armAt(location, slug, true, "run")
 	if err != nil {
 		return nil, err

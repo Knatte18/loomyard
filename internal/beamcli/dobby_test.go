@@ -53,18 +53,18 @@ func TestPassErrorText(t *testing.T) {
 	tests := []struct {
 		name    string
 		printed string
-		waitErr error
+		code    int
 		want    string
 	}{
-		{"LastEnvelopeErrorWins", "noise\n{\"ok\":false,\"error\":\"first\"}\n{\"ok\":false,\"error\":\"pre-run refused\"}\n", nil, "pre-run refused"},
-		{"EnvelopeWithoutAnErrorFallsBackToTheOutput", "{\"ok\":true}\n", nil, "{\"ok\":true}"},
-		{"NoOutputFallsBackToTheWaitError", "", errors.New("exit status 3"), "exit status 3"},
-		{"NothingAtAllIsEmpty", "", nil, ""},
+		{"LastEnvelopeErrorWins", "noise\n{\"ok\":false,\"error\":\"first\"}\n{\"ok\":false,\"error\":\"pre-run refused\"}\n", 1, "pre-run refused"},
+		{"EnvelopeWithoutAnErrorFallsBackToTheOutput", "{\"ok\":true}\n", 0, "{\"ok\":true}"},
+		{"NoOutputOnANonZeroExitNamesTheCode", "", 3, "the pass exited 3 with no error text"},
+		{"NothingAtAllOnAZeroExitIsEmpty", "", 0, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := passErrorText([]byte(tt.printed), tt.waitErr); got != tt.want {
+			if got := passErrorText([]byte(tt.printed), tt.code); got != tt.want {
 				t.Errorf("passErrorText() = %q; want %q", got, tt.want)
 			}
 		})

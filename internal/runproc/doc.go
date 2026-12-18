@@ -16,6 +16,9 @@
 // The provider process of a worktree's orch session registers through `RegisterOrch` as `RoleOrch`.
 // Its owner is the beam's slug, or `HubOwner` for the prime.
 // The orch's start registers it, not the process itself, so the record reads the process's group from the process table.
+// `InProcessRecord` builds the record of work a process runs for an owner inside itself, such as a dobby's batten pass.
+// The record carries InProcess, its host's pid and no group.
+// No end signals it or a process below it, and its pid is spared in that owner's end, so an end never reaches its host.
 // `IsRegistered` reports whether a live record names a pid under a role.
 // Register writes `<dir>/<owner>/<pid>-<start time>.json` through `internal/state`,
 // so a key the record does not declare survives a rewrite by an older binary.
@@ -23,7 +26,7 @@
 // `HubOwner` is the Bolt checkout's directory name, which the fabric slug check refuses as reserved hub geometry,
 // so no slug can take it.
 //
-// No process removes its own record.
+// No process removes its own record, bar the host of an in-process record, which removes it once the work ends.
 // The process that waited on a registered child may remove the child's record through `Remove` once the child ended.
 // List prunes on read:
 // it drops every record whose pid is gone or carries another start time, together with its lock file;

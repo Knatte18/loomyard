@@ -711,6 +711,29 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		}
 	})
 
+	t.Run("a replaced binary holds every pass, and the exit that called for a run's next pass stands until the hold lifts", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, runningRun("task"))
+		h.tick(true)
+
+		replaced := true
+		h.d.deps.BinaryReplaced = func() bool { return replaced }
+		advanced := runningRun("task")
+		advanced.HistoryLen = 1
+		h.fake.runs = []RunView{advanced}
+		h.tick(false)
+		h.tick(false)
+		if got := h.fake.spawnsOf("task"); len(got) != 1 {
+			t.Fatalf("passes while the binary is replaced = %+v; want only the first", got)
+		}
+
+		replaced = false
+		h.tick(false)
+		if got := h.fake.spawnsOf("task"); len(got) != 2 {
+			t.Errorf("passes on the first tick after the hold lifted = %+v; want the run's next pass", got)
+		}
+	})
+
 	t.Run("an origin-wait or owned-elsewhere exit owes the catch-up", func(t *testing.T) {
 		t.Parallel()
 		for _, code := range []int{PassExitOriginWait, PassExitCatchUpRefused, PassExitOwnedElsewhere} {

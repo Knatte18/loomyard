@@ -214,6 +214,27 @@ func TestTearDownLeftovers(t *testing.T) {
 		}
 	})
 
+	t.Run("a pass in flight holds the binary check", func(t *testing.T) {
+		t.Parallel()
+		h := newLoopHarness(t, 3)
+		h.deps.Runs = func() ([]RunView, error) { return []RunView{runningRun("x")}, nil }
+		passes := 0
+		h.deps.SpawnPass = func(string, bool, bool) (<-chan PassExit, error) {
+			passes++
+			return make(chan PassExit), nil
+		}
+		checks := 0
+		h.checkBinary = func(func(), func(error)) { checks++ }
+
+		if err := h.run(t); err != nil {
+			t.Fatalf("Run() = %v; want nil", err)
+		}
+
+		if passes != 1 || checks != 0 {
+			t.Errorf("passes started, CheckBinary calls = %d, %d; want 1, 0 while the pass is in flight", passes, checks)
+		}
+	})
+
 	t.Run("a teardown in flight is not doubled and keeps the loop busy", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, strandedRun("x"))

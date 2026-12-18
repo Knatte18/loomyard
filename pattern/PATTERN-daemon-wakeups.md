@@ -22,7 +22,7 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   never within a second of its previous run,
   and it spawns tmux only to set a field that changed or that a fresh session may lack,
 - dobby's loop in `internal/dobbyengine/loop.go`:
-  it wakes on a file event, the exit of a pass it spawned or its timer, at most one tick a second,
+  it wakes on a file event, the end of a pass it runs or its timer, at most one tick a second,
   and it doubles the timer from batten's probe interval to a minute while no run is in flight,
 - the orch watcher's dobby check in `internal/orchengine/dobbywatch.go`:
   it reads the dobby's lock once a minute and spawns nothing, bar the one start each absence of the dobby allows,
@@ -84,6 +84,8 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   the call's keep-warm cap bounds it,
 - the `--until-stop` waiter in `internal/shedverbs/loopwait.go`:
   its event source is `internal/fswatch` on the run's steps directory, and its timer starts at the one-second floor,
+- the cancel watch of a batten pass a dobby runs in process, in `internal/battencli/inprocess.go`:
+  it reads the run's cancel lock from one second, doubling to thirty seconds while no cancel holds it, and spawns nothing,
 - the PR-Review row's wait in `internal/landingshed/prreview.go`:
   it wakes from one second, doubling to a minute while nothing changes;
   an `internal/fswatch` event on the run's pull-request record also wakes it, never within a second of a wake's start,

@@ -46,7 +46,7 @@
 //     A failed step logs once per episode and keeps the dobby up to retry.
 //     So does a hand-over waiting on a run's detached code worktree.
 //   - A tick's failure is logged once per episode and the loop goes on.
-//   - Between ticks the binary check re-execs onto a changed lym binary.
+//   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight; no pass starts till then.
 //   - Any existing path of Geometry.MoveRecords means an anchor change stands.
 //     While it stands, a tick spawns no pass, starts no task, runs no tidy or landing step and sends no notice.
 //     An owed full pass stays owed, and an empty list gates nothing.
@@ -94,7 +94,7 @@
 //     Such a pass would only find the child at work, so the run's next pass waits for a status write,
 //     batten's or the child's, or another trigger.
 //     The run still keeps the loop waking at the probe interval.
-//   - A pass the dobby spawned wakes the loop when it exits, as a watch event does.
+//   - Each pass runs inside the dobby's process and wakes the loop when it exits, as a watch event does.
 //     When the pass moved the run on, to another producer or a longer history, or refused to continue it,
 //     that tick gives the run its next pass, so the next row starts without waiting for a probe tick.
 //     A pass that yielded where the run stood gives none, so a run waiting at a row is not passed on every wake.

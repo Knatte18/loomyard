@@ -280,6 +280,14 @@ func TestEnd(t *testing.T) {
 			wantNotices: []int{66},
 		},
 		{
+			name:        "an in-process record is left alone with its host and the host's other children",
+			table:       []proc.StatEntry{entry(76, 1, 5, "760"), entry(77, 76, 5, "770"), entry(78, 76, 78, "780")},
+			records:     []Record{{PID: 76, StartTime: "760", Role: RoleBatten, InProcess: true}, {PID: 78, PGID: 78, StartTime: "780", Role: RoleLoop}},
+			wantSignals: []string{"term group 78"},
+			wantEnded:   []Ended{{78, RoleLoop}},
+			wantNotices: []int{78},
+		},
+		{
 			name:        "an owner ended with no spared role reaches its dobby and the processes below it",
 			table:       []proc.StatEntry{entry(66, 1, 5, "660"), entry(67, 1, 5, "670"), entry(68, 67, 5, "680")},
 			records:     []Record{{PID: 66, StartTime: "660", Role: RoleBatten}, {PID: 67, StartTime: "670", Role: RoleDobby}},

@@ -84,12 +84,16 @@ func battenDriveLock(location *lymcwd.Location, slug string) sheddriver.DriveLoc
 
 // driveRun is the run verb's body:
 // batten's pre-run, then the shed driver over batten's seams under the driver lock, then the run envelope.
+// An in-process pass watches for a cancel of its run while it drives.
 func (c *battenCLI) driveRun(cmd *cobra.Command) error {
 	if clihelp.ShouldAbort(cmd.Context()) {
 		return nil
 	}
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
+	if c.inProcess != nil {
+		defer c.stopOnCancel(ctx)()
+	}
 
 	if err := c.battenPreRun(ctx); err != nil {
 		output.Err(out, err.Error())
@@ -115,6 +119,10 @@ func (c *battenCLI) driveRun(cmd *cobra.Command) error {
 		return battenRunEnvelope(exit, status, found, abandonedSession, yieldReason, c.spec.RunBusyMessage)
 	})
 	clihelp.SetExit(ctx, exit)
+	// A pass in process runs inside the dobby that drives the run, which is live while the pass runs.
+	if c.inProcess != nil {
+		return nil
+	}
 	// A hand pass leaves the run to its parent's dobby, so the dobby is made live once the pass is over.
 	if err := c.ensureDobby(); err != nil {
 		logger.Warn("battencli: the pass ended but its parent's dobby is not live", "slug", c.slug, "error", err.Error())
@@ -217,7 +225,18 @@ func reportSuffix() string {
 // driverStep is the Go driver's step seam:
 // the untilStop override when set, else the loop's waiter over the armed spec, labelled shedengine.CallerShed.
 // It returns the envelope the waiter printed, or an error when it printed none.
+// A step of an in-process pass that fails while a cancel of the run holds the cancel lock ends the pass's context,
+// so the driver settles nothing and hands nothing back for a step the cancel ended.
 func (c *battenCLI) driverStep(ctx context.Context, attempt string) ([]byte, error) {
+	raw, err := c.runStep(ctx, attempt)
+	if err != nil && c.inProcess != nil {
+		c.endPassOnCancel()
+	}
+	return raw, err
+}
+
+// runStep runs one step of the Go driver: the untilStop override when set, else the loop's waiter.
+func (c *battenCLI) runStep(ctx context.Context, attempt string) ([]byte, error) {
 	if c.untilStop != nil {
 		return c.untilStop(ctx, attempt)
 	}

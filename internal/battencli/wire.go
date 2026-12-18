@@ -953,7 +953,7 @@ func (c *battenCLI) commandDeps(location *lymcwd.Location, slug, executable stri
 // need, over the resolved prime location and slug.
 func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 	// Batten runs in the prime on behalf of one pair, so its network git and GitHub calls wait under that pair's pause entry.
-	pauserecord.SetGateSlug(slug)
+	c.setGateSlug(slug)
 	c.wireCatchUpSeams(location, slug)
 	primeRunLockPath := PrimeRunLock(location)
 	primeLock := battenshed.PrimeLock{
@@ -1479,15 +1479,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				// The resolver gates a child's working directory to the anchor, and a bare root fails on any subpath-anchored hub.
 				cmd := exec.Command(exe, childStartArgs(c.resumeParked)...)
 				cmd.Dir = taskLocation.AnchorPath()
-				// Captured rather than discarded: the child's own envelope is the only
-				// diagnosis this seam can offer for a failed bootstrap.
-				var childOutput bytes.Buffer
-				cmd.Stdout = &childOutput
-				cmd.Stderr = &childOutput
-				logger.Debug("battencli: spawning loom session", "slug", slug, "dir", cmd.Dir)
-				runErr := cmd.Run()
-				logger.Debug("battencli: loom session wait complete", "slug", slug, "dir", cmd.Dir)
-				return childSpawnError(runErr, childOutput.String())
+				return c.runBootstrapChild(ctx, cmd, fabriclayout.RunProcDir(location.HubPath), slug)
 			},
 			ReadStatus: func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
 				return state.ReadJSON[shedengine.Status](statusPath, statusLockPath)

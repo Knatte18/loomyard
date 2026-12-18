@@ -34,7 +34,7 @@ type DriveLock struct {
 // so a second driver never stacks and a momentary probe never refuses one.
 // With the lock held it removes each stale file, ignoring an absent one, and calls run.
 // run receives release, which lets a hand-over free the lock early.
-// The lock is released exactly once, whether run released it early or not.
+// The lock is released exactly once, whether run released it early or not, and a panic of run releases it too.
 // run returns the fields of the success envelope; a recipe whose verb prints its own envelope reuses the lock handling.
 func DriveVerb(out io.Writer, driveLock DriveLock, run func(release func() error) (map[string]any, error)) int {
 	transient := "; way forward: transient, " + driveLock.RetryClause
@@ -60,6 +60,8 @@ func DriveVerb(out io.Writer, driveLock DriveLock, run func(release func() error
 		released = true
 		return held.Release()
 	}
+	// A driver run inside a longer-lived process, as a dobby's pass is, must not keep the run locked past a panic.
+	defer func() { _ = release() }()
 
 	for _, path := range driveLock.Stale {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -213,6 +213,22 @@ func TestBattenDriverDeps(t *testing.T) {
 	if st := readStatus(); st.PendingBy != shedengine.CallerShed {
 		t.Errorf("PendingBy = %q; want %q", st.PendingBy, shedengine.CallerShed)
 	}
+
+	// A step of an in-process pass that fails ends the pass's context only while a cancel of the run holds the cancel lock.
+	stops := 0
+	c.inProcess = &inProcessPass{stop: func() { stops++ }}
+	c.untilStop = func(context.Context, string) ([]byte, error) { return nil, errors.New("the step printed no envelope") }
+	if _, err := deps.Step(t.Context(), ""); err == nil || stops != 0 {
+		t.Errorf("Step() error, pass stops with no cancel = %v, %d; want the step's error and 0", err, stops)
+	}
+	cancel, err := takeCancelMarker(c.location, c.slug, 200*time.Millisecond)
+	if err != nil {
+		t.Fatalf("takeCancelMarker() = %v; want nil", err)
+	}
+	t.Cleanup(func() { _ = cancel.release() })
+	if _, err := deps.Step(t.Context(), ""); err == nil || stops != 1 {
+		t.Errorf("Step() error, pass stops under a cancel = %v, %d; want the step's error and 1", err, stops)
+	}
 }
 
 // TestBattenRecordsCommitSeams asserts that the hand-back's park commits the run's records under the run's message.

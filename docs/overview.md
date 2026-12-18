@@ -2289,7 +2289,8 @@ User-facing modules each get one `lym <module>` namespace:
   The parent worktree's dobby removes any done run itself, with its task branch.
   It does so once its landing is counted, its notice decided, no `[run watch]` line of it is owed and its `beam.run_watch` has been read.
   A run is one pass after another.
-  `lym batten run <slug>` runs one pass and exits, started by the run's parent worktree's dobby or by hand.
+  The dobby that drives the run runs each pass inside its own process, one goroutine per pass.
+  `lym batten run <slug>` runs one pass by hand, in a process of its own, and exits.
   A hand pass makes sure that dobby is live once it is over.
   `lym beam land <slug>` starts no pass:
   it writes a land request into the beam worktree's `.lym/beam/` directory from anywhere in the hub.

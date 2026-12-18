@@ -32,6 +32,11 @@ func LiveUnsparedChildForTest(runProcDir string, parents []int) (int, bool, erro
 	return liveUnsparedChild(runProcDir, parents)
 }
 
+// InProcessPassOfForTest exposes the anchor verb's scan of the run-process registry for a pass a dobby runs in itself.
+func InProcessPassOfForTest(runProcDir string, parents []int) (string, bool, error) {
+	return inProcessPassOf(runProcDir, parents)
+}
+
 // SetOpenPRHeadsForTest replaces the open-PR lookup with lookup for the test's lifetime.
 func SetOpenPRHeadsForTest(t *testing.T, lookup func(ctx context.Context, remoteURL string) (map[string]bool, error)) {
 	t.Helper()

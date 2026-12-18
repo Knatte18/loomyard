@@ -308,6 +308,10 @@ func TestGoDriver_Settle(t *testing.T) {
 		seedWait bool
 		// wantStepWaits, when set, is whether a wait record stood at each step.
 		wantStepWaits []bool
+		// stepErr is the error the Step seam fails with instead of printing an envelope.
+		// cancelDuringStep ends the context the driver runs under as the first step starts.
+		stepErr          error
+		cancelDuringStep bool
 	}{
 		{name: "done commits and exits with no park", steps: []func(*testing.T) []byte{done}, wantCalls: []string{"step", "commit-records"}, wantExit: ExitDone},
 		{
@@ -958,6 +962,11 @@ func TestGoDriver_Settle(t *testing.T) {
 			}(),
 			wantCalls: []string{"tackler", "snapshot", "snapshot"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
+		{
+			name:  "a step that fails once the driver's context ended settles nothing and hands nothing back",
+			steps: []func(*testing.T) []byte{}, stepErr: errors.New("the step printed no envelope"), cancelDuringStep: true,
+			wantCalls: []string{"step"}, wantRunErr: context.Canceled,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -982,6 +991,8 @@ func TestGoDriver_Settle(t *testing.T) {
 			pauseAnswers := slices.Clone(tt.pauseCovered)
 			reports := 0
 			envelopes := 0
+			runCtx, cancelRun := context.WithCancel(context.Background())
+			t.Cleanup(cancelRun)
 
 			openTackler := tt.openTackler
 			if tt.restartAttempt {
@@ -1030,6 +1041,13 @@ func TestGoDriver_Settle(t *testing.T) {
 				NetworkWaitCeiling: 5 * time.Minute,
 				Step: func(ctx context.Context, attempt string) ([]byte, error) {
 					stepWaits = append(stepWaits, checkWait())
+					if tt.cancelDuringStep {
+						cancelRun()
+					}
+					if tt.stepErr != nil {
+						calls = append(calls, "step")
+						return nil, tt.stepErr
+					}
 					if stepsTaken >= len(tt.steps) {
 						t.Fatalf("Step called %d times; the row scripts %d", stepsTaken+1, len(tt.steps))
 					}
@@ -1248,7 +1266,7 @@ func TestGoDriver_Settle(t *testing.T) {
 				}
 			}
 
-			exit, err := Run(context.Background(), deps)
+			exit, err := Run(runCtx, deps)
 			if !errors.Is(err, tt.wantRunErr) {
 				t.Fatalf("Run() = %v; want %v", err, tt.wantRunErr)
 			}
@@ -1483,6 +1501,8 @@ func TestDriveVerb(t *testing.T) {
 		holdBriefly  bool
 		blockLockDir bool
 		releaseEarly bool
+		// panics makes the run panic; DriveVerb must free the lock and let the panic through.
+		panics bool
 		// refusalExit is the recipe's exit code for the refusal, none when zero.
 		refusalExit int
 		wantCode    int
@@ -1497,6 +1517,7 @@ func TestDriveVerb(t *testing.T) {
 		{name: "a lock directory that cannot be created ends in the retry clause", blockLockDir: true, wantCode: 1, wantRuns: 0, wantStale: true, wantText: "way forward: transient, " + retryClause},
 		{name: "a free lock removes the stale files, runs once, prints the run's fields and leaves the lock free", wantCode: 0, wantRuns: 1, wantText: `"drove":true`},
 		{name: "a run that released early for a hand-over leaves the lock free with no double release", releaseEarly: true, wantCode: 0, wantRuns: 1},
+		{name: "a run that panics leaves the lock free and lets the panic through", panics: true, wantRuns: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1535,17 +1556,28 @@ func TestDriveVerb(t *testing.T) {
 
 			runs := 0
 			var out strings.Builder
-			code := DriveVerb(&out, DriveLock{Path: lockPath, Stale: stale, Refusal: refusal, RefusalExit: tt.refusalExit, RetryClause: retryClause}, func(release func() error) (map[string]any, error) {
-				runs++
-				if tt.releaseEarly {
-					if err := release(); err != nil {
-						t.Errorf("early release = %v; want nil", err)
+			var code int
+			var recovered any
+			func() {
+				defer func() { recovered = recover() }()
+				code = DriveVerb(&out, DriveLock{Path: lockPath, Stale: stale, Refusal: refusal, RefusalExit: tt.refusalExit, RetryClause: retryClause}, func(release func() error) (map[string]any, error) {
+					runs++
+					if tt.panics {
+						panic("the run panicked")
 					}
-				}
-				return map[string]any{"drove": true}, nil
-			})
+					if tt.releaseEarly {
+						if err := release(); err != nil {
+							t.Errorf("early release = %v; want nil", err)
+						}
+					}
+					return map[string]any{"drove": true}, nil
+				})
+			}()
 
-			if code != tt.wantCode {
+			if (recovered != nil) != tt.panics {
+				t.Errorf("DriveVerb() panic = %v; want a panic = %t", recovered, tt.panics)
+			}
+			if !tt.panics && code != tt.wantCode {
 				t.Errorf("DriveVerb() = %d; want %d (%s)", code, tt.wantCode, out.String())
 			}
 			if runs != tt.wantRuns {

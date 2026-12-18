@@ -294,6 +294,9 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 		if kind == passNone {
 			kind = planLiftPass(run, rs, trigger)
 		}
+		if kind == passNone {
+			delete(d.heldExits, run.Slug)
+		}
 		if !trigger.InFlight && (!drivable(run) || run.CancelMarker || run.Verdict.Answer != runfsm.AnswerAct) {
 			// No pass answers the lift while the run cannot be given one, and a later pass must not inherit it.
 			delete(d.liftPending, run.Slug)
@@ -319,6 +322,11 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 	for slug := range d.liftPending {
 		if !listed[slug] {
 			delete(d.liftPending, slug)
+		}
+	}
+	for slug := range d.heldExits {
+		if !listed[slug] {
+			delete(d.heldExits, slug)
 		}
 	}
 	return nil
@@ -520,7 +528,11 @@ func (d *daemon) recordOwed(runs []RunView) error {
 func (d *daemon) triggerFor(run RunView) passTrigger {
 	_, inFlight := d.flights[run.Slug]
 	trigger := passTrigger{ProbeTick: d.probeDue, Start: d.owesAll, InFlight: inFlight}
-	if end, exited := d.exitsRead[run.Slug]; exited {
+	end, exited := d.exitsRead[run.Slug]
+	if !exited {
+		end, exited = d.heldExits[run.Slug]
+	}
+	if exited {
 		moved := run.HistoryLen != end.historyLen || run.Producer != end.producer
 		trigger.Advanced = end.code == PassExitContinueRefused || end.code == 0 && moved
 	}
@@ -539,7 +551,18 @@ func (d *daemon) triggerFor(run RunView) passTrigger {
 
 // spawn starts a pass of the given kind for run.
 // A spawn that fails counts as a failed pass whose text is the spawn error.
+// While a replaced binary holds the passes it starts none, and the run keeps the lift and the pass exit it may owe.
 func (d *daemon) spawn(run RunView, kind passKind, now time.Time) {
+	if d.passesHeld {
+		if end, exited := d.exitsRead[run.Slug]; exited {
+			if d.heldExits == nil {
+				d.heldExits = map[string]passEnd{}
+			}
+			d.heldExits[run.Slug] = end
+		}
+		return
+	}
+	delete(d.heldExits, run.Slug)
 	full := kind != passContinue
 	exit, err := d.deps.SpawnPass(run.Slug, !full, false)
 	delete(d.liftPending, run.Slug)

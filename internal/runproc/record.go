@@ -33,6 +33,8 @@ const (
 	RoleLoop = "loop"
 	// RoleBatten is the batten process that holds a run.
 	RoleBatten = "batten"
+	// RoleBootstrap is the child of a batten pass that bootstraps the run of a task worktree.
+	RoleBootstrap = "bootstrap"
 	// RolePush is a detached push.
 	RolePush = "push"
 	// RoleSync is a detached board sync.
@@ -88,6 +90,8 @@ type Record struct {
 	Argv []string `json:"argv"`
 	// RegisteredAt is when the record was built.
 	RegisteredAt time.Time `json:"registered_at"`
+	// InProcess marks work the process runs for the owner inside itself, so no end signals the process for this record.
+	InProcess bool `json:"in_process,omitempty"`
 }
 
 // ChildRecord builds the record of a child a spawner has just started as a detached process.
@@ -107,6 +111,16 @@ func ChildRecord(pid int, role string, argv []string) Record {
 func SelfRecord(role string) Record {
 	record := processRecord(os.Getpid(), role)
 	record.Argv = os.Args
+	return record
+}
+
+// InProcessRecord builds the record of work the calling process runs for an owner inside itself, under role.
+// It names the calling process and its command line, with no group, and carries InProcess,
+// so no end signals the process for it.
+// The caller removes it through Remove once the work ends.
+func InProcessRecord(role string) Record {
+	record := SelfRecord(role)
+	record.PGID, record.InProcess = 0, true
 	return record
 }
 

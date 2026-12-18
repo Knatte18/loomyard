@@ -158,6 +158,7 @@ func spawnLoop(spec *Spec, loopID string, argv []string) (<-chan struct{}, error
 
 	start := func(detach func(*exec.Cmd)) (*exec.Cmd, error) {
 		cmd := exec.Command(loop.Executable, argv...)
+		cmd.Dir = loop.Dir
 		cmd.Stdout, cmd.Stderr = logFile, logFile
 		detach(cmd)
 		return cmd, cmd.Start()

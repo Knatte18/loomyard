@@ -25,10 +25,10 @@ var fileLengthRoots = scankit.SourceRoots()
 // A listed file may only shrink: its entry is lowered to its new count as it does,
 // and the entry goes once the file is at or under the cap, or the file is gone.
 var fileLengthRatchet = map[string]int{
-	"internal/battencli/arm.go":               1122,
-	"internal/battencli/wire.go":              1699,
+	"internal/battencli/arm.go":               1107,
+	"internal/battencli/wire.go":              1691,
 	"internal/battenshed/innerrun.go":         1273,
-	"internal/beamcli/dobbydeps.go":           1238,
+	"internal/beamcli/dobbydeps.go":           1137,
 	"internal/boardcli/cli.go":                1444,
 	"internal/boardengine/render.go":          1053,
 	"internal/boardengine/store.go":           1148,
@@ -46,7 +46,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/planparser/validate.go":         1425,
 	"internal/reedengine/lifecycle.go":        1063,
 	"internal/shedadapters/bouncer.go":        2272,
-	"internal/sheddriver/drive.go":            1139,
+	"internal/sheddriver/drive.go":            1035,
 	"internal/shuttleengine/run.go":           1852,
 	"internal/shuttleengine/send.go":          1037,
 	"internal/shuttleengine/wait.go":          2153,

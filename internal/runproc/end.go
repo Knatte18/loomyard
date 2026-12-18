@@ -62,6 +62,7 @@ func (e *SurvivorsError) Error() string {
 // A signal reaches a pid only while its start time matches the last reading.
 // A process group receives a signal only while a live process still reports it.
 // It returns each process it ended and, when some survive SIGKILL, a *SurvivorsError.
+// A record that carries InProcess is left alone with its process and the processes below it, as every end leaves it.
 // On Windows, where no process or group can be told apart or signalled, it signals nothing.
 func End(dir, owner string, callerPID int) ([]Ended, error) {
 	return productionEnder().end(dir, owner, callerPID, endsEveryRole)
@@ -256,7 +257,7 @@ func (e ender) end(dir, owner string, callerPID int, ends func(Record) bool) ([]
 		var todo []Record
 		spared := map[int]bool{}
 		for _, record := range records {
-			if !ends(record) {
+			if !ends(record) || record.InProcess {
 				spared[record.PID] = true
 			}
 		}
@@ -309,7 +310,7 @@ func (e ender) quitRecord(dir, owner string, pid, callerPID int, onExit func()) 
 		return nil, err
 	}
 	at := slices.IndexFunc(records, func(record Record) bool { return record.PID == pid })
-	if at < 0 {
+	if at < 0 || records[at].InProcess {
 		return nil, nil
 	}
 	target := watched{pid: pid, startTime: records[at].StartTime, role: records[at].Role}
