@@ -95,8 +95,8 @@ type circlingDeps struct {
 	escalationPending func(subdir string) (bool, error)
 	// hardCap returns the row's resolved hard cap, 0 meaning none, and the way forward that raises it.
 	hardCap func(row string) (hardCap int, raise string, err error)
-	// grantedRounds returns the rounds the segment's hard-cap grant at subdir adds to its cap, 0 without a grant.
-	grantedRounds func(subdir string) (int, error)
+	// grantedHardCap returns hardCap as the segment's hard-cap grant at subdir raises it, hardCap without a grant.
+	grantedHardCap func(subdir string, hardCap int) (int, error)
 	// grantExtraRound records the segment's hard-cap grant at subdir's latest round and returns that round.
 	grantExtraRound func(subdir string) (int, error)
 	// extraRound, set only on `continue`, grants the segment's extra round past the hard cap before the continue.
@@ -206,18 +206,18 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 		if err != nil {
 			return refuse("%s; %s", err, fmt.Sprintf(circlingWayHardCap, slug))
 		}
-		granted, err := deps.grantedRounds(subdir)
+		grantedCap, err := deps.grantedHardCap(subdir, hardCap)
 		if err != nil {
 			return refuse("%s; %s", err, circlingWayRetry)
 		}
-		if hardCap > 0 && latest >= hardCap+granted {
+		if hardCap > 0 && latest >= grantedCap {
 			pending, err := deps.escalationPending(subdir)
 			if err != nil && !errors.Is(err, shedadapters.ErrEscalationMalformed) {
 				return refuse("%s; %s", err, circlingWayRetry)
 			}
 			// A round with no open escalation, or a malformed one, falls through to record, whose refusal names the way forward.
 			if pending {
-				return refuse("round %d at %s is at or past its perch's hard cap %d, so no review round runs past it; way forward: run `lym loom circling accept %s`, or raise the hard cap: %s, then run `lym loom circling continue %s`", latest, st.CurrentProducer, hardCap+granted, slug, raise, slug)
+				return refuse("round %d at %s is at or past its perch's hard cap %d, so no review round runs past it; way forward: run `lym loom circling accept %s`, or raise the hard cap: %s, then run `lym loom circling continue %s`", latest, st.CurrentProducer, grantedCap, slug, raise, slug)
 			}
 		}
 	}
@@ -536,8 +536,8 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 			}
 			return perchHardCap(target, resolveSeedRecipe(seed, found), row)
 		},
-		grantedRounds: func(subdir string) (int, error) {
-			return shedadapters.GrantedRounds(filepath.Join(reviewsDir, subdir))
+		grantedHardCap: func(subdir string, hardCap int) (int, error) {
+			return shedadapters.GrantedHardCap(filepath.Join(reviewsDir, subdir), hardCap)
 		},
 		grantExtraRound: func(subdir string) (int, error) {
 			return shedadapters.RecordHardCapGrant(filepath.Join(reviewsDir, subdir), time.Now())
@@ -725,7 +725,7 @@ Example:
 	cont := verb(shedadapters.CirclingContinue, "run another review round after an escalation", `continue records the parent's decision to keep reviewing after the Bouncer
 escalated a round, whether a circling, hard-cap, budget, decision or stalemate
 escalation. On resume the Bouncer sends the segment back for another round. It runs one more
-round only below the perch's hard cap, which a granted extra round raises by one, and is refused at or past it, where
+round only below the perch's hard cap, which a granted extra round raises to one past the granted round in the generation that granted it, and is refused at or past it, where
 "accept" or raising the hard cap is the way forward. It resumes nothing
 itself: run "lym loom resume" in the task worktree.
 

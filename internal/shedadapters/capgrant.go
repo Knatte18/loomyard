@@ -1,5 +1,7 @@
 // capgrant.go defines a review segment's hard-cap grant: the record of its one extra round past its perch's hard cap.
-// The grant raises the segment's effective hard cap by one, and every reader of the cap adds it.
+// The grant raises the segment's effective hard cap,
+// so the round after the granted one runs in the generation that granted it,
+// and every reader of the cap applies it.
 // The record lives in the segment's run directory and is carried into each new generation,
 // so a segment holds at most one grant per run.
 
@@ -30,6 +32,8 @@ var ErrHardCapGranted = errors.New("shedadapters: the segment's extra round past
 type HardCapGrant struct {
 	// Round is the escalated round the grant was recorded at, the round the extra round follows.
 	Round int `yaml:"round"`
+	// Generation is the review generation the grant was recorded in, 0 when the run directory held no generation record.
+	Generation int `yaml:"generation,omitempty"`
 	// At is when the grant was recorded, in UTC.
 	At time.Time `yaml:"at"`
 	// Escalation is the hex SHA-256 of the escalation record the grant was recorded over.
@@ -72,13 +76,46 @@ func ReadHardCapGrant(runDir string) (grant HardCapGrant, found bool, err error)
 	return grant, true, nil
 }
 
-// GrantedRounds returns how many rounds the segment's grant adds to its perch's hard cap: 1 with a grant, 0 without.
-func GrantedRounds(runDir string) (int, error) {
-	_, found, err := ReadHardCapGrant(runDir)
-	if err != nil || !found {
-		return 0, err
+// GrantedHardCap returns hardCap as the segment's grant raises it, where 0 means no cap and stays 0.
+// Without a grant it returns hardCap.
+// A grant recorded in this generation raises the cap to one past the later of hardCap and the granted round.
+// The round after the granted one then runs even where the granted round was already past hardCap.
+// A round reviewing an amendment can be.
+// A grant carried from an earlier generation raises hardCap by one.
+// Such a grant records a generation other than the run directory's,
+// or its escalation digest matches no escalation record this run directory holds at the granted round.
+func GrantedHardCap(runDir string, hardCap int) (int, error) {
+	grant, found, err := ReadHardCapGrant(runDir)
+	if err != nil || !found || hardCap == 0 {
+		return hardCap, err
 	}
-	return 1, nil
+	carried, err := grantFromOtherGeneration(runDir, grant)
+	if err != nil {
+		return hardCap, err
+	}
+	if carried {
+		return hardCap + 1, nil
+	}
+	digest, err := escalationDigest(escalationPath(runDir, grant.Round))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return hardCap + 1, nil
+	case err != nil:
+		return hardCap, err
+	case digest != grant.Escalation:
+		return hardCap + 1, nil
+	}
+	return max(hardCap, grant.Round) + 1, nil
+}
+
+// grantFromOtherGeneration reports whether grant was recorded in a review generation other than runDir's current one.
+// A grant or run directory without a generation reports false, which leaves the escalation digest to decide.
+func grantFromOtherGeneration(runDir string, grant HardCapGrant) (bool, error) {
+	current, found, err := readGenerationRecord(runDir)
+	if err != nil {
+		return false, err
+	}
+	return found && grant.Generation > 0 && current.Number != grant.Generation, nil
 }
 
 // RecordHardCapGrant records the segment's grant at the run directory's latest round, stamped now.
@@ -97,7 +134,15 @@ func RecordHardCapGrant(runDir string, now time.Time) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	content, err := yaml.Marshal(HardCapGrant{Round: round, At: now.UTC(), Escalation: digest})
+	generation, generationFound, err := readGenerationRecord(runDir)
+	if err != nil {
+		return 0, err
+	}
+	grant := HardCapGrant{Round: round, At: now.UTC(), Escalation: digest}
+	if generationFound {
+		grant.Generation = generation.Number
+	}
+	content, err := yaml.Marshal(grant)
 	if err != nil {
 		return 0, fmt.Errorf("shedadapters: render hard-cap grant: %w", err)
 	}
@@ -121,10 +166,10 @@ func RecordHardCapGrant(runDir string, now time.Time) (int, error) {
 	return round, nil
 }
 
-// grantedRounds returns the rounds the segment's grant adds to its hard cap, for a cap reader that returns no error.
-// A grant that does not read adds none, after a Warn, so the cap stays where the perch sets it.
-func grantedRounds(runDir string) int {
-	granted, err := GrantedRounds(runDir)
+// grantedHardCap returns hardCap as the segment's grant raises it, for a cap reader that returns no error.
+// A grant that does not read raises nothing, after a Warn, so the cap stays where the perch sets it.
+func grantedHardCap(runDir string, hardCap int) int {
+	granted, err := GrantedHardCap(runDir, hardCap)
 	if err != nil {
 		logger.Warn("shedadapters: the hard-cap grant is unreadable; reading the perch's hard cap unraised", "runDir", runDir, "cause", err)
 	}

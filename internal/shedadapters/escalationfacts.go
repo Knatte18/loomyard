@@ -39,7 +39,8 @@ type EscalationFacts struct {
 	ContinueSpent bool
 	// GrantRound is the round the segment's extra round past its hard cap was granted at, 0 while it holds no grant.
 	GrantRound int
-	// GrantCarried reports that the grant was recorded over an escalation record other than this round's.
+	// GrantCarried reports that the grant was recorded in another generation.
+	// It also reports a grant recorded over an escalation record other than this round's.
 	// A grant carried into a later generation has that history, and it is no grant of this round.
 	GrantCarried bool
 	// ReviewPath, LedgerPath and FixerReportPath are the round's files the facts were read from.
@@ -116,10 +117,15 @@ func ReadEscalationFacts(runDir string) (facts EscalationFacts, found bool, err 
 		unreadable = append(unreadable, err)
 	} else if granted {
 		facts.GrantRound = grant.Round
-		if digest, err := escalationDigest(escalationPath(runDir, round)); err != nil {
-			unreadable = append(unreadable, err)
-		} else {
-			facts.GrantCarried = grant.Escalation != digest
+		otherGeneration, generationErr := grantFromOtherGeneration(runDir, grant)
+		digest, digestErr := escalationDigest(escalationPath(runDir, round))
+		switch {
+		case generationErr != nil:
+			unreadable = append(unreadable, generationErr)
+		case digestErr != nil:
+			unreadable = append(unreadable, digestErr)
+		default:
+			facts.GrantCarried = otherGeneration || grant.Escalation != digest
 		}
 	}
 	if joined := errors.Join(unreadable...); joined != nil {

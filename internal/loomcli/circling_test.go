@@ -75,7 +75,9 @@ type circlingFake struct {
 	// wantRecords is the records a refused verb must have made, none unless a row sets it.
 	wantRecords int
 	// extraRound asks the verb for the segment's extra round; granted is the grant the segment already holds.
-	// grants counts the grants the verb records, each of which raises the cap by one more round.
+	// grants counts the grants the verb records.
+	// The fake raises the cap by one for each, as a grant recorded at the cap does.
+	// A grant past the cap is covered in shedadapters.
 	extraRound bool
 	granted    int
 	grants     int
@@ -108,7 +110,7 @@ func (f *circlingFake) deps() circlingDeps {
 		latestRound:       func(string) (int, error) { return f.latest, f.latestErr },
 		escalationPending: func(string) (bool, error) { return f.pending, f.pendingErr },
 		hardCap:           func(string) (int, string, error) { return f.hardCap, f.raise, f.hardCapErr },
-		grantedRounds:     func(string) (int, error) { return f.granted + f.grants, nil },
+		grantedHardCap:    func(_ string, hardCap int) (int, error) { return hardCap + f.granted + f.grants, nil },
 		grantExtraRound: func(string) (int, error) {
 			f.grants++
 			return f.round, nil

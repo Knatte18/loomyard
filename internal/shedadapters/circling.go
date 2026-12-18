@@ -120,11 +120,11 @@ func RecordInScopeContinue(runDir string, ids []string) (int, EscalationCause, e
 		return 0, "", ErrNotEscalated
 	}
 	if cause != EscalationDecision {
-		granted, err := GrantedRounds(runDir)
+		_, granted, err := ReadHardCapGrant(runDir)
 		if err != nil {
 			return 0, "", err
 		}
-		if granted == 0 {
+		if !granted {
 			return 0, "", fmt.Errorf("%w: round %d's escalation cause is %s", ErrInScopeCause, round, cause)
 		}
 	}

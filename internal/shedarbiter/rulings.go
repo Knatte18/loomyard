@@ -46,7 +46,7 @@ func (c *Call) extraRoundReading() string {
 		if facts.Decision != "" {
 			return fmt.Sprintf("granted at round %d, this round, and its continue is recorded: write the resume verdict", facts.Round)
 		}
-		return fmt.Sprintf("granted at round %d, this round: the segment's hard cap is raised by one, so `lym loom circling continue %s` runs below it", facts.Round, c.deps.Prompt.Slug)
+		return fmt.Sprintf("granted at round %d, this round: the segment's hard cap is raised past this round, so `lym loom circling continue %s` runs below it", facts.Round, c.deps.Prompt.Slug)
 	}
 	open, closed := arbiterstop.ExtraRoundOpen(facts)
 	if !open {

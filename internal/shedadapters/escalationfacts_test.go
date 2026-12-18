@@ -276,6 +276,23 @@ func TestReadEscalationFacts(t *testing.T) {
 			want:      standard(func(f *EscalationFacts) { f.GrantRound = 1; f.GrantCarried = true }),
 		},
 		{
+			name: "a grant recorded in an earlier generation is carried over the same escalation bytes",
+			layout: func(t *testing.T, dir string) {
+				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
+				if err := writeGenerationRecord(dir, generationRecord{Number: 1}); err != nil {
+					t.Fatalf("writeGenerationRecord() = %v; want nil", err)
+				}
+				if _, err := RecordHardCapGrant(dir, time.Now()); err != nil {
+					t.Fatalf("RecordHardCapGrant() = %v; want nil", err)
+				}
+				if err := writeGenerationRecord(dir, generationRecord{Number: 2}); err != nil {
+					t.Fatalf("writeGenerationRecord() = %v; want nil", err)
+				}
+			},
+			wantFound: true,
+			want:      standard(func(f *EscalationFacts) { f.GrantRound = 1; f.GrantCarried = true }),
+		},
+		{
 			name: "a record without the input marks reads as unread",
 			layout: func(t *testing.T, dir string) {
 				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})

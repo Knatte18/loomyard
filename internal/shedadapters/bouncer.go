@@ -1355,7 +1355,7 @@ func (b *Bouncer) retireContinue(round int) error {
 	}, b.cfg.Now)
 }
 
-// atHardCap reports whether round is at or past the hard cap, raised by one when the segment holds a hard-cap grant.
+// atHardCap reports whether round is at or past the hard cap as the segment's hard-cap grant raises it.
 // It reads the round number alone, never Shed's count.
 // A new generation resets that count, while round numbers carry on.
 // In an amendment the cap is AmendAllowance + 1, clamped to HardCap when HardCap is set.
@@ -1368,7 +1368,7 @@ func (b *Bouncer) atHardCap(round int) bool {
 			hardCap = min(hardCap, b.cfg.HardCap)
 		}
 	}
-	return hardCap > 0 && round >= hardCap+grantedRounds(b.cfg.RunDir)
+	return hardCap > 0 && round >= grantedHardCap(b.cfg.RunDir, hardCap)
 }
 
 // acceptRound passes round on a recorded accept decision, a parent's or an automatic one.

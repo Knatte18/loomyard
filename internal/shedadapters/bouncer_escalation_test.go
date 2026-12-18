@@ -270,6 +270,7 @@ func TestBouncer_Escalation_RecordedDecision(t *testing.T) {
 	}{
 		{name: "continue over a budget escalation", verdict: "CONTINUE", bounces: spentBounces, decision: CirclingContinue, wantCause: EscalationBudget, wantExempt: true},
 		{name: "continue over a budget escalation at the hard cap in a segment holding a grant runs another round", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, grant: true, decision: CirclingContinue, wantCause: EscalationBudget, wantExempt: true},
+		{name: "continue over a budget escalation past the hard cap in a segment holding a grant recorded there runs another round", verdict: "CONTINUE", bounces: spentBounces, hardCap: 1, grant: true, decision: CirclingContinue, wantCause: EscalationBudget, wantExempt: true},
 		{name: "continue over a circling escalation", verdict: "CIRCLING", bounces: belowBounces, decision: CirclingContinue, wantCause: EscalationCircling},
 		{name: "continue over a circling escalation at a spent budget is exempt", verdict: "CIRCLING", bounces: spentBounces, preRecord: EscalationCircling, decision: CirclingContinue, wantCause: EscalationCircling, wantExempt: true},
 		{name: "continue over a budget escalation at the hard cap re-escalates hard-cap", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, decision: CirclingContinue, wantCause: EscalationBudget, wantReEscalate: true},

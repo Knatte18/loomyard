@@ -196,9 +196,15 @@ func TestRecordHardCapGrant(t *testing.T) {
 		decide   bool
 		// granted records a grant before the one under test.
 		granted bool
-		wantErr error
+		// round is the escalated round, 1 when zero.
+		// generation, when positive, is the generation record the grant is recorded under.
+		// The grant is then carried into the next generation's run directory holding the same escalation bytes.
+		round      int
+		generation int
+		wantErr    error
 	}{
 		{name: "a pending escalation takes the grant", escalate: true},
+		{name: "a grant carried into a later generation raises the cap by one", escalate: true, round: 2, generation: 1},
 		{name: "a second grant is refused", escalate: true, granted: true, wantErr: ErrHardCapGranted},
 		{name: "a round not escalated is refused", wantErr: ErrNotEscalated},
 		{name: "a decided escalation is refused", escalate: true, decide: true, wantErr: ErrNotEscalated},
@@ -207,9 +213,19 @@ func TestRecordHardCapGrant(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			layoutCirclingRun(t, dir, 1, "CONTINUE")
+			wantRound := cmp.Or(tt.round, 1)
+			for n := 1; n <= wantRound; n++ {
+				layoutCirclingRun(t, dir, n, "CONTINUE")
+			}
 			if tt.escalate {
-				writeEscalationRecord(t, dir, EscalationBudget)
+				if err := writeEscalation(dir, wantRound, EscalationBudget, "brief\n", "notice", escalationState{}); err != nil {
+					t.Fatalf("writeEscalation(round %d) = %v; want nil", wantRound, err)
+				}
+			}
+			if tt.generation > 0 {
+				if err := writeGenerationRecord(dir, generationRecord{Number: tt.generation}); err != nil {
+					t.Fatalf("writeGenerationRecord() = %v; want nil", err)
+				}
 			}
 			if tt.granted {
 				if _, err := RecordHardCapGrant(dir, time.Now()); err != nil {
@@ -229,17 +245,17 @@ func TestRecordHardCapGrant(t *testing.T) {
 				if !errors.Is(err, tt.wantErr) {
 					t.Fatalf("RecordHardCapGrant() = %d, %v; want %v", round, err, tt.wantErr)
 				}
-				wantGranted := 0
+				wantCap := 3
 				if tt.granted {
-					wantGranted = 1
+					wantCap = 4
 				}
-				if granted, err := GrantedRounds(dir); err != nil || granted != wantGranted {
-					t.Errorf("GrantedRounds() = %d, %v; want %d, the earlier grant alone", granted, err, wantGranted)
+				if granted, err := GrantedHardCap(dir, 3); err != nil || granted != wantCap {
+					t.Errorf("GrantedHardCap(3) = %d, %v; want %d, the earlier grant alone", granted, err, wantCap)
 				}
 				return
 			}
-			if err != nil || round != 1 {
-				t.Fatalf("RecordHardCapGrant() = %d, %v; want 1, nil", round, err)
+			if err != nil || round != wantRound {
+				t.Fatalf("RecordHardCapGrant() = %d, %v; want %d, nil", round, err, wantRound)
 			}
 			nextGeneration := t.TempDir()
 			if err := CarryRecords(dir, nextGeneration); err != nil {
@@ -247,9 +263,25 @@ func TestRecordHardCapGrant(t *testing.T) {
 			}
 			for _, runDir := range []string{dir, nextGeneration} {
 				grant, found, err := ReadHardCapGrant(runDir)
-				if err != nil || !found || grant.Round != 1 || grant.At != at || grant.Escalation == "" {
-					t.Errorf("ReadHardCapGrant(%s) = %+v, %v, %v; want round 1 at %v over an escalation digest", runDir, grant, found, err, at)
+				if err != nil || !found || grant.Round != wantRound || grant.At != at || grant.Escalation == "" {
+					t.Errorf("ReadHardCapGrant(%s) = %+v, %v, %v; want round %d at %v over an escalation digest", runDir, grant, found, err, wantRound, at)
 				}
+			}
+			if tt.generation == 0 {
+				return
+			}
+			escalation, err := os.ReadFile(escalationPath(dir, wantRound))
+			if err != nil {
+				t.Fatalf("ReadFile(escalation) = %v; want nil", err)
+			}
+			if err := os.WriteFile(escalationPath(nextGeneration, wantRound), escalation, 0o644); err != nil {
+				t.Fatalf("WriteFile(escalation) = %v; want nil", err)
+			}
+			if err := writeGenerationRecord(nextGeneration, generationRecord{Number: tt.generation + 1}); err != nil {
+				t.Fatalf("writeGenerationRecord() = %v; want nil", err)
+			}
+			if got, err := GrantedHardCap(nextGeneration, 1); err != nil || got != 2 {
+				t.Errorf("GrantedHardCap(1) = %d, %v; want 2, a carried grant raising the cap by one though the escalation bytes match", got, err)
 			}
 		})
 	}

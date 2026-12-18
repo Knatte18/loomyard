@@ -129,7 +129,7 @@ The way forward in the escalation brief and the parent notice stands only once y
 Judge whether that round is worth it: whether the open BLOCKING findings look one fixer round short of closing.
 
 - When it is: run `lym loom circling continue {{.slug}} --extra-round`, adding `--in-scope <finding-id>` for each open decision-class finding, or design finding the fixer handed over, your ruling leaves to the fixer, and write a `resume` verdict.
-  The verb records the segment's one grant, raises its hard cap by one and continues below the raised cap, whatever the escalation's cause.
+  The verb records the segment's one grant, raises its hard cap past this round and continues below the raised cap, whatever the escalation's cause.
 - When it is not: hand on, saying why another round would not close the findings.
   The run's parent then decides whether the run goes on.
 

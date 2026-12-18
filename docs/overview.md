@@ -1832,8 +1832,11 @@ User-facing modules each get one `lym <module>` namespace:
   A `continue` past the soft cap runs one more round without spending budget;
   no round at or past the hard cap is continued.
   The arbiter may grant a segment one extra round past its hard cap with `lym loom circling continue --extra-round`,
-  once per segment per run; the grant raises the cap by one for every reader of it,
-  and admits `--in-scope` at an escalation of any cause.
+  once per segment per run.
+  For every reader of the cap, the grant raises it to one past the later of the cap and the granted round,
+  so the round after the granted one runs even where the granted round was already past the cap.
+  A grant carried into a later generation, whose round numbers start afresh, raises the cap by one.
+  The grant also admits `--in-scope` at an escalation of any cause.
   Batten does not resume a batten-driven run on such a decision.
   The run is resumed the same way, with `lym loom resume` in the task worktree.
   `Plan-Bouncer` skips its judge only for an exempt generation:
