@@ -387,6 +387,9 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 	if opts.OwnUser != nil {
 		s.updates.releases.machine = &opts.OwnUser.Release
 		s.sched.ownUser = true
+	} else {
+		// A farm user's login installs a release without reading its plugin, so the server checks it before it serves.
+		s.updates.releases.checkStoredPlugin(opts.TempDir)
 	}
 	s.mu.Lock()
 	for _, pairing := range stored {

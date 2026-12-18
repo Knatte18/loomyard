@@ -51,6 +51,10 @@ Each clause below names what holds it.
   and refuse a peer their machine's record does not approve.
   `TestFarmEntryServesItsCommandWordsAlone` in `lymnet/farmserve` and `TestPeerLinkRefusesAllButAnApprovedPeersHub` in `internal/peercli`
   hold their refusals.
+  The farm user's forced command is its login, `/usr/local/lib/lymfarm/login`, which the peer setup script writes owned by root.
+  The login serves `release-install` itself, installing only a release the trusted key signed and running no `lym`,
+  and hands every other word to `lym farm entry`.
+  `TestAProbedReleaseIsInstalled` in `internal/farmlive` holds its refusal of an unsigned release.
   `TestAPeersLoginIsHeldToItsForcedCommandAndPorts` in `lymnet/farmserve` holds a real sshd to the forced command,
   the `permitlisten` ports and the refusal of an unnamed key.
   Keepalive and the service's own start rest on sshd(8), held by review alone.

@@ -4,19 +4,23 @@
 package farmlive_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
@@ -142,5 +146,45 @@ func TestAProbedReleaseIsInstalled(t *testing.T) {
 		listener.Connect(t, farmwire.Hello{ReleaseRunning: 7})
 
 		farmkit.WaitState(t, listener.Paths, releaseDownNaming("newer signed deploy"))
+	})
+
+	t.Run("TheFarmLoginInstallsNoReleaseTheTrustedKeyDidNotSign", func(t *testing.T) {
+		t.Parallel()
+		trusted := netkit.Signer(2)
+		installDir := t.TempDir()
+		installed := filepath.Join(installDir, lymdirs.FarmServerName)
+		mustDo(t, os.WriteFile(installed, []byte("old lym"), 0o700))
+		lym := filepath.Join(t.TempDir(), "lym")
+		mustDo(t, os.WriteFile(lym, []byte("new lym"), 0o700))
+		ref, pluginTar := netkit.Plugin(t, "the plugin of the release")
+		pluginPath := filepath.Join(t.TempDir(), "plugin.tar")
+		mustDo(t, os.WriteFile(pluginPath, pluginTar, 0o600))
+		unsigned := netkit.Release(t, trusted, 7, "c0ffee", lym, ref, pluginTar)
+		unsigned.Signature = nil
+		login := peerengine.LoginScript(installDir, trusted.Public().(ed25519.PublicKey), lymrelease.ThisPlatform())
+
+		for _, tt := range []struct {
+			name   string
+			signed lymrelease.Signed
+		}{
+			{"Unsigned", unsigned},
+			{"SignedByAnotherKey", netkit.Release(t, netkit.Signer(3), 7, "c0ffee", lym, ref, pluginTar)},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				var payload, stderr bytes.Buffer
+				mustDo(t, peerengine.WriteReleasePayload(&payload, tt.signed, pluginPath, lym))
+				cmd := exec.Command("sh", "-c", login, "login", farmkit.Peer)
+				cmd.Env = append(os.Environ(), peerengine.OriginalCommandEnv+"="+peerengine.ReleaseInstallWord)
+				cmd.Stdin, cmd.Stderr = &payload, &stderr
+
+				if err := cmd.Run(); err == nil || !strings.Contains(stderr.String(), "not signed by the release key this farm machine trusts") {
+					t.Errorf("the login's install = %v, stderr %q; want it refused as not signed by the trusted key", err, stderr.String())
+				}
+				if got, err := os.ReadFile(installed); err != nil || string(got) != "old lym" {
+					t.Errorf("the installed lym holds %q, %v; want the old one kept", got, err)
+				}
+			})
+		}
 	})
 }

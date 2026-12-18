@@ -47,6 +47,12 @@ type hub struct {
 	installing chan struct{}
 	// offers are the release offers being taken.
 	offers sync.WaitGroup
+	// deploys are the deploy links of the peers Options.Deploys reaches, by peer; the map never changes.
+	deploys map[string]*deployLink
+	// deploying are the deploys, checks and keeps of a release under way.
+	deploying sync.WaitGroup
+	// deployCtx ends with the listener, and ends a deploy's install and check.
+	deployCtx context.Context
 }
 
 // newHub returns a hub with no farm and no gate call.
@@ -65,7 +71,12 @@ func newHub(opts Options, record State) *hub {
 		opts: opts, record: record, links: links,
 		clients:  map[*socketClient]clientPhase{},
 		draining: draining, beginDraining: beginDraining,
-		idle: make(chan struct{}),
+		idle:      make(chan struct{}),
+		deploys:   map[string]*deployLink{},
+		deployCtx: context.Background(),
+	}
+	for _, deploy := range opts.Deploys {
+		farms.deploys[deploy.Peer] = &deployLink{deploy: deploy}
 	}
 	for _, forward := range opts.Forwards {
 		farms.linkOf(forward.Peer).record.Forward = &ForwardState{Destination: forward.Destination}
@@ -190,6 +201,9 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 		return
 	}
 	held.releaseRunning = hello.ReleaseRunning
+	if deploy := h.deployOf(held); deploy != nil {
+		h.sawRunning(deploy, hello.ReleaseRunning)
+	}
 	held.handle = NewHeldLink(farm.Machine, conn, func(ready bool, down string) { h.recordProvision(held, ready, down) })
 	h.mu.Lock()
 	held.takesReleases, held.releasePin = hello.Releases, hello.ReleasePin
@@ -373,6 +387,10 @@ func (h *hub) drop(held *heldFarm) {
 		link.record.RefusedSince = time.Time{}
 		link.record.Lost = &LostFarm{Machine: held.farm.Machine, At: time.Now().UTC()}
 		h.writeRecord()
+		// A lost farm runs nothing a deploy's check may count.
+		if deploy := h.deploys[link.record.Peer]; deploy != nil {
+			deploy.running = 0
+		}
 	}
 	relays := held.relays
 	held.relays = nil

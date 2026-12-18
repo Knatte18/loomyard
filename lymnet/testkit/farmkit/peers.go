@@ -38,8 +38,9 @@ func WriteSenderRecord(t testing.TB, stateDir string, peers ...peerengine.Peer) 
 	setPeers(t, peerDirs(t, stateDir, ""), false, approvals)
 }
 
-// SetupSSHD returns the farm user's authorized keys and the sshd drop-in that the peer setup script of dirs writes.
-func SetupSSHD(t testing.TB, dirs peerengine.Dirs) (authorizedKeys, settings string) {
+// SetupSSHD returns what the peer setup script of dirs writes for sshd:
+// the farm user's authorized keys, the sshd drop-in and the farm user's login.
+func SetupSSHD(t testing.TB, dirs peerengine.Dirs) (authorizedKeys, settings, login string) {
 	t.Helper()
 	script, err := os.ReadFile(dirs.SetupScriptPath())
 	if err != nil {
@@ -56,7 +57,8 @@ func SetupSSHD(t testing.TB, dirs peerengine.Dirs) (authorizedKeys, settings str
 		return strings.ReplaceAll(before[start+len(printed):], `'\''`, "'")
 	}
 	_, keysStep, _ := strings.Cut(string(script), `mktemp "$home/.ssh"/`)
-	return word(keysStep, `>"$file"`), word(string(script), ">/etc/ssh/sshd_config.d/10-lymfarm.conf")
+	_, loginStep, _ := strings.Cut(string(script), "install -d -o root -g root -m 0755 "+netdirs.FarmLoginDir+"\n")
+	return word(keysStep, `>"$file"`), word(string(script), ">/etc/ssh/sshd_config.d/10-lymfarm.conf"), word(loginStep, `>"$file"`)
 }
 
 // writePolicyThroughRecord makes the policy file at path state policy, through a record kept beside it.

@@ -98,6 +98,8 @@
 // One whose key now differs is refused runs, and one refused for its key that now matches is closed.
 // A repin to the pinned key changes nothing.
 // The farm runs the stored release when it verifies against the pin and its lym is the server's own build.
+// A farm user's server unpacks the stored plugin tar at its start.
+// It never runs a release whose tar does not match the manifest's tree hash.
 // It offers the release it runs, as the signed manifest alone, to each caller that reports an older one or none.
 // A caller of another release key is offered nothing, and neither is one that holds a newer release.
 // When the farm stores a release, it offers it again to each connected caller.
@@ -248,7 +250,8 @@
 //
 // # Entry
 //
-// A peer's SSH login as the farm user runs `lym farm entry <peer>` as its forced command, and RunEntry serves it.
+// A peer's SSH login as the farm user runs the farm user's login as its forced command.
+// That login installs a release itself and hands every other command to `lym farm entry <peer>`, which RunEntry serves.
 // It refuses a peer the policy does not approve before anything else.
 // It then serves the one command the session asked for, which sshd leaves in SSH_ORIGINAL_COMMAND.
 // `forward` holds while stdin stays open.

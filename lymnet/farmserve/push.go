@@ -48,12 +48,18 @@ func (r *incomingRelease) add(chunk farmwire.ReleaseChunk) error {
 	return nil
 }
 
-// checkPlugin unpacks the whole plugin tar and returns an error unless its tree hashes to the manifest's.
+// checkPlugin closes the spool of the whole plugin tar and returns an error unless its tree hashes to the manifest's.
 // It unpacks below the temp directory tempDir names, and returns an error when tempDir is nil.
 func (r *incomingRelease) checkPlugin(tempDir func() (string, error)) error {
 	if err := r.tar.Close(); err != nil {
 		return fmt.Errorf("the plugin tar cannot be written: %w", err)
 	}
+	return checkPluginTar(r.tarPath, r.manifest.PluginTreeHash, tempDir)
+}
+
+// checkPluginTar unpacks the plugin tar at path and returns an error unless its tree hashes to treeHash.
+// It unpacks below the temp directory tempDir names, and returns an error when tempDir is nil.
+func checkPluginTar(path, treeHash string, tempDir func() (string, error)) error {
 	parent, err := processTempDir(tempDir)
 	if err != nil {
 		return fmt.Errorf("the plugin tar cannot be unpacked: %w", err)
@@ -63,7 +69,7 @@ func (r *incomingRelease) checkPlugin(tempDir func() (string, error)) error {
 		return fmt.Errorf("the plugin tar cannot be unpacked: %w", err)
 	}
 	defer os.RemoveAll(dir)
-	tar, err := os.Open(r.tarPath)
+	tar, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("the plugin tar cannot be read: %w", err)
 	}
@@ -75,8 +81,8 @@ func (r *incomingRelease) checkPlugin(tempDir func() (string, error)) error {
 	if err != nil {
 		return err
 	}
-	if got := lymrelease.TreeHash(files); got != r.manifest.PluginTreeHash {
-		return fmt.Errorf("the plugin tar unpacks to the tree hash %s, not the manifest's %s", got, r.manifest.PluginTreeHash)
+	if got := lymrelease.TreeHash(files); got != treeHash {
+		return fmt.Errorf("the plugin tar unpacks to the tree hash %s, not the manifest's %s", got, treeHash)
 	}
 	return nil
 }

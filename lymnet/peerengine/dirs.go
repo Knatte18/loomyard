@@ -55,6 +55,12 @@ func (d Dirs) KeyPath(peer string) string {
 	return filepath.Join(d.Release.Credential, peerKeyFileName(peer))
 }
 
+// DeployDir returns the directory that keeps what this machine's deploys to peer's farm machine over SSH leave.
+// Every hub on this machine that deploys there shares it.
+func (d Dirs) DeployDir(peer string) string {
+	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerDeploysDirName, peer)
+}
+
 // forwardsDir returns the directory that holds the claims on the ports a sender forwards, under the peers directory.
 func (d Dirs) forwardsDir() string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerForwardsDirName)

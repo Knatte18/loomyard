@@ -28,7 +28,10 @@
 // Its last step writes the revision it carries into the policy directory.
 // A revoked peer's key lines still let it listen on its ports, which are freed only for a revision the script reached.
 //
-// A peer's SSH login runs one forced command, `lym farm entry <peer>`, which serves the command the peer asked for.
+// On a farm-user machine a peer's SSH login runs one forced command, the farm user's login that LoginScript renders.
+// The setup script writes it owned by root, with the release key the machine trusts in it.
+// A login that asks for ReleaseInstallWord installs the release WriteReleasePayload writes on its stdin, and runs no lym.
+// Any other goes to `lym farm entry <peer>`, which serves the command the peer asked for.
 // FarmEntryMode, the command words and OriginalCommandEnv are declared here.
 // The sender, the serving machine's setup script and the entry all spell them.
 // SSHCommand builds every sender's login to a peer.

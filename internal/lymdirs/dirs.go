@@ -595,6 +595,10 @@ const FarmPreviousServerName = netdirs.FarmPreviousServerName
 // It keeps the record of the release whose server the previous server file holds.
 const FarmPreviousReleaseDirName = netdirs.FarmPreviousReleaseDirName
 
+// DeployKeptDirName is the release directory in a peer's deploy directory under the peers directory.
+// It keeps the release whose farm server last served on that peer's farm machine, which a failed deploy swaps back to.
+const DeployKeptDirName = netdirs.DeployKeptDirName
+
 // FarmRepinMarkName is the mark in a hub's farm directory that a farm start asking for a new pin leaves.
 // The hub's listener reads it.
 const FarmRepinMarkName = netdirs.FarmRepinMarkName

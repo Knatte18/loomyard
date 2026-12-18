@@ -73,6 +73,30 @@ const PeerKeyPrefix = "peer-"
 // A claim is a lock file and a record of the hub that holds it, which the kernel frees with its holder.
 const PeerForwardsDirName = "forwards"
 
+// PeerDeploysDirName is the directory in the peers directory that holds a directory per peer, under its machine name.
+// That directory keeps what this machine's deploys over SSH to the peer's farm machine leave.
+// Every hub on this machine that deploys there shares it.
+const PeerDeploysDirName = "deploys"
+
+// DeployKeptDirName is the release directory in a peer's deploy directory.
+// It keeps the release whose farm server last served there, with that release's lym beside its files.
+// A deploy whose check fails swaps back to it.
+const DeployKeptDirName = "kept"
+
+// DeployLymName is the file in the kept release directory that holds the kept release's lym.
+const DeployLymName = "lym"
+
+// DeployFailedName is the record in a peer's deploy directory of the last release that failed its check there.
+// No release up to its serial is pushed to that farm machine again.
+const DeployFailedName = "failed.json"
+
+// DeployPendingName is the record in a peer's deploy directory of a release whose install or check there has not ended.
+// A listener that starts while it is there takes the check up.
+const DeployPendingName = "pending.json"
+
+// DeployLockName is the lock file in a peer's deploy directory that a deploy holds from its install to its check's end.
+const DeployLockName = "deploy.lock"
+
 // PeerPortFirst is the lowest loopback port the peer record pins for a hub a peer sends work from.
 const PeerPortFirst = 42100
 
@@ -113,3 +137,11 @@ const FarmServerPidName = "lymfarm.pid"
 // FarmServerName is the file under the farm's install directory that holds the installed farm server, a lym binary.
 // The server and each run's runner are its farm modes.
 const FarmServerName = "lym"
+
+// FarmLoginDir is the absolute directory on a farm-user machine, owned by root, that holds the farm user's login.
+const FarmLoginDir = "/usr/local/lib/lymfarm"
+
+// FarmLoginName is the file in the login directory that a farm-user machine's authorized keys name.
+// Every peer's key runs it as its forced command.
+// The peer setup script writes it, owned by root, so no lym and no farm user can change it.
+const FarmLoginName = "login"

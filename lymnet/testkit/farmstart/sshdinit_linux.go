@@ -245,6 +245,9 @@ func buildRoot(container sshdContainer) error {
 	if err := mountHostParts(root); err != nil {
 		return err
 	}
+	if err := installLogin(root, container.SSHD.Login); err != nil {
+		return err
+	}
 
 	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -353,6 +356,23 @@ func mountHostParts(root string) error {
 		}
 	}
 	return nil
+}
+
+// installLogin writes login as the farm user's login of the root at root, when login is not empty.
+// The login's directory lies below the host's programs, so a filesystem of the container's own covers its parent.
+func installLogin(root, login string) error {
+	if login == "" {
+		return nil
+	}
+	parent := filepath.Join(root, path.Dir(netdirs.FarmLoginDir))
+	if err := unix.Mount("tmpfs", parent, "tmpfs", 0, "mode=755"); err != nil {
+		return fmt.Errorf("mount the login's parent directory: %w", err)
+	}
+	dir := filepath.Join(root, netdirs.FarmLoginDir)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, netdirs.FarmLoginName), []byte(login), 0o755)
 }
 
 // copyInto copies the file at source to the new file target with mode.

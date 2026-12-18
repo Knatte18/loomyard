@@ -95,8 +95,10 @@ func TestPeerSetupScriptHoldsEachPeerToItsForcedCommandAndPorts(t *testing.T) {
 	wants := []string{
 		"revision=3\n",
 		`restrict,port-forwarding,permitlisten="localhost:42100",permitlisten="localhost:42101",` +
-			`command="/var/lib/lymfarm/lym farm entry alpha" ` + alphaKey + " lym-peer-alpha\n",
-		`restrict,command="/var/lib/lymfarm/lym farm entry beta" ` + betaKey + " lym-peer-beta\n",
+			`command="/usr/local/lib/lymfarm/login alpha" ` + alphaKey + " lym-peer-alpha\n",
+		`restrict,command="/usr/local/lib/lymfarm/login beta" ` + betaKey + " lym-peer-beta\n",
+		"install -d -o root -g root -m 0755 /usr/local/lib/lymfarm\n",
+		"chown root:root \"$file\"\nchmod 0755 \"$file\"\nmv -f \"$file\" /usr/local/lib/lymfarm/login\n",
 		"Port 2222\nPermitRootLogin no\nGatewayPorts no\nAllowTcpForwarding remote\nAllowStreamLocalForwarding no\n" +
 			"ClientAliveInterval 15\nClientAliveCountMax 3\n",
 		"'" + wantPolicy + "'",

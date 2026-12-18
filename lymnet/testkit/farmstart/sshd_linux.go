@@ -41,6 +41,9 @@ type SSHD struct {
 	AuthorizedKeys string
 	// Settings is the text of the sshd drop-in file, whose `Port` line names the port sshd listens on.
 	Settings string
+	// Login is the text of the farm user's login, which a forced command of the authorized keys names.
+	// Empty installs none.
+	Login string
 	// Files maps a name below /opt/lymnet-test in the container to the host file copied there.
 	Files map[string]string
 	// EntryFlags follow the arguments of the farm server a forced command runs.

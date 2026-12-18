@@ -158,7 +158,7 @@ func ModeArgs(args []string) ([]string, bool) {
 // It runs no start probe, so a binary whose probe failed still runs it.
 // It exits 0 once the record is written, and 1 when it cannot write it.
 //
-// `lym farm entry <peer>` is the forced command of a peer's SSH login as the farm user.
+// `lym farm entry <peer>` is what the farm user's login runs for a peer's SSH session.
 // It serves the one command the session asked for, which it reads from SSH_ORIGINAL_COMMAND, and none else.
 // Those are `forward`, `port <origin>`, `start` and `packages <name>…`.
 // It takes the serve mode's `-test-` flags after the peer, and nothing of the asked command ever becomes a flag.
