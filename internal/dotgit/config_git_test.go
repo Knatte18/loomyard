@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -39,8 +40,8 @@ func newConfigLayout(root string) configLayout {
 	}
 }
 
-// appendConfig appends content to the file at path, creating it and its directory first.
-func appendConfig(t *testing.T, path, content string) {
+// appendFile appends content to the file at path, creating it and its directory first.
+func appendFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -55,11 +56,27 @@ func appendConfig(t *testing.T, path, content string) {
 	}
 }
 
+// writeRepository lays out a git directory at gitDir and returns its config file's path.
+// Its HEAD names main, and its config holds the core section git init writes.
+// The rows write their repositories this way so that git runs only for the listing each row compares against.
+func writeRepository(t *testing.T, gitDir string, bare bool) string {
+	t.Helper()
+	appendFile(t, filepath.Join(gitDir, "HEAD"), "ref: refs/heads/main\n")
+	for _, name := range []string{"objects", "refs"} {
+		if err := os.MkdirAll(filepath.Join(gitDir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	config := filepath.Join(gitDir, "config")
+	appendFile(t, config, "[core]\n\trepositoryformatversion = 0\n\tbare = "+strconv.FormatBool(bare)+"\n")
+	return config
+}
+
 // includeIf renders an includeIf section that includes a file setting cond.<name>, and writes that file under root.
 func includeIf(t *testing.T, root, condition, name string) string {
 	t.Helper()
 	included := filepath.Join(root, "inc", name+".inc")
-	appendConfig(t, included, "[cond]\n\t"+name+" = yes\n")
+	appendFile(t, included, "[cond]\n\t"+name+" = yes\n")
 	return "[includeIf \"" + condition + "\"]\n\tpath = " + included + "\n"
 }
 
@@ -93,15 +110,13 @@ func TestListConfig_MatchesGit(t *testing.T) {
 	t.Parallel()
 	initRepository := func(t *testing.T, layout *configLayout, name string) string {
 		t.Helper()
-		gitkit.Git(t, layout.root, "init", "-q", name)
 		layout.dir = filepath.Join(layout.root, name)
-		return filepath.Join(layout.dir, ".git", "config")
+		return writeRepository(t, filepath.Join(layout.dir, ".git"), false)
 	}
 	initBare := func(t *testing.T, layout *configLayout) string {
 		t.Helper()
-		gitkit.Git(t, layout.root, "init", "-q", "--bare", "bare.git")
 		bare := filepath.Join(layout.root, "bare.git")
-		appendConfig(t, filepath.Join(bare, "config"), "[bare]\n\tkey = yes\n")
+		appendFile(t, writeRepository(t, bare, true), "[bare]\n\tkey = yes\n")
 		return bare
 	}
 	tests := []struct {
@@ -114,7 +129,7 @@ func TestListConfig_MatchesGit(t *testing.T) {
 			name: "TheSyntaxOfAFile",
 			build: func(t *testing.T, layout *configLayout) {
 				local := initRepository(t, layout, "repo")
-				appendConfig(t, local, "# a comment\n; another\n"+
+				appendFile(t, local, "# a comment\n; another\n"+
 					"[Section \"Sub \\\"Quoted\\\" \\\\ Sec\"]\n"+
 					"\tKey-One = plain  value  # trailing comment\n"+
 					"\tquoted = \"  spaced \\\"inner\\\" ; kept \"\n"+
@@ -123,8 +138,8 @@ func TestListConfig_MatchesGit(t *testing.T) {
 					"\tnovalue\n\tempty =\n"+
 					"[legacy.SubSection]\n\tMixed = Case\n"+
 					"[first] a = 1\n[second]\n\tb = \"x\"y\"z\"\n")
-				appendConfig(t, layout.sources.System, "[crlf]\r\n\tkey = value\r\n")
-				appendConfig(t, layout.sources.Global[0], "\xef\xbb\xbf[bom]\n\tkey = v\n")
+				appendFile(t, layout.sources.System, "[crlf]\r\n\tkey = value\r\n")
+				appendFile(t, layout.sources.Global[0], "\xef\xbb\xbf[bom]\n\tkey = v\n")
 			},
 			present: []string{"legacy.subsection.mixed", "first.a", "crlf.key", "bom.key"},
 		},
@@ -132,13 +147,13 @@ func TestListConfig_MatchesGit(t *testing.T) {
 			name: "IncludesInPlace",
 			build: func(t *testing.T, layout *configLayout) {
 				local := initRepository(t, layout, "repo")
-				appendConfig(t, layout.sources.Global[1], "[include]\n\tpath = ~/home.inc\n")
-				appendConfig(t, filepath.Join(layout.sources.Home, "home.inc"), "[from]\n\thome = yes\n")
+				appendFile(t, layout.sources.Global[1], "[include]\n\tpath = ~/home.inc\n")
+				appendFile(t, filepath.Join(layout.sources.Home, "home.inc"), "[from]\n\thome = yes\n")
 				absolute := filepath.Join(layout.root, "abs.inc")
-				appendConfig(t, absolute, "[from]\n\tabs = yes\n")
-				appendConfig(t, local, "[include]\n\tpath = rel.inc\n\tpath = missing.inc\n\tpath = "+absolute+"\n[after]\n\tkey = yes\n")
-				appendConfig(t, filepath.Join(layout.dir, ".git", "rel.inc"), "[from]\n\trel = yes\n[include]\n\tpath = nested/inner.inc\n")
-				appendConfig(t, filepath.Join(layout.dir, ".git", "nested", "inner.inc"), "[from]\n\tnested = yes\n")
+				appendFile(t, absolute, "[from]\n\tabs = yes\n")
+				appendFile(t, local, "[include]\n\tpath = rel.inc\n\tpath = missing.inc\n\tpath = "+absolute+"\n[after]\n\tkey = yes\n")
+				appendFile(t, filepath.Join(layout.dir, ".git", "rel.inc"), "[from]\n\trel = yes\n[include]\n\tpath = nested/inner.inc\n")
+				appendFile(t, filepath.Join(layout.dir, ".git", "nested", "inner.inc"), "[from]\n\tnested = yes\n")
 			},
 			present: []string{"from.home", "from.rel", "from.nested", "from.abs", "after.key"},
 		},
@@ -147,7 +162,7 @@ func TestListConfig_MatchesGit(t *testing.T) {
 			build: func(t *testing.T, layout *configLayout) {
 				local := initRepository(t, layout, "Repo")
 				root := layout.root
-				appendConfig(t, local, includeIf(t, root, "gitdir:"+root+"/Repo/", "trailing")+
+				appendFile(t, local, includeIf(t, root, "gitdir:"+root+"/Repo/", "trailing")+
 					includeIf(t, root, "gitdir:Repo/.git", "relative")+
 					includeIf(t, root, "gitdir:"+root+"/R?po/.git", "question")+
 					includeIf(t, root, "gitdir:"+root+"/[P-S]epo/.git", "bracket")+
@@ -158,7 +173,7 @@ func TestListConfig_MatchesGit(t *testing.T) {
 					includeIf(t, root, "gitdir:**/REPO/.GIT", "cased")+
 					includeIf(t, root, "gitdir:"+root+"/other/", "other")+
 					includeIf(t, root, "unknown:anything", "unknown"))
-				appendConfig(t, layout.sources.System, includeIf(t, root, "gitdir:./Repo/", "dotslash"))
+				appendFile(t, layout.sources.System, includeIf(t, root, "gitdir:./Repo/", "dotslash"))
 			},
 			present: []string{"cond.trailing", "cond.relative", "cond.question", "cond.bracket", "cond.star", "cond.starstar", "cond.fold", "cond.dotslash"},
 			absent:  []string{"cond.negated", "cond.cased", "cond.other", "cond.unknown"},
@@ -167,8 +182,10 @@ func TestListConfig_MatchesGit(t *testing.T) {
 			name: "OnbranchConditions",
 			build: func(t *testing.T, layout *configLayout) {
 				local := initRepository(t, layout, "repo")
-				gitkit.Git(t, layout.dir, "symbolic-ref", "HEAD", "refs/heads/feat/x")
-				appendConfig(t, local, includeIf(t, layout.root, "onbranch:main", "main")+
+				if err := os.WriteFile(filepath.Join(layout.dir, ".git", "HEAD"), []byte("ref: refs/heads/feat/x\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				appendFile(t, local, includeIf(t, layout.root, "onbranch:main", "main")+
 					includeIf(t, layout.root, "onbranch:feat/", "feat")+
 					includeIf(t, layout.root, "onbranch:feat/*", "featstar")+
 					includeIf(t, layout.root, "onbranch:feat", "bare"))
@@ -180,12 +197,15 @@ func TestListConfig_MatchesGit(t *testing.T) {
 			name: "ALinkedWorktreesOwnConfig",
 			build: func(t *testing.T, layout *configLayout) {
 				local := initRepository(t, layout, "repo")
-				gitkit.CommitFile(t, layout.dir, "a.txt", "one", "first")
-				gitkit.Git(t, layout.dir, "config", "extensions.worktreeConfig", "true")
-				gitkit.Git(t, layout.dir, "worktree", "add", "-q", "-b", "linked", filepath.Join(layout.root, "linked"))
-				appendConfig(t, filepath.Join(layout.dir, ".git", "worktrees", "linked", "config.worktree"), "[wt]\n\town = yes\n")
-				appendConfig(t, local, includeIf(t, layout.root, "gitdir:**/worktrees/linked", "linked"))
-				layout.dir = filepath.Join(layout.root, "linked", "sub")
+				linked := filepath.Join(layout.root, "linked")
+				admin := filepath.Join(layout.dir, ".git", "worktrees", "linked")
+				appendFile(t, filepath.Join(admin, "HEAD"), "ref: refs/heads/linked\n")
+				appendFile(t, filepath.Join(admin, "commondir"), "../..\n")
+				appendFile(t, filepath.Join(admin, "gitdir"), filepath.Join(linked, ".git")+"\n")
+				appendFile(t, filepath.Join(linked, ".git"), "gitdir: "+admin+"\n")
+				appendFile(t, filepath.Join(admin, "config.worktree"), "[wt]\n\town = yes\n")
+				appendFile(t, local, "[extensions]\n\tworktreeConfig = true\n"+includeIf(t, layout.root, "gitdir:**/worktrees/linked", "linked"))
+				layout.dir = filepath.Join(linked, "sub")
 				if err := os.MkdirAll(layout.dir, 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -213,9 +233,9 @@ func TestListConfig_MatchesGit(t *testing.T) {
 				if err := os.MkdirAll(layout.dir, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				appendConfig(t, layout.sources.System, "[sys]\n\tkey = yes\n")
-				appendConfig(t, layout.sources.Global[0], "[xdg]\n\tkey = yes\n")
-				appendConfig(t, layout.sources.Global[1], "[home]\n\tkey = yes\n")
+				appendFile(t, layout.sources.System, "[sys]\n\tkey = yes\n")
+				appendFile(t, layout.sources.Global[0], "[xdg]\n\tkey = yes\n")
+				appendFile(t, layout.sources.Global[1], "[home]\n\tkey = yes\n")
 			},
 			present: []string{"sys.key", "xdg.key", "home.key"},
 		},
@@ -223,7 +243,7 @@ func TestListConfig_MatchesGit(t *testing.T) {
 			name: "ACeilingStopsTheWalk",
 			build: func(t *testing.T, layout *configLayout) {
 				local := initRepository(t, layout, "repo")
-				appendConfig(t, local, "[local]\n\tkey = yes\n")
+				appendFile(t, local, "[local]\n\tkey = yes\n")
 				ceiling := filepath.Join(layout.dir, "sub")
 				layout.dir = filepath.Join(ceiling, "deeper")
 				if err := os.MkdirAll(layout.dir, 0o755); err != nil {
@@ -238,7 +258,7 @@ func TestListConfig_MatchesGit(t *testing.T) {
 			name: "AHasconfigConditionIsLeftToGit",
 			build: func(t *testing.T, layout *configLayout) {
 				local := initRepository(t, layout, "repo")
-				appendConfig(t, local, includeIf(t, layout.root, "hasconfig:remote.*.url:https://example.org/**", "remote"))
+				appendFile(t, local, includeIf(t, layout.root, "hasconfig:remote.*.url:https://example.org/**", "remote"))
 			},
 			refused: true,
 		},
@@ -246,7 +266,7 @@ func TestListConfig_MatchesGit(t *testing.T) {
 			name: "ATabBetweenWordsIsLeftToGit",
 			build: func(t *testing.T, layout *configLayout) {
 				local := initRepository(t, layout, "repo")
-				appendConfig(t, local, "[words]\n\tkey = one\ttwo\n")
+				appendFile(t, local, "[words]\n\tkey = one\ttwo\n")
 			},
 			refused: true,
 		},
@@ -254,7 +274,7 @@ func TestListConfig_MatchesGit(t *testing.T) {
 			name: "AFileGitRefusesIsLeftToGit",
 			build: func(t *testing.T, layout *configLayout) {
 				local := initRepository(t, layout, "repo")
-				appendConfig(t, local, "[broken\n")
+				appendFile(t, local, "[broken\n")
 			},
 			refused: true,
 		},
