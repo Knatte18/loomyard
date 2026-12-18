@@ -36,6 +36,9 @@
 // The sweep gives every directory in its tree owner read, write and search permission.
 // It does so before removing a dead run directory, because a killed test binary can leave one read-only.
 // That pass is best-effort: a failure in it is ignored, and the removal's own result is what the sweep reports.
+// Root.SweepRemovingDenied hands a directory whose removal is still denied permission to its caller's remover.
+// A tree owned by a subordinate id the user mapped is one the user's own permissions cannot remove.
+// The package starts no process, so the caller runs whatever removes such a tree.
 //
 // A removal that fails because the directory is not empty is retried until the sweep's one shared budget runs out;
 // one still failing then is reported as a failure.

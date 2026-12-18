@@ -6,6 +6,7 @@ package cleanupcli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -59,7 +60,7 @@ func exists(path string) bool {
 // sweepNoTemp is a temp sweep that finds nothing.
 // The user's temp root is shared by every test binary on the machine,
 // so a sweep of it would remove what other runs left and fail on what they left unremovable.
-func sweepNoTemp(bool) (lymtemp.SweepReport, error) {
+func sweepNoTemp(context.Context, bool) (lymtemp.SweepReport, error) {
 	return lymtemp.SweepReport{}, nil
 }
 

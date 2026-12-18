@@ -20,6 +20,8 @@ type Root struct {
 	remove   func(string) error
 	retryNow func() time.Time
 	sleep    func(time.Duration)
+	// removeDenied removes a dead directory whose removal was denied permission; nil leaves the denial as the failure.
+	removeDenied func(string) error
 	// runName draws a candidate run directory name, replaceable so a test forces a taken one.
 	runName func() string
 }

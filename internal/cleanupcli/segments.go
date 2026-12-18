@@ -67,18 +67,23 @@ func battenListed(report battencli.CleanupReport) map[string]any {
 }
 
 // tempSweep finds the temp directories dead lym processes left, and removes them when apply is true.
+// ctx bounds the processes the removal starts.
 // The error means the temp root could not be opened; an entry that could not be swept is in the report.
-type tempSweep func(apply bool) (lymtemp.SweepReport, error)
+type tempSweep func(ctx context.Context, apply bool) (lymtemp.SweepReport, error)
 
 // sweepUserTemp sweeps the current user's temp root, which every lym process on the machine shares.
 // It finds the temp directories dead lym processes left there, and removes them when apply is true.
+// On Linux a directory the user is denied removing is removed as the root of a user namespace.
+// That namespace maps the user's subordinate ids.
+// A process the user ran in such a namespace can leave a tree only a subordinate id may empty.
+// Elsewhere such a directory stays and the report holds the denial.
 // The error means the temp root could not be opened; an entry that could not be swept is in the report.
-func sweepUserTemp(apply bool) (lymtemp.SweepReport, error) {
+func sweepUserTemp(ctx context.Context, apply bool) (lymtemp.SweepReport, error) {
 	root, err := lymtemp.ProcessRoot()
 	if err != nil {
 		return lymtemp.SweepReport{}, err
 	}
-	return root.Sweep(apply), nil
+	return root.SweepRemovingDenied(apply, subordinateTreeRemover(ctx)), nil
 }
 
 // primeSegments returns the cleanup segments of the hub prime at location and of the handoffs of every orch of the hub.
@@ -170,7 +175,7 @@ func segmentsOver(ctx context.Context, location *lymcwd.Location, hubOrchs func(
 			return buildcache.Trim(ctx, cfg.Language(), time.Now(), apply)
 		}},
 		{name: "temp", run: func(apply bool) (any, error) {
-			report, err := sweepTemp(apply)
+			report, err := sweepTemp(ctx, apply)
 			if err != nil {
 				return nil, err
 			}

@@ -55,6 +55,9 @@
 //   - temp: `lymtemp`'s sweep of the dead owners' run directories,
 //     and of the session directories whose owner path is gone,
 //     failing when the root fails its checks or the sweep reports a failure.
+//     On Linux a directory the user is denied removing is removed by `rm -rf` run by `unshare --map-auto --map-root-user`,
+//     as the root of a user namespace that maps the user's subordinate ids,
+//     so a tree a killed process left owned by a subordinate id is removed too.
 //
 // # The scratch segment
 //

@@ -100,12 +100,26 @@ func (r *Root) Sweep(apply bool) SweepReport {
 	return report
 }
 
+// SweepRemovingDenied sweeps the root, finding and removing the same candidates as a plain sweep.
+// A dead directory whose removal is denied permission goes to removeDenied, which removes its tree some other way.
+// A process run in a user namespace can leave a tree owned by a subordinate id.
+// The user may neither list nor empty such a tree.
+// The directory counts as removed when removeDenied succeeds;
+// when it fails, the failure joins the denial in the report.
+// A nil removeDenied leaves the denial as the failure, as a plain sweep does.
+func (r *Root) SweepRemovingDenied(apply bool, removeDenied func(path string) error) SweepReport {
+	denying := *r
+	denying.removeDenied = removeDenied
+	return denying.Sweep(apply)
+}
+
 // removeRunDirectory removes path through r.remove.
 // It retries while a concurrent sweeper's lock probe keeps recreating the lock file mid-removal.
 // deadline is the sweep's shared retry deadline.
 // It stays zero until the first symptom sets it to r.retryNow() plus removeRetryBudget.
 // A path that no longer exists counts as removed.
-// Any failure that is not the symptom is returned after its one attempt.
+// A denied removal goes to r.removeDenied when the root has one.
+// Any other failure that is not the symptom is returned after its one attempt.
 func removeRunDirectory(r *Root, path string, deadline *time.Time) error {
 	for {
 		err := r.remove(path)
@@ -113,6 +127,12 @@ func removeRunDirectory(r *Root, path string, deadline *time.Time) error {
 			return nil
 		}
 		if _, statErr := os.Lstat(path); errors.Is(statErr, fs.ErrNotExist) {
+			return nil
+		}
+		if r.removeDenied != nil && errors.Is(err, fs.ErrPermission) {
+			if deniedErr := r.removeDenied(path); deniedErr != nil {
+				return errors.Join(err, deniedErr)
+			}
 			return nil
 		}
 		if !isRemovalSymptom(err, path) {
