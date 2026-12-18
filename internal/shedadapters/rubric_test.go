@@ -52,9 +52,19 @@ func TestReadRubric(t *testing.T) {
 		reviewBase string
 		// gateTiers is the text ReadRubric fills the gate_tiers marker from.
 		gateTiers string
-		want      string
-		wantErr   string
+		// unrunTests is the text ReadRubric fills the unrun_tests marker from.
+		unrunTests string
+		want       string
+		wantErr    string
 	}{
+		{
+			name:       "renders the unrun changed tests verbatim",
+			rubric:     "bouncer-rubric-test",
+			body:       "# Rubric\n\nUnrun:\n{{.unrun_tests}}\n",
+			specsDir:   "/abs/specs",
+			unrunTests: "gate test: the change adds or edits tier2 tests in lib that this call does not run: TestLate",
+			want:       "# Rubric\n\nUnrun:\ngate test: the change adds or edits tier2 tests in lib that this call does not run: TestLate\n",
+		},
 		{
 			name:      "renders the gate tiers verbatim",
 			rubric:    "bouncer-rubric-test",
@@ -186,7 +196,7 @@ func TestReadRubric(t *testing.T) {
 				writeStampedRubric(t, dir, name, body)
 			}
 
-			got, err := ReadRubric(dir, rubricTestEngine, tt.rubric, tt.specsDir, RubricNotes{WebsterRecord: tt.websterRecord, Amendment: tt.amendment, GateTiers: tt.gateTiers, ReviewBase: tt.reviewBase})
+			got, err := ReadRubric(dir, rubricTestEngine, tt.rubric, tt.specsDir, RubricNotes{WebsterRecord: tt.websterRecord, Amendment: tt.amendment, GateTiers: tt.gateTiers, ReviewBase: tt.reviewBase, UnrunTests: tt.unrunTests})
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatalf("ReadRubric() = nil error; want one containing %q", tt.wantErr)

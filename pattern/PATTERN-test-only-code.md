@@ -30,9 +30,12 @@ It loads every package of `lymnet`, so one that no `main` imports is examined to
 It fails naming each function of a production file that no root reaches, outside the test-support packages.
 An entry of its allowlist admits a function, with the reason naming the tests it serves or what reaches it that the analysis cannot see.
 An entry that matches no unreachable function fails the guard.
-The guard carries `//lym:only upkeep`, so no task's gate runs it:
-the upkeep run on the main branch does, and each function it names becomes a board note.
-A card may therefore add a function that only a later card calls.
+The guard carries `//lym:only darn-guards upkeep`.
+Every hub of this repository declares `gate.gates.darn-guards`, since a marker naming a key `gate.gates` does not hold refuses the gate.
+The guard pass runs it once a task's implementation is done, after Darn-Write's verify gate passes and after Weave,
+so a function the change leaves with no production caller fails ahead of Code-Review, and the pass's cold fixer gets it.
+No card, batch or landing gate runs it, so a card may add a function that only a later card calls.
+The upkeep run on the main branch runs it too, and each function it names becomes a board note.
 
 - Bound: the analysis reads the Linux build alone, so the guard compiles on Linux only.
   A function that only a Windows file calls fails the guard until it moves into a Windows-only file.

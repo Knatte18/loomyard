@@ -189,7 +189,8 @@ func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, e
 // A guard test of a tier outside sc.guardTiers is dropped, when the scope names those tiers.
 // The tests of sc.recordings join them.
 // It scans the guard packages for `//lym:watch` markers too.
-// When the scope read its changes, it drops each watched guard test those changes leave alone.
+// When a narrower scope read its changes, it drops each watched guard test those changes leave alone.
+// A whole scope keeps them all, since it runs whole for want of knowing what the change reaches.
 // A scan error is returned as the refusal.
 func scanGuards(sc scope, root string) (scope, error) {
 	moduleDir := resolveRunDir(root, sc.guardDir)
@@ -209,7 +210,7 @@ func scanGuards(sc scope, root string) (scope, error) {
 	if err != nil {
 		return scope{}, errors.New(guardScanRefusal(moduleDir, err))
 	}
-	dropUnconcernedWatched(leftOut, watched, moduleRelative(root, sc.guardDir, sc.changed), sc.changesRead)
+	dropUnconcernedWatched(leftOut, watched, moduleRelative(root, sc.guardDir, sc.changed), sc.changesRead && !sc.whole)
 	sc.guards = gatecore.GuardsByTier(leftOut)
 	return sc, nil
 }

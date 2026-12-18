@@ -24,6 +24,8 @@ type RubricNotes struct {
 	Amendment string
 	// ReviewBase fills review_base with the commit the Code-Review rubric's review range starts from.
 	ReviewBase string
+	// UnrunTests fills unrun_tests with the lines naming the changed tests the latest passing verify call left unrun.
+	UnrunTests string
 }
 
 // ReadRubric reads the rubric stencil name from stencilsDir and strips its stamp banner.
@@ -55,6 +57,7 @@ func ReadRubric(stencilsDir, engine, name, specsDir string, notes RubricNotes) (
 		"gate_tiers":     noteOrNone(notes.GateTiers),
 		"amendment":      noteOrNone(notes.Amendment),
 		"review_base":    noteOrNone(notes.ReviewBase),
+		"unrun_tests":    noteOrNone(notes.UnrunTests),
 	})
 	if err != nil {
 		return "", fmt.Errorf("shedadapters: read rubric %q: %w", name, err)

@@ -45,5 +45,9 @@
 // It adds an optional trace of the failure to the plan.
 // A later verify at that row that writes no record, a passing one included, removes it through RemoveLandingFailure.
 //
+// The unrun-tests record is the never-tracked file `unrun-tests.txt` in the verify directory.
+// WriteUnrunTests keeps there the lines on which the latest passing verify call named the changed tests it left unrun.
+// ReadUnrunTests reads them for the review.
+//
 // The package imports no resolver: the worktree and the directory are told through Paths.
 package verifytree

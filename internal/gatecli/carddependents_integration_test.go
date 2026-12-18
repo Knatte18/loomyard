@@ -65,6 +65,26 @@ func TestImportersOf_NamesThePackagesWhoseBuildOrTestsImportTheChange(t *testing
 	}
 }
 
+func TestScanGuards_AWholeScopeKeepsTheWatchedGuardTestsItsChangesLeaveAlone(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	root := t.TempDir()
+	plankit.WriteTree(t, root, map[string]string{
+		"go.mod":      "module example.com/m\n\ngo 1.22\n",
+		"w/w_test.go": "package w\n\nimport \"testing\"\n\n//lym:guard\n//lym:watch *_linux.go\nfunc TestWatchedGuard(t *testing.T) {}\n",
+	})
+	sc := scope{form: scopeComputed, whole: true, guardDir: ".", changed: []string{"README.md"}, changesRead: true}
+
+	got, err := scanGuards(sc, root)
+	if err != nil {
+		t.Fatalf("scanGuards() error = %v", err)
+	}
+	if want := map[int]map[string][]string{0: {"w": {"TestWatchedGuard"}}}; !reflect.DeepEqual(got.guards, want) {
+		t.Errorf("scanGuards() guards = %v; want %v", got.guards, want)
+	}
+}
+
 func TestScanGuards_RunsTheRecordingTestsBesideTheGuardTests(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

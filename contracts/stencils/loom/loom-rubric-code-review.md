@@ -173,8 +173,19 @@ Do not flag any of the following as a finding:
   - a tautological test names the independent value it should assert;
   - a behavior the diff adds or fixes that broke before or guards something critical, with no test that would catch its break,
     names the uncovered behavior and is MEDIUM at most.
+- **Changed tests left unrun.**
+  Read `## Changed tests left unrun` below.
+  A test it names that the change description does not name among what was not run is a finding, MEDIUM at most.
+  The finding names the test and the call that runs it, and its fix text adds both to the change description's account of what was not run.
 
 {{template "loom-fragment-run-limits"}}
+
+## Changed tests left unrun
+
+{{.unrun_tests}}
+
+Each line above names tests of one tier and package that the diff adds or changes and that the latest passing verify call of the writer or of a fix round did not run, with the call that runs them.
+`none` means that call named none, or no such call has passed on this branch.
 
 ## Amendment
 

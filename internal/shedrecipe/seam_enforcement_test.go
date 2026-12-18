@@ -50,7 +50,8 @@ var shedrecipeAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/shuttleengine",
 	// internal/agentname is imported to validate a row's role_prefix; it forms no name here.
 	"github.com/Knatte18/loomyard/internal/agentname",
-	// internal/verifytree is imported for the told PauseHold type of Env.VerifyHold; it resolves no geometry.
+	// internal/verifytree is imported for the told PauseHold type of Env.VerifyHold.
+	// It also reads the unrun-tests record in the told Env.VerifyDir, and it resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/verifytree",
 	// internal/darnengine is imported for the setting naming the darn writer's model; it resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/darnengine",

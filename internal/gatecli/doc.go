@@ -237,6 +237,11 @@
 // It falls back to whole wherever the derivation does, naming the reason on stderr.
 // A `--gate` key of scope `own` takes `impactset.DeriveChangedTargets` instead: the changed packages alone.
 // Its guard step takes the guard tests of the packages that depend on them, and a key of scope `all` runs those packages.
+// It reads the change from the parent merge base, whether the derivation narrows or widens to whole.
+// An explicit-targets call reads it too.
+// It names the changed tests it leaves unrun, as the steps section states.
+// It takes the edited tier unless the call takes explicit targets,
+// and a `--guards` call over explicit targets names none.
 // A change that touches a path a `gate.risk.high_paths` pattern matches widens such a key to `impactset.DeriveTargets`,
 // and the call says so on stderr.
 // A change whose every file a `gate.risk.low_paths` pattern matches narrows a `--gate` key of scope `diff`.
