@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -17,7 +18,7 @@ import (
 )
 
 // raddleRole is the agent-name role that the Raddle-Write spawn carries.
-const raddleRole = "raddle"
+const raddleRole = agentname.RoleRaddle
 
 // raddleStencil is the stencil that opens the raddle agent's seat.
 const raddleStencil = "raddle-template-agent"
@@ -85,8 +86,9 @@ func raddleModeRules(mode RaddleMode, proposalPath string) string {
 			"Run `lym loom raddle-approve` only on the operator's explicit approval, never without it, and then end your turn."
 	case RaddleModeParent:
 		return "This session is running autonomously: no operator is present, and your parent approves the split. " +
-			"Once the proposal is complete, run `lym loom raddle-propose`, which checks the file and tells your parent that a proposal waits. " +
-			"Then put the proposal to your parent with `lym creel post --parent --expect-reply \"<text>\"`, naming the proposal file `" + proposalPath + "`, and end your turn to wait for the answer. " +
+			"Once the proposal is complete, run `lym loom raddle-propose`, which checks the file. " +
+			"Then put the proposal to your parent with `lym creel post --parent --expect-reply \"<text>\"`, naming the proposal file `" + proposalPath + "`, and end your turn to wait for the answer: " +
+			"that post is the one message that tells your parent a proposal waits. " +
 			raddlePresentRules +
 			"Ask your parent to answer approve, or to name what to change. " +
 			"When the answer names a change to the split, the order, the recipes or the profiles, revise the file, run `lym loom raddle-propose` again and put the revised proposal to your parent the same way. " +

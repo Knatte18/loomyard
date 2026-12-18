@@ -1528,6 +1528,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the approval of a proposal that passed:
   the operator's, or under `beam.autonomy` halts or full the run's parent's, which the raddle agent asks for with a creel post that expects a reply.
+  That post is the parent's one item about the waiting proposal: `raddle-propose` posts its waiting notice only outside parent mode.
   `internal/shedverbs` owns the generic `run`/`step`/`status`/`pause` verb bodies that `loomcli` arms;
   `internal/loomcli` hosts only `start` and the arming glue.
   `insert-card`, `remove-card` and `restore-renumber` are the plan-editing verbs.
@@ -2759,8 +2760,10 @@ A read-only launch runs on Claude alone, so a `beam.answerer` of another engine 
 The relay relays an answer to the asker as a reply signed as the question's holder.
 Its instruction names the answer the answerer's reading of the run's records, granting nothing the entry or record does not state.
 It hands the question on to the orch through its mail, with the reason, when the question asks a design choice
-the record leaves open, widens scope, needs a view across runs, asks for a raddle proposal's approval or changes,
+the record leaves open, widens scope, needs a view across runs,
 leaves the answerer in doubt, or outlasts the deadline.
+A raddle agent's question starts no answerer and goes straight to the orch:
+most of what it asks, the split's approval or a change to the Sketch's record, only the orch settles.
 A reply creel refuses hands the question on the same way, with the answer.
 
 The settlement table in `internal/stopclass` decides, per stop class, who settles a stop, the same at every level,

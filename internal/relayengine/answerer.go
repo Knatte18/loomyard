@@ -185,6 +185,7 @@ type answererVerdict struct {
 // offerAnswerer starts an answerer on the question item, at every autonomy level.
 // orch is the orch the question goes to when the answerer hands it on.
 // It reports whether an answerer took the question, so the caller forwards nothing.
+// A question no answerer may settle reports false, so it goes straight to the orch.
 // A failure to start reports false, so the question goes to the orch as before, and is logged once per episode.
 // A question an answerer already works on reports true and starts no second one.
 func (m *Relay) offerAnswerer(now time.Time, item Item, orch string) bool {
@@ -199,7 +200,18 @@ func (m *Relay) offerAnswerer(now time.Time, item Item, orch string) bool {
 	if _, answering := record.Answerers[item.ID]; answering {
 		return true
 	}
+	if !answererMaySettle(item.Sender) {
+		return false
+	}
 	return m.noteStep("start an answerer", m.startAnswerer(now, item, orch)) == nil
+}
+
+// answererMaySettle reports whether an answerer may settle a question asked by sender.
+// A raddle agent's question goes to the orch whatever it asks:
+// its main asks, the split's approval or change and an amendment of the Sketch's record, are the orch's alone.
+func answererMaySettle(sender string) bool {
+	name, err := agentname.Parse(sender)
+	return err != nil || !agentname.MatchesRole(name.Role, agentname.RoleRaddle)
 }
 
 // startAnswerer launches an answerer on the question item and records it in the relay record.

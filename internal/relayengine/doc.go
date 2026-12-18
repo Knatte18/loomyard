@@ -37,6 +37,8 @@
 // Only the instruction is the relay's text: a quoted message and a relayed answer are data under it.
 //
 // A question goes to an answerer first; a question no answerer starts on goes to the orch.
+// A raddle agent's question goes straight to the orch.
+// Most of what it asks, the split's approval or a change to the Sketch's record, no answerer may settle.
 // The answerer is a cold agent started through shuttle in a pane.
 // It runs on the model beam.answerer names, for beam.answerer_timeout_min.
 // Both are read from the dobby's own beam.yaml at each start.

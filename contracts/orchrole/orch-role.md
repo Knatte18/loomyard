@@ -40,7 +40,8 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
   and before you pass work outside your beam to its parent orch.
 - `role-landing-halts.md`: on any halt at Finalize.
 - `role-pull-request.md`: when a run waits at PR-Review, and when the operator asks you to end a run's review.
-- `role-raddle-split.md`: on a line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for`.
+- `role-raddle-split.md`: on a line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for`,
+  and on a question from a raddle agent, `<shortname>:<slug>:raddle` or `<shortname>:<slug>:raddle-<n>`, as its own mail or quoted in a `[relay] question` forward.
 - `role-findings.md`: before you file a bug, an issue or a note for a finding, when you work around a lym bug by hand,
   and before you change the orch rules.
 - `role-benches.md`: before you set up a bench, spike, trial or other exploration,

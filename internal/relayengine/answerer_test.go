@@ -17,11 +17,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// answererTimeoutMin is the beam.answerer_timeout_min the module reads.
-const answererTimeoutMin = 15
+const (
+	// answererTimeoutMin is the beam.answerer_timeout_min the module reads.
+	answererTimeoutMin = 15
+	// raddleStrand is a raddle agent of the run, whose questions only the orch settles.
+	raddleStrand = "ly:p:raddle"
+)
 
 // shuttleFake implements dobbyengine.AgentShuttle: it records each spec it starts and each strand it stops.
 type shuttleFake struct {
@@ -198,6 +203,22 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	relayed := w.readAll(askerStrand)
 	if len(relayed) != 1 || relayed[0].ReplyTo != restartedOn || !strings.Contains(relayed[0].Body, "the cache the plan names") {
 		t.Errorf("the asker's mail after the restart = %+v; want one reply to #%d quoting the answer", relayed, restartedOn)
+	}
+
+	// A raddle agent's question starts no answerer and reaches the orch once, as a question forward.
+	w.del.SetStrands(creelfake.HookStrand(orchStrand), creelfake.HookStrand(askerStrand), creelfake.HookStrand(raddleStrand))
+	if _, err := w.store.PostWith(creelengine.StrandSender(raddleStrand), relaySender, "approve the split at proposal.json?", creelengine.PostOptions{
+		ExpectReply: true, Tags: creelengine.PostTags{Fallback: orchStrand, Run: runSlug},
+	}); err != nil {
+		t.Fatalf("PostWith(%s -> %s) = %v; want nil", raddleStrand, relaySender, err)
+	}
+	w.tick(restarted)
+	if len(shuttle.started) != 5 {
+		t.Errorf("the module started %d answerers once the raddle agent asked; want 5, none for the raddle question", len(shuttle.started))
+	}
+	approval := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix)
+	if header, _, _ := strings.Cut(approval, "\n"); header != "kind: question; verdict: orch" || !strings.Contains(approval, "approve the split at proposal.json?") {
+		t.Errorf("the raddle question's forward opens %q; want %q, quoting the question:\n%s", header, "kind: question; verdict: orch", approval)
 	}
 
 	// An answerer whose run left the dobby is stopped, and its question is settled unanswered.

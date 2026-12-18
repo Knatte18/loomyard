@@ -226,16 +226,17 @@ func TestRaddleProposeVerb(t *testing.T) {
 		}
 	})
 
-	t.Run("TheNoticeAndNoteNameWhoseApprovalTheProposalWaitsFor", func(t *testing.T) {
+	// In parent mode the agent's ask is the parent's one item, so no notice goes out beside it.
+	t.Run("TheNoteNamesTheApproverAndOnlyTheOperatorsApprovalPostsANotice", func(t *testing.T) {
 		t.Parallel()
 		for _, tt := range []struct {
-			name       string
-			mode       loomengine.RaddleMode
-			wantNotice string
-			wantNote   string
+			name        string
+			mode        loomengine.RaddleMode
+			wantNotices []string
+			wantNote    string
 		}{
-			{"Interactive", loomengine.RaddleModeInteractive, "waits for the operator's approval", "put it to the operator"},
-			{"Parent", loomengine.RaddleModeParent, "waits for your approval", "put it to your parent"},
+			{"Interactive", loomengine.RaddleModeInteractive, []string{"waits for the operator's approval"}, "put it to the operator"},
+			{"Parent", loomengine.RaddleModeParent, nil, "put it to your parent"},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
@@ -246,8 +247,13 @@ func TestRaddleProposeVerb(t *testing.T) {
 				if code != 0 || !strings.Contains(out, tt.wantNote) {
 					t.Errorf("raddleProposeVerb() = %d, %s; want exit 0 and a note containing %q", code, out, tt.wantNote)
 				}
-				if len(f.notices) != 1 || !strings.Contains(f.notices[0], tt.wantNotice) {
-					t.Errorf("notices = %q; want one containing %q", f.notices, tt.wantNotice)
+				if len(f.notices) != len(tt.wantNotices) {
+					t.Fatalf("notices = %q; want %d containing %q", f.notices, len(tt.wantNotices), tt.wantNotices)
+				}
+				for i, want := range tt.wantNotices {
+					if !strings.Contains(f.notices[i], want) {
+						t.Errorf("notice %d = %q; want it to contain %q", i, f.notices[i], want)
+					}
 				}
 			})
 		}
@@ -302,6 +308,9 @@ func TestRaddleApproveVerb(t *testing.T) {
 		{name: "ProposeWhoseNoticeWasNotPostedIsRefusedNamingPropose", current: raddleTestRow, proposal: raddleTestProposal(t, "line"),
 			state: loomshed.RaddleState{Session: 1, ProposedSession: 1}, wantCode: 1,
 			wantOutput: []string{"waiting notice", "was not posted", "run lym loom raddle-propose again"}},
+		{name: "AParentModeProposeNeedsNoNotice", current: raddleTestRow, proposal: raddleTestProposal(t, "line"),
+			state: loomshed.RaddleState{Mode: loomengine.RaddleModeParent, Session: 1, ProposedSession: 1}, wantCode: 0,
+			wantOutput: []string{`"approved":true`}, wantApproved: true},
 		{name: "AnInvalidProposalIsRefusedWithItsFindings", current: raddleTestRow, proposal: []byte("not json"),
 			state: loomshed.RaddleState{Session: 1, ProposedSession: 1, NoticeSession: 1}, wantCode: 1,
 			wantOutput: []string{"proposal-unparsable", "the proposal is not valid"}},

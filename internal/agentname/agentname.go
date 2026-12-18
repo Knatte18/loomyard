@@ -62,6 +62,8 @@ const (
 	RoleTriage = "triage"
 	// RoleAnswerer is the role of an answerer strand, which answers a run agent's question within the run's records.
 	RoleAnswerer = "answerer"
+	// RoleRaddle is the role of a raddle agent's strand, which proposes how a Sketch splits into board entries.
+	RoleRaddle = "raddle"
 
 	// CallerOperator is the caller label of a process with no strand, the operator at a terminal.
 	CallerOperator = "operator"
