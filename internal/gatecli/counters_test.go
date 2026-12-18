@@ -160,6 +160,8 @@ func TestCounters(t *testing.T) {
 		wantLaunches []gateslot.PackageLaunch
 		// wantTestsRun is the per-package count of tests that ran.
 		wantTestsRun map[string]int
+		// wantStartedTests and wantStartedBinaries are the tests and test binaries the counter reports as started.
+		wantStartedTests, wantStartedBinaries int
 		// wantFailures is the failed leaf tests and unexplained failed packages the counter reports.
 		wantFailures []runFailure
 		// wantUnparsed is the first lines that were no JSON event.
@@ -176,20 +178,23 @@ func TestCounters(t *testing.T) {
 				goPackageEvent("example.com/p", "start", "", 0, 0), goPackageEvent("example.com/p", "output", "ok  \texample.com/p\t1.5s\n", 0.25, 0), goPackageEvent("example.com/p", "pass", "", 1.5, 1.5),
 				goPackageEvent("example.com/q", "start", "", 1, 0), goPackageEvent("example.com/q", "output", "FAIL\texample.com/q\t0.5s\n", 1.75, 0), goPackageEvent("example.com/q", "fail", "", 2, 0.5),
 			}, "\n") + "\n"},
-			wantOut:      "ok  \texample.com/p\t1.5s\nFAIL\texample.com/q\t0.5s\n",
-			wantLaunches: []gateslot.PackageLaunch{{Package: "example.com/p", LaunchSeconds: 0.25, ElapsedSeconds: 1.5}, {Package: "example.com/q", LaunchSeconds: 0.75, ElapsedSeconds: 0.5}},
-			wantTestsRun: map[string]int{"example.com/p": 0, "example.com/q": 0},
-			wantFailures: []runFailure{{pkg: "example.com/q"}},
+			wantOut:             "ok  \texample.com/p\t1.5s\nFAIL\texample.com/q\t0.5s\n",
+			wantStartedBinaries: 2,
+			wantLaunches:        []gateslot.PackageLaunch{{Package: "example.com/p", LaunchSeconds: 0.25, ElapsedSeconds: 1.5}, {Package: "example.com/q", LaunchSeconds: 0.75, ElapsedSeconds: 0.5}},
+			wantTestsRun:        map[string]int{"example.com/p": 0, "example.com/q": 0},
+			wantFailures:        []runFailure{{pkg: "example.com/q"}},
 		},
 		{
 			name: "a cached package and a package with no test files have no launch entry",
 			kind: "go-json",
 			writes: []string{strings.Join([]string{
-				goPackageEvent("example.com/c", "start", "", 0, 0), goPackageEvent("example.com/c", "output", "ok  \texample.com/c\t(cached)\n", 0.01, 0), goPackageEvent("example.com/c", "pass", "", 0.02, 0),
+				goPackageEvent("example.com/c", "start", "", 0, 0), `{"Action":"run","Package":"example.com/c","Test":"TestA"}`, `{"Action":"pass","Package":"example.com/c","Test":"TestA"}`,
+				goPackageEvent("example.com/c", "output", "ok  \texample.com/c\t(cached)\n", 0.01, 0), goPackageEvent("example.com/c", "pass", "", 0.02, 0),
 				goPackageEvent("example.com/n", "start", "", 0, 0), goPackageEvent("example.com/n", "output", "?   \texample.com/n\t[no test files]\n", 0.01, 0), goPackageEvent("example.com/n", "skip", "", 0.02, 0),
 			}, "\n") + "\n"},
 			wantOut:      "ok  \texample.com/c\t(cached)\n?   \texample.com/n\t[no test files]\n",
-			wantTestsRun: map[string]int{"example.com/c": 0, "example.com/n": 0},
+			wantCounts:   tierCounts{discovered: 1, passed: 1},
+			wantTestsRun: map[string]int{"example.com/c": 1, "example.com/n": 0},
 		},
 		{
 			name: "a passing and a failing test",
@@ -301,10 +306,12 @@ func TestCounters(t *testing.T) {
 			name: "tests that started and never passed, failed or skipped are unfinished, as a killed test binary leaves them",
 			kind: "go-json",
 			writes: []string{strings.Join([]string{
+				goEvent("start", "", ""),
 				goEvent("run", "TestA", ""), goEvent("pass", "TestA", ""),
 				goEvent("run", "TestB", ""), goEvent("run", "TestB/sub", ""),
 				goEvent("run", "TestC", ""), goEvent("fail", "TestC", ""),
 			}, "\n") + "\n"},
+			wantStartedTests: 4, wantStartedBinaries: 1,
 			wantCounts:     tierCounts{discovered: 4, passed: 1, failed: 1},
 			wantTestsRun:   map[string]int{"example.com/p": 4},
 			wantFailures:   []runFailure{{pkg: "example.com/p", test: "TestC"}},
@@ -353,9 +360,10 @@ func TestCounters(t *testing.T) {
 			writes: []string{strings.Join(slices.Concat(
 				[]string{goEvent("start", "", "")}, outputEvents("", long), []string{goEvent("fail", "", "")},
 			), "\n") + "\n"},
-			wantOut:      strings.Join(long, "\n") + "\n",
-			wantTestsRun: map[string]int{"example.com/p": 0},
-			wantFailures: []runFailure{{pkg: "example.com/p", lines: long[:failureKeptLines], dropped: 2}},
+			wantOut:             strings.Join(long, "\n") + "\n",
+			wantStartedBinaries: 1,
+			wantTestsRun:        map[string]int{"example.com/p": 0},
+			wantFailures:        []runFailure{{pkg: "example.com/p", lines: long[:failureKeptLines], dropped: 2}},
 		},
 		{
 			name: "a package whose build failed is a failure with its build output",
@@ -376,9 +384,10 @@ func TestCounters(t *testing.T) {
 				goEvent("start", "", ""), goEvent("output", "", "panic: init failed\n"), goEvent("output", "", "goroutine 1 [running]:\n"),
 				goEvent("output", "", "FAIL\texample.com/p\t0.01s\n"), goEvent("fail", "", ""),
 			}, "\n") + "\n"},
-			wantOut:      "panic: init failed\ngoroutine 1 [running]:\nFAIL\texample.com/p\t0.01s\n",
-			wantTestsRun: map[string]int{"example.com/p": 0},
-			wantFailures: []runFailure{{pkg: "example.com/p", lines: []string{"panic: init failed", "goroutine 1 [running]:"}}},
+			wantOut:             "panic: init failed\ngoroutine 1 [running]:\nFAIL\texample.com/p\t0.01s\n",
+			wantStartedBinaries: 1,
+			wantTestsRun:        map[string]int{"example.com/p": 0},
+			wantFailures:        []runFailure{{pkg: "example.com/p", lines: []string{"panic: init failed", "goroutine 1 [running]:"}}},
 		},
 		{
 			name: "a package whose test binary go test reports ended by SIGKILL is a failure marked killed",
@@ -387,9 +396,10 @@ func TestCounters(t *testing.T) {
 				goEvent("start", "", ""), goEvent("output", "", "signal: killed\n"),
 				goEvent("output", "", "FAIL\texample.com/p\t0.01s\n"), goEvent("fail", "", ""),
 			}, "\n") + "\n"},
-			wantOut:      "signal: killed\nFAIL\texample.com/p\t0.01s\n",
-			wantTestsRun: map[string]int{"example.com/p": 0},
-			wantFailures: []runFailure{{pkg: "example.com/p", lines: []string{"signal: killed"}, killed: true}},
+			wantOut:             "signal: killed\nFAIL\texample.com/p\t0.01s\n",
+			wantStartedBinaries: 1,
+			wantTestsRun:        map[string]int{"example.com/p": 0},
+			wantFailures:        []runFailure{{pkg: "example.com/p", lines: []string{"signal: killed"}, killed: true}},
 		},
 		{
 			name: "a failed test whose name prefixes another failed test's name without a slash is still named",
@@ -437,9 +447,10 @@ func TestCounters(t *testing.T) {
 			writes: []string{strings.Join([]string{
 				goEvent("start", "", ""), goEvent("output", "", "ok  \texample.com/p\t0.01s [no tests to run]\n"), goEvent("pass", "", ""),
 			}, "\n") + "\n"},
-			wantOut:      "ok  \texample.com/p\t0.01s [no tests to run]\n",
-			wantCounts:   tierCounts{},
-			wantTestsRun: map[string]int{"example.com/p": 0},
+			wantOut:             "ok  \texample.com/p\t0.01s [no tests to run]\n",
+			wantCounts:          tierCounts{},
+			wantStartedBinaries: 1,
+			wantTestsRun:        map[string]int{"example.com/p": 0},
 		},
 		{
 			name:       "two VSTest summary lines are summed and passed through",
@@ -540,6 +551,9 @@ func TestCounters(t *testing.T) {
 			}
 			if got := c.TestsRun(); !maps.Equal(got, tt.wantTestsRun) {
 				t.Errorf("TestsRun() = %v; want %v", got, tt.wantTestsRun)
+			}
+			if tests, binaries := c.Started(); tests != tt.wantStartedTests || binaries != tt.wantStartedBinaries {
+				t.Errorf("Started() = %d, %d; want %d, %d", tests, binaries, tt.wantStartedTests, tt.wantStartedBinaries)
 			}
 			if diff := cmp.Diff(tt.wantFailures, c.Failures(), cmp.AllowUnexported(runFailure{})); diff != "" {
 				t.Errorf("Failures() mismatch (-want +got):\n%s", diff)

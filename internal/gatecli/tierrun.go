@@ -31,6 +31,9 @@ import (
 type tierResult struct {
 	// record is what the tier run knows, its per-package launch list included; the caller adds the rest before writing it.
 	record gateslot.RunRecord
+	// startedTests and startedBinaries count the tests and the test binaries the run's commands started.
+	// Both are zero for a counter that does not read packages, and on the merged result of a run of copies.
+	startedTests, startedBinaries int
 	// log is the run's whole output as the counter passed it on, with the timeout line when the tier timed out.
 	log []byte
 	// refusal is set instead of an outcome when the tier cannot run at all: prebuild, render or shell start failed.
@@ -508,7 +511,9 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		record.GuardKills = append(record.GuardKills, kill.Killed)
 	}
 	_, lost := gateslot.FindPrebuiltLostNotice(logBuffer.String())
+	startedTests, startedBinaries := counter.Started()
 	return tierResult{
+		startedTests: startedTests, startedBinaries: startedBinaries,
 		record: record, log: logBuffer.Bytes(), trimpathNote: end.trimpathNote, prebuiltLost: lost,
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,
 		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(failures),

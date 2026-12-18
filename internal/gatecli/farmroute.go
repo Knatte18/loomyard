@@ -769,6 +769,7 @@ func skippedTestsRun(run tierRun, root string, skips []toolSkip) (tierRun, bool)
 // A line naming every moved test opens the run, and the run's log joins result's.
 // A failure of the moved tests, or of the build they need, fails result.
 // Tests that skip here too stay result's tool skips, as this machine's.
+// result's record counts the moved tests in its own counts, and the tests and test binaries this run started apart too.
 // When the moved tests cannot run here, result fails too, and keeps the farm's skips.
 func (e *execution) runSkippedHere(run, skipped tierRun, result tierResult) tierResult {
 	label := runLabel(run)
@@ -796,6 +797,7 @@ func (e *execution) runSkippedHere(run, skipped tierRun, result tierResult) tier
 		return result
 	}
 	result.log = append(result.log, again.log...)
+	result.record.SkippedRerun = &gateslot.SkippedRerun{Tests: again.startedTests, Binaries: again.startedBinaries}
 	// A moved top-level test also reruns subtests the farm already counted.
 	// So only the farm's skips move between the counts.
 	ran := max(len(result.toolSkips)-again.record.Skipped, 0)

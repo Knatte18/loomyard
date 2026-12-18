@@ -144,6 +144,9 @@ func (c *junitCounter) TestsRun() map[string]int { return nil }
 // Launches returns nil: a JUnit run reports no per-package launch timing.
 func (c *junitCounter) Launches() []gateslot.PackageLaunch { return nil }
 
+// Started returns zeros: a JUnit run reports no start of a package's tests.
+func (c *junitCounter) Started() (tests, binaries int) { return 0, 0 }
+
 // PackageTimes returns nil: a JUnit run reports no per-package time.
 func (c *junitCounter) PackageTimes() map[string]packageTime { return nil }
 

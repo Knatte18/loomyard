@@ -46,12 +46,12 @@ func reportCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `report reads this machine's tier run records, from the board's gate run directory inside a hub and the worktree's own outside every hub, and prints one row per slug, gate key and host, the machine the tiers ran on; a record that names no host counts as this machine's.
 A run that ended with no verdict counts apart, in no_verdict_runs, and adds nothing to the other totals.
-A row holds the tier runs, the carried tiers, the partly carried tiers, the summed slot wait, the summed wall time, and the launch time with its share of the package time.
+A row holds the tier runs, carried and partly carried tiers, summed slot wait and wall time, and the launch time with its share of the package time.
 partly_carried counts the tiers that ran only what no earlier pass covered, outside tier_runs; farm_first_runs the runs farm-first sent to a free farm slot unweighed.
 The build step's records count apart, in build_runs and build_seconds, and add nothing to tier_runs or wall_seconds.
 A record written after its call was cancelled counts only in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds.
 A record from before --gate has no key and groups under its tier list and scope form, such as "tiers 0,1 all".
-After the rows, calls gives each gate call's slug, gate key, start and test counts by call_id, oldest first.
+After the rows, calls gives each gate call's slug, gate key, start, test counts and skipped_rerun_tests and _binaries by call_id, oldest first.
 droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec, with the newest such time.
 package_costs gives each Go test package's baseline per tier inside a hub (raised_by: its rise), stated rises and newest cost.
 Inside a hub, fixers lists one row per slug of the rows and run row, such as Darn-Write, whose gate fixers that slug's runs kept.
@@ -243,6 +243,7 @@ func recordLabel(record gateslot.RunRecord) string {
 // It is sorted by the call's earliest record start and then by id.
 // A tier run counts toward it where it counts toward a row's tier runs, carried or partly carried tiers.
 // A rerun that counts so replaces its first attempt in the call, while the row counts both.
+// A call also counts apart the tests and test binaries of its local runs of the tests a farm run skipped.
 // droppable_exemptions lists each package whose exemption a kept record noticed can go.
 // It is sorted by package, with each one's newest such measurement.
 // package_costs joins baselines with the newest cost each package's runs of a tier measured in a kept record.
@@ -334,6 +335,10 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 				call.passed += record.Passed
 				call.failed += record.Failed
 				call.skipped += record.Skipped
+				if moved := record.SkippedRerun; moved != nil {
+					call.skippedRerunTests += moved.Tests
+					call.skippedRerunBinaries += moved.Binaries
+				}
 			}
 		}
 	}
@@ -377,6 +382,7 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		callRows[i] = map[string]any{
 			"call_id": id, "slug": call.slug, "gate_key": call.label, "start": call.start.Format(time.RFC3339),
 			"discovered": call.discovered, "passed": call.passed, "failed": call.failed, "skipped": call.skipped,
+			"skipped_rerun_tests": call.skippedRerunTests, "skipped_rerun_binaries": call.skippedRerunBinaries,
 		}
 	}
 	exemptions := make([]map[string]any, 0, len(droppable))
@@ -470,10 +476,13 @@ func callRunOf(record gateslot.RunRecord) callRun {
 // callCounts is the running test counts of one gate call's tier runs.
 // A gate call runs under one slug and one gate key, which label holds as a row's gate key does.
 // start is the earliest start among the call's tier run records, a replaced first attempt's included.
+// skippedRerunTests and skippedRerunBinaries are what the call's local runs of the tests a farm run skipped started.
+// The test counts include those tests.
 type callCounts struct {
-	slug, label                         string
-	start                               time.Time
-	discovered, passed, failed, skipped int
+	slug, label                             string
+	start                                   time.Time
+	discovered, passed, failed, skipped     int
+	skippedRerunTests, skippedRerunBinaries int
 }
 
 // droppableExemption is the newest measurement of an exempt package that ran within the default budget.

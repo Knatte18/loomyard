@@ -65,6 +65,9 @@ type counter interface {
 	// Launches returns, per package whose test binary ran, its launch and elapsed seconds.
 	// They are in the order the packages started; the result is nil for a counter that does not read packages.
 	Launches() []gateslot.PackageLaunch
+	// Started returns the number of test binaries started and of tests that started in them.
+	// A binary that never closed its package counts. Both are zero for a counter that does not read packages.
+	Started() (tests, binaries int)
 	// PackageTimes returns, per package the events named, its measured time summed over every command the counter read.
 	// It is nil for a counter that does not read packages.
 	PackageTimes() map[string]packageTime
@@ -292,6 +295,8 @@ type packageTiming struct {
 	closed         bool
 	// noBinary is set when the package's output reports a cached result or no test files, so no test binary ran.
 	noBinary bool
+	// buildFailed is set when the package's closing fail event names a failed build, so no test binary ran.
+	buildFailed bool
 }
 
 // goTestEvent is the part of a `go test -json` event the counter reads.
@@ -341,6 +346,22 @@ func (c *goJSONCounter) Launches() []gateslot.PackageLaunch {
 		launches = append(launches, gateslot.PackageLaunch{Package: name, LaunchSeconds: timing.gapSeconds, ElapsedSeconds: timing.elapsedSeconds})
 	}
 	return launches
+}
+
+// Started returns the number of test binaries started and of tests that sent a run event in them.
+// A binary that never closed its package counts.
+// A package the test cache answered, one with no test files and one whose build failed add to neither.
+func (c *goJSONCounter) Started() (tests, binaries int) {
+	c.lines.mu.Lock()
+	defer c.lines.mu.Unlock()
+	for name, timing := range c.packages {
+		if timing.noBinary || timing.buildFailed {
+			continue
+		}
+		binaries++
+		tests += c.testsRun[name]
+	}
+	return tests, binaries
 }
 
 // PackageTimes returns a copy of the measured time of each package any event named.
@@ -605,6 +626,7 @@ func (c *goJSONCounter) observePackage(event goTestEvent) {
 		}
 	case "pass", "fail":
 		timing.elapsedSeconds, timing.closed = event.Elapsed, true
+		timing.buildFailed = event.FailedBuild != ""
 	}
 }
 
@@ -719,6 +741,9 @@ func (c *vstestCounter) TestsRun() map[string]int { return nil }
 
 // Launches returns nil: a VSTest run reports no per-package launch timing.
 func (c *vstestCounter) Launches() []gateslot.PackageLaunch { return nil }
+
+// Started returns zeros: a VSTest run reports no start of a package's tests.
+func (c *vstestCounter) Started() (tests, binaries int) { return 0, 0 }
 
 // PackageTimes returns nil: a VSTest run reports no per-package time.
 func (c *vstestCounter) PackageTimes() map[string]packageTime { return nil }

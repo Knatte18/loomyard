@@ -348,6 +348,8 @@
 // A passing one in which tests skipped for a program or host capability the farm lacks stands for its other tests.
 // The skipped tests alone then run on local slots, narrowed to their packages and selected by name.
 // A line names every test so moved, and the tier fails when one of them fails or cannot run on this machine.
+// The tier's record counts the moved tests in its test counts,
+// and its `skipped_rerun` holds the tests and test binaries that local run started, so their cost reads apart.
 // A tier whose counter kind cannot select tests is rerun whole instead.
 // So is one whose command takes no targets or no `{args}`.
 // The pass of an upkeep call with no `--host` that holds such skips stands on the farm, the skips named.

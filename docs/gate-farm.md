@@ -657,6 +657,8 @@ So does a reason saying the setting `dev.tty.legacy_tiocsti` is on,
 or that the host's git is below a version a test needs or cannot create a reftable repository.
 It counts too when its reason says npm's local cache lacks what a test installs, or that cargo-nextest is not installed.
 The call's output names every test it moved, and the tier fails when one of them fails or cannot run there.
+The tier's run record counts the moved tests in its test counts, and holds the tests and test binaries that run started in `skipped_rerun`;
+`lym gate report` gives their totals per call in `skipped_rerun_tests` and `skipped_rerun_binaries`.
 A tier whose counter cannot select tests by name, or whose command takes no targets or no `{args}`, runs again whole instead.
 Only the `go-json` counter selects tests, with `-run`.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.

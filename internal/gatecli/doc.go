@@ -877,6 +877,9 @@
 // Inside a hub the run records live in the hub's gate run directory, so a landed task's counts outlive its worktree.
 // A record that is abandoned, has no verdict or is the build step's adds nothing to a call's counts.
 // A tier's rerun replaces its first attempt in its call's counts.
+// A call's `skipped_rerun_tests` and `skipped_rerun_binaries` sum its records' `skipped_rerun`:
+// the tests and test binaries its local runs of the tests a farm run skipped started.
+// Its test counts include those tests.
 // `droppable_exemptions` lists each package whose exemption a kept record noticed can go, with its newest such time.
 // `package_costs` gives, per package and tier, its cost baseline inside a hub, its stated rises,
 // and its newest cost a kept record measured, with that run's host and start.

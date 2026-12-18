@@ -158,6 +158,10 @@ type RunRecord struct {
 	// BudgetRerun lists the launches of the run's budget re-run of the touched packages over their budget.
 	// The re-run writes no record of its own, and its launches are never in Launches.
 	BudgetRerun []PackageLaunch `json:"budget_rerun,omitempty"`
+	// SkippedRerun is what the local run of the tests a passing farm attempt skipped for what the farm lacks started.
+	// That run writes no record of its own, and the record's test counts include its tests.
+	// It is nil on a record of a run that moved no test to this machine, or whose moved tests could not run here.
+	SkippedRerun *SkippedRerun `json:"skipped_rerun,omitempty"`
 	// PackageCosts lists, sorted by package, what each package whose test binary printed its cost line cost in the run.
 	PackageCosts []PackageCost `json:"package_costs,omitempty"`
 	// CostFindings lists the packages the run fails for rising past their cost baseline, sorted by package.
@@ -224,6 +228,15 @@ type PackageLaunch struct {
 	Package        string  `json:"package"`
 	LaunchSeconds  float64 `json:"launch_seconds"`
 	ElapsedSeconds float64 `json:"elapsed_seconds"`
+}
+
+// SkippedRerun is the cost of a local run of tests a farm attempt skipped, kept apart from its run's test counts.
+type SkippedRerun struct {
+	// Tests counts the tests, subtests included, that started in the run, however each ended.
+	Tests int `json:"tests"`
+	// Binaries counts the test binaries the run started, one per package.
+	// A package the test cache answered counts in neither figure.
+	Binaries int `json:"binaries"`
 }
 
 // RunLogDir returns the directory under gateDir that keeps the run records and logs.

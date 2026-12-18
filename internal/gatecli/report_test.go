@@ -41,7 +41,7 @@ func TestGateReport(t *testing.T) {
 	records := []gateslot.RunRecord{
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(2 * time.Second), WallSec: 10,
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 0.5, ElapsedSeconds: 2}, {Package: "b", LaunchSeconds: 0.5, ElapsedSeconds: 2}},
-			CallID:   "c1", Discovered: 12, Passed: 10, Failed: 1, Skipped: 1},
+			CallID:   "c1", Discovered: 12, Passed: 10, Failed: 1, Skipped: 1, SkippedRerun: &gateslot.SkippedRerun{Tests: 4, Binaries: 2}},
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, Carried: true},
 		// A call's start is its earliest record's, and its counts add up over its tier runs.
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, WallSec: 1, ReusedFrom: []string{"/runs/pass.log"},
@@ -74,9 +74,13 @@ func TestGateReport(t *testing.T) {
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 1, ElapsedSeconds: 1}}, CallID: "c5", Discovered: 4, Passed: 4},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 4, Host: "septim", ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict, ToolchainCrash: true},
 		// A tier's rerun replaces its first attempt in the call, and the guard step of the same tier still counts.
-		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at.Add(-time.Minute), ExitCode: 139, RunnerCrash: "SIGSEGV", CallID: "c6", Discovered: 9, Passed: 7, Failed: 2},
-		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at, Rerun: true, CallID: "c6", Discovered: 9, Passed: 9},
-		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "guard", GuardStep: true, Start: at, CallID: "c6", Discovered: 2, Passed: 2},
+		// So does the local run of its farm-skipped tests: only the rerun's and the guard step's add to the call.
+		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at.Add(-time.Minute), ExitCode: 139, RunnerCrash: "SIGSEGV", CallID: "c6", Discovered: 9, Passed: 7, Failed: 2,
+			SkippedRerun: &gateslot.SkippedRerun{Tests: 5, Binaries: 3}},
+		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "all", Start: at, Rerun: true, CallID: "c6", Discovered: 9, Passed: 9,
+			SkippedRerun: &gateslot.SkippedRerun{Tests: 2, Binaries: 1}},
+		{Slug: "s4", GateKey: "card", Tier: 1, ScopeForm: "guard", GuardStep: true, Start: at, CallID: "c6", Discovered: 2, Passed: 2,
+			SkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}},
 	}
 	ptr := func(value float64) *float64 { return &value }
 	type row struct {
@@ -130,11 +134,16 @@ func TestGateReport(t *testing.T) {
 		Passed     int    `json:"passed"`
 		Failed     int    `json:"failed"`
 		Skipped    int    `json:"skipped"`
+		// SkippedRerunTests and SkippedRerunBinaries are what the call's local runs of farm-skipped tests started.
+		SkippedRerunTests    int `json:"skipped_rerun_tests"`
+		SkippedRerunBinaries int `json:"skipped_rerun_binaries"`
 	}
 	olderFinalize := call{CallID: "c0", Slug: "s2", GateKey: "finalize", Start: "2026-10-17T12:00:00Z", Discovered: 7, Passed: 6, Skipped: 1}
-	fix := call{CallID: "c1", Slug: "s1", GateKey: "webster-fix", Start: "2026-10-20T12:00:00Z", Discovered: 15, Passed: 13, Failed: 1, Skipped: 1}
+	fix := call{CallID: "c1", Slug: "s1", GateKey: "webster-fix", Start: "2026-10-20T12:00:00Z", Discovered: 15, Passed: 13, Failed: 1, Skipped: 1,
+		SkippedRerunTests: 4, SkippedRerunBinaries: 2}
 	newerFinalize := call{CallID: "c4", Slug: "s2", GateKey: "finalize", Start: "2026-10-20T12:00:00Z", Discovered: 5, Passed: 5}
-	rerunCard := call{CallID: "c6", Slug: "s4", GateKey: "card", Start: "2026-10-20T11:59:00Z", Discovered: 11, Passed: 11}
+	rerunCard := call{CallID: "c6", Slug: "s4", GateKey: "card", Start: "2026-10-20T11:59:00Z", Discovered: 11, Passed: 11,
+		SkippedRerunTests: 3, SkippedRerunBinaries: 2}
 
 	// The fixer tallies and findings reach the envelope as they are.
 	fixers := fixerSection{
