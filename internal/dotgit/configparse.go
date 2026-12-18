@@ -26,19 +26,17 @@ type configLine struct {
 // errConfigSyntax is wrapped by every parse failure: content git refuses as a bad config line.
 var errConfigSyntax = errors.New("bad config line")
 
-// errConfigWhitespace marks an unquoted value holding a tab or another whitespace byte but a space between its words.
-// git releases differ on such a value: an older one reads the byte as a space.
-var errConfigWhitespace = errors.New("a value holds whitespace other than a space, which git releases read differently")
-
 // utf8BOM is the byte order mark git skips at the start of a config file.
 const utf8BOM = "\xef\xbb\xbf"
 
 // configScanner reads a config file's bytes one at a time, as git does.
 // A CRLF reads as one newline, and the end of the content reads as a newline with eof set.
+// readsApart is set once the content holds a construct git releases read differently.
 type configScanner struct {
-	content []byte
-	at      int
-	eof     bool
+	content    []byte
+	at         int
+	eof        bool
+	readsApart bool
 }
 
 // next returns the next byte.
@@ -57,17 +55,16 @@ func (s *configScanner) next() byte {
 }
 
 // parseConfig parses the content of one config file into the keys it sets, in order.
-// It fails for content git refuses, and for content git releases read differently.
-func parseConfig(content []byte) ([]configLine, error) {
-	if bytes.IndexByte(content, 0) >= 0 {
-		return nil, fmt.Errorf("%w: a NUL byte", errConfigSyntax)
-	}
+// It fails for content git refuses.
+// Content git accepts but its releases read differently parses with readsApart set:
+// an unquoted value with whitespace other than a space between its words, and a NUL byte.
+func parseConfig(content []byte) (configFileParse, error) {
 	if rest, found := bytes.CutPrefix(content, []byte(utf8BOM)); found {
 		content = rest
 	} else if len(content) > 0 && content[0] == utf8BOM[0] {
-		return nil, fmt.Errorf("%w: a partial byte order mark", errConfigSyntax)
+		return configFileParse{}, fmt.Errorf("%w: a partial byte order mark", errConfigSyntax)
 	}
-	s := &configScanner{content: content}
+	s := &configScanner{content: content, readsApart: bytes.IndexByte(content, 0) >= 0}
 	var lines []configLine
 	base := ""
 	comment := false
@@ -76,7 +73,7 @@ func parseConfig(content []byte) ([]configLine, error) {
 		switch {
 		case c == '\n':
 			if s.eof {
-				return lines, nil
+				return configFileParse{lines: lines, readsApart: s.readsApart}, nil
 			}
 			comment = false
 		case comment, isConfigSpace(c):
@@ -85,17 +82,17 @@ func parseConfig(content []byte) ([]configLine, error) {
 		case c == '[':
 			header, err := s.sectionHeader()
 			if err != nil {
-				return nil, err
+				return configFileParse{}, err
 			}
 			base = header + "."
 		case !isASCIILetter(c):
-			return nil, fmt.Errorf("%w: %q opens no key", errConfigSyntax, c)
+			return configFileParse{}, fmt.Errorf("%w: %q opens no key", errConfigSyntax, c)
 		case base == "":
-			return nil, fmt.Errorf("%w: a key before any section", errConfigSyntax)
+			return configFileParse{}, fmt.Errorf("%w: a key before any section", errConfigSyntax)
 		default:
 			line, err := s.keyLine(base, c)
 			if err != nil {
-				return nil, err
+				return configFileParse{}, err
 			}
 			lines = append(lines, line)
 		}
@@ -192,6 +189,7 @@ func (s *configScanner) keyLine(base string, first byte) (configLine, error) {
 // value reads a value up to the end of its line.
 // Leading and trailing whitespace outside quotes is dropped, and a `#` or `;` outside quotes opens a comment.
 // Double quotes are dropped, and a backslash escapes a newline, t, b, n, a backslash or a double quote.
+// A whitespace byte other than a space between two words of an unquoted value is kept, and sets readsApart.
 func (s *configScanner) value() (string, error) {
 	var value []byte
 	quote, comment := false, false
@@ -221,9 +219,9 @@ func (s *configScanner) value() (string, error) {
 			continue
 		}
 		if pendingOther {
-			return "", errConfigWhitespace
+			s.readsApart = true
 		}
-		pending = 0
+		pending, pendingOther = 0, false
 		switch c {
 		case '\\':
 			c = s.next()
@@ -303,10 +301,19 @@ func SplitConfigKey(key string) (section, subsection, variable string, hasSubsec
 	return key[:first], key[first+1 : last], key[last+1:], true
 }
 
+// configFileParse is the parse of one config file.
+// readsApart is set for a file holding a construct git accepts but its releases read differently,
+// so a listing of the config leaves such a file to git.
+// A read of a few settings the construct cannot reach ignores it.
+type configFileParse struct {
+	lines      []configLine
+	readsApart bool
+}
+
 // parsedConfigFile is one config file's parse, kept with what the file looked like before it was read.
 type parsedConfigFile struct {
 	info  os.FileInfo
-	lines []configLine
+	parse configFileParse
 }
 
 // configFileParses keeps the parse of each config file read, by its path; it is safe for concurrent use.
@@ -320,35 +327,35 @@ var configFileParses = struct {
 // A file's parse stands while it keeps its identity, size and modification time,
 // so a config file every worktree of a repository reads is parsed once for all of them.
 // It fails with the stat or read error, or for content parseConfig refuses.
-func readConfigFile(path string) (lines []configLine, found bool, err error) {
+func readConfigFile(path string) (parse configFileParse, found bool, err error) {
 	info, err := os.Stat(path)
 	if isMissing(err) {
-		return nil, false, nil
+		return configFileParse{}, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return configFileParse{}, false, err
 	}
 	configFileParses.Lock()
 	kept, keptFound := configFileParses.byPath[path]
 	configFileParses.Unlock()
 	if keptFound && os.SameFile(kept.info, info) && kept.info.Size() == info.Size() && kept.info.ModTime().Equal(info.ModTime()) {
-		return kept.lines, true, nil
+		return kept.parse, true, nil
 	}
 	content, err := os.ReadFile(path)
 	if isMissing(err) {
-		return nil, false, nil
+		return configFileParse{}, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return configFileParse{}, false, err
 	}
-	lines, err = parseConfig(content)
+	parse, err = parseConfig(content)
 	if err != nil {
-		return nil, true, fmt.Errorf("dotgit: %s: %w", path, err)
+		return configFileParse{}, true, fmt.Errorf("dotgit: %s: %w", path, err)
 	}
 	configFileParses.Lock()
-	configFileParses.byPath[path] = parsedConfigFile{info: info, lines: lines}
+	configFileParses.byPath[path] = parsedConfigFile{info: info, parse: parse}
 	configFileParses.Unlock()
-	return lines, true, nil
+	return parse, true, nil
 }
 
 // isMissing reports whether err says a path names no file, as git's skip of an absent config file reads it.

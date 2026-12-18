@@ -338,15 +338,16 @@ func (c repositoryConfig) zeroSHA() string {
 // readRepositoryConfig reads the settings repositoryConfig holds from commonDir's `config` file.
 // A missing file leaves every setting unset.
 // It reads the keys the file itself sets, the last assignment winning, and follows no include.
+// The settings are words and booleans, which a construct git releases read differently cannot change.
 // It fails for a file git refuses, or a boolean setting git cannot read.
 func readRepositoryConfig(commonDir string) (repositoryConfig, error) {
 	var config repositoryConfig
 	path := filepath.Join(commonDir, configFileName)
-	lines, _, err := readConfigFile(path)
+	parse, _, err := readConfigFile(path)
 	if err != nil {
 		return config, fmt.Errorf("dotgit: read %s: %w", path, err)
 	}
-	for _, line := range lines {
+	for _, line := range parse.lines {
 		var flag *bool
 		switch line.key {
 		case "core.bare":

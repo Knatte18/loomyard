@@ -244,13 +244,16 @@ func isValidHead(content string) bool {
 // It fails with ErrConfigUnsupported for a format version or an extension git does not know, and for a file git refuses.
 func readRepositoryFormat(commonDir string) (worktreeConfig bool, refStorage string, err error) {
 	path := filepath.Join(commonDir, configFileName)
-	lines, _, err := readConfigFile(path)
+	parse, _, err := readConfigFile(path)
 	if err != nil {
 		return false, "", unsupported("read %s: %v", path, err)
 	}
+	if parse.readsApart {
+		return false, "", unsupported("%s holds a construct git releases read differently", path)
+	}
 	version := int64(0)
 	extensions := map[string]configLine{}
-	for _, line := range lines {
+	for _, line := range parse.lines {
 		section, _, variable, hasSubsection := SplitConfigKey(line.key)
 		switch {
 		case line.key == "core.repositoryformatversion":
@@ -315,7 +318,7 @@ func (r *configReader) readTop(scope, path string, unreadableSkipped bool) error
 // readFile reads the file at path into scope at include depth depth, reading each include it names in place.
 func (r *configReader) readFile(scope, path string, depth int, unreadableSkipped bool) error {
 	r.listing.Files = append(r.listing.Files, path)
-	lines, found, err := readConfigFile(path)
+	parse, found, err := readConfigFile(path)
 	if err != nil {
 		if unreadableSkipped && errors.Is(err, fs.ErrPermission) {
 			return nil
@@ -325,10 +328,13 @@ func (r *configReader) readFile(scope, path string, depth int, unreadableSkipped
 	if !found {
 		return nil
 	}
+	if parse.readsApart {
+		return unsupported("%s holds a construct git releases read differently", path)
+	}
 	if depth > maxIncludeDepth {
 		return unsupported("the includes reaching %s nest deeper than git follows", path)
 	}
-	for _, line := range lines {
+	for _, line := range parse.lines {
 		r.listing.Entries = append(r.listing.Entries, ConfigEntry{Scope: scope, File: path, Key: line.key, Value: line.value, HasValue: line.hasValue})
 		target, included, err := r.includeTarget(path, line)
 		if err != nil {
