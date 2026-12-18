@@ -74,7 +74,7 @@ var testmainClosure = map[string][]string{
 		testkitImport + "/tiergate",
 	},
 	"internal/lock/oslock":      {"github.com/gofrs/flock"},
-	"internal/proc":             {"golang.org/x/sys/unix"},
+	"internal/proc":             {"golang.org/x/sys/unix", "golang.org/x/sys/windows"},
 	"internal/testkit/costkit":  {modulePath + "internal/testcost"},
 	"internal/testcost":         nil,
 	"internal/testkit/tiergate": nil,
