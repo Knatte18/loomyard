@@ -250,12 +250,9 @@ File the follow-up with `lym board upsert` and `"kind":"note"`; the operator may
 
 ## Intake
 
-Intake takes the GitHub issues of the hub's own repository onto the board, the one list:
-the repository the hub's recorded binding names, else its origin remote.
-It never reads the repository `selfreport` files LoomYard bugs to, unless that is the hub's own.
-Run intake only when the operator asks for it, or where `lym beam autonomy`'s table gives the orch the intake start.
-The orch runs `lym board intake start`, which starts the intake agent, and only that agent runs `list --full`, `import` and `close`.
-The one exception is the import of an issue the operator has vetted, below.
+Intake takes the GitHub issues of the hub's own repository onto the board.
+`lym board intake rules` prints which issues it takes in, who runs it, and how an issue from an account the hub does not trust is vetted;
+follow it with the verbs below.
 Take each open issue onto the board, then close it:
 
 ```
@@ -283,15 +280,11 @@ lym board intake close '{"issue":15,"reason":"Already fixed by 6fa7f1740 on main
   A label `upsert` on a folded entry carries the entry's whole label list, since `labels` replaces it.
   - From the intake agent's strand, `list`, `import` and `close` take only the strand's issues, a fold goes only into a note,
     and a note split from a comment names its issue in `"issues"`.
-- Intake trusts the hub's own GitHub account and each login `board.intake_trusted_logins` lists, which only the operator sets.
-  An issue any other account opened or commented on waits for the operator's vetting.
-  It stays open and off the board: `import` refuses it, and from the intake agent's strand `close` does too.
+- An issue that waits for the operator's vetting, as `lym board intake rules` says, is refused by `import`,
+  and by `close` from the intake agent's strand.
   That strand's `list` prints only its number, under `waiting`, and `start` names it there as well.
-  Vetting it is the `vet-issue` row's step in `lym beam autonomy`.
-  Once the operator has vetted it, the operator, or the orch on the operator's word, imports it with `"vetted_comments":<n>`,
-  the number of comments the operator read, and it becomes an ordinary note.
-  That number is every comment GitHub shows on the issue, lym's own pointer comments included, which `list --full` leaves out.
-  `import` refuses it when the issue now holds another number, and the operator then reads the issue again.
+  A vetted issue's `import` takes `"vetted_comments":<n>`, the comment count the intake rules define,
+  and refuses it when the issue now holds another number.
 - `close` ends a noise issue with a stated `reason` and writes nothing to the board.
   An issue the main branch already fixed is closed with `"completed":true`, its `reason` naming the fixing commit.
 

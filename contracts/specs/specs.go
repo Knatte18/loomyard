@@ -95,6 +95,60 @@ var BoardEntryTypesSpec []byte
 // BoardEntryTypesSpecName is the registered name of the entry-type rule set, which a reader passes to stencilstore.
 const BoardEntryTypesSpecName = "board-entry-types-spec"
 
+// The board policy's topics: the rules a session keeping the board for the operator follows, one spec per step.
+// The board-policy skill names each topic's verb, and any other reader prints a topic through `lym board policy <topic>`.
+var (
+	// BoardPolicyNotesSpec is how a note is filed, written and curated.
+	//
+	//go:embed board-policy-notes-spec.md
+	BoardPolicyNotesSpec []byte
+	// BoardPolicyTasksSpec is when a task is made, promoted, bundled or released.
+	//
+	//go:embed board-policy-tasks-spec.md
+	BoardPolicyTasksSpec []byte
+	// BoardPolicyBenchesSpec is what the entry of a bench, spike, trial or measurement states.
+	//
+	//go:embed board-policy-benches-spec.md
+	BoardPolicyBenchesSpec []byte
+	// BoardPolicyOperatorWordSpec is what counts as the operator's go-ahead, and where a decision made in chat is written.
+	//
+	//go:embed board-policy-operator-word-spec.md
+	BoardPolicyOperatorWordSpec []byte
+	// BoardPolicySessionSpec is how a session opened from the prime's board button does its work.
+	//
+	//go:embed board-policy-session-spec.md
+	BoardPolicySessionSpec []byte
+)
+
+// The registered names of the board policy's topics, which a reader passes to stencilstore.
+const (
+	// BoardPolicyNotesSpecName is the registered name of the board policy's notes topic.
+	// A reader passes it to stencilstore.
+	BoardPolicyNotesSpecName = "board-policy-notes-spec"
+	// BoardPolicyTasksSpecName is the registered name of the board policy's tasks topic.
+	// A reader passes it to stencilstore.
+	BoardPolicyTasksSpecName = "board-policy-tasks-spec"
+	// BoardPolicyBenchesSpecName is the registered name of the board policy's benches topic.
+	// A reader passes it to stencilstore.
+	BoardPolicyBenchesSpecName = "board-policy-benches-spec"
+	// BoardPolicyOperatorWordSpecName is the registered name of the board policy's operator-word topic.
+	// A reader passes it to stencilstore.
+	BoardPolicyOperatorWordSpecName = "board-policy-operator-word-spec"
+	// BoardPolicySessionSpecName is the registered name of the board policy's session topic.
+	// A reader passes it to stencilstore.
+	BoardPolicySessionSpecName = "board-policy-session-spec"
+)
+
+// BoardIntakeSpec is the shipped-default rule set for intake:
+// which issues it takes in, who runs it, and how an issue from an account the hub does not trust is vetted.
+// The orch, the intake agent and every session with the board skill read it through `lym board intake rules`.
+//
+//go:embed board-intake-spec.md
+var BoardIntakeSpec []byte
+
+// BoardIntakeSpecName is the registered name of the intake rule set, which a reader passes to stencilstore.
+const BoardIntakeSpecName = "board-intake-spec"
+
 // BeamTriageSpec is the shipped-default triage instruction: how the notes of a triage line become tasks.
 // The triage agent and the orch both settle a triage line by it, reading it through `lym beam triage-rules`.
 //
@@ -136,6 +190,12 @@ var entries = []registryEntry{
 	{"twill-lens-report-spec", &TwillLensReportSpec},
 	{"raddle-proposal-spec", &RaddleProposalSpec},
 	{BoardEntryTypesSpecName, &BoardEntryTypesSpec},
+	{BoardPolicyNotesSpecName, &BoardPolicyNotesSpec},
+	{BoardPolicyTasksSpecName, &BoardPolicyTasksSpec},
+	{BoardPolicyBenchesSpecName, &BoardPolicyBenchesSpec},
+	{BoardPolicyOperatorWordSpecName, &BoardPolicyOperatorWordSpec},
+	{BoardPolicySessionSpecName, &BoardPolicySessionSpec},
+	{BoardIntakeSpecName, &BoardIntakeSpec},
 	{BeamTriageSpecName, &BeamTriageSpec},
 	{GateTimedHostSpecName, &GateTimedHostSpec},
 }

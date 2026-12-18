@@ -29,6 +29,8 @@
 // `list` carries it.
 // `upsert` takes `motif_reason`, why a bug or enhancement task runs the motif recipe, from any session but a run's agent.
 // `entry-types` prints the hub's rule set for what each entry type becomes as a task, as markdown rather than JSON.
+// `policy <topic>` prints one topic of the board policy from its spec the same way.
+// `intake rules` prints the intake rule set from its spec too.
 // `upsert` takes `recur` on a note: the period, daily, weekly or monthly, the prime's dobby files a task from it for.
 // `list` carries it too, and `--text` shows it.
 // Only the operator or an orch strand sets it, reopens a done such note or changes what it files.

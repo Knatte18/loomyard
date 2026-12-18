@@ -43,10 +43,9 @@ const ClaudeSettingsFile = ".claude/settings.local.json"
 const BoardPolicySkillFile = agentconfig.ProjectSkillsDir + "/" + agentconfig.BoardPolicySkill + "/SKILL.md"
 
 // boardPolicySkillDescription is the board-policy skill's description, which a session's skill listing shows.
-const boardPolicySkillDescription = "The policy for keeping the board on the operator's behalf — one finding per note, " +
-	"a body holds the current design only, propose bundles and wait for approval, " +
-	"release only on a named go-ahead bar the orch's exceptions under autonomy, " +
-	"and this hub's own rules after lym's. Used beside `ly:board`, which holds the commands."
+const boardPolicySkillDescription = "The policy for keeping the board on the operator's behalf — " +
+	"which `lym board policy` topic to print before filing a note, making or releasing a task, filing a bench " +
+	"or acting on the operator's word, and this hub's own rules after lym's. Used beside `ly:board`, which holds the commands."
 
 const (
 	// claudeFileTarget is the file target rendered into CLAUDE.local.md, the instructions a Claude session reads.

@@ -22,7 +22,7 @@ func TestRegistry_NamesAndDefaults(t *testing.T) {
 
 	reg := Registry()
 
-	want := []string{"loom-plan-spec", "loom-plan-checks-spec", "loom-plan-csharp-spec", "loom-parts-spec", "loom-final-summary-spec", "loom-run-calls-spec", "loom-discussion-spec", "landing-fixer-report-spec", "landing-fix-review-spec", "twill-lens-report-spec", "raddle-proposal-spec", "board-entry-types-spec", "beam-triage-spec", "gate-timed-host-spec"}
+	want := []string{"loom-plan-spec", "loom-plan-checks-spec", "loom-plan-csharp-spec", "loom-parts-spec", "loom-final-summary-spec", "loom-run-calls-spec", "loom-discussion-spec", "landing-fixer-report-spec", "landing-fix-review-spec", "twill-lens-report-spec", "raddle-proposal-spec", "board-entry-types-spec", "board-policy-notes-spec", "board-policy-tasks-spec", "board-policy-benches-spec", "board-policy-operator-word-spec", "board-policy-session-spec", "board-intake-spec", "beam-triage-spec", "gate-timed-host-spec"}
 	got := reg.Names()
 	if len(got) != len(want) {
 		t.Fatalf("Registry().Names() = %v; want %v", got, want)
@@ -67,6 +67,12 @@ func TestRegistry_RelPathPlacesBothUnderLoomFamily(t *testing.T) {
 		{"landing-fix-review-spec", "landing/landing-fix-review-spec.md"},
 		{"twill-lens-report-spec", "twill/twill-lens-report-spec.md"},
 		{"board-entry-types-spec", "board/board-entry-types-spec.md"},
+		{"board-policy-notes-spec", "board/board-policy-notes-spec.md"},
+		{"board-policy-tasks-spec", "board/board-policy-tasks-spec.md"},
+		{"board-policy-benches-spec", "board/board-policy-benches-spec.md"},
+		{"board-policy-operator-word-spec", "board/board-policy-operator-word-spec.md"},
+		{"board-policy-session-spec", "board/board-policy-session-spec.md"},
+		{"board-intake-spec", "board/board-intake-spec.md"},
 		{"beam-triage-spec", "beam/beam-triage-spec.md"},
 		{"gate-timed-host-spec", "gate/gate-timed-host-spec.md"},
 	}

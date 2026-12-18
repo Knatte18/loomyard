@@ -152,7 +152,7 @@ requiring a git repo.
 	cmd.RunE = clihelp.GroupRunE
 
 	cmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		if cmd.Name() == "board" || cmd.Name() == "intake" || cmd.Name() == "triage" || cmd.Name() == depsGroup {
+		if cmd.Name() == "board" || cmd.Name() == "intake" || cmd.Name() == "triage" || cmd.Name() == "policy" || cmd.Name() == depsGroup {
 			return nil
 		}
 
@@ -532,7 +532,7 @@ Examples:
 		findCmd,
 		rerenderCmd,
 		syncCmd,
-		intakeCommand(board, hubRepo, intakePlaces),
+		withIntakeRules(intakeCommand(board, hubRepo, intakePlaces), func() *lymcwd.Location { return location }),
 		triageCommand(&location), releaseOffersCommand(board, &config, &location),
 		openCommand(func() *lymcwd.Location { return location }), depsCommand(board),
 	)

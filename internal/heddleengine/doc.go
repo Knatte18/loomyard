@@ -43,7 +43,8 @@
 // The file opens with the skill's frontmatter, its name and description fixed by the target's row, and then the marker.
 // A Claude session started in the worktree lists the skill by its bare name, and a Codex session reads the file by path.
 // The board-policy-skill target is the `board-policy` skill.
-// The shipped `lym-board-policy` entry, embedded from board-policy.md, holds lym's board policy.
+// The shipped `lym-board-policy` entry, embedded from board-policy.md, is lym's board policy's index:
+// it names, for each kind of step, the `lym board policy` topic that prints the step's rules from a deployed spec.
 // A repository entry aimed at the target adds a rule of the hub's own.
 //
 // The pattern-file target holds the repository's PATTERN rules, for a repository that keeps them out of git.

@@ -1,11 +1,9 @@
 // picklists.go builds the read-only verbs a session consults to fill in an entry:
-// labels, profiles and entry-types.
+// labels, profiles, entry-types and the board policy's topics.
 
 package boardcli
 
 import (
-	"context"
-	"errors"
 	"io"
 
 	"github.com/Knatte18/loomyard/contracts/specs"
@@ -18,9 +16,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// pickListCommands builds the labels, profiles and entry-types verbs.
+// pickListCommands builds the labels, profiles and entry-types verbs and the policy group.
 // config, profiles and location are read when a verb runs, after the board's configuration is resolved;
-// location returns nil under --board-path, where entry-types is refused.
+// location returns nil under --board-path, where entry-types and the policy verbs are refused.
 func pickListCommands(config *boardengine.Config, profiles func() (runprofile.Profiles, error),
 	location func() *lymcwd.Location) []*cobra.Command {
 	labelsCmd := &cobra.Command{
@@ -83,16 +81,9 @@ It prints as markdown, not JSON; an error prints as JSON. Takes no payload.
 
 Example:
   lym board entry-types`,
-		specs.BoardEntryTypesSpecName,
-		func(context.Context) (string, error) {
-			resolved := location()
-			if resolved == nil {
-				return "", errors.New("the rule set is read only from a hub worktree, not under --board-path: run the verb from a worktree of the hub")
-			}
-			return resolved.HubPath, nil
-		})
+		specs.BoardEntryTypesSpecName, specHubOf(location))
 
-	return []*cobra.Command{labelsCmd, profilesCmd, entryTypesCmd}
+	return []*cobra.Command{labelsCmd, profilesCmd, entryTypesCmd, policyCommand(location)}
 }
 
 // labelEntries returns labels for JSON output, an empty list rather than null when there are none.

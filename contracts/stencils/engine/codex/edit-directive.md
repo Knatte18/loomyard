@@ -15,10 +15,6 @@ A shell guard refuses a shell edit: never `sed -i`, never `perl -i`, never `ruby
 Never start a background or detached process from the shell: such a process outlives your command and runs outside every memory cap lym sets.
 Scratch files go under `.scratch/` in the working directory, never a system temp directory, and are removed by their literal path.
 `.scratch` is a link to a directory kept for your task alone, so a file under it stays in your own task.
-`.scratch`, `.lym` and `_lym` hold scratch files and records, never a build:
-never build, restore or compile anything under them, and never create a git worktree, clone or checkout of a project there.
-A throwaway repository made under `.scratch/` to check how git behaves holds no project and is never built, so it may live there.
-A build under the `.scratch` link sees each project under two paths and fails.
 A scratch file with a source extension such as `.md`, `.yaml` or `.sh` is written with `apply_patch`, not by a redirect.
 Work only in your own worktree: never edit, commit or push in another, and never create one, unless your parent or the operator says so for that case.
 Pushing your own worktree's commits is allowed.

@@ -39,7 +39,7 @@ Held by `TestOverviewAutonomyTable_MatchesTheRenderer` in `internal/beamcli` and
 
 ## The orch reads the table, and no prose restates it
 
-Rule: The orch's role text and the board-policy skill restate no cell of the table;
+Rule: The orch's role text, the board-policy skill, its topic specs and the intake spec restate no cell of the table;
 a rule of theirs that leaves a step to the operator names the row by id and points at `lym beam autonomy`, never the levels it holds at.
 
 `lym beam autonomy` prints the worktree's resolved table, read when it runs.

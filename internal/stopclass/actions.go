@@ -127,8 +127,12 @@ const (
 	enforcedByRoleIntake enforcement = "contracts/orchrole/role-intake.md"
 	// enforcedByRoleBeams is a row the orch honours through the beams role text.
 	enforcedByRoleBeams enforcement = "contracts/orchrole/role-beams.md"
-	// enforcedByBoardPolicy is a row an agent honours through the board policy instructions.
-	enforcedByBoardPolicy enforcement = "internal/heddleengine/board-policy.md"
+	// enforcedByBoardOperatorWord is a row an agent honours through the board policy's rule on the operator's go-ahead.
+	enforcedByBoardOperatorWord enforcement = "contracts/specs/board-policy-operator-word-spec.md"
+	// enforcedByBoardTasks is a row an agent honours through the board policy's rules for tasks.
+	enforcedByBoardTasks enforcement = "contracts/specs/board-policy-tasks-spec.md"
+	// enforcedByBoardIntake is a row an agent honours through the intake rule set.
+	enforcedByBoardIntake enforcement = "contracts/specs/board-intake-spec.md"
 )
 
 // actionRow is one action row.
@@ -182,7 +186,7 @@ var actionTable = map[Action]actionRow{
 			"when its body records no operator hold and it carries no `feature` label; " +
 			"a triage agent that takes the line releases the tasks it makes itself",
 		halts: VerdictOperator, full: VerdictOrch, reports: true, moduleItem: true,
-		enforcedBy: enforcedByBoardPolicy,
+		enforcedBy: enforcedByBoardOperatorWord,
 	},
 	ActionQueueMove: {
 		text:  "move a task in the start queue",
@@ -192,17 +196,17 @@ var actionTable = map[Action]actionRow{
 	ActionFeatureNote: {
 		text:  "make a task of a `feature` note, by triage or by hand, or release a draft task labelled `feature`",
 		halts: VerdictOperator, full: VerdictOperator, noOverride: true,
-		enforcedBy: enforcedByBoardPolicy,
+		enforcedBy: enforcedByBoardTasks,
 	},
 	ActionResearchNote: {
 		text:  "promote a `research` note whose `depends_on` names no open entry to a task, and release that task",
 		halts: VerdictOperator, full: VerdictOrch, reports: true,
-		enforcedBy: enforcedByBoardPolicy,
+		enforcedBy: enforcedByBoardTasks,
 	},
 	ActionNoteRemoveMerge: {
 		text:  "remove a note, or merge notes into one entry",
 		halts: VerdictOperator, full: VerdictOrch, reports: true,
-		enforcedBy: enforcedByBoardPolicy,
+		enforcedBy: enforcedByBoardOperatorWord,
 	},
 	ActionTidyRemoveNote: {
 		text:  "remove a note the board-tidy agent reports as done by a landed task's commit, with a why naming the commit",
@@ -299,7 +303,7 @@ var actionTable = map[Action]actionRow{
 		text:  "vet an issue an account the hub does not trust wrote to, which lets intake import it, or set %s, which trusts an account",
 		keys:  []SettingKey{KeyIntakeTrustedLogins},
 		halts: VerdictOperator, full: VerdictOperator, noOverride: true,
-		enforcedBy: enforcedByRoleIntake,
+		enforcedBy: enforcedByBoardIntake,
 	},
 }
 

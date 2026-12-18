@@ -84,6 +84,12 @@ var jobPhraseRows = []jobPhraseRow{
 		phrases: []string{"background or detached process"},
 	},
 	{
+		job:     "where a build may not run",
+		owner:   "heddle's shipped lym-build-places entry, which every agent's instruction file carries and no scan reads",
+		owns:    func(string) bool { return false },
+		phrases: []string{"restore or compile anything under"},
+	},
+	{
 		job:     "the darn writer's measurement calls",
 		owner:   "darn-fragment-measurements",
 		owns:    ownedBy("darn-fragment-measurements"),
@@ -229,6 +235,18 @@ var jobPhraseRows = []jobPhraseRow{
 		owner:   "orch-role-findings",
 		owns:    ownedBy("orch-role-findings"),
 		phrases: []string{"lym's own bugs included when this hub works on loomyard"},
+	},
+	{
+		job:     "what counts as the operator's go-ahead on the board",
+		owner:   specs.BoardPolicyOperatorWordSpecName,
+		owns:    ownedBy(specs.BoardPolicyOperatorWordSpecName),
+		phrases: []string{"is never inferred from a question"},
+	},
+	{
+		job:     "the comment count of a vetted intake issue",
+		owner:   specs.BoardIntakeSpecName,
+		owns:    ownedBy(specs.BoardIntakeSpecName),
+		phrases: []string{"pointer comments included"},
 	},
 	{
 		job:     "the timed gate call host rule",

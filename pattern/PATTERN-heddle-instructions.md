@@ -40,8 +40,9 @@ Heddle's instruction text is stored once per layer and rendered from those store
   A setting every session of a worktree shares lives only there;
   a setting that differs per session or role lives only in the `--settings` document a session is launched with.
 - A skill target renders a project skill's `SKILL.md` under the anchor's `.claude/skills`, its frontmatter first.
-  The `board-policy` skill is one: lym's board policy is its shipped entry, and a hub adds or tunes board rules there,
-  never in a plugin skill, which changes only with a release and holds for every hub.
+  The `board-policy` skill is one: its shipped entry names, for each kind of step, the `lym board policy` topic
+  whose deployed spec holds the step's rules, so a stencil and the orch read the same text the skill points at.
+  A hub adds or tunes board rules there, never in a plugin skill, which changes only with a release and holds for every hub.
 - The `pattern-file` target renders a repository's PATTERN rules into `PATTERN.local.md`, for a repository that keeps them out of git.
   Each entry is one PATTERN entry, under its lower-cased ID as the slug and aimed at no other target.
   `internal/pattern` holds the entry text's shape and the file's, and `heddleengine` only stores, orders and renders the entries.
