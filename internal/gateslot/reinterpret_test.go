@@ -1,4 +1,4 @@
-// reinterpret_test.go covers RetireHardenLiveCopies and MoveWriterKeysToOwnScope over hub gate.yaml bytes.
+// reinterpret_test.go covers the gate module's reinterpretations over hub gate.yaml bytes.
 
 package gateslot_test
 
@@ -414,6 +414,98 @@ func TestMoveWriterKeysToOwnScope(t *testing.T) {
 			}
 			if len(flagged) != 0 {
 				t.Errorf("MoveWriterKeysToOwnScope() flagged %q; want none", flagged)
+			}
+		})
+	}
+}
+
+// TestAddCommentsLintToBurlerFix pins which code-burler-fix entries the rewrite gives the comments lint.
+func TestAddCommentsLintToBurlerFix(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const addedLine = "added comments to gate.gates.code-burler-fix.lints: the key's call now lints the comment lines the fix row's verify gate checks once the fixer hands off"
+	const sharedLine = "gate.gates.code-burler-fix.lints lacks comments and is written through a YAML anchor or alias that another key may share, so the file is left as it is; " +
+		"way forward: add comments to that key alone with `lym config gate` from the prime"
+	tests := []struct {
+		name          string
+		input         string
+		wantUnchanged bool
+		wantGates     map[string]gateslot.GateKey
+		wantRewrote   []string
+		wantFlagged   []string
+	}{
+		{
+			name: "ATunedListGainsCommentsAndOtherKeysStay",
+			input: "gates:\n    darn-write: {tiers: [0, 1], scope: own, lints: [tiers]}\n" +
+				"    code-burler-fix: {tiers: [0, 1], scope: own, reports: [], lints: [tiers]}\n",
+			wantGates: map[string]gateslot.GateKey{
+				"darn-write":      {Tiers: []int{0, 1}, Scope: "own", Lints: []string{"tiers"}},
+				"code-burler-fix": {Tiers: []int{0, 1}, Scope: "own", Lints: []string{"tiers", "comments"}},
+			},
+			wantRewrote: []string{addedLine},
+		},
+		{
+			name:        "AnEmptyListGainsComments",
+			input:       "gates:\n  code-burler-fix: {tiers: [0], scope: own, lints: []}\n",
+			wantGates:   map[string]gateslot.GateKey{"code-burler-fix": {Tiers: []int{0}, Scope: "own", Lints: []string{"comments"}}},
+			wantRewrote: []string{addedLine},
+		},
+		{
+			name:        "ANullListGainsComments",
+			input:       "gates:\n  code-burler-fix: {tiers: [0], scope: own, lints: ~}\n",
+			wantGates:   map[string]gateslot.GateKey{"code-burler-fix": {Tiers: []int{0}, Scope: "own", Lints: []string{"comments"}}},
+			wantRewrote: []string{addedLine},
+		},
+		{
+			name: "AnAnchoredListAnotherKeyAliasesIsFlagged",
+			input: "gates:\n  code-burler-fix: {tiers: [0], scope: own, lints: &own [tiers]}\n" +
+				"  darn-write: {tiers: [0], scope: own, lints: *own}\n",
+			wantUnchanged: true,
+			wantFlagged:   []string{sharedLine},
+		},
+		{
+			name:          "AListHoldingCommentsIsUnchanged",
+			input:         "gates:\n  code-burler-fix: {tiers: [0], scope: own, lints: [tiers, comments]}\n",
+			wantUnchanged: true,
+		},
+		{
+			name:          "AnEntryWithoutLintsIsUnchanged",
+			input:         "gates:\n  code-burler-fix: {tiers: [0, 1], scope: own}\n",
+			wantUnchanged: true,
+		},
+		{
+			name:          "NoGatesIsUnchanged",
+			input:         "scoper: go\n",
+			wantUnchanged: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, rewrote, flagged, err := gateslot.AddCommentsLintToBurlerFix([]byte(tt.input), nil)
+			if err != nil {
+				t.Fatalf("AddCommentsLintToBurlerFix() error = %v; want nil", err)
+			}
+			if tt.wantUnchanged {
+				if string(got) != tt.input {
+					t.Errorf("AddCommentsLintToBurlerFix() rewrote the file to %q; want it unchanged", got)
+				}
+			} else {
+				var decoded struct {
+					Gates map[string]gateslot.GateKey `yaml:"gates"`
+				}
+				if err := yaml.Unmarshal(got, &decoded); err != nil {
+					t.Fatalf("rewritten file does not parse: %v", err)
+				}
+				if diff := cmp.Diff(tt.wantGates, decoded.Gates); diff != "" {
+					t.Errorf("AddCommentsLintToBurlerFix() gates mismatch (-want +got):\n%s", diff)
+				}
+			}
+			if diff := cmp.Diff(tt.wantRewrote, rewrote); diff != "" {
+				t.Errorf("AddCommentsLintToBurlerFix() rewrote mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantFlagged, flagged); diff != "" {
+				t.Errorf("AddCommentsLintToBurlerFix() flagged mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

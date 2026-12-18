@@ -84,7 +84,7 @@ var templateDefaults = Config{
 		"adopt":           {Tiers: []int{0}, Scope: "all"},
 		"webster-fix":     {Tiers: []int{0}, Scope: "diff"},
 		"darn-write":      {Tiers: []int{0}, Scope: "own"},
-		"code-burler-fix": {Tiers: []int{0}, Scope: "own"},
+		"code-burler-fix": {Tiers: []int{0}, Scope: "own", Lints: []string{"comments"}},
 		"pr-review":       {Tiers: []int{0}, Scope: "diff"},
 		"upkeep":          {Tiers: []int{0}, Scope: "marked"},
 

@@ -4,6 +4,7 @@
 // It also flags a farm tier_parallel entry left in the shape that keyed counts by tier alone.
 // It also flags the risk paths and gate.tiers.<tier>.diff_only tiers whose narrowing of a gate key of scope all grew.
 // It also flags the tiers of a hub under the rust scoper, which began to narrow to the crates a change reaches.
+// It also carries the file across the code-burler-fix key's gain of the comments lint.
 
 package gateslot
 
@@ -67,23 +68,18 @@ func RetireHardenLiveCopies(existing []byte, _ []configengine.HubWorktree) (rewr
 	}
 
 	gates.Content = slices.Delete(gates.Content, at, at+2)
-	var out bytes.Buffer
-	encoder := yaml.NewEncoder(&out)
-	encoder.SetIndent(2)
-	if err := encoder.Encode(&document); err != nil {
-		return nil, nil, nil, fmt.Errorf("write the gate config: %w", err)
-	}
-	if err := encoder.Close(); err != nil {
-		return nil, nil, nil, fmt.Errorf("write the gate config: %w", err)
+	out, err := encodeGateDocument(&document)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	if matches {
-		return out.Bytes(), []string{fmt.Sprintf("removed gates.harden-live-copies, which names the tier harden-live already names, tier %d", liveTiers[0])}, nil, nil
+		return out, []string{fmt.Sprintf("removed gates.harden-live-copies, which names the tier harden-live already names, tier %d", liveTiers[0])}, nil, nil
 	}
 	copiesNamed := fmt.Sprintf("named the tiers %v", copies.Tiers)
 	if !copiesDecode {
 		copiesNamed = "did not decode"
 	}
-	return out.Bytes(),
+	return out,
 		[]string{"removed gates.harden-live-copies, which stopped the gate config loading"},
 		[]string{fmt.Sprintf("the removed gates.harden-live-copies %s and gates.harden-live names the tiers %v; %s",
 			copiesNamed, liveTiers, setLive)},
@@ -128,16 +124,107 @@ func MoveWriterKeysToOwnScope(existing []byte, _ []configengine.HubWorktree) (re
 	if len(rewrote) == 0 {
 		return existing, nil, nil, nil
 	}
+	out, err := encodeGateDocument(&document)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return out, rewrote, nil, nil
+}
+
+// BurlerFixCommentsLintReinterpretationID names the change that gave the code-burler-fix key the comments lint.
+const BurlerFixCommentsLintReinterpretationID = "gate-code-burler-fix-lints-comments"
+
+// burlerFixGateKey is the gate key of a Code-Review fixer's own gate call.
+const burlerFixGateKey = "code-burler-fix"
+
+// gateLintsLeaf is the key of one gate key's mapping that lists its lint steps.
+const gateLintsLeaf = "lints"
+
+// AddCommentsLintToBurlerFix adds the comments lint to a hub gate.yaml's code-burler-fix entry.
+// The row that key gates lints the change's comment lines once the fixer hands off,
+// so a fixer whose own call skipped that lint met each comment finding only after another gate run.
+// A hub that set the entry's lints holds the whole list, so the template's comments lint never reaches it.
+// An entry whose lints list lacks comments, a null value included, gets it appended, keeping every other value.
+// Such a list written through a YAML anchor or alias could be shared with another key.
+// It is therefore flagged and left as it is.
+// An entry with no lints key takes the template's list at load and is left as it is, as is a file with no such entry.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func AddCommentsLintToBurlerFix(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the gate config: %w", err)
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	gates := mappingValue(document.Content[0], GatesKey)
+	if gates == nil || gates.Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	entry := mappingValue(gates, burlerFixGateKey)
+	if entry == nil {
+		return existing, nil, nil, nil
+	}
+	shared := entry.Kind == yaml.AliasNode || entry.Anchor != ""
+	entry = resolveAlias(entry)
+	if entry.Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	lints := mappingValue(entry, gateLintsLeaf)
+	if lints == nil {
+		return existing, nil, nil, nil
+	}
+	shared = shared || lints.Kind == yaml.AliasNode || lints.Anchor != ""
+	lints = resolveAlias(lints)
+	null := lints.Kind == yaml.ScalarNode && lints.Tag == "!!null"
+	if !null && lints.Kind != yaml.SequenceNode {
+		return existing, nil, nil, nil
+	}
+	for _, lint := range lints.Content {
+		if lint.Value == LintComments {
+			return existing, nil, nil, nil
+		}
+	}
+	key := keyName(GatesKey + "." + burlerFixGateKey + "." + gateLintsLeaf)
+	if shared {
+		return existing, nil, []string{fmt.Sprintf(
+			"%s lacks %s and is written through a YAML anchor or alias that another key may share, so the file is left as it is; "+
+				"way forward: add %s to that key alone with `lym config gate` from the prime",
+			key, LintComments, LintComments)}, nil
+	}
+	if null {
+		lints.Kind, lints.Tag, lints.Value = yaml.SequenceNode, "!!seq", ""
+	}
+	lints.Content = append(lints.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: LintComments})
+	out, err := encodeGateDocument(&document)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return out, []string{fmt.Sprintf(
+		"added %s to %s: the key's call now lints the comment lines the fix row's verify gate checks once the fixer hands off",
+		LintComments, key)}, nil, nil
+}
+
+// resolveAlias returns the node an alias node names, and any other node itself.
+func resolveAlias(node *yaml.Node) *yaml.Node {
+	if node.Kind == yaml.AliasNode {
+		return node.Alias
+	}
+	return node
+}
+
+// encodeGateDocument renders a rewritten gate.yaml document at the two-space indent the hub file uses.
+func encodeGateDocument(document *yaml.Node) ([]byte, error) {
 	var out bytes.Buffer
 	encoder := yaml.NewEncoder(&out)
 	encoder.SetIndent(2)
-	if err := encoder.Encode(&document); err != nil {
-		return nil, nil, nil, fmt.Errorf("write the gate config: %w", err)
+	if err := encoder.Encode(document); err != nil {
+		return nil, fmt.Errorf("write the gate config: %w", err)
 	}
 	if err := encoder.Close(); err != nil {
-		return nil, nil, nil, fmt.Errorf("write the gate config: %w", err)
+		return nil, fmt.Errorf("write the gate config: %w", err)
 	}
-	return out.Bytes(), rewrote, nil, nil
+	return out.Bytes(), nil
 }
 
 // RiskProfileSettingsReinterpretationID names the change that made a risk level's profile lay every loom.code key.

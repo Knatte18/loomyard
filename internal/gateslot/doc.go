@@ -196,6 +196,8 @@
 // A GateKey's scope is `card`, `diff`, ScopeOwn, `all` or ScopeMarked, and only the `card` and `batch` keys take `card`.
 // The template gives ScopeOwn to the `darn-write` and `code-burler-fix` keys.
 // Their runs reach Finalize's whole-tree gate, which runs the packages that depend on a change.
+// The template gives the `code-burler-fix` key the comments lint,
+// so a fixer's own call finds the comment lines its row's verify gate would refuse.
 // UpkeepGateKey names the key of the upkeep run, whose template scope is ScopeMarked.
 // A GateKey may hold `lints`, which run after its tiers.
 // It may also hold a `fixer` on the `card` key only.

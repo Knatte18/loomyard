@@ -54,7 +54,7 @@ gates:
   adopt: {tiers: [0], scope: all}
   webster-fix: {tiers: [0], scope: diff}
   darn-write: {tiers: [0], scope: own}
-  code-burler-fix: {tiers: [0], scope: own}
+  code-burler-fix: {tiers: [0], scope: own, lints: [comments]}
   harden-live: {tiers: [0], scope: diff}
   harden-burler-fix: {tiers: [0], scope: diff}
   pr-review: {tiers: [0], scope: diff}
