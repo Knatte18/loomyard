@@ -1,4 +1,4 @@
-// pusher_integration_test.go drives the board target's pusher seams over a hubforge hub, serially.
+// pusher_integration_test.go drives the board target's pusher seams over a hubforge hub.
 
 package loomcli
 
@@ -18,9 +18,9 @@ import (
 
 // TestPusherDeps_BoardPushCommitsTheBoardWrite pins the board target's level read and push over a bare origin:
 // the push commits an uncommitted board write, and an unreachable origin leaves it owed with no failed-push record.
-// It is not parallel: it sets BOARD_SKIP_PUSH, which is process-global state.
 func TestPusherDeps_BoardPushCommitsTheBoardWrite(t *testing.T) {
 	tiergate.Require(t, 1)
+	t.Parallel()
 
 	h := copyHubTemplate(t, pairHubRegistration)
 	boardDir := fabriclayout.BoardDir(h.Location.HubPath)
@@ -73,7 +73,4 @@ func TestPusherDeps_BoardPushCommitsTheBoardWrite(t *testing.T) {
 		t.Errorf("failed-push records = %+v, %v; want none of the board", failed, err)
 	}
 	requireAhead(true, "with the commit owed")
-
-	t.Setenv("BOARD_SKIP_PUSH", "1")
-	requireAhead(false, "with pushes off and the commit unpushed")
 }

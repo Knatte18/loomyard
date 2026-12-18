@@ -624,7 +624,7 @@ func TestDriverChoiceSingleSiteInvariant_OnlyLoomcliReadsTheSeedDriverField(t *t
 		t.Errorf("found a production reader of shedrun.Seed's Driver field outside internal/loomcli and internal/shedrun: %s -- per the Driver Choice Single-Site Invariant, a recorded seed driver value is read in exactly one place per recipe, that recipe's own bootstrap verb; review the new site and, if it is legitimately a second recipe's own bootstrap package, extend this scan's allowlist deliberately rather than widen it silently", strings.Join(locs, ", "))
 	}
 	if !sawLoomcli {
-		t.Error("the scan found no driver-field reader inside internal/loomcli at all -- want at least sharedbootstrap.go's resolveSeedDriver to be found; either that site moved or the scan itself has stopped matching real code")
+		t.Error("the scan found no driver-field reader inside internal/loomcli at all -- want at least sharedbootstrap.go's seedAndCommitBootstrap to be found; either that site moved or the scan itself has stopped matching real code")
 	}
 }
 

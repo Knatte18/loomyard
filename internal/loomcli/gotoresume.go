@@ -7,15 +7,23 @@ package loomcli
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/state"
 )
+
+// gotoRows names the rows a written goto's after-move steps turn on.
+var gotoRows = loomcore.GotoRows{
+	DriftVerify:  loomshed.NameDriftVerify,
+	DriftRecheck: loomshed.NameDriftRecheck,
+	PlanWrite:    loomshed.NamePlanWrite,
+	AheadCheck:   loomshed.NameAheadCheck,
+}
 
 // gotoAdmitted returns the hook a written goto calls with its target.
 // It sets aside every interrupted shuttle run of the worktree:
@@ -37,27 +45,17 @@ func (c *loomCLI) gotoAdmitted() func(target string) error {
 	}
 }
 
-// reopenJudgeWindowAfterGoto sets aside the drift judge's snapshot on a goto onto Drift-Verify or Drift-Recheck.
-// The row's next pass then takes a fresh snapshot and opens a fresh window for the judge session.
+// reopenJudgeWindowAfterGoto sets aside the drift judge's snapshot on a goto onto a drift check row.
 // A goto onto any other row leaves the snapshot.
-// A failure fails the goto with the move already written, and its way forward is the same goto.
-// Over drift records that differ from their commit, the way forward first restores them at the halt a resume reaches.
-// The goto leaves the run paused, and the restore is admitted only at a halt.
+// A failure fails the goto with the move already written, and its refusal names the way forward.
 func (c *loomCLI) reopenJudgeWindowAfterGoto(target string) error {
-	if target != loomshed.NameDriftVerify && target != loomshed.NameDriftRecheck {
+	if !gotoRows.ReopensJudgeWindow(target) {
 		return nil
 	}
 	deps := driftRecordsDeps(c.location)
 	deps.CommitWithTrailers = driftRecordsCommit(c.location)
-	err := driftengine.ReopenJudgeWindow(deps)
-	switch {
-	case errors.Is(err, driftengine.ErrRecordsDiffer):
-		return fmt.Errorf("loom: the goto moved the run to %s, but %w; "+
-			"way forward: run \"lym loom resume\", whose pass halts on the differing records, "+
-			"then \"lym drift amend <slug> --restore\" at that halt, then \"lym loom goto --to %s\" again", target, err, target)
-	case err != nil:
-		return fmt.Errorf("loom: the goto moved the run to %s, but the drift judge's snapshot could not be set aside: %w; "+
-			"way forward: run \"lym loom goto --to %s\" again, which sets it aside so the row's next pass takes a fresh one", target, err, target)
+	if err := driftengine.ReopenJudgeWindow(deps); err != nil {
+		return gotoRows.JudgeWindowRefusal(target, err, errors.Is(err, driftengine.ErrRecordsDiffer))
 	}
 	return nil
 }
@@ -88,28 +86,13 @@ func (c *loomCLI) retireInterruptedRuns() {
 // clearParkMarkAfterGoto clears the plan-ahead record's park mark and commits the clear.
 // It runs once a goto to target is written.
 // It keys on the mark the record holds, never on the row the goto left.
-// On a goto to Plan-Write, a record holding a merged tip that is not settled is also marked merged and settled.
-// The new plan is written against the merged tree.
-// A clear that fails fails the goto with the move already written.
-// The run is left paused with its mark, so it would read parked once resumed.
-// Its way forward is the same goto, which finds the run paused, moves it and clears the mark.
-// A plan-ahead record that does not decode, in the working tree or at its last commit, fails every such goto alike.
-// Its way forward names the record's path instead:
-// remove the record and commit the removal, then go to Ahead-Check, which judges the dependencies afresh.
+// A goto that settles merged records also marks a record holding a merged tip that is not settled as merged and settled.
+// A clear that fails fails the goto with the move already written; the run is left paused with its mark,
+// so it would read parked once resumed, and the refusal names the way forward.
 func (c *loomCLI) clearParkMarkAfterGoto(target string) error {
 	message := "loom: a goto to " + target + " cleared the park mark"
-	err := pairteardown.ClearParkMark(c.location, target == loomshed.NamePlanWrite, message)
-	if errors.Is(err, state.ErrDecode) {
-		path := loomengine.PlanAheadRecordPath(c.location)
-		return fmt.Errorf("loom: the goto moved the run to %s, but its park mark could not be cleared: "+
-			"the plan-ahead record %s does not decode, in the working tree or at its last commit: %w; "+
-			"way forward: remove %s, commit the removal with \"lym fabric commit\" in the task worktree, "+
-			"then run \"lym loom goto --to %s\", which moves the paused run so %s judges its dependencies afresh",
-			target, path, err, path, loomshed.NameAheadCheck, loomshed.NameAheadCheck)
-	}
-	if err != nil {
-		return fmt.Errorf("loom: the goto moved the run to %s, but its park mark could not be cleared: %w; "+
-			"way forward: run \"lym loom goto --to %s\" again, which moves the paused run and clears the mark", target, err, target)
+	if err := pairteardown.ClearParkMark(c.location, gotoRows.SettlesMergedRecord(target), message); err != nil {
+		return gotoRows.ParkClearRefusal(target, loomengine.PlanAheadRecordPath(c.location), err, errors.Is(err, state.ErrDecode))
 	}
 	return nil
 }

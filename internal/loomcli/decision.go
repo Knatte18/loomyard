@@ -16,9 +16,6 @@ package loomcli
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,7 +23,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -90,20 +86,9 @@ const (
 	decisionWayFindings         = `way forward: the record is restored; fix the named section and re-run the verb`
 	decisionWayArbiter          = `way forward: the "arbiter" label is the run's own arbiter's; pass --by parent from the run's parent, or --by operator from the operator's own shell`
 	decisionWaySampler          = `way forward: pass --by operator for a call the operator settled in the pane, or ask the run's parent to record its own call`
-	decisionWayPattern          = `way forward: pass --pattern-entry and --pattern-action together, and --pattern-text for adds or changes, never for withdraws`
 	decisionWayWithdraw         = `way forward: read the record's "## PATTERN changes" section, then re-run the verb naming an entry it declares, or without the withdrawal when the entry was never declared`
 
-	decisionWayUncommitted  = `way forward: run "lym loom resume", which commits the record and support log, then re-run the verb`
-	decisionWayEntryMissing = `way forward: restore the entry and commit the record under _lym, then re-run the verb`
-
-	decisionWayFromAlone = `way forward: put every entry's fields in the --from file and drop --title, --decision, --rationale and the --pattern-* flags`
-	decisionWayFromFile  = `way forward: write the --from file as a non-empty JSON array of objects with the keys title, decision, rationale and, for a PATTERN change, pattern_entry, pattern_action and pattern_text, then re-run the verb`
-	decisionWayFromKeys  = `way forward: set pattern_entry and pattern_action together, and pattern_text for adds or changes, never for withdraws, then re-run the verb`
-	decisionWayFromTwice = `way forward: give each entry of the --from file its own title and its own PATTERN entry, or record the second in a later call`
-
-	decisionWayDropsCreateAlone = `way forward: record the dropping decision as its own call`
-	decisionWayDropsCreateShape = `way forward: pass --drops-create with the Create target as the plan card spells it, without backticks or line breaks`
-	decisionWayDropsCreateNone  = `way forward: record the decision without --drops-create, since only a plan card's Create target can be dropped`
+	decisionWayDropsCreateNone = `way forward: record the decision without --drops-create, since only a plan card's Create target can be dropped`
 	// A plan that does not parse lists no Create target to match, so a retry would refuse again.
 	decisionWayDropsCreateUnparsed = `way forward: run "lym loom validate-plan" to show the plan's defect, and pass --drops-create once the plan parses`
 
@@ -130,42 +115,6 @@ const (
 	replaceWayTitle     = `way forward: shorten --title, then re-run "lym loom decision replace"`
 )
 
-// decisionWayRecordStart returns the way forward for a run with no status file whose recordRow writes the record.
-func decisionWayRecordStart(recordRow string) string {
-	return fmt.Sprintf(`the record exists once %s has run; way forward: run "lym loom start", then re-run the verb once the run passed %s`, recordRow, recordRow)
-}
-
-// decisionWayRecordResume returns the way forward for a run that stands at or before recordRow.
-// recordRow is the row that writes the record.
-func decisionWayRecordResume(recordRow string) string {
-	return fmt.Sprintf(`the record exists once %s has run; way forward: run "lym loom resume", then re-run the verb`, recordRow)
-}
-
-// decisionWayRecordGoto returns the way forward for a run past recordRow with no record anywhere.
-// recordRow is the row that writes the record.
-func decisionWayRecordGoto(recordRow string) string {
-	return fmt.Sprintf(`way forward: run "lym loom goto --to %s", then "lym loom resume", then re-run the verb`, recordRow)
-}
-
-// decisionWayUncommittedGoto returns the way forward for a run past recordRow with an uncommitted record on disk.
-// recordRow is the row that writes the record.
-func decisionWayUncommittedGoto(recordRow string) string {
-	return fmt.Sprintf(`way forward: run "lym loom goto --to %s", then "lym loom resume", which commits the existing record and support log without overwriting them, then re-run the verb`, recordRow)
-}
-
-// decisionWayRecordRestore returns the way forward for a run past its record row.
-// It applies when the record is missing from the working copy but committed at HEAD.
-// underLym is the record's path inside _lym.
-func decisionWayRecordRestore(underLym string) string {
-	return fmt.Sprintf(`way forward: restore the record from HEAD with "git -C _lym checkout HEAD -- %s", then re-run the verb`, underLym)
-}
-
-// decisionWayDiffers returns the way forward for a record whose working copy differs from its committed copy.
-// underLym is the record's path inside _lym.
-func decisionWayDiffers(underLym string) string {
-	return fmt.Sprintf(`way forward: when the working record differs from the committed one only by the entries or PATTERN bullets a failed call's commit-failed refusal reported, run "lym fabric commit" under _lym, which records that call's entries, then re-run the refused call alone, never the failed one; otherwise restore the record to its committed copy with "git -C _lym checkout HEAD -- %s", then re-run the verb`, underLym)
-}
-
 // errPlanUnparsed marks a plan read that failed because the plan does not parse.
 // A failed read of a file does not return this error.
 var errPlanUnparsed = errors.New("the plan does not parse")
@@ -187,7 +136,7 @@ type decisionInput struct {
 	from                                     string
 	amendsPlan                               bool
 	dropsCreate                              []string
-	aheadAlign                               []decisionEntry
+	aheadAlign                               []loomcore.DecisionEntry
 }
 
 // replaceInput holds the flag values of one `decision replace` call.
@@ -196,124 +145,25 @@ type replaceInput struct {
 	by, from, title, baseSHA256, why string
 }
 
-// decisionEntry is one decision of a call: the per-entry flags of a one-entry call, or one object of the --from file.
-type decisionEntry struct {
-	Title         string `json:"title"`
-	Decision      string `json:"decision"`
-	Rationale     string `json:"rationale"`
-	PatternEntry  string `json:"pattern_entry"`
-	PatternAction string `json:"pattern_action"`
-	PatternText   string `json:"pattern_text"`
-}
-
-// patternFormBroken reports whether an entry's PATTERN-change fields are partial, or carry text beside a withdrawal.
-func patternFormBroken(entry, action, text string) bool {
-	return (entry != "") != (action != "") || (entry == "" && text != "") ||
-		(strings.TrimSpace(action) == discussionparser.PatternActionWithdraws && text != "")
-}
-
 // decisionEntries returns the entries input carries, or the refusal text when they are not a well-formed set.
-// A one-entry call refuses an empty title, decision or rationale, and a partial PATTERN-change form.
-// A --from call refuses any per-entry flag beside the file.
-// It refuses a file that is unreadable, is not one JSON array of entries with nothing after it, or holds no entry.
-// It refuses an entry with an empty title, decision or rationale, or a partial PATTERN-change form.
-// It also refuses an unknown key, and two entries that share a title or a PATTERN entry ID.
+// It reads the --from file only when the call takes its entries from it.
 // The in-process call's entries are taken as told, since the row's report parser already checked them.
-func decisionEntries(input decisionInput) ([]decisionEntry, string) {
+func decisionEntries(input decisionInput) ([]loomcore.DecisionEntry, string) {
 	if input.aheadAlign != nil {
 		return input.aheadAlign, ""
 	}
-	if input.from == "" {
-		for _, flag := range []struct{ name, value string }{{"title", input.title}, {"decision", input.decision}, {"rationale", input.rationale}} {
-			if strings.TrimSpace(flag.value) == "" {
-				return nil, fmt.Sprintf("--%s is empty; way forward: pass --%s with the text to record", flag.name, flag.name)
-			}
-		}
-		if patternFormBroken(input.patternEntry, input.patternAction, input.patternText) {
-			return nil, "--pattern-entry, --pattern-action and --pattern-text are one form; " + decisionWayPattern
-		}
-		return []decisionEntry{{
+	facts := loomcore.DecisionEntryFacts{
+		Flags: loomcore.DecisionEntry{
 			Title: input.title, Decision: input.decision, Rationale: input.rationale,
 			PatternEntry: input.patternEntry, PatternAction: input.patternAction, PatternText: input.patternText,
-		}}, ""
+		},
+		From:            input.from,
+		WithdrawsAction: discussionparser.PatternActionWithdraws,
 	}
-
-	if input.title != "" || input.decision != "" || input.rationale != "" || input.patternEntry != "" || input.patternAction != "" || input.patternText != "" {
-		return nil, "--from carries every entry, and a per-entry flag was passed beside it; " + decisionWayFromAlone
+	if facts.ReadsFrom() {
+		facts.Data, facts.ReadErr = os.ReadFile(input.from)
 	}
-	data, err := os.ReadFile(input.from)
-	if err != nil {
-		return nil, fmt.Sprintf("read the --from file: %s; %s", err, decisionWayFromFile)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	var entries []decisionEntry
-	err = decoder.Decode(&entries)
-	if err == nil {
-		// Anything after the array, a stray closing bracket included, must be the end of the file.
-		if err = decoder.Decode(&json.RawMessage{}); err == io.EOF {
-			err = nil
-		} else {
-			err = errors.New("data follows the array")
-		}
-	}
-	if err != nil {
-		return nil, fmt.Sprintf("the --from file %s is not one JSON array of entries: %s; %s", input.from, err, decisionWayFromFile)
-	}
-	if len(entries) == 0 {
-		return nil, fmt.Sprintf("the --from file %s holds no entry; %s", input.from, decisionWayFromFile)
-	}
-	if n, key := unknownEntryKey(data); key != "" {
-		return nil, fmt.Sprintf("entry %d of the --from file has an unknown field %q; %s", n, key, decisionWayFromFile)
-	}
-	titles := map[string]int{}
-	patternIDs := map[string]int{}
-	for i, entry := range entries {
-		n := i + 1
-		for _, field := range []struct{ name, value string }{{"title", entry.Title}, {"decision", entry.Decision}, {"rationale", entry.Rationale}} {
-			if strings.TrimSpace(field.value) == "" {
-				return nil, fmt.Sprintf("entry %d of the --from file has an empty %s; %s", n, field.name, decisionWayFromFile)
-			}
-		}
-		if patternFormBroken(entry.PatternEntry, entry.PatternAction, entry.PatternText) {
-			return nil, fmt.Sprintf("entry %d of the --from file: pattern_entry, pattern_action and pattern_text are one form; %s", n, decisionWayFromKeys)
-		}
-		title := strings.TrimSpace(entry.Title)
-		if first, ok := titles[title]; ok {
-			return nil, fmt.Sprintf("entries %d and %d of the --from file share the title %q; %s", first, n, title, decisionWayFromTwice)
-		}
-		titles[title] = n
-		if id := strings.TrimSpace(entry.PatternEntry); id != "" {
-			if first, ok := patternIDs[id]; ok {
-				return nil, fmt.Sprintf("entries %d and %d of the --from file both change %s; %s", first, n, id, decisionWayFromTwice)
-			}
-			patternIDs[id] = n
-		}
-	}
-	return entries, ""
-}
-
-// unknownEntryKey returns the 1-based number of the first entry in data with an undefined key, and that key.
-// It returns 0 and an empty key when every key is defined, or when data is not an array of objects.
-// The check is its own pass because the entries decode must stay tolerant of unknown keys.
-func unknownEntryKey(data []byte) (int, string) {
-	var objects []map[string]json.RawMessage
-	if err := json.Unmarshal(data, &objects); err != nil {
-		return 0, ""
-	}
-	known := map[string]bool{"title": true, "decision": true, "rationale": true, "pattern_entry": true, "pattern_action": true, "pattern_text": true}
-	for i, object := range objects {
-		keys := make([]string, 0, len(object))
-		for key := range object {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			if !known[key] {
-				return i + 1, key
-			}
-		}
-	}
-	return 0, ""
+	return loomcore.DecisionEntries(facts)
 }
 
 // decisionDeps holds every side effect of a decision call, injected so that tests can supply fakes.
@@ -429,11 +279,11 @@ func scopeClosedRefusal(deps decisionDeps, currentRow string) (string, error) {
 // onlyLiftsRedFirst reports whether a call only records why the red-first check does not apply.
 // Such a call changes no scope: every entry's title names that,
 // and the call amends no plan, changes no PATTERN entry and drops no Create target.
-func onlyLiftsRedFirst(input decisionInput, entries []decisionEntry) bool {
+func onlyLiftsRedFirst(input decisionInput, entries []loomcore.DecisionEntry) bool {
 	if input.amendsPlan || len(input.dropsCreate) > 0 || entriesChangePattern(entries) {
 		return false
 	}
-	return !slices.ContainsFunc(entries, func(entry decisionEntry) bool { return !gateslot.LiftsRedFirst(entry.Title) })
+	return !slices.ContainsFunc(entries, func(entry loomcore.DecisionEntry) bool { return !gateslot.LiftsRedFirst(entry.Title) })
 }
 
 // scopeClosedAt reports whether target's run of recipe at currentRow stands where its task's scope is closed.
@@ -642,13 +492,6 @@ func notifyLiveRuns(deps decisionDeps, halted shedengine.State, headings []strin
 	return notified, heldBack, failures
 }
 
-// recordWritePending reports whether the run's current row is recordRow or an earlier one.
-// recordRow is the row that writes the record, and a true result means it has yet to finish.
-// An empty row, a run with no status file, is such a run.
-func recordWritePending(currentRow, recordRow string) bool {
-	return currentRow == "" || currentRow == loomshed.NamePreflight || currentRow == recordRow
-}
-
 // entryRecordRow returns the row of recipe that writes the decision record from the run's board entry, and true.
 // That is the row running Record-Write, or the Record-Seed row of a recipe whose only record source is its seed row.
 // It returns false for a recipe whose Discussion writes the record, and for one with no record row.
@@ -665,60 +508,40 @@ func entryRecordRow(recipe string) (string, bool, error) {
 
 // checkDarnRecord judges whether the record that recordRow wrote is safe to append to.
 // It returns the refusal text when it is not, and empty when it is.
-// The record is safe once recordRow has committed it and nothing touched it since:
-// it exists, is committed, equals its committed copy and holds every added entry its history held.
-// Each refusal names the way forward by currentRow, the run's current row, empty for a run with no status file.
-// A failed read of the record, its committed copy or its history is returned as an error.
+// currentRow is the run's current row, empty for a run with no status file.
+// It reads the record's committed copy and history only as far as the refusal turns on them.
+// It returns a failed read as an error.
 func checkDarnRecord(deps decisionDeps, recordRow, currentRow string) (string, error) {
+	facts := loomcore.DarnRecordFacts{
+		RecordPath:   deps.recordPath,
+		UnderLym:     deps.recordUnderLym,
+		RecordRow:    recordRow,
+		CurrentRow:   currentRow,
+		PreflightRow: loomshed.NamePreflight,
+	}
 	working, err := deps.readRecord()
-	if errors.Is(err, fs.ErrNotExist) {
-		return missingRecordRefusal(deps, recordRow, currentRow)
-	}
-	if err != nil {
-		return "", err
-	}
-	committed, found, err := deps.committed()
-	if err != nil {
-		return "", err
-	}
-	if !found {
-		if recordWritePending(currentRow, recordRow) {
-			return "the decision record is not committed at HEAD; " + decisionWayUncommitted, nil
-		}
-		return "the decision record is not committed at HEAD; " + decisionWayUncommittedGoto(recordRow), nil
-	}
-	if !bytes.Equal(working, committed) {
-		return "the decision record differs from its committed copy; " + decisionWayDiffers(deps.recordUnderLym), nil
-	}
-	versions, err := deps.history()
-	if err != nil {
-		return "", err
-	}
-	if findings := discussionparser.CheckAddedDecisionsKept(working, versions); len(findings) > 0 {
-		return "the decision record is missing an entry its history held: " + strings.Join(renderFindings(findings), "; ") + "; " + decisionWayEntryMissing, nil
-	}
-	return "", nil
-}
-
-// missingRecordRefusal returns the refusal text for a decision record that is absent from the working copy.
-// recordRow is the row of the run that writes that record.
-// A run past recordRow is sent to restore the record from HEAD when HEAD holds one, else to redo the row.
-func missingRecordRefusal(deps decisionDeps, recordRow, currentRow string) (string, error) {
-	prefix := fmt.Sprintf("the run has no decision record at %s; ", deps.recordPath)
 	switch {
-	case currentRow == "":
-		return prefix + decisionWayRecordStart(recordRow), nil
-	case recordWritePending(currentRow, recordRow):
-		return prefix + decisionWayRecordResume(recordRow), nil
-	}
-	_, found, err := deps.committed()
-	if err != nil {
+	case err == nil:
+		facts.WorkingFound = true
+	case !errors.Is(err, fs.ErrNotExist):
 		return "", err
 	}
-	if found {
-		return prefix + decisionWayRecordRestore(deps.recordUnderLym), nil
+	if facts.ReadsCommitted() {
+		committed, found, err := deps.committed()
+		if err != nil {
+			return "", err
+		}
+		facts.CommittedFound = found
+		facts.MatchesCommitted = facts.WorkingFound && found && bytes.Equal(working, committed)
 	}
-	return prefix + decisionWayRecordGoto(recordRow), nil
+	if facts.ReadsHistory() {
+		versions, err := deps.history()
+		if err != nil {
+			return "", err
+		}
+		facts.LostEntries = renderFindings(discussionparser.CheckAddedDecisionsKept(working, versions))
+	}
+	return loomcore.DarnRecordRefusal(facts), nil
 }
 
 // committedLacksEntry returns the heading of the first entry of added that HEAD's record does not hold.
@@ -1050,7 +873,7 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 	if refusal != "" {
 		return refuse("%s", refusal)
 	}
-	if refusal := dropsCreateRefusal(input.dropsCreate, len(entries)); refusal != "" {
+	if refusal := loomcore.DropsCreateRefusal(input.dropsCreate, len(entries)); refusal != "" {
 		return refuse("%s", refusal)
 	}
 	if refusal := decisionCallerRefusal(deps, input.by); refusal != "" {
@@ -1274,24 +1097,6 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 	return output.Ok(out, result)
 }
 
-// dropsCreateRefusal returns the refusal text for --drops-create targets that cannot be recorded, or empty when they can.
-// The flag belongs to one entry, so a call recording several entries is refused,
-// and a target that is empty or holds a backtick or a line break cannot be written as a line.
-func dropsCreateRefusal(targets []string, entryCount int) string {
-	if len(targets) == 0 {
-		return ""
-	}
-	if entryCount > 1 {
-		return "--drops-create applies to one entry and this call records several; " + decisionWayDropsCreateAlone
-	}
-	for _, target := range targets {
-		if strings.TrimSpace(target) == "" || strings.ContainsAny(target, "`\n\r") {
-			return fmt.Sprintf("--drops-create target %q is empty or holds a backtick or a line break; %s", target, decisionWayDropsCreateShape)
-		}
-	}
-	return ""
-}
-
 // dropsUnmatchedRefusal returns the refusal text for a --drops-create target no card of the run's plan spells.
 // It returns empty when every target is a Create target as its card spells it.
 // A drop matches only that spelling, so an unmatched one would skip no done-check;
@@ -1316,7 +1121,7 @@ func dropsUnmatchedRefusal(deps decisionDeps, targets []string) (string, error) 
 		if !ok {
 			return fmt.Sprintf("--drops-create target %q has no plan card to match, since no card of the run's plan names a Create target; %s", target, decisionWayDropsCreateNone), nil
 		}
-		return fmt.Sprintf("--drops-create target %q is no Create target as a card of the run's plan spells it, so it would skip no done-check; the closest is %q on card %s; %s", target, closest.Ref, closest.Card, decisionWayDropsCreateShape), nil
+		return fmt.Sprintf("--drops-create target %q is no Create target as a card of the run's plan spells it, so it would skip no done-check; the closest is %q on card %s; %s", target, closest.Ref, closest.Card, loomcore.DecisionWayDropsCreateShape), nil
 	}
 	return "", nil
 }
@@ -1345,7 +1150,7 @@ func planCreateTargetsReader(anchorPath string) func() ([]runplan.CreateTarget, 
 }
 
 // entriesChangePattern reports whether any entry carries the PATTERN-change form.
-func entriesChangePattern(entries []decisionEntry) bool {
+func entriesChangePattern(entries []loomcore.DecisionEntry) bool {
 	for _, entry := range entries {
 		if strings.TrimSpace(entry.PatternEntry) != "" {
 			return true
@@ -1477,12 +1282,6 @@ func decisionStoreVerb(out io.Writer, slug string, deps decisionDeps) int {
 	return output.Ok(out, map[string]any{"slug": slug, "record": deps.recordPath, "stored": true})
 }
 
-// sha256Hex returns the lower-case hex sha256 of data.
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
 // replaceFileRefusal returns the refusal text for a --from file that may not replace the record committed as current.
 // It returns empty when the file may.
 // The file must pass the record's section check and its decision-id and acceptance check.
@@ -1610,11 +1409,11 @@ func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input re
 	if !committedFound {
 		return refuse(`the decision record is not committed at HEAD; way forward: run "lym fabric commit" to commit it, then %s`, strings.TrimPrefix(replaceWayRebuild, "way forward: "))
 	}
-	if sha256Hex(committed) != strings.ToLower(strings.TrimSpace(input.baseSHA256)) {
+	if loomcore.SHA256Hex(committed) != strings.ToLower(strings.TrimSpace(input.baseSHA256)) {
 		return refuse("the decision record committed at HEAD is not the record --base-sha256 names, so it changed since it was read; %s", replaceWayRebuild)
 	}
 	if !bytes.Equal(working, committed) {
-		return refuse("the decision record differs from its committed copy; %s", decisionWayDiffers(deps.recordUnderLym))
+		return refuse("the decision record differs from its committed copy; %s", loomcore.DecisionWayDiffers(deps.recordUnderLym))
 	}
 	if refusal := replaceFileRefusal(committed, file); refusal != "" {
 		return refuse("%s", refusal)
@@ -1630,7 +1429,7 @@ func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input re
 		}
 		return refuse("write the decision record: %s; %s", err, replaceWayRetry)
 	}
-	value := recordReplacedValue(input.by, deps.recordRel, file)
+	value := loomcore.RecordReplacedValue(input.by, deps.recordRel, file)
 	trailers := []fabriclayout.Trailer{{Key: recordReplacedTrailerKey, Value: value}}
 	msg := fmt.Sprintf("loom: decision record replaced for %s: %s", slug, strings.TrimSpace(input.title))
 	commitError, refusal := landReplace(deps, file, working, msg, trailers)
@@ -1649,7 +1448,7 @@ func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input re
 		"slug":          slug,
 		"record":        deps.recordPath,
 		"title":         strings.TrimSpace(input.title),
-		"sha256":        sha256Hex(file),
+		"sha256":        loomcore.SHA256Hex(file),
 		"notified":      notified,
 		"notice_errors": noticeErrors,
 	}, heldBack, recordStoreError)

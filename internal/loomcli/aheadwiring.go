@@ -113,9 +113,9 @@ func recordAheadAlignEntries(l *lymcwd.Location, entries []loomshed.RealignEntry
 		_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, pathspec, loomcore.RunCommitSubject(loomcore.RunCommitAlignEntries, seedSlug(l.WorktreeName)), fabricengine.EnvSyncOptions())
 		return err
 	}
-	calls := make([]decisionEntry, len(entries))
+	calls := make([]loomcore.DecisionEntry, len(entries))
 	for i, entry := range entries {
-		calls[i] = decisionEntry{Title: entry.Title, Decision: entry.Decision, Rationale: entry.Rationale}
+		calls[i] = loomcore.DecisionEntry{Title: entry.Title, Decision: entry.Decision, Rationale: entry.Rationale}
 	}
 	var out bytes.Buffer
 	if decisionVerb(&out, l.WorktreeName, deps, decisionInput{by: decisionByAheadAlign, amendsPlan: true, aheadAlign: calls}) == 0 {

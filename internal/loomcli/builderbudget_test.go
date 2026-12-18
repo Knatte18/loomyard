@@ -11,7 +11,7 @@ import (
 )
 
 // builderCallCap is the most call sites into internal/hubforge and internal/gitkit that this package's test files hold.
-const builderCallCap = 324
+const builderCallCap = 230
 
 func TestLoomcliTests_StayWithinTheBuilderCallCap(t *testing.T) {
 	tiergate.Require(t, 0)

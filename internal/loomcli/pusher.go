@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
@@ -142,12 +143,11 @@ When it leaves a push unpushed it prints why, and logs it.`,
 	return cmd
 }
 
-// exemptPusherFromPauseGate lets the git calls of a pusher of kind pass the pause gate, and returns the restore.
-// A pause of the hub holds no run's commits off origin; the board's branch carries none, so its pusher yields.
+// exemptPusherFromPauseGate lets a pusher of kind pass the pause gate when it may, and returns the restore.
 // A hibernate's pause of the hub holds no such pusher either: a push in flight is marked, so hibernate waits it out.
 // A push started between hibernate's confirmation and the suspend may be cut, and is retried after wake.
 func exemptPusherFromPauseGate(kind runpusher.TargetKind) (restore func()) {
-	if kind == runpusher.KindBoard {
+	if !loomcore.PusherPassesPauseGate(kind == runpusher.KindBoard) {
 		return func() {}
 	}
 	return pauserecord.SetGateExemptAll()

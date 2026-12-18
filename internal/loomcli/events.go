@@ -9,6 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubevents"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/spf13/cobra"
 )
@@ -70,7 +71,7 @@ func (c *loomCLI) addGotoWhy(cmd *cobra.Command) {
 // recordAddEvent records a `decision add` call whose entries are now committed.
 // The call's rationales are the event's why.
 // The Dependency-Await row's in-process call records nothing.
-func recordAddEvent(deps decisionDeps, slug string, input decisionInput, entries []decisionEntry) {
+func recordAddEvent(deps decisionDeps, slug string, input decisionInput, entries []loomcore.DecisionEntry) {
 	if input.aheadAlign != nil {
 		return
 	}

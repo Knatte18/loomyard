@@ -1,6 +1,7 @@
 // recordsfamily_helpers_test.go holds the git and file helpers the records-family tests share.
 // They plant status files, review files and foreign git state in a pair's records sibling.
 // They also read back what a seam left there or on origin.
+// They also plant board entries and a run's status file on a hub pair, and read the status file back.
 
 package loomcli
 
@@ -11,11 +12,63 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 )
+
+// upsertBoardEntry writes a released task entry for slug on loc's hub board.
+// A non-nil record is stored as the entry's decision record, which flags it discussed.
+func upsertBoardEntry(t *testing.T, loc *lymcwd.Location, slug string, record []byte) {
+	t.Helper()
+	boardDir := fabriclayout.BoardDir(loc.HubPath)
+	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: boardDir}, "board")
+	if err != nil {
+		t.Fatalf("load the board config: %v", err)
+	}
+	cfg.Path = boardDir
+	board := boardengine.New(cfg)
+	if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}}); err != nil {
+		t.Fatalf("UpsertTask(%s): %v", slug, err)
+	}
+	if err := board.SetStatus(slug, nil); err != nil {
+		t.Fatalf("SetStatus(%s, nil): %v", slug, err)
+	}
+	if record == nil {
+		return
+	}
+	if err := board.StoreDecisionRecord(slug, record); err != nil {
+		t.Fatalf("StoreDecisionRecord(%s): %v", slug, err)
+	}
+}
+
+// writeRunStatus writes status as loc's self-run status file.
+func writeRunStatus(t *testing.T, loc *lymcwd.Location, status shedengine.Status) {
+	t.Helper()
+	lockPath := shedrun.StatusLock(loc, shedrun.SelfRunID)
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		t.Fatalf("create the status lock directory: %v", err)
+	}
+	if err := state.WriteJSON(shedrun.StatusFile(loc, shedrun.SelfRunID), lockPath, status); err != nil {
+		t.Fatalf("write the run status: %v", err)
+	}
+}
+
+// readRunStatus reads loc's self-run status file, failing the test when it is absent.
+func readRunStatus(t *testing.T, loc *lymcwd.Location) shedengine.Status {
+	t.Helper()
+	status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID))
+	if err != nil || !found {
+		t.Fatalf("read the run status: found=%v err=%v", found, err)
+	}
+	return status
+}
 
 // writeStatusFile writes content at loom's own status path for location, creating the directory the first call needs.
 // It goes through shedrun's own accessor rather than a hand-built join,
@@ -87,15 +140,6 @@ func mergeHeadPresent(t *testing.T, dir string) bool {
 	}
 	_, err := os.Stat(path)
 	return err == nil
-}
-
-// commitInTaskWorktree commits a new file named name in the task worktree with plain git, as an agent's raw commit would.
-func commitInTaskWorktree(t *testing.T, location *lymcwd.Location, name string) {
-	t.Helper()
-	taskWorktree := location.WorktreePath()
-	writeRecordFile(t, filepath.Join(taskWorktree, name), name+"\n")
-	gitkit.Git(t, taskWorktree, "add", name)
-	gitkit.Git(t, taskWorktree, "-c", "user.email=agent@example.test", "-c", "user.name=agent", "commit", "-q", "-m", "raw commit "+name)
 }
 
 // remoteBranchTip returns the SHA origin holds for the branch checked out in repo.

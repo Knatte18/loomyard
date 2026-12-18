@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -68,7 +69,7 @@ func replaceInputOf(t *testing.T, file string) replaceInput {
 	if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return replaceInput{by: decisionByParent, from: path, title: replaceTitle, baseSHA256: sha256Hex([]byte(replaceBaseRecord))}
+	return replaceInput{by: decisionByParent, from: path, title: replaceTitle, baseSHA256: loomcore.SHA256Hex([]byte(replaceBaseRecord))}
 }
 
 // TestDecisionReplaceVerb_WritesCommitsAndNotifies asserts each admitted caller's replace writes the file as the record.
@@ -112,7 +113,7 @@ func TestDecisionReplaceVerb_WritesCommitsAndNotifies(t *testing.T) {
 			if string(f.committedCopy) != replaceFoldedRecord || f.replaceCommits != 1 || f.emptyCommits != 0 {
 				t.Errorf("HEAD = %q after %d replace and %d empty commits; want the file in one replace commit", f.committedCopy, f.replaceCommits, f.emptyCommits)
 			}
-			wantTrailer := tt.by + " _lym/discussion/decision-record.md " + sha256Hex([]byte(replaceFoldedRecord))
+			wantTrailer := tt.by + " _lym/discussion/decision-record.md " + loomcore.SHA256Hex([]byte(replaceFoldedRecord))
 			if f.headTrailer != wantTrailer {
 				t.Errorf("HEAD trailer = %q; want %q", f.headTrailer, wantTrailer)
 			}
@@ -127,7 +128,7 @@ func TestDecisionReplaceVerb_WritesCommitsAndNotifies(t *testing.T) {
 				t.Errorf("decision lock taken %d and released %d times; want once each", f.lockCalls, f.lockReleases)
 			}
 			data := envelope.RequireOK(t, out.String()).Raw
-			if data["title"] != replaceTitle || data["sha256"] != sha256Hex([]byte(replaceFoldedRecord)) || data["commit_error"] != nil {
+			if data["title"] != replaceTitle || data["sha256"] != loomcore.SHA256Hex([]byte(replaceFoldedRecord)) || data["commit_error"] != nil {
 				t.Errorf("envelope = %v; want the title, the written sha256 and no commit_error", data)
 			}
 		})
@@ -154,7 +155,7 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 			name:    "BaseDiffersFromHEAD",
 			setup:   func(_ *decisionFake, in *replaceInput) { in.baseSHA256 = otherSHA },
 			want:    []string{"loom: decision replace:", "is not the record --base-sha256 names", "way forward:", "re-read the record", "rebuild the --from file"},
-			notWant: []string{otherSHA, sha256Hex([]byte(replaceBaseRecord))},
+			notWant: []string{otherSHA, loomcore.SHA256Hex([]byte(replaceBaseRecord))},
 		},
 		{
 			name:  "WorkingCopyDiffersFromHEAD",
@@ -325,7 +326,7 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 					t.Fatal(err)
 				}
 				f.committedCopy = []byte(base)
-				input.baseSHA256 = sha256Hex([]byte(base))
+				input.baseSHA256 = loomcore.SHA256Hex([]byte(base))
 			}
 			if tt.setup != nil {
 				tt.setup(f, &input)
@@ -466,7 +467,7 @@ func TestDecisionReplaceVerb_CommitOutcomes(t *testing.T) {
 			if f.emptyCommits != tt.wantEmpty {
 				t.Errorf("empty commits = %d; want %d", f.emptyCommits, tt.wantEmpty)
 			}
-			wantTrailer := recordReplacedValue(decisionByParent, "_lym/discussion/decision-record.md", []byte(replaceFoldedRecord))
+			wantTrailer := loomcore.RecordReplacedValue(decisionByParent, "_lym/discussion/decision-record.md", []byte(replaceFoldedRecord))
 			if (f.headTrailer == wantTrailer) != tt.wantTrailer {
 				t.Errorf("HEAD trailer = %q; want carrying %q: %t", f.headTrailer, wantTrailer, tt.wantTrailer)
 			}

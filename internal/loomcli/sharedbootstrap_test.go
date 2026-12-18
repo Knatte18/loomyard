@@ -2,10 +2,8 @@
 // Tests drive a hand-populated *loomCLI receiver, bypassing wire.
 // seedAndCommitBootstrap reads a real git-backed records sibling in its first step, fabricengine.ReadOrigin.
 // That holds even on the record-already-found path, so no test here drives it past bootstrapStageOrigin.
-// Seed-write coverage lives in loomSeedFor and bootstrapCommitPaths, two pure helpers.
-// seedAndCommitBootstrap delegates to them.
-// They cover the recipe, driver and param shape, and WriteSeed's idempotency.
-// They also check the seed's presence in the commit pathspec.
+// Seed-write coverage lives in loomSeedFor's test.
+// It pins the seed's recipe, driver and param shape, and WriteSeed's idempotency.
 
 package loomcli
 
@@ -15,8 +13,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -141,113 +137,6 @@ func TestLoomSeedFor_WriteSeedIsIdempotent(t *testing.T) {
 	// The seed carries a single "parent" param matching the given parent.
 	if want := map[string]string{"parent": "main"}; !reflect.DeepEqual(seed.Params, want) {
 		t.Errorf("ReadSeed(...).Params = %v; want %v", seed.Params, want)
-	}
-}
-
-// TestResolveSeedDriver covers resolveSeedDriver: an unseeded worktree takes the resolved shed.driver_kind,
-// and a recorded seed's driver wins over it.
-func TestResolveSeedDriver(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name     string
-		existing shedrun.Seed
-		found    bool
-		kind     string
-		want     string
-	}{
-		{"Unseeded_DefaultsToLLM", shedrun.Seed{}, false, shedrun.DriverLLM, shedrun.DriverLLM},
-		{"AlreadySeededGo_Preserved", shedrun.Seed{Driver: shedrun.DriverGo}, true, shedrun.DriverLLM, shedrun.DriverGo},
-		{"AlreadySeededLLM_Preserved", shedrun.Seed{Driver: shedrun.DriverLLM}, true, shedrun.DriverGo, shedrun.DriverLLM},
-		{"UnseededGoKind_TakesGo", shedrun.Seed{}, false, shedrun.DriverGo, shedrun.DriverGo},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := resolveSeedDriver(tt.existing, tt.found, tt.kind)
-			if got != tt.want {
-				t.Errorf("resolveSeedDriver(%+v, %v, %q) = %q; want %q", tt.existing, tt.found, tt.kind, got, tt.want)
-			}
-			// A recorded driver survives this step's write: the seed built from the result carries it.
-			if seed := loomSeedFor(shedrun.RecipeTapestry, "main", got); seed.Driver != tt.want {
-				t.Errorf("loomSeedFor(%q, %q).Driver = %q; want %q", "main", got, seed.Driver, tt.want)
-			}
-		})
-	}
-}
-
-// TestResolveSeedRecipe covers resolveSeedRecipe's read-through: an unseeded worktree takes loom,
-// and a recorded recipe is preserved.
-// The read-through keeps `lym loom start` from writing a recipe over an existing seed.
-func TestResolveSeedRecipe(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name     string
-		existing shedrun.Seed
-		found    bool
-		want     string
-	}{
-		{"Unseeded_DefaultsToLoom", shedrun.Seed{}, false, shedrun.RecipeTapestry},
-		{"AlreadySeededLoom_Preserved", shedrun.Seed{Recipe: shedrun.RecipeTapestry}, true, shedrun.RecipeTapestry},
-		{"AlreadySeededDarn_Preserved", shedrun.Seed{Recipe: shedrun.RecipeDarn}, true, shedrun.RecipeDarn},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := resolveSeedRecipe(tt.existing, tt.found)
-			if got != tt.want {
-				t.Errorf("resolveSeedRecipe(%+v, %v) = %q; want %q", tt.existing, tt.found, got, tt.want)
-			}
-			if seed := loomSeedFor(got, "main", shedrun.DriverGo); seed.Recipe != tt.want {
-				t.Errorf("loomSeedFor(%q, ...).Recipe = %q; want %q", got, seed.Recipe, tt.want)
-			}
-		})
-	}
-}
-
-// TestBootstrapCommitPaths asserts the pathspec that seedAndCommitBootstrap commits.
-// The status file, the seed and the origin record are always committed,
-// so a crashed-and-resumed bootstrap's seed self-heals into the fabric.
-// The friction directory is committed only when it holds tracked or untracked content,
-// and the stencil pins record only when it is on disk.
-func TestBootstrapCommitPaths(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	// The pathspecs are anchor-relative, so they do not depend on which hub a row's location names.
-	shapeLoc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "task-slug", AnchorRel: "."}
-	base := []string{
-		shedrun.StatusRel(shapeLoc, shedrun.SelfRunID),
-		shedrun.SeedRel(shapeLoc, shedrun.SelfRunID),
-		fabriclayout.OriginRecordRel(),
-	}
-	friction := loomengine.LoomFrictionDirRel()
-	pins := shedrun.StencilPinsRel(shapeLoc, shedrun.SelfRunID)
-	tests := []struct {
-		name         string
-		withFriction bool
-		// withPinsRecord writes the run's stencil pins record before the call.
-		withPinsRecord bool
-		want           []string
-	}{
-		{"NoFrictionDirectory", false, false, base},
-		{"FrictionDirectoryHasContent", true, false, append(append([]string{}, base...), friction)},
-		{"StencilPinsRecordOnDisk", false, true, append(append([]string{}, base...), pins)},
-		{"FrictionDirectoryAndStencilPins", true, true, append(append([]string{}, base...), friction, pins)},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "task-slug", AnchorRel: "."}
-			if tt.withPinsRecord {
-				if err := shedrun.WriteStencilPins(loc, shedrun.SelfRunID, shedrun.StencilPins{Stencils: map[string]string{"loom-one": "aaaa"}}); err != nil {
-					t.Fatalf("WriteStencilPins() error: %v", err)
-				}
-			}
-			if got := bootstrapCommitPaths(loc, tt.withFriction); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("bootstrapCommitPaths(loc, %v) = %v; want %v", tt.withFriction, got, tt.want)
-			}
-		})
 	}
 }
 

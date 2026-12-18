@@ -21,10 +21,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -125,29 +126,36 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 		return
 	}
 
-	if status.State == shedengine.StateRunning {
-		if driverLive || runLockHeld || driverLockHeld {
-			succeed(map[string]any{"run_id": runID, "state": string(status.State), "message": "the run is already running"})
-			return
-		}
-	} else if wait, driving := c.drivingDriverWait(driverLockHeld); driving {
+	facts := loomcore.ResumeFacts{
+		Running:        status.State == shedengine.StateRunning,
+		DriverLive:     driverLive,
+		RunLockHeld:    runLockHeld,
+		DriverLockHeld: driverLockHeld,
+	}
+	var wait sheddriver.DriveWait
+	if !facts.Running {
+		wait, facts.DriverWaiting = c.drivingDriverWait(driverLockHeld)
+	}
+	switch loomcore.ResumeStepOf(facts) {
+	case loomcore.ResumeAlreadyRunning:
+		succeed(map[string]any{"run_id": runID, "state": string(status.State), "message": "the run is already running"})
+		return
+	case loomcore.ResumeDriverWaiting:
 		succeed(map[string]any{"run_id": runID, "state": string(status.State), "message": drivingMessage(wait, "nothing was changed"), "waiting": wait})
 		return
-	} else if runLockHeld {
+	case loomcore.ResumeRunLockBusy:
 		refuse(resumeRefusal{
 			message: `loom resume: a driver still holds the run lock and is finishing its post-run work; run "` + retryResume + `" again in a few seconds`,
 			kind:    shedrun.StartNotParkedKind,
 		})
 		return
-	} else if driverLockHeld {
+	case loomcore.ResumeDriverLockBusy:
 		refuse(resumeRefusal{
 			message: `loom resume: the run's Go driver still holds its driver lock and is settling the stop; run "` + retryResume + `" again in a few seconds`,
 			kind:    shedrun.StartNotParkedKind,
 		})
 		return
-	}
-
-	if !driverLive {
+	case loomcore.ResumeNoLiveDriver:
 		if !c.refuseOverUnfinishedMerge(ctx, out, bootstrapLock, retryResume, status.CurrentProducer) {
 			return
 		}
@@ -169,7 +177,7 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 				return
 			}
 		}
-		refuse(resumeRefusal{message: noLiveDriverMessage(driver, driverFound)})
+		refuse(resumeRefusal{message: loomcore.NoLiveDriverRefusal(driverFound, driver.Retiring, retryStart, retryResume)})
 		return
 	}
 
@@ -272,21 +280,6 @@ func tryHoldLockAt(lockPath string) (release func(), err error) {
 		return nil, err
 	}
 	return func() { _ = held.Release() }, nil
-}
-
-// noLiveDriverMessage is the refusal for a run with no driver to wake.
-// Its way forward depends on what reed's directory holds for the driver strand.
-func noLiveDriverMessage(driver reedengine.DirectoryRow, driverFound bool) string {
-	const head = "loom resume: the run has no live driver to wake, and resume starts none; "
-	switch {
-	case driverFound && driver.Retiring:
-		return head + `its driver strand is retiring, so run "` + retryStart + `" in the task worktree, which removes the retiring strand and spawns a fresh driver`
-	case driverFound:
-		return head + `its driver strand is dead, so run "lym batten run <slug>" from the prime when no batten run is watching the child, which brings the driver back, then run "` + retryResume + `" again; ` +
-			`run "` + retryStart + `" in the task worktree when a batten run is already watching or its revive failed`
-	default:
-		return head + `reed holds no driver strand for it, so run "` + retryStart + `" in the task worktree`
-	}
 }
 
 // resumeCmd builds the `resume` subcommand.

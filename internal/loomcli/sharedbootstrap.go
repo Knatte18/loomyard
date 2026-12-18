@@ -119,7 +119,7 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, strin
 	if err != nil {
 		return "", "", bootstrapStageSeed, err
 	}
-	driver := resolveSeedDriver(existingSeed, seedFound, sheddriver.ResolveDriverKind(shedConfig, sheddriver.Override{}))
+	driver := loomcore.SeedChoice(existingSeed.Driver, seedFound, sheddriver.ResolveDriverKind(shedConfig, sheddriver.Override{}))
 	if err := shedrun.WriteSeed(c.location, shedrun.SelfRunID, loomSeedFor(seedRecipe, parent, driver)); err != nil {
 		if errors.Is(err, shedrun.ErrDisagreeingSeed) {
 			err = loomcore.DisagreeingSeedRefusal(shedrun.ErrDisagreeingSeed, loomcore.DisagreeingSeed{
@@ -310,28 +310,10 @@ func noStoredRecordStartRefusal(slug, seedPath, driver, parent string) error {
 		seedPath, shedrun.RecipeMotif, driver, loomshed.SeedParentParam, parent)
 }
 
-// resolveSeedDriver returns the driver a run records when it is seeded.
-// It is the already-recorded seed's own Driver when one exists.
-// It is kind only when no seed has been written yet.
-// Kind is the shed.driver_kind the loaded config resolves to, llm by default.
-// It is a pure function, so a Tier 1 test can pin its cases with no real fabric behind it.
-//
-// A recorded driver always wins over kind: editing the config after seeding has no effect on that run.
-func resolveSeedDriver(existing shedrun.Seed, found bool, kind string) string {
-	if !found {
-		return kind
-	}
-	return existing.Driver
-}
-
-// resolveSeedRecipe returns the recipe a run records when it is seeded.
-// It is the already-recorded seed's own Recipe when one exists, and shedrun.RecipeTapestry otherwise.
-// It only reads the recipe, so an existing seed keeps the recipe it recorded when it was created.
+// resolveSeedRecipe returns the recipe a run records when it is seeded:
+// the recorded seed's own when one exists, tapestry otherwise.
 func resolveSeedRecipe(existing shedrun.Seed, found bool) string {
-	if !found {
-		return shedrun.RecipeTapestry
-	}
-	return existing.Recipe
+	return loomcore.SeedChoice(existing.Recipe, found, shedrun.RecipeTapestry)
 }
 
 // loomSeedFor builds the shedrun.Seed that records a run's recipe, driver and parent branch.
@@ -348,24 +330,20 @@ func loomSeedFor(recipe, parent, driver string) shedrun.Seed {
 	}
 }
 
-// bootstrapCommitPaths returns the anchor-relative paths the bootstrap commits.
-// The status file, the seed and the origin record are always included.
-// The friction directory is included when withFriction is set,
-// so a first seed's clear of notes the fabric already tracked is committed with the seed.
-// The stencil pins record is included when it is on disk.
-// Git refuses a commit pathspec that matches nothing.
-// So withFriction must be set only when the directory matches tracked or untracked content,
-// and the pins record is added only when its file exists.
-// It only stats that one file, so a Tier 1 test can pin the pathspec's exact shape without a real fabric behind it.
+// bootstrapCommitPaths returns the anchor-relative paths the bootstrap commits in location's worktree.
+// withFriction must be set only when the friction directory matches tracked or untracked content;
+// the stencil pins record is named when its file is on disk.
 func bootstrapCommitPaths(location *lymcwd.Location, withFriction bool) []string {
-	paths := []string{shedrun.StatusRel(location, shedrun.SelfRunID), shedrun.SeedRel(location, shedrun.SelfRunID), fabriclayout.OriginRecordRel()}
-	if withFriction {
-		paths = append(paths, loomengine.LoomFrictionDirRel())
-	}
-	if _, err := os.Stat(shedrun.StencilPinsFile(location, shedrun.SelfRunID)); err == nil {
-		paths = append(paths, shedrun.StencilPinsRel(location, shedrun.SelfRunID))
-	}
-	return paths
+	_, pinsErr := os.Stat(shedrun.StencilPinsFile(location, shedrun.SelfRunID))
+	return loomcore.BootstrapCommitPaths(loomcore.BootstrapPaths{
+		Status:             shedrun.StatusRel(location, shedrun.SelfRunID),
+		Seed:               shedrun.SeedRel(location, shedrun.SelfRunID),
+		Origin:             fabriclayout.OriginRecordRel(),
+		Friction:           loomengine.LoomFrictionDirRel(),
+		FrictionHasContent: withFriction,
+		StencilPins:        shedrun.StencilPinsRel(location, shedrun.SelfRunID),
+		StencilPinsOnDisk:  pinsErr == nil,
+	})
 }
 
 // ensureFrictionDirAfterSeed performs the once-per-task clear-and-create split right after loomshed.Seed.

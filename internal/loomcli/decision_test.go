@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -2479,7 +2480,7 @@ func TestDecisionVerb_AheadAlignLabel(t *testing.T) {
 		t.Parallel()
 		f := newDecisionFake(t)
 		f.planApproved = true
-		input := decisionInput{by: decisionByAheadAlign, amendsPlan: true, aheadAlign: []decisionEntry{
+		input := decisionInput{by: decisionByAheadAlign, amendsPlan: true, aheadAlign: []loomcore.DecisionEntry{
 			{Title: "Keep the cache", Decision: "Keep it per run. Cards: none.", Rationale: "A shared cache races."},
 			{Title: "Follow the client", Decision: "Card 2 api-client calls the landed client.", Rationale: "The dependency renamed it."},
 		}}

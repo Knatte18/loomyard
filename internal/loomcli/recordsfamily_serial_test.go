@@ -6,7 +6,6 @@ package loomcli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -147,20 +146,16 @@ func recordsApproveDiscussionSteps(t *testing.T, location *lymcwd.Location, boar
 // recordsSeedDiscussedRecordSteps drives seedDiscussedRecord over the pair at location, with one board entry per row.
 // It asserts what the seam seeds into the run and commits.
 // The rows run in order, and each starts from a reset of the state the rows before it left.
-// The rows that commit come last, and the later one stores a record of its own,
-// so a commit asserted at HEAD is the row's own and never one an earlier row left.
-// A row that must fail its commit runs before any row has committed, so the commit has something to fail on.
+// The row that commits comes last, so a commit asserted at HEAD is the row's own.
 func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, board *boardengine.Board) {
 	t.Helper()
 	const slug = hubforge.TemplatePairSlug
-	const defaultGoal = "The approved goal."
+	const approvedGoal = "The approved goal."
 	const existingLog = "# Support log\n\nWritten by the run.\n"
 	tests := []struct {
 		name      string
 		withEntry bool
 		discussed bool
-		// goal, when set, replaces the goal the stored record holds.
-		goal string
 		// dropStoredFile removes the flagged entry's record file from the board directory.
 		dropStoredFile bool
 		// existingRecord and existingLog, when set, are on disk in the run's discussion directory before the seam runs.
@@ -172,9 +167,7 @@ func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, bo
 		blockRecordWrite bool
 		// blockStoredFile puts a directory where the flagged entry's record file belongs in the board directory.
 		blockStoredFile bool
-		// lockIndex leaves the run-records worktree's index locked, so the commit fails.
-		lockIndex  bool
-		wantSeeded bool
+		wantSeeded      bool
 		// errContains, when set, is the fragment the returned error must contain; the seam must then report false.
 		errContains string
 		// wantNoSupportLog asserts no support log was written before the failure.
@@ -186,18 +179,12 @@ func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, bo
 		{name: "UnwritableDiscussionDirectoryFails", withEntry: true, discussed: true, blockDir: true, errContains: "create the discussion directory", wantNoSupportLog: true},
 		{name: "UnwritableRecordFileFails", withEntry: true, discussed: true, blockRecordWrite: true, errContains: "write the stored decision record", wantNoSupportLog: true},
 		{name: "UnreadableStoredRecordFails", withEntry: true, discussed: true, blockStoredFile: true, errContains: "read decision record", wantNoSupportLog: true},
-		{name: "LockedIndexFailsTheCommit", withEntry: true, discussed: true, lockIndex: true, errContains: "commit the stored decision record"},
-		{name: "DiscussedEntrySeedsAndCommitsItsRecord", withEntry: true, discussed: true, wantSeeded: true},
-		{name: "ExistingRecordIsOverwrittenAndExistingSupportLogKept", withEntry: true, discussed: true, goal: "A later approved goal.", existingRecord: "# Old record\n", existingLog: existingLog, wantSeeded: true},
+		{name: "DiscussedEntrySeedsAndCommitsItsRecord", withEntry: true, discussed: true, existingRecord: "# Old record\n", existingLog: existingLog, wantSeeded: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			resetDiscussionState(t, location, board, slug)
-			goal := defaultGoal
-			if tt.goal != "" {
-				goal = tt.goal
-			}
-			stored := loomshed.BoardRecord(goal)
+			stored := loomshed.BoardRecord(approvedGoal)
 			if tt.withEntry {
 				if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Seed", "kind": "task", "labels": []string{"bug"}}); err != nil {
 					t.Fatalf("UpsertTask() error = %v; want nil", err)
@@ -248,17 +235,6 @@ func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, bo
 					t.Fatalf("MkdirAll(record path) error = %v; want nil", err)
 				}
 			}
-			if tt.lockIndex {
-				out, err := exec.Command("git", "-C", fabricengine.RecordsWorktree(location), "rev-parse", "--absolute-git-dir").Output()
-				if err != nil {
-					t.Fatalf("git rev-parse --absolute-git-dir error = %v; want nil", err)
-				}
-				indexLock := filepath.Join(strings.TrimSpace(string(out)), "index.lock")
-				if err := os.WriteFile(indexLock, nil, 0o644); err != nil {
-					t.Fatalf("WriteFile(index.lock) error = %v; want nil", err)
-				}
-				t.Cleanup(func() { _ = os.Remove(indexLock) })
-			}
 
 			seeded, err := seedDiscussedRecord(location, shedrun.SelfRunID, record)
 			if tt.errContains != "" {
@@ -284,10 +260,7 @@ func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, bo
 			if readErr != nil || string(got) != string(stored) {
 				t.Errorf("decision record = %q, %v; want the stored record %q", got, readErr, stored)
 			}
-			wantLog := loomshed.StoredRecordSupportLog()
-			if tt.existingLog != "" {
-				wantLog = []byte(tt.existingLog)
-			}
+			wantLog := []byte(tt.existingLog)
 			if log, err := os.ReadFile(record.supportLog); err != nil || string(log) != string(wantLog) {
 				t.Errorf("support log = %q, %v; want %q", log, err, wantLog)
 			}
@@ -309,22 +282,12 @@ func recordsSeedDiscussedRecordSteps(t *testing.T, location *lymcwd.Location, bo
 // A recipe with no Finalize row leaves the run-held task a Sketch with no status.
 // It does so whether or not another entry depends on it.
 // A recipe with a Finalize row leaves the task with the status of the last running transition.
+// Wire runs every row of the table, and wireLightweight runs only its first.
 // The rows run in order, and each starts from a reset of the entries the rows before it left.
 func recordsFinishedRunEntrySteps(t *testing.T, location *lymcwd.Location, board *boardengine.Board) {
 	t.Helper()
 	const slug = hubforge.TemplatePairSlug
 	running := boardengine.RunStatus("running", "Discussion-Bouncer")
-	wirings := []struct {
-		name string
-		wire func(c *loomCLI, location *lymcwd.Location) error
-	}{
-		{"WireLightweight", func(c *loomCLI, location *lymcwd.Location) error {
-			return c.wireLightweight(location, location.AnchorPath())
-		}},
-		{"Wire", func(c *loomCLI, location *lymcwd.Location) error {
-			return c.wire(location, location.AnchorPath())
-		}},
-	}
 	tests := []struct {
 		name   string
 		recipe string
@@ -339,8 +302,21 @@ func recordsFinishedRunEntrySteps(t *testing.T, location *lymcwd.Location, board
 		{"FinalizingRunLeavesTheLastRunningStatus", shedrun.RecipeTapestry, boardengine.KindTask, []string{"bug"}, running, false},
 		{"DependedOnEntryStillBecomesASketch", shedrun.RecipeMotif, boardengine.KindNote, []string{boardengine.SketchType}, "", true},
 	}
+	wirings := []struct {
+		name string
+		wire func(c *loomCLI, location *lymcwd.Location) error
+		// rows is how many of the leading table rows run under this wiring.
+		rows int
+	}{
+		{"WireLightweight", func(c *loomCLI, location *lymcwd.Location) error {
+			return c.wireLightweight(location, location.AnchorPath())
+		}, 1},
+		{"Wire", func(c *loomCLI, location *lymcwd.Location) error {
+			return c.wire(location, location.AnchorPath())
+		}, len(tests)},
+	}
 	for _, w := range wirings {
-		for _, tt := range tests {
+		for _, tt := range tests[:w.rows] {
 			t.Run(w.name+"_"+tt.name, func(t *testing.T) {
 				resetDiscussionState(t, location, board, slug)
 				if _, found, err := board.GetTask(slug + "-after"); err != nil {

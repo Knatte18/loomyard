@@ -14,10 +14,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runpusher"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -431,61 +429,6 @@ func TestAnnouncedBefore(t *testing.T) {
 		if got := announcedBefore(path, step.key); got != step.want {
 			t.Errorf("announcedBefore(%q) = %t; want %t", step.key, got, step.want)
 		}
-	}
-}
-
-// TestSkipsCheck asserts which runs keep the pre-push check off:
-// pushes or git off, the prime, a run a pause covers, and a run at Finalize; the other runs do not.
-func TestSkipsCheck(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name             string
-		opts             fabricengine.SyncOptions
-		prime            bool
-		primeErr         error
-		paused           bool
-		producer         string
-		runState         shedengine.State
-		producerErr      error
-		want             bool
-		wantErr          bool
-		wantProducerRead bool
-	}{
-		{name: "PushesOff", opts: fabricengine.SyncOptions{SkipPush: true}, want: true},
-		{name: "GitOff", opts: fabricengine.SyncOptions{SkipGit: true}, want: true},
-		{name: "Prime", prime: true, want: true},
-		{name: "PrimeUnreadable", primeErr: errors.New("no hub"), wantErr: true},
-		{name: "PauseCoversTheRun", paused: true, want: true},
-		{name: "AtFinalize", producer: loomshed.NameFinalize, runState: shedengine.StateRunning, want: true, wantProducerRead: true},
-		{name: "DoneAtFinalize", producer: loomshed.NameFinalize, runState: shedengine.StateDone, wantProducerRead: true},
-		{name: "AtAnotherProducer", producer: "Code-Review", wantProducerRead: true},
-		{name: "NoStatusFile", wantProducerRead: true},
-		{name: "StatusUnreadable", producerErr: errors.New("status locked"), wantErr: true, wantProducerRead: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			producerRead := false
-
-			got, err := skipsCheck(
-				tt.opts,
-				func() (bool, error) { return tt.prime, tt.primeErr },
-				func() bool { return tt.paused },
-				func() (string, shedengine.State, error) {
-					producerRead = true
-					return tt.producer, tt.runState, tt.producerErr
-				},
-			)
-
-			if got != tt.want || (err != nil) != tt.wantErr {
-				t.Errorf("skipsCheck() = %t, %v; want %t, error %t", got, err, tt.want, tt.wantErr)
-			}
-			if producerRead != tt.wantProducerRead {
-				t.Errorf("the status was read = %t; want %t", producerRead, tt.wantProducerRead)
-			}
-		})
 	}
 }
 

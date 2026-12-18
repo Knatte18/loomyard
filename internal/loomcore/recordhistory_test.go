@@ -1,7 +1,7 @@
 // recordhistory_test.go tests the cut of a decision record's history at its newest replace.
 // The dropped-entry check reads the history so cut.
 
-package loomcli
+package loomcore_test
 
 import (
 	"slices"
@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -23,18 +23,18 @@ const (
 )
 
 // historyVersion is a record version at a first-parent position.
-func historyVersion(position int, data string) fabriclayout.AnchoredFileVersion {
-	return fabriclayout.AnchoredFileVersion{Position: position, Data: []byte(data)}
+func historyVersion(position int, data string) loomcore.RecordVersion {
+	return loomcore.RecordVersion{Position: position, Data: []byte(data)}
 }
 
 // replaceTrailerAt is a replace trailer commit at position naming the record at rel with the sha256 of written.
-func replaceTrailerAt(position int, rel, written string) fabriclayout.TrailerCommit {
-	return fabriclayout.TrailerCommit{Position: position, Value: recordReplacedValue(decisionByParent, rel, []byte(written))}
+func replaceTrailerAt(position int, rel, written string) loomcore.RecordTrailerCommit {
+	return loomcore.RecordTrailerCommit{Position: position, Value: loomcore.RecordReplacedValue("parent", rel, []byte(written))}
 }
 
-// TestRecordHistoryCut asserts which versions the dropped-entry check reads after a replace.
+// TestRecordHistoryFrom asserts which versions the dropped-entry check reads after a replace.
 // It so asserts which dropped entries the check still reports.
-func TestRecordHistoryCut(t *testing.T) {
+func TestRecordHistoryFrom(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
@@ -42,8 +42,8 @@ func TestRecordHistoryCut(t *testing.T) {
 		// record is the record checked, and versions its first-parent history newest first.
 		// trailers are the replace trailers, newest first.
 		record   string
-		versions []fabriclayout.AnchoredFileVersion
-		trailers []fabriclayout.TrailerCommit
+		versions []loomcore.RecordVersion
+		trailers []loomcore.RecordTrailerCommit
 		// wantHistory is the versions the check reads, and wantDropped the titles it reports dropped from them.
 		wantHistory []string
 		wantDropped []string
@@ -51,50 +51,50 @@ func TestRecordHistoryCut(t *testing.T) {
 		{
 			name:        "AReplaceThatDropsAnEntry_ReportsNoDrop",
 			record:      historyX,
-			versions:    []fabriclayout.AnchoredFileVersion{historyVersion(4, historyX), historyVersion(2, historyWithE)},
-			trailers:    []fabriclayout.TrailerCommit{replaceTrailerAt(4, historyRel, historyX)},
+			versions:    []loomcore.RecordVersion{historyVersion(4, historyX), historyVersion(2, historyWithE)},
+			trailers:    []loomcore.RecordTrailerCommit{replaceTrailerAt(4, historyRel, historyX)},
 			wantHistory: []string{historyX},
 		},
 		{
 			name:        "ReplacedBytesLandedBeforeTheTrailerCommit_ReportsNoDrop",
 			record:      historyX,
-			versions:    []fabriclayout.AnchoredFileVersion{historyVersion(3, historyX), historyVersion(1, historyWithE)},
-			trailers:    []fabriclayout.TrailerCommit{replaceTrailerAt(5, historyRel, historyX)},
+			versions:    []loomcore.RecordVersion{historyVersion(3, historyX), historyVersion(1, historyWithE)},
+			trailers:    []loomcore.RecordTrailerCommit{replaceTrailerAt(5, historyRel, historyX)},
 			wantHistory: []string{historyX},
 		},
 		{
 			name:   "AnEntryAddedAfterTheReplaceThenDropped_IsReported",
 			record: historyX,
-			versions: []fabriclayout.AnchoredFileVersion{
+			versions: []loomcore.RecordVersion{
 				historyVersion(8, historyX), historyVersion(6, historyY), historyVersion(4, historyX), historyVersion(2, historyWithE),
 			},
-			trailers:    []fabriclayout.TrailerCommit{replaceTrailerAt(4, historyRel, historyX)},
+			trailers:    []loomcore.RecordTrailerCommit{replaceTrailerAt(4, historyRel, historyX)},
 			wantHistory: []string{historyX, historyY, historyX},
 			wantDropped: []string{"Y"},
 		},
 		{
 			name:   "AnEmptyTrailerCommitOverASweptReplace_StillReportsALaterDrop",
 			record: historyX,
-			versions: []fabriclayout.AnchoredFileVersion{
+			versions: []loomcore.RecordVersion{
 				historyVersion(8, historyX), historyVersion(6, historyY), historyVersion(3, historyX), historyVersion(1, historyWithE),
 			},
-			trailers:    []fabriclayout.TrailerCommit{replaceTrailerAt(4, historyRel, historyX)},
+			trailers:    []loomcore.RecordTrailerCommit{replaceTrailerAt(4, historyRel, historyX)},
 			wantHistory: []string{historyX, historyY, historyX},
 			wantDropped: []string{"Y"},
 		},
 		{
 			name:        "ATrailerNamingAnotherRecord_CutsNothing",
 			record:      historyX,
-			versions:    []fabriclayout.AnchoredFileVersion{historyVersion(4, historyX), historyVersion(2, historyWithE)},
-			trailers:    []fabriclayout.TrailerCommit{replaceTrailerAt(4, "_lym/projects/the-beam/decision-record.md", historyX)},
+			versions:    []loomcore.RecordVersion{historyVersion(4, historyX), historyVersion(2, historyWithE)},
+			trailers:    []loomcore.RecordTrailerCommit{replaceTrailerAt(4, "_lym/projects/the-beam/decision-record.md", historyX)},
 			wantHistory: []string{historyX, historyWithE},
 			wantDropped: []string{"E"},
 		},
 		{
 			name:     "TheNewestTrailerOfThisRecordCuts_PastAnotherRecordsNewerOne",
 			record:   historyX,
-			versions: []fabriclayout.AnchoredFileVersion{historyVersion(4, historyX), historyVersion(2, historyWithE)},
-			trailers: []fabriclayout.TrailerCommit{
+			versions: []loomcore.RecordVersion{historyVersion(4, historyX), historyVersion(2, historyWithE)},
+			trailers: []loomcore.RecordTrailerCommit{
 				replaceTrailerAt(6, "_lym/projects/the-beam/decision-record.md", historyWithE), replaceTrailerAt(4, historyRel, historyX),
 			},
 			wantHistory: []string{historyX},
@@ -102,8 +102,8 @@ func TestRecordHistoryCut(t *testing.T) {
 		{
 			name:        "ATrailerWhoseSumMatchesNoEarlierVersion_CutsNothing",
 			record:      historyX,
-			versions:    []fabriclayout.AnchoredFileVersion{historyVersion(6, historyX), historyVersion(2, historyWithE)},
-			trailers:    []fabriclayout.TrailerCommit{replaceTrailerAt(4, historyRel, historyX)},
+			versions:    []loomcore.RecordVersion{historyVersion(6, historyX), historyVersion(2, historyWithE)},
+			trailers:    []loomcore.RecordTrailerCommit{replaceTrailerAt(4, historyRel, historyX)},
 			wantHistory: []string{historyX, historyWithE},
 			wantDropped: []string{"E"},
 		},
@@ -111,9 +111,9 @@ func TestRecordHistoryCut(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			history := recordHistoryFrom(historyRel, tt.trailers, tt.versions)
+			history := loomcore.RecordHistoryFrom(historyRel, tt.trailers, tt.versions)
 			if !slices.EqualFunc(history, tt.wantHistory, func(got []byte, want string) bool { return string(got) == want }) {
-				t.Fatalf("recordHistoryFrom() = %q; want %q", history, tt.wantHistory)
+				t.Fatalf("RecordHistoryFrom() = %q; want %q", history, tt.wantHistory)
 			}
 			var dropped []string
 			for _, finding := range discussionparser.CheckAddedDecisionsKept([]byte(tt.record), history) {

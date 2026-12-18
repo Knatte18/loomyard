@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -47,7 +48,7 @@ const (
 // mustUseLLMDriverArm reports whether the run takes the llm arm, from the run's recorded driver.
 // It selects the llm arm's strand launch over the go arm's detached spawn.
 //
-// An unseeded run is seeded with the driver its shed.driver_kind resolves to, llm by default (resolveSeedDriver).
+// An unseeded run is seeded with the driver its shed.driver_kind resolves to, llm by default.
 // A seed file with no driver value still reads as the go driver.
 // So this is a two-value switch: any value other than shedrun.DriverLLM, empty included, selects the go arm.
 func mustUseLLMDriverArm(driver string) bool {
@@ -364,20 +365,24 @@ func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driv
 		}
 		driverAction, driverGUID = driverStrandNone, ""
 	}
-	mustSpawn := mustSpawnDriver(runLockHeld, driverLockHeld, driverAction == driverStrandLive)
+	strandLive := driverAction == driverStrandLive
+	facts := loomcore.StartStrandFacts{
+		MustSpawn:      mustSpawnDriver(runLockHeld, driverLockHeld, strandLive),
+		RunLockHeld:    runLockHeld,
+		DriverLockHeld: driverLockHeld,
+		StrandLive:     strandLive,
+	}
 
 	// The resume branch reads only strand liveness and the park marker;
 	// it never reads the seed's driver value a second time (Driver Choice Single-Site Invariant).
-	// A spawn first removes a stale marker;
-	// a live strand with the marker is a parked driver, resumed with one typed line.
+	// A spawn first removes a stale marker.
 	markerPath := shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID))
 	_, markerStatErr := os.Stat(markerPath)
-	parkedLive := !mustSpawn && driverAction == driverStrandLive && markerStatErr == nil
+	facts.MarkerPresent = markerStatErr == nil
+	mustSpawn, parkedLive := facts.MustSpawn, facts.ParkedLive()
 
-	// A held run lock over a halted run is its driver's post-run work.
-	// A parked driver is not woken under it, and with no driver alive a success would put none to work.
 	// A live strand with no marker, and a held driver lock, are judged further down.
-	if runLockHeld && (parkedLive || (driverAction != driverStrandLive && !driverLockHeld)) {
+	if facts.PostRunWorkHolds() {
 		handBack, err := c.runHaltedAtHandBack()
 		if err != nil {
 			_ = bootstrapLock.Release()
@@ -394,9 +399,7 @@ func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driv
 		}
 	}
 
-	// A spawn or a resume puts a driver to work, so both refuse over an unfinished merge;
-	// a live strand without a marker is working (or still parking) and is left alone.
-	if mustSpawn || parkedLive {
+	if facts.PutsDriverToWork() {
 		producer, err := c.currentProducer()
 		if err != nil {
 			_ = bootstrapLock.Release()
@@ -416,46 +419,43 @@ func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driv
 			}
 		}
 		c.vouchForSpawnedResume()
-	} else if driverAction == driverStrandLive || driverLockHeld {
-		if parkedLive {
-			if _, err := c.resumeParkedDriver(driverGUID, retryStart); err != nil {
-				_ = bootstrapLock.Release()
-				if errors.Is(err, shuttleengine.ErrSessionBusy) {
-					clihelp.SetExit(ctx, output.ErrFields(out, driverBusyMessage(err, retryStart), map[string]any{"kind": shedrun.StartDriverBusyKind}))
-					return false, false, false
-				}
-				if errors.Is(err, shuttleengine.ErrPaused) {
-					clihelp.SetExit(ctx, output.ErrFields(out, err.Error(), map[string]any{"kind": shedrun.StartPausedKind}))
-					return false, false, false
-				}
-				clihelp.SetExit(ctx, output.Err(out, err.Error()))
+	} else if parkedLive {
+		if _, err := c.resumeParkedDriver(driverGUID, retryStart); err != nil {
+			_ = bootstrapLock.Release()
+			if errors.Is(err, shuttleengine.ErrSessionBusy) {
+				clihelp.SetExit(ctx, output.ErrFields(out, driverBusyMessage(err, retryStart), map[string]any{"kind": shedrun.StartDriverBusyKind}))
 				return false, false, false
 			}
-		} else {
-			// No marker: a running run's driver is working, so there is nothing to do.
-			// A run halted at a hand-back means the driver is between its stop and its park;
-			// a silent success here would resume nothing.
-			handBack, err := c.runHaltedAtHandBack()
-			if err != nil {
-				_ = bootstrapLock.Release()
-				clihelp.SetExit(ctx, output.Err(out, statusReadFailedMessage(err)))
+			if errors.Is(err, shuttleengine.ErrPaused) {
+				clihelp.SetExit(ctx, output.ErrFields(out, err.Error(), map[string]any{"kind": shedrun.StartPausedKind}))
 				return false, false, false
 			}
-			if handBack != "" {
-				_ = bootstrapLock.Release()
-				if wait, driving := c.drivingDriverWait(driverLockHeld); driving {
-					fields := c.startSuccessFields(driver, seedSlug(c.location.WorktreeName), false)
-					fields["message"] = drivingMessage(wait, "start put no driver to work and left it waiting")
-					fields["waiting"] = wait
-					output.Ok(out, fields)
-					return false, false, false
-				}
-				if waiter.mayWait() {
-					return false, false, true
-				}
-				clihelp.SetExit(ctx, output.ErrFields(out, driverNotParkedMessage(handBack, retryStart), map[string]any{"kind": shedrun.StartNotParkedKind}))
+			clihelp.SetExit(ctx, output.Err(out, err.Error()))
+			return false, false, false
+		}
+	} else if facts.DriverAtWork() {
+		// A running run's driver is working, so there is nothing to do;
+		// a silent success over a run halted at a hand-back would resume nothing.
+		handBack, err := c.runHaltedAtHandBack()
+		if err != nil {
+			_ = bootstrapLock.Release()
+			clihelp.SetExit(ctx, output.Err(out, statusReadFailedMessage(err)))
+			return false, false, false
+		}
+		if handBack != "" {
+			_ = bootstrapLock.Release()
+			if wait, driving := c.drivingDriverWait(driverLockHeld); driving {
+				fields := c.startSuccessFields(driver, seedSlug(c.location.WorktreeName), false)
+				fields["message"] = drivingMessage(wait, "start put no driver to work and left it waiting")
+				fields["waiting"] = wait
+				output.Ok(out, fields)
 				return false, false, false
 			}
+			if waiter.mayWait() {
+				return false, false, true
+			}
+			clihelp.SetExit(ctx, output.ErrFields(out, driverNotParkedMessage(handBack, retryStart), map[string]any{"kind": shedrun.StartNotParkedKind}))
+			return false, false, false
 		}
 	}
 

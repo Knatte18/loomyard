@@ -22,15 +22,14 @@ import (
 const (
 	beamPullRequestURL = "https://github.com/o/r/pull/7"
 
-	// recordsMarkedPair and recordsHaltedPair are plain pairs, whose beam mark is the step's own work.
+	// recordsMarkedPair is a plain pair, whose beam mark is the step's own work.
 	recordsMarkedPair = "marked-pair"
-	recordsHaltedPair = "halted-pair"
 )
 
 // TestRecordsFamily_BeamPairClosuresWriteTheirRecords drives the pawl run's production closures.
 // They run over one copy of the beam hub, whose beam testBeam sees a hub with no beam config of its own.
 // The copy then gets a hub beam config that sets both account keys and max_runs.
-// It also gets the pairs recordsMarkedPair and recordsHaltedPair, which fork holding that config.
+// It also gets the pair recordsMarkedPair, which forks holding that config.
 // The beam mark drops the accounts the beam forked with and commits the drop.
 // The landing record seams read and drop the recorded pull request and commit the landing directory.
 // Each step works on a pair of its own, so the steps share the hub and not a pair's state.
@@ -41,7 +40,6 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 	h := copyHubTemplate(t, beamHubRegistration)
 	hubforge.SeedConfig(t, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\nmax_runs: 3\n"})
 	hubforge.AddPair(t, h, recordsMarkedPair)
-	hubforge.AddPair(t, h, recordsHaltedPair)
 	resolve := func(t *testing.T, slug string) *lymcwd.Location {
 		t.Helper()
 		location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
@@ -54,8 +52,6 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 	// The first mark of a new beam keeps neither account key its parent's beam.yaml set.
 	// It follows the account set above it.
 	// Its other keys stay, and the drop is committed.
-	// A key set in the beam after its mark is its own, and a later mark leaves it.
-	// A removal that an earlier call wrote and did not commit is committed by the first mark.
 	t.Run("MarkBeamDropsTheAccountsTheBeamForkedWith", func(t *testing.T) {
 		beam := resolve(t, recordsMarkedPair)
 		anchor := beam.AnchorPath()
@@ -78,28 +74,6 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 		}
 		if got := gitkit.Git(t, fabricengine.RecordsWorktree(beam), "status", "--porcelain"); got != "" {
 			t.Errorf("records status = %q after the first mark; want the drop committed", got)
-		}
-
-		worktreeFile := configengine.ConfigFile(anchor, beamsetting.Module)
-		writeConfigFile(t, worktreeFile, "account: C\n")
-		if err := deps.MarkBeam(); err != nil {
-			t.Fatalf("MarkBeam() on the marked pair error = %v; want nil", err)
-		}
-		if file, err := dobbyengine.OwnAccountFile(configengine.Dirs{Anchor: anchor}, beamsetting.AccountKey); err != nil || file != worktreeFile {
-			t.Errorf("OwnAccountFile(%s, %s) = %q, %v after a later mark; want %q, the beam's own setting kept", recordsMarkedPair, beamsetting.AccountKey, file, err, worktreeFile)
-		}
-
-		halted := resolve(t, recordsHaltedPair)
-		writeConfigFile(t, configengine.ConfigFile(halted.AnchorPath(), beamsetting.Module), "max_runs: 3\n")
-		haltedDeps, err := pawlDeps(halted, recordsHaltedPair)
-		if err != nil {
-			t.Fatalf("pawlDeps(%s) error = %v; want nil", recordsHaltedPair, err)
-		}
-		if err := haltedDeps.MarkBeam(); err != nil {
-			t.Fatalf("MarkBeam(%s) error = %v; want nil", recordsHaltedPair, err)
-		}
-		if got := gitkit.Git(t, fabricengine.RecordsWorktree(halted), "status", "--porcelain"); got != "" {
-			t.Errorf("records status = %q after the mark of %s; want the uncommitted removal committed", got, recordsHaltedPair)
 		}
 	})
 

@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
@@ -77,33 +78,6 @@ type prePushCheck struct {
 type rescued struct {
 	fabriclayout.Rescue
 	opened bool
-}
-
-// stopVerdict is why the pre-push check stops a run's push; its zero value stops nothing.
-type stopVerdict struct {
-	// reason says why, with the way forward.
-	reason string
-	// owned marks another machine's ownership of the run.
-	owned bool
-	// resumes marks a stop whose pause `lym tender resume` lifts once the way forward ran.
-	resumes bool
-	// rescue names the repository sides whose tips go to rescue branches.
-	rescue []string
-	// originHeads holds origin's tips of the branches it moved past, which tell one divergence from the next.
-	originHeads string
-}
-
-// pushCheckPauseReason returns the lym reason the pause entry of a run the check stops with verdict carries.
-func pushCheckPauseReason(verdict stopVerdict) string {
-	return "the pre-push check stopped the run: " + verdict.reason
-}
-
-// withResume returns the reason, closed by the resume of the run slug when the stop takes one.
-func (v stopVerdict) withResume(slug string) string {
-	if !v.resumes {
-		return v.reason
-	}
-	return fmt.Sprintf("%s; then `lym tender resume %s`", v.reason, slug)
 }
 
 // newPrePushCheck builds the pre-push check of the run runID in the pair at location over the hub's own seams.
@@ -198,15 +172,17 @@ func prePushCheckOf(location *lymcwd.Location, runID string, skipOnPause func() 
 	return prePushCheck{
 		slug: slug,
 		skip: func() (bool, error) {
-			return skipsCheck(
-				fabricengine.EnvSyncOptions(),
-				func() (bool, error) { return fabricengine.IsPrimeWorktree(location) },
-				skipOnPause,
-				func() (string, shedengine.State, error) {
+			opts := fabricengine.EnvSyncOptions()
+			return loomcore.PushCheckSkips(loomcore.PushSkipReads{
+				PushesOff:   opts.SkipGit || opts.SkipPush,
+				IsPrime:     func() (bool, error) { return fabricengine.IsPrimeWorktree(location) },
+				PauseCovers: skipOnPause,
+				CurrentRow: func() (string, bool, error) {
 					status, _, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(location, runID), shedrun.StatusLock(location, runID))
-					return status.CurrentProducer, status.State, err
+					return status.CurrentProducer, status.State == shedengine.StateDone, err
 				},
-			)
+				FinalizeRow: loomshed.NameFinalize,
+			})
 		},
 		reconcile:    runReconciler(location, slug),
 		parentBranch: func() (string, error) { return readRecordedParentBranch(location) },
@@ -232,30 +208,6 @@ func prePushCheckOf(location *lymcwd.Location, runID string, skipOnPause func() 
 			return err
 		},
 	}
-}
-
-// skipsCheck reports whether a run's commit or push needs no pre-push check.
-// It needs none when pushes or git are off, the pair is the prime, or a pause the check yields to covers the run.
-// It also needs none while Finalize runs, which judges origin and its owners itself.
-// Each read runs only when the ones before it left the answer open, and a failed read is returned with false.
-// isPrime reads whether the pair is the prime, pauseCovers whether a pause the check yields to covers the run;
-// currentProducer returns the producer and state the run's status file names, both empty when it has no status.
-func skipsCheck(opts fabricengine.SyncOptions, isPrime func() (bool, error), pauseCovers func() bool, currentProducer func() (string, shedengine.State, error)) (bool, error) {
-	if opts.SkipGit || opts.SkipPush {
-		return true, nil
-	}
-	prime, err := isPrime()
-	if err != nil || prime {
-		return prime, err
-	}
-	if pauseCovers() {
-		return true, nil
-	}
-	producer, runState, err := currentProducer()
-	if err != nil {
-		return false, err
-	}
-	return producer == loomshed.NameFinalize && runState != shedengine.StateDone, nil
 }
 
 // guard runs the check and returns nil when the work may go.
@@ -297,7 +249,7 @@ func (c prePushCheck) guard() error {
 	}
 
 	verdict := c.stopReason(report)
-	if verdict.reason == "" {
+	if verdict.Reason == "" {
 		if c.rescueFailureNoticed != nil {
 			// No divergence stands, so the next one is announced even when it reads like the last.
 			c.rescueFailureNoticed("")
@@ -313,27 +265,16 @@ func (c prePushCheck) guard() error {
 		return nil
 	}
 
-	if verdict.owned {
-		c.post(fmt.Sprintf("%s: stopped before its push: %s", c.slug, verdict.reason))
-		return pushStop{reason: verdict.reason}
-	}
-	if c.rescue != nil {
+	switch loomcore.PushStopActionOf(verdict, c.rescue != nil) {
+	case loomcore.PushStopHalts:
+		c.post(fmt.Sprintf("%s: stopped before its push: %s", c.slug, verdict.Reason))
+		return pushStop{reason: verdict.Reason}
+	case loomcore.PushStopGoesOn:
 		return c.pushPastStop(verdict)
 	}
-	if len(verdict.rescue) > 0 {
-		// A pause would stop the run for what origin did to its branches, while its pusher keeps its tips on origin.
-		c.post(fmt.Sprintf("%s: stopped before its push: %s", c.slug, verdict.reason))
-		return pushStop{reason: verdict.reason}
-	}
-	reason := verdict.withResume(c.slug)
-	line := fmt.Sprintf("%s: paused before its push: %s", c.slug, reason)
-	switch paused, err := c.pause(pushCheckPauseReason(verdict)); {
-	case err != nil:
-		line += fmt.Sprintf("; the pause failed (%v), so the run's next push stops again", err)
-	case !paused:
-		line = fmt.Sprintf("%s: stopped before its push, already paused: %s", c.slug, reason)
-	}
-	c.post(line)
+	reason := verdict.WithResume(c.slug)
+	paused, err := c.pause(verdict.PauseReason())
+	c.post(loomcore.PrePushPauseNotice(c.slug, reason, paused, err))
 	return pushStop{reason: reason}
 }
 
@@ -368,19 +309,15 @@ func (c prePushCheck) guardedPush(push func() error) func() error {
 // a failed rescue is logged and returned the same way.
 // A failure that opened no rescue branch also posts one alarm per divergence, unless the rescue was only deferred.
 // Any other stop pauses the run, posting its notice when the pause is new, and lets the push go.
-func (c prePushCheck) pushPastStop(verdict stopVerdict) error {
-	if len(verdict.rescue) == 0 {
-		line := fmt.Sprintf("%s: paused, its push goes on: %s", c.slug, verdict.withResume(c.slug))
-		switch paused, err := c.pause(pushCheckPauseReason(verdict)); {
-		case err != nil:
-			line += fmt.Sprintf("; the pause failed (%v)", err)
-		case !paused:
-			return nil
+func (c prePushCheck) pushPastStop(verdict loomcore.PushStop) error {
+	if len(verdict.Rescue) == 0 {
+		paused, err := c.pause(verdict.PauseReason())
+		if line := loomcore.PusherPauseNotice(c.slug, verdict.WithResume(c.slug), paused, err); line != "" {
+			c.post(line)
 		}
-		c.post(line)
 		return nil
 	}
-	rescues, err := c.rescue(verdict.rescue)
+	rescues, err := c.rescue(verdict.Rescue)
 	var names []string
 	opened := false
 	for _, rescue := range rescues {
@@ -390,18 +327,18 @@ func (c prePushCheck) pushPastStop(verdict stopVerdict) error {
 		if rescue.opened {
 			opened = true
 			c.post(fmt.Sprintf("%s: %s; this machine's %s is kept on origin's rescue branch %s, pushed again on each attempt until that is settled; the run is not paused",
-				c.slug, verdict.reason, rescue.Branch, name))
+				c.slug, verdict.Reason, rescue.Branch, name))
 		}
 	}
 	if err != nil {
 		logger.Warn("loomcli: a rescue failed, so the pusher's next attempt tries it again", "slug", c.slug, "error", err)
-		if !opened && !errors.Is(err, fabricengine.ErrRescueDeferred) && !c.rescueFailureNoticed(verdict.reason+verdict.originHeads) {
+		if !opened && !errors.Is(err, fabricengine.ErrRescueDeferred) && !c.rescueFailureNoticed(verdict.Reason+verdict.OriginHeads) {
 			c.post(fmt.Sprintf("%s: %s; the rescue failed (%v), and the pusher tries it again on each attempt; the run is not paused",
-				c.slug, verdict.reason, err))
+				c.slug, verdict.Reason, err))
 		}
-		return fmt.Errorf("%w: %s; the rescue failed: %w", runpusher.ErrRescueOwed, verdict.reason, err)
+		return fmt.Errorf("%w: %s; the rescue failed: %w", runpusher.ErrRescueOwed, verdict.Reason, err)
 	}
-	return fmt.Errorf("%w: %s; kept on origin's rescue branch %s", runpusher.ErrRescueOwed, verdict.reason, strings.Join(names, ", "))
+	return fmt.Errorf("%w: %s; kept on origin's rescue branch %s", runpusher.ErrRescueOwed, verdict.Reason, strings.Join(names, ", "))
 }
 
 // stopReason returns why the run's entry stops its push, the zero verdict when it does not.
@@ -411,7 +348,7 @@ func (c prePushCheck) pushPastStop(verdict stopVerdict) error {
 // So does a stopped entry with a branch of its own that origin moved past, rewound, rewrote or no longer has,
 // so the side origin could still take reaches it too.
 // The pusher's check then gives those branches' own way forward, when they carry one.
-func (c prePushCheck) stopReason(report fabriclayout.OriginReport) stopVerdict {
+func (c prePushCheck) stopReason(report fabriclayout.OriginReport) loomcore.PushStop {
 	for _, entry := range report.Entries {
 		if entry.Slug != c.slug {
 			continue
@@ -422,36 +359,36 @@ func (c prePushCheck) stopReason(report fabriclayout.OriginReport) stopVerdict {
 			if subject == "" {
 				subject = c.slug
 			}
-			return stopVerdict{
-				reason: fmt.Sprintf("the run is owned by machine %q; take it over with `lym adopt %s` from this machine's prime", entry.Owner, subject),
-				owned:  true,
+			return loomcore.PushStop{
+				Reason: fmt.Sprintf("the run is owned by machine %q; take it over with `lym adopt %s` from this machine's prime", entry.Owner, subject),
+				Owned:  true,
 			}
 		case fabriclayout.EntryEnded:
 			landed, err := c.landed()
 			if err != nil {
 				logger.Warn("loomcli: could not tell whether the parent holds the run's work; pushing unchecked, so the push's own failure is recorded", "slug", c.slug, "error", err)
-				return stopVerdict{}
+				return loomcore.PushStop{}
 			}
 			if landed {
-				return stopVerdict{}
+				return loomcore.PushStop{}
 			}
-			return stopVerdict{
-				reason: fmt.Sprintf("origin shows the run %s; `lym cleanup --apply` from the prime removes its pair", entry.How),
-				rescue: []string{fabriclayout.RepoCode, fabriclayout.RepoRecords},
+			return loomcore.PushStop{
+				Reason: fmt.Sprintf("origin shows the run %s; `lym cleanup --apply` from the prime removes its pair", entry.How),
+				Rescue: []string{fabriclayout.RepoCode, fabriclayout.RepoRecords},
 			}
 		case fabriclayout.EntryStopped:
 			what := "a branch every run shares"
 			if stopped := c.stoppedBranches(report); len(stopped) > 0 {
 				what = strings.Join(stopped, ", ")
 			}
-			verdict := stopVerdict{resumes: true}
+			verdict := loomcore.PushStop{Resumes: true}
 			var ways []string
 			for _, branch := range c.ownBranches(report) {
 				if !stoppedByOrigin(branch.State) {
 					continue
 				}
-				verdict.rescue = []string{fabriclayout.RepoCode, fabriclayout.RepoRecords}
-				verdict.originHeads += " " + branch.OriginHead
+				verdict.Rescue = []string{fabriclayout.RepoCode, fabriclayout.RepoRecords}
+				verdict.OriginHeads += " " + branch.OriginHead
 				if branch.WayForward != "" && !slices.Contains(ways, branch.WayForward) {
 					ways = append(ways, branch.WayForward)
 				}
@@ -460,11 +397,11 @@ func (c prePushCheck) stopReason(report fabriclayout.OriginReport) stopVerdict {
 			if c.rescue != nil && len(ways) > 0 {
 				wayForward = strings.Join(ways, "; ")
 			}
-			verdict.reason = fmt.Sprintf("origin moved %s: %s", what, wayForward)
+			verdict.Reason = fmt.Sprintf("origin moved %s: %s", what, wayForward)
 			return verdict
 		}
 	}
-	return stopVerdict{}
+	return loomcore.PushStop{}
 }
 
 // stoppedBranches returns each of the run's own branches whose state stops its entry, as the branch name with its state.

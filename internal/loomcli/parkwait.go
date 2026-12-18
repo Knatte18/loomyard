@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
@@ -78,12 +79,12 @@ func (w *parkWaiter) mayWait() bool {
 	return w.seams.now().Before(w.deadline)
 }
 
-// pauseBeforeRetry pauses before the next attempt for the current pause, cut to what is left of the cap.
-// It doubles the pause after it, up to parkWaitCeiling.
+// pauseBeforeRetry pauses before the next attempt for the current pause, cut to what is left of the cap,
+// and doubles the pause after it up to parkWaitCeiling.
 // A pause that ctx cuts short ends the wait, so the next attempt refuses as it would past the cap.
 func (w *parkWaiter) pauseBeforeRetry(ctx context.Context) {
-	d := min(w.pause, w.deadline.Sub(w.seams.now()))
-	w.pause = min(2*w.pause, parkWaitCeiling)
+	var d time.Duration
+	d, w.pause = loomcore.ParkPause(w.pause, w.deadline.Sub(w.seams.now()), parkWaitCeiling)
 	if err := w.seams.sleep(ctx, d); err != nil {
 		w.noWait = true
 	}

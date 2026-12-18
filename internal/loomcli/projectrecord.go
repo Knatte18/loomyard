@@ -13,7 +13,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -78,91 +77,30 @@ func commitRunRecord(location *lymcwd.Location, record runRecord) error {
 // They are the call's --by label, the record's anchor-relative slash-separated path and the sha256 of the bytes written.
 const recordReplacedTrailerKey = "Lym-Record-Replaced"
 
-// recordReplacedValue returns the Lym-Record-Replaced trailer value of a replace by by that wrote written at rel.
-func recordReplacedValue(by, rel string, written []byte) string {
-	return fmt.Sprintf("%s %s %s", by, filepath.ToSlash(rel), sha256Hex(written))
-}
-
-// parseRecordReplaced returns the record path and sha256 a Lym-Record-Replaced value names.
-// ok is false for a value that is not three space-separated fields.
-func parseRecordReplaced(value string) (path, sum string, ok bool) {
-	fields := strings.Fields(value)
-	if len(fields) != 3 {
-		return "", "", false
-	}
-	return fields[1], fields[2], true
-}
-
 // recordHistory returns the seam that reads the committed versions of record in location's worktree, newest first.
-// They are the versions the dropped-entry check holds the record to.
-// With no replace trailer naming the record's path, those are every version its first-parent history holds.
-// Otherwise they run from the cut of the newest such trailer onward, as cutAtReplace finds it,
-// so an entry a replace dropped is no longer held to the record.
-// A trailer whose sha256 matches no version at or before its commit cuts nothing, and the history is read whole.
+// They are the versions the dropped-entry check reads, cut at the newest replace trailer naming the record's path.
+// An entry a replace dropped is so no longer held to the record.
 // Building it opens nothing: the fabric is read on each call.
 func recordHistory(location *lymcwd.Location, record runRecord) func() ([][]byte, error) {
 	return func() ([][]byte, error) {
-		trailers, err := fabricengine.TrailerCommits(location, recordReplacedTrailerKey)
+		commits, err := fabricengine.TrailerCommits(location, recordReplacedTrailerKey)
 		if err != nil {
 			return nil, err
 		}
-		versions, err := fabricengine.AnchoredFileFirstParentHistory(location, record.rel)
+		history, err := fabricengine.AnchoredFileFirstParentHistory(location, record.rel)
 		if err != nil {
 			return nil, err
 		}
-		return recordHistoryFrom(filepath.ToSlash(record.rel), trailers, versions), nil
-	}
-}
-
-// recordHistoryFrom returns the versions of the record at rel that the dropped-entry check holds it to, newest first.
-// trailers are the replace trailer commits and versions the record's first-parent history, both newest first.
-// When a trailer names rel and its cut is found, the result is the versions from the cut onward;
-// otherwise it is every version.
-func recordHistoryFrom(rel string, trailers []fabriclayout.TrailerCommit, versions []fabriclayout.AnchoredFileVersion) [][]byte {
-	if trailer, found := newestReplaceOf(rel, trailers); found {
-		if cut, found := cutAtReplace(trailer, versions); found {
-			return cut
+		trailers := make([]loomcore.RecordTrailerCommit, len(commits))
+		for i, commit := range commits {
+			trailers[i] = loomcore.RecordTrailerCommit{Position: commit.Position, Value: commit.Value}
 		}
-	}
-	whole := make([][]byte, 0, len(versions))
-	for _, version := range versions {
-		whole = append(whole, version.Data)
-	}
-	return whole
-}
-
-// newestReplaceOf returns the newest of trailers whose Lym-Record-Replaced value names the record at rel.
-// trailers come newest first.
-// A pair's fabric history inherits its parent's commits, so a trailer may name another record and is skipped.
-func newestReplaceOf(rel string, trailers []fabriclayout.TrailerCommit) (fabriclayout.TrailerCommit, bool) {
-	for _, trailer := range trailers {
-		if path, _, ok := parseRecordReplaced(trailer.Value); ok && path == rel {
-			return trailer, true
+		versions := make([]loomcore.RecordVersion, len(history))
+		for i, version := range history {
+			versions[i] = loomcore.RecordVersion{Position: version.Position, Data: version.Data}
 		}
+		return loomcore.RecordHistoryFrom(filepath.ToSlash(record.rel), trailers, versions), nil
 	}
-	return fabriclayout.TrailerCommit{}, false
-}
-
-// cutAtReplace returns the record versions from the replace trailer's cut onward, newest first.
-// versions are the record's first-parent history, newest first.
-// The cut is the newest version whose bytes hash to the trailer's sha256.
-// Its first-parent position must be at or before the trailer commit's.
-// So whichever commit landed the replaced bytes first is the cut,
-// and a later commit of the same bytes never is, which keeps a call recorded after the replace held to the record.
-// found is false when no version qualifies.
-func cutAtReplace(trailer fabriclayout.TrailerCommit, versions []fabriclayout.AnchoredFileVersion) ([][]byte, bool) {
-	_, sum, _ := parseRecordReplaced(trailer.Value)
-	for i, version := range versions {
-		if version.Position > trailer.Position || sha256Hex(version.Data) != sum {
-			continue
-		}
-		kept := make([][]byte, 0, i+1)
-		for _, newer := range versions[:i+1] {
-			kept = append(kept, newer.Data)
-		}
-		return kept, true
-	}
-	return nil, false
 }
 
 // projectRecordPaths returns the project records that bind the run of the pair at location, nearest beam first.

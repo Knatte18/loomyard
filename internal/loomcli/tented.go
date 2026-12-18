@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -215,5 +216,5 @@ func (c *loomCLI) tentedResume(ctx context.Context, out io.Writer, why string) e
 		output.Ok(out, fields)
 		return nil
 	}
-	return errors.New(noLiveDriverMessage(reedengine.DirectoryRow{}, false))
+	return errors.New(loomcore.NoLiveDriverRefusal(false, false, retryStart, retryResume))
 }

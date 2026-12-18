@@ -360,7 +360,7 @@ func replacedDecisionRecord(location *lymcwd.Location, recordPath string) func(s
 		}
 		replaces := make([]loomcore.ReplaceCommit, len(commits))
 		for i, commit := range commits {
-			path, _, ok := parseRecordReplaced(commit.Value)
+			path, _, ok := loomcore.ParseRecordReplaced(commit.Value)
 			replaces[i] = loomcore.ReplaceCommit{SHA: commit.SHA, NamesRecord: ok && path == rel, AfterSince: true}
 			if !replaces[i].NamesRecord {
 				continue

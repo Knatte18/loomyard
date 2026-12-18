@@ -1,13 +1,11 @@
 // recordsfamily_pairhub_test.go drives the records-writing seams that need a real hub pair and no process-global state.
 // One broad test runs the commit-status seam, the goto hook's drift step and the review carry-over write.
-// It also runs the beam-creation seam, the board note filer and the raddle run filing, all over one hub copy.
+// It also runs the board note filer and the raddle run filing, all over one hub copy.
 
 package loomcli
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,15 +43,14 @@ func TestRecordsFamily_PairHubSeamsWriteTheirRecords(t *testing.T) {
 	t.Run("CommitStatusSeam", func(t *testing.T) { recordsCommitStatusSeamSteps(t, hub) })
 	t.Run("GotoSetsAsideTheJudgeSnapshotOnADriftCheckRow", func(t *testing.T) { recordsGotoSnapshotStep(t, hub) })
 	t.Run("CarryOverCommitsTheRecordAlone", func(t *testing.T) { recordsCarryOverStep(t, hub) })
-	t.Run("BeamCreationRunsFromTheParent", func(t *testing.T) { recordsCreateBeamFromParentStep(t, hub) })
 	t.Run("BoardNoteFilerFilesNotes", func(t *testing.T) { recordsBoardNoteFilerStep(t, hub) })
 	t.Run("RaddleRunFiling", func(t *testing.T) { recordsRaddleRunFilingSteps(t, hub) })
 }
 
-// recordsCommitStatusSeamSteps drives the commit-status seam and the commit-records verb through every disposition.
+// recordsCommitStatusSeamSteps drives the commit-status seam through every disposition.
 // It runs them over the pair of hub, as subtests that share state, so a step that relies on an earlier one says so.
 // The ordinary dispositions run first, and the mid-merge skips share one live foreign merge.
-// The seam commits locally and starts the pair's pusher, and so does commit-records.
+// The seam commits locally and starts the pair's pusher.
 // Under go test the pusher start spawns no process, so origin is never touched.
 // Each step changes the status file first, so every seam call has something of its own to commit.
 func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
@@ -78,12 +75,6 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 	headChangedFiles := func() string {
 		t.Helper()
 		return gitkit.Git(t, recordsSibling, "show", "--name-only", "--format=", "HEAD")
-	}
-	statusOnly := func(t *testing.T) {
-		t.Helper()
-		if got := headChangedFiles(); got != filepath.ToSlash(statusRel) {
-			t.Errorf("records HEAD touched %q; want only the status file", got)
-		}
 	}
 
 	// The seed written above is this step's own change.
@@ -113,31 +104,13 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 		}
 	})
 
-	t.Run("NoReviewsDirectoryTouchesOnlyTheStatus", func(t *testing.T) {
-		changeStatus()
-		if err := seam("Discussion-Write", "running"); err != nil {
-			t.Fatalf("seam error = %v; want nil", err)
-		}
-		statusOnly(t)
-	})
-
-	// The recipe-build state: the reviews root holds only an empty segment directory.
-	t.Run("EmptyReviewsSegmentTouchesOnlyTheStatus", func(t *testing.T) {
-		if err := os.MkdirAll(filepath.Join(loomengine.LoomReviewsDir(location), "plan"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		changeStatus()
-		if err := seam("Discussion-Write", "running"); err != nil {
-			t.Fatalf("seam error = %v; want nil", err)
-		}
-		statusOnly(t)
-	})
-
-	t.Run("RoundRecordIsCommitted", func(t *testing.T) {
+	t.Run("RoundRecordFrictionNoteAndDriveReportAreCommitted", func(t *testing.T) {
 		files := []string{"plan/round-1-review.md", "plan/round-1-fixer-report.md", "plan/round-1-focus.md"}
 		for _, f := range files {
 			writeReviewsDirFile(t, location, f, "record\n")
 		}
+		writeRecordFile(t, filepath.Join(loomengine.LoomFrictionDir(location), "note.md"), "friction\n")
+		writeRecordFile(t, filepath.Join(shedrun.DriveReportsDir(location, shedrun.SelfRunID), "report.md"), "report\n")
 		changeStatus()
 
 		if err := seam("Plan-Review", "running"); err != nil {
@@ -145,18 +118,28 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 		}
 
 		got := headChangedFiles()
+		wants := []string{
+			filepath.ToSlash(filepath.Join(loomengine.LoomDurableDirRel(), "friction", "note.md")),
+			filepath.ToSlash(filepath.Join(shedrun.DriveReportsRel(location, shedrun.SelfRunID), "report.md")),
+		}
 		for _, f := range files {
-			want := filepath.ToSlash(filepath.Join(loomengine.LoomReviewsDirRel(), f))
+			wants = append(wants, filepath.ToSlash(filepath.Join(loomengine.LoomReviewsDirRel(), f)))
+		}
+		for _, want := range wants {
 			if !strings.Contains(got, want) {
 				t.Errorf("records HEAD touched %q; want it to include %q", got, want)
 			}
 		}
-		if st := gitkit.Git(t, recordsSibling, "status", "--porcelain", "--", filepath.ToSlash(loomengine.LoomReviewsDirRel())); st != "" {
-			t.Errorf("records status under the reviews directory = %q; want clean", st)
+		dirs := []string{"status", "--porcelain", "--"}
+		for _, dir := range []string{loomengine.LoomReviewsDirRel(), loomengine.LoomDurableDirRel(), shedrun.DriveReportsRel(location, shedrun.SelfRunID)} {
+			dirs = append(dirs, filepath.ToSlash(dir))
+		}
+		if st := gitkit.Git(t, recordsSibling, dirs...); st != "" {
+			t.Errorf("records status under the reviews, durable and drive report directories = %q; want clean", st)
 		}
 	})
 
-	// Relies on RoundRecordIsCommitted: round-1-review.md is already in the records HEAD.
+	// Relies on RoundRecordFrictionNoteAndDriveReportAreCommitted: round-1-review.md is already in the records HEAD.
 	t.Run("ArchiveRenameCommitsAdditionAndDeletion", func(t *testing.T) {
 		dir := filepath.Join(loomengine.LoomReviewsDir(location), "plan")
 		if err := os.Rename(filepath.Join(dir, "round-1-review.md"), filepath.Join(dir, "round-1-review-20260101T000000.md")); err != nil {
@@ -177,96 +160,9 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 		}
 	})
 
-	t.Run("FrictionNoteAndDriveReportAreCommitted", func(t *testing.T) {
-		writeRecordFile(t, filepath.Join(loomengine.LoomFrictionDir(location), "note.md"), "friction\n")
-		writeRecordFile(t, filepath.Join(shedrun.DriveReportsDir(location, shedrun.SelfRunID), "report.md"), "report\n")
-		changeStatus()
-
-		if err := seam("Plan-Write", "running"); err != nil {
-			t.Fatalf("seam error = %v; want nil", err)
-		}
-
-		got := headChangedFiles()
-		for _, want := range []string{
-			filepath.ToSlash(filepath.Join(loomengine.LoomDurableDirRel(), "friction", "note.md")),
-			filepath.ToSlash(filepath.Join(shedrun.DriveReportsRel(location, shedrun.SelfRunID), "report.md")),
-		} {
-			if !strings.Contains(got, want) {
-				t.Errorf("records HEAD touched %q; want it to include %q", got, want)
-			}
-		}
-		for _, dir := range []string{loomengine.LoomDurableDirRel(), shedrun.DriveReportsRel(location, shedrun.SelfRunID)} {
-			if st := gitkit.Git(t, recordsSibling, "status", "--porcelain", "--", filepath.ToSlash(dir)); st != "" {
-				t.Errorf("records status under %s = %q; want clean", dir, st)
-			}
-		}
-	})
-
-	// Relies on FrictionNoteAndDriveReportAreCommitted: the friction note is already in the records HEAD.
-	t.Run("FrictionArchiveRenameCommitsAdditionAndDeletion", func(t *testing.T) {
-		archive := filepath.Join(loomengine.LoomDurableDir(location), "friction-20260101T000000")
-		if err := os.Rename(loomengine.LoomFrictionDir(location), archive); err != nil {
-			t.Fatal(err)
-		}
-		changeStatus()
-		if err := seam("Plan-Write", "done"); err != nil {
-			t.Fatalf("seam error = %v; want nil", err)
-		}
-
-		got := gitkit.Git(t, recordsSibling, "show", "--no-renames", "--name-status", "--format=", "HEAD")
-		prefix := filepath.ToSlash(loomengine.LoomDurableDirRel()) + "/"
-		if !strings.Contains(got, "A\t"+prefix+"friction-20260101T000000/note.md") {
-			t.Errorf("records HEAD = %q; want the archive sibling added", got)
-		}
-		if !strings.Contains(got, "D\t"+prefix+"friction/note.md") {
-			t.Errorf("records HEAD = %q; want the old friction path deleted", got)
-		}
-		if st := gitkit.Git(t, recordsSibling, "status", "--porcelain", "--", filepath.ToSlash(loomengine.LoomDurableDirRel())); st != "" {
-			t.Errorf("records status under the loom durable directory = %q; want clean", st)
-		}
-	})
-
-	// A drive report written after the last transition lands on the records tip and stays local for the pusher to push.
-	t.Run("CommitRecordsCommitsALateDriveReportAndLeavesOriginUntouched", func(t *testing.T) {
-		deps := loomCommitStatusDeps(location, shedrun.SelfRunID)
-		writeRecordFile(t, filepath.Join(shedrun.DriveReportsDir(location, shedrun.SelfRunID), "late-report.md"), "stop report\n")
-		originBefore := remoteBranchTip(t, recordsSibling)
-
-		var out bytes.Buffer
-		if code := commitRecordsVerb(&out, deps); code != 0 {
-			t.Fatalf("exit = %d; want 0; output %s", code, out.String())
-		}
-
-		for _, want := range []string{`"committed":true`, `"pusher_started":false`} {
-			if !strings.Contains(out.String(), want) {
-				t.Errorf("output = %s; want it to contain %q", out.String(), want)
-			}
-		}
-		want := filepath.ToSlash(filepath.Join(shedrun.DriveReportsRel(location, shedrun.SelfRunID), "late-report.md"))
-		if got := headChangedFiles(); !strings.Contains(got, want) {
-			t.Errorf("records HEAD touched %q; want it to include %q", got, want)
-		}
-		if got := remoteBranchTip(t, recordsSibling); got != originBefore {
-			t.Errorf("remote records branch = %q; want it left at %q", got, originBefore)
-		}
-	})
-
-	// Relies on the step above: its commit left the tree clean.
-	t.Run("CommitRecordsOnACleanTreeIsANoOpSuccess", func(t *testing.T) {
-		before := gitkit.RevParse(t, recordsSibling, "HEAD")
-
-		var out bytes.Buffer
-		if code := commitRecordsVerb(&out, loomCommitStatusDeps(location, shedrun.SelfRunID)); code != 0 {
-			t.Fatalf("exit = %d; want 0; output %s", code, out.String())
-		}
-		if got := gitkit.RevParse(t, recordsSibling, "HEAD"); got != before {
-			t.Errorf("records HEAD = %q; want unchanged %q — a clean tree adds no commit", got, before)
-		}
-	})
-
 	// The skip disposition against a real foreign merge: nothing is committed or staged into the operator's index,
 	// and their MERGE_HEAD survives untouched.
-	// The merge stays live for the next step.
+	// The merge is aborted at the end, so the steps after this one run with no merge in progress.
 	t.Run("MidMergeSkipsWithoutTouchingTheMerge", func(t *testing.T) {
 		changeStatus()
 		startForeignMergeInRecords(t, recordsSibling)
@@ -285,41 +181,6 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 		}
 		if got := gitkit.Git(t, recordsSibling, "diff", "--cached", "--name-only"); got != stagedBefore {
 			t.Errorf("staged paths = %q; want unchanged %q — the skip must not stage the status file into the operator's merge index", got, stagedBefore)
-		}
-	})
-
-	// The lost race the unlocked probe leaves open, deterministically:
-	// MergeActive answers false once, as it would if the operator started their merge a millisecond later.
-	// Every other dep, including the re-probe, is the real one.
-	// Without the re-probe, git's "cannot do a partial commit during a merge" halts the whole run;
-	// the step must resolve as the skip, with the operator's merge intact.
-	// Relies on the foreign merge the step above left live, and ends it.
-	t.Run("MergeGoingLiveAfterTheProbeSkipsInsteadOfHalting", func(t *testing.T) {
-		before := gitkit.RevParse(t, recordsSibling, "HEAD")
-		changeStatus()
-
-		deps := loomCommitStatusDeps(location, shedrun.SelfRunID)
-		realMergeActive := deps.MergeActive
-		probes := 0
-		deps.MergeActive = func() (bool, error) {
-			probes++
-			if probes == 1 {
-				return false, nil
-			}
-			return realMergeActive()
-		}
-
-		if err := newCommitStatusSeam(deps)("Discussion-Write", "running"); err != nil {
-			t.Fatalf("seam(...) error = %v; want nil — a commit failure the re-probe explains as a live merge takes the skip", err)
-		}
-		if probes != 2 {
-			t.Errorf("MergeActive called %d time(s); want exactly 2 — the pre-commit probe and the re-probe that explains its failure", probes)
-		}
-		if got := gitkit.RevParse(t, recordsSibling, "HEAD"); got != before {
-			t.Errorf("records HEAD = %q; want unchanged %q", got, before)
-		}
-		if !mergeHeadPresent(t, recordsSibling) {
-			t.Error("MERGE_HEAD is gone after the lost race; want the operator's merge left exactly as it was")
 		}
 
 		gitkit.Git(t, recordsSibling, "merge", "--abort")
@@ -355,51 +216,14 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 		if got := gitkit.RevParse(t, recordsSibling, "HEAD"); got == before {
 			t.Errorf("records HEAD = %q; want a transition commit — a records cherry-pick must not skip it", got)
 		}
-		statusOnly(t)
-	})
-
-	// The transition's tracked writes land in the records commit after a code commit.
-	// Neither side reaches origin, since the pusher brings them there.
-	t.Run("TransitionCommitsTheTrackedWritesAndLeavesBothOriginBranchesUntouched", func(t *testing.T) {
-		taskWorktree := location.WorktreePath()
-		recordsOrigin, codeOrigin := remoteBranchTip(t, recordsSibling), remoteBranchTip(t, taskWorktree)
-		attemptsRel := filepath.ToSlash(filepath.Join(loomengine.LoomDurableDirRel(), "fixer-attempts.json"))
-		writeRecordFile(t, filepath.Join(loomengine.LoomDurableDir(location), "fixer-attempts.json"), "{\"attempts\":1}\n")
-		commitInTaskWorktree(t, location, "code-change.txt")
-		changeStatus()
-
-		if err := seam("Code-Review", "running"); err != nil {
-			t.Fatalf("seam(Code-Review, running) error = %v; want nil", err)
-		}
-
-		if got := headChangedFiles(); !strings.Contains(got, attemptsRel) {
-			t.Errorf("records HEAD touched %q; want it to include %q", got, attemptsRel)
-		}
-		if got := remoteBranchTip(t, recordsSibling); got != recordsOrigin {
-			t.Errorf("remote records branch = %q; want it left at %q", got, recordsOrigin)
-		}
-		if got := remoteBranchTip(t, taskWorktree); got != codeOrigin {
-			t.Errorf("remote code branch = %q; want it left at %q", got, codeOrigin)
-		}
-	})
-
-	// Relies on the step above: its records HEAD was made after the code commit.
-	t.Run("TransitionCommitNamesItsCodeTipAndItsRun", func(t *testing.T) {
-		message := gitkit.Git(t, recordsSibling, "log", "-1", "--format=%B")
-		codeHead := gitkit.RevParse(t, location.WorktreePath(), "HEAD")
-
-		trailers := gitkit.Git(t, recordsSibling, "log", "-1", "--format=%(trailers:only,valueonly,separator=%x2C)")
-		if !strings.Contains(message, codeHead) || !strings.Contains(trailers, codeHead) {
-			t.Errorf("records HEAD message = %q; want a trailer naming the code HEAD %q", message, codeHead)
-		}
-		if want := fabriclayout.TransitionTrailerKey + ": " + shedrun.ResolveRunID(location, shedrun.SelfRunID); !strings.Contains(message, want) {
-			t.Errorf("records HEAD message = %q; want it to contain the trailer %q", message, want)
+		if got := headChangedFiles(); got != filepath.ToSlash(statusRel) {
+			t.Errorf("records HEAD touched %q; want only the status file", got)
 		}
 	})
 }
 
 // recordsGotoSnapshotStep pins where the goto hook sets a judge's snapshot aside, over the pair of hub.
-// A goto onto a writer row leaves it, and a goto onto Drift-Recheck sets it aside in the committed scope record.
+// A goto onto Drift-Recheck sets it aside in the committed scope record.
 // It sets it aside even when the park-mark step fails, and returns that step's error.
 func recordsGotoSnapshotStep(t *testing.T, hub *hubforge.Hub) {
 	t.Helper()
@@ -428,9 +252,6 @@ func recordsGotoSnapshotStep(t *testing.T, hub *hubforge.Hub) {
 	c := &loomCLI{location: location, runID: shedrun.SelfRunID, retireRuns: func() (int, error) { return 0, nil }}
 	hook := c.gotoAdmitted()
 
-	if err := hook(loomshed.NameDarnWrite); err != nil || snapshotLost() {
-		t.Fatalf("hook(%s) = %v with snapshot lost %v; want nil and the snapshot kept", loomshed.NameDarnWrite, err, snapshotLost())
-	}
 	// A plan-ahead record that does not decode fails the park-mark step, which must not keep the snapshot.
 	planAhead := loomengine.PlanAheadRecordPath(location)
 	if err := os.MkdirAll(filepath.Dir(planAhead), 0o755); err != nil {
@@ -513,39 +334,6 @@ func recordsCarryOverStep(t *testing.T, hub *hubforge.Hub) {
 	}
 }
 
-// recordsCreateBeamFromParentStep asserts createBeamFromParent runs `beam create` in the prime worktree.
-// The prime worktree is the pair's parent.
-// It also asserts the run's own error is returned.
-func recordsCreateBeamFromParentStep(t *testing.T, hub *hubforge.Hub) {
-	t.Helper()
-	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(hubforge.TemplatePairSlug))
-	if err != nil {
-		t.Fatalf("ResolveWorktree() error = %v; want nil", err)
-	}
-
-	var gotDir string
-	var gotArgs []string
-	err = createBeamFromParent(location, "the-project", func(dir string, args ...string) error {
-		gotDir, gotArgs = dir, args
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("createBeamFromParent() error = %v; want nil", err)
-	}
-	if want := filepath.Clean(hub.PrimeWorktree()); filepath.Clean(gotDir) != want {
-		t.Errorf("run dir = %q; want the prime worktree %q, the parent of a pair forked from it", gotDir, want)
-	}
-	if want := []string{"beam", "create", "the-project"}; !slices.Equal(gotArgs, want) {
-		t.Errorf("run args = %v; want %v", gotArgs, want)
-	}
-
-	failure := errors.New("beam create failed")
-	err = createBeamFromParent(location, "the-project", func(string, ...string) error { return failure })
-	if !errors.Is(err, failure) {
-		t.Errorf("createBeamFromParent() error = %v; want the run's error returned", err)
-	}
-}
-
 // recordsBoardNoteFilerStep pins that a note is filed as a board entry of kind note on the board of hub,
 // and that filing its slug again rewrites that entry.
 // A note filed in the task's project lands in the project of the run's own entry.
@@ -600,7 +388,7 @@ func recordsBoardNoteFilerStep(t *testing.T, hub *hubforge.Hub) {
 	}
 }
 
-// recordsRaddleRunFilingSteps drives raddleRunFiling over the board file and raddle store of hub.
+// recordsRaddleRunFilingSteps drives the decision deps' raddleFiled over the board file and raddle store of hub.
 // It has one row per store state.
 // Each row rewrites the board file and removes the store directory it planted, so the rows run in order over one hub.
 // It overwrites the board file, so it runs after every step that reads the board's own entries.
@@ -655,12 +443,16 @@ func recordsRaddleRunFilingSteps(t *testing.T, hub *hubforge.Hub) {
 				}
 			}
 
-			filed, found, err := raddleRunFiling(location, slug)
+			deps, err := newDecisionDeps(location, shedrun.RecipeTapestry, "")
+			if err != nil {
+				t.Fatalf("newDecisionDeps() error = %v; want nil", err)
+			}
+			filed, found, err := deps.raddleFiled()
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("raddleRunFiling() error = %v; want error %v", err, tt.wantErr)
+				t.Fatalf("raddleFiled() error = %v; want error %v", err, tt.wantErr)
 			}
 			if found != tt.wantFound || !slices.Equal(filed, tt.wantFiled) {
-				t.Errorf("raddleRunFiling() = %v, %v; want %v, %v", filed, found, tt.wantFiled, tt.wantFound)
+				t.Errorf("raddleFiled() = %v, %v; want %v, %v", filed, found, tt.wantFiled, tt.wantFound)
 			}
 		})
 	}

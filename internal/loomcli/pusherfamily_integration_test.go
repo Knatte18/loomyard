@@ -1,5 +1,5 @@
 // pusherfamily_integration_test.go holds the pusher family's parallel broad test over one copy of the pair hub.
-// It covers the pusher verb at a held lock, the target a resume's pusher start hands over and the rescue seam's branches.
+// It covers the pusher verb at a held lock and the rescue seam's branches.
 
 package loomcli
 
@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -40,8 +39,7 @@ func holdPusherLock(t *testing.T, target runpusher.Target) {
 
 // TestPusher_SeamsOverAHubWithOnePair drives the pusher seams of loomcli over one copy of the pair hub.
 // The steps run in order over the one copy:
-// the target a resume's pusher start hands over, which branch the rescue seam pushes for each attempt,
-// and the pusher verb's exit at a held lock.
+// which branch the rescue seam pushes for each attempt, and the pusher verb's exit at a held lock.
 // The verb step runs last, since it commits to the pair's records.
 func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -53,21 +51,6 @@ func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveWorktree(%s) = %v; want nil", slug, err)
 	}
-
-	t.Run("RunStartHandsOverThePairAndThePrimeTargets", func(t *testing.T) {
-		var started []runpusher.Target
-		start := func(target runpusher.Target) (bool, error) {
-			started = append(started, target)
-			return false, nil
-		}
-		startRunPusher(pair, slug, start)
-		startRunPusher(h.Location, slug, start)
-
-		want := []runpusher.Target{{Location: pair, Slug: slug, Pair: true}, {Location: h.Location}}
-		if !slices.Equal(started, want) {
-			t.Errorf("targets = %+v; want %+v", started, want)
-		}
-	})
 
 	t.Run("RescueKeepsOneBranchUntilTheTipIsRewritten", func(t *testing.T) {
 		code := pair.WorktreePath()
