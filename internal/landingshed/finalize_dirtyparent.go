@@ -16,9 +16,6 @@ import (
 // maxListedDirtyPaths caps how many dirty paths a refusal lists before it counts the rest.
 const maxListedDirtyPaths = 20
 
-// gotoResumeWayForward is the closing step every dirty-parent way forward ends in.
-const gotoResumeWayForward = `"lym loom goto --to Finalize" and "lym loom resume" in the task worktree`
-
 // dirtyPathList renders the first maxListedDirtyPaths paths, Go-quoted and joined by ", ".
 // It ends the list with ", and N more" when there are more paths.
 // Quoting keeps a path holding a space or a comma one item, and the form holds no line break.
@@ -47,7 +44,7 @@ func dirtyParentSubject(checkout string, paths []string) string {
 // It names the checkout, the paths (capped and quoted), and the way forward when the dirt is the only obstacle.
 func DirtyParentRefusal(checkout string, paths []string) string {
 	return fmt.Sprintf("%s; way forward: commit or discard them in %s with plain git, then %s",
-		dirtyParentSubject(checkout, paths), checkout, gotoResumeWayForward)
+		dirtyParentSubject(checkout, paths), checkout, gotoResumeStep(finalizeName))
 }
 
 // dirtyParentReason words the Stuck reason for a parent-side merge that the dirty guard refused.
@@ -59,7 +56,7 @@ func (fz *Finalize) dirtyParentReason(parentHandle parentMerger, guardErr *fabri
 	switch {
 	case guardErr.AlreadyInProgress():
 		reason := fmt.Sprintf("%s; the parent's code checkout is %s", text, checkout)
-		wayForward := gotoResumeWayForward
+		wayForward := gotoResumeStep(finalizeName)
 		state, err := parentHandle.MidMerge()
 		switch {
 		case err != nil:
@@ -72,10 +69,10 @@ func (fz *Finalize) dirtyParentReason(parentHandle parentMerger, guardErr *fabri
 		return reason + "; way forward: " + wayForward
 	case guardErr.DetachedHead():
 		return fmt.Sprintf("%s: %s; way forward: check out the parent branch %q in %s with plain git, and when the checkout refuses to carry the changes, set them aside first with plain git and restore them on the branch after it; then commit them on the parent branch or discard them in %s with plain git; then %s",
-			text, dirtyParentSubject(checkout, guardErr.DirtyPaths), fz.deps.ParentBranch, checkout, checkout, gotoResumeWayForward)
+			text, dirtyParentSubject(checkout, guardErr.DirtyPaths), fz.deps.ParentBranch, checkout, checkout, gotoResumeStep(finalizeName))
 	case guardErr.NotSynced():
 		return fmt.Sprintf("%s: %s; way forward: commit them on the parent branch or discard them in %s with plain git; then push or reconcile the parent branch %q in its own pair; then %s",
-			text, dirtyParentSubject(checkout, guardErr.DirtyPaths), checkout, fz.deps.ParentBranch, gotoResumeWayForward)
+			text, dirtyParentSubject(checkout, guardErr.DirtyPaths), checkout, fz.deps.ParentBranch, gotoResumeStep(finalizeName))
 	default:
 		return text + ": " + DirtyParentRefusal(checkout, guardErr.DirtyPaths)
 	}
@@ -87,5 +84,5 @@ func (fz *Finalize) dirtyParentReason(parentHandle parentMerger, guardErr *fabri
 // so the operator saves a copy of their own change outside the checkout first.
 func (fz *Finalize) parkedMergeWayForward(checkout string) string {
 	return fmt.Sprintf(`the party that started that merge, or the orch or the operator when that party is gone, concludes it with "lym fabric merge --continue" or discards it with "lym fabric merge --abort" in the parent pair, then %s; "--abort" hard-resets the parent's code checkout to the merge's start, so the operator first saves a copy of any change of their own in %s outside it, since a plain git commit or stash there would take the staged merge with it; a session lym refuses the verb from reports status: FAILED and the orch runs it`,
-		gotoResumeWayForward, checkout)
+		gotoResumeStep(finalizeName), checkout)
 }

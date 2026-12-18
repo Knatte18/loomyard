@@ -191,7 +191,13 @@ func (r Result) BudgetStop() string {
 
 // BudgetAdvice is the way forward of a budget-only result, which goes back to its writer.
 func (r Result) BudgetAdvice() string {
-	return "send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, or, for a cost the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", then resume it; each package's budget finding line in the output names what rose"
+	return r.BudgetAdviceReturning("resume it")
+}
+
+// BudgetAdviceReturning is the way forward of a budget-only result, closed by returnStep.
+// returnStep, such as "resume it", returns the run to the stopped row once the tests are cut or the cost rise is stated.
+func (r Result) BudgetAdviceReturning(returnStep string) string {
+	return "send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, or, for a cost the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", then " + returnStep + "; each package's budget finding line in the output names what rose"
 }
 
 // CarriedBudget returns the budget-only result a site judges in place of a rerun's pass.

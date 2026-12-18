@@ -192,6 +192,11 @@ func checkFixTableShapeAndFiles(t *testing.T, twill bool) {
 	if err != nil || !strings.Contains(failed.Findings, "build broke") || !strings.Contains(failed.Findings, filepath.Join(root, "fixer-report.md")) {
 		t.Errorf("wrapped gate result = %+v, %v; want the gate's findings plus the instruction to rewrite the fixer report", failed, err)
 	}
+	terminalStop := shuttleengine.GateResult{Findings: "budget stop", Terminal: true}
+	stopped, err := repairReportBeforeGate(func() (shuttleengine.GateResult, error) { return terminalStop, nil }, filepath.Join(root, "fixer-report.md"))()
+	if err != nil || stopped != terminalStop {
+		t.Errorf("wrapped terminal gate result = %+v, %v; want %+v unchanged, since no repair follows a terminal stop", stopped, err, terminalStop)
+	}
 
 	files := fixInstructionFiles(t, root)
 	fixStep, format := files["instruction-fix.md"], files["review-format.md"]

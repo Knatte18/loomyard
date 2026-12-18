@@ -101,8 +101,9 @@ type Half struct {
 // That report claims a fix over a state that has since changed, and the judge consumes it.
 //
 // It calls told exactly once.
-// On a non-nil error or a passing result it returns that result verbatim.
-// On a failing result it appends to GateResult.Findings a blank line and an instruction naming fixerReportPath.
+// On a non-nil error, a passing result or a terminal one it returns that result verbatim.
+// A terminal failure, such as a budget-only stop, ends the session with no re-prompt, so no repair follows it.
+// On any other failing result it appends to GateResult.Findings a blank line and an instruction naming fixerReportPath.
 // The instruction requires the report to be rewritten to reflect the repair the agent is about to make.
 // The instruction rides the findings file and never the Send line, which must stay a single line.
 //
@@ -110,7 +111,7 @@ type Half struct {
 func repairReportBeforeGate(told shuttleengine.Gate, fixerReportPath string) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
 		result, err := told()
-		if err != nil || result.Passed {
+		if err != nil || result.Passed || result.Terminal {
 			return result, err
 		}
 		result.Findings += fmt.Sprintf(

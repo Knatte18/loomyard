@@ -296,9 +296,10 @@ func TestVerifyGate_CheckMapsVerifyResult(t *testing.T) {
 		},
 		{
 			name: "a budget-only result is a halt reason naming the packages and the way forward", command: "true", site: "Finalize",
-			result:        verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow", Log: failedLog},
-			wantReasonHas: []string{LandingStopPrefix, "over their time budget or their cost baseline: example.com/m/slow", "no rerun or fixer runs", "cut each named package's tests"},
-			wantHalting:   true,
+			result: verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow", Log: failedLog},
+			wantReasonHas: []string{LandingStopPrefix, "over their time budget or their cost baseline: example.com/m/slow", "no rerun or fixer runs", "cut each named package's tests",
+				`"lym gate baseline raise <package> --reason <why>", then run "lym loom goto --to Finalize" and "lym loom resume" in the task worktree`},
+			wantHalting: true,
 		},
 		{
 			name: "budget findings beside another failure fail the gate as before", command: "false", site: "Publish",

@@ -603,7 +603,8 @@ func watchdogClause(logPath string) string {
 // An unjudged run is a halt reason opening with `LandingStopPrefix`.
 // The reason names its runs and the way forward of resuming, which runs the gate again.
 // A budget-only run is a halt reason opening with `LandingStopPrefix` too.
-// It names the over-budget packages and the way forward of sending the run back to cut their tests.
+// It names the over-budget packages and the way forward of cutting their tests or stating a cost rise.
+// That way forward closes with the goto to producer's row and the resume, which run the row's gate again.
 func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBranch string) (string, error) {
 	switch result.Status {
 	case verifytree.StatusPassed:
@@ -626,7 +627,7 @@ func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBran
 			return fmt.Sprintf("%s%s's %s after merging parent branch %q (%s), so no test judged the code and no fixer runs; output: %s; way forward: `lym loom resume`, which runs the gate again, and %s", LandingStopPrefix, what, result.UnjudgedStop(), parentBranch, result.Detail, result.Log, result.UnjudgedAdvice()), nil
 		}
 		if result.BudgetOnly() {
-			return fmt.Sprintf("%s%s's %s, after merging parent branch %q, so no rerun or fixer runs; output: %s; way forward: %s", LandingStopPrefix, what, result.BudgetStop(), parentBranch, result.Log, result.BudgetAdvice()), nil
+			return fmt.Sprintf("%s%s's %s, after merging parent branch %q, so no rerun or fixer runs; output: %s; way forward: %s", LandingStopPrefix, what, result.BudgetStop(), parentBranch, result.Log, result.BudgetAdviceReturning("run "+gotoResumeStep(producer))), nil
 		}
 		watchdog := watchdogClause(result.Log)
 		return fmt.Sprintf("%s failed after merging parent branch %q (exit code %d); output: %s%s; fix forward on the task branch, then resume", what, parentBranch, result.ExitCode, result.Log, watchdog), nil
@@ -634,6 +635,12 @@ func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBran
 		return "", fmt.Errorf("landingshed: %s: unknown %s status %q", producer, what, result.Status)
 	}
 	return "", nil
+}
+
+// gotoResumeStep renders the closing step that sends the run to row and resumes it there, from the task worktree.
+// It carries no leading verb, so a caller prefixes "run " where the sentence needs one.
+func gotoResumeStep(row string) string {
+	return fmt.Sprintf(`"lym loom goto --to %s" and "lym loom resume" in the task worktree`, row)
 }
 
 // gateHaltKind returns the landing-halt kind of a failed verify result the row halts on with no fixer.
