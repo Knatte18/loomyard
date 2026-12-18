@@ -1,6 +1,6 @@
 # PATTERN-lym-files
 
-Placing a file, temp dir, lock or link: tracked under `_lym`; cache under `.lym`; machine-wide and session-unreachable worktree state under the user state dir; named only by `lymdirs`; temp via `lymtemp` bar host stage dirs in `lym-host`; locks via `lock`, links via `fslink`.
+Placing a file, temp dir, lock or link: tracked under `_lym`; cache under `.lym`; machine-wide and session-unreachable worktree state under the user state dir; named only by `lymdirs`; temp via `lymtemp` bar host stage dirs in `lym-host` and a tented start's stand-in login file; locks via `lock`, links via `fslink`.
 
 ## Durable and ephemeral state
 
@@ -170,15 +170,18 @@ and its start is refused when a write grant covers the directory that holds that
 
 ## Temp root
 
-Rule: Creating temp file or dir: under `internal/lymtemp`'s run dir, or its session dir for a process that outlives its starter; never `os.TempDir()`. (test)
+Rule: Creating temp file or dir: under `internal/lymtemp`'s run dir, or its session dir for a process that outlives its starter; never `os.TempDir()`, bar the exceptions below. (test)
 
 A temp file or directory that lym or its tests create lives in the process run directory of `internal/lymtemp`,
 or in a session directory when its process outlives its starter.
 It never lives directly in the system temp directory.
 
-- The one exception is the per-operation directories of host git runs under `lymdirs.LymHostDirName`,
+- One exception is the per-operation directories of host git runs under `lymdirs.LymHostDirName`,
   since the run directories lie under the temp root that a confined session writes.
   Creel's daemon removes its hub's leftover stage directories at its start.
+- The other is the empty file that stands in for an account's login file in a start made inside a tent.
+  It lies in the system temp directory, since the agent policy grants the temp root and tenter refuses a login file a grant reaches.
+  It is not removed: it goes with the session's private `/tmp`.
 - The root is `<system temp>/lym-<uid>` off Windows and `<system temp>\lym` on Windows.
   On Windows the system temp directory is already per user.
   The root is created 0700 and refused unless it is a real directory owned by the user; a refused root creates nothing.
@@ -192,7 +195,7 @@ It never lives directly in the system temp directory.
   `lymtemp.SessionDir` makes it below the root, created 0700 and refused unless it is the user's private directory.
   It refuses an owner path that does not exist, since the sweep would remove the directory at once.
   It is for a process that outlives its starter and so holds no run directory's lock,
-  such as a confined agent session, which takes it as `TMPDIR`.
+  such as the empty directory that stands in for an account's config directory in a start made inside a tent.
   The file `<directory>.owner` beside it names the owner path, whose life bounds the directory's.
 - A process takes a lym root as its own when its system temp directory is already a run or session directory under it.
   It makes its run directory beside the parent's, so nesting never pushes a tmux socket path past the `sun_path` limit.
@@ -214,8 +217,8 @@ It never lives directly in the system temp directory.
   It fails an `os.MkdirTemp` or `os.CreateTemp` call whose first argument is `""` or `os.TempDir()`.
   `t.TempDir()` and a dir naming any other directory stay allowed.
 - The scan's allowlist is keyed `<file>:<call>` and admits one call with a reason naming the obstacle.
-  An admitted site still removes what it creates on normal exit.
-  The entry lets through only that site's directory left in the system temp directory after a kill.
+  An admitted site removes what it creates on normal exit, unless an exception above says what else does.
+  Such an entry lets through only that site's directory left in the system temp directory after a kill.
 - Bound: the scan sees the static shape only.
   A directory held in a variable that holds `""` or the system temp directory passes.
 

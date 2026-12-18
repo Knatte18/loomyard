@@ -6,7 +6,8 @@ commit: b9ef024ac
 by: tenting-dotnet-nuget-denied, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the shipped agent policy took tenter v0.13.0's private `/tmp` and home, in which NuGet keeps its own config,
+  and a read-only grant on `~/.nuget/packages`.
 ```
 
 On the C# sandbox hub `cs`, a tented drift capture failed with `The build failed` and no compiler error,

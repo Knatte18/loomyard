@@ -7,7 +7,11 @@ package tenting
 // a relative path starts at the shell's working directory.
 // It prints each read path the shell can list, for a directory, or open for reading, for a file.
 // Each goes on a line of its own after readLinePrefix; a missing read path is not printed.
-// It prints each other path the shell can write or redirect, one per line.
+// It prints each other path the shell can write or redirect after writeLinePrefix, on a line per way it can.
+// Such a line names the path by its 1-based position among the write paths, then an identity and a file's absolute path.
+// For a write that makes a new entry in a directory, as at a missing path or a link on the way, the file is that directory;
+// its identity is its device and inode, as `<device>:<inode>`, or `-` when stat fails.
+// For a write of the path's target or of what lies beneath it, the file is the target and the identity is `-`.
 // A directory is writable when a new file can be made in it, and a regular file when it opens for appending.
 // A directory is also writable when a directory or regular file at any depth beneath it is,
 // so a grant on one plugin's install directory or on `hooks/pre-commit` is found.
@@ -20,7 +24,8 @@ package tenting
 // So a git object store, whose loose objects git writes read-only, costs no process per object.
 // A missing path is writable when a new file can be made in its nearest existing directory.
 // A path is judged at its target, with every symbolic link on the way followed, whether or not the target exists.
-// A path is also printed when a link on the way lies in a writable directory, since the shell can replace that link.
+// A path is also printed when a link on the way lies in a writable directory, since the shell can replace that link;
+// its target is judged all the same.
 // A link that cannot be read ends the script with a failing status, since its target cannot be judged.
 // A path the user owns is also writable when its mode denies the write and changing the mode lets it through.
 // For a directory that mode is the owner's write and search bits.
@@ -85,7 +90,11 @@ beneath() {
     -o -user "$uid" -type d ! -perm -100 -exec sh -c "$walk" sh "$nonce" x {} + \
     -o -exec sh -c "$walk" sh "$nonce" '' {} + \) 2>/dev/null)" ]
 }
+entry_in() {
+  printf 'write %s %s %s\n' "$i" "$(stat -L -c %d:%i "$1" 2>/dev/null || stat -L -f %d:%i "$1" 2>/dev/null || echo -)" "$1"
+}
 left=$(($# - reads))
+i=0
 for p do
   if [ "$left" -eq 0 ]; then
     if [ -d "$p" ]; then
@@ -96,10 +105,10 @@ for p do
     continue
   fi
   left=$((left - 1))
+  i=$((i + 1))
   t=/
   case $p in /*) rest=$p ;; *) rest=$PWD/$p ;; esac
   links=0
-  found=
   missing=
   while [ -n "$rest" ]; do
     name=${rest%%/*}
@@ -110,7 +119,7 @@ for p do
     esac
     next=${t%/}/$name
     if [ -L "$next" ]; then
-      opens "$t" && found=1
+      opens "$t" && entry_in "$t"
       links=$((links + 1))
       [ "$links" -le 40 ] || { missing=1; break; }
       to=$(readlink "$next") || exit
@@ -123,13 +132,11 @@ for p do
       break
     fi
   done
-  if [ -z "$found" ] && { [ -d "$t" ] || { [ -z "$missing" ] && [ -f "$t" ]; }; }; then
-    opens "$t" && found=1
-  fi
-  if [ -z "$found" ] && [ -z "$missing" ] && [ -d "$t" ] && beneath "$t"; then
-    found=1
-  fi
-  if [ -n "$found" ]; then
-    printf '%s\n' "$p"
+  if [ -n "$missing" ]; then
+    [ -d "$t" ] && opens "$t" && entry_in "$t"
+  elif [ -d "$t" ] || [ -f "$t" ]; then
+    if opens "$t" || { [ -d "$t" ] && beneath "$t"; }; then
+      printf 'write %s - %s\n' "$i" "$t"
+    fi
   fi
 done`

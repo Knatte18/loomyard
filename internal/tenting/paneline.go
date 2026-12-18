@@ -24,7 +24,7 @@ func (c Confinement) Line(sh shell.Shell, line string) string {
 // The returned line holds each name alone, so a log of it shows no value:
 // the value is the one the outer shell holds, which the caller sets in that shell's environment.
 // A name the shell cannot expand is left out.
-// A Session start also sets InsideEnv inside the confinement, and a non-empty TempDir sets TMPDIR there.
+// A Session start also sets InsideEnv inside the confinement.
 // c's Env is applied there with its values, each removal ahead of every assignment.
 // A non-empty PathPrefix sets PATH there to that directory followed by the outer shell's PATH.
 // A non-empty ConfigDir is set for tenter alone.
@@ -38,7 +38,7 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 		words = append(words, setFlag, sh.Quote(name+"="+c.Values[name]))
 	}
 	words = append(words, "--")
-	if len(env) > 0 || c.Session || c.TempDir != "" || len(c.Env) > 0 || c.PathPrefix != "" {
+	if len(env) > 0 || c.Session || len(c.Env) > 0 || c.PathPrefix != "" {
 		words = append(words, sh.Quote(envProgram))
 		names := slices.Sorted(maps.Keys(c.Env))
 		// env reads its options before its assignments, so every removal comes first.
@@ -49,9 +49,6 @@ func (c Confinement) LineWithEnv(sh shell.Shell, line string, env []string) stri
 		}
 		if c.Session {
 			words = append(words, sh.Quote(InsideEnv+"="+insideValue))
-		}
-		if c.TempDir != "" {
-			words = append(words, sh.Quote(tempDirEnv+"="+c.TempDir))
 		}
 		for _, name := range names {
 			if c.Env[name] != "" {

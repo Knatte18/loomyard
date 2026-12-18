@@ -276,6 +276,8 @@ func (h *brokerHub) approveTenter(t *testing.T) {
 // fittedAgentPolicy returns lym's agent policy fitted to this hub, as an operator fits it before approving it.
 // The hub and the hermetic tmux server lie inside lym's temp root, which the shipped policy lets a tent write,
 // so the fitted policy lets it read that root alone.
+// The shipped private /tmp connects to every socket beneath it, the tmux server's under that root included,
+// so the fitted private /tmp connects to none; the creel and farm sockets keep the connect of their own grants.
 // The shared settings and plugins, which the session's confined config directory links to, are created under `~/.claude`,
 // and the account's login is given an OAuth object for the session's stand-in login to stand for.
 func (h *brokerHub) fittedAgentPolicy(t *testing.T) string {
@@ -287,10 +289,13 @@ func (h *brokerHub) fittedAgentPolicy(t *testing.T) string {
 	const writableTempRoot = "    path: \"${lym_temp}\"\n    access: [read, write]\n"
 	const readableTempRoot = "    path: \"${lym_temp}\"\n    access: [read]\n"
 	const readOnlySection = "\nread_only:\n"
+	const connectingPrivateTmp = "  tmp: {access: [read, write, exec, connect]}\n"
+	const privateTmp = "  tmp: {access: [read, write, exec]}\n"
 	policy := string(shipped)
-	if !strings.Contains(policy, writableTempRoot) || !strings.Contains(policy, readOnlySection) {
-		t.Fatalf("lym's agent policy no longer holds the lym_temp grant or the read_only section this test fits")
+	if !strings.Contains(policy, writableTempRoot) || !strings.Contains(policy, readOnlySection) || !strings.Contains(policy, connectingPrivateTmp) {
+		t.Fatalf("lym's agent policy no longer holds the lym_temp grant, the read_only section or the private /tmp this test fits")
 	}
+	policy = strings.Replace(policy, connectingPrivateTmp, privateTmp, 1)
 	stubGrant := "  stub-provider:\n    kind: path\n    path: " + h.stubDir + "\n    access: [read, exec]\n"
 	policy = strings.Replace(policy, readOnlySection, stubGrant+readOnlySection, 1)
 	shared := filepath.Join(os.Getenv("HOME"), ".claude")

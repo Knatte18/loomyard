@@ -55,6 +55,7 @@ func TestAgentPolicy_MatchesTenterLymAgentTestData(t *testing.T) {
 		{"placeholders", ours.Placeholders, theirs.Placeholders},
 		{"grants", ours.Grants, theirs.Grants},
 		{"read_only", ours.ReadOnly, theirs.ReadOnly},
+		{"private", ours.Private, theirs.Private},
 		{"env", ours.Env, theirs.Env},
 		{"network", ours.Network, theirs.Network},
 	}

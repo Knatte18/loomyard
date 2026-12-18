@@ -224,7 +224,7 @@ func codeRunPath(seams tenterSeams) tentPath {
 // a nil reader adds none of the engine's.
 // It also gets the worktree root and, when the worktree's git data resolves, the git common dir it belongs to.
 // Its PATH and shim variable are those of path.
-// Its temp directory lasts as long as sessionOwner, or, inside a tent, as long as the session whose TMPDIR it takes.
+// Inside a tent the empty directory it takes for the account's lasts as long as sessionOwner.
 func tentConfinement(tenterPath string, cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, resolve func() (TentAccount, error), path tentPath) (tenting.Confinement, error) {
 	var account TentAccount
 	var placeholders func() (tenting.Account, error)

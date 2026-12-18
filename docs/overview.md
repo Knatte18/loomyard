@@ -866,8 +866,9 @@ User-facing modules each get one `lym <module>` namespace:
   the hub directory that holds those checkouts, granted `[read]` alone,
   the lym binary's directory,
   `git_shim_dir`, the lym binary's shim directory, granted `[read, exec]`,
-  and lym's temp root with creel's socket root and the session's own directory under it, which the session takes as `TMPDIR`.
-  That directory is swept once the session's run directory is gone, as when its worktree is torn down.
+  and lym's temp root with creel's socket root under it.
+  The policy's private `/tmp` and private home give the session a temporary directory and a home of its own,
+  each empty at the start and holding only what the grants name beneath it.
   Through the hub directory's grant a session reads the prime's and every other worktree's files.
   lym creates each of those temp directories, and the Bolt directories a policy names read-only, before the start.
   Before a start it also makes the shim directory, holding one script `git` that runs that lym binary's `gitshim` verb,
@@ -907,7 +908,7 @@ User-facing modules each get one `lym <module>` namespace:
   It also runs, under the same `_tenter/` policy, the code lym's own programs start in a worktree, since an LLM wrote it:
   gate tier commands and build steps, a plan card's Verify line that is not one gate call, Drift's capture and compare,
   the hardener's dev deploy and the language rename checks, each after a check start of tenter.
-  A step an agent starts from inside its tent runs in a nested start, with the session's own TMPDIR
+  A step an agent starts from inside its tent runs in a nested start, with a temp directory tenter makes for it under the session's private `/tmp`
   and an empty directory in place of the account's config directory.
   The worktree's code so reads and writes nothing of that config directory and gets none of the account's variables.
   It still reaches the provider through the outer start's proxy, whose trusted route spends the account.

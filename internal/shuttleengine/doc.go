@@ -60,15 +60,13 @@
 // `git_common_dir` and `bolt_git_common_dir`; `lym_bin_dir` and `tenter_bin_dir`, both the lym binary's directory;
 // `git_shim_dir`, the directory holding the lym binary's `git` script;
 // `lym_temp`, lym's per-user temp root; `creel_dir`, creel's socket root under it;
-// `tmpdir`, the session's own directory under it, which the session takes as `TMPDIR`;
 // `account_dir`, the confined config directory of the account the start runs on, which holds a stand-in login;
 // and `login_file`, that account's real login file, which the policy's trusted route reads and no grant reaches.
+// The policy's private `/tmp` and home give a session its temporary files.
+// Code started from inside a tent runs in a nested start, which tenter gives a directory of its own under that `/tmp`.
+// Such code takes an empty directory under the temp root in place of the account's config directory.
+// That directory lasts as long as the starting process's own run directory.
 // Each directory under the temp root is created when absent.
-// The `tmpdir` directory lasts as long as the session's run directory, or the directory of the session opened for it,
-// so the temp root's sweep removes it once that directory is gone, as when its worktree is torn down.
-// A revived strand shuttle neither ran nor opened keeps one that lasts as long as its worktree.
-// Code lym runs in a worktree gets one that lasts as long as the starting process's own run directory.
-// Started from inside a tent, that code gets the session's own TMPDIR instead, which lasts as long as the session.
 // So are Bolt's `.lym/config/`, the gate's prebuilt binaries and the farm listener's directory.
 // A policy names those read-only, and tenter refuses a start without them.
 // A check start of tenter from the same directory comes before each launch.
@@ -225,7 +223,8 @@
 // The code reads the same `_tenter/` policy with the same placeholder values, after a check start from the worktree root.
 // A session can start code inside its own tent, and that code runs in a nested start.
 // The nested start reads and writes nothing of the session account's config directory.
-// An empty directory fills `account_dir` there, and the code gets none of the account's variables.
+// An empty directory fills `account_dir` there and an empty file `login_file`,
+// and the code gets none of the account's variables.
 // It still reaches the provider through the outer start's proxy, whose trusted route spends the account.
 // The account's confined directory is then read by name alone, since no grant there reaches the real login.
 // With the switch on and no lym binary to run tenter, or a check start tenter refuses, it is an error.

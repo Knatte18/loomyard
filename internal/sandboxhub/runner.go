@@ -38,7 +38,7 @@ var cutMark = fmt.Sprintf("\n[output cut at %d bytes]\n", OutputCap)
 var agentPolicyEnvNames = []string{
 	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "COLORTERM", "LANG", "LC_*", "TZ",
 	"XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "MSBUILDDISABLENODEREUSE", "DOTNET_CLI_USE_MSBUILD_SERVER",
-	"GOPATH", "GOFLAGS", "GOTOOLCHAIN", "TMPDIR",
+	"GOPATH", "GOFLAGS", "GOTOOLCHAIN",
 }
 
 // sessionEnvNames are the variables that locate the user's session and hold no secret.

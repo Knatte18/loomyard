@@ -409,7 +409,7 @@ and leaves the rest of the report as it was.
   after the approval a tented dotnet build failed the gate on `cs`, and on `sbone` the commit was refused again;
   step 4 is green on `sbone`, and step 5 ran on neither.
 - [tenting-dotnet-nuget-denied](tenting-dotnet-nuget-denied.md) — why `dotnet restore` and `dotnet build` fail inside a tent on `cs`: MSBuild's worker nodes cannot bind their pipe in `/tmp`, and behind that NuGet cannot read `~/.nuget/NuGet/NuGet.Config`, with the grants that cure both and why the `/tmp` one should not ship as it stands.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; the shipped agent policy took tenter v0.13.0's private `/tmp` and home, in which NuGet keeps its own config, and a read-only grant on `~/.nuget/packages`.
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.
   Outcome: open; proposed changes 2 and 8 are made: `GOTOOLCHAIN=local` and `-mod=readonly` on the gate's prebuild, source key and package expansion and on `impactset`'s `go list` calls, and `GOTOOLCHAIN=local` on the farm's hub-side Go calls;
   path 9's change in gitexec is acted on,
@@ -429,7 +429,7 @@ and leaves the rest of the report as it was.
   that walk took 0.14 to 0.17 s, far under the check's time limit;
   lym writes no policy, and the other proposed changes are not made.
 - [tent-grants-by-tool-query](tent-grants-by-tool-query.md) — whether every tented agent can run on one fixed read of the system directories, writes in the worktree and tenter's private `/tmp` and home alone, and a read-only grant on each tool's package cache at the path the tool names: per language the cache command, its time on Neve and whether the tool reads a read-only cache and writes elsewhere; the home files a tool still reads; the shipped grants the design removes and keeps; what the read on `/etc` opens; what breaks; and a verdict with the open questions.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; the shipped agent policy took tenter v0.13.0's private `/tmp` and home, a nested start's own temp directory under the session's `/tmp`, and a read-only grant on `~/.nuget/packages`.
 
 ## quarry — code search
 

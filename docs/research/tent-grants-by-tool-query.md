@@ -6,7 +6,8 @@ commit: 39b04d1b9
 by: tent-grants-by-tool-query, darn writer on claude-fable-5-2
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the shipped agent policy took tenter v0.13.0's private `/tmp` and home, a nested start's own temp directory
+  under the session's `/tmp`, and a read-only grant on `~/.nuget/packages`.
 ```
 
 The shipped agent policy, `internal/tenting/agentpolicy/grants.yaml`, names by hand each path a tented session reaches.

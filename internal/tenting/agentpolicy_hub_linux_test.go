@@ -1,5 +1,6 @@
 // agentpolicy_hub_linux_test.go starts a tented process under lym's shipped agent policy in a real hub's task worktree.
 // It pins what that start reads and writes in the hub's other worktrees, and in the code store and the records store.
+// It pins which writes in the start's private /tmp and home a check counts as writes of the host's path.
 // It also pins that code the process starts in a nested start writes the worktree and not the session's account.
 // It pins that the process runs the rm wrapper Claude Code writes into the account's config directory.
 // The last pin is that a bash the process starts on a socket reads no startup file of the user's.
@@ -10,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +39,11 @@ import (
 // it sets HOME, XDG_STATE_HOME and PATH, which are process-wide.
 // Claude Code started in a linked worktree reads the main checkout's .claude/settings.local.json,
 // so a start that cannot read it stops at a settings error.
+// A missing path under /tmp, such as the user's tmux socket directory, lies in the start's private /tmp,
+// so the start's write there makes a file of its own and the check does not count it.
+// A missing path in the task worktree is written on the host, so the check counts it.
+// lym's state directory lies in the private home and holds the account directory's write grant beneath it,
+// so the check counts it.
 func TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree(t *testing.T) {
 	tiergate.Require(t, 1)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -54,7 +61,10 @@ func TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree(t *testing.
 	}
 
 	paths := []string{primeSettings, siblingFile}
-	got, err := confinement.Check(worktree, paths, paths)
+	privateTmpPath := filepath.Join("/tmp", fmt.Sprintf("tmux-%d", os.Getuid()))
+	stateDir := filepath.Join(os.Getenv("HOME"), ".local", "state", "lym")
+	ownPath := filepath.Join(worktree, "absent.txt")
+	got, err := confinement.Check(worktree, append(slices.Clone(paths), privateTmpPath, stateDir, ownPath), paths)
 
 	if err != nil {
 		t.Fatalf("Check() = %v", err)
@@ -63,8 +73,8 @@ func TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree(t *testing.
 	if !slices.Equal(got.Readable, paths) {
 		t.Errorf("Check().Readable = %q; want %q", got.Readable, paths)
 	}
-	if len(got.Writable) > 0 {
-		t.Errorf("Check().Writable = %q; want none", got.Writable)
+	if want := []string{stateDir, ownPath}; !slices.Equal(got.Writable, want) {
+		t.Errorf("Check().Writable = %q; want %q", got.Writable, want)
 	}
 }
 
@@ -111,7 +121,7 @@ func TestAgentPolicy_ATaskSessionWritesItsIndexAndNoRefOfEitherStore(t *testing.
 // TestAgentPolicy_CodeATaskSessionStartsWritesTheWorktreeAndNotTheAccount is not parallel:
 // it sets HOME, XDG_STATE_HOME, PATH and the tent mark, which are process-wide.
 // The code runs in a start nested in the session's own, as a test run the session asks for does.
-// Like a test run, it writes a program in its TMPDIR and runs it.
+// Like a test run, it writes a program in the TMPDIR the nested start names and runs it.
 func TestAgentPolicy_CodeATaskSessionStartsWritesTheWorktreeAndNotTheAccount(t *testing.T) {
 	tiergate.Require(t, 1)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -131,7 +141,8 @@ func TestAgentPolicy_CodeATaskSessionStartsWritesTheWorktreeAndNotTheAccount(t *
 	// The process that starts the code owns its start, not the session, so the two have different owners.
 	runDir := t.TempDir()
 	t.Setenv(tenting.InsideEnv, "1")
-	t.Setenv("TMPDIR", session.Values[tenting.PlaceholderTmpdir])
+	// A session's processes take /tmp as their temp directory.
+	t.Setenv("TMPDIR", "/tmp")
 
 	code, err := tenting.ForAgentUnder(session.Tenter, h.BoardDir(), worktree, records, runDir,
 		func() (tenting.Account, error) { return account, nil }, session.Values[tenting.PlaceholderLymTemp], os.Getenv("HOME"))
@@ -139,14 +150,27 @@ func TestAgentPolicy_CodeATaskSessionStartsWritesTheWorktreeAndNotTheAccount(t *
 	if err != nil {
 		t.Fatalf("ForAgent() inside a tent = %v", err)
 	}
+	// This process runs outside the session, whose private /tmp hides the empty login file it made,
+	// so each start of the session makes that file again before it nests one.
+	loginStandIn := code.Values[tenting.PlaceholderLoginFile]
+	if loginStandIn == account.LoginFile {
+		t.Fatalf("ForAgent() inside a tent fills %s with the real login file %s; want an empty file in its place", tenting.PlaceholderLoginFile, account.LoginFile)
+	}
+	t.Cleanup(func() { _ = os.Remove(loginStandIn) })
+	if info, err := os.Stat(loginStandIn); err != nil || info.Size() != 0 {
+		t.Errorf("Stat(%s) = %v, %v; want the empty file ForAgent() made", loginStandIn, info, err)
+	}
+	nest := func(line string) string {
+		return ": >" + loginStandIn + " && " + code.Line(shell.Posix(), line)
+	}
 	build := `printf '#!/bin/sh\necho built >` + built + `\n' >"$TMPDIR/build" && chmod 700 "$TMPDIR/build" && "$TMPDIR/build"`
-	if _, err := session.CheckLine(worktree, code.Line(shell.Posix(), build)); err != nil {
+	if _, err := session.CheckLine(worktree, nest(build)); err != nil {
 		t.Errorf("the code's run of a program it wrote in its TMPDIR = %v; want it to run", err)
 	}
 	if _, err := os.Stat(filepath.Join(worktree, built)); err != nil {
 		t.Errorf("Stat(%s) = %v; want the file the code wrote", built, err)
 	}
-	_, err = session.CheckLine(worktree, code.Line(shell.Posix(), writeAccount))
+	_, err = session.CheckLine(worktree, nest(writeAccount))
 	if !errors.Is(err, tenting.ErrRefused) || !strings.Contains(err.Error(), "Permission denied") {
 		t.Errorf("the code's write in the session's account directory = %v; want permission denied", err)
 	}

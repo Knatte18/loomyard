@@ -6,7 +6,8 @@
 // A start made inside a tent takes an empty directory in its place.
 // Code an agent starts thus reads and writes nothing of the account's config directory.
 // Another is the account's real login file, which the policy's trusted route reads and no grant reaches.
-// It creates each directory under lym's temp root that a declared placeholder names, the agent's TMPDIR among them.
+// A start made inside a tent takes an empty file in that one's place.
+// It creates each directory under lym's temp root that a declared placeholder names.
 // It also creates the Go caches the policy's env points the agent at.
 // It writes the directory whose `git` script stands in for git in the agent's session.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
@@ -111,8 +112,6 @@ const (
 	PlaceholderLymTemp = "lym_temp"
 	// PlaceholderCreelDir is creel's socket root under the temp root, which holds one directory per hub.
 	PlaceholderCreelDir = "creel_dir"
-	// PlaceholderTmpdir is the agent's session directory under the temp root, which it takes as TMPDIR.
-	PlaceholderTmpdir = "tmpdir"
 	// PlaceholderAccountDir is the config directory of the account the agent's provider runs on.
 	// It holds a stand-in login, never the account's real one.
 	PlaceholderAccountDir = "account_dir"
@@ -121,6 +120,9 @@ const (
 	PlaceholderLoginFile = "login_file"
 )
 
+// removedPlaceholderTmpdir is a placeholder an older agent policy declares and no start fills.
+const removedPlaceholderTmpdir = "tmpdir"
+
 // Account is the provider account an agent's start runs on, as the account placeholders name it.
 type Account struct {
 	// ConfigDir is the config directory the agent's provider runs on, which holds a stand-in login.
@@ -128,9 +130,6 @@ type Account struct {
 	// LoginFile is the account's real login file, which no grant reaches.
 	LoginFile string
 }
-
-// tempDirEnv is the environment variable that names a program's temp directory.
-const tempDirEnv = "TMPDIR"
 
 // hostOS is the one operating system tenter runs on.
 const hostOS = "linux"
@@ -185,9 +184,6 @@ type Confinement struct {
 	Values map[string]string
 	// Session marks a start that runs an agent's session: the program inside the confinement carries InsideEnv.
 	Session bool
-	// TempDir is the directory the program inside the confinement takes as TMPDIR;
-	// empty leaves TMPDIR as tenter's policy passes it on.
-	TempDir string
 	// Env holds the variables the program inside the confinement gets, by name, whatever tenter's policy passes on;
 	// an empty value removes its variable.
 	Env map[string]string
@@ -309,12 +305,7 @@ func PolicyFingerprint(configDir string) (string, error) {
 // The values are the worktree, the records worktree and the Bolt checkout, and the git directory of each.
 // They also hold the hub directory, the Bolt checkout's parent, which holds the prime and every task worktree.
 // They also hold the git common directories of the worktree and of Bolt, and the directory of the binary at tenterPath.
-// The rest are lym's per-user temp root, creel's socket root under it, and the agent's session directory there.
-// The session directory is one per sessionOwner, an absolute path whose life bounds the directory's:
-// the temp root's sweep removes it once that path is gone.
-// The program inside the confinement takes it as TMPDIR.
-// Inside a tent the start takes the calling session's own TMPDIR instead, where that lies under the temp root:
-// no other directory under the root lets a program run from it there, and it lasts as long as the session.
+// The rest are lym's per-user temp root and creel's socket root under it.
 // Each directory under the temp root is created when absent, so no grant names a missing path.
 // So is the directory each of GOCACHE and GOMODCACHE names in the policy's env.set.
 // An opening `~/` there stands for the user's home directory.
@@ -323,8 +314,12 @@ func PolicyFingerprint(configDir string) (string, error) {
 // and a directory that already exists is taken where there is one.
 // The account placeholders take the config directory and the real login file account answers.
 // Inside a tent the config directory placeholder takes a new empty directory instead.
+// It lies in the session directory under the temp root of sessionOwner, an absolute path whose life bounds its own:
+// the temp root's sweep removes it once that path is gone.
 // Code a session starts there thus reads and writes nothing of the session account's config directory.
 // It still reaches the provider through the outer start's proxy, which spends the account.
+// Inside a tent the login file placeholder takes a new empty file in the process's temp directory.
+// The real login is absent there, and a nested start reads no login.
 // account is called only when the policy declares either; a nil account names none.
 // A policy that declares the account's config directory and not its login file is older than the shipped one:
 // the session's config directory holds only a stand-in login, which such a policy would hand the provider.
@@ -334,10 +329,11 @@ func PolicyFingerprint(configDir string) (string, error) {
 // It fails when a records placeholder is declared and recordsRoot is empty.
 // It fails when an account placeholder is declared and the start names no account, or names one that does not resolve.
 // It fails when the policy declares the account's config directory without its login file, naming the shipped policy.
+// It fails the same way when the policy declares the `tmpdir` placeholder, which the shipped policy does not.
 // tenter refuses a declared placeholder with no value.
 // It also fails when a declared directory under the temp root cannot be created or is not the user's private one.
-// It fails when the start takes the session directory of sessionOwner and sessionOwner does not exist,
-// or the directory is already taken by another owner whose path hashes to the same name.
+// It fails when the start takes an empty directory inside a tent and sessionOwner does not exist,
+// or its session directory is already taken by another owner whose path hashes to the same name.
 func ForAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (Account, error)) (Confinement, error) {
 	return forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner, account, processTempRoot, os.UserHomeDir)
 }
@@ -364,6 +360,10 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 		return Confinement{}, err
 	}
 	declared := sections.declared
+	if declared[removedPlaceholderTmpdir] {
+		return Confinement{}, fmt.Errorf("tenting: the policy in %s declares the placeholder %s, which no start fills; way forward: %s",
+			confinement.GrantsFile(), removedPlaceholderTmpdir, confinement.OutdatedAgentPolicyWayForward())
+	}
 	confinement.GitCheck = sections.gitCheck
 	if err := createGoCaches(sections.envSet, home); err != nil {
 		return Confinement{}, err
@@ -406,7 +406,14 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 			}
 			values[PlaceholderAccountDir] = configDir
 		}
-		values[PlaceholderLoginFile] = resolved.LoginFile
+		loginFile := resolved.LoginFile
+		if Inside() {
+			loginFile, err = emptyLoginFile()
+			if err != nil {
+				return Confinement{}, err
+			}
+		}
+		values[PlaceholderLoginFile] = loginFile
 	}
 	if declared[PlaceholderGitShimDir] {
 		dir, err := declaredGitShimDir(tenterPath)
@@ -438,7 +445,7 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 			values[gitDir.placeholder] = geometry.CommonDir
 		}
 	}
-	if declared[PlaceholderLymTemp] || declared[PlaceholderCreelDir] || declared[PlaceholderTmpdir] {
+	if declared[PlaceholderLymTemp] || declared[PlaceholderCreelDir] {
 		root, err := tempRoot()
 		if err != nil {
 			return Confinement{}, fmt.Errorf("tenting: open lym's temp root, which the policy's placeholders name: %w", err)
@@ -452,14 +459,6 @@ func forAgent(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner strin
 				return Confinement{}, fmt.Errorf("tenting: create creel's socket root for the placeholder %s: %w", PlaceholderCreelDir, err)
 			}
 			values[PlaceholderCreelDir] = creelRoot
-		}
-		if declared[PlaceholderTmpdir] {
-			sessionDir, err := startTempDir(root, sessionOwner)
-			if err != nil {
-				return Confinement{}, fmt.Errorf("tenting: create the session directory for the placeholder %s: %w", PlaceholderTmpdir, err)
-			}
-			values[PlaceholderTmpdir] = sessionDir
-			confinement.TempDir = sessionDir
 		}
 	}
 	if len(values) > 0 {
@@ -486,20 +485,6 @@ func declaredAccount(account func() (Account, error), grantsFile, approveLine st
 	return resolved, nil
 }
 
-// startTempDir answers the directory under the temp root at root that a start takes for its temporary files.
-// Inside a tent that is the calling session's own TMPDIR, when it lies directly under root and is private to the user:
-// the outer policy lets a program run from that directory and from no other under the root.
-// Else it is the session directory of sessionOwner, created when absent.
-func startTempDir(root, sessionOwner string) (string, error) {
-	if Inside() {
-		own := filepath.Clean(os.TempDir())
-		if filepath.Dir(own) == root && lymtemp.MkdirPrivate(own) == nil {
-			return own, nil
-		}
-	}
-	return lymtemp.SessionDir(root, sessionOwner)
-}
-
 // emptyAccountDirName opens the name of each directory that stands in for an account's config directory inside a tent.
 const emptyAccountDirName = "no-account"
 
@@ -508,13 +493,13 @@ const emptyAccountDirName = "no-account"
 // Only code a session started resolves a confinement inside a tent,
 // and it must read and write nothing of the session account's config directory,
 // so the policy's grant on that directory has to name some other one.
-// The new one lies in the start's temporary directory under the root tempRoot answers, which bounds its life.
+// The new one lies in the session directory of sessionOwner under the root tempRoot answers, which bounds its life.
 func emptyAccountDir(sessionOwner string, tempRoot func() (string, error)) (string, error) {
 	root, err := tempRoot()
 	if err != nil {
 		return "", fmt.Errorf("tenting: open lym's temp root, which holds the empty directory for the placeholder %s: %w", PlaceholderAccountDir, err)
 	}
-	parent, err := startTempDir(root, sessionOwner)
+	parent, err := lymtemp.SessionDir(root, sessionOwner)
 	if err != nil {
 		return "", fmt.Errorf("tenting: create the session directory that holds the empty one for the placeholder %s: %w", PlaceholderAccountDir, err)
 	}
@@ -523,6 +508,20 @@ func emptyAccountDir(sessionOwner string, tempRoot func() (string, error)) (stri
 		return "", fmt.Errorf("tenting: create the empty directory for the placeholder %s: %w", PlaceholderAccountDir, err)
 	}
 	return dir, nil
+}
+
+// emptyLoginFile creates an empty file that stands in for an account's login file inside a tent.
+// The file lies in the process's temp directory and not under lym's temp root:
+// tenter refuses a start whose grants reach a login file, and the agent policy grants that root.
+func emptyLoginFile() (string, error) {
+	file, err := os.CreateTemp("", "lym-no-login-*")
+	if err != nil {
+		return "", fmt.Errorf("tenting: create the empty file for the placeholder %s: %w", PlaceholderLoginFile, err)
+	}
+	if err := file.Close(); err != nil {
+		return "", fmt.Errorf("tenting: close the empty file for the placeholder %s: %w", PlaceholderLoginFile, err)
+	}
+	return file.Name(), nil
 }
 
 // declaredGitShimDir answers what fills the git shim placeholder when the lym binary at lymBinary starts a session.
@@ -614,7 +613,7 @@ func Absence() string {
 // tenter passes on only the variables its policy keeps,
 // so a non-empty env is set inside the confinement by starting program through env:
 // an empty value removes its variable, and any other sets it.
-// A Session start also sets InsideEnv inside the confinement, and a non-empty TempDir sets TMPDIR there.
+// A Session start also sets InsideEnv inside the confinement.
 // c's Env is applied there too, and an entry of env for the same variable takes its place.
 // The zero Confinement returns program and args unchanged and leaves env to the caller.
 // A ConfigDir is not set, since an argument list sets the program's environment, not tenter's:
@@ -623,7 +622,7 @@ func (c Confinement) Argv(program string, args []string, env map[string]string) 
 	if c.Tenter == "" {
 		return program, args
 	}
-	if c.Session || c.TempDir != "" || len(c.Env) > 0 {
+	if c.Session || len(c.Env) > 0 {
 		merged := maps.Clone(c.Env)
 		if merged == nil {
 			merged = map[string]string{}
@@ -632,9 +631,6 @@ func (c Confinement) Argv(program string, args []string, env map[string]string) 
 		env = merged
 		if c.Session {
 			env[InsideEnv] = insideValue
-		}
-		if c.TempDir != "" {
-			env[tempDirEnv] = c.TempDir
 		}
 	}
 	argv := append(c.runArgs(), "--")
@@ -720,6 +716,11 @@ func KernelEnforces() bool {
 // A path is judged at its target, with every symbolic link on the way followed, whether or not the target exists.
 // A path also counts when a link on the way lies in a writable directory, since the program can replace that link.
 // A path the user owns whose mode denies writes counts as writable when changing the mode lets the write through.
+// A missing path, or a link on its way, does not count when the directory the new entry would be made in
+// is another directory inside the start than the one at that path here, as a private /tmp or home's tmpfs is:
+// the program then makes an entry of its own and never one outside.
+// A path that exists inside the start counts by its own write and by those beneath it, whatever file it is there,
+// since a host directory can lie bound beneath a directory of a private place.
 // The probe changes no path's content: it removes the file it made at once, and its append writes nothing.
 // A mode it changes is restored once the test of its path or batch ends.
 // A check killed in between can therefore leave the owner bits added on that path or on the whole batch under test.
@@ -832,17 +833,37 @@ func (c Confinement) runCheck(dir, checker string, checkerArgs []string) (Check,
 	return Check{}, "", fmt.Errorf("tenting: start %s for a check from %s: %w", program, dir, err)
 }
 
-// writableOf answers each path of guarded that the probe's output names on a line of its own, in guarded's order.
+// writeLinePrefix opens each line on which the probe script names a write path the started program can write.
+const writeLinePrefix = "write "
+
+// writableOf answers each path of guarded that the probe's output names after writeLinePrefix, in guarded's order.
+// Such a line names the path by its 1-based position in guarded, then an identity and the path of a file inside the start.
+// The identity is that of the directory a write makes a new entry in, or `-` for a write of the path or beneath it.
+// A line whose directory this process sees as another file at the same path counts no write:
+// the started program makes an entry of its own there, such as one in its private /tmp, and never one outside.
+// A line whose identity either side cannot read counts.
 func writableOf(output string, guarded []string) []string {
-	named := map[string]bool{}
+	counted := make([]bool, len(guarded))
 	for line := range strings.Lines(output) {
-		named[strings.TrimSuffix(line, "\n")] = true
+		fields, found := strings.CutPrefix(strings.TrimSuffix(line, "\n"), writeLinePrefix)
+		if !found {
+			continue
+		}
+		position, rest, _ := strings.Cut(fields, " ")
+		inside, judged, _ := strings.Cut(rest, " ")
+		index, err := strconv.Atoi(position)
+		if err != nil || index < 1 || index > len(guarded) {
+			panic(fmt.Sprintf("tenting: the write probe printed %q, which names no path of the %d it was given", line, len(guarded)))
+		}
+		outside, known := fileIdentity(judged)
+		if inside == "-" || !known || inside == outside {
+			counted[index-1] = true
+		}
 	}
 	var writable []string
-	for _, path := range guarded {
-		if named[path] {
+	for i, path := range guarded {
+		if counted[i] {
 			writable = append(writable, path)
-			delete(named, path)
 		}
 	}
 	return writable

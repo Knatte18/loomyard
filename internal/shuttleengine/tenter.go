@@ -59,8 +59,7 @@ const codeRunRefused = "lym runs no code of the worktree under it"
 // The code gets that account's variables inside tenter, beside those the accounts' engine gives every start.
 // Resolved inside a tent, the code gets neither the account's config directory nor its variables:
 // the policy's account grant then names an empty directory.
-// Its temp directory lasts as long as this process's own run directory under lym's temp root, which it waits in.
-// Resolved inside a tent, it takes the session's own TMPDIR instead, which lasts as long as the session.
+// That empty directory lasts as long as this process's own run directory under lym's temp root, which it waits in.
 // With it on and no tenter to run, or a check start tenter refuses, it fails with the way forward;
 // the code then does not run, and never runs outside tenter in its place.
 // A switch that cannot be read fails the same way, as does an account the policy needs that does not resolve.
@@ -76,7 +75,7 @@ func CodeRunConfinement(dirs configengine.Dirs, worktreeRoot, anchorPath string,
 	if cfg.TentingState() == TentingOn {
 		sessionOwner, err = lymtemp.Dir()
 		if err != nil {
-			return tenting.Confinement{}, fmt.Errorf("shuttle: create this process's run directory, whose life bounds the temp directory of the worktree's code: %w, so %s; way forward: fix what the error names", err, codeRunRefused)
+			return tenting.Confinement{}, fmt.Errorf("shuttle: create this process's run directory, whose life bounds the directories the start of the worktree's code makes under lym's temp root: %w, so %s; way forward: fix what the error names", err, codeRunRefused)
 		}
 	}
 	account := codeRunTentAccount(accounts, runDirRoot(cfg, anchorPath), anchorPath, os.Getenv(agentname.StrandNameEnv))
@@ -92,9 +91,9 @@ func CodeRunConfinement(dirs configengine.Dirs, worktreeRoot, anchorPath string,
 // tenter refuses a start whose read-only path is missing, so no such start fails on a hub that has not made one yet.
 // account answers the account the start runs on: the config directory it runs on and its real login file.
 // It is called only when the policy declares either; nil names no account.
-// sessionOwner is the absolute path whose life bounds the temp directory the start takes, where the policy declares one:
+// A start inside a tent takes an empty file in the real login file's place.
+// sessionOwner is the absolute path whose life bounds the empty directory a start inside a tent takes for the account's:
 // the temp root's sweep removes that directory once the path is gone.
-// Inside a tent the start takes the calling session's own TMPDIR instead, where that lies under the temp root.
 // It fails when a directory cannot be created, or the policy or a placeholder's value cannot be resolved.
 func AgentConfinement(tenterPath, boltDir, worktreeRoot, recordsRoot, sessionOwner string, account func() (tenting.Account, error)) (tenting.Confinement, error) {
 	if boltDir != "" {
@@ -142,7 +141,7 @@ func TentingUnreadable(err error) error {
 
 // codeRunConfinement resolves CodeRunConfinement's answer from cfg: its switch, Bolt checkout and records worktree.
 // The code runs on the account account names, nil for none, with the variables reader's engine gives every start.
-// Its temp directory lasts as long as sessionOwner, or, inside a tent, as long as the session whose TMPDIR it takes.
+// Inside a tent the empty directory it takes for the account's lasts as long as sessionOwner.
 // Its PATH holds no git shim directory.
 // seams replace how tenter is found, the kernel checked and a start checked; a nil field keeps the real one.
 func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader TentAccountReader, account func() (TentAccount, error), seams tenterSeams) (tenting.Confinement, error) {
@@ -346,8 +345,6 @@ func (s tenterSeams) look() string {
 // That error names the policy's directory and how the operator installs and approves it.
 // The rewrite also answers whether the strand's pane must run in a scope of its own.
 // That holds for a start inside tenter under a policy that now holds a `git_check` section, and for no other start.
-// The revived session's temp directory lasts as long as the strand's run directory or its opened session's directory.
-// A strand shuttle neither ran nor opened keeps one that lasts as long as its worktree.
 // The revival also records in the strand's run record whether the session it starts runs inside tenter.
 // A strand with no run record records it in its opened session's record, when it has one.
 // A record that cannot be found is logged at Warn.
@@ -475,7 +472,7 @@ func strandLinkDir(runRoot, anchorPath, strandGUID string) string {
 	return dir
 }
 
-// strandSessionOwner answers the path whose life bounds the temp directory of the strand strandGUID's session.
+// strandSessionOwner answers the path whose life bounds what the strand strandGUID's start makes in lym's temp root.
 // It is the strand's run directory, found among the run records under runRoot.
 // With none, it is the directory of the session opened under anchorPath for the strand.
 // A strand shuttle neither ran nor opened takes worktreeRoot, and so does one whose lookup fails, logged at Warn.
@@ -492,7 +489,7 @@ func strandSessionOwner(runRoot, anchorPath, strandGUID, worktreeRoot string) st
 		}
 	}
 	if !errors.Is(err, ErrNoRunRecord) {
-		logger.Warn("shuttle: the record of the revived strand could not be found, so its temp directory lasts as long as its worktree", "strand", strandGUID, "worktree", worktreeRoot, "error", err)
+		logger.Warn("shuttle: the record of the revived strand could not be found, so what its start makes under lym's temp root lasts as long as its worktree", "strand", strandGUID, "worktree", worktreeRoot, "error", err)
 	}
 	return worktreeRoot
 }
@@ -536,7 +533,7 @@ const (
 // That holds for a start inside tenter under a policy that holds a `git_check` section.
 // cfg holds the switch's value, the Bolt checkout that holds the policy and the records worktree.
 // The session runs on the account account names, nil for none, with the variables reader's engine gives every start.
-// Its temp directory lasts as long as sessionOwner.
+// What its start makes under lym's temp root lasts as long as sessionOwner.
 // seams replace how tenter is found, the kernel checked and a start checked; a nil field keeps the real one.
 // With seams.required set, a switch on that finds no tenter is an error and the line starts nothing.
 // At shim the line runs outside tenter with lym's git shim first on its PATH, as reviveWithShim rewrites it.
@@ -744,7 +741,8 @@ func (r *Runner) checkSessionStart(tenterPath string, launch Launch, engine Engi
 
 // checkTenterStart resolves the confinement a session started now runs in under the tenter at tenterPath.
 // The session runs on the account engine's launch recorded in recordDir.
-// Its temp directory lasts as long as recordDir, so the temp root's sweep removes it once the run's record is gone.
+// What its start makes under lym's temp root lasts as long as recordDir.
+// The temp root's sweep removes it once the run's record is gone.
 // The confinement marks the session, so a lym verb it runs knows it runs inside the tent.
 // It then makes a check start of tenter under it from the pane's working directory, probing guard from inside.
 // It answers the confinement and what the check reported.
