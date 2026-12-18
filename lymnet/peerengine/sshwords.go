@@ -1,11 +1,11 @@
-// sshwords.go declares the words a peer's SSH login speaks: the forced command's mode and the commands it serves.
+// sshwords.go declares the words a peer's SSH login speaks: the farm entry's mode and the commands it serves.
 
 package peerengine
 
-// FarmEntryMode is the farm mode word of the forced command a peer's key runs, as in `lym farm entry <peer>`.
+// FarmEntryMode is the farm mode word the farm user's login runs for a peer's session, as in `lym farm entry <peer>`.
 const FarmEntryMode = "entry"
 
-// The commands the forced command serves, each the first word of the command a peer's session asks for.
+// The commands the farm entry serves, each the first word of the command a peer's session asks for.
 const (
 	// EntryForward holds the session open for a reverse forward, and takes no argument.
 	EntryForward = "forward"

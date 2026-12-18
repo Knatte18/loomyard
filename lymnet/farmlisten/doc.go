@@ -112,6 +112,25 @@
 // The listener does not end while an install is under way, whether it drains or its context ends.
 // A fetch never holds it up.
 //
+// # Deploy
+//
+// Options.Deploys names the peers whose farm machines take this machine's release over SSH.
+// It reaches the farm user's login there, which runs no lym.
+// To such a peer the release goes that way instead of over the link, once a release is kept to swap back to.
+// A deploy installs the release, starts the farm server and checks that the server connects and reports the release.
+// Deploy.CheckBound bounds the start, which is tried again when it fails, and then the wait for the report.
+// A server that does not fails the check: the release is recorded as failed.
+// The kept release is then installed and started.
+// Deploy.Report then gets one line naming the failure and the swap back, and Options.RecordEvent the failure.
+// No release up to the failed one is pushed to that peer again, and the farm's build down cause names it.
+// The kept release is the one the peer's farm last reported running while this machine held it.
+// Every hub on the machine shares the peer's deploy directory and its lock, so deploys there run one at a time.
+// A deploy is pending from before its install, and the next listener takes up one left pending.
+// Its failed check records no failed release while the install is not confirmed.
+// An install that fails has the server started, and the kept release swapped back to when no server then connects.
+// The farm's next connection deploys again.
+// A login that does not serve the install sends this listener's later releases to that peer over the link.
+//
 // # Bootstrap request
 //
 // The listener's address also answers the bootstrap request.

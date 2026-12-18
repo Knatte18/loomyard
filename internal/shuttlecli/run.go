@@ -1,6 +1,11 @@
 // run.go implements the `run` shuttle verb: the flag-to-Spec mapper that turns a "lym shuttle run"
 // invocation into a blocking shuttleengine.Runner.Run call and prints its classified outcome as a
 // single JSON envelope.
+// A run's repeatable --skill is loaded in the session's first turn, before the prompt.
+// A skill the session reports missing is asked for once more;
+// any skill still unloaded, unknown to the provider, or not confirmed in time is skipped with a logged warning.
+// An engine that cannot load skills refuses the run.
+// A --anchor hidden run is refused because reed starts no command for a hidden strand.
 
 package shuttlecli
 
@@ -48,6 +53,7 @@ func (c *shuttleCLI) runCmd() *cobra.Command {
 		focus       bool
 		timeout     time.Duration
 		keepPane    bool
+		skills      []string
 	)
 
 	cmd := &cobra.Command{
@@ -62,12 +68,15 @@ A turn end without them holds the run: it waits until the outputs exist,
 the pane dies or the deadline passes; an interactive run is answered in
 its pane.
 A run's strand opens in a detached window of its own; --focus=false keeps
-the viewer where it is. --anchor hidden is refused, since reed starts no
-command for a hidden strand.
+the viewer where it is.
 
 An --output-file entry is absolute or relative to the WORKTREE ROOT, not
 the shell's cwd. The run is refused when one already exists at its start,
 since a stale file would satisfy the contract at once.
+
+Each --skill, repeatable, is loaded in the order given, before the prompt.
+The claude engine's session scope turns a plugin on only for a session that
+preloads one of its skills.
 
 Example (autonomous):
   lym shuttle run --prompt "review this diff" --output-file review.md --output-file findings.json
@@ -85,8 +94,7 @@ alias's default effort. Without --model the run gets the engine of
 ` + engineName() + ` and the provider's default model and effort.
 A model the provider reports unknown, on an engine that reads that report,
 ends the run at once with outcome api-error and the error in apiError.
-A run whose session died stalled on an API error ends with outcome died,
-deathCause api-error and the error in apiError.
+A session that died stalled on an API error ends died, deathCause api-error.
 
 --advisor names the model this run alone consults through Claude Code's
 advisor tool; codex refuses it.`,
@@ -163,6 +171,7 @@ advisor tool; codex refuses it.`,
 				Role:              role,
 				Round:             round,
 				Parent:            parent,
+				Skills:            skills,
 				Display: render.Display{
 					Anchor:     render.Anchor(anchor),
 					Focus:      focus,
@@ -214,6 +223,7 @@ advisor tool; codex refuses it.`,
 	cmd.Flags().BoolVar(&focus, "focus", true, "give this strand tmux input focus; false never moves the viewer to its window")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "wall-clock deadline before an in-progress run is classified as timed out (0 = config default)")
 	cmd.Flags().BoolVar(&keepPane, "keep-pane", false, `leave the strand and its pane alive after a "done" outcome`)
+	cmd.Flags().StringArrayVar(&skills, "skill", nil, "skill the session loads in its first turn, before the prompt; repeatable, loaded in the order given")
 
 	return cmd
 }

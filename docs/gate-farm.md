@@ -106,13 +106,14 @@ and so does any gate call that may send tier runs to the farm while no farm is c
 A changed host key, a refused key or a failed start on the farm machine is a refusal naming its cause.
 A start logs in as the hub's chosen peer with this machine's key for that peer, and sends the word `start`.
 The login's stdin holds the hub's pairing and `gate.farm.slots`.
-The farm machine's forced command, `lym farm entry`, starts the farm's server in a session of its own, as the farm user, with its output in a log.
+The farm machine's forced command, its login, hands the start to `lym farm entry`,
+which starts the farm's server in a session of its own, as the farm user, with its output in a log.
 A start fetches no build.
 The farm's `lym` is the operator's, which the peer setup script installs on the farm machine whenever it differs from the installed one,
-and a signed release a connected caller pushes replaces it once verified, newer and probed.
-A farm that holds a release swaps to another only by update.
-A `lym` there that cannot run answers no login at all, since the forced command is that `lym`:
-the way forward is the operator's run of the peer setup script, which installs the operator's `lym` again.
+and a signed, newer release a caller deploys replaces it, see Releases over the peer links below.
+A farm that holds a release swaps to another only by update or by such a deploy.
+The deploy reaches the farm machine through its login, which runs no `lym`,
+so a `lym` there that cannot serve never blocks the next release.
 A swapped start whose start probes fail puts the previous `lym` back.
 Each start keeps the hub's `lym` in `.lym/farm/lymfarm-bin/` and removes the builds there that no connected farm runs.
 A start that finds a farm server running hands it the pairing.
@@ -166,8 +167,12 @@ For each such hub it pins one port on this machine's loopback, which no other pe
 `lym peer serve off` stops new runs of every peer, and `lym peer revoke <machine>` ends one peer's approval;
 a run that was granted before either still finishes.
 
-On a farm-user machine a peer's SSH login runs one forced command, `lym farm entry <peer>`, whatever it asks for.
-It serves four words: `forward`, `port <origin>`, `start` and `packages <name>…`.
+On a farm-user machine a peer's SSH login runs one forced command, whatever it asks for:
+the farm user's login `/usr/local/lib/lymfarm/login <peer>`.
+The peer setup script writes it, owned by root, so neither the farm user nor its `lym` can change it.
+It serves the word `release-install` itself, see Releases over the peer links below.
+It hands every other word to `lym farm entry <peer>`.
+That serves four words: `forward`, `port <origin>`, `start` and `packages <name>…`.
 The key line allows remote forwards to the peer's own pinned ports alone, with no shell, terminal or agent forwarding.
 A machine that serves as its own user takes no login: it logs in to the sender,
 see Serving peers as your own user below.
@@ -250,7 +255,47 @@ The release's `lym` must first pass a probe there.
 A machine passes on a release it installed:
 its listeners restart as the new `lym` once their runs have ended, and connect again.
 A farm server that serves as the operator's own user restarts the same way.
-A farm user's server takes a new `lym` only from a caller's push or the next run of the peer setup script.
+A farm user's server takes a new `lym` from a caller's deploy over SSH, a caller's push over the link,
+or the next run of the peer setup script.
+
+### Deploying to a farm-user machine over SSH
+
+A caller's listener deploys its release to each farm-user peer it reaches over SSH, in place of the push over the link,
+once it keeps a release to swap back to:
+
+1. It logs in with its key for the peer, asks for `release-install` and sends the release on the login's stdin.
+   The farm user's login checks that the key the farm machine trusts signed the release,
+   that the release is built for the machine's platform, and that its `lym` hashes to the value its manifest names.
+   The peer setup script writes that key into the login, and the signature check needs `openssl` on the farm machine.
+   The login then stops the running farm server and keeps the installed `lym` and release as the previous ones.
+   It puts the new ones in place last, and runs no `lym` for any of this.
+   The login does not check the plugin.
+   The farm server does at its start, and reports no running release when the plugin tar differs from the manifest,
+   so the check below fails.
+2. The caller starts the farm server, as `lym gate farm start` does,
+   and waits up to two minutes for the server to connect and report the release.
+3. A server that does not fails the check.
+   The caller installs the release that served there before, which it keeps, through the same login.
+   It then starts the server on that release.
+   It posts the failed release and the swap back to the orch of its hub's prime as one status line,
+   and records the failure as a hub event.
+   It sends that farm machine no release up to the failed one again,
+   and `lym gate status` names the failed release in the farm's build cause.
+
+The caller keeps a release once the farm machine's server reports running it.
+It keeps it in `peers/deploys/<peer>/` under the per-user lym state directory, which every hub on the machine shares.
+A deploy holds a lock there from its install to the end of its check, so two hubs deploy one at a time.
+A listener that ends during an install or a check leaves a record there, and the next listener takes the check up.
+An install that fails otherwise has the caller start the server,
+and swap back to the kept release only when no server then connects.
+The farm's next connection deploys again,
+which `lym gate farm replace-listener` brings about once the cause is fixed.
+A caller that keeps no release yet pushes over the link as before,
+and so does one whose farm machine's login does not serve `release-install`,
+as on a machine whose peer setup script has not run since the login came.
+The login takes a release of any serial, which lets the caller swap back.
+It grants a peer's key nothing the key could not reach before:
+it installs only a release the trusted key signed, and runs nothing else.
 
 A peer whose `lym` is another build than the sender's takes none of its runs until a release has made the two alike.
 The sender's gate runs then go to another peer or stay on its own machine, and `lym gate status` names both builds.

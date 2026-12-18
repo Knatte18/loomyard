@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/internal/filelock"
 	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
 )
 
@@ -87,6 +88,9 @@ type Options struct {
 	// ReleaseFetchBound is the longest a release fetch may take from its request to its last chunk.
 	// Zero means the ReleaseFetchBound constant.
 	ReleaseFetchBound time.Duration
+	// Deploys are the peers whose farm machines take this machine's release over SSH, through a login that runs no lym there.
+	// A peer with none is pushed releases over its link, as is one whose login does not serve the release install.
+	Deploys []Deploy
 }
 
 // Run serves farms and gate calls until ctx ends, or until a drain has no active run left.
@@ -96,7 +100,8 @@ type Options struct {
 // A socket that cannot be listened on is written to the state record, and farms are served without it.
 // Once bound it keeps the session of each of opts.Forwards until it returns.
 // It drains once it holds no farm and gave up every peer's forward, and every peer it holds has one.
-// It returns only once no release install is under way.
+// It returns only once no release install is under way, and once each deploy has ended or left its check pending.
+// It takes up the check of a deploy an earlier listener left pending.
 func Run(ctx context.Context, opts Options) error {
 	if err := checkChannels(opts.Channels); err != nil {
 		return err
@@ -146,10 +151,19 @@ func Run(ctx context.Context, opts Options) error {
 
 	// Every connection has ended once accept returns, so no further offer is taken while these are waited out.
 	defer farms.offers.Wait()
+	// Ahead of the stop of ctx, which runs first and ends a deploy's check.
+	defer farms.deploying.Wait()
 	var serving sync.WaitGroup
 	defer serving.Wait()
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	farms.deployCtx = ctx
+	for _, link := range farms.deploys {
+		if _, pending := link.deploy.readRecord(netdirs.DeployPendingName); pending {
+			link.busy = true
+			farms.deploying.Go(func() { farms.resumeDeploy(link) })
+		}
+	}
 	if socket != nil {
 		serving.Go(func() {
 			if err := farms.serveSocket(ctx, socket); err != nil {

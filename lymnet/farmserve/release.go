@@ -4,6 +4,7 @@
 package farmserve
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -32,9 +33,11 @@ type releaseStore struct {
 	// machine is set in own-user mode, whose server runs the release its machine holds and keeps no record of its own.
 	machine *lymrelease.Machine
 
-	// mu guards watchers.
+	// mu guards watchers and badPlugin.
 	mu       sync.Mutex
 	watchers map[chan struct{}]struct{}
+	// badPlugin is the manifest of the stored release whose plugin tar does not match it, nil for none.
+	badPlugin []byte
 }
 
 // newReleaseStore returns the release store of installDir for a server whose own build is buildID.
@@ -108,8 +111,44 @@ func unverifiedRelease(dir string) (lymrelease.Manifest, bool, error) {
 	return manifest, true, nil
 }
 
+// checkStoredPlugin unpacks the stored release's plugin tar below the temp directory tempDir names.
+// A release whose tar does not unpack to its manifest's tree hash never counts as running.
+// That holds whichever key the farm comes to pin.
+func (s *releaseStore) checkStoredPlugin(tempDir func() (string, error)) {
+	dir := s.dirs().ReleaseDir()
+	signed, found, err := lymrelease.ReadRelease(dir)
+	var manifest lymrelease.Manifest
+	if err == nil && found {
+		err = json.Unmarshal(signed.Manifest, &manifest)
+	}
+	if err != nil {
+		netlog.Warn("farmserve: the stored release is not read", "dir", s.installDir, "err", err)
+		return
+	}
+	if !found {
+		return
+	}
+	err = checkPluginTar(filepath.Join(dir, netdirs.ReleasePluginTarFileName), manifest.PluginTreeHash, tempDir)
+	if err == nil {
+		return
+	}
+	netlog.Warn("farmserve: the stored release's plugin is not the signed one, so the farm runs no release",
+		"serial", manifest.Serial, "err", err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.badPlugin = signed.Manifest
+}
+
+// hasBadPlugin reports whether the release of manifest is the one whose plugin tar failed its check.
+func (s *releaseStore) hasBadPlugin(manifest []byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bytes.Equal(s.badPlugin, manifest)
+}
+
 // running returns the release the farm runs.
 // That is the stored release when it verifies against the pin for this platform and its lym is the server's own build.
+// Its plugin tar must also not have failed its check.
 // It reports false otherwise, and warns about a record that cannot be read.
 func (s *releaseStore) running() (lymrelease.Signed, lymrelease.Manifest, bool) {
 	none := func(err error) (lymrelease.Signed, lymrelease.Manifest, bool) {
@@ -127,7 +166,7 @@ func (s *releaseStore) running() (lymrelease.Signed, lymrelease.Manifest, bool) 
 		return none(err)
 	}
 	manifest, err := lymrelease.Verify(signed, pin.PublicKey, lymrelease.ThisPlatform())
-	if err != nil || manifest.LymSHA256 != s.buildID {
+	if err != nil || manifest.LymSHA256 != s.buildID || s.hasBadPlugin(signed.Manifest) {
 		return none(err)
 	}
 	return signed, manifest, true
@@ -354,6 +393,10 @@ func (s *releaseStore) store(release *incomingRelease, keepPrevious bool) error 
 			netlog.Warn("farmserve: the previous binary or its release stays", "err", err)
 		}
 	}
+	// The stored tar passed its check before it came here, whatever the replaced one held.
+	s.mu.Lock()
+	s.badPlugin = nil
+	s.mu.Unlock()
 	s.signal()
 	return nil
 }

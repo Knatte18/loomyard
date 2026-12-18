@@ -75,10 +75,11 @@ func TestAPeersLoginIsHeldToItsForcedCommandAndPorts(t *testing.T) {
 	stranger := loginMachine(t)
 	loginOffer(t, stranger, "stranger")
 
-	keys, settings := farmkit.SetupSSHD(t, farm)
+	keys, settings, loginScript := farmkit.SetupSSHD(t, farm)
 	server := farmstart.StartSSHD(t, farmstart.SSHD{
 		AuthorizedKeys: keys,
 		Settings:       settings,
+		Login:          loginScript,
 		Files:          map[string]string{"policy.json": farm.PolicyFile},
 		EntryFlags:     []string{"-test-root", "/tmp", "-test-policy", "/opt/lymnet-test/policy.json"},
 	})

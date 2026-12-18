@@ -113,6 +113,9 @@ func heldRelease(machine lymrelease.Machine) (lymrelease.Signed, lymrelease.Mani
 
 // report tells held's farm, which takes releases, which release this machine holds.
 // It pushes that release when the farm is to take it.
+// The push is a deploy over SSH where Options.Deploys reaches the peer, and goes over the link otherwise.
+// No release up to the last that failed its check after a deploy is pushed.
+// A release the farm runs is kept to swap back to where a deploy reaches the peer.
 // It first sends the repin a start of the farm asked for.
 // own is the build id of this hub's lym.
 // It reports whether the farm is then sent no Provision: it is pushed a release, or its build differs from own.
@@ -164,8 +167,19 @@ func (h *hub) report(held *heldFarm, hello farmwire.Hello, own string) bool {
 		return true
 	}
 
-	if holds && machine.Production && !refused && !otherPin &&
+	deploy := h.deployOf(held)
+	var failed uint64
+	if deploy != nil {
+		failed = h.failedSerial(deploy)
+		if holds && hello.ReleaseRunning == manifest.Serial {
+			h.keepServed(deploy, *machine, signed, manifest.Serial)
+		}
+	}
+	if holds && machine.Production && !refused && !otherPin && manifest.Serial > failed &&
 		manifest.Serial > hello.ReleaseRunning && manifest.Serial > hello.ReleasePending {
+		if deploy != nil && h.deployRelease(held, deploy, manifest.Serial) {
+			return true
+		}
 		h.markDown(held, fmt.Sprintf("the farm takes this machine's release %d once its active runs end; "+
 			"way forward: wait for it to connect again", manifest.Serial))
 		lym := machine.Lym
@@ -192,6 +206,9 @@ func (h *hub) report(held *heldFarm, hello farmwire.Hello, own string) bool {
 		lacking = lymrelease.DevBuildCause
 	case !holds:
 		lacking = noHeldRelease
+	case manifest.Serial <= failed && manifest.Serial > hello.ReleaseRunning:
+		lacking = fmt.Sprintf("release %d failed its check on the farm machine after a deploy, "+
+			"so no release up to it goes there, this machine's release %d among them", failed, manifest.Serial)
 	case hello.ReleaseRunning == 0:
 		lacking = "the farm runs no verified release"
 	}

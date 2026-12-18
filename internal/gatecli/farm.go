@@ -469,6 +469,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		BinarySHA256: binaryDigest,
 		Release:      release,
 		RecordEvent:  farmReleaseRecorder(location),
+		Deploys:      farmDeploys(location, cfg, peer.Live),
 	})
 	switch {
 	case errors.Is(err, farmlisten.ErrRunning):

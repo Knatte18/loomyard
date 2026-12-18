@@ -519,11 +519,15 @@ var errSpecCaptured = errors.New("specCapturingEngine: spec captured")
 // startupPending answers every capture as a pane that never becomes ready.
 func startupPending(string) shuttleengine.StartupState { return shuttleengine.StartupPending }
 
-// TestRunCmd_FocusFlag proves --focus lands in the shuttleengine.Spec run builds: a real *shuttleengine.Runner over a spec-capturing Engine fake and an inert reed fake lets the test drive runCmd()'s RunE directly and inspect the Spec the engine's Prepare was actually called with, without a live tmux/claude session.
+// TestRunCmd_FlagsReachSpec proves --focus and --skill land in the shuttleengine.Spec run builds.
+// It drives runCmd()'s RunE over a real *shuttleengine.Runner, a spec-capturing Engine fake and an inert reed fake.
+// It reads the Spec the engine's Prepare was called with, so no live tmux/claude session runs.
 // --focus=false keeps the viewer where it is, and the default takes focus.
+// Each --skill reaches Spec.Skills in the order given:
+// under the claude session scope, a session that preloads no skill gets every plugin off.
 // Prepare fails before Runner.Start reaches reed.AddStrand, so the reed fake is never exercised.
 // That failure happens before any strand exists, so the error envelope must carry none of the run-identity fields (guid, sessionId, runDir) rather than three empty strings.
-func TestRunCmd_FocusFlag(t *testing.T) {
+func TestRunCmd_FlagsReachSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	promptFile := filepath.Join(t.TempDir(), "task.md")
@@ -535,6 +539,7 @@ func TestRunCmd_FocusFlag(t *testing.T) {
 		args           []string
 		wantFocus      bool
 		wantKeepViewer bool
+		wantSkills     []string
 	}{
 		{
 			name:      "FocusFlagOmitted",
@@ -550,6 +555,12 @@ func TestRunCmd_FocusFlag(t *testing.T) {
 			name:           "FocusFalseKeepsTheViewer",
 			args:           []string{"--prompt", "do the thing", "--output-file", "out.md", "--focus=false"},
 			wantKeepViewer: true,
+		},
+		{
+			name:       "SkillsInOrder",
+			args:       []string{"--prompt", "do the thing", "--output-file", "out.md", "--skill", "scribe:prose", "--skill", "ly:board"},
+			wantFocus:  true,
+			wantSkills: []string{"scribe:prose", "ly:board"},
 		},
 	}
 
@@ -587,6 +598,9 @@ func TestRunCmd_FocusFlag(t *testing.T) {
 			}
 			if display := engine.LastSpec.Display; display.Focus != tt.wantFocus || display.KeepViewer != tt.wantKeepViewer {
 				t.Errorf("Spec.Display = %+v; want Focus %v and KeepViewer %v", display, tt.wantFocus, tt.wantKeepViewer)
+			}
+			if got := engine.LastSpec.Skills; !slices.Equal(got, tt.wantSkills) {
+				t.Errorf("Spec.Skills = %v; want %v", got, tt.wantSkills)
 			}
 
 			envelope := parseSingleEnvelope(t, out.Bytes())

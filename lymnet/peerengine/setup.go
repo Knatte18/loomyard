@@ -3,6 +3,7 @@
 package peerengine
 
 import (
+	"crypto/ed25519"
 	"fmt"
 	"os"
 	"path"
@@ -13,6 +14,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/Knatte18/lymnet/internal/records"
+	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/sshdest"
 )
@@ -138,12 +140,8 @@ func authorizedKey(publicKey string) (string, error) {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), nil
 }
 
-// serverPath is the farm server's path in the install directory, the forced command's program.
-func serverPath() string {
-	return path.Join(netdirs.FarmInstallDir, netdirs.FarmServerName)
-}
-
 // authorizedKeysText returns the farm user's authorized keys, one forced-command line for each peer of record.
+// The forced command is the farm user's login, given the peer's machine name.
 func authorizedKeysText(record Record) (string, error) {
 	var text strings.Builder
 	for _, peer := range record.Peers {
@@ -162,7 +160,7 @@ func authorizedKeysText(record Record) (string, error) {
 				options = append(options, fmt.Sprintf(`permitlisten="localhost:%d"`, hub.Port))
 			}
 		}
-		options = append(options, fmt.Sprintf(`command="%s %s %s %s"`, serverPath(), farmVerb, FarmEntryMode, peer.Name))
+		options = append(options, fmt.Sprintf(`command="%s %s"`, loginPath(), peer.Name))
 		text.WriteString(strings.Join(options, ",") + " " + key + " " + peerKeyCommentPrefix + peer.Name + "\n")
 	}
 	return text.String(), nil
@@ -183,13 +181,13 @@ func sshdDropInText(port string) string {
 	}, "\n")
 }
 
-// installServerScript returns the program the farm user runs to install the lym piped to its stdin as the farm server.
-// It holds the server's lock from its first step to the rename, ending a server that holds it first.
-func installServerScript() string {
+// serverLockLines returns the shell lines that take the farm server's lock in the install directory, the working one.
+// They end a server that holds it first, and wait a bounded time for it to let go.
+// The lock stays held on descriptor 9 until the shell ends.
+// retry is the step that the refusal of a server that does not let go names after ending it.
+func serverLockLines(retry string) []string {
 	lock := netdirs.FarmServerLockName
-	return strings.Join([]string{
-		"set -eu",
-		"cd " + netdirs.FarmInstallDir,
+	return []string{
 		"exec 9>>" + lock,
 		"if ! flock -n 9; then",
 		"  pid=$(cat " + netdirs.FarmServerPidName + " 2>/dev/null || true)",
@@ -197,23 +195,31 @@ func installServerScript() string {
 		`  if [ -n "$pid" ]; then kill -TERM "$pid" 2>/dev/null || true; fi`,
 		"  if ! flock -w 60 9; then",
 		`    if [ -n "$pid" ]; then`,
-		`      echo "the farm server with pid $pid still holds ` + lock + `; way forward: end that process, then run this script again" >&2`,
+		`      echo "the farm server with pid $pid still holds ` + lock + `; way forward: end that process, then ` + retry + `" >&2`,
 		"    else",
-		`      echo "the farm server holds ` + lock + ` and has written no pid yet; way forward: end its process, then run this script again" >&2`,
+		`      echo "the farm server holds ` + lock + ` and has written no pid yet; way forward: end its process, then ` + retry + `" >&2`,
 		"    fi",
 		"    exit 1",
 		"  fi",
 		"fi",
-		"tmp=$(mktemp " + netdirs.FarmServerName + ".XXXXXX)",
+	}
+}
+
+// installServerScript returns the program the farm user runs to install the lym piped to its stdin as the farm server.
+// It holds the server's lock from its first step to the rename, ending a server that holds it first.
+func installServerScript() string {
+	lines := append([]string{"set -eu", "cd " + netdirs.FarmInstallDir}, serverLockLines("run this script again")...)
+	return strings.Join(append(lines,
+		"tmp=$(mktemp "+netdirs.FarmServerName+".XXXXXX)",
 		`cat >"$tmp"`,
 		`chmod 0700 "$tmp"`,
-		"if [ -f " + netdirs.FarmServerName + ` ] && cmp -s "$tmp" ` + netdirs.FarmServerName + "; then",
+		"if [ -f "+netdirs.FarmServerName+` ] && cmp -s "$tmp" `+netdirs.FarmServerName+"; then",
 		`  rm -f "$tmp"`,
 		"else",
-		`  mv -f "$tmp" ` + netdirs.FarmServerName,
+		`  mv -f "$tmp" `+netdirs.FarmServerName,
 		"fi",
 		"",
-	}, "\n")
+	), "\n")
 }
 
 // scriptBuilder collects the lines of the setup script.
@@ -257,6 +263,14 @@ func renderSetupScript(dirs Dirs, record Record, port string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	trust, linked, err := lymrelease.Trusted(dirs.Release)
+	if err != nil {
+		return "", fmt.Errorf("read the release key this machine trusts: %w", err)
+	}
+	var trusted ed25519.PublicKey
+	if linked {
+		trusted = trust.Key
+	}
 	scriptPath := dirs.SetupScriptPath()
 	uid, gid := strconv.Itoa(os.Getuid()), strconv.Itoa(os.Getgid())
 	operator := uid + ":" + gid
@@ -286,6 +300,9 @@ func renderSetupScript(dirs Dirs, record Record, port string) (string, error) {
 	// Ahead of the server's install, so a server that starts next finds the directory its status record goes to.
 	b.add("install -d -m 0755 -o " + netdirs.FarmUserName + " -g " + netdirs.FarmUserName + " " + netdirs.FarmStatusDir)
 	b.add("runuser -u " + netdirs.FarmUserName + " -- sh -c " + shellQuote(installServerScript()) + " < " + shellQuote(dirs.Lym))
+	// Ahead of the authorized keys, whose forced command it is.
+	b.add("install -d -o root -g root -m 0755 " + netdirs.FarmLoginDir)
+	b.writeFile(loginPath(), LoginScript(netdirs.FarmInstallDir, trusted, lymrelease.ThisPlatform()), "0755", "root:root")
 
 	b.add("home=$(getent passwd " + netdirs.FarmUserName + " | cut -d: -f6)")
 	b.refuseWhen("[ -L "+sshDir+" ]", "the farm user's .ssh is a link; way forward: remove it, then run this script again")

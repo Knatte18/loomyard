@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
@@ -409,7 +410,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	signed3 := release(second, 30, r3, commit)
 	stopSecond()
 	holding(signs(second, r3, signed3))(&secondListener)
-	farmkit.RestartListener(t, secondListener)
+	stopSecond = farmkit.RestartListener(t, secondListener)
 	repinned := farmkit.WaitState(t, secondListener.Paths, farmHolding(r3Build, 30))
 	checkFarm(r3Build, second, 30)
 	if !pins(second) {
@@ -430,6 +431,85 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	if !running(farm.server) {
 		t.Error("the server's process ended; want it replaced in place")
 	}
+
+	// The farm machine's login takes a release over SSH with no lym of the farm's in the way.
+	// The server of release 40 starts but never connects, so the listener swaps the farm back to release 30, which served.
+	deployDir := t.TempDir()
+	starts := make(chan chan struct{})
+	reports := make(chan string, 1)
+	login := peerengine.LoginScript(installDir, second.Public().(ed25519.PublicKey), lymrelease.ThisPlatform())
+	stopSecond()
+	// The listener names no peer, so the deploy of its one link names none either.
+	secondListener.Deploys = []farmlisten.Deploy{{
+		Install: func(ctx context.Context) *exec.Cmd {
+			cmd := exec.CommandContext(ctx, "sh", "-c", login, "login", farmkit.Peer)
+			cmd.Env = append(os.Environ(), peerengine.OriginalCommandEnv+"="+peerengine.ReleaseInstallWord)
+			return cmd
+		},
+		// The test goroutine starts each server, and the listener's start waits for it.
+		Start: func(ctx context.Context) error {
+			started := make(chan struct{})
+			select {
+			case starts <- started:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			select {
+			case <-started:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+		Dir: deployDir, CheckBound: 10 * time.Second,
+		Report: func(line string) { reports <- line },
+	}}
+	serveStarted := func() {
+		t.Helper()
+		started := farmkit.OutcomeOf(t, starts)
+		serveUpdatingFarm(t, secondListener, stopSecond, installed)
+		close(started)
+	}
+	stopSecond = farmkit.RestartListener(t, secondListener)
+	keptDir := filepath.Join(deployDir, lymdirs.DeployKeptDirName)
+	waitUntil(t, "the keep of release 30", func() bool { return storedSerial(t, keptDir, second) == 30 })
+
+	stuck := scriptRunner(t, "exec sleep 600")
+	stopSecond()
+	holding(signs(second, stuck, release(second, 40, stuck, commit)))(&secondListener)
+	stopSecond = farmkit.RestartListener(t, secondListener)
+	serveStarted()
+	serveStarted()
+	line := farmkit.OutcomeOf(t, reports)
+	for _, want := range []string{"release 40 failed its check", "swapped back to release 30"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the line to the orch = %q; want it to name %q", line, want)
+		}
+	}
+	checkFarm(r3Build, second, 30)
+	farmkit.WaitState(t, secondListener.Paths, func(s farmlisten.State) bool {
+		return len(s.Farms) == 1 && s.Farms[0].BuildID == r3Build && strings.Contains(s.DownReason(true), "release 40 failed its check")
+	})
+
+	// Release 50 arrives with a plugin tar other than the one its manifest names.
+	// The login installs it, its server reports no running release, and the listener swaps back.
+	lym50, _ := buildOf(t, r3, "R50")
+	signed50 := release(second, 50, lym50, commit)
+	mismatched := signs(second, lym50, signed50)
+	_, otherTar := netkit.Plugin(t, "another plugin")
+	netkit.Hold(t, mismatched, signed50, otherTar)
+	stopSecond()
+	holding(mismatched)(&secondListener)
+	stopSecond = farmkit.RestartListener(t, secondListener)
+	serveStarted()
+	serveStarted()
+	line = farmkit.OutcomeOf(t, reports)
+	for _, want := range []string{"release 50 failed its check", "swapped back to release 30"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the line to the orch = %q; want it to name %q", line, want)
+		}
+	}
+	checkFarm(r3Build, second, 30)
 }
 
 func TestUpdate(t *testing.T) {
