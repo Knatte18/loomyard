@@ -140,6 +140,7 @@ It also parses a repository's worktree list:
 each `worktrees/<id>/` entry's `gitdir`, `HEAD` and `locked` files,
 the loose refs and `packed-refs` a `HEAD` resolves through,
 and the `core.bare`, `core.ignorecase`, `extensions.refStorage` and `extensions.objectFormat` settings of its `config`.
+It also lists the config git sees in a directory, as `git config --list` lists it, from the config files and their includes.
 It parses in-process and spawns nothing.
 A repository whose ref storage is not `files` is refused with a named error, and its callers ask git instead.
 It is its own package because `gitrepo`'s in-package test imports `gitkit`, which reaches `lymcwd`.

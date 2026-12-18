@@ -1,4 +1,4 @@
-// Package dotgit reads a directory's `.git` entry, and a repository's worktree list, in-process.
+// Package dotgit reads a directory's `.git` entry, a repository's worktree list and the config git sees, in-process.
 // It yields the git dir, the common dir, whether they form a usable repository, the worktree root above a path,
 // and the worktrees `git worktree list --porcelain` reports.
 // It names the paths of a repository's git data whose content makes git run a program:
@@ -19,4 +19,9 @@
 // ListWorktrees matches `git worktree list --porcelain` from git 2.43 on and starts no git process.
 // A repository whose `extensions.refStorage` is not `files` keeps no ref files.
 // ListWorktrees refuses it with ErrRefStorage, and the caller asks git.
+//
+// ListConfig lists the config git sees in a directory, as `git config --list --show-scope` lists it, and starts no git.
+// It reads the system, global, repository and worktree files in git's order.
+// It follows includes and the gitdir and onbranch conditions of an includeIf.
+// Wherever git's answer could differ from the read, it fails with ErrConfigUnsupported and the caller asks git.
 package dotgit

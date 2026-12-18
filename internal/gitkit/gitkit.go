@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -94,6 +95,34 @@ func gitExit(dir string, args ...string) (stdout string, code int, err error) {
 		return string(out) + string(exitErr.Stderr), exitErr.ExitCode(), nil
 	}
 	return "", -1, runErr
+}
+
+// GitWithEnv runs `git <args>` in dir with env laid over the process environment, and returns its stdout and exit code.
+// An env entry NAME=value sets the variable, and a bare NAME removes it.
+// A non-zero exit is reported through the code; it calls tb.Fatalf only when git could not be run.
+func GitWithEnv(tb testing.TB, dir string, env []string, args ...string) (stdout string, code int) {
+	tb.Helper()
+
+	environ := fixtureGitEnviron()
+	for _, entry := range env {
+		name, _, set := strings.Cut(entry, "=")
+		environ = slices.DeleteFunc(environ, func(existing string) bool { return strings.HasPrefix(existing, name+"=") })
+		if set {
+			environ = append(environ, entry)
+		}
+	}
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = environ
+	out, err := cmd.Output()
+	var exitErr *exec.ExitError
+	switch {
+	case errors.As(err, &exitErr):
+		return string(out), exitErr.ExitCode()
+	case err != nil:
+		tb.Fatalf("git %s in %s: %v", strings.Join(args, " "), dir, err)
+	}
+	return string(out), 0
 }
 
 // CommitOnBare commits content at rel on branch of the bare repository bare from a second clone and pushes it.

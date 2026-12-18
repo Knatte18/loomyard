@@ -337,76 +337,35 @@ func (c repositoryConfig) zeroSHA() string {
 
 // readRepositoryConfig reads the settings repositoryConfig holds from commonDir's `config` file.
 // A missing file leaves every setting unset.
-// It reads `key = value` lines under `[core]` and `[extensions]`, the last assignment winning, and follows no include.
+// It reads the keys the file itself sets, the last assignment winning, and follows no include.
+// It fails for a file git refuses, or a boolean setting git cannot read.
 func readRepositoryConfig(commonDir string) (repositoryConfig, error) {
 	var config repositoryConfig
-	path := filepath.Join(commonDir, "config")
-	content, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return config, nil
-	}
+	path := filepath.Join(commonDir, configFileName)
+	lines, _, err := readConfigFile(path)
 	if err != nil {
 		return config, fmt.Errorf("dotgit: read %s: %w", path, err)
 	}
-
-	section := ""
-	for _, line := range strings.Split(string(content), "\n") {
-		line = strings.TrimSpace(stripConfigComment(line))
-		if rest, ok := strings.CutPrefix(line, "["); ok {
-			header, after, closed := strings.Cut(rest, "]")
-			if !closed {
-				section = ""
-				continue
-			}
-			// A subsection header such as `remote "origin"` keeps its quoted part, so it names no section read here.
-			section = strings.ToLower(strings.TrimSpace(header))
-			line = strings.TrimSpace(after)
+	for _, line := range lines {
+		var flag *bool
+		switch line.key {
+		case "core.bare":
+			flag = &config.bare
+		case "core.ignorecase":
+			flag = &config.ignoreCase
+		case "extensions.worktreeconfig":
+			flag = &config.worktreeConfig
+		case "extensions.refstorage":
+			config.refStorage = strings.ToLower(line.value)
+		case "extensions.objectformat":
+			config.objectFormat = strings.ToLower(line.value)
 		}
-		if line == "" {
+		if flag == nil {
 			continue
 		}
-		key, value, hasValue := strings.Cut(line, "=")
-		value = strings.ToLower(strings.Trim(strings.TrimSpace(value), `"`))
-		switch section + "." + strings.ToLower(strings.TrimSpace(key)) {
-		case "core.bare":
-			config.bare = configBool(value, hasValue)
-		case "core.ignorecase":
-			config.ignoreCase = configBool(value, hasValue)
-		case "extensions.refstorage":
-			config.refStorage = value
-		case "extensions.objectformat":
-			config.objectFormat = value
-		case "extensions.worktreeconfig":
-			config.worktreeConfig = configBool(value, hasValue)
+		if *flag, err = ParseConfigBool(line.value, line.hasValue); err != nil {
+			return config, fmt.Errorf("dotgit: %s sets %s: %w", path, line.key, err)
 		}
 	}
 	return config, nil
-}
-
-// stripConfigComment cuts line at the first `#` or `;` outside double quotes.
-func stripConfigComment(line string) string {
-	quoted := false
-	for i := 0; i < len(line); i++ {
-		switch line[i] {
-		case '"':
-			quoted = !quoted
-		case '#', ';':
-			if !quoted {
-				return line[:i]
-			}
-		}
-	}
-	return line
-}
-
-// configBool reads a lower-cased git boolean; a key with no `=` is true, as git reads it.
-func configBool(value string, hasValue bool) bool {
-	if !hasValue {
-		return true
-	}
-	switch value {
-	case "true", "yes", "on", "1":
-		return true
-	}
-	return false
 }
