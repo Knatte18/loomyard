@@ -3,6 +3,7 @@
 package gitexec_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,30 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestConfiguredRemoteURL_StartsNoGit sets an environment variable the in-process read does not follow.
+// RemoteURL then asks git and answers, while ConfiguredRemoteURL refuses with ErrRemoteURLNeedsGit.
+// Not parallel: it sets the environment.
+func TestConfiguredRemoteURL_StartsNoGit(t *testing.T) {
+	tiergate.Require(t, 1)
+	root := t.TempDir()
+	global := filepath.Join(root, "global.gitconfig")
+	if err := os.WriteFile(global, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	repo := filepath.Join(root, "repo")
+	gitkit.Git(t, root, "init", "-q", "repo")
+	gitkit.Git(t, repo, "remote", "add", "origin", "https://example.org/a.git")
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+
+	if got, err := gitexec.ConfiguredRemoteURL(nil, repo, "origin", false); !errors.Is(err, gitexec.ErrRemoteURLNeedsGit) {
+		t.Errorf("ConfiguredRemoteURL() = %q, %v; want ErrRemoteURLNeedsGit", got, err)
+	}
+	if got, err := gitexec.RemoteURL(nil, repo, "origin", false); err != nil || got != "https://example.org/a.git" {
+		t.Errorf("RemoteURL() = %q, %v; want https://example.org/a.git", got, err)
+	}
+}
 
 // TestRemoteURL_MatchesGit asks each row's remote URL and push URL of RemoteURL and of git, and wants the same answer.
 // Either both answer the same URL, or both refuse.

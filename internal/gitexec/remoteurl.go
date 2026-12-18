@@ -31,13 +31,20 @@ type urlRewrite struct {
 // It reads the config in process and starts no git.
 // It fails with ErrRemoteURLNeedsGit where that read cannot answer as git would:
 // for a name no config entry configures, a remote with no URL, or a config the read does not follow.
+// A system config file whose place only git has named so far is such a config.
 // git answers the first two from its legacy remote files.
 func ConfiguredRemoteURL(gitDirArgs []string, cwd, name string, push bool) (string, error) {
+	return readRemoteURL(gitDirArgs, cwd, name, push, false)
+}
+
+// readRemoteURL answers ConfiguredRemoteURL's question from the config read in process.
+// gitAllowed lets the read ask git to list the config or to name the system config file.
+func readRemoteURL(gitDirArgs []string, cwd, name string, push, gitAllowed bool) (string, error) {
 	gitDir, named := gitDirOf(gitDirArgs)
 	if !named {
 		return "", fmt.Errorf("%w: global options %q name more than a git directory", ErrRemoteURLNeedsGit, gitDirArgs)
 	}
-	kept, err := repoConfigs.configFor(gitDir, cwd)
+	kept, err := repoConfigs.configFor(gitDir, cwd, gitAllowed)
 	if err != nil {
 		return "", fmt.Errorf("%w: read the config in %s: %v", ErrRemoteURLNeedsGit, cwd, err)
 	}
@@ -50,7 +57,7 @@ func ConfiguredRemoteURL(gitDirArgs []string, cwd, name string, push bool) (stri
 // It reads the config in process, and runs `git remote get-url` only where that read cannot answer as git would.
 // git answers a name no config entry configures, so it refuses an unconfigured name itself.
 func RemoteURL(gitDirArgs []string, cwd, name string, push bool) (string, error) {
-	url, err := ConfiguredRemoteURL(gitDirArgs, cwd, name, push)
+	url, err := readRemoteURL(gitDirArgs, cwd, name, push, true)
 	if !errors.Is(err, ErrRemoteURLNeedsGit) {
 		return url, err
 	}

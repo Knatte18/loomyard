@@ -113,7 +113,7 @@ var repoConfigs = configStore{kept: map[string]keptConfig{}}
 // overridesFor returns the -c arguments that override the program-running keys the repository's config sets for cwd.
 // It fails when the config cannot be read, or for a key no -c can name.
 func (s *configStore) overridesFor(cwd string) ([]string, error) {
-	kept, err := s.configFor("", cwd)
+	kept, err := s.configFor("", cwd, true)
 	if err != nil {
 		return nil, err
 	}
@@ -125,8 +125,9 @@ func (s *configStore) overridesFor(cwd string) ([]string, error) {
 // It reads the config again unless every file of the last read still looks as it did.
 // A file is stamped before the read that depends on it;
 // one the read first names is stamped stale, so the next call reads again with it stamped.
+// With gitAllowed unset a read starts no git: it fails where only git could list the config or name the system file.
 // It fails when the config cannot be read.
-func (s *configStore) configFor(gitDir, cwd string) (keptConfig, error) {
+func (s *configStore) configFor(gitDir, cwd string, gitAllowed bool) (keptConfig, error) {
 	storeKey := configStoreKey(gitDir, cwd)
 	s.mu.Lock()
 	kept, found := s.kept[storeKey]
@@ -146,7 +147,14 @@ func (s *configStore) configFor(gitDir, cwd string) (keptConfig, error) {
 	for _, path := range watched {
 		before[path] = stampFile(path)
 	}
-	entries, files, err := readConfig(gitDir, cwd)
+	var entries []dotgit.ConfigEntry
+	var files []string
+	var err error
+	if gitAllowed {
+		entries, files, err = readConfig(gitDir, cwd)
+	} else {
+		entries, files, err = readConfigInProcess(gitDir, cwd, false)
+	}
 	if err != nil {
 		return keptConfig{}, err
 	}
@@ -200,13 +208,9 @@ func candidateConfigFiles(geometry dotgit.Geometry) []string {
 // It reads the config in process and lists it with git only where that read cannot answer as git would.
 // It fails when git cannot list the config.
 func readConfig(gitDir, cwd string) (entries []dotgit.ConfigEntry, files []string, err error) {
-	sources, err := configSources()
+	entries, files, err = readConfigInProcess(gitDir, cwd, true)
 	if err == nil {
-		listing, listErr := dotgit.ListConfig(cwd, gitDir, sources)
-		if listErr == nil {
-			return listing.Entries, listing.Files, nil
-		}
-		err = listErr
+		return entries, files, nil
 	}
 	logger.Debug("gitexec: git lists the config", "dir", cwd, "reason", err)
 	entries, err = listConfig(gitDir, cwd)
@@ -220,10 +224,27 @@ func readConfig(gitDir, cwd string) (entries []dotgit.ConfigEntry, files []strin
 	return entries, configFiles(top, entries), nil
 }
 
+// readConfigInProcess returns the config a git child in cwd sees, and the files it depends on, as readConfig does.
+// It fails wherever the in-process read cannot answer as git would, with no git listing in its place.
+// gitAllowed lets the read ask `git var` for the system config file's place.
+func readConfigInProcess(gitDir, cwd string, gitAllowed bool) ([]dotgit.ConfigEntry, []string, error) {
+	sources, err := configSources(gitAllowed)
+	if err != nil {
+		return nil, nil, err
+	}
+	listing, err := dotgit.ListConfig(cwd, gitDir, sources)
+	if err != nil {
+		return nil, nil, err
+	}
+	return listing.Entries, listing.Files, nil
+}
+
 // configSources returns the config files git reads outside a repository, as the environment and git's build place them.
 // The system file's place comes from the environment, or else from `git var` once per process.
+// With gitAllowed unset it asks no git.
+// It then fails while the system file's place is neither in the environment nor named by an earlier `git var`.
 // It fails for an environment the in-process read does not follow, and when git cannot name its system file.
-func configSources() (dotgit.ConfigSources, error) {
+func configSources(gitAllowed bool) (dotgit.ConfigSources, error) {
 	for _, name := range unfollowedConfigEnv {
 		if _, set := os.LookupEnv(name); set {
 			return dotgit.ConfigSources{}, errors.New("gitexec: " + name + " is set, so git reads config the in-process read does not")
@@ -252,7 +273,11 @@ func configSources() (dotgit.ConfigSources, error) {
 	if !noSystem {
 		if path, set := os.LookupEnv(systemConfigEnv); set {
 			sources.System = path
-		} else if sources.System, err = systemConfigFile(); err != nil {
+		} else if gitAllowed {
+			if sources.System, err = systemConfigFile.ask(); err != nil {
+				return dotgit.ConfigSources{}, err
+			}
+		} else if sources.System, err = systemConfigFile.known(); err != nil {
 			return dotgit.ConfigSources{}, err
 		}
 	}
@@ -268,15 +293,43 @@ func configSources() (dotgit.ConfigSources, error) {
 	return sources, nil
 }
 
-// systemConfigFile answers the system config file of the git RealGit resolves, asked of `git var` once per process.
+// systemConfigPlace holds the system config file of the git RealGit resolves, once `git var` has named it.
+// It is safe for concurrent use.
+type systemConfigPlace struct {
+	mu       sync.Mutex
+	resolved bool
+	path     string
+	err      error
+}
+
+// systemConfigFile is the process's one answer of `git var` for the system config file.
+var systemConfigFile systemConfigPlace
+
+// ask returns the system config file, asking `git var` the first time and keeping its answer, a failure included.
 // git runs in the temporary directory, so no repository's config can fail the call.
-var systemConfigFile = sync.OnceValues(func() (string, error) {
-	out, err := runUnconfined(systemConfigArgs, os.TempDir())
-	if err != nil {
-		return "", err
+func (p *systemConfigPlace) ask() (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.resolved {
+		out, err := runUnconfined(systemConfigArgs, os.TempDir())
+		p.resolved, p.err = true, err
+		if err == nil {
+			p.path = strings.TrimRight(out, "\r\n")
+		}
 	}
-	return strings.TrimRight(out, "\r\n"), nil
-})
+	return p.path, p.err
+}
+
+// known returns the system config file an earlier ask named, and starts no git.
+// It fails when no ask has answered yet.
+func (p *systemConfigPlace) known() (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.resolved {
+		return "", errors.New("gitexec: only git has named the system config file so far")
+	}
+	return p.path, p.err
+}
 
 // configFiles returns the files entries were read from, and the files their includes name, present or not.
 // A relative file is read against top, the worktree's top directory, which git prints it against.
