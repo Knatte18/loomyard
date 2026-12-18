@@ -7,11 +7,13 @@ package landingshed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
@@ -66,6 +68,24 @@ func landingHalt(ctx context.Context, producer string, kind HaltKind, reason str
 		end.out.HaltKind = string(kind)
 	}
 	return end
+}
+
+// lockEnding ends producer's call on the result of a step that takes the parent lock:
+// err as an error, and a non-empty reason as a halt.
+// An err that is parentlock.ErrPaused halts with reason and marks the pause that ended the wait as spent.
+// It returns nil when the step passed, so the producer proceeds.
+func lockEnding(ctx context.Context, producer, reason string, err error) *ending {
+	switch {
+	case errors.Is(err, parentlock.ErrPaused):
+		end := halt(ctx, producer, reason)
+		end.out.ClearPauseAfter = end.out.Halt
+		return end
+	case err != nil:
+		return fail(ctx, producer, err)
+	case reason != "":
+		return halt(ctx, producer, reason)
+	}
+	return nil
 }
 
 // gateEnding ends producer's call on one gate step's result: err as an error, a non-empty reason as a Stuck.

@@ -61,6 +61,7 @@ func readMergeBefore(deps Deps, producer string) (mergeBefore, error) {
 // It takes the upstream tip when a commit that is no owed landing has arrived since.
 // When front is set, the read waits for the lock at the front of the queue.
 // A paused lock wait and an unreadable lock record come back as the reason, for a halting Stuck.
+// A paused lock wait's reason comes with parentlock.ErrPaused.
 func parentMergeTip(ctx context.Context, deps Deps, guard parentGuard, producer string, front, takeOwedLocal bool) (string, string, error) {
 	branch := deps.ParentBranch
 	readAheadByOwed := func() (bool, error) {
@@ -136,6 +137,7 @@ func parentMergeTip(ctx context.Context, deps Deps, guard parentGuard, producer 
 // That record keeps the earlier record's aligned tip.
 // It returns the tip merged, or the reason it did not merge.
 // That reason is a refusal above, a paused parent lock wait or the merge's Stuck.
+// A paused parent lock wait's reason comes with parentlock.ErrPaused.
 func MergeParent(ctx context.Context, deps Deps, producer string) (mergedTip, stuckReason string, err error) {
 	if deps.CommitStatus != nil {
 		if err := deps.CommitStatus(); err != nil {

@@ -46,7 +46,7 @@ var guardedOwnerOther = parentlock.Owner{Slug: "other", Pair: "/p/other", RunID:
 
 // TestGuardedRows_PausedLockWaitHalts pins the halt of a paused lock wait.
 // A pause while another run holds the lock is a halting Stuck at each row.
-// The Stuck names the goto back to that row, and the row does no work.
+// The Stuck names the resume that waits for the lock again, and the row does no work.
 func TestGuardedRows_PausedLockWaitHalts(t *testing.T) {
 	tiergate.Require(t, 0)
 	for _, row := range guardedRows {
@@ -62,10 +62,10 @@ func TestGuardedRows_PausedLockWaitHalts(t *testing.T) {
 
 			outcome, ptr, err := fx.producer.Call(context.Background())
 
-			if err != nil || outcome != shedengine.Stuck || !ptr.Halt || ptr.Reroute {
-				t.Fatalf("Call() = %q, %+v, %v; want a halting Stuck that does not reroute", outcome, ptr, err)
+			if err != nil || outcome != shedengine.Stuck || !ptr.Halt || !ptr.ClearPauseAfter || ptr.Reroute {
+				t.Fatalf("Call() = %q, %+v, %v; want a halting Stuck that spends the pause and does not reroute", outcome, ptr, err)
 			}
-			if want := `way forward: run "lym loom goto --to ` + row.name + `", then "lym loom resume"`; !strings.Contains(ptr.Reason, want) {
+			if want := `way forward: run "lym loom resume", which waits in the queue again until other frees the lock`; !strings.Contains(ptr.Reason, want) {
 				t.Errorf("reason = %q; want it to contain %q", ptr.Reason, want)
 			}
 			if fx.touched() {

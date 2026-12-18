@@ -204,6 +204,7 @@ type Takeover struct {
 // An outside actor sets it true; Shed writes it false, exactly once, in the persist that records StatePaused.
 // PauseBefore and PauseAfter are set from outside.
 // Shed clears them together in the persist that records StatePaused for a fired condition, and in Goto's persist.
+// Shed also clears PauseAfter and PauseAfterBy alone, in the persist that records a halt whose call the pause ended.
 // PauseRequestedBy, PauseBeforeBy and PauseAfterBy are set from outside beside the request they accompany.
 // They are cleared in the same write as the request.
 // EnteredRow is Shed-owned.

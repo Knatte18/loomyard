@@ -481,15 +481,12 @@ func (fz *Finalize) mergeUnlocked(ctx context.Context, front bool) *ending {
 	// The decision under the lock ends the call on a failed read, so the read's error only keeps the owed tips out here.
 	takeOwedLocal := readErr == nil && !needsGitHub
 	tip, lockReason, err := parentMergeTip(ctx, fz.deps, fz.guard, finalizeName, front, takeOwedLocal)
-	if err != nil {
-		// This is the call's first fetch of the parent, so an unreachable origin is waited out from here.
-		if shedtransient.Class(err) == shedengine.TransientGitTransport {
-			err = shedengine.MarkTransient(shedengine.TransientGitTransport, err)
-		}
-		return fail(ctx, finalizeName, err)
+	// This is the call's first fetch of the parent, so an unreachable origin is waited out from here.
+	if err != nil && shedtransient.Class(err) == shedengine.TransientGitTransport {
+		err = shedengine.MarkTransient(shedengine.TransientGitTransport, err)
 	}
-	if lockReason != "" {
-		return halt(ctx, finalizeName, lockReason)
+	if end := lockEnding(ctx, finalizeName, lockReason, err); end != nil {
+		return end
 	}
 	// The tip read under the lock finishes an earlier move's records, which can mark this run landed.
 	if landed, err = landedOnParent(); err != nil {
@@ -555,11 +552,8 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	// A lock a dead Finalize left is taken over by the acquire:
 	// the lock store grants a record whose owner process no longer lives.
 	lockReason, err := fz.guard.ensure(ctx, finalizeName, front)
-	if err != nil {
-		return fail(ctx, finalizeName, err)
-	}
-	if lockReason != "" {
-		return halt(ctx, finalizeName, lockReason)
+	if end := lockEnding(ctx, finalizeName, lockReason, err); end != nil {
+		return end
 	}
 	fz.lockHeld = fz.guard.lock.Store != nil
 	defer func() {

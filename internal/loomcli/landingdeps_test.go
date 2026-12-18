@@ -431,7 +431,6 @@ func TestParentLockDeps_PauseAfterTheWaitingRowEndsTheWait(t *testing.T) {
 			st := shedengine.Status{CurrentProducer: "Publish", State: shedengine.StateRunning}
 			tt.apply(&st)
 			writeStatusFixture(t, statusPath, statusLockPath, st)
-
 			loc := &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."}
 			got, err := parentLockDeps(loc, shedrun.SelfRunID, statusPath, statusLockPath).PauseRequested()
 			if err != nil || got != tt.want {

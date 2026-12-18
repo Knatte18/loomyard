@@ -248,7 +248,27 @@ func TestParentGuard_EnsureReasonsAndErrors(t *testing.T) {
 				g.lock.PauseRequested = func() (bool, error) { return true, nil }
 				return context.Background()
 			},
-			wantReason: `halted while waiting for the parent lock on "main" held by other, as "lym loom pause --after Publish" asked; way forward: run "lym loom goto --to Publish", then "lym loom resume"`,
+			wantReason: `halted while waiting for the parent lock on "main" held by other, as "lym loom pause --after Publish" asked, and that pause is now cleared; way forward: run "lym loom resume", which waits in the queue again until other frees the lock`,
+			wantErr:    parentlock.ErrPaused,
+		},
+		{
+			name: "a pause behind a queued turn on a free lock names the queue and no holder",
+			arrange: func(t *testing.T, g *parentGuard, store *parentlock.Store) context.Context {
+				queued := parentlock.Owner{Slug: "queued", Pair: "/p/queued", RunID: "r5", PID: 333, StartTime: "t3"}
+				if _, err := store.TryAcquire("main", guardOwnerOther); err != nil {
+					t.Fatal(err)
+				}
+				if attempt, err := store.TryAcquire("main", queued); err != nil || attempt.Granted {
+					t.Fatalf("TryAcquire(queued) = %+v, %v; want a queued ticket", attempt, err)
+				}
+				if _, err := store.Release("main", guardOwnerOther); err != nil {
+					t.Fatal(err)
+				}
+				g.lock.PauseRequested = func() (bool, error) { return true, nil }
+				return context.Background()
+			},
+			wantReason: `halted while waiting in the parent lock queue on "main" behind other runs, as "lym loom pause --after Publish" asked, and that pause is now cleared; way forward: run "lym loom resume", which waits in the queue again until its turn comes`,
+			wantErr:    parentlock.ErrPaused,
 		},
 		{
 			name: "an undecodable record returns the release-verb reason",

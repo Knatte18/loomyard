@@ -56,6 +56,8 @@
 // A landing known to need GitHub merges the upstream tip of an owed-ahead parent too.
 // A parent that already holds the task's work gets no lock-free merge.
 // It then writes the run's entry in the parent branch's landing queue and takes the parent lock through the shared guard.
+// A `lym loom pause --after` naming the row that waits for the lock ends the wait and halts the row.
+// The write that records that halt clears the pause, so a resume waits in the queue again instead of halting at once.
 // A landing that needs GitHub writes no entry.
 // Between the entry and the lock, a first pass waits up to `landing.batch_wait_min` for other runs on its parent.
 // The wait lets them land in one batch under one gate run.

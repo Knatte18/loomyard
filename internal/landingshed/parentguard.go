@@ -47,6 +47,8 @@ func newParentGuard(deps Deps) parentGuard {
 // It returns "" once the lock is held.
 // It returns a non-empty reason when the operator halted the wait or the lock record is unreadable,
 // and a caller returns it as a Stuck with Halt set.
+// A wait the operator's pause ended returns its reason together with parentlock.ErrPaused,
+// so the caller's halt can spend the pause.
 // A cancellation and every other failure are returned as an error.
 // A guard with no lock store takes no lock.
 func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (string, error) {
@@ -110,7 +112,11 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 	case err == nil:
 		return "", nil
 	case errors.Is(err, parentlock.ErrPaused):
-		return fmt.Sprintf("halted while waiting for the parent lock on %q held by %s, as \"lym loom pause --after %s\" asked; way forward: run \"lym loom goto --to %s\", then \"lym loom resume\"", g.parentBranch, holderSlug, producer, producer), nil
+		// An empty holder is a wait whose last attempt found the lock free and another run's turn first.
+		if holderSlug == "" {
+			return fmt.Sprintf("halted while waiting in the parent lock queue on %q behind other runs, as \"lym loom pause --after %s\" asked, and that pause is now cleared; way forward: run \"lym loom resume\", which waits in the queue again until its turn comes", g.parentBranch, producer), parentlock.ErrPaused
+		}
+		return fmt.Sprintf("halted while waiting for the parent lock on %q held by %s, as \"lym loom pause --after %s\" asked, and that pause is now cleared; way forward: run \"lym loom resume\", which waits in the queue again until %s frees the lock", g.parentBranch, holderSlug, producer, holderSlug), parentlock.ErrPaused
 	case errors.Is(err, parentlock.ErrUnreadable):
 		return fmt.Sprintf("the parent lock record of %q is unreadable: %v; way forward: run \"lym batten lock release %s\" from the prime, then \"lym loom resume\" in the task worktree", g.parentBranch, err, g.parentBranch), nil
 	default:

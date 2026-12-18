@@ -320,7 +320,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	// It is conditional: on the ordinary running-to-running path it never fires,
 	// so the loop's one-persist-per-iteration shape holds for every step after the first.
 	if st.State != StateRunning || !started {
-		if err := s.persistMarked(true, st.CurrentProducer, StateRunning, "", st.History, false, false, "", "", "", "", "", false, ""); err != nil {
+		if err := s.persistMarked(true, st.CurrentProducer, StateRunning, "", st.History, false, false, "", "", "", "", "", false, "", false); err != nil {
 			return StepResult{}, err
 		}
 	}
@@ -422,11 +422,11 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		case output.Halt || def.OnStuck == "":
 			nextHistory := appendHistory("")
 			reason := stuckReason(output.Reason)
-			kind := ""
+			kind, clearPauseAfter := "", false
 			if output.Halt {
-				kind = output.HaltKind
+				kind, clearPauseAfter = output.HaltKind, output.ClearPauseAfter
 			}
-			if err := s.persistHalt(st.CurrentProducer, reason, nextHistory, kind); err != nil {
+			if err := s.persistHalt(st.CurrentProducer, reason, nextHistory, kind, clearPauseAfter); err != nil {
 				return StepResult{}, err
 			}
 			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, History: nextHistory}, nil

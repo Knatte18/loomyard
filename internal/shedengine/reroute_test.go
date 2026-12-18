@@ -176,31 +176,47 @@ func TestStep_RerouteWithoutOnRerouteFailsRun(t *testing.T) {
 	assertCallTimed(t, last)
 }
 
+// TestStep_HaltStuckBlocksAtRowDespiteOnStuckAndSpendsNoBudget also pins the halt of a Stuck reporting its pause spent:
+// it clears a pause_after naming the row, and no other.
 func TestStep_HaltStuckBlocksAtRowDespiteOnStuckAndSpendsNoBudget(t *testing.T) {
 	tiergate.Require(t, 0)
-	shed, statusPath, _, statusLockPath := newTestShed(t)
-	shed.Producers = []ProducerDef{{
-		Name:       "Gate",
-		OnStuck:    "Gate",
-		MaxBounces: 1,
-		Producer: &funcProducer{fn: func(context.Context) (Outcome, OutputPointer, error) {
-			return Stuck, OutputPointer{Halt: true, Reason: "lock wait paused"}, nil
-		}},
-	}}
-	seedStatus(t, statusPath, statusLockPath, commonSeed("Gate"))
+	for _, tt := range []struct {
+		pauseAfter, wantPauseAfter, wantPauseAfterBy string
+	}{
+		{"Gate", "", ""},
+		{"Later", "Later", "operator"},
+	} {
+		t.Run("pause_after "+tt.pauseAfter, func(t *testing.T) {
+			shed, statusPath, _, statusLockPath := newTestShed(t)
+			shed.Producers = []ProducerDef{{
+				Name:       "Gate",
+				OnStuck:    "Gate",
+				MaxBounces: 1,
+				Producer: &funcProducer{fn: func(context.Context) (Outcome, OutputPointer, error) {
+					return Stuck, OutputPointer{Halt: true, ClearPauseAfter: true, Reason: "lock wait paused"}, nil
+				}},
+			}}
+			seed := commonSeed("Gate")
+			seed.PauseAfter, seed.PauseAfterBy = tt.pauseAfter, "operator"
+			seedStatus(t, statusPath, statusLockPath, seed)
 
-	for i := range 2 {
-		res, err := shed.Step(context.Background())
-		if err != nil {
-			t.Fatalf("Step %d = _, %v; want nil", i, err)
-		}
-		if res.State != StateBlocked || res.Next != "Gate" || res.Reason != "lock wait paused" {
-			t.Fatalf("Step %d = %q at %q reason %q; want blocked at Gate with the producer's reason", i, res.State, res.Next, res.Reason)
-		}
-	}
-	got := readStatus(t, statusPath, statusLockPath)
-	if n := episodeStuckCount(got.History, shed.Producers[0], shed.Producers); n != 0 || !got.History[0].BudgetExempt {
-		t.Errorf("episode Stuck count = %d, first entry %+v; want 0 and a budget-exempt entry", n, got.History[0])
+			for i := range 2 {
+				res, err := shed.Step(context.Background())
+				if err != nil {
+					t.Fatalf("Step %d = _, %v; want nil", i, err)
+				}
+				if res.State != StateBlocked || res.Next != "Gate" || res.Reason != "lock wait paused" {
+					t.Fatalf("Step %d = %q at %q reason %q; want blocked at Gate with the producer's reason", i, res.State, res.Next, res.Reason)
+				}
+			}
+			got := readStatus(t, statusPath, statusLockPath)
+			if n := episodeStuckCount(got.History, shed.Producers[0], shed.Producers); n != 0 || !got.History[0].BudgetExempt {
+				t.Errorf("episode Stuck count = %d, first entry %+v; want 0 and a budget-exempt entry", n, got.History[0])
+			}
+			if got.PauseAfter != tt.wantPauseAfter || got.PauseAfterBy != tt.wantPauseAfterBy {
+				t.Errorf("pause_after, pause_after_by = %q, %q; want %q, %q", got.PauseAfter, got.PauseAfterBy, tt.wantPauseAfter, tt.wantPauseAfterBy)
+			}
+		})
 	}
 }
 

@@ -64,7 +64,7 @@ It carries `state: "running"`, empty `history`, and a `product` with only `slug`
   "pause_requested_by": "",                    // optional, outside-set: the caller label of the actor that set pause_requested; cleared in the write that clears the request
   "pause_before": "",                          // optional, outside-set: a producer name the run pauses before running; Shed clears it with pause_after when a condition fires, and `goto` clears both
   "pause_before_by": "",                       // optional, outside-set: the caller label of the actor that recorded pause_before; cleared with it
-  "pause_after": "",                           // optional, outside-set: a producer name the run pauses after it returns a routed running outcome; cleared with pause_before
+  "pause_after": "",                           // optional, outside-set: a producer name the run pauses after it returns a routed running outcome; cleared with pause_before, or alone by a halt that ends a parent lock wait
   "pause_after_by": "",                        // optional, outside-set: the caller label of the actor that recorded pause_after; cleared with it
   "activity": {"now": "...", "last": "...", "wait": "..."}, // Shed-owned, mechanically composed
   "history": [                                 // Shed-owned: one entry per producer call
@@ -97,8 +97,10 @@ every other field is `Shed`'s, documented in `internal/shedengine`'s own package
   Those are the loom pause verb's only forms, and both keys are absent when empty.
   `pause_before` fires when `current_producer` equals it, before that producer is called.
   `pause_after` fires when the named producer returns a routed running outcome, pausing at the routed row;
-  it stays recorded across a halting outcome or a producer error.
-  A fired condition pauses the run and clears both keys.
+  it stays recorded across a halting outcome or a producer error, with one exception:
+  a `pause_after` naming the row that waits for the parent lock ends that wait mid-row and halts the run blocked at the row.
+  The write that records the halt clears `pause_after` and `pause_after_by`, and `pause_before` stands.
+  A fired `pause_before`, or a `pause_after` fired by a routed outcome, pauses the run and clears both keys.
   The reason reads `paused before <target>, as requested` or `paused after <target>, as requested`.
 - **`pause_reason` and the `*_by` labels**
   `pause_reason` is written by `Shed` on every write that records `paused` and cleared by every other write.
@@ -109,7 +111,8 @@ every other field is `Shed`'s, documented in `internal/shedengine`'s own package
   the pause verb writes each beside it.
   Each is cleared in the write that clears its request:
   the persist that records `paused` clears `pause_requested_by`;
-  a fired condition or a goto clears both condition labels.
+  a fired condition or a goto clears both condition labels;
+  a halt that ends a parent lock wait clears `pause_after_by` alone, with `pause_after`.
 - **`history[]` is budget-bearing, not only a log.**
   It holds one entry per producer call and is the sole storage of every producer's episode-scoped bounce budget.
   The budget is the count of a producer's own `stuck` entries since the latest of these, which ends its episode:

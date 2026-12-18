@@ -8,10 +8,12 @@ package loomshed
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -96,6 +98,7 @@ type DependencyAwaitDeps struct {
 	SetAheadOf func(slugs []string) error
 	// MergeParent merges the parent's upstream tip into the run's code branch and writes the merge record.
 	// It returns the tip merged, or the reason it did not merge, which names the way forward.
+	// A pause that ended its parent lock wait returns the reason together with parentlock.ErrPaused.
 	MergeParent func(ctx context.Context) (mergedTip, stuckReason string, err error)
 	// AlignTip sets the merge record's aligned tip to tip.
 	AlignTip func(tip string) error
@@ -189,6 +192,12 @@ func (p *dependencyAwait) Call(ctx context.Context) (shedengine.Outcome, shedeng
 			return "", shedengine.OutputPointer{}, err
 		}
 		tip, reason, err := p.deps.MergeParent(ctx)
+		if errors.Is(err, parentlock.ErrPaused) {
+			// The halt blocks at this row, and the write recording it spends the pause that ended the wait.
+			outcome, pointer, err := p.stuck(ctx, reason)
+			pointer.Halt, pointer.ClearPauseAfter = err == nil, err == nil
+			return outcome, pointer, err
+		}
 		if err != nil {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: merge the parent: %w", p.name, err)
 		}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
@@ -558,6 +559,8 @@ func TestDependencyAwait_Call_Stucks(t *testing.T) {
 		lostFirst bool
 		want      []string
 		check     func(t *testing.T, f *awaitFixture)
+		// wantSpendsPause expects a halt that spends the pause_after naming the row.
+		wantSpendsPause bool
 	}
 	// overCapShown checks a pass that returned the over-cap Stuck after an earlier pass failed or lost it.
 	overCapShown := func(t *testing.T, f *awaitFixture) {
@@ -566,6 +569,15 @@ func TestDependencyAwait_Call_Stucks(t *testing.T) {
 		}
 	}
 	tests := []stuckRow{
+		{
+			name: "a pause that ends the parent lock wait", row: NameDependencyAwait, phase: DependencyAwaitAfterPlan, record: ahead,
+			setup: func(f *awaitFixture) {
+				f.mergeReason, f.mergeErr = "halted while waiting for the parent lock; way forward: resume", parentlock.ErrPaused
+			},
+			want:            []string{"waiting for the parent lock"},
+			check:           func(*testing.T, *awaitFixture) {},
+			wantSpendsPause: true,
+		},
 		{
 			name: "the re-align cap after the aligned tip failed once", row: NameDependencyAwait, phase: DependencyAwaitAfterPlan, record: ahead,
 			setup: func(f *awaitFixture) {
@@ -738,6 +750,9 @@ func TestDependencyAwait_Call_Stucks(t *testing.T) {
 
 			if outcome != shedengine.Stuck || pointer.Reroute {
 				t.Fatalf("Call() = %v, %+v; want a Stuck halting the run", outcome, pointer)
+			}
+			if pointer.Halt != tt.wantSpendsPause || pointer.ClearPauseAfter != tt.wantSpendsPause {
+				t.Errorf("Halt, ClearPauseAfter = %v, %v; want both %v", pointer.Halt, pointer.ClearPauseAfter, tt.wantSpendsPause)
 			}
 			if !strings.Contains(pointer.Reason, "way forward") {
 				t.Errorf("reason %q names no way forward", pointer.Reason)

@@ -71,6 +71,7 @@
 // It ignores OnStuck, is budget-exempt, and can only stop a run, never advance or route it.
 // Its OutputPointer.HaltKind is persisted as the blocked status's halt_kind, and every other write clears it,
 // so a driver that reads the status tells the halt's cause by the producer's named kind, never by the reason text.
+// A set OutputPointer.ClearPauseAfter clears, in the same write, a pause_after naming the row, with its label.
 //
 // # Entry gates
 //
@@ -91,10 +92,11 @@
 // cancel, pause_intent and takeover are outside-owned: Shed never writes them, and a rewrite carries them through.
 // pause_requested is set by an outside actor and cleared by Shed, once, in the persist that records paused.
 // pause_before and pause_after are outside-set.
-// They are cleared together, only in the persist that records paused for a fired condition and in Goto's persist.
+// They are cleared together in the persist that records paused for a fired condition and in Goto's persist.
+// pause_after is also cleared alone by a halt whose producer reports that the pause ended its call.
 // pause_before fires before the named producer is called.
 // pause_after fires when the named producer returns a routed running outcome, or its entry gate skips its row.
-// A halting outcome or a producer error wins over pause_after and leaves it recorded.
+// Any other halting outcome or a producer error wins over pause_after and leaves it recorded.
 //
 // # Caller labels
 //

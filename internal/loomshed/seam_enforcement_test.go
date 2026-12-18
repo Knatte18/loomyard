@@ -109,6 +109,9 @@ var loomshedAllowedImports = []string{
 	// internal/langtable holds the language rows the citation and Go-doc checks read.
 	// It is a leaf that resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/langtable",
+	// internal/parentlock supplies the error of a paused lock wait, which the DependencyAwait row halts on.
+	// It is told its directory and resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/parentlock",
 }
 
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {

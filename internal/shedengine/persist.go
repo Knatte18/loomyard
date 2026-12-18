@@ -81,26 +81,27 @@ func recordedVerdict(cur, next []HistoryEntry) bool {
 // persistTransient writes the status file, recording the transient class and the parent notice.
 // Every write sets Transient and ParentNotice, so a later step never carries a stale class or notice.
 // clearConditions is true only for the write that records paused for a fired condition;
-// every other write carries a recorded condition through unchanged.
+// every other write through here carries a recorded condition through unchanged.
 // A write that appends a history entry hands the pending caller label to the appended entry and clears it;
 // a write that appends none carries the label through.
 // pauseReason is recorded as pause_reason when nextState is StatePaused.
 // It keeps the entered row, so a resume or a halt re-calls the row without evaluating its entry gate.
 func (s *Shed) persistTransient(nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause, clearConditions bool, routedTo string, transient TransientClass, parentNotice, pauseReason string) error {
-	return s.persistMarked(false, nextCurrentProducer, nextState, nextError, nextHistory, consumePause, clearConditions, routedTo, transient, "", parentNotice, pauseReason, false, "")
+	return s.persistMarked(false, nextCurrentProducer, nextState, nextError, nextHistory, consumePause, clearConditions, routedTo, transient, "", parentNotice, pauseReason, false, "", false)
 }
 
 // persistFailed writes the failed status of a producer error, recording its transient class and refusal kind.
 // It keeps the entered row, so a resume re-calls the row without evaluating its entry gate.
 func (s *Shed) persistFailed(currentProducer, errorText string, nextHistory []HistoryEntry, transient TransientClass, refusal RefusalKind) error {
-	return s.persistMarked(false, currentProducer, StateFailed, errorText, nextHistory, false, false, "", transient, refusal, "", "", false, "")
+	return s.persistMarked(false, currentProducer, StateFailed, errorText, nextHistory, false, false, "", transient, refusal, "", "", false, "", false)
 }
 
 // persistHalt writes the blocked status of a Stuck that blocks the run at its own row.
 // It records haltKind as the status's halt kind.
+// When clearPauseAfter is set, the same write clears a pause_after naming the row, with its label.
 // It keeps the entered row, so a resume re-calls the row without evaluating its entry gate.
-func (s *Shed) persistHalt(currentProducer, reason string, nextHistory []HistoryEntry, haltKind string) error {
-	return s.persistMarked(false, currentProducer, StateBlocked, reason, nextHistory, false, false, "", "", "", "", "", false, haltKind)
+func (s *Shed) persistHalt(currentProducer, reason string, nextHistory []HistoryEntry, haltKind string, clearPauseAfter bool) error {
+	return s.persistMarked(false, currentProducer, StateBlocked, reason, nextHistory, false, false, "", "", "", "", "", false, haltKind, clearPauseAfter)
 }
 
 // persistRouted writes a routed running outcome or a skip, with an empty error, transient class and parent notice.
@@ -108,7 +109,7 @@ func (s *Shed) persistHalt(currentProducer, reason string, nextHistory []History
 // a route back into it evaluates its gate again.
 // It records ResumedBy as the pending caller label, since a skip can be the first write of a resumed run.
 func (s *Shed) persistRouted(nextCurrentProducer string, nextState State, nextHistory []HistoryEntry, clearConditions bool, routedTo, pauseReason string) error {
-	return s.persistMarked(true, nextCurrentProducer, nextState, "", nextHistory, false, clearConditions, routedTo, "", "", "", pauseReason, true, "")
+	return s.persistMarked(true, nextCurrentProducer, nextState, "", nextHistory, false, clearConditions, routedTo, "", "", "", pauseReason, true, "", false)
 }
 
 // persistMarked writes the status file for one transition of the run.
@@ -121,7 +122,8 @@ func (s *Shed) persistRouted(nextCurrentProducer string, nextState State, nextHi
 // Clearing the conditions clears both condition labels.
 // A write that appends a skipped entry keeps a pending label for the next verdict's entry instead of the skipped one.
 // clearEntered clears the entered row in the same write.
-func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause, clearConditions bool, routedTo string, transient TransientClass, refusal RefusalKind, parentNotice, pauseReason string, clearEntered bool, haltKind string) error {
+// clearPauseAfter clears pause_after and its label, only while pause_after names nextCurrentProducer.
+func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause, clearConditions bool, routedTo string, transient TransientClass, refusal RefusalKind, parentNotice, pauseReason string, clearEntered bool, haltKind string, clearPauseAfter bool) error {
 	err := state.UpdateJSON(s.StatusPath, s.StatusLockPath, func(cur Status, found bool) (Status, error) {
 		if !found {
 			return Status{}, fmt.Errorf("shedengine: status file %q vanished mid-run; Shed refuses to create one", s.StatusPath)
@@ -164,6 +166,9 @@ func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextSt
 			cur.PauseAfter = ""
 			cur.PauseBeforeBy = ""
 			cur.PauseAfterBy = ""
+		}
+		if clearPauseAfter && cur.PauseAfter == nextCurrentProducer {
+			cur.PauseAfter, cur.PauseAfterBy = "", ""
 		}
 		return cur, nil
 	})

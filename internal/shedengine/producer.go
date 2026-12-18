@@ -86,6 +86,10 @@ type OutputPointer struct {
 	// It serves a rule outside the producer that settles that kind.
 	// The engine persists it as the blocked status's HaltKind, never routes on it, and ignores it on a verdict without Halt.
 	HaltKind string
+	// ClearPauseAfter marks a Halt Stuck as having spent a pause_after naming its row, such as by ending a wait mid-row.
+	// The persist recording the halt clears pause_after and its label; a pause_after naming another row stays.
+	// The engine ignores it on a verdict without Halt.
+	ClearPauseAfter bool
 }
 
 // StuckCause names why a producer's Stuck verdict stopped, where a rule outside the producer settles that cause.
