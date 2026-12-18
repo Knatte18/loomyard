@@ -1002,6 +1002,8 @@ User-facing modules each get one `lym <module>` namespace:
   `lym shuttle run --model` takes the model spec `lym shuttle open` takes,
   so an alias picks its engine from the model registry and the bracket the effort;
   the model and effort are engine-validated, not policed by `Spec.validate`.
+  `lym shuttle run --skill`, repeatable as on `lym shuttle open`, sets `Spec.Skills`,
+  so a run started by hand preloads skills, and under the session scope turns their plugins on.
   `Spec.Version` is a programmatic engine-validated version pin (claudeengine composes the pinned model id; no CLI flag — consumers drive it via the model-spec notation's `v=` param).
   A prompt deferred behind the skill-load turn is typed again at a held turn end, or when `Attach` takes over the run, while no turn start carries it,
   so an agent that sat idle without its task gets it.
