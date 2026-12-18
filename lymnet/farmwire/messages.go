@@ -5,7 +5,7 @@ package farmwire
 import "time"
 
 // ProtocolVersion is the version of the protocol past its frozen part.
-const ProtocolVersion = 16
+const ProtocolVersion = 17
 
 // HandshakeVersion is the version of the frozen part: the handshake, a stored pairing and a handoff.
 const HandshakeVersion = 1
@@ -79,8 +79,9 @@ type Hello struct {
 	// BuildID is the SHA-256 of the farm server's own binary, in hex.
 	BuildID  string `json:"build_id"`
 	Protocol int    `json:"protocol_version"`
-	Slots    int    `json:"slots"`
-	Machine  string `json:"machine"`
+	// Slots is the farm's pool when it says Hello: the sum of the caps of the peers it approves.
+	Slots   int    `json:"slots"`
+	Machine string `json:"machine"`
 	// PeerName is the caller's name for the farm machine, as the pairing the server dials under names it.
 	PeerName string `json:"peer_name,omitempty"`
 	// GoVersions are the Go versions the farm holds, as `go env GOVERSION` prints them.
@@ -203,7 +204,8 @@ type Repin struct {
 type Handoff struct {
 	HandshakeVersion int     `json:"handshake_version"`
 	Pairing          Pairing `json:"pairing"`
-	// Slots is the run slot count the new server would offer; 0, as a server that predates the field sends, names none.
+	// Slots is a run slot count a server of an earlier build named.
+	// A later build sends none and ignores one, since the policy's approved caps size a server's pool.
 	Slots int `json:"slots,omitempty"`
 }
 
@@ -211,7 +213,7 @@ type Handoff struct {
 type HandoffAnswer struct {
 	// Joined says the running server stored the pairing and serves it from now on.
 	Joined bool `json:"joined"`
-	// Draining says the running server speaks another handshake version or offers fewer slots than the handoff names:
+	// Draining says the running server speaks another handshake version than the handoff names:
 	// it grants nothing new and exits once its active runs end.
 	Draining bool `json:"draining"`
 	// Refusal says why the running server took neither step, with the way forward.

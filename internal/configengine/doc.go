@@ -96,6 +96,7 @@
 // [Unset] removes an old name as any other key.
 //
 // A [Spec]'s `CrossMoves` is the table of keys that move into the module from another module, each a [CrossMove].
+// A Drop entry in it names a key no loader reads any more, of the module or another, which every reconcile removes.
 // Its `MovedAway` maps each old key that such a table took out of the module to its full new name.
 // [MovedAwayName] answers that name.
 // [ValidateLocal] and [Set] refuse such a key, naming the new full name and the set that writes it there.

@@ -1452,6 +1452,15 @@ func TestReconcileHubWideAt_MovesAcrossModules(t *testing.T) {
 		},
 		{
 			crossMoveRow: crossMoveRow{
+				name:      "RetiredFarmSlotsIsDroppedAndTheOtherFarmKeysStay",
+				apply:     true,
+				wantDocs:  map[string]map[string]any{"gate": {"farm": map[string]any{"enabled": true}}},
+				wantMoved: []string{"gate.yaml dropped gate.farm.slots, which no loader reads"},
+			},
+			files: map[string]string{"gate": "farm:\n  slots: 4\n  enabled: true\n"},
+		},
+		{
+			crossMoveRow: crossMoveRow{
 				name:       "RemoveRetiredStubsRemovesTheStub",
 				apply:      true,
 				wantDocs:   map[string]map[string]any{"arras": planDoc},

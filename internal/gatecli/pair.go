@@ -337,9 +337,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	if otherPeer != "" {
 		farmStart = otherPeer
 	}
-	farmSlots := farmSlotsLine(cfg.Farm.Slots)
 	lines := append([]string{setupLine, farmStart}, furtherPeers...)
-	lines = append(lines, farmSlots)
 	toolchainUnread := anchorToolchainLine(ctx, cfg, location)
 	if toolchainUnread != "" {
 		lines = append(lines, toolchainUnread)
@@ -350,7 +348,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	return output.Ok(out, map[string]any{
 		"hub": hubName, "listen": address, "sha256": digest, "listen_changed": changed,
 		"ssh": cfg.Farm.SSH, "setup_script": setupScript, "farm_trusts_key": trustsKey, "farm_lacks": lacking,
-		"farm_start": farmStart, "further_peers": furtherPeers, "farm_slots": farmSlots, "toolchain_unread": toolchainUnread,
+		"farm_start": farmStart, "further_peers": furtherPeers, "toolchain_unread": toolchainUnread,
 	})
 }
 
@@ -502,21 +500,6 @@ func pairDialingPeer(ctx context.Context, out io.Writer, location *lymcwd.Locati
 		"hub": hubName, "listen": address, "listen_changed": changed, "peer": peer.Name,
 		"farm_start": farmStart, "toolchain_unread": toolchainUnread,
 	})
-}
-
-// farmSlotsLine says which run slot count the farm's server offers once a start names slots, the hub's configured count.
-// A running server keeps the larger of its own count and the named one.
-// So two hubs that name different counts never replace each other's server.
-func farmSlotsLine(slots int) string {
-	key := keyName(gateslot.FarmSlotsKey)
-	if slots == 0 {
-		return fmt.Sprintf("%s names no count, so a running farm server keeps its own, "+
-			"and a server this start starts offers two run slots per 16 hardware threads", key)
-	}
-	return fmt.Sprintf("%s is %d: a running farm server keeps the larger of its own count and %d, "+
-		"so a larger count another paired hub names holds; "+
-		"a lower count holds once that server is stopped with `kill <pid>` as the farm user on the farm machine and started again with `lym gate farm start`",
-		key, slots, slots)
 }
 
 // ensureFarmToken returns the token the file at path holds in hex.

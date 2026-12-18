@@ -28,7 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmserve"
-	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
@@ -152,10 +151,10 @@ func TestAnOwnUserRunnerTakesRunsOverThePeerLink(t *testing.T) {
 		},
 		farmserve.OwnUserServeArgs(),
 		[]string{
-			farmwire.SlotsFlag, "1", "-test-root", newFarmTestRoot(t), "-test-bound", "1",
+			"-test-root", newFarmTestRoot(t), "-test-bound", "1",
 			"-test-backoff", farmTestWait, "-test-hubs-recheck", linkHubsRecheck,
 		},
-		farmkit.ProbeFlags(t),
+		farmkit.ProbeFlagsWithPolicy(t, farmkit.PolicyFile(t, farmkit.PeerPolicy(1))),
 	)
 	lymbin.StartUnprivilegedFarm(t, argv, nil, stderr)
 	pidFile := filepath.Join(installDir, lymdirs.FarmServerPidName)

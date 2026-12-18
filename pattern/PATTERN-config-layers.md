@@ -4,7 +4,7 @@ Changing config: layers only via `configengine`; a hub base file holds only tune
 
 ## Layers
 
-Rule: Loading config: only `configengine` reads, stacks, locates and judges layers against the template; callers use `Load` or `LoadOrTemplate`, bar `runprofile` and the per-task lookup; only `hubreconcile.Ensure` reconciles on a binary change; no step removes an unknown base-layer key but the operator's `lym config reconcile` or `lym config <module> --unset <key>`, save that every reconcile, the hub walk included, moves a key that any module's move table names, across modules too, or drops it when it is null or its new path is set.
+Rule: Loading config: only `configengine` reads, stacks, locates and judges layers against the template; callers use `Load` or `LoadOrTemplate`, bar `runprofile` and the per-task lookup; only `hubreconcile.Ensure` reconciles on a binary change; no step removes an unknown base-layer key but the operator's `lym config reconcile` or `lym config <module> --unset <key>`, save that every reconcile, the hub walk included, moves a key that any module's move table names, across modules too, or drops it when it is null, its new path is set or its entry is a drop entry.
 
 Only `internal/configengine` reads or stacks a module's layer files and forms their paths.
 The hub's prime has no worktree layer: its tracked config is the Bolt checkout's file of each module, which is P0's,
@@ -89,6 +89,8 @@ Reconciling a hub's config after a binary change goes only through `hubreconcile
 Only the operator removes a key the running template lacks, from a hub base or worktree file,
 save a key that a module's move table names, which may move it across modules.
 Every reconcile, the hub walk included, moves such a key, or drops it when it is null or its new path is set.
+A drop entry in the table names a key no loader reads any more, which every reconcile drops from the files it reconciles;
+a machine file keeps it, so the module retires the key as a machine key, and its loader may warn of it with the unset as the way forward.
 A move across modules runs ahead of every module's own move and prune in the same reconcile.
 A retired module's hub base file then stays as a header-only stub until the operator's `lym config reconcile --layer default --apply`.
 Until then the load refuses it, naming that layer's reconcile command as the way forward,

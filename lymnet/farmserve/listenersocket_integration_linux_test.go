@@ -285,6 +285,24 @@ func TestSocketWithAFarm(t *testing.T) {
 		waitState(t, farm.Paths, holds(0, 0))
 	})
 
+	t.Run("AnApprovalThatRaisesTheSumGrowsThePoolAndGrantsTheLeaseThatWaited", func(t *testing.T) {
+		t.Parallel()
+		farm := startFarm(t, 1)
+		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && s.Queue.Pool == 1 })
+		grantedLease(t, farm)
+		queued := askLease(context.Background(), farm.Paths.Socket)
+		waitState(t, farm.Paths, holds(1, 1))
+
+		farmkit.WritePolicy(t, farm.PolicyFile, farmkit.PeerPolicy(2))
+
+		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && s.Queue.Pool == 2 && len(s.Queue.Holders) == 2 })
+		got := outcomeOf(t, queued)
+		if got.Err != nil {
+			t.Fatalf("queued RequestFarmLease() error = %v; want the grant once the pool grew", got.Err)
+		}
+		got.Lease.Release()
+	})
+
 	t.Run("AFarmLostWhileALeaseWaitsFailsTheLease", func(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)

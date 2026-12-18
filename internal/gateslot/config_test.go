@@ -775,12 +775,8 @@ inert_paths: ["*.md", "docs/*"]
 			},
 		},
 		{
-			name: "a machine farm.slots is decoded as written", hub: baseKeys, machine: "farm:\n  slots: 4\n",
-			want: hubWith(func(c *Config) { c.Farm.Slots = 4 }),
-		},
-		{
-			name: "a negative machine farm.slots is refused", hub: baseKeys, machine: "farm:\n  slots: -1\n",
-			wantContains: func(string, string) []string { return []string{`config key "gate.farm.slots": -1; want at least 0`} },
+			name: "a machine farm.slots, a retired key, loads and the config carries no slot count", hub: baseKeys, machine: "farm:\n  slots: -1\n",
+			want: hubWith(func(*Config) {}),
 		},
 	}
 	for _, tc := range machineTests {

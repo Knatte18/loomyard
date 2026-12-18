@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -136,8 +137,6 @@ type FarmConfig struct {
 	// TierParallel holds each farm's parallel for each tier it names: farm machine name to tier name to count.
 	// A tier with no entry for the farm a run goes to runs there with that farm machine's thread count.
 	TierParallel map[string]map[string]int `yaml:"tier_parallel"`
-	// Slots is the run slots a start of the farm's server tells it to offer; 0 keeps the count the farm derives itself.
-	Slots int `yaml:"slots"`
 	// Peers are the peer machine names the hub's runs may go to, in preference order; empty when the key is unset.
 	Peers []string `yaml:"peers"`
 }
@@ -167,7 +166,6 @@ type farmFile struct {
 	Packages     []string             `yaml:"packages"`
 	Toolchains   []string             `yaml:"toolchains"`
 	TierParallel map[string]yaml.Node `yaml:"tier_parallel"`
-	Slots        int                  `yaml:"slots"`
 	Peers        []string             `yaml:"peers"`
 }
 
@@ -287,7 +285,7 @@ func ConfigPerNameMaps() []string {
 // ConfigSpec returns gate's layered-load spec.
 // These keys take a machine override:
 // `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `gate.farm.ssh` and `gate.farm.transport`.
-// So do `gate.farm.tier_parallel`, `gate.farm.slots` and `gate.farm.peers`.
+// So do `gate.farm.tier_parallel` and `gate.farm.peers`.
 // Every key stays closed to the local layer.
 // `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
 // So are `gate.package_budget_sec` and `gate.package_budget_exempt`, so no run's agent lifts its own package's budget.
@@ -299,6 +297,8 @@ func ConfigPerNameMaps() []string {
 // The gate lists, the scoper, the refused commands and the inert paths switch off or hollow a guard.
 // `cli_wait_sec`, `go_parallel`, `guard_tier` and `test_map_max_age_days` are retired;
 // a file that still sets one is refused, naming the key.
+// `gate.farm.slots` is retired as a machine key, which a machine file may still hold;
+// the move table drops it from every other file.
 // `gate.tiers` and `gate.build` carry the shape their decode gives them.
 // So `--set` reaches one key inside a tier or the build step, such as `tiers.tier0.env.LYM_TEST_TIER`;
 // it refuses a key neither holds.
@@ -345,7 +345,6 @@ func ConfigSpec() configengine.Spec {
 			FarmPackagesKey:            configengine.CategoryGuard,
 			FarmToolchainsKey:          configengine.CategoryGuard,
 			FarmTierParallelKey:        configengine.CategoryMachine,
-			FarmSlotsKey:               configengine.CategoryMachine,
 			FarmPeersKey:               configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
@@ -353,7 +352,9 @@ func ConfigSpec() configengine.Spec {
 			"go_parallel":           configengine.CategoryMachine,
 			"guard_tier":            configengine.CategoryGuard,
 			"test_map_max_age_days": configengine.CategoryCrossPair,
+			retiredFarmSlotsKey:     configengine.CategoryMachine,
 		},
+		CrossMoves: []configengine.CrossMove{{Module: configModule, Key: retiredFarmSlotsKey, Drop: true}},
 	}
 }
 
@@ -414,7 +415,39 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		var guided guidedError
 		return Config{}, classRefusal(dirs, err, files, local, !errors.As(err, &guided))
 	}
+	warnRetiredFarmSlots(files)
 	return cfg, nil
+}
+
+// warnedRetiredFarmSlots holds each machine file whose retired gate.farm.slots this process has warned of.
+var warnedRetiredFarmSlots sync.Map
+
+// warnRetiredFarmSlots warns when the machine file still sets gate.farm.slots.
+// files are the hub file and, when present, the machine file.
+// No loader reads the key and no reconcile touches a machine file, so the warning names the unset that removes it.
+// It warns once a process per file, so a loader in a poll loop warns once.
+func warnRetiredFarmSlots(files []string) {
+	if len(files) < 2 {
+		return
+	}
+	data, err := os.ReadFile(files[1])
+	if err != nil {
+		return
+	}
+	var machine struct {
+		Farm struct {
+			Slots yaml.Node `yaml:"slots"`
+		} `yaml:"farm"`
+	}
+	if yaml.Unmarshal(data, &machine) != nil || machine.Farm.Slots.Kind == 0 {
+		return
+	}
+	if _, warned := warnedRetiredFarmSlots.LoadOrStore(files[1], true); warned {
+		return
+	}
+	logger.Warn("gate config: the machine file sets "+keyName(retiredFarmSlotsKey)+", which is retired and which no loader reads; "+
+		"a farm's slots are the sum of the caps its peers are approved with",
+		"file", files[1], "way_forward", `run "lym config `+configModule+` --layer machine --unset `+retiredFarmSlotsKey+`" from the prime`)
 }
 
 // classRefusal returns the config refusal err as a *configengine.NewerBuildError when a newer build reconciled the hub.
@@ -583,9 +616,6 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 			return Config{}, fmt.Errorf("config key %q: %q is listed twice; want each peer machine once", keyName(FarmPeersKey), name)
 		}
 	}
-	if file.Farm.Slots < 0 {
-		return Config{}, fmt.Errorf("config key %q: %d; want at least 0, where 0 keeps the farm's own count", keyName(FarmSlotsKey), file.Farm.Slots)
-	}
 	farmParallel, err := decodeFarmTierParallel(file.Farm.TierParallel, tiers, machineLayerApplies)
 	if err != nil {
 		return Config{}, err
@@ -593,8 +623,7 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	return Config{
 		Farm: FarmConfig{
 			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, SSH: file.Farm.SSH, Transport: file.Farm.Transport, Packages: file.Farm.Packages,
-			Toolchains: file.Farm.Toolchains, TierParallel: farmParallel, Slots: file.Farm.Slots,
-			Peers: file.Farm.Peers,
+			Toolchains: file.Farm.Toolchains, TierParallel: farmParallel, Peers: file.Farm.Peers,
 		},
 		Slots:               file.Slots,
 		BusyQuitSec:         file.BusyQuitSec,

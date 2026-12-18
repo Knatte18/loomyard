@@ -93,15 +93,14 @@
 // The start logs in as the hub's chosen peer and sends the word `start` with a farmwire.Handoff on stdin.
 // The farm machine's entry starts the farm's server in a session of its own, with its output in a log.
 // The token, the digest and the candidate addresses travel only on the SSH connection's stdin.
-// The handoff holds `gate.farm.slots`, which the entry passes to the server's probe and serve modes.
 // A farm that holds a release swaps to another only by update.
 // The start fetches no build.
 // The farm's lym changes by a signed release a connected caller pushes or by a run of the peer setup script.
 // That script installs the operator's own lym.
 // A lym there that cannot run answers no login at all, and the peer setup script installs the operator's lym again.
 // A farm server already running takes a handed pairing beside its others.
-// It drains instead for a server of another handshake version or of more slots.
-// So hubs that name different slot counts never replace each other's server, and the larger count holds.
+// It drains instead for a server of another handshake version.
+// Its slots are the sum of the caps the farm machine approves its peers with, which no hub's config names.
 // A gate call in a hub's own worktree with the farm on and `gate.farm.listen` empty runs pair detached, with no `--ssh`.
 // It does so once the hub has a chosen peer.
 // With no `gate.farm.peers` it also does so for a paired farm machine.
@@ -122,8 +121,6 @@
 // The way forward is `lym machine start` on that peer, once each machine approves the other.
 // A hub with several live peers starts the chosen peer's server alone.
 // A gate call that may send tier runs to the farm starts nothing while its peer is barred.
-// It also starts one while the connected farm offers fewer slots than `gate.farm.slots` names,
-// and the running server drains for it.
 // It refuses outside every hub, with `gate.farm.enabled` false and while `gate.farm.listen` or `gate.farm.ssh` is empty.
 // It starts the hub's listener first when none runs.
 // Under `gate.farm.transport` ssh it then waits, within a bound, for the listener's SSH forward to hold.

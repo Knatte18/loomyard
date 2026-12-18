@@ -367,7 +367,7 @@ func (s *SettingsMover) Move(document []byte, prefix []string) ([]byte, []string
 // crossMoveTable returns the leaf table of every registered module's cross-module moves.
 // The table covers the object at prefix of document.
 // Each CrossMoves entry expands its old area, `<entry.Module>[.<entry.Key>]`, to the leaves document holds under it;
-// each leaf maps to the same leaf under the new area, `<module>[.<entry.Path>]`.
+// each leaf maps to the same leaf under the new area, `<module>[.<entry.Path>]`, or to the empty path for a Drop entry.
 // The table's keys are relative to prefix, so it passes to yamlengine.MoveKeys unchanged.
 // When probed is set, object is the mapping at prefix, nil for none, and an area it lacks is passed over unexpanded.
 func (s *SettingsMover) crossMoveTable(document []byte, prefix []string, object *yaml.Node, probed bool) (map[string]string, error) {
@@ -377,7 +377,7 @@ func (s *SettingsMover) crossMoveTable(document []byte, prefix []string, object 
 		if probed && valueAt(object, area) == nil {
 			continue
 		}
-		leaves, err := yamlengine.AreaLeafMoves(document, prefix, area, dottedPath(owned.owner, owned.move.Path), owned.move.ScalarLeaf)
+		leaves, err := owned.move.Leaves(document, prefix, area, dottedPath(owned.owner, owned.move.Path))
 		if err != nil {
 			return nil, err
 		}
@@ -459,6 +459,8 @@ func moveLines(changes []yamlengine.Move, name func(path string) string) []strin
 			lines = append(lines, fmt.Sprintf("dropped %s, which was null", oldName))
 		case yamlengine.MoveDroppedNewSet:
 			lines = append(lines, fmt.Sprintf("dropped %s, since %s is set", oldName, newName))
+		case yamlengine.MoveDropped:
+			lines = append(lines, fmt.Sprintf("dropped %s, which no loader reads", oldName))
 		}
 	}
 	return lines

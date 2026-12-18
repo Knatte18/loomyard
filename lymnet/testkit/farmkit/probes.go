@@ -91,20 +91,31 @@ func WritePolicy(t testing.TB, path string, policy peerengine.Policy) {
 	writePolicyThroughRecord(t, path, policy)
 }
 
+// PeerPolicy returns a policy that approves Peer for Origin with a cap of slots, which is also the pool it offers.
+func PeerPolicy(slots int) peerengine.Policy {
+	return peerengine.Policy{Peers: []peerengine.PolicyPeer{{
+		Name: Peer, Hubs: []peerengine.AcceptedHub{{Origin: Origin}}, Slots: slots,
+	}}}
+}
+
 // ProbeFlags returns the serve mode's flags that point its start probes at a machine set up as a farm wants:
 // the recordings NoSwaps, SeptimMounts and SeptimWSLConf.
 // It also names a policy that approves Peer for Origin, so a server started with the kit's pairing admits it.
+// The policy's cap is high enough to bound no test.
 // The policy flag takes effect beside the test root flag, which every caller of the kit passes.
 func ProbeFlags(t testing.TB) []string {
 	t.Helper()
+	return ProbeFlagsWithPolicy(t, PolicyFile(t, PeerPolicy(kitPeerSlots)))
+}
+
+// ProbeFlagsWithPolicy returns ProbeFlags' flags with the policy file at policyFile in place of its own policy.
+func ProbeFlagsWithPolicy(t testing.TB, policyFile string) []string {
+	t.Helper()
 	recordings := Probes(t)
-	policy := peerengine.Policy{Peers: []peerengine.PolicyPeer{{
-		Name: Peer, Hubs: []peerengine.AcceptedHub{{Origin: Origin}}, Slots: kitPeerSlots,
-	}}}
 	return []string{
 		"-test-swaps", recordings.NoSwaps,
 		"-test-mounts", recordings.SeptimMounts,
 		"-test-wsl-conf", recordings.SeptimWSLConf,
-		"-test-policy", PolicyFile(t, policy),
+		"-test-policy", policyFile,
 	}
 }

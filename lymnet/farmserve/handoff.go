@@ -1,6 +1,6 @@
 // handoff.go holds both ends of the handoff socket.
 // A start that finds the server lock held hands its pairing to the running server.
-// The running server joins the pairing or drains for a server of another handshake version or of more slots.
+// The running server joins the pairing or drains for a server of another handshake version.
 
 package farmserve
 
@@ -42,8 +42,6 @@ func handoffSocket(installDir string) string {
 }
 
 // handOff hands pairing to the server that holds the lock at lockPath, over its handoff socket.
-// The handoff names the slot count opts says this start named, so a server that offers fewer slots drains for it.
-// A start that named none sends none.
 // It returns no lock and no error once that server has joined the pairing.
 // When that server drains instead, it keeps handing over and waits longer between tries.
 // It returns the lock held once the lock is free, so this start serves.
@@ -51,7 +49,7 @@ func handoffSocket(installDir string) string {
 // It returns ErrRunning, naming the holder, when the socket answers none of handoffAttempts tries.
 // It takes the lock at once when the holder has ended meanwhile.
 func handOff(ctx context.Context, opts Options, pairing farmwire.Pairing, lockPath, pidPath string) (*filelock.Lock, error) {
-	handoff := farmwire.Handoff{HandshakeVersion: pairing.HandshakeVersion, Pairing: pairing, Slots: opts.NamedSlots}
+	handoff := farmwire.Handoff{HandshakeVersion: pairing.HandshakeVersion, Pairing: pairing}
 	var last error
 	wait := handoffRetry
 	draining := false
@@ -83,8 +81,8 @@ func handOff(ctx context.Context, opts Options, pairing farmwire.Pairing, lockPa
 			return nil, nil
 		case answer.Draining:
 			if !draining {
-				fmt.Fprintf(opts.Notices, "lym farm: the farm server already running here, %s, speaks another handshake version "+
-					"or offers fewer slots, so it drains; this server starts once that one has ended its active runs and exited\n", holder)
+				fmt.Fprintf(opts.Notices, "lym farm: the farm server already running here, %s, speaks another handshake version, "+
+					"so it drains; this server starts once that one has ended its active runs and exited\n", holder)
 				draining = true
 			} else {
 				wait = min(2*wait, handoffDrainCeiling)
@@ -167,21 +165,16 @@ func (s *server) takeHandoff(conn net.Conn) {
 
 // answerHandoff reads one handoff from r and acts on it.
 // A pairing of this server's handshake version joins the server, which serves it from now on.
-// It joins when the handoff names no slot count or no more slots than the server offers.
-// So hubs that name different counts never replace each other's server, which keeps the larger count.
-// A handoff of another version, or of more slots, makes the server drain.
+// A slot count that a handoff of an earlier build names is ignored, since the policy sizes the pool.
+// A handoff of another version makes the server drain.
 // The handing start then runs once this server has exited.
 func (s *server) answerHandoff(r io.Reader) farmwire.HandoffAnswer {
 	handoff, err := farmwire.DecodeHandoff(r)
 	if err != nil {
 		return farmwire.HandoffAnswer{Refusal: err.Error() + "; way forward: run `lym gate farm pair` on the hub's machine, which hands the farm a fresh pairing over SSH"}
 	}
-	switch {
-	case handoff.HandshakeVersion != s.opts.HandshakeVersion:
+	if handoff.HandshakeVersion != s.opts.HandshakeVersion {
 		s.drain(fmt.Sprintf("a server of handshake version %d", handoff.HandshakeVersion))
-		return farmwire.HandoffAnswer{Draining: true}
-	case handoff.Slots > s.opts.Slots:
-		s.drain(fmt.Sprintf("a server of %d slots, where this one offers %d", handoff.Slots, s.opts.Slots))
 		return farmwire.HandoffAnswer{Draining: true}
 	}
 	if err := checkServable(handoff.Pairing, s.opts.HandshakeVersion); err != nil {

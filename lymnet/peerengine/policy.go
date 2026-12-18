@@ -78,6 +78,21 @@ func (p Policy) Accepts(peer string) (PolicyPeer, bool) {
 	return p.Peers[index], true
 }
 
+// Pool returns the run slots a farm server serving under the policy offers: the sum of every approved peer's cap.
+// A cap below 1 counts as 1, as the server admits such a peer with one slot.
+func (p Policy) Pool() int {
+	pool := 0
+	for _, peer := range p.Peers {
+		pool += max(peer.Slots, 1)
+	}
+	return pool
+}
+
+// Pool returns the run slots a farm server serving under the record's policy offers.
+func (r Record) Pool() int {
+	return policyOf(r).Pool()
+}
+
 // policyOf returns the policy the record states.
 func policyOf(record Record) Policy {
 	policy := Policy{ServingOff: record.ServingOff, Peers: make([]PolicyPeer, 0, len(record.Peers)), KeptOff: record.KeptOff}

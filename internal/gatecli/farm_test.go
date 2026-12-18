@@ -1088,30 +1088,6 @@ func TestFarmLackingWarning(t *testing.T) {
 	})
 }
 
-func TestOffersSlots(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name  string
-		farm  farmlisten.Farm
-		slots int
-		want  bool
-	}{
-		{"TheConfiguredCount", farmlisten.Farm{Slots: 3}, 3, true},
-		{"FewerSlots", farmlisten.Farm{Slots: 2}, 3, false},
-		{"MoreSlotsAnotherHubNamed", farmlisten.Farm{Slots: 4}, 3, true},
-		{"NoConfiguredCount", farmlisten.Farm{Slots: 2}, 0, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := offersSlots(tt.farm, tt.slots); got != tt.want {
-				t.Errorf("offersSlots(%+v, %d) = %v; want %v", tt.farm, tt.slots, got, tt.want)
-			}
-		})
-	}
-}
-
 // interfaceAddrs returns the interface addresses of the IP texts.
 func interfaceAddrs(ips ...string) []net.Addr {
 	addrs := make([]net.Addr, len(ips))

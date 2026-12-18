@@ -577,7 +577,7 @@ func entryFailure(what, destination string, target sshTarget, err error, printed
 // It refuses while no peer is chosen, with the cause that peerCause words.
 // It refuses a hub whose prime has no origin remote, since the pairing names the hub's origin.
 // It logs in as the chosen peer with this machine's key for that peer, and sends the word `start`.
-// The login's stdin holds a farmwire.Handoff: the hub's pairing and the slot count of gate.farm.slots.
+// The login's stdin holds a farmwire.Handoff with the hub's pairing.
 // The farm machine's entry starts the farm's server there, which dials the listener.
 // A farm server already running there takes the pairing instead, and the started one ends.
 // It fetches no build: the farm's lym changes by a signed release or by the operator's run of the peer setup script.
@@ -585,9 +585,8 @@ func entryFailure(what, destination string, target sshTarget, err error, printed
 // It starts the hub's listener first when none runs.
 // Under the SSH transport it then waits for the listener's SSH forward to hold, through which the server dials.
 // The login, the wait and the handoff are those of handFarmPairing.
-// Unless evenIfConnected is set, a connected farm of the chosen peer with cfg's slot count or more gets no start;
+// Unless evenIfConnected is set, a connected farm of the chosen peer gets no start;
 // set, it hands a connected farm's server the pairing again.
-// A connected farm that offers fewer slots than cfg names gets a start, so its server drains for the one started.
 // It returns a line saying what it did, which holds the line the entry printed.
 // A failed login is an error that entryFailure words.
 // One wrapping errFarmUnreachable says the farm machine did not answer over SSH.
@@ -607,7 +606,7 @@ func startFarmOverSSH(ctx context.Context, location *lymcwd.Location, cfg gatesl
 		return "", fmt.Errorf("read the farm listener's state: %w; way forward: re-run the same command", err)
 	}
 	chosen := record.For(peer.Name)
-	if live && len(chosen.Farms) > 0 && !evenIfConnected && chosen.Farms[0].Peer == peer.Name && offersSlots(chosen.Farms[0], cfg.Farm.Slots) {
+	if live && len(chosen.Farms) > 0 && !evenIfConnected && chosen.Farms[0].Peer == peer.Name {
 		return fmt.Sprintf("the farm on %s is connected, so nothing was started", chosen.Farms[0].Machine), nil
 	}
 	binary, err := selfexec.LymBinary()
@@ -666,7 +665,7 @@ func handFarmPairing(ctx context.Context, location *lymcwd.Location, cfg gateslo
 	if err != nil {
 		return "", fmt.Errorf("locate this machine's key for peer %s: %w; way forward: set HOME, or on Windows LOCALAPPDATA, to an absolute path, then re-run the same command", peer.Name, err)
 	}
-	handoff, err := json.Marshal(farmwire.Handoff{HandshakeVersion: farmwire.HandshakeVersion, Pairing: pairing, Slots: cfg.Farm.Slots})
+	handoff, err := json.Marshal(farmwire.Handoff{HandshakeVersion: farmwire.HandshakeVersion, Pairing: pairing})
 	if err != nil {
 		return "", fmt.Errorf("encode the handoff: %w", err)
 	}
@@ -686,13 +685,6 @@ func handFarmPairing(ctx context.Context, location *lymcwd.Location, cfg gateslo
 		cfg.Farm.SSH, strings.TrimSpace(stdout.String())), nil
 }
 
-// offersSlots reports whether farm, a connected farm, offers at least slots, the run slot count the hub's config names.
-// A farm that offers more keeps them, since its server keeps the larger count another paired hub names.
-// A count of 0 keeps the farm's own count, which every farm offers.
-func offersSlots(farm farmlisten.Farm, slots int) bool {
-	return farm.Slots >= slots
-}
-
 // farmStartFromHost is the way past a refusal, inside a tent, to start the farm's listener or its server.
 const farmStartFromHost = "run `lym gate farm start` from a host shell outside any tent"
 
@@ -704,7 +696,7 @@ func farmStartCmd() *cobra.Command {
 		Short:       "start the farm's server over SSH unless a farm is connected",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `start reaches the farm machine of the hub's chosen peer over SSH as the farm user, with this machine's key for that peer.
-It sends the word start, with the hub's pairing and ` + keyName(gateslot.FarmSlotsKey) + ` on stdin, and the farm machine's entry starts the farm's server there.
+It sends the word start, with the hub's pairing on stdin, and the farm machine's entry starts the farm's server there.
 The chosen peer's destination replaces ` + keyName(gateslot.FarmSSHKey) + `, and start refuses while no peer is chosen, naming the way forward.
 A hub with several live peers starts the chosen peer's server alone.
 start refuses a chosen peer that serves as its own user, which dials this machine itself:
@@ -715,9 +707,8 @@ start keeps this hub's lym build, and removes the kept builds that no connected 
 A farm server already running there takes the pairing beside the ones it serves.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh, start first waits for the listener's SSH forward to hold,
 since the farm dials through it; a forward that does not hold is a refusal naming its cause.
-start first starts the hub's listener when none runs, and starts nothing while the chosen peer's farm is connected,
-unless that farm offers fewer slots than ` + keyName(gateslot.FarmSlotsKey) + ` names:
-its server then drains, ending once its active runs have, and the server started serves with the new count.
+start first starts the hub's listener when none runs, and starts nothing while the chosen peer's farm is connected.
+The farm's slots are the sum of the caps its machine approves its peers with, which its server reads at every lease.
 Concurrent starts run one, and a later one answers that a start runs.
 --repin makes the listener send the farm a repin naming the release key this machine trusts,
 which is the only way the farm's release pin is replaced.

@@ -12,6 +12,10 @@
 // The notes of `offer --ssh`, `approve` and `revoke` end with the way forward: the operator runs `sudo sh <script path>`.
 // Run in the production seams, they hand peerengine the running lym as the one the script installs.
 //
+// `approve` prints the farm server's pool, the sum of the approved peers' caps, as `pool_slots`.
+// Beside it are `default_slots`, the count that suits the machine's `threads`,
+// and a `pool_note` when the sum passes the threads; such a sum is the operator's choice and never refused.
+//
 // `approve` and `revoke` also keep the operator's own `authorized_keys` matching the record:
 // an approved peer whose offer names own-user mode has one relay key line there, and no other peer has any.
 // A failure to write it is a refusal that says the record did change.

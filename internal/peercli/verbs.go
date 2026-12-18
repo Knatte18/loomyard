@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/lymnet/farmcore"
+	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/sshdest"
 )
@@ -168,6 +169,9 @@ func quoted(text string) string {
 
 // runApprove records peer as approved and returns the exit code.
 // It refuses inside a tent, under a strand and for a slot count below 1.
+// Its result names the farm server's pool, the sum of the approved peers' caps.
+// Beside it stands the default count for the machine's hardware threads.
+// A pool above the threads is named in a note and never refused.
 func runApprove(out io.Writer, d deps, peer, token string, hubs []string, slots int) int {
 	if refusal := refuseGrant(d); refusal != "" {
 		return outputErr(out, "approve", refusal)
@@ -193,7 +197,16 @@ func runApprove(out io.Writer, d deps, peer, token string, hubs []string, slots 
 	if err := peerengine.SyncLinkLine(dirs, peer); err != nil {
 		return outputErr(out, "approve", linkLineRefusal(dirs, err, ""))
 	}
-	result := map[string]any{"peers": len(record.Peers), "approved": peer}
+	threads := d.threads()
+	pool := record.Pool()
+	result := map[string]any{
+		"peers": len(record.Peers), "approved": peer,
+		"pool_slots": pool, "default_slots": farmserve.DefaultSlots(threads), "threads": threads,
+	}
+	if pool > threads {
+		result["pool_note"] = fmt.Sprintf("the approved peers' slots sum to %d, above this machine's %d hardware threads; "+
+			"the farm server offers them all, and `lym peer approve <machine> --slots <n>` lowers a peer's cap", pool, threads)
+	}
 	if farmUser {
 		result["note"] = farmUserNote(dirs, record, written, "")
 	}

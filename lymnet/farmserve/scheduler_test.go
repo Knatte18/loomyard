@@ -334,8 +334,96 @@ func TestScheduler(t *testing.T) {
 		got := s.report("")
 
 		want := farmwire.QueueHolder{RunID: 1, Since: started, Slots: 1, ExpectedSeconds: 90}
-		if got.Slots != 1 || len(got.Holders) != 1 || got.Holders[0] != want || len(got.Queued) != 1 {
-			t.Errorf("report() = %+v; want 1 slot, the holder %+v and one queued request", got, want)
+		if got.Slots != 1 || got.Pool != 1 || len(got.Holders) != 1 || got.Holders[0] != want || len(got.Queued) != 1 {
+			t.Errorf("report() = %+v; want 1 slot, a pool of 1, the holder %+v and one queued request", got, want)
+		}
+	})
+
+	t.Run("ARaisedPoolGrantsTheRequestThatWaited", func(t *testing.T) {
+		t.Parallel()
+		s, log := schedulerOf(1, 8000, nil), &answerLog{}
+		log.ask(s, 1, 1, 0)
+		log.ask(s, 2, 1, 0)
+		checkGrants(t, log, 1)
+
+		s.resize(2, peerShare{})
+
+		checkGrants(t, log, 1, 2)
+		if pool := s.pool(); pool != 2 {
+			t.Errorf("pool() = %d; want 2", pool)
+		}
+	})
+
+	t.Run("AnEmptyPoolGrantsNoQueuedRequestUntilItGrowsAgain", func(t *testing.T) {
+		t.Parallel()
+		s, log := schedulerOf(1, 8000, nil), &answerLog{}
+		log.ask(s, 1, 1, 0)
+		log.ask(s, 2, 1, 0)
+
+		s.resize(0, peerShare{})
+		s.release("hub", 1)
+
+		checkGrants(t, log, 1)
+		s.resize(1, peerShare{})
+		checkGrants(t, log, 1, 2)
+	})
+
+	t.Run("APeersReportNeverCountsLessThanNoFreeSlot", func(t *testing.T) {
+		t.Parallel()
+		s, log := schedulerOf(2, 8000, nil), &answerLog{}
+		log.askAs(s, peerShare{name: "b", slots: 2}, 1, 2)
+
+		s.resize(1, peerShare{})
+
+		if got := s.report("a"); got.Slots != 0 {
+			t.Errorf("report(a).Slots = %d; want 0 for a pool below the slots b holds", got.Slots)
+		}
+	})
+
+	t.Run("ARaisedCapGrantsThePeersRequestThatWaitedUnderTheOldCap", func(t *testing.T) {
+		t.Parallel()
+		s, log := schedulerOf(1, 8000, nil), &answerLog{}
+		old := peerShare{name: "a", slots: 1}
+		log.askAs(s, old, 1, 1)
+		log.askAs(s, old, 2, 1)
+		checkGrants(t, log, 1)
+
+		s.resize(2, peerShare{name: "a", slots: 2})
+
+		checkGrants(t, log, 1, 2)
+	})
+
+	t.Run("ALoweredPoolLeavesGrantedRunsTheirSlotsAndGrantsNothingNewUntilTheyEnd", func(t *testing.T) {
+		t.Parallel()
+		s, log := schedulerOf(2, 8000, nil), &answerLog{}
+		log.ask(s, 1, 1, 0)
+		log.ask(s, 2, 1, 0)
+
+		s.resize(1, peerShare{})
+		log.ask(s, 3, 1, 0)
+
+		checkGrants(t, log, 1, 2)
+		if got := s.report(""); got.Pool != 1 || len(got.Holders) != 2 || len(got.Queued) != 1 {
+			t.Errorf("report() = %+v; want a pool of 1, both granted runs held and run 3 queued", got)
+		}
+		s.release("hub", 1)
+		checkGrants(t, log, 1, 2)
+		s.release("hub", 2)
+		checkGrants(t, log, 1, 2, 3)
+	})
+
+	t.Run("AQueuedRequestForMoreThanALoweredPoolIsClippedAndStillGranted", func(t *testing.T) {
+		t.Parallel()
+		s, log := schedulerOf(3, 8000, nil), &answerLog{}
+		log.ask(s, 1, 3, 0)
+		log.ask(s, 2, 3, 0)
+
+		s.resize(2, peerShare{})
+		s.release("hub", 1)
+
+		want := farmwire.LeaseAnswer{RunID: 2, Granted: true, Slots: 2}
+		if len(log.answers) != 2 || !reflect.DeepEqual(log.answers[1], want) {
+			t.Errorf("answers = %+v; want run 2 granted the lowered pool's 2 slots", log.answers)
 		}
 	})
 
@@ -361,8 +449,8 @@ func TestScheduler(t *testing.T) {
 
 		got := s.report("a")
 
-		if got.Slots != 1 || len(got.Holders) != 1 || got.Holders[0].RunID != 2 || len(got.Queued) != 0 {
-			t.Errorf("report(a) = %+v; want one free slot and only a's holder of run 2", got)
+		if got.Slots != 1 || got.Pool != 2 || len(got.Holders) != 1 || got.Holders[0].RunID != 2 || len(got.Queued) != 0 {
+			t.Errorf("report(a) = %+v; want one free slot, the farm's pool of 2 and only a's holder of run 2", got)
 		}
 	})
 }

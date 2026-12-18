@@ -190,6 +190,39 @@ func TestOfferRoundTripsIntoTheApprovingRecord(t *testing.T) {
 	})
 }
 
+func TestPoolSumsTheApprovedCapsWithACapBelowOneCountingAsOne(t *testing.T) {
+	tiercheck.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name  string
+		slots []int
+		want  int
+	}{
+		{"NoPeer", nil, 0},
+		{"OnePeer", []int{3}, 3},
+		{"SeveralPeers", []int{3, 2, 4}, 9},
+		{"ACapOfZero", []int{0, 3}, 4},
+		{"ANegativeCap", []int{-2, 1}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var policy peerengine.Policy
+			var record peerengine.Record
+			for _, slots := range tt.slots {
+				policy.Peers = append(policy.Peers, peerengine.PolicyPeer{Slots: slots})
+				record.Peers = append(record.Peers, peerengine.Peer{Slots: slots})
+			}
+			if got := policy.Pool(); got != tt.want {
+				t.Errorf("Policy.Pool() over caps %v = %d; want %d", tt.slots, got, tt.want)
+			}
+			if got := record.Pool(); got != tt.want {
+				t.Errorf("Record.Pool() over caps %v = %d; want %d", tt.slots, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPolicyFileFollowsEveryChange(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()

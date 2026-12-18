@@ -114,7 +114,6 @@ func ModeArgs(args []string) ([]string, bool) {
 // Once its RAM root is ready it logs to a file there, and before that to its standard error.
 // A start that finds the lock held hands its pairing to the running server and exits 0 once that server serves it.
 // That server drains when it speaks another handshake version.
-// It drains too when the start's -slots names more slots than it offers.
 // The start then waits for it to exit and serves.
 // It exits 3 when the running server's handoff socket does not answer.
 // It exits 4 when the machine fails a start probe, and 1 on any other failure.
@@ -171,10 +170,8 @@ func ModeArgs(args []string) ([]string, bool) {
 //
 // Every mode exits 2 on a command line it does not know.
 //
-// The serve and probe modes take `-slots <n>`, the run slots the server offers, which a start passes.
-// A count of 0 or less, or none, keeps two slots per 16 hardware threads, and at least one.
-// A start that hands its pairing to a running server leaves that server's count as it is, unless it names more slots.
-// So hubs that name different counts never replace each other's server: the larger count holds.
+// The server's pool of run slots is the sum of the caps of the peers its policy approves, resized as the policy changes.
+// The serve and probe modes take `-slots <n>` and ignore it, since a server of an earlier build passes it on a restart.
 //
 // The serve mode's `-test-` flags exist for tests alone.
 // Tests run the server inside a user and mount namespace of their own.
@@ -335,9 +332,9 @@ func runProbeMode(host Host, args []string) int {
 // On a command line it does not know it prints the refusal and reports false.
 func serveOptions(host Host, args []string) (Options, string, bool) {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	// A start passes the slot count and tests the rest, so no usage text lists them.
+	// A server of an earlier build passes the slot count, which is ignored, and tests the rest, so no usage text lists them.
 	flags.SetOutput(io.Discard)
-	slots := flags.Int(strings.TrimPrefix(farmwire.SlotsFlag, "-"), 0, "")
+	flags.Int(strings.TrimPrefix(farmwire.SlotsFlag, "-"), 0, "")
 	testRoot := flags.String("test-root", "", "")
 	testToolchains := flags.String(strings.TrimPrefix(farmwire.TestToolchainsFlag, "-"), "", "")
 	testCaches := flags.String(strings.TrimPrefix(farmwire.TestCachesFlag, "-"), "", "")
@@ -384,7 +381,6 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		StatusDir:        netdirs.FarmStatusDir,
 		RAMRoot:          netdirs.FarmRAMRootDir,
 		RAMRootSize:      netdirs.FarmRAMRootSize,
-		Slots:            DefaultSlots(runtime.NumCPU()),
 		Threads:          runtime.NumCPU(),
 		Steps:            DefaultMountSteps(),
 		Probes:           probes,
@@ -398,9 +394,6 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		Backoff:          DefaultBackoff(),
 		IDFiles:          idFiles,
 		PolicyFile:       filepath.Join(netdirs.FarmPolicyDir, netdirs.FarmPolicyFileName),
-	}
-	if *slots > 0 {
-		opts.Slots, opts.NamedSlots = *slots, *slots
 	}
 	if *testBackoff > 0 {
 		if *testBackoff < testBackoffFloor {

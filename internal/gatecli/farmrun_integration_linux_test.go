@@ -376,6 +376,13 @@ func (r *farmRig) connect(t *testing.T, flags ...string) {
 	r.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 }
 
+// peerCapFlags returns the serve flag that gives the server a policy capping the kit's peer at slots, the farm's pool.
+// A flag given after the kit's own policy flag wins.
+func peerCapFlags(t *testing.T, slots int) []string {
+	t.Helper()
+	return []string{"-test-policy", farmkit.PolicyFile(t, farmkit.PeerPolicy(slots))}
+}
+
 // reconnect starts a farm server again on the listener the rig paired, once the listener holds no farm.
 // It waits until the listener holds the new one.
 func (r *farmRig) reconnect(t *testing.T, flags ...string) {
@@ -802,8 +809,8 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 			}
 		}
 	})
-	// Two slots let a stalled run and a run beside it hold the farm at once.
-	rig.connect(t, farmwire.SlotsFlag, "2")
+	// A policy capping the peer at two slots lets a stalled run and a run beside it hold the farm at once.
+	rig.connect(t, peerCapFlags(t, 2)...)
 	t.Run("FarmAttempt", func(t *testing.T) { runAttemptRows(t, rig) })
 	t.Run("FallsBackAndRerunsLocally", func(t *testing.T) {
 		for _, tt := range cases {
@@ -815,7 +822,7 @@ func TestFarmLeaseFlowsOnOneLiveFarm(t *testing.T) {
 	t.Run("CancelsAStalledClientAndCarriesAPass", rig.cancelAStalledClientAndCarryAPass)
 	t.Run("StatusShowsAWaitThatMovesToThisMachine", rig.showAWaitThatMovesToThisMachine)
 	t.Run("RerunsLocallyAfterTheServerIsCut", func(t *testing.T) { rig.rerunLocallyAfterTheServerIsCut(t, blocked) })
-	rig.reconnect(t, farmwire.SlotsFlag, "2")
+	rig.reconnect(t, peerCapFlags(t, 2)...)
 	t.Run("EndsARunOfALostListener", rig.endARunOfALostListener)
 }
 

@@ -257,6 +257,8 @@ type QueueReport struct {
 	// Refusal says why the server takes no new lease of this connection's peer and hub, apart from Slots and Hold.
 	// It is empty while the server takes leases.
 	Refusal string `json:"refusal,omitempty"`
+	// Pool is the farm's whole slot count: the sum of the caps of the peers it approves, 0 from a farm of an earlier build.
+	Pool int `json:"pool,omitempty"`
 }
 
 // SocketMessage is the envelope of every message on the listener's unix socket.

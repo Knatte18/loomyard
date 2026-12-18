@@ -70,9 +70,9 @@ const FarmToolchainsKey = "farm.toolchains"
 // FarmTierParallelKey is the gate.yaml mapping of each farm machine's parallel for each tier it names.
 const FarmTierParallelKey = "farm.tier_parallel"
 
-// FarmSlotsKey is the gate.yaml key of the run slots a start of the farm's server names, 0 keeping the farm's own count;
-// a running server keeps the larger count.
-const FarmSlotsKey = "farm.slots"
+// retiredFarmSlotsKey is the retired gate.yaml key that named the run slots a start of the farm's server offered.
+// The caps a farm machine approves its peers with size its pool, so no loader reads the key.
+const retiredFarmSlotsKey = "farm.slots"
 
 // The gate.yaml keys of the path risk ranking.
 const (

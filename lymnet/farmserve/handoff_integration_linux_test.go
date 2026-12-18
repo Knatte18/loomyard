@@ -81,7 +81,8 @@ func TestHandoff(t *testing.T) {
 	t.Run("ASecondStartJoinsItsPairingToTheRunningServerAndExitsLeavingItsLiveRun", func(t *testing.T) {
 		t.Parallel()
 		binary := farmstart.Install(t)
-		// The second start names fewer slots than the first server offers, so the larger count holds and the server stays.
+		// The second start names more slots than the first server offers.
+		// A start of the same handshake version joins whatever slot flag it names, and the policy alone sizes the pool.
 		first := farmkit.ConnectFarm(t, binary, 2, farmstart.StartFarm)
 		lease := leaseOn(t, first)
 		runDir := filepath.Dir(lease.Answer().Tree)
@@ -92,10 +93,14 @@ func TestHandoff(t *testing.T) {
 		live := startedAs(readMarker(t, marker))
 		waitUntil(t, "the live run's start", func() bool { return len(farmkit.ProcessesWhere(t, live)) > 0 })
 
-		secondPaths, second, read := startSecond(t, binary, farmwire.HandshakeVersion, farmwire.SlotsFlag, "1")
+		secondPaths, second, read := startSecond(t, binary, farmwire.HandshakeVersion, farmwire.SlotsFlag, "5")
 
 		if code := exitCode(t, second); code != 0 || !strings.Contains(read(), "serves the pairing of hub two") {
 			t.Errorf("second start = exit %d, stderr %q; want exit 0 naming the joined pairing", code, read())
+		}
+		if strings.Contains(read(), "so it drains") || !running(first.Server) {
+			t.Errorf("second start stderr %q, first server running %v; want no drain and the first server running",
+				read(), running(first.Server))
 		}
 		if record := farmkit.WaitState(t, secondPaths, connected); record.Farms[0].Slots != 2 {
 			t.Errorf("second listener's farm slots = %d; want the running server's 2", record.Farms[0].Slots)
@@ -114,57 +119,37 @@ func TestHandoff(t *testing.T) {
 		}
 	})
 
-	// The first server offers 1 slot, so the version row's second start names that count and the slot row's more.
-	drains := []struct {
-		name    string
-		version int
-		flags   []string
-		// wantSlots is the slot count the second server offers its listener once it serves.
-		wantSlots int
-	}{
-		{
-			"AHandoffOfAnotherHandshakeVersionDrainsTheRunningServerAndStartsOnceItExits", farmwire.HandshakeVersion + 1,
-			[]string{"-test-handshake-version", strconv.Itoa(farmwire.HandshakeVersion + 1), farmwire.SlotsFlag, "1"}, 1,
-		},
-		{
-			"AHandoffOfMoreSlotsDrainsTheRunningServerAndStartsOnceItExitsOfferingTheNewCount", farmwire.HandshakeVersion,
-			[]string{farmwire.SlotsFlag, "2"}, 2,
-		},
-	}
-	for _, tt := range drains {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			binary := farmstart.Install(t)
-			first := farmkit.ConnectFarm(t, binary, 1, farmstart.StartFarm)
-			lease := leaseOn(t, first)
+	t.Run("AHandoffOfAnotherHandshakeVersionDrainsTheRunningServerAndStartsOnceItExits", func(t *testing.T) {
+		t.Parallel()
+		binary := farmstart.Install(t)
+		first := farmkit.ConnectFarm(t, binary, 1, farmstart.StartFarm)
+		lease := leaseOn(t, first)
 
-			secondPaths, second, read := startSecond(t, binary, tt.version, tt.flags...)
+		secondPaths, second, read := startSecond(t, binary, farmwire.HandshakeVersion+1,
+			"-test-handshake-version", strconv.Itoa(farmwire.HandshakeVersion+1))
 
-			waitUntil(t, "the second start's wait for the drain", func() bool {
-				return strings.Contains(read(), "so it drains")
-			})
-			// The running server's granted lease holds a slot, so it goes on and the second start waits.
-			if record, _, err := farmlisten.ReadState(secondPaths); err != nil || len(record.Farms) != 0 || !running(first.Server) {
-				t.Errorf("second listener state = %+v, %v, first server running %v; want no farm while the first server drains",
-					record, err, running(first.Server))
-			}
-			// A draining server turns a start of its own handshake version and slot count away as well.
-			_, third, readThird := startSecond(t, binary, farmwire.HandshakeVersion, farmwire.SlotsFlag, "1")
-			if code := exitCode(t, third); code != 1 || !strings.Contains(readThird(), "the farm server is ending") {
-				t.Errorf("third start = exit %d, stderr %q; want exit 1 naming that the farm server is ending", code, readThird())
-			}
-			if err := lease.Release(); err != nil {
-				t.Fatalf("Release() error = %v", err)
-			}
-			if code := exitCode(t, first.Server); code != 0 {
-				t.Errorf("drained server = exit %d; want 0", code)
-			}
-			if record := farmkit.WaitState(t, secondPaths, connected); record.Farms[0].Slots != tt.wantSlots {
-				t.Errorf("second listener's farm slots = %d; want %d", record.Farms[0].Slots, tt.wantSlots)
-			}
-			if !running(second) {
-				t.Errorf("second server ended; stderr %q", read())
-			}
+		waitUntil(t, "the second start's wait for the drain", func() bool {
+			return strings.Contains(read(), "so it drains")
 		})
-	}
+		// The running server's granted lease holds a slot, so it goes on and the second start waits.
+		if record, _, err := farmlisten.ReadState(secondPaths); err != nil || len(record.Farms) != 0 || !running(first.Server) {
+			t.Errorf("second listener state = %+v, %v, first server running %v; want no farm while the first server drains",
+				record, err, running(first.Server))
+		}
+		// A draining server turns a start of its own handshake version away as well.
+		_, third, readThird := startSecond(t, binary, farmwire.HandshakeVersion)
+		if code := exitCode(t, third); code != 1 || !strings.Contains(readThird(), "the farm server is ending") {
+			t.Errorf("third start = exit %d, stderr %q; want exit 1 naming that the farm server is ending", code, readThird())
+		}
+		if err := lease.Release(); err != nil {
+			t.Fatalf("Release() error = %v", err)
+		}
+		if code := exitCode(t, first.Server); code != 0 {
+			t.Errorf("drained server = exit %d; want 0", code)
+		}
+		farmkit.WaitState(t, secondPaths, connected)
+		if !running(second) {
+			t.Errorf("second server ended; stderr %q", read())
+		}
+	})
 }

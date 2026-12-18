@@ -109,7 +109,8 @@ const (
 // the key still loads from the hub layers, and only the run-settings refusal reads the map.
 // MovedKeys maps each old dotted key the module has moved to its new dotted path;
 // the local rule, the loads and a set refuse an old name.
-// CrossMoves is the table of keys other modules hand to this one, each entry naming the old module, key and new path.
+// CrossMoves is the table of keys other modules hand to this one, each entry naming the old module, key and new path;
+// a Drop entry instead names a key, of this module or another, that every reconcile removes.
 // MovedAway maps each old dotted key that another module's table moved out of this module to its full new name;
 // the local rule and a set refuse such a key, naming the new full name.
 // SeedOnly marks the module whose file is the operator's registry: it is seeded whole and never pruned to the template,
@@ -141,11 +142,31 @@ type Spec struct {
 // Path is the dotted path in the owning module the key moves to; an empty Path names the owning module's root.
 // ScalarLeaf is the leaf a non-mapping value at Key lands at under Path, such as `model`;
 // when it is empty, that value lands at Path itself.
+// Drop removes every leaf under Key from the old module's files, with no new place, so Path and ScalarLeaf are unused;
+// Module may then name the owning module itself.
+// It retires a key whose value no loader reads any more, never one whose value another key takes over.
 type CrossMove struct {
 	Module     string
 	Key        string
 	Path       string
 	ScalarLeaf string
+	Drop       bool
+}
+
+// Leaves expands the move's old area in document to a table mapping each leaf under area to the same leaf under newArea.
+// prefix holds one key per level and leads to the mapping area and newArea are relative to.
+// A non-mapping value at area maps to newArea, joined with ScalarLeaf when that is set.
+// A Drop entry maps every leaf to the empty path, which a key move drops.
+// An absent area yields an empty table, and a document that does not parse is an error.
+func (m CrossMove) Leaves(document []byte, prefix []string, area, newArea string) (map[string]string, error) {
+	table, err := yamlengine.AreaLeafMoves(document, prefix, area, newArea, m.ScalarLeaf)
+	if err != nil || !m.Drop {
+		return table, err
+	}
+	for old := range table {
+		table[old] = ""
+	}
+	return table, nil
 }
 
 // MovedAwayName reports whether another module's move table took path out of the module.

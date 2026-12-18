@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/Knatte18/lymnet/farmwire"
@@ -154,9 +153,6 @@ func startEntryServer(opts Options, handoff farmwire.Handoff) (string, error) {
 	}
 
 	arguments := append([]string{farmwire.FarmCommand, farmwire.ServeMode}, opts.Args...)
-	if handoff.Slots > 0 {
-		arguments = append(arguments, farmwire.SlotsFlag, strconv.Itoa(handoff.Slots))
-	}
 	// The server outlives this login, so no context of the login binds it.
 	cmd := spawn.Command(context.Background(), opts.RunnerBinary, arguments...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = reader, logFile, logFile

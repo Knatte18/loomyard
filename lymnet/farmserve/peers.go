@@ -1,4 +1,5 @@
 // peers.go holds how a server admits a peer's pairing: the peer's share of the slots, its refusals and its queue report.
+// It also sizes the farm's pool from the policy.
 
 package farmserve
 
@@ -42,17 +43,30 @@ func callerNames(caller string) (peer, hub string) {
 	return peer, hub
 }
 
+// readPolicy reads the policy at path; a policy that is missing or unreadable approves no peer.
+func readPolicy(path string) peerengine.Policy {
+	policy, err := peerengine.ReadPolicy(path)
+	if err != nil {
+		netlog.Warn("farmserve: the policy file approves no peer", "path", path, "err", err)
+	}
+	return policy
+}
+
 // admit reads the policy and decides whether this connection's pairing may take a lease now.
 // It returns the peer's share when the pairing is admitted, and otherwise a refusal naming the cause and its way forward.
 // It also returns the verdict, so a caller can tell a refusal for a kept-off row from any other.
+// It resizes the farm's pool to the policy's, the sum of the approved peers' caps.
+// It also gives the peer's queued requests its current cap, so an approval takes effect live.
 // A policy that is missing or unreadable approves no peer.
 func (c *connection) admit() (peerShare, farmcore.Admission, string) {
 	pairing, _ := c.dialer.current()
-	policy, err := peerengine.ReadPolicy(c.dialer.opts.PolicyFile)
-	if err != nil {
-		netlog.Warn("farmserve: the policy file approves no peer", "path", c.dialer.opts.PolicyFile, "err", err)
-	}
+	policy := readPolicy(c.dialer.opts.PolicyFile)
 	entry, approved := policy.Accepts(pairing.Peer)
+	var current peerShare
+	if approved {
+		current = peerShare{name: pairing.Peer, slots: max(entry.Slots, 1)}
+	}
+	c.dialer.sched.resize(policy.Pool(), current)
 	origins := make([]string, 0, len(entry.Hubs))
 	for _, hub := range entry.Hubs {
 		origins = append(origins, hub.Origin)
@@ -112,6 +126,7 @@ func (c *connection) admit() (peerShare, farmcore.Admission, string) {
 
 // queueReport returns the scheduler's report reduced to this connection's peer, with the peer's cap and refusal.
 // Its slot count is what the peer can take: the farm's slots less those other peers hold, within the peer's cap.
+// Its pool is the farm's whole slot count.
 // Its refusal is empty while the pairing is admitted, and a refused peer can take no slot.
 // It also returns the verdict that report rests on.
 func (c *connection) queueReport() (farmwire.QueueReport, farmcore.Admission) {
@@ -128,7 +143,7 @@ func (c *connection) queueReport() (farmwire.QueueReport, farmcore.Admission) {
 	return report, admission
 }
 
-// sameAdmission reports whether two queue reports agree on the refusal and the slots a peer can take.
+// sameAdmission reports whether two queue reports agree on the refusal, the slots a peer can take and the farm's pool.
 func sameAdmission(a, b farmwire.QueueReport) bool {
-	return a.Refusal == b.Refusal && a.Slots == b.Slots
+	return a.Refusal == b.Refusal && a.Slots == b.Slots && a.Pool == b.Pool
 }

@@ -105,7 +105,7 @@ Once the farm machine answers `ssh <destination>`, `lym gate farm pair` or `lym 
 and so does any gate call that may send tier runs to the farm while no farm is connected, at most once a minute.
 A changed host key, a refused key or a failed start on the farm machine is a refusal naming its cause.
 A start logs in as the hub's chosen peer with this machine's key for that peer, and sends the word `start`.
-The login's stdin holds the hub's pairing and `gate.farm.slots`.
+The login's stdin holds the hub's pairing.
 The farm machine's forced command, its login, hands the start to `lym farm entry`,
 which starts the farm's server in a session of its own, as the farm user, with its output in a log.
 A start fetches no build.
@@ -694,21 +694,21 @@ lym config gate --layer machine --set farm.tier_parallel.<farm machine>.tier1=8
 A run that falls back to the caller's machine, or is rerun there after the farm gave no verdict,
 keeps the caller's own settings.
 
-The farm's server offers two run slots per 16 hardware threads, and at least one; every paired hub's runs share them.
-`gate.farm.slots` sets another count, which `lym gate farm start` passes the server it starts, and it takes a machine override:
+The farm's server offers the sum of the slots its machine approves its peers with, and every paired hub's runs share them.
+Each peer's runs take at most its own `--slots`, which the farm machine's operator sets:
 
 ```
-lym config gate --layer machine --set farm.slots=4
+lym peer approve <machine> --slots 4
 ```
 
-`lym gate farm start` starts the farm's server while the connected farm offers fewer slots than `gate.farm.slots` names;
-the running server then drains, ending once its active runs have, and the new server serves with the new count.
-A start that names fewer slots than the running server offers joins it and leaves its count as it is.
-So two hubs paired with one farm machine under different counts never replace each other's server: the larger count holds,
-and `lym gate farm pair` says so.
-A lower count holds once the running server is stopped with `kill <pid>` as the farm user on the farm machine
-and started again with `lym gate farm start`.
-The restart after an update keeps the count the server started with.
+The server reads the sum again at every lease and resizes its pool while it runs,
+so an approval that raises a cap takes effect with no restart, and its queue report names the current pool.
+A pool that shrinks leaves the runs that hold slots alone, and grants nothing new until enough of them end.
+`lym peer approve` prints the sum beside the count that suits the machine's hardware threads, two per 16 and at least one;
+a sum above the machine's threads is named there and never refused.
+No hub's config names a count: `gate.farm.slots` is retired.
+Every reconcile drops it from the hub's gate config, and a machine file that still sets it loads with a warning
+naming `lym config gate --layer machine --unset farm.slots`.
 
 ## Throttling a farm machine for a while
 
@@ -735,7 +735,7 @@ A machine whose throttle record cannot be read is listed with the cause, and `of
 
 The throttle is machine state in the farm machine's directory under the per-user lym state directory, `farm-machines/<host>-<port>/throttle.json`,
 never a config edit, so ending it leaves no config behind.
-While no throttle is on, `gate.farm.slots` and `gate.farm.tier_parallel` apply.
+While no throttle is on, the farm machine's approved slots and `gate.farm.tier_parallel` apply.
 A gate call placed while a throttle is on records its end as `throttled_until` in its placement record,
 and its summary line says `farm-throttled` after its host.
 The farm field of reed's status bar shows the throttle and its end, and a click on the field turns it on for 4h, or off.

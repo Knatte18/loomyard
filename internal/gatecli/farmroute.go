@@ -120,7 +120,8 @@ func (l listenerLeaser) Farm() (farmView, error) {
 		return farmView{}, &farmRefusal{since: record.RefusedSince, cause: record.DownReason(live)}
 	}
 	farm := record.Farms[0]
-	view := farmView{machine: farm.Machine, queue: farmwire.QueueReport{Slots: farm.Slots}, threads: farm.Threads, since: farm.Since}
+	// The Hello's slot count is the farm's pool, which stands for both counts until the farm's first queue report.
+	view := farmView{machine: farm.Machine, queue: farmwire.QueueReport{Slots: farm.Slots, Pool: farm.Slots}, threads: farm.Threads, since: farm.Since}
 	if record.Queue != nil {
 		view.queue = *record.Queue
 	}
@@ -341,7 +342,8 @@ func (e *execution) notePlacement(run tierRun, placement gateslot.PlacementRecor
 			"local_slots", choice.LocalSlots, "local_holders", len(choice.LocalHolders), "local_waiters", len(choice.LocalWaiters),
 			"farm_host", choice.FarmHost, "waiting", choice.Waiting, "priority", choice.Priority, "local_unread", choice.LocalUnread)
 		if queue := choice.FarmQueue; queue != nil {
-			fields = append(fields, "farm_slots", queue.Slots, "farm_holders", len(queue.Holders), "farm_queued", len(queue.Queued), "farm_hold", queue.Hold)
+			fields = append(fields, "farm_slots", queue.Slots, "farm_pool", queue.Pool,
+				"farm_holders", len(queue.Holders), "farm_queued", len(queue.Queued), "farm_hold", queue.Hold)
 		}
 	}
 	if placement.ThrottledUntil != nil {

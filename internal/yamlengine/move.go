@@ -22,6 +22,8 @@ const (
 	MoveDroppedNull MoveOutcome = "dropped-null"
 	// MoveDroppedNewSet removed an old key whose new path the document already held, keeping the new path's value.
 	MoveDroppedNewSet MoveOutcome = "dropped-new-set"
+	// MoveDropped removed an old key the move maps to the empty path, which names no new place.
+	MoveDropped MoveOutcome = "dropped"
 )
 
 // Move is one change a key move made: the old and new dotted paths, relative to the prefix moved under, and the outcome.
@@ -37,6 +39,7 @@ type Move struct {
 // A moved key keeps its value and comments, and missing mappings on the new path are created in block style.
 // An alias that a move leaves ahead of its anchor, or without it, is written as a copy of the anchored value.
 // An old key holding null is dropped, and so is one whose new path is already held.
+// An old key mapped to the empty path is dropped whatever it holds.
 // An old key that is also the area its new path lies under is left alone while it holds a mapping.
 // Such keys move before the others, so another key can move into the area they free.
 // The changes are returned sorted by old key.
@@ -92,6 +95,8 @@ func MoveKeys(existing []byte, prefix []string, moves map[string]string) ([]byte
 
 		change := Move{Old: old, New: moves[old], Outcome: MoveDone}
 		switch {
+		case change.New == "":
+			change.Outcome = MoveDropped
 		case nodeShape(value) == "null":
 			change.Outcome = MoveDroppedNull
 		case findValueNode(under, change.New) != nil:
@@ -189,6 +194,7 @@ func collectLeafMoves(mapping *yaml.Node, oldPath, newPath string, table map[str
 // moves maps each old dotted key in from to its new dotted path in to, both from the root.
 // A moved key keeps its value and comments, and missing mappings on the new path are created in block style.
 // An old key holding null is dropped, and so is one whose new path to already holds.
+// An old key mapped to the empty path is dropped whatever it holds.
 // A mapping that a move leaves empty in from is removed with its key.
 // An alias that a move leaves without its anchor in the document it lands in is written as a copy of the anchored value.
 // An absent or empty to starts as an empty mapping.
@@ -231,6 +237,8 @@ func MoveBetween(from, to []byte, moves map[string]string) (movedFrom, movedTo [
 
 		change := Move{Old: old, New: moves[old], Outcome: MoveDone}
 		switch {
+		case change.New == "":
+			change.Outcome = MoveDropped
 		case nodeShape(value) == "null":
 			change.Outcome = MoveDroppedNull
 		case findValueNode(toRoot, change.New) != nil:

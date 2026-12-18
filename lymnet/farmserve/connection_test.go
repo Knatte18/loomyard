@@ -109,10 +109,14 @@ func callerPair(t *testing.T) (farmEnd, callerEnd *farmwire.Conn) {
 }
 
 // connectionOn returns a connection over farmEnd whose caller's Provisions are met on m.
+// Its scheduler's pool is resized to its policy's at each admission, so a test sets the pool through the policy's caps.
 func connectionOn(farmEnd *farmwire.Conn, m *machine) *connection {
 	return &connection{
-		dialer: &dialer{opts: Options{Machine: "septim"}, hub: "hub", machine: m},
-		conn:   farmEnd, ctx: context.Background(), serverCtx: context.Background(),
+		dialer: &dialer{
+			opts: Options{Machine: "septim"}, hub: "hub", machine: m,
+			sched: newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now),
+		},
+		conn: farmEnd, ctx: context.Background(), serverCtx: context.Background(),
 		caller: "hub#1", provisioned: make(chan struct{}), runs: map[uint32]*callerRun{},
 	}
 }

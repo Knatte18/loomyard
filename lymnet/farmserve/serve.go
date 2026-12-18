@@ -60,16 +60,12 @@ type Options struct {
 	// It waits on the children the replaced image left, before it starts a child of its own.
 	// When its start probes fail, it puts the previous binary back and restarts as it.
 	Swapped bool
-	// BuildID, Machine, Slots and Threads are what the server tells each caller about itself.
+	// BuildID, Machine and Threads are what the server tells each caller about itself, beside its pool.
 	// The server changes its build only by a release a caller pushes.
 	BuildID string
 	Machine string
-	Slots   int
 	// Threads is the machine's hardware thread count, by which a caller sizes the parallelism of its runs.
 	Threads int
-	// NamedSlots is the run slot count the server's start named, 0 when it named none.
-	// A handoff carries it, so a start that names no count joins a running server whatever count that server offers.
-	NamedSlots int
 	// RunnerBinary is the farm server binary whose runner mode runs each run.
 	RunnerBinary string
 	// StandIns selects the mode tests run the server in.
@@ -122,6 +118,7 @@ type Options struct {
 	// Now tells the time the redial floor is measured by; nil means time.Now.
 	Now func() time.Time
 	// PolicyFile is the policy file the server rereads at every lease; an empty path reads as no file and approves no peer.
+	// The sum of the caps of the peers it approves is the server's pool of run slots.
 	PolicyFile string
 	// PolicyRecheck is a connection's first wait before it rereads the policy to report a change; 0 means 5 seconds.
 	// The wait doubles while nothing changes, up to a minute, and is at least a second.
@@ -148,8 +145,9 @@ func DefaultBackoff() Backoff {
 	return Backoff{First: time.Second, Max: farmwire.RedialBackoffCeiling}
 }
 
-// DefaultSlots returns the number of run slots a machine with threads hardware threads offers when its start names none:
+// DefaultSlots returns the run slots that suit a machine with threads hardware threads:
 // two per 16 threads, and at least one.
+// It is the count an operator weighs the sum of a machine's approved caps against.
 func DefaultSlots(threads int) int {
 	return max(1, threads/threadsPerSlot)
 }
@@ -164,6 +162,7 @@ func BuildID(path string) (string, error) {
 // It mounts and empties the RAM root.
 // It stores the pairing opts yields and holds a connection per stored pairing.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
+// Their pool is the sum of the caps of the peers the policy approves, read again at every lease and resized live.
 // It listens on the handoff socket, through which a later start joins a pairing or makes this server drain.
 // It holds the toolchain parent's live lock shared while it serves.
 // When it can take that lock exclusive first, no other live server shares the parent.
@@ -353,7 +352,7 @@ type server struct {
 	// followed holds the names of the senders whose loop runs, and linked the `<sender>/<hub>` keys of the hubs' dial loops.
 	followed map[string]struct{}
 	linked   map[string]struct{}
-	// draining is set once the server drains for a server of another handshake version or of more slots.
+	// draining is set once the server drains for a server of another handshake version.
 	draining bool
 	// closed is set once ctx has ended, after which no dial loop starts.
 	closed bool
@@ -373,7 +372,7 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 	serving, stop := context.WithCancel(ctx)
 	defer stop()
 	s := &server{
-		opts: opts, sched: newScheduler(opts.Slots, gauge, opts.Now), root: root,
+		opts: opts, sched: newScheduler(readPolicy(opts.PolicyFile).Pool(), gauge, opts.Now), root: root,
 		machine: &machine{
 			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines, ownUser: opts.OwnUser != nil,
 			floors: opts.Floors,

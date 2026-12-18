@@ -81,7 +81,7 @@ func (m ownUserMachine) start(t *testing.T) *exec.Cmd {
 	})
 	argv := slices.Concat(
 		[]string{"env", "HOME=" + m.home, "LYM_STATE_HOME=" + m.stateHome, operatorSecret, m.binary}, OwnUserServeArgs(),
-		[]string{farmwire.SlotsFlag, "1", "-test-root", t.TempDir(), "-test-bound", "1"}, m.probeFlags)
+		[]string{"-test-root", t.TempDir(), "-test-bound", "1"}, m.probeFlags)
 	return farmstart.StartUnprivilegedFarm(t, argv, nil, stderr)
 }
 

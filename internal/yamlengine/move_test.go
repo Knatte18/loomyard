@@ -28,11 +28,13 @@ func TestMoveBetween(t *testing.T) {
 		area       string
 		newArea    string
 		scalarLeaf string
-		wantTable  map[string]string
-		wantFrom   string
-		wantTo     string
-		changes    []yamlengine.Move
-		wantErr    bool
+		// drop maps every leaf of the area to the empty path.
+		drop      bool
+		wantTable map[string]string
+		wantFrom  string
+		wantTo    string
+		changes   []yamlengine.Move
+		wantErr   bool
 	}{
 		{
 			name:      "an area with nested and list leaves moves into an empty document",
@@ -105,6 +107,21 @@ func TestMoveBetween(t *testing.T) {
 			changes:   []yamlengine.Move{{Old: "tapestry.plan", New: "arras.plan", Outcome: yamlengine.MoveDroppedNewSet}},
 		},
 		{
+			name:      "every leaf of a dropped area is removed, a null or non-null one, and nothing lands",
+			from:      "tapestry:\n    plan: 1\n    parts:\nother: 1\n",
+			to:        "arras:\n    x: 1\n",
+			area:      "tapestry",
+			newArea:   "arras",
+			drop:      true,
+			wantTable: map[string]string{"tapestry.parts": "", "tapestry.plan": ""},
+			wantFrom:  "other: 1\n",
+			wantTo:    "arras:\n    x: 1\n",
+			changes: []yamlengine.Move{
+				{Old: "tapestry.parts", New: "", Outcome: yamlengine.MoveDropped},
+				{Old: "tapestry.plan", New: "", Outcome: yamlengine.MoveDropped},
+			},
+		},
+		{
 			name:      "an absent area changes nothing",
 			from:      "other: 1\n",
 			area:      "tapestry",
@@ -119,6 +136,11 @@ func TestMoveBetween(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			table, err := yamlengine.AreaLeafMoves([]byte(tt.from), nil, tt.area, tt.newArea, tt.scalarLeaf)
+			if tt.drop {
+				for old := range table {
+					table[old] = ""
+				}
+			}
 			var gotFrom, gotTo []byte
 			var changes []yamlengine.Move
 			if err == nil {
@@ -235,6 +257,16 @@ func TestMoveKeys(t *testing.T) {
 			moves:    flat,
 			want:     "keep: 1\n",
 			changes:  []yamlengine.Move{{Old: "old", New: "area.new", Outcome: yamlengine.MoveDroppedNull}},
+		},
+		{
+			name:     "an old key mapped to the empty path is dropped whatever it holds",
+			existing: "old: 1\nnull_old:\nkeep: 2\n",
+			moves:    map[string]string{"old": "", "null_old": ""},
+			want:     "keep: 2\n",
+			changes: []yamlengine.Move{
+				{Old: "null_old", New: "", Outcome: yamlengine.MoveDropped},
+				{Old: "old", New: "", Outcome: yamlengine.MoveDropped},
+			},
 		},
 		{
 			name:     "the new path's value wins over the old key's",

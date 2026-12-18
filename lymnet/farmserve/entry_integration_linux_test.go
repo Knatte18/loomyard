@@ -128,7 +128,7 @@ func TestFarmEntryServesItsCommandWordsAlone(t *testing.T) {
 			}
 		})
 
-		handoff := farmkit.Handoff(t, farmkit.Token, installDir, 1, opts.Addr)
+		handoff := farmkit.Handoff(t, farmkit.Token, installDir, opts.Addr)
 		stdout, stderr, code := runEntryWithStdin(t, binary, farmkit.Peer, peerengine.EntryStart, entryFlags(t), handoff)
 
 		if code != 0 || !strings.Contains(stdout, netdirs.FarmStartScriptPrefix+"hub"+netdirs.FarmStartLogSuffix) {
@@ -225,7 +225,7 @@ func TestFarmEntryServesItsCommandWordsAlone(t *testing.T) {
 	t.Run("ACommandOrPeerOutsideItsWordsIsRefused", func(t *testing.T) {
 		t.Parallel()
 		const otherOrigin = "https://example.invalid/other.git"
-		foreign := handoffNaming(t, farmkit.Handoff(t, farmkit.Token, t.TempDir(), 1, "127.0.0.1:1"), "intruder")
+		foreign := handoffNaming(t, farmkit.Handoff(t, farmkit.Token, t.TempDir(), "127.0.0.1:1"), "intruder")
 		tests := []struct {
 			name    string
 			peer    string

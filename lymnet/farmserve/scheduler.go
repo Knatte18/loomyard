@@ -55,13 +55,14 @@ type rootGauge interface {
 // a trim then runs, and only free space still under its floor refuses the request, as busy.
 // It is safe for concurrent use.
 type scheduler struct {
-	slots int
-	root  rootGauge
-	now   func() time.Time
+	root rootGauge
+	now  func() time.Time
 	// ownUser says the farm serves as the operator's own user, which its refusals' way forward follows.
 	ownUser bool
 
 	mu sync.Mutex
+	// slots is the farm's pool, which resize changes while runs hold and wait for it.
+	slots int
 	// queue holds the waiting requests in the order they are granted.
 	queue   []lease
 	holders []lease
@@ -83,7 +84,7 @@ type scheduler struct {
 
 // drainRefusal is the refusal of every request a draining scheduler answers.
 const drainRefusal = "the farm server is draining: it ends once its active runs do, " +
-	"since a farm server of another handshake version or of more slots starts on the farm machine; " +
+	"since a farm server of another handshake version starts on the farm machine; " +
 	"way forward: a later run takes the new server once it has connected"
 
 // newScheduler returns a scheduler of slots slots, which weighs root before a grant.
@@ -93,21 +94,15 @@ func newScheduler(slots int, root rootGauge, now func() time.Time) *scheduler {
 }
 
 // request queues caller's request and grants it once it is first in the queue and enough slots are free.
-// A count of 0, or above the farm's, asks for every slot, and a count above share's cap is clipped to it.
+// Its slot count is clipped to the pool and share's cap, as leaseSlots words it.
 // A request waits while its peer's granted slots plus its own would pass the cap.
 // Later requests of other peers go by it.
 // answer is called once, with the grant or the refusal, unless the request is cancelled while it waits.
 // It is called outside the scheduler's lock, on the goroutine whose call decided it, so it must not block.
 // A trim the request waits for may run on the calling goroutine.
 func (s *scheduler) request(caller string, share peerShare, request farmwire.LeaseRequest, answer func(farmwire.LeaseAnswer)) {
-	slots := request.Slots
-	if slots <= 0 || slots > s.slots {
-		slots = s.slots
-	}
-	if share.slots > 0 {
-		slots = min(slots, share.slots)
-	}
 	s.mu.Lock()
+	slots := leaseSlots(request, share, s.slots)
 	at := slices.IndexFunc(s.queue, func(queued lease) bool { return queued.request.Priority < request.Priority })
 	if at < 0 {
 		at = len(s.queue)
@@ -117,6 +112,51 @@ func (s *scheduler) request(caller string, share peerShare, request farmwire.Lea
 	})
 	s.mu.Unlock()
 	s.grant()
+}
+
+// leaseSlots returns the slots request takes from a pool of pool slots under share's cap.
+// A count of 0, or above the pool, asks for the whole pool, and a count above the cap is clipped to it.
+// A request always asks for at least one slot, so it waits on an empty pool instead of being granted with none.
+func leaseSlots(request farmwire.LeaseRequest, share peerShare, pool int) int {
+	slots := request.Slots
+	if slots <= 0 || slots > pool {
+		slots = pool
+	}
+	if share.slots > 0 {
+		slots = min(slots, share.slots)
+	}
+	return max(slots, 1)
+}
+
+// resize makes pool the farm's slot count and share the cap of every queued request of share's peer.
+// It then grants what fits.
+// The zero share changes no peer's cap.
+// Each queued request's count is clipped again, so none waits for more slots than the pool or its cap holds,
+// and a request queued under a cap an approval has since raised takes the raised cap.
+// Granted runs keep their slots: a pool that shrinks below them grants nothing new until enough of them end.
+// A trim the queue waits for may run on the calling goroutine.
+func (s *scheduler) resize(pool int, share peerShare) {
+	s.mu.Lock()
+	changed := pool != s.slots
+	s.slots = pool
+	for at := range s.queue {
+		queued := &s.queue[at]
+		if share.name != "" && queued.share.name == share.name && queued.share != share {
+			queued.share, changed = share, true
+		}
+		queued.slots = leaseSlots(queued.request, queued.share, pool)
+	}
+	s.mu.Unlock()
+	if changed {
+		s.grant()
+	}
+}
+
+// pool returns the farm's slot count.
+func (s *scheduler) pool() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.slots
 }
 
 // cancel drops caller's queued request of runID, or releases the run when it is granted.
@@ -436,7 +476,7 @@ func (s *scheduler) watch() (<-chan struct{}, func()) {
 // With a peer it keeps the entries of callers whose key starts with `<peer>/`,
 // and its slot count is the farm's less the slots other peers' runs hold.
 // With an empty peer it returns the whole farm: every holder and request, and the farm's slot count.
-// The hold is reported whatever the peer.
+// The hold and the farm's pool are reported whatever the peer.
 func (s *scheduler) report(peer string) farmwire.QueueReport {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -462,5 +502,7 @@ func (s *scheduler) report(peer string) farmwire.QueueReport {
 		}
 		return described
 	}
-	return farmwire.QueueReport{Slots: slots, Holders: describe(s.holders), Queued: describe(s.queue), Hold: s.hold}
+	// A pool that shrank below the other peers' holdings leaves this peer none, never a negative count.
+	slots = max(slots, 0)
+	return farmwire.QueueReport{Slots: slots, Pool: s.slots, Holders: describe(s.holders), Queued: describe(s.queue), Hold: s.hold}
 }

@@ -349,7 +349,8 @@ func (d *dialer) serve(ctx context.Context, conn *farmwire.Conn) {
 	defer stop()
 
 	state := d.machine.state(d.namedPackages())
-	state.BuildID, state.Protocol, state.Slots, state.Machine = d.opts.BuildID, farmwire.ProtocolVersion, d.opts.Slots, d.opts.Machine
+	d.sched.resize(readPolicy(d.opts.PolicyFile).Pool(), peerShare{})
+	state.BuildID, state.Protocol, state.Slots, state.Machine = d.opts.BuildID, farmwire.ProtocolVersion, d.sched.pool(), d.opts.Machine
 	state.Threads = d.opts.Threads
 	pairing, _ := d.current()
 	state.PeerName = pairing.Farm

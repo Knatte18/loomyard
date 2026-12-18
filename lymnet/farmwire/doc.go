@@ -59,6 +59,7 @@
 // A QueueReport tells the caller who holds and who waits for the farm's slots.
 // Its slot count is the slots the caller's peer can take,
 // and its refusal says why the farm takes no new lease of that peer.
+// Its pool is the farm's whole slot count, the sum of the caps of the peers the farm approves.
 // Every frame of a run carries its run id.
 //
 // A LeaseRequest names the language of the caller's runs and the dependencies its worktree names.
@@ -113,7 +114,8 @@
 // It takes none when its build differs or its update is refused.
 // The update's frames and their order are frozen with the handshake, so every farm that sets no Releases takes an update.
 // SwappedFlag starts a farm server that a server of another build put in place, so it is frozen too.
-// SlotsFlag names that server's run slots, so it is frozen with it.
+// A server of an earlier build passes SlotsFlag on that restart, so it is frozen with it;
+// a later server ignores its count.
 //
 // # Release
 //
@@ -154,7 +156,7 @@
 // ReleaseHeld reports the release a caller holds, ReleasePush opens a push of one, and Repin names a key to pin.
 // Pairing is what a farm stores of one hub, and Handoff hands a pairing to a server that already runs.
 // HandoffAnswer says whether that server joined the pairing or drains.
-// It drains for a server of another handshake version or of more slots.
+// It drains for a server of another handshake version.
 // DecodePairing is the one parser of a stored pairing, and DecodeHandoff checks a handoff's pairing the same way.
 //
 // # Start script of an earlier build

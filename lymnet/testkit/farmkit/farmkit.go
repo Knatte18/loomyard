@@ -195,14 +195,14 @@ func Pairing(t testing.TB, token []byte, installDir string, candidates ...string
 	return pairing
 }
 
-// Handoff returns what a farm entry's start reads on stdin: Pairing's value with slots as the slot count beside it.
-func Handoff(t testing.TB, token []byte, installDir string, slots int, candidates ...string) []byte {
+// Handoff returns what a farm entry's start reads on stdin: Pairing's value under the current handshake version.
+func Handoff(t testing.TB, token []byte, installDir string, candidates ...string) []byte {
 	t.Helper()
 	var pairing farmwire.Pairing
 	if err := json.Unmarshal(Pairing(t, token, installDir, candidates...), &pairing); err != nil {
 		t.Fatal(err)
 	}
-	handoff, err := json.Marshal(farmwire.Handoff{HandshakeVersion: farmwire.HandshakeVersion, Pairing: pairing, Slots: slots})
+	handoff, err := json.Marshal(farmwire.Handoff{HandshakeVersion: farmwire.HandshakeVersion, Pairing: pairing})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,6 +252,8 @@ type Farm[P any] struct {
 	Server P
 	// TestRoot is the server's test root, below which it keeps its runs.
 	TestRoot string
+	// PolicyFile is the policy file the server reads, whose peer caps set its pool.
+	PolicyFile string
 }
 
 // ProcessesNaming returns the pids of the live processes whose arguments contain marker.
@@ -291,9 +293,10 @@ func ProcessesWhere(t testing.TB, holds func(argv []string) bool) []int {
 }
 
 // ConnectFarm starts a listener and a farm server of slots run slots, and returns once the listener holds the server.
+// The pool is slots because the policy file, which Farm names, caps Peer at slots.
 // serve starts the built server binary.
 // binary is installed in a directory of its own, which becomes the server's install directory.
-// The server runs in the test mode, with the start probes ProbeFlags names.
+// The server runs in the test mode, with the start probes ProbeFlagsWithPolicy names.
 // Each of configure changes the listener's options before it starts.
 // The server's stderr is logged when the test fails.
 func ConnectFarm[P any](
@@ -313,8 +316,9 @@ func ConnectFarm[P any](
 			t.Logf("farm server stderr:\n%s", stderr)
 		}
 	})
-	argv := append([]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", testRoot, farmwire.SlotsFlag, strconv.Itoa(slots)}, ProbeFlags(t)...)
+	policyFile := PolicyFile(t, PeerPolicy(slots))
+	argv := append([]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", testRoot}, ProbeFlagsWithPolicy(t, policyFile)...)
 	server := serve(t, argv, Pairing(t, Token, filepath.Dir(binary), opts.Addr), stderr)
 	WaitState(t, opts.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-	return Farm[P]{Paths: opts.Paths, Server: server, TestRoot: testRoot}
+	return Farm[P]{Paths: opts.Paths, Server: server, TestRoot: testRoot, PolicyFile: policyFile}
 }

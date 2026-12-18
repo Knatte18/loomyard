@@ -223,7 +223,7 @@ func options(t *testing.T, installDir string, pairing io.Reader) farmserve.Optio
 		ToolLines:       func() (string, string) { return "", "" },
 		Floors:          farmserve.ToolFloors{Git: "2.43.0", Tmux: "3.4"},
 		TempDir:         func() (string, error) { return temp, nil },
-		BuildID:         "build-1", Machine: "septim", Slots: 3,
+		BuildID:         "build-1", Machine: "septim",
 		Timing: farmwire.DefaultTiming(), Backoff: farmserve.DefaultBackoff(),
 		Now: func() time.Time { return time.Unix(0, 0) },
 	}

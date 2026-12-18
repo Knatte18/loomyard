@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
-	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
@@ -226,11 +225,11 @@ func TestHoldsOnTheFarm(t *testing.T) {
 
 // startFarm pairs the hub and starts the farm server on a policy that accepts the kit's peer for one slot.
 // It then waits for the server's report.
-// The server has two slots, so the peer's cap of one is the slot count the listener records.
+// The server's pool is the sum of the policy's caps, so the peer's cap of one is the slot count the listener records.
 func (l *peerLink) startFarm(t *testing.T) {
 	t.Helper()
 	l.policyPath = farmkit.PolicyFile(t, peerPolicy(farmkit.Origin, 1))
-	l.serverFlags = []string{farmwire.SlotsFlag, "2", "-test-policy", l.policyPath, "-test-policy-recheck", "1s"}
+	l.serverFlags = []string{"-test-policy", l.policyPath, "-test-policy-recheck", "1s"}
 	l.setKeys(t, "true", "", "[]")
 	l.rig.startFarm(t, l.serverFlags...)
 	l.awaitAdmitted(t)
@@ -287,7 +286,7 @@ func (l *peerLink) reachFarmThroughMatchingSSH(t *testing.T) {
 	l.reaches(t)
 	state, _, err := farmlisten.ReadState(l.rig.paths)
 	if err != nil || state.Queue == nil || state.Queue.Slots != 1 {
-		t.Errorf("listener queue = %+v, %v; want the peer's one slot of the two", state.Queue, err)
+		t.Errorf("listener queue = %+v, %v; want the peer's one slot", state.Queue, err)
 	}
 }
 

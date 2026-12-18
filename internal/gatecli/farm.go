@@ -725,6 +725,24 @@ func farmStatus(location *lymcwd.Location) (map[string]any, error) {
 	return farmStatusOf(record, live), nil
 }
 
+// farmPool returns the slot count of farm: the pool of queue, the farm's last queue report.
+// A farm with no report, or one of an earlier build that reports no pool, has the slots its Hello named.
+func farmPool(farm farmlisten.Farm, queue *farmwire.QueueReport) int {
+	if queue != nil && queue.Pool > 0 {
+		return queue.Pool
+	}
+	return farm.Slots
+}
+
+// heldFarmsStatus returns the status objects of farms, whose slots are farmPool of queue.
+func heldFarmsStatus(farms []farmlisten.Farm, queue *farmwire.QueueReport) []map[string]any {
+	var described []map[string]any
+	for _, farm := range farms {
+		described = append(described, map[string]any{"machine": farm.Machine, "slots": farmPool(farm, queue), "build_id": farm.BuildID})
+	}
+	return described
+}
+
 // farmStatusOf returns the farm object of `lym gate status` for the state record of a listener.
 // live says whether that listener is running and bound.
 // A live listener that keeps an SSH forward adds it, with whether it holds and why its last session ended.
@@ -732,8 +750,9 @@ func farmStatus(location *lymcwd.Location) (map[string]any, error) {
 func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 	farms := []map[string]any{}
 	if live {
-		for _, farm := range record.HeldFarms() {
-			farms = append(farms, map[string]any{"machine": farm.Machine, "slots": farm.Slots, "build_id": farm.BuildID})
+		farms = append(farms, heldFarmsStatus(record.Farms, record.Queue)...)
+		for _, link := range record.Others {
+			farms = append(farms, heldFarmsStatus(link.Farms, link.Queue)...)
 		}
 	}
 	status := map[string]any{"address": record.Address, "live": live, "farms": farms}
@@ -792,7 +811,7 @@ func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 			status["hold"] = record.Queue.Hold
 		}
 	}
-	status["slots"], status["holders"], status["queue"] = farm.Slots, holders, queued
+	status["slots"], status["holders"], status["queue"] = farmPool(farm, record.Queue), holders, queued
 	return status
 }
 

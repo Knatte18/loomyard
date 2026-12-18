@@ -498,6 +498,12 @@ func TestMoveSettings(t *testing.T) {
 			},
 		},
 		{
+			name:      "a retired gate.farm.slots is dropped and said, and the farm's other keys stay",
+			document:  "{gate: {farm: {slots: 4, enabled: true}}}\n",
+			want:      "{gate: {farm: {enabled: true}}}\n",
+			wantLines: []string{"dropped gate.farm.slots, which no loader reads"},
+		},
+		{
 			name:      "an old discussion leaf whose motif leaf is set is dropped",
 			document:  "{loom: {discussion: {max_bounces: 1}}, motif: {discussion: {max_bounces: 3}}}\n",
 			want:      "{motif: {discussion: {max_bounces: 3}}}\n",

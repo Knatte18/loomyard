@@ -37,7 +37,7 @@ func farmUserOptions(t *testing.T, installDir, buildID, runnerBinary string) far
 	return farmserve.Options{
 		InstallDir: installDir, ToolchainParent: t.TempDir(), StatusDir: t.TempDir(), PolicyFile: policy,
 		ToolLines: func() (string, string) { return "", "" }, AnyLoopback: true, StandIns: true,
-		BuildID: buildID, RunnerBinary: runnerBinary, Machine: "osl46", Slots: 1,
+		BuildID: buildID, RunnerBinary: runnerBinary, Machine: "osl46",
 		Timing: farmwire.DefaultTiming(), Backoff: farmserve.DefaultBackoff(),
 	}
 }

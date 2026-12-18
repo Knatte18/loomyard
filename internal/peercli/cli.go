@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"runtime"
 
 	"github.com/spf13/cobra"
 
@@ -56,6 +57,8 @@ type deps struct {
 	machine func() (string, error)
 	// farmUser reports whether the farm user exists on this machine.
 	farmUser func() bool
+	// threads returns this machine's hardware thread count.
+	threads func() int
 	// inTent reports whether this process runs inside a tent.
 	inTent func() bool
 	// strandName returns the lym strand name this process's environment holds, empty when it names none.
@@ -99,6 +102,7 @@ func productionDeps() deps {
 			_, err := user.Lookup(lymdirs.FarmUserName)
 			return err == nil
 		},
+		threads:    runtime.NumCPU,
 		inTent:     tenting.Inside,
 		strandName: func() string { return os.Getenv(agentname.StrandNameEnv) },
 		hubFarm:    hubFarmOf,
@@ -174,7 +178,10 @@ Example:
 		Long: `approve records machine as a peer from its offer token, with the hubs this machine
 accepts work from it for and the most slots its runs take at once. Run without
 --offer, it changes the hubs and slots of a peer already approved. The link is
-live only once the other machine approves this one too. For an offer of own-user
+live only once the other machine approves this one too. This machine's farm
+server offers the sum of its peers' slots, which approve prints beside the
+default count for its hardware threads, naming a sum above the threads; the
+sum is never refused. For an offer of own-user
 mode it also writes the peer's relay key line into the operator's authorized_keys,
 and an offer of another mode removes it. It refuses inside a tent
 and in a process whose environment names a lym strand: run it from a shell

@@ -332,11 +332,10 @@ func TestFarmPair(t *testing.T) {
 		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s", cfg.Farm.SSH, err, other)
 	}
 
-	// A start logs in with the word start and hands the farm machine's entry the hub's pairing with the slot count.
+	// A start logs in with the word start and hands the farm machine's entry the hub's pairing and no slot count.
 	// The stand-in for sshd runs a program that records the command word and the stdin of that login.
 	listen := "127.0.0.1:" + strconv.Itoa(freePort(t))
 	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmListenKey, listen)
-	setGateKey(t, h, configengine.LayerMachine, gateslot.FarmSlotsKey, "3")
 	pair()
 	recorded := t.TempDir()
 	wordFile, handoffFile := filepath.Join(recorded, "word"), filepath.Join(recorded, "handoff")
@@ -369,8 +368,8 @@ func TestFarmPair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if handoff.Pairing.Farm != "farm-peer" || handoff.Pairing.Origin != origin || len(handoff.Pairing.Candidates) != 1 || handoff.Pairing.Candidates[0] != listen || handoff.Slots != 3 {
-		t.Errorf("handoff of the start = %+v; want the chosen peer farm-peer, origin %s, the one candidate %s and 3 slots", handoff, origin, listen)
+	if handoff.Pairing.Farm != "farm-peer" || handoff.Pairing.Origin != origin || len(handoff.Pairing.Candidates) != 1 || handoff.Pairing.Candidates[0] != listen || handoff.Slots != 0 {
+		t.Errorf("handoff of the start = %+v; want the chosen peer farm-peer, origin %s, the one candidate %s and no slot count", handoff, origin, listen)
 	}
 
 	// Under the SSH transport the listener asks the farm machine's entry for the port it pins for the hub, and forwards it.

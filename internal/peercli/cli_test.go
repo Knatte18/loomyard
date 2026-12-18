@@ -25,9 +25,11 @@ import (
 
 const (
 	releaseSeed = 1
-	peerHub     = "git@example.com:org/hub.git"
-	farmSSH     = "ssh://lymfarm@septim.lan:22"
-	neveSSH     = "ssh://lymfarm@neve.lan:22"
+	// harnessThreads is the hardware thread count the harness's machine reports.
+	harnessThreads = 4
+	peerHub        = "git@example.com:org/hub.git"
+	farmSSH        = "ssh://lymfarm@septim.lan:22"
+	neveSSH        = "ssh://lymfarm@neve.lan:22"
 	// foreignKeyLine is a line of the operator's authorized keys that no peer verb may touch.
 	foreignKeyLine = "ssh-ed25519 AAAAforeign operator@laptop\n"
 )
@@ -71,6 +73,7 @@ func newHarness(t *testing.T, name string, farmUser bool) *harness {
 		dirs:       func() (peerengine.Dirs, error) { return dirs, nil },
 		machine:    func() (string, error) { return name, nil },
 		farmUser:   func() bool { return farmUser },
+		threads:    func() int { return harnessThreads },
 		inTent:     func() bool { return false },
 		strandName: func() string { return "" },
 		hubFarm:    func(string) (hubFarm, bool, error) { return hubFarm{}, false, nil },
@@ -101,6 +104,26 @@ func (h *harness) offerToken(t *testing.T, peer string, extra ...string) string 
 	}
 	token, _, _ := strings.Cut(after, `"`)
 	return token
+}
+
+// approvedPool is the pool report an approve prints.
+type approvedPool struct {
+	PoolSlots    int    `json:"pool_slots"`
+	DefaultSlots int    `json:"default_slots"`
+	Threads      int    `json:"threads"`
+	PoolNote     string `json:"pool_note"`
+}
+
+// approvedPoolOf returns the pool report in the output of an approve.
+func approvedPoolOf(t *testing.T, out string) approvedPool {
+	t.Helper()
+	var envelope struct {
+		Peer approvedPool `json:"peer"`
+	}
+	if err := json.Unmarshal([]byte(out), &envelope); err != nil {
+		t.Fatalf("approve output %q is not JSON: %v", out, err)
+	}
+	return envelope.Peer
 }
 
 // record returns the peer record of the machine.
@@ -163,6 +186,10 @@ func TestPeerVerbs(t *testing.T) {
 		if code != 0 || !strings.Contains(out, script) {
 			t.Fatalf("approve exit = %d, output %q; want 0 with a note naming the script %s", code, out, script)
 		}
+		// A cap of 1 under 4 threads: the default count is 1 and the pool needs no note.
+		if got, want := approvedPoolOf(t, out), (approvedPool{PoolSlots: 1, DefaultSlots: 1, Threads: 4}); got != want {
+			t.Errorf("approve pool report = %+v; want %+v", got, want)
+		}
 		code, out = neve.run(t, "list")
 		if code != 0 || !strings.Contains(out, "septim") || !strings.Contains(out, "approved here") {
 			t.Errorf("list exit = %d, output %q; want it to name septim as approved here", code, out)
@@ -177,8 +204,13 @@ func TestPeerVerbs(t *testing.T) {
 			t.Errorf("list after revoke exit = %d, output %q; want the peer no longer approved", code, out)
 		}
 
-		if code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub); code != 0 {
+		code, out = neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub, "--slots", "5")
+		if code != 0 {
 			t.Fatalf("approve after a revoke exit = %d, output %q; want 0", code, out)
+		}
+		// A cap of 5 passes the 4 threads: the pool is named in a note and still approved.
+		if got := approvedPoolOf(t, out); got.PoolSlots != 5 || got.Threads != 4 || !strings.Contains(got.PoolNote, "sum to 5") {
+			t.Errorf("approve of a cap above the threads pool report = %+v; want a pool of 5 over 4 threads with a note", got)
 		}
 		code, out = neve.run(t, "list")
 		if code != 0 || !strings.Contains(out, "approved here") || strings.Contains(out, "revoked") {

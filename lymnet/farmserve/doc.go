@@ -37,7 +37,7 @@
 // A start that finds the lock held reads its pairing and hands it to the running server over that socket, and then ends.
 // The running server stores the pairing and serves it beside its others, so none of its live runs is cut;
 // a pairing of a hub it serves already replaces that hub's for the next dial.
-// A handoff of another handshake version, or one that names more slots than the server offers, makes it drain instead:
+// A handoff of another handshake version makes it drain instead:
 // it refuses every queued and later lease, and ends once no run holds slots.
 // The handing start waits for the lock meanwhile, and then serves as any start does.
 // A start whose handoff the socket answers on none of its tries, a second apart, returns ErrRunning.
@@ -246,6 +246,11 @@
 // A lease already granted keeps its grant.
 // The peer's runs never hold more slots than its cap; a request that would pass it waits,
 // and the requests of other peers behind it are granted meanwhile.
+// The farm's pool is the sum of the caps of the peers the policy approves, a cap below 1 counting as 1.
+// Every admission and every Hello reads it again and resizes the pool,
+// so an approval that raises the sum grows it at once.
+// A pool that shrinks leaves granted runs their slots and grants nothing new until enough of them end.
+// A sum above the machine's hardware threads is the operator's choice, and the server serves it.
 // The pairing's peer is the one the forced command of the sender's login names, which RunEntry checks.
 //
 // # Entry
@@ -304,8 +309,8 @@
 // Each caller is sent the queue's state when it connects, before any lease answer, and whenever it changes.
 // The state holds the caller's own holders and requests alone, and the slots it can take:
 // the farm's less those other peers' runs hold, within its cap.
-// It also holds the refusal the policy gives the peer, empty while it is admitted.
-// A recheck of the policy sends a state only when that refusal or those slots changed.
+// It also holds the farm's pool, and the refusal the policy gives the peer, empty while it is admitted.
+// A recheck of the policy sends a state only when that refusal, those slots or the pool changed.
 //
 // # Status record
 //
