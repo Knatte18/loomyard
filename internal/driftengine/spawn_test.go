@@ -301,38 +301,41 @@ func TestStartCapture(t *testing.T) {
 	t.Run("an unreadable wait record keeps a queued child queued", func(t *testing.T) {
 		t.Parallel()
 		exited := make(chan struct{})
-		corrupt, left := make(chan struct{}), make(chan struct{})
-		var queuedReads, failedReads atomic.Int32
+		var waitPath, badPath string
+		var queuedReads, failedReads int
 		f := newSpawnFixture(t, func(f *spawnFixture, _ childSpawn) (<-chan struct{}, error) {
-			waitPath := writeQueuedWait(t, f.req.WaitDir)
-			badPath := filepath.Join(f.req.WaitDir, "wait-bad.yaml")
-			go func() {
-				<-corrupt
-				if err := os.WriteFile(badPath, []byte("site: [unterminated"), 0o644); err != nil {
-					t.Errorf("write the bad wait record: %v", err)
-				}
-				<-left
-				for _, path := range []string{badPath, waitPath} {
-					if err := os.Remove(path); err != nil {
-						t.Errorf("remove %s: %v", path, err)
-					}
-				}
-				writeRunning(t, f.req.Paths, os.Getpid())
-			}()
+			waitPath = writeQueuedWait(t, f.req.WaitDir)
+			badPath = filepath.Join(f.req.WaitDir, "wait-bad.yaml")
 			return exited, nil
 		})
 		f.req.RecordWait = time.Hour
+		// The records change inside the read callback, so each read sees the files the read before it left, whatever the load.
+		// The second failed read stays short of the failures that drop a child from the queue,
+		// and the child leaves the queue and records its start before the next read.
 		f.req.onQueueRead = func(queued bool, err error) {
 			switch {
 			case err != nil:
 				if !queued {
 					t.Errorf("a child read as queued before the bad record reads as not queued once it fails to parse")
 				}
-				if failedReads.Add(1) == 2 {
-					close(left)
+				failedReads++
+				if failedReads < 2 {
+					return
 				}
-			case queuedReads.Add(1) == 2:
-				close(corrupt)
+				for _, path := range []string{badPath, waitPath} {
+					if err := os.Remove(path); err != nil {
+						t.Errorf("remove %s: %v", path, err)
+					}
+				}
+				writeRunning(t, f.req.Paths, os.Getpid())
+			case queued:
+				queuedReads++
+				if queuedReads != 2 {
+					return
+				}
+				if err := os.WriteFile(badPath, []byte("site: [unterminated"), 0o644); err != nil {
+					t.Errorf("write the bad wait record: %v", err)
+				}
 			}
 		}
 
