@@ -405,6 +405,10 @@ and leaves the rest of the report as it was.
   while step 3 is red on `cs` and `sbone`, where no tented writer could commit before the host git policy was approved;
   after the approval a tented dotnet build failed the gate on `cs`, and on `sbone` the commit was refused again;
   step 4 is green on `sbone`, and step 5 ran on neither.
+- [tenting-dotnet-nuget-denied](tenting-dotnet-nuget-denied.md) — why `dotnet restore` and `dotnet build` fail inside a tent on `cs`:
+  MSBuild's worker nodes cannot bind their pipe in `/tmp`, and behind that NuGet cannot read `~/.nuget/NuGet/NuGet.Config`,
+  with the grants that cure both and why the `/tmp` one should not ship as it stands.
+  Outcome: open; nothing has yet acted on the study.
 
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.
   Outcome: open; proposed changes 2 and 8 are made: `GOTOOLCHAIN=local` and `-mod=readonly` on the gate's prebuild, source key and package expansion and on `impactset`'s `go list` calls, and `GOTOOLCHAIN=local` on the farm's hub-side Go calls;
