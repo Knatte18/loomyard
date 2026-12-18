@@ -288,7 +288,8 @@ A records-stop line comes besides when the prime's records side did not pull.
   `lym adopt <beam>`, or `lym adopt root` for a root task, from this prime is the takeover, and the `adopt` row leaves it to the operator.
   After an adopt, keep the runs it took over paused until the adopt's check is green,
   then resume each yourself.
-- Never spawn the board tidy agent, count landings for it or change the board for a tidy yourself: dobby spawns it.
+- Never spawn the board tidy agent, count landings for it or remove a note its report lists yourself: dobby spawns it,
+  and the autonomy module or the operator takes the removals; take the rest of a report only as its line's instruction gives it.
 - Read the driver's drive reports from the prime's own copies only when the run had trouble:
   a halt, a block, a failed or repaired step, or a hub intervention.
 - Never read the run's friction notes.

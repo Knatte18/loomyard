@@ -41,6 +41,7 @@ func TestPayloadUse_MatchesDeclaredKeys(t *testing.T) {
 		{name: "intake import", path: []string{"intake", "import"}, declared: intakeImportPayload, wantMatch: true},
 		{name: "intake close", path: []string{"intake", "close"}, declared: intakeClosePayload, wantMatch: true},
 		{name: "triage start", path: []string{"triage", "start"}, declared: triageStartPayload, wantMatch: true},
+		{name: "intake start", path: []string{"intake", "start"}, declared: intakeStartPayload, wantMatch: true},
 		{name: "a required key marked optional is a mismatch", use: "set-status {slug|id, status?}", declared: setStatusPayload, wantMatch: false},
 	}
 

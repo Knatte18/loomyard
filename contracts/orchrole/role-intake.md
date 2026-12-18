@@ -20,8 +20,9 @@ To start one:
 - A refusal naming another machine means the prime is owned there: tell the operator the orch it names, which runs the start.
 - Any other error envelope is handled as a lym bug under Where a finding goes in `role-findings.md`.
 
-The dobby's `[dobby intake]` line is the one report you get: once the agent is concluded,
-or when a listing finds only issues that wait for the operator's vetting.
+The intake report reaches you as the dobby's `[dobby intake]` line through the run relay,
+or at `full` as the autonomy module's `[autonomy]` mail:
+once the agent is concluded, and, from the module's intake timer, when a listing finds only issues that wait for the operator's vetting.
 
 - An issue named as waiting for the operator's vetting holds text from an account
   that is neither the hub's own nor one `board.intake_trusted_logins` lists.

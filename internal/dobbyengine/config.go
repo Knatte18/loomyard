@@ -62,14 +62,6 @@ func moduleActs(action stopclass.Action, reading stopclass.Reading) bool {
 	return stopclass.Decide(action, reading) == stopclass.VerdictModule
 }
 
-// readCells returns what cells reads, and no override for a nil cells.
-func readCells(cells func() AutonomyCells) AutonomyCells {
-	if cells == nil {
-		return AutonomyCells{}
-	}
-	return cells()
-}
-
 // The values of beam.pull_request, declared once in beamsetting.
 const (
 	// PullRequestReview lands through a pull request whose review ends on the operator's word.

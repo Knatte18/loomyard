@@ -2,6 +2,7 @@
 // It holds the refusal of a write that creates or promotes a task from a run's agent session,
 // and the stamp a note such a session adds carries.
 // It also holds the refusal of every write of a dobby's run relay but a user note.
+// So it does of every write of a dobby's autonomy module but a note's removal.
 
 package boardengine
 
@@ -9,9 +10,60 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 )
+
+// isModuleSession reports whether strandName is a dobby's autonomy module, `<shortname>:AUTONOMY` or scoped.
+func isModuleSession(strandName string) bool {
+	_, name, err := agentname.ParseProgram(strandName)
+	return err == nil && name == agentname.ProgramAutonomy
+}
+
+// checkModuleWrite refuses a net change of the autonomy module strandName that does anything but remove notes.
+// The module's one board write is the removal of a note a board-tidy report lists; its other verbs write no entry.
+// An entry left as it was is no write of the module's.
+// That holds bar the removed slugs dropped from its depends_on and ahead_of, and the revised time that drop stamps.
+// Neither is a done entry it drops.
+// It returns the first refusal in after's order, then in loaded's.
+func checkModuleWrite(strandName string, loaded, after []Task) error {
+	if !isModuleSession(strandName) {
+		return nil
+	}
+	kept := make(map[string]bool, len(after))
+	for _, task := range after {
+		kept[task.Slug] = true
+	}
+	removed := func(slug string) bool { return !kept[slug] }
+	for _, task := range loaded {
+		if removed(task.Slug) && task.Kind != KindNote && !isDone(task) {
+			return refuseModuleWrite(strandName, task.Slug)
+		}
+	}
+	before := make(map[string]Task, len(loaded))
+	for _, task := range loaded {
+		task.DependsOn = slices.DeleteFunc(slices.Clone(task.DependsOn), removed)
+		task.AheadOf = slices.DeleteFunc(slices.Clone(task.AheadOf), removed)
+		before[task.Slug] = task
+	}
+	for _, task := range after {
+		prior, existed := before[task.Slug]
+		if existed {
+			prior.Revised = task.Revised
+		}
+		if !existed || !reflect.DeepEqual(prior, task) {
+			return refuseModuleWrite(strandName, task.Slug)
+		}
+	}
+	return nil
+}
+
+// refuseModuleWrite refuses the autonomy module strandName its write of slug.
+func refuseModuleWrite(strandName, slug string) error {
+	return fmt.Errorf("the autonomy module %s cannot write %q: it only removes a note a board-tidy report lists; "+
+		"way forward: mail the orch the step, which it takes or puts to the operator", strandName, slug)
+}
 
 // isRelaySession reports whether strandName is a dobby's run relay, `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`.
 func isRelaySession(strandName string) bool {

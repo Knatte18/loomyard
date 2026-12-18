@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -37,14 +38,13 @@ type TriageDeps struct {
 	Notes func() ([]NoteView, error)
 	// Level reads the beam.autonomy the dobby's own worktree resolves to; a failed read is an error, never a level.
 	Level func() (AutonomyLevel, error)
-	// Cells reads the beam.autonomy_cells overrides the dobby's own worktree resolves to; a nil Cells reads none.
-	Cells func() AutonomyCells
 	// Post carries one line for the orch of the dobby's own worktree alone; level is the autonomy the line was drawn at.
 	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
 	// It fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
+	// While the autonomy module runs, the dobby hands it the line in place of this post.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
-	// Agent are the seams of the triage agent, which takes a line in place of the orch where the table lets it.
-	// A nil Agent.Shuttle or Agent.Start starts none.
+	// Agent are the seams the dobby concludes the triage agent through, which the autonomy module starts.
+	// A nil Agent.Shuttle concludes none, and the module then takes no triage line.
 	Agent TriageAgentDeps
 }
 
@@ -113,6 +113,7 @@ func (note NoteView) moduleTakes() bool {
 // These rules change where the settlement table's note-to-task row gives the autonomy module the note.
 // A note with a TriageSkip is not covered.
 // Nor is a feature note the operator keeps, or a research note the orch promotes itself.
+// Nor is a note titled `Decision for <slug>:`.
 // The type labels that cover it are its triage_types together with bug and enhancement.
 func (note NoteView) covered() bool {
 	if note.ChainUnread || note.Sketch || note.OutsiderText || note.Parked || note.Triage.Cadence == beamsetting.TriageCadenceOff {
@@ -120,7 +121,8 @@ func (note NoteView) covered() bool {
 	}
 	types := note.Triage.Types
 	if note.moduleTakes() {
-		if note.TriageSkip != "" || note.operatorKeepsFeature() || note.orchPromotesResearch() {
+		if note.TriageSkip != "" || note.operatorKeepsFeature() || note.orchPromotesResearch() ||
+			strings.HasPrefix(note.Title, decisionNoteTitlePrefix) {
 			return false
 		}
 		types = append(slices.Clone(types), boardengine.LabelBug, boardengine.LabelEnhancement)
@@ -337,14 +339,14 @@ func (d *daemon) triageStep(ctx context.Context, now time.Time) (TriageTick, err
 // decisionNoteTitlePrefix opens the title of a note that records a decision for a task, `Decision for <slug>:`.
 const decisionNoteTitlePrefix = "Decision for "
 
-// sweepStep starts a triage agent on a sweep line over the notes triage did not take, while no triage record stands.
+// sweepStep hands the autonomy module a sweep line over the notes triage did not take, while no triage record stands.
+// It makes one only while the module runs, so no sweep line goes out at halts.
 // The line lists the candidates of the first level, in the order of the levels, that holds any, each marked due.
-// A note the start leaves out is recorded as swept now.
-// So is every note of a start the verb refuses, so the verb does not run again on each tick.
-// A start refused while another agent lives records nothing.
-// Neither does a run that gave no output, and its notes wait for a later tick.
-// A run cut off by its time bound or by the dobby's shutdown is one.
-// A failure other than a live agent or a start that leaves out every note is logged once per episode.
+// A note the triage agent's start leaves out is recorded as swept now.
+// So is every note of a line the module mailed the orch, such as one whose start was refused, so it goes once a wait.
+// A line dropped while another agent lives records nothing.
+// Neither does a line the module did not send, and its notes wait for a later tick.
+// A line not sent is logged once per episode.
 func (d *daemon) sweepStep(ctx context.Context, now time.Time, wait time.Duration, notes []NoteView) {
 	if !d.triageAgentWired() {
 		return
@@ -372,32 +374,33 @@ func (d *daemon) sweepStep(ctx context.Context, now time.Time, wait time.Duratio
 		for i, note := range atLevel {
 			slugs[i] = note.Slug
 		}
-		started, err := d.startTriageAgent(ctx, level, atLevel, nil, slugs, true)
-		swept := leftOutSlugs(started.LeftOut, slugs)
-		// Only a refusal the verb answered carries an error text; a run that gave no output is left for a later tick.
-		if started.Error != "" && started.Refusal != triageagent.RefusalAgentLive {
+		line := sweepLine(atLevel, now)
+		outcome := d.deps.Module.Hand(ctx, moduleLine(autonomyengine.LineSweep, line, atLevel, nil, slugs))
+		var swept []string
+		switch outcome.Kind {
+		case autonomyengine.OutcomeStarted, autonomyengine.OutcomeDroppedNoNote:
+			swept = keptOf(outcome.LeftOut, slugs)
+		case autonomyengine.OutcomeMailed:
 			swept = slugs
+		case autonomyengine.OutcomeNotSent:
+			stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "hand the autonomy module a sweep line", outcome.Err)
 		}
 		if len(swept) > 0 {
 			if err := UpdateState(d.geom.StatePath, func(s *State) error { markSwept(&s.Triage, swept, now); return nil }); err != nil {
-				stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "record the notes of a sweep line's start as swept", err)
+				stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "record the notes of a sweep line as swept", err)
 				return
 			}
 		}
-		if err != nil {
-			if started.Refusal != triageagent.RefusalAgentLive && started.Refusal != triageagent.RefusalNoNote {
-				stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "start the triage agent on a sweep line", err)
-			}
-			return
+		if outcome.Kind == autonomyengine.OutcomeStarted || outcome.Kind == autonomyengine.OutcomeMailed {
+			d.recordEvent(hubevents.KindTriage, "", eventText(line))
+			d.logLine(now, fmt.Sprintf("sweep line at %s %s: %d notes", level, outcome.Kind, len(atLevel)))
 		}
-		d.recordEvent(hubevents.KindTriage, "", eventText(sweepLine(atLevel, now)))
-		d.logLine(now, fmt.Sprintf("triage agent started on a sweep line at %s: %d notes", level, len(atLevel)))
 		return
 	}
 }
 
 // sweepTakes reports whether a sweep line takes note:
-// the settlement table's note-to-task row gives the autonomy module the note, and the triage agent's seams are wired.
+// the settlement table's note-to-task row gives the autonomy module the note, and the module takes triage lines.
 func (d *daemon) sweepTakes(note NoteView) bool {
 	return note.moduleTakes() && d.triageAgentWired()
 }
@@ -498,15 +501,17 @@ func (d *daemon) recordTriageTick(tick TriageTick) error {
 // A note that waits for its filer is left out of every line and counts as no fresh note.
 // Lines go when triageLineGoes says so over the fresh notes.
 // They also go on a probe tick for a listed note that has waited wait since its creation with no line listing it due.
-// It posts one line per triage group that holds a fresh or due note among the listed ones.
-// A line of notes the autonomy module takes runs the start verb in place of its post, where the agent's seams are wired.
-// While a triage record stands, or the verb refuses over one whose strand lives, such a line does not go.
-// Its notes then stay fresh.
-// A start that leaves out every note drops the line; any other refusal posts the line with the refusal quoted.
-// Where the worktree's own level refuses the start, the posted line asks for proposals to the operator.
-// A note enters the seen set, or is recorded as listed due, only once its own line posts or the start leaves it out.
+// It sends one line per triage group that holds a fresh or due note among the listed ones.
+// While the autonomy module takes triage lines, the dobby hands it each line in place of its post.
+// The module starts the triage agent over a line of notes it takes, and mails the orch any other line.
+// While a triage record stands, a line of notes the module takes does not go, and its notes stay fresh.
+// So do the notes of a line the module drops while an agent lives, or does not send.
+// A line whose start leaves out every note is dropped and logged once per episode, and its notes stay fresh too.
+// While the module does not run, every line goes to the orch through Triage.Post.
+// A line of notes the module would take then asks for proposals to the operator.
+// A note enters the seen set, or is recorded as listed due, only once its own line is sent or the start leaves it out.
 // A note of a line an agent took does so once the agent settles or its hand-on is mailed.
-// The owed flag clears at a tick that has no fresh note, and otherwise once every line holding a fresh note has posted.
+// The owed flag clears at a tick that has no fresh note, and otherwise once every line holding a fresh note has gone.
 // A failure is logged once per episode, and a note whose line failed stays fresh for a later tick.
 func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Duration, notes []NoteView) {
 	healthy := true
@@ -551,47 +556,47 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 			if len(levelFresh) == 0 && len(levelDue) == 0 {
 				continue
 			}
-			line := triageLine(group.module, atLevel, levelFresh, levelDue, now)
-			if group.module && d.triageAgentWired() {
-				stands, err := d.triageAgentStands()
-				if err != nil {
-					failed("read the triage record", err)
-				}
-				if err != nil || stands {
-					freshFailed = freshFailed || len(levelFresh) > 0
-					continue
-				}
-				started, err := d.startTriageAgent(ctx, level, atLevel, levelFresh, levelDue, false)
-				dropped := started.Refusal == triageagent.RefusalNoNote
-				if err == nil || dropped {
-					leftFresh, leftDue := levelFresh, levelDue
-					if !dropped {
-						leftFresh, leftDue = leftOutSlugs(started.LeftOut, levelFresh), leftOutSlugs(started.LeftOut, levelDue)
+			takes := d.triageAgentWired()
+			// A line the module does not take asks for proposals to the operator, which its relay instruction gives.
+			line := triageLine(group.module && takes, atLevel, levelFresh, levelDue, now)
+			if takes {
+				if group.module {
+					stands, err := d.triageAgentStands()
+					if err != nil {
+						failed("read the triage record", err)
 					}
+					if err != nil || stands {
+						freshFailed = freshFailed || len(levelFresh) > 0
+						continue
+					}
+				}
+				handed := moduleLine(autonomyengine.LineTriage, line, atLevel, levelFresh, levelDue)
+				// A refusal that puts the line to the operator quotes the proposal wording, not the module's release ask.
+				handed.OperatorText = triageLine(false, atLevel, levelFresh, levelDue, now)
+				outcome := d.deps.Module.Hand(ctx, handed)
+				switch outcome.Kind {
+				case autonomyengine.OutcomeStarted:
+					leftFresh, leftDue := keptOf(outcome.LeftOut, levelFresh), keptOf(outcome.LeftOut, levelDue)
 					if err := UpdateState(d.geom.StatePath, func(s *State) error { markListed(&s.Triage, leftFresh, leftDue); return nil }); err != nil {
 						failed("record the notes the triage agent's start left out", err)
 					}
-				}
-				switch {
-				case err == nil:
+					d.triageDrops.Recover("dobbyengine: a triage line starts the triage agent again", "worktree", d.geom.WorktreeName)
 					d.recordEvent(hubevents.KindTriage, "", eventText(line))
 					d.logLine(now, fmt.Sprintf("triage agent started at %s: %d notes, %d new, %d due", level, len(atLevel), len(levelFresh), len(levelDue)))
 					continue
-				case dropped:
-					d.logLine(now, fmt.Sprintf("triage line dropped at %s: the triage agent's start left out every note", level))
+				case autonomyengine.OutcomeDroppedNoNote:
+					d.triageDrops.Fail("dobbyengine: a triage line was dropped, since the triage agent's start left out every note; its notes stay fresh",
+						"worktree", d.geom.WorktreeName, "level", level, "notes", len(atLevel))
 					continue
-				case started.Refusal == triageagent.RefusalAgentLive:
+				case autonomyengine.OutcomeDroppedAgentLive:
+					freshFailed = freshFailed || len(levelFresh) > 0
+					continue
+				case autonomyengine.OutcomeNotSent:
+					failed("hand the autonomy module the triage line", outcome.Err)
 					freshFailed = freshFailed || len(levelFresh) > 0
 					continue
 				}
-				failed("start the triage agent, so the line goes to the orch", err)
-				// The refusal's way forward is the operator, so the line must not also ask the orch to bundle the notes.
-				if started.Refusal == triageagent.RefusalWorktreeLevel {
-					line = triageLine(false, atLevel, levelFresh, levelDue, now)
-				}
-				line += "; the triage agent did not start: " + oneLine(err.Error())
-			}
-			if err := d.deps.Triage.Post(ctx, line, level); err != nil {
+			} else if err := d.deps.Triage.Post(ctx, line, level); err != nil {
 				failed("post the triage line", err)
 				freshFailed = freshFailed || len(levelFresh) > 0
 				continue

@@ -10,13 +10,13 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **account**: one Claude login on a machine, numbered `<n>`, its login in `~/.claude-account<n>`; a hub and its board name one by a letter each machine maps to a number, or `auto`. Never: profile, plan.
 - **board**: the hub's list of entries. Never: backlog, tracker.
 - **entry**: one item on the board, a task, a note or a project. Never: card, kort, ticket, issue.
-- **task**: an entry a run works; only the operator makes or promotes one, or, under full autonomy, the triage agent and the autonomy module from the notes they can build on their own. Never: card, job.
+- **task**: an entry a run works; only the operator makes or promotes one, or, under full autonomy, the triage agent the autonomy module starts, from the notes it can build on its own. Never: card, job.
 - **note**: an entry that is not work yet, such as an idea, a finding or a Sketch. Never: card, draft.
 - **project**: an entry that groups tasks under one aim. Never: epic.
-- **intake agent**: the agent that takes the hub repository's open issues onto the board as notes or folds, or closes them, opened by the dobby under full autonomy or by `lym board intake start`, which the orch runs on the operator's word or where the autonomy table gives it the start. Never: intake fork.
-- **triage agent**: the cold agent the dobby starts under full autonomy for a `[dobby triage]` line or a sweep line over the notes triage did not take, which bundles the notes into darn or motif tasks, releasing them where the `release-draft` row gives the release, or marks a note `triage_skip`, and hands the rest to the orch. Never: triage fork, triage bot.
-- **autonomy module**: the Go module each dobby runs only at `full`, which does full autonomy's board work through `lym` verbs it runs as children and mails the orch, signed `<shortname>:AUTONOMY`. Never: autopilot, autonomy agent.
-- **run relay**: the Go module each dobby runs at every autonomy level, which takes every run post and dobby line to the orch, holds a run on a halt only the operator settles and starts the answerer for a question, signed `<shortname>:RELAY`. Never: autonomy relay, mail relay.
+- **intake agent**: the agent that takes the hub repository's open issues onto the board as notes or folds, or closes them, started by the autonomy module's timer under full autonomy or by `lym board intake start`, which the orch runs on the operator's word or where the autonomy table gives it the start. Never: intake fork.
+- **triage agent**: the cold agent the autonomy module starts under full autonomy for a `[dobby triage]` line or a sweep line over the notes triage did not take, which bundles the notes into darn or motif tasks, releasing them where the `release-draft` row gives the release, or marks a note `triage_skip`, and hands the rest to the orch. Never: triage fork, triage bot.
+- **autonomy module**: the Go module the dobby runs at `full`, which carries the board path from note to released task, intake and board tidying through `lym` verbs and mails the orch, signed `<shortname>:AUTONOMY`. Never: autopilot, autonomy agent.
+- **run relay**: the core part of each dobby that takes a run's posts and the dobby's lines for the orch, starts an answerer for a question, holds a run on a `settle: operator` halt, files a user note for an operator-only step and mails the orch, signed `<shortname>:RELAY`. Never: relay alone, which is the Slack relay; router; autonomy module.
 - **answerer**: the cold agent the run relay starts for a run agent's question, which answers within the run's records or hands the question on. Never: question agent.
 - **event record**: the hub's one rolling record, in Bolt, of every event lym, the orch and the operator made, in time order with the reason for each choice, pruned by age. Never: audit log, history, journal.
 - **decision record**: what a run's change must do, from Discussion or the entry. Never: log, logg.
@@ -39,11 +39,11 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **hub view**: lym's browser view of every hub on the machine, served by `lym view`, laid out in panels. Never: dashboard, GUI, board viewer.
 - **orch**: the operator's delegate session, which talks with the operator, writes the board and parents runs.
 - **parent**: the session a run's agents ask and report to, the orch or a run above them.
-- **autonomy**: which steps on the board, the queue and the config a worktree's or a task's lym and orch take without the operator, at one of two levels, `halts` and `full`; "auto" is fine. Never: autopilot.
-- **halts**: autonomy's default level, beam.autonomy `halts`, for an operator at the machine: the orch moves the start queue and sets the runs' own settings, and asks the operator in chat about new directions, hub config, heddle and deploy. Never: on, true.
-- **full autonomy**: autonomy's other level, `beam.autonomy: full`, for an operator who is away: the orch decides all it can; "full auto" and "auto full" are fine. Never: unattended mode, overnight mode, autopilot.
+- **autonomy**: how far a worktree's or a task's orch and autonomy module act without the operator, at one of two levels, `halts` and `full`; "auto" is fine. Never: autopilot.
+- **halts**: autonomy's default level: the orch settles the stops of the runs it parents, bar giving a run up or taking one over, and the board's steps wait for the operator. Never: on, true, off.
+- **full autonomy**: autonomy's level `beam.autonomy: full`, which wires the autonomy module into the dobby; "full auto" and "auto full" are fine. Never: unattended mode, overnight mode, autopilot.
 - **knock-off**: an item that waits for the operator, however long, holding only itself; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.
-- **settlement table**: the one table in lym that decides, per stop class, whether lym, the orch or the operator settles a stop, the same at every autonomy level, and, per action and autonomy level, who takes the action. Never: rule book, policy.
+- **settlement table**: the one table in lym that decides, per step and autonomy level, whether the operator, the orch or the autonomy module takes it. Never: rule book, policy.
 - **cell override**: an operator's `beam.autonomy_cells` value that changes one cell of the settlement table, within the verdicts the code allows for that row. Never: rule override, policy.
 - **triage cadence**: when a beam's notes reach its orch for triage, at once or in batches, set by beam.triage_cadence. Never: triage interval.
 - **strand**: one agent's pane, holding one session. Never: tab, window.

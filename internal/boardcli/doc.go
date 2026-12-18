@@ -117,6 +117,8 @@
 // Only the operator's or an orch's session may say so, and a read that cannot judge the authors writes nothing.
 // `intake start` starts the intake agent through `internal/intakeagent` over every open issue no entry records.
 // It starts only on the prime's owner machine and never beside a live intake strand.
+// Its payload may list issues to leave out while open, and issues already named as waiting, left out while untrusted.
+// It prints each left-out issue the listing shows open, marked untrusted where it reads so.
 // A session of the intake agent's role gets a board that reads the intake record as `boardengine.Config.IntakeListing`.
 // `triage start` starts the triage agent through `internal/triageagent` over the notes of one triage line.
 // It runs in the prime or a beam, whose dobby concludes the agent from the triage record the verb writes.

@@ -7,13 +7,17 @@ through `lym` verbs as children and its own creel mail to the orch; run machiner
 
 Rule: A step a settlement row gives the module at `full` is taken only by the autonomy module in `internal/autonomyengine`.
 
-The dobby builds the module always, and runs it only while `stopclass.RunsModule` says its worktree's reading runs it, read each tick.
+The dobby builds the module always, and runs it only while `stopclass.RunsModule` says its worktree's reading runs it, read at each call.
 So a level change takes effect at the next tick with no restart, and no level compare lands outside `stopclass`.
-Today the module carries one step, the release offers:
-it reads `lym board release-offers` at most once a minute, and each draft with `lym board get` just before its mail.
+The module carries the board path from note to released task, intake and the board tidy's note removals.
+The dobby hands it, within its tick, each triage, sweep, triage conclusion, intake conclusion and tidy line it would post the orch,
+and sets its triage memory by the outcome the module returns.
+On each probe tick the dobby also runs the module's own timers: the intake interval and the release offers.
+The module asks `stopclass.Decide` per item at the item's own level, and names the operator's channel through `stopclass.OperatorReach`.
 
-- Bound: the triage, intake and tidy lines still reach the orch through the run relay, as `PATTERN-run-relay` says,
-  until the module takes them.
+- Bound: while the module does not run, those lines reach the orch through the run relay, as `PATTERN-run-relay` says,
+  and a step a `module` cell gives waits for the operator.
+- Bound: the board admits from the module's name the removal of a note alone; every other write stays the orch's or the operator's.
 
 ## Only through lym verbs and its own mail
 

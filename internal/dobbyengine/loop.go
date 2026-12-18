@@ -274,6 +274,8 @@ type Deps struct {
 	// Intake are the seams of the issue intake, which the hub wiring gives to the prime's dobby alone.
 	// A nil Intake.Level runs none.
 	Intake IntakeDeps
+	// Module are the seams of the autonomy module, which the dobby hands the lines a module row covers while it runs.
+	Module ModuleDeps
 	// FileRecurring has the board file the task each recurring note owes the period at now, and returns the tasks filed.
 	// The hub wiring gives it to the prime's dobby alone; a nil FileRecurring files none.
 	FileRecurring func(now time.Time) (filed []string, err error)
@@ -625,12 +627,14 @@ type daemon struct {
 	orphanFailures logger.Episode
 	// pushSummaryFailures is the failure episode of the push summary's reads and posts.
 	pushSummaryFailures logger.Episode
-	// intakeReads, concludeFailures, listFailures and triageFailures are the intake and triage steps' failure episodes:
+	// intakeReads, concludeFailures and triageFailures are the intake and triage steps' failure episodes:
 	// intakeReads covers the intake step's reads and writes, triageFailures the triage step's reads, writes and line.
-	// concludeFailures covers the intake conclusion, triageAgentFailures the triage agent's and listFailures the listing.
+	// concludeFailures covers the intake conclusion, and triageAgentFailures the triage agent's.
+	// moduleFailures covers the module's tick, and triageDrops the lines whose agent's start left out every note.
 	intakeReads              logger.Episode
 	concludeFailures         logger.Episode
-	listFailures             logger.Episode
+	moduleFailures           logger.Episode
+	triageDrops              logger.Episode
 	triageFailures           logger.Episode
 	triageAgentFailures      logger.Episode
 	triageHandOnPostedStrand string
@@ -837,6 +841,7 @@ func (d *daemon) standingMove() string {
 // An error of the description, tidy or friction reflection step is logged once per episode.
 // It holds none of the steps after it.
 // The intake step runs on every tick but under the adopt hold, and its error is logged once per episode too.
+// The autonomy module's timers run on every probe tick, its intake timer only on one that schedules.
 // So is the recurring filing's, which runs right before the start step on a tick that schedules.
 // So is the build cache trim's, which runs after the landing count on every tick whatever hold stands,
 // and a tick an earlier step failed skips it.
@@ -939,8 +944,9 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		stepFailed(&d.reflectFailures, d.geom.WorktreeName, "run the friction reflection step", d.frictionReflectStep(now))
 	}
 	if d.deps.Intake.Level != nil && !d.adoptHolds {
-		stepFailed(&d.intakeReads, d.geom.WorktreeName, "run the intake step", d.intakeStep(ctx, now, scheduling))
+		stepFailed(&d.intakeReads, d.geom.WorktreeName, "run the intake step", d.intakeStep(ctx, now))
 	}
+	d.moduleTick(ctx, now, scheduling)
 	defer d.runTriage(ctx, now)
 	if !d.adoptHolds && !catchingUp {
 		if err := d.landBeams(ctx); err != nil {

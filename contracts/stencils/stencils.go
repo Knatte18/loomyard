@@ -804,8 +804,8 @@ var BeamTemplateDescribe []byte
 var BeamTemplatePiecer []byte
 
 // BeamTemplateTriageAgent is the triage agent's shipped-default opening prompt.
-// It opens the cold session a worktree's dobby starts for one `[dobby triage]` line or sweep line.
-// It starts it where the settlement table's note-to-task row gives the autonomy module the line's notes.
+// It opens the cold session `lym board triage start` starts for one `[dobby triage]` line or sweep line.
+// The autonomy module runs the verb where the settlement table's note-to-task row gives it the line's notes.
 // The session bundles the line's notes into darn or motif tasks, or skips a note, and hands the rest to the orch.
 // It releases the tasks it makes where its prompt opens the release write.
 //
@@ -1239,6 +1239,21 @@ var AutonomyKindNotice []byte
 //go:embed autonomy/autonomy-kind-draft-offer.md
 var AutonomyKindDraftOffer []byte
 
+// AutonomyKindTidy is the rules fragment for the module's line on a board-tidy report and its removals.
+//
+//go:embed autonomy/autonomy-kind-tidy.md
+var AutonomyKindTidy []byte
+
+// AutonomyReachBoardAndSlack is the channel an instruction names for putting an item to the operator at full.
+//
+//go:embed autonomy/autonomy-reach-board-and-slack.md
+var AutonomyReachBoardAndSlack []byte
+
+// AutonomyReachPane is the channel an instruction names for putting an item to the operator at halts.
+//
+//go:embed autonomy/autonomy-reach-pane.md
+var AutonomyReachPane []byte
+
 // AutonomyReply is the instruction a relayed answer opens with, naming the answer's author.
 //
 //go:embed autonomy/autonomy-reply.md
@@ -1481,6 +1496,9 @@ var entries = []registryEntry{
 	{"autonomy-kind-report", &AutonomyKindReport},
 	{"autonomy-kind-notice", &AutonomyKindNotice},
 	{"autonomy-kind-draft-offer", &AutonomyKindDraftOffer},
+	{"autonomy-kind-tidy", &AutonomyKindTidy},
+	{"autonomy-reach-board-and-slack", &AutonomyReachBoardAndSlack},
+	{"autonomy-reach-pane", &AutonomyReachPane},
 	{"autonomy-reply", &AutonomyReply},
 	{"autonomy-reply-answerer", &AutonomyReplyAnswerer},
 	{"autonomy-hand-on", &AutonomyHandOn},

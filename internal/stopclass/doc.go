@@ -43,6 +43,8 @@
 // RenderActions renders the resolved action rows as one markdown table.
 // It has a column for what enforces each row, and each config key's display name is taken from its caller.
 // An overridden cell names the place that set it, and a cell an unread place narrowed names that place.
+// OperatorReach answers the channel through which an instruction has the orch put an item to the operator at a reading:
+// the board and Slack at full, the orch's pane otherwise.
 //
 // The package imports only the standard library and does no I/O,
 // so every reader of a stop's verdict reads the same table.

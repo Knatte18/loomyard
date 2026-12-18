@@ -25,6 +25,9 @@ const (
 	kindStencilPrefix    = "autonomy-kind-"
 	kindRulesMarker      = "kind_rules"
 	slugMarker           = "slug"
+	reachMarker          = "reach"
+	// reachStencilPrefix opens the name of the stencil that words a reach, the reach's value following it.
+	reachStencilPrefix = "autonomy-reach-"
 )
 
 const (
@@ -47,6 +50,8 @@ type item struct {
 	slug string
 	// line is the item's text, quoted as data in the forward file.
 	line string
+	// reach is the channel the instruction names for putting the item to the operator, empty for none.
+	reach stopclass.Reach
 }
 
 // mail writes the forward file of it under the instruction of verdict and mails orch one line naming the file.
@@ -84,8 +89,16 @@ func writeForward(stencilsDir string, paths Paths, it item, verdict stopclass.Ve
 	values := map[string]string{
 		kindRulesMarker: strings.TrimSpace(stencil.StripLeadingComment(string(rules))),
 		slugMarker:      it.slug,
+		reachMarker:     "",
 	}
-	rendered, err := stencil.FillOptional(frame, values, []string{slugMarker})
+	if it.reach != "" {
+		reach, err := stencilstore.Read(stencilsDir, reachStencilPrefix+string(it.reach))
+		if err != nil {
+			return "", fmt.Errorf("read the operator reach: %w", err)
+		}
+		values[reachMarker] = strings.TrimSpace(stencil.StripLeadingComment(string(reach)))
+	}
+	rendered, err := stencil.FillOptional(frame, values, []string{slugMarker, reachMarker})
 	if err != nil {
 		return "", fmt.Errorf("fill the instruction frame %s: %w", frameName, err)
 	}

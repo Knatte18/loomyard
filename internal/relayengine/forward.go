@@ -21,8 +21,11 @@ import (
 const StampSeparator = "; autonomy: "
 
 const (
-	kindRulesMarker      = "kind_rules"
-	slugMarker           = "slug"
+	kindRulesMarker = "kind_rules"
+	slugMarker      = "slug"
+	reachMarker     = "reach"
+	// reachStencilPrefix opens the name of the stencil that words a reach, the reach's value following it.
+	reachStencilPrefix   = "autonomy-reach-"
 	forwardFileExtension = ".md"
 	fileNameHashLength   = 12
 	minimumFenceLength   = 3
@@ -52,8 +55,16 @@ func writeForward(stencilsDir string, paths Paths, item Item, in instruction) (s
 	values := map[string]string{
 		kindRulesMarker: kindRules,
 		slugMarker:      item.Slug,
+		reachMarker:     "",
 	}
-	rendered, err := stencil.FillOptional(frame, values, []string{slugMarker})
+	if in.reach != "" {
+		reach, err := stencilstore.Read(stencilsDir, reachStencilPrefix+string(in.reach))
+		if err != nil {
+			return "", fmt.Errorf("read the operator reach: %w", err)
+		}
+		values[reachMarker] = strings.TrimSpace(stencil.StripLeadingComment(string(reach)))
+	}
+	rendered, err := stencil.FillOptional(frame, values, []string{slugMarker, reachMarker})
 	if err != nil {
 		return "", fmt.Errorf("fill the instruction frame %s: %w", in.verdictStencil, err)
 	}

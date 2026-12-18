@@ -27,16 +27,12 @@ const (
 	lymChildPipeWait = 10 * time.Second
 )
 
-// runLymVerb runs this binary with args at worktree's anchor and waits for it, killing it past lymChildTimeout.
+// runLymVerbAs runs this binary with args at worktree's anchor and waits for it, killing it past lymChildTimeout.
 // It decodes the last envelope the child prints into envelope.
 // A refusal is an envelope too, so a child that exits non-zero with an envelope is no error.
 // A child that prints none returns an error carrying its error output.
-func runLymVerb(ctx context.Context, worktree *lymcwd.Location, envelope any, args ...string) error {
-	return runLymVerbAs(ctx, worktree, "", envelope, args...)
-}
-
-// runLymVerbAs runs a lym child as runLymVerb does, with caller as the strand name its environment names.
-// A lym program's verb runs so under the program's own name, in place of the session that started the dobby.
+// Its environment names caller as the strand name, so a lym program's verb runs under the program's own name.
+// That replaces the session that started the dobby.
 // The empty caller keeps the dobby's own environment.
 func runLymVerbAs(ctx context.Context, worktree *lymcwd.Location, caller string, envelope any, args ...string) error {
 	executable, err := selfexec.LymBinary()

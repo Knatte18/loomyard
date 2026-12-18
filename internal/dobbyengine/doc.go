@@ -626,11 +626,12 @@
 //     The time the agent waited at usage limits counts toward neither that bound nor the describer's.
 //   - A tidy step that fails is logged once per episode and holds no other step of the tick.
 //     A report or no-report line that does not go out, as while no orch is live, is posted again on the next tick.
-//   - Where the settlement table's tidy-remove-note row answers module at the dobby's own `beam.autonomy`,
-//     under its own cell overrides, the agent's prompt lets it remove a note.
-//     That is a note whose whole work a landed task's commit already did.
-//     The removal's why names the commit.
-//     Elsewhere it lists such a note in its report.
+//   - The agent removes no note: its report lists each note a landed task's commit did whole.
+//     Each item names the note's revised time and the commit.
+//     While the autonomy module runs, dobby hands it the report with every open note's reading, in place of the post.
+//     The module removes each listed note the tidy-remove-note row gives it after reading it again.
+//     It mails the orch the rest.
+//     A no-report line goes to the module the same way.
 //   - On the prime's dobby, whose worktree is on the main branch, the agent also runs the upkeep checks before its report.
 //     Deps.UpkeepCall renders their gate call, and the agent files a board note for each failure they report.
 //     A dead-code note is labelled `enhancement`, and every other failure's note `bug`.
@@ -846,18 +847,15 @@
 //   - Only the dobby wired with Deps.Intake, the prime's, runs it, on its owner machine and only while no adopt hold stands.
 //   - At every level it concludes the intake agent its record names once the report ends with `done`,
 //     its strand has ended or its deadline has passed, whoever started it.
-//     It posts one `[dobby intake]` line to the nearest live orch naming the notes filed, the entries folded into,
-//     the issues closed, the issues that wait for the operator's vetting and each failed line,
-//     records the failed and waiting issues, clears the record, stops the strand and retries a failed post next tick.
+//     It sends one `[dobby intake]` line naming the notes filed, the entries folded into,
+//     the issues closed, the issues that wait for the operator's vetting and each failed line.
+//     It then clears the record, stops the strand and retries a line not sent on the next tick.
+//     While the autonomy module runs, the module is handed the line with the failed and waiting issues, and remembers them;
+//     otherwise the line goes to the nearest live orch through Intake.Post.
 //     A report without `done` counts as none, and the line names the agent's start time and `lym board intake start`.
-//   - While the prime's `beam.autonomy` is full and the tick schedules, it lists the hub repository's open issues
-//     no entry records once per `beam.intake_interval_min`, keeping the listing's time in State.Intake.
-//     A listing that holds an issue written wholly by trusted accounts starts the intake agent:
-//     the account of the hub's token and those `board.intake_trusted_logins` lists.
-//     An issue any other account wrote to stays open, off the board, until the operator vets it, and one line names it once.
-//     No listing goes while an agent's record stands, and a listing error is retried at the next interval.
-//     An issue an agent reported failed is left out until a listing no longer shows it open.
-//   - A conclusion, and a listing that started no agent, owes the triage a line, at every level.
+//   - The autonomy module's timer starts the agent, and the dobby has no timed intake step of its own.
+//     The dobby gives that timer `beam.intake_interval_min` only on a probe tick of the prime's dobby that schedules.
+//   - A conclusion owes the triage a line at every level, and so does a timed listing that started no agent.
 //
 // The recurring filing:
 //
@@ -880,7 +878,8 @@
 //     The type labels also include bug and enhancement.
 //     A note whose `triage_skip` holds a reason is not covered,
 //     nor is a feature note while the feature-note row answers operator at the note's level,
-//     nor a research note while the research-note row, under the note's cell overrides, answers orch.
+//     nor a research note while the research-note row, under the note's cell overrides, answers orch,
+//     nor a note titled `Decision for <slug>:`.
 //   - State.Triage keeps the seen and held sets, the first triage's stamp, and every tick's start, end, level,
 //     covered notes and read notes, the read notes being every open non-recurring note under the beam whose chain read.
 //     A note whose chain did not read at a tick is recorded as the last recorded tick recorded it,
@@ -905,10 +904,12 @@
 //     or when an intake conclusion owes a line and a fresh note stands.
 //     On a probe tick it also sends them once a listed note has waited `beam.triage_wait_h` and no line listed it due.
 //   - A tick that sends lines sends one per triage group among the fresh and due notes, each stamped with its level:
-//     a group is the notes of one level that the note-to-task row gives the autonomy module, or those it does not.
+//     the notes of one level that the note-to-task row, under each note's cell overrides, gives the module, or the rest.
 //     A line lists every covered note of its group outside the held set with its handle, slug, labels less its triage types
 //     and age, marking each new or due.
 //     A line of notes the module takes asks the orch for tasks, and any other line for proposals to the operator.
+//   - While the autonomy module runs, the dobby hands it each line through Deps.Module, as the triage agent says below.
+//     While it does not, every line goes through Triage.Post, and a line of notes it would take asks for proposals.
 //   - Where the release-draft row also gives the orch the release, under each listed note's cell overrides,
 //     the line asks for each task's release in the step that makes it, so no draft offer delays it.
 //     A line of two or more notes asks so only where the row also gives the release
@@ -917,19 +918,17 @@
 //     and the task made from each older note of the line that shares a module label with it.
 //     Otherwise the line asks for draft tasks alone, since each comes back as the autonomy module's draft offer.
 //     A sweep line, or a line the triage agent hands on, asks the same way.
-//   - A note enters the seen set, or is recorded as listed due, only once its line posts, and a failed post is retried.
-//     The owed flag clears at a tick with no fresh note, and otherwise once every line holding a fresh note has posted.
+//   - A note enters the seen set, or is recorded as listed due, only once its line goes, and a line not sent is retried.
+//     The owed flag clears at a tick with no fresh note, and otherwise once every line holding a fresh note has gone.
 //
 // The triage agent:
 //
-//   - Where a line's notes are those the note-to-task row gives the autonomy module and Triage.Agent is wired,
-//     the line runs `lym board triage start` as a child in place of its post, over its notes' marks and its level.
-//     It is recorded as a triage event as a posted line is.
+//   - The autonomy module starts it with `lym board triage start` over a handed line's notes, marks and level,
+//     while Triage.Agent is wired; the line is recorded as a triage event as a posted line is.
 //   - The verb starts the agent and writes the triage record the dobby concludes it from.
-//     While a record stands, or a start is refused over a live strand, a line the agent would take does not go.
-//     A start that leaves out every note drops the line, and any other refusal posts it with the refusal quoted.
-//     Where the worktree's own level refuses the start, the posted line asks for proposals to the operator.
-//     A note a start leaves out is recorded as listed, as a posted line's notes are.
+//     While a record stands, a line the agent would take is not handed, and its notes stay fresh.
+//     So do the notes of a line the module drops, over a live agent or a start that left out every note, or does not send.
+//     The module mails the orch any other line, and a note a start leaves out is recorded as listed.
 //   - The agent runs from the stencil `beam-template-triage-agent` on the model beam.triage_agent names.
 //     Its grouping follows `lym beam triage-rules`, and each task's recipe and profile `lym board entry-types`.
 //   - At the end of every tick, whatever hold stands, the dobby concludes the agent once its report reads,
@@ -937,7 +936,8 @@
 //     It marks the triage record ended before it stops the strand, so the board refuses the strand's writes from then on.
 //   - A settled report records one lym-settle event with the agent's strand as actor,
 //     naming each task made with its notes and each note skipped, waiting or gone.
-//     It is batched while beam.orch_wake_batched lists lym-settle, and otherwise posted as a `[dobby triage-agent]` line.
+//     It is batched while beam.orch_wake_batched lists lym-settle, and otherwise sent as a `[dobby triage-agent]` line.
+//     That line and a hand-on go to the autonomy module while it runs, and to the orch through Triage.Post while it does not.
 //   - Where the release-draft row gives the release for the listing, as a line to the orch would ask it,
 //     the prompt opens the release write and words each note's waits, and the triage record opens that write to the board.
 //     The agent then sets each task's depends_on and releases it, bar a feature task.
@@ -953,9 +953,8 @@
 //
 // The sweep line:
 //
-//   - After the triage step, while no triage record stands, the dobby starts an agent on a sweep line.
-//     The line lists the notes triage did not take that the note-to-task row gives the autonomy module,
-//     at the first level that holds any.
+//   - After the triage step, while the autonomy module runs and no triage record stands, the dobby hands it a sweep line,
+//     over the notes triage did not take that the note-to-task row gives the module, at the first level that holds any.
 //     Such a note is one triage does not cover, or a covered note still a note past `beam.triage_wait_h`.
 //   - A sweep line skips a note whose chain did not read, a Sketch, a note marked `outsider_text` and a parked note.
 //     It skips a note that waits for the agent that filed it, one triage does not cover included.
@@ -964,16 +963,16 @@
 //     a note titled `Decision for <slug>:`, and a note a sweep line listed less than `beam.triage_wait_h` ago.
 //   - Its notes are each marked due, and the agent concludes as on a triage line.
 //     Once it settles or its hand-on posts, State.Triage.SweptAt takes its notes.
-//   - A start the verb refuses, other than over a live agent, puts the line's notes in State.Triage.SweptAt,
-//     so the verb does not run again before `beam.triage_wait_h` has passed.
-//     A run that gave no output records nothing.
+//   - A sweep line the module mails the orch, as on a refused start, puts its notes in State.Triage.SweptAt,
+//     so it does not go again before `beam.triage_wait_h` has passed; so do the notes a start leaves out.
+//     A line dropped over a live agent, or not sent, records nothing.
 //
 // The hub events:
 //
 //   - Deps.RecordEvents takes the drafts of the dobby's acts and readings, and a nil one records nothing.
 //     It returns the append's error, which only a batched event acts on.
 //   - Dobby writes one for a run start, a landing it notices, a halt it reads, a chase, a run notice, a knock-off post,
-//     a report mail, an intake start, an intake conclusion, a triage line,
+//     a report mail, an intake conclusion, a triage line,
 //     and a board squash or archive tag expiry attempt whose outcome changed, each at the site where the act is made.
 //   - It leaves every draft's Actor empty, and the hub wiring names the dobby as actor.
 //   - A halt is recorded once: RunState.HaltEvent keeps its key, so a restart writes nothing; What carries the settle stamp.

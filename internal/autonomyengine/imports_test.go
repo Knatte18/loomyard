@@ -11,8 +11,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// allowedImports admits the hub events, logger, directory names, records, stencils and settlement table.
+// allowedImports admits the agent names, hub events, logger, directory names, records, stencils and settlement table.
 var allowedImports = []string{
+	"github.com/Knatte18/loomyard/internal/agentname",
 	"github.com/Knatte18/loomyard/internal/hubevents",
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/lymdirs",

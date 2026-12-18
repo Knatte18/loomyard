@@ -121,6 +121,8 @@
 // The file opens with one line naming the item's kind and verdict, which a test reads.
 // Under it comes the instruction, built from a verdict stencil and a kind stencil read at call time.
 // A chase and a question end with one more rule, from a stencil of their own.
+// An item that goes to the operator names the channel stopclass.OperatorReach answers for its level.
+// That channel's words come from a stencil of their own.
 // Under that comes the original message, quoted as data in a fence the message cannot close.
 // A notice's trailing autonomy stamp, which begins at StampSeparator, is left out of the quote.
 // The instruction already applies the level.

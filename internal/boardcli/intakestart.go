@@ -4,9 +4,11 @@
 package boardcli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -113,10 +115,49 @@ func (c intakeCaller) recordVerdicts(verdicts map[int]bool) error {
 	return nil
 }
 
+// intakeStartPayload is the optional payload of `intake start`.
+var intakeStartPayload = payloadKeys{optional: []string{"leave_out", "named_waiting"}}
+
+// intakeLeaveOut is what `intake start` leaves out of the agent's listing.
+type intakeLeaveOut struct {
+	// LeaveOut holds issues left out while they stand open, such as those an earlier agent reported failed.
+	LeaveOut []int `json:"leave_out"`
+	// NamedWaiting holds issues already named as waiting for vetting, left out while they read untrusted.
+	NamedWaiting []int `json:"named_waiting"`
+}
+
+// leftOutIssue is one issue `intake start` left out that its fresh listing shows open, as it prints it.
+type leftOutIssue struct {
+	Number    int  `json:"number"`
+	Untrusted bool `json:"untrusted"`
+}
+
+// readIntakeLeaveOut reads the optional payload of `intake start`; no payload leaves nothing out.
+func readIntakeLeaveOut(args []string) (intakeLeaveOut, error) {
+	var leave intakeLeaveOut
+	if len(args) == 0 {
+		return leave, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(args[0]), &fields); err != nil {
+		return leave, fmt.Errorf("the payload does not read: %v", err)
+	}
+	if err := refuseUnknownKey(intakeStartPayload, fields); err != nil {
+		return leave, err
+	}
+	if err := json.Unmarshal([]byte(args[0]), &leave); err != nil {
+		return leave, fmt.Errorf("the payload does not read: %v", err)
+	}
+	return leave, nil
+}
+
 // intakeStart starts the intake agent over every open issue of repo that no entry of b records.
+// It leaves out each issue of leave.LeaveOut, and each of leave.NamedWaiting while it reads untrusted.
+// It names each left-out issue the listing shows open, marked untrusted where it reads so.
 // It names the issues that wait for the operator's vetting apart, and starts no agent over such issues alone.
 // It refuses on any machine but the prime's owner, and while the intake record names a live strand.
-func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, places intakeGeometry) int {
+// A refusal after the listing prints the waiting and left-out issues beside its error.
+func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, places intakeGeometry, leave intakeLeaveOut) int {
 	if err := refuseOffPrimeOwner(places.prime); err != nil {
 		return outputError(out, err.Error())
 	}
@@ -129,29 +170,37 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 		return outputError(out, err.Error())
 	}
 	var issues []intakeagent.ListedIssue
-	trusted, waiting := []int{}, []int{}
+	trusted, waiting, leftOut := []int{}, []int{}, []leftOutIssue{}
 	for _, read := range reads {
-		if _, done := recorded[read.Issue.Number]; done {
+		number := read.Issue.Number
+		if _, done := recorded[number]; done {
 			continue
 		}
-		issues = append(issues, intakeagent.ListedIssue{Number: read.Issue.Number, Untrusted: read.Untrusted})
+		if slices.Contains(leave.LeaveOut, number) || (read.Untrusted && slices.Contains(leave.NamedWaiting, number)) {
+			leftOut = append(leftOut, leftOutIssue{Number: number, Untrusted: read.Untrusted})
+			continue
+		}
+		issues = append(issues, intakeagent.ListedIssue{Number: number, Untrusted: read.Untrusted})
 		if read.Untrusted {
-			waiting = append(waiting, read.Issue.Number)
+			waiting = append(waiting, number)
 		} else {
-			trusted = append(trusted, read.Issue.Number)
+			trusted = append(trusted, number)
 		}
 	}
 	if len(trusted) == 0 {
-		return output.Ok(out, map[string]any{"issues": trusted, "waiting": waiting})
+		return output.Ok(out, map[string]any{"issues": trusted, "waiting": waiting, "left_out": leftOut})
 	}
 
+	startRefused := func(message string) int {
+		return output.ErrFields(out, message, map[string]any{"waiting": waiting, "left_out": leftOut})
+	}
 	model, err := resolveModel(fabricengine.ConfigDirs(places.prime), intakeagent.ModelSpec)
 	if err != nil {
-		return outputError(out, fmt.Sprintf("the intake agent's model %s does not resolve: %v", intakeagent.ModelSpec, err))
+		return startRefused(fmt.Sprintf("the intake agent's model %s does not resolve: %v", intakeagent.ModelSpec, err))
 	}
 	parent, err := orchcli.NoticeDestination(places.prime)
 	if err != nil {
-		return outputError(out, fmt.Sprintf("read the nearest live orch: %v", err))
+		return startRefused(fmt.Sprintf("read the nearest live orch: %v", err))
 	}
 	starter := strandNameFromEnv()
 	if starter == "" {
@@ -159,7 +208,7 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 	}
 	shuttle, err := battencli.IntakeShuttle(places.prime)
 	if err != nil {
-		return outputError(out, fmt.Sprintf("open the shuttle the intake agent runs through: %v", err))
+		return startRefused(fmt.Sprintf("open the shuttle the intake agent runs through: %v", err))
 	}
 	record, err := intakeagent.Start(shuttle, intakeagent.StartRequest{
 		RecordPath:  places.recordPath,
@@ -172,9 +221,11 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 		Now:         time.Now(),
 	})
 	if err != nil {
-		return outputError(out, err.Error())
+		return startRefused(err.Error())
 	}
-	return output.Ok(out, map[string]any{"strand": record.AgentName, "report": record.ReportPath, "issues": trusted, "waiting": waiting})
+	return output.Ok(out, map[string]any{
+		"strand": record.AgentName, "report": record.ReportPath, "issues": trusted, "waiting": waiting, "left_out": leftOut,
+	})
 }
 
 // refuseOffPrimeOwner refuses when another machine owns the hub's prime, naming it and the prime's orch there.

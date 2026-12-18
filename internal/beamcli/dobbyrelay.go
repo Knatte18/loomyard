@@ -228,7 +228,8 @@ func ownLiveOrchStrand(worktree *lymcwd.Location) func() (string, bool) {
 	}
 }
 
-// dobbyPrograms are the run relay and the autonomy module of one dobby, which its tick runs.
+// dobbyPrograms are the run relay and the autonomy module of one dobby.
+// The dobby's tick hook runs the relay, and the dobby drives the module through its module seams.
 type dobbyPrograms struct {
 	relay  *relayengine.Relay
 	module *autonomyengine.Module
@@ -253,10 +254,12 @@ func newDobbyPrograms(prime, worktree *lymcwd.Location, geom dobbyengine.Geometr
 	return dobbyPrograms{relay: relay, module: module}, nil
 }
 
-// tick runs one tick of the relay, then one of the module.
-// Each logs a failing step once per episode, so a failure fails no tick of the dobby.
+// tick runs one tick of the relay, which logs a failing step once per episode, so a failure fails no tick of the dobby.
 func (p dobbyPrograms) tick(ctx context.Context) {
-	now := time.Now()
-	_ = p.relay.Tick(ctx, now)
-	_ = p.module.Tick(ctx, now)
+	_ = p.relay.Tick(ctx, time.Now())
+}
+
+// moduleDeps returns the dobby's seams of the autonomy module.
+func (p dobbyPrograms) moduleDeps() dobbyengine.ModuleDeps {
+	return dobbyengine.ModuleDeps{Runs: p.module.Runs, Hand: p.module.Hand, Tick: p.module.Tick}
 }

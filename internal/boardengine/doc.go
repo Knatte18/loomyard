@@ -441,7 +441,10 @@
 // The refusal names the session, the entry and the way forward, a note with "kind":"note".
 // A dobby's run relay, signed `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`, writes only a user note:
 // the write critical section refuses its net change of any other entry, or of a note into one.
-// The guard trusts the name its caller passes, so it stops a mistaken write, not a determined one.
+// A dobby's autonomy module, signed `<shortname>:AUTONOMY` or scoped to a beam, only removes notes:
+// the write critical section refuses its net change of anything but a note it drops.
+// The removed slugs dropped from other entries' waits count as part of that removal.
+// Each guard trusts the name its caller passes, so it stops a mistaken write, not a determined one.
 // The replay of a local commit never runs it.
 //
 // A note that an agent of a run of the board's own hub adds carries `filed_by`, the slug the session's name carries,

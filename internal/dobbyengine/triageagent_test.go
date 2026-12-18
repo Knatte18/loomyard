@@ -1,9 +1,11 @@
 // triageagent_test.go pins the dobby's side of the triage agent over the triage harness.
-// It covers when a `[dobby triage]` line runs the start verb in place of the orch's post, and what each refusal does.
+// It covers when a `[dobby triage]` line is handed to the autonomy module in place of the orch's post.
+// It covers what the dobby remembers of each outcome the module settles it with.
 // It also covers how a settle, an escalate, a report that does not read, the deadline and a restart conclude the agent.
 // It covers how the records an older build left are concluded or removed.
-// The start seam stands in for the verb's child process: it starts the agent through triageagent.Start,
-// so the triage record the dobby concludes from is the one the verb writes.
+// The module's Hand stands in for the module and its start verb's child process.
+// It starts the agent through triageagent.Start.
+// So the triage record the dobby concludes from is the one the verb writes.
 
 package dobbyengine
 
@@ -17,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -62,56 +65,100 @@ type triageAgentFake struct {
 	payloads []triageagent.StartPayload
 	// refusal, when set, is the verb's output in place of a start.
 	refusal *triageagent.StartOutput
+	// handed are the triage and sweep lines handed to the module, in order.
+	handed []autonomyengine.Line
+	// moduleOff makes the module's Runs answer false.
+	moduleOff bool
 	// entries are the board entries the board reading answers.
 	entries []TaskView
 	events  []hubevents.Draft
 }
 
-// wire gives the daemon of h the triage agent's seams, the board reading and an event recorder.
-// The start seam starts the agent over the payload's notes h.notes holds, through triageagent.Start.
+// wire gives the daemon of h the triage agent's seams, a module, the board reading and an event recorder.
+// The module's Hand settles each line as the module would.
 func (f *triageAgentFake) wire(h *intakeHarness) {
 	d := h.d
 	f.shuttle.recordPath = d.geom.TriageRecord
-	d.deps.Triage.Agent = TriageAgentDeps{
-		Shuttle: f.shuttle,
-		Start: func(_ context.Context, payload triageagent.StartPayload) (triageagent.StartOutput, error) {
-			f.payloads = append(f.payloads, payload)
-			if f.refusal != nil {
-				return *f.refusal, nil
-			}
-			var taken []NoteView
-			var fresh, due []string
-			for _, listed := range payload.Notes {
-				if at := slices.IndexFunc(h.notes, func(note NoteView) bool { return note.Slug == listed.Slug }); at >= 0 {
-					taken = append(taken, h.notes[at])
-				}
-				if listed.New {
-					fresh = append(fresh, listed.Slug)
-				}
-				if listed.Due {
-					due = append(due, listed.Slug)
-				}
-			}
-			notes := make([]triageagent.Note, len(taken))
-			for i, note := range taken {
-				notes[i] = note.TriageNote()
-			}
-			record, err := triageagent.Start(f.shuttle, triageagent.StartRequest{
-				RecordPath: d.geom.TriageRecord, AttemptsDir: d.geom.TriageAgentDir, StencilsDir: d.deps.StencilsDir,
-				Model: shuttleengine.ModelChoice{Engine: "claude"}, Timeout: 20 * time.Minute, Level: payload.Level,
-				Notes: notes, New: fresh, Due: due, Sweep: payload.Sweep, Releases: TriageReleases(taken), Now: h.now,
-			})
-			if err != nil {
-				return triageagent.StartOutput{Error: err.Error()}, nil
-			}
-			return triageagent.StartOutput{OK: true, Strand: record.Strand, Report: record.ReportPath(), Listing: record.Listing}, nil
-		},
+	d.deps.Triage.Agent = TriageAgentDeps{Shuttle: f.shuttle}
+	d.deps.Module = ModuleDeps{
+		Runs: func() bool { return !f.moduleOff },
+		Hand: func(_ context.Context, line autonomyengine.Line) autonomyengine.Outcome { return f.hand(h, line) },
 	}
 	d.deps.Tasks = func() ([]TaskView, error) { return slices.Clone(f.entries), nil }
 	d.deps.RecordEvents = func(drafts ...hubevents.Draft) error {
 		f.events = append(f.events, drafts...)
 		return nil
 	}
+}
+
+// mail records the text of a line the module mails the orch as a post stamped with level, as a post of the dobby is.
+func (f *triageAgentFake) mail(h *intakeHarness, text string, level AutonomyLevel) autonomyengine.Outcome {
+	if err := h.post(text, level); err != nil {
+		return autonomyengine.Outcome{Kind: autonomyengine.OutcomeNotSent, Err: err}
+	}
+	return autonomyengine.Outcome{Kind: autonomyengine.OutcomeMailed}
+}
+
+// hand settles one line as the module does.
+// A line of a kind other than triage or sweep, or one whose note-to-task row gives the module no step, is mailed.
+// Any other line records its start payload and answers by the refusal the fake is set to give.
+// With none it starts the agent over the notes h.notes holds, through triageagent.Start, and leaves out the rest.
+// A refusal other than an agent that lives or a start that left out every note is mailed with the refusal quoted.
+func (f *triageAgentFake) hand(h *intakeHarness, line autonomyengine.Line) autonomyengine.Outcome {
+	level := line.Reading.Level
+	if line.Kind != autonomyengine.LineTriage && line.Kind != autonomyengine.LineSweep {
+		return f.mail(h, line.Text, h.level)
+	}
+	f.handed = append(f.handed, line)
+	if stopclass.Decide(stopclass.ActionNoteToTask, line.Reading) != stopclass.VerdictModule {
+		return f.mail(h, line.Text, level)
+	}
+	payload := triageagent.StartPayload{Sweep: line.Kind == autonomyengine.LineSweep, Level: level}
+	for _, listed := range line.Notes {
+		payload.Notes = append(payload.Notes, triageagent.PayloadNote{Slug: listed.Slug, New: listed.New, Due: listed.Due})
+	}
+	f.payloads = append(f.payloads, payload)
+	if f.refusal != nil {
+		switch f.refusal.Refusal {
+		case triageagent.RefusalAgentLive:
+			return autonomyengine.Outcome{Kind: autonomyengine.OutcomeDroppedAgentLive}
+		case triageagent.RefusalNoNote:
+			var leftOut []string
+			for _, note := range f.refusal.LeftOut {
+				leftOut = append(leftOut, note.Slug)
+			}
+			return autonomyengine.Outcome{Kind: autonomyengine.OutcomeDroppedNoNote, LeftOut: leftOut}
+		}
+		return f.mail(h, line.Text+"; the triage agent did not start: "+f.refusal.Error, level)
+	}
+	var taken []NoteView
+	var leftOut, fresh, due []string
+	for _, listed := range payload.Notes {
+		if at := slices.IndexFunc(h.notes, func(note NoteView) bool { return note.Slug == listed.Slug }); at >= 0 {
+			taken = append(taken, h.notes[at])
+		} else {
+			leftOut = append(leftOut, listed.Slug)
+		}
+		if listed.New {
+			fresh = append(fresh, listed.Slug)
+		}
+		if listed.Due {
+			due = append(due, listed.Slug)
+		}
+	}
+	notes := make([]triageagent.Note, len(taken))
+	for i, note := range taken {
+		notes[i] = note.TriageNote()
+	}
+	_, err := triageagent.Start(f.shuttle, triageagent.StartRequest{
+		RecordPath: h.d.geom.TriageRecord, AttemptsDir: h.d.geom.TriageAgentDir, StencilsDir: h.d.deps.StencilsDir,
+		Model: shuttleengine.ModelChoice{Engine: "claude"}, Timeout: 20 * time.Minute, Level: level,
+		Notes: notes, New: fresh, Due: due, Sweep: payload.Sweep, Releases: TriageReleases(taken), Now: h.now,
+	})
+	if err != nil {
+		return f.mail(h, line.Text+"; the triage agent did not start: "+err.Error(), level)
+	}
+	return autonomyengine.Outcome{Kind: autonomyengine.OutcomeStarted, LeftOut: leftOut}
 }
 
 // eventsOf returns the recorded events of kind.
@@ -459,22 +506,21 @@ func TestTriageAgent(t *testing.T) {
 			name string
 			// refusal is the verb's output, nil for a start the shuttle fails.
 			refusal *triageagent.StartOutput
-			// posted is the text the one posted line ends with, empty for no post.
+			// posted is the text the one line the module mails ends with, empty for none.
+			// A mailed line enters the seen set, and a dropped one leaves its note fresh.
 			posted string
-			// proposes reports that the posted line asks for proposals to the operator in place of the release.
-			proposes bool
-			// seen reports that the line's note enters the seen set.
-			seen bool
+			// operatorWording says the handed line carries the proposal wording a refusal that puts the line to the operator quotes.
+			operatorWording bool
 		}{
-			{name: "OfAStartThatFailsPostsTheLineWithTheRefusal", posted: "; the triage agent did not start: start the triage agent: no window"},
+			{name: "OfAStartThatFailsMailsTheLineWithTheRefusal", posted: "; the triage agent did not start: start the triage agent: no window"},
 			{name: "OverALiveAgentHoldsTheLine", refusal: &triageagent.StartOutput{Error: "the triage agent lives", Refusal: triageagent.RefusalAgentLive}},
-			{name: "OverAnEndedAgentPostsTheLineWithTheRefusal",
+			{name: "OverAnEndedAgentMailsTheLineWithTheRefusal",
 				refusal: &triageagent.StartOutput{Error: "its strand has ended", Refusal: triageagent.RefusalAgentEnded},
 				posted:  "; the triage agent did not start: its strand has ended"},
-			{name: "OfTheWorktreesOwnLevelPostsTheLineAskingForProposals",
+			{name: "OfTheWorktreesOwnLevelMailsTheLineWithTheRefusal",
 				refusal: &triageagent.StartOutput{Error: "no triage agent starts here", Refusal: triageagent.RefusalWorktreeLevel},
-				posted:  "; the triage agent did not start: no triage agent starts here", proposes: true},
-			{name: "ThatLeavesOutEveryNoteDropsTheLine", seen: true, refusal: &triageagent.StartOutput{
+				posted:  "; the triage agent did not start: no triage agent starts here", operatorWording: true},
+			{name: "ThatLeavesOutEveryNoteDropsTheLineAndKeepsTheNoteFresh", refusal: &triageagent.StartOutput{
 				Error: "every listed note is left out", Refusal: triageagent.RefusalNoNote,
 				LeftOut: []triageagent.LeftOut{{Slug: "alpha", Why: "it is parked"}},
 			}},
@@ -494,14 +540,21 @@ func TestTriageAgent(t *testing.T) {
 				case tt.posted == "" && len(lines) != 0:
 					t.Errorf("triage lines = %+v; want none", lines)
 				case tt.posted != "" && (len(lines) != 1 || !strings.HasSuffix(lines[0].line, tt.posted) ||
-					strings.Contains(lines[0].line, releaseAsk) == tt.proposes || strings.Contains(lines[0].line, "propose") != tt.proposes):
-					t.Errorf("triage lines = %+v; want one at full ending %q, asking for proposals: %t", lines, tt.posted, tt.proposes)
+					!strings.Contains(lines[0].line, releaseAsk) || lines[0].level != AutonomyFull):
+					t.Errorf("triage lines = %+v; want one at full asking for the release and ending %q", lines, tt.posted)
 				}
-				if seen := slices.Contains(h.state().Triage.Seen, "alpha"); seen != tt.seen && tt.posted == "" {
-					t.Errorf("alpha seen = %t; want %t", seen, tt.seen)
+				if seen := slices.Contains(h.state().Triage.Seen, "alpha"); seen != (tt.posted != "") {
+					t.Errorf("alpha seen = %t; want %t", seen, tt.posted != "")
 				}
 				if _, found := standingRecord(t, h); found {
 					t.Error("a triage record stands; want none")
+				}
+				if tt.operatorWording {
+					handed := slices.DeleteFunc(slices.Clone(f.handed), func(line autonomyengine.Line) bool { return line.Kind != autonomyengine.LineTriage })
+					if len(handed) != 1 || !strings.Contains(handed[0].OperatorText, "notes to propose to the operator as darn tasks") ||
+						strings.Contains(handed[0].OperatorText, releaseAsk) {
+						t.Errorf("handed triage lines = %+v; want one whose OperatorText words the proposal and asks no release", handed)
+					}
 				}
 			})
 		}
@@ -537,6 +590,22 @@ func TestTriageAgent(t *testing.T) {
 					t.Errorf("starts %d, triage lines %+v; want none and one proposing line at %s", len(f.payloads), lines, tt.wantLevel)
 				}
 			})
+		}
+	})
+
+	t.Run("WhileTheModuleDoesNotRunALineIsPostedAndAsksForProposals", func(t *testing.T) {
+		t.Parallel()
+		h, f := newTriageAgentHarness(t)
+		f.moduleOff = true
+		h.notes = []NoteView{immediateNote("alpha")}
+
+		triageTick(h, triageMinute(1))
+
+		lines := h.postsWith(triageLinePrefix)
+		if len(f.payloads) != 0 || len(lines) != 1 || !strings.Contains(lines[0].line, "propose") ||
+			strings.Contains(lines[0].line, releaseAsk) || !slices.Contains(h.state().Triage.Seen, "alpha") {
+			t.Errorf("starts %d, triage lines %+v, seen %v; want none, one proposing line and alpha seen",
+				len(f.payloads), lines, h.state().Triage.Seen)
 		}
 	})
 

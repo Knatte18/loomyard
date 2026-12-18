@@ -73,6 +73,29 @@ func RunsModule(reading Reading) bool {
 	return reading.Read && reading.Level == LevelFull
 }
 
+// Reach names the channel through which an instruction has the orch put an item to the operator.
+// Its value names the stencil that words the channel, after the reach stencils' common prefix.
+type Reach string
+
+// The reaches.
+const (
+	// ReachBoardAndSlack puts the item on the board and on Slack, since the operator is not assumed present.
+	// The board gets a user note per entry, and Slack one keyless knock-off line per instruction.
+	ReachBoardAndSlack Reach = "board-and-slack"
+	// ReachPane puts the item to the operator in the orch's pane, where the operator at the machine reads it.
+	ReachPane Reach = "pane"
+)
+
+// OperatorReach answers the channel that puts an item to the operator at reading:
+// the board and Slack at the level full, read, and the orch's pane otherwise.
+// A level that did not read answers the pane, as every row's halts cell does.
+func OperatorReach(reading Reading) Reach {
+	if reading.Read && reading.Level == LevelFull {
+		return ReachBoardAndSlack
+	}
+	return ReachPane
+}
+
 // ReadStampedLevel returns the level that stamp, read from a stored record, names, and reports whether it names one.
 // Each level's name reads as itself.
 // The names an earlier build stamped read as the level that now means the same:

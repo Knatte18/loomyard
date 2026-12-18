@@ -121,7 +121,7 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		t.Fatalf("os.WriteFile(store.json) = %v; want nil", err)
 	}
 	config := boardengine.Config{
-		Path: boardDir, Readme: "Home.md", DesignPrefix: "proposal-", BundledFixesProject: "fixes", SkipGit: true, StrandName: moduleSender,
+		Path: boardDir, Readme: "Home.md", DesignPrefix: "proposal-", BundledFixesProject: "fixes", SkipGit: true,
 		Types:  []boardengine.Label{{Name: "feature"}, {Name: "bug"}},
 		Labels: []boardengine.Label{{Name: "dobby"}, {Name: "creel"}, {Name: "tender"}},
 	}
@@ -163,7 +163,7 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 	tickAt := func(at time.Time) {
 		t.Helper()
 		now = at
-		if err := module.Tick(context.Background(), now); err != nil {
+		if _, err := module.Tick(context.Background(), autonomyengine.TickInput{Now: now}); err != nil {
 			t.Fatalf("Tick(%s) = %v; want nil", now, err)
 		}
 	}

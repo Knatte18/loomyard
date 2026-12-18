@@ -20,6 +20,7 @@ import (
 var dobbyengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentconfig",
 	"github.com/Knatte18/loomyard/internal/agentname",
+	"github.com/Knatte18/loomyard/internal/autonomyengine",
 	"github.com/Knatte18/loomyard/internal/beamsetting",
 	"github.com/Knatte18/loomyard/internal/boardengine",
 	"github.com/Knatte18/loomyard/internal/configengine",

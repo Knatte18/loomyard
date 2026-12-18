@@ -286,6 +286,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkRelayWrite(b.strandName, loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}
+	if err := checkModuleWrite(b.strandName, loaded, store.Tasks()); err != nil {
+		return nil, "", err
+	}
 	if err := checkParkChanges(b.strandName, loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}

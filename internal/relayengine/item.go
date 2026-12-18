@@ -103,6 +103,8 @@ type instruction struct {
 	kindStencil string
 	// closingStencil is the stencil whose text ends the frame's rules, empty for none.
 	closingStencil string
+	// reach is the channel the operator frame names for putting the item to the operator, empty for any other frame.
+	reach stopclass.Reach
 }
 
 // instructionOf picks the stencils for an item of kind with verdict.

@@ -1,6 +1,6 @@
 // triageagent.go holds the dobby's side of the triage agent, a cold agent that takes a `[dobby triage]` line.
-// The dobby starts it by running `lym board triage start` as a child, over notes the note-to-task row gives the module.
-// It concludes the agent from the triage record that verb writes.
+// The autonomy module starts it by running `lym board triage start`, over notes the note-to-task row gives the module.
+// The dobby builds the line the module is handed, and concludes the agent from the triage record that verb writes.
 // A settled report records a lym-settle event.
 // An escalate, a report that does not read or the deadline owe the orch the line, mailed once.
 
@@ -18,6 +18,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -45,14 +46,11 @@ const (
 	triageOutcomeGone = "gone"
 )
 
-// TriageAgentDeps are the seams of the triage agent, which the hub wiring gives to every dobby.
-// A nil Shuttle or Start starts no triage agent, and every `[dobby triage]` line goes to the orch as before.
+// TriageAgentDeps are the seams the dobby concludes the triage agent through, which the hub wiring gives to every dobby.
+// A nil Shuttle concludes no triage agent, and the autonomy module is then handed no triage line.
 type TriageAgentDeps struct {
 	// Shuttle stops a triage agent's strand and reads its waits at a usage limit.
 	Shuttle AgentShuttle
-	// Start runs `lym board triage start` over payload as a child in the dobby's worktree and returns its output.
-	// An error is a run that gave no output; a refusal is an output that is not OK.
-	Start func(ctx context.Context, payload triageagent.StartPayload) (triageagent.StartOutput, error)
 }
 
 // TriageAgentReport is what a triage agent writes to its report file.
@@ -67,10 +65,10 @@ type TriageAgentReport struct {
 	Question string `yaml:"question"`
 }
 
-// triageAgentWired reports whether the triage agent's seams are wired, so it can take a line in place of the orch.
+// triageAgentWired reports whether the autonomy module takes triage lines in place of the orch:
+// it runs, and the seams the dobby concludes its triage agent through are wired.
 func (d *daemon) triageAgentWired() bool {
-	seams := d.deps.Triage.Agent
-	return seams.Shuttle != nil && seams.Start != nil
+	return d.deps.Triage.Agent.Shuttle != nil && d.moduleRuns()
 }
 
 // triageAgentStands reports whether a triage record stands, so no line starts another agent.
@@ -82,37 +80,35 @@ func (d *daemon) triageAgentStands() (bool, error) {
 	return found, err
 }
 
-// startTriageAgent runs the start verb over the line of level that lists listed.
+// moduleLine returns the triage or sweep line of kind worded text over listed, for the autonomy module.
 // fresh and due are the line's new and due marks.
-// sweep marks a sweep line, whose notes triage did not take.
-// It returns the verb's output, and an error unless the verb started the agent.
-func (d *daemon) startTriageAgent(ctx context.Context, level AutonomyLevel, listed []NoteView, fresh, due []string, sweep bool) (triageagent.StartOutput, error) {
-	payload := triageagent.StartPayload{Sweep: sweep, Level: level}
+// Its reading is the first note's, since every note of one line shares one level and one note-to-task verdict.
+func moduleLine(kind autonomyengine.LineKind, text string, listed []NoteView, fresh, due []string) autonomyengine.Line {
+	line := autonomyengine.Line{Kind: kind, Text: text, Reading: listed[0].Cells.Reading(listed[0].Level, true)}
 	for _, note := range listed {
-		payload.Notes = append(payload.Notes, triageagent.PayloadNote{
+		line.Notes = append(line.Notes, autonomyengine.LineNote{
 			Slug: note.Slug, New: slices.Contains(fresh, note.Slug), Due: slices.Contains(due, note.Slug),
 		})
 	}
-	started, err := d.deps.Triage.Agent.Start(ctx, payload)
-	if err != nil {
-		return started, err
-	}
-	if !started.OK {
-		return started, errors.New(started.Error)
-	}
-	logger.Info("dobbyengine: a triage agent started", "worktree", d.geom.WorktreeName, "strand", started.Strand, "notes", started.Listing)
-	return started, nil
+	return line
 }
 
-// leftOutSlugs returns the slugs of left that slugs holds.
-func leftOutSlugs(left []triageagent.LeftOut, slugs []string) []string {
+// keptOf returns the slugs of left that slugs holds.
+func keptOf(left, slugs []string) []string {
 	var out []string
-	for _, note := range left {
-		if slices.Contains(slugs, note.Slug) {
-			out = append(out, note.Slug)
+	for _, slug := range left {
+		if slices.Contains(slugs, slug) {
+			out = append(out, slug)
 		}
 	}
 	return out
+}
+
+// postTriageConclusion sends a triage agent's conclusion line drawn at level:
+// to the autonomy module while it runs, and else to the orch through Triage.Post.
+func (d *daemon) postTriageConclusion(ctx context.Context, line string, level AutonomyLevel) error {
+	return d.handOrPost(ctx, autonomyengine.Line{Kind: autonomyengine.LineTriageConclusion, Text: line},
+		func(ctx context.Context) error { return d.deps.Triage.Post(ctx, line, level) })
 }
 
 // standingTriageAgent reads the triage agent the dobby concludes, reporting false when none stands.
@@ -271,7 +267,7 @@ func (d *daemon) settleTriageAgent(ctx context.Context, now time.Time, agent tri
 		}
 	}
 	draft.Delivery = hubevents.DeliveryWake
-	if err := d.deps.Triage.Post(ctx, line, agent.Level); err != nil {
+	if err := d.postTriageConclusion(ctx, line, agent.Level); err != nil {
 		logger.Warn("dobbyengine: the line of a triage line an agent settled did not reach the orch", "worktree", d.geom.WorktreeName, "error", err)
 		draft.Delivery = hubevents.DeliveryBatched
 	}
@@ -367,6 +363,7 @@ func (d *daemon) oweTriageHandOn(ctx context.Context, now time.Time, agent triag
 }
 
 // postTriageHandOn mails the line agent owes the orch, rendered over the board as it reads now.
+// While the autonomy module runs, the module is handed the line and mails it.
 // It records the mail as a triage event.
 // Once mailed, the triage record marks it so, so no retry or restart mails it twice.
 // The line's notes then enter the triage memory and the triage record goes, so the next line starts an agent.
@@ -378,7 +375,7 @@ func (d *daemon) postTriageHandOn(ctx context.Context, now time.Time, agent tria
 			stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "read the board for the triage agent's hand-on", err)
 			return
 		}
-		if err := d.deps.Triage.Post(ctx, line, agent.Level); err != nil {
+		if err := d.postTriageConclusion(ctx, line, agent.Level); err != nil {
 			stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "post the triage agent's hand-on", err)
 			return
 		}

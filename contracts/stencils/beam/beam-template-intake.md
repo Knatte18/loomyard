@@ -1,4 +1,4 @@
-<!-- This is the intake agent's launch prompt: the cold session `lym board intake start` or the dobby starts in its own window
+<!-- This is the intake agent's launch prompt: the cold session `lym board intake start` starts, run by the orch or the autonomy module's intake timer, in its own window
      to take the hub repository's open issues onto the board.
      It is filled via internal/stencil.Fill (internal/intakeagent's Prompt) and typed into the agent's session as its entire instruction set.
      Every marker below is a top-level {{.X}} substitution and every one is required non-empty:

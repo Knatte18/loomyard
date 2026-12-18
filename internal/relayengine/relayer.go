@@ -150,10 +150,14 @@ func (m *Relay) dispatch(ctx context.Context, item Item, orch string) error {
 		return nil
 	}
 	held := m.holdOperatorHalt(ctx, item) && item.Kind != KindQuestion
-	verdict, asksStep := verdictOf(item.Kind, m.deps.Level(item.Slug))
+	reading := m.deps.Level(item.Slug)
+	verdict, asksStep := verdictOf(item.Kind, reading)
 	in := instructionOf(item.Kind, verdict, asksStep && !held)
 	if in.label != infoLabel {
 		in.closingStencil = closingStencils[item.Kind]
+	}
+	if in.label == string(stopclass.VerdictOperator) {
+		in.reach = stopclass.OperatorReach(reading)
 	}
 	return m.send(item, orch, in)
 }

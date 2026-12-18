@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
@@ -21,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 const (
@@ -77,19 +77,13 @@ type TidyPromptInput struct {
 	Parent string
 	// UpkeepCall is the gate call of the upkeep checks the agent runs and files notes from; empty runs none.
 	UpkeepCall string
-	// RemoveNotes lets the agent remove a note whose work a landed task's commit already did;
-	// false has it list such a note in its report.
-	RemoveNotes bool
 }
-
-// removeNotesMarker is the board-tidy stencil's optional marker that opens the agent's note removals.
-const removeNotesMarker = "remove_notes"
 
 // TidyPrompt composes the board-tidy agent's launch prompt for the engine named engine.
 // It reads the board-tidy stencil from stencilsDir at call time and fills its markers from in.
 // The parent directive names in.Parent, and the edit directive is the one of engine.
 // The upkeep step runs in.UpkeepCall, and a prompt with no call gets the step that runs no upkeep.
-// The removal step stands only where in.RemoveNotes is set.
+// The agent removes no note: it lists each note a landed commit did whole in its report's removal list.
 // A stencil read or fill error is returned wrapped with the stencil's name.
 func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) {
 	upkeep, err := tidyUpkeepStep(stencilsDir, in.UpkeepCall)
@@ -119,10 +113,7 @@ func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) 
 		parentdirective.MarkerName: directive,
 		editdirective.MarkerName:   editDirective,
 	}
-	if in.RemoveNotes {
-		values[removeNotesMarker] = "true"
-	}
-	filled, err := stencil.FillOptional(template, values, []string{removeNotesMarker})
+	filled, err := stencil.Fill(template, values)
 	if err != nil {
 		return "", fmt.Errorf("dobby: board-tidy prompt: fill stencil %q: %w", tidyStencilName, err)
 	}
@@ -314,7 +305,7 @@ func (d *daemon) spawnTidy(now time.Time, cfg Config, landed []string) error {
 		return fmt.Errorf("resolve the board-tidy agent's engine: %w", err)
 	}
 	prompt, err := TidyPrompt(d.deps.StencilsDir, engine, TidyPromptInput{
-		Landed: landed, ReportPath: reportPath, Parent: orch, UpkeepCall: d.upkeepCall(), RemoveNotes: d.tidyRemovesNotes(),
+		Landed: landed, ReportPath: reportPath, Parent: orch, UpkeepCall: d.upkeepCall(),
 	})
 	if err != nil {
 		return err
@@ -337,20 +328,6 @@ func (d *daemon) spawnTidy(now time.Time, cfg Config, landed []string) error {
 	return nil
 }
 
-// tidyRemovesNotes reports whether the settlement table's tidy-remove-note row gives the autonomy module the removal.
-// It asks the row at the dobby's own beam.autonomy, under the dobby's own cell overrides.
-// A level that does not read, or a dobby wired with no level read, answers the row's halts cell.
-func (d *daemon) tidyRemovesNotes() bool {
-	var level AutonomyLevel
-	read := false
-	if d.deps.Triage.Level != nil {
-		var err error
-		level, err = d.deps.Triage.Level()
-		read = err == nil
-	}
-	return moduleActs(stopclass.ActionTidyRemoveNote, readCells(d.deps.Triage.Cells).Reading(level, read))
-}
-
 // upkeepCall returns the upkeep checks' gate call for the board-tidy agent, empty when the dobby runs none.
 // A call that does not render is logged, and the tidy runs without the upkeep checks.
 func (d *daemon) upkeepCall() string {
@@ -368,13 +345,17 @@ func (d *daemon) upkeepCall() string {
 // settleTidy ends the agent in flight once its report exists or its deadline has passed.
 // The deadline moves out by the time the agent waited at usage limits.
 // It reports whether the agent is still running.
-// The notice goes out before the state record is cleared, so a notice that fails is retried on the next tick.
+// While the autonomy module runs, the module is handed the report with every open note's reading.
+// It takes the report's removals and mails the orch the rest; otherwise the line goes to the orch through Notice.
+// The line of a tidy that gave no report goes the same way.
+// The line goes out before the state record is cleared, so a line not sent is handed or posted again on the next tick.
 func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (waiting bool, err error) {
 	tidy := current.Tidy
 	landings := len(current.LandedSinceTidy)
 	if _, statErr := os.Stat(tidy.ReportPath); statErr == nil {
 		line := fmt.Sprintf("board tidy after %d landings: report %s; put each removal or scope change the report lists to the operator", landings, tidy.ReportPath)
-		if err := d.deps.Notice(ctx, line); err != nil {
+		handed := autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: fmt.Sprintf("board tidy after %d landings: report %s", landings, tidy.ReportPath), ReportPath: tidy.ReportPath}
+		if err := d.postTidyLine(ctx, line, handed); err != nil {
 			return false, fmt.Errorf("post the board-tidy report: %w", err)
 		}
 		d.logLine(now, "board tidy report "+tidy.ReportPath)
@@ -389,7 +370,7 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 	}
 	d.stopTidyStrand(tidy.StrandGUID)
 	line := fmt.Sprintf("board tidy after %d landings gave no report; its slugs carry to the next tidy: %s", landings, strings.Join(current.LandedSinceTidy, ", "))
-	if err := d.deps.Notice(ctx, line); err != nil {
+	if err := d.postTidyLine(ctx, line, autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: line}); err != nil {
 		return false, fmt.Errorf("post the board-tidy timeout: %w", err)
 	}
 	d.logLine(now, "board tidy timed out: "+strings.Join(current.LandedSinceTidy, ", "))
@@ -397,6 +378,19 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 		s.Tidy = nil
 		return nil
 	})
+}
+
+// postTidyLine sends a board-tidy line: handed to the autonomy module while it runs, and else text through Notice.
+// A handed report carries every open note's reading.
+func (d *daemon) postTidyLine(ctx context.Context, text string, handed autonomyengine.Line) error {
+	if d.moduleRuns() && handed.ReportPath != "" {
+		readings, err := d.openNoteReadings()
+		if err != nil {
+			return err
+		}
+		handed.NoteReadings = readings
+	}
+	return d.handOrPost(ctx, handed, func(ctx context.Context) error { return d.deps.Notice(ctx, text) })
 }
 
 // stopTidyStrand ends the board-tidy agent's strand;

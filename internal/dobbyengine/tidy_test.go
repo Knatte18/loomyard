@@ -8,14 +8,17 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -318,6 +321,53 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		}
 		if after := h.state(); after.Tidy != nil || len(after.LandedSinceTidy) != 0 {
 			t.Errorf("state after the report = Tidy %+v, landed %v; want both cleared", after.Tidy, after.LandedSinceTidy)
+		}
+	})
+
+	t.Run("while the module runs a report is handed to it with the open notes' readings and not posted, and a line not sent is handed again", func(t *testing.T) {
+		t.Parallel()
+		h := newTidyHarness(t, 5)
+		sendErr := errors.New("no orch strand is recorded")
+		outcome := autonomyengine.Outcome{Kind: autonomyengine.OutcomeNotSent, Err: sendErr}
+		var handed []autonomyengine.Line
+		h.d.deps.Module = ModuleDeps{
+			Runs: func() bool { return true },
+			Hand: func(_ context.Context, line autonomyengine.Line) autonomyengine.Outcome {
+				handed = append(handed, line)
+				return outcome
+			},
+		}
+		h.d.deps.Triage.Notes = func() ([]NoteView, error) {
+			return []NoteView{{Slug: "alpha", Level: AutonomyFull}, {Slug: "beta", Level: AutonomyHalts}, {Slug: "unread", ChainUnread: true}}, nil
+		}
+		h.step()
+		h.landed = five
+		h.step()
+		h.writeReport()
+		reportPath := h.state().Tidy.ReportPath
+
+		err := h.d.tidyStep(context.Background(), h.now)
+
+		if !errors.Is(err, sendErr) || h.state().Tidy == nil || len(h.shuttle.stopped) != 0 {
+			t.Fatalf("a line not sent: tidyStep() = %v, Tidy %+v, strands stopped %v; want the send error, the agent kept and none stopped",
+				err, h.state().Tidy, h.shuttle.stopped)
+		}
+
+		outcome = autonomyengine.Outcome{Kind: autonomyengine.OutcomeMailed}
+		h.step()
+
+		want := autonomyengine.Line{
+			Kind: autonomyengine.LineTidy, Text: "board tidy after 5 landings: report " + reportPath, ReportPath: reportPath,
+			NoteReadings: map[string]stopclass.Reading{
+				"alpha": {Level: stopclass.LevelFull, Read: true},
+				"beta":  {Level: stopclass.LevelHalts, Read: true},
+			},
+		}
+		if len(handed) != 2 || !reflect.DeepEqual(handed[1], want) {
+			t.Errorf("handed lines = %+v; want the report handed twice, the second as %+v", handed, want)
+		}
+		if len(h.notices) != 0 || !slices.Equal(h.shuttle.stopped, []string{"strand-1"}) || h.state().Tidy != nil {
+			t.Errorf("notices, strands stopped, Tidy = %q, %v, %+v; want none, [strand-1] and no agent", h.notices, h.shuttle.stopped, h.state().Tidy)
 		}
 	})
 

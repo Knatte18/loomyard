@@ -38,8 +38,9 @@
 // A recurring note, one carrying `recur`, is not listed.
 // The post fails while that orch is not live and never walks up to an ancestor orch.
 // The notes then stay fresh for a later tick.
-// The triage seams also start the triage agent, which takes a line at `full` in place of the orch.
-// They run `lym board triage start` as a child in the dobby's worktree, where the agent runs.
+// The triage seams also conclude the triage agent, which takes a line at `full` in place of the orch.
+// The autonomy module starts it, running `lym board triage start` as a child in the dobby's worktree.
+// The child runs under `<shortname>:AUTONOMY`.
 // Only the prime's dobby is wired with the issue intake, whose seams also read the hub repository's open issues.
 // The module is hub-only, so it declares no `cliwire.Module`.
 // Every verb but `start`, `stop` and `triage-rules` resolves its location through `battencli.ResolveBattenPrime`,
@@ -374,8 +375,10 @@
 // Every dobby builds the autonomy module of `internal/autonomyengine` too, in `dobbyAutonomyModule`.
 // The module mails as `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY`.
 // It runs its lym verbs as children under the unscoped `<shortname>:AUTONOMY`.
-// Every dobby's `Deps.Tick` runs the relay's `Tick`, then the module's.
-// The prime's joins them with its other work, and a beam's runs them alone.
+// Every dobby's `Deps.Module` runs the module's timers.
+// While the module runs, it also hands the module the triage, sweep, triage conclusion, intake conclusion and tidy lines.
+// Every dobby's `Deps.Tick` runs the relay's `Tick`.
+// The prime's joins it with its other work, and a beam's runs it alone.
 // A tick that fails is logged once per episode and fails no tick of the dobby.
 // Only a beam's dobby is given the landing step, the start hold and the member flagging.
 // Bound: a teardown in flight when the dobby stops ends half done;

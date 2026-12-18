@@ -298,6 +298,30 @@ func TestReadStampedLevel(t *testing.T) {
 	}
 }
 
+// TestOperatorReach_BoardAndSlackOnlyAtAReadFull pins the channel an item reaches the operator through at each reading.
+func TestOperatorReach_BoardAndSlackOnlyAtAReadFull(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		reading stopclass.Reading
+		want    stopclass.Reach
+	}{
+		{"Full", stopclass.Reading{Level: stopclass.LevelFull, Read: true}, "board-and-slack"},
+		{"Halts", stopclass.Reading{Level: stopclass.LevelHalts, Read: true}, "pane"},
+		{"FullUnread", stopclass.Reading{Level: stopclass.LevelFull}, "pane"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := stopclass.OperatorReach(tt.reading); got != tt.want {
+				t.Errorf("OperatorReach(%+v) = %q; want %q", tt.reading, got, tt.want)
+			}
+		})
+	}
+}
+
 // TestLevelAndVerdict_HoldTheirRecordedStrings pins the strings a config level converts from and a halt records.
 // It also pins the level set as halts and full, in the order a toggle steps through them.
 func TestLevelAndVerdict_HoldTheirRecordedStrings(t *testing.T) {

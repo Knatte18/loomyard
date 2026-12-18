@@ -585,7 +585,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		Triage:          hubTriageDeps(prime, worktree, geom.Slug, boardDir),
 		FrictionReflect: dobbyFrictionReflectDeps(worktree, dirs),
 	}
-	deps.Triage.Post = handLeveledLine(programs.relay, relayengine.KindTriage, ownLiveOrchStrand(worktree))
+	deps.Triage.Post, deps.Module = handLeveledLine(programs.relay, relayengine.KindTriage, ownLiveOrchStrand(worktree)), programs.moduleDeps()
 	deps.Tick = func(ctx context.Context, _ dobbyengine.TickInput) (bool, error) {
 		programs.tick(ctx)
 		return false, nil

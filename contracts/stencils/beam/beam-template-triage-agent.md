@@ -1,5 +1,6 @@
-<!-- This is the triage agent's launch prompt: the cold session a worktree's dobby starts where the settlement table's note-to-task row gives the autonomy module the line's notes
-     for one `[dobby triage]` line, in place of posting the line to the orch.
+<!-- This is the triage agent's launch prompt: the cold session `lym board triage start` starts,
+     run by the autonomy module where the settlement table's note-to-task row gives it the line's notes
+     for one `[dobby triage]` line, in place of the dobby posting the line to the orch.
      The line is a triage line over the covered notes, or a sweep line over the notes triage did not take.
      The triage rules themselves are the one triage instruction `lym beam triage-rules` prints, which this prompt points at;
      the prompt holds only the agent's own role: its listing, its writes, its refusals, its escalation and its report.

@@ -190,11 +190,14 @@ Examples:
 	}
 
 	startCmd := &cobra.Command{
-		Use:         "start",
+		Use:         "start {leave_out?, named_waiting?}",
 		Short:       "start the intake agent over every open issue of the hub repository",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Start the intake agent in its own window over every open issue of the hub's repository that no entry records.
-Takes no payload.
+
+Optional payload fields:
+  "leave_out" array     — issue numbers left out while they stand open, such as those an earlier agent reported failed
+  "named_waiting" array — issue numbers already named as waiting for vetting, left out while they read untrusted
 
 The agent takes each issue to a new note, a fold into a note, a close as noise or a close as already fixed,
 writes its report under the prime's ` + lymdirs.DotLymDirName + `/` + lymdirs.BeamDirName + `/` + lymdirs.IntakeReportDirName + `/ directory, its last line done,
@@ -205,13 +208,20 @@ An issue written to by an account that is neither the hub's own GitHub account n
 and reported as waiting for the operator's vetting.
 Refused while the record names a live strand, and on any machine but the one that owns the prime.
 
-Prints {"strand":...,"report":...,"issues":[...],"waiting":[...]}, "waiting" naming the issues that wait for vetting.
-With no issue to take in it prints {"issues":[],"waiting":[...]} and starts nothing.
+Prints {"strand":...,"report":...,"issues":[...],"waiting":[...],"left_out":[...]},
+"waiting" naming the issues that wait for vetting and "left_out" each left-out issue the listing shows open,
+as {"number","untrusted"}.
+With no issue to take in it prints {"issues":[],"waiting":[...],"left_out":[...]} and starts nothing.
 
-Example:
-  lym board intake start`,
-		Args: cobra.NoArgs,
+Examples:
+  lym board intake start
+  lym board intake start '{"leave_out":[4],"named_waiting":[7]}'`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			leave, err := readIntakeLeaveOut(args)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
 			places, err := geometry()
 			if err != nil {
 				return outputError(out, err.Error())
@@ -220,7 +230,7 @@ Example:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return intakeStart(out, board(), repo, places)
+			return intakeStart(out, board(), repo, places, leave)
 		}),
 	}
 

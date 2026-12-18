@@ -11,7 +11,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/hubevents"
-	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -69,19 +68,19 @@ func TestRecordEvents_DobbyActs(t *testing.T) {
 			wantHalt: "read halt Code-Review/k1 at Code-Review: class unnamed, settle orch",
 		},
 		{
-			name: "AnIntakeStartItsConclusionAndATriageLine",
+			name: "AnIntakeConclusionAndATriageLine",
 			drive: func(t *testing.T, record EventRecorder) {
 				h := newIntakeHarness(t, 60)
 				h.d.deps.RecordEvents = record
 				h.level = AutonomyFull
-				h.issues = []intakeagent.ListedIssue{{Number: 1}}
 				h.notes = []NoteView{bugNoteAt("old-note", "B1", intakeStart.Add(-48*time.Hour))}
 				h.tick(intakeStart, true)
-				h.writeReport("#1 closed already fixed\ndone\n")
+				h.startAgent(intakeStart)
+				h.writeReport("#5 closed already fixed\ndone\n")
 				h.notes = append(h.notes, bugNoteAt("new-bug", "B2", intakeStart.Add(30*time.Second)))
 				h.tick(intakeStart.Add(time.Minute), false)
 			},
-			want: []string{hubevents.KindIntakeConclusion + " ", hubevents.KindIntakeStart + " ", hubevents.KindTriage + " "},
+			want: []string{hubevents.KindIntakeConclusion + " ", hubevents.KindTriage + " "},
 		},
 		{
 			name: "NoRecorderRecordsNothing",

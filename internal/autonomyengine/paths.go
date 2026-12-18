@@ -5,11 +5,12 @@ package autonomyengine
 import (
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
 // ProgramName is the upper-case program name the autonomy module mails and runs its verbs under.
-const ProgramName = "AUTONOMY"
+const ProgramName = agentname.ProgramAutonomy
 
 // The names of the files and directory under the module's directory.
 const (

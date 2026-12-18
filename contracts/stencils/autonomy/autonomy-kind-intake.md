@@ -1,4 +1,5 @@
-A `[dobby intake]` line: the dobby reports the repository issues it took onto the board as notes.
+A `[dobby intake]` line, or the autonomy module's intake line: the repository issues the intake agent took onto the board as notes,
+or the issues the module's intake timer found waiting with no agent started.
 It names what was taken and settles nothing by itself.
 An issue it names as waiting for the operator's vetting is on GitHub alone:
 vetting it is the `vet-issue` row's step, and `role-intake.md` is the role text that gives the orch its part.

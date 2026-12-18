@@ -1,5 +1,6 @@
-// taskguard_test.go covers the refusal of a write that creates or promotes a task from a run agent's session.
-// The refusal lives in taskguard.go, and these tests drive it through the Board facade.
+// taskguard_test.go covers the refusal of a write that creates or promotes a task from a run agent's session,
+// and the refusal of a write from the run relay's or the autonomy module's session that goes beyond its one write.
+// The refusals live in taskguard.go, and these tests drive them through the Board facade.
 
 package boardengine_test
 
@@ -18,6 +19,8 @@ import (
 // TestTaskCreationGuard pins which writes a run agent's session may make, and that a run relay writes only a user note.
 // It also pins that the operator, the hub orch and an orch thread may create a task.
 // So may a run of a hub that owns the board's hub as a sandbox.
+// It also pins that the autonomy module's session, scoped to a beam or not, writes only the removal of a note.
+// That includes a note another entry's depends_on names.
 // A refused row leaves board.json byte-identical.
 // A note an agent of a run of the board's hub adds carries the slug its session name carries as filed_by,
 // and no other note does.
@@ -28,6 +31,7 @@ func TestTaskCreationGuard(t *testing.T) {
 	const runAgent = "ly:some-task:webster"
 	existingTask := map[string]any{"slug": "existing", "title": "Existing", "kind": "task", "labels": []string{"bug"}}
 	existingNote := map[string]any{"slug": "idea", "title": "Idea", "kind": "note", "labels": []string{"bug"}}
+	waiterOnNote := map[string]any{"slug": "waiter", "title": "Waiter", "kind": "task", "labels": []string{"bug"}, "depends_on": []string{"idea"}}
 	newTask := map[string]any{"slug": "follow-up", "title": "Follow-up", "kind": "task", "labels": []string{"bug"}}
 	upsertNewTask := func(b *boardengine.Board) error {
 		_, err := b.UpsertTask(newTask)
@@ -42,6 +46,8 @@ func TestTaskCreationGuard(t *testing.T) {
 		act             func(b *boardengine.Board) error
 		// refused names the slug the refusal must name; empty means the write passes.
 		refused string
+		// moduleRefusal marks a refusal of the autonomy module's session, whose message differs from the others'.
+		moduleRefusal bool
 		// filedBy maps the slug of each entry a passed write leaves to the filed_by it must carry.
 		filedBy map[string]string
 	}{
@@ -143,6 +149,36 @@ func TestTaskCreationGuard(t *testing.T) {
 			_, err := b.UpsertTask(map[string]any{"slug": "idea", "labels": []string{boardengine.UserType}})
 			return err
 		}},
+
+		{name: "the autonomy module removes a note another entry depends on", strandName: "ly:AUTONOMY", act: func(b *boardengine.Board) error {
+			return b.RemoveTask("idea")
+		}},
+		{name: "a beam's autonomy module removes a note another entry depends on", strandName: "ly:some-beam:AUTONOMY", act: func(b *boardengine.Board) error {
+			return b.RemoveTask("idea")
+		}},
+		{name: "the autonomy module removes a task that is not done", strandName: "ly:AUTONOMY", refused: "existing", moduleRefusal: true,
+			act: func(b *boardengine.Board) error {
+				return b.RemoveTask("existing")
+			}},
+		{name: "a beam's autonomy module removes a task that is not done", strandName: "ly:some-beam:AUTONOMY", refused: "existing", moduleRefusal: true,
+			act: func(b *boardengine.Board) error {
+				return b.RemoveTask("existing")
+			}},
+		{name: "the autonomy module upserts a new note", strandName: "ly:AUTONOMY", refused: "finding", moduleRefusal: true,
+			act: func(b *boardengine.Board) error {
+				_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
+				return err
+			}},
+		{name: "the autonomy module edits a note", strandName: "ly:AUTONOMY", refused: "idea", moduleRefusal: true,
+			act: func(b *boardengine.Board) error {
+				_, err := b.UpsertTask(map[string]any{"slug": "idea", "body": "new"})
+				return err
+			}},
+		{name: "a beam's autonomy module edits a note", strandName: "ly:some-beam:AUTONOMY", refused: "idea", moduleRefusal: true,
+			act: func(b *boardengine.Board) error {
+				_, err := b.UpsertTask(map[string]any{"slug": "idea", "body": "new"})
+				return err
+			}},
 	}
 
 	for _, tt := range tests {
@@ -152,7 +188,7 @@ func TestTaskCreationGuard(t *testing.T) {
 			types := append(slices.Clone(testTypes), boardengine.Label{Name: boardengine.UserType})
 			config := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: testLabels, SkipGit: true}
 			seeder := boardengine.New(config)
-			for _, seed := range []map[string]any{existingTask, existingNote} {
+			for _, seed := range []map[string]any{existingTask, existingNote, waiterOnNote} {
 				if _, err := seeder.UpsertTask(seed); err != nil {
 					t.Fatalf("seed %v: %v", seed["slug"], err)
 				}
@@ -184,7 +220,11 @@ func TestTaskCreationGuard(t *testing.T) {
 			if err == nil {
 				t.Fatal("write passed; want it refused")
 			}
-			for _, want := range []string{tt.strandName, `"` + tt.refused + `"`, `"kind":"note"`} {
+			refusalMark := `"kind":"note"`
+			if tt.moduleRefusal {
+				refusalMark = "the autonomy module"
+			}
+			for _, want := range []string{tt.strandName, `"` + tt.refused + `"`, refusalMark} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("message %q lacks %q", err.Error(), want)
 				}

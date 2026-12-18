@@ -626,9 +626,22 @@ func TestIntakeOutsiderIssue_StaysOffTheBoardUntilVetted(t *testing.T) {
 	b, path := newIntakeBoard(t)
 
 	places := intakeGeometry{prime: &lymcwd.Location{HubPath: t.TempDir()}}
-	code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places) })
-	if code != 0 || fmt.Sprint(envelope["issues"]) != "[]" || fmt.Sprint(envelope["waiting"]) != "[19]" || envelope["strand"] != nil {
-		t.Errorf("start: exit %d, %v; want no agent started and issue 19 waiting", code, envelope)
+	code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places, intakeLeaveOut{}) })
+	if code != 0 || fmt.Sprint(envelope["issues"]) != "[]" || fmt.Sprint(envelope["waiting"]) != "[19]" || envelope["strand"] != nil ||
+		fmt.Sprint(envelope["left_out"]) != "[]" {
+		t.Errorf("start: exit %d, %v; want no agent started, issue 19 waiting and nothing left out", code, envelope)
+	}
+
+	// An untrusted issue is left out by leave_out and by named_waiting alike, and printed as untrusted.
+	for name, leave := range map[string]intakeLeaveOut{
+		"leave_out":     {LeaveOut: []int{19}},
+		"named_waiting": {NamedWaiting: []int{19}},
+	} {
+		code, envelope = runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places, leave) })
+		if code != 0 || fmt.Sprint(envelope["issues"]) != "[]" || fmt.Sprint(envelope["waiting"]) != "[]" ||
+			fmt.Sprint(envelope["left_out"]) != "[map[number:19 untrusted:true]]" {
+			t.Errorf("start with %s [19]: exit %d, %v; want issue 19 left out as untrusted and not waiting", name, code, envelope)
+		}
 	}
 
 	code, envelope = runHandler(t, func(out *bytes.Buffer) int {
@@ -668,6 +681,15 @@ func TestIntakeOutsiderIssue_StaysOffTheBoardUntilVetted(t *testing.T) {
 	}
 	if got := fmt.Sprint(inbox.closes); got != "[19: completed]" {
 		t.Errorf("closes = %s; want issue 19 completed", got)
+	}
+
+	// A trusted issue in leave_out is left out and printed as trusted, and the now-recorded issue 19 is not printed.
+	inbox.issues = append(inbox.issues, fakeIssue{number: 20, state: "open"})
+	code, envelope = runHandler(t, func(out *bytes.Buffer) int {
+		return intakeStart(out, b, inbox.repo, places, intakeLeaveOut{LeaveOut: []int{20, 19}})
+	})
+	if code != 0 || fmt.Sprint(envelope["issues"]) != "[]" || fmt.Sprint(envelope["left_out"]) != "[map[number:20 untrusted:false]]" {
+		t.Errorf("start with leave_out [20 19]: exit %d, %v; want no agent and issue 20 left out as trusted", code, envelope)
 	}
 }
 

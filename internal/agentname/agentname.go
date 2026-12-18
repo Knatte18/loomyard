@@ -69,6 +69,9 @@ const (
 	// ProgramRelay is the program name of a dobby's run relay.
 	// It is declared here because the board judges a write under it as well as the relay signing with it.
 	ProgramRelay = "RELAY"
+	// ProgramAutonomy is the program name of a dobby's autonomy module.
+	// It is declared here because the board judges a write under it as well as the module signing with it.
+	ProgramAutonomy = "AUTONOMY"
 
 	// StrandNameEnv is the env key reed injects with a strand's full name.
 	StrandNameEnv = "LYM_STRAND_NAME"

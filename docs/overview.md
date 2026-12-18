@@ -319,9 +319,9 @@ github.com/Knatte18/loomyard/
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
-├── internal/autonomyengine/      the autonomy module each dobby runs at `full`, acting through `lym` verbs as children: the draft offers
+├── internal/autonomyengine/      the autonomy module each dobby runs at `full`, acting through `lym` verbs as children: the triage agent's start over the triage lines its dobby hands it, the timed intake, the board tidy's note removals and the draft offers
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while tenting is on or at shim)
-├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while tenting is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
+├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while tenting is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full hands each line, and its intake and tidy lines, to the autonomy module
 ├── internal/boardcli/            the board CLI command, whose `intake close` refuses inside a tent
 ├── internal/specverb/            the read-only verb that prints one deployed spec, the one text of a job several roles share, such as `lym board entry-types` and `lym beam triage-rules`
 ├── internal/hubboard/            a hub's board config: the `board` module's config with the layout and foreign-hub seams set, shared by the board and view CLIs
@@ -1138,8 +1138,8 @@ User-facing modules each get one `lym <module>` namespace:
   Status prints, once, the dobby section a beam's window draws, for the prime and for each local beam:
   alive or not, the runs it drives with their state, stage, time in stage and last pass, under a run at the implementer row its batches, and each released task it has not started with what the task waits on, and the beam's orch: strand live, watcher live and the recorded session, then the same accounts block the window draws, then one adopt check item per subject, shown only when the hub holds a record of it: the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
   Dobby starts the beam's released tasks from an empty status, drives their batten runs in short passes, sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, its own notices, the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents) and the `[run watch]` lines of every run it drives, one per stop or, under `beam.run_watch: rows`, one per change, a landing excepted and a stop told only once the run's arbiter no longer holds it and a stop of batten's own only once its live batten driver lets go of the run, unless a pause or a cancel covers it, and a `[dobby notice]` for a gate slot a driven run holds past its bound, spawns the board-tidy agent every few landings, and, while a beam's pull request is recorded, spawns a describer agent after each member landing to rewrite the beam's change description.
-  The prime's dobby also concludes the intake agent with a `[dobby intake]` line and, where the settlement table's intake row gives the autonomy module the step, starts it on its timer.
-  It posts that line as well when a listing finds only issues that wait for the operator's vetting.
+  The prime's dobby also concludes the intake agent with a `[dobby intake]` line.
+  Where the settlement table's intake row gives the autonomy module the step, the module's timer starts the agent, and mails the orch once each issue waiting for the operator's vetting that a listing finds with no agent started.
   The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
   The prime's dobby also squashes the board branch's history once a day, behind the default-off `fabric.bolt_squash`, where this machine does not read the root as owned elsewhere and no hub pause stands, and records each changed outcome as a hub event.
   The prime's dobby also expires the records store's archive tags on origin once a day past the default-off `fabric.origin_archive_tag_retention_days`, under the same owner and pause gates, and records each changed outcome as a hub event.
@@ -1162,9 +1162,9 @@ User-facing modules each get one `lym <module>` namespace:
   the open tasks sharing a module label with it that run or stand released and do not wait on it,
   and the task made from each older note of the line that shares one.
   Otherwise each task stays a draft and reaches the orch as the autonomy module's draft offer.
-  At `full` the triage also covers enhancement notes, and leaves out a note whose `triage_skip` holds a reason
-  and a `feature` note, which the `feature-note` row keeps for the operator.
-  At `full` the line goes to a triage agent in place of the orch, which gets only what the agent hands on, as the Autonomy section says.
+  At `full` the triage also covers enhancement notes, and leaves out a note whose `triage_skip` holds a reason,
+  a `feature` note, which the `feature-note` row keeps for the operator, and a note titled `Decision for <slug>:`.
+  While the autonomy module runs, the line goes to it in place of the orch, as the Autonomy section says.
   A line never walks up to an ancestor orch: it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
   Every dobby on a machine shares the hub friction directory, where each run's `Land` hands on its friction notes, one directory per run slug.
   Once at least `loom.friction.reflect_every` runs have handed on notes, the first dobby to take the directory's lock without waiting
@@ -2607,16 +2607,24 @@ A row visit gets one nudge: a later stall at the same visit goes on with the fir
 The quiet run notice of an idle episode the nudge takes goes to no piecer and wakes no orch,
 so the episode spends a piecer only once the nudge has gone unheeded.
 
-At `full`, a dobby gives each `[dobby triage]` line to a triage agent in place of posting it to the orch:
-it runs `lym board triage start` as a child with the line's notes, their new and due marks and the line's level.
+While the autonomy module runs, a dobby hands it each `[dobby triage]` line in place of posting it to the orch,
+split so each line's notes share one level and one `note-to-task` verdict under their own cell overrides.
+The module asks `stopclass.Decide` per line.
+On `module` it runs `lym board triage start` as a child with the line's notes, their new and due marks and the line's level;
+on `operator` it mails the orch the line with the instruction to put its notes to the operator.
 The verb reads each note again and leaves out, naming it, one the agent may not take:
 a note whose `note-to-task` row at its own level and cell overrides gives the module no step,
 one under another beam, a Sketch, a parked note, one with `outsider_text` or a `triage_skip`,
 a `feature` note the operator keeps and a note titled `Decision for <slug>:`.
 It refuses a run agent's session, any machine but the worktree's owner machine,
 and a worktree whose own level gives the module no `note-to-task` step.
-A line whose every note is left out is dropped; any other refusal hands the line to the orch with the refusal quoted.
-Where the worktree's own level refuses the start, that line asks for proposals to the operator.
+A line whose every note is left out is dropped with its notes kept fresh, and so is a line refused over a live agent;
+any other refusal has the module mail the orch the line with the refusal quoted,
+and a refusal over the worktree's own level puts it to the operator.
+The hand-over returns its outcome within the dobby's tick, and the dobby marks the line's notes by it:
+once the agent settles or its hand-on is mailed for a started line, at once for a mailed line, and never for a dropped one.
+While the module does not run, every line goes to the orch through the run relay,
+and a line of notes the module would take asks the orch to put them to the operator.
 The triage agent is a cold agent, at most one per dobby, counting one whose line still owes the orch its hand-on;
 while its record stands, the verb refuses and a further line at `full` waits, its notes fresh.
 Its model is the worktree-wide `beam.triage_agent`, `sonnet` by default, read at each start,
@@ -2629,19 +2637,21 @@ a note that waits on an open note stays out of every group.
 Where the `release-draft` row gives the release for the line's notes, a release write opens too:
 the agent sets each task's `depends_on`, the waits its notes name and the chains a write's notice asks for,
 and releases it, bar a `feature` task.
-While no triage agent is in flight, the dobby also starts one on a sweep line over the notes triage did not take:
-a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
+While the module runs and no triage agent is in flight, the dobby also hands it a sweep line over the notes triage did not take,
+which starts one: a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
+No sweep line goes while the module does not run.
 A sweep line skips a Sketch, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,
 a `feature` note the `feature-note` row keeps for the operator,
 a `research` note the `research-note` row gives the orch, and a note titled `Decision for <slug>:`.
 It also skips a note that waits for the agent that filed it, one triage does not cover included.
 A note still a note `beam.triage_wait_h` after a sweep line listed it is listed again.
-A sweep line whose start the verb refuses, other than over a live agent, counts as listed.
+A sweep line the module mails the orch, as on a start the verb refuses other than over a live agent, counts as listed.
 The board's guard holds its strand to those writes over the notes of its record, `.lym/beam/triage.json`,
 which the verb writes at the start and the dobby removes once it has concluded the agent.
 The dobby marks the record ended before it stops the strand, and the board refuses the strand's writes from then on.
 A settled line records a `lym-settle` event whose actor is the triage agent, batched as `beam.orch_wake_batched` decides,
-or else posted as a `[dobby triage-agent]` line.
+or else sent as a `[dobby triage-agent]` line: through the module while it runs, and the run relay while it does not,
+as a hand-on goes.
 A settle whose agent held the release write names the tasks the board reads as released and asks the orch nothing;
 a hand-on asks the orch to release the agent's tasks still drafts.
 An escalate, an unreadable report and the deadline hand the line on to the orch, rendered again over the notes still covered,
@@ -2682,10 +2692,27 @@ It goes to the orch, ahead of the question, only when the answerer hands the que
 A relayed answer drops it, as does an answerer ended with no hand-on or a post or question of the agent's own.
 
 Each dobby also builds the autonomy module (`internal/autonomyengine`), which runs only while its worktree reads `full`,
-read at each tick.
+read at each call.
 It acts only by running `lym` verbs as children under the unscoped `<shortname>:AUTONOMY`,
 and mails the orch `[autonomy]` lines signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY` that ask for no reply.
+The board admits from that name the removal of a note alone.
 It imports no board, dobby, shuttle, creel-engine or tender package.
+It carries the board path from note to released task, intake and the board tidy's removals,
+through the lines its dobby hands it within the dobby's tick and through its own timers on each probe tick.
+It decides each item with `stopclass.Decide` at the item's own level:
+on `module` it takes the step through its verbs, on `orch` it mails the orch the item,
+and on `operator` it mails the orch the item with the instruction to put it to the operator.
+Such an instruction names the channel `stopclass.OperatorReach` answers for the item's level:
+at `full` a user note on the board per entry and one keyless knock-off line `[operator] knock-off <slug>:` posted to Slack,
+both naming the exact commands, the orch's chat not counting; at `halts` the orch's pane.
+The run relay's instruction for a triage line names the channel the same way.
+Its intake timer replaces the dobby's own: on a probe tick of the prime's dobby that schedules,
+once each `beam.intake_interval_min` and where the `intake` row reads `module`, it runs `lym board intake start`.
+It passes the verb the issues an earlier agent reported failed, left out while open,
+and the waiting issues already named, left out while they read untrusted.
+Its never-tracked cache keeps both lists, each issue dropped once the verb's left-out list shows it closed or trusted.
+A listing that started no agent owes triage its line, and the module mails the orch each new waiting issue once.
+The dobby hands it each intake conclusion with its failed and waiting issues, which it mails the orch and remembers.
 At `full`, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
 bar one the raddle store lists as filed and a draft task labelled `feature` while the `feature-note` row reads `operator`,
 and releases none itself: a draft stands as a draft for a reason, so the orch judges each release.
@@ -2711,7 +2738,15 @@ At every level the run relay holds a run, with `lym tender pause --hold`, over a
 The hold's reason names the step when the halt waits on one only the operator can take, and the halt's knock-off tells Slack.
 For such a step the relay also files one user note on the board, which the board admits from the relay alone.
 The note and the knock-off name the step and the commands that close the note, lift the hold and resume the run.
-The board-tidy agent removes a note whose whole work a landed task's commit already did, with a why naming the commit.
+The board-tidy agent stays core and removes no note: at every level its report lists, under `## Removals`,
+each note whose whole work a landed task's commit already did, with the note's `revised` time as it read it and the commit.
+At `full` the dobby hands the module the report, and the module reads each listed note again with `lym board get`.
+It removes one with `lym board remove`, its why naming the commit, only where the `tidy-remove-note` row at the note's own level gives it the removal,
+and only while the note is no Sketch, unparked, with no `outsider_text`, no `recur` and the `revised` time the agent read.
+The agent's reading alone stands behind the commit, and the board's history is the way back from a wrong removal.
+The module keeps each removal and skip in its cache as it goes, then mails the orch the report with what it removed and skipped,
+and the orch takes the rest of the report; a timed-out tidy and a removal list that does not read go to the orch with no removal.
+At `halts` the report goes to the orch through the run relay, with each removal for the operator.
 
 The run relay starts one cold answerer for each question a run agent posts with `--expect-reply` to its parent,
 in place of the orch.

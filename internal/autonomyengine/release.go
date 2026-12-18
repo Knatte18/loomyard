@@ -35,19 +35,25 @@ const draftOfferKind = "draft-offer"
 // Like a digest an older build stored, it names no slug's revised time, so the next read converts it.
 const unreadKey = "taken-over"
 
-// statusDraft and kindTask are the board's draft status and task kind, as `lym board get` prints them.
+// statusDraft, kindTask and kindNote are the board's draft status and two of its kinds, as `lym board get` prints them.
 const (
 	statusDraft = "draft"
 	kindTask    = "task"
+	kindNote    = "note"
 )
 
-// cache is the module's tolerant record of the offers it made under its directory.
+// cache is the module's tolerant record under its directory: the offers it made, its intake memory and its tidy removals.
 type cache struct {
 	// Offered maps the slug of each draft offer the orch was mailed to the revised key of its entries then,
 	// so an offer goes out again only once one of its entries is revised.
 	Offered map[string]string `json:"offered,omitempty"`
 	// Pending maps the slug of each draft offer that waits to be mailed to its revised key and the start of its wait.
 	Pending map[string]pendingOffer `json:"pending_offers,omitempty"`
+	// Intake is the intake timer's memory.
+	Intake intakeMemory `json:"intake,omitzero"`
+	// Tidy maps the path of each board-tidy report the module took removals of to what it did with them.
+	// A mailed report's entry stays until its file is gone.
+	Tidy map[string]tidyMemory `json:"tidy,omitempty"`
 }
 
 // pendingOffer is an offer the module has not yet mailed for its entries as they stand, and the start of its wait.
@@ -191,10 +197,7 @@ func (m *Module) offerDrafts(ctx context.Context, now time.Time) error {
 	}
 	samePending := func(a, b pendingOffer) bool { return a.Revised == b.Revised && a.Since.Equal(b.Since) }
 	if !maps.Equal(stored.Offered, standing) || !maps.EqualFunc(stored.Pending, waiting, samePending) {
-		err := state.WriteJSON(m.deps.Paths.CachePath, m.deps.Paths.CacheLockPath, cache{Offered: standing, Pending: waiting})
-		if err != nil {
-			failures = append(failures, fmt.Errorf("write the offers' cache: %w", err))
-		}
+		failures = append(failures, m.updateCache(func(c *cache) { c.Offered, c.Pending = standing, waiting }))
 	}
 	return errors.Join(failures...)
 }

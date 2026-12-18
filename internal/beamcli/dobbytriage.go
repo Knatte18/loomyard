@@ -32,7 +32,6 @@ func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string) dobb
 	return dobbyengine.TriageDeps{
 		Notes: func() ([]dobbyengine.NoteView, error) { return readTriageNotes(prime, worktree, boardDir, &reads) },
 		Level: autonomyReader(prime, beam),
-		Cells: autonomyCellsReader(prime, beam),
 		Agent: dobbyTriageAgentDeps(worktree),
 	}
 }
