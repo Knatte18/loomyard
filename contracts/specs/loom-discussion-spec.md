@@ -46,6 +46,8 @@ The rule text is the new entry text without a trailing `(test)` or background li
 The cap is the PATTERN rule-text cap the plan gate's `pattern-entry-line-cap` applies;
 it is the same number whatever the entry's name, and `lym loom decision add --pattern-text` applies it when the decision is recorded.
 Detail that does not fit belongs in the entry's background file.
+When the declared entries would grow `PATTERN.md` past its headroom line, or grow it at all while it stands above the line,
+the section also lists, as `changes` bullets, the entries the task shortens to stay under it.
 `lym loom decision add` appends a bullet with the suffix ` — added after Discussion (<by>, <date>)`.
 `lym loom decision add --pattern-action withdraws` takes a declared change back.
 It strikes the entry's bullet, the Discussion's or an appended one.
