@@ -236,6 +236,7 @@ func (r childResult) ok() bool {
 // The pid file records the boot the loop started in, by LoopSpec.BootID.
 // A terminating signal is recorded in the loop log and then ends the process without an envelope, for the waiter's dead-loop stop to report;
 // the loop writes no failed stop and runs no interrupt hook once it has seen the signal.
+// It first waits for a signal that a lym end has named it in but not yet delivered.
 // A panic outside the stepping, in a hook or in the code after it, is not recovered and also ends the loop without an envelope.
 func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out io.Writer) int {
 	loop := spec.Loop
@@ -520,6 +521,9 @@ func stepUntilStop(ctx context.Context, spec *Spec, loopID string, argv []string
 // The mark names the lym process LoopSpec.EndedBy reports as the sender, or says the sender was outside lym's ends.
 // Such a signal comes from whatever ends the run's processes, as a cancel, a teardown or a reap does, and it reaches the step child too, so the loop writes no envelope and leaves the stop to the waiter's dead-loop stop, which reads the mark.
 // The second function reports whether a signal has arrived; once one has, it waits for Raise to return before it answers true, so the caller leaves the ending of the process to Raise.
+// The step child can be seen dead before the loop's own signal is delivered.
+// LoopSpec.EndedBy can report an end before the signal is delivered.
+// The second function then first waits a few seconds for the signal.
 func recordTerminatingSignals(loop LoopSpec, loopID string) (stop func(), signalled func() bool) {
 	signals := loop.Signals
 	if signals == nil {
@@ -551,13 +555,29 @@ func recordTerminatingSignals(loop LoopSpec, loopID string) (stop func(), signal
 	}
 	signalled = func() bool {
 		if !arrived.Load() {
-			return false
+			if loop.EndedBy == nil {
+				return false
+			}
+			if _, ended := loop.EndedBy(); !ended {
+				return false
+			}
+			select {
+			case <-raised:
+			case <-time.After(signalDeliveryBound):
+				if !arrived.Load() {
+					return false
+				}
+			}
 		}
 		<-raised
 		return true
 	}
 	return stop, signalled
 }
+
+// signalDeliveryBound is how long the loop waits for the signal of an end that named it.
+// It stays under the time an end gives a process before it kills it.
+const signalDeliveryBound = 4 * time.Second
 
 // signalSenderClause returns the clause of a signal mark that names the signal's sender:
 // the lym process loop.EndedBy reports, or a sender outside lym's ends when it reports none.
