@@ -1,6 +1,6 @@
 // reexecguard.go holds Main's refusal of a test binary started with a positional first argument.
 
-package tmuxkit
+package testmain
 
 import (
 	"fmt"
@@ -30,7 +30,7 @@ func refusesReexec(stderr io.Writer, args []string) bool {
 	if !ok {
 		return false
 	}
-	fmt.Fprintf(stderr, "tmuxkit: refusing the non-test arguments %q: this is a go test binary, not lym, "+
+	fmt.Fprintf(stderr, "testmain: refusing the non-test arguments %q: this is a go test binary, not lym, "+
 		"so it runs no suite for a command that names it in place of lym (PATTERN-child-processes)\n", append([]string{arg}, args[1:]...))
 	return true
 }

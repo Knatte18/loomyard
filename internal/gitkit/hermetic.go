@@ -26,7 +26,7 @@ var hermeticGitEnvOnce sync.Once
 // so a git that reaches for a network origin fails at once instead of connecting or hanging on a dialog.
 // Call it as the first line of TestMain, before m.Run().
 // The neutral config file lives in the process run directory of internal/lymtemp.
-// tmuxkit.Main removes that directory after the run.
+// testmain.Main removes that directory after the run.
 //
 // The bare function name HermeticGitEnv is the presence token that cmd/lym's hermetic guard scans test files for;
 // do not rename it without updating the guard.

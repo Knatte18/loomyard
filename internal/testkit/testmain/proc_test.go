@@ -2,7 +2,7 @@
 
 // proc_test.go checks the kit's stat and comm probes against the test's own process.
 
-package tmuxkit
+package testmain
 
 import (
 	"os"

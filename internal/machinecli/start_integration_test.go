@@ -25,8 +25,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/testkit/kdekit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // handOff is one window a start handed to the placement child.
@@ -71,8 +71,8 @@ func awaitNoProcessIn(t *testing.T, dir string) {
 	defer tick.Stop()
 	for {
 		var working []int
-		for _, pid := range tmuxkit.Pids() {
-			cwd, ok := tmuxkit.ProcCwd(pid)
+		for _, pid := range testmain.Pids() {
+			cwd, ok := testmain.ProcCwd(pid)
 			if ok && (cwd == resolved || strings.HasPrefix(cwd, resolved+string(filepath.Separator))) {
 				working = append(working, pid)
 			}

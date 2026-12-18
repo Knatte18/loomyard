@@ -6,7 +6,7 @@ commit: bb0b3edff
 by: finalize-webster-gate-time, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; section 5's third step is acted on, as every test binary's entry point now links no `lymdirs`; placement, the split call and Neve's parallelism are not.
 ```
 
 A measurement report: it records one reading of the gate's run records on 2026-12-17 and is not kept current.

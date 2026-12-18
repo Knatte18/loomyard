@@ -13,11 +13,12 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs gitkit.HermeticGitEnv() before any test in this package spawns git, then runs the tests under tmuxkit.Main.
+// TestMain runs gitkit.HermeticGitEnv() before any test in this package spawns git.
+// It then runs the tests under testmain.Main.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

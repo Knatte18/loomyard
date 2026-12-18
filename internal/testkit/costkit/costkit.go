@@ -1,6 +1,6 @@
 // Package costkit measures what one test binary's run costs and prints it as the cost line `internal/testcost` declares.
 //
-// tmuxkit.Main calls Start before the tests run and Report once they have run,
+// testmain.Main calls Start before the tests run and Report once they have run,
 // so every package whose TestMain runs through it is measured.
 // The kit counts what a run costs in terms that do not depend on the machine or its load:
 //

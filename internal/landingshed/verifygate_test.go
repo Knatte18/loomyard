@@ -402,7 +402,7 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 	buildFailure := report("build (exit 2), log /runs/b.log:", "  its output:", "    main.go:1: syntax error")
 	outsideAnyTest := report("tier0 (exit 1), log /runs/a.log:", "  example.com/m/b"+gateslot.ReportOutsideAnyTestSuffix+":", "    b.go:3: undefined: x")
 	leakedProcess := report("tier0 (exit 1), log /runs/a.log:", "  example.com/m/b"+gateslot.ReportOutsideAnyTestSuffix+":",
-		`    tmuxkit: process 4242 left running by the package in /tmp/lym-kit-1: ["sleep" "60"]`)
+		`    testmain: process 4242 left running by the package in /tmp/lym-kit-1: ["sleep" "60"]`)
 	goRerun, err := gateslot.FailedTestsCall(runtime.GOOS, []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}})
 	if err != nil {
 		t.Fatal(err)
@@ -617,7 +617,7 @@ func TestFailedTestsProbe_RunsOnlyNamedGoTests(t *testing.T) {
 		{
 			name: "LeakedProcessPackage",
 			log: failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/b"+gateslot.ReportOutsideAnyTestSuffix+":",
-				`    tmuxkit: process 4242 left running by the package in /tmp/lym-kit-1: ["sleep" "60"]`),
+				`    testmain: process 4242 left running by the package in /tmp/lym-kit-1: ["sleep" "60"]`),
 		},
 		{name: "NoLog"},
 		{name: "UnreadableLog", missing: true},

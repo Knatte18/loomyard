@@ -42,7 +42,7 @@
 //
 // # Cost ratchet
 //
-// A package's test binary that runs through `tmuxkit.Main` prints the cost line `internal/testcost` declares,
+// A package's test binary that runs through `testmain.Main` prints the cost line `internal/testcost` declares,
 // and the counter adds it to the package's measurement where it adds the package's time.
 // The ratchet judges that cost in the run whose verdict stands, after the time budget.
 // It judges nothing outside a hub, in a `--copies` call, a temp checkout or a guard run.

@@ -13,8 +13,14 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// socketFile returns the path of the socket file tmux creates for the `-L` key key under the directory base.
+func socketFile(base, key string) string {
+	return filepath.Join(base, "tmux-"+strconv.Itoa(os.Getuid()), key)
+}
 
 func requireTmux(t *testing.T) string {
 	t.Helper()
@@ -55,7 +61,7 @@ func TestSocket_KillsServerAtCleanup(t *testing.T) {
 				if !hasServer(tmux, key) {
 					t.Fatal("server not running after new-session")
 				}
-				if _, err := os.Stat(socketPath(key)); err != nil {
+				if _, err := os.Stat(socketFile(os.Getenv("TMUX_TMPDIR"), key)); err != nil {
 					t.Fatalf("socket file missing while the server runs: %v", err)
 				}
 			})
@@ -63,7 +69,7 @@ func TestSocket_KillsServerAtCleanup(t *testing.T) {
 			if hasServer(tmux, key) {
 				t.Errorf("server on key %q survived the owning test's cleanup", key)
 			}
-			if _, err := os.Lstat(socketPath(key)); !os.IsNotExist(err) {
+			if _, err := os.Lstat(socketFile(os.Getenv("TMUX_TMPDIR"), key)); !os.IsNotExist(err) {
 				t.Errorf("socket file of key %q survived the owning test's cleanup: %v", key, err)
 			}
 		})
@@ -83,12 +89,11 @@ func TestSocket_LandsUnderMainDirectory(t *testing.T) {
 		t.Fatalf("start server: %v\n%s", err, out)
 	}
 
-	own := filepath.Join(socketDir(tmpdir, os.Getuid()), key)
-	if _, err := os.Stat(own); err != nil {
+	if _, err := os.Stat(socketFile(tmpdir, key)); err != nil {
 		t.Errorf("socket not under Main's directory: %v", err)
 	}
 	// Main points TMPDIR at its own directory, so this checks the literal default socket directory under /tmp.
-	if _, err := os.Stat(filepath.Join(socketDir("/tmp", os.Getuid()), key)); err == nil {
+	if _, err := os.Stat(socketFile("/tmp", key)); err == nil {
 		t.Errorf("socket %q also landed in the default directory", key)
 	}
 }
@@ -163,10 +168,7 @@ func TestPackageServer_OneKeyPerBinary(t *testing.T) {
 	if out, err := exec.Command(tmux, "-L", first, "list-sessions").CombinedOutput(); err != nil && !strings.Contains(string(out), "no sessions") {
 		t.Errorf("package server does not answer list-sessions: %v\n%s", err, out)
 	}
-	registryMu.Lock()
-	registered := registeredKeys[first]
-	registryMu.Unlock()
-	if !registered {
+	if !testmain.Registered(first) {
 		t.Errorf("package server key %q is not registered", first)
 	}
 }

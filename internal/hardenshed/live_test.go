@@ -114,7 +114,7 @@ func TestLiveGate(t *testing.T) {
 			wantDeferred: []string{"--- FAIL: TestA (0.1s)"},
 		},
 		{
-			name: "PackageWithoutTmuxkitMainIsOutsideTheCover", concurrency: 1, live: green,
+			name: "PackageWithoutTestmainMainIsOutsideTheCover", concurrency: 1, live: green,
 			wantPassed: true, wantMark: MarkGreen, wantCallKeys: []string{LiveGateKey}, wantOutside: []string{"pkg"},
 		},
 		{
@@ -144,7 +144,7 @@ func TestLiveGate(t *testing.T) {
 			}
 			source := "package pkg\n"
 			if tt.withMain {
-				source += "func TestMain(m *testing.M) { os.Exit(tmuxkit.Main(m)) }\n"
+				source += "func TestMain(m *testing.M) { os.Exit(testmain.Main(m)) }\n"
 			}
 			if err := os.WriteFile(filepath.Join(pkgDir, "a_test.go"), []byte(source), 0o644); err != nil {
 				t.Fatal(err)

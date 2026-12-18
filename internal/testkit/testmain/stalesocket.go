@@ -1,6 +1,6 @@
 // stalesocket.go builds a stale unix socket file for tests of the code that removes dead tmux sockets.
 
-package tmuxkit
+package testmain
 
 import (
 	"net"

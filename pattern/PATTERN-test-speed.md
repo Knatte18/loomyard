@@ -10,7 +10,7 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier4`, and
 | Tier | Needs | Costs |
 |---|---|---|
 | `tier0` | nothing: offline, no spawn | seconds, runs on every card gate |
-| `tier1` | git, a built `lym`, subprocesses; no tmux server and no LLM, which `tmuxkit.Main` checks at the end of the package | tens of seconds, runs in the keys that list it and at a card gate over the packages that hold tier1 tests and where the card edits a test file |
+| `tier1` | git, a built `lym`, subprocesses; no tmux server and no LLM, which `testmain.Main` checks at the end of the package | tens of seconds, runs in the keys that list it and at a card gate over the packages that hold tier1 tests and where the card edits a test file |
 | `tier2` | a real tmux server, no LLM | slower, runs in the keys that list it and by hand |
 | `tier3` | a real LLM session or a real desktop session | billed for an LLM, compiled by every gate and run by hand only |
 | `tier4` | the network and a real GitHub repository, no LLM | run by Finalize over the packages a landing's change reaches, as `gate.tiers.tier4.diff_only` sets |
@@ -134,12 +134,11 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - Every `gitkit` export except `gitkit.HermeticGitEnv` counts as a gitkit spawn;
   the set is defined once in `cmd/lym/gitkitspawn_test.go`.
 - Any `lymbin.` reference, which builds the `lym` binary, is likewise barred in a file of `tier0` tests.
-- Every `tmuxkit` export except `tmuxkit.Main` counts as a tmux spawn and is barred in a file of `tier0` tests.
+- Every `tmuxkit` export, and `testmain.KillServer`, counts as a tmux spawn and is barred in a file of `tier0` tests.
   The set is defined once in `cmd/lym/tmuxkitspawn_test.go`.
-  That covers the `/proc` probes although they spawn nothing.
-  The bar costs nothing, because a `tier0` test has no process to probe.
-- A file of `tier1` tests referencing a `tmuxkit` spawn fails too; its tests are `tier2` or `tier3`.
-  An allowlist entry with a reason admits a `tier1` file that uses only the spawn-free `/proc` probes.
+  `testmain`'s entry point and `/proc` probes spawn nothing and are no tmux spawn.
+- A file of `tier1` tests referencing a tmux spawn fails too; its tests are `tier2` or `tier3`.
+  An allowlist entry with a reason admits a `tier1` file that uses only a spawn-free `tmuxkit` export.
 - `time.Sleep(...)` of one second or more in a file of `tier0` tests is flagged unless allowlisted.
 - A file's tier is the tier its test functions name, read by `impactset.FileTier`;
   a support file, holding no test function, is not scanned.
@@ -332,7 +331,7 @@ its test binaries' run times summed over the run's commands, builds and cached r
 
 ## A package holds to its cost baseline
 
-Every test binary that runs through `tmuxkit.Main` prints its cost once its tests have run:
+Every test binary that runs through `testmain.Main` prints its cost once its tests have run:
 counts of the costly operations its tests made, which do not depend on the machine or its load,
 and the CPU time of the binary and the children it waited for, which depends on the machine but little on its load.
 `internal/testkit/costkit` measures it, and `internal/testcost` declares the line and is its sole parser.

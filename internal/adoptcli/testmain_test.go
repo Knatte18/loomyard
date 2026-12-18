@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and tmuxkit.Main,
+// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main,
 // so the hub-backed integration test never reaches the operator's gitconfig,
 // and every temp file lives in the process run directory.
 // HOME points at a home of its own that holds one Claude login.
@@ -13,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // TestMain seeds the test home before any test reads an account,
@@ -27,5 +27,5 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(1)
 	}
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

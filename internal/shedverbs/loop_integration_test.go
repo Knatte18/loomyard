@@ -18,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/spf13/cobra"
 )
 
@@ -142,7 +142,7 @@ func waitUntil(t *testing.T, limit time.Duration, what string, cond func() bool)
 
 // processEnded reports whether pid no longer runs; a zombie that nothing has reaped yet counts as ended.
 func processEnded(pid int) bool {
-	if state, ok := tmuxkit.ProcState(pid); ok {
+	if state, ok := testmain.ProcState(pid); ok {
 		return state == "Z"
 	}
 	return !proc.IsAlive(pid)

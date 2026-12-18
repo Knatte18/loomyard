@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
@@ -562,12 +563,12 @@ func stopHubPushersOnCleanup(t *testing.T, hubPath string) {
 		deadline := time.Now().Add(10 * time.Second)
 		for {
 			var running []int
-			for _, pid := range tmuxkit.Pids() {
-				cwd, ok := tmuxkit.ProcCwd(pid)
+			for _, pid := range testmain.Pids() {
+				cwd, ok := testmain.ProcCwd(pid)
 				if !ok || !strings.HasPrefix(cwd, root+string(filepath.Separator)) {
 					continue
 				}
-				if argv, ok := tmuxkit.ProcArgv(pid); ok && isPusher(argv) {
+				if argv, ok := testmain.ProcArgv(pid); ok && isPusher(argv) {
 					_ = proc.KillPID(pid)
 					running = append(running, pid)
 				}
@@ -653,7 +654,7 @@ func reapHarnessServer(t *testing.T, tmuxPath, socket string) {
 	_ = exec.Command(tmuxPath, "-L", socket, "kill-server").Run()
 	deadline := time.Now().Add(20 * time.Second)
 	for _, pid := range subtree {
-		if argv, ok := tmuxkit.ProcArgv(pid); runtime.GOOS != "windows" && ok && tmuxkit.IsWatchdog(argv) {
+		if argv, ok := testmain.ProcArgv(pid); runtime.GOOS != "windows" && ok && testmain.IsWatchdog(argv) {
 			if p, err := os.FindProcess(pid); err == nil {
 				_ = p.Kill()
 			}

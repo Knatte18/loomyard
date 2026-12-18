@@ -290,7 +290,7 @@ and leaves the rest of the report as it was.
 - [ts-farm-node-dist-send](ts-farm-node-dist-send.md) — a gate call with a Node version the farm lacked: the listener's lines for the send, and the vitest tier's result on the farm.
   Outcome: open; nothing has yet acted on the study.
 - [finalize-webster-gate-time](finalize-webster-gate-time.md) — where finalize and webster gate time goes per host and package, why Neve takes about three times Septim's time, and running the reached packages alone against splitting one call across both machines.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; section 5's third step is acted on, as every test binary's entry point now links no `lymdirs`; placement, the split call and Neve's parallelism are not.
 
 ## glyph — what Webster forks read
 

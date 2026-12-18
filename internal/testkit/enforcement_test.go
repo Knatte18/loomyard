@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	modulePath    = "github.com/Knatte18/loomyard/"
-	testkitImport = modulePath + "internal/testkit"
-	lymbinImport  = testkitImport + "/lymbin"
-	tmuxkitImport = testkitImport + "/tmuxkit"
-	llmkitImport  = testkitImport + "/llmkit"
+	modulePath     = "github.com/Knatte18/loomyard/"
+	testkitImport  = modulePath + "internal/testkit"
+	lymbinImport   = testkitImport + "/lymbin"
+	testmainImport = testkitImport + "/testmain"
+	tmuxkitImport  = testkitImport + "/tmuxkit"
+	llmkitImport   = testkitImport + "/llmkit"
 
 	moduleTestkitImport = scankit.NetworkModulePath + "/testkit"
 	moduleTestkitDir    = scankit.NetworkModuleDir + "/testkit/"
@@ -42,9 +43,41 @@ var kitDeniedImports = []string{
 	modulePath + "internal/gitkit",
 	modulePath + "internal/hubforge",
 	lymbinImport,
+	testmainImport,
 	tmuxkitImport,
 	llmkitImport,
 	starterImport,
+}
+
+// kitMayImport reports whether the kit named kit may carry the denied import ip.
+// lymbin, testmain, tmuxkit and llmkit may import `os/exec`, each within the bound its package doc states.
+// tmuxkit alone may import testmain, whose key registry and server kill it builds on.
+func kitMayImport(kit, ip string) bool {
+	switch ip {
+	case "os/exec":
+		return kit == "lymbin" || kit == "testmain" || kit == "tmuxkit" || kit == "llmkit"
+	case testmainImport:
+		return kit == "tmuxkit"
+	}
+	return false
+}
+
+// testmainClosure maps each package every test binary links through testmain to its allowed imports.
+// Those are the imports outside the standard library that its non-test files may carry.
+// lymtemp and fswatch are left out, since their own leaf tests hold their imports.
+var testmainClosure = map[string][]string{
+	"internal/testkit/testmain": {
+		modulePath + "internal/fswatch",
+		modulePath + "internal/lymtemp",
+		modulePath + "internal/proc",
+		testkitImport + "/costkit",
+		testkitImport + "/tiergate",
+	},
+	"internal/lock/oslock":      {"github.com/gofrs/flock"},
+	"internal/proc":             {"golang.org/x/sys/unix"},
+	"internal/testkit/costkit":  {modulePath + "internal/testcost"},
+	"internal/testcost":         nil,
+	"internal/testkit/tiergate": nil,
 }
 
 func isTestkitPath(p string) bool {
@@ -110,7 +143,7 @@ func testkitFindings(rel string, imports []string) (importer, cli, spawning []st
 		if isCLIImport(ip) {
 			cli = append(cli, finding)
 		}
-		if slices.Contains(kitDeniedImports, ip) && !(ip == "os/exec" && (kit == "lymbin" || kit == "tmuxkit" || kit == "llmkit")) {
+		if slices.Contains(kitDeniedImports, ip) && !kitMayImport(kit, ip) {
 			spawning = append(spawning, finding)
 		}
 	}
@@ -140,6 +173,9 @@ func TestTestkitFindings(t *testing.T) {
 		{"TheModuleKitImportingTheStarter", "lymnet/testkit/netkit/a.go", []string{starterImport}, nil, []string{"lymnet/testkit/netkit/a.go: " + starterImport}},
 		{"ARootKitImportingTheStarter", "internal/testkit/envkit/a.go", []string{starterImport},
 			[]string{"internal/testkit/envkit/a.go: " + starterImport}, []string{"internal/testkit/envkit/a.go: " + starterImport}},
+		{"TheTmuxKitBuildingOnTheTestMainKit", "internal/testkit/tmuxkit/a.go", []string{"os/exec", testmainImport}, nil, nil},
+		{"AnotherKitImportingTheTestMainKit", "internal/testkit/envkit/a.go", []string{testmainImport},
+			nil, []string{"internal/testkit/envkit/a.go: " + testmainImport}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -171,6 +207,24 @@ func TestEnforcement_ScankitStdlibOnly(t *testing.T) {
 func TestEnforcement_PermkitStdlibOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	scankit.AssertImportAllowlist(t, "internal/testkit/permkit")
+}
+
+// TestEnforcement_TestmainClosureReachesNoDirectoryNames holds every package testmain links to a closed import set.
+// Every test binary links that closure, so a package added to it reaches every test binary;
+// the set keeps lym's directory names and logger out of it.
+// It also fails when a listed import is no longer imported.
+//
+//lym:guard
+//lym:watch internal/testkit/testmain/*.go internal/lock/oslock/*.go internal/proc/*.go internal/testkit/costkit/*.go internal/testcost/*.go internal/testkit/tiergate/*.go
+func TestEnforcement_TestmainClosureReachesNoDirectoryNames(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	for dir, allowed := range testmainClosure {
+		t.Run(dir, func(t *testing.T) {
+			t.Parallel()
+			scankit.AssertImportAllowlistNoStale(t, dir, allowed...)
+		})
+	}
 }
 
 // TestEnforcement_FabrickitLeafOnly holds the imports of non-test fabrickit files to a closed set.

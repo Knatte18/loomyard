@@ -1,7 +1,7 @@
 // tmuxallowed_test.go pins which tier selections let a test binary's tests start tmux servers.
 // The test sets LYM_TEST_TIER, a process-global variable, so it does not run in parallel.
 
-package tmuxkit
+package testmain
 
 import (
 	"testing"

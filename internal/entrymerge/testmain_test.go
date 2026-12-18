@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under tmuxkit.Main,
+// testmain_test.go runs the package's tests under testmain.Main,
 // so their temp files live in the process run directory and go with it.
 // The package spawns no git, so it calls no hermetic git environment.
 
@@ -8,10 +8,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs the tests under tmuxkit.Main.
+// TestMain runs the tests under testmain.Main.
 func TestMain(m *testing.M) {
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

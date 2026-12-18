@@ -36,6 +36,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -219,7 +220,7 @@ func waitForPID(t *testing.T, path string) int {
 
 // processGone reports whether pid names no process, or one that has exited and awaits its reaper.
 func processGone(pid int) bool {
-	state, ok := tmuxkit.ProcState(pid)
+	state, ok := testmain.ProcState(pid)
 	return !ok || state == "Z"
 }
 

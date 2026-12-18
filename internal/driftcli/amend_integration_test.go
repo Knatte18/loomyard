@@ -14,8 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // TestAmend_RefusesWhatItCannotRead covers a slug that names no worktree and an --entries file that cannot be read.
@@ -26,7 +26,7 @@ func TestAmend_RefusesWhatItCannotRead(t *testing.T) {
 
 	bin := lymbin.Build(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{pairSlug}})
-	tmuxkit.KillPushersOnCleanup(t, h.Path)
+	testmain.KillPushersOnCleanup(t, h.Path)
 	pair := h.PairCodeWorktree(pairSlug)
 	missing := filepath.Join(t.TempDir(), "no-such-entries.yaml")
 	tests := []struct {

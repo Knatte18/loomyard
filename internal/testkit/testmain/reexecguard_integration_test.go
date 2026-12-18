@@ -1,7 +1,7 @@
 // reexecguard_integration_test.go pins that a test binary started with a lym verb exits at Main without running a test.
 // Every package's TestMain calls Main, so this one binary proves the guard for them all.
 
-package tmuxkit
+package testmain
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ import (
 )
 
 // guardChildEnv marks the test binary this test starts, which skips the test so that a missing guard cannot recurse.
-const guardChildEnv = "TMUXKIT_REEXEC_GUARD_CHILD"
+const guardChildEnv = "TESTMAIN_REEXEC_GUARD_CHILD"
 
 func TestMain_ExitsTwoWithoutRunningTheSuiteOnAPositionalArgument(t *testing.T) {
 	tiergate.Require(t, 1)

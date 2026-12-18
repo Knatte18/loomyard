@@ -44,25 +44,15 @@ var allowedSpawners = []scankit.Entry{
 	{Key: "cmd/lym/boardguard_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as its own scan data (Fabric Git Invariant board-guard)"},
 	{Key: "cmd/lym/rawgitmutation_test.go", Why: "contains the banned `gitexec.Run`/`exec.Command` token strings as its own scan data (Fabric Git Invariant raw-git-mutation guard)"},
 	{Key: "cmd/lym/checkedcall_test.go", Why: "contains the banned `gitexec.RunGit`/`exec.Command` token strings as its own scan data (gitexec Checked-Call Invariant guard)"},
-	{Key: "internal/reedengine/socketfile_unix_test.go", Why: "references the kit's spawn-free BindStaleSocket, which binds and closes a datagram socket file and starts no server"},
 	{Key: "internal/shuttleengines/shuttleengines_test.go", Why: "references the kit's spawn-free ServerEnviron, a pure environment filter that starts no server"},
 	{Key: "cmd/lym/spawnobservability_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as its own scan data (Live-Substrate Spawn Observability guard)"},
 	{Key: "cmd/lym/interactivespawn_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as fixture source for the headless-spawn scan, which only parses it (`PATTERN-reed-panes` guard)"},
 	{Key: "cmd/lym/networkowner_test.go", Why: "contains the banned `exec.Command` token strings as fixture source for the network module's owner scan, which only parses it"},
 }
 
-// allowedTmuxkitOutsideTmuxTier lists tier1 test files that reference a tmuxkit export.
+// allowedTmuxkitOutsideTmuxTier lists tier1 test files that reference a tmux spawn.
 // Each entry gives a reason the file starts no server.
-var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{
-	{Key: "internal/driftcli/amend_integration_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
-	{Key: "internal/driftcli/anchor_integration_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
-	{Key: "internal/driftcli/capture_integration_test.go", Why: "kills the hub copies' board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
-	{Key: "internal/driftcli/check_integration_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
-	{Key: "internal/gatecli/farm_integration_linux_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
-	{Key: "internal/gatecli/farmrun_integration_linux_test.go", Why: "kills the hub copies' board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
-	{Key: "internal/gatecli/pair_integration_linux_test.go", Why: "kills the hub copy's board pushers through the kit's KillPushersOnCleanup, a /proc scan and kill; starts no server"},
-	{Key: "internal/gatecli/test_integration_test.go", Why: "reads a process's state through the kit's spawn-free ProcState probe; starts no server"},
-	{Key: "internal/machinecli/start_integration_test.go", Why: "waits for the placement child to exit through the kit's spawn-free Pids and ProcCwd probes; starts no server"}}
+var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{}
 
 // bannedTokens are the spawning names a tier0 *_test.go file may not contain.
 // A token ending in a name matches that whole name only, never a longer name it prefixes,
@@ -71,7 +61,8 @@ var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{
 // The gitkit spawn is not a token here;
 // gitkitSpawnReference (cmd/lym/gitkitspawn_test.go) defines it once, for this scan and the Hermetic Env scan alike.
 // The tmuxkit spawn is not a token here either;
-// tmuxkitSpawnReference (cmd/lym/tmuxkitspawn_test.go) defines it once, as every tmuxkit export but Main.
+// tmuxkitSpawnReference (cmd/lym/tmuxkitspawn_test.go) defines it once.
+// It is every tmuxkit export and testmain's KillServer.
 // Comment and string-literal mentions trip the guard too, which is accepted:
 // rename the mention or make the file's tests tier1.
 // hubforge.NewHub is banned:

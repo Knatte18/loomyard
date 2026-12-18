@@ -1,6 +1,6 @@
 // tmuxallowed.go reads from the run's tier selection whether a test binary's tests may start tmux servers.
 
-package tmuxkit
+package testmain
 
 import "github.com/Knatte18/loomyard/internal/testkit/tiergate"
 

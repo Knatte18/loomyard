@@ -1,4 +1,4 @@
-// testmain_test.go runs the test binary under tmuxkit.Main, or as the helper process a test re-executes it as.
+// testmain_test.go runs the test binary under testmain.Main, or as the helper process a test re-executes it as.
 // It serves every tier's tests, since the package's one test binary holds them all.
 
 package verifyrun
@@ -11,7 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // helperRoleEnv names the role this binary plays instead of running the tests;
@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 		os.Exit(runTiedHelper())
 	}
 	gitkit.HermeticGitEnv()
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }
 
 // runTiedHelper is the helper role a test re-executes this binary as.

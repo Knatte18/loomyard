@@ -24,7 +24,7 @@ const (
 )
 
 // strayCoverCall is the call that puts a package's strays under the test kit's check when its test files hold it.
-const strayCoverCall = "tmuxkit.Main("
+const strayCoverCall = "testmain.Main("
 
 // copiesClampPrefix opens the line a copies call prints when the pool's slots hold fewer copies than were asked for.
 const copiesClampPrefix = "gate test: --copies asked for"
@@ -88,7 +88,7 @@ type LiveReport struct {
 	Live LiveRunReport `json:"live"`
 	// Copies is the `harden-live` call run with the concurrent copies, nil when none was made.
 	Copies *LiveRunReport `json:"copies,omitempty"`
-	// OutsideStrayCover are the packages whose test files hold no `tmuxkit.Main(` call.
+	// OutsideStrayCover are the packages whose test files hold no `testmain.Main(` call.
 	OutsideStrayCover []string `json:"outside_stray_cover,omitempty"`
 	// Deferred are the failing lines of a red `harden-live` call, deferred to the run's findings.
 	// A red call whose output names no failing test defers one line naming the report instead.
@@ -130,7 +130,7 @@ func reportRun(run LiveRun) LiveRunReport {
 	return report
 }
 
-// packagesOutsideStrayCover returns the packages whose test files, read under root, hold no `tmuxkit.Main(` call.
+// packagesOutsideStrayCover returns the packages whose test files, read under root, hold no `testmain.Main(` call.
 func packagesOutsideStrayCover(root string, packages []string) ([]string, error) {
 	var outside []string
 	for _, pkg := range packages {

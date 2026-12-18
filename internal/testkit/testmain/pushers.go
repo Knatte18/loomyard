@@ -1,6 +1,6 @@
 // pushers.go kills the detached `lym loom pusher` processes that a test's lym commands leave in a directory it owns.
 
-package tmuxkit
+package testmain
 
 import (
 	"path/filepath"
@@ -31,7 +31,7 @@ func KillPushersOnCleanup(t *testing.T, dir string) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		t.Fatalf("tmuxkit: resolve %s: %v", dir, err)
+		t.Fatalf("testmain:resolve %s: %v", dir, err)
 	}
 	t.Cleanup(func() {
 		deadline := time.Now().Add(pusherPatience)
@@ -41,7 +41,7 @@ func KillPushersOnCleanup(t *testing.T, dir string) {
 				return
 			}
 			if time.Now().After(deadline) {
-				t.Errorf("tmuxkit: lym pushers %v under %s still run %s after their kill", running, dir, pusherPatience)
+				t.Errorf("testmain:lym pushers %v under %s still run %s after their kill", running, dir, pusherPatience)
 				return
 			}
 			time.Sleep(pusherPoll)

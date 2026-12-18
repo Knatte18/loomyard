@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 //testtiming:keep pins the post-kill socket removal waiting out the grace period: a stale socket file is removed and one a live listener still answers on stays with no error; its covering tests run this code without asserting it
@@ -26,7 +26,7 @@ func TestRemoveSocketFileOnceGone(t *testing.T) {
 		{
 			name: "stale socket is removed",
 			setup: func(t *testing.T, dir, key string) {
-				tmuxkit.BindStaleSocket(t, filepath.Join(dir, key))
+				testmain.BindStaleSocket(t, filepath.Join(dir, key))
 			},
 			wantExists: false,
 		},
@@ -71,7 +71,7 @@ func TestRemoveStaleSocket(t *testing.T) {
 		{
 			name: "stale socket is removed",
 			setup: func(t *testing.T, dir, key string) {
-				tmuxkit.BindStaleSocket(t, filepath.Join(dir, key))
+				testmain.BindStaleSocket(t, filepath.Join(dir, key))
 			},
 			wantExists: false,
 		},

@@ -33,7 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
@@ -451,7 +451,7 @@ func waitForFixtureProcessesToExit(t *testing.T, patience time.Duration) {
 				return
 			}
 			for _, pid := range left {
-				if argv, ok := tmuxkit.ProcArgv(pid); ok && !killed[pid] && isPusherCommand(argv) {
+				if argv, ok := testmain.ProcArgv(pid); ok && !killed[pid] && isPusherCommand(argv) {
 					_ = proc.KillPID(pid)
 					killed[pid] = true
 					// A pusher first seen at the deadline still gets a full patience to vanish before the check below.
@@ -469,7 +469,7 @@ func waitForFixtureProcessesToExit(t *testing.T, patience time.Duration) {
 				if killed[pid] {
 					continue
 				}
-				argv, _ := tmuxkit.ProcArgv(pid)
+				argv, _ := testmain.ProcArgv(pid)
 				t.Logf("fixture process %d under %s still runs after %s; killing it: %q", pid, root, patience, argv)
 				_ = proc.KillPID(pid)
 				killed[pid] = true
@@ -487,8 +487,8 @@ func waitForFixtureProcessesToExit(t *testing.T, patience time.Duration) {
 // processesUnder returns the pids of the live processes other than this one whose cwd is under root.
 func processesUnder(root string) []int {
 	var pids []int
-	for _, pid := range tmuxkit.Pids() {
-		if cwd, ok := tmuxkit.ProcCwd(pid); ok && pid != os.Getpid() && strings.HasPrefix(cwd, root+string(filepath.Separator)) {
+	for _, pid := range testmain.Pids() {
+		if cwd, ok := testmain.ProcCwd(pid); ok && pid != os.Getpid() && strings.HasPrefix(cwd, root+string(filepath.Separator)) {
 			pids = append(pids, pid)
 		}
 	}
@@ -526,9 +526,9 @@ func findWatchdogPIDs(hubPath string) []int {
 		return nil
 	}
 	var pids []int
-	for _, pid := range tmuxkit.Pids() {
-		argv, ok := tmuxkit.ProcArgv(pid)
-		if !ok || !tmuxkit.IsWatchdog(argv) {
+	for _, pid := range testmain.Pids() {
+		argv, ok := testmain.ProcArgv(pid)
+		if !ok || !testmain.IsWatchdog(argv) {
 			continue
 		}
 		for i, arg := range argv {
@@ -553,19 +553,19 @@ func findDriverPIDs(worktree string) []int {
 		return nil
 	}
 	parents := map[int]int{}
-	for _, pid := range tmuxkit.Pids() {
-		cwd, ok := tmuxkit.ProcCwd(pid)
+	for _, pid := range testmain.Pids() {
+		cwd, ok := testmain.ProcCwd(pid)
 		if !ok || cwd != worktree {
 			continue
 		}
-		argv, ok := tmuxkit.ProcArgv(pid)
+		argv, ok := testmain.ProcArgv(pid)
 		if !ok {
 			continue
 		}
 		for i := 0; i+1 < len(argv); i++ {
 			if argv[i] == "loom" && argv[i+1] == "drive" {
 				// A parent that cannot be read answers 0, which no matching process has as its pid.
-				parents[pid], _ = tmuxkit.ProcPPID(pid)
+				parents[pid], _ = testmain.ProcPPID(pid)
 				break
 			}
 		}

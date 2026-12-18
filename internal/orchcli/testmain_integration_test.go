@@ -12,10 +12,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/codexengine"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs HermeticGitEnv before any test spawns git, then runs the tests under tmuxkit.Main.
+// TestMain runs HermeticGitEnv before any test spawns git, then runs the tests under testmain.Main.
 // It seeds a test home before any test reads an account,
 // so a launch on auto runs on account 1 whatever accounts the machine running the tests registers.
 // It points both engines' lym binary at a stand-in path, since the test binary is no lym.
@@ -31,5 +31,5 @@ func TestMain(m *testing.M) {
 	standIn := func() (string, error) { return "/stub/lym", nil }
 	claudeengine.LymBinary = standIn
 	codexengine.LymBinary = standIn
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

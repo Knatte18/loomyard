@@ -1,7 +1,7 @@
 // gitentry_test.go holds the tests of the shared-temp-directory `.git` check.
 // They cover its report, its watch and its process classification.
 
-package tmuxkit
+package testmain
 
 import (
 	"bytes"

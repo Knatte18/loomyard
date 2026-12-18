@@ -49,8 +49,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tenterkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
@@ -178,7 +178,7 @@ func newShortHub(t *testing.T) *hubforge.Hub {
 		}
 	})
 	h := hubforge.CopyHub(shortDirTB{TB: t, dir: dir}, hubforge.Shape{Anchor: "."})
-	tmuxkit.KillPushersOnCleanup(t, h.Path)
+	testmain.KillPushersOnCleanup(t, h.Path)
 	return h
 }
 

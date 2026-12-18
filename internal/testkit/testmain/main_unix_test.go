@@ -1,8 +1,8 @@
 //go:build !windows
 
-// tmuxkit_unix_test.go holds the socket tests; tmux keeps its unix sockets under TMUX_TMPDIR, which Windows does not use.
+// main_unix_test.go holds the socket tests; tmux keeps its unix sockets under TMUX_TMPDIR, which Windows does not use.
 
-package tmuxkit
+package testmain
 
 import (
 	"bytes"
@@ -134,11 +134,11 @@ func TestCheckSockets(t *testing.T) {
 		{name: "unregistered socket with tmux disallowed", setup: func(t *testing.T, dir string) { listen(t, dir, "checkunreg1") }, allowed: false, wantNamed: "checkunreg1"},
 		{name: "unregistered socket with tmux allowed", setup: func(t *testing.T, dir string) { listen(t, dir, "checkunreg2") }, allowed: true, wantNamed: "checkunreg2"},
 		{name: "registered socket with tmux allowed", setup: func(t *testing.T, dir string) {
-			registerKey("checkreg1")
+			RegisterKey("checkreg1")
 			listen(t, dir, "checkreg1")
 		}, allowed: true, wantQuiet: true},
 		{name: "registered socket with tmux disallowed", setup: func(t *testing.T, dir string) {
-			registerKey("checkreg2")
+			RegisterKey("checkreg2")
 			listen(t, dir, "checkreg2")
 		}, allowed: false, wantNamed: "checkreg2"},
 		{name: "reed probe socket with tmux allowed", setup: func(t *testing.T, dir string) { listen(t, dir, "lym-p1a2b3c4") }, allowed: true, wantQuiet: true},

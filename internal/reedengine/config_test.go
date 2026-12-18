@@ -85,7 +85,7 @@ func TestLoadConfig_TemplateDefaultsResolve(t *testing.T) {
 	if cfg.Mouse != "on" {
 		t.Errorf("Mouse = %q, want %q", cfg.Mouse, "on")
 	}
-	// The package runs under tmuxkit.Main, which unsets LYM_REED_TMUX_CONF,
+	// The package runs under testmain.Main, which unsets LYM_REED_TMUX_CONF,
 	// so an operator's own value cannot reach this.
 	if cfg.TmuxConf != "" {
 		t.Errorf("TmuxConf = %q, want empty", cfg.TmuxConf)

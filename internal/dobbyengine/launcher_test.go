@@ -1,5 +1,5 @@
 // launcher_test.go pins when a dobby start adds the hub's desktop launcher and when a catch-up removes it.
-// The tests read XDG_DESKTOP_DIR, which tmuxkit.Main points at the run directory.
+// The tests read XDG_DESKTOP_DIR, which testmain.Main points at the run directory.
 // Each row keeps a shortname of its own there.
 
 package dobbyengine
@@ -42,7 +42,7 @@ func testDesktop(t *testing.T, shortname string) desktoplauncher.Desktop {
 	t.Helper()
 	desktop, err := desktoplauncher.Locate()
 	if err != nil {
-		t.Fatalf("desktoplauncher.Locate() = %v; want the desktop tmuxkit.Main set", err)
+		t.Fatalf("desktoplauncher.Locate() = %v; want the desktop testmain.Main set", err)
 	}
 	t.Cleanup(func() {
 		if err := desktop.Remove(shortname); err != nil {

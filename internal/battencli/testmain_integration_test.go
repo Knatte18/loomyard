@@ -1,6 +1,6 @@
 // testmain_integration_test.go wires this package's test binary into the hermetic git test environment.
 // gitkit.HermeticGitEnv runs once before any test, since the lifecycle tests spawn git through hubforge fixtures.
-// The binary also runs under tmux isolation through tmuxkit.Main.
+// The binary also runs under tmux isolation through testmain.Main.
 // HOME points at a home of its own that holds one Claude login.
 
 package battencli
@@ -18,8 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // pairPushCounter counts the pair pushes spawned per worktree path.
@@ -49,7 +49,7 @@ var pairPushCounts pairPushCounter
 // TestMain runs HermeticGitEnv before any test spawns git.
 // It seeds the test home before any test reads an account,
 // so a worktree made on auto runs on account 1 whatever accounts the machine running the tests registers.
-// It then runs the tests under tmuxkit.Main.
+// It then runs the tests under testmain.Main.
 // A pair push runs in the foreground: a detached one would fork this test binary.
 // The tests read the pushed branches on the remote.
 // Each push is also counted per worktree path,
@@ -77,5 +77,5 @@ func TestMain(m *testing.M) {
 			return err
 		}
 	}
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

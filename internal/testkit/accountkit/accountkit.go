@@ -33,7 +33,7 @@ func SeedLoggedInAccount(home string) error {
 
 // SeedHome points HOME at a new home under the process run directory that holds Claude account 1 with a login.
 // A test binary calls it from TestMain, before any test reads an account.
-// tmuxkit.Main points the per-user state directory at that run directory.
+// testmain.Main points the per-user state directory at that run directory.
 // It does so through XDG_STATE_HOME, or on Windows through LOCALAPPDATA.
 // The empty account registry there seeds itself from HOME on its first read.
 func SeedHome() error {
