@@ -44,6 +44,25 @@ var shellCompoundOpeners = []string{"for", "while", "until", "if", "case", "sele
 // shellCommandPrefixes holds the words that may stand before the name of the command a segment runs.
 var shellCommandPrefixes = []string{"!", "time", "if", "then", "elif", "else", "while", "until", "do", "{", "builtin", "command"}
 
+// shellCodeRunners holds the command names that may run the text they read as shell code.
+var shellCodeRunners = []string{
+	"sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "csh", "tcsh", "fish", "busybox",
+	"su", "ssh", "parallel", "eval", "source", ".",
+}
+
+// shellCommandWrappers holds the command names that run one of their arguments as a command.
+var shellCommandWrappers = []string{"sudo", "doas", "env", "exec", "nohup", "nice", "setsid", "stdbuf", "timeout", "xargs"}
+
+// hereDocument is a here-document that a line of a command opens; its body follows the line.
+type hereDocument struct {
+	// delimiter is the word that ends the body, with its quotes removed.
+	delimiter string
+	// quoted reports whether the delimiter was quoted or escaped, so the shell expands nothing in the body.
+	quoted bool
+	// stripsTabs reports whether <<- opened it, so the shell ignores the leading tabs of each body line.
+	stripsTabs bool
+}
+
 // shellVariables maps each shell variable a command has set so far to its expanded value.
 type shellVariables map[string]string
 
@@ -264,10 +283,31 @@ func isShellNameByte(b byte, first bool) bool {
 // A backslash-newline pair is removed, so a continued line stays in its segment.
 // A # at the start of a word comments out the rest of its line.
 // Any other backslash outside single quotes escapes the next character, so an escaped quote opens no quoted run.
+// A here-document's body is data and yields no segment.
+// Every body of the command splits into segments like any other line in three cases.
+// First, the command may run shell code outside the bodies.
+// It may when a word names a shell-code runner, bare or behind a path, or when output goes to a >( ) process.
+// It may when sudo or doas starts a shell with -s or -i.
+// It may when a command name, or any word behind a wrapper such as env, holds a $ or backquote the audit cannot read.
+// Second, a body with an unquoted delimiter holds a $( or a backquote.
+// Third, a body has no line equal to its delimiter, or has a line that opens with the delimiter and a ).
+// A << inside (( )) is a shift and opens no here-document.
 // Each word records which of its $ characters the shell expands, and whether each stood in double quotes.
 // Each segment records whether an assignment in it holds for the segments after it.
 func splitShellSegments(cmd string) []shellSegment {
-	var segments []shellSegment
+	// The runner may stand on any line, so the whole command is split before the bodies' fate is known.
+	if segments, allData := splitShellText(cmd, true); allData && !mayRunShellCode(segments) {
+		return segments
+	}
+	segments, _ := splitShellText(cmd, false)
+	return segments
+}
+
+// splitShellText splits cmd into segments.
+// It leaves out here-document bodies when skipsBodies is set, and reads them as lines of commands otherwise.
+// allData is false when it was to leave out a body that the shell may not read as data alone.
+// It is also false when output goes to a >( ) process, which may read a body as commands.
+func splitShellText(cmd string, skipsBodies bool) (segments []shellSegment, allData bool) {
 	var words []shellWord
 	var word strings.Builder
 	var expansions []shellExpansion
@@ -283,8 +323,16 @@ func splitShellSegments(cmd string) []shellSegment {
 	// nested reports whether the current segment opened inside parentheses or backquotes.
 	nested := false
 	compound := false
+	// writesToProcess reports whether a >( ) process substitution takes output, whose command is dropped as a target.
+	writesToProcess := false
 	// listStart is the index of the first segment of the && or || list the current segment belongs to.
 	listStart := 0
+	// hereDocuments holds the here-documents the current line opened, in order.
+	var hereDocuments []hereDocument
+	// readsDelimiter reports whether the next word is a here-document's delimiter, and stripsTabs whether <<- opened it.
+	readsDelimiter, stripsTabs := false, false
+	// arithmetic counts the (( pairs left open, inside which << is a shift.
+	arithmetic := 0
 	resetWord := func() {
 		word.Reset()
 		expansions = nil
@@ -294,6 +342,11 @@ func splitShellSegments(cmd string) []shellSegment {
 	}
 	endWord := func() {
 		if inWord {
+			if readsDelimiter {
+				document := hereDocument{delimiter: word.String(), quoted: wordQuoted, stripsTabs: stripsTabs}
+				hereDocuments = append(hereDocuments, document)
+				readsDelimiter = false
+			}
 			if !dropNextWord {
 				words = append(words, shellWord{text: word.String(), expansions: expansions, plainPrefix: plainPrefix})
 			}
@@ -308,6 +361,7 @@ func splitShellSegments(cmd string) []shellSegment {
 	endSegment := func(closer string) {
 		endWord()
 		dropNextWord = false
+		readsDelimiter = false
 		compound = compound || opensCompoundCommand(words) || setsFieldSeparator(words)
 		persists := !compound && !nested && sequences(opener) && (sequences(closer) || closer == "&&" || closer == "||")
 		segments = append(segments, shellSegment{words: words, persists: persists})
@@ -368,8 +422,10 @@ func splitShellSegments(cmd string) []shellSegment {
 				resetWord()
 			}
 			endWord()
-			// A here-document's body reads as segments of its own, which the shell never runs.
-			if r == '<' && follows(i, '<') && !follows(i+1, '<') {
+			// A body may run in another shell or through eval or source,
+			// so no assignment is kept from the here-document on.
+			opensHereDocument := r == '<' && follows(i, '<') && !follows(i+1, '<') && arithmetic == 0
+			if opensHereDocument {
 				compound = true
 			}
 			for follows(i, '<') || follows(i, '>') {
@@ -378,9 +434,27 @@ func splitShellSegments(cmd string) []shellSegment {
 			if follows(i, '&') {
 				i++
 			}
+			writesToProcess = writesToProcess || r == '>' && follows(i, '(')
+			if opensHereDocument {
+				readsDelimiter, stripsTabs = true, follows(i, '-')
+				if stripsTabs {
+					i++
+				}
+			}
 			dropNextWord = true
 		case r == ';' || r == '\n':
 			endSegment(string(r))
+			if r != '\n' {
+				continue
+			}
+			if skipsBodies && len(hereDocuments) > 0 {
+				end, data := endOfHereDocumentBodies(runes, i, hereDocuments)
+				if !data {
+					return nil, false
+				}
+				i = end
+			}
+			hereDocuments = nil
 		case r == '&' && follows(i, '&'):
 			i++
 			endSegment("&&")
@@ -403,8 +477,14 @@ func splitShellSegments(cmd string) []shellSegment {
 				expansions = append(expansions, shellExpansion{at: word.Len()})
 			case '(':
 				depth++
+				if follows(i, '(') {
+					arithmetic++
+				}
 			case ')':
 				depth--
+				if follows(i, ')') && arithmetic > 0 {
+					arithmetic--
+				}
 				// An empty pair of parentheses defines a function, whose body the shell runs only when it is called.
 				before := i - 1
 				for before >= 0 && (runes[before] == ' ' || runes[before] == '\t') {
@@ -423,7 +503,93 @@ func splitShellSegments(cmd string) []shellSegment {
 		}
 	}
 	endSegment("")
-	return segments
+	return segments, !writesToProcess
+}
+
+// mayRunShellCode reports whether a command of segments may run a here-document's body as shell code.
+// It may when a word names a shell-code runner, bare or behind a directory path.
+// A . counts only as a command name or before a word that is no option, so the directory in find . -name does not.
+// It may also when a command name holds a $ or backquote the audit cannot read.
+// Behind a wrapper such as sudo or env, every word may be the command name.
+// It may also when sudo or doas has an option holding s or i, which may start a shell.
+func mayRunShellCode(segments []shellSegment) bool {
+	unreadable := func(word shellWord) bool { return isUnexpandedShellWord(word.text) }
+	for _, segment := range segments {
+		words := segment.words
+		for len(words) > 0 && (strings.Trim(words[0].text, "(`") == "" ||
+			slices.Contains(shellCommandPrefixes, words[0].text) || isPrefixAssignment(words[0].text)) {
+			words = words[1:]
+		}
+		if len(words) == 0 {
+			continue
+		}
+		names := words[:1]
+		command := path.Base(strings.TrimLeft(words[0].text, "(`"))
+		if slices.Contains(shellCommandWrappers, command) {
+			names = words
+		}
+		if slices.ContainsFunc(names, unreadable) {
+			return true
+		}
+		if (command == "sudo" || command == "doas") && slices.ContainsFunc(words[1:], mayStartShell) {
+			return true
+		}
+		for i, word := range words {
+			sources := i < len(names) || i+1 < len(words) && !strings.HasPrefix(words[i+1].text, "-")
+			if namesShellCodeRunner(word) && (word.text != "." || sources) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// mayStartShell reports whether word is an option holding s or i, the letters by which sudo and doas start a shell.
+func mayStartShell(word shellWord) bool {
+	return strings.HasPrefix(word.text, "-") && strings.ContainsAny(word.text, "si")
+}
+
+// namesShellCodeRunner reports whether word names a shell-code runner.
+// The name may be bare, behind a directory path or glued to a parenthesis or a backquote.
+func namesShellCodeRunner(word shellWord) bool {
+	pieces := strings.FieldsFunc(word.text, func(r rune) bool { return r == '(' || r == ')' || r == '`' })
+	return slices.ContainsFunc(pieces, func(piece string) bool {
+		return slices.Contains(shellCodeRunners, piece[strings.LastIndexByte(piece, '/')+1:])
+	})
+}
+
+// endOfHereDocumentBodies returns the index of the last rune of the bodies of documents, read in order.
+// The first body starts after the newline at start.
+// Each body ends with its line equal to its delimiter, leading tabs ignored when <<- opened it.
+// data is false when a body has no such line, since the delimiter may be misread.
+// It is false when a line opens with the delimiter and a ), where the shell may end a body inside $( ).
+// It is also false when a body with an unquoted delimiter holds a $( or a backquote, which the shell runs.
+func endOfHereDocumentBodies(runes []rune, start int, documents []hereDocument) (end int, data bool) {
+	end = start
+	for _, document := range documents {
+		ended := false
+		for !ended && end < len(runes)-1 {
+			lineStart := end + 1
+			lineEnd := lineStart
+			for lineEnd < len(runes) && runes[lineEnd] != '\n' {
+				lineEnd++
+			}
+			end = min(lineEnd, len(runes)-1)
+			line := string(runes[lineStart:lineEnd])
+			if document.stripsTabs {
+				line = strings.TrimLeft(line, "\t")
+			}
+			ended = line == document.delimiter
+			runs := !document.quoted && (strings.Contains(line, "$(") || strings.Contains(line, "`"))
+			if !ended && (runs || strings.HasPrefix(line, document.delimiter+")")) {
+				return start, false
+			}
+		}
+		if !ended {
+			return start, false
+		}
+	}
+	return end, true
 }
 
 // isAnchoredShellPath reports whether p names its directory independently of the current directory:

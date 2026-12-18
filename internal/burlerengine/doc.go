@@ -285,6 +285,15 @@
 //
 // A Bash command is git-mutating when the subcommand word of one of its git invocations mutates.
 // A mutating verb named as an argument passes, and so does a -h or --help request.
+// A here-document's body is data, not read for git invocations.
+// Every body of a command is read for them in three cases.
+// First, the command may run shell code outside the bodies.
+// It may when a word names a shell-code runner, bare or behind a path, or when output goes to a >( ) process.
+// It may when sudo or doas starts a shell with -s or -i.
+// It may when a command name, or any word behind a wrapper such as env, holds a $ or backquote the audit cannot read.
+// Second, a body with an unquoted delimiter holds a $( or a backquote.
+// Third, a body has no line equal to its delimiter, or has a line that opens with the delimiter and a ).
+// A shell-code runner is a command such as a shell, eval, source, . or ssh, which may run what it reads.
 // A `git tag` that names no tag or runs in list mode passes too.
 // A tag-writing option or an unparsed short-option cluster, such as -ln, keeps it mutating.
 // So does a word the shell may split, unless a list-mode option stands before it or in it.

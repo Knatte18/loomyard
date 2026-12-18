@@ -149,6 +149,14 @@ type mutatingGitCommand struct {
 // Each result names the rule the command's first counted invocation broke.
 // A command is split into segments at ;, &, | and newlines,
 // and a segment is a git invocation when its first word is git, bare or path-prefixed.
+// A here-document's body is data and yields no segment.
+// Every body of a command is read as commands in three cases.
+// First, the command may run shell code outside the bodies.
+// It may when a word names a shell-code runner, bare or behind a path, or when output goes to a >( ) process.
+// It may when sudo or doas starts a shell with -s or -i.
+// It may when a command name, or any word behind a wrapper such as env, holds a $ or backquote the audit cannot read.
+// Second, a body with an unquoted delimiter holds a $( or a backquote.
+// Third, a body has no line equal to its delimiter, or has a line that opens with the delimiter and a ).
 // Only the subcommand word decides: a mutating verb named as an argument, as in git help cherry-pick, never counts.
 // The exceptions are git tag and git branch.
 // A git tag counts only when it does not merely list tags.
