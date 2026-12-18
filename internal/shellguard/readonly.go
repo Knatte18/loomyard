@@ -24,12 +24,14 @@ const lymConfigReadFlag = "--resolved"
 // A nil list lets through every subcommand.
 // They read the board, the hub's instruction entries, the glyph alphabet, the peers and the pause state.
 // The loom verbs also read the caller's output paths.
+// The one gate verb prints the rule on the host of timed gate calls, which a session quotes and runs nothing by.
 // Every other module and subcommand is refused.
 // The config module is listed for its module word alone: lymConfigReadFlag decides which of its calls pass.
 // Each word is lowercase letters and dashes only, which notWordPattern relies on.
 var lymReadOnlyAllowed = map[string][]string{
 	"board":         {"entry-types", "find", "get", "labels", "list", "list-full", "profiles"},
 	lymConfigModule: nil,
+	"gate":          {"timed-host-rule"},
 	"heddle":        {"get", "glossary", "list", "show"},
 	"help":          nil,
 	"loom":          {"output-paths", "peers"},
@@ -85,7 +87,7 @@ func readOnlyLymRefusal() string {
 		}
 	}
 	return "lym runs only its reads in this session: " + joinWords(calls, "and") +
-		"; lym config takes no --set or --unset, and every other lym verb is refused, every board write and lym creel, shuttle and gate among them"
+		"; lym config takes no --set or --unset, and every other lym verb is refused, every board write, lym gate test, lym creel and lym shuttle among them"
 }
 
 // readOnlyGitRefusal returns what the read-only git row refuses and lets through.

@@ -178,7 +178,7 @@ func failedRunLabel(run tierRun, end runEnd) string {
 	case end.restoreError != "":
 		wayForward := "run dotnet restore on this machine with its package sources reachable, then re-run the same command"
 		if end.restoreOnFarm {
-			wayForward += fmt.Sprintf(", or pass --%s %s if the farm still lacks the package", hostFlag, beamsetting.GateHostLocal)
+			wayForward += fmt.Sprintf(", or pass --%s %s if the farm still lacks the package%s", hostFlag, beamsetting.GateHostLocal, timedHostCaveat)
 		}
 		return fmt.Sprintf("%s (exit %d, a NuGet restore failure, %s: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: %s)",
 			runLabel(run), end.code, end.restoreError, wayForward)

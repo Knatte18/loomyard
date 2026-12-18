@@ -26,7 +26,7 @@ var repeatedLineList = map[string]int{
 	"burler-template-fixer + gatefix-frame-cold + landing-template-conflict + landing-template-fixer + weaver-template-batch + webster-body-implementer + webster-prefix-verify-fix-fork": 1,
 	"burler-template-fixer + gatefix-frame-cold + landing-template-fixer + weaver-template-batch + webster-body-implementer + webster-prefix-verify-fix-fork":                             2,
 	"burler-template-reviewer + burler-template-reviewer-assisted":                                                                                                                        4,
-	"darn-fragment-make-change + darn-fragment-make-change-gated":                                                                                                                         36,
+	"darn-fragment-make-change + darn-fragment-make-change-gated":                                                                                                                         35,
 	"darn-fragment-make-change + webster-body-implementer":                                                                                                                                1,
 	"darn-template-write + drift-template-expect + loom-template-ahead-check":                                                                                                             1,
 	"darn-template-write + loom-template-discussion + loom-template-plan":                                                                                                                 2,

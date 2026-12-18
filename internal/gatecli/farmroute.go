@@ -715,7 +715,7 @@ func failOnCarriedToolSkips(result tierResult, programs []string, label string) 
 	list := strings.Join(named, ", ")
 	line := fmt.Sprintf("gate test: %s skipped %s on the farm, whose run had %s on PATH, so it fails; "+
 		"way forward: find why the farm run lacks %s, such as a toolchain distribution the farm holds incomplete, "+
-		"or re-run the same command with --%s %s", label, describeToolSkips(carried), list, list, hostFlag, beamsetting.GateHostLocal)
+		"or re-run the same command with --%s %s%s", label, describeToolSkips(carried), list, list, hostFlag, beamsetting.GateHostLocal, timedHostCaveat)
 	result.log = append(result.log, line+"\n"...)
 	result.causes = append(result.causes, line)
 	result.record.ExitCode = 1
@@ -837,7 +837,7 @@ func (r tierResult) toolSkipHost() string {
 func toolSkipLine(label, host string, exitCode int, skips []toolSkip) string {
 	where, way := "this machine", "give this machine the program or capability the reason names, then re-run the same command"
 	if host != "" {
-		where, way = "the farm machine "+host, fmt.Sprintf("re-run the same command with --%s %s", hostFlag, beamsetting.GateHostLocal)
+		where, way = "the farm machine "+host, fmt.Sprintf("re-run the same command with --%s %s%s", hostFlag, beamsetting.GateHostLocal, timedHostCaveat)
 	}
 	consequence := "so its pass is not carried"
 	if exitCode != 0 {

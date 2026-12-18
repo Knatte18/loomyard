@@ -325,6 +325,7 @@
 // so a registry that stalls never holds the farm's slots; an attempt that passes it runs the tier here.
 // A .NET hub's package that the farm needs and the global packages folder lacks refuses the call, naming the package.
 // The refusal's way forward is `dotnet restore`, or `--host local` for a package that a restore does not fetch.
+// A way forward that names `--host local` also says that a timed call compared with farm runs is not so repeated alone.
 // A .NET project with no lock file and no assets file as new as itself keeps the tier local.
 // So does a Python hub's uv.lock that cannot be read, that is of a lock version other than 1,
 // or that reaches a package from git or a URL, or one with no wheel that fits the farm.

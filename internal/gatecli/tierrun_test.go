@@ -959,7 +959,7 @@ func TestFailedRunLabel(t *testing.T) {
 		{
 			name: "NuGetRestoreError",
 			end:  runEnd{code: 1, ran: true, restoreError: "NU1301", restoreOnFarm: true},
-			want: "tier1 (exit 1, a NuGet restore failure, NU1301: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command, or pass --host local if the farm still lacks the package)",
+			want: "tier1 (exit 1, a NuGet restore failure, NU1301: a package source the restore could not reach or a package it lacks, not a resource shortage; way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command, or pass --host local if the farm still lacks the package; a call whose times are compared with farm runs is not repeated that way alone, as lym gate timed-host-rule says)",
 		},
 		{
 			name: "NuGetRestoreErrorOnThisMachine",

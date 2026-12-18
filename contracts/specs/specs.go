@@ -89,6 +89,15 @@ var BeamTriageSpec []byte
 // BeamTriageSpecName is the registered name of the triage instruction, which a reader passes to stencilstore.
 const BeamTriageSpecName = "beam-triage-spec"
 
+// GateTimedHostSpec is the shipped-default rule on the `--host` value of the gate calls whose times a run compares.
+// Every session that runs or allows such calls reads it through `lym gate timed-host-rule`.
+//
+//go:embed gate-timed-host-spec.md
+var GateTimedHostSpec []byte
+
+// GateTimedHostSpecName is the registered name of the timed-host rule, which a reader passes to stencilstore.
+const GateTimedHostSpecName = "gate-timed-host-spec"
+
 // registryEntry pairs one spec's registered name with the embedded default bytes behind it.
 type registryEntry struct {
 	name string
@@ -112,6 +121,7 @@ var entries = []registryEntry{
 	{"raddle-proposal-spec", &RaddleProposalSpec},
 	{BoardEntryTypesSpecName, &BoardEntryTypesSpec},
 	{BeamTriageSpecName, &BeamTriageSpec},
+	{GateTimedHostSpecName, &GateTimedHostSpec},
 }
 
 // registry implements stencilstore.Registry over entries.

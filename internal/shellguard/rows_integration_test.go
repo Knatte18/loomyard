@@ -502,6 +502,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"read-only-lym", "loom_peers", "lym loom peers", false},
 		{"read-only-lym", "loom_output_paths", "lym loom output-paths", false},
 		{"read-only-lym", "tender_status", "lym tender status", false},
+		{"read-only-lym", "gate_timed_host_rule", "lym gate timed-host-rule", false},
 		{"read-only-lym", "heddle_list", "lym heddle list", false},
 		{"read-only-lym", "config_resolved", "lym config shuttle --resolved", false},
 		{"read-only-lym", "config_resolved_piped", "lym config shuttle --resolved | head", false},
@@ -710,7 +711,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"sed_range_read", "sed -n '10,40p' internal/x/f.go"},
 	}
 	for name, row := range rows {
-		// The read-only lym row refuses lym gate, which a read-only session has no use for.
+		// The read-only lym row refuses lym gate test, which a read-only session has no use for.
 		if row.Switch == SwitchReadOnly {
 			continue
 		}

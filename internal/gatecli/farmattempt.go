@@ -570,8 +570,8 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	dependencies, err := tree.Dependencies(dependencyCtx, "", ownMissing)
 	if errors.Is(err, farmcaller.ErrPackagesLacking) {
 		// A restore cannot clear every such package, such as one only a deleted project's obj directory still names.
-		return tierResult{refusal: fmt.Sprintf("gate test: %s cannot run on the farm: %v; if a restore leaves the refusal standing, pass --%s %s to run the tier on this machine",
-			tierName(run.number), err, hostFlag, beamsetting.GateHostLocal)}
+		return tierResult{refusal: fmt.Sprintf("gate test: %s cannot run on the farm: %v; if a restore leaves the refusal standing, pass --%s %s to run the tier on this machine%s",
+			tierName(run.number), err, hostFlag, beamsetting.GateHostLocal, timedHostCaveat)}
 	}
 	if fallback := boundFallback(err); fallback != "" {
 		return tierResult{fallback: fallback}

@@ -36,6 +36,7 @@ Answer only what the entry or the record already states.
 For example, allow the measurement calls the entry asks for, within the limits the entry or the record states,
 or say how to run the trial the record describes.
 Name in your answer the line of the entry or the record it rests on.
+When you allow timed gate calls, run `lym gate timed-host-rule` and name in your answer the `--host` value it gives.
 
 ## When you hand the question on
 

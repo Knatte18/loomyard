@@ -71,6 +71,12 @@ var jobPhraseRows = []jobPhraseRow{
 		},
 		phrases: editRulePhrases,
 	},
+	{
+		job:     "the timed gate call host rule",
+		owner:   specs.GateTimedHostSpecName,
+		owns:    func(name string) bool { return name == specs.GateTimedHostSpecName },
+		phrases: []string{"times from different hosts do not compare", "names local times"},
+	},
 }
 
 // jobTexts returns the agent-facing body of every text lym ships to agents.

@@ -162,6 +162,7 @@ Examples:
 	testCmd.Flags().BoolVar(&restart, gatecore.RestartFlag, false, "abandon the detached run an earlier agent call of the same command started when HEAD's tree or the dirty paths changed since, and start a fresh one over the current tree; without it the call joins that run while it goes on")
 	cmd.AddCommand(testCmd)
 	cmd.AddCommand(statusCmd())
+	cmd.AddCommand(timedHostRuleCmd())
 	cmd.AddCommand(farmCmd())
 	cmd.AddCommand(reportCmd())
 	cmd.AddCommand(baselineCmd())
