@@ -13,7 +13,14 @@ outcome: >-
   over templates that can now be one-repository hubs,
   and by `hubforge-batten-beam-board-fab` for `internal/battencli`, `internal/beamcli`, `internal/boardengine` and `internal/fabriccli`,
   with second clones still built per test;
-  the restructure of `internal/battencli` and `internal/fabriccli` is open and left to `batten-fabric-test-restructure`.
+  `batten-fabric-test-restructure` made `internal/fabriccli`'s tests share hubs
+  and dropped verb runs that only restored a shared hub, a tier2 fall from 5,041 git processes to 4,720,
+  and moved two `internal/battencli` catch-up tests onto one shared one-repository template, a fall from 9,345 to 9,300,
+  both after figures from a run on tree 9c7c8085e, not on the tree that lands;
+  later commits restored the `remove` run in the hub-mutation scenario's push-and-unwire step, which the before run also counted,
+  and moved the dobby readings test of a parked run's slot onto one copy of the one-pair template,
+  and no run measured either, so `internal/fabriccli`'s fall on the tree that lands is somewhat below 321;
+  the code-under-test share of `internal/battencli` and `internal/fabriccli` is not restructured and stays open.
 ```
 
 The package cost baselines show git processes as the bulk of the heaviest test packages' cost.

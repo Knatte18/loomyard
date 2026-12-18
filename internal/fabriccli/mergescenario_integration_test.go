@@ -1,5 +1,6 @@
 // mergescenario_integration_test.go drives the "lym fabric merge", "merge-in", "merge-stage" and "status" verbs.
-// It runs them as an ordered scenario, end-to-end against one real hubforge hub, through clihelp.ExecuteIn.
+// It runs them as an ordered scenario, end-to-end through clihelp.ExecuteIn.
+// Every step shares one real hubforge hub but the target-pair step, which copies a hub of its own.
 // It checks the JSON envelope at the CLI boundary: exit codes and the sorted "conflicts" array.
 // It also checks the "unresolved" paths of a refused conclusion and the paths "merge-stage" echoes.
 // It checks that "partial" stays false on a conflict envelope, and that a pinned typed error shows its fixed text.
@@ -125,7 +126,7 @@ func requireContinueRefused(t *testing.T, h *hubforge.Hub, wantUnresolved ...str
 	}
 }
 
-// TestCommand_MergeScenario runs the merge-family checks over one hub.
+// TestCommand_MergeScenario runs the merge-family checks over one hub, but for the last step, which copies its own.
 // Each step cuts its own branches and conflict files and leaves no merge parked, so steps do not disturb each other.
 // The scenario calls t.Parallel as a whole; no step does, because they share the one hub.
 func TestCommand_MergeScenario(t *testing.T) {
@@ -270,8 +271,9 @@ func TestCommand_MergeScenario(t *testing.T) {
 			// A clean "merge <branch> --squash" run from a second pair's worktree commits.
 			// A conflicting "merge <branch>" there reports the fixed ErrMergeInRequired message and leaves the target unchanged.
 			// The source branches are seeded on the prime pair, and each merge runs with cwd on the target pair.
-			const target = "merge-target"
-			hubforge.AddPair(t, h, target)
+			// The step copies a hub of its own that already holds the target pair.
+			const target = hubforge.TemplatePairSlug
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{target}})
 
 			commitOnBranchCLI(t, h.PrimeWorktree(), "squash-feature", "warp-feature.txt", "warp feature\n", "warp: add feature")
 			commitOnBranchCLI(t, h.PrimeRecords(), "squash-feature-weft", "weft-feature.txt", "weft feature\n", "weft: add feature")

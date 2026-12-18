@@ -74,6 +74,12 @@ var gonePairHub = hubforge.Registration{
 	Base: hubforge.Shape{Anchor: ".", Pairs: []string{"gone-pair"}},
 }
 
+// oneRepositoryHub is the prime-anchored one-repository hub with no pair.
+var oneRepositoryHub = hubforge.Registration{
+	Key:  "battencli-one-repository",
+	Base: hubforge.Shape{Anchor: ".", OneRepository: true},
+}
+
 // pairBranch returns the task branch of slug's pair in h, read from the pair's code worktree.
 func pairBranch(t *testing.T, h *hubforge.Hub, slug string) string {
 	t.Helper()
