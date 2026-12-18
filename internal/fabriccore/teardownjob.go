@@ -57,6 +57,9 @@ type TeardownJob struct {
 	// Then is the job run next under the same lock, nil for none.
 	// A removal of a pair a checkout left on another branch sets it to the job of the slug's own branches.
 	Then *TeardownJob `json:"then,omitempty"`
+	// DiscardTask asks the holder to archive and delete the slug's task branch, locally and on origin, landed or not.
+	// The discard runs under the same lock once the job and its follow-up ran with no failure that stopped them.
+	DiscardTask bool `json:"discard_task,omitempty"`
 	// ExemptPause is set when the command that wrote the job runs exempt from every pause;
 	// so the child's remote steps pass under a pause as the command's own did.
 	ExemptPause bool `json:"exempt_pause,omitempty"`
@@ -86,6 +89,8 @@ type TeardownOutcome struct {
 	TaskKept string
 	// TaskFailed marks TaskKept as a failed lookup, fetch or delete, not a refusal or a moved tip.
 	TaskFailed bool
+	// TaskDiscardError is the failure of the task branch's discard the job's DiscardTask asked for.
+	TaskDiscardError string
 }
 
 // TeardownStepFailure is one failed remote step of a teardown job and the way forward that settles it.
@@ -164,6 +169,9 @@ func FailedTeardownSteps(job TeardownJob, out TeardownOutcome, push *ArchiveTagP
 	}
 	if out.TaskFailed {
 		failures = append(failures, TeardownStepFailure{"the delete of its task branch on origin", out.TaskKept, rerunWayForward(job)})
+	}
+	if out.TaskDiscardError != "" {
+		failures = append(failures, TeardownStepFailure{"the discard of its task branch", out.TaskDiscardError, discardRerunWayForward(job)})
 	}
 	return failures
 }

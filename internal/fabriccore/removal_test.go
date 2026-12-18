@@ -323,6 +323,10 @@ func TestRemoval(t *testing.T) {
 	ownRecordsKeptJob.Then.DeleteWeftOnOrigin = false
 	ownCodeKept := checkedOutResult("own_sibling_branch")
 	ownCodeKept.OwnBranchKeptReason = kept
+	discarding := checkedOut(ownTip)
+	discarding.DiscardTask = true
+	discardingJob := checkedOutJob(ownTip)
+	discardingJob.DiscardTask = true
 
 	tests := []struct {
 		name     string
@@ -342,6 +346,12 @@ func TestRemoval(t *testing.T) {
 		{name: "APairOnAColleaguesBranchAlsoArchivesAndDeletesItsOwnBranches", hub: checkedOut(ownTip), produced: colleagueProduced,
 			want:    checkedOutTrace(tagOwn),
 			wantJob: checkedOutJob(ownTip), wantResult: bothOwnDeleted},
+		{name: "ADiscardOfARemoteRemovalIsOnTheOuterJobAlone", hub: discarding, produced: colleagueProduced,
+			want: checkedOutTrace(tagOwn), wantJob: discardingJob, wantResult: bothOwnDeleted},
+		{name: "ADiscardWithoutRemoteIsNotOnTheJob", hub: hub(func(f *fabriccore.RemoveFacts) { f.Remote, f.DiscardTask = false, true }),
+			want:       trace(tagArchive),
+			wantJob:    job(func(j *fabriccore.TeardownJob) { j.DeleteWeftOnOrigin, j.DeleteTaskOnOrigin = false, false }),
+			wantResult: result(nil)},
 		{name: "ABranchOwnBySuffixBesideOwnBranchesOnlyOnOriginKeepsThatBranchOnOrigin", hub: hub(func(f *fabriccore.RemoveFacts) {
 			f.Pair.WarpBranch, f.Pair.OwnBySuffix, f.OwnOriginRead, f.OwnOnOrigin = colleague, true, true, "pair"
 		}), produced: colleagueProduced,

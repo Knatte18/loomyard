@@ -152,7 +152,7 @@ func TestRemover(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	ordinary := pairteardown.Request{Slug: "s", Force: true, Remote: true, QuietWait: pairteardown.RemoveQuietWait, RefuseWhenBusy: true}
+	ordinary := pairteardown.Request{Slug: "s", Force: true, Remote: true, QuietWait: pairteardown.RemoveQuietWait, RefuseWhenBusy: true, QuietAtQuestion: true}
 	endedReport := reportOf(fabriclayout.EntryOutcome{Slug: "s", State: fabriclayout.EntryEnded})
 	stopped := reportOf(
 		fabriclayout.EntryOutcome{Slug: "s", State: fabriclayout.EntryStopped},
@@ -212,7 +212,7 @@ func TestRemover(t *testing.T) {
 			teardownErr: nothingLeft,
 			settled:     true,
 			wantCalls:   []string{"gone", "local", "teardown"},
-			wantRequest: &pairteardown.Request{Slug: "s", Force: true, QuietWait: pairteardown.RemoveQuietWait, RefuseWhenBusy: true},
+			wantRequest: &pairteardown.Request{Slug: "s", Force: true, QuietWait: pairteardown.RemoveQuietWait, RefuseWhenBusy: true, QuietAtQuestion: true},
 			wantErr:     "nothing of \"s\" remains",
 		},
 		{

@@ -47,6 +47,12 @@ func (t *Topology) discardTaskBranch(l *lymcwd.Location, slug, rerun string) (lo
 	if err != nil {
 		return local, origin, fabriclayout.DiscardResult{}, err
 	}
+	return t.discardUnderHold(rec, l, slug, rerun, hold)
+}
+
+// discardUnderHold runs both halves of the discard of slug's task branch under hold, recording on rec.
+// It finishes hold on every return: with the remote half's job once the local half ran, else with none.
+func (t *Topology) discardUnderHold(rec *Mutations, l *lymcwd.Location, slug, rerun string, hold teardownHold) (local, origin fabriccore.Snapshot, res fabriclayout.DiscardResult, err error) {
 	var job *fabriccore.TeardownJob
 	defer func() {
 		if job == nil {

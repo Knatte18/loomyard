@@ -225,6 +225,7 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 // Remove then fails with ErrArchiveFailed.
 // A discard of a removed pair's unlanded task branch archives its tip on origin and deletes the branch on both sides.
 // The removal before it keeps that unlanded branch and reports why.
+// A removal that discards the task branch does the archive and both deletes itself, for a branch already on origin.
 // A pair a checkout left on a colleague's branch loses the slug's own branches on both sides.
 // The colleague's branch stays on origin.
 // That holds too for a colleague's branch ending in "/" and the slug, with the slug's own branches only on origin.
@@ -505,6 +506,31 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		}
 		if !res.LocalDeleted || !res.OriginDeleted {
 			t.Errorf("DiscardTaskBranch() LocalDeleted = %v, OriginDeleted = %v; want both", res.LocalDeleted, res.OriginDeleted)
+		}
+	})
+
+	// The remote steps run in process here, so the discard has run when the removal returns.
+	t.Run("RemoveDiscardingTaskBranchArchivesAndDeletesTheUnlandedBranch", func(t *testing.T) {
+		t.Parallel()
+		const slug = hubforge.TemplatePairSlug
+		h := newBroadPairHub(t)
+		l := h.Location
+		_, branch := pairLocationAndBranch(t, h, slug)
+		tip := commitFile(t, h.PairCodeWorktree(slug), "unlanded.txt", "work no parent holds\n")
+		mustGit(h.PairCodeWorktree(slug), "push", "--quiet", "origin", branch)
+
+		if _, err := h.Topology.RemoveDiscardingTaskBranch(l, slug, false, ""); err != nil {
+			t.Fatalf("RemoveDiscardingTaskBranch(%s) error = %v", slug, err)
+		}
+
+		requireBroadTagOnOrigin(t, h.CodeBare, wantArchiveTag(slug, tip), tip)
+		for _, gone := range []struct{ repo, ref string }{
+			{l.WorktreePath(), "refs/heads/" + branch},
+			{h.CodeBare, "refs/heads/" + branch},
+		} {
+			if got := refAt(t, gone.repo, gone.ref); got != "" {
+				t.Errorf("%s in %s = %s after RemoveDiscardingTaskBranch; want it deleted", gone.ref, gone.repo, got)
+			}
 		}
 	})
 }

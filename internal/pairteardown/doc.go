@@ -19,11 +19,16 @@
 //     With the task worktree present, a pair with nothing left to do skips the wait and every driver check.
 //     Nothing left to do is an ended or owned_elsewhere Request.Verdict,
 //     a live pause entry covering the slug, a local board entry that reads done,
-//     or a Finalize Done in the status history with no live registered batten
-//     (batten still runs Land and deploy after Finalize Done).
-//     A skipped pair still waits, bounded by runLockWait, for its run lock.
-//     A holder that remains is refused with ErrDriverBusy and nothing ended,
-//     unless it is waiting at the network gate or is a step waiting on its interrupted agent under a pause.
+//     a Finalize Done in the status history with no live registered batten
+//     (batten still runs Land and deploy after Finalize Done),
+//     or, with Request.QuietAtQuestion, agents that are idle at a question.
+//     A skipped pair's run lock is then read.
+//     A holder waiting at the network gate passes at once,
+//     and so does a step waiting on an agent that a pause interrupted,
+//     or, with Request.QuietAtQuestion, on one idle at a question,
+//     so such a run is removed with no wait.
+//     Any other holder is waited for, bounded by runLockWait.
+//     One that remains is refused with ErrDriverBusy and nothing ended.
 //  2. Refusal probe.
 //     Topology.RemoveRefusal answers whether Remove would refuse, with nothing touched.
 //     A refusal is returned unchanged and ends no session, strand or registered process.
@@ -161,6 +166,9 @@
 // With CancelRequest.Keep the teardown's loop-lock mark is withdrawn; without it the mark stays for the removal.
 // Every refusal names `lym batten cancel <slug>` as the way to run the phase again.
 // The removal after a cancel without Keep is RemovePair with Request.LeaveClaim.
+// That removal sets Request.DiscardTaskBranch.
+// The task branch's discard then runs in the removal's teardown child after its other remote steps,
+// and the cancel waits on neither.
 //
 // # Origin seams
 //
@@ -232,6 +240,10 @@
 //
 // A pair is quiet when its run lock and its loop lock are free,
 // and its driver strand is absent, dead, retiring or parked.
+// With Request.QuietAtQuestion, a pair is also quiet when at least one agent is idle at a question.
+// Every other agent of the pair must then be dead.
+// The one exception is a loom driver that has parked or only waits on background work.
+// An agent is at a question when it asks one, or when its turn ended without its run's output files.
 // A busy driver's refusal names the slug's live owned processes by role and pid.
 // It also names the way forward:
 // retry once the driver has written its report, or `lym tender pause <slug>` and remove again.
@@ -255,7 +267,7 @@
 //
 // # Caller policies
 //
-// `fabric remove` passes RemoveQuietWait with Request.RefuseWhenBusy:
+// `fabric remove` passes RemoveQuietWait with Request.RefuseWhenBusy and Request.QuietAtQuestion:
 // a driver still busy when the bound is spent is never ended, and EndSession returns ErrDriverBusy.
 // `--force` answers dirtiness only, never the wait.
 // Batten passes a zero wait without RefuseWhenBusy, since it already waited its own driver exit grace:

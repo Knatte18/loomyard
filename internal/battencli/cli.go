@@ -31,7 +31,8 @@
 // Every driving verb refuses on an unfinished intent or a held lock.
 // A second cancel reads them to finish an interrupted one.
 // The order is: end the registered processes; take batten's locks; stop the pair's strands and the tackler;
-// remove the pair and its task branches with --remove; remove the records; leave the claim draft;
+// remove the pair and its task branches with --remove, in a background child for their origin steps;
+// remove the records; leave the claim draft;
 // lift the slug's own pauses; push; clear a beam's flag with --remove; notify; and release the cancel's lock last.
 // Without --remove, the pair is kept.
 // The cancel names "lym batten cancel <slug> --remove" as the step before the slug runs again.
