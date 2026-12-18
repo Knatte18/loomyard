@@ -230,6 +230,9 @@
 // An id is a card's number or its `N-slug`; an unknown id and a worktree with no plan are refused.
 //
 // Under the `none` scoper each scoped form is whole, so a tier takes its `all_targets`, and no guard step is planned.
+// A tier there runs none of the nested modules that the `go` scoper's paragraph below defines.
+// When a whole run or an explicit target reaches one, the call names it on stderr.
+// The line names the `gate.scoper` value that runs it.
 // Under the `go` scoper a computed or `--base` scope is `impactset.DeriveTargets` of the base-to-working-tree diff.
 // It falls back to whole wherever the derivation does, naming the reason on stderr.
 // A `--gate` key of scope `own` takes `impactset.DeriveChangedTargets` instead: the changed packages alone.

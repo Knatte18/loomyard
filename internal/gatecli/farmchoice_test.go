@@ -71,6 +71,7 @@ func (l waitingLeaser) Request(ctx context.Context, _ farmwire.LeaseRequest) (fa
 
 // redialSignal returns a lineSignal and a channel that is closed once the first line is written to it.
 // A run writes that line as it starts to wait for the farm.
+// Every later line is read and dropped, so no write blocks the run.
 func redialSignal(t *testing.T) (lineSignal, <-chan struct{}) {
 	t.Helper()
 	lines := make(lineSignal, 4)
@@ -78,10 +79,17 @@ func redialSignal(t *testing.T) (lineSignal, <-chan struct{}) {
 	ended := make(chan struct{})
 	t.Cleanup(func() { close(ended) })
 	go func() {
-		select {
-		case <-lines:
-			close(back)
-		case <-ended:
+		first := true
+		for {
+			select {
+			case <-lines:
+				if first {
+					close(back)
+					first = false
+				}
+			case <-ended:
+				return
+			}
 		}
 	}()
 	return lines, back
@@ -192,7 +200,8 @@ func TestPlaceTier_FarmRequestLostWithTheFarm(t *testing.T) {
 		// farmAfter is the farm once the first request failed.
 		// It is redialing until the run says that it waits.
 		// It is back on a newer connection, or on the connection the request was made on.
-		// It is refusing from its second reading on when its queue report shows a refusal later than its lease answer.
+		// It is refusing when its queue report shows a refusal later than its lease answer:
+		// up on its first reading, refusing on its second, and up on the connection the request was made on from its third on.
 		farmAfter string
 		// failure is the error the first request fails with.
 		failure      string
@@ -228,7 +237,12 @@ func TestPlaceTier_FarmRequestLostWithTheFarm(t *testing.T) {
 					case newer:
 						up.since = askedAt.Add(time.Millisecond)
 					case refusing:
-						if readsAfterFailure.Add(1) > 1 {
+						// A periodic read may come before the run reads the failure.
+						// A refusal that stayed would then hold a kept-off run waiting out the redial grace.
+						// So the refusal shows on one reading, and the farm is up on the connection the request was made on after it:
+						// the run reaches the refusal on its reread and asks again,
+						// and a reread that ignored the refusal sees no connection newer than the request and keeps the peer off.
+						if readsAfterFailure.Add(1) == 2 {
 							return farmView{}, &farmRefusal{since: time.Now(), cause: "septim takes no new lease from any peer"}
 						}
 					}
@@ -243,16 +257,19 @@ func TestPlaceTier_FarmRequestLostWithTheFarm(t *testing.T) {
 					return heldLease{}, nil
 				},
 			}
+			// A missed event ends the wait at this bound, so the test fails instead of hanging.
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
 			e := &execution{
-				ctx:      context.Background(),
+				ctx:      ctx,
 				cfg:      gateslot.Config{Scoper: "go", Languages: langtable.Shipped()},
 				location: &lymcwd.Location{HubPath: t.TempDir()},
 				request:  testRequest{root: t.TempDir(), stderr: lines},
 				// An unreadable pool sends a run that waits nowhere yet to the farm.
 				pool:      &gateslot.Pool{Dir: t.TempDir(), Limits: func() (gateslot.Limits, error) { return gateslot.Limits{}, errors.New("unreadable pool") }},
 				runLogDir: t.TempDir(),
-				// The first request fails at once, so a long period keeps a periodic read from coming before the failure's.
-				// A periodic read there would take the one up reading a refusing farm gives after the failure.
+				// The first request fails at once, so a long period mostly keeps a periodic read from coming before the failure's.
+				// The refusing farm's late refusal then reaches the run's reread of the farms after the failure.
 				choicePeriod: 200 * time.Millisecond,
 				reportLag:    time.Millisecond,
 				keptOff:      tt.keptOff,

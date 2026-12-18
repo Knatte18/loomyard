@@ -180,6 +180,9 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 	runs := make([]tierRun, 0, len(kept)+len(sc.editedTiers)+1)
 	// wholeTiers are the kept tiers whose command ignores the scope's targets.
 	var wholeTiers []int
+	// unrunLines name the nested modules the runs reach and leave untested.
+	// Like the notices of wholeTiers, they print once no refusal can follow.
+	var unrunLines []string
 	for _, number := range slices.Concat(kept, sc.editedTiers) {
 		tier := tiers[number]
 		if len(request.args) > 0 && !strings.Contains(tier.Command, "{args}") {
@@ -200,6 +203,9 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		invocations, ignoresTargets := scopeInvocations(tier, request, share)
 		if ignoresTargets {
 			wholeTiers = append(wholeTiers, number)
+		}
+		if line := unrunNestedLine(cfg, number, tier, request, share); line != "" {
+			unrunLines = append(unrunLines, line)
 		}
 		run := tierRun{
 			number:       number,
@@ -260,6 +266,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 
 	if !request.guards && !sc.guardStep {
 		printRunWholeNotices(request, wholeTiers)
+		printLines(request.stderr, unrunLines)
 		return withOtherTiers(cfg, runs), nil
 	}
 	if !cfg.GoExtras() {
@@ -303,6 +310,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		})
 	}
 	printRunWholeNotices(request, wholeTiers)
+	printLines(request.stderr, unrunLines)
 	return withOtherTiers(cfg, runs), nil
 }
 

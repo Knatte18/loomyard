@@ -97,6 +97,18 @@ func TestCardPackages(t *testing.T) {
 			want:  []planparser.ModulePackages{{Dir: ".", Packages: []string{"./internal/disk"}}},
 		},
 		{
+			name: "a file with no extension that a Rename writes counts for the directory above it",
+			cards: []planparser.Card{card(1, planparser.TargetGroup{
+				Type: planparser.CardTypeRename,
+				Refs: []string{"internal/disk/old-record#", "internal/disk/record#", "internal/disk/testdata/old-record#", "internal/disk/testdata/record#"},
+				Pairs: []planparser.MovePair{
+					{Old: "internal/disk/old-record#", New: "internal/disk/record#"},
+					{Old: "internal/disk/testdata/old-record#", New: "internal/disk/testdata/record#"},
+				},
+			})},
+			want: []planparser.ModulePackages{{Dir: ".", Packages: []string{"./internal/disk"}}},
+		},
+		{
 			name:  "a repeated directory is listed once",
 			cards: []planparser.Card{card(1, edit("internal/a/a.go")), card(2, edit("internal/a/b.go", "internal/b/b.go"))},
 			want:  []planparser.ModulePackages{{Dir: ".", Packages: []string{"./internal/a", "./internal/b"}}},

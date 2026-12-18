@@ -568,6 +568,21 @@ func TestPlanTierRuns(t *testing.T) {
 			want:  []string{"tier0 all dir=. ./... | dir=nested ./..."},
 		},
 		{
+			name:       "a whole tier under a scoper that runs no nested module names the one it reaches",
+			mutate:     func(cfg *gateslot.Config) { cfg.Scoper = "none" },
+			scope:      scope{form: scopeAll, whole: true, unrunNested: nestedUnderRoot},
+			want:       []string{"tier0 all dir=. ./..."},
+			wantStderr: `gate test: tier0 runs none of the Go modules nested in . that its targets reach, so they stay untested: nested; set gate.scoper to go to run them, since it is "none"`,
+		},
+		{
+			name:       "an explicit target in a nested module the scoper does not run names that module",
+			mutate:     func(cfg *gateslot.Config) { cfg.Scoper = "none" },
+			request:    testRequest{targets: []string{"./a", "./nested/b"}},
+			scope:      scope{form: scopeTargets, unrunNested: nestedUnderRoot},
+			want:       []string{"tier0 targets dir=. ./a ./nested/b"},
+			wantStderr: `gate test: tier0 runs none of the Go modules nested in . that its targets reach, so they stay untested: nested; set gate.scoper to go to run them, since it is "none"`,
+		},
+		{
 			name:    "a tier in another dir takes no nested module of the root's",
 			request: testRequest{tiers: []int{1}},
 			scope:   scope{form: scopeAll, whole: true, nested: nestedUnderRoot},

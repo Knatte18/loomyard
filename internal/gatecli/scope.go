@@ -114,6 +114,9 @@ type scope struct {
 	// nested maps a tier's dir to the worktree-relative directories of the modules nested in its module.
 	// A whole run of the tier and an explicit target reach those modules.
 	nested map[string][]string
+	// unrunNested maps a tier's dir to the worktree-relative directories of the modules nested in its module.
+	// It holds them when the scoper runs none of them, so a run that reaches one names it on stderr.
+	unrunNested map[string][]string
 }
 
 // forTier returns s with the narrowing of tier number in place of its own whole, modules, noTests and skip.

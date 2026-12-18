@@ -808,6 +808,20 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		wantCwds(targets, f.pair, filepath.Join(f.pair, "nested"))
 	})
 
+	f.step(t, "under the none scoper a whole run names the replaced nested module it does not run", func(t *testing.T) {
+		f.commitOnPrime(t, "go.mod", scopesReplacingGoMod, "replace the nested module")
+		f.writeScoper(t, "none")
+		// A dirty tree records no pass, so the run is not carried.
+		if err := os.WriteFile(filepath.Join(f.prime, "docs", "note.md"), []byte("uncommitted note\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		g := f.gate(t, f.prime, nil)
+		f.wantArgs(t, g, []string{"./..."})
+		if want := "so they stay untested: nested;"; !strings.Contains(g.stdout.String(), want) {
+			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
+		}
+	})
+
 	f.greenCarrySteps(t)
 }
 

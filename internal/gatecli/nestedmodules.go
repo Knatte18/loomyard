@@ -20,13 +20,23 @@ import (
 const nestedAllTargets = "./..."
 
 // nestedModuleDirs maps each declared tier's dir to the worktree-relative directories of the modules nested in it.
-// A dir with none has no entry, and under a scoper without Go's extras the map is empty.
-// A go.mod that cannot be read or parsed gives its dir none, and a line on stderr says so;
-// the tier's own `go` command then reports the broken file.
-func nestedModuleDirs(cfg gateslot.Config, root string, stderr io.Writer) map[string][]string {
-	nested := map[string][]string{}
-	if !cfg.GoExtras() {
-		return nested
+// A dir with none has no entry.
+// Under a scoper with Go's extras the tiers run those modules, so they are nested, and unrun is empty.
+// Under a scope kind that names unrun nested modules they are unrun, and nested is empty,
+// so a run that reaches one can say it stays untested.
+// Under any other scoper both are empty and no go.mod is read.
+// A go.mod that cannot be read or parsed gives its dir none.
+// Under a scoper with Go's extras a line on stderr says so, and the tier's own `go` command then reports the broken file.
+func nestedModuleDirs(cfg gateslot.Config, root string, stderr io.Writer) (nested, unrun map[string][]string) {
+	nested, unrun = map[string][]string{}, map[string][]string{}
+	var found map[string][]string
+	switch {
+	case cfg.GoExtras():
+		found = nested
+	case scopeKindOf(cfg).namesUnrunNestedModules:
+		found = unrun
+	default:
+		return nested, unrun
 	}
 	read := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Tiers)) {
@@ -38,14 +48,41 @@ func nestedModuleDirs(cfg gateslot.Config, root string, stderr io.Writer) map[st
 		moduleDir := resolveRunDir(root, dir)
 		modules, err := impactset.NestedModules(moduleDir)
 		if err != nil {
-			printLine(stderr, fmt.Sprintf("gate test: the tiers in %s run that module alone, with no nested module, since %v", dir, err))
+			if cfg.GoExtras() {
+				printLine(stderr, fmt.Sprintf("gate test: the tiers in %s run that module alone, with no nested module, since %v", dir, err))
+			}
 			continue
 		}
 		for _, module := range modules {
-			nested[dir] = append(nested[dir], moduleKey(root, filepath.Join(moduleDir, filepath.FromSlash(module))))
+			found[dir] = append(found[dir], moduleKey(root, filepath.Join(moduleDir, filepath.FromSlash(module))))
 		}
 	}
-	return nested
+	return nested, unrun
+}
+
+// unrunNestedLine returns the line that names the unrun nested modules a run of the tier numbered number reaches.
+// It returns "" when the run reaches none.
+// share.unrunNested holds the modules nested in the tier's module that the scoper runs none of.
+// The run reaches those its invocations would cover under a scoper that ran them:
+// every one on a whole run, and the one an explicit target lies at or under.
+func unrunNestedLine(cfg gateslot.Config, number int, tier gateslot.Tier, request testRequest, share scope) string {
+	unrun := share.unrunNested[tier.Dir]
+	if len(unrun) == 0 {
+		return ""
+	}
+	share.nested = share.unrunNested
+	invocations, _ := scopeInvocations(tier, request, share)
+	var reached []string
+	for _, invocation := range invocations {
+		if slices.Contains(unrun, invocation.dir) && !slices.Contains(reached, invocation.dir) {
+			reached = append(reached, invocation.dir)
+		}
+	}
+	if len(reached) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("gate test: %s runs none of the Go modules nested in %s that its targets reach, so they stay untested: %s; set %s to go to run them, since it is %q",
+		tierName(number), tier.Dir, strings.Join(reached, ", "), keyName(scoperKey), cfg.Scoper)
 }
 
 // splitNestedTargets divides the explicit targets of a tier that runs in tierDir by the module that holds each.
