@@ -33,6 +33,7 @@ func testHost() farmserve.Host {
 		Jobs:      farmstart.Jobs{},
 		Languages: netkit.ShippedFarmLanguages(),
 		Floors:    farmserve.ToolFloors{Git: "2.43.0", Tmux: "3.4"},
+		HubFacts:  netkit.StandInHubFacts{Set: "none"},
 		Lym:       os.Executable,
 		Machine:   func() (string, error) { return testMachine, nil },
 		Peers:     testPeerDirs,

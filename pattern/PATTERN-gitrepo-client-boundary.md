@@ -103,6 +103,15 @@ outside every tent.
   and runs the repository's commit hooks in the session, inside its tent where it has one, while the host runs none.
 - `internal/gitexec/freeze_linux_test.go` drives tenter's real verb over a registration that covers the repository.
 
+## Pinned raw git, the shim and the freeze
+
+Rule: Git outside the checked calls: raw only at pinned `//gitexec:raw` sites; the git shim's scope is the agent's own git calls and the commit hooks in the session; a git child runs under tenter's freeze while a `git_check` start runs; fabric parses no git output. (test)
+
+- Raw git is the pinned `//gitexec:raw` sites alone, as Checked calls says.
+- The git shim passes the agent's own git calls through to the real git and runs the commit hooks in the session, and does nothing else.
+- While a start whose policy holds a `git_check` section is registered, every git child runs under tenter's freeze, bar the exceptions Repository programs lists.
+- Fabric parses no git output: `gitrepo` and `dotgit` parse it and hand fabric typed values.
+
 ## Remote-refs lock
 
 Rule: Writing remote-tracking refs by fetch, pull or push: under the repository's remote-refs lock via `gitrepo`, waiting while held; the pause gate, writes that take none and judges that hold it per the background. (test)

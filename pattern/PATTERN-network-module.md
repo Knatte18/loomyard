@@ -11,7 +11,7 @@ Each clause below names what holds it.
 
 - No lym package: `TestNetworkModule_ImportsKeepTheModuleAndItsLayersApart` in `cmd/lym` holds every file's imports,
   and `TestNetworkModule_GoModKeepsItsBounds` there holds the module's requirements.
-- The network layer is `farmwire`, `farmlisten`, `peerengine`, `lymrelease`, `sshdest`, `netdirs`, `netlog` and `spawn`.
+- The network layer is `farmwire`, `farmlisten`, `peerengine`, `peerservice`, `lymrelease`, `sshdest`, `tailnet`, `netdirs`, `netlog` and `spawn`.
   The farm layer is `farmserve`, `farmcaller`, `farmcore`, `farmlang` and `farmjob`.
   No production file of the network layer, or of a package under `lymnet/internal/`, imports the farm layer,
   and every package is listed in a layer.
@@ -38,7 +38,8 @@ A new consumer reads this list before it picks its frame types, and adds itself 
 - Plain data handed in at start, such as the farm's language facts.
   `TestFarmLanguageFacts_MatchTheShippedTable` in `cmd/lym` holds the module's named sets to lym's table.
 
-The second interface, the hub facts reader, belongs to the peer service, its one caller.
+- The hub facts interface `peerservice.HubFacts`, which lym implements, and which the peer service asks at each offer exchange.
+  `TestHubFacts_TheStandInAnswersAsTheReaderDoes` in `cmd/lym` holds the module's stand-in to lym's reader.
 
 ## Owners and their counterparts
 

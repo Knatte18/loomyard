@@ -14,6 +14,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // MaxFrameBytes caps the body of a frame.
@@ -214,6 +215,12 @@ func (c *Conn) read() (Frame, error) {
 	}
 	c.receiveSequence++
 	return frame, nil
+}
+
+// SetSilence sets how long a read may go without a whole frame before the connection ends.
+// It takes effect from the next Receive, and the goroutine that calls Receive must be the one that calls it.
+func (c *Conn) SetSilence(silence time.Duration) {
+	c.timing.Silence = silence
 }
 
 // Close ends the connection and stops its heartbeats.

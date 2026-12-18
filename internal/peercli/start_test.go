@@ -214,15 +214,16 @@ func TestPeerStart(t *testing.T) {
 		}
 	})
 
-	t.Run("after a start a farm-user machine's offer names the farm user at its address and port, 2222 in WSL", func(t *testing.T) {
+	t.Run("after a start a farm-user machine's offer names the farm user and port, 2222 and no host in WSL", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
 			wsl  bool
+			// want is the offer's destination, with a placeholder host filled in for an offer that names none.
 			want string
 		}{
 			{"OffWSL", false, "ssh://lymfarm@" + harnessAddress + ":22"},
-			{"InWSL", true, "ssh://lymfarm@" + harnessAddress + ":2222"},
+			{"InWSL", true, "ssh://lymfarm@windows-host:2222"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -240,8 +241,8 @@ func TestPeerStart(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if offer.SSH != tt.want {
-					t.Errorf("offer destination = %q; want %q", offer.SSH, tt.want)
+				if got := offer.WithHost("windows-host").SSH; got != tt.want {
+					t.Errorf("offer destination = %q; want %q", got, tt.want)
 				}
 				if _, err := os.Stat(h.dirs.SetupScriptPath()); err != nil {
 					t.Errorf("the peer setup script is missing after a start: %v", err)

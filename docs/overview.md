@@ -302,7 +302,7 @@ github.com/Knatte18/loomyard/
 ├── cmd/lym/
 │   ├── main.go                   entrypoint: routes the <module> argument to a module
 │   └── farm.go                   hands lym's facts to the farm server's modes, which run ahead of the root, and serves `lym farm watch`, the terminal view of what that machine runs for its peers
-├── lymnet/                       the network module, a Go module of its own that the root module requires: what machines that work together need, standing apart from the CLI's own packages
+├── lymnet/                       the network module, `lymnet`, a Go module of its own that the root module requires: what machines that work together need, with the farm as its first consumer, standing apart from the CLI's own packages
 │   ├── farmcaller/               the calling machine's half of provisioning a gate farm: its toolchains, the dependencies and lock files of a worktree, and the channel that sends a farm what a hub's runs need
 │   ├── farmlisten/               the caller's farm listener: the farm it holds for each peer, an own-user runner's relayed session included, the bootstrap request it answers, the unix socket it relays gate calls' runs over with that socket's lease client, its state record and its lock
 │   ├── farmserve/                the farm side: the command line modes, such as `lym farm serve` on the farm machine and `lym farm run` for one attempt of a tier there, served with the facts the program hands in, the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, the runner mode that runs one attempt, the status record of the runs for peers with its reader, and own-user mode, which serves peers as the operator's user with each peer's runs under a subordinate id and holds an outbound SSH session to each hub of each sender its record approves
@@ -313,9 +313,11 @@ github.com/Knatte18/loomyard/
 │   ├── lymrelease/               a signed release: its manifest and signature, the release key and pin, the plugin tar, mirror and tree hash, the serial, the release directory's reader and writer, the verified-release check and the install
 │   ├── netdirs/                  the names of the release, peer and farm directories, files, ports and accounts
 │   ├── netlog/                   the module's debug, info and warning lines and their output, carried into functions lym hands in
-│   ├── peerengine/               the machine-wide peer record, the offer token, this machine's key for each peer, the loopback ports pinned per accepted hub and the policy file a serving process reads
+│   ├── peerengine/               the machine-wide peer record, the offer token, the pending offers and the pairing code, this machine's key for each peer, the loopback ports pinned per accepted hub and the policy file a serving process reads
+│   ├── peerservice/              the peer service's network side: discovery on the tailnet, the offer exchange, the link between approved peers and the release it carries
 │   ├── spawn/                    the module's process starts, logged through a function lym hands in
-│   └── sshdest/                  the parser of an SSH destination into its user, host and port
+│   ├── sshdest/                  the parser of an SSH destination into its user, host and port
+│   └── tailnet/                  the reader of `tailscale status --json` and the pure decisions over its status: which peers discovery dials and answers
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
@@ -414,7 +416,7 @@ github.com/Knatte18/loomyard/
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
 ├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub, keeps the desktop launchers and starts the peer service and the own-user farm server, `lym machine setup`, `lym machine release key` and `lym machine release trust`
-├── internal/peercli/             the `lym peer` command: `start`, `offer`, `approve`, `revoke`, `keep-off`, `list`, `serve on|off` and the forced command `link`, which lists the hubs an own-user runner may link to and relays its session to a hub's listener, thin calls into `lymnet/peerengine`
+├── internal/peercli/             the `lym peer` command: `start`, `offer`, `approve`, `join`, which is groundwork that approves nothing, `revoke`, `keep-off`, `list`, `serve on|off` and the forced command `link`, which lists the hubs an own-user runner may link to and relays its session to a hub's listener, thin calls into `lymnet/peerengine`
 ├── internal/netstate/            lym's resolver of the per-user state directory it hands to the release and peer packages
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token, the Claude accounts and tenter's kernel checks, each with its fix
 ├── internal/sleepjournal/        the machine's suspends and hibernates read from systemd-sleep's journal entries, spawning no process, a stdlib-only leaf
@@ -1404,8 +1406,8 @@ User-facing modules each get one `lym <module>` namespace:
   Each peer link carries releases both ways, so a deploy reaches a machine through any peer that holds its release.
   The listener provisions the farm it holds for the hub's language, Go, .NET or Python as `gate.scoper` names it:
   it sends its own toolchain distribution when the farm lacks its version, a Go distribution, a .NET SDK or a uv-managed CPython,
-  and names the OS packages of `gate.farm.packages`, which the farm machine's operator installs in its distribution,
-  with the libraries the .NET runtime loads for a .NET hub; a farm that lacks one serves without it.
+  and names the OS packages of `gate.farm.packages` with the libraries the toolchains load, such as the .NET runtime's:
+  an approval carries them into the peer setup script that `lym peer start` prints on the farm machine; a farm that lacks one serves without it.
   `gate.farm.toolchains` names languages besides the hub's own, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
   the farm then also gets this machine's toolchain of each, with its libraries,
   and a run gets each on PATH and the dependencies the worktree's lock files name in it,

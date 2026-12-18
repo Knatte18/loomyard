@@ -151,7 +151,7 @@
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
 // It is `[gcc, git, tmux, jq]` in the template.
 // The farm machine installs them in its distribution.
-// The root step is `sudo apt-get install --no-install-recommends <packages>`.
+// The root step is the peer setup script that `lym peer start` writes and prints there.
 // A farm that lacks one serves without it.
 // The hub keeps the farm machine's record alone and writes no script for it.
 // `gate.farm.tier_parallel` maps a farm machine's name, as its Hello names it, to that farm's parallel per tier:

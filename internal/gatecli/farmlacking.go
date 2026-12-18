@@ -37,7 +37,7 @@ func recordFarmLacking(path string, notice farmLackingNotice) error {
 
 // farmLackingWarning returns the line a gate call prints while the notice at path names a lacking package.
 // The notice counts only when it is of the farm machine at currentSSH, the SSH destination the hub is paired with now.
-// The line names the packages, the farm machine and the root step on it that installs them.
+// The line names the packages, the farm machine and the steps that get them installed there.
 // It returns "" when no notice names one, and when the notice is of another farm machine.
 // It also returns "" for a notice that cannot be read, which is only a cache.
 func farmLackingWarning(path, currentSSH string) string {
@@ -50,11 +50,16 @@ func farmLackingWarning(path, currentSSH string) string {
 		return ""
 	}
 	return fmt.Sprintf("gate test: the farm machine at %s lacks %s, which this hub's runs need; "+
-		"way forward: run %s in its distribution, which installs them, then run `lym gate farm pair`, which clears this warning",
-		notice.SSH, strings.Join(notice.Packages, ", "), farmInstallCommand(notice.Packages))
+		"way forward: %s; then run `lym gate farm pair`, which clears this warning",
+		notice.SSH, strings.Join(notice.Packages, ", "), farmInstallCommand())
 }
 
-// farmInstallCommand returns the root step that installs packages on a farm machine, to run in its distribution.
-func farmInstallCommand(packages []string) string {
-	return "`sudo apt-get install --no-install-recommends " + strings.Join(packages, " ") + "`"
+// farmInstallCommand returns the way forward that gets a hub's lacking packages installed on a farm machine.
+func farmInstallCommand() string {
+	return "run `lym peer start` on the farm machine, which prints the peer setup script that installs them; " +
+		"for a package a hub added after that machine approved it, first approve that hub again there, which records the package: " +
+		"`lym peer approve <hub machine>` once discovery has recorded the hub machine's new offer, or, where no discovery runs, " +
+		"`lym peer approve <hub machine> --offer <token> --hubs <every accepted origin> --slots <n>` " +
+		"with the token of `lym peer offer <farm machine>` run afresh on the hub machine; " +
+		"--hubs names every origin already accepted, since the approval replaces the hubs with those given"
 }

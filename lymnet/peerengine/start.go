@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/lymnet/internal/records"
@@ -77,6 +78,8 @@ type RootStep struct {
 // Failing both it is the port of the destination an earlier build stored.
 // Failing that it is 2222 in a WSL distribution with a farm user or in the exception, else 22.
 // It writes the peer setup script on a machine with the farm user, then syncs the policy.
+// The script installs the packages of every approved hub.
+// A recorded name that is no Debian package name is refused, and no script is written.
 // It writes the Windows script in WSL unless the recorded mode is own-user, which needs no farm user.
 // Run again over the same machine it changes nothing that already holds.
 func Start(dirs Dirs, request StartRequest) (StartResult, error) {
@@ -122,9 +125,13 @@ func Start(dirs Dirs, request StartRequest) (StartResult, error) {
 	// The Windows script creates the farm user, so an own-user machine has none.
 	windows := request.WSL && record.Mode != ModeOwnUser
 	if request.FarmUser || windows {
+		packages, err := approvedPackages(record)
+		if err != nil {
+			return StartResult{}, err
+		}
 		result.Scripts, err = WriteRootSteps(dirs, RootSteps{
 			Port: record.SSHPort, FarmUser: request.FarmUser, WSL: windows, Distro: request.Distro, User: request.User,
-			HubRecords: request.HubRecords, HubPathKey: request.HubPathKey,
+			Packages: packages, HubRecords: request.HubRecords, HubPathKey: request.HubPathKey,
 		})
 		if err != nil {
 			return StartResult{}, err
@@ -148,7 +155,7 @@ func Start(dirs Dirs, request StartRequest) (StartResult, error) {
 // The Windows script is lacking when its record is missing, below WindowsSetupRevision or names another port.
 // A machine in own-user mode never lacks it.
 // The peer setup script, on a machine in farm-user mode, is lacking on the same grounds.
-// It is also lacking when dpkg's status at Dirs.DpkgStatus lacks a base package.
+// It is also lacking when dpkg's status at Dirs.DpkgStatus lacks a base package or one of an approved hub.
 // A changed port so names both steps in WSL, since sshd's drop-in and the Windows port proxy each hold it.
 func LackingRootSteps(dirs Dirs, record Record, distro string) ([]RootStep, error) {
 	setup, err := ReadSetupRecords(dirs)
@@ -169,7 +176,11 @@ func LackingRootSteps(dirs Dirs, record Record, distro string) ([]RootStep, erro
 	if record.Mode == ModeFarmUser {
 		reason := staleSetupReason(setup.Peer, PeerSetupRevision, port)
 		if reason == "" {
-			if reason, err = lackingPackagesReason(dirs); err != nil {
+			packages, err := approvedPackages(record)
+			if err != nil {
+				return nil, err
+			}
+			if reason, err = lackingPackagesReason(dirs, append(slices.Clone(farmBasePackages), packages...)); err != nil {
 				return nil, err
 			}
 		}
@@ -194,13 +205,13 @@ func staleSetupReason(recorded *SetupRecord, revision int, port string) string {
 	return ""
 }
 
-// lackingPackagesReason returns why the base packages are lacking.
+// lackingPackagesReason returns why the packages named are lacking.
 // It returns "" when dpkg holds them or the machine has no dpkg.
-func lackingPackagesReason(dirs Dirs) (string, error) {
+func lackingPackagesReason(dirs Dirs, named []string) (string, error) {
 	if dirs.DpkgStatus == "" {
 		return "", nil
 	}
-	missing, err := MissingPackages(dirs.DpkgStatus, farmBasePackages)
+	missing, err := MissingPackages(dirs.DpkgStatus, named)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}

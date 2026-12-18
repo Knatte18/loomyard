@@ -26,8 +26,9 @@ import (
 
 // unlinkedWayForward is the steps that make a machine a peer, in the order they run.
 const unlinkedWayForward = "way forward: the operator, from a shell outside any lym session, installs lym on that machine " +
-	"and trusts the release key there with lym machine release trust, runs `lym peer start` on that machine and the root steps " +
-	"it prints, and then runs lym peer offer and lym peer approve on both machines"
+	"and runs `lym peer start` on it and the root steps it prints; discovery on a shared tailnet then records each machine's offer, " +
+	"and `lym peer approve <machine>` on both approves it, or else `lym peer offer` on each and `lym peer approve --offer` " +
+	"with its token on the other"
 
 // runList lists the peers of the record and returns the exit code.
 // Run inside a hub, it also names the gate.farm.peers entries and the gate.farm.ssh that no approved peer covers.

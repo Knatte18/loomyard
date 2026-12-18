@@ -59,7 +59,8 @@
 // pair asks for `lym peer start` to run there, starts nothing, and the hub's gate calls start the farm later.
 // A machine that has not approved this one holds no line for the key, so it refuses the login.
 // One that trusts the key needs no setup step for this hub, unless it lacks a package, which pair names.
-// The farm machine's root step for it is `sudo apt-get install --no-install-recommends <packages>` in its distribution.
+// The farm machine's root step for it is the peer setup script that `lym peer start` writes and prints there.
+// A package the hub added after that machine approved it is first recorded by approving the hub again there.
 // pair records the lacking packages in the farm directory's lacking-package notice,
 // and a pairing that finds none lacking clears it.
 // While the notice names a package, a gate call that may send tier runs to the farm prints a line.

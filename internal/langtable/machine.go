@@ -55,7 +55,8 @@ type machineProgramFile struct {
 }
 
 // debianPackagePattern is the form of a Debian package name, which holds no character a batch or shell line reads.
-var debianPackagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*$`)
+// It refuses a trailing hyphen, which apt-get reads as a request to remove the package.
+var debianPackagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*[a-z0-9+.]$`)
 
 // IsDebianPackageName reports whether name has the form of a Debian package name.
 // Such a name holds no character a batch or shell line reads, so it may be written into a script.

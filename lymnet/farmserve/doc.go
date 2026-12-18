@@ -14,6 +14,12 @@
 // Its peer-service mode, RunPeerService, runs until a signal and keeps the policy file in step with the peer record:
 // it syncs at its start, at each change of the record and once a minute,
 // so a policy directory made later gets the policy.
+// It runs peerservice's discovery beside the sync, with the hubs the Host's HubFacts returns.
+// It runs discovery again after a minute when it returns an error.
+// A discovery that installed a release a peer pushed ends the service,
+// and the mode restarts as the installed lym under the same arguments, so its unit's main process stays.
+// The mode's `-test-listen`, `-test-peer` and `-test-recheck` flags have two services meet over loopback addresses.
+// A Host with no HubFacts fails the mode.
 // It holds a lock in the peers directory, so a second peer service ends with ErrRunning.
 //
 // # Units
@@ -403,10 +409,10 @@
 // A distribution takes its version's name under a second lock in the parent.
 // So two servers never replace a version the other just kept.
 // The server installs no package, since an install needs root.
-// The farm machine's peer setup script installs git and tmux.
-// The operator installs the packages the caller names in the farm machine's distribution.
-// The install uses `sudo apt-get install --no-install-recommends`.
-// It includes each package of a library that a toolchain of the caller's languages loads at run time.
+// The farm machine's peer setup script installs git, tmux and the packages of the hubs approved there.
+// `lym peer start` writes and prints that script.
+// A package a hub adds after the approval is recorded by approving that hub again on the farm machine.
+// The caller names each package of a library that a toolchain of its languages loads at run time.
 // ICU is one, for .NET.
 // A Provision that finds a package of those the machine lacks logs it and serves without it.
 // A git or tmux below the floor the options name fails the Provision.

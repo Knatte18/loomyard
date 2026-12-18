@@ -132,8 +132,10 @@ and its start is refused when a write grant covers the directory that holds that
   the release private key `netdirs.ReleaseKeyFileName` and this machine's SSH key for each peer,
   each named with `netdirs.PeerKeyPrefix`, and no tent may read it.
 - The peers directory `netdirs.PeersDirName` holds the machine-wide peer record and its lock.
+  It also holds the store of pending offers `netdirs.PeerPendingName` and its lock.
   It also holds the lock `netdirs.PeerServiceLockName`, which the running peer service holds,
   and the log `netdirs.PeerServiceLogName` of a peer service started outside its unit.
+  The running service records the peers it met in `netdirs.PeerServiceStateName`, with its lock.
   The unit files of that service and of the own-user farm server lie in the user unit directory under the config home.
   It also holds the lock that guards the relay key lines of the operator's own `authorized_keys`, named from the record's path.
   On a machine with the farm user it also holds the peer setup script `netdirs.PeerSetupScriptName`,

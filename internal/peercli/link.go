@@ -40,6 +40,10 @@ type linkedHub struct {
 	Listen string
 	// FarmLanguage says the hub's language row names a farm language.
 	FarmLanguage bool
+	// Origin is the hub's origin repository without credentials, empty when it does not read.
+	Origin string
+	// Packages are the OS packages a machine needs to run the hub's work.
+	Packages []string
 }
 
 // liveHubs returns every live hub of this machine's record of hubs whose gate config reads, in shortname order.
@@ -69,9 +73,14 @@ func liveHubs() ([]linkedHub, error) {
 			logger.Warn("peer link: a hub's gate config does not read, so no peer may link to it", "hub", entry.HubPath, "err", err)
 			continue
 		}
+		origin, err := fabricengine.HubOriginURL(entry.HubPath)
+		if err != nil {
+			logger.Warn("peer offer: a hub's origin does not read, so no offer names it", "hub", entry.HubPath, "err", err)
+		}
 		hubs = append(hubs, linkedHub{
 			Shortname: entry.Shortname, Prime: prime, Enabled: config.Farm.Enabled, Peers: config.Farm.Peers, Scoper: config.Scoper,
 			SSH: config.Farm.SSH, Listen: config.Farm.Listen, FarmLanguage: config.Language().Gate.FarmLanguage != "",
+			Origin: peerengine.StripOriginCredentials(origin), Packages: config.OfferPackages(),
 		})
 	}
 	return hubs, nil

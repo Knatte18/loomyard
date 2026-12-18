@@ -293,7 +293,7 @@ func readTmuxLine() string {
 // It returns why the farm takes no run of the caller, with the way forward, when a step fails, and "" otherwise.
 // It starts nothing while an update is put in place, and that update waits for it to end.
 // A provision that arrives during an update waits for it, and fails once ctx ends first.
-// The server installs no package, since that needs root: the operator installs them in the farm machine's distribution.
+// The server installs no package, since that needs root: the farm machine's peer setup script installs them.
 // It serves without the packages the machine lacks, but a git or tmux below lym's floor fails there.
 func (m *machine) provision(ctx context.Context, request farmwire.Provision, streams []toolchainStream) string {
 	if !m.enterProvision(ctx) {
@@ -318,8 +318,12 @@ func (m *machine) provision(ctx context.Context, request farmwire.Provision, str
 	if down := m.toolBelowFloor(); down != "" {
 		return down
 	}
-	forward := "run `sudo apt-get install --no-install-recommends " + strings.Join(lacking, " ") +
-		"` in the farm machine's distribution, which installs them"
+	forward := "run `lym peer start` on the farm machine, which prints the peer setup script that installs them; " +
+		"for a package a hub added after that machine approved it, first approve that hub again there, which records the package: " +
+		"`lym peer approve <hub machine>` once discovery has recorded the hub machine's new offer, or, where no discovery runs, " +
+		"`lym peer approve <hub machine> --offer <token> --hubs <every accepted origin> --slots <n>` " +
+		"with the token of `lym peer offer <farm machine>` run afresh on the hub machine; " +
+		"--hubs names every origin already accepted, since the approval replaces the hubs with those given"
 	if m.ownUser {
 		forward = "install them as root on that machine, then end the farm server there and run `lym machine start`"
 	}

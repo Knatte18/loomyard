@@ -79,6 +79,7 @@
 //
 // A farm that takes releases is told the key this machine trusts and the serial of the verified release it holds.
 // A held release is one signed by the trusted key, whose lym and plugin this machine has installed.
+// HeldRelease reads it and SendRelease pushes it, so another sender of releases shares the listener's.
 // The listener pushes it, the plugin tar and then lym, when every check here passes.
 // The lym is production-stamped.
 // The release's serial is above those the farm runs and holds pending.

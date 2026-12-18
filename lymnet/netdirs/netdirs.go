@@ -56,9 +56,17 @@ const PeersDirName = "peers"
 // It names each peer this machine approved, what it accepts from each and the loopback ports it pinned for them.
 const PeerRecordName = "peers.json"
 
+// PeerPendingName is the store in the peers directory of the offers that wait for an approval.
+// Its lock sits beside it.
+const PeerPendingName = "pending.json"
+
 // PeerServiceLockName is the lock file in the peers directory that the running peer service holds.
 // A second service finds it held and ends.
 const PeerServiceLockName = "peer-service.lock"
+
+// PeerServiceStateName is the record in the peers directory of the peers the running peer service has met.
+// Its lock sits beside it.
+const PeerServiceStateName = "peer-service.json"
 
 // PeerServiceLogName is the file in the peers directory that holds the output of a peer service started outside its unit.
 const PeerServiceLogName = "peer-service.log"

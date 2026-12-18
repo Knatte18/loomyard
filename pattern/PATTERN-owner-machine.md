@@ -55,6 +55,14 @@ The rest of a Finalize already past its parent-side merge finishes on the run's 
   It reads the machine file in the per-user lym config directory before the hostname rule,
   and a machine file that yields no valid name is an error, never a fallback to the hostname.
 
+### Finalize, the registry and the pusher
+
+Rule: A Finalize past its parent-side merge counts as a landing and finishes only on the run's owner; the owner is read through Bolt's machine registry beside `hubgeom.ParentOf`; a loom pusher reconciles run-scope origin before each push.
+
+- A Finalize past its merge is gated by the owner check like any landing, so a landing in flight is never stranded.
+- Every comparison of a recorded machine name with this machine goes through the registry, as the bullets above say.
+- The reconcile comes first in every push of a pair's pusher.
+
 ### Catch-up after an absence
 
 Acting on a run or a hub after an absence starts with a catch-up from origin:

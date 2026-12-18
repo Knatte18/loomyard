@@ -2,6 +2,12 @@
 
 Agent names are formed only via `internal/agentname`, and messages to another session go only through creel.
 
+## Trust and relay
+
+Rule: Messages across hubs carry the receiving daemon's confirmation with the sending one; messages across machines go orch to orch through the Slack relay; mail from a tented strand to an untented one is refused bar a post, reply or forward to an orch of the sender's own hub, which `PATTERN-tent-exits` also keeps.
+
+The clauses are the Across hubs, Across machines and Tented to untented sections below.
+
 ## Agent messaging
 
 Rule: Messaging another session from an agent: only through creel, never an engine's own tool, bar a fork addressed in-session under ForkSubagents. (test)

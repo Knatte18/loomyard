@@ -14,7 +14,34 @@
 //
 // An offer token carries the public facts a machine needs to approve another.
 // Those are its name, its public key for that peer, its SSH destination, the release key it trusts and its serving mode.
+// They include its hubs that admit the peer, each with its origin and OS packages.
+// A machine that trusts no release key names none.
+// A machine that cannot name its host, as a WSL distribution cannot, names no destination.
+// It names its login user and port in its place.
+// The machine that reaches it fills in the address it dialled.
+// The login user is the farm user on a farm-user machine.
+// Elsewhere it is the operator's user, named only while an sshd answers on the recorded port.
 // It holds no secret and grants nothing until the receiving machine approves it.
+//
+// Approve takes an offer from its token or from the pending store, where it names the offer by the digest shown.
+// A machine that trusts a release key refuses an offer naming another, and takes one naming none.
+// A machine that trusts none pins the offer's key with the same approval, and pins nothing where the offer names none.
+// The record keeps each accepted hub's OS packages from the offer, and each hub the operator left out as declined.
+//
+// The pairing code is what both machines of an approval show, for the operator to compare.
+// It hashes both machines' names and public keys, ordered by key, and the release key the two offers name.
+// A release key that only one offer names counts the same as one that both name,
+// so the pin the first approval makes on a machine that trusted none leaves the code the second machine shows unchanged.
+//
+// The offers discovery exchanged wait in a pending store beside the record, under a lock of its own.
+// A pending offer grants nothing and never changes an approved peer's entry.
+// An offer expires seven days after its last exchange.
+// The store holds at most 64 offers, and at most 8 from one source address.
+// An address at its cap loses its own oldest offer, and a full store refuses an offer from another address.
+// Where every offer comes from one shared address, the cap of 64 alone holds and the oldest offer goes.
+// A key that DiscoveryKey made is marked until a token is handed out for its peer.
+// Past 256 marks the oldest marked key whose peer has no pending offer is removed.
+// A dropped offer leaves its peer's key, since the peer may have approved it already.
 //
 // The policy file is what a serving process reads to decide which peer it takes work from.
 // Every change to the record rewrites it in the same locked step, where the machine keeps one apart from the record.
@@ -57,7 +84,8 @@
 // LackingRootSteps names the Windows script when its record is missing, below its revision or names another port.
 // It never names it in own-user mode.
 // In farm-user mode it names the peer setup script on the same grounds.
-// It names the peer setup script too when dpkg's status lacks a base package.
+// It names the peer setup script too when dpkg's status lacks a base package or one of an approved hub.
+// The script installs both, and a recorded name that is no Debian package name stops it being written.
 // RecordPeerServiceStarted marks the record once the peer service runs.
 //
 // On a farm-user machine a peer's SSH login runs one forced command, the farm user's login that LoginScript renders.

@@ -27,15 +27,32 @@
 //
 // `offer` on a machine that serves names its destination as `ssh://<user>@<host>:<port>`.
 // The user is the farm user in farm-user mode and the operator's login name in own-user mode.
+// An own-user machine names a destination only while an sshd answers on the port.
 // The host is the tailnet address when the machine has one, else its host name, and the port is the one `start` recorded.
+// A WSL distribution cannot read its host's tailnet address, so its token holds the user and port and no host.
+// Its `note` says so and names `--ssh`.
 // A serving machine with no recorded port is refused, naming `start`; a machine in no mode names no destination.
 // `--ssh` names a destination instead, and on a machine with the farm user a port other than the recorded one is refused.
+// The token also names each live hub with the farm on whose `gate.farm.peers` names the peer.
+// It gives each hub's origin and packages.
+// The packages are `gate.farm.packages` and the system packages of the hub's farm toolchains.
 //
 // `approve`, `keep-off` and `serve on|off` name the root steps a machine lags in, and `start` as the way forward.
 // Their notes, and the `root_steps` of `list`, hold each step with its command.
 // `revoke` says the peer's ports stay parked until the next boot after the drop-in's root step,
 // and that a forward the peer holds ends within a minute.
 // Run in the production seams, the verbs hand peerengine the running lym as the one the scripts install.
+//
+// `approve <machine>` with no `--offer` approves the offer discovery left pending for that machine, in `approvePending`.
+// It shows the pairing code both machines derive, each hub by origin with its OS packages, and the slot cap.
+// When this machine trusts no release key and the offer names one, it shows that key, which the same yes pins.
+// It asks for one yes on the terminal; any other answer changes nothing.
+// It refuses with no terminal, with no pending offer, and while two pending offers name the machine.
+// Each refusal names `--offer` or `lym peer start` as the way forward.
+// A peer already approved with no pending offer keeps the change of its hubs and slots, which asks nothing.
+// Without `--hubs` the hubs are the offer's, less those the operator declined with unchanged packages.
+// `approve --offer <token>` keeps the manual path, asks nothing and pins the token's key on a machine that trusts none.
+// Only the operator's yes at a terminal approves from a pending offer, and the strand and tent refusals stay.
 //
 // `approve` prints the farm server's pool, the sum of the approved peers' caps, as `pool_slots`.
 // Beside it are `default_slots`, the count that suits the machine's `threads`,
@@ -60,6 +77,15 @@
 // It names that hub's root too when the root's `beam.gate_host` is local, and the `localBeams` seam reads them.
 // A hub whose beams cannot be read is named in `keep_off_does_not_move_error`, and the other hubs are still listed.
 //
+// `join <machine>` is the orchs' verb for the groundwork of a pairing.
+// It reads the record, the machine's pending offers, the peer service's meetings and the lacking root steps.
+// It names what this machine and the other lack, and ends with the approvals the operator gives on each machine.
+// It starts the peer service here only when the record shows a `start` has started it before;
+// otherwise it names `start` as the lack.
+// It names the token flow in place of a meeting where this machine does not discover.
+// It approves nothing and writes no record, policy, pending offer or meeting.
+// It refuses inside a tent and runs under a strand.
+//
 // # Link
 //
 // `link <peer>` is not a verb an operator runs.
@@ -82,5 +108,7 @@
 // # Seams
 //
 // Every outside effect goes through a deps value that the command closes over, never a package-level variable.
+// The approval's question goes through the `terminal` and `confirm` seams.
+// The production deps wire both to the real terminal.
 // Tests build a deps by hand, so none reads or writes the developer's peer record, machine name or hubs.
 package peercli

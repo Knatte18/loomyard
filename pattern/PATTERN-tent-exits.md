@@ -15,6 +15,12 @@ the credentials sit in the proxy's trusted routes, never in the tent's files or 
 Held by `TestDocPolicyLoads` and `TestAnthropicRouteBodyGuard` in `internal/tenternetdoc/tenternetdoc_test.go`,
 and `TestNew_InsideATentUsesThePolicyRoute` in `internal/githubclient/githubclient_test.go`.
 
+## Routes and the older lym's write
+
+Rule: The proxy's trusted routes hold the tokens; the one exception to no lym credential readable is an older lym on the machine writing a token file into the config directory mid-session, until the next start's check moves it or refuses.
+
+The routes are the Network section's, and the window is the Credentials section's.
+
 ## Credentials
 
 Rule: lym's credentials in a tent: none readable;

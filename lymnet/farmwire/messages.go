@@ -71,6 +71,12 @@ const (
 	FrameReleasePush      FrameType = 22
 	FrameReleasePushChunk FrameType = 23
 	FrameRepin            FrameType = 24
+	// FramePeerHello and FramePeerOffer carry the offer exchange of two peer services, each in both directions.
+	// They carry no run id.
+	FramePeerHello FrameType = 25
+	FramePeerOffer FrameType = 26
+	// FramePeerLink carries what each side of a link says about itself, in both directions, and carries no run id.
+	FramePeerLink FrameType = 27
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
@@ -198,6 +204,29 @@ type Repin struct {
 	Machine string `json:"machine"`
 	// PublicKey is the release key to pin, in standard base64.
 	PublicKey string `json:"public_key"`
+}
+
+// PeerHello is the first message each peer service sends in an offer exchange.
+type PeerHello struct {
+	// Machine is the sender's machine name.
+	Machine string `json:"machine"`
+}
+
+// PeerOffer carries the sender's offer, as an offer token, in an offer exchange.
+type PeerOffer struct {
+	Token string `json:"token"`
+}
+
+// PeerLink is what each side of a link says about itself, after the offers and again on the open link.
+type PeerLink struct {
+	// Approves says the sender's record approves the receiver under the name and public key of the offer it last read.
+	Approves bool `json:"approves"`
+	// ReleaseRunning is the serial of the release the sender's release directory holds, 0 for none.
+	ReleaseRunning uint64 `json:"release_running"`
+	// ReleaseRefused is the serial the sender recorded as refused, 0 for none.
+	ReleaseRefused uint64 `json:"release_refused"`
+	// ReleaseKey is the release key whose releases the sender installs, in standard base64, empty when it installs none.
+	ReleaseKey string `json:"release_key"`
 }
 
 // Handoff is what a newly started farm server tells the one already running.

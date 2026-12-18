@@ -191,7 +191,7 @@ func (l *language) cacheItems(root string) ([]cacheItem, error) {
 
 // systemPackages returns the OS packages of the libraries the language's toolchain loads at run time.
 // The farm machine installs them in its distribution for a hub whose farm runs the language.
-// The root step is `sudo apt-get install --no-install-recommends <packages>`.
+// The root step is the peer setup script that `lym peer start` writes and prints there.
 func (l *language) systemPackages() []string {
 	return l.farm.SystemPackages
 }

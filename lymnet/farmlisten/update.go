@@ -84,6 +84,19 @@ func (h *hub) update(held *heldFarm, hello farmwire.Hello) bool {
 	return true
 }
 
+// HeldRelease returns the verified release machine holds, as its signed manifest and the manifest it encodes.
+// It reports false for a machine that trusts no key and for a missing or unverifiable release.
+// It also reports false for a release whose installed lym or plugin no longer matches.
+func HeldRelease(machine lymrelease.Machine) (lymrelease.Signed, lymrelease.Manifest, bool, error) {
+	return heldRelease(machine)
+}
+
+// SendRelease pushes conn the release signed: its manifest, the plugin tar at pluginTar and then the lym at lym.
+// An empty lym sends no chunk of it.
+func SendRelease(conn *farmwire.Conn, signed lymrelease.Signed, pluginTar, lym string) error {
+	return sendRelease(conn, signed, pluginTar, lym)
+}
+
 // heldRelease returns the verified release machine holds, as its signed manifest and the manifest it encodes.
 // It reports false for a machine that trusts no key and for a missing or unverifiable release.
 // It also reports false for a release whose installed lym or plugin no longer matches.

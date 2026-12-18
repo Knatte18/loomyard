@@ -147,6 +147,19 @@
 // A farm of a later build therefore offers a release to any caller that knows them.
 // An end that predates them drops them, so they bump no ProtocolVersion.
 //
+// # Peer exchange
+//
+// Two peer services exchange offers over a connection of this protocol, one as the caller and one as the farm.
+// The caller sends a FramePeerHello holding a PeerHello, and the farm answers with its own,
+// so each learns the other's name.
+// The caller then sends a FramePeerOffer holding a PeerOffer, and the farm answers with its own.
+// Both frames carry no run id and are frozen, and a peer service ends a connection that sends anything else.
+//
+// After the offers each side sends a FramePeerLink holding a PeerLink, which opens a link where both approve.
+// On an open link each side sends fresh FramePeerOffer and FramePeerLink frames.
+// It also pushes a release with a FrameReleasePush, its FrameReleasePushChunk frames and its FrameUpdateChunk frames.
+// A link ends on any other frame.
+//
 // # Frozen messages
 //
 // The messages travel as JSON bodies whose field names are fixed.

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/lymnet/internal/records"
 	"github.com/Knatte18/lymnet/lymrelease"
@@ -32,6 +33,16 @@ type AcceptedHub struct {
 	Origin string `json:"origin"`
 	// Port is the loopback port pinned for the hub, taken from the range netdirs names.
 	Port int `json:"port"`
+	// Packages are the OS packages the peer's offer named for the hub.
+	Packages []string `json:"packages,omitempty"`
+}
+
+// DeclinedHub is a hub a peer offered or had accepted that the operator left out of an approval.
+type DeclinedHub struct {
+	// Origin is the hub's origin repository.
+	Origin string `json:"origin"`
+	// Packages are the OS packages the hub named when it was declined.
+	Packages []string `json:"packages,omitempty"`
 }
 
 // Peer is a machine this machine approved.
@@ -50,6 +61,8 @@ type Peer struct {
 	Hubs []AcceptedHub `json:"hubs"`
 	// Slots is the most slots the peer's runs take at once.
 	Slots int `json:"slots"`
+	// Declined are the hubs the operator left out of this peer's approvals.
+	Declined []DeclinedHub `json:"declined,omitempty"`
 }
 
 // RevokedPeer is a peer, or a key of one, whose connection may still hold its ports, so they stay pinned.
@@ -106,8 +119,12 @@ type Approval struct {
 	Machine string
 	// Peer is the machine to approve.
 	Peer string
-	// Token is the peer's offer token, empty to change an approved peer's hubs and slots only.
+	// Token is the peer's offer token, empty to approve a pending offer or to change an approved peer's hubs and slots.
 	Token string
+	// Pending approves the peer's one pending offer when Token is empty.
+	Pending bool
+	// PendingDigest is the digest of the pending offer the operator was shown.
+	PendingDigest string
 	// Hubs are the origin repositories of the hubs this machine accepts work from the peer for.
 	Hubs []string
 	// Slots is the most slots the peer's runs may take at once, 1 when not above 0.
@@ -117,17 +134,24 @@ type Approval struct {
 }
 
 // Approve records the peer under the record's lock and rewrites the policy in the same step.
-// A token must name the peer, and the release key it names must be the one this machine trusts.
-// An approval with no token changes only the hubs and slots of a peer already approved.
-// On a farm-user machine, a token whose public key differs from the approved peer's key revokes the old key:
+// The offer is the token's, or with Pending the peer's one pending offer whose digest is PendingDigest.
+// It must name the peer, and a release key it names must be the one this machine trusts.
+// A machine that trusts no release key pins the offer's, and one that trusts a key pins nothing.
+// An approval with no offer changes only the hubs and slots of a peer already approved.
+// Each offered hub the approval leaves out, and each accepted hub it drops, is recorded as declined.
+// A hub the approval keeps that the offer does not list keeps the packages the record holds for it.
+// An approved offer, from a token or from the store, leaves every pending offer of the machine out of the store,
+// and the approved peer's key is no longer marked.
+// On a farm-user machine, an offer whose public key differs from the approved peer's key revokes the old key:
 // every earlier port of the peer is parked, and every hub of the approval gets a fresh port.
+// An error from a step after the record changed comes with the changed record, since the approval stands.
 func Approve(dirs Dirs, approval Approval) (Record, PolicyWrite, error) {
 	if err := validateMachineName(approval.Peer); err != nil {
 		return Record{}, PolicyNone, err
 	}
-	trust, err := requireTrust(dirs)
+	trust, trusting, err := lymrelease.Trusted(dirs.Release)
 	if err != nil {
-		return Record{}, PolicyNone, err
+		return Record{}, PolicyNone, fmt.Errorf("read the release key this machine trusts: %w", err)
 	}
 	origins, err := cleanOrigins(approval.Hubs)
 	if err != nil {
@@ -135,11 +159,18 @@ func Approve(dirs Dirs, approval Approval) (Record, PolicyWrite, error) {
 	}
 
 	var offer Offer
-	if approval.Token != "" {
-		if offer, err = ReadOffer(approval.Token); err != nil {
+	fromPending := approval.Token == "" && approval.Pending
+	offered := approval.Token != "" || approval.Pending
+	if offered {
+		if fromPending {
+			offer, err = takePending(dirs, approval)
+		} else {
+			offer, err = ReadOffer(approval.Token)
+		}
+		if err != nil {
 			return Record{}, PolicyNone, err
 		}
-		if err := checkOffer(offer, approval, trust); err != nil {
+		if err := checkOffer(offer, approval, trust, trusting); err != nil {
 			return Record{}, PolicyNone, err
 		}
 	}
@@ -160,7 +191,7 @@ func Approve(dirs Dirs, approval Approval) (Record, PolicyWrite, error) {
 		next := dropFreedParks(dirs, current)
 		next.Peers = slices.Clone(current.Peers)
 		index := slices.IndexFunc(next.Peers, func(peer Peer) bool { return peer.Name == approval.Peer })
-		if index < 0 && approval.Token == "" {
+		if index < 0 && !offered {
 			return Record{}, fmt.Errorf("peer %s has no offer on this machine: "+
 				"run `lym peer offer %s` on %s, then approve with its token as `--offer`",
 				approval.Peer, approval.Machine, approval.Peer)
@@ -170,7 +201,7 @@ func Approve(dirs Dirs, approval Approval) (Record, PolicyWrite, error) {
 		if index >= 0 {
 			peer = next.Peers[index]
 		}
-		if approval.Token != "" {
+		if offered {
 			if approval.FarmUser && index >= 0 && peer.PublicKey != offer.PublicKey {
 				next.Revoked = withRevokedPorts(next.Revoked, peer, boot)
 				peer.Hubs = nil
@@ -185,6 +216,35 @@ func Approve(dirs Dirs, approval Approval) (Record, PolicyWrite, error) {
 			return Record{}, err
 		}
 		dropped := droppedHubs(peer.Hubs, hubs)
+		var declined []DeclinedHub
+		if offered {
+			for _, hub := range offer.Hubs {
+				if !slices.Contains(origins, hub.Origin) {
+					declined = append(declined, DeclinedHub{Origin: hub.Origin, Packages: hub.Packages})
+				}
+			}
+			for i := range hubs {
+				inOffer := slices.IndexFunc(offer.Hubs, func(hub OfferHub) bool { return hub.Origin == hubs[i].Origin })
+				inRecord := slices.IndexFunc(peer.Hubs, func(hub AcceptedHub) bool { return hub.Origin == hubs[i].Origin })
+				switch {
+				case inOffer >= 0:
+					hubs[i].Packages = offer.Hubs[inOffer].Packages
+				case inRecord >= 0:
+					hubs[i].Packages = peer.Hubs[inRecord].Packages
+				}
+			}
+		} else {
+			for _, hub := range dropped {
+				declined = append(declined, DeclinedHub{Origin: hub.Origin, Packages: hub.Packages})
+			}
+			for i := range hubs {
+				index := slices.IndexFunc(peer.Hubs, func(hub AcceptedHub) bool { return hub.Origin == hubs[i].Origin })
+				if index >= 0 {
+					hubs[i].Packages = peer.Hubs[index].Packages
+				}
+			}
+		}
+		peer.Declined = withDeclinedHubs(peer.Declined, declined, origins)
 		peer.Hubs = hubs
 		peer.Slots = max(approval.Slots, 1)
 		if _, peer.KeyFile, err = ensurePeerKey(dirs, peer.Name); err != nil {
@@ -209,15 +269,128 @@ func Approve(dirs Dirs, approval Approval) (Record, PolicyWrite, error) {
 	if err != nil {
 		return Record{}, PolicyNone, err
 	}
-	return result, written, nil
+	// Every step runs, so a failed pin leaves no mark and no pending offer behind.
+	var failures []error
+	if _, err := pinWhenTrustingNone(dirs, offer); err != nil {
+		failures = append(failures, fmt.Errorf("peer %s is approved but its release key is not pinned: %w; "+
+			"way forward: run `lym machine release trust %s %s`", approval.Peer, err, approval.Peer, offer.ReleaseKey))
+	}
+	if err := unmarkKey(dirs, approval.Peer); err != nil {
+		failures = append(failures, err)
+	}
+	if offered {
+		if err := removePending(dirs, offer); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return result, written, errors.Join(failures...)
 }
 
-// checkOffer refuses an offer that is not for the named peer or that names another release key than this machine trusts.
-func checkOffer(offer Offer, approval Approval, trust lymrelease.Trust) error {
+// takePending returns the one pending offer of the peer of approval, the one its PendingDigest names.
+// The offer stays in the store.
+func takePending(dirs Dirs, approval Approval) (Offer, error) {
+	held, err := PendingOffers(dirs, approval.Peer, time.Now())
+	if err != nil {
+		return Offer{}, err
+	}
+	switch {
+	case len(held) == 0:
+		return Offer{}, fmt.Errorf("peer %s has no pending offer on this machine: "+
+			"run `lym peer offer %s` on %s, then approve with its token as `--offer`",
+			approval.Peer, approval.Machine, approval.Peer)
+	case len(held) > 1:
+		return Offer{}, fmt.Errorf("peer %s: %w", approval.Peer, ErrTwoPendingOffers)
+	}
+	digest, err := held[0].Digest()
+	if err != nil {
+		return Offer{}, err
+	}
+	if digest != approval.PendingDigest {
+		return Offer{}, fmt.Errorf("the pending offer of peer %s is not the one shown: "+
+			"run `lym peer approve %s` again, which shows the newer offer's code", approval.Peer, approval.Peer)
+	}
+	return held[0].Offer, nil
+}
+
+// pinWhenTrustingNone pins the release key offer names on a machine that trusts none, and reports whether it pinned.
+func pinWhenTrustingNone(dirs Dirs, offer Offer) (bool, error) {
+	if offer.ReleaseKey == "" {
+		return false, nil
+	}
+	_, trusting, err := lymrelease.Trusted(dirs.Release)
+	if err != nil {
+		return false, fmt.Errorf("read the release key this machine trusts: %w", err)
+	}
+	if trusting {
+		return false, nil
+	}
+	key, err := lymrelease.ParseKey(offer.ReleaseKey)
+	if err != nil {
+		return false, fmt.Errorf("read the release key in the offer: %w", err)
+	}
+	if err := lymrelease.WritePin(dirs.Release, lymrelease.Pin{Machine: offer.Machine, PublicKey: key}); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// withDeclinedHubs returns previous with each hub of declined added or put in place of its origin's entry.
+// The result leaves out any hub whose origin approved holds.
+func withDeclinedHubs(previous, declined []DeclinedHub, approved []string) []DeclinedHub {
+	next := slices.Clone(previous)
+	for _, hub := range declined {
+		index := slices.IndexFunc(next, func(held DeclinedHub) bool { return held.Origin == hub.Origin })
+		if index < 0 {
+			next = append(next, hub)
+		} else {
+			next[index] = hub
+		}
+	}
+	next = slices.DeleteFunc(next, func(held DeclinedHub) bool { return slices.Contains(approved, held.Origin) })
+	if len(next) == 0 {
+		return nil
+	}
+	return next
+}
+
+// approvedPackages returns the sorted union of the packages of every approved peer's hubs.
+// It refuses a name that is no Debian package name, since the names reach a root script.
+func approvedPackages(record Record) ([]string, error) {
+	var names []string
+	for _, peer := range record.Peers {
+		for _, hub := range peer.Hubs {
+			for _, name := range hub.Packages {
+				if !packageNamePattern.MatchString(name) {
+					return nil, fmt.Errorf("peer %s: hub %s names the package %q, which is no Debian package name; "+
+						"way forward: run `lym peer approve %s` with a fresh offer", peer.Name, hub.Origin, name, peer.Name)
+				}
+				names = append(names, name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
+}
+
+// checkOffer refuses an offer that is not for the named peer, that names a login and no host,
+// or that names a package which is no Debian package name.
+// On a machine that trusts a release key it also refuses an offer that names another.
+func checkOffer(offer Offer, approval Approval, trust lymrelease.Trust, trusting bool) error {
 	if offer.Machine != approval.Peer {
 		return fmt.Errorf("the offer token comes from machine %s, not %s: "+
 			"approve it under the name %s, or run a fresh `lym peer offer %s` on %s",
 			offer.Machine, approval.Peer, offer.Machine, approval.Machine, approval.Peer)
+	}
+	if offer.SSH == "" && offer.SSHUser != "" {
+		return fmt.Errorf("the offer token of %s names no host: run `lym peer offer %s --ssh ssh://<user>@<host>:<port>` "+
+			"on %s, then approve with that token", approval.Peer, approval.Machine, approval.Peer)
+	}
+	if err := checkPackages(offer.Hubs); err != nil {
+		return fmt.Errorf("the offer of machine %s is refused: %w; way forward: the operator of %s corrects "+
+			"that hub's farm packages there, then approve a fresh offer", offer.Machine, err, offer.Machine)
+	}
+	if !trusting || offer.ReleaseKey == "" {
+		return nil
 	}
 	offered, err := lymrelease.ParseKey(offer.ReleaseKey)
 	if err != nil {

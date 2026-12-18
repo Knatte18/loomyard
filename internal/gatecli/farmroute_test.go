@@ -132,7 +132,7 @@ func TestFarmBar(t *testing.T) {
 			"this machine's python toolchain cannot be read in the worktree {native}: no interpreter; way forward: " +
 				"install a CPython with `uv python install`, then make the .venv of the worktree {native} by running the hub's build step there: `uv venv .venv`", true},
 		{"a hub whose switch is on and whose record approves no peer stays local naming the approval", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
-			farmcore.PeerChoice{Bar: farmcore.PeerNoneApproved}, "holds:`lym peer approve`", false},
+			farmcore.PeerChoice{Bar: farmcore.PeerNoneApproved}, "holds:`lym peer approve <machine>`", false},
 		{"a hub whose gate.farm.ssh matches no approved peer stays local naming gate.farm.peers", on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil,
 			farmcore.PeerChoice{Bar: farmcore.PeerSSHUnmatched, SSHMatches: 2}, "holds:matches 2 of the peers this machine approves by user, host and port", false},
 	}

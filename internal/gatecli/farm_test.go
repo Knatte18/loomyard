@@ -972,7 +972,12 @@ func TestFarmLackingWarning(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const lackingLine = "gate test: the farm machine at ssh://lymfarm@farm.lan:2222 lacks tmux, libicu-dev, which this hub's runs need; " +
-		"way forward: run `sudo apt-get install --no-install-recommends tmux libicu-dev` in its distribution, which installs them, " +
+		"way forward: run `lym peer start` on the farm machine, which prints the peer setup script that installs them; " +
+		"for a package a hub added after that machine approved it, first approve that hub again there, which records the package: " +
+		"`lym peer approve <hub machine>` once discovery has recorded the hub machine's new offer, or, where no discovery runs, " +
+		"`lym peer approve <hub machine> --offer <token> --hubs <every accepted origin> --slots <n>` " +
+		"with the token of `lym peer offer <farm machine>` run afresh on the hub machine; " +
+		"--hubs names every origin already accepted, since the approval replaces the hubs with those given; " +
 		"then run `lym gate farm pair`, which clears this warning"
 	lacking := farmLackingNotice{SSH: "ssh://lymfarm@farm.lan:2222", Packages: []string{"tmux", "libicu-dev"}}
 	tests := []struct {

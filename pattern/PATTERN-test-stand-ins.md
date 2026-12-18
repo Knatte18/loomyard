@@ -40,7 +40,8 @@ It stands in for lym in these places alone, and a contract test of lym holds eac
 - The farm's language facts: the named sets of `lymnet/testkit/netkit`,
   held by `TestFarmLanguageFacts_MatchTheShippedTable` in `cmd/lym`.
 
-The hub facts reader's stand-in comes with the peer service, its one caller.
+- The hub facts reader: `netkit.StandInHubFacts` in `lymnet/testkit/netkit`,
+  held by `TestHubFacts_TheStandInAnswersAsTheReaderDoes` in `cmd/lym`.
 
 What is not a stand-in:
 
@@ -92,6 +93,11 @@ A test may stand in for one, under these rules.
 The network module's boundary to systemd, `systemctl` and `loginctl`, is stood in for by `farmkit.Systemd`,
 which replays the recordings in `lymnet/testkit/farmkit/testdata/`.
 `TestContract_TheRealSystemctlAnswersAsRecorded` in `lymnet/farmserve` holds them to the real programs.
+
+Its boundary to `tailscale` is reached by `lymnet/tailnet` alone.
+`lymnet/tailnet/testdata/status.json` records `tailscale status --json`, and `tailnet.Parse` runs over it at `tier0`.
+`TestContract_TheRealTailscaleStatusCarriesTheFieldsDiscoveryReads` in `lymnet/tailnet` holds it to the real program at `tier3`.
+The recording holds no tagged node and no node of another user, so the decisions over those states are tested over built `tailnet.Status` values, the parsed form.
 
 ## The LLM session
 

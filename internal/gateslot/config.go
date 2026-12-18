@@ -131,7 +131,7 @@ type FarmConfig struct {
 	Transport string `yaml:"transport"`
 	// Packages are the OS packages a tier run of the hub needs on the farm.
 	// The farm machine installs them in its distribution.
-	// The root step is `sudo apt-get install --no-install-recommends <packages>`.
+	// The root step is the peer setup script that `lym peer start` writes and prints there.
 	Packages []string `yaml:"packages"`
 	// Toolchains are the languages, besides the hub's own, whose toolchains a tier run of the hub needs on PATH on the farm.
 	// The farm gets this machine's toolchain of each, and a run gets the dependencies the worktree names in each.

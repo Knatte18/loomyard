@@ -282,13 +282,13 @@ func TestFarmPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	env = []string{env[0], answeringSSH(t, answer), stateEntry}
-	if _, _, lacking := pair(); !strings.Contains(lacking, "already trusts this machine's key, but lacks tmux") || !strings.Contains(lacking, "run `sudo apt-get install --no-install-recommends tmux` in its distribution") {
-		t.Errorf("gate farm pair with tmux lacking printed %q; want the lacking tmux and the apt-get install step named", lacking)
+	if _, _, lacking := pair(); !strings.Contains(lacking, "already trusts this machine's key, but lacks tmux") || !strings.Contains(lacking, "run `lym peer start` on the farm machine") {
+		t.Errorf("gate farm pair with tmux lacking printed %q; want the lacking tmux and `lym peer start` named", lacking)
 	}
 	// The hub's gate calls warn of the lacking package until a pairing finds it held.
 	notice := farmLackingPath(h.Location)
-	if warning := farmLackingWarning(notice, destination); !strings.Contains(warning, "lacks tmux,") || !strings.Contains(warning, "run `sudo apt-get install --no-install-recommends tmux` in its distribution") {
-		t.Errorf("farmLackingWarning() after a pairing with tmux lacking = %q; want the lacking tmux and the apt-get install step named", warning)
+	if warning := farmLackingWarning(notice, destination); !strings.Contains(warning, "lacks tmux,") || !strings.Contains(warning, "run `lym peer start` on the farm machine") {
+		t.Errorf("farmLackingWarning() after a pairing with tmux lacking = %q; want the lacking tmux and `lym peer start` named", warning)
 	}
 	if err := os.WriteFile(answer, nil, 0o600); err != nil {
 		t.Fatal(err)

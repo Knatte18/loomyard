@@ -118,9 +118,10 @@ func peerCause(choice farmcore.PeerChoice, cfg gateslot.Config) string {
 		}
 		farm := farmMachinesNamed(cfg)
 		return fmt.Sprintf("this machine approves no peer, so no tier run of the hub leaves it; way forward, each step the operator's from a shell outside any lym session: "+
-			"install lym on %s and have it trust the release key with `lym machine release trust`, "+
-			"run `lym peer start` on %s and the root steps it prints, "+
-			"then run `lym peer offer` and `lym peer approve` on both machines, a one-time step per pair of machines that changes no config while the offer's destination matches %s",
+			"install lym on %s, run `lym peer start` on %s and the root steps it prints, "+
+			"then run `lym peer approve <machine>` on both machines once discovery on a shared tailnet has recorded their offers, "+
+			"or else `lym peer offer` and `lym peer approve --offer` on both, "+
+			"a one-time step per pair of machines that changes no config while the offer's destination matches %s",
 			farm, farm, keyName(gateslot.FarmSSHKey))
 	case farmcore.PeerSSHUnmatched:
 		return fmt.Sprintf("%s matches %d of the peers this machine approves by user, host and port, and %s is unset; "+

@@ -3,6 +3,7 @@
 package peercli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -67,6 +68,8 @@ type deps struct {
 	tailnet func() (string, bool)
 	// hostName returns this machine's host name.
 	hostName func() (string, error)
+	// sshdAnswers reports whether an sshd listens on the loopback address at port.
+	sshdAnswers func(port string) bool
 	// units returns the operator's systemd user manager.
 	units func() (farmserve.UserUnits, error)
 	// stateEnv returns, as NAME=value, the variables of this process's environment that move lym's state directory.
@@ -86,6 +89,13 @@ type deps struct {
 	localBeams func(prime *lymcwd.Location) ([]string, error)
 	// sshSession returns the command the login asked for and the login's connection, each empty when sshd set none.
 	sshSession func() (command, connection string)
+	// terminal reports whether stdin and stderr are both terminals, where the operator can answer the approval's question.
+	terminal func() bool
+	// confirm shows text to the operator, asks for one yes and returns the answer.
+	confirm func(text string) (bool, error)
+	// discovers reports whether this machine runs discovery.
+	// It does when the machine has a tailnet address, carries no tag and is no WSL distribution.
+	discovers func(ctx context.Context) bool
 }
 
 // productionDirs returns the current user's places, with the running lym as the one the peer setup script installs.
@@ -110,12 +120,13 @@ func productionDirs() (peerengine.Dirs, error) {
 // productionDeps returns the seams over this machine's own state.
 func productionDeps() deps {
 	return deps{
-		dirs:     productionDirs,
-		machine:  machinename.Name,
-		farmUser: peerengine.HasFarmUser,
-		wsl:      wslDistro,
-		tailnet:  tailnetAddress,
-		hostName: os.Hostname,
+		dirs:        productionDirs,
+		machine:     machinename.Name,
+		farmUser:    peerengine.HasFarmUser,
+		wsl:         wslDistro,
+		tailnet:     tailnetAddress,
+		hostName:    os.Hostname,
+		sshdAnswers: peerengine.SSHDAnswers,
 		operator: func() (string, error) {
 			current, err := user.Current()
 			if err != nil {
@@ -140,6 +151,9 @@ func productionDeps() deps {
 		sshSession: func() (string, string) {
 			return os.Getenv(peerengine.OriginalCommandEnv), os.Getenv(peerengine.ConnectionEnv)
 		},
+		terminal:  func() bool { return stdioIsTerminal(os.Stdin, os.Stderr) },
+		confirm:   terminalConfirm,
+		discovers: discoversHere,
 	}
 }
 
@@ -211,12 +225,15 @@ Example:
 		Short:       "print the token the machine takes to approve this one",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `offer prints the offer token this machine hands machine, making this machine's key
-for that peer when it has none. It needs a release key this machine trusts. A
-machine that serves names where it takes inbound connections: ssh://<user>@<host>:<port>,
-with the farm user or, in own-user mode, the operator's login name, this machine's
-tailnet address else its host name, and the port lym peer start recorded. A machine
-in no mode names none. --ssh names a destination instead; on a machine with the
-farm user it must log in as the farm user, at the recorded port.
+for that peer when it has none. A machine that serves names where it takes inbound
+connections: ssh://<user>@<host>:<port>, with the farm user or, in own-user mode,
+the operator's login name while an sshd answers on the port, this machine's tailnet
+address else its host name, and the port lym peer start recorded. A WSL
+distribution's token names the user and port and no host; --ssh with the Windows
+host's tailnet address gives one. A machine in no mode names none. --ssh names a
+destination instead; on a machine with the farm user it must log in as the farm
+user, at the recorded port. The token also names each hub whose gate.farm.peers
+names the machine, with its origin and OS packages.
 
 Example:
   lym peer offer septim`,
@@ -237,9 +254,15 @@ Example:
 		Use:         "approve <machine>",
 		Short:       "approve a machine to run this machine's gate tier runs from the hubs named",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `approve records machine as a peer from its offer token, with the hubs this machine
-accepts work from it for and the most slots its runs take at once. Run without
---offer, it changes the hubs and slots of a peer already approved. The link is
+		Long: `approve records machine as a peer, with the hubs this machine accepts work from
+it for and the most slots its runs take at once. Run without --offer, it takes
+the offer discovery left pending for machine, shows the pairing code, the hubs
+by origin with their OS packages, the slot cap and, when this machine trusts no
+release key, the release key the same yes pins, and asks for one yes at a
+terminal. The other machine shows the same code. It refuses with no terminal, and
+while two pending offers name machine. --offer approves from a token printed by
+lym peer offer on machine and asks nothing. With no pending offer, it changes the
+hubs and slots of a peer already approved. The link is
 live only once the other machine approves this one too. This machine's farm
 server offers the sum of its peers' slots, which approve prints beside the
 default count for its hardware threads, naming a sum above the threads; the
@@ -250,6 +273,7 @@ and in a process whose environment names a lym strand: run it from a shell
 outside any lym session.
 
 Example:
+  lym peer approve septim
   lym peer approve septim --offer <token> --hubs git@example.com:org/hub.git`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -264,9 +288,37 @@ Example:
 		},
 	}
 	approve.Flags().String(offerFlag, "", "the offer `token` the peer printed")
-	approve.Flags().StringSlice(hubsFlag, nil, "the origin repositories of the hubs to accept work from the peer for")
+	approve.Flags().StringSlice(hubsFlag, nil, "the origin repositories of the hubs to accept work from the peer for; "+
+		"without --offer and with a pending offer the default is the offer's hubs the peer's record does not list as declined, beside the hubs already accepted; "+
+		"with --offer, or on a change of an approved peer, the hubs named are the whole accepted set, and every other offered hub is recorded as declined")
 	approve.Flags().Int(slotsFlag, 1, "the most `slots` the peer's runs take at once")
 	peer.AddCommand(approve)
+
+	join := &cobra.Command{
+		Use:         "join <machine>",
+		Short:       "name what this machine and another lack before the two can approve each other",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `join reads this machine's peer record, the offers discovery left pending for
+machine and the peer service's meetings, and names what each side lacks: the
+peer service not started, the root steps, no offer or meeting yet, and the
+approval each machine still gives. It starts the peer service here only when a
+lym peer start has started it before, and names lym peer start as the lack
+otherwise. It ends with the approvals, which stay the operator's, at a terminal
+on each machine. It approves nothing and writes no record, policy, pending
+offer or meeting. It runs under a strand and refuses inside a tent.
+
+Example:
+  lym peer join septim`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			clihelp.SetExit(cmd.Context(), runJoin(cmd.Context(), cmd.OutOrStdout(), d, args[0]))
+			return nil
+		},
+	}
+	peer.AddCommand(join)
 
 	revoke := &cobra.Command{
 		Use:         "revoke <machine>",

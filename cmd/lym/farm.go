@@ -39,6 +39,7 @@ func farmHost() farmserve.Host {
 		Languages:  gateslot.FarmFacts(langtable.Shipped()),
 		Floors:     farmserve.ToolFloors{Git: toolfloor.GitFloor, Tmux: toolfloor.TmuxFloor},
 		Production: buildinfo.IsProduction(),
+		HubFacts:   hubFactsReader{},
 		Lym:        selfexec.LymBinary,
 		Machine:    machinename.Name,
 		Peers:      netstate.PeerDirs,

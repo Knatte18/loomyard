@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 )
 
 // The mode words past those of the runner, each the word after `lym farm`.
@@ -76,6 +77,9 @@ type Host struct {
 	Floors ToolFloors
 	// Production says the program is a production build, which the release check of own-user mode goes by.
 	Production bool
+	// HubFacts reads the hubs this machine serves, which the peer service's offers name.
+	// The peer service mode fails when it is nil.
+	HubFacts peerservice.HubFacts
 	// Lym returns the program's path.
 	Lym func() (string, error)
 	// Machine returns the machine's name.
@@ -172,8 +176,14 @@ func ModeArgs(args []string) ([]string, bool) {
 // sshd reads that as no keys.
 //
 // `lym farm peer-service` keeps the policy file in step with the peer record until SIGINT or SIGTERM, and then exits 0.
-// It takes no argument, runs as the operator's user and holds a lock in the peers directory while it runs.
+// It runs discovery beside that, runs as the operator's user and holds a lock in the peers directory while it runs.
 // It exits 3 when another peer service holds that lock, and 1 when it cannot start.
+// Once it installed a release a peer pushed, the process replaces itself with the installed lym under the same args.
+// Its `-test-listen <host:port>` and `-test-peer <host:port>` flags, given together, exist for tests alone:
+// discovery listens and dials on those loopback addresses in place of the tailnet's.
+// There is no farm user, no WSL and a policy file under the state directory.
+// `-test-recheck <duration>`, at least a second, caps each wait of discovery.
+// A test address that is not loopback exits 2.
 //
 // `lym farm watch` shows in a terminal what this machine's farm server runs for its peers, one row per run.
 // It reads the server's status record, in either serving mode, and runs until SIGINT or SIGTERM, when it exits 0.
@@ -244,7 +254,9 @@ func fail(code int, err ...any) int {
 func refuseUnknownMode(args []string) int {
 	fmt.Fprintf(os.Stderr, "lym farm: unknown mode %q; way forward: run `lym farm %s`, `lym farm %s`, "+
 		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>`, "+
-		"`lym farm %s <peer>`, `lym farm %s <user>`, `lym farm %s` or `lym farm %s`\n",
+		"`lym farm %s <peer>`, `lym farm %s <user>`, `lym farm %s` or `lym farm %s`; "+
+		"the -test-listen, -test-peer and -test-recheck flags of `lym farm peer-service` exist for tests alone, "+
+		"as the serve mode's -test- flags do\n",
 		args, serveMode, probeMode, RunnerMode, CommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
 		entryMode, keysMode, peerServiceMode, peerengine.FarmWatchMode)
 	return exitUsage

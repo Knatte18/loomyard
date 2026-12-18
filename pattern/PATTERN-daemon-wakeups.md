@@ -166,6 +166,13 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it syncs the policy from the peer record once a minute;
   a `lymnet/internal/watch` event on the record also wakes it, and no two syncs start within a second of each other;
   it spawns nothing,
+- the peer service's discovery loop in `lymnet/peerservice/discovery.go`:
+  it wakes once a minute and spawns one `tailscale` per wake, its base and ceiling both a minute so it never backs off further,
+  and after a failed read every ten seconds until a read succeeds;
+  a `Kick` also wakes it, and its accept loop blocks on accept with no timed wake,
+- the peer service's link loops in `lymnet/peerservice/link.go`:
+  the reader blocks on `Receive`, and the writer wakes at each recheck and each `Kick`, with sends at least a second apart;
+  it spawns nothing,
 - the farm server's free-space sampler in `lymnet/farmserve/freespace.go`:
   it wakes once a second, only while a run is active,
 - the farm listener's accept loop in `lymnet/farmlisten/accept.go`:

@@ -5,19 +5,28 @@ package farmserve
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
+	"net"
+	"net/netip"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/internal/filelock"
 	"github.com/Knatte18/lymnet/internal/watch"
+	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
+	"github.com/Knatte18/lymnet/tailnet"
 )
 
 // peerServiceMode is the mode word of the peer service, the word after `lym farm`.
@@ -28,6 +37,9 @@ const peerServiceRecheck = time.Minute
 
 // peerServiceFloor is the least time between the start of one sync and the start of the next.
 const peerServiceFloor = time.Second
+
+// testDialBound bounds a dial of the peer the test-only flag names.
+const testDialBound = 10 * time.Second
 
 // peersDirMode is the mode of the peers directory the service makes when it is missing.
 const peersDirMode = 0o755
@@ -42,6 +54,8 @@ type PeerService struct {
 	Recheck time.Duration
 	// After returns a channel that receives once d has passed; nil means time.After.
 	After func(time.Duration) <-chan time.Time
+	// Discovery finds the machine's peers and exchanges offers with them; nil runs no discovery.
+	Discovery *peerservice.Discovery
 }
 
 // RunPeerService keeps the policy file in step with the peer record until ctx ends, and then returns nil.
@@ -49,6 +63,9 @@ type PeerService struct {
 // so a policy directory a root step makes later gets the policy within that period.
 // Two syncs start at least a second apart.
 // A failed sync is logged once per episode and never ends the service.
+// It runs the service's Discovery beside the sync, and kicks it at each change of the record.
+// A discovery that returns an error is logged once per episode and run again after the recheck period.
+// A discovery that returns peerservice.ErrInstalled ends the service, which returns that error.
 // It returns ErrRunning when another peer service holds the lock in the peers directory.
 func RunPeerService(ctx context.Context, service PeerService) error {
 	peersDir := filepath.Join(service.Dirs.State, netdirs.PeersDirName)
@@ -85,6 +102,24 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 		events = watcher.Events()
 	}
 
+	// installed is closed once discovery installed a release.
+	installed := make(chan struct{})
+	if service.Discovery != nil {
+		discoveryCtx, stopDiscovery := context.WithCancel(ctx)
+		var running sync.WaitGroup
+		running.Add(1)
+		go func() {
+			defer running.Done()
+			if runDiscovery(discoveryCtx, service.Discovery, after, recheck) {
+				close(installed)
+			}
+		}()
+		defer func() {
+			stopDiscovery()
+			running.Wait()
+		}()
+	}
+
 	warned := false
 	for {
 		if _, err := peerengine.SyncPolicy(service.Dirs, farmUser()); err != nil {
@@ -104,6 +139,8 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 			select {
 			case <-ctx.Done():
 				return nil
+			case <-installed:
+				return peerservice.ErrInstalled
 			case <-wake:
 				woken = true
 			case _, open := <-events:
@@ -112,34 +149,184 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 					continue
 				}
 				woken = true
+				if service.Discovery != nil {
+					service.Discovery.Kick()
+				}
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-installed:
+			return peerservice.ErrInstalled
 		case <-floor:
 		}
 	}
 }
 
-// runPeerServiceMode runs the peer service mode over args, whose only element is the mode word.
+// runDiscovery runs discovery until ctx ends and runs it again after the wait whenever it returns an error.
+// An error is logged once per episode, which the next run that stays up ends.
+// It reports true, and runs discovery no more, once discovery installed a release.
+func runDiscovery(ctx context.Context, discovery *peerservice.Discovery, after func(time.Duration) <-chan time.Time, wait time.Duration) bool {
+	warned := false
+	for {
+		err := discovery.Run(ctx)
+		if ctx.Err() != nil {
+			return false
+		}
+		if errors.Is(err, peerservice.ErrInstalled) {
+			return true
+		}
+		if err != nil {
+			if warned {
+				netlog.Debug("farmserve: discovery is still not running", "err", err)
+			} else {
+				netlog.Warn("farmserve: discovery ended; it runs again after the recheck", "err", err)
+			}
+			warned = true
+		} else {
+			warned = false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-after(wait):
+		}
+	}
+}
+
+// errPeerServiceArgs is the refusal of an argument the peer service mode does not know.
+var errPeerServiceArgs = errors.New("farmserve: the peer service takes no such argument")
+
+// peerServiceTestFlags parses the arguments after the peer service's mode word: its test-only flags.
+// listen and peer are both set or both empty, and each is a host and port on a loopback address.
+// A positive recheck below one second counts as one second.
+func peerServiceTestFlags(args []string) (listen, peer string, recheck time.Duration, err error) {
+	flags := flag.NewFlagSet(peerServiceMode, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&listen, "test-listen", "", "")
+	flags.StringVar(&peer, "test-peer", "", "")
+	flags.DurationVar(&recheck, "test-recheck", 0, "")
+	if flags.Parse(args) != nil || flags.NArg() != 0 {
+		return "", "", 0, errPeerServiceArgs
+	}
+	const wayForward = "way forward: run `lym farm " + peerServiceMode + "` with no flags"
+	if (listen == "") != (peer == "") {
+		return "", "", 0, fmt.Errorf("farmserve: -test-listen and -test-peer go together; %s", wayForward)
+	}
+	for _, address := range []string{listen, peer} {
+		if address == "" {
+			continue
+		}
+		if parsed, err := netip.ParseAddrPort(address); err != nil || !parsed.Addr().IsLoopback() {
+			return "", "", 0, fmt.Errorf("farmserve: the test address %q is no loopback IP and port; %s", address, wayForward)
+		}
+	}
+	if recheck > 0 && recheck < testBackoffFloor {
+		fmt.Fprintf(os.Stderr, "lym farm: -test-recheck %s is below the floor, so %s stands\n", recheck, testBackoffFloor)
+		recheck = testBackoffFloor
+	}
+	return listen, peer, recheck, nil
+}
+
+// meetOnTestAddresses has discovery listen on listen and dial peer alone, as two machines of one tailnet user.
+// Both are loopback hosts and ports that peerServiceTestFlags admitted.
+func meetOnTestAddresses(discovery *peerservice.Discovery, listen, peer string) {
+	node := func(address netip.Addr) tailnet.Node {
+		return tailnet.Node{Addresses: []netip.Addr{address}, UserID: 1, Online: true}
+	}
+	own := netip.MustParseAddrPort(listen).Addr()
+	status := tailnet.Status{Self: node(own), Peers: []tailnet.Node{node(netip.MustParseAddrPort(peer).Addr())}}
+	discovery.FarmUser, discovery.WSL = false, false
+	discovery.Status = func(context.Context) (tailnet.Status, error) { return status, nil }
+	discovery.Listen = func(ctx context.Context, _ string) (net.Listener, error) {
+		var config net.ListenConfig
+		return config.Listen(ctx, "tcp", listen)
+	}
+	// The default dial would connect from 127.0.0.1, which the built status does not list.
+	discovery.Dial = func(ctx context.Context, _ string) (net.Conn, error) {
+		dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: own.AsSlice()}, Timeout: testDialBound}
+		return dialer.DialContext(ctx, "tcp", peer)
+	}
+}
+
+// runPeerServiceMode runs the peer service mode over args: the mode word and the test-only flags.
 // It runs the service until SIGINT or SIGTERM, and exits 3 when another peer service runs already.
+// Once the service installed a release, the process replaces itself with the installed lym under the same args.
 func runPeerServiceMode(host Host, args []string) int {
-	if len(args) != 1 {
+	listen, peer, recheck, err := peerServiceTestFlags(args[1:])
+	switch {
+	case errors.Is(err, errPeerServiceArgs):
 		return refuseUnknownMode(args)
+	case err != nil:
+		return fail(exitUsage, err)
+	}
+	if host.HubFacts == nil {
+		return fail(exitFailure, errors.New("farmserve: the host has no HubFacts; this is a wiring fault"))
 	}
 	dirs, err := host.Peers()
 	if err != nil {
 		return fail(exitFailure, err)
 	}
+	machine, err := host.Machine()
+	if err != nil {
+		return fail(exitFailure, fmt.Errorf("read the machine's name: %w", err))
+	}
+	operator, err := user.Current()
+	if err != nil {
+		return fail(exitFailure, fmt.Errorf("read the operator's login name: %w", err))
+	}
+	// Read before any install replaces the file, after which the running program's path names no file.
+	lym, err := host.Lym()
+	if err != nil {
+		return fail(exitFailure, fmt.Errorf("find the executable: %w", err))
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return fail(exitFailure, fmt.Errorf("find the operator's home directory: %w", err))
+	}
+	service := PeerService{}
+	if listen != "" {
+		// No test writes the machine's real policy.
+		dirs.PolicyFile = filepath.Join(dirs.State, netdirs.PeersDirName, "test-"+netdirs.FarmPolicyFileName)
+		service.FarmUser = func() bool { return false }
+	}
+	discovery := &peerservice.Discovery{
+		Dirs:     dirs,
+		Facts:    host.HubFacts,
+		Machine:  machine,
+		FarmUser: peerengine.HasFarmUser(),
+		Operator: operator.Username,
+		WSL:      peerservice.InWSL(),
+		Status:   tailnet.Read,
+		Release: lymrelease.Machine{
+			Dirs: dirs.Release, Lym: lym, Home: home,
+			Production: host.Production,
+			ProbeBound: farmwire.UpdateProbeBound,
+			Probe: func(ctx context.Context, binary string) (string, error) {
+				return lymrelease.RunProbe(ctx, binary, farmwire.UpdateProbeBound)
+			},
+			TempDir: host.TempDir,
+		},
+	}
+	if listen != "" {
+		meetOnTestAddresses(discovery, listen, peer)
+	}
+	if recheck > 0 {
+		discovery.After = func(wait time.Duration) <-chan time.Time { return time.After(min(wait, recheck)) }
+	}
+	service.Dirs, service.Discovery = dirs, discovery
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	err = RunPeerService(ctx, PeerService{Dirs: dirs})
+	err = RunPeerService(ctx, service)
 	switch {
 	case err == nil:
 		return 0
 	case errors.Is(err, ErrRunning):
 		return fail(RunningExit, err)
+	case errors.Is(err, peerservice.ErrInstalled):
+		argv := append([]string{lym, farmwire.FarmCommand}, args...)
+		return fail(exitFailure, "restart as the installed lym:", syscall.Exec(lym, argv, os.Environ()))
 	}
 	return fail(exitFailure, err)
 }

@@ -58,6 +58,11 @@ func (d Dirs) RecordPath() string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerRecordName)
 }
 
+// PendingPath returns the path of the store of pending offers, which lies beside the record.
+func (d Dirs) PendingPath() string {
+	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerPendingName)
+}
+
 // SetupScriptPath returns the path of the peer setup script, which lies beside the record.
 func (d Dirs) SetupScriptPath() string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerSetupScriptName)
@@ -86,6 +91,11 @@ func (d Dirs) forwardsDir() string {
 
 func (d Dirs) recordLockPath() string {
 	return d.RecordPath() + recordLockSuffix
+}
+
+// pendingLockPath returns the path of the lock that guards the store of pending offers.
+func (d Dirs) pendingLockPath() string {
+	return d.PendingPath() + recordLockSuffix
 }
 
 // linkLineLockPath returns the path of the lock that guards the operator's authorized keys file's relay key lines.

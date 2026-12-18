@@ -49,7 +49,7 @@ or a run of the peer setup script that `lym peer start` writes and prints on the
   and the root steps it prints run there, and the verb says so;
 - one that trusts the key and holds every package needs no step there for this hub;
 - one that trusts the key but lacks a package the hub needs, such as one `gate.farm.packages` gained,
-  serves without it, and the verb names the packages it lacks and the install command to run in its distribution.
+  serves without it, and the verb names the packages it lacks and `lym peer start` with the script it prints.
 
 When this machine's toolchain of the hub's farm language cannot be read in the hub's anchor worktree,
 the verb says the farm listener reads none, so a tier run whose toolchain the farm does not already hold stays on this machine.
@@ -130,11 +130,11 @@ A gate call in a hub with `gate.farm.enabled` true and `gate.farm.listen` empty 
 at most once per `farmcore.JoinRetry`, and logs its output to `.lym/farm/join.log` beside `start.log`.
 The farm machine already trusts the machine's key, so the second hub sets up its own token and listener, and starts its farm server over SSH,
 with no step on the farm machine unless the farm machine lacks one of its packages.
-The farm user cannot install a package, since that needs root, so the operator installs it in the distribution.
+The farm user cannot install a package, since that needs root, so the operator runs the peer setup script that `lym peer start` prints.
 A pairing that reaches the farm machine records the packages it lacks in `.lym/farm/lacking.json`,
-and every gate call that may send tier runs to the farm prints a line naming them and the install command,
+and every gate call that may send tier runs to the farm prints a line naming them and `lym peer start`,
 so the notice of a detached pairing reaches the operator, not only `join.log`.
-The line stays until a pairing finds nothing lacking: install the packages, then `lym gate farm pair`.
+The line stays until a pairing finds nothing lacking: run the peer setup script, then `lym gate farm pair`.
 A hub that reaches the farm machine at another SSH host or port pairs with it as with another farm machine.
 Pairing a hub with a farm machine leaves its pairings with the others in place, so a hub may pair with several.
 A pairing records this machine's current key, which replaces the one the record held.
@@ -150,12 +150,38 @@ A hub that names only `gate.farm.peers` reaches its first approved peer at that 
 A peer whose destination is of another user is skipped for the next candidate.
 
 The operator links two machines from a shell outside any lym session.
-First `lym peer start` runs once on the farm machine, and the root steps it prints run there.
-Then each machine approves the other with `lym peer offer` and `lym peer approve`.
-An approval, a revoke, a keep-off and a serve switch need no root step of their own.
-`lym peer offer <peer>` prints a token that the operator carries to the peer.
+`lym peer start` runs once on each machine, and the root steps it prints run on the farm machine.
+It starts the peer service, which finds the machine's peers on the tailnet, exchanges offers with them,
+keeps the policy in step with the peer record and carries releases between linked machines.
+`lym peer join <peer>` is the orch's groundwork verb:
+it names what this machine and the peer still lack for the pairing, starts the peer service where `lym peer start` started it before, and approves nothing.
+
+The peer service reads `tailscale status` every minute, and every ten seconds after a failed read.
+It listens on the discovery port, 42099, on this machine's tailnet addresses alone.
+It dials that port on each online peer of the operator's own tailnet user, skips tagged nodes,
+and answers only a connection from an address the status lists for such a peer.
+In a WSL distribution it listens behind the Windows host's port proxy and dials no one: the other machine dials it.
+The proxy hands the service every connection from the host's address, so the user check does not hold there.
+Discovery grants nothing.
+Two services that meet exchange offers, and each records the other's offer as pending until the operator approves it.
+A machine holds at most 64 pending offers, 8 from one source address, and an offer lapses seven days after its last exchange.
+
+Both machines show one pairing code for an approval, derived from both machines' offers.
+`lym peer approve <machine>` shows that code, the hubs the offer names by origin, their packages, the slot cap and the release key the approval pins,
+and asks the operator for one yes.
+The operator checks that the code matches the one on the other machine before saying yes.
+A machine that trusts no release key pins the one the offers name with its first yes.
+The yes approves per hub, and each machine approves the other.
+An approval, a revoke, a keep-off and a serve switch need no root step of their own,
+and the packages the approval carries go into the peer setup script, which the operator runs again only as the root steps below say.
+
+Off a tailnet, for a tagged node and for two WSL distributions, the token flow stays, as does the outbound SSH transport below,
+and a machine that cannot join a tailnet may name one fixed farm through `gate.farm.ssh`.
+`lym peer offer <peer> --ssh <destination>` prints a token that the operator carries to the peer.
 The token names the offering machine, its public key for that peer, the SSH destination it takes logins at, if any,
-the release key it trusts and how it serves: as a farm user, as the operator's own user or not at all.
+the release key it trusts, if any, and how it serves: as a farm user, as the operator's own user or not at all.
+It also names each hub that admits the peer, with the OS packages that hub needs.
+A WSL distribution's token names a login user and port and no host, which discovery fills from the address it dialled and an approval by token refuses.
 It holds no secret and grants nothing until `lym peer approve <machine> --offer <token>` takes it on the peer.
 An approval refuses the token of another machine than it names, and one whose release key this machine does not trust.
 
@@ -164,8 +190,11 @@ The private half lies in `lym-credentials` under the per-user lym state director
 A hub also has its farm token, which proves the hub's listener and the farm's server to each other.
 
 An approval limits what the peer may run here:
-`--hubs` lists the origin repositories of the hubs whose runs this machine takes, none without it,
-and `--slots` caps the run slots the peer's runs hold at once, 1 without it.
+`--hubs` lists the origin repositories of the hubs whose runs this machine takes.
+With `--offer`, and for a change of an approved peer with no pending offer, an approval takes none without it.
+Approving a pending offer takes the offer's hubs that the peer's record does not list as declined unless `--hubs` names others,
+and keeps the hubs the peer has accepted already.
+`--slots` caps the run slots the peer's runs hold at once, 1 without it.
 For each such hub it pins one port on this machine's loopback, which no other peer gets.
 `lym peer serve off` stops new runs of every peer, and `lym peer revoke <machine>` ends one peer's approval;
 a run that was granted before either still finishes.
@@ -214,8 +243,11 @@ the port proxy hands sshd every connection from the Windows host's own address, 
 Its last step records its revision, boot and port in a root-owned file under `/var/lib/lymfarm-setup`.
 Installing a changed `lym` first ends the running farm server, which ends its runs.
 The script fails when the server does not end within a minute, naming the server's process to end.
-The root step reruns only for a new revision, a lacking package of those three, or a changed SSH port:
-`lym peer start` names it as lacking then, and `--ssh-port <port>` changes the port.
+The root steps run once per machine: for a new peer or a changed approval they never run again.
+They run again only for a package a hub adds after the approval, a changed SSH port, or a later `lym` whose root step changed:
+`lym peer start` names the step as lacking then, and `--ssh-port <port>` changes the port.
+The packages of every approved hub are in the script, so it needs no rerun after an approval.
+After a reboot the peer service and, in own-user mode, the farm server come back through their user units, as the logon section above says.
 A revoked peer's ports stay parked until the farm machine's next boot after the drop-in's root step, or `wsl --shutdown`;
 a key change parks the old ports likewise.
 After `wsl --shutdown`, run `schtasks /run /tn "lym farm logon"` on the Windows host,
@@ -263,6 +295,8 @@ A server that was killed leaves its record behind, and every view drops the runs
 
 Every peer link carries signed `lym` releases both ways, so one deploy reaches every linked machine,
 directly or through a peer that holds the release.
+The peer service carries them, so a farm-user machine with no hub takes the operator's deploys.
+No release travels until both machines trust one key.
 When a link connects, the side with the newer release sends it:
 the sender's listener pushes the release its machine holds, and the farm's server offers the one it runs.
 The receiver installs only a release signed by the key it trusts and newer than its own.
@@ -404,7 +438,8 @@ To move it:
    Then run the peer setup script `lym peer start` printed, inside the distribution, see Peers above,
    which turns sshd's root login off and removes the hub's key from root.
 3. Approve the two machines on each other with `lym peer offer` and `lym peer approve`, see Peers above.
-   The farm machine's `lym peer approve` names the origin of every hub to move in `--hubs`, since an approval takes no hub without it.
+   The farm machine's `lym peer approve --offer <token>` names the origin of every hub to move in `--hubs`, since that approval takes no hub without it.
+   An approval of a pending offer takes the offer's undeclined hubs without the flag.
 4. On the hub's machine, run `lym gate farm start`.
    The farm user's server is sent each toolchain once more, into `/var/lib/lymfarm-toolchains`.
 
@@ -541,12 +576,12 @@ Setup installs nothing by hand on the farm beyond what the peer setup script doe
 The farm installs no OS package itself, since an install needs root.
 The peer setup script installs `openssh-server`, git and tmux.
 The OS packages `gate.farm.packages` names, and the libraries the toolchains of the hub's farm languages load,
-are the operator's to install in the distribution until an approval carries them into that script:
-the farm's `packages` word names them with `sudo apt-get install --no-install-recommends <packages>`.
+travel in the offer, and an approval carries them into the peer setup script, which `lym peer start` prints.
+The farm's `packages` word names the ones the farm machine lacks, and the way forward is `lym peer start` and the script it prints.
 A farm that lacks one of those packages serves without it, and names it in its log;
 a git or tmux below lym's floor keeps the farm from taking the hub's runs until it is upgraded on the farm machine.
 After a change of `gate.farm.packages` or `gate.farm.toolchains`, run `lym gate farm pair` again.
-It names the packages the farm machine lacks and the command that installs them.
+It names the packages the farm machine lacks and the way forward.
 The farm installs its own toolchain of the hub's language, which the hub's listener sends when the farm lacks the version a run needs:
 the Go distribution of the hub's `go env GOVERSION`, or under `gate.scoper` dotnet the .NET distribution of the hub's `dotnet --version`, with that one SDK.
 Under `gate.scoper` python, the language table's `python` row, it is the uv-managed CPython the anchor worktree's `.venv` was made from.
@@ -644,6 +679,7 @@ For a package that restore does not fetch, `lym gate test --host local` runs the
 A .NET project with no lock file and no restore result as new as its project file keeps the run on the hub.
 For a .NET hub the farm machine needs the libraries the .NET runtime loads: `libunwind8`, and `libicu-dev`, which brings the release's ICU.
 For a Rust hub it needs `gcc` and `libc6-dev`, since rustc links a test binary with the system's C compiler.
+The peer setup script installs them once the hub is approved.
 A hub whose tests also run another language's toolchain names that language in `gate.farm.toolchains`,
 such as `lym config gate --set farm.toolchains=[dotnet]` for a Go hub whose tests run `dotnet`.
 The farm then gets this machine's toolchain of that language too, as it resolves in the prime,
@@ -735,9 +771,7 @@ so an approval that raises a cap takes effect with no restart, and its queue rep
 A pool that shrinks leaves the runs that hold slots alone, and grants nothing new until enough of them end.
 `lym peer approve` prints the sum beside the count that suits the machine's hardware threads, two per 16 and at least one;
 a sum above the machine's threads is named there and never refused.
-No hub's config names a count: `gate.farm.slots` is retired.
-Every reconcile drops it from the hub's gate config, and a machine file that still sets it loads with a warning
-naming `lym config gate --layer machine --unset farm.slots`.
+No hub's config names a count.
 
 ## Throttling a farm machine for a while
 

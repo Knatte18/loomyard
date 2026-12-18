@@ -169,8 +169,8 @@ The `farm` block:
 - `go_flags` are appended to `GOFLAGS` of every command of a farm run.
 - `prebuilds` lets a farm run ask for its program under test to be built once, before its commands.
 - `system_packages` are the OS packages the farm machine needs for a hub whose farm runs the language.
-  The operator installs them in the farm's distribution with `sudo apt-get install --no-install-recommends <packages>`,
-  which the farm's lacking-package line names.
+  An approval carries them into the peer setup script that `lym peer start` prints, which installs them,
+  and the farm's lacking-package line names `lym peer start`.
 - `dependencies` is the dependency kind.
 
 The `python` row's block is one example: its `run_settings` set uv offline, `UV_PYTHON` through `{toolchain}`

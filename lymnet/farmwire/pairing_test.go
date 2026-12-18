@@ -61,6 +61,9 @@ func handoffJSON(t *testing.T, version int, pairing farmwire.Pairing) string {
 //lym:seam lymnet/farmwire#ReleasePush
 //lym:seam lymnet/farmwire#Repin
 //lym:seam lymnet/farmwire#ReleaseRefusal
+//lym:seam lymnet/farmwire#PeerHello
+//lym:seam lymnet/farmwire#PeerOffer
+//lym:seam lymnet/farmwire#PeerLink
 func TestDecodePairing(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
@@ -172,8 +175,9 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameToolchainEnd, farmwire.FrameProvisionState,
 			farmwire.FrameResultsChunk, farmwire.FrameReleaseOffer, farmwire.FrameReleaseFetch, farmwire.FrameReleaseChunk,
 			farmwire.FrameReleaseHeld, farmwire.FrameReleasePush, farmwire.FrameReleasePushChunk, farmwire.FrameRepin,
+			farmwire.FramePeerHello, farmwire.FramePeerOffer, farmwire.FramePeerLink,
 		}
-		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24}
+		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27}
 		if !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
 		}
@@ -196,6 +200,9 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.ReleasePush{}, []string{"manifest", "signature"}},
 			{farmwire.Repin{}, []string{"machine", "public_key"}},
 			{farmwire.ReleaseRefusal{}, []string{"serial", "build", "cause"}},
+			{farmwire.PeerHello{}, []string{"machine"}},
+			{farmwire.PeerOffer{}, []string{"token"}},
+			{farmwire.PeerLink{}, []string{"approves", "release_running", "release_refused", "release_key"}},
 			{farmwire.ReleaseOffer{}, []string{"manifest", "signature"}},
 			{farmwire.ReleaseFetch{}, []string{"serial"}},
 			{farmwire.ReleaseChunk{}, []string{"part", "offset", "data", "last"}},

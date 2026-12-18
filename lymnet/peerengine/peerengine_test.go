@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	"github.com/google/go-cmp/cmp"
@@ -108,6 +110,34 @@ func approveFarmPeer(t *testing.T, dirs peerengine.Dirs, peer, token string, hub
 	}
 }
 
+// recordPending records offer as pending on the machine of dirs, exchanged now, and returns its digest.
+func recordPending(t *testing.T, dirs peerengine.Dirs, offer peerengine.Offer) string {
+	t.Helper()
+	if err := peerengine.RecordPending(dirs, offer, peerengine.PendingSource{Address: "100.0.0.1"}, time.Now()); err != nil {
+		t.Fatalf("RecordPending(%s) failed: %v", offer.Machine, err)
+	}
+	digest, err := peerengine.PendingOffer{Offer: offer}.Digest()
+	if err != nil {
+		t.Fatalf("Digest() failed: %v", err)
+	}
+	return digest
+}
+
+// wantPin checks that the machine of dirs pins the key of trustedSeed from machine, or with machine empty pins none.
+func wantPin(t *testing.T, dirs peerengine.Dirs, machine string) {
+	t.Helper()
+	pin, pinned, err := lymrelease.ReadPin(dirs.Release)
+	if err != nil {
+		t.Fatalf("ReadPin() failed: %v", err)
+	}
+	if pinned != (machine != "") || pin.Machine != machine {
+		t.Errorf("ReadPin() = machine %q, pinned %v; want machine %q", pin.Machine, pinned, machine)
+	}
+	if pinned && !pin.PublicKey.Equal(netkit.Signer(trustedSeed).Public()) {
+		t.Errorf("ReadPin() key = %x; want the offer's key", pin.PublicKey)
+	}
+}
+
 // offeredKey returns the public key the offer of token carries.
 func offeredKey(t *testing.T, token string) string {
 	t.Helper()
@@ -195,6 +225,7 @@ func TestOfferRoundTripsIntoTheApprovingRecord(t *testing.T) {
 		if info.Mode().Perm() != 0o600 {
 			t.Errorf("the receiver's private key mode = %v; want 0600", info.Mode().Perm())
 		}
+		wantPin(t, receiver, "")
 	})
 
 	t.Run("OfferNamingAnotherReleaseKeyIsRefused", func(t *testing.T) {
@@ -216,17 +247,280 @@ func TestOfferRoundTripsIntoTheApprovingRecord(t *testing.T) {
 		}
 	})
 
-	t.Run("MachineTrustingNoKeyRefusesBothVerbs", func(t *testing.T) {
+	t.Run("MachineTrustingNoKeyOffersNoReleaseKey", func(t *testing.T) {
 		t.Parallel()
-		token := offerToken(t, "alpha", "beta")
-		bare := machineDirs(t, 0, false)
-		_, offerErr := peerengine.MakeOffer(bare, peerengine.OfferRequest{Machine: "beta", Peer: "alpha"})
-		_, _, approveErr := peerengine.Approve(bare, peerengine.Approval{
+		token, err := peerengine.MakeOffer(machineDirs(t, 0, false), peerengine.OfferRequest{Machine: "beta", Peer: "alpha"})
+		if err != nil {
+			t.Fatalf("MakeOffer() failed: %v", err)
+		}
+		offer, err := peerengine.ReadOffer(token)
+		if err != nil || offer.ReleaseKey != "" {
+			t.Errorf("ReadOffer() = release key %q, error %v; want no release key", offer.ReleaseKey, err)
+		}
+	})
+
+	t.Run("MachineTrustingNoKeyPinsTheOffersKey", func(t *testing.T) {
+		t.Parallel()
+		receiver := machineDirs(t, 0, false)
+		approveFarmPeer(t, receiver, "alpha", offerToken(t, "alpha", "beta"), hubOne)
+		wantPin(t, receiver, "alpha")
+	})
+
+	t.Run("AnOfferOfNoKeyIsApprovedAndPinsNothing", func(t *testing.T) {
+		t.Parallel()
+		token, err := peerengine.MakeOffer(machineDirs(t, 0, false), peerengine.OfferRequest{Machine: "alpha", Peer: "beta"})
+		if err != nil {
+			t.Fatalf("MakeOffer() failed: %v", err)
+		}
+		for _, seed := range []byte{0, trustedSeed} {
+			receiver := machineDirs(t, seed, false)
+			approveFarmPeer(t, receiver, "alpha", token, hubOne)
+			wantPin(t, receiver, "")
+		}
+	})
+
+	// pend records as pending on receiver the offer machine alpha builds with sender for it, and returns it with its digest.
+	pend := func(t *testing.T, receiver, sender peerengine.Dirs, hubs ...peerengine.OfferHub) (peerengine.Offer, string) {
+		t.Helper()
+		offer, err := peerengine.BuildOffer(sender, peerengine.OfferRequest{
+			Machine: "alpha", Peer: "home", SSH: "lymfarm@alpha.example", Mode: peerengine.ModeFarmUser, Hubs: hubs,
+		})
+		if err != nil {
+			t.Fatalf("BuildOffer() failed: %v", err)
+		}
+		return offer, recordPending(t, receiver, offer)
+	}
+	twoHubs := []peerengine.OfferHub{{Origin: hubOne, Packages: []string{"libssl-dev"}}, {Origin: hubTwo, Packages: []string{"libicu-dev"}}}
+	approvePending := func(dirs peerengine.Dirs, digest string, hubs ...string) (peerengine.Record, error) {
+		record, _, err := peerengine.Approve(dirs, peerengine.Approval{
+			Machine: "home", Peer: "alpha", Pending: true, PendingDigest: digest, Hubs: hubs, FarmUser: true,
+		})
+		return record, err
+	}
+	wantRecord := func(t *testing.T, dirs peerengine.Dirs, want peerengine.Record) {
+		t.Helper()
+		got, err := peerengine.ReadRecord(dirs)
+		if err != nil {
+			t.Fatalf("ReadRecord() failed: %v", err)
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("record mismatch (-want +got):\n%s", diff)
+		}
+	}
+	pendingCount := func(t *testing.T, dirs peerengine.Dirs) int {
+		t.Helper()
+		offers, err := peerengine.PendingOffers(dirs, "alpha", time.Now())
+		if err != nil {
+			t.Fatalf("PendingOffers() failed: %v", err)
+		}
+		return len(offers)
+	}
+
+	t.Run("APendingApprovalTakesTheOfferAndRecordsItsPackages", func(t *testing.T) {
+		t.Parallel()
+		receiver := machineDirs(t, 0, false)
+		_, digest := pend(t, receiver, machineDirs(t, trustedSeed, false), twoHubs...)
+
+		record, err := approvePending(receiver, digest, hubOne)
+		if err != nil {
+			t.Fatalf("Approve() failed: %v", err)
+		}
+		wantHubs := []peerengine.AcceptedHub{{Origin: hubOne, Port: netdirs.PeerPortFirst, Packages: []string{"libssl-dev"}}}
+		if diff := cmp.Diff(wantHubs, record.Peers[0].Hubs); diff != "" {
+			t.Errorf("accepted hubs mismatch (-want +got):\n%s", diff)
+		}
+		wantDeclined := []peerengine.DeclinedHub{{Origin: hubTwo, Packages: []string{"libicu-dev"}}}
+		if diff := cmp.Diff(wantDeclined, record.Peers[0].Declined); diff != "" {
+			t.Errorf("declined hubs mismatch (-want +got):\n%s", diff)
+		}
+		if got := pendingCount(t, receiver); got != 0 {
+			t.Errorf("pending offers of alpha = %d; want none", got)
+		}
+		wantPin(t, receiver, "alpha")
+
+		// A change of hubs and slots keeps a kept hub's packages, declines a dropped one and takes an approved one back.
+		change := func(hubs ...string) peerengine.Peer {
+			record, _, err := peerengine.Approve(receiver, peerengine.Approval{Machine: "home", Peer: "alpha", Hubs: hubs, FarmUser: true})
+			if err != nil {
+				t.Fatalf("Approve(%v) failed: %v", hubs, err)
+			}
+			return record.Peers[0]
+		}
+		if diff := cmp.Diff(wantDeclined, change(hubOne).Declined); diff != "" {
+			t.Errorf("declined hubs after keeping one (-want +got):\n%s", diff)
+		}
+		both := change(hubOne, hubTwo)
+		if len(both.Declined) != 0 || !slices.Equal(both.Hubs[0].Packages, []string{"libssl-dev"}) {
+			t.Errorf("Approve() of both hubs = %+v; want none declined and the kept hub's packages", both)
+		}
+		want := []peerengine.DeclinedHub{{Origin: hubOne, Packages: []string{"libssl-dev"}}}
+		if diff := cmp.Diff(want, change(hubTwo).Declined); diff != "" {
+			t.Errorf("declined hubs after dropping one (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("TwoPendingOffersOfOneMachineAreRefused", func(t *testing.T) {
+		t.Parallel()
+		receiver := machineDirs(t, trustedSeed, false)
+		_, digest := pend(t, receiver, machineDirs(t, trustedSeed, false))
+		pend(t, receiver, machineDirs(t, trustedSeed, false))
+
+		_, err := approvePending(receiver, digest, hubOne)
+
+		if !errors.Is(err, peerengine.ErrTwoPendingOffers) || !strings.Contains(err.Error(), "--offer") {
+			t.Errorf("Approve() error = %v; want ErrTwoPendingOffers naming `--offer`", err)
+		}
+		wantRecord(t, receiver, peerengine.Record{})
+	})
+
+	t.Run("AnOfferReplacedSinceItWasShownIsRefused", func(t *testing.T) {
+		t.Parallel()
+		otherKey, err := peerengine.BuildOffer(machineDirs(t, otherSeed, false), peerengine.OfferRequest{Machine: "alpha", Peer: "home"})
+		if err != nil {
+			t.Fatalf("BuildOffer() failed: %v", err)
+		}
+		replacements := map[string]func(*peerengine.Offer){
+			"AnotherReleaseKey": func(o *peerengine.Offer) { o.ReleaseKey = otherKey.ReleaseKey },
+			"AnotherHub":        func(o *peerengine.Offer) { o.Hubs = []peerengine.OfferHub{{Origin: hubThree}} },
+		}
+		for name, replace := range replacements {
+			receiver := machineDirs(t, 0, false)
+			offer, digest := pend(t, receiver, machineDirs(t, trustedSeed, false), twoHubs...)
+			replace(&offer)
+			recordPending(t, receiver, offer)
+
+			_, err := approvePending(receiver, digest, hubOne)
+
+			if err == nil || !strings.Contains(err.Error(), "lym peer approve alpha") {
+				t.Errorf("%s: Approve() error = %v; want a refusal naming `lym peer approve alpha`", name, err)
+			}
+			wantRecord(t, receiver, peerengine.Record{})
+			wantPin(t, receiver, "")
+			if got := pendingCount(t, receiver); got != 1 {
+				t.Errorf("%s: pending offers of alpha = %d; want 1", name, got)
+			}
+		}
+	})
+
+	t.Run("APendingOfferOfAnotherKeyChangesNothingUntilApproved", func(t *testing.T) {
+		t.Parallel()
+		receiver := machineDirs(t, trustedSeed, true)
+		approveFarmPeer(t, receiver, "alpha", offerToken(t, "alpha", "home"), hubOne)
+		before, err := peerengine.ReadRecord(receiver)
+		if err != nil {
+			t.Fatalf("ReadRecord() failed: %v", err)
+		}
+		policyBefore, err := os.ReadFile(receiver.PolicyFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		offer, digest := pend(t, receiver, machineDirs(t, trustedSeed, false))
+
+		wantRecord(t, receiver, before)
+		if policy, err := os.ReadFile(receiver.PolicyFile); err != nil || string(policy) != string(policyBefore) {
+			t.Errorf("policy = %s, %v; want it unchanged", policy, err)
+		}
+		record, err := approvePending(receiver, digest, hubOne)
+		if err != nil {
+			t.Fatalf("Approve() failed: %v", err)
+		}
+		if record.Peers[0].PublicKey != offer.PublicKey {
+			t.Errorf("public key = %q; want the pending offer's %q", record.Peers[0].PublicKey, offer.PublicKey)
+		}
+	})
+
+	t.Run("HubsReadBackAndAPackageThatIsNoNameIsRefused", func(t *testing.T) {
+		t.Parallel()
+		sender := machineDirs(t, trustedSeed, false)
+		hubs := []peerengine.OfferHub{{Origin: hubOne, Packages: []string{"git", "libssl-dev"}}, {Origin: hubTwo}}
+		built, err := peerengine.BuildOffer(sender, peerengine.OfferRequest{Machine: "alpha", Peer: "beta", Hubs: hubs})
+		if err != nil {
+			t.Fatalf("BuildOffer() failed: %v", err)
+		}
+		token, err := peerengine.EncodeOffer(built)
+		if err != nil {
+			t.Fatalf("EncodeOffer() failed: %v", err)
+		}
+		offer, err := peerengine.ReadOffer(token)
+		if err != nil {
+			t.Fatalf("ReadOffer() failed: %v", err)
+		}
+		if diff := cmp.Diff(hubs, offer.Hubs); diff != "" {
+			t.Errorf("offer hubs mismatch (-want +got):\n%s", diff)
+		}
+
+		bad := []peerengine.OfferHub{{Origin: hubThree, Packages: []string{"git;reboot"}}}
+		_, err = peerengine.BuildOffer(sender, peerengine.OfferRequest{Machine: "alpha", Peer: "beta", Hubs: bad})
+		if err == nil || !strings.Contains(err.Error(), hubThree) {
+			t.Errorf("BuildOffer() error = %v; want a refusal naming the hub %s", err, hubThree)
+		}
+		refused := map[string]peerengine.OfferHub{
+			"AShellPackage":               {Origin: hubThree, Packages: []string{"git;reboot"}},
+			"APackageWithATrailingHyphen": {Origin: hubThree, Packages: []string{"openssh-server-"}},
+			"AnOriginWithEscapesAndALine": {Origin: hubThree + "\x1b[2J\nHubs: none"},
+		}
+		for name, hub := range refused {
+			built.Hubs = []peerengine.OfferHub{hub}
+			badToken, err := peerengine.EncodeOffer(built)
+			if err != nil {
+				t.Fatalf("EncodeOffer() failed: %v", err)
+			}
+			if _, err := peerengine.ReadOffer(badToken); err == nil || !strings.Contains(err.Error(), "machine alpha") {
+				t.Errorf("%s: ReadOffer() error = %v; want a refusal naming machine alpha", name, err)
+			}
+		}
+	})
+
+	t.Run("HostlessOfferTakesTheDialledHostAndIsNotApprovedWithoutOne", func(t *testing.T) {
+		t.Parallel()
+		token, err := peerengine.MakeOffer(machineDirs(t, trustedSeed, false), peerengine.OfferRequest{
+			Machine: "alpha", Peer: "beta", SSHUser: "lymfarm", SSHPort: "2222", Mode: peerengine.ModeFarmUser,
+		})
+		if err != nil {
+			t.Fatalf("MakeOffer() failed: %v", err)
+		}
+		offer, err := peerengine.ReadOffer(token)
+		if err != nil {
+			t.Fatalf("ReadOffer() failed: %v", err)
+		}
+		if got, want := offer.WithHost("100.64.0.7").SSH, "ssh://lymfarm@100.64.0.7:2222"; got != want {
+			t.Errorf("WithHost().SSH = %q; want %q", got, want)
+		}
+		_, _, err = peerengine.Approve(machineDirs(t, trustedSeed, false), peerengine.Approval{
 			Machine: "beta", Peer: "alpha", Token: token, Hubs: []string{hubOne},
 		})
-		for name, err := range map[string]error{"MakeOffer": offerErr, "Approve": approveErr} {
-			if err == nil || !strings.Contains(err.Error(), "lym machine release trust") {
-				t.Errorf("%s() error = %v; want a refusal naming `lym machine release trust`", name, err)
+		if err == nil || !strings.Contains(err.Error(), "--ssh") {
+			t.Errorf("Approve() error = %v; want a refusal naming `--ssh`", err)
+		}
+	})
+
+	t.Run("OfferLoginNamesTheUserOfTheMode", func(t *testing.T) {
+		t.Parallel()
+		recorded := peerengine.Record{SSHPort: "2222"}
+		tests := []struct {
+			name     string
+			record   peerengine.Record
+			mode     peerengine.Mode
+			answers  bool
+			wantUser string
+			wantPort string
+			// wantErr is what the refusal names; empty means none.
+			wantErr string
+		}{
+			{"FarmUserWithAnSSHD", recorded, peerengine.ModeFarmUser, true, "lymfarm", "2222", ""},
+			{"FarmUserWithNoSSHD", recorded, peerengine.ModeFarmUser, false, "lymfarm", "2222", ""},
+			{"OwnUserWithAnSSHD", recorded, peerengine.ModeOwnUser, true, "operator", "2222", ""},
+			{"OwnUserWithNoSSHD", recorded, peerengine.ModeOwnUser, false, "", "", ""},
+			{"FarmUserWithNoPort", peerengine.Record{}, peerengine.ModeFarmUser, true, "", "", "lym peer start"},
+			{"NoModeWithNoPort", peerengine.Record{}, peerengine.ModeNone, true, "", "", ""},
+		}
+		for _, tt := range tests {
+			user, port, err := peerengine.OfferLogin(tt.record, tt.mode, "operator", tt.answers)
+			refused := tt.wantErr != ""
+			if user != tt.wantUser || port != tt.wantPort || (err != nil) != refused || refused && !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("OfferLogin(%s) = %q, %q, %v; want %q, %q, refusal naming %q",
+					tt.name, user, port, err, tt.wantUser, tt.wantPort, tt.wantErr)
 			}
 		}
 	})

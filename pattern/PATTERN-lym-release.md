@@ -38,6 +38,8 @@ Each clause below names what holds it.
   `TestAReleaseOfferShortOfTheProbeInstallsNothing` in `lymnet/farmlisten` holds that.
   An own-user server restarts as a release its machine installed by another way, and then offers it;
   `TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes` in `internal/farmlive` holds that.
+- Both ways over the link between two peer services, which carries a release only to a peer that names the sender's key:
+  `TestAPeerServiceInstallsOnlyAVerifiedNewerProbedReleaseAndPushesTheOneItHolds` in `internal/farmlive` holds it.
 
 ## Outside the rule
 

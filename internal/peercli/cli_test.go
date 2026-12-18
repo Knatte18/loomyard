@@ -4,22 +4,27 @@ package peercli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
@@ -40,8 +45,13 @@ const (
 
 // harness is one machine's directories and seams.
 type harness struct {
+	name string
 	dirs peerengine.Dirs
 	d    deps
+	// asked holds the text of each question the approval put to the operator.
+	asked []string
+	// answer is what the operator answers the approval's question; newHarness sets yes.
+	answer bool
 	// systemd answers the machine's systemctl and loginctl calls from recordings.
 	systemd *farmkit.Systemd
 	// unitDir is the directory the machine's unit files are written to.
@@ -79,14 +89,15 @@ func newHarness(t *testing.T, name string, farmUser bool) *harness {
 	}
 	systemd := farmkit.NewSystemd(t)
 	unitDir := filepath.Join(t.TempDir(), "systemd", "user")
-	return &harness{dirs: dirs, systemd: systemd, unitDir: unitDir, d: deps{
-		dirs:     func() (peerengine.Dirs, error) { return dirs, nil },
-		machine:  func() (string, error) { return name, nil },
-		farmUser: func() bool { return farmUser },
-		wsl:      func() (string, bool) { return "", false },
-		operator: func() (string, error) { return "operator", nil },
-		tailnet:  func() (string, bool) { return harnessAddress, true },
-		hostName: func() (string, error) { return name + ".lan", nil },
+	h := &harness{name: name, dirs: dirs, systemd: systemd, unitDir: unitDir, answer: true, d: deps{
+		dirs:        func() (peerengine.Dirs, error) { return dirs, nil },
+		machine:     func() (string, error) { return name, nil },
+		farmUser:    func() bool { return farmUser },
+		wsl:         func() (string, bool) { return "", false },
+		operator:    func() (string, error) { return "operator", nil },
+		tailnet:     func() (string, bool) { return harnessAddress, true },
+		hostName:    func() (string, error) { return name + ".lan", nil },
+		sshdAnswers: func(string) bool { return true },
 		units: func() (farmserve.UserUnits, error) {
 			return farmserve.UserUnits{Dir: unitDir, Booted: func() bool { return true }, Run: systemd.Run}, nil
 		},
@@ -98,8 +109,50 @@ func newHarness(t *testing.T, name string, farmUser bool) *harness {
 		liveHubs:   func() ([]linkedHub, error) { return nil, nil },
 		localBeams: func(*lymcwd.Location) ([]string, error) { return nil, nil },
 		sshSession: func() (string, string) { return "", "" },
+		terminal:   func() bool { return true },
+		discovers:  func(context.Context) bool { return true },
 	}}
+	h.d.confirm = func(text string) (bool, error) {
+		h.asked = append(h.asked, text)
+		return h.answer, nil
+	}
+	return h
 }
+
+// recordPendingFrom records at h the offer sender makes for h, as discovery would, and returns it.
+func (h *harness) recordPendingFrom(t *testing.T, sender *harness, mode peerengine.Mode, hubs ...peerengine.OfferHub) peerengine.Offer {
+	t.Helper()
+	offer, err := peerengine.BuildOffer(sender.dirs, peerengine.OfferRequest{Machine: sender.name, Peer: h.name, Mode: mode, Hubs: hubs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := peerengine.RecordPending(h.dirs, offer, peerengine.PendingSource{Address: "100.64.0.9"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return offer
+}
+
+// pairing is what an approval from a pending offer reports beside the common fields.
+type pairing struct {
+	PairingCode      string `json:"pairing_code"`
+	PinnedReleaseKey string `json:"pinned_release_key"`
+	ReleaseNote      string `json:"release_note"`
+}
+
+// pairingOf returns the pairing fields in the output of an approve.
+func pairingOf(t *testing.T, out string) pairing {
+	t.Helper()
+	var envelope struct {
+		Peer pairing `json:"peer"`
+	}
+	if err := json.Unmarshal([]byte(out), &envelope); err != nil {
+		t.Fatalf("approve output %q is not JSON: %v", out, err)
+	}
+	return envelope.Peer
+}
+
+// pairingCodeShape matches a pairing code: 26 base32 characters in groups of four.
+var pairingCodeShape = regexp.MustCompile(`^[A-Z2-7]{4}( [A-Z2-7]{4}){5} [A-Z2-7]{2}$`)
 
 // run runs `lym peer <args>` and returns the exit code and output.
 func (h *harness) run(t *testing.T, args ...string) (int, string) {
@@ -168,6 +221,8 @@ func TestPeerVerbs(t *testing.T) {
 		}{
 			{"approve under a strand", []string{"approve", "septim", "--hubs", peerHub}, false, "weaver-1"},
 			{"approve in a tent", []string{"approve", "septim", "--hubs", peerHub}, true, ""},
+			{"approve with no hubs under a strand", []string{"approve", "septim"}, false, "weaver-1"},
+			{"approve with no hubs in a tent", []string{"approve", "septim"}, true, ""},
 			{"serve on under a strand", []string{"serve", "on"}, false, "weaver-1"},
 			{"serve on in a tent", []string{"serve", "on"}, true, ""},
 			{"keep-off under a strand", []string{"keep-off", "all"}, false, "weaver-1"},
@@ -185,6 +240,9 @@ func TestPeerVerbs(t *testing.T) {
 				if code == 0 || !strings.Contains(out, "outside any lym session") {
 					t.Errorf("%v exit = %d, output %q; want a refusal naming a shell outside any lym session", tt.args, code, out)
 				}
+				if len(h.asked) != 0 {
+					t.Errorf("%v asked %q; want the refusal before any question", tt.args, h.asked)
+				}
 				if diff := cmp.Diff(peerengine.Record{}, h.record(t)); diff != "" {
 					t.Errorf("record after the refusal mismatch (-want +got):\n%s", diff)
 				}
@@ -195,13 +253,36 @@ func TestPeerVerbs(t *testing.T) {
 	t.Run("an offer then an approval makes the peer listed, and a revoke on a farm-user machine drops it with its key note", func(t *testing.T) {
 		t.Parallel()
 		septim := newHarness(t, "septim", true)
+		septim.d.liveHubs = func() ([]linkedHub, error) {
+			packages := gateslot.Config{
+				Scoper: "go", Languages: langtable.Shipped(), Farm: gateslot.FarmConfig{Packages: []string{"git", "libssl-dev"}},
+			}.OfferPackages()
+			return []linkedHub{{Enabled: true, Peers: []string{"neve"}, Origin: peerHub, Packages: packages}}, nil
+		}
 		token := septim.offerToken(t, "neve", "--ssh", farmSSH)
 		neve := newHarness(t, "neve", true)
-		neve.offerToken(t, "septim", "--ssh", neveSSH)
+		neveToken := neve.offerToken(t, "septim", "--ssh", neveSSH)
+		neve.recordPendingFrom(t, septim, peerengine.ModeFarmUser)
 
 		code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub)
 		if code != 0 || !strings.Contains(out, "lym peer start") {
 			t.Fatalf("approve exit = %d, output %q; want 0 with a note naming `lym peer start`", code, out)
+		}
+		if left, err := peerengine.PendingOffers(neve.dirs, "septim", time.Now()); err != nil || len(left) != 0 {
+			t.Errorf("pending offers after the approval by token = %v, %v; want none", left, err)
+		}
+		wantHubs := []string{peerHub, "git libssl-dev"}
+		if got := neve.record(t).Peers[0].Hubs[0]; got.Origin != wantHubs[0] || strings.Join(got.Packages, " ") != wantHubs[1] {
+			t.Errorf("approved hub = %q with packages %q; want %q with packages %q", got.Origin, got.Packages, wantHubs[0], wantHubs[1])
+		}
+		if len(neve.asked) != 0 {
+			t.Errorf("approve --offer asked %q; want no question", neve.asked)
+		}
+		if code, out := septim.run(t, "approve", "neve", "--offer", neveToken, "--hubs", peerHub); code != 0 {
+			t.Fatalf("approve of neve exit = %d, output %q; want 0", code, out)
+		}
+		if code, out := septim.run(t, "list"); code != 0 || !strings.Contains(out, "neve") || !strings.Contains(out, "approved here") {
+			t.Errorf("list at septim exit = %d, output %q; want it to name neve as approved here", code, out)
 		}
 		// A cap of 1 under 4 threads: the default count is 1 and the pool needs no note.
 		if got, want := approvedPoolOf(t, out), (approvedPool{PoolSlots: 1, DefaultSlots: 1, Threads: 4}); got != want {
@@ -232,6 +313,189 @@ func TestPeerVerbs(t *testing.T) {
 		code, out = neve.run(t, "list")
 		if code != 0 || !strings.Contains(out, "approved here") || strings.Contains(out, "revoked") {
 			t.Errorf("list after a second approval exit = %d, output %q; want septim as approved alone", code, out)
+		}
+	})
+
+	t.Run("an approval from a pending offer shows the code, hubs and packages, and one yes records them with the relay key line", func(t *testing.T) {
+		t.Parallel()
+		neve := newHarness(t, "neve", false)
+		septim := newHarness(t, "septim", false)
+		neve.recordPendingFrom(t, septim, peerengine.ModeOwnUser, peerengine.OfferHub{Origin: peerHub, Packages: []string{"git", "libssl-dev"}})
+
+		code, out := neve.run(t, "approve", "septim", "--slots", "2")
+
+		if code != 0 {
+			t.Fatalf("approve exit = %d, output %q; want 0", code, out)
+		}
+		shown := pairingOf(t, out).PairingCode
+		if !pairingCodeShape.MatchString(shown) {
+			t.Errorf("pairing_code = %q; want 26 characters in groups of four", shown)
+		}
+		if len(neve.asked) != 1 {
+			t.Fatalf("approve asked %q; want one question", neve.asked)
+		}
+		for _, want := range []string{shown, peerHub, "git, libssl-dev"} {
+			if !strings.Contains(neve.asked[0], want) {
+				t.Errorf("the question %q; want it to hold %q", neve.asked[0], want)
+			}
+		}
+		peer := neve.record(t).Peers[0]
+		if len(peer.Hubs) != 1 || peer.Hubs[0].Origin != peerHub || strings.Join(peer.Hubs[0].Packages, " ") != "git libssl-dev" || peer.Slots != 2 {
+			t.Errorf("approved peer = %+v; want the hub %s with git and libssl-dev, and 2 slots", peer, peerHub)
+		}
+		keys, err := os.ReadFile(neve.dirs.AuthorizedKeys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(keys), "peer link septim") {
+			t.Errorf("authorized keys %q; want the relay key line of septim", keys)
+		}
+		if left, err := peerengine.PendingOffers(neve.dirs, "septim", time.Now()); err != nil || len(left) != 0 {
+			t.Errorf("pending offers after the approval = %v, %v; want none", left, err)
+		}
+	})
+
+	t.Run("a plain yes on a new offer keeps the accepted hubs, and a padded --hubs value shows its packages", func(t *testing.T) {
+		t.Parallel()
+		const otherHub = "git@example.com:org/other.git"
+		neve := newHarness(t, "neve", false)
+		septim := newHarness(t, "septim", false)
+		hubPackages := func() map[string]string {
+			packages := map[string]string{}
+			for _, hub := range neve.record(t).Peers[0].Hubs {
+				packages[hub.Origin] = strings.Join(hub.Packages, " ")
+			}
+			return packages
+		}
+		neve.recordPendingFrom(t, septim, peerengine.ModeOwnUser, peerengine.OfferHub{Origin: peerHub, Packages: []string{"git"}})
+		if code, out := neve.run(t, "approve", "septim"); code != 0 {
+			t.Fatalf("first approve exit = %d, output %q; want 0", code, out)
+		}
+
+		neve.recordPendingFrom(t, septim, peerengine.ModeOwnUser, peerengine.OfferHub{Origin: otherHub, Packages: []string{"jq"}})
+		if code, out := neve.run(t, "approve", "septim"); code != 0 {
+			t.Fatalf("plain approve exit = %d, output %q; want 0", code, out)
+		}
+		if diff := cmp.Diff(map[string]string{peerHub: "git", otherHub: "jq"}, hubPackages()); diff != "" {
+			t.Errorf("accepted hubs after a plain yes mismatch (-want +got):\n%s", diff)
+		}
+		if shown := neve.asked[1]; !strings.Contains(shown, peerHub+": git (accepted before") || strings.Contains(shown, "stops accepting") {
+			t.Errorf("the question %q; want the kept hub with its packages, marked as accepted before, and no hub it stops accepting", shown)
+		}
+
+		neve.recordPendingFrom(t, septim, peerengine.ModeOwnUser, peerengine.OfferHub{Origin: otherHub, Packages: []string{"jq"}})
+		if code, out := neve.run(t, "approve", "septim", "--hubs", " "+otherHub+" "); code != 0 {
+			t.Fatalf("padded approve exit = %d, output %q; want 0", code, out)
+		}
+		if diff := cmp.Diff(map[string]string{otherHub: "jq"}, hubPackages()); diff != "" {
+			t.Errorf("accepted hubs after a padded --hubs mismatch (-want +got):\n%s", diff)
+		}
+		if shown := neve.asked[2]; !strings.Contains(shown, otherHub+": jq") || !strings.Contains(shown, "stops accepting work for: "+peerHub) {
+			t.Errorf("the question %q; want the padded hub with its packages and the hub it stops accepting", shown)
+		}
+	})
+
+	t.Run("a token approval by a machine that trusts no release key and a token that names none says no release travels", func(t *testing.T) {
+		t.Parallel()
+		neve := newHarness(t, "neve", false)
+		septim := newHarness(t, "septim", false)
+		for _, machine := range []*harness{neve, septim} {
+			if err := os.Remove(filepath.Join(machine.dirs.Release.Credential, netdirs.ReleaseKeyFileName)); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		code, out := neve.run(t, "approve", "septim", "--offer", septim.offerToken(t, "neve"), "--hubs", peerHub)
+
+		if code != 0 || !strings.Contains(pairingOf(t, out).ReleaseNote, "neither machine trusts a release key") {
+			t.Errorf("approve exit = %d, output %q; want 0 with a release note naming that neither machine trusts a key", code, out)
+		}
+	})
+
+	t.Run("two machines approve each other from their pending offers and show one code", func(t *testing.T) {
+		t.Parallel()
+		neve := newHarness(t, "neve", false)
+		septim := newHarness(t, "septim", false)
+		neve.recordPendingFrom(t, septim, peerengine.ModeOwnUser)
+		septim.recordPendingFrom(t, neve, peerengine.ModeOwnUser)
+
+		_, neveOut := neve.run(t, "approve", "septim")
+		_, septimOut := septim.run(t, "approve", "neve")
+
+		if neveCode, septimCode := pairingOf(t, neveOut).PairingCode, pairingOf(t, septimOut).PairingCode; neveCode == "" || neveCode != septimCode {
+			t.Errorf("pairing codes = %q and %q; want one code, shown on both machines", neveCode, septimCode)
+		}
+	})
+
+	t.Run("a machine trusting no release key pins the peer's on the yes and keeps the code the other machine shows", func(t *testing.T) {
+		t.Parallel()
+		neve := newHarness(t, "neve", false)
+		if err := os.Remove(filepath.Join(neve.dirs.Release.Credential, netdirs.ReleaseKeyFileName)); err != nil {
+			t.Fatal(err)
+		}
+		septim := newHarness(t, "septim", false)
+		offered := neve.recordPendingFrom(t, septim, peerengine.ModeOwnUser)
+		septim.recordPendingFrom(t, neve, peerengine.ModeOwnUser)
+
+		code, neveOut := neve.run(t, "approve", "septim")
+
+		if code != 0 || offered.ReleaseKey == "" || pairingOf(t, neveOut).PinnedReleaseKey != offered.ReleaseKey {
+			t.Fatalf("approve exit = %d, output %q; want 0 naming the pinned key %q", code, neveOut, offered.ReleaseKey)
+		}
+		if !strings.Contains(neve.asked[0], offered.ReleaseKey) || !strings.Contains(neve.asked[0], "the same yes pins") {
+			t.Errorf("the question %q; want the peer's release key and that the yes pins it", neve.asked[0])
+		}
+		if _, trusting, err := lymrelease.Trusted(neve.dirs.Release); err != nil || !trusting {
+			t.Errorf("Trusted() = %v, %v after the yes; want a trusted key", trusting, err)
+		}
+		_, septimOut := septim.run(t, "approve", "neve")
+		if got, want := pairingOf(t, septimOut).PairingCode, pairingOf(t, neveOut).PairingCode; got != want {
+			t.Errorf("the second machine's code = %q; want the first's %q", got, want)
+		}
+	})
+
+	t.Run("an approval from a pending offer that is not answered yes, has no terminal or finds two offers changes nothing", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name      string
+			noTerm    bool
+			answer    bool
+			twoOffers bool
+			want      string
+			wantAsked int
+		}{
+			{"ANoAnswer", false, false, false, "nothing changed", 1},
+			{"NoTerminal", true, true, false, "--offer", 0},
+			{"TwoPendingOffers", false, true, true, "--offer", 0},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				neve := newHarness(t, "neve", false)
+				neve.answer = tt.answer
+				neve.d.terminal = func() bool { return !tt.noTerm }
+				held := 1
+				neve.recordPendingFrom(t, newHarness(t, "septim", false), peerengine.ModeOwnUser)
+				if tt.twoOffers {
+					neve.recordPendingFrom(t, newHarness(t, "septim", false), peerengine.ModeOwnUser)
+					held = 2
+				}
+
+				code, out := neve.run(t, "approve", "septim")
+
+				if code == 0 || !strings.Contains(out, tt.want) {
+					t.Errorf("approve exit = %d, output %q; want a refusal naming %q", code, out, tt.want)
+				}
+				if len(neve.asked) != tt.wantAsked {
+					t.Errorf("approve asked %d questions; want %d", len(neve.asked), tt.wantAsked)
+				}
+				if diff := cmp.Diff(peerengine.Record{}, neve.record(t)); diff != "" {
+					t.Errorf("record after the refusal mismatch (-want +got):\n%s", diff)
+				}
+				if left, err := peerengine.PendingOffers(neve.dirs, "septim", time.Now()); err != nil || len(left) != held {
+					t.Errorf("pending offers after the refusal = %d, %v; want the %d kept", len(left), err, held)
+				}
+			})
 		}
 	})
 
@@ -329,16 +593,97 @@ func TestPeerVerbs(t *testing.T) {
 		}
 	})
 
-	t.Run("an own-user machine's offer names the operator's user at its address and recorded port", func(t *testing.T) {
+	t.Run("an own-user machine's offer names the operator's user at its address and port only while an sshd answers", func(t *testing.T) {
 		t.Parallel()
-		h := newHarness(t, "septim", false)
-		h.startServing(t)
-		offer, err := peerengine.ReadOffer(h.offerToken(t, "neve"))
+		tests := []struct {
+			name    string
+			answers bool
+			want    string
+		}{
+			{"AnSSHDAnswers", true, "ssh://operator@" + harnessAddress + ":22"},
+			{"NoSSHDAnswers", false, ""},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newHarness(t, "septim", false)
+				h.startServing(t)
+				h.d.sshdAnswers = func(string) bool { return tt.answers }
+				offer, err := peerengine.ReadOffer(h.offerToken(t, "neve"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if offer.SSH != tt.want || offer.SSHUser != "" {
+					t.Errorf("offer destination = %q, user %q; want %q and no user", offer.SSH, offer.SSHUser, tt.want)
+				}
+			})
+		}
+	})
+
+	t.Run("a WSL distribution's offer names no host and its note names --ssh", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, "septim", true)
+		h.d.wsl = func() (string, bool) { return "Ubuntu-24.04", true }
+		if code, got := h.start(t); code != 0 {
+			t.Fatalf("start exit = %d, error %q; want 0", code, got.Error)
+		}
+
+		code, out := h.run(t, "offer", "neve")
+
+		var envelope struct {
+			Peer struct {
+				Offer string `json:"offer"`
+				Note  string `json:"note"`
+			} `json:"peer"`
+		}
+		if err := json.Unmarshal([]byte(out), &envelope); err != nil || code != 0 {
+			t.Fatalf("offer exit = %d, output %q, error %v; want a JSON envelope", code, out, err)
+		}
+		offer, err := peerengine.ReadOffer(envelope.Peer.Offer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := "ssh://operator@" + harnessAddress + ":22"; offer.SSH != want {
-			t.Errorf("offer destination = %q; want %q", offer.SSH, want)
+		if offer.SSH != "" || offer.SSHUser != "lymfarm" || offer.SSHPort != "2222" || !strings.Contains(envelope.Peer.Note, "--ssh") {
+			t.Errorf("offer = %q, %q, %q, note %q; want no host, lymfarm at 2222 and a note naming --ssh",
+				offer.SSH, offer.SSHUser, offer.SSHPort, envelope.Peer.Note)
+		}
+	})
+
+	t.Run("an offer names the hubs that admit the peer with their packages", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name string
+			row  string
+			want []string
+		}{
+			{"ARowWithNoSystemPackages", "go", []string{"git", "libssl-dev"}},
+			{"ARowWithSystemPackages", "dotnet", []string{"git", "libssl-dev", "libunwind8", "libicu-dev"}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newHarness(t, "septim", false)
+				packages := gateslot.Config{
+					Scoper: tt.row, Languages: langtable.Shipped(),
+					Farm: gateslot.FarmConfig{Packages: []string{"git", "libssl-dev"}},
+				}.OfferPackages()
+				h.d.liveHubs = func() ([]linkedHub, error) {
+					return []linkedHub{
+						{Enabled: true, Peers: []string{"neve"}, Origin: peerHub, Packages: packages},
+						{Enabled: true, Peers: []string{"twin"}, Origin: "git@example.com:org/twin.git"},
+						{Enabled: false, Peers: []string{"neve"}, Origin: "git@example.com:org/off.git"},
+					}, nil
+				}
+
+				offer, err := peerengine.ReadOffer(h.offerToken(t, "neve"))
+
+				if err != nil {
+					t.Fatal(err)
+				}
+				if diff := cmp.Diff([]peerengine.OfferHub{{Origin: peerHub, Packages: tt.want}}, offer.Hubs); diff != "" {
+					t.Errorf("offer hubs mismatch (-want +got):\n%s", diff)
+				}
+			})
 		}
 	})
 
@@ -398,7 +743,7 @@ func TestPeerVerbs(t *testing.T) {
 			return hubFarm{Peers: []string{"osl46"}, SSH: "ssh://lymfarm@farm.lan:2222"}, true, nil
 		}
 		code, out := neve.run(t, "list")
-		want := []string{"osl46", "ssh://lymfarm@farm.lan:2222", "lym machine release trust", "lym peer approve", "lym peer start"}
+		want := []string{"osl46", "ssh://lymfarm@farm.lan:2222", "discovery", "lym peer offer", "lym peer approve", "lym peer start"}
 		for _, text := range want {
 			if code != 0 || !strings.Contains(out, text) {
 				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, text)

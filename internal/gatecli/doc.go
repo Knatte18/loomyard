@@ -446,8 +446,8 @@
 //
 // Pairing a hub with a farm machine leaves its pairings with the others in place.
 // A farm machine that trusts this machine's key needs nothing more for a hub.
-// When the machine lacks a package the hub names, the root step is run in its distribution.
-// That step is `sudo apt-get install --no-install-recommends <packages>`.
+// When the machine lacks a package the hub names, `lym peer start` there prints the peer setup script that installs it.
+// A package the hub added after the farm machine approved it is first recorded by approving the hub again there.
 // With no `--ssh`, pair for a chosen peer that serves as its own user serves this machine's loopback by default.
 // The peer's relay reaches that loopback.
 // Pair records no farm machine for that peer and logs in nowhere.

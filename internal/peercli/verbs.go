@@ -5,7 +5,6 @@ package peercli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -20,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmserve"
+	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/spawn"
 	"github.com/Knatte18/lymnet/sshdest"
@@ -115,6 +115,8 @@ func portWithoutScheme(destination string) bool {
 
 // runOffer prints the offer token for peer and returns the exit code.
 // A machine that serves names its own destination, which offerDestination builds, unless ssh names one.
+// A WSL distribution names its login and port and no host.
+// The token also names each live hub that admits peer.
 // It refuses a destination that ssh does not reach as written.
 // A machine with the farm user also refuses a destination that logs in as another user.
 // It refuses one at another port than the record's as well.
@@ -154,13 +156,24 @@ func runOffer(out io.Writer, d deps, peer, ssh string) int {
 				recorded+"; way forward: pass --ssh with port "+recorded+", or run `lym peer start --ssh-port "+endpoint.Port+"` to move the recorded port")
 		}
 	}
+	var hostlessUser, hostlessPort string
 	if ssh == "" && mode != peerengine.ModeNone {
-		if ssh, err = offerDestination(d, record, mode); err != nil {
+		if _, inWSL := d.wsl(); inWSL {
+			hostlessUser, hostlessPort, err = offerLogin(d, record, mode)
+		} else {
+			ssh, err = offerDestination(d, record, mode)
+		}
+		if err != nil {
 			return outputErr(out, "offer", err.Error())
 		}
 	}
+	hubs, err := offeredHubs(d, peer)
+	if err != nil {
+		return outputErr(out, "offer", err.Error())
+	}
 	token, err := peerengine.MakeOffer(dirs, peerengine.OfferRequest{
 		Machine: machine, Peer: peer, SSH: ssh, Mode: mode, FarmUser: mode == peerengine.ModeFarmUser,
+		Hubs: hubs, SSHUser: hostlessUser, SSHPort: hostlessPort,
 	})
 	if err != nil {
 		return outputErr(out, "offer", err.Error())
@@ -169,14 +182,20 @@ func runOffer(out io.Writer, d deps, peer, ssh string) int {
 	if ssh != "" {
 		result["ssh"] = ssh
 	}
-	if mode == peerengine.ModeFarmUser && ssh != "" {
+	var hostlessNote, rootNote string
+	if hostlessUser != "" {
+		hostlessNote = "the token names no host, since a WSL distribution cannot read its host's tailnet address; " +
+			"--ssh ssh://<user>@<host>:<port> with the Windows host's tailnet address gives one"
+	}
+	if mode == peerengine.ModeFarmUser && (ssh != "" || hostlessUser != "") {
 		offered, err := peerengine.ReadRecord(dirs)
 		if err != nil {
 			return outputErr(out, "offer", err.Error())
 		}
-		if note := setupNote(d, dirs, offered, true); note != "" {
-			result["note"] = note
-		}
+		rootNote = setupNote(d, dirs, offered, true)
+	}
+	if note := joinNotes(hostlessNote, rootNote); note != "" {
+		result["note"] = note
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
 }
@@ -193,21 +212,42 @@ func recordedPort(record peerengine.Record) string {
 	return ""
 }
 
-// offerDestination returns the SSH destination an offer of this machine names, as ssh://<user>@<host>:<port>.
-// The user is the farm user in farm-user mode and the operator's login name in own-user mode.
-// The host is the tailnet address when the machine has one, else its host name, and the port is the record's.
-// It refuses a machine whose record holds no SSH port yet.
-func offerDestination(d deps, record peerengine.Record, mode peerengine.Mode) (string, error) {
-	port, recorded := record.SetupPort()
-	if !recorded {
-		return "", errors.New("this machine records no SSH port yet; way forward: run `lym peer start`, which records it")
+// offeredHubs returns the live hubs with the farm on that name peer, each as an offer names it.
+// A hub whose origin does not read is left out.
+func offeredHubs(d deps, peer string) ([]peerengine.OfferHub, error) {
+	live, err := d.liveHubs()
+	if err != nil {
+		return nil, fmt.Errorf("read this machine's live hubs: %w", err)
 	}
-	login := lymdirs.FarmUserName
-	if mode == peerengine.ModeOwnUser {
-		var err error
-		if login, err = d.operator(); err != nil {
-			return "", err
+	var offered []peerengine.OfferHub
+	for _, hub := range live {
+		if hub.admits(peer) && hub.Origin != "" {
+			offered = append(offered, peerengine.OfferHub{Origin: hub.Origin, Packages: hub.Packages})
 		}
+	}
+	return offered, nil
+}
+
+// offerLogin returns the login user and port an offer of this machine names, empty when it names no destination.
+func offerLogin(d deps, record peerengine.Record, mode peerengine.Mode) (user, port string, err error) {
+	var operator string
+	var answers bool
+	if recorded, held := record.SetupPort(); held && mode != peerengine.ModeFarmUser {
+		if operator, err = d.operator(); err != nil {
+			return "", "", err
+		}
+		answers = d.sshdAnswers(recorded)
+	}
+	return peerengine.OfferLogin(record, mode, operator, answers)
+}
+
+// offerDestination returns the SSH destination an offer of this machine names, as ssh://<user>@<host>:<port>.
+// The host is the tailnet address when the machine has one, else its host name.
+// It returns "" when the machine names no login.
+func offerDestination(d deps, record peerengine.Record, mode peerengine.Mode) (string, error) {
+	login, port, err := offerLogin(d, record, mode)
+	if err != nil || login == "" {
+		return "", err
 	}
 	host, found := d.tailnet()
 	if !found {
@@ -246,6 +286,8 @@ func quoted(text string) string {
 
 // runApprove records peer as approved and returns the exit code.
 // It refuses inside a tent, under a strand and for a slot count below 1.
+// With no token it approves peer's pending offer, which approvePending does.
+// When peer is approved already and has no pending offer, it changes that peer's hubs and slots instead.
 // Its result names the farm server's pool, the sum of the approved peers' caps.
 // Beside it stands the default count for the machine's hardware threads.
 // A pool above the threads is named in a note and never refused.
@@ -264,16 +306,68 @@ func runApprove(out io.Writer, d deps, peer, token string, hubs []string, slots 
 	if err != nil {
 		return outputErr(out, "approve", err.Error()+"; way forward: set the name with lym machine name <name>")
 	}
-	farmUser := d.farmUser()
+	if token == "" {
+		held, err := peerengine.ReadRecord(dirs)
+		if err != nil {
+			return outputErr(out, "approve", err.Error())
+		}
+		pending, err := peerengine.PendingOffers(dirs, peer, time.Now())
+		if err != nil {
+			return outputErr(out, "approve", err.Error())
+		}
+		approved := slices.ContainsFunc(held.Peers, func(candidate peerengine.Peer) bool { return candidate.Name == peer })
+		if !approved || len(pending) > 0 {
+			return approvePending(out, d, dirs, machine, peer, hubs, slots)
+		}
+	}
+	// pinnedKey is the release key the token's approval pins, and noReleaseKey says neither machine trusts one.
+	pinnedKey, noReleaseKey := "", false
+	if offer, err := peerengine.ReadOffer(token); err == nil {
+		_, trusting, err := lymrelease.Trusted(dirs.Release)
+		if err != nil {
+			return outputErr(out, "approve", "read the release key this machine trusts: "+err.Error())
+		}
+		if !trusting {
+			pinnedKey = offer.ReleaseKey
+			noReleaseKey = offer.ReleaseKey == ""
+		}
+	}
 	record, written, err := peerengine.Approve(dirs, peerengine.Approval{
-		Machine: machine, Peer: peer, Token: token, Hubs: hubs, Slots: slots, FarmUser: farmUser,
+		Machine: machine, Peer: peer, Token: token, Hubs: hubs, Slots: slots, FarmUser: d.farmUser(),
 	})
 	if err != nil {
-		return outputErr(out, "approve", err.Error())
+		return outputErr(out, "approve", approvalFailure(dirs, record, peer, err))
 	}
 	if err := peerengine.SyncLinkLine(dirs, peer); err != nil {
 		return outputErr(out, "approve", linkLineRefusal(dirs, err, ""))
 	}
+	result := approvedResult(d, dirs, record, written, peer)
+	switch {
+	case pinnedKey != "":
+		result["pinned_release_key"] = pinnedKey
+	case noReleaseKey:
+		result["release_note"] = noReleaseTravelsNote
+	}
+	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+}
+
+// approvalFailure returns the refusal of an approval that failed with cause.
+// A failure after the record changed leaves the peer approved,
+// so it also brings the peer's relay key line in step with the record.
+func approvalFailure(dirs peerengine.Dirs, record peerengine.Record, peer string, cause error) string {
+	message := cause.Error()
+	if !slices.ContainsFunc(record.Peers, func(held peerengine.Peer) bool { return held.Name == peer }) {
+		return message
+	}
+	if err := peerengine.SyncLinkLine(dirs, peer); err != nil {
+		return message + "; " + linkLineRefusal(dirs, err, "")
+	}
+	return message
+}
+
+// approvedResult returns the envelope fields of an approval of peer that changed record.
+// They name the farm server's pool and, on a farm-user machine, the notes of the change.
+func approvedResult(d deps, dirs peerengine.Dirs, record peerengine.Record, written peerengine.PolicyWrite, peer string) map[string]any {
 	threads := d.threads()
 	pool := record.Pool()
 	result := map[string]any{
@@ -287,7 +381,7 @@ func runApprove(out io.Writer, d deps, peer, token string, hubs []string, slots 
 	if note := farmUserNote(d, dirs, record, written, ""); note != "" {
 		result["note"] = note
 	}
-	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+	return result
 }
 
 // runRevoke removes peer and returns the exit code.

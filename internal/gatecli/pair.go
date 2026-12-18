@@ -301,7 +301,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		return refuse("recorded the pairing with the farm machine, but %v", probeErr)
 	case len(lacking) > 0:
 		setupLine = fmt.Sprintf("The farm machine at %s already trusts this machine's key, but lacks %s, which this hub's runs need: "+
-			"run %s in its distribution, which installs them.", cfg.Farm.SSH, strings.Join(lacking, ", "), farmInstallCommand(lacking))
+			"%s.", cfg.Farm.SSH, strings.Join(lacking, ", "), farmInstallCommand())
 	default:
 		setupLine = fmt.Sprintf("The farm machine at %s already trusts this machine's key and holds this hub's packages, so this hub needs no setup step there.",
 			cfg.Farm.SSH)

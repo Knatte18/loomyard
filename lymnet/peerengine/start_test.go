@@ -4,10 +4,13 @@ package peerengine_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/lymnet/netdirs"
@@ -206,6 +209,68 @@ func TestStartRecordsTheModeAndPortAndNamesTheLackingRootSteps(t *testing.T) {
 		dirs.Lym = "/opt/lym"
 		if _, err := peerengine.Start(dirs, peerengine.StartRequest{FarmUser: true, SSHPort: "70000"}); err == nil {
 			t.Error("Start() with --ssh-port 70000 error = nil; want a refusal")
+		}
+	})
+
+	t.Run("ApprovedHubPackagesReachTheRootStep", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name        string
+			packages    string
+			wantLacking []string
+			// wantRefused is set where the record names a package which is no Debian package name.
+			wantRefused bool
+		}{
+			{"APackageDpkgLacks", `,"packages":["libssl-dev"]`, []string{peerStep}, false},
+			{"NoPackage", "", nil, false},
+			{"AShellWord", `,"packages":["git;reboot"]`, nil, true},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				dirs := machineDirs(t, trustedSeed, true)
+				dirs.Lym = "/opt/lym"
+				writeSetupRecordFile(t, dirs, netdirs.PeerSetupRecordName, peerengine.PeerSetupRevision, "22")
+				dirs.DpkgStatus = filepath.Join(t.TempDir(), "status")
+				status := "Package: openssh-server\nStatus: install ok installed\n\n" +
+					"Package: git\nStatus: install ok installed\n\nPackage: tmux\nStatus: install ok installed\n\n"
+				if err := os.WriteFile(dirs.DpkgStatus, []byte(status), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				record := `{"mode":"farm-user","ssh_port":"22","peers":[{"name":"alpha","mode":"farm-user","slots":1,` +
+					`"hubs":[{"origin":"` + hubOne + `","port":42100` + tt.packages + `}]}]}`
+				if err := os.MkdirAll(filepath.Dir(dirs.RecordPath()), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(dirs.RecordPath(), []byte(record), 0o600); err != nil {
+					t.Fatal(err)
+				}
+
+				got, err := peerengine.Start(dirs, farmUser)
+
+				if tt.wantRefused {
+					if err == nil || !strings.Contains(err.Error(), "alpha") || !strings.Contains(err.Error(), hubOne) {
+						t.Errorf("Start() error = %v; want a refusal naming peer alpha and hub %s", err, hubOne)
+					}
+					if _, err := os.Stat(dirs.SetupScriptPath()); !errors.Is(err, fs.ErrNotExist) {
+						t.Errorf("stat of the peer setup script = %v; want none written", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("Start() failed: %v", err)
+				}
+				if names := stepNames(got.Lacking); !slices.Equal(names, tt.wantLacking) {
+					t.Errorf("Start() lacking = %q; want %q", names, tt.wantLacking)
+				}
+				script, err := os.ReadFile(got.Scripts.Peer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if installs := strings.Contains(string(script), "'libssl-dev'"); installs != (tt.packages != "") {
+					t.Errorf("the peer setup script installs libssl-dev = %v; want %v", installs, tt.packages != "")
+				}
+			})
 		}
 	})
 

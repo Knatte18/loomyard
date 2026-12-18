@@ -1,0 +1,23 @@
+{
+  "Version": "1.106.4-t88274021a-g0d21e28df",
+  "Self": {
+    "HostName": "Neve",
+    "TailscaleIPs": [
+      "100.124.124.30",
+      "fd7a:115c:a1e0::7746:7c1f"
+    ],
+    "UserID": 2208909951597634,
+    "Online": true
+  },
+  "Peer": {
+    "nodekey:aee31a877e54b287273e8fbd0ff39bc24f5d69d27363c0c06ff9878b0b6abf52": {
+      "HostName": "Septim",
+      "TailscaleIPs": [
+        "100.106.191.82",
+        "fd7a:115c:a1e0::b01:bfe9"
+      ],
+      "UserID": 2208909951597634,
+      "Online": true
+    }
+  }
+}
