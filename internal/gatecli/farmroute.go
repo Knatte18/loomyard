@@ -493,7 +493,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 				printLine(e.request.stderr, line)
 			}
 		}
-		checked :=e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads, throttled, release))
+		checked := e.checkBudget(run, result, e.rerunOnFarm(followUpLease{farmLease: lease, sentBase: result.sentBase}, tree, machine, threads, throttled, release))
 		release()
 		if movable && checked.record.ExitCode == 0 && e.ctx.Err() == nil {
 			checked = e.runSkippedHere(run, skipped, checked)

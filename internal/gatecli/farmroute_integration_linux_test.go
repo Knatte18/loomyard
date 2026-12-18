@@ -239,7 +239,7 @@ func fallbackCases() []fallbackCase {
 				return `[ "$(pwd -P)" != "$(cd '` + prime + `' && pwd -P)" ]`
 			},
 			wantLine: "the local rerun of tier6 did not run, since the build failed", wantLocal: 0, wantRecords: []string{"failed", "failed", "failed"}, wantBuildBlock: true,
-			wantFarmSkips: farmSkipTally{skipped: 1, unrun: 1},
+			wantFarmSkips:  farmSkipTally{skipped: 1, unrun: 1},
 			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}, {"local", "crashed its test runner on the farm"}},
 		},
 		{
@@ -458,7 +458,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		farmAttempts = 2
 	}
 	if tt.overBudget {
-		exe.budget =newBudgetPolicy(gateslot.Config{PackageBudgetSec: 1}, exe.request)
+		exe.budget = newBudgetPolicy(gateslot.Config{PackageBudgetSec: 1}, exe.request)
 		exe.touched = map[string]bool{filepath.Join(r.prime, "pkg"): true}
 	}
 	greenDir := t.TempDir()
