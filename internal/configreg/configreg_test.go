@@ -45,7 +45,7 @@ func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne
 			t.Errorf("reinterpretation %q has FlagEntries set %t; want %t", change.ID, judges, want)
 		}
 	}
-	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full", "beam-autonomy-levels", "beam-pull-request-merge-in", "beam-triage-batch-cap", "beam-triage-filer-wait"}
+	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full", "beam-autonomy-levels", "beam-autonomy-two-levels", "beam-pull-request-merge-in", "beam-triage-batch-cap", "beam-triage-filer-wait"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(beam).Reinterpretations IDs = %q; want %q", ids, want)
 	}
@@ -115,7 +115,7 @@ func TestLookup_ProfilesMovesTheJacquardBlocksLast(t *testing.T) {
 		}
 	}
 	// The per-recipe blocks change runs first, so every later change reads profiles of one block per recipe.
-	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-arras-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks", "profiles-jacquard-renamed-arras", "profiles-triage-batch-cap", "profiles-triage-filer-wait"}
+	want := []string{"profiles-per-recipe-blocks", "profiles-pull-request-modes", "profiles-autonomy-full", "profiles-autonomy-levels", "profiles-autonomy-two-levels", "profiles-drift-judge-ask-parent-default", "profiles-arras-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks", "profiles-jacquard-renamed-arras", "profiles-triage-batch-cap", "profiles-triage-filer-wait"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(profiles).Reinterpretations IDs = %q; want %q", ids, want)
 	}
@@ -184,18 +184,21 @@ func TestModules_SeedOnlyAndHubWideFlags(t *testing.T) {
 // TestModules_RowsRegisterTheirReinterpretation pins the reinterpretation each listed module registers.
 // The hub walk runs a module's reinterpretation only while its row declares it.
 //
-//testtiming:keep pins the orch, loom, drift and batcher rows' Reinterpretations entries, which no walk test reads
+// Only the drift default change carries the board entries' run_settings and the local layers.
+//
+//testtiming:keep pins the orch, loom, motif, drift and batcher rows' Reinterpretations entries, which no walk test reads
 func TestModules_RowsRegisterTheirReinterpretation(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		module string
-		wantID string
+		module  string
+		wantIDs []string
 	}{
-		{"orch", "orch-remote-control-off-by-default"},
-		{"loom", "loom-code-auto-accept-escalates-blocking"},
-		{"drift", "drift-skip-file-retired"},
-		{"batcher", "batcher-active-retired"},
+		{"orch", []string{"orch-remote-control-off-by-default"}},
+		{"loom", []string{"loom-code-auto-accept-escalates-blocking", "loom-raddle-auto-approve-every-level"}},
+		{"motif", []string{"motif-discussion-interactive-every-level"}},
+		{"drift", []string{"drift-skip-file-retired", "drift-judge-ask-parent-default"}},
+		{"batcher", []string{"batcher-active-retired"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.module, func(t *testing.T) {
@@ -204,14 +207,20 @@ func TestModules_RowsRegisterTheirReinterpretation(t *testing.T) {
 			if !found {
 				t.Fatalf("Lookup(%q) found no module; want it registered", tt.module)
 			}
-			if len(m.Reinterpretations) != 1 {
-				t.Fatalf("%s Reinterpretations = %d entries; want 1", tt.module, len(m.Reinterpretations))
+			var ids []string
+			for _, change := range m.Reinterpretations {
+				ids = append(ids, change.ID)
+				if change.Rewrite == nil {
+					t.Errorf("%s reinterpretation %q has a nil Rewrite; want the rewrite function", tt.module, change.ID)
+				}
+				carries := change.ID == "drift-judge-ask-parent-default"
+				if (change.CarryEntrySettings != nil) != carries || (change.CarryLocal != nil) != carries {
+					t.Errorf("%s reinterpretation %q has CarryEntrySettings set %t, CarryLocal set %t; want both %t",
+						tt.module, change.ID, change.CarryEntrySettings != nil, change.CarryLocal != nil, carries)
+				}
 			}
-			if got := m.Reinterpretations[0].ID; got != tt.wantID {
-				t.Errorf("%s Reinterpretations[0].ID = %q; want %q", tt.module, got, tt.wantID)
-			}
-			if m.Reinterpretations[0].Rewrite == nil {
-				t.Errorf("%s Reinterpretations[0].Rewrite is nil; want the rewrite function", tt.module)
+			if !slices.Equal(ids, tt.wantIDs) {
+				t.Errorf("%s Reinterpretations IDs = %q; want %q", tt.module, ids, tt.wantIDs)
 			}
 		})
 	}

@@ -148,7 +148,7 @@ const (
 
 	// DiscussionInteractiveKey is the motif.yaml path of the key that has a Discussion interview the operator.
 	// RaddleAutoApproveKey is the loom.yaml path of the key that has a raddle proposal approve itself.
-	// The run's autonomy forces both, and the autonomy table names them in full.
+	// Each decides at every autonomy level.
 	DiscussionInteractiveKey = areaDiscussion + "." + leafInteractive
 	RaddleAutoApproveKey     = areaRaddle + "." + leafAutoApprove
 )

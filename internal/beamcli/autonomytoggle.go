@@ -21,7 +21,6 @@ const autonomySetWhy = "an autonomy button on reed's status bar"
 
 // autonomyButtonLevels maps the word of each autonomy button on reed's status bar to the level a click on it sets.
 var autonomyButtonLevels = map[string]dobbyengine.AutonomyLevel{
-	reedengine.AutonomyButtonOff:   dobbyengine.AutonomyOff,
 	reedengine.AutonomyButtonHalts: dobbyengine.AutonomyHalts,
 	reedengine.AutonomyButtonFull:  dobbyengine.AutonomyFull,
 }
@@ -34,7 +33,7 @@ func autonomySetCmd() *cobra.Command {
 		Short:       "set the autonomy level of this worktree's orch to the level of the clicked autonomy button on reed's bar",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `autonomy-set is what a click on one of reed's autonomy buttons, off, halts or
+		Long: `autonomy-set is what a click on one of reed's autonomy buttons, halts or
 full, runs, from the clicked session's orch worktree, the prime's or a beam's.
 <button> is the clicked button's word, as the bar names its range. The verb sets
 the orch's level to that button's level through
@@ -53,7 +52,7 @@ the lym log are the only places the outcome shows.`,
 			}
 			var worktree, hubPath string
 			level, known := autonomyButtonLevels[args[0]]
-			err := fmt.Errorf("beam: no autonomy button %q; way forward: click off, halts or full on the bar of the prime's or a beam's session", args[0])
+			err := fmt.Errorf("beam: no autonomy button %q; way forward: click halts or full on the bar of the prime's or a beam's session", args[0])
 			if known {
 				var dir string
 				dir, err = lymcwd.Getwd()

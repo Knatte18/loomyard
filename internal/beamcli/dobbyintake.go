@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubissues"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // hubIntakeDeps fills the intake seams of the prime's dobby over the hub of prime, all but Post.
@@ -30,6 +31,7 @@ func hubIntakeDeps(prime *lymcwd.Location, boardDir string) (dobbyengine.IntakeD
 	}
 	return dobbyengine.IntakeDeps{
 		Level: autonomyReader(prime, ""),
+		Cells: autonomyCellsReader(prime, ""),
 		List:  func() ([]intakeagent.ListedIssue, error) { return unrecordedOpenIssues(prime, boardDir) },
 		EntriesCreated: func() (map[string]time.Time, error) {
 			tasks, err := boardengine.ReadTasks(boardDir)
@@ -77,13 +79,35 @@ func autonomyReader(prime *lymcwd.Location, slug string) func() (dobbyengine.Aut
 		case refusal != nil:
 			return level, refusal
 		case !reading.Read:
-			subject := "the prime"
-			if slug != "" {
-				subject = "beam " + slug
-			}
-			return level, fmt.Errorf("the %s of %s does not read", autonomyName(), subject)
+			return level, fmt.Errorf("the %s of %s does not read", autonomyName(), autonomySubject(slug))
 		}
 		return level, nil
+	}
+}
+
+// autonomySubject names the worktree of slug for a message, the prime for the empty slug.
+func autonomySubject(slug string) string {
+	if slug == "" {
+		return "the prime"
+	}
+	return "beam " + slug
+}
+
+// autonomyCellsReader returns a read of the beam.autonomy_cells overrides the worktree of slug resolves to.
+// It reads over the hub of prime.
+// The empty slug means the prime.
+// A place that does not read is held as unread, so each overridable cell answers the narrowest verdict it allows.
+// A chain whose level does not read is one such place, since it holds no override to apply.
+func autonomyCellsReader(prime *lymcwd.Location, slug string) func() dobbyengine.AutonomyCells {
+	return func() dobbyengine.AutonomyCells {
+		reading, _ := hubgeom.AutonomyWithRefusal(prime, slug)
+		if !reading.Read {
+			return dobbyengine.AutonomyCells{Unread: []stopclass.UnreadPlace{{
+				Place:      fmt.Sprintf("the %s chain of %s", autonomyName(), autonomySubject(slug)),
+				WayForward: "fix the beam.yaml the lym log names",
+			}}}
+		}
+		return dobbyengine.AutonomyCells{Overrides: reading.Overrides, Refused: reading.Refused, Unread: reading.Unread}
 	}
 }
 

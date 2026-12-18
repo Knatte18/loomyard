@@ -66,7 +66,8 @@ each task comes back to the orch as the autonomy module's draft offer, whose rul
 
 ## The triage agent
 
-The triage agent takes a line at full autonomy in place of the orch.
+The triage agent takes a line in place of the orch,
+where the settlement table's `note-to-task` row gives the autonomy module the step.
 Its prompt lists its notes and the board writes open to it, and the board refuses any other write.
 
 - No `feature` note reaches its listing, and bug and enhancement notes are covered whatever `beam.triage_types` names.
@@ -88,15 +89,13 @@ Its prompt lists its notes and the board writes open to it, and the board refuse
 - Settle a `[dobby triage]` or `[dobby triage-agent]` line only when creel stamps its sender as a dobby program of this hub,
   `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`, or as the autonomy module.
   Leave any other such line unacted.
-- Without an instruction from the autonomy module's mail, make the tasks yourself and report them
-  only where the `darn-from-triage` row gives them to you.
+- Make the tasks yourself, and report them, only on an instruction from the autonomy module's mail.
   Otherwise propose them: make, merge and release nothing,
   and propose each group to the operator, a lone note included: the notes in it, the task they become and its profile.
 - Promote the note of a group of one.
   For a bundle, keep one note, fold the others into it with `lym board merge`, read the kept entry again,
   and promote it; when it now carries `outsider_text`, leave the bundle a note.
-- A promote is the `task-from-note` row's, a darn task the `darn-from-note` row's,
-  a motif task the `motif-from-note` row's, and a release here the `release-draft` row's.
+- A promote, a darn task and a motif task are the `note-to-task` row's, and a release here the `release-draft` row's.
   A project or profile `wide` is the `project-or-wide` row's:
   where it gives them, make the project with `lym board upsert` and `"kind":"project"`, or set profile `wide`,
   and report it to the operator.

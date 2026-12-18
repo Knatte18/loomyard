@@ -75,7 +75,7 @@ type Reading struct {
 	// Level is the autonomy level read.
 	Level Level
 	// Read reports whether the level was read.
-	// When it is false, Decide answers the row's unread verdict whatever else the reading holds.
+	// When it is false, Decide answers the row's halts cell whatever else the reading holds.
 	Read bool
 	// Overrides holds the allowed or disallowed override read for each cell; Decide applies an allowed one.
 	Overrides map[Cell]Override
@@ -138,23 +138,17 @@ func ResolveCells(reading Reading) []ResolvedCell {
 }
 
 // AllowedOverrides returns the verdicts an operator may give the cell, narrowest first.
-// It returns nil for a cell closed to overrides.
-// A row whose every verdict is operator or orch allows both at each level.
-// A row marked as taking no override, and a row with a verdict of lym, none or setting, allow none.
+// It returns nil for a cell closed to overrides: a cell of a row marked as taking none, or of an unknown row or level.
+// An operator or orch cell allows both, and a module cell allows the operator alone,
+// so an override can take a step from the autonomy module and give it to the operator, never give the module a step.
+// The halts cell of a row whose item the module carries at full allows the operator alone too.
 func AllowedOverrides(cell Cell) []Verdict {
 	row, ok := actionTable[cell.Action]
-	if !ok || row.noOverride || !row.everyVerdictIsAnAsk() || !slices.Contains(Levels(), cell.Level) {
+	if !ok || row.noOverride || !slices.Contains(Levels(), cell.Level) {
 		return nil
 	}
-	return []Verdict{VerdictOperator, VerdictOrch}
-}
-
-// everyVerdictIsAnAsk reports whether each of the row's verdicts is operator or orch.
-func (r actionRow) everyVerdictIsAnAsk() bool {
-	for _, verdict := range []Verdict{r.off, r.halts, r.full} {
-		if verdict != VerdictOperator && verdict != VerdictOrch {
-			return false
-		}
+	if row.shipped(cell.Level) == VerdictModule || (row.moduleItem && cell.Level == LevelHalts) {
+		return []Verdict{VerdictOperator}
 	}
-	return true
+	return []Verdict{VerdictOperator, VerdictOrch}
 }

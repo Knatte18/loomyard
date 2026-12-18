@@ -94,7 +94,6 @@ func tentingStateLine(hubPath string) string {
 
 // autonomyButtonWords maps each beam.autonomy level to the word of the autonomy state line that lights its button.
 var autonomyButtonWords = map[dobbyengine.AutonomyLevel]string{
-	dobbyengine.AutonomyOff:   reedengine.AutonomyButtonOff,
 	dobbyengine.AutonomyHalts: reedengine.AutonomyButtonHalts,
 	dobbyengine.AutonomyFull:  reedengine.AutonomyButtonFull,
 }

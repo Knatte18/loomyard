@@ -51,7 +51,6 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 		{dobbyengine.AutonomyFull, true},
 		{dobbyengine.AutonomyFull, false},
 		{dobbyengine.AutonomyHalts, true},
-		{dobbyengine.AutonomyOff, true},
 	}
 	for _, set := range sets {
 		var pids []int
@@ -68,8 +67,8 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 		if got := hubgeom.Autonomy(beam, beam.WorktreeName); got != set.level {
 			t.Errorf("the beam's autonomy = %q after a set of %q; want %q", got, set.level, set.level)
 		}
-		if got := hubgeom.Autonomy(prime, prime.WorktreeName); got != dobbyengine.AutonomyOff {
-			t.Errorf("the prime's autonomy = %q after the beam's set of %q; want %q", got, set.level, dobbyengine.AutonomyOff)
+		if got := hubgeom.Autonomy(prime, prime.WorktreeName); got != dobbyengine.AutonomyHalts {
+			t.Errorf("the prime's autonomy = %q after the beam's set of %q; want %q", got, set.level, dobbyengine.AutonomyHalts)
 		}
 	}
 

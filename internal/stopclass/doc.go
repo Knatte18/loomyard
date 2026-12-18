@@ -22,11 +22,16 @@
 // The table decides actions as well as stop classes.
 // Its action rows cover the steps around a hub's runs: the board, the config, landings and other hubs.
 // What drives a run or settles one of its stops has no row, since it goes the same way at every level.
-// Each action row gives one verdict per autonomy level, and Decide is the one reader of a row's verdict for a branch.
+// Neither has a step a config key decides at every level.
+// The levels are halts and full.
+// Each action row gives one verdict per level: operator, orch or module.
+// Decide is the one reader of a row's verdict for a branch.
 // Decide takes a Reading: the level, whether it read, the overrides read with it and the places that did not read.
-// A level that did not read answers the row's unread verdict, whatever overrides the reading holds.
+// A level that did not read answers the row's halts cell, whatever overrides the reading holds.
 // An operator may override a cell, but only to a verdict AllowedOverrides lists for it:
-// a cell with a verdict of lym, none or setting, and the rows that name the level or end a review, take none.
+// operator or orch on an operator or orch cell, and operator alone on a module cell,
+// so an override never gives the autonomy module a step.
+// The rows that name the level, end a review, make a feature task or vet an issue take none.
 // While a place that may hold overrides did not read, an overridable cell answers the narrowest verdict it allows,
 // so an override that did not read is never lost.
 // A disallowed override leaves the shipped cell.

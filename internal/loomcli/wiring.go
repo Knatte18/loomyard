@@ -56,7 +56,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/statuscommit"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
@@ -629,8 +628,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	if err != nil {
 		return err
 	}
-	// The run's autonomy is applied before any reader uses a field of loomCfg.
-	loomCfg = loomengine.ApplyAutonomy(loomCfg, runAutonomy(location))
 	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(location), "reed")
 	if err != nil {
 		return err
@@ -864,8 +861,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	}
 	planDir := planparser.PlanDir(anchorPath)
 	// Setting is one lookup per wiring, so every row of a recipe build reads one snapshot of each module's stack.
-	// A key the settlement table has lym force at the run's level answers its forced value, and so does sampler.land.
-	settingLookup := autonomySettingLookup(samplerSettingLookup(configreg.SettingLookup(fabricengine.ConfigDirs(location)), location), func() stopclass.Level { return runAutonomy(location) })
+	settingLookup := samplerSettingLookup(configreg.SettingLookup(fabricengine.ConfigDirs(location)), location)
 
 	weaverGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, nil)
 	weaverGeom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)
@@ -1075,7 +1071,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		DependencyAwait: dependencyAwaitDeps(location, c.runID),
 		// RaddleWrite and RaddleFile are filled for every recipe: only a recipe with a raddle row reads them,
 		// and every closure reads the board, the status or the setting on a call, never at wire time.
-		RaddleWrite: raddleWriteEnv(location, loomCfg, websterGeom.StencilsDir, websterGeom.SpecsDir, registry, seedSlug(location.WorktreeName), func() stopclass.Level { return runAutonomy(location) }, settingLookup),
+		RaddleWrite: raddleWriteEnv(location, loomCfg, websterGeom.StencilsDir, websterGeom.SpecsDir, registry, seedSlug(location.WorktreeName), settingLookup),
 		RaddleFile:  raddleFileDeps(location, seedSlug(location.WorktreeName)),
 		// DescriptionPath is the change description Describe writes and its gate and the landing
 		// rows read.

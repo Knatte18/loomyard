@@ -1,5 +1,5 @@
 // wiringfamily_autonomy_test.go drives the run's autonomy over one real hub with a beam pair and a task pair:
-// the keys it forces in loom's and drift's resolved config and in the run's setting lookup, and the raddle run's mode.
+// the keys that decide at every level, in loom's and drift's resolved config, and the raddle run's mode.
 
 package loomcli
 
@@ -53,15 +53,14 @@ func writeConfigFile(t *testing.T, path, content string) {
 	}
 }
 
-// TestWiring_RunAutonomyForcesTheRunsKeysOverABeamHub reads the run's autonomy from the task's beam.
+// TestWiring_RunAutonomyLeavesTheRunsKeysToTheirLayersOverABeamHub sets the run's autonomy in the task's beam.
 // Its hub is a copy of wiringBeamRegistration: a beam pair and a task pair added from it.
 // The task sets nothing itself.
-// The layers hold the values autonomy forces away from.
-// With beam.autonomy halts or full for the beam, every reader of a forced key reads the forced value,
-// and a raddle run's mode is parent, whatever loom.raddle.auto_approve holds.
-// With it off, every reader reads its layered value, and the mode follows that key.
+// The layers hold the values that the four keys that decide at every level would not take by default.
+// With beam.autonomy halts or full for the beam, every reader of one of them reads its layered value,
+// and a raddle run's mode follows loom.raddle.auto_approve.
 // The steps rewrite the one hub's beam file, so they run in order and none is parallel.
-func TestWiring_RunAutonomyForcesTheRunsKeysOverABeamHub(t *testing.T) {
+func TestWiring_RunAutonomyLeavesTheRunsKeysToTheirLayersOverABeamHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -80,25 +79,22 @@ func TestWiring_RunAutonomyForcesTheRunsKeysOverABeamHub(t *testing.T) {
 	}
 	writeConfigFile(t, configengine.ConfigFile(h.BoardDir(), "drift"), "judge_ask_parent: false\njudge_interactive: true\n")
 	writeConfigFile(t, configengine.LocalFile(taskAnchor, "motif"), "discussion: {interactive: true}\n")
-	writeConfigFile(t, configengine.LocalFile(taskAnchor, "loom"), "raddle: {auto_approve: false}\n")
+	writeConfigFile(t, configengine.LocalFile(taskAnchor, "loom"), "raddle: {auto_approve: true}\n")
 
 	tests := []struct {
 		name     string
 		beamFile string
-		// forced says each key reads its forced value; unset, each reads its layered value.
-		forced bool
 	}{
-		{name: "TheBeamsAutonomyHaltsForcesTheTasksKeys", beamFile: "autonomy: halts\n", forced: true},
-		{name: "TheBeamsAutonomyFullForcesTheTasksKeys", beamFile: "autonomy: full\n", forced: true},
-		{name: "TheBeamsAutonomyOffReadsTheLayeredValues", beamFile: "autonomy: off\n"},
+		{name: "TheBeamsAutonomyHaltsReadsTheLayeredValues", beamFile: "autonomy: halts\n"},
+		{name: "TheBeamsAutonomyFullReadsTheLayeredValues", beamFile: "autonomy: full\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			writeConfigFile(t, configengine.ConfigFile(fabricengine.WorktreePath(l, wiringBeamPair), "beam"), tt.beamFile)
 
 			drift, err := driftDeps(taskLocation, "", "", driftTables{}).Config()
-			if err != nil || drift.JudgeAskParent != tt.forced || drift.JudgeInteractive == tt.forced || drift.Autonomous != tt.forced {
-				t.Errorf("driftDeps().Config() = %+v, %v; want judge_ask_parent %v, judge_interactive %v and Autonomous %v", drift, err, tt.forced, !tt.forced, tt.forced)
+			if err != nil || drift.JudgeAskParent || !drift.JudgeInteractive {
+				t.Errorf("driftDeps().Config() = %+v, %v; want judge_ask_parent false and judge_interactive true", drift, err)
 			}
 
 			c := &loomCLI{runID: shedrun.SelfRunID}
@@ -123,15 +119,11 @@ func TestWiring_RunAutonomyForcesTheRunsKeysOverABeamHub(t *testing.T) {
 				t.Fatalf("seatengine.Prompts() = %v; want nil", err)
 			}
 			const autonomousText = "This session is running autonomously"
-			if table.Interactive == tt.forced || strings.Contains(prompts[""], autonomousText) != tt.forced {
-				t.Errorf("lead seat interactive %v, prompt names the autonomous mode %v; want interactive %v and autonomous mode %v", table.Interactive, strings.Contains(prompts[""], autonomousText), !tt.forced, tt.forced)
+			if !table.Interactive || strings.Contains(prompts[""], autonomousText) {
+				t.Errorf("lead seat interactive %v, prompt names the autonomous mode %v; want interactive true and autonomous mode false", table.Interactive, strings.Contains(prompts[""], autonomousText))
 			}
-			wantMode := loomengine.RaddleModeInteractive
-			if tt.forced {
-				wantMode = loomengine.RaddleModeParent
-			}
-			if mode, err := c.env.RaddleWrite.Deps.Mode(); err != nil || mode != wantMode {
-				t.Errorf("RaddleWrite.Deps.Mode() = %q, %v; want %q", mode, err, wantMode)
+			if mode, err := c.env.RaddleWrite.Deps.Mode(); err != nil || mode != loomengine.RaddleModeAuto {
+				t.Errorf("RaddleWrite.Deps.Mode() = %q, %v; want %q", mode, err, loomengine.RaddleModeAuto)
 			}
 		})
 	}

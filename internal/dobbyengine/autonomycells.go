@@ -44,7 +44,7 @@ func (c AutonomyCells) Reading(level AutonomyLevel, read bool) stopclass.Reading
 // or its worktree file when the prime has no Bolt directory.
 // It never reads a board entry's place, a local file or a run_settings value.
 // The first place that sets a cell with an accepted verdict decides it; a refused entry reads as unset.
-// An entry of a removed row is skipped.
+// An entry a build retired, of a removed row or level or with a verdict its cell no longer allows, is skipped.
 // A beam whose worktree is not on this machine is an unread place.
 // A parent the walk left out as absent is an unread place.
 // A file that does not read or parse is an unread place.
@@ -108,7 +108,7 @@ func (c *AutonomyCells) readFile(path string, hubFile bool) {
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		if namesRemovedAutonomyRow(name) {
+		if retiredAutonomyCell(name, entries[name]) {
 			continue
 		}
 		cell, verdict, err := checkAutonomyCell(name, entries[name], path, hubFile)
@@ -153,41 +153,71 @@ func autonomyCellCommands(name string, hubFile bool) (set, unset string) {
 // An override of one is ignored and not reported, so a leftover blocks no config write.
 // A newly written one is ignored the same way, since a check of the stacked files cannot tell it from a leftover.
 var removedAutonomyRows = map[stopclass.Action]bool{
-	"accept-clean":      true,
-	"accept-held":       true,
-	"answerer-start":    true,
-	"arbiter-ruling":    true,
-	"autonomy-route":    true,
-	"beam-drained":      true,
-	"blocking-escalate": true,
-	"budget-accept":     true,
-	"chase":             true,
-	"decision-add":      true,
-	"deploy":            true,
-	"design-question":   true,
-	"file-recurring":    true,
-	"hard-cap-extend":   true,
-	"held-round-hold":   true,
-	"hold":              true,
-	"knock-off":         true,
-	"landing-rerun":     true,
-	"nudge-await":       true,
-	"piecer-goto":       true,
-	"piecer-hold":       true,
-	"piecer-nudge":      true,
-	"piecer-respawn":    true,
-	"piecer-resume":     true,
-	"piecer-start":      true,
-	"promote-sketch":    true,
-	"resume":            true,
-	"scope-note":        true,
-	"tackler-hand-back": true,
+	"accept-clean":       true,
+	"accept-held":        true,
+	"answerer-start":     true,
+	"arbiter-ruling":     true,
+	"autonomy-route":     true,
+	"beam-drained":       true,
+	"blocking-escalate":  true,
+	"budget-accept":      true,
+	"chase":              true,
+	"darn-from-note":     true,
+	"darn-from-triage":   true,
+	"decision-add":       true,
+	"deploy":             true,
+	"design-question":    true,
+	"discussion":         true,
+	"drift-judge":        true,
+	"file-recurring":     true,
+	"hard-cap-extend":    true,
+	"held-round-hold":    true,
+	"hold":               true,
+	"knock-off":          true,
+	"landing-rerun":      true,
+	"motif-from-note":    true,
+	"nudge-await":        true,
+	"orch-wake":          true,
+	"piecer-goto":        true,
+	"piecer-hold":        true,
+	"piecer-nudge":       true,
+	"piecer-respawn":     true,
+	"piecer-resume":      true,
+	"piecer-start":       true,
+	"promote-sketch":     true,
+	"raddle-proposal":    true,
+	"resume":             true,
+	"scope-note":         true,
+	"tackler-hand-back":  true,
+	"task-from-note":     true,
+	"triage-agent-darn":  true,
+	"triage-agent-skip":  true,
+	"triage-agent-start": true,
 }
 
-// namesRemovedAutonomyRow reports whether the entry name overrides a cell of a removed row.
-func namesRemovedAutonomyRow(name string) bool {
-	action, _, found := strings.Cut(name, stopclass.CellSeparator)
-	return found && removedAutonomyRows[stopclass.Action(action)]
+// removedAutonomyLevels holds the autonomy levels a build has dropped; a cell at one is ignored like a removed row's.
+var removedAutonomyLevels = map[stopclass.Level]bool{"off": true}
+
+// narrowedAutonomyCells maps each cell whose allowed overrides a build narrowed to the verdicts it took away.
+// Such an override is ignored like a removed row's, since it once was allowed and a hub may still hold it.
+var narrowedAutonomyCells = map[string][]stopclass.Verdict{
+	"note-to-task@halts":  {stopclass.VerdictOrch},
+	"note-to-task@full":   {stopclass.VerdictOrch},
+	"release-draft@halts": {stopclass.VerdictOrch},
+}
+
+// retiredAutonomyCell reports whether the entry name with value is an override a build retired:
+// a cell of a removed row or level, or a verdict a narrowed cell no longer allows.
+func retiredAutonomyCell(name string, value any) bool {
+	action, level, found := strings.Cut(name, stopclass.CellSeparator)
+	if !found {
+		return false
+	}
+	if removedAutonomyRows[stopclass.Action(action)] || removedAutonomyLevels[stopclass.Level(level)] {
+		return true
+	}
+	text, isText := value.(string)
+	return isText && slices.Contains(narrowedAutonomyCells[name], stopclass.Verdict(text))
 }
 
 // checkAutonomyCell reads one entry of beam.autonomy_cells: the cell its name spells and the verdict its value gives it.
@@ -244,7 +274,7 @@ func verdictNames(verdicts []stopclass.Verdict) string {
 // CheckAutonomyCells refuses a stack of beam.yaml layers under dirs that holds an override its row does not allow.
 // It checks every layer's beam.autonomy_cells map, so a write over a file already holding a refused entry is refused too.
 // A value that is no map is refused, and so is each entry checkAutonomyCell refuses, naming the file that holds it.
-// An entry of a removed row is skipped.
+// An entry a build retired, of a removed row or level or with a verdict its cell no longer allows, is skipped.
 // The default layer's file is the prime's Bolt beam.yaml, whose way forward is a default-layer write from the prime.
 func CheckAutonomyCells(dirs configengine.Dirs) error {
 	stack, err := configengine.StackLayers(dirs, ConfigSpec())
@@ -272,7 +302,7 @@ func CheckAutonomyCells(dirs configengine.Dirs) error {
 		}
 		slices.Sort(names)
 		for _, name := range names {
-			if namesRemovedAutonomyRow(name) {
+			if retiredAutonomyCell(name, cells[name]) {
 				continue
 			}
 			if _, _, err := checkAutonomyCell(name, cells[name], layer.Path, layer.Layer == configengine.LayerDefault); err != nil {

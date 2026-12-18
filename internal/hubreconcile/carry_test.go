@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -79,7 +80,7 @@ func TestCarryMovedRunSettings_FailedBoardWriteIsSkippedAndLeavesTheBoard(t *tes
 				}
 			}
 
-			if got := carryMovedRunSettings(geom.BoardDir, "build", walkHooks{}); got != tt.wantSkipped {
+			if got := carryMovedRunSettings(geom.BoardDir, "build", walkHooks{}, nil); got != tt.wantSkipped {
 				t.Errorf("carryMovedRunSettings() skipped = %v; want %v", got, tt.wantSkipped)
 			}
 
@@ -107,6 +108,9 @@ func TestCarryMovedRunSettings_RenamedBeamValuesAreRewritten(t *testing.T) {
 		{"pull_request_on", `"pull_request":"on"`, map[string]any{"pull_request": "review"}, []string{"pull_request: on"}},
 		{"pull_request_merge", `"pull_request":"merge"`, map[string]any{"pull_request": "trail"}, []string{"pull_request: merge"}},
 		{"autonomy_unattended", `"autonomy":"unattended"`, map[string]any{"autonomy": "full"}, []string{"autonomy: unattended"}},
+		{"autonomy_off", `"autonomy":"off"`, map[string]any{"autonomy": "halts"}, []string{"autonomy: off"}},
+		{"autonomy_false", `"autonomy":false`, map[string]any{"autonomy": "halts"}, []string{"autonomy: false"}},
+		{"autonomy_true", `"autonomy":true`, map[string]any{"autonomy": "halts"}, []string{"autonomy: true"}},
 		{
 			"pull_request_merge_in_is_dropped", `"autonomy":"unattended","pull_request":"merge-in"`,
 			map[string]any{"autonomy": "full"},
@@ -144,7 +148,7 @@ func TestCarryMovedRunSettings_RenamedBeamValuesAreRewritten(t *testing.T) {
 				}
 			}
 
-			if skipped := carryMovedRunSettings(geom.BoardDir, "build", walkHooks{}); skipped {
+			if skipped := carryMovedRunSettings(geom.BoardDir, "build", walkHooks{}, nil); skipped {
 				t.Fatalf("carryMovedRunSettings() skipped = true; want the carry done")
 			}
 
@@ -177,6 +181,53 @@ func TestCarryMovedRunSettings_RenamedBeamValuesAreRewritten(t *testing.T) {
 				t.Errorf("PrepareRunSettings(%v) error = %v; want the next seed to accept it", settings, err)
 			}
 		})
+	}
+}
+
+// TestCarryMovedRunSettings_EntryCarriesRunWhenTheAccountLetterListDoesNotRead does not call t.Parallel:
+// it keeps the board write off git with t.Setenv.
+// An entry carry's marker is already committed, so no later walk reruns it.
+func TestCarryMovedRunSettings_EntryCarriesRunWhenTheAccountLetterListDoesNotRead(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Setenv("BOARD_SKIP_GIT", "1")
+	geom, _ := carryHub(t, `{"version":1,"entries":[{"id":0,"slug":"task-a","title":"A","kind":"task",`+
+		`"run_settings":{"drift":{"judge_ask_parent":false}}}]}`)
+	letterFile := configengine.ConfigFile(geom.BoardDir, beamsetting.AccountLettersModule)
+	for path, content := range map[string]string{
+		configengine.ConfigFile(geom.BoardDir, "board"): configengine.SparseBaseHeader,
+		letterFile: beamsetting.AccountLettersKey + ": 5\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
+		}
+	}
+	dropDrift := func(settings map[string]any) (map[string]any, []string) {
+		delete(settings, "drift")
+		return settings, []string{"drift.judge_ask_parent: false dropped"}
+	}
+	t.Cleanup(InstallNotifier(func(_, _ string) (bool, error) { return true, nil }))
+
+	if skipped := carryMovedRunSettings(geom.BoardDir, "build", walkHooks{}, []entryCarry{dropDrift}); !skipped {
+		t.Errorf("carryMovedRunSettings() skipped = false; want true, so a later walk renames the account numbers")
+	}
+
+	data, err := os.ReadFile(filepath.Join(geom.BoardDir, "board.json"))
+	if err != nil {
+		t.Fatalf("read board.json: %v", err)
+	}
+	var board struct {
+		Entries []struct {
+			RunSettings map[string]any `json:"run_settings"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(data, &board); err != nil || len(board.Entries) != 1 {
+		t.Fatalf("parse board.json %s: %v", data, err)
+	}
+	if _, kept := board.Entries[0].RunSettings["drift"]; kept {
+		t.Errorf("run_settings = %v; want the entry carry to have dropped drift", board.Entries[0].RunSettings)
 	}
 }
 

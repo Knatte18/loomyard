@@ -46,8 +46,8 @@ type piecerFake struct {
 }
 
 // wirePiecer gives the harness's dobby the piecer's seams.
-// Every run reads level, which decides only whether a lym settle is batched, as full has it, or wakes the orch.
-func wirePiecer(t *testing.T, h *passHarness, level AutonomyLevel) *piecerFake {
+// It sets beam.orch_wake_batched to landing,lym-settle, so a lym settle is recorded as batched.
+func wirePiecer(t *testing.T, h *passHarness) *piecerFake {
 	t.Helper()
 	stencils := filepath.Join(t.TempDir(), "stencils")
 	stencilkit.SeedInto(t, stencils)
@@ -61,7 +61,6 @@ func wirePiecer(t *testing.T, h *passHarness, level AutonomyLevel) *piecerFake {
 		},
 		KeepWarmCap: func(string) time.Duration { return 4 * time.Minute },
 	}
-	h.d.deps.Report.Level = func(string) (AutonomyLevel, error) { return level, nil }
 	load := h.d.deps.LoadConfig
 	h.d.deps.LoadConfig = func() (Config, error) {
 		cfg, err := load()
@@ -184,7 +183,7 @@ func TestPiecer_TheDobbyNudgesTheAgentBeforeAPiecerTakesAnIdleStall(t *testing.T
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h, f, _ := newKnockOffHarness(t)
-			p := wirePiecer(t, h, AutonomyFull)
+			p := wirePiecer(t, h)
 			f.runs = []AgentRun{{Producer: agent, LastActivity: h.clock.now()}}
 			var nudges []string
 			h.d.deps.KnockOff.Nudge = func(_ context.Context, slug, to, text string) (int64, error) {
@@ -262,8 +261,6 @@ func TestPiecer_RunNotice(t *testing.T) {
 	const runNoticeWake = "run-notice//run-notice/wake"
 	tests := []struct {
 		name string
-		// level is what the batched report reads the run at, unset reading full.
-		level AutonomyLevel
 		// verdict is the piecer's verdict file, written after its start; empty writes none.
 		verdict string
 		// after acts between the verdict and the tick that settles the piecer.
@@ -272,14 +269,7 @@ func TestPiecer_RunNotice(t *testing.T) {
 		started int
 		tail    string
 		events  []string
-		// settleLine opens the line that tells the orch of a settled stop, empty for none.
-		settleLine string
 	}{
-		{
-			name: "AtHaltsASettledVerdictWakesTheOrchWithThePiecersCall", level: AutonomyHalts,
-			verdict: "verdict: settled\nverb: respawn\nwhy: the driver strand had died\n",
-			started: 1, events: []string{"settle/piecer/lym-settle/wake"}, settleLine: "[dobby piecer] task: the piecer settled",
-		},
 		{
 			name:    "ASettledVerdictRecordsThePiecersCallAsABatchedLymSettle",
 			verdict: "verdict: settled\nverb: respawn\nwhy: the driver strand had died; lym loom start brought it back\n",
@@ -323,11 +313,7 @@ func TestPiecer_RunNotice(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h, f := newNoticeHarness(t)
-			level := tt.level
-			if level == "" {
-				level = AutonomyFull
-			}
-			p := wirePiecer(t, h, level)
+			p := wirePiecer(t, h)
 			f.alive = false
 			h.advance(driverStartGrace)
 			h.tick(true)
@@ -374,11 +360,8 @@ func TestPiecer_RunNotice(t *testing.T) {
 				t.Errorf("run notices = %q; want one ending %q", notices, tt.tail)
 			}
 			settled := slices.DeleteFunc(slices.Clone(h.fake.notices), func(line string) bool { return !strings.HasPrefix(line, piecerLinePrefix) })
-			switch {
-			case tt.settleLine == "" && len(settled) != 0:
-				t.Errorf("settle lines = %q; want none", settled)
-			case tt.settleLine != "" && (len(settled) != 1 || !strings.HasPrefix(settled[0], tt.settleLine)):
-				t.Errorf("settle lines = %q; want one opening %q", settled, tt.settleLine)
+			if len(settled) != 0 {
+				t.Errorf("settle lines = %q; want none, the settle being batched", settled)
 			}
 			if diff := cmp.Diff(tt.events, p.events); diff != "" {
 				t.Errorf("events mismatch (-want +got):\n%s", diff)
@@ -391,7 +374,7 @@ func TestPiecer_AVerdictThatDoesNotParseWaitsForTheDeadline(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	h, f := newNoticeHarness(t)
-	p := wirePiecer(t, h, AutonomyFull)
+	p := wirePiecer(t, h)
 	f.alive = false
 	h.advance(driverStartGrace)
 	h.tick(true)
@@ -500,7 +483,7 @@ func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h, f, s := newKnockOffHarness(t)
-			p := wirePiecer(t, h, AutonomyFull)
+			p := wirePiecer(t, h)
 			tt.run(t, h, f, s, p)
 		})
 	}

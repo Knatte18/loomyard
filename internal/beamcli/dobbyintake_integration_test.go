@@ -209,7 +209,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	slices.SortFunc(notes, func(a, b dobbyengine.NoteView) int { return strings.Compare(a.Slug, b.Slug) })
 	template := dobbyengine.TriageSetting{Cadence: "batch", Types: []string{"bug"}, QuietMin: 5, BatchMin: 240, BatchCount: 10}
 	want := []dobbyengine.NoteView{
-		{Slug: "bad-level", Title: "Bad level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOff, ChainUnread: true},
+		{Slug: "bad-level", Title: "Bad level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyHalts, ChainUnread: true},
 		{Slug: "beam-filed", Title: "Beam filed", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
 		{Slug: "beam-note", Title: "Beam note", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template},
 		{Slug: "halted-followup", Title: "Halted follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyFull, Triage: template, FiledByRun: true},

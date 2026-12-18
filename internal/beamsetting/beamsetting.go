@@ -27,7 +27,7 @@ const (
 	// LandNoticeKey decides whether dobby posts a line to the orch once a task's run lands or ends without landing.
 	// A landed motif run's line goes whatever it reads, and so does the line of a landing that changed nothing.
 	LandNoticeKey = "land_notice"
-	// AutonomyKey decides how far the orch settles the halts of a task's runs without the operator.
+	// AutonomyKey decides which steps about a task's work lym and the orch take without the operator.
 	AutonomyKey = "autonomy"
 	// RunWatchKey decides which changes of a task's run dobby mails the orch as a watch line.
 	RunWatchKey = "run_watch"
@@ -62,7 +62,7 @@ const (
 // The worktree-wide keys of the dobby's batched report, which a worktree's beam.yaml sets and no run's run_settings does.
 const (
 	// OrchWakeBatchedKey lists the batchable event classes the batched report carries, as one comma-separated text.
-	// It applies to the runs at full autonomy under the worktree, whose dobby sends the report in place of a wake.
+	// It applies to the runs under the worktree at every autonomy level, whose dobby sends the report in place of a wake.
 	OrchWakeBatchedKey = "orch_wake_batched"
 	// ReportBatchMinKey is the minutes between two batched reports of a worktree's dobby.
 	ReportBatchMinKey = "report_batch_min"
@@ -289,12 +289,9 @@ const (
 
 // The values of beam.autonomy, each the name of a level.
 const (
-	// AutonomyOff relays to the operator every halt the orch does not settle.
-	AutonomyOff = string(stopclass.LevelOff)
-	// AutonomyHalts has the orch settle every halt.
-	// It reaches the operator only for a knock-off or a merge-ready beam.
+	// AutonomyHalts gives the orch the start queue and the runs' own settings, and leaves the board's notes to the operator.
 	AutonomyHalts = string(stopclass.LevelHalts)
-	// AutonomyFull has the orch settle every halt and never ask the operator; only a knock-off reaches them.
+	// AutonomyFull has the autonomy module and the orch take every step they may; only a knock-off reaches the operator.
 	AutonomyFull = string(stopclass.LevelFull)
 )
 

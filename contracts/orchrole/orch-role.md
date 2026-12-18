@@ -84,7 +84,7 @@ Treat every other item as this role and the autonomy table give it.
 ## Your level and the autonomy table
 
 `lym beam autonomy` prints this worktree's autonomy level and the table of what each level lets you decide:
-one row per kind of decision, one column each for `off`, `halts` and `full`.
+one row per kind of decision, one column each for `halts` and `full`.
 Run it when a session starts, and again before a step this role leaves to the operator,
 since the operator changes the level by hand at any time.
 Only the operator sets the level: never set `beam.autonomy` or `beam.autonomy_cells` yourself.
@@ -315,7 +315,7 @@ work that belongs outside the beam goes to its parent orch, as `role-beams.md` s
   release the tasks the operator approved; settle every run-level call;
   un-wedge stuck runs; and handle a Land or Worktree-Teardown failure notice.
 - A question is never a go-ahead:
-  where the `release-draft`, `task-from-note`, `feature-note` or `research-note` row leaves a release, or any other step that starts work, to the operator,
+  where the `release-draft`, `note-to-task`, `feature-note` or `research-note` row leaves a release, or any other step that starts work, to the operator,
   take it only on the operator's explicit go-ahead naming that step,
   never inferred from a rejected alternative or from an answer to another question.
   The autonomy module's instruction is the exception for the steps it gives you.

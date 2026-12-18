@@ -154,7 +154,7 @@ type runAutonomyLevels struct {
 
 // readLevelInTick reads the autonomy level of the run slug from the tick's board reading.
 // It reports whether the read succeeded, and tells the orch of a refused value first.
-// A failed read answers the level that asks the operator, which is not the run's own.
+// A failed read answers halts, which is not the run's own level.
 // The tick's board reading is dropped at each tick's start, so a level read between ticks may be one tick old.
 func (s *runAutonomyLevels) readLevelInTick(slug string) (dobbyengine.AutonomyLevel, bool) {
 	reading, refusal := hubgeom.AutonomyWithRefusalFromBoard(s.worktree, slug, func() ([]boardengine.Task, error) {
@@ -181,7 +181,7 @@ func (s *runAutonomyLevels) tellRefusal(slug string, refusal error, read bool) {
 		s.mu.Unlock()
 		return
 	}
-	line := fmt.Sprintf("the %s of run %s is refused, so its notices carry autonomy: %s until it is fixed: %v", autonomyName(), slug, dobbyengine.AutonomyOff, refusal)
+	line := fmt.Sprintf("the %s of run %s is refused, so its notices carry autonomy: %s until it is fixed: %v", autonomyName(), slug, dobbyengine.AutonomyHalts, refusal)
 	if s.told == nil {
 		s.told = map[string]*string{}
 	}
@@ -542,11 +542,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			coverage, err := pauserecord.ReadCoverage(pause.RecordPath, slug, time.Now())
 			return coverage.Covered, err
 		},
-		RunNotices: runNotices,
-		Report: dobbyengine.ReportDeps{
-			Level: autonomy.readLevelOrError,
-			Post:  handDobbyLine(module, autonomyengine.KindReport),
-		},
+		RunNotices:    runNotices,
+		Report:        dobbyengine.ReportDeps{Post: handDobbyLine(module, autonomyengine.KindReport)},
 		WaitReminders: waitReminderDeps(prime, worktree, geom.Slug, pause.RecordPath, dirs),
 		KnockOff:      knockOffDeps(prime, worktree, geom.Slug, handRunLine(module, autonomyengine.KindChase, nil)),
 		Piecer:        dobbyPiecerDeps(worktree, dirs),

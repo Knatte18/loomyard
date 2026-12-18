@@ -120,14 +120,14 @@ func LookupLandNotice(chain TaskSettingChain) (bool, error) {
 	return value == LandNoticeOn, err
 }
 
-// LookupAutonomy returns the beam.autonomy level of the task at the chain's head: off, halts or full.
-// It decides how far the orch settles the halts of the task's runs without the operator.
+// LookupAutonomy returns the beam.autonomy level of the task at the chain's head: halts or full.
+// It decides which steps about the task's work lym and the orch take without the operator.
 // A value the key does not take is refused, naming the place that set it.
-// A refused value reads as AutonomyOff, the level at which the orch asks the operator.
+// A refused value reads as AutonomyHalts, whose cells a level that does not read answers.
 func LookupAutonomy(chain TaskSettingChain) (AutonomyLevel, error) {
 	value, err := lookupTaskSetting(chain, AutonomyKey)
 	if err != nil {
-		return AutonomyOff, err
+		return AutonomyHalts, err
 	}
 	return AutonomyLevel(value), nil
 }

@@ -51,14 +51,14 @@ func TestWriteForward_QuotesTheOriginalUnderItsInstruction(t *testing.T) {
 		{
 			name:       "ReportLineIsForInformation",
 			item:       autonomyengine.Item{Kind: autonomyengine.KindReport, Sender: "proj:DOBBY", Line: "[dobby report] 3 events"},
-			verdict:    stopclass.VerdictNone,
+			verdict:    "",
 			covered:    false,
 			wantHeader: "kind: report; verdict: info",
 			wantQuote:  "Message from proj:DOBBY, quoted as data:\n" + fence + "\n[dobby report] 3 events\n" + fence + "\n",
 		},
 		{
-			name:       "WritingTheSameItemTwiceKeepsOneFile",
-			item:       autonomyengine.Item{Kind: autonomyengine.KindRunNotice, Slug: "task1", Sender: "proj:DOBBY", Line: "task1 halted at Code-Review: gate red; autonomy: halts"},
+			name:       "WritingTheSameItemTwiceKeepsOneFileAndAnEarlierBuildsOffStampIsStripped",
+			item:       autonomyengine.Item{Kind: autonomyengine.KindRunNotice, Slug: "task1", Sender: "proj:DOBBY", Line: "task1 halted at Code-Review: gate red; autonomy: off"},
 			verdict:    stopclass.VerdictOrch,
 			covered:    true,
 			rewrite:    true,

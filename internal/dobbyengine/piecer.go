@@ -517,7 +517,7 @@ func (d *daemon) recordPiecerSettle(ctx context.Context, piecer PiecerState, ver
 		Actor: agentname.RolePiecer, Entry: hubevents.Entry{Slug: piecer.Slug}, Kind: hubevents.KindSettle,
 		What: what, Why: verdict.Why, Class: hubevents.ClassLymSettle, Beam: d.geom.WorktreeName,
 	}
-	if d.deps.RecordEvents != nil && d.deliversBatched(piecer.Slug, hubevents.ClassLymSettle) {
+	if d.deps.RecordEvents != nil && d.deliversBatched(hubevents.ClassLymSettle) {
 		batched := draft
 		batched.Delivery = hubevents.DeliveryBatched
 		if d.deps.RecordEvents(batched) == nil {

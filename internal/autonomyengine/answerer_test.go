@@ -89,7 +89,7 @@ func TestModule_AnswersAQuestionAtEveryLevel(t *testing.T) {
 		questionPrefix = "[autonomy] question p: "
 		runPostPrefix  = "[autonomy] run-post p: "
 	)
-	w := newModuleWorld(t, stopclass.LevelOff)
+	w := newModuleWorld(t, stopclass.LevelHalts)
 	shuttle := &shuttleFake{}
 	w.withAnswerer(shuttle)
 	module := w.newModule()

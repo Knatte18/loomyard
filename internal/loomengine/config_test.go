@@ -23,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 	"gopkg.in/yaml.v3"
@@ -298,6 +297,21 @@ func TestLoadConfig_Loads(t *testing.T) {
 			if got, want := field.Interface(), templateDefaults[path]; !reflect.DeepEqual(got, want) {
 				t.Errorf("LoadConfig(template).%s = %#v; want %#v", path, got, want)
 			}
+		}
+	})
+
+	// The two keys decide at every autonomy level, so the shipped templates alone settle them.
+	t.Run("the shipped templates run a Discussion with no interview and have the parent approve a raddle proposal", func(t *testing.T) {
+		t.Parallel()
+		if templateLoad.Discussion.Interactive {
+			t.Error("LoadConfig(template).Discussion.Interactive = true; want false")
+		}
+		if templateLoad.Raddle.AutoApprove {
+			t.Error("LoadConfig(template).Raddle.AutoApprove = true; want false")
+		}
+		mode, err := RaddleModeAt(func() (bool, error) { return templateLoad.Raddle.AutoApprove, nil })
+		if mode != RaddleModeParent || err != nil {
+			t.Errorf("RaddleModeAt(shipped auto_approve) = %q, %v; want %q, nil", mode, err, RaddleModeParent)
 		}
 	})
 
@@ -1303,51 +1317,6 @@ func TestApplyCodeProfile(t *testing.T) {
 				t.Errorf("ApplyCodeProfile(dirs, layered, %v) = %+v, %q; want %+v, %q", tt.settings, got.Code, message, tt.want.Code, tt.wantErr)
 			}
 		})
-	}
-}
-
-// TestApplyAutonomy pins what the run's autonomy forces on the resolved config.
-// It also pins what the setting lookup answers for it.
-// Halts and full turn the discussion interview and the raddle auto-approval off and keep the review ask keys as layered.
-// Off keeps every layered value.
-func TestApplyAutonomy(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	layered := Config{Discussion: DiscussionConfig{Interactive: true}, Raddle: RaddleConfig{AutoApprove: true}, Code: CodeConfig{ReviewAskParent: true}}
-
-	forced := layered
-	forced.Discussion.Interactive, forced.Raddle.AutoApprove = false, false
-	levels := []struct {
-		level stopclass.Level
-		want  Config
-	}{
-		{stopclass.LevelOff, layered},
-		{stopclass.LevelHalts, forced},
-		{stopclass.LevelFull, forced},
-	}
-	for _, tt := range levels {
-		if got := ApplyAutonomy(layered, tt.level); !reflect.DeepEqual(got, tt.want) {
-			t.Errorf("ApplyAutonomy(layered, %s) = %+v; want %+v", tt.level, got, tt.want)
-		}
-	}
-
-	settings := []struct {
-		module     string
-		key        string
-		wantValue  bool
-		wantForced bool
-	}{
-		{"motif", "discussion.interactive", false, true},
-		{"loom", "raddle.auto_approve", false, false},
-		{"loom", "code.review_ask_parent", false, false},
-		{"motif", "discussion.review_ask_parent", false, false},
-		{"loom", "raddle.model", false, false},
-		{"loom", "discussion.interactive", false, false},
-	}
-	for _, setting := range settings {
-		if value, forced := AutonomyForcedSetting(setting.module, setting.key); value != setting.wantValue || forced != setting.wantForced {
-			t.Errorf("AutonomyForcedSetting(%q, %q) = %v, %v; want %v, %v", setting.module, setting.key, value, forced, setting.wantValue, setting.wantForced)
-		}
 	}
 }
 

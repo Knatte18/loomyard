@@ -72,10 +72,10 @@ func TestBarStatePushes_SetOnlyTheFieldsThatChanged(t *testing.T) {
 			name:   "AChangedAutonomyLineSetsItAlone",
 			pushed: &known,
 			next: BarState{Sync: known.Sync, Farm: known.Farm, Tenting: known.Tenting, Sessions: map[string]SessionBarState{
-				"loomyard": {Slack: prime.Slack, Autonomy: "autonomy-off"},
+				"loomyard": {Slack: prime.Slack, Autonomy: "autonomy-halts"},
 				"task-a":   task,
 			}},
-			want: []barPush{{session: "loomyard", argv: []string{"set-option", "-t", "=loomyard:", "@lym_autonomy_state", "autonomy-off"}}},
+			want: []barPush{{session: "loomyard", argv: []string{"set-option", "-t", "=loomyard:", "@lym_autonomy_state", "autonomy-halts"}}},
 		},
 		{
 			name:   "ANewSessionGetsBothLinesAndALeftOneNone",

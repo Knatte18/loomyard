@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 	"gopkg.in/yaml.v3"
 )
@@ -103,39 +102,11 @@ type Config struct {
 	// Scope is the task's regression scope, ScopeOff or ScopeFull, which Drift-Baseline records with no agent.
 	// An empty scope records full.
 	Scope string
-	// Autonomous is the run's autonomy, which no layer spells; ApplyAutonomy sets it.
-	Autonomous bool
 }
 
-// The drift keys the run's autonomy forces.
-const (
-	KeyJudgeAskParent   = "judge_ask_parent"
-	keyJudgeInteractive = "judge_interactive"
-)
-
-// ApplyAutonomy returns cfg with Autonomous set where the settlement table has lym take the judge's ruling at level.
-// There it also forces JudgeAskParent on and JudgeInteractive off,
-// so the judge asks the run's parent and never waits on an operator.
-// It rewrites no layer file, so autonomy off restores each key's layered value at the next load.
-func ApplyAutonomy(cfg Config, level stopclass.Level) Config {
-	cfg.Autonomous = stopclass.Decide(stopclass.ActionDriftJudge, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictLym
-	if cfg.Autonomous {
-		cfg.JudgeAskParent, cfg.JudgeInteractive = true, false
-	}
-	return cfg
-}
-
-// AutonomyForcedSetting answers the value the run's autonomy forces on the drift key, and whether it forces one.
-// Every key but drift.judge_ask_parent and drift.judge_interactive is not forced.
-func AutonomyForcedSetting(key string) (value bool, forced bool) {
-	switch key {
-	case KeyJudgeAskParent:
-		return true, true
-	case keyJudgeInteractive:
-		return false, true
-	}
-	return false, false
-}
+// KeyJudgeAskParent is the drift.yaml key that has the judge ask the run's parent orch to agree with its rulings.
+// It decides at every autonomy level.
+const KeyJudgeAskParent = "judge_ask_parent"
 
 // configFile is drift.yaml as it is spelled, before defaults and validation.
 type configFile struct {

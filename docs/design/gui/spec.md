@@ -79,7 +79,7 @@ served as plain files with no Node build step.
 - H2: one square per gate slot, filled when held; waiters and the farm's state follow.
 - H3: a dot per daemon, green when alive and red when not; `beams 2/2` counts beams whose dobby and orch are both alive.
   A click opens the beam list.
-- Autonomy: a switch in the top row of `off`, `halts` and `full`, the root orch's `beam.autonomy`.
+- Autonomy: a switch in the top row between `halts` and `full`, the root orch's `beam.autonomy`.
   A click writes the level as reed's status-bar buttons do, then redraws the switch from the setting.
   A beam's own level is set in the beam list.
 - Tenting: a switch in the top row with four states.

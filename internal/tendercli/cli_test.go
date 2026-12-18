@@ -446,7 +446,7 @@ func TestPauseResumeAndRevive_WriteLiftRefuseAndTellOverTheHub(t *testing.T) {
 	}
 	wantFrom := hubforge.TestShortname + ":TENDER"
 	wantSubject := "[tender notice] " + pairSlug + ": a revive left lym:task:writer stopped: " + wantReason +
-		"; way out: clear the text in its pane's input box, then run `lym tender revive " + pairSlug + "`; autonomy: off"
+		"; way out: clear the text in its pane's input box, then run `lym tender revive " + pairSlug + "`; autonomy: halts"
 	mails = slices.DeleteFunc(mails, func(entry creelengine.LogEntry) bool { return !entry.RecordsPost() })
 	if len(mails) != 1 || mails[0].From != wantFrom || mails[0].Subject != wantSubject {
 		t.Errorf("mail to the orch = %+v; want one from %s with subject %q", mails, wantFrom, wantSubject)

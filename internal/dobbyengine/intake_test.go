@@ -43,6 +43,7 @@ type intakeHarness struct {
 	reed    *shuttlefake.Reed
 	cfg     Config
 	level   AutonomyLevel
+	cells   AutonomyCells
 	// issues is what the listing answers, and listings counts the listings read.
 	issues   []intakeagent.ListedIssue
 	listings int
@@ -115,6 +116,7 @@ func (h *intakeHarness) daemonOver(geom Geometry, stencils string) *daemon {
 			Log:         func(string, string, bool) {},
 			Intake: IntakeDeps{
 				Level: func() (AutonomyLevel, error) { return h.level, nil },
+				Cells: func() AutonomyCells { return h.cells },
 				List: func() ([]intakeagent.ListedIssue, error) {
 					h.listings++
 					return slices.Clone(h.issues), nil
@@ -139,6 +141,7 @@ func (h *intakeHarness) daemonOver(geom Geometry, stencils string) *daemon {
 			Triage: TriageDeps{
 				Notes: func() ([]NoteView, error) { return slices.Clone(h.notes), nil },
 				Level: func() (AutonomyLevel, error) { return h.level, nil },
+				Cells: func() AutonomyCells { return h.cells },
 				Post: func(_ context.Context, line string, level AutonomyLevel) error {
 					return h.post(line, level)
 				},
@@ -316,32 +319,50 @@ func TestIntakeStep_UnderFull(t *testing.T) {
 	}
 }
 
-// TestIntakeStep_BelowFullConcludesOnly pins that under halts no listing runs,
-// yet an agent the verb started is concluded:
+// TestIntakeStep_WhereTheModuleDoesNotTakeTheRowConcludesOnly pins that no listing runs without the module's intake.
+// That is at halts, and at full under an operator override of the intake row's cell.
+// An agent the verb started is still concluded:
 // on its finished report, and with no report once its strand has ended.
-func TestIntakeStep_BelowFullConcludesOnly(t *testing.T) {
+func TestIntakeStep_WhereTheModuleDoesNotTakeTheRowConcludesOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	h := newIntakeHarness(t, 60)
-	h.level = AutonomyHalts
-
-	h.startAgent(intakeStart)
-	h.writeReport("#5 closed noise\ndone\n")
-	h.tick(intakeStart.Add(time.Minute), true)
-	h.startAgent(intakeStart.Add(90 * time.Second))
-	h.reed.Strands = nil
-	h.tick(intakeStart.Add(2*time.Minute), true)
-
-	intake := h.postsWith(intakeLinePrefix)
-	if len(intake) != 2 || !strings.Contains(intake[0].line, "issues closed: #5") ||
-		!strings.Contains(intake[1].line, "no finished report") || !strings.Contains(intake[1].line, intakeStartVerb) {
-		t.Errorf("intake lines = %+v; want the closed issue, then the unfinished agent and its way forward", intake)
+	tests := []struct {
+		name  string
+		level AutonomyLevel
+		cells AutonomyCells
+	}{
+		{name: "AtHalts", level: AutonomyHalts},
+		{name: "AtFullWithTheRowOverriddenToOperator", level: AutonomyFull, cells: AutonomyCells{
+			Overrides: map[stopclass.Cell]stopclass.Override{
+				{Action: stopclass.ActionIntake, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator},
+			},
+		}},
 	}
-	if h.listings != 0 {
-		t.Errorf("under halts: %d listings; want none", h.listings)
-	}
-	if _, found, _ := intakeagent.ReadRecord(h.d.geom.IntakeRecord); found {
-		t.Errorf("the intake record stands after the conclusions; want it cleared")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newIntakeHarness(t, 60)
+			h.level, h.cells = tt.level, tt.cells
+
+			h.startAgent(intakeStart)
+			h.writeReport("#5 closed noise\ndone\n")
+			h.tick(intakeStart.Add(time.Minute), true)
+			h.startAgent(intakeStart.Add(90 * time.Second))
+			h.reed.Strands = nil
+			h.tick(intakeStart.Add(2*time.Minute), true)
+
+			intake := h.postsWith(intakeLinePrefix)
+			if len(intake) != 2 || !strings.Contains(intake[0].line, "issues closed: #5") ||
+				!strings.Contains(intake[1].line, "no finished report") || !strings.Contains(intake[1].line, intakeStartVerb) {
+				t.Errorf("intake lines = %+v; want the closed issue, then the unfinished agent and its way forward", intake)
+			}
+			if h.listings != 0 {
+				t.Errorf("%d listings; want none", h.listings)
+			}
+			if _, found, _ := intakeagent.ReadRecord(h.d.geom.IntakeRecord); found {
+				t.Errorf("the intake record stands after the conclusions; want it cleared")
+			}
+		})
 	}
 }
 

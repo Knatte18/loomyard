@@ -40,6 +40,7 @@ func anchorChain(anchors ...string) TaskSettingChain {
 }
 
 // lookupAsText runs the lookup of key and returns its answer as on or off text where the key is a switch.
+// beam.autonomy's full reads as on and its halts as off.
 // beam.pull_request's review reads as on, so one set of rows runs under every key.
 func lookupAsText(key string, chain TaskSettingChain) (string, error) {
 	if key == LandNoticeKey || key == AutonomyKey {
@@ -47,7 +48,7 @@ func lookupAsText(key string, chain TaskSettingChain) (string, error) {
 		if key == AutonomyKey {
 			lookup = func(chain TaskSettingChain) (bool, error) {
 				level, err := LookupAutonomy(chain)
-				return level != AutonomyOff, err
+				return level == AutonomyFull, err
 			}
 		}
 		on, err := lookup(chain)
@@ -78,7 +79,7 @@ func lookupAsText(key string, chain TaskSettingChain) (string, error) {
 }
 
 // settingDocument returns a beam document setting key to value, or "" when value is empty.
-// beam.autonomy's value is written unquoted, on as halts, any other value as given.
+// beam.autonomy's value is written unquoted, on as full and off as halts, any other value as given.
 // beam.pull_request's on is written as review.
 func settingDocument(key, value string) string {
 	if value == "" {
@@ -88,7 +89,10 @@ func settingDocument(key, value string) string {
 		value = PullRequestReview
 	}
 	if key == AutonomyKey {
-		if value == "on" {
+		switch value {
+		case "on":
+			value = beamsetting.AutonomyFull
+		case "off":
 			value = beamsetting.AutonomyHalts
 		}
 		return key + ": " + value + "\n"
@@ -326,8 +330,8 @@ func TestLookupTaskSettings(t *testing.T) {
 		if got, err := LookupLandNotice(chain); err != nil || got {
 			t.Errorf("LookupLandNotice() = %v, %v; want false", got, err)
 		}
-		if got, err := LookupAutonomy(chain); err != nil || got != AutonomyOff {
-			t.Errorf("LookupAutonomy() = %q, %v; want %q", got, err, AutonomyOff)
+		if got, err := LookupAutonomy(chain); err != nil || got != AutonomyHalts {
+			t.Errorf("LookupAutonomy() = %q, %v; want %q", got, err, AutonomyHalts)
 		}
 		if got, source, err := LookupWithSource(chain, PullRequestKey); err != nil || got != "review" || source != TemplateSource {
 			t.Errorf("LookupWithSource(pull_request) = %q, %d, %v; want review, %d", got, source, err, TemplateSource)
@@ -398,7 +402,7 @@ func TestLookupTaskSettings_BoardEntryPlaces(t *testing.T) {
 			specs: []placeSpec{
 				{name: "task", entry: true},
 				{name: "plain", entry: true, runSettings: beamRunSettings(AutonomyKey, "halts")},
-				{worktree: true, file: "autonomy: off\n"},
+				{worktree: true, file: "autonomy: full\n"},
 			},
 			want: "halts", wantSource: 1,
 		},
@@ -406,17 +410,17 @@ func TestLookupTaskSettings_BoardEntryPlaces(t *testing.T) {
 			name: "the task's own entry wins over its project",
 			key:  AutonomyKey,
 			specs: []placeSpec{
-				{name: "task", entry: true, runSettings: beamRunSettings(AutonomyKey, "off")},
+				{name: "task", entry: true, runSettings: beamRunSettings(AutonomyKey, "full")},
 				{name: "plain", entry: true, runSettings: beamRunSettings(AutonomyKey, "halts")},
 				{worktree: true},
 			},
-			want: "off", wantSource: 0,
+			want: "full", wantSource: 0,
 		},
 		{
 			name: "the task's worktree file wins over its entry",
 			key:  AutonomyKey,
 			specs: []placeSpec{
-				{name: "task", entry: true, runSettings: beamRunSettings(AutonomyKey, "off"), worktree: true, file: "autonomy: full\n"},
+				{name: "task", entry: true, runSettings: beamRunSettings(AutonomyKey, "halts"), worktree: true, file: "autonomy: full\n"},
 				{worktree: true},
 			},
 			want: "full", wantSource: 0,
@@ -427,7 +431,7 @@ func TestLookupTaskSettings_BoardEntryPlaces(t *testing.T) {
 			specs: []placeSpec{
 				{name: "moved", entry: true, worktree: true},
 				{name: "new-plain", entry: true, runSettings: beamRunSettings(AutonomyKey, "full")},
-				{worktree: true, file: "autonomy: off\n"},
+				{worktree: true, file: "autonomy: halts\n"},
 			},
 			want: "full", wantSource: 1,
 		},
@@ -454,8 +458,8 @@ func TestLookupTaskSettings_BoardEntryPlaces(t *testing.T) {
 			key:  AutonomyKey,
 			specs: []placeSpec{
 				{name: "task", entry: true},
-				{name: "beam", worktree: true, file: "autonomy: halts\n", runSettings: beamRunSettings(AutonomyKey, "off")},
-				{worktree: true, file: "autonomy: off\n"},
+				{name: "beam", worktree: true, file: "autonomy: halts\n", runSettings: beamRunSettings(AutonomyKey, "full")},
+				{worktree: true, file: "autonomy: full\n"},
 			},
 			want: "halts", wantSource: 1,
 		},
@@ -843,6 +847,7 @@ func TestLookupTaskSettings_RefusesAValueTheKeyDoesNotTake(t *testing.T) {
 		{name: "autonomy yes in a worktree file", key: AutonomyKey, value: "yes"},
 		{name: "account above 26 in a worktree file", key: AccountKey, value: "27", wantValues: "claude.account_letters"},
 		{name: "autonomy on in a local file", key: AutonomyKey, value: "on", local: true},
+		{name: "autonomy off, renamed to halts, in a worktree file", key: AutonomyKey, value: "off"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

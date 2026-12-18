@@ -18,9 +18,9 @@ import (
 type autonomyView struct {
 	// Worktree names the worktree whose level was read.
 	Worktree string `json:"worktree"`
-	// Level is the worktree's level, or off when the level did not read.
+	// Level is the worktree's level, or halts when the level did not read.
 	Level string `json:"level"`
-	// Read reports whether the level read; when it did not, every row is taken as at off.
+	// Read reports whether the level read; when it did not, every row is taken at its halts cell.
 	Read bool `json:"read"`
 	// Table is the settlement table's resolved action rows as one markdown table, every config key named in full.
 	Table string `json:"table"`
@@ -76,15 +76,15 @@ func autonomyCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Prints the worktree's ` + autonomyName() + ` level, read as a run reads it, and the
 resolved settlement table's action rows: one row per kind of decision, one column per
-level. A cell names who takes the action: the operator, the orch, lym or
-none, or the setting that decides. A run's stops have no row, since the orch
+level. A cell names who takes the action: the operator, the orch or the
+autonomy module. A run's stops have no row, since the orch
 settles those of the runs it parents at every level. A cell reading
 "orch, reports" has the orch take the action and report it to the operator
 afterwards. A cell an override set names the place that set it and its shipped
 verdict, and a cell narrowed because a place did not read names that place.
 A refused override and an unread place are listed after the table with their ways
 forward. The last column names what enforces each row: code, or the text that
-holds it. A level that did not read prints off with read false.
+holds it. A level that did not read prints halts with read false.
 It writes nothing.
 
 It runs from the prime or a beam.
@@ -101,7 +101,7 @@ Example:
 }
 
 // readAutonomy reads the reading of the worktree named acting in the hub of prime and pairs it with the resolved table.
-// A level that did not read reads as off; a value the key does not take is also returned as the refusal naming its fix.
+// A level that did not read reads as halts; a value the key does not take is also returned as the refusal naming its fix.
 func readAutonomy(prime *lymcwd.Location, acting string) (*autonomyView, error) {
 	reading, refusal := hubgeom.AutonomyWithRefusal(prime, acting)
 	return autonomyViewOf(acting, reading), refusal

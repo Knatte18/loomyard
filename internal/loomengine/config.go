@@ -24,7 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 	"gopkg.in/yaml.v3"
 )
 
@@ -526,29 +525,6 @@ type ReviewConfig struct {
 	// AmendMaxBounces is the review rounds an amendment generation gets after a settled segment's subject changed.
 	// It is clamped to the perch's own budget; 0 settles every amendment approved with no review round.
 	AmendMaxBounces int `yaml:"amend_max_bounces"`
-}
-
-// keyDiscussionInteractive is the motif.yaml key the run's autonomy forces.
-const keyDiscussionInteractive = DiscussionInteractiveKey
-
-// ApplyAutonomy returns cfg with the keys the settlement table settles at level:
-// the discussion interview off where its row reads lym,
-// and the raddle auto-approval off where its row reads anything but the setting, since the run's parent approves there.
-// The code and discussion areas' own parent asks keep their values.
-// It rewrites no layer file, so autonomy off restores each key's layered value at the next load.
-func ApplyAutonomy(cfg Config, level stopclass.Level) Config {
-	cfg.Discussion.Interactive = cfg.Discussion.Interactive && stopclass.Decide(stopclass.ActionDiscussion, stopclass.Reading{Level: level, Read: true}) != stopclass.VerdictLym
-	cfg.Raddle.AutoApprove = cfg.Raddle.AutoApprove && stopclass.Decide(stopclass.ActionRaddleProposal, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictSetting
-	return cfg
-}
-
-// AutonomyForcedSetting answers the value the run's autonomy forces on the key of module, and whether it forces one.
-// It forces motif.discussion.interactive off and no other key.
-func AutonomyForcedSetting(module, key string) (value bool, forced bool) {
-	if module == MotifModule && key == keyDiscussionInteractive {
-		return false, true
-	}
-	return false, false
 }
 
 // DiscussionAdvisor is one Discussion-Write advisor: Name is its seat name and Model its model-spec.

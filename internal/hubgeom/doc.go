@@ -73,8 +73,8 @@
 //
 // Autonomy is the reader of `beam.autonomy` for runs and orchs.
 // It answers the level for the worktree it is named, through TaskSettingChain and the per-task lookup.
-// The level is off, halts or full, read at the moment of the call.
-// A failed read answers off and warns once per episode.
+// The level is halts or full, read at the moment of the call.
+// A failed read answers halts and warns once per episode.
 // AutonomyWithRefusal hands back the reading: the level, whether it read, and the cell overrides of the chain.
 // It also hands back a refused value's refusal, for a caller that tells the orch of it.
 // AutonomyTableKeys names the config keys the settlement table's rows cite, for every renderer of the resolved table.

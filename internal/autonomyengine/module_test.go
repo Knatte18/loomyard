@@ -489,7 +489,7 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 		t.Errorf("os.Stat(%q) = %v; want the open question's forward file kept past the bound", openPath, err)
 	}
 
-	// A run notice with no orch recorded returns the seam's error, and at off the module mails the notice as at any level.
+	// A run notice with no orch recorded returns the seam's error, and once one is recorded the module mails the notice.
 	notice := autonomyengine.Item{
 		Kind: autonomyengine.KindRunNotice, Slug: runSlug, Line: "p halted at Code-Review", Sender: "ly:DOBBY",
 	}
@@ -498,9 +498,8 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 		t.Errorf("Hand(run notice, no orch) = %v; want an error wrapping ErrNoOrchStrand", err)
 	}
 	w.orchRecords = true
-	w.level = stopclass.LevelOff
 	if err := module.Hand(context.Background(), notice); err != nil {
-		t.Errorf("Hand(run notice, off) = %v; want nil", err)
+		t.Errorf("Hand(run notice, orch recorded) = %v; want nil", err)
 	}
 	w.forwardOf("[autonomy] run-notice p: ")
 

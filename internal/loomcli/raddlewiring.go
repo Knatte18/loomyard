@@ -32,7 +32,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // raddleFileEngine is the engine of the recipe row that files the approved raddle proposal on the board.
@@ -119,11 +118,10 @@ func commitRaddle(location *lymcwd.Location, slug string) error {
 
 // raddleWriteEnv returns the Raddle-Write row's seams for the run slug of the recipe at location.
 // It covers the run's raddle paths, the history seam and the commit.
-// It covers the mode's source too: the run's autonomy level from level,
-// and the auto-approve setting where the level leaves the choice to it.
+// It covers the mode's source too: the auto-approve setting, which decides at every autonomy level.
 // It also covers the seat table source and the proposal check.
 // Every closure reads or writes on demand and opens nothing at build time.
-func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDir, specsDir string, reg modelspec.Registry, slug string, level func() stopclass.Level, setting func(module, key string) (any, error)) shedrecipe.RaddleWriteEnv {
+func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDir, specsDir string, reg modelspec.Registry, slug string, setting func(module, key string) (any, error)) shedrecipe.RaddleWriteEnv {
 	statePath := loomengine.RaddleStatePath(location)
 	stateLockPath := loomengine.RaddleStateLockPath(location)
 	proposalPath := loomengine.RaddleProposal(location)
@@ -137,7 +135,7 @@ func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDi
 			ColdPath:      coldPath,
 			ApprovalPath:  loomengine.RaddleApproval(location),
 			Mode: func() (loomengine.RaddleMode, error) {
-				return loomengine.RaddleModeAt(level(), func() (bool, error) {
+				return loomengine.RaddleModeAt(func() (bool, error) {
 					key := configengine.KeyName(raddleSettingModule, raddleAutoApproveKey)
 					value, err := setting(raddleSettingModule, raddleAutoApproveKey)
 					if err != nil {

@@ -755,7 +755,8 @@ var BeamTemplateDescribe []byte
 var BeamTemplatePiecer []byte
 
 // BeamTemplateTriageAgent is the triage agent's shipped-default opening prompt.
-// It opens the cold session a worktree's dobby starts under full autonomy for one `[dobby triage]` line or sweep line.
+// It opens the cold session a worktree's dobby starts for one `[dobby triage]` line or sweep line.
+// It starts it where the settlement table's note-to-task row gives the autonomy module the line's notes.
 // The session bundles the line's notes into darn or motif tasks, or skips a note, and hands the rest to the orch.
 // It releases the tasks it makes where its prompt opens the release write.
 //

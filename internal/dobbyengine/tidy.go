@@ -337,9 +337,9 @@ func (d *daemon) spawnTidy(now time.Time, cfg Config, landed []string) error {
 	return nil
 }
 
-// tidyRemovesNotes reports whether the settlement table's tidy-remove-note row gives lym the removal.
-// It asks the row at the dobby's own beam.autonomy.
-// A level that does not read, or a dobby wired with no level read, answers the row's unread verdict.
+// tidyRemovesNotes reports whether the settlement table's tidy-remove-note row gives the autonomy module the removal.
+// It asks the row at the dobby's own beam.autonomy, under the dobby's own cell overrides.
+// A level that does not read, or a dobby wired with no level read, answers the row's halts cell.
 func (d *daemon) tidyRemovesNotes() bool {
 	var level AutonomyLevel
 	read := false
@@ -348,7 +348,7 @@ func (d *daemon) tidyRemovesNotes() bool {
 		level, err = d.deps.Triage.Level()
 		read = err == nil
 	}
-	return stopclass.Decide(stopclass.ActionTidyRemoveNote, stopclass.Reading{Level: level, Read: read}) == stopclass.VerdictLym
+	return moduleActs(stopclass.ActionTidyRemoveNote, readCells(d.deps.Triage.Cells).Reading(level, read))
 }
 
 // upkeepCall returns the upkeep checks' gate call for the board-tidy agent, empty when the dobby runs none.

@@ -465,15 +465,19 @@
 //     A board entry's worktree files never set either key.
 //     A beam not on this machine stops either lookup with an AccountBeamAbsentError naming the beam and the ways forward.
 //     Each lookup also names the place that set the value: the pin, a file, a board entry, or the template.
-//   - LookupAutonomy answers an AutonomyLevel: off, halts or full.
-//     An earlier binary wrote off as false and halts as true, which are refused with the level written in their place.
+//   - LookupAutonomy answers an AutonomyLevel: halts or full.
+//     An earlier binary had a level off, and wrote it as false and halts as true;
+//     each of the three is refused with halts written in its place.
 //     A binary before full called that level unattended; ReinterpretAutonomyFull, ReinterpretProfileAutonomyFull,
 //     RenameRunSettingsValues and CarryAutonomyFull carry a hub's files, board entries and local layers across that rename.
-//     ReinterpretAutonomyLevels, ReinterpretProfileAutonomyLevels, RenameRunSettingsValues and CarryAutonomyLevels
-//     carry them across the rename of false and true to off and halts the same way, and match a YAML or JSON boolean
-//     as they match text.
+//     ReinterpretAutonomyLevels, ReinterpretAutonomyTwoLevels, their profile counterparts, RenameRunSettingsValues
+//     and CarryAutonomyLevels carry them across the rename of off, false and true to halts the same way,
+//     and match a YAML or JSON boolean as they match text.
+//     ReinterpretAutonomyTwoLevels and RenameWorktreeValues also fold the beam.autonomy_cells entries
+//     of the rows the note-to-task row replaced, and drop those of removed rows, of the level off,
+//     and of verdicts their cells no longer allow.
 //     RenameWorktreeValues rewrites a value of any per-task renaming in a worktree's own beam.yaml.
-//     Every path that checks the key takes the three alike and refuses any other value, naming them.
+//     Every path that checks the key takes the two levels alike and refuses any other value, naming them.
 //   - RenameWorktreeValues and RenameEntryAccount rename an older build's account value,
 //     in a worktree's own beam.yaml and in a board entry's account field:
 //     `default` becomes `auto`, and an account number from 1 to 26 the letter at that position.
@@ -521,14 +525,13 @@
 //     those lines and the line of a run that ended without landing are hand-backs.
 //     A stop lym or one of its cold agents settled alone is a lym-settle, which its own site records.
 //   - A hand-back, a chase and the gate-hold notice always wake the orch.
-//     Any other event of a batchable class asks the orch-wake settlement row at its run's level, read by Report.Level.
-//     At full the row hands the answer to the dobby's own `beam.orch_wake_batched`, the worktree that flushes the event:
-//     an event whose class it lists is batched, and every other wakes the orch.
+//     Any other event of a batchable class is batched, at every level, when the dobby's own `beam.orch_wake_batched`,
+//     the worktree that flushes the event, lists its class; every other wakes the orch.
 //   - A batched event is recorded in the hub's event record and no line goes;
 //     every event records its class, the dobby's worktree as its beam, and its delivery, batched or wake.
 //   - Every dobby runs the flush on its scheduling ticks, whatever its own level, at most once per `beam.report_batch_min`.
 //     It sends nothing while no batched event of its scope is unreported,
-//     so an event batched before the level changed, or by a run at full under a dobby at another level, still goes.
+//     so an event batched before the dobby's list changed still goes.
 //   - The scope is the events of the runs whose nearest open parent beam on the board is the dobby's worktree,
 //     the prime's for a run under no open beam;
 //     an event with no slug, or whose slug the board no longer holds, is in scope when its beam names the worktree.
@@ -621,8 +624,9 @@
 //     The time the agent waited at usage limits counts toward neither that bound nor the describer's.
 //   - A tidy step that fails is logged once per episode and holds no other step of the tick.
 //     A report or no-report line that does not go out, as while no orch is live, is posted again on the next tick.
-//   - Where the settlement table's tidy-remove-note row answers lym at the dobby's own `beam.autonomy`, as at full,
-//     the agent's prompt lets it remove a note whose whole work a landed task's commit already did.
+//   - Where the settlement table's tidy-remove-note row answers module at the dobby's own `beam.autonomy`,
+//     under its own cell overrides, the agent's prompt lets it remove a note.
+//     That is a note whose whole work a landed task's commit already did.
 //     The removal's why names the commit.
 //     Elsewhere it lists such a note in its report.
 //   - On the prime's dobby, whose worktree is on the main branch, the agent also runs the upkeep checks before its report.
@@ -869,7 +873,7 @@
 //   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch,
 //     not marked `outsider_text` and under no park, that holds a type label its `beam.triage_types` names
 //     and whose `beam.triage_cadence` is not `off`.
-//     Where the settlement table gives bundling triaged notes to lym at the note's level, as at full,
+//     Where the settlement table's note-to-task row, under the note's cell overrides, gives the autonomy module the note,
 //     these rules change.
 //     The type labels also include bug and enhancement.
 //     A note whose `triage_skip` holds a reason is not covered,
@@ -898,11 +902,11 @@
 //     when a driver run's agent filed a fresh note, so that run's notes go at once once it ends,
 //     or when an intake conclusion owes a line and a fresh note stands.
 //     On a probe tick it also sends them once a listed note has waited `beam.triage_wait_h` and no line listed it due.
-//   - A tick that sends lines sends one per level among the fresh and due notes, each stamped with that level.
-//     It lists every covered note of the level outside the held set with its handle, slug, labels less its triage types
+//   - A tick that sends lines sends one per triage group among the fresh and due notes, each stamped with its level:
+//     a group is the notes of one level that the note-to-task row gives the autonomy module, or those it does not.
+//     A line lists every covered note of its group outside the held set with its handle, slug, labels less its triage types
 //     and age, marking each new or due.
-//     Where the settlement table gives bundling triaged notes to lym at the level, the line asks the orch for tasks,
-//     and otherwise for proposals.
+//     A line of notes the module takes asks the orch for tasks, and any other line for proposals to the operator.
 //   - Where the release-draft row also gives the orch the release, under each listed note's cell overrides,
 //     the line asks for each task's release in the step that makes it, so no draft offer delays it.
 //     A line of two or more notes asks so only where the row also gives the release
@@ -916,7 +920,7 @@
 //
 // The triage agent:
 //
-//   - Where the settlement table's triage-agent-start row answers lym at a line's level, as at full,
+//   - Where a line's notes are those the note-to-task row gives the autonomy module,
 //     and Triage.Agent is wired, the line starts a triage agent in place of its post.
 //     The line's listed notes, with their new and due marks, are the agent's listing,
 //     and the line is recorded as a triage event as a posted one is.
@@ -926,7 +930,7 @@
 //   - The agent is a cold agent started through Triage.Agent.Shuttle from the stencil `beam-template-triage-agent`,
 //     on the model beam.triage_agent names, read from the dobby's own beam.yaml at each start,
 //     for beam.triage_agent_timeout_min, with no cap on its context.
-//     Its prompt names only the board writes whose settlement-table row answers lym at the line's level.
+//     Its prompt names the create, motif and skip writes the note-to-task row opens to it.
 //   - The grouping and the notes left out come from `lym beam triage-rules`,
 //     and each task's recipe and profile from `lym board entry-types`.
 //     Its prompt's writes bound those profiles to light or solid.
@@ -938,8 +942,7 @@
 //     It stops the strand and removes the triage record.
 //   - A settled report records one lym-settle event with the agent's strand as actor,
 //     naming each task made with its notes and each note skipped, waiting or gone.
-//     Its delivery is judged at the line's level: batched while beam.orch_wake_batched lists lym-settle,
-//     and otherwise posted as a `[dobby triage-agent]` line.
+//     It is batched while beam.orch_wake_batched lists lym-settle, and otherwise posted as a `[dobby triage-agent]` line.
 //   - Where the release-draft row gives the release for the listing, as a line to the orch would ask it,
 //     the prompt opens the release write and words each note's waits, and the triage record opens that write to the board.
 //     The agent then sets each task's depends_on and releases it, bar a feature task.
@@ -951,13 +954,12 @@
 //     and it is posted on every tick until it posts.
 //   - The notes the line marked new enter the seen set and leave the held set, and the due ones the due-listed set,
 //     only once the agent settles or its hand-on posts.
-//   - Its prompt opens the motif create write where the motif-from-note row answers lym.
 //
 // The sweep line:
 //
 //   - After the triage step, while no triage agent is in flight, the dobby starts one on a sweep line.
-//     The line lists the notes triage did not take, at the first level whose darn-from-note row answers lym
-//     and whose lines a triage agent takes.
+//     The line lists the notes triage did not take that the note-to-task row gives the autonomy module,
+//     at the first level that holds any.
 //     Such a note is one triage does not cover, or a covered note still a note past `beam.triage_wait_h`.
 //   - A sweep line skips a note whose chain did not read, a Sketch, a note marked `outsider_text` and a parked note.
 //     It skips a note that waits for the agent that filed it, one triage does not cover included.

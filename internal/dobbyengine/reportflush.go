@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // reportPrefix is the literal the report mail begins with, so the orch can tell the mail from operator input.
@@ -24,9 +23,6 @@ const reportPrefix = "[dobby report]"
 
 // ReportDeps are the seams of the batched report, which the hub wiring gives to every dobby.
 type ReportDeps struct {
-	// Level reads the beam.autonomy level of the run slug, at which the settlement table's orch-wake row is asked.
-	// A failed read is an error, never a level; a nil Level reads no level, so every event wakes the orch.
-	Level func(slug string) (AutonomyLevel, error)
 	// Post carries one report mail for the nearest live orch; a nil Post sends no report.
 	// The hub wiring hands the mail to the dobby's autonomy module, which sends it on to that orch.
 	Post func(ctx context.Context, mail string) error
@@ -46,29 +42,16 @@ type ReportMark struct {
 // It reports whether it did, so the caller sends no line for it.
 // An append that fails reports false, and the caller sends the line at once.
 func (d *daemon) batchEvent(kind, slug, what, class string) bool {
-	if !d.deliversBatched(slug, class) {
+	if !d.deliversBatched(class) {
 		return false
 	}
 	return d.recordRunEvent(kind, slug, what, class, hubevents.DeliveryBatched) == nil
 }
 
-// deliversBatched reports whether an event of class about the run slug goes to the batched report at the run's level.
-// A nil Report.Level reads no level.
-func (d *daemon) deliversBatched(slug, class string) bool {
-	var readLevel func() (AutonomyLevel, error)
-	if d.deps.Report.Level != nil {
-		readLevel = func() (AutonomyLevel, error) { return d.deps.Report.Level(slug) }
-	}
-	return d.deliversBatchedAt(class, readLevel)
-}
-
-// deliversBatchedAt reports whether an event of class goes to the batched report.
-// Only a batchable class that the dobby's own beam.orch_wake_batched lists can.
-// The settlement table's orch-wake row then answers at the level readLevel reads.
-// Its setting verdict batches the event.
-// A nil readLevel, or a level that does not read, answers the row's unread verdict,
+// deliversBatched reports whether an event of class goes to the batched report, at every autonomy level.
+// Only a batchable class that the dobby's own beam.orch_wake_batched lists does,
 // and a beam.yaml that does not load batches nothing.
-func (d *daemon) deliversBatchedAt(class string, readLevel func() (AutonomyLevel, error)) bool {
+func (d *daemon) deliversBatched(class string) bool {
 	if !slices.Contains(hubevents.BatchableClasses(), class) {
 		return false
 	}
@@ -78,17 +61,7 @@ func (d *daemon) deliversBatchedAt(class string, readLevel func() (AutonomyLevel
 		return false
 	}
 	d.reportFailures.Recover("config", "dobbyengine: beam.yaml loads again for the run events' delivery", "worktree", d.geom.WorktreeName)
-	if !slices.Contains(splitCommaList(cfg.OrchWakeBatched), class) {
-		return false
-	}
-	var level AutonomyLevel
-	read := false
-	if readLevel != nil {
-		var err error
-		level, err = readLevel()
-		read = err == nil
-	}
-	return stopclass.Decide(stopclass.ActionOrchWake, stopclass.Reading{Level: level, Read: read}) == stopclass.VerdictSetting
+	return slices.Contains(splitCommaList(cfg.OrchWakeBatched), class)
 }
 
 // reportFlush sends the orch one report mail listing every batched event of the dobby's scope not yet reported.

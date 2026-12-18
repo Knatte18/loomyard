@@ -2,7 +2,8 @@
 // It mails the values each one rewrote or flagged to the hub's orch through the installed notifier.
 // It also carries the board entries' beam settings into this machine's worktrees once per machine.
 // Once per machine too, it renames beam.autonomy's unattended to full in those worktrees' local files.
-// A second per-machine step renames beam.autonomy's false and true to off and halts there.
+// It also runs each registered reinterpretation's carry of the local layers once per machine.
+// On every walk it renames beam.autonomy's retired off, false and true to halts there.
 
 package hubreconcile
 
@@ -53,12 +54,16 @@ var reinterpretationModules = configreg.Modules
 // A change that judges the board's entries does so whether or not the base file is present.
 // It returns the board-relative paths it wrote and one line per value rewritten or flagged.
 // A line about a base file names the module's file.
-func applyReinterpretations(modules []configreg.Module, boardDir string, worktrees []configengine.HubWorktree) (written, lines []string, err error) {
+// It also returns the entry carry of each change it applied that carries the board entries' run_settings.
+func applyReinterpretations(modules []configreg.Module, boardDir string, worktrees []configengine.HubWorktree) (written, lines []string, entryCarries []entryCarry, err error) {
 	for _, module := range modules {
 		for _, change := range module.Reinterpretations {
 			marker := configengine.ReinterpretedMarker(boardDir, change.ID)
 			if fileExists(marker) {
 				continue
+			}
+			if change.CarryEntrySettings != nil {
+				entryCarries = append(entryCarries, change.CarryEntrySettings)
 			}
 			path := configengine.ConfigFile(boardDir, module.Name)
 			fileError := func(err error) error { return &configsync.FileError{Module: module.Name, Path: path, Err: err} }
@@ -67,15 +72,15 @@ func applyReinterpretations(modules []configreg.Module, boardDir string, worktre
 			switch {
 			case absent && !change.RunsWithoutFile:
 			case err != nil && !absent:
-				return nil, nil, fileError(err)
+				return nil, nil, nil, fileError(err)
 			default:
 				rewritten, rewrote, flagged, err := change.Rewrite(existing, worktrees)
 				if err != nil {
-					return nil, nil, fileError(fmt.Errorf("reinterpretation %s: %w", change.ID, err))
+					return nil, nil, nil, fileError(fmt.Errorf("reinterpretation %s: %w", change.ID, err))
 				}
 				if !bytes.Equal(rewritten, existing) {
 					if err := fsx.AtomicWriteBytes(path, rewritten); err != nil {
-						return nil, nil, fileError(err)
+						return nil, nil, nil, fileError(err)
 					}
 					written = append(written, configengine.ConfigFileRel(module.Name))
 				}
@@ -88,13 +93,16 @@ func applyReinterpretations(modules []configreg.Module, boardDir string, worktre
 			}
 			markerRel, err := writeReinterpretedMarker(boardDir, change.ID)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			written = append(written, markerRel)
 		}
 	}
-	return written, lines, nil
+	return written, lines, entryCarries, nil
 }
+
+// entryCarry rewrites one board entry's run_settings across a reinterpretation's change.
+type entryCarry = func(settings map[string]any) (map[string]any, []string)
 
 // MarkReinterpretationsOnFirstWrite marks every registered reinterpretation on a board that has no config yet.
 // That is a board at boardDir holding no registered module's config file.
@@ -195,22 +203,38 @@ func carryAutonomyFull(geom Geometry, worktrees []fabriclayout.CodeWorktree, lab
 		" so an earlier notice's flag on a file rewritten here needs no step", append(carried, flagged...))
 }
 
-// carryAutonomyLevels renames beam.autonomy's false and true to off and halts in this machine's local beam.yaml files.
-// It runs once per machine, behind a marker of its own beside the build stamp.
+// carryAutonomyLevels renames beam.autonomy's retired off, false and true to halts.
+// It rewrites this machine's local beam.yaml files.
+// It runs on every walk with no marker, so a value an older build writes into a local file later is carried too.
 // What it rewrote or flagged goes to the hub's orch.
 func carryAutonomyLevels(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
-	marker := geom.carriedMarker(dobbyengine.AutonomyLevelsReinterpretationID)
-	if fileExists(marker) {
-		return
-	}
 	before := snapshotAnchors(worktrees)
 	carried, flagged := dobbyengine.CarryAutonomyLevels(hubWorktrees(worktrees))
 	recordAnchorChanges(geom.BoardDir, before)
-	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
-		logger.Warn("hubreconcile: the marker of the renamed autonomy levels was not written, so the next walk renames them again", "marker", marker, "error", err)
-	}
-	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's false and true to off and halts into this machine's worktrees,"+
+	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's off, false and true to halts into this machine's worktrees,"+
 		" so an earlier notice's flag on a file rewritten here needs no step", append(carried, flagged...))
+}
+
+// carryLocalLayers runs each registered reinterpretation's carry of the local layers in this machine's worktrees.
+// Each runs once per machine, behind a marker of its own beside the build stamp.
+// What each rewrote or flagged goes to the hub's orch.
+func carryLocalLayers(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
+	for _, module := range reinterpretationModules() {
+		for _, change := range module.Reinterpretations {
+			marker := geom.carriedMarker(change.ID)
+			if change.CarryLocal == nil || fileExists(marker) {
+				continue
+			}
+			before := snapshotAnchors(worktrees)
+			carried, flagged := change.CarryLocal(hubWorktrees(worktrees))
+			recordAnchorChanges(geom.BoardDir, before)
+			if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
+				logger.Warn("hubreconcile: the marker of a carried local-layer change was not written, so the next walk carries it again", "marker", marker, "error", err)
+			}
+			notifyCarried(geom.BoardDir, label, fmt.Sprintf("carried the change %s into this machine's worktrees' local %s files", change.ID, module.Name),
+				append(carried, flagged...))
+		}
+	}
 }
 
 // notifyCarried logs what a once-per-machine carry, described by what, wrote or flagged.

@@ -183,11 +183,11 @@ func TestLoadConfig(t *testing.T) {
 	}
 }
 
-// TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels pins one value set for every checking path.
-// The lookup, the load's check and the local values check take off, halts and full alike.
+// TestAutonomyLevels_EveryCheckingPathTakesTheTwoLevels pins one value set for every checking path.
+// The lookup, the load's check and the local values check take halts and full alike.
 // Each refuses any other value the same way, and names the level to write in place of a boolean or an earlier name.
 // The local values check is what a board run_settings goes through.
-func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
+func TestAutonomyLevels_EveryCheckingPathTakesTheTwoLevels(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -196,21 +196,21 @@ func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
 		document string
 		// want is the level the lookup answers.
 		want AutonomyLevel
-		// wantRefused says every path refuses the value, and the lookup then reads AutonomyOff.
+		// wantRefused says every path refuses the value, and the lookup then reads AutonomyHalts.
 		wantRefused bool
 		// wantRenamed is the level a refusal names to write in the value's place, "" for a refusal naming the levels.
 		wantRenamed AutonomyLevel
 	}{
-		{name: "off reads off", document: "autonomy: off\n", want: AutonomyOff},
 		{name: "halts reads halts", document: "autonomy: halts\n", want: AutonomyHalts},
 		{name: "full reads full", document: "autonomy: full\n", want: AutonomyFull},
 		{name: "a quoted full reads full", document: "autonomy: \"full\"\n", want: AutonomyFull},
-		{name: "the boolean true is refused", document: "autonomy: true\n", want: AutonomyOff, wantRefused: true, wantRenamed: AutonomyHalts},
-		{name: "the boolean false is refused", document: "autonomy: false\n", want: AutonomyOff, wantRefused: true, wantRenamed: AutonomyOff},
-		{name: "the text true is refused", document: "autonomy: \"true\"\n", want: AutonomyOff, wantRefused: true, wantRenamed: AutonomyHalts},
-		{name: "the renamed unattended is refused", document: "autonomy: unattended\n", want: AutonomyOff, wantRefused: true, wantRenamed: AutonomyFull},
-		{name: "an unknown text is refused", document: "autonomy: maybe\n", want: AutonomyOff, wantRefused: true},
-		{name: "a number is refused", document: "autonomy: 1\n", want: AutonomyOff, wantRefused: true},
+		{name: "the retired off is refused", document: "autonomy: off\n", want: AutonomyHalts, wantRefused: true, wantRenamed: AutonomyHalts},
+		{name: "the boolean true is refused", document: "autonomy: true\n", want: AutonomyHalts, wantRefused: true, wantRenamed: AutonomyHalts},
+		{name: "the boolean false is refused", document: "autonomy: false\n", want: AutonomyHalts, wantRefused: true, wantRenamed: AutonomyHalts},
+		{name: "the text true is refused", document: "autonomy: \"true\"\n", want: AutonomyHalts, wantRefused: true, wantRenamed: AutonomyHalts},
+		{name: "the renamed unattended is refused", document: "autonomy: unattended\n", want: AutonomyHalts, wantRefused: true, wantRenamed: AutonomyFull},
+		{name: "an unknown text is refused", document: "autonomy: maybe\n", want: AutonomyHalts, wantRefused: true},
+		{name: "a number is refused", document: "autonomy: 1\n", want: AutonomyHalts, wantRefused: true},
 	}
 	checkRefusal := func(t *testing.T, path string, err error, renamed AutonomyLevel) {
 		t.Helper()
@@ -221,7 +221,7 @@ func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
 		if !errors.Is(err, configengine.ErrInvalid) {
 			t.Errorf("%s = %v; want it marked configengine.ErrInvalid", path, err)
 		}
-		wants := []string{"[off halts full]", "lym config beam --set autonomy=<off|halts|full>"}
+		wants := []string{"[halts full]", "lym config beam --set autonomy=<halts|full>"}
 		if renamed != "" {
 			wants = []string{"write " + string(renamed) + " in its place", "lym config beam --set autonomy=" + string(renamed)}
 		}

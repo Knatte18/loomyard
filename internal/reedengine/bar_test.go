@@ -52,7 +52,7 @@ func sessionLoopTwoFormats(format string, loopStart int) int {
 // The away toggle is always drawn.
 // The autonomy buttons read their own pushed state line.
 // They are drawn only while that line holds an autonomy word, after the label auto, one button per level.
-// Only the current level's button is lit: off white, halts green and full red.
+// Only the current level's button is lit: halts green and full red.
 // The tenting switch ends the line and reads the server-global tenting state line.
 // While that line holds tenting-on, tenting-shim or tenting-off it draws the on, shim and off buttons.
 // The button that matches the line is lit.
@@ -65,10 +65,9 @@ func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	const autonomyJob = "#{@lym_autonomy_state}"
 	const litStyle = "bg=green fg=black bold,"
 	const rcShownWhen = "#{?#{&&:#{@lym_strand_name},#{&&:#{@lym_rc_click_command},#{@lym_button_dir}}},"
-	const autonomyOff = "#{m:*autonomy-off*," + autonomyJob + "}"
 	const autonomyHalts = "#{m:*autonomy-halts*," + autonomyJob + "}"
 	const autonomyFull = "#{m:*autonomy-full*," + autonomyJob + "}"
-	const autonomyShownWhen = "#{?#{||:" + autonomyOff + ",#{||:" + autonomyHalts + "," + autonomyFull + "}},"
+	const autonomyShownWhen = "#{?#{||:" + autonomyHalts + "," + autonomyFull + "},"
 	const tentingJob = "#{@lym_tenting_state}"
 	const tentingOn = "#{m:*tenting-on*," + tentingJob + "}"
 	const tentingShim = "#{m:*tenting-shim*," + tentingJob + "}"
@@ -88,7 +87,6 @@ func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 	}
 
 	wantAutonomy := autonomyShownWhen + "auto " +
-		"#[range=user|autonomy-off #{?" + autonomyOff + ",bg=white fg=black bold,bg=colour236 fg=white}] off #[norange list=on default] " +
 		"#[range=user|autonomy-halts #{?" + autonomyHalts + ",bg=green fg=black bold,bg=colour236 fg=white}] halts #[norange list=on default] " +
 		"#[range=user|autonomy-full #{?" + autonomyFull + ",bg=red fg=white bold,bg=colour236 fg=white}] full #[norange list=on default] ,}"
 	if got := statusFormatToggles[at[5]:at[6]]; got != wantAutonomy {

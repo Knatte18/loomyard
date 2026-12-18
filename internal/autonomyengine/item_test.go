@@ -13,9 +13,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestDisposition_ByKindAndLevel pins what becomes of each item at off, halts, full and an unread level.
+// TestDisposition_ByKindAndLevel pins what becomes of each item at halts, full and an unread level.
 // A mailed item's disposition is the verdict its forward file names.
-// An item lym takes itself is named by its row's verdict: lym acts, and the other cells reach the orch or nobody.
+// An item the module takes itself is named by its row's verdict.
+// Under module the module acts, and under the other cells the item reaches the orch or nobody.
 func TestDisposition_ByKindAndLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -25,42 +26,42 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// item is the mailed item, nil for one lym takes itself.
+		// item is the mailed item, nil for one the module takes itself.
 		item *autonomyengine.Item
-		// action is the row of an item lym takes itself.
-		action                   stopclass.Action
-		off, halts, full, unread string
+		// action is the row of an item the module takes itself.
+		action              stopclass.Action
+		halts, full, unread string
 	}{
 		{
-			name: "HaltNotice",
-			item: &autonomyengine.Item{Kind: autonomyengine.KindRunNotice, Slug: "p", Sender: "ly:DOBBY", Line: "p halted at Code-Review"},
-			off:  "orch", halts: "orch", full: "orch", unread: "orch",
+			name:  "HaltNotice",
+			item:  &autonomyengine.Item{Kind: autonomyengine.KindRunNotice, Slug: "p", Sender: "ly:DOBBY", Line: "p halted at Code-Review"},
+			halts: "orch", full: "orch", unread: "orch",
 		},
 		{
-			name: "Question",
-			item: &autonomyengine.Item{Kind: autonomyengine.KindQuestion, Slug: "p", Sender: "ly:p:darn", ID: 4, Line: "which schema?"},
-			off:  "orch", halts: "orch", full: "orch", unread: "orch",
+			name:  "Question",
+			item:  &autonomyengine.Item{Kind: autonomyengine.KindQuestion, Slug: "p", Sender: "ly:p:darn", ID: 4, Line: "which schema?"},
+			halts: "orch", full: "orch", unread: "orch",
 		},
 		{
-			name: "HandOn",
-			item: &autonomyengine.Item{Kind: autonomyengine.KindQuestion, Slug: "p", Sender: "ly:p:darn", ID: 5, Line: "which index?", HandOn: "the answerer escalated: open"},
-			off:  "orch", halts: "orch", full: "orch", unread: "orch",
+			name:  "HandOn",
+			item:  &autonomyengine.Item{Kind: autonomyengine.KindQuestion, Slug: "p", Sender: "ly:p:darn", ID: 5, Line: "which index?", HandOn: "the answerer escalated: open"},
+			halts: "orch", full: "orch", unread: "orch",
 		},
 		{
-			name: "RunWatchNotice",
-			item: &autonomyengine.Item{Kind: autonomyengine.KindRunWatch, Slug: "p", Sender: "ly:DOBBY", Line: "[run watch] p: Plan-Write"},
-			off:  "info", halts: "info", full: "info", unread: "info",
+			name:  "RunWatchNotice",
+			item:  &autonomyengine.Item{Kind: autonomyengine.KindRunWatch, Slug: "p", Sender: "ly:DOBBY", Line: "[run watch] p: Plan-Write"},
+			halts: "info", full: "info", unread: "info",
 		},
 		{
-			name: "PlainReport",
-			item: &autonomyengine.Item{Kind: autonomyengine.KindReport, Sender: "ly:DOBBY", Line: "[dobby report] 3 events"},
-			off:  "info", halts: "info", full: "info", unread: "info",
+			name:  "PlainReport",
+			item:  &autonomyengine.Item{Kind: autonomyengine.KindReport, Sender: "ly:DOBBY", Line: "[dobby report] 3 events"},
+			halts: "info", full: "info", unread: "info",
 		},
-		{name: "StaleRulingNote", action: stopclass.ActionTidyRemoveNote, off: "operator", halts: "operator", full: "lym", unread: "operator"},
+		{name: "StaleRulingNote", action: stopclass.ActionTidyRemoveNote, halts: "operator", full: "module", unread: "operator"},
 		{
-			name: "DraftOffer",
-			item: &autonomyengine.Item{Kind: autonomyengine.KindDraftOffer, Slug: "p", Sender: "ly:AUTONOMY", Line: "draft task p can be released"},
-			off:  "operator", halts: "operator", full: "orch", unread: "operator",
+			name:  "DraftOffer",
+			item:  &autonomyengine.Item{Kind: autonomyengine.KindDraftOffer, Slug: "p", Sender: "ly:AUTONOMY", Line: "draft task p can be released"},
+			halts: "operator", full: "orch", unread: "operator",
 		},
 	}
 	for _, tt := range tests {
@@ -71,7 +72,6 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 				read  bool
 				want  string
 			}{
-				{stopclass.LevelOff, true, tt.off},
 				{stopclass.LevelHalts, true, tt.halts},
 				{stopclass.LevelFull, true, tt.full},
 				{stopclass.LevelFull, false, tt.unread},

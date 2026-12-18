@@ -13,48 +13,24 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// TestApplyAutonomy pins what the run's autonomy forces on the resolved config.
-// It also pins what the setting lookup answers for it.
-// Halts and full force the judge to ask the parent and to run with no operator, whatever the layers hold.
-// Off keeps every layered value.
-func TestApplyAutonomy(t *testing.T) {
+// TestLoadConfig_ShippedJudgeKeys pins the judge keys the shipped template loads to.
+// They decide at every autonomy level, so the template alone settles them.
+func TestLoadConfig_ShippedJudgeKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	layered := Config{JudgeModel: "claude", JudgeAskParent: false, JudgeInteractive: true}
+	baseDir := t.TempDir()
+	seedDriftConfig(t, baseDir, ConfigTemplate())
 
-	forced := Config{JudgeModel: "claude", JudgeAskParent: true, JudgeInteractive: false, Autonomous: true}
-	levels := []struct {
-		level stopclass.Level
-		want  Config
-	}{
-		{stopclass.LevelOff, layered},
-		{stopclass.LevelHalts, forced},
-		{stopclass.LevelFull, forced},
+	cfg, err := LoadConfig(configengine.Dirs{Board: baseDir})
+	if err != nil {
+		t.Fatalf("LoadConfig(template) = _, %v; want nil error", err)
 	}
-	for _, tt := range levels {
-		if got := ApplyAutonomy(layered, tt.level); !reflect.DeepEqual(got, tt.want) {
-			t.Errorf("ApplyAutonomy(layered, %s) = %+v; want %+v", tt.level, got, tt.want)
-		}
-	}
-
-	settings := []struct {
-		key        string
-		wantValue  bool
-		wantForced bool
-	}{
-		{"judge_ask_parent", true, true},
-		{"judge_interactive", false, true},
-		{"judge_model", false, false},
-	}
-	for _, setting := range settings {
-		if value, forced := AutonomyForcedSetting(setting.key); value != setting.wantValue || forced != setting.wantForced {
-			t.Errorf("AutonomyForcedSetting(%q) = %v, %v; want %v, %v", setting.key, value, forced, setting.wantValue, setting.wantForced)
-		}
+	if !cfg.JudgeAskParent || cfg.JudgeInteractive {
+		t.Errorf("LoadConfig(template) JudgeAskParent, JudgeInteractive = %v, %v; want true, false", cfg.JudgeAskParent, cfg.JudgeInteractive)
 	}
 }
 
@@ -326,7 +302,7 @@ func seedLocalDrift(t *testing.T, local string) configengine.Dirs {
 
 // templateConfig returns the Config the embedded template loads as, changed by mutate.
 func templateConfig(mutate func(*Config)) Config {
-	cfg := Config{Diff: DiffLines, KeyPatterns: defaultTestKeyPatterns, Volatile: Volatile{Files: []string{}, Keys: []string{}}, ExpectModel: "sonnet[medium]", JudgeModel: "opus[high]", JudgeParentTimeoutMin: 30}
+	cfg := Config{Diff: DiffLines, KeyPatterns: defaultTestKeyPatterns, Volatile: Volatile{Files: []string{}, Keys: []string{}}, ExpectModel: "sonnet[medium]", JudgeModel: "opus[high]", JudgeAskParent: true, JudgeParentTimeoutMin: 30}
 	mutate(&cfg)
 	return cfg
 }
@@ -373,8 +349,8 @@ func TestLoadConfig(t *testing.T) {
 		},
 		{
 			name: "the judge's parent keys load", seed: true,
-			contents: withKeys(t, map[string]string{"judge_ask_parent": "judge_ask_parent: true", "judge_parent_timeout_min": "judge_parent_timeout_min: 5"}),
-			want:     templateConfig(func(c *Config) { c.JudgeAskParent, c.JudgeParentTimeoutMin = true, 5 }),
+			contents: withKeys(t, map[string]string{"judge_ask_parent": "judge_ask_parent: false", "judge_parent_timeout_min": "judge_parent_timeout_min: 5"}),
+			want:     templateConfig(func(c *Config) { c.JudgeAskParent, c.JudgeParentTimeoutMin = false, 5 }),
 		},
 		{
 			name: "a judge_parent_timeout_min below 1", seed: true,

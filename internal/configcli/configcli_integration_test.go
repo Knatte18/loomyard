@@ -185,7 +185,7 @@ func TestConfigOverRealHub(t *testing.T) {
 		{name: "a task strand's worktree-layer autonomy_cells write is refused naming the beam's orch", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@halts=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":webster", wantCode: 1, wantErr: "the beam's orch"},
 		{name: "a beam orch's worktree-layer autonomy_cells write is allowed", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@halts=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":orch", wantWritten: "queue-move@halts: operator"},
 		// The entry of the removed deploy row sorts first and is skipped, so the refusal is the one of the second entry.
-		{name: "a write over a file holding a refused autonomy_cells verdict is refused", module: "beam", layer: "default", set: "autonomy=off", seed: "autonomy_cells: {deploy@full: operator, queue-move@full: lym}\n", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
+		{name: "a write over a file holding a refused autonomy_cells verdict is refused", module: "beam", layer: "default", set: "autonomy=full", seed: "autonomy_cells: {deploy@full: operator, queue-move@full: lym}\n", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
 	}
 	for _, row := range guardRows {
 		t.Run("hub-wide write guard: "+row.name, func(t *testing.T) {

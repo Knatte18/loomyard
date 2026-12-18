@@ -1,6 +1,6 @@
 // stopclass_test.go pins each class's verdicts and bound per halt count, and Settle's reading order.
-// It also pins every action row's verdicts, overrides and unread verdict.
-// It pins the strings of the levels and verdicts, which levels are on, and the stamps that read as a level.
+// It also pins every action row's verdicts and overrides, and the halts cell an unread level answers.
+// It pins the strings of the levels and verdicts, the level set, and the stamps that read as a level.
 
 package stopclass_test
 
@@ -16,6 +16,7 @@ const (
 	lym      = stopclass.VerdictLym
 	orch     = stopclass.VerdictOrch
 	operator = stopclass.VerdictOperator
+	module   = stopclass.VerdictModule
 )
 
 // verdictRow holds a class's verdicts at the first, second and third halt at a row.
@@ -93,68 +94,63 @@ func TestSettle_TableRows(t *testing.T) {
 }
 
 // TestDecide_ActionRows pins every action row's verdict at each level and the verdicts an override may give each cell.
-// It also pins how overrides and unread places change the answer, and the verdict of an unread level.
+// It also pins how overrides and unread places change the answer, and that an unread level answers the halts cell.
+// It pins that every cell holds operator, orch or module, and that no removed row reads as a cell.
 // It fails on an action the table holds that tests lacks, and on one tests lists that the table lacks.
 func TestDecide_ActionRows(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const (
-		setting = stopclass.VerdictSetting
-		none    = stopclass.VerdictNone
-	)
 	var (
 		// closedCells are cells no level lets an override move.
 		closedCells = map[stopclass.Level][]stopclass.Verdict{}
 		// openCells are cells each level lets an override move to the operator or the orch.
 		openCells = map[stopclass.Level][]stopclass.Verdict{
-			stopclass.LevelOff:   {operator, orch},
 			stopclass.LevelHalts: {operator, orch},
+			stopclass.LevelFull:  {operator, orch},
+		}
+		// moduleCells are the cells of a row the autonomy module takes at full: an override only gives the operator the step.
+		moduleCells = map[stopclass.Level][]stopclass.Verdict{
+			stopclass.LevelHalts: {operator},
+			stopclass.LevelFull:  {operator},
+		}
+		// releaseCells are release-draft's cells: its halts cell takes no orch, since the module offers drafts only at full.
+		releaseCells = map[stopclass.Level][]stopclass.Verdict{
+			stopclass.LevelHalts: {operator},
 			stopclass.LevelFull:  {operator, orch},
 		}
 	)
 	tests := []struct {
-		action           stopclass.Action
-		off, halts, full stopclass.Verdict
-		unread           stopclass.Verdict
-		allowed          map[stopclass.Level][]stopclass.Verdict
+		action      stopclass.Action
+		halts, full stopclass.Verdict
+		allowed     map[stopclass.Level][]stopclass.Verdict
 		// reports is whether the orch reports the action to the operator once it takes it.
 		reports bool
 	}{
-		{stopclass.ActionCancel, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionDarnFromTriage, operator, operator, lym, operator, closedCells, false},
-		{stopclass.ActionDarnFromNote, operator, operator, lym, operator, closedCells, false},
-		{stopclass.ActionReleaseDraft, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionQueueMove, operator, orch, orch, operator, openCells, true},
-		{stopclass.ActionDiscussion, setting, lym, lym, setting, closedCells, false},
-		{stopclass.ActionRaddleProposal, setting, orch, orch, setting, closedCells, false},
-		{stopclass.ActionMotifFromNote, operator, operator, lym, operator, closedCells, false},
-		{stopclass.ActionTaskFromNote, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionFeatureNote, operator, operator, operator, operator, closedCells, false},
-		{stopclass.ActionResearchNote, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionNoteRemoveMerge, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionProjectOrWide, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionProfileOrProject, operator, operator, operator, operator, closedCells, false},
-		{stopclass.ActionProfileTriageKeys, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionSetAutonomy, operator, operator, operator, operator, closedCells, false},
-		{stopclass.ActionSetTriageKeys, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionSetOtherKey, operator, orch, orch, operator, openCells, false},
-		{stopclass.ActionSetCapacity, operator, orch, orch, operator, openCells, true},
-		{stopclass.ActionSetHubWideKey, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionHeddleRule, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionEndReview, operator, operator, operator, operator, closedCells, false},
-		{stopclass.ActionAdopt, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionOtherHub, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionOrchChoice, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionIntake, none, none, lym, none, closedCells, false},
-		{stopclass.ActionIntakeByOrch, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionVetIssue, operator, operator, operator, operator, closedCells, false},
-		{stopclass.ActionDriftJudge, setting, lym, lym, setting, closedCells, false},
-		{stopclass.ActionOrchWake, orch, orch, setting, orch, closedCells, false},
-		{stopclass.ActionTriageAgentStart, none, none, lym, none, closedCells, false},
-		{stopclass.ActionTriageAgentDarn, none, none, lym, none, closedCells, false},
-		{stopclass.ActionTriageAgentSkip, none, none, lym, none, closedCells, false},
-		{stopclass.ActionTidyRemoveNote, operator, operator, lym, operator, closedCells, false},
+		{stopclass.ActionCancel, operator, orch, openCells, true},
+		{stopclass.ActionNoteToTask, operator, module, moduleCells, false},
+		{stopclass.ActionReleaseDraft, operator, orch, releaseCells, true},
+		{stopclass.ActionQueueMove, orch, orch, openCells, true},
+		{stopclass.ActionFeatureNote, operator, operator, closedCells, false},
+		{stopclass.ActionResearchNote, operator, orch, openCells, true},
+		{stopclass.ActionNoteRemoveMerge, operator, orch, openCells, true},
+		{stopclass.ActionTidyRemoveNote, operator, module, moduleCells, false},
+		{stopclass.ActionProjectOrWide, operator, orch, openCells, true},
+		{stopclass.ActionProfileOrProject, operator, operator, closedCells, false},
+		{stopclass.ActionProfileTriageKeys, operator, orch, openCells, true},
+		{stopclass.ActionSetAutonomy, operator, operator, closedCells, false},
+		{stopclass.ActionSetTriageKeys, operator, orch, openCells, true},
+		{stopclass.ActionSetOtherKey, orch, orch, openCells, false},
+		{stopclass.ActionSetCapacity, orch, orch, openCells, true},
+		{stopclass.ActionSetHubWideKey, operator, orch, openCells, true},
+		{stopclass.ActionHeddleRule, operator, orch, openCells, true},
+		{stopclass.ActionEndReview, operator, operator, closedCells, false},
+		{stopclass.ActionAdopt, operator, orch, openCells, true},
+		{stopclass.ActionOtherHub, operator, orch, openCells, true},
+		{stopclass.ActionOrchChoice, operator, orch, openCells, true},
+		{stopclass.ActionIntake, operator, module, moduleCells, false},
+		{stopclass.ActionIntakeByOrch, operator, orch, openCells, true},
+		{stopclass.ActionVetIssue, operator, operator, closedCells, false},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.action), func(t *testing.T) {
@@ -163,7 +159,6 @@ func TestDecide_ActionRows(t *testing.T) {
 				t.Errorf("RowReports(%s) = %t; want %t", tt.action, got, tt.reports)
 			}
 			byLevel := map[stopclass.Level]stopclass.Verdict{
-				stopclass.LevelOff:   tt.off,
 				stopclass.LevelHalts: tt.halts,
 				stopclass.LevelFull:  tt.full,
 			}
@@ -207,8 +202,8 @@ func TestDecide_ActionRows(t *testing.T) {
 					},
 					Unread: []stopclass.UnreadPlace{{Place: "beam.yaml", WayForward: "fix the file"}},
 				}
-				if got := stopclass.Decide(tt.action, unreadLevel); got != tt.unread {
-					t.Errorf("Decide(%s, %s unread) = %s; want %s", tt.action, level, got, tt.unread)
+				if got := stopclass.Decide(tt.action, unreadLevel); got != tt.halts {
+					t.Errorf("Decide(%s, %s unread) = %s; want the halts cell %s", tt.action, level, got, tt.halts)
 				}
 			}
 		})
@@ -224,9 +219,25 @@ func TestDecide_ActionRows(t *testing.T) {
 				}
 			}
 		}
-		for _, name := range []string{"cancel", "nope@full", "cancel@on"} {
+		removed := []string{
+			"cancel", "nope@full", "cancel@on", "cancel@off",
+			"task-from-note@full", "darn-from-triage@full", "darn-from-note@full", "motif-from-note@full",
+			"triage-agent-start@full", "triage-agent-darn@full", "triage-agent-skip@full",
+			"discussion@halts", "raddle-proposal@halts", "drift-judge@halts", "orch-wake@full",
+		}
+		for _, name := range removed {
 			if got, ok := stopclass.ParseCell(name); ok {
 				t.Errorf("ParseCell(%q) = %v, true; want false", name, got)
+			}
+		}
+	})
+
+	t.Run("VerdictSet", func(t *testing.T) {
+		t.Parallel()
+		verdicts := []stopclass.Verdict{operator, orch, module}
+		for _, cell := range stopclass.ResolveCells(stopclass.Reading{}) {
+			if !slices.Contains(verdicts, cell.Verdict) {
+				t.Errorf("ResolveCells() holds %s at %s@%s; want one of %v", cell.Verdict, cell.Action, cell.Level, verdicts)
 			}
 		}
 	})
@@ -266,10 +277,10 @@ func TestReadStampedLevel(t *testing.T) {
 		want      stopclass.Level
 		wantNamed bool
 	}{
-		{"Off", "off", stopclass.LevelOff, true},
 		{"Halts", "halts", stopclass.LevelHalts, true},
 		{"Full", "full", stopclass.LevelFull, true},
-		{"EarlierFalse", "false", stopclass.LevelOff, true},
+		{"EarlierOff", "off", stopclass.LevelHalts, true},
+		{"EarlierFalse", "false", stopclass.LevelHalts, true},
 		{"EarlierTrue", "true", stopclass.LevelHalts, true},
 		{"EarlierUnattended", "unattended", stopclass.LevelFull, true},
 		{"On", "on", "", false},
@@ -288,7 +299,7 @@ func TestReadStampedLevel(t *testing.T) {
 }
 
 // TestLevelAndVerdict_HoldTheirRecordedStrings pins the strings a config level converts from and a halt records.
-// It also pins that halts and full are the levels that are on.
+// It also pins the level set as halts and full, in the order a toggle steps through them.
 func TestLevelAndVerdict_HoldTheirRecordedStrings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -298,12 +309,12 @@ func TestLevelAndVerdict_HoldTheirRecordedStrings(t *testing.T) {
 		got  string
 		want string
 	}{
-		{"LevelOff", string(stopclass.LevelOff), "off"},
 		{"LevelHalts", string(stopclass.LevelHalts), "halts"},
 		{"LevelFull", string(stopclass.LevelFull), "full"},
 		{"VerdictLym", string(stopclass.VerdictLym), "lym"},
 		{"VerdictOrch", string(stopclass.VerdictOrch), "orch"},
 		{"VerdictOperator", string(stopclass.VerdictOperator), "operator"},
+		{"VerdictModule", string(stopclass.VerdictModule), "module"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -312,6 +323,9 @@ func TestLevelAndVerdict_HoldTheirRecordedStrings(t *testing.T) {
 				t.Errorf("string(%s) = %q; want %q", tt.name, tt.got, tt.want)
 			}
 		})
+	}
+	if got, want := stopclass.Levels(), []stopclass.Level{"halts", "full"}; !slices.Equal(got, want) {
+		t.Errorf("Levels() = %v; want %v", got, want)
 	}
 }
 

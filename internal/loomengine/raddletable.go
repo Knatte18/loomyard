@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // raddleRole is the agent-name role that the Raddle-Write spawn carries.
@@ -32,6 +31,7 @@ const (
 	// RaddleModeAuto files the proposal once its gate passes, with no operator present.
 	RaddleModeAuto RaddleMode = "auto"
 	// RaddleModeInteractive files the proposal only on the operator's approval, given in the agent's pane.
+	// No run records it now, but a raddle state written by an earlier build may hold it, so every reader still handles it.
 	RaddleModeInteractive RaddleMode = "interactive"
 	// RaddleModeParent files the proposal only on the approval of the run's parent, given as a creel answer.
 	RaddleModeParent RaddleMode = "parent"
@@ -42,14 +42,11 @@ func (m RaddleMode) AwaitsApproval() bool {
 	return m == RaddleModeInteractive || m == RaddleModeParent
 }
 
-// RaddleModeAt returns the mode a raddle run records at its first call, at the run's autonomy level.
-// Where the settlement table has the orch approve a raddle proposal, the mode is parent and autoApprove is not called.
-// Elsewhere autoApprove, the loom.raddle.auto_approve setting, gives auto when true and interactive when false;
+// RaddleModeAt returns the mode a raddle run records at its first call.
+// autoApprove is the loom.raddle.auto_approve setting, which decides at every autonomy level.
+// The mode is auto when it is true and parent, where the run's parent approves the proposal, when it is false;
 // its error is returned as is.
-func RaddleModeAt(level stopclass.Level, autoApprove func() (bool, error)) (RaddleMode, error) {
-	if stopclass.Decide(stopclass.ActionRaddleProposal, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictOrch {
-		return RaddleModeParent, nil
-	}
+func RaddleModeAt(autoApprove func() (bool, error)) (RaddleMode, error) {
 	auto, err := autoApprove()
 	if err != nil {
 		return "", err
@@ -57,7 +54,7 @@ func RaddleModeAt(level stopclass.Level, autoApprove func() (bool, error)) (Radd
 	if auto {
 		return RaddleModeAuto, nil
 	}
-	return RaddleModeInteractive, nil
+	return RaddleModeParent, nil
 }
 
 // raddlePresentRules says how to present the proposal to its approver.

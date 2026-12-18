@@ -120,7 +120,7 @@
 //
 // An Item is one thing the module takes, of one Kind, and the kind gives its verdict.
 // A question, post, notice, chase or gate hold of a run is the orch's to settle at every level.
-// The release-draft and darn-from-triage rows decide a draft offer and a triage line at the item's level.
+// The release-draft and note-to-task rows decide a draft offer and a triage line at the item's level.
 // The module mails the orch a line that names a forward file under Paths' forwards directory.
 // The file opens with one line naming the item's kind and verdict, which a test reads.
 // Under it comes the instruction, built from a verdict stencil and a kind stencil read at call time.

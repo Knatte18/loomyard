@@ -42,7 +42,7 @@ type BeamModes struct {
 
 // BeamMode is how one beam, or the root, runs its members.
 type BeamMode struct {
-	// Autonomy is the members' beam.autonomy level as the board shows it: off, halts or full.
+	// Autonomy is the members' beam.autonomy level as the board shows it: halts or full.
 	Autonomy SettingValue
 	// TriageCadence is the members' beam.triage_cadence as the board shows it: immediate, batch or off.
 	TriageCadence SettingValue
@@ -370,7 +370,9 @@ func (b boardView) hubSettingsTable() []string {
 
 // intakeText is the intake row's value.
 // It shows the minutes between two issue listings and the hours a bug note waits for triage.
-// It also shows whether intake runs on its own, which it does while the root's autonomy is full.
+// It also shows whether intake runs on its own.
+// It does while the intake row, under the root's cell overrides, gives the autonomy module the step.
+// A root whose cell overrides did not read answers the narrowest verdict the cell allows, the operator at full.
 func (b boardView) intakeText() string {
 	hub := b.modes.Hub
 	interval, wait, mode := "interval "+unreadText, "triage wait "+unreadText, intakeManualText
@@ -384,8 +386,19 @@ func (b boardView) intakeText() string {
 	switch root := b.modes.Root.Autonomy; {
 	case root.Unread:
 		mode = "automatic intake " + unreadText
+	case b.modes.RootCells.Read:
+		if stopclass.Decide(stopclass.ActionIntake, b.modes.RootCells) == stopclass.VerdictModule {
+			mode = intakeAutomaticText
+		}
 	case slices.Contains(stopclass.Levels(), stopclass.Level(root.Value)) &&
-		stopclass.Decide(stopclass.ActionIntake, stopclass.Reading{Level: stopclass.Level(root.Value), Read: true}) == stopclass.VerdictLym:
+		stopclass.Decide(stopclass.ActionIntake, stopclass.Reading{
+			Level: stopclass.Level(root.Value),
+			Read:  true,
+			Unread: []stopclass.UnreadPlace{{
+				Place:      "the root's beam.autonomy chain",
+				WayForward: "fix the beam.yaml the lym log names",
+			}},
+		}) == stopclass.VerdictModule:
 		mode = intakeAutomaticText
 	}
 	return interval + ", " + wait + "; " + mode

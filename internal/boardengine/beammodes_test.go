@@ -39,7 +39,7 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 	reader := func(string, []string) (boardengine.BeamModes, error) {
 		return boardengine.BeamModes{
 			Machine: "box",
-			Root: boardengine.BeamMode{Autonomy: rootSet("off"), PullRequest: rootSet("merge"), WindowPlacement: rootSet("same"),
+			Root: boardengine.BeamMode{Autonomy: rootSet("halts"), PullRequest: rootSet("merge"), WindowPlacement: rootSet("same"),
 				MaxRuns: rootSet("3"), Account: rootSet("A"), TaskAccount: rootSet("C")},
 			Hub: boardengine.HubSettings{MaxRuns: rootSet("4")},
 			Accounts: map[string]boardengine.ListedAccount{
@@ -114,14 +114,35 @@ func TestRenderToDisk_ShowsTheHubSettingsRows(t *testing.T) {
 		// wantPage is text AUTONOMY.md must hold; empty when the row passes no table keys, so no page is written.
 		wantPage string
 	}{
-		{name: "IntakeUnderFull", autonomy: "full", want: "| Intake | every `60` min, triage wait `24` h; automatic, since the root's autonomy is full |"},
+		{
+			name:     "IntakeUnderFull",
+			autonomy: "full",
+			want:     "| Intake | every `60` min, triage wait `24` h; automatic, since the root's autonomy is full |",
+			cells:    stopclass.Reading{Level: stopclass.LevelFull, Read: true},
+		},
+		{
+			name:     "IntakeUnderFullWithUnreadCells",
+			autonomy: "full",
+			want:     "| Intake | every `60` min, triage wait `24` h; on the operator's word |",
+		},
 		{name: "IntakeUnderHalts", autonomy: "halts", want: "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
 		{name: "IntakeUnderNoLevel", autonomy: "on", want: "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
-		{name: "FarmDisabledByDefault", autonomy: "off", farm: boardengine.SettingValue{Value: "off"}, want: "| Farm | _off_ (default) |"},
-		{name: "FarmDisabledOnThisMachine", autonomy: "off", farm: boardengine.SettingValue{Value: "off", SetBy: boardengine.MachineSubject}, want: "| Farm | _off_ (machine) |"},
-		{name: "FarmEnabledShowsTheRootsGateHost", autonomy: "off", farm: boardengine.SettingValue{Value: "farm-first", SetBy: boardengine.RootSubject}, want: "| Farm | **farm-first** |"},
-		{name: "FarmEnabledShowsTheTemplatesGateHost", autonomy: "off", farm: boardengine.SettingValue{Value: "auto"}, want: "| Farm | _auto_ (default) |"},
-		{name: "FarmNotRead", autonomy: "off", farm: boardengine.SettingValue{Unread: true}, want: "| Farm | not read |"},
+		{
+			name:     "IntakeUnderFullWithAnOperatorOverride",
+			autonomy: "full",
+			want:     "| Intake | every `60` min, triage wait `24` h; on the operator's word |",
+			cells: stopclass.Reading{
+				Level: stopclass.LevelFull, Read: true,
+				Overrides: map[stopclass.Cell]stopclass.Override{
+					{Action: stopclass.ActionIntake, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator, Source: "/bolt/beam.yaml"},
+				},
+			},
+		},
+		{name: "FarmDisabledByDefault", autonomy: "halts", farm: boardengine.SettingValue{Value: "off"}, want: "| Farm | _off_ (default) |"},
+		{name: "FarmDisabledOnThisMachine", autonomy: "halts", farm: boardengine.SettingValue{Value: "off", SetBy: boardengine.MachineSubject}, want: "| Farm | _off_ (machine) |"},
+		{name: "FarmEnabledShowsTheRootsGateHost", autonomy: "halts", farm: boardengine.SettingValue{Value: "farm-first", SetBy: boardengine.RootSubject}, want: "| Farm | **farm-first** |"},
+		{name: "FarmEnabledShowsTheTemplatesGateHost", autonomy: "halts", farm: boardengine.SettingValue{Value: "auto"}, want: "| Farm | _auto_ (default) |"},
+		{name: "FarmNotRead", autonomy: "halts", farm: boardengine.SettingValue{Unread: true}, want: "| Farm | not read |"},
 		{
 			name:     "AutonomyPageShowsTheRootsOverrideAndTheReadmeLinksIt",
 			autonomy: "full",
@@ -154,8 +175,8 @@ func TestRenderToDisk_ShowsTheHubSettingsRows(t *testing.T) {
 						TriageWaitH:       boardengine.SettingValue{Value: "24"},
 					},
 				}
+				modes.RootCells = tt.cells
 				if tt.wantPage != "" {
-					modes.RootCells = tt.cells
 					modes.TableKeys = hubgeom.AutonomyTableKeys()
 				}
 				return modes, nil

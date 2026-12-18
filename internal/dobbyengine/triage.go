@@ -36,6 +36,8 @@ type TriageDeps struct {
 	Notes func() ([]NoteView, error)
 	// Level reads the beam.autonomy the dobby's own worktree resolves to; a failed read is an error, never a level.
 	Level func() (AutonomyLevel, error)
+	// Cells reads the beam.autonomy_cells overrides the dobby's own worktree resolves to; a nil Cells reads none.
+	Cells func() AutonomyCells
 	// Post carries one line for the orch of the dobby's own worktree alone; level is the autonomy the line was drawn at.
 	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
 	// It fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
@@ -98,10 +100,16 @@ func (note NoteView) waitsForItsFiler(now time.Time) bool {
 		now.Sub(note.Created) < time.Duration(note.Triage.BatchMin)*time.Minute
 }
 
+// moduleTakes reports whether the settlement table's note-to-task row gives the autonomy module note.
+// The row is asked at the note's level under the note's cell overrides.
+func (note NoteView) moduleTakes() bool {
+	return moduleActs(stopclass.ActionNoteToTask, note.Cells.Reading(note.Level, true))
+}
+
 // covered reports whether the triage covers note.
 // Its chain must read, it must be no Sketch, hold no outsider's text and stand under no park.
 // It must hold a type label its triage_types names, and its cadence must not be off.
-// These rules change where the settlement table gives bundling triaged notes to lym at the note's level.
+// These rules change where the settlement table's note-to-task row gives the autonomy module the note.
 // A note with a TriageSkip is not covered.
 // Nor is a feature note the operator keeps, or a research note the orch promotes itself.
 // The type labels that cover it are its triage_types together with bug and enhancement.
@@ -110,7 +118,7 @@ func (note NoteView) covered() bool {
 		return false
 	}
 	types := note.Triage.Types
-	if stopclass.Decide(stopclass.ActionDarnFromTriage, stopclass.Reading{Level: note.Level, Read: true}) == stopclass.VerdictLym {
+	if note.moduleTakes() {
 		if note.TriageSkip != "" || note.operatorKeepsFeature() || note.orchPromotesResearch() {
 			return false
 		}
@@ -363,13 +371,13 @@ func (d *daemon) sweepStep(now time.Time, wait time.Duration, notes []NoteView) 
 	}
 }
 
-// sweepTakes reports whether a sweep line takes a note at level:
-// the settlement table's darn-from-note row answers lym there, and a triage agent takes a line there.
-func (d *daemon) sweepTakes(level AutonomyLevel) bool {
-	return lymActs(stopclass.ActionDarnFromNote, level) && d.triageAgentTakes(level)
+// sweepTakes reports whether a sweep line takes note:
+// the settlement table's note-to-task row gives the autonomy module the note, and the triage agent's seams are wired.
+func (d *daemon) sweepTakes(note NoteView) bool {
+	return note.moduleTakes() && d.triageAgentWired()
 }
 
-// sweepCandidates returns the notes of notes a sweep line takes at now, at a level takes answers true for.
+// sweepCandidates returns the notes of notes a sweep line takes at now, each one takes answers true for.
 // A note an earlier sweep line listed, in sweptAt, is not taken until wait has passed since.
 // A note is taken only when its chain read and it is no Sketch.
 // It must hold no outsider's text and stand under no park.
@@ -377,13 +385,13 @@ func (d *daemon) sweepTakes(level AutonomyLevel) bool {
 // A research note the orch promotes itself is not taken.
 // A note that waits for its filer is not taken.
 // Of the others, a note triage covers is taken once it has waited wait since its creation, and any other note at once.
-func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.Duration, now time.Time, takes func(AutonomyLevel) bool) []NoteView {
+func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.Duration, now time.Time, takes func(NoteView) bool) []NoteView {
 	var candidates []NoteView
 	for _, note := range notes {
 		swept, listed := sweptAt[note.Slug]
 		switch {
 		case note.ChainUnread, note.Sketch, note.OutsiderText, note.Parked, note.TriageSkip != "", note.operatorKeepsFeature(),
-			note.orchPromotesResearch(), strings.HasPrefix(note.Title, decisionNoteTitlePrefix), listed && now.Sub(swept) < wait, !takes(note.Level):
+			note.orchPromotesResearch(), strings.HasPrefix(note.Title, decisionNoteTitlePrefix), listed && now.Sub(swept) < wait, !takes(note):
 			continue
 		case note.waitsForItsFiler(now), note.covered() && now.Sub(note.Created) < wait:
 			continue
@@ -465,8 +473,8 @@ func (d *daemon) recordTriageTick(tick TriageTick) error {
 // A note that waits for its filer is left out of every line and counts as no fresh note.
 // Lines go when triageLineGoes says so over the fresh notes.
 // They also go on a probe tick for a listed note that has waited wait since its creation with no line listing it due.
-// It posts one line per level that holds a fresh or due note among the listed ones.
-// A line at a level the settlement table gives to a triage agent starts one in place of its post.
+// It posts one line per triage group that holds a fresh or due note among the listed ones.
+// A line of notes the autonomy module takes starts the triage agent in place of its post, where its seams are wired.
 // A failed start posts the line, and while an agent is in flight such a line does not go and its notes stay fresh.
 // A note enters the seen set, or is recorded as listed due, only once its own line posts.
 // A note of a line an agent took does so once the agent settles or its hand-on posts.
@@ -500,8 +508,9 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 	}
 	freshFailed := false
 	if triageLineGoes(fresh, memory.LineOwed, now) || (d.probeDue && len(due) > 0) {
-		for _, level := range stopclass.Levels() {
-			atLevel := slices.DeleteFunc(slices.Clone(listed), func(note NoteView) bool { return note.Level != level })
+		for _, group := range triageGroups() {
+			level := group.level
+			atLevel := slices.DeleteFunc(slices.Clone(listed), func(note NoteView) bool { return !group.holds(note) })
 			var levelFresh, levelDue []string
 			for _, note := range atLevel {
 				if !slices.Contains(memory.Seen, note.Slug) {
@@ -514,8 +523,8 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 			if len(levelFresh) == 0 && len(levelDue) == 0 {
 				continue
 			}
-			line := triageLine(level, atLevel, levelFresh, levelDue, now)
-			if d.triageAgentTakes(level) {
+			line := triageLine(group.module, atLevel, levelFresh, levelDue, now)
+			if group.module && d.triageAgentWired() {
 				if current.TriageAgent != nil {
 					freshFailed = freshFailed || len(levelFresh) > 0
 					continue
@@ -556,17 +565,40 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 	}
 }
 
-// triageLine is the `[dobby triage]` line listing every covered note of level outside the held set.
+// triageGroup is the notes one triage line lists.
+// They are those of one level that the autonomy module takes, or those it does not.
+type triageGroup struct {
+	// level is the autonomy level of the group's notes, at which its line is drawn.
+	level AutonomyLevel
+	// module says the settlement table's note-to-task row gives the autonomy module the group's notes.
+	module bool
+}
+
+// triageGroups returns every triage group, in the order of the levels, a level's notes the module does not take first.
+func triageGroups() []triageGroup {
+	var groups []triageGroup
+	for _, level := range stopclass.Levels() {
+		groups = append(groups, triageGroup{level: level}, triageGroup{level: level, module: true})
+	}
+	return groups
+}
+
+// holds reports whether note belongs to the group.
+func (g triageGroup) holds(note NoteView) bool {
+	return note.Level == g.level && note.moduleTakes() == g.module
+}
+
+// triageLine is the `[dobby triage]` line listing every covered note of one triage group outside the held set.
 // Each note is worded with its handle, slug, labels less its triage types, age and marks, oldest first.
-// Where the settlement table does not give bundling triaged notes to lym at level, the line asks for proposals.
-// Where it does, the line asks the orch to bundle the notes into darn tasks.
+// A line of notes the autonomy module does not take asks for proposals to the operator.
+// A line of notes it takes, module, gives the orch the note-to-task step: it asks for the notes bundled into darn tasks.
 // Where triageReleases then answers true for listed, it asks for each task's release in the same step.
 // Each note's item then words its waits.
 // Otherwise it asks for drafts and releases none, since each comes back as the autonomy module's draft offer.
-func triageLine(level AutonomyLevel, listed []NoteView, fresh, due []string, now time.Time) string {
+func triageLine(module bool, listed []NoteView, fresh, due []string, now time.Time) string {
 	ask := "notes to propose to the operator as darn tasks, one per package group, releasing none until they approve: "
 	releases := false
-	if stopclass.Decide(stopclass.ActionDarnFromTriage, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictLym {
+	if module {
 		ask = "notes to bundle into draft darn tasks, releasing none, since each comes back as the autonomy module's draft offer: "
 		if releases = triageReleases(listed); releases {
 			ask = "notes to bundle into darn tasks, " + releaseAsk

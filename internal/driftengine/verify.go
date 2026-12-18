@@ -455,7 +455,7 @@ func (p *DriftVerify) now() time.Time {
 // It then takes the snapshot of both checkouts and opens the session mark.
 // A session an earlier entry left open keeps its spawn id and snapshot.
 // It takes a new snapshot only when the records say the old one was lost.
-// Under the run's autonomy, a judge ask that ended unanswered halts it before the rulings are stored,
+// A judge ask that ended unanswered halts it before the rulings are stored,
 // and a session left open over such an ask asks the parent again instead of spawning a judge.
 func (p *DriftVerify) judge(ctx context.Context, rec Records, report CheckReport, cells []ClassifiedCell, listed listedFiles, reused int, head string) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	mark := rec.Scope.JudgeSession
@@ -810,22 +810,21 @@ func (p *DriftVerify) reaskWaiting(spawnID string) (burlerengine.ParentAsk, bool
 	return latest, true, nil
 }
 
-// haltOnEndedAsk returns the Stuck for a judge ask that ended without the parent's answer under the run's autonomy.
+// haltOnEndedAsk returns the Stuck for a judge ask that ended without the parent's answer.
 // Its way forward is the resume, which asks the parent again over the same rulings.
 func haltOnEndedAsk(ask burlerengine.ParentAsk) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	ended := string(ask.State)
 	if ask.Reason != "" {
 		ended += ": " + ask.Reason
 	}
-	return haltForParent(fmt.Sprintf("under autonomy the judge's ask %d to the parent ended %s, and the rulings stand only with the parent's agreement; way forward: lym loom resume, which asks the parent again over the same rulings", ask.Number, ended))
+	return haltForParent(fmt.Sprintf("the judge's ask %d to the parent ended %s, and the rulings stand only with the parent's agreement; way forward: lym loom resume, which asks the parent again over the same rulings", ask.Number, ended))
 }
 
 // askToRepeat answers the ask of the spawn spawnID that a session left open makes the resume ask the parent about again.
-// It answers one only under the run's autonomy.
 // The session must be open, its snapshot not lost, and its judgement.yaml present.
 // The ask is the spawn's ended unanswered ask, or its open ask that an earlier resume followed a cleared one with.
-func (p *DriftVerify) askToRepeat(rec Records, cfg Config, spawnID string) (burlerengine.ParentAsk, bool, error) {
-	if !cfg.Autonomous || !rec.Scope.JudgeSession.Open || rec.Scope.SnapshotLost {
+func (p *DriftVerify) askToRepeat(rec Records, spawnID string) (burlerengine.ParentAsk, bool, error) {
+	if !rec.Scope.JudgeSession.Open || rec.Scope.SnapshotLost {
 		return burlerengine.ParentAsk{}, false, nil
 	}
 	if _, present, err := readRecordFile(p.deps.Paths.Judgement); err != nil || !present {
@@ -840,15 +839,11 @@ func (p *DriftVerify) askToRepeat(rec Records, cfg Config, spawnID string) (burl
 // runJudgeSession opens or resumes the judge session of request and runs the judge.
 // scratchDir is the capture directory it guards.
 // It returns the session only when the judge's rulings may be stored.
-// Under the run's autonomy a session left open over an ask the parent has not answered asks the parent again.
+// A session left open over an ask the parent has not answered asks the parent again.
 // It spawns no judge then.
 // A judge that ends Done with its latest ask ended unanswered halts instead, so the rulings stay unstored.
 func (p *DriftVerify) runJudgeSession(ctx context.Context, rec Records, request JudgeRequest, scratchDir string) (shedengine.Outcome, shedengine.OutputPointer, *judgeSession, error) {
-	cfg, err := p.deps.Config()
-	if err != nil {
-		return "", shedengine.OutputPointer{}, nil, err
-	}
-	held, repeat, err := p.askToRepeat(rec, cfg, request.SpawnID)
+	held, repeat, err := p.askToRepeat(rec, request.SpawnID)
 	if err != nil {
 		return "", shedengine.OutputPointer{}, nil, err
 	}
@@ -868,7 +863,7 @@ func (p *DriftVerify) runJudgeSession(ctx context.Context, rec Records, request 
 		return "", shedengine.OutputPointer{}, nil, err
 	}
 	outcome, pointer, session, err := p.runAgent(ctx, request)
-	if session == nil || !cfg.Autonomous {
+	if session == nil {
 		return outcome, pointer, session, err
 	}
 	ask, ended, err := p.endedUnanswered(request.SpawnID)
@@ -1161,7 +1156,7 @@ func (p *DriftVerify) storeRulings(report CheckReport, cells []ClassifiedCell, r
 // otherwise one judge, spawned under a snapshot guard, rules on the cases, and its rulings are stored.
 // The review range's files are listed before the exit is read:
 // an exit 0 with a file no stored ruling covers spawns the judge for the files alone.
-// Under the run's autonomy, a judge ask that ended unanswered halts the pass before the rulings are stored,
+// A judge ask that ended unanswered halts the pass before the rulings are stored,
 // and a session left open over such an ask asks the parent again instead of spawning a judge.
 func (p *DriftVerify) passCommand(ctx context.Context, rec Records, report CheckReport) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	d := p.deps

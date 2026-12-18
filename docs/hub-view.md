@@ -162,7 +162,7 @@ When the facts of the prime cannot be read, the header shows why in place of the
 
 ### Switches
 
-The autonomy switch shows the prime's `beam.autonomy`, `off`, `halts` or `full`.
+The autonomy switch shows the prime's `beam.autonomy`, `halts` or `full`.
 It writes the level as reed's autonomy buttons do, under the same lock, so a click on the level already set writes nothing.
 A write that outlasts the request's wait shows as still running with the process id of its `lym config` child.
 That child has no end action, so end the process if it hangs.

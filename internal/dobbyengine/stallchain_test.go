@@ -16,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestStallChain_AtHaltsAStallGoesFromItsNudgeAndPiecerToAKnockOff(t *testing.T) {
+func TestStallChain_AStallGoesFromItsNudgeAndPiecerToAKnockOff(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	const agent = "ly:task:impl"
@@ -48,7 +48,7 @@ func TestStallChain_AtHaltsAStallGoesFromItsNudgeAndPiecerToAKnockOff(t *testing
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h, f, s := newKnockOffHarness(t)
-			p := wirePiecer(t, h, AutonomyHalts)
+			p := wirePiecer(t, h)
 			var nudges []string
 			h.d.deps.KnockOff.Nudge = func(_ context.Context, _, to, _ string) (int64, error) {
 				nudges = append(nudges, to)

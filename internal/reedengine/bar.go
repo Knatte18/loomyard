@@ -19,7 +19,7 @@
 // The slack toggle is the button of the orch whose session it is, drawn only in a prime's or a beam's session.
 // The toggles read the Slack state from the session option @lym_slack_state.
 // A task's session has no orch, so its state line holds no slack word and the bar draws the away toggle alone.
-// The autonomy buttons are one per beam.autonomy level, off, halts and full, the orch's current level lit.
+// The autonomy buttons are one per beam.autonomy level, halts and full, the orch's current level lit.
 // They read it from the session option @lym_autonomy_state, so they too are drawn only in a prime's or a beam's session.
 // The tenting switch is the hub's own: it reads the server-global @lym_tenting_state, whatever the session.
 // It is an on and an off button, one of them lit, while the state line holds either word.
@@ -58,7 +58,6 @@ const autonomyButtonPrefix = "autonomy-"
 // A state line with none of them draws no autonomy button.
 // The state line is what the hub's watchdog pushes into @lym_autonomy_state.
 const (
-	AutonomyButtonOff   = autonomyButtonPrefix + "off"
 	AutonomyButtonHalts = autonomyButtonPrefix + "halts"
 	AutonomyButtonFull  = autonomyButtonPrefix + "full"
 )
@@ -258,24 +257,22 @@ const (
 	autonomyState = "#{" + autonomyStateOption + "}"
 
 	// Each autonomy level's condition is true while the state line holds the word of that level's button.
-	autonomyOffCondition   = "#{m:*" + AutonomyButtonOff + "*," + autonomyState + "}"
 	autonomyHaltsCondition = "#{m:*" + AutonomyButtonHalts + "*," + autonomyState + "}"
 	autonomyFullCondition  = "#{m:*" + AutonomyButtonFull + "*," + autonomyState + "}"
 
 	// autonomyShownCondition is true while the state line holds any autonomy word:
 	// the session is the prime's or a beam's, whose orch reads beam.autonomy.
-	autonomyShownCondition = "#{||:" + autonomyOffCondition + ",#{||:" + autonomyHaltsCondition + "," + autonomyFullCondition + "}}"
+	autonomyShownCondition = "#{||:" + autonomyHaltsCondition + "," + autonomyFullCondition + "}"
 
-	// autonomyOffButtonFormat, autonomyHaltsButtonFormat and autonomyFullButtonFormat are the autonomy buttons:
+	// autonomyHaltsButtonFormat and autonomyFullButtonFormat are the autonomy buttons:
 	// each a user range named by its word and labelled with its level.
-	// Only the button of the current level is lit: off white, halts green and full red, so a hub left at full stands out.
-	autonomyOffButtonFormat   = "#[range=user|" + AutonomyButtonOff + " #{?" + autonomyOffCondition + ",bg=white fg=black bold," + unlitButtonStyle + "}] off #[norange list=on default] "
+	// Only the button of the current level is lit: halts green and full red, so a hub left at full stands out.
 	autonomyHaltsButtonFormat = "#[range=user|" + AutonomyButtonHalts + " #{?" + autonomyHaltsCondition + ",bg=green fg=black bold," + unlitButtonStyle + "}] halts #[norange list=on default] "
 	autonomyFullButtonFormat  = "#[range=user|" + AutonomyButtonFull + " #{?" + autonomyFullCondition + ",bg=red fg=white bold," + unlitButtonStyle + "}] full #[norange list=on default] "
 
 	// autonomyButtonsFormat is the autonomy buttons of the session's orch, after the plain label auto.
 	// They are drawn only while autonomyShownCondition holds.
-	autonomyButtonsFormat = "#{?" + autonomyShownCondition + ",auto " + autonomyOffButtonFormat + autonomyHaltsButtonFormat + autonomyFullButtonFormat + ",}"
+	autonomyButtonsFormat = "#{?" + autonomyShownCondition + ",auto " + autonomyHaltsButtonFormat + autonomyFullButtonFormat + ",}"
 
 	// remoteControlRange names the user range of the RC button, which a click dispatches on.
 	remoteControlRange = "rc"

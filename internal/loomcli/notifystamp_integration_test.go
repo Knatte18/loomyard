@@ -179,9 +179,9 @@ func TestNoticeSeams_StampTheNoticesTheyPost(t *testing.T) {
 			post     func(line string) error
 		}{
 			{"HandBackHalts", "halts", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
-			{"HandBackOff", "off", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
+			{"HandBackFull", "full", func(line string) error { _, err := handBack(sheddriver.Stop{}, line); return err }},
 			{"PrePushHalts", "halts", prePush},
-			{"PrePushOff", "off", prePush},
+			{"PrePushFull", "full", prePush},
 		}
 		var want []string
 		for _, tt := range tests {

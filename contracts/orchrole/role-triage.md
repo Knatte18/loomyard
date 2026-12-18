@@ -22,3 +22,6 @@ Once the filer ends, its notes reach you together on one line, at once.
 Settle a `[dobby triage]` line, and a `[dobby triage-agent]` line, by the one triage instruction `lym beam triage-rules` prints:
 its sections for every reader and its section for the orch.
 A triage mail from the module carries its instruction, and a line the triage agent handed on reaches you that way.
+
+The `board-policy` skill's Tasks section says when you bundle, promote or skip a note the `note-to-task` row covers.
+Take a `research-note` or `note-remove-merge` step on your own where `lym beam autonomy` gives it to you.

@@ -22,6 +22,6 @@ Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repo
 - **peer**: a machine linked with this one by approval on both sides. Never: node, cluster member, mesh member.
 - **release**: the signed lym build a deploy sends to linked machines.
 - **autonomy module**: lym's module that relays the runs' posts and mails the orch as `<shortname>:AUTONOMY`.
-- **autonomy**: which steps beyond a run's stops lym and the orch take without the operator, `off`, `halts` or `full`.
+- **autonomy**: which steps beyond a run's stops lym and the orch take without the operator, `halts` or `full`.
   Never: autopilot; for `full`, never unattended mode or overnight mode.
 - **knock-off**: an item that waits for the operator, however long, holding only itself; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.

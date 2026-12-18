@@ -1,6 +1,6 @@
 // raddleverbs.go implements the `raddle-propose` and `raddle-approve` loom verbs.
 // The first checks the raddle agent's proposal;
-// the second records its approval, by the operator or, under autonomy, by the run's parent.
+// the second records its approval, by the operator or by the run's parent.
 // Both are role verbs of the Raddle-Write row and write the run's state record;
 // Raddle-File reads the approval it records.
 
@@ -282,7 +282,7 @@ func (c *loomCLI) raddleProposeCmd() *cobra.Command {
 	return c.raddleVerbCmd("raddle-propose", "check the raddle proposal and mark it ready for approval", `raddle-propose runs the checks of the raddle gate over the proposal file
 in the run's raddle directory. The raddle agent runs it in the task
 worktree once the proposal is complete, before it puts the proposal to the
-operator, or under autonomy to its parent. On a pass it stores the run's
+operator, or to its parent. On a pass it stores the run's
 first passing proposal as the cold proposal, records the session as
 proposed, and posts the parent orch that a proposal waits for approval, once
 per Raddle-Write session. Findings come back in the envelope. It takes no arguments, and is
@@ -296,8 +296,8 @@ Example:
 // raddleApproveCmd builds the `raddle-approve` subcommand.
 func (c *loomCLI) raddleApproveCmd() *cobra.Command {
 	return c.raddleVerbCmd("raddle-approve", "record the approval of the raddle proposal", `raddle-approve records the approval of the proposal file as it stands. The
-raddle agent runs it only on the explicit approval of the operator, or under
-autonomy of its parent. It is refused
+raddle agent runs it only on the explicit approval of the operator, or of its
+parent. It is refused
 until a raddle-propose has passed and posted its waiting notice in the current
 Raddle-Write session, while
 the proposal fails a check, and when the board moved since the proposal was

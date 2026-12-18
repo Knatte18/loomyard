@@ -80,6 +80,9 @@
 // A binary that changes what a base-file value means registers a configreg.Reinterpretation.
 // The walk applies each once per hub, guarded by the board marker `_lym/config/reinterpreted-<id>`.
 // One that also judges the board's entries flags them behind the same marker, and rewrites none.
+// One that carries the board entries' run_settings runs that carry over every entry once.
+// It runs in the run_settings carry that follows the walk that set its marker.
+// A failed carry is not retried, since the marker is committed, and the log names the way forward.
 // A new hub holds no earlier value whose meaning changed.
 // `lym fabric clone` therefore calls MarkReinterpretationsOnFirstWrite before it writes any config:
 // on a board that holds no module's config file it writes every marker, so no change is applied and nothing is mailed.
@@ -97,8 +100,12 @@
 // It rewrites that file in each worktree but the prime.
 // It flags each worktree where unattended still decides the value.
 //
-// A step of the same kind, behind its own marker, renames beam.autonomy's false and true to off and halts in those files.
+// Another step renames beam.autonomy's retired off, false and true to halts in those files on every walk, with no marker,
+// so a value an older build writes there later is carried too.
 // It matches a YAML boolean as it matches text, and flags a file it cannot rewrite with the command that sets the level.
+//
+// A reinterpretation that also carries the local layers runs that carry once per machine.
+// The untracked marker `.lym/config/carried-<id>` of its own ID guards it.
 //
 // # The prime's config
 //

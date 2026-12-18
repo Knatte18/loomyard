@@ -55,29 +55,26 @@ type Level string
 
 // The autonomy levels.
 const (
-	// LevelOff leaves the steps of most action rows to the operator.
-	LevelOff Level = "off"
 	// LevelHalts gives the orch the everyday steps of a hub, such as a queue move or a config key.
+	// It leaves the board's notes, drafts and other hub-wide steps to the operator.
 	LevelHalts Level = "halts"
-	// LevelFull gives the orch and lym every step a row does not keep for the operator.
+	// LevelFull gives the orch and the autonomy module every step a row does not keep for the operator.
 	LevelFull Level = "full"
 )
 
 // Levels returns every autonomy level, in the order a toggle steps through them.
 func Levels() []Level {
-	return []Level{LevelOff, LevelHalts, LevelFull}
+	return []Level{LevelHalts, LevelFull}
 }
 
 // ReadStampedLevel returns the level that stamp, read from a stored record, names, and reports whether it names one.
 // Each level's name reads as itself.
 // The names an earlier build stamped read as the level that now means the same:
-// false as off, true as halts and unattended as full.
+// off, false and true as halts, and unattended as full.
 // It serves stamped records alone, never a config layer, a run_settings value or a value `lym config` is told to set.
 func ReadStampedLevel(stamp string) (Level, bool) {
 	switch stamp {
-	case string(LevelOff), "false":
-		return LevelOff, true
-	case string(LevelHalts), "true":
+	case string(LevelHalts), "off", "false", "true":
 		return LevelHalts, true
 	case string(LevelFull), "unattended":
 		return LevelFull, true
@@ -88,11 +85,12 @@ func ReadStampedLevel(stamp string) (Level, bool) {
 // Verdict names who settles a stop or takes an action.
 // Its value is the stamp a halt records as its settler.
 // Every site that asks a row gives a verdict one behaviour, whatever the row.
+// An action row's cells hold operator, orch or module; lym is Settle's verdict alone.
 type Verdict string
 
 // The verdicts.
 const (
-	// VerdictLym has lym settle the stop or take the action alone, with no ask.
+	// VerdictLym has lym settle the stop alone, with no ask.
 	VerdictLym Verdict = "lym"
 	// VerdictOrch hands the stop or action to the orch alone, with a why.
 	VerdictOrch Verdict = "orch"
@@ -101,10 +99,8 @@ const (
 	// and a verb run on it acts on that word.
 	// At the level full it is no ask: the orch leaves the entry.
 	VerdictOperator Verdict = "operator"
-	// VerdictSetting leaves the action to the layered config key the row names, as the key decides.
-	VerdictSetting Verdict = "setting"
-	// VerdictNone has nobody take the action at that level.
-	VerdictNone Verdict = "none"
+	// VerdictModule has the autonomy module take the action and mail the orch what needs the orch's judgement.
+	VerdictModule Verdict = "module"
 )
 
 // BoundUnlimited is the bound of a class lym settles every time: a wait that ends on its own.

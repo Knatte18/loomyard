@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -117,8 +118,8 @@ func writeRunAutonomy(t *testing.T, anchor, value string) {
 
 // TestNotifyRunParent_CarriesTheRunsAutonomy pins that batten's run notice is stamped.
 // It covers a present pair and an absent one.
-// The present pair "p" holds its own autonomy halts over the prime's off.
-// The absent run "gone" has no worktree, so its autonomy is the prime's off.
+// The present pair "p" holds its own autonomy halts over the prime's full, which the Bolt checkout's file sets.
+// The absent run "gone" has no worktree, so its autonomy is the prime's full.
 // It runs without t.Parallel: the strand environment variable is process-global.
 func TestNotifyRunParent_CarriesTheRunsAutonomy(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -126,7 +127,7 @@ func TestNotifyRunParent_CarriesTheRunsAutonomy(t *testing.T) {
 
 	h := noticeHub(t)
 	startNoticeOrch(t, h)
-	writeRunAutonomy(t, h.Location.AnchorPath(), "off")
+	writeRunAutonomy(t, fabriclayout.BoltDir(h.Path), "full")
 	writeRunAutonomy(t, resolvePair(t, h, "p").AnchorPath(), "halts")
 
 	for _, run := range []string{"p", "gone"} {
@@ -135,7 +136,7 @@ func TestNotifyRunParent_CarriesTheRunsAutonomy(t *testing.T) {
 		}
 	}
 
-	want := []string{"notice of p; autonomy: halts", "notice of gone; autonomy: off"}
+	want := []string{"notice of p; autonomy: halts", "notice of gone; autonomy: full"}
 	if got := postedSubjects(t, h); !slices.Equal(got, want) {
 		t.Errorf("posted subjects = %q; want %q", got, want)
 	}

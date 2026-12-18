@@ -1,4 +1,5 @@
-// triageagent.go implements the dobby's triage agent, a cold agent that takes a `[dobby triage]` line at full autonomy.
+// triageagent.go implements the dobby's triage agent, a cold agent that takes a `[dobby triage]` line.
+// Its line holds notes the settlement table's note-to-task row gives the autonomy module.
 // It also concludes the agent: a settled report records a lym-settle event with the agent as actor.
 // An escalate, a report that does not read or the deadline owes the orch the line, posted until it posts.
 
@@ -28,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 const (
@@ -60,16 +60,10 @@ const (
 	triageOutcomeGone = "gone"
 )
 
-// triageAgentWrite is one board write a triage agent may make:
-// the settlement-table row that opens it and how the prompt words it.
-type triageAgentWrite struct {
-	action stopclass.Action
-	how    string
-}
-
-// triageAgentWrites are the triage agent's board writes, in the order the prompt lists them.
-var triageAgentWrites = []triageAgentWrite{
-	{stopclass.ActionTriageAgentDarn, "A create write turns one group into a draft darn task: " +
+// triageAgentWrites are how the prompt words the triage agent's board writes, in the order it lists them.
+// The settlement table's note-to-task row opens them all wherever the agent takes a line.
+var triageAgentWrites = []string{
+	"A create write turns one group into a draft darn task: " +
 		"kind `task` with recipe `darn`, the profile `lym board entry-types` gives it, where that is `light` or `solid`, " +
 		"priority `normal`, a body, labels and the project, and naming no status, so the board drafts the task. " +
 		"A note whose profile is another is left a note, reported `waits` and escalated to the orch with that profile. " +
@@ -77,12 +71,12 @@ var triageAgentWrites = []triageAgentWrite{
 		"A bundle takes `lym board merge`, which keeps one note and folds the group's other notes into it, " +
 		"its `upsert` giving the kept note these fields, a `title` that covers every note in the group, " +
 		"and a `depends_on` holding every entry the group's notes' `depends_on` name. " +
-		"Run `lym board merge --help` for its payload."},
-	{stopclass.ActionMotifFromNote, "A note `lym board entry-types` makes a motif task, " +
+		"Run `lym board merge --help` for its payload.",
+	"A note `lym board entry-types` makes a motif task, " +
 		"never a `bug` or `enhancement` note with no `motif_reason` already on it, becomes a draft motif task of its own: " +
-		"a create write of that note alone, with recipe `motif` in place of `darn` and the other fields as for a darn task."},
-	{stopclass.ActionTriageAgentSkip, "A skip write sets `triage_skip` on a listed note that carries none, and changes nothing else: " +
-		"`lym board upsert '{\"slug\":\"<slug>\",\"triage_skip\":\"<reason>\",\"why\":\"<why>\"}'`, the reason opening as What you do says."},
+		"a create write of that note alone, with recipe `motif` in place of `darn` and the other fields as for a darn task.",
+	"A skip write sets `triage_skip` on a listed note that carries none, and changes nothing else: " +
+		"`lym board upsert '{\"slug\":\"<slug>\",\"triage_skip\":\"<reason>\",\"why\":\"<why>\"}'`, the reason opening as What you do says.",
 }
 
 // triageAgentReleaseWrite is how the prompt words the release write, open where the agent releases the tasks it makes.
@@ -151,7 +145,7 @@ type TriageAgentReport struct {
 type TriageAgentPromptInput struct {
 	// Notes is the line's listing, one markdown list item per note with its handle, slug, labels, age and marks.
 	Notes string
-	// Writes are the board writes the settlement table opened, one markdown list item each.
+	// Writes are the agent's board writes, one markdown list item each.
 	Writes string
 	// Date is the start's date, which opens the reason of a skip.
 	Date string
@@ -209,17 +203,17 @@ func TriageAgentSpec(prompt, reportPath, engine string, model shuttleengine.Mode
 	}
 }
 
-// triageAgentTakes reports whether a line at level goes to a triage agent in place of the orch:
-// the agent's seams are wired and the settlement table's triage-agent-start row answers lym at level.
-func (d *daemon) triageAgentTakes(level AutonomyLevel) bool {
+// triageAgentWired reports whether the triage agent's seams are wired, so it can take a line in place of the orch.
+func (d *daemon) triageAgentWired() bool {
 	seams := d.deps.Triage.Agent
-	return seams.Shuttle != nil && seams.Resolve != nil && lymActs(stopclass.ActionTriageAgentStart, level)
+	return seams.Shuttle != nil && seams.Resolve != nil
 }
 
 // startTriageAgent launches a triage agent on the line of level over listed, fresh and due being its new and due marks.
+// listed holds notes the settlement table's note-to-task row gives the autonomy module.
 // sweep marks a sweep line, whose notes triage did not take.
 // It reads beam.triage_agent and beam.triage_agent_timeout_min from the dobby's own beam.yaml at each start.
-// The release write opens where the agent makes tasks and triageReleases answers true for listed.
+// The release write opens where triageReleases answers true for listed.
 // The prompt then opens it and words each note's waits, and the triage record opens it to the board.
 // It writes the triage record naming the agent's strand under the record's lock, held from before the launch,
 // so a board write of the agent waits until its record stands.
@@ -227,15 +221,10 @@ func (d *daemon) triageAgentTakes(level AutonomyLevel) bool {
 func (d *daemon) startTriageAgent(now time.Time, level AutonomyLevel, listed []NoteView, fresh, due []string, sweep bool) error {
 	seams := d.deps.Triage.Agent
 	var writes []string
-	for _, write := range triageAgentWrites {
-		if lymActs(write.action, level) {
-			writes = append(writes, "- "+write.how)
-		}
+	for _, how := range triageAgentWrites {
+		writes = append(writes, "- "+how)
 	}
-	if len(writes) == 0 {
-		return fmt.Errorf("the settlement table opens no board write to a triage agent at %s", level)
-	}
-	releases := lymActs(stopclass.ActionTriageAgentDarn, level) && triageReleases(listed)
+	releases := triageReleases(listed)
 	if releases {
 		writes = append(writes, "- "+triageAgentReleaseWrite)
 	}
@@ -392,8 +381,8 @@ func readTriageAgentReport(path string, listing []string) (TriageAgentReport, bo
 }
 
 // settleTriageAgent ends a settled agent: the line's notes enter the triage memory and the agent leaves the state record.
-// Its call is then recorded as one lym-settle event with the agent's strand as actor, delivered at the line's level:
-// to the batched report while the dobby's beam.orch_wake_batched lists lym-settle there.
+// Its call is then recorded as one lym-settle event with the agent's strand as actor.
+// The event goes to the batched report while the dobby's beam.orch_wake_batched lists lym-settle.
 // Otherwise, or when the batched append fails, a `[dobby triage-agent]` line names the call to the orch at once.
 // The event then records a wake when that line was sent, and stays batched when it was not.
 // Where the agent releases the tasks it makes, the call also names the tasks the board reads as released.
@@ -422,9 +411,8 @@ func (d *daemon) settleTriageAgent(ctx context.Context, now time.Time, agent Tri
 		Actor: agent.Strand, Kind: hubevents.KindSettle, What: what, Why: report.Why,
 		Class: hubevents.ClassLymSettle, Beam: d.geom.WorktreeName,
 	}
-	lineLevel := func() (AutonomyLevel, error) { return agent.Level, nil }
 	line := triageAgentLinePrefix + what + ": " + oneLine(report.Why)
-	if d.deps.RecordEvents != nil && d.deliversBatchedAt(hubevents.ClassLymSettle, lineLevel) {
+	if d.deps.RecordEvents != nil && d.deliversBatched(hubevents.ClassLymSettle) {
 		batched := draft
 		batched.Delivery = hubevents.DeliveryBatched
 		if d.deps.RecordEvents(batched) == nil {
@@ -564,7 +552,8 @@ func (d *daemon) postTriageHandOn(ctx context.Context, now time.Time, agent Tria
 }
 
 // triageHandOnLine renders the line agent hands on.
-// It is the `[dobby triage]` line of the agent's level over the listed notes still covered, with their new and due marks.
+// It is the `[dobby triage]` line of the notes the module takes, over the listed notes still covered.
+// Each keeps its new and due marks.
 // The line of an agent that took a sweep line is that sweep line over the listed notes still notes.
 // It ends with the tasks the agent made and the notes it removed, read from the board against the listing.
 // Where the agent held the release write, it asks for the release of each task the agent left a draft.
@@ -586,7 +575,7 @@ func (d *daemon) triageHandOnLine(agent TriageAgentState, now time.Time) (string
 	if err != nil {
 		return "", err
 	}
-	line := triageLine(agent.Level, listed, agent.New, agent.Due, now)
+	line := triageLine(true, listed, agent.New, agent.Due, now)
 	if agent.Sweep {
 		line = sweepLine(listed, now)
 	}

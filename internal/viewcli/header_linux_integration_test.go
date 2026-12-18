@@ -260,12 +260,12 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 	if err != nil || !strings.Contains(string(cmdline), "autonomy=halts") {
 		t.Errorf("process %s = %q, %v; want the autonomy write", named[1], cmdline, err)
 	}
-	if status, body := setLevel("off"); status != http.StatusUnprocessableEntity || !strings.Contains(body, pid) {
+	if status, body := setLevel("full"); status != http.StatusUnprocessableEntity || !strings.Contains(body, pid) {
 		t.Errorf("second level post = %d, %s; want 422 naming %s", status, body, pid)
 	}
 	replaceBinary()
 	pollUntil(t, "closing refusal naming the write", func() bool {
-		status, body := setLevel("off")
+		status, body := setLevel("full")
 		return status == http.StatusConflict && strings.Contains(body, pid)
 	})
 	heldAcrossWakes(started)

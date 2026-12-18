@@ -72,11 +72,11 @@ func verdictOf(kind Kind, reading stopclass.Reading) (stopclass.Verdict, bool) {
 	case KindQuestion, KindRunPost, KindRunNotice, KindChase, KindGateHold:
 		return stopclass.VerdictOrch, true
 	case KindTriage:
-		return stopclass.Decide(stopclass.ActionDarnFromTriage, reading), true
+		return stopclass.Decide(stopclass.ActionNoteToTask, reading), true
 	case KindDraftOffer:
 		return stopclass.Decide(stopclass.ActionReleaseDraft, reading), true
 	}
-	return stopclass.VerdictNone, false
+	return "", false
 }
 
 // The names a forward file's stencils are built from.
@@ -109,16 +109,16 @@ type instruction struct {
 
 // instructionOf picks the stencils for an item of kind with verdict.
 // asksStep is false for an item that gives the orch no step, which picks the information frame.
-// So does any verdict that names neither the orch, the operator nor lym.
-// An item whose row answers lym reaches the orch only as what lym's own taker handed on, such as a triage agent's line,
-// so it picks the orch frame.
+// So does any verdict that names neither the orch, the operator nor the module.
+// An item whose row answers module picks the orch frame.
+// Such an item reaches the orch only as what the module's own taker handed on, such as a triage agent's line.
 func instructionOf(kind Kind, verdict stopclass.Verdict, asksStep bool) instruction {
 	label := infoLabel
 	if asksStep {
 		switch verdict {
 		case stopclass.VerdictOrch, stopclass.VerdictOperator:
 			label = string(verdict)
-		case stopclass.VerdictLym:
+		case stopclass.VerdictModule:
 			label = string(stopclass.VerdictOrch)
 		}
 	}

@@ -49,13 +49,26 @@ type AutonomyLevel = stopclass.Level
 
 // The levels of beam.autonomy, declared once in stopclass.
 const (
-	// AutonomyOff leaves to the operator the board's, the queue's and the config's decisions.
-	AutonomyOff AutonomyLevel = stopclass.LevelOff
-	// AutonomyHalts gives the orch the start queue and the runs' own settings, and takes no operator interview.
+	// AutonomyHalts gives the orch the start queue and the runs' own settings.
+	// It leaves the board's notes and drafts and the hub-wide steps to the operator.
 	AutonomyHalts AutonomyLevel = stopclass.LevelHalts
-	// AutonomyFull has lym and the orch take every step they may without asking; only a knock-off reaches the operator.
+	// AutonomyFull has the autonomy module and the orch take every step they may without asking;
+	// only a knock-off reaches the operator.
 	AutonomyFull AutonomyLevel = stopclass.LevelFull
 )
+
+// moduleActs reports whether the settlement table gives the autonomy module action at reading.
+func moduleActs(action stopclass.Action, reading stopclass.Reading) bool {
+	return stopclass.Decide(action, reading) == stopclass.VerdictModule
+}
+
+// readCells returns what cells reads, and no override for a nil cells.
+func readCells(cells func() AutonomyCells) AutonomyCells {
+	if cells == nil {
+		return AutonomyCells{}
+	}
+	return cells()
+}
 
 // The values of beam.pull_request, declared once in beamsetting.
 const (
@@ -110,7 +123,8 @@ const HubMaxRunsKey = "hub_max_runs"
 
 // The keys of the prime's dobby's intake and triage; only the value the prime's config stack resolves applies.
 const (
-	// IntakeIntervalMinKey is the minutes between two listings of the hub's open issues under full autonomy.
+	// IntakeIntervalMinKey is the minutes between two listings of the hub's open issues.
+	// It applies where the settlement table's intake row gives the autonomy module the step.
 	IntakeIntervalMinKey = "intake_interval_min"
 	// TriageWaitHKey is the hours since its creation after which a covered note still a note comes back:
 	// a triage line lists it as due, and a sweep line takes it.
@@ -150,14 +164,15 @@ type Config struct {
 	// It is also the minutes between that chase and each later one,
 	// and the minutes the second chase stands before the stall is posted to Slack as a knock-off.
 	HaltChaseMin int `yaml:"halt_chase_min"`
-	// IntakeIntervalMin is the minutes between two listings of the hub's open issues by the prime's dobby under full.
+	// IntakeIntervalMin is the minutes between two listings of the hub's open issues by the prime's dobby.
+	// It applies where the intake row gives the autonomy module the step.
 	IntakeIntervalMin int `yaml:"intake_interval_min"`
 	// TriageWaitH is the hours since its creation after which a covered note still a note comes back:
 	// a triage line lists it as due, and a sweep line takes it.
 	// Each dobby reads its own worktree's value, and the orch reads its own worktree's value.
 	TriageWaitH int `yaml:"triage_wait_h"`
 	// OrchWakeBatched is beam.orch_wake_batched, a comma-separated list of batchable event classes.
-	// The runs at full autonomy under the worktree leave the events of those classes to the dobby's batched report.
+	// The runs under the worktree leave the events of those classes to the dobby's batched report.
 	OrchWakeBatched string `yaml:"orch_wake_batched"`
 	// ReportBatchMin is beam.report_batch_min, the minutes between two batched reports of the dobby.
 	ReportBatchMin int `yaml:"report_batch_min"`
@@ -243,7 +258,7 @@ func ConfigSpec() configengine.Spec {
 // So is a beam.orch_wake_batched naming a class other than run-notice, landing or lym-settle, the batchable ones.
 // A resolved per-task key holding a value it does not take is refused too.
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
-// beam.run_watch takes stops, rows or off, and beam.autonomy takes off, halts or full.
+// beam.run_watch takes stops, rows or off, and beam.autonomy takes halts or full.
 // beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
 // beam.gate_host takes auto, local, farm or farm-first, and beam.account takes auto or a letter A to Z.
 // beam.account also takes an older build's default, which reads as auto.
@@ -367,8 +382,8 @@ func CheckLocalValues(document []byte) error {
 // where names the file or layer the value was read from, for the refusal.
 // local says a worktree's local file holds the value.
 // A refusal is marked [configengine.ErrInvalid] and names the key, the values it takes and the way forward.
-// beam.autonomy takes the text off, halts or full.
-// A boolean or an earlier level name is refused with the level written in its place.
+// beam.autonomy takes the text halts or full.
+// A boolean or an earlier level name, off included, is refused with the level written in its place.
 // beam.plan_ahead takes a YAML boolean alone, answered "true" or "false".
 // beam.account takes auto or a letter A to Z, answered as auto or the letter.
 // It also takes what an older build wrote: default, answered as auto.
@@ -421,7 +436,7 @@ func checkTaskSetting(key string, value any, where string, local bool) (string, 
 		if flag, isBool := value.(bool); isBool {
 			text = strconv.FormatBool(flag)
 		}
-		for _, renames := range []map[string]map[string]string{renamedAutonomyBooleans(), renamedAutonomyLevels()} {
+		for _, renames := range []map[string]map[string]string{renamedAutonomyBooleans(), renamedAutonomyLevels(), renamedAutonomyOff()} {
 			if level, renamed := renames[key][text]; renamed {
 				return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v, a level renamed %s; way forward: write %s in its place in %s, with `%s --set %s=%s` for a worktree's file",
 					keyName(key), where, value, level, level, where, beamSetCommand(local), key, level))

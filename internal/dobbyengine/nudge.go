@@ -175,7 +175,7 @@ func (d *daemon) recordNudgeSettle(ctx context.Context, slug string, nudge Nudge
 	if nudge.Replied {
 		what += ", which replied: " + oneLineCut(nudge.Reply, nudgeReplyMax)
 	}
-	if d.deps.RecordEvents != nil && d.deliversBatched(slug, hubevents.ClassLymSettle) {
+	if d.deps.RecordEvents != nil && d.deliversBatched(hubevents.ClassLymSettle) {
 		if d.recordRunEvent(hubevents.KindSettle, slug, what, hubevents.ClassLymSettle, hubevents.DeliveryBatched) == nil {
 			return
 		}

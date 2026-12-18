@@ -273,11 +273,6 @@ type StallState struct {
 	CoveredAt time.Time `json:"covered_at,omitzero"`
 }
 
-// lymActs reports whether the settlement table lets lym act alone on action at level, which it read.
-func lymActs(action stopclass.Action, level AutonomyLevel) bool {
-	return stopclass.Decide(action, stopclass.Reading{Level: level, Read: true}) == stopclass.VerdictLym
-}
-
 // knockOffs runs the knock-off posts and the stall chase of each listed run.
 // It covers a run with no cancel under way that is running or halted at one of its own batten rows.
 // The Slack reach warning runs after them.

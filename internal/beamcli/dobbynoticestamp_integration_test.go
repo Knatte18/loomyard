@@ -31,7 +31,7 @@ import (
 
 // refusalPrefix opens the dobby's mail telling its orch of run task1's refused value.
 // The rest names the setting file's path, so the mail is matched by its opening alone.
-const refusalPrefix = "the beam.autonomy of run task1 is refused, so its notices carry autonomy: off"
+const refusalPrefix = "the beam.autonomy of run task1 is refused, so its notices carry autonomy: halts"
 
 // autonomyMailPrefix opens an autonomy module's mail about a line.
 // The line's kind and slug follow, then a colon and the path of the forward file that holds the line.
@@ -183,7 +183,7 @@ func TestHubDobbyDeps_RunLinesGoOutThroughTheModule(t *testing.T) {
 			// wantRefusal says the dobby tells its orch of the refused value once, before the first line the module takes.
 			wantRefusal bool
 		}{
-			{"PrimeDobbyOff", prime.WorktreeName, "off", shortname + ":", false},
+			{"PrimeDobbyHalts", prime.WorktreeName, "halts", shortname + ":", false},
 			{"BeamDobbyRefused", "task1", "maybe", shortname + ":task1:", true},
 		}
 		var want []postedMail
@@ -237,7 +237,7 @@ func TestHubDobbyDeps_RunLinesGoOutThroughTheModule(t *testing.T) {
 				autonomy, line string
 				wantRefusal    bool
 			}{
-				{"off", tt.name + ": the value is fixed", false},
+				{"halts", tt.name + ": the value is fixed", false},
 				{tt.autonomy, tt.name + ": the value is refused again", true},
 			} {
 				writeAutonomy(t, task, later.autonomy)

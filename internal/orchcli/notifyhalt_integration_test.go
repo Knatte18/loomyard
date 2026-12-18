@@ -60,13 +60,13 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveWorktree(task): %v", err)
 	}
-	writeBeamAutonomy(t, beam.AnchorPath(), "off")
+	writeBeamAutonomy(t, beam.AnchorPath(), "full")
 	writeBeamAutonomy(t, task.AnchorPath(), "halts")
 
 	if posted, err := NotifyParentHalt(task, "CHECK", "the run halted"); err != nil || !posted {
 		t.Fatalf("NotifyParentHalt() = %v, %v; want posted", posted, err)
 	}
-	writeBeamAutonomy(t, task.AnchorPath(), "off")
+	writeBeamAutonomy(t, task.AnchorPath(), "full")
 	if posted, err := NotifyParentHalt(task, "CHECK", "the run halted again"); err != nil || !posted {
 		t.Fatalf("NotifyParentHalt() after the hand edit = %v, %v; want posted", posted, err)
 	}
@@ -77,8 +77,8 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 
 	want := []string{
 		"the run halted; autonomy: halts",
-		"the run halted again; autonomy: off",
-		"the run halted from the beam; autonomy: off",
+		"the run halted again; autonomy: full",
+		"the run halted from the beam; autonomy: full",
 	}
 	var got []string
 	for _, mail := range postedMails(t, h) {
@@ -141,7 +141,7 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 	}
 
 	// The route asks no level: at either level every notice reaches the module, with the beam's orch as fallback.
-	for _, level := range []string{"halts", "off"} {
+	for _, level := range []string{"halts", "full"} {
 		writeBeamAutonomy(t, task.AnchorPath(), level)
 		postNotices(t)
 		var rerouted []string

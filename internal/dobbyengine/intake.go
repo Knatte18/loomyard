@@ -1,5 +1,6 @@
 // intake.go runs the prime's dobby's issue intake.
-// Under full autonomy it lists the open issues once per beam.intake_interval_min and starts the intake agent.
+// Where the settlement table gives the autonomy module the intake, it lists the open issues on a timer.
+// It then starts the intake agent.
 // At every level it concludes the agent.
 
 package dobbyengine
@@ -35,6 +36,8 @@ const intakeStartVerb = "lym board intake start"
 type IntakeDeps struct {
 	// Level reads the beam.autonomy the prime's own chain resolves to; a failed read is an error, never a level.
 	Level func() (AutonomyLevel, error)
+	// Cells reads the beam.autonomy_cells overrides the prime's own chain resolves to; a nil Cells reads none.
+	Cells func() AutonomyCells
 	// List reads every open issue of the hub's repository that no board entry records, pull requests left out.
 	// Each issue carries the trust verdict of this fresh read.
 	List func() ([]intakeagent.ListedIssue, error)
@@ -65,20 +68,21 @@ type IntakeState struct {
 
 // intakeStep runs one tick of the prime's dobby's intake.
 // It concludes an intake agent the record names at every level.
-// Where the intake row reads lym and the tick schedules, it lists the open issues once per beam.intake_interval_min.
+// It lists the open issues once per beam.intake_interval_min on a scheduling tick.
+// It does so only where the intake row, under the prime's cell overrides, reads module.
 // A conclusion, and a listing that started no agent, owes the triage a line.
 // A read of the level or beam.yaml that fails returns an error.
 // So does a failed write of the state record.
 func (d *daemon) intakeStep(ctx context.Context, now time.Time, scheduling bool) error {
 	level, levelErr := d.deps.Intake.Level()
 	if levelErr != nil {
-		level = AutonomyOff
+		level = AutonomyHalts
 	}
 	owesLine := d.concludeIntake(ctx, now, level)
 	if levelErr != nil {
 		return fmt.Errorf("read the prime's %s: %w", keyName(AutonomyKey), levelErr)
 	}
-	if scheduling && lymActs(stopclass.ActionIntake, level) {
+	if scheduling && moduleActs(stopclass.ActionIntake, readCells(d.deps.Intake.Cells).Reading(level, true)) {
 		cfg, err := d.deps.LoadConfig()
 		if err != nil {
 			return fmt.Errorf("load beam.yaml: %w", err)

@@ -5,8 +5,6 @@
 package beamcli
 
 import (
-	"fmt"
-
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -25,20 +23,11 @@ func scopedOrchNotice(worktree *lymcwd.Location, slug string) func(line string) 
 }
 
 // reading reads the autonomy reading of the run slug, telling the orch of a refused value first.
-// A failed read answers the level that asks the operator, which is not the run's own.
+// A failed read does not read, so each row answers its halts cell, which is not the run's own.
 func (s *runAutonomyLevels) reading(slug string) stopclass.Reading {
 	reading, refusal := hubgeom.AutonomyWithRefusal(s.worktree, slug)
 	s.tellRefusal(slug, refusal, reading.Read)
 	return reading
-}
-
-// readLevelOrError reads the autonomy level of the run slug from the tick's board reading, and a failed read as an error.
-func (s *runAutonomyLevels) readLevelOrError(slug string) (dobbyengine.AutonomyLevel, error) {
-	level, read := s.readLevelInTick(slug)
-	if !read {
-		return level, fmt.Errorf("the %s of run %s does not read", autonomyName(), slug)
-	}
-	return level, nil
 }
 
 // dobbyEventRecorder returns the recorder that appends the dobby's events to the event record of the Bolt at boardDir.

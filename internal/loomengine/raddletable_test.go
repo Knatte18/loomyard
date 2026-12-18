@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -119,37 +118,33 @@ func TestRaddleTable(t *testing.T) {
 	})
 }
 
-// TestRaddleModeAt pins the mode a raddle run records at each autonomy level.
-// At halts and full the parent approves and the auto-approve setting is never read.
+// TestRaddleModeAt pins the mode a raddle run records for each answer of the auto-approve setting.
+// The setting is read once, whatever it answers.
 func TestRaddleModeAt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	errSetting := errors.New("setting unreadable")
 	tests := []struct {
-		name      string
-		level     stopclass.Level
-		auto      bool
-		autoErr   error
-		want      RaddleMode
-		wantErr   error
-		wantReads int
+		name    string
+		auto    bool
+		autoErr error
+		want    RaddleMode
+		wantErr error
 	}{
-		{"OffWithTheKeyOffIsInteractive", stopclass.LevelOff, false, nil, RaddleModeInteractive, nil, 1},
-		{"OffWithTheKeyOnIsAuto", stopclass.LevelOff, true, nil, RaddleModeAuto, nil, 1},
-		{"OffPassesTheSettingErrorThrough", stopclass.LevelOff, false, errSetting, "", errSetting, 1},
-		{"HaltsIsParentWithTheKeyUnread", stopclass.LevelHalts, true, nil, RaddleModeParent, nil, 0},
-		{"FullIsParentWithTheKeyUnread", stopclass.LevelFull, true, nil, RaddleModeParent, nil, 0},
+		{"TheKeyOnIsAuto", true, nil, RaddleModeAuto, nil},
+		{"TheKeyOffIsParent", false, nil, RaddleModeParent, nil},
+		{"TheSettingErrorPassesThrough", false, errSetting, "", errSetting},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			reads := 0
-			got, err := RaddleModeAt(tt.level, func() (bool, error) {
+			got, err := RaddleModeAt(func() (bool, error) {
 				reads++
 				return tt.auto, tt.autoErr
 			})
-			if got != tt.want || !errors.Is(err, tt.wantErr) || reads != tt.wantReads {
-				t.Errorf("RaddleModeAt(%s) = %q, %v with %d setting reads; want %q, %v with %d", tt.level, got, err, reads, tt.want, tt.wantErr, tt.wantReads)
+			if got != tt.want || !errors.Is(err, tt.wantErr) || reads != 1 {
+				t.Errorf("RaddleModeAt() = %q, %v with %d setting reads; want %q, %v with 1", got, err, reads, tt.want, tt.wantErr)
 			}
 		})
 	}

@@ -38,9 +38,9 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **hub view**: lym's browser view of every hub on the machine, served by `lym view`, laid out in panels. Never: dashboard, GUI, board viewer.
 - **orch**: the operator's delegate session, which talks with the operator, writes the board and parents runs.
 - **parent**: the session a run's agents ask and report to, the orch or a run above them.
-- **autonomy**: which steps on the board, the queue and the config a worktree's or a task's lym and orch take without the operator, at one of three levels, `off`, `halts` and `full`; "auto" is fine. Never: autopilot.
-- **halts**: autonomy's middle level, beam.autonomy `halts`, for an operator at the machine: the orch also moves the start queue and sets the runs' own settings, and asks the operator in chat about new directions, hub config, heddle and deploy. Never: on, true.
-- **full autonomy**: autonomy's highest level, `beam.autonomy: full`, for an operator who is away: the orch decides all it can; "full auto" and "auto full" are fine. Never: unattended mode, overnight mode, autopilot.
+- **autonomy**: which steps on the board, the queue and the config a worktree's or a task's lym and orch take without the operator, at one of two levels, `halts` and `full`; "auto" is fine. Never: autopilot.
+- **halts**: autonomy's default level, beam.autonomy `halts`, for an operator at the machine: the orch moves the start queue and sets the runs' own settings, and asks the operator in chat about new directions, hub config, heddle and deploy. Never: on, true.
+- **full autonomy**: autonomy's other level, `beam.autonomy: full`, for an operator who is away: the orch decides all it can; "full auto" and "auto full" are fine. Never: unattended mode, overnight mode, autopilot.
 - **knock-off**: an item that waits for the operator, however long, holding only itself; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.
 - **settlement table**: the one table in lym that decides, per stop class, whether lym, the orch or the operator settles a stop, the same at every autonomy level, and, per action and autonomy level, who takes the action. Never: rule book, policy.
 - **cell override**: an operator's `beam.autonomy_cells` value that changes one cell of the settlement table, within the verdicts the code allows for that row. Never: rule override, policy.

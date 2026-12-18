@@ -47,11 +47,14 @@ func TestApplyReinterpretations_AppliesEachChangeOnceBehindItsMarker(t *testing.
 		marked          bool
 		runsWithoutFile bool
 		// entryLines, when set, are what the change's judgement of the board's entries returns.
-		entryLines  []string
-		wantFile    string
-		wantWritten []string
-		wantLines   []string
-		wantErr     bool
+		entryLines []string
+		// withEntryCarry sets the change's carry of the board entries' run_settings.
+		withEntryCarry   bool
+		wantEntryCarries int
+		wantFile         string
+		wantWritten      []string
+		wantLines        []string
+		wantErr          bool
 	}{
 		{name: "RewritesAValue", file: "remind_after_min: 10\n", wantFile: "remind_after_min: 600\n",
 			wantWritten: []string{slackRel, markerRel}, wantLines: []string{"slack.yaml remind_after_min 10 rewritten to 600"}},
@@ -59,6 +62,10 @@ func TestApplyReinterpretations_AppliesEachChangeOnceBehindItsMarker(t *testing.
 			wantWritten: []string{markerRel}, wantLines: []string{"slack.yaml remind_after_min 0 needs a decision"}},
 		{name: "LeavesAnotherValueAlone", file: "remind_after_min: 5\n", wantFile: "remind_after_min: 5\n", wantWritten: []string{markerRel}},
 		{name: "AlreadyMarked", file: "remind_after_min: 10\n", marked: true, entryLines: []string{"entry a flagged"}, wantFile: "remind_after_min: 10\n"},
+		{name: "AnAppliedChangeReturnsItsEntryCarry", file: "remind_after_min: 5\n", withEntryCarry: true, wantEntryCarries: 1,
+			wantFile: "remind_after_min: 5\n", wantWritten: []string{markerRel}},
+		{name: "AMarkedChangeReturnsNoEntryCarry", file: "remind_after_min: 5\n", marked: true, withEntryCarry: true,
+			wantFile: "remind_after_min: 5\n"},
 		{name: "AnAbsentFileTakesOnlyTheMarker", absent: true, wantWritten: []string{markerRel}},
 		{name: "TheBoardsEntriesAreFlaggedBesideAnAbsentFile", absent: true, entryLines: []string{"entry a flagged"},
 			wantWritten: []string{markerRel}, wantLines: []string{"entry a flagged"}},
@@ -87,9 +94,12 @@ func TestApplyReinterpretations_AppliesEachChangeOnceBehindItsMarker(t *testing.
 			if tt.entryLines != nil {
 				change.FlagEntries = func(string) []string { return tt.entryLines }
 			}
+			if tt.withEntryCarry {
+				change.CarryEntrySettings = func(settings map[string]any) (map[string]any, []string) { return settings, nil }
+			}
 			modules := []configreg.Module{{Name: "slack", Reinterpretations: []configreg.Reinterpretation{change}}}
 
-			written, lines, err := applyReinterpretations(modules, board, nil)
+			written, lines, entryCarries, err := applyReinterpretations(modules, board, nil)
 
 			var fileErr *configsync.FileError
 			if tt.wantErr != (err != nil) || tt.wantErr && (!errors.As(err, &fileErr) || fileErr.Module != "slack" || fileErr.Path != path) {
@@ -97,6 +107,9 @@ func TestApplyReinterpretations_AppliesEachChangeOnceBehindItsMarker(t *testing.
 			}
 			if !slices.Equal(written, tt.wantWritten) || !slices.Equal(lines, tt.wantLines) {
 				t.Errorf("applyReinterpretations() = (%q, %q); want (%q, %q)", written, lines, tt.wantWritten, tt.wantLines)
+			}
+			if len(entryCarries) != tt.wantEntryCarries {
+				t.Errorf("applyReinterpretations() returned %d entry carries; want %d", len(entryCarries), tt.wantEntryCarries)
 			}
 			wantFile := []byte(tt.wantFile)
 			if tt.absent && tt.wantFile == "" {

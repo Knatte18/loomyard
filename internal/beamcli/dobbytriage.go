@@ -38,6 +38,7 @@ func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs
 			return triageNotes(prime, boardDir, cfg.Vocabulary(), cfg.BundledFixesProject, isDriverRun, &reads)
 		},
 		Level: autonomyReader(prime, beam),
+		Cells: autonomyCellsReader(prime, beam),
 		Agent: dobbyTriageAgentDeps(worktree, dirs),
 	}
 }
@@ -66,7 +67,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 		if task.Kind != boardengine.KindNote || boardengine.IsDoneStatus(task.Status) || task.Recur != "" {
 			continue
 		}
-		level := dobbyengine.AutonomyOff
+		level := dobbyengine.AutonomyHalts
 		var triage dobbyengine.TriageSetting
 		var cells dobbyengine.AutonomyCells
 		chain, err := hubgeom.TaskSettingChainFromBoard(prime, tasks, task.Slug)
@@ -128,7 +129,7 @@ func bundledFixesReading(prime *lymcwd.Location, tasks []boardengine.Task, slug 
 	if slug == "" {
 		return nil
 	}
-	level := dobbyengine.AutonomyOff
+	level := dobbyengine.AutonomyHalts
 	var cells dobbyengine.AutonomyCells
 	chain, err := hubgeom.TaskSettingChainFromBoard(prime, tasks, slug)
 	if err == nil {

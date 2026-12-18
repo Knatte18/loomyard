@@ -437,18 +437,36 @@ func TestTriageAgent(t *testing.T) {
 		}
 	})
 
-	t.Run("ALineAtHaltsGoesToTheOrchUnchanged", func(t *testing.T) {
+	t.Run("ALineOfNotesTheModuleDoesNotTakeGoesToTheOrchUnchanged", func(t *testing.T) {
 		t.Parallel()
-		h, f := newTriageAgentHarness(t)
-		note := immediateNote("alpha")
-		note.Level = AutonomyHalts
-		h.notes = []NoteView{note}
+		tests := []struct {
+			name string
+			// change makes the note one the settlement table's note-to-task row does not give the module.
+			change    func(note *NoteView)
+			wantLevel AutonomyLevel
+		}{
+			{"AtHalts", func(note *NoteView) { note.Level = AutonomyHalts }, AutonomyHalts},
+			{"AtFullWithTheRowOverriddenToOperator", func(note *NoteView) {
+				note.Cells.Overrides = map[stopclass.Cell]stopclass.Override{
+					{Action: stopclass.ActionNoteToTask, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator},
+				}
+			}, AutonomyFull},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h, f := newTriageAgentHarness(t)
+				note := immediateNote("alpha")
+				tt.change(&note)
+				h.notes = []NoteView{note}
 
-		triageTick(h, triageMinute(1))
+				triageTick(h, triageMinute(1))
 
-		lines := h.postsWith(triageLinePrefix)
-		if len(f.shuttle.started) != 0 || len(lines) != 1 || lines[0].level != AutonomyHalts || !strings.Contains(lines[0].line, "propose") {
-			t.Errorf("agents started %d, triage lines %+v; want none and one proposing line at halts", len(f.shuttle.started), lines)
+				lines := h.postsWith(triageLinePrefix)
+				if len(f.shuttle.started) != 0 || len(lines) != 1 || lines[0].level != tt.wantLevel || !strings.Contains(lines[0].line, "propose") {
+					t.Errorf("agents started %d, triage lines %+v; want none and one proposing line at %s", len(f.shuttle.started), lines, tt.wantLevel)
+				}
+			})
 		}
 	})
 

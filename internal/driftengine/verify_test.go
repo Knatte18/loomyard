@@ -2102,54 +2102,46 @@ func TestDriftVerify(t *testing.T) {
 		})
 	})
 
-	t.Run("under autonomy a judge ask that ends unanswered halts the pass, and a resume asks the parent again", func(t *testing.T) {
+	t.Run("a judge ask that ends unanswered halts the pass, and a resume asks the parent again", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("an ask that ends unanswered halts before the rulings are stored, and passes without autonomy", func(t *testing.T) {
+		t.Run("an ask that ends unanswered halts before the rulings are stored", func(t *testing.T) {
 			t.Parallel()
 			tests := []struct {
 				name     string
 				state    burlerengine.ParentAskState
 				noParent bool
-				arrive   func(a *autonomousJudge)
+				arrive   func(a *askingJudge)
 			}{
-				{"Timeout", burlerengine.ParentAskTimeout, false, func(a *autonomousJudge) { a.atArrival[2] = a.moveClockPastTheWait }},
-				{"NotSent", burlerengine.ParentAskNotSent, false, func(a *autonomousJudge) {
+				{"Timeout", burlerengine.ParentAskTimeout, false, func(a *askingJudge) { a.atArrival[2] = a.moveClockPastTheWait }},
+				{"NotSent", burlerengine.ParentAskNotSent, false, func(a *askingJudge) {
 					a.atArrival[1] = func() { a.clock = a.clock.Add(judgeTimeout) }
 				}},
-				{"NoParent", burlerengine.ParentAskNoParent, true, func(*autonomousJudge) {}},
-				{"Undelivered", burlerengine.ParentAskUndelivered, false, func(a *autonomousJudge) {
+				{"NoParent", burlerengine.ParentAskNoParent, true, func(*askingJudge) {}},
+				{"Undelivered", burlerengine.ParentAskUndelivered, false, func(a *askingJudge) {
 					a.deps.JudgeParent.Post = func(string, string) error { return errors.New("creel: may not sign as the program") }
 				}},
 			}
 			for _, tt := range tests {
-				for _, autonomous := range []bool{true, false} {
-					t.Run(fmt.Sprintf("%s_Autonomous%v", tt.name, autonomous), func(t *testing.T) {
-						t.Parallel()
-						a := newAutonomousJudge(t, autonomous, tt.noParent)
-						a.seedChanged(expectsY)
-						tt.arrive(a)
+				t.Run(tt.name, func(t *testing.T) {
+					t.Parallel()
+					a := newAskingJudge(t, tt.noParent)
+					a.seedChanged(expectsY)
+					tt.arrive(a)
 
-						outcome, pointer, err := a.call()
+					outcome, pointer, err := a.call()
 
-						if asks := a.asks(); len(asks) != 1 || asks[0].State != tt.state {
-							t.Fatalf("asks = %+v; want one ask in state %s", asks, tt.state)
-						}
-						if autonomous {
-							requireAutonomyHalt(t, a.verifyFixture, outcome, pointer, err, tt.state)
-							return
-						}
-						if err != nil || outcome != shedengine.Done || len(a.records().Judged.Tuples) != 1 {
-							t.Errorf("Call() = %q, %v (%s) with %d stored tuples; want Done with the rulings stored", outcome, err, pointer.Reason, len(a.records().Judged.Tuples))
-						}
-					})
-				}
+					if asks := a.asks(); len(asks) != 1 || asks[0].State != tt.state {
+						t.Fatalf("asks = %+v; want one ask in state %s", asks, tt.state)
+					}
+					requireEndedAskHalt(t, a.verifyFixture, outcome, pointer, err, tt.state)
+				})
 			}
 		})
 
 		t.Run("a satisfied answer to the ask stores the rulings", func(t *testing.T) {
 			t.Parallel()
-			a := newAutonomousJudge(t, true, false)
+			a := newAskingJudge(t, false)
 			a.seedChanged(expectsY)
 			a.atArrival[2] = a.answerLatestSatisfied
 
@@ -2162,7 +2154,7 @@ func TestDriftVerify(t *testing.T) {
 
 		t.Run("a resume clears the ended ask, asks again over the same rulings and stores them on the answer", func(t *testing.T) {
 			t.Parallel()
-			a := newAutonomousJudge(t, true, false)
+			a := newAskingJudge(t, false)
 			a.seedChanged(expectsY)
 			a.haltOnTimeout()
 			runsBefore := a.runs()
@@ -2185,7 +2177,7 @@ func TestDriftVerify(t *testing.T) {
 
 		t.Run("a resume's guard check leaves out a file written while the judge waited on its ask", func(t *testing.T) {
 			t.Parallel()
-			a := newAutonomousJudge(t, true, false)
+			a := newAskingJudge(t, false)
 			a.seedChanged(expectsY)
 			a.haltOnTimeout()
 			asked := a.asks()[0].AskedAt
@@ -2198,14 +2190,14 @@ func TestDriftVerify(t *testing.T) {
 
 		t.Run("a resume whose new ask ends unanswered halts again", func(t *testing.T) {
 			t.Parallel()
-			a := newAutonomousJudge(t, true, false)
+			a := newAskingJudge(t, false)
 			a.seedChanged(expectsY)
 			a.haltOnTimeout()
 			a.onSleep(a.moveClockPastTheWait)
 
 			outcome, pointer, err := a.call()
 
-			requireAutonomyHalt(t, a.verifyFixture, outcome, pointer, err, burlerengine.ParentAskTimeout)
+			requireEndedAskHalt(t, a.verifyFixture, outcome, pointer, err, burlerengine.ParentAskTimeout)
 			if asks := a.asks(); len(asks) != 2 || asks[1].State != burlerengine.ParentAskTimeout || asks[1].Cleared {
 				t.Errorf("asks = %+v; want the new ask timed out and not cleared", asks)
 			}
@@ -2213,14 +2205,14 @@ func TestDriftVerify(t *testing.T) {
 
 		t.Run("a resume after a kill mid-wait continues the open ask and records no further one", func(t *testing.T) {
 			t.Parallel()
-			a := newAutonomousJudge(t, true, false)
+			a := newAskingJudge(t, false)
 			a.seedChanged(expectsY)
 			a.haltOnTimeout()
 			first := a.asks()[0]
 			if err := burlerengine.ClearParentAsk(a.files, first.Number); err != nil {
 				t.Fatalf("ClearParentAsk() error = %v; want nil", err)
 			}
-			open := burlerengine.ParentAsk{Round: 2, Seed: first.Seed, Tag: first.Tag, Digest: first.Digest, State: burlerengine.ParentAskOpen, Strand: first.Strand, AskedAt: a.clock, Deadline: a.clock.Add(autonomyWait)}
+			open := burlerengine.ParentAsk{Round: 2, Seed: first.Seed, Tag: first.Tag, Digest: first.Digest, State: burlerengine.ParentAskOpen, Strand: first.Strand, AskedAt: a.clock, Deadline: a.clock.Add(parentAskWait)}
 			if _, err := burlerengine.RecordParentAsk(a.files, open); err != nil {
 				t.Fatalf("RecordParentAsk() error = %v; want nil", err)
 			}
@@ -2236,7 +2228,7 @@ func TestDriftVerify(t *testing.T) {
 
 		t.Run("a resume over a lost snapshot starts the judge as today", func(t *testing.T) {
 			t.Parallel()
-			a := newAutonomousJudge(t, true, false)
+			a := newAskingJudge(t, false)
 			a.seedChanged(expectsY)
 			a.haltOnTimeout()
 			runsBefore := a.seats.Calls
@@ -2259,7 +2251,7 @@ func TestDriftVerify(t *testing.T) {
 
 		t.Run("under diff command an ask that ends unanswered halts, and a resume asks again", func(t *testing.T) {
 			t.Parallel()
-			a := newAutonomousJudge(t, true, false)
+			a := newAskingJudge(t, false)
 			a.seedCommand()
 			a.caseRulings = map[string]Ruling{"a.txt": RulingNoMatch}
 			a.haltOnTimeout()
@@ -2300,11 +2292,11 @@ func TestDriftVerify(t *testing.T) {
 	})
 }
 
-// autonomyWait is the drift.judge_parent_timeout_min of the autonomy rows' config.
-const autonomyWait = 30 * time.Minute
+// parentAskWait is the drift.judge_parent_timeout_min of the parent-ask rows' config.
+const parentAskWait = 30 * time.Minute
 
-// autonomousJudge is a verifyFixture whose judge asks the run's parent orch under autonomy, over a clock the rows move.
-type autonomousJudge struct {
+// askingJudge is a verifyFixture whose judge asks the run's parent orch, over a clock the rows move.
+type askingJudge struct {
 	*verifyFixture
 	files burlerengine.ParentReviewFiles
 	// clock is the time the pass and the parent seat read.
@@ -2316,13 +2308,13 @@ type autonomousJudge struct {
 	sleeps int
 }
 
-// newAutonomousJudge returns a fixture whose parent seat records no orch strand when noParent is set.
-// Its config asks the parent and sets autonomy to autonomous.
-func newAutonomousJudge(t *testing.T, autonomous, noParent bool) *autonomousJudge {
+// newAskingJudge returns a fixture whose parent seat records no orch strand when noParent is set.
+// Its config has the judge ask the parent.
+func newAskingJudge(t *testing.T, noParent bool) *askingJudge {
 	t.Helper()
 	f := newVerifyFixture(t)
-	a := &autonomousJudge{verifyFixture: f, files: burlerengine.ParentReviewFilesOf(t.TempDir()), clock: f.deps.Now(), atArrival: map[int]func(){}}
-	f.config.Autonomous, f.config.JudgeAskParent, f.config.JudgeParentTimeoutMin = autonomous, true, int(autonomyWait/time.Minute)
+	a := &askingJudge{verifyFixture: f, files: burlerengine.ParentReviewFilesOf(t.TempDir()), clock: f.deps.Now(), atArrival: map[int]func(){}}
+	f.config.JudgeAskParent, f.config.JudgeParentTimeoutMin = true, int(parentAskWait/time.Minute)
 	f.deps.Now = func() time.Time { return a.clock }
 	f.deps.JudgeParent = &JudgeParentSeat{
 		Files:   a.files,
@@ -2340,7 +2332,7 @@ func newAutonomousJudge(t *testing.T, autonomous, noParent bool) *autonomousJudg
 }
 
 // asks reads the asks the run recorded, oldest first.
-func (a *autonomousJudge) asks() []burlerengine.ParentAsk {
+func (a *askingJudge) asks() []burlerengine.ParentAsk {
 	a.t.Helper()
 	record, _, err := burlerengine.ReadParentAsks(a.files)
 	if err != nil {
@@ -2350,7 +2342,7 @@ func (a *autonomousJudge) asks() []burlerengine.ParentAsk {
 }
 
 // answerLatestSatisfied answers the latest ask with a satisfied report at the clock's time.
-func (a *autonomousJudge) answerLatestSatisfied() {
+func (a *askingJudge) answerLatestSatisfied() {
 	a.t.Helper()
 	asks := a.asks()
 	if _, err := burlerengine.AnswerParentAsk(a.files, asks[len(asks)-1].Number, a.clock, nil); err != nil {
@@ -2359,7 +2351,7 @@ func (a *autonomousJudge) answerLatestSatisfied() {
 }
 
 // onSleep sets the resume's wait to run action and return at once.
-func (a *autonomousJudge) onSleep(action func()) {
+func (a *askingJudge) onSleep(action func()) {
 	a.deps.Sleep = func(context.Context, time.Duration) error {
 		a.sleeps++
 		action()
@@ -2368,24 +2360,24 @@ func (a *autonomousJudge) onSleep(action func()) {
 }
 
 // moveClockPastTheWait moves the clock past the ask's deadline.
-func (a *autonomousJudge) moveClockPastTheWait() { a.clock = a.clock.Add(autonomyWait + time.Minute) }
+func (a *askingJudge) moveClockPastTheWait() { a.clock = a.clock.Add(parentAskWait + time.Minute) }
 
 // haltOnTimeout runs a pass whose first ask times out before any answer, and requires its halt.
-func (a *autonomousJudge) haltOnTimeout() {
+func (a *askingJudge) haltOnTimeout() {
 	a.t.Helper()
 	a.atArrival[2] = a.moveClockPastTheWait
 	outcome, pointer, err := a.call()
-	requireAutonomyHalt(a.t, a.verifyFixture, outcome, pointer, err, burlerengine.ParentAskTimeout)
+	requireEndedAskHalt(a.t, a.verifyFixture, outcome, pointer, err, burlerengine.ParentAskTimeout)
 }
 
 // runs counts the seat runner's runs and resumes.
-func (a *autonomousJudge) runs() int { return a.seats.Calls + a.seats.ResumeCalls }
+func (a *askingJudge) runs() int { return a.seats.Calls + a.seats.ResumeCalls }
 
-// requireAutonomyHalt checks the pass is the Stuck of a judge ask that ended in state:
+// requireEndedAskHalt checks the pass is the Stuck of a judge ask that ended in state:
 // no ruling stored, judgement.yaml kept and the session mark open.
-func requireAutonomyHalt(t *testing.T, f *verifyFixture, outcome shedengine.Outcome, pointer shedengine.OutputPointer, err error, state burlerengine.ParentAskState) {
+func requireEndedAskHalt(t *testing.T, f *verifyFixture, outcome shedengine.Outcome, pointer shedengine.OutputPointer, err error, state burlerengine.ParentAskState) {
 	t.Helper()
-	requireStuck(t, outcome, pointer, err, true, "under autonomy", "ended "+string(state), "lym loom resume")
+	requireStuck(t, outcome, pointer, err, true, "the judge's ask", "ended "+string(state), "lym loom resume")
 	records := f.records()
 	if len(records.Judged.Tuples) != 0 || len(records.Judged.Cases) != 0 || f.judgementGone() || !records.Scope.JudgeSession.Open {
 		t.Errorf("tuples %d, cases %d, judgement gone %v, mark %+v; want no ruling stored, judgement.yaml kept and the mark open",

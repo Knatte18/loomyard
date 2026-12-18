@@ -1,5 +1,5 @@
 // reportflush_test.go pins the batched report over a pass harness whose events go to a real event record.
-// It covers which landings each run level and beam.orch_wake_batched batch or post at once.
+// It covers which landings beam.orch_wake_batched batches and which it posts at once.
 // It covers what each flush mails: the batched events of the dobby's runs, each once, and a failed post retried.
 
 package dobbyengine
@@ -28,8 +28,7 @@ const reportCommit = "0123456789abcdef0123456789abcdef01234567"
 type reportHarness struct {
 	*passHarness
 	boltDir string
-	// levels is each run's beam.autonomy level; batched is the dobby's beam.orch_wake_batched.
-	levels  map[string]AutonomyLevel
+	// batched is the dobby's beam.orch_wake_batched.
 	batched string
 	// failPosts is how many report posts fail before one succeeds; mails are the posted ones and posts every attempt.
 	failPosts int
@@ -43,7 +42,7 @@ type reportHarness struct {
 // The board holds running tasks a, b and c under the prime and other under beam-x.
 func newReportHarness(t *testing.T) *reportHarness {
 	t.Helper()
-	h := &reportHarness{passHarness: newPassHarness(t), boltDir: t.TempDir(), levels: map[string]AutonomyLevel{}, batched: "landing,lym-settle"}
+	h := &reportHarness{passHarness: newPassHarness(t), boltDir: t.TempDir(), batched: "landing,lym-settle"}
 	h.d.geom.BoardDir = h.boltDir
 	h.d.geom.ReportMarkPath = filepath.Join(t.TempDir(), lymdirs.ReportMarkName)
 	stamps := 0
@@ -66,13 +65,6 @@ func newReportHarness(t *testing.T) *reportHarness {
 		return Config{MaxRuns: h.fake.maxRuns, OrchWakeBatched: h.batched, ReportBatchMin: 60}, nil
 	}
 	h.d.deps.Report = ReportDeps{
-		Level: func(slug string) (AutonomyLevel, error) {
-			level, set := h.levels[slug]
-			if !set {
-				return "", errors.New("no level for the run")
-			}
-			return level, nil
-		},
 		Post: func(_ context.Context, mail string) error {
 			h.posts++
 			if h.posts <= h.failPosts {
@@ -128,16 +120,15 @@ func reportRunLandedMotif(slug string) RunView {
 	return run
 }
 
-// TestReportFlush_AtFullTheDefaultKeysBatchIntoOneMailPerInterval pins a dobby at full with the default keys.
+// TestReportFlush_TheDefaultKeysBatchIntoOneMailPerInterval pins a dobby with the default keys.
 // Two landings and two lym-settle events inside one interval post no notice and one mail listing the four.
 // No event of another beam's run, of no run under another beam, or of a done beam reaches the mail.
 // A line another machine stamped before the last flush, merged by replay, reaches the next mail once.
-func TestReportFlush_AtFullTheDefaultKeysBatchIntoOneMailPerInterval(t *testing.T) {
+func TestReportFlush_TheDefaultKeysBatchIntoOneMailPerInterval(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	h := newReportHarness(t)
-	h.levels = map[string]AutonomyLevel{"a": AutonomyFull, "b": AutonomyFull}
 	h.fake.runs = []RunView{reportRunAhead("a"), reportRunAhead("b")}
 	h.tick(false)
 	// A done beam's member reads the prime as its board parent, while the beam's dobby recorded its events.
@@ -224,12 +215,10 @@ func TestReportFlush_LandingDelivery(t *testing.T) {
 	const unlandedA, unlandedB = "[dobby notice] a: ended without landing; lym batten status a shows the run", "[dobby notice] b: ended without landing; lym batten status b shows the run"
 	const sketchA = "[dobby notice] a: the motif run landed and left its entry a Sketch, which runs only once promoted; lym board get a shows it"
 	const sketchB = "[dobby notice] b: the motif run landed and left its entry a Sketch, which runs only once promoted; lym board get b shows it"
-	full, halts := AutonomyFull, AutonomyHalts
 	tests := []struct {
 		name string
-		// levelA and levelB are the runs' levels, and batched the dobby's beam.orch_wake_batched.
-		levelA, levelB AutonomyLevel
-		batched        string
+		// batched is the dobby's beam.orch_wake_batched.
+		batched string
 		// failPosts is how many report posts fail before one succeeds.
 		failPosts int
 		// failAppends fails every append to the event record.
@@ -240,19 +229,16 @@ func TestReportFlush_LandingDelivery(t *testing.T) {
 		wantMails   [][]string
 		wantPosts   int
 	}{
-		{name: "WithTheKeyEmptyEachLandingPostsANoticeAtOnce", levelA: full, levelB: full, batched: "", wantNotices: []string{landedA, landedB}},
-		{name: "AtHaltsEachLandingPostsANoticeAtOnce", levelA: halts, levelB: halts, batched: "landing,lym-settle", wantNotices: []string{landedA, landedB}},
-		{name: "ARunAtFullIsBatchedBesideARunAtHalts", levelA: full, levelB: halts, batched: "landing", wantNotices: []string{landedB}, wantMails: [][]string{{mailA}}, wantPosts: 1},
-		{name: "AFailedPostIsListedByTheNextFlush", levelA: full, levelB: full, batched: "landing", failPosts: 1, wantMails: [][]string{{mailA, mailB}}, wantPosts: 2},
-		{name: "ABatchedLandingWhoseAppendFailsPostsAtOnce", levelA: full, levelB: full, batched: "landing", failAppends: true, wantNotices: []string{landedA, landedB}},
-		{name: "ARunEndedWithoutLandingPostsAtOnce", levelA: full, levelB: full, batched: "landing", past: reportRunUnlanded, wantNotices: []string{unlandedA, unlandedB}},
-		{name: "AMotifRunsSketchLinePostsAtOnce", levelA: full, levelB: full, batched: "landing", past: reportRunLandedMotif, wantNotices: []string{sketchA, sketchB}},
+		{name: "WithTheKeyEmptyEachLandingPostsANoticeAtOnce", batched: "", wantNotices: []string{landedA, landedB}},
+		{name: "AFailedPostIsListedByTheNextFlush", batched: "landing", failPosts: 1, wantMails: [][]string{{mailA, mailB}}, wantPosts: 2},
+		{name: "ABatchedLandingWhoseAppendFailsPostsAtOnce", batched: "landing", failAppends: true, wantNotices: []string{landedA, landedB}},
+		{name: "ARunEndedWithoutLandingPostsAtOnce", batched: "landing", past: reportRunUnlanded, wantNotices: []string{unlandedA, unlandedB}},
+		{name: "AMotifRunsSketchLinePostsAtOnce", batched: "landing", past: reportRunLandedMotif, wantNotices: []string{sketchA, sketchB}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newReportHarness(t)
-			h.levels = map[string]AutonomyLevel{"a": tt.levelA, "b": tt.levelB}
 			h.batched, h.failPosts, h.failAppends = tt.batched, tt.failPosts, tt.failAppends
 			past := tt.past
 			if past == nil {

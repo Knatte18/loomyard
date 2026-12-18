@@ -23,7 +23,7 @@ const ProgramName = "AUTONOMY"
 // While one does, the module stays fresh only while `notice_probe_s` stays under StaleAfter divided by that bound.
 // A hub past the first threshold reads every module as stale.
 // One past the second reads a module as stale while a message fails.
-// Its runs' posts then fall back to the orch as at off, which settles nothing without the operator.
+// Its runs' posts then fall back to the orch.
 const StaleAfter = 5 * time.Minute
 
 // The names of the files and directory under the module's directory.

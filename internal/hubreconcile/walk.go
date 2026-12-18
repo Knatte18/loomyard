@@ -150,13 +150,14 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 
 	var outcome walkOutcome
 	var hubMoved []string
-	outcome.hubWideSkipped, outcome.foldDeferred, hubMoved, err = reconcileHubWide(geom.BoardDir, prime, worktrees, fabricengine.BinaryLabel(), hooks)
+	var entryCarries []entryCarry
+	outcome.hubWideSkipped, outcome.foldDeferred, hubMoved, entryCarries, err = reconcileHubWide(geom.BoardDir, prime, worktrees, fabricengine.BinaryLabel(), hooks)
 	moved = append(moved, hubMoved...)
 	if err != nil {
 		return false, err
 	}
 	if outcome.carriesRunSettings() {
-		outcome.carrySkipped = carryMovedRunSettings(geom.BoardDir, fabricengine.BinaryLabel(), hooks)
+		outcome.carrySkipped = carryMovedRunSettings(geom.BoardDir, fabricengine.BinaryLabel(), hooks, entryCarries)
 	}
 	walked := map[string]bool{prime.Path: true}
 	primeSkipped, primeMoved, err := reconcileWorktree(geom.BoardDir, prime, revision, hooks)
@@ -197,6 +198,7 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 				carryBeamTaskSettings(geom, worktrees, fabricengine.BinaryLabel())
 				carryAutonomyFull(geom, worktrees, fabricengine.BinaryLabel())
 				carryAutonomyLevels(geom, worktrees, fabricengine.BinaryLabel())
+				carryLocalLayers(geom, worktrees, fabricengine.BinaryLabel())
 			}
 			return outcome.stampStale(), nil
 		}
@@ -259,12 +261,14 @@ var spawnBoardSync = boardengine.SpawnSync
 // A refusal of it reaches the orch as a failed-push record; a spawn failure is only logged.
 // Once the commit lands, moved lists the lines of the old keys the board's files moved; a skipped write moves none.
 // foldDeferred reports that a prime config file was held back, or that the prime's removal commit failed.
-func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktrees []fabriclayout.CodeWorktree, label string, hooks walkHooks) (skipped, foldDeferred bool, moved []string, err error) {
+// Once the commit lands, entryCarries holds the entry carry of each change the commit marked as applied.
+func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktrees []fabriclayout.CodeWorktree, label string, hooks walkHooks) (skipped, foldDeferred bool, moved []string, entryCarries []entryCarry, err error) {
 	bolt := fabricengine.NewBolt(boardDir)
 	var prior map[string][]byte
 	primeBefore := map[string][]byte{}
 	var fold primeFold
 	var notices, followed, movedKeys []string
+	var carries []entryCarry
 	write := fabricengine.BoltWrite{
 		Message: "lym: reconcile hub-wide config for build " + label,
 		Write: func() ([]string, error) {
@@ -304,10 +308,11 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 				logResult(boardDir, result)
 				written = appendMissing(written, files...)
 			}
-			reinterpreted, lines, err := applyReinterpretations(reinterpretationModules(), boardDir, hubWorktrees(worktrees))
+			reinterpreted, lines, applied, err := applyReinterpretations(reinterpretationModules(), boardDir, hubWorktrees(worktrees))
 			if err != nil {
 				return nil, err
 			}
+			carries = applied
 			lettersWritten, letterLines, err := addRenamedAccountLetters(boardDir, worktrees)
 			if err != nil {
 				return nil, err
@@ -330,13 +335,13 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 		if restoreErr := restoreConfig(primeBefore); restoreErr != nil {
 			failure.Err = errors.Join(failure.Err, fmt.Errorf("restore the prime's config: %w", restoreErr))
 		}
-		return false, false, nil, failRestoringConfig(prior, failure)
+		return false, false, nil, nil, failRestoringConfig(prior, failure)
 	}
 	if res.Skipped != "" {
 		if restoreErr := restoreConfig(primeBefore); restoreErr != nil {
-			return false, false, nil, &WorktreeError{Worktree: prime.Path, Err: fmt.Errorf("restore the prime's config: %w", restoreErr)}
+			return false, false, nil, nil, &WorktreeError{Worktree: prime.Path, Err: fmt.Errorf("restore the prime's config: %w", restoreErr)}
 		}
-		return true, false, nil, nil
+		return true, false, nil, nil, nil
 	}
 	foldDeferred = fold.deferred
 	if err := commitPrimeFold(prime, fold.primeFiles, label); err != nil {
@@ -353,7 +358,7 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 	if err := spawnBoardSync(boardDir); err != nil {
 		logger.Warn("hubreconcile: the detached board sync did not start, so the board's commits wait for the board's next push", "board", boardDir, "committed", res.Committed, "error", err)
 	}
-	return false, foldDeferred, movedKeys, nil
+	return false, foldDeferred, movedKeys, carries, nil
 }
 
 // recordConfigWriter writes the running build's identity to the config writer file of the hub at boardDir.
@@ -552,14 +557,21 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 // A number whose letter the hub's account letter list lacks stays.
 // So does every number while the board file holding that list has uncommitted changes.
 // The carry is then reported skipped, so a later walk renames it.
+// It also runs each of carries, the entry carries of the changes this walk applied, over every entry's run_settings.
+// Their markers are already committed, so a failed write leaves those values for the operator, and the log says so.
+// An account letter list that does not read holds every account number and still runs the carries.
 // It mails the hub's orch one line of what it moved and renamed.
 // A failed read or write is logged and reported as skipped, so the next walk tries again.
-func carryMovedRunSettings(boardDir, label string, hooks walkHooks) (skipped bool) {
+func carryMovedRunSettings(boardDir, label string, hooks walkHooks, carries []entryCarry) (skipped bool) {
 	letters, holdNumbers, err := accountLettersForRename(boardDir)
-	if err != nil {
-		logger.Warn("hubreconcile: the board entries' run_settings and account fields were not carried, since the hub's account letter list does not read", "board", boardDir, "error", err,
-			"way_forward", "fix the cause the error names; the next verb that loads a reconciled config retries the carry")
-		return true
+	lettersUnread := err != nil
+	if lettersUnread {
+		logger.Warn("hubreconcile: the board entries' account numbers were not renamed, since the hub's account letter list does not read", "board", boardDir, "error", err,
+			"way_forward", "fix the cause the error names; the next verb that loads a reconciled config retries the rename")
+		if len(carries) == 0 {
+			return true
+		}
+		letters, holdNumbers = nil, true
 	}
 	held := false
 	lines, err := boardengine.RewriteEntrySettings(boardDir, func(_ string, entry boardengine.EntrySettings) (boardengine.EntrySettings, []string, error) {
@@ -570,8 +582,13 @@ func carryMovedRunSettings(boardDir, label string, hooks walkHooks) (skipped boo
 				return boardengine.EntrySettings{}, nil, err
 			}
 			settings, renamed := dobbyengine.RenameRunSettingsValues(settings)
-			entry.RunSettings = settings
 			changes = append(moved, renamed...)
+			for _, carry := range carries {
+				var carried []string
+				settings, carried = carry(settings)
+				changes = append(changes, carried...)
+			}
+			entry.RunSettings = settings
 		}
 		account, line, accountHeld := dobbyengine.RenameEntryAccount(entry.Account, letters, holdNumbers)
 		held = held || accountHeld
@@ -584,6 +601,10 @@ func carryMovedRunSettings(boardDir, label string, hooks walkHooks) (skipped boo
 	if err != nil {
 		logger.Warn("hubreconcile: the board entries' run_settings were not carried to their new key names and values", "board", boardDir, "error", err,
 			"way_forward", "fix the cause the error names; the next verb that loads a reconciled config retries the carry")
+		if len(carries) > 0 {
+			logger.Warn("hubreconcile: a reinterpretation's carry of the board entries' run_settings did not run and is not retried, since its marker is committed",
+				"board", boardDir, "way_forward", "set the values its notice names with `lym board upsert` on each entry")
+		}
 		return true
 	}
 	if held {
@@ -591,12 +612,12 @@ func carryMovedRunSettings(boardDir, label string, hooks walkHooks) (skipped boo
 			"board", boardDir, "list", accountLettersKeyName, "letters", letters, "list_uncommitted", holdNumbers)
 	}
 	if len(lines) == 0 {
-		return held
+		return held || lettersUnread
 	}
 	line := fmt.Sprintf("%s lym build %s moved the board entries' run_settings keys to their new names and renamed their retired values, account fields included: %s", noticePrefix, label, strings.Join(lines, "; "))
 	logger.Info("hubreconcile: the board entries' run_settings were carried to their new keys and values", "board", boardDir, "lines", lines)
 	mailOrch(boardDir, line)
-	return held
+	return held || lettersUnread
 }
 
 // notifyMovedKeys logs the lines of the old config keys a walk moved to their new names and the values it renamed.

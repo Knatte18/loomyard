@@ -19,7 +19,7 @@ func TestAutonomyButtonLevels_SetTheClickedButtonsLevel(t *testing.T) {
 		wantLevel dobbyengine.AutonomyLevel
 		wantKnown bool
 	}{
-		{"Off", "autonomy-off", dobbyengine.AutonomyOff, true},
+		{"RetiredOffIsNoButton", "autonomy-off", "", false},
 		{"Halts", "autonomy-halts", dobbyengine.AutonomyHalts, true},
 		{"Full", "autonomy-full", dobbyengine.AutonomyFull, true},
 		{"BareLevelIsNoButton", "halts", "", false},

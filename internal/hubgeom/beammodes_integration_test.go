@@ -99,7 +99,7 @@ func TestBeamModes(t *testing.T) {
 	}
 	listBeamOnBoard(t, h.BoardDir(), beam)
 	writeBeamFile(t, h.BoardDir(), "autonomy: halts\npull_request: \"off\"\ntriage_cadence: immediate\nwindow_placement: same\nmax_runs: 5\nhub_max_runs: 6\ngate_host: farm-first\n")
-	writeBeamFile(t, l.AnchorPath(), "autonomy: off\npull_request: \"review\"\ntriage_cadence: off\nwindow_placement: next\nmax_runs: 9\n")
+	writeBeamFile(t, l.AnchorPath(), "autonomy: halts\npull_request: \"review\"\ntriage_cadence: off\nwindow_placement: next\nmax_runs: 9\n")
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\nhub_max_runs: 1\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: next\n")
 	enableFarm := []yamlengine.KV{{Key: gateslot.FarmEnabledKey, Value: "true"}}
@@ -242,7 +242,7 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 	}
 	listBeamOnBoard(t, h.BoardDir(), beam)
 	writeBeamFile(t, h.BoardDir(), "autonomy: halts\npull_request: \"off\"\nwindow_placement: same\nmax_runs: 5\n")
-	writeBeamFile(t, l.AnchorPath(), "autonomy: off\npull_request: \"review\"\nwindow_placement: next\nmax_runs: 9\n")
+	writeBeamFile(t, l.AnchorPath(), "autonomy: halts\npull_request: \"review\"\nwindow_placement: next\nmax_runs: 9\n")
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: bogus\npull_request: \"trail\"\nwindow_placement: \"\"\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: bogus\n")
 	writeMachineFile(t, l, gateslot.ConfigSpec(), "slots: 0\n")

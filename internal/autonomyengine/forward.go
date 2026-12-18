@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -113,13 +112,14 @@ func longestBacktickRun(text string) int {
 }
 
 // stripStamp returns line without a trailing autonomy stamp.
-// It cuts only where what follows the last StampSeparator is one autonomy level.
+// It cuts only where what follows the last StampSeparator names an autonomy level.
+// A name an earlier build stamped, such as off, counts as one.
 func stripStamp(line string) string {
 	cut := strings.LastIndex(line, StampSeparator)
 	if cut < 0 {
 		return line
 	}
-	if !slices.Contains(stopclass.Levels(), stopclass.Level(line[cut+len(StampSeparator):])) {
+	if _, named := stopclass.ReadStampedLevel(line[cut+len(StampSeparator):]); !named {
 		return line
 	}
 	return line[:cut]

@@ -32,7 +32,6 @@ func TestAutonomyButtonWords_DrawsEachLevel(t *testing.T) {
 		level dobbyengine.AutonomyLevel
 		want  string
 	}{
-		{"Off", dobbyengine.AutonomyOff, "autonomy-off"},
 		{"Halts", dobbyengine.AutonomyHalts, "autonomy-halts"},
 		{"Full", dobbyengine.AutonomyFull, "autonomy-full"},
 	}
