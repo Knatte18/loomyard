@@ -45,7 +45,7 @@ func checkVerifyPackageMissing(plan *Plan, worktreeRoot string) []ValidationErro
 		if c.Verify == "" || moveSeen {
 			continue
 		}
-		for _, missing := range missingPackageArgs(c.Verify, worktreeRoot, createdDirs(plan, c.Number)) {
+		for _, missing := range missingPackageArgs(c.Verify, worktreeRoot, createdDirs(plan, c.Number, worktreeRoot)) {
 			findings = append(findings, ValidationError{
 				Check: "verify-package-missing",
 				Card:  cardID(c),
@@ -80,13 +80,13 @@ func holdsMoveGroup(card Card) bool {
 }
 
 // createdDirs returns the directory of each target of the cards numbered at or below through, except delete-only ones.
-func createdDirs(plan *Plan, through int) []string {
+func createdDirs(plan *Plan, through int, worktreeRoot string) []string {
 	var dirs []string
 	for _, card := range plan.Cards {
 		if card.Number > through {
 			continue
 		}
-		for _, entry := range CardTargetDirs(plan, card) {
+		for _, entry := range CardTargetDirs(plan, card, worktreeFile(worktreeRoot)) {
 			if !entry.DeleteOnly {
 				dirs = append(dirs, entry.Dir)
 			}

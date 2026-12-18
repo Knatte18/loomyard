@@ -18,9 +18,11 @@ func TestCardPackages(t *testing.T) {
 
 	worktree := t.TempDir()
 	for name, content := range map[string]string{
-		"tools/go.mod":          "module example.com/tools\n",
-		"internal/disk/disk.go": "package disk\n",
-		"stencils/x.md":         "x\n",
+		"tools/go.mod":                  "module example.com/tools\n",
+		"internal/disk/disk.go":         "package disk\n",
+		"stencils/x.md":                 "x\n",
+		"internal/disk/record":          "x\n",
+		"internal/disk/testdata/record": "x\n",
 	} {
 		path := filepath.Join(worktree, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -87,6 +89,11 @@ func TestCardPackages(t *testing.T) {
 		{
 			name:  "a directory holding a Go file on disk is kept without naming Go",
 			cards: []planparser.Card{card(1, edit("internal/disk"))},
+			want:  []planparser.ModulePackages{{Dir: ".", Packages: []string{"./internal/disk"}}},
+		},
+		{
+			name:  "a file with no extension counts for the directory above it",
+			cards: []planparser.Card{card(1, edit("internal/disk/record#", "internal/disk/testdata/record#"))},
 			want:  []planparser.ModulePackages{{Dir: ".", Packages: []string{"./internal/disk"}}},
 		},
 		{

@@ -31,6 +31,11 @@ func (f fakeSizes) TestFiles(dir string) ([]string, error) {
 	return f.testFiles[dir], nil
 }
 
+func (f fakeSizes) IsFile(path string) bool {
+	_, ok := f.lines[path]
+	return ok
+}
+
 // testWeights are distinct round coefficients, so a hand-computed peak pins each one entering once.
 var testWeights = batcher.Weights{
 	Orientation:      10,
@@ -67,6 +72,7 @@ func TestPeakContext(t *testing.T) {
 			"internal/a/b.go":   50,
 			"internal/b/b.go":   50,
 			"internal/s/s.go":   10,
+			"internal/a/status": 10,
 			"internal/big/b.go": 1000,
 			"_lym/plan/01-x.md": 40,
 		},
@@ -100,6 +106,11 @@ func TestPeakContext(t *testing.T) {
 			name:  "a package and its external test package count one directory",
 			cards: []planparser.Card{editCard(1, []string{"internal/a#Run", "internal/a_test#TestRun"})},
 			want:  startup + (2*3 + 2*4) + 7 + 7,
+		},
+		{
+			name:  "an extensionless file target counts its parent directory",
+			cards: []planparser.Card{editCard(1, []string{"internal/a/status"})},
+			want:  startup + (3 + 2*4) + 7 + 7,
 		},
 		{
 			name:  "a nonexistent target weighs nothing but counts its messages",
@@ -224,6 +235,7 @@ func TestPeakContext(t *testing.T) {
 // TestDiskSizes asserts DiskSizes counts the lines of present files and reports absent ones as missing.
 // It also asserts DiskSizes lists only the *_test.go files directly in a directory.
 // An absent directory lists none.
+// Only an existing non-directory reads as a file.
 func TestDiskSizes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -265,6 +277,20 @@ func TestDiskSizes(t *testing.T) {
 		}
 		if n != tt.wantLines || exists != tt.wantExists {
 			t.Errorf("Lines(%q) = %d, %v; want %d, %v", tt.path, n, exists, tt.wantLines, tt.wantExists)
+		}
+	}
+
+	fileTests := []struct {
+		path string
+		want bool
+	}{
+		{"internal/a/sub/s_test", true},
+		{"internal/a/sub", false},
+		{"internal/absent", false},
+	}
+	for _, tt := range fileTests {
+		if got := sizes.IsFile(tt.path); got != tt.want {
+			t.Errorf("IsFile(%q) = %v; want %v", tt.path, got, tt.want)
 		}
 	}
 

@@ -44,7 +44,8 @@
 //
 // The estimator (estimate.go) predicts how full a fork's context gets without running it,
 // so a cost-model batchifier can keep every fork inside the model's window.
-// A SizeSource supplies the worktree facts it weighs: a file's line count and a directory's test files.
+// A SizeSource supplies the worktree facts it weighs:
+// a file's line count, a directory's test files, and whether a path is a file.
 // DiskSizes reads them from a given worktree root.
 // A ref that names no file, such as a code symbol under a language with no glyph alphabet, adds no file read.
 // A fork inherits the orchestrating session's context.

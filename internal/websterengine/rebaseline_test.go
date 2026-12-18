@@ -138,6 +138,7 @@ func rebaselineDeps(t *testing.T, planCards []planparser.Card, partition []webst
 	return websterengine.RebaselineDeps{
 		Plan:   &planparser.Plan{Dir: planDir, Format: 5, Cards: planCards},
 		Active: active,
+		Sizes:  linesSizes(0),
 		State:  &websterengine.State{State: runplan.State{PlanFingerprint: "old-fingerprint", Batches: recs, Partition: slices.Clone(partition)}},
 		Geom:   websterengine.Geometry{WorktreeRoot: worktree, PaneCwd: worktree, WebsterDir: t.TempDir(), Git: git},
 	}

@@ -25,6 +25,7 @@ type linesSizes int
 
 func (l linesSizes) Lines(string) (int, bool, error)  { return int(l), true, nil }
 func (linesSizes) TestFiles(string) ([]string, error) { return nil, nil }
+func (linesSizes) IsFile(string) bool                 { return false }
 
 // sizeBatcher is a grouping batchifier whose grouping depends on the size source:
 // one batch holding every card while a file is small, one batch per card once it grows.

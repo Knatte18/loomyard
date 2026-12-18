@@ -31,8 +31,12 @@ type TargetDir struct {
 // An external test package's unit maps to its package directory.
 // A Rename group contributes its pairs' New side alone.
 // Uses is excluded, since it is read rather than written.
+// isFile reports whether a slash-separated worktree-relative path is a file on disk.
+// A target spelled as a directory that isFile accepts is a file with no extension:
+// it counts for the directory above it, and does not name Go source.
+// A member glyph or handle names a package and never a file, so it keeps its directory.
 // A nil plan reads as the default language.
-func CardTargetDirs(plan *Plan, card Card) []TargetDir {
+func CardTargetDirs(plan *Plan, card Card, isFile func(path string) bool) []TargetDir {
 	if plan == nil {
 		plan = &Plan{}
 	}
@@ -43,6 +47,10 @@ func CardTargetDirs(plan *Plan, card Card) []TargetDir {
 		dir, namesGo, ok := targetDir(plan, raw)
 		if !ok {
 			return
+		}
+		// A ref without a file extension reads as a directory, and only the disk tells that it is a file.
+		if _, member := RefMember(plan, raw); !member && isFile(dir) {
+			dir, namesGo = path.Dir(dir), false
 		}
 		entry, seen := byDir[dir]
 		if !seen {
@@ -93,6 +101,7 @@ type ModulePackages struct {
 // The cards then removed that package.
 // It also drops out when it neither names Go source nor directly holds a .go file in worktree,
 // so a stencil or doc folder never reaches `go test`.
+// A target that is a file on disk with no extension counts for the directory above it, and does not name Go source.
 // A directory belongs to a nested module as the plan stands once the last card in cards has run.
 func CardPackages(plan *Plan, cards []Card, worktree string) []ModulePackages {
 	if len(cards) == 0 {
@@ -116,16 +125,16 @@ func CardPackages(plan *Plan, cards []Card, worktree string) []ModulePackages {
 	root := ModulePackages{Dir: "."}
 	var nested []ModulePackages
 	for _, card := range cards {
-		for _, td := range CardTargetDirs(plan, card) {
-			dirPath := filepath.Join(worktree, filepath.FromSlash(td.Dir))
-			holdsGo := holdsGoFile(dirPath)
-			removedPackage := removedFrom[td.Dir] && !writtenTo[td.Dir] && !holdsGo
+		for _, td := range CardTargetDirs(plan, card, worktreeFile(worktree)) {
+			dir := td.Dir
+			holdsGo := holdsGoFile(filepath.Join(worktree, filepath.FromSlash(dir)))
+			removedPackage := removedFrom[dir] && !writtenTo[dir] && !holdsGo
 			if td.DeleteOnly || removedPackage || !(td.NamesGo || holdsGo) {
 				continue
 			}
-			module := ModuleOf(modules, td.Dir)
+			module := ModuleOf(modules, dir)
 			if module == "." {
-				root.Packages = appendPackage(root.Packages, td.Dir)
+				root.Packages = appendPackage(root.Packages, dir)
 				continue
 			}
 			index := slices.IndexFunc(nested, func(m ModulePackages) bool { return m.Dir == module })
@@ -134,8 +143,8 @@ func CardPackages(plan *Plan, cards []Card, worktree string) []ModulePackages {
 				index = len(nested) - 1
 			}
 			relative := "."
-			if td.Dir != module {
-				relative = strings.TrimPrefix(td.Dir, module+"/")
+			if dir != module {
+				relative = strings.TrimPrefix(dir, module+"/")
 			}
 			nested[index].Packages = appendPackage(nested[index].Packages, relative)
 		}
@@ -186,6 +195,14 @@ func writtenRefs(card Card) []string {
 		}
 	}
 	return refs
+}
+
+// worktreeFile returns the check that a worktree-relative path under worktree exists and is not a directory.
+func worktreeFile(worktree string) func(string) bool {
+	return func(relPath string) bool {
+		info, err := os.Stat(filepath.Join(worktree, filepath.FromSlash(relPath)))
+		return err == nil && !info.IsDir()
+	}
 }
 
 // holdsGoFile reports whether dir directly holds a .go file.

@@ -26,6 +26,9 @@ type SizeSource interface {
 	// TestFiles lists the *_test.go files directly in dir;
 	// an absent dir has none.
 	TestFiles(dir string) ([]string, error)
+
+	// IsFile reports whether path exists and is not a directory.
+	IsFile(path string) bool
 }
 
 // DiskSizes returns a SizeSource over the worktree rooted at the absolute root.
@@ -33,7 +36,7 @@ func DiskSizes(root string) SizeSource {
 	return diskSizes{root: root}
 }
 
-// diskSizes reads line counts and test-file lists from the worktree directory at root.
+// diskSizes answers a SizeSource's reads from the worktree directory at root.
 type diskSizes struct {
 	root string
 }
@@ -68,6 +71,11 @@ func (d diskSizes) TestFiles(dir string) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+func (d diskSizes) IsFile(relPath string) bool {
+	info, err := os.Stat(d.absolute(relPath))
+	return err == nil && !info.IsDir()
 }
 
 func (d diskSizes) absolute(relPath string) string {
@@ -365,7 +373,7 @@ func loadCard(plan *planparser.Plan, card planparser.Card, sizes SizeSource, w W
 	}
 
 	testFiles := map[string]bool{}
-	for _, targetDir := range planparser.CardTargetDirs(plan, card) {
+	for _, targetDir := range planparser.CardTargetDirs(plan, card, sizes.IsFile) {
 		readSet["package:"+targetDir.Dir] = w.PackageContext
 		readSet["tests:"+targetDir.Dir] = w.PackageContext
 		files, err := sizes.TestFiles(targetDir.Dir)

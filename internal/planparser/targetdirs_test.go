@@ -36,6 +36,16 @@ func TestCardTargetDirs(t *testing.T) {
 			want:   []planparser.TargetDir{{Dir: "internal/a"}},
 		},
 		{
+			name:   "extensionless file on disk maps to its parent and names no Go",
+			groups: []planparser.TargetGroup{{Type: planparser.CardTypeCreate, Refs: []string{"internal/a/testdata/status#"}}},
+			want:   []planparser.TargetDir{{Dir: "internal/a/testdata"}},
+		},
+		{
+			name:   "member of a package replacing a file keeps the package directory",
+			groups: []planparser.TargetGroup{{Type: planparser.CardTypeCreate, Refs: []string{"plan:internal/a/testdata/status#Run"}}},
+			want:   []planparser.TargetDir{{Dir: "internal/a/testdata/status", NamesGo: true}},
+		},
+		{
 			name:   "file self glyph maps to its directory",
 			groups: []planparser.TargetGroup{{Type: planparser.CardTypeCreate, Refs: []string{"internal/a/a.go#"}}},
 			want:   []planparser.TargetDir{{Dir: "internal/a", NamesGo: true}},
@@ -114,7 +124,7 @@ func TestCardTargetDirs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			card := planparser.Card{Number: 1, Slug: "a", TargetGroups: tt.groups, Uses: tt.uses}
-			got := planparser.CardTargetDirs(plan, card)
+			got := planparser.CardTargetDirs(plan, card, func(path string) bool { return path == "internal/a/testdata/status" })
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("CardTargetDirs() = %+v; want %+v", got, tt.want)
 			}
@@ -125,7 +135,7 @@ func TestCardTargetDirs(t *testing.T) {
 		t.Parallel()
 		for _, language := range []string{"csharp", "none"} {
 			card := planparser.Card{Number: 1, Slug: "a", TargetGroups: []planparser.TargetGroup{{Type: planparser.CardTypeEdit, Refs: []string{"internal/a/a.go"}}}}
-			got := planparser.CardTargetDirs(&planparser.Plan{Language: language}, card)
+			got := planparser.CardTargetDirs(&planparser.Plan{Language: language}, card, func(string) bool { return false })
 			if want := []planparser.TargetDir{{Dir: "internal/a"}}; !reflect.DeepEqual(got, want) {
 				t.Errorf("CardTargetDirs() under %s = %+v; want %+v", language, got, want)
 			}

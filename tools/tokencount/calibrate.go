@@ -659,6 +659,13 @@ func (t treeSizes) TestFiles(dir string) ([]string, error) {
 	return files, nil
 }
 
+// IsFile reports whether relPath is a file in the tree, executable or not.
+// An unreadable path reads as no file.
+func (t treeSizes) IsFile(relPath string) bool {
+	_, err := t.trees.FileAtRevision(t.rev, relPath)
+	return err == nil
+}
+
 // WriteMarkdown writes the calibration section.
 // It lists the start-context table with its fit and the peak table with one row per fork;
 // it also lists the skipped runs, forks and cards with reasons, and the peak and growth fits per run and overall.

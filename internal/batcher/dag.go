@@ -80,7 +80,7 @@ func (b dagBatcher) Batch(plan *planparser.Plan, cards []planparser.Card, sizes 
 	graph := buildCardGraph(plan, cards)
 	footprints := make([]map[string]bool, len(cards))
 	for i, card := range cards {
-		footprints[i] = cardFootprint(plan, card)
+		footprints[i] = cardFootprint(plan, card, sizes)
 	}
 
 	batchOf := make([]int, len(cards))
@@ -178,14 +178,14 @@ func bestCandidate(graph cardGraph, batchOf []int, tooLarge []bool, members []in
 }
 
 // cardFootprint returns the files card's targets and Uses name and the directories of its targets, one key each.
-func cardFootprint(plan *planparser.Plan, card planparser.Card) map[string]bool {
+func cardFootprint(plan *planparser.Plan, card planparser.Card, sizes SizeSource) map[string]bool {
 	footprint := map[string]bool{}
 	for _, ref := range slices.Concat(cardTargets(card), card.Targets, card.Uses) {
 		if file, ok := planparser.RefFile(plan, ref); ok {
 			footprint["file:"+file] = true
 		}
 	}
-	for _, targetDir := range planparser.CardTargetDirs(plan, card) {
+	for _, targetDir := range planparser.CardTargetDirs(plan, card, sizes.IsFile) {
 		footprint["dir:"+targetDir.Dir] = true
 	}
 	return footprint
