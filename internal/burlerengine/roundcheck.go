@@ -350,10 +350,11 @@ func (c *roundCheck) newFindings(findings []Finding) error {
 const minAmendmentStemLength = 4
 
 // namedByAmendment reports whether path is a plan card file named by a decision record entry pending as a plan amendment.
-// Two spellings of the card count.
-// One is its base name without extension; the other is that stem without a leading run of digits and one `-`.
-// Either appears in one of the round's AmendingTexts as a whole token, with no identifier character beside it.
-// Plan cards are files like `14-card-slug.md`, which an entry may name by `14-card-slug` or `card-slug`.
+// Three spellings of the card count:
+// its base name without extension, that stem with the leading zeros of its number dropped,
+// and that stem without a leading run of digits and one `-`.
+// Any of them appears in one of the round's AmendingTexts as a whole token, with no identifier character beside it.
+// Plan cards are files like `06-card-slug.md`, which an entry may name by `06-card-slug`, `6-card-slug` or `card-slug`.
 func (c *roundCheck) namedByAmendment(path string) bool {
 	// The plan directory is `_lym/plan`.
 	// `_lym` is a link out of the worktree, so a location may spell it under another root.
@@ -368,6 +369,10 @@ func (c *roundCheck) namedByAmendment(path string) bool {
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	names := []string{stem}
 	if rest := strings.TrimLeft(stem, "0123456789"); rest != stem {
+		number := stem[:len(stem)-len(rest)]
+		if unpadded := strings.TrimLeft(number, "0"); unpadded != number && unpadded != "" {
+			names = append(names, unpadded+rest)
+		}
 		if slug, found := strings.CutPrefix(rest, "-"); found {
 			names = append(names, slug)
 		}

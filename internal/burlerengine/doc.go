@@ -366,8 +366,9 @@
 // RoundCheckGateEntry lets the round through on its cap.
 // A review that passes on the cap keeps its out-of-bound findings, which the fixer works.
 // A plan card file that an entry of RoundContext.AmendingTexts names is exempt from the changed-file rule.
-// The match is the file's stem, with or without its leading number, as a whole token of the entry.
-// It applies to a stem of 4 characters or more.
+// The entry names the file by one of its spellings, as a whole token.
+// The spellings are the file's stem, the stem without its number's leading zeros, and the stem without its number.
+// A spelling counts when it has 4 characters or more.
 // Profile.HaltReason adds a halt-reason block to the review prompt.
 // RoundContext.HaltReason lets the finding it asks for sit outside the changed files.
 // That finding is tagged `origin: webster` (WebsterOrigin), and it must still be BLOCKING in an incremental round.
