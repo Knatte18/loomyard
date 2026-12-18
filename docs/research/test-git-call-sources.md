@@ -6,7 +6,8 @@ commit: e5fc0e183
 by: test-git-call-sources, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the recommendation to cut the production git layer's lookups was acted on by `git-lookups-in-process`,
+  which reads repository config and remote URLs in process; the template and per-package restructures are still open.
 ```
 
 The package cost baselines show git processes as the bulk of the heaviest test packages' cost.
