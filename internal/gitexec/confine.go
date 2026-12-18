@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
@@ -114,7 +115,7 @@ func confinedArgs(args []string, cwd string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	overrides, err := repoOverrides.overridesFor(cwd)
+	overrides, err := repoConfigs.overridesFor(cwd)
 	if err != nil {
 		return nil, err
 	}
@@ -140,23 +141,20 @@ func withNoDiffPrograms(args []string) []string {
 	return slices.Concat(args[:at+1], flags, args[at+1:])
 }
 
-// configEntry is one entry of `git config --list --show-scope --show-origin -z`:
-// the scope and origin it came from, and its key as git lists it, section and variable lower-cased.
-// An entry written with no value, which git reads as true, has hasValue unset.
-type configEntry struct {
-	scope, origin, key, value string
-	hasValue                  bool
-}
-
 // parseConfigList reads the entries of `git config --list --show-scope --show-origin -z` output.
 // Each entry is a scope, an origin, and a key with its value after a newline, each ended by a NUL;
 // a key with no newline has no value.
-func parseConfigList(out string) []configEntry {
+// An entry whose origin is no file, such as the command line, has no file.
+func parseConfigList(out string) []dotgit.ConfigEntry {
 	fields := strings.Split(out, "\x00")
-	var entries []configEntry
+	var entries []dotgit.ConfigEntry
 	for i := 0; i+2 < len(fields); i += 3 {
 		key, value, hasValue := strings.Cut(fields[i+2], "\n")
-		entries = append(entries, configEntry{scope: fields[i], origin: fields[i+1], key: key, value: value, hasValue: hasValue})
+		file, fromFile := strings.CutPrefix(fields[i+1], configFileOrigin)
+		if !fromFile {
+			file = ""
+		}
+		entries = append(entries, dotgit.ConfigEntry{Scope: fields[i], File: file, Key: key, Value: value, HasValue: hasValue})
 	}
 	return entries
 }
@@ -170,19 +168,19 @@ func parseConfigList(out string) []configEntry {
 // It fails for a key holding "=", which no -c can name.
 // It also fails when a repository scope sets a filter's process while the trusted scopes set only its clean or smudge:
 // git runs no clean or smudge of a filter whose process is set, even to an empty value.
-func repositoryOverrides(entries []configEntry, getenv func(string) string) ([]string, error) {
+func repositoryOverrides(entries []dotgit.ConfigEntry, getenv func(string) string) ([]string, error) {
 	type keyState struct {
-		trusted                     configEntry
+		trusted                     dotgit.ConfigEntry
 		neutral                     string
 		hasTrusted, setByRepository bool
 	}
 	var order []string
 	states := map[string]*keyState{}
-	var trustedHelpers []configEntry
+	var trustedHelpers []dotgit.ConfigEntry
 	repositoryHelper := false
 	for _, entry := range entries {
-		trusted := trustedScopes[entry.scope]
-		if isCredentialHelper(entry.key) {
+		trusted := trustedScopes[entry.Scope]
+		if isCredentialHelper(entry.Key) {
 			if trusted {
 				trustedHelpers = append(trustedHelpers, entry)
 			} else {
@@ -190,7 +188,7 @@ func repositoryOverrides(entries []configEntry, getenv func(string) string) ([]s
 			}
 			continue
 		}
-		key, neutral, ok := programKey(entry.key, getenv)
+		key, neutral, ok := programKey(entry.Key, getenv)
 		if !ok {
 			continue
 		}
@@ -236,7 +234,7 @@ func repositoryOverrides(entries []configEntry, getenv func(string) string) ([]s
 		}
 		value, hasValue := state.neutral, true
 		if state.hasTrusted {
-			value, hasValue = state.trusted.value, state.trusted.hasValue
+			value, hasValue = state.trusted.Value, state.trusted.HasValue
 		}
 		if err := add(key, value, hasValue); err != nil {
 			return nil, err
@@ -247,7 +245,7 @@ func repositoryOverrides(entries []configEntry, getenv func(string) string) ([]s
 			return nil, err
 		}
 		for _, helper := range trustedHelpers {
-			if err := add(helper.key, helper.value, helper.hasValue); err != nil {
+			if err := add(helper.Key, helper.Value, helper.HasValue); err != nil {
 				return nil, err
 			}
 		}

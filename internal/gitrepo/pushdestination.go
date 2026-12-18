@@ -11,6 +11,8 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+
+	"github.com/Knatte18/loomyard/internal/gitexec"
 )
 
 // defaultPushRemote is the remote a default push goes to.
@@ -86,11 +88,19 @@ func (r *Repo) resolvePushDestination(remote, branch string, ns RefNamespace) (p
 	if dest.url != "" {
 		return dest, nil
 	}
-	url, err := r.runChecked("remote", "get-url", "--push", dest.remote)
+	// A handle that runs git through a wrapper always asks it, since the wrapper may give git another environment.
+	var url string
+	if r.wrapped == nil {
+		url, err = gitexec.ConfiguredRemoteURL(r.gitDirArgs, r.path, dest.remote, true)
+	}
+	if r.wrapped != nil || errors.Is(err, gitexec.ErrRemoteURLNeedsGit) {
+		url, err = r.runChecked("remote", "get-url", "--push", dest.remote)
+		url = strings.TrimSpace(url)
+	}
 	if err != nil {
 		return pushDestination{}, fmt.Errorf("gitrepo: read the push URL of remote %s in %s: %w", dest.remote, r.path, err)
 	}
-	dest.url = strings.TrimSpace(url)
+	dest.url = url
 	return dest, nil
 }
 

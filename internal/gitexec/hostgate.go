@@ -5,7 +5,6 @@ package gitexec
 
 import (
 	"errors"
-	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hostwait"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // machineHostGate is the process's gate over the machine-wide host waits, built once.
@@ -142,26 +140,12 @@ func repositoryArg(args []string) string {
 
 // configuredURL returns the URL the remote name reaches in the repository at cwd, empty when it has none.
 // It is the push URL when push is set, and git applies the remote's pushurl and its insteadOf rewrites.
-// It spawns git directly: the read is local, and the exec core it would go through is the one that called it.
 func configuredURL(name, cwd string, push bool) string {
-	logger.Debug("gitexec: spawn", "subcommand", "remote", "dir", cwd)
-	getURL := []string{"remote", "get-url"}
-	if push {
-		getURL = append(getURL, "--push")
-	}
-	git, err := RealGit()
+	url, err := RemoteURL(nil, cwd, name, push)
 	if err != nil {
 		return ""
 	}
-	cmd := exec.Command(git, append(getURL, name)...)
-	cmd.Dir = cwd
-	cmd.Env = childEnv(nil)
-	proc.HideWindow(cmd)
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
+	return url
 }
 
 // awaitHost waits out the machine's wait on host, as far as the call's limit allows.

@@ -69,8 +69,9 @@
 //
 // # Repository config
 //
-// A `git config` call, the config listing the overrides are built from and the `--version` probe start unconfined.
-// So does the read of a remote's URL by `remote get-url`; none of the four runs a hook or a program the config names.
+// A `git config` call, a config listing git makes for the overrides and the `--version` probe start unconfined.
+// So do the `git var` that names the system config file and a read of a remote's URL by `remote get-url`;
+// none of the five runs a hook or a program the config names.
 // Each of them, like every unwrapped spawn of the package, starts the git RealGit resolves.
 // Every other git child starts with core.hooksPath set to lym's own hooks directory.
 // It also starts with core.fsmonitor off and safe.bareRepository set to explicit.
@@ -98,13 +99,32 @@
 // A repository credential helper empties the helper list, which then gets back the operator's helpers in order.
 // A `.gitattributes` names a filter or merge driver only by name, so it reaches no program the repository defines.
 // A key no -c can name, one holding "=", fails the call.
-// The config is read with one `git config --list` per directory and kept until a file it depends on changes.
-// Bound: git cannot be told to skip an include, so an included file is read.
-// Its program-running keys are overridden all the same.
+// Bound: an included file is read, as git reads it, and its program-running keys are overridden all the same.
 // Bound: a key outside these is not overridden.
 // A remote's upload-pack program and a URL rewrite to the ext transport are two such keys.
+//
+// # Config read
+//
+// The config is read in process, as `git config --list` lists it.
+// It is kept per directory until a file it depends on changes.
+// The read follows includes, the gitdir and onbranch conditions of an includeIf, and a worktree's own config.
+// A config file's parse is kept for one read, so a file reached through two includes is parsed once.
+// The system config file's place comes from the environment, or else from one `git var` per process.
+// git lists the config instead wherever its answer could differ from the read:
+// under an environment variable that adds config or changes how git finds a repository;
+// and for a hasconfig condition, a file git refuses or a repository format the read does not know.
+// RemoteURL reads a remote's URL from the same config, as `git remote get-url` prints it.
+// It runs that command for a name no config entry configures, a remote with no URL, or a URL rewrite git refuses.
+// ConfiguredRemoteURL is the in-process half alone: it starts no git.
+// It fails with ErrRemoteURLNeedsGit where RemoteURL runs git.
+// It fails so too while only git has named the system config file, which RemoteURL asks once.
+// A caller with its own runner asks git through that runner.
+// Bound: a key git refuses only where a command reads it, such as a core key written with no value, fails no read.
+// Bound: git's check of a repository's owner, and its stop at a mount point, are not followed.
+// A repository either would make git refuse or miss is read.
 // Bound: a file rewritten in place within one tick of the file system's clock, at its old size, keeps the kept answer.
-// Bound: a global config file created after a read is missed until a file the read depends on changes.
+// Bound: under git's own listing, a global config file created after a read is missed.
+// It is read once a file the read depends on changes.
 //
 // # Wrapped runs
 //
@@ -130,7 +150,7 @@
 //
 // A tenter start whose policy holds a `git_check` section registers in tenter's directory under the runtime directory.
 // While a registration file stands there, every git child runs under `lym tenter freeze`.
-// The exceptions are the config listing, the `--version` probe and the read of a remote's URL.
+// The exceptions are a config listing, the `git var` call, the `--version` probe and a read of a remote's URL.
 // None of them runs a hook or a program a repository's config names,
 // and a key planted after the listing is still met by the frozen git's check.
 // The verb freezes and checks each start that can write what git reads in the call's directory, runs git, then thaws it.

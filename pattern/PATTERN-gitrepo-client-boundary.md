@@ -85,7 +85,9 @@ outside every tent.
   whose hooks, config and attributes name a program each.
 - What -c cannot reach, and a plant made after a start's last check, are closed by tenter's freeze verb.
   While a start whose policy holds a `git_check` section is registered, every git child runs under `lym tenter freeze`.
-  The exceptions are the config listing, the `--version` probe and the read of a remote's URL.
+  The exceptions are a config listing, the `git var` that names the system config file, the `--version` probe
+  and a read of a remote's URL.
+  Each runs only where gitexec's in-process config read leaves the answer to git, bar the probe.
   None of them runs a hook or a program a repository's config names,
   and a key planted after the listing is still met by the frozen git's check.
   The verb holds each start that can write what git reads frozen and checked while git runs, then thaws it.

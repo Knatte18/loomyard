@@ -76,6 +76,15 @@ func TestListWorktrees(t *testing.T) {
 			},
 		},
 		{
+			name: "a config value git accepts with a tab between words does not stop the listing",
+			build: func(t *testing.T, root string) (string, []Worktree) {
+				mainRepository(t, filepath.Join(root, "repo"), "[alias]\n\tlg = log\t--oneline\n")
+				return filepath.Join(root, "repo"), []Worktree{
+					{Path: filepath.Join(root, "repo"), Head: commitA, Branch: "refs/heads/main"},
+				}
+			},
+		},
+		{
 			name: "linked worktrees follow sorted by path with branch, detached, locked and prunable entries",
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")

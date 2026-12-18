@@ -273,7 +273,8 @@ func runCore(args []string, cwd, stdin string, extraEnv []string) (stdout, stder
 // Every child gets the process environment less GIT_DIR, GIT_WORK_TREE and GIT_OPTIONAL_LOCKS, with GIT_OPTIONAL_LOCKS=0 set, and extraEnv after all of it.
 // Every child for args but a `git config` call also starts with lym's hooks directory.
 // It starts with the repository's program-running config overridden too.
-// The spawns on the way start without either: the floor's `--version` probe, the config listing and `remote get-url`.
+// The spawns on the way start without either.
+// They are the floor's `--version` probe, and the config listing, `git var` and `remote get-url` where git answers.
 func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline time.Duration) (stdout, stderr string, exitCode int, err error) {
 	if floorErr := checkFloor(); floorErr != nil {
 		return "", "", -1, floorErr
