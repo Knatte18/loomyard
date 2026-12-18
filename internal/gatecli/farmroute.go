@@ -830,7 +830,8 @@ func (r tierResult) toolSkipHost() string {
 	return r.record.Host
 }
 
-// farmSkipTally counts the tests r's farm attempt skipped for what the farm lacks, and those that did not run here either.
+// farmSkipTally counts the tests r's farm attempt skipped for what the farm lacks.
+// It also counts those of them that did not run on this machine either.
 // Those tests ran here when r's tool skips are this machine's, bar the ones that skipped here too.
 func (r tierResult) farmSkipTally() farmSkipTally {
 	unrun := r.farmSkipped
