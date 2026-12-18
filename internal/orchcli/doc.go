@@ -17,7 +17,9 @@
 // `BeamUpWorktree` brings up a worktree's dobby and its orch for a verb that needs the dobby live.
 // `BeamUpOptions.SkipOrch` leaves the beam with its dobby and no orch.
 // `BeamDown` removes the orch strand, ends the worktree's dobby, then the orch session's registered provider process.
-// Each end goes through `runproc.EndRole`, so no other process of the beam is signalled.
+// Each end is role-scoped, the dobby's through `runproc.SuspendRole` and the orch process's through `runproc.EndRole`,
+// so no other process of the beam is signalled.
+// The dobby's end marks the run loops below it for resumption by the worktree's next dobby, should one start.
 // A step's failure does not skip the later steps, and every failure is returned.
 // `OrchLive` is the liveness predicate other modules call.
 //

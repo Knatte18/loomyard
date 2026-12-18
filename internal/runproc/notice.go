@@ -32,6 +32,9 @@ type EndNotice struct {
 	CallerArgv []string `json:"caller_argv"`
 	// At is when the sequence wrote the notice.
 	At time.Time `json:"at"`
+	// Resumes is true when the end marks the signalled process's run for its next driver to resume, as after a pause.
+	// It is false for every other end, such as a teardown or a hand-over to another machine.
+	Resumes bool `json:"resumes,omitempty"`
 }
 
 // String names the ending process by its pid and command line, and the time of the end.
@@ -67,7 +70,7 @@ func (e ender) writeNotices(dir, owner string, records, todo []Record, units []u
 	if err != nil {
 		logger.Warn("runproc: could not list the other owners for the end notices", "owner", owner, "error", err.Error())
 	}
-	notice := EndNotice{CallerPID: callerPID, CallerArgv: e.callerArgv, At: e.now()}
+	notice := EndNotice{CallerPID: callerPID, CallerArgv: e.callerArgv, At: e.now(), Resumes: e.resumes}
 	for _, target := range targets {
 		rec := Record{PID: target.pid, StartTime: target.startTime}
 		writeEndNotice(dir, owner, rec, notice)

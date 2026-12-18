@@ -44,9 +44,9 @@ func battenLoopSpec(location *lymcwd.Location, slug string) shedverbs.LoopSpec {
 				logger.Warn("battencli: could not register the loop process", "slug", slug, "error", err.Error())
 			}
 		},
-		EndedBy: func() (string, bool) {
+		EndedBy: func() (shedverbs.LoopEnder, bool) {
 			notice, found := runproc.ReadOwnEndNotice(fabriclayout.RunProcDir(location.HubPath), slug)
-			return notice.String(), found
+			return shedverbs.LoopEnder{By: notice.String(), Resumes: notice.Resumes}, found
 		},
 	}
 }

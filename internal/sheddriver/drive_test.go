@@ -99,6 +99,10 @@ func TestGoDriver_Settle(t *testing.T) {
 		return driveEnvelopeJSON(t, map[string]any{"ok": false, "kind": "interrupted", "error": "the step ended without an envelope"},
 			map[string]any{"state": "running", "current_producer": "Build", "history_length": 2, "interrupt_policy": "reinvoke"})
 	}
+	resumeStopped := func(t *testing.T) []byte {
+		return driveEnvelopeJSON(t, map[string]any{"ok": false, "kind": "interrupted", "error": "lym ended the loop"},
+			map[string]any{"state": "running", "current_producer": "Build", "history_length": 2, "interrupt_policy": "handback", "resume_stop": true})
+	}
 	transientFailure := func(t *testing.T) []byte {
 		return driveEnvelopeJSON(t, map[string]any{"ok": false, "kind": "producer", "transient": "api", "error": "the API timed out"},
 			map[string]any{"state": "failed", "current_producer": "Build", "history_length": 2})
@@ -406,10 +410,12 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReports:    2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
-			name:  "a wake stamp eleven minutes past the last re-step restarts the repair count and re-steps again",
-			steps: []func(*testing.T) []byte{interrupted, done}, settleSeed: wakeSeed(), wake: &wakeReading{at: lastRestep.Add(11 * time.Minute)},
+			name:  "a wake stamp eleven minutes past the last counted re-step restarts the repair count and re-steps again",
+			steps: []func(*testing.T) []byte{interrupted, done}, wake: &wakeReading{at: lastRestep.Add(11 * time.Minute)},
+			// The later re-step of a stop made for the next driver counts toward no cap, so it restarts no clock.
+			settleSeed:  append(wakeSeed(), SettleRecord{StopKey: runningKey, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep, At: lastRestep.Add(10 * time.Minute), ResumeStop: true}),
 			wantCalls:   []string{"step", "step", "commit-records"},
-			wantActions: []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleRestep}, wantExit: ExitDone,
+			wantActions: []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleRestep}, wantExit: ExitDone,
 		},
 		{
 			name:  "a second crash right after that re-step, whose stamp is older than the new record, reaches the tackler",
@@ -840,6 +846,13 @@ func TestGoDriver_Settle(t *testing.T) {
 		{
 			name: "interrupted under reinvoke re-steps and writes restep records", steps: []func(*testing.T) []byte{interrupted, interrupted, done},
 			wantCalls: []string{"step", "step", "step", "commit-records"}, wantActions: []string{shedrun.SettleRestep, shedrun.SettleRestep}, wantExit: ExitDone,
+		},
+		{
+			name:        "stops made for the next driver re-step past the cap and leave a later interrupted stop its own",
+			steps:       []func(*testing.T) []byte{resumeStopped, resumeStopped, resumeStopped, interrupted, done},
+			wantCalls:   []string{"step", "step", "step", "step", "step", "commit-records"},
+			wantActions: []string{shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleRestep, shedrun.SettleRestep},
+			wantExit:    ExitDone,
 		},
 		{
 			name: "a status showing a goto entry re-steps with no note and no park", steps: []func(*testing.T) []byte{blocked, done},

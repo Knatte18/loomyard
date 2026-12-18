@@ -31,10 +31,10 @@ a failure that repeats each tick logs `Warn` once per episode.
 
 ## Run process owner
 
-Rule: A run's processes: registered in `internal/runproc`, ended or signalled only via `runproc`'s `End`, `EndSparing`, `EndRole`, `EndRecord`, `EndSubject` or `QuitRecord`.
+Rule: A run's processes: registered in `internal/runproc`, ended or signalled only via `runproc`'s `End`, `EndSparing`, `EndRole`, `SuspendRole`, `EndRecord`, `EndSubject` or `QuitRecord`.
 
 Every detached or long-lived process lym starts for a run joins one owner record,
-and a run's processes are ended or signalled only through `runproc`'s `End`, `EndSparing`, `EndRole`, `EndRecord`, `EndSubject` or `QuitRecord`.
+and a run's processes are ended or signalled only through `runproc`'s `End`, `EndSparing`, `EndRole`, `SuspendRole`, `EndRecord`, `EndSubject` or `QuitRecord`.
 
 - The record lives in `internal/runproc`, one file per process under the run's slug.
   A process that belongs to the hub, such as a detached board sync or the Slack relay, sits under `runproc.HubOwner`.
@@ -42,12 +42,13 @@ and a run's processes are ended or signalled only through `runproc`'s `End`, `En
   a process that runs for a run registers itself with `runproc.SelfRecord`, under a role the package names.
 - The orch's start registers the provider process of the worktree's orch session with `runproc.RegisterOrch`.
   The record sits under the beam's slug, or `runproc.HubOwner` for the prime, since that process runs in its pane.
-- `End`, `EndSparing`, `EndRole`, `EndRecord` and `EndSubject` end the processes an owner holds,
+- `End`, `EndSparing`, `EndRole`, `SuspendRole`, `EndRecord` and `EndSubject` end the processes an owner holds,
   and every verb that ends or tears down a run calls one of them with the caller's own pid,
   so the caller and its ancestors are spared.
   `QuitRecord`, which signals a process before an end, ends only what an exit on that signal leaves.
   `EndSparing` leaves named roles alone,
   and `EndRole` ends one role's records under an owner with `End`'s sequence, so the rest of the owner's processes go on.
+  `SuspendRole` ends like `EndRole`, and its end notices mark the end as one the ended runs' next driver resumes.
   `EndRecord` ends one record under an owner by its pid the same way, so another record of the same role goes on.
   `EndSubject` ends every process this machine runs for a subject another machine owns, its runs first and, when the caller asks, its dobby last.
 - `QuitRecord` sends SIGQUIT to one record under an owner, that process alone, so a Go process prints its goroutine stacks and exits.
@@ -61,7 +62,7 @@ and a run's processes are ended or signalled only through `runproc`'s `End`, `En
 ### Enforcement
 
 - `internal/runproc`'s tests pin the record and the end sequence, and its leaf test pins the import set.
-- Review covers the rest: that each spawn registers, and that each end goes through `End`, `EndSparing`, `EndRole`, `EndRecord`, `EndSubject` or `QuitRecord`.
+- Review covers the rest: that each spawn registers, and that each end goes through `End`, `EndSparing`, `EndRole`, `SuspendRole`, `EndRecord`, `EndSubject` or `QuitRecord`.
 
 ## Reap children
 

@@ -54,10 +54,12 @@ type loopObject struct {
 	StderrPath      string
 	PauseReason     string
 	DeliberateStop  bool
+	ResumeStop      bool
 }
 
 // fields renders the object as its envelope keys.
 // restep is omitted when no re-step ran, and deliberate_stop unless a lym end of the run's processes stopped the loop.
+// resume_stop is omitted unless a lym end the run's next driver resumes stopped it.
 func (o loopObject) fields() map[string]any {
 	fields := map[string]any{
 		"steps":            o.Steps,
@@ -81,6 +83,9 @@ func (o loopObject) fields() map[string]any {
 	if o.DeliberateStop {
 		fields["deliberate_stop"] = true
 	}
+	if o.ResumeStop {
+		fields["resume_stop"] = true
+	}
 	return fields
 }
 
@@ -98,10 +103,14 @@ func loopEnvelope(step map[string]any, loop loopObject) map[string]any {
 // The envelope and the status file's error both name that way forward.
 // For DeliberateStopCause the way forward says lym ended the loop on purpose,
 // so the run is stepped again only when it is meant to go on.
+// For ResumeStopCause it says the run's next driver re-steps the run.
 func interruptedError(runID, producer, cause string) (string, string) {
 	message := fmt.Sprintf("shedverbs: step %s interrupted (%s)", producer, cause)
-	if cause == DeliberateStopCause {
+	switch cause {
+	case DeliberateStopCause:
 		return message, fmt.Sprintf("lym ended the loop on purpose, so re-run lym shed step %s --until-stop only when the run is meant to go on", runID)
+	case ResumeStopCause:
+		return message, fmt.Sprintf("lym ended the loop for the run's next driver, which re-steps it; re-run lym shed step %s --until-stop only when no driver does", runID)
 	}
 	wayForward := fmt.Sprintf("read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step %s --until-stop", runID)
 	return message, wayForward

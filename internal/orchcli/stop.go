@@ -39,6 +39,7 @@ type BeamDownReport struct {
 // BeamDown takes the worktree at location down.
 // It removes the orch strand, after which the watcher exits on its own,
 // and it ends the worktree's dobby when one is live.
+// The dobby's end marks the run loops below it for resumption by the worktree's next dobby, should one start.
 // As its last step it ends the orch session's registered provider process, which outlives the strand's removal;
 // the caller and its ancestors are spared.
 // The strand's removal ends the orch's pane and every process below it, so a caller inside that pane ends there;

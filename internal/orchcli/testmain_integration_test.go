@@ -20,6 +20,10 @@ import (
 // so a launch on auto runs on account 1 whatever accounts the machine running the tests registers.
 // It points both engines' lym binary at a stand-in path, since the test binary is no lym.
 func TestMain(m *testing.M) {
+	// A binary started as a stand-in process of a test runs that role and no test.
+	if code, ran := runDobbyHelper(); ran {
+		os.Exit(code)
+	}
 	gitkit.HermeticGitEnv()
 	if err := accountkit.SeedHome(); err != nil {
 		fmt.Fprintf(os.Stderr, "orchcli: %v\n", err)

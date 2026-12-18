@@ -32,6 +32,8 @@
 //   - a step that reported another holder of the run: exit and leave the run to the holder;
 //   - an ownership error, or an error with no kind: hand back;
 //   - a paused run: hold, and hand back;
+//   - a stop the loop's envelope marks `resume_stop`, a loop lym ended for the run's next driver:
+//     re-step, however often, and count that re-step toward no re-step cap;
 //   - a stop the loop's envelope marks `deliberate_stop`, a loop lym ended on purpose: hand back;
 //   - a landing halt whose status records a kind the told `Deps.TransientLandingHalt` check marks transient,
 //     where the row's visit holds no re-run yet,

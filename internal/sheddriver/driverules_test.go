@@ -29,6 +29,8 @@ func TestDecideDrive(t *testing.T) {
 	}
 	deliberateStop := interruptedStop(shedverbs.InterruptPolicyReinvoke)
 	deliberateStop.DeliberateStop = true
+	resumeStop := interruptedStop(shedverbs.InterruptPolicyHandback)
+	resumeStop.ResumeStop = true
 	awaitingStop := func(notice string) Stop {
 		return Stop{OK: true, State: "awaiting", LoopState: "awaiting", ParentNotice: notice}
 	}
@@ -161,6 +163,8 @@ func TestDecideDrive(t *testing.T) {
 			want: driveActionTackler,
 		},
 		{name: "a deliberate stop under reinvoke on a changed build hands back", stop: deliberateStop, facts: driveFacts{BuildChanged: true}, want: driveActionHandBack},
+		{name: "a stop lym ended for the next driver re-steps under the handback policy on a changed build", stop: resumeStop, facts: driveFacts{BuildChanged: true}, want: driveActionRestep},
+		{name: "a stop lym ended for the next driver re-steps past the interrupted re-step cap", stop: resumeStop, facts: driveFacts{RepairCount: driveRepairCap}, want: driveActionRestep},
 		{name: "interrupted under handback hands back", stop: interruptedStop(shedverbs.InterruptPolicyHandback), want: driveActionHandBack},
 		{name: "interrupted with an empty policy hands back", stop: interruptedStop(""), want: driveActionHandBack},
 		{name: "producer error goes to the tackler", stop: errorStop(shedverbs.KindProducer, ""), want: driveActionTackler},
@@ -233,6 +237,15 @@ func TestParseDriveStop(t *testing.T) {
 				Stop: "interrupted", CurrentProducer: "Plan-Write", HistoryLength: 2, InterruptPolicy: "reinvoke", StatusMoved: true, TraceCopy: "/t.log", StderrPath: "/s.log",
 			},
 			wantKey: StopKey{CurrentProducer: "Plan-Write", HistoryLength: 2, State: "failed"},
+		},
+		{
+			name:     "interrupted loop object lym ended for the next driver carries the resume_stop key",
+			envelope: `{"ok":false,"error":"interrupted","kind":"interrupted","state":"failed","loop":{"stop":"interrupted","current_producer":"Worktree-Create","history_length":1,"state":"failed","resume_stop":true}}`,
+			want: Stop{
+				State: "failed", Error: "interrupted", Kind: "interrupted", ResumeStop: true,
+				Stop: "interrupted", CurrentProducer: "Worktree-Create", HistoryLength: 1, LoopState: "failed",
+			},
+			wantKey: StopKey{CurrentProducer: "Worktree-Create", HistoryLength: 1, State: "failed"},
 		},
 		{
 			name:     "marked landing halt carries the hand_back key",

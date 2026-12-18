@@ -118,6 +118,9 @@
 // So does the teardown's mark, which is a deliberate stop too.
 // The envelope's loop object then carries deliberate_stop, and its way forward says the loop was ended on purpose.
 // The run is still written failed, and a driver hands a deliberate stop back.
+// A mark of a lym end that leaves the run to its next driver stops with ResumeStopCause instead.
+// Spec.Loop.EndedBy reports such an end at the signal through LoopEnder.Resumes.
+// Its loop object carries resume_stop and no deliberate_stop, the run is written failed, and a driver re-steps it.
 // loop.detail names the loop log, the in-flight child, how the loop ended and an excerpt of the child's stderr;
 // after a failed write it opens with the stop's error.
 // How the loop ended comes from the marks in the loop log.

@@ -78,9 +78,9 @@ func executeHelperStep(dir string, args []string) int {
 			logger.Warn("helper: could not register the loop process", "error", err.Error())
 		}
 	}
-	spec.Loop.EndedBy = func() (string, bool) {
+	spec.Loop.EndedBy = func() (LoopEnder, bool) {
 		notice, found := runproc.ReadOwnEndNotice(procs, spec.RunID)
-		return notice.String(), found
+		return LoopEnder{By: notice.String(), Resumes: notice.Resumes}, found
 	}
 	root.AddCommand(stepCmd(stepTexts(), spec))
 	return clihelp.Execute(root, os.Stdout, args)

@@ -491,7 +491,8 @@ its own, ends its dobby, and last ends the orch session's registered Claude proc
 With no slug it acts on the worktree it runs in, the prime or a beam; the slug "root"
 names the prime, and any other slug names that beam from anywhere in the hub. Each part
 stops only when it is live, so a second call stops nothing, and the next
-"lym beam start" resumes the orch's recorded session.
+"lym beam start" resumes the orch's recorded session. The run loops the dobby drove
+end with it, and the next dobby of the beam resumes those runs.
 
 It refuses a task pair, naming the beam it belongs to, and a slug with no pair here.
 It prints what it stopped.

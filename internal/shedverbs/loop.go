@@ -126,10 +126,10 @@ type LoopSpec struct {
 	Signals func() (<-chan os.Signal, func())
 	// Raise ends the loop process by sig once the loop has recorded it in the loop log; nil restores sig's default action and sends it to the process again, and exits with status 128 plus sig's number if the process outlives a second.
 	Raise func(sig os.Signal)
-	// EndedBy names the lym process whose end of the run's processes signalled the loop.
+	// EndedBy names the lym end of the run's processes that signalled the loop.
 	// It reports false when no such end named the loop, and nil reports false.
 	// The loop's mark of a terminating signal names that sender, or says the signal came from outside lym's ends.
-	EndedBy func() (string, bool)
+	EndedBy func() (LoopEnder, bool)
 	// LockGrace is how long the loop waits for the loop lock before it ends without an envelope.
 	// Zero selects the default of a few seconds.
 	LockGrace time.Duration
@@ -138,6 +138,14 @@ type LoopSpec struct {
 	// LeavesToDriver reports whether the run's driver settles a failure of class itself, so the loop makes no re-step of it.
 	// Nil re-steps every transient class.
 	LeavesToDriver func(class shedengine.TransientClass) bool
+}
+
+// LoopEnder names a lym end of the run's processes that signalled a loop.
+type LoopEnder struct {
+	// By names the ending process.
+	By string
+	// Resumes is true when the end leaves the run to its next driver, which re-steps it as after a pause.
+	Resumes bool
 }
 
 // ChildRequest is everything a ChildRunner needs to start one child step.
@@ -189,6 +197,10 @@ const (
 // A cancel, a teardown or a hand-over to another machine ends a loop that way.
 const DeliberateStopCause = "loop-ended-by-lym"
 
+// ResumeStopCause is the cause of an interrupted stop whose loop lym ended for the run's next driver to resume.
+// The stop of a driving daemon that is no cancel and no hand-over ends a loop that way.
+const ResumeStopCause = "loop-ended-by-lym-for-resume"
+
 // loopExitedCause is the cause of an interrupted stop whose loop is gone without an envelope.
 // No lym end signalled such a loop.
 const loopExitedCause = "loop-exited"
@@ -196,6 +208,10 @@ const loopExitedCause = "loop-exited"
 // endedByLymMarkText opens the sender clause of a signal mark when a lym end signalled the loop.
 // The name of the ending process follows it.
 const endedByLymMarkText = " from lym's end of the run's processes by "
+
+// resumedByLymMarkText opens the sender clause of a signal mark for a lym end the run's next driver resumes.
+// The name of the ending process follows it.
+const resumedByLymMarkText = " from lym's end of the run's processes for its next driver to resume, by "
 
 // outsideLymMarkText is the sender clause of the signal mark of a loop that no lym end of the run's processes named.
 const outsideLymMarkText = " from a sender outside lym's ends of the run's processes, as the host, the operator or a stray kill,"
@@ -586,10 +602,14 @@ const signalDeliveryBound = 4 * time.Second
 
 // signalSenderClause returns the clause of a signal mark that names the signal's sender:
 // the lym process loop.EndedBy reports, or a sender outside lym's ends when it reports none.
+// The clause of an end the run's next driver resumes says so.
 func signalSenderClause(loop LoopSpec) string {
 	if loop.EndedBy != nil {
-		if by, ok := loop.EndedBy(); ok {
-			return endedByLymMarkText + by
+		if ender, ok := loop.EndedBy(); ok {
+			if ender.Resumes {
+				return resumedByLymMarkText + ender.By
+			}
+			return endedByLymMarkText + ender.By
 		}
 	}
 	return outsideLymMarkText

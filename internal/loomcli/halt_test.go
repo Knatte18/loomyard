@@ -624,6 +624,14 @@ func TestLoomAfterInterrupt_WritesTheHaltNoteAndNoReflection(t *testing.T) {
 			wantAnomaly: loomengine.AnomalyDeliberateStop,
 		},
 		{
+			name:        "LoopEndedByLymForResume_DeliberateStop",
+			state:       shedengine.StateFailed,
+			errText:     "shedverbs: step Plan-Write interrupted (loop-ended-by-lym-for-resume); way forward: re-run",
+			cause:       shedverbs.ResumeStopCause + ": loop 1 ended without an envelope",
+			want:        []string{"loom halted failed at Plan-Write", "state: failed"},
+			wantAnomaly: loomengine.AnomalyDeliberateStop,
+		},
+		{
 			name:       "FailedByTheStop",
 			state:      shedengine.StateFailed,
 			errText:    "shedverbs: step Plan-Write interrupted (watchdog); way forward: re-run",

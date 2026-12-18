@@ -527,6 +527,51 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 		}
 	})
 
+	t.Run("a dead loop a lym end for the next driver signalled stops as a resume stop, still failed, with no deliberate_stop", func(t *testing.T) {
+		w := deadLoopWorld(t)
+		loopLog := loopLogMark("dead-1", loopStartingMark) +
+			loopLogMark("dead-1", "received signal terminated from lym's end of the run's processes for its next driver to resume, by process 78 (lym beam stop) and ends without an envelope") +
+			loopLogMark("dead-1", "process 9 exited: signal: terminated")
+		if err := os.WriteFile(w.spec.Loop.LogPath, []byte(loopLog), 0o644); err != nil {
+			t.Fatalf("write the loop log: %v", err)
+		}
+
+		env, code := w.wait()
+
+		const wantError = "shedverbs: step B interrupted (loop-ended-by-lym-for-resume); way forward: lym ended the loop for the run's next driver, which re-steps it; re-run lym shed step run-1 --until-stop only when no driver does"
+		loop := loopOf(t, env)
+		if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantError || loop["stop"] != string(LoopStopInterrupted) {
+			t.Errorf("exit/kind/error/stop = %d/%v/%v/%v; want the interrupted resume stop", code, env["kind"], env["error"], loop["stop"])
+		}
+		if _, deliberate := loop["deliberate_stop"]; loop["resume_stop"] != true || deliberate {
+			t.Errorf("loop resume_stop = %v, deliberate_stop present %v; want resume_stop true and no deliberate_stop", loop["resume_stop"], deliberate)
+		}
+		if st := w.readStatus(); st.State != shedengine.StateFailed || st.Error != wantError {
+			t.Errorf("status state/error = %s/%q; want failed with the stop's text", st.State, st.Error)
+		}
+	})
+
+	t.Run("a resume stop whose envelope cannot be written carries no resume_stop, since it will be found again", func(t *testing.T) {
+		w := deadLoopWorld(t)
+		loopLog := loopLogMark("dead-1", loopStartingMark) +
+			loopLogMark("dead-1", "received signal terminated from lym's end of the run's processes for its next driver to resume, by process 78 (lym beam stop) and ends without an envelope") +
+			loopLogMark("dead-1", "process 9 exited: signal: terminated")
+		if err := os.WriteFile(w.spec.Loop.LogPath, []byte(loopLog), 0o644); err != nil {
+			t.Fatalf("write the loop log: %v", err)
+		}
+		// The name is short enough to read as absent and too long for the temporary file a write makes beside it.
+		w.spec.Loop.EnvelopePath = filepath.Join(w.stepsDir, strings.Repeat("e", 250))
+
+		env, _ := w.wait()
+
+		if _, resume := loopOf(t, env)["resume_stop"]; resume || env["kind"] != KindInterrupted {
+			t.Errorf("kind = %v, resume_stop present %v; want an interrupted stop with no resume_stop", env["kind"], resume)
+		}
+		if !fileExists(w.spec.Loop.PIDPath) {
+			t.Error("the pid file is gone; want it kept for the next invocation")
+		}
+	})
+
 	t.Run("a dead loop's stop hands its in-flight step to OnStepOrphaned and keeps that step's interrupted record", func(t *testing.T) {
 		w := newWaitWorld(t)
 		w.setStatus("A", shedengine.StateRunning, 0)

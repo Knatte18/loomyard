@@ -186,6 +186,8 @@ func TestEnd(t *testing.T) {
 		wantNotices []int
 		// wantOtherNotices lists the pids of otherRecords that hold one under the second owner; nil leaves them unchecked.
 		wantOtherNotices []int
+		// resumes runs the end as SuspendRole does, and every notice read must carry Resumes then and only then.
+		resumes bool
 	}{
 		{
 			name:        "a recorded leader ends with one group signal",
@@ -205,6 +207,18 @@ func TestEnd(t *testing.T) {
 			wantEnded:        []Ended{{190, RoleDobby}, {191, "descendant of dobby"}},
 			wantNotices:      []int{190, 191},
 			wantOtherNotices: []int{191},
+		},
+		{
+			name:             "a suspend of a dobby marks the notice of the loop below it, under both owners, for its run's next driver",
+			table:            []proc.StatEntry{entry(192, 1, 5, "1920"), entry(193, 192, 193, "1930")},
+			records:          []Record{{PID: 192, StartTime: "1920", Role: RoleDobby}},
+			otherRecords:     []Record{{PID: 193, PGID: 193, StartTime: "1930", Role: RoleLoop}},
+			role:             RoleDobby,
+			resumes:          true,
+			wantSignals:      []string{"term pid 192", "term group 193"},
+			wantEnded:        []Ended{{192, RoleDobby}, {193, "descendant of dobby"}},
+			wantNotices:      []int{192, 193},
+			wantOtherNotices: []int{193},
 		},
 		{
 			name:        "a group member that ignores SIGTERM after its leader exits gets the group SIGKILL",
@@ -467,8 +481,8 @@ func TestEnd(t *testing.T) {
 						continue
 					}
 					pids = append(pids, process.PID)
-					if notice.CallerPID != tt.caller || !notice.At.Equal(begin) {
-						t.Errorf("end notice of %d under %s = %+v; want caller %d at %v", process.PID, owner, notice, tt.caller, begin)
+					if notice.CallerPID != tt.caller || !notice.At.Equal(begin) || notice.Resumes != tt.resumes {
+						t.Errorf("end notice of %d under %s = %+v; want caller %d at %v, resumes %v", process.PID, owner, notice, tt.caller, begin, tt.resumes)
 					}
 				}
 				return pids
@@ -495,6 +509,7 @@ func TestEnd(t *testing.T) {
 			}
 
 			e := w.ender(tt.goos, tt.ancestors)
+			e.resumes = tt.resumes
 			var ended []Ended
 			var err error
 			switch {

@@ -1599,7 +1599,7 @@ func TestLoop_TerminatingSignalIsMarkedInTheLoopLog(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
 		name    string
-		endedBy func() (string, bool)
+		endedBy func() (LoopEnder, bool)
 		// late delivers the signal only once the step child has ended and the loop has asked who ended it.
 		late bool
 		// wantSender is the mark's clause between the signal and the end of the mark.
@@ -1611,17 +1611,22 @@ func TestLoop_TerminatingSignalIsMarkedInTheLoopLog(t *testing.T) {
 		},
 		{
 			name:       "LymEndNamesNoSender_NamesASenderOutsideLym",
-			endedBy:    func() (string, bool) { return "", false },
+			endedBy:    func() (LoopEnder, bool) { return LoopEnder{}, false },
 			wantSender: " from a sender outside lym's ends of the run's processes, as the host, the operator or a stray kill,",
 		},
 		{
 			name:       "LymEnd_NamesTheEndingProcess",
-			endedBy:    func() (string, bool) { return "process 77 (lym batten cancel run-1)", true },
+			endedBy:    func() (LoopEnder, bool) { return LoopEnder{By: "process 77 (lym batten cancel run-1)"}, true },
 			wantSender: " from lym's end of the run's processes by process 77 (lym batten cancel run-1)",
 		},
 		{
+			name:       "LymEndTheNextDriverResumes_SaysSoAndNamesTheEndingProcess",
+			endedBy:    func() (LoopEnder, bool) { return LoopEnder{By: "process 78 (lym beam stop)", Resumes: true}, true },
+			wantSender: " from lym's end of the run's processes for its next driver to resume, by process 78 (lym beam stop)",
+		},
+		{
 			name:       "LymEndSignalDeliveredAfterTheStepChildEnded_LeavesNoEnvelope",
-			endedBy:    func() (string, bool) { return "process 77 (lym batten cancel run-1)", true },
+			endedBy:    func() (LoopEnder, bool) { return LoopEnder{By: "process 77 (lym batten cancel run-1)"}, true },
 			late:       true,
 			wantSender: " from lym's end of the run's processes by process 77 (lym batten cancel run-1)",
 		},
@@ -1644,7 +1649,7 @@ func TestLoop_TerminatingSignalIsMarkedInTheLoopLog(t *testing.T) {
 			fx.spec.Loop.EndedBy = tt.endedBy
 			if tt.late {
 				var deliver sync.Once
-				fx.spec.Loop.EndedBy = func() (string, bool) {
+				fx.spec.Loop.EndedBy = func() (LoopEnder, bool) {
 					deliver.Do(func() { received <- syscall.SIGTERM })
 					return tt.endedBy()
 				}

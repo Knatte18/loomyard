@@ -252,6 +252,8 @@
 //
 // `stop [slug]` resolves its target as `start` does and calls `orchcli.BeamDown`.
 // `BeamDown` ends the beam's orch, its dobby and the orch session's provider process.
+// The run loops below the dobby end with it, and the beam's next dobby resumes their runs, as after a pause.
+// Only a cancel or a hand-over to another machine leaves a run halted for its parent.
 //
 // `stop --all` takes the hub down on this machine, every worktree whoever owns it, and writes no tracked record.
 // A slug beside `--all` is refused.

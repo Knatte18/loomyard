@@ -59,6 +59,8 @@ type SettleRecord struct {
 	Class string `json:"class,omitempty"`
 	// HistoryIndex is the index of the stop's halt entry in the status history, nil for a stop that left none.
 	HistoryIndex *int `json:"history_index,omitempty"`
+	// ResumeStop marks a re-step of a stop lym made for the run's next driver, which counts toward no re-step cap.
+	ResumeStop bool `json:"resume_stop,omitempty"`
 }
 
 // ParseSettleRecords decodes the bytes of a settle-records file into one record per non-blank line, in order.

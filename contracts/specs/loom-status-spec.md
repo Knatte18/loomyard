@@ -155,9 +155,17 @@ it still goes to the arbiter first, and only the arbiter's `resume` or the orch'
 ## The `deliberate_stop` key
 
 The loop's stop envelope carries `loop.deliberate_stop`, set to true, only when lym ended the loop on purpose; `lym loom status` carries no such key.
-It is set when the loop log marks a lym end of the run's processes as the sender of the loop's signal, and for the teardown's mark.
+It is set when the loop log marks, as the sender of the loop's signal, a lym end of the run's processes that does not leave the run to its next driver,
+and for the teardown's mark.
 A busy stop never carries it.
 A true key marks a stop every driver hands back, with no re-step and no re-launch.
+
+## The `resume_stop` key
+
+The loop's stop envelope carries `loop.resume_stop`, set to true, only when the loop log marks a lym end of the run's processes that leaves the run to its next driver;
+`lym loom status` carries no such key.
+It never appears with `deliberate_stop`, and a busy stop never carries it.
+The run is still written failed, and the Go driver re-steps it.
 
 ## The `waiting` key
 

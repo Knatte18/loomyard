@@ -415,7 +415,7 @@ func (d *goDriver) settleStop(ctx context.Context, stop Stop) (attempt string, e
 					return "", true, d.handBackStop(stop, failed, fmt.Errorf("syncing the board before the re-step: %w", err))
 				}
 			}
-			d.settle(stop, shedrun.SettlerGoRule, shedrun.SettleRestep, decision.Rule, "")
+			d.appendSettle(SettleRecord{StopKey: stop.Key(), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep, Outcome: decision.Rule, At: d.deps.Now(), ResumeStop: stop.ResumeStop})
 			return "", false, nil
 		case driveActionLandingRerun:
 			d.settle(stop, shedrun.SettlerGoRule, shedrun.SettleLandingRerun, decision.Rule, "")

@@ -135,6 +135,7 @@ type orchCLI struct {
 	// dobbyLive reports whether this worktree's dobby holds its lock; nil leaves the dobby alone on a bring-down.
 	dobbyLive func() (bool, error)
 	// endDobby ends this worktree's dobby and the processes below it, and no other process of the beam.
+	// It marks the loops it ends for resumption by the worktree's next dobby, should one start.
 	endDobby func() error
 	// registerOrch registers pid as this worktree's orch provider process; nil registers none.
 	registerOrch func(pid int) error
@@ -394,7 +395,7 @@ func wireCLI(c *orchCLI, location *lymcwd.Location) error {
 		owner = location.WorktreeName
 	}
 	c.endDobby = func() error {
-		_, err := runproc.EndRole(runProcDir, owner, runproc.RoleDobby, os.Getpid())
+		_, err := runproc.SuspendRole(runProcDir, owner, runproc.RoleDobby, os.Getpid())
 		return err
 	}
 	c.registerOrch = func(pid int) error { return runproc.RegisterOrch(runProcDir, owner, pid) }

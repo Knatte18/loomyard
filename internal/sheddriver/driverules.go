@@ -81,6 +81,8 @@ type Stop struct {
 	HandBack bool
 	// DeliberateStop is true when the loop's envelope marks the stop as one lym made on purpose.
 	DeliberateStop bool
+	// ResumeStop is true when the loop's envelope marks the stop as a lym end the run's next driver resumes.
+	ResumeStop bool
 	// HaltStamp and HaltKey are the stamps and the halt key a hand-back recorded for the stop, for a recipe's notify seam.
 	// Both are empty before the hand-back and for a stop outside the settlement table.
 	HaltStamp string
@@ -116,6 +118,7 @@ func parseDriveStop(envelope []byte) (Stop, error) {
 			PauseReason     string `json:"pause_reason"`
 			HandBack        bool   `json:"hand_back"`
 			DeliberateStop  bool   `json:"deliberate_stop"`
+			ResumeStop      bool   `json:"resume_stop"`
 		} `json:"loop"`
 	}
 	if err := json.Unmarshal(envelope, &decoded); err != nil {
@@ -148,6 +151,7 @@ func parseDriveStop(envelope []byte) (Stop, error) {
 		StderrPath:      decoded.Loop.StderrPath,
 		HandBack:        decoded.Loop.HandBack,
 		DeliberateStop:  decoded.Loop.DeliberateStop,
+		ResumeStop:      decoded.Loop.ResumeStop,
 		Raw:             envelope,
 	}, nil
 }
@@ -262,23 +266,25 @@ func binaryEligible(stop Stop) bool {
 	return stop.Transient != ""
 }
 
-// repairCount counts the restep settle records of the stop key.
+// repairCount counts the restep settle records of the stop key that count toward the re-step cap.
+// A re-step of a stop made for the run's next driver does not.
 func repairCount(records []SettleRecord, key StopKey) int {
 	count := 0
 	for _, record := range records {
-		if record.Action == shedrun.SettleRestep && record.StopKey == key {
+		if record.Action == shedrun.SettleRestep && record.StopKey == key && !record.ResumeStop {
 			count++
 		}
 	}
 	return count
 }
 
-// lastRestepAt returns the time of the latest restep settle record of the stop key, and whether the key has one.
+// lastRestepAt returns the time of the stop key's latest restep settle record that counts toward the re-step cap.
+// It also reports whether the key has one.
 func lastRestepAt(records []SettleRecord, key StopKey) (time.Time, bool) {
 	var last time.Time
 	found := false
 	for _, record := range records {
-		if record.Action == shedrun.SettleRestep && record.StopKey == key && (!found || record.At.After(last)) {
+		if record.Action == shedrun.SettleRestep && record.StopKey == key && !record.ResumeStop && (!found || record.At.After(last)) {
 			last, found = record.At, true
 		}
 	}
@@ -298,6 +304,8 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 		return driveDecision{Action: driveActionHandBack, Rule: "an ownership error, or an error with no kind: hand back"}
 	case state == string(shedengine.StatePaused):
 		return driveDecision{Action: driveActionHandBack, Rule: "the run is paused: hold and hand back", FrictionNote: stop.Reason == ""}
+	case stop.ResumeStop:
+		return driveDecision{Action: driveActionRestep, Rule: "lym ended the loop for the run's next driver: re-step"}
 	case stop.DeliberateStop:
 		return driveDecision{Action: driveActionHandBack, Rule: "lym ended the loop on purpose: hand back"}
 	case stop.HandBack && state == string(shedengine.StateBlocked) && facts.LandingRerun:

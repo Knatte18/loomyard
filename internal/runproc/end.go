@@ -1,5 +1,5 @@
 // end.go implements the one end sequence of a run's processes.
-// It holds End, EndSparing, EndRole, EndRecord and EndSubject for an owner's registered processes.
+// It holds End, EndSparing, EndRole, SuspendRole, EndRecord and EndSubject for an owner's registered processes.
 // QuitRecord asks one of them for its goroutine stacks before an end.
 // It also holds EndProcess for one unregistered pid.
 
@@ -80,6 +80,14 @@ func EndSparing(dir, owner string, callerPID int, spare ...string) ([]Ended, err
 // It serves the end of one part of a run, such as a beam's dobby, while the rest of the owner's processes go on.
 func EndRole(dir, owner, role string, callerPID int) ([]Ended, error) {
 	return productionEnder().end(dir, owner, callerPID, endsOnlyRole(role))
+}
+
+// SuspendRole ends like EndRole, and its end notices mark the end as one the next driver of each ended run resumes.
+// It serves the stop of a dobby whose runs are to go on under the next dobby, as after a pause.
+func SuspendRole(dir, owner, role string, callerPID int) ([]Ended, error) {
+	e := productionEnder()
+	e.resumes = true
+	return e.end(dir, owner, callerPID, endsOnlyRole(role))
 }
 
 // EndRecord ends like End, but only the live process registered under owner with the given pid.
@@ -185,6 +193,8 @@ type ender struct {
 	goos          string
 	// callerArgv is the command line an end notice names the caller by.
 	callerArgv []string
+	// resumes marks every end notice the sequence writes as an end the ended runs' next driver resumes.
+	resumes bool
 }
 
 func productionEnder() ender {
