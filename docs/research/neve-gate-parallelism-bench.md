@@ -6,7 +6,8 @@ commit: b9ef024ac
 by: neve-gate-parallelism-bench, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the broker smoke test's caller calls that end on the host's answer now run under the 30 s loaded cap,
+  so the 3 s answer window that failed at `-p=8` is widened; raising Neve's fallback to `-p=8` is not decided.
 ```
 
 A measurement report: it records three gate calls on Neve on 2026-12-18 and is not kept current.

@@ -65,6 +65,8 @@ const (
 	brokerCallWindow = 3*brokerLoadedCap + 30*time.Second
 	// brokerPairSlug is the task pair every tented caller lives in.
 	brokerPairSlug = "tented"
+	// brokerCallerRole is the role of the caller strand, whose keep-warm cap the flow switches per step.
+	brokerCallerRole = "caller"
 	// brokerShellCommand is the command of every shell strand the test adds.
 	// It replaces the pane's login shell with another shell, so the pane reads live to reed and still takes typed lines.
 	brokerShellCommand = "exec sh"
@@ -209,7 +211,7 @@ func newBrokerHub(t *testing.T) *brokerHub {
 	if err := orchengine.SaveState(orchroute.Paths(primeLocation), orchengine.State{Phase: orchengine.PhaseIdle, Strand: hub.orchGUID}); err != nil {
 		t.Fatalf("SaveState(prime orch) = %v", err)
 	}
-	hub.callerName, hub.callerGUID = hub.addPairStrand(t, "caller")
+	hub.callerName, hub.callerGUID = hub.addPairStrand(t, brokerCallerRole)
 	hub.approveTenter(t)
 	return hub
 }
@@ -224,6 +226,15 @@ func (h *brokerHub) setConfig(t *testing.T, spec configengine.Spec, pairs ...str
 	if _, err := configengine.Set(fabricengine.ConfigDirs(h.pair), spec, configengine.LayerDefault, kvs); err != nil {
 		t.Fatalf("Set(%v) = %v", pairs, err)
 	}
+}
+
+// callerCap sets the keep-warm cap of the caller's role, which bounds each broker answer and join of its tented calls.
+// The flow gives the caller brokerKeepWarmCap only for a call that must end at its cap, and brokerLoadedCap otherwise,
+// so a host answer slowed by load still ends its call.
+// A tented call reads its cap as it starts, so the cap changes only while no call of the caller runs.
+func (h *brokerHub) callerCap(t *testing.T, capWait time.Duration) {
+	t.Helper()
+	h.setConfig(t, claudeengine.ConfigSpec(), "keep_warm_cap_roles."+brokerCallerRole, capWait.String())
 }
 
 // addPairStrand adds a shell strand under role to the pair's reed session, as `lym reed add` would.
@@ -718,6 +729,8 @@ func TestSmokeTentedCallerReachesTheHostOnlyThroughTheBroker(t *testing.T) {
 	if code == 0 || !strings.Contains(out, "lym shuttle join") {
 		t.Fatalf("tented shuttle run past its cap = %d, %s; want a failure naming lym shuttle join", code, out)
 	}
+	joinCode, joinOut := hub.tented(t, caller, runVerb(firstOutput)...)
+	hub.callerCap(t, brokerLoadedCap)
 	listing := hub.list(t, caller)
 	run, found := runOf(listing, firstOutput)
 	if !found || run.Result != nil {
@@ -730,8 +743,8 @@ func TestSmokeTentedCallerReachesTheHostOnlyThroughTheBroker(t *testing.T) {
 			tentedRunDir = hub.copyRunRecord(t, strand.RunDir)
 		}
 	}
-	if code, out = hub.tented(t, caller, runVerb(firstOutput)...); code == 0 || !strings.Contains(out, run.ID) {
-		t.Fatalf("a second tented shuttle run = %d, %s; want it to join run %s and exit at its cap naming it", code, out, run.ID)
+	if joinCode == 0 || !strings.Contains(joinOut, run.ID) {
+		t.Fatalf("a second tented shuttle run = %d, %s; want it to join run %s and exit at its cap naming it", joinCode, joinOut, run.ID)
 	}
 	if dirs := brokerRunDirs(t); len(dirs) != 1 {
 		t.Errorf("broker run directories = %v; want exactly one for the output file", dirs)
@@ -884,7 +897,10 @@ func TestSmokeTentedCallerReachesTheHostOnlyThroughTheBroker(t *testing.T) {
 
 	// 10. A fresh tented start from the caller's pane makes a child the caller started, which the reed verbs list and remove.
 	secondOutput := filepath.Join(outputDir, "second.txt")
-	if code, out = hub.tented(t, caller, runVerb(secondOutput)...); code == 0 || !strings.Contains(out, "lym shuttle join") {
+	hub.callerCap(t, brokerKeepWarmCap)
+	code, out = hub.tented(t, caller, runVerb(secondOutput)...)
+	hub.callerCap(t, brokerLoadedCap)
+	if code == 0 || !strings.Contains(out, "lym shuttle join") {
 		t.Fatalf("second tented shuttle run = %d, %s; want it to exit at its cap naming lym shuttle join", code, out)
 	}
 	// The call's cap also bounds the join that waits for the strand, which the host runner may outlast,
