@@ -139,24 +139,20 @@ func ResolveCells(reading Reading) []ResolvedCell {
 
 // AllowedOverrides returns the verdicts an operator may give the cell, narrowest first.
 // It returns nil for a cell closed to overrides.
-// A row whose every verdict is operator, orch or held allows operator and orch at each level,
-// and the row that holds a round over an open BLOCKING finding also allows held at the level full alone.
+// A row whose every verdict is operator or orch allows both at each level.
 // A row marked as taking no override, and a row with a verdict of lym, none or setting, allow none.
 func AllowedOverrides(cell Cell) []Verdict {
 	row, ok := actionTable[cell.Action]
 	if !ok || row.noOverride || !row.everyVerdictIsAnAsk() || !slices.Contains(Levels(), cell.Level) {
 		return nil
 	}
-	if cell.Action == ActionAcceptHeld && cell.Level == LevelFull {
-		return []Verdict{VerdictHeld, VerdictOperator, VerdictOrch}
-	}
 	return []Verdict{VerdictOperator, VerdictOrch}
 }
 
-// everyVerdictIsAnAsk reports whether each of the row's verdicts is operator, orch or held.
+// everyVerdictIsAnAsk reports whether each of the row's verdicts is operator or orch.
 func (r actionRow) everyVerdictIsAnAsk() bool {
 	for _, verdict := range []Verdict{r.off, r.halts, r.full} {
-		if verdict != VerdictOperator && verdict != VerdictOrch && verdict != VerdictHeld {
+		if verdict != VerdictOperator && verdict != VerdictOrch {
 			return false
 		}
 	}

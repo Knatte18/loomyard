@@ -750,7 +750,7 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, cause, det
 		text := fmt.Sprintf("shedverbs: the run lock is held, so the dead loop of run %s is not yet stopped; way forward: re-run lym shed step %s --until-stop once the holder ends", spec.RunID, spec.RunID)
 		// A busy stop stopped nothing, so it is no deliberate stop.
 		obj.Stop, obj.Detail, obj.DeliberateStop = LoopStopBusy, text, false
-		step := map[string]any{"kind": KindBusy, "transient": "", "run_id": spec.RunID, "trace_file": logger.TraceFile(), "envelope_path": ""}
+		step := map[string]any{"kind": KindBusy, "transient": "", "refusal": "", "run_id": spec.RunID, "trace_file": logger.TraceFile(), "envelope_path": ""}
 		output.ErrFields(&buf, text, loopEnvelope(step, obj))
 		return buf.Bytes(), true
 	}
@@ -773,7 +773,7 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, cause, det
 		}
 	}
 	locations := StepLocations{TraceFile: logger.TraceFile(), FrictionDir: spec.FrictionDir, ScratchDir: spec.ScratchDir, TraceID: logger.TraceID(), RunID: spec.RunID}
-	step := shortStepErrFields(stepErrFields(KindInterrupted, "", friction, locations), "")
+	step := shortStepErrFields(stepErrFields(KindInterrupted, "", "", friction, locations), "")
 	if unrecorded {
 		step["kind"] = ""
 	}

@@ -264,14 +264,13 @@
 //
 // The piecer:
 //
-//   - Where the settlement table's piecer-start row answers lym at a run's level, read by Piecer.Level,
-//     each run notice, bar a quiet one whose idle stall the dobby's nudge takes,
+//   - At every autonomy level each run notice, bar a quiet one whose idle stall the dobby's nudge takes,
 //     and each chase of an operational stall of the run's child go to a piecer in place of the orch.
 //     A halt handed to the orch, an agent's open question and a batten run's own stop are chased to the orch as before.
 //   - Each stop gets its own piecer, a cold agent started through Piecer.Shuttle from the stencil `beam-template-piecer`,
 //     on the model beam.piecer names, read from the dobby's own beam.yaml at each start, for beam.piecer_timeout_min.
 //     Its launch caps its context at 100k tokens, so the provider compacts it before it grows past that bound.
-//     Its prompt names only the verbs whose settlement-table piecer row answers lym at the run's level.
+//     Its prompt names every verb the piecer settles with: a resume, a respawn, the nudge, a goto and a hold.
 //   - The piecer's nudge verb is a creel post that waits for the agent's reply and prints it,
 //     so the piecer reads no message journal for the reply.
 //     It waits half of beam.piecer_timeout_min,
@@ -291,8 +290,7 @@
 //
 // The dobby's nudge:
 //
-//   - Where the settlement table's nudge-await row answers lym at a run's level,
-//     an idle or row-overrun stall whose chase falls due goes first to the dobby's own nudge.
+//   - At every autonomy level an idle or row-overrun stall whose chase falls due goes first to the dobby's own nudge.
 //     The nudge is a creel question tagged with the run, sent through KnockOff.Nudge.
 //     It goes to the agent the run notices read with the newest activity on the same tick.
 //     With no agent read, no seam, or a send that fails, the stall goes on as before.
@@ -326,10 +324,8 @@
 //
 // The knock-off posts and the stall chase:
 //
-//   - The chase, the knock-off post and the intake ask the settlement table for their level's verdict.
-//   - On each probe tick dobby reads KnockOff.Level for every non-cancelling run that is running,
-//     or halted at one of its own batten rows: its batten status is blocked, failed or awaiting;
-//     only a run whose `beam.autonomy` is halts or full gets a post or a chase.
+//   - On each probe tick dobby watches, at every autonomy level, every non-cancelling run that is running,
+//     or halted at one of its own batten rows: its batten status is blocked, failed or awaiting.
 //   - A run halted at a batten row, such as Worktree-Create, Land or Worktree-Teardown, is read as its own stop:
 //     its halt facts come from its stop record through KnockOff.BattenHalt, and its driver lock is its batten driver lock.
 //     Any other run is read as its child, whose driver lock KnockOff.ChildDriverLock reads.
@@ -348,10 +344,10 @@
 //   - A stall that still stands `beam.halt_chase_min` after its last chase is chased to the orch again,
 //     and again after each further interval; each line sent again ends with its count and the first chase's time.
 //     The first chase may go to a piecer or wait on the dobby's nudge, and none goes while a piecer works on the stall.
-//   - Under full autonomy a stall still standing `beam.halt_chase_min` past its second chase is posted as a knock-off,
+//   - A stall still standing `beam.halt_chase_min` past its second chase is posted as a knock-off,
 //     whatever its kind, idle and row-overrun stalls included.
 //     The line of a post made while the orch's slack button is off or unreadable also goes to the orch, tried until it lands.
-//     Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows,
+//     A chase that finds no orch strand counts as sent, so the post still follows,
 //     but it writes no chase event.
 //   - The orch answers a chase with `lym beam chase-wait <slug> <stall-key> --until <time>`,
 //     which RecordChaseWait keeps in the run's entry of the state record:
@@ -404,7 +400,7 @@
 //     the covered stall is recorded as covered, and is neither chased nor posted.
 //     A chased idle or row-overrun stall covers only another idle or row-overrun stall; one under a wait covers no question.
 //     Once nothing covers a stall its chase interval counts anew from that tick,
-//     and under full autonomy its post follows its chase as any other's does.
+//     and its post follows its chase as any other's does.
 //   - A pause lym set on its own judgment, whose covering entries all carry a lym reason and no hold reason,
 //     is a stall of its own: it opens once the pause has stood the quiet window of awake time,
 //     and is chased `beam.halt_chase_min` of awake time later, naming the reason, `lym tender resume` and `pause --hold`.
@@ -418,15 +414,12 @@
 //     A halt stall ends at any transition, a driver stall at a revive and a question stall at its answer or settle.
 //     An arbiter or unsettled-halt stall also ends while a driver holds the lock or an arbiter strand reads live.
 //     The memory outlives a pause, a cancel under way,
-//     and a failed read of the child status, the stop record, the autonomy level or the pause record.
-//     It ends with the run's state entry, once the run is done or left the listing,
-//     and with an autonomy level that reads off on a running run.
-//     A run listed paused has the pause recorded whatever its level.
-//   - While any run's level is halts or full
-//     and KnockOff.Reach reads the orch's slack button off or no operator configured,
+//     and a failed read of the child status, the stop record or the pause record.
+//     It ends with the run's state entry, once the run is done or left the listing.
+//   - While the dobby watches any run and KnockOff.Reach reads the orch's slack button off or no operator configured,
 //     one warning per episode naming `lym slack` goes through Deps.Notice,
 //     which the hub wiring hands to the autonomy module.
-//     A reading that reaches the operator ends the episode, and so does no run being at either level.
+//     A reading that reaches the operator ends the episode, and so does a listing with no run to watch.
 //
 // The landing notice:
 //
@@ -606,7 +599,7 @@
 //     A new hold, by another process or with another start, is noticed again.
 //   - A line that went out is recorded as a run-notice event; it always wakes the orch and is never batched.
 //   - The stall chase runs earlier in the tick.
-//     So under `beam.autonomy` halts or full, a hold whose gate stall's chase was sent gets no notice.
+//     So a hold whose gate stall's chase was sent gets no notice.
 //     One hold sends one line.
 //     While a pause holds that chase or its send fails, the notice goes.
 //   - The step only reads: it ends no process and frees no slot.
@@ -857,7 +850,7 @@
 // The recurring filing:
 //
 //   - Only the dobby wired with Deps.FileRecurring, the prime's, runs it, before the start step of a scheduling tick.
-//     At most once a minute, where the file-recurring row answers lym, the board files each due note's task and logs it.
+//     At most once a minute, at every autonomy level, the board files each due note's task and logs it.
 //
 // The triage:
 //

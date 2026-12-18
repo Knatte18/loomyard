@@ -34,7 +34,7 @@ const (
 	// LandNoticeKey decides whether dobby posts a line to the orch once a task's run lands or ends without landing.
 	// A landed motif run's line goes whatever it reads, and so does the line of a landing that changed nothing.
 	LandNoticeKey = beamsetting.LandNoticeKey
-	// AutonomyKey decides how far the orch settles the halts of a task's runs without the operator.
+	// AutonomyKey decides which steps lym and the orch take about a task's work without the operator.
 	AutonomyKey = beamsetting.AutonomyKey
 	// AccountKey decides the Claude account a worktree's sessions run under.
 	AccountKey = beamsetting.AccountKey
@@ -42,18 +42,18 @@ const (
 	TaskAccountKey = beamsetting.TaskAccountKey
 )
 
-// AutonomyLevel is a beam.autonomy level: how far the orch settles the halts of a task's runs without the operator.
+// AutonomyLevel is a beam.autonomy level: which steps lym and the orch take about a task's work without the operator.
+// The orch settles the halts of the runs it parents at every level.
 // Its text is the value a layer sets, and a halt notice's autonomy stamp carries it.
 type AutonomyLevel = stopclass.Level
 
 // The levels of beam.autonomy, declared once in stopclass.
 const (
-	// AutonomyOff relays to the operator every halt the orch does not settle.
+	// AutonomyOff leaves to the operator the board's, the queue's and the config's decisions.
 	AutonomyOff AutonomyLevel = stopclass.LevelOff
-	// AutonomyHalts has the orch settle every halt.
-	// It reaches the operator only for a knock-off or a merge-ready beam.
+	// AutonomyHalts gives the orch the start queue and the runs' own settings, and takes no operator interview.
 	AutonomyHalts AutonomyLevel = stopclass.LevelHalts
-	// AutonomyFull has the orch settle every halt and never ask the operator; only a knock-off reaches them.
+	// AutonomyFull has lym and the orch take every step they may without asking; only a knock-off reaches the operator.
 	AutonomyFull AutonomyLevel = stopclass.LevelFull
 )
 
@@ -146,9 +146,9 @@ type Config struct {
 	// GateHoldMin is the minutes the gate-hold bound is for a holder with no tier or a tier with no timeout.
 	// It is also the minutes of awake time a running verify of a run's tree runs before its stall opens.
 	GateHoldMin int `yaml:"gate_hold_min"`
-	// HaltChaseMin is the minutes a stall under autonomy stands before the orch is chased about it.
-	// It is also the minutes between that chase and each later one.
-	// Under full autonomy it is also the minutes the second chase stands before the stall is posted to Slack as a knock-off.
+	// HaltChaseMin is the minutes a stall stands before the orch is chased about it.
+	// It is also the minutes between that chase and each later one,
+	// and the minutes the second chase stands before the stall is posted to Slack as a knock-off.
 	HaltChaseMin int `yaml:"halt_chase_min"`
 	// IntakeIntervalMin is the minutes between two listings of the hub's open issues by the prime's dobby under full.
 	IntakeIntervalMin int `yaml:"intake_interval_min"`

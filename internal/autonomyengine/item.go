@@ -1,4 +1,4 @@
-// item.go declares the items the autonomy module takes, the settlement row each kind maps to,
+// item.go declares the items the autonomy module takes, the verdict each kind gets,
 // and the stencils a verdict picks for an item's forward file.
 
 package autonomyengine
@@ -22,7 +22,7 @@ const (
 	KindRunNotice Kind = "run-notice"
 	// KindChase is the chase of an operational stall.
 	KindChase Kind = "chase"
-	// KindGateHold is a review round or run the settlement table holds.
+	// KindGateHold is the notice of a gate slot a run holds past its bound.
 	KindGateHold Kind = "gate-hold"
 	// KindRunWatch is a status line about a run the dobby watches.
 	KindRunWatch Kind = "run-watch"
@@ -53,10 +53,8 @@ type Item struct {
 	// ID is the creel id of a mailbox item, zero for a dobby line.
 	ID int64
 	// Tags are the creel tags of a mailbox item.
-	// For a dobby line they are the tags of the seam's own post of it, zero where that post carries none.
+	// For a dobby line they are the tags its forward carries, zero for a line with none.
 	Tags creelengine.PostTags
-	// Direct posts the item as the dobby would without the module, for an item the module does not route.
-	Direct func() error
 	// Orch resolves the orch strand the item goes to and reports whether one is recorded.
 	// Nil means the module's own orch resolution.
 	// A seam whose line goes to one orch alone sets it, so the module sends the item where the seam sends it.
@@ -66,21 +64,19 @@ type Item struct {
 	HandOn string
 }
 
-// rowOf maps kind to the settlement row the module asks for its verdict, and reports false for a kind no row covers.
-func rowOf(kind Kind) (stopclass.Action, bool) {
+// verdictOf returns the verdict of an item of kind, read at reading where a settlement row decides the kind.
+// The orch settles every stop of a run it parents, so each item of a run's stops is the orch's at every level.
+// It reports false for a kind that gives the orch no step.
+func verdictOf(kind Kind, reading stopclass.Reading) (stopclass.Verdict, bool) {
 	switch kind {
-	case KindQuestion:
-		return stopclass.ActionDesignQuestion, true
-	case KindRunPost, KindRunNotice, KindChase:
-		return stopclass.ActionResume, true
-	case KindGateHold:
-		return stopclass.ActionHold, true
+	case KindQuestion, KindRunPost, KindRunNotice, KindChase, KindGateHold:
+		return stopclass.VerdictOrch, true
 	case KindTriage:
-		return stopclass.ActionDarnFromTriage, true
+		return stopclass.Decide(stopclass.ActionDarnFromTriage, reading), true
 	case KindDraftOffer:
-		return stopclass.ActionReleaseDraft, true
+		return stopclass.Decide(stopclass.ActionReleaseDraft, reading), true
 	}
-	return "", false
+	return stopclass.VerdictNone, false
 }
 
 // The names a forward file's stencils are built from.
@@ -90,13 +86,18 @@ const (
 	infoLabel            = "info"
 	// The closing rules an instruction may end with.
 	chasePostedStencilName    = "autonomy-chase-posted"
-	chaseRelayedStencilName   = "autonomy-chase-relayed"
 	questionNarrowStencilName = "autonomy-question-narrow"
 )
 
+// closingStencils maps a kind to the stencil of the rule that ends its instruction; a kind it lacks ends with none.
+var closingStencils = map[Kind]string{
+	KindChase:    chasePostedStencilName,
+	KindQuestion: questionNarrowStencilName,
+}
+
 // instruction names what a forward file's instruction is built from.
 type instruction struct {
-	// label is the verdict the file names: orch, operator, held or info.
+	// label is the verdict the file names: orch, operator or info.
 	label string
 	// verdictStencil is the stencil that gives the instruction its frame.
 	verdictStencil string
@@ -106,15 +107,16 @@ type instruction struct {
 	closingStencil string
 }
 
-// instructionOf picks the stencils for an item of kind whose row answered verdict.
-// A kind no row covers, and any verdict that gives the orch no step, pick the information frame.
+// instructionOf picks the stencils for an item of kind with verdict.
+// asksStep is false for an item that gives the orch no step, which picks the information frame.
+// So does any verdict that names neither the orch, the operator nor lym.
 // An item whose row answers lym reaches the orch only as what lym's own taker handed on, such as a triage agent's line,
 // so it picks the orch frame.
-func instructionOf(kind Kind, verdict stopclass.Verdict, covered bool) instruction {
+func instructionOf(kind Kind, verdict stopclass.Verdict, asksStep bool) instruction {
 	label := infoLabel
-	if covered {
+	if asksStep {
 		switch verdict {
-		case stopclass.VerdictOrch, stopclass.VerdictOperator, stopclass.VerdictHeld:
+		case stopclass.VerdictOrch, stopclass.VerdictOperator:
 			label = string(verdict)
 		case stopclass.VerdictLym:
 			label = string(stopclass.VerdictOrch)

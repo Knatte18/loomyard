@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 const (
@@ -63,21 +62,13 @@ func nudgeTakesStall(stall StallState) bool {
 
 // nudgeTakesIdle reports whether the idle stall a quiet finding opens for the running run goes to the dobby's nudge.
 // child is the run's child, and agent the strand the run notices read with the newest activity, empty for none.
-// It holds where the run's level reads and gives lym both the chase and the nudge.
-// Both nudge seams must be wired, an agent read, and no declared wait may hold the idle stall off.
+// The chase and both nudge seams must be wired, an agent read, and no declared wait may hold the idle stall off.
 // A batten run halted at its own row opens no idle stall, so its child's quiet notice is never held for a nudge.
 // Such a stall's chase spends a piecer only once the nudge has gone unheeded.
-// read is false when the level or the declared wait does not read, and takes is then false.
+// read is false when the declared wait does not read, and takes is then false.
 func (d *daemon) nudgeTakesIdle(run RunView, child ChildReading, agent string) (takes, read bool) {
 	seams := d.deps.KnockOff
-	if run.State != runStateRunning || agent == "" || seams.Level == nil || seams.Nudge == nil || seams.NudgeReply == nil {
-		return false, true
-	}
-	level, err := seams.Level(run.Slug)
-	if err != nil {
-		return false, false
-	}
-	if !lymActs(stopclass.ActionChase, level) || !lymActs(stopclass.ActionNudgeAwait, level) {
+	if run.State != runStateRunning || agent == "" || !seams.wired() || seams.Nudge == nil || seams.NudgeReply == nil {
 		return false, true
 	}
 	waiting, read := d.declaredWait(run.Slug, run, child)
@@ -87,21 +78,19 @@ func (d *daemon) nudgeTakesIdle(run RunView, child ChildReading, agent string) (
 // nudgeFirst runs the dobby's nudge for stall, whose chase is due, before the stall goes on.
 // It answers waiting while the nudge is sent or its wait runs, and the stall then goes nowhere this tick.
 // Otherwise it answers the nudge's outcome, which the stall's line carries, or "" when no nudge went.
-// No nudge goes where the settlement table's nudge row does not answer lym at level.
-// None goes either where no seam is wired, or where the run notices of this tick read no agent of the run.
+// No nudge goes where no seam is wired, or where the run notices of this tick read no agent of the run.
 // A nudge that does not send is logged, and the stall goes on with no outcome.
-// A nudge already sent is waited out and reported whatever the level now is.
 // The wait counts time net of sleeps and paused, and ends early when creel ends the nudge with no reply.
 // A reply alone does not end it, since the run has to move.
 // place is the row visit the child is at now, which a new nudge records as its own.
-func (d *daemon) nudgeFirst(ctx context.Context, now time.Time, slug, place string, level AutonomyLevel, stall StallState, nudge *NudgeState, sleeps, paused []pauserecord.Interval) (waiting bool, outcome string) {
+func (d *daemon) nudgeFirst(ctx context.Context, now time.Time, slug, place string, stall StallState, nudge *NudgeState, sleeps, paused []pauserecord.Interval) (waiting bool, outcome string) {
 	seams := d.deps.KnockOff
 	if !nudgeTakesStall(stall) {
 		return false, ""
 	}
 	if nudge.ID == 0 {
 		agent := d.rowAgents[slug]
-		if agent == "" || seams.Nudge == nil || seams.NudgeReply == nil || !lymActs(stopclass.ActionNudgeAwait, level) {
+		if agent == "" || seams.Nudge == nil || seams.NudgeReply == nil {
 			return false, ""
 		}
 		id, err := seams.Nudge(ctx, slug, agent, nudgeText(slug, stall))

@@ -1,6 +1,6 @@
 // Package shedtransient translates a lower-level package's own failure classification into shedengine's transient mark.
 // It is the one place that does so.
-// shedengine stays stdlib-only, and the leaf packages whose failures it translates import no shedengine.
+// shedengine imports none of the packages whose failures it translates, and none of them marks a transient class itself.
 // The producer boundary and the bootstrap boundary share this single mapping.
 // The producer boundary is the classifier shedbuild.NewShed tells a Shed.
 // The bootstrap boundary is the PreStep hooks.

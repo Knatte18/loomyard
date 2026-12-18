@@ -59,7 +59,7 @@
 //
 // Prompt fills the arbiter stencil over one stop's paths and the description of the recipe whose run it judges,
 // so the stencil itself names no recipe.
-// It also names the run's autonomy level.
+// The arbiter's rules are the same at every autonomy level, so the prompt names none.
 // At a review escalation of cause `budget` it names the round's facts too.
 // With them it names which of accept and continue the budget rules leave open.
 //
@@ -73,8 +73,8 @@
 //
 // # Rulings and the extra round
 //
-// Where the settlement table gives the arbiter its rulings, its resume may list the findings it ruled on its own.
-// The prompt names whether the rulings are open, and a resume carrying rulings the table does not give it is handed on.
+// Once the task's scope is closed, the arbiter's resume may list the decision findings it ruled on its own.
+// A resume carrying rulings at an open scope, or at a stop with no decision finding to rule, is handed on.
 // Each ruling is recorded in the `## Rulings` section of the run's decision record.
 // The run's agents and reviewers read it there.
 // A ruling's follow-up is work the run does not do.
@@ -88,7 +88,6 @@
 // Input then names the tackler's verdict file, and so does the prompt.
 // The arbiter takes the tackler's recommended option, or its own, where the call stays within the task's goal and record:
 // it records the call through the recipe's repair verbs and resumes the run, and hands the stop on otherwise.
-// The stop is eligible only where the settlement table gives lym that call at the run's level.
 //
 // # A brokered call
 //

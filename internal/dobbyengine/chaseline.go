@@ -5,9 +5,12 @@
 package dobbyengine
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // The ways forward the chase lines name, by the kind of stall.
@@ -44,6 +47,42 @@ const postWayForward = "reply here with how to settle it"
 
 // battenPostWayForward closes a knock-off post of a batten run's own stop.
 const battenPostWayForward = "reply here with how to settle the batten run, which the orch settles from the prime with `lym batten run` or `lym batten goto`"
+
+// wayForwardMarker opens the way forward an error text ends in.
+const wayForwardMarker = "way forward:"
+
+// OperatorStep returns the step errorText asks of the operator, on one line and uncut:
+// what follows its last way-forward marker.
+// It reports false for a text that names no way forward.
+func OperatorStep(errorText string) (string, bool) {
+	marker := strings.LastIndex(errorText, wayForwardMarker)
+	if marker < 0 {
+		return "", false
+	}
+	step := oneLine(errorText[marker+len(wayForwardMarker):])
+	return step, step != ""
+}
+
+// operatorStepWay returns the way forward that closes the knock-off post of a halt at stop waiting on an operator's step.
+// It is the step the stop's error names, whole, then the commands that lift the run's hold and resume it.
+// It returns "" for a halt of another class, and for one whose error names no step.
+func operatorStepWay(slug string, stop knockOffStop) string {
+	if stop.reading.Halt.Class != string(stopclass.ClassOperatorStep) {
+		return ""
+	}
+	step, named := OperatorStep(stop.reading.Error)
+	if !named {
+		return ""
+	}
+	resume := "`lym loom resume` in the run's worktree"
+	switch {
+	case stop.battenRun:
+		resume = fmt.Sprintf("`lym batten run %s` from the prime", slug)
+	case stop.reading.PairDir != "":
+		resume = "`lym loom resume` in " + stop.reading.PairDir
+	}
+	return fmt.Sprintf("%s; then lift the run's hold with `lym tender resume %s` and resume it with %s", step, slug, resume)
+}
 
 // stopWhat names what stands at stop, at row: the child's state there, or the batten run itself at its own stop.
 // A batten run's own stop is named so, since a line about it is otherwise read as one about the child.
@@ -142,6 +181,7 @@ func postWay(stop knockOffStop, kind string) string {
 
 // knockOffHaltLine renders the knock-off post of a halt at stop whose verdict is operator:
 // the halt, what lym tried and the one action it asks for.
+// A halt that waits on a step only the operator can take names that step whole, with the commands that follow it.
 func knockOffHaltLine(slug string, stop knockOffStop) string {
 	child := stop.reading
 	var b strings.Builder
@@ -150,7 +190,7 @@ func knockOffHaltLine(slug string, stop knockOffStop) string {
 	if child.Error != "" {
 		fmt.Fprintf(&b, "; waiting: %s", oneLineCut(pairRelative(child.Error, child.PairDir), runNoticeErrorMax))
 	}
-	b.WriteString("; way forward: " + postWay(stop, stallKindHalt))
+	b.WriteString("; way forward: " + cmp.Or(operatorStepWay(slug, stop), postWay(stop, stallKindHalt)))
 	return b.String()
 }
 

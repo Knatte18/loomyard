@@ -106,7 +106,7 @@ func (i InboxItem) ownerRefusal() string {
 }
 
 // InboxItems returns the inbox items of runs, grouped by kind in the inbox's order and oldest first within a kind.
-// A halted run's halt is the operator's when the settlement table's verdict at the run's own beam's level says so.
+// A halted run's halt is the operator's when the settlement table's verdict for its class says so.
 // Any other halt is held: another settler's, or a wait by design.
 // A run that is not in flight gives no item.
 func InboxItems(runs []HubRun) []InboxItem {
@@ -192,7 +192,7 @@ func haltKind(halt Halt) InboxKind {
 	if !stopclass.Known(class) {
 		class = stopclass.ClassUnnamed
 	}
-	if stopclass.Settle(class, halt.Level, halt.HaltsAtRow, 0).Verdict == stopclass.VerdictOperator {
+	if stopclass.Settle(class, halt.HaltsAtRow, 0).Verdict == stopclass.VerdictOperator {
 		return KindOperatorHalt
 	}
 	return KindHeldHalt

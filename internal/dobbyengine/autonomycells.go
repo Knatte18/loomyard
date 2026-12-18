@@ -152,7 +152,37 @@ func autonomyCellCommands(name string, hubFile bool) (set, unset string) {
 // removedAutonomyRows holds the settlement-table rows a build has dropped.
 // An override of one is ignored and not reported, so a leftover blocks no config write.
 // A newly written one is ignored the same way, since a check of the stacked files cannot tell it from a leftover.
-var removedAutonomyRows = map[stopclass.Action]bool{"deploy": true}
+var removedAutonomyRows = map[stopclass.Action]bool{
+	"accept-clean":      true,
+	"accept-held":       true,
+	"answerer-start":    true,
+	"arbiter-ruling":    true,
+	"autonomy-route":    true,
+	"beam-drained":      true,
+	"blocking-escalate": true,
+	"budget-accept":     true,
+	"chase":             true,
+	"decision-add":      true,
+	"deploy":            true,
+	"design-question":   true,
+	"file-recurring":    true,
+	"hard-cap-extend":   true,
+	"held-round-hold":   true,
+	"hold":              true,
+	"knock-off":         true,
+	"landing-rerun":     true,
+	"nudge-await":       true,
+	"piecer-goto":       true,
+	"piecer-hold":       true,
+	"piecer-nudge":      true,
+	"piecer-respawn":    true,
+	"piecer-resume":     true,
+	"piecer-start":      true,
+	"promote-sketch":    true,
+	"resume":            true,
+	"scope-note":        true,
+	"tackler-hand-back": true,
+}
 
 // namesRemovedAutonomyRow reports whether the entry name overrides a cell of a removed row.
 func namesRemovedAutonomyRow(name string) bool {
@@ -171,7 +201,7 @@ func checkAutonomyCell(name string, value any, where string, hubFile bool) (stop
 	cell, parsed := stopclass.ParseCell(name)
 	if !parsed {
 		return stopclass.Cell{}, "", configengine.MarkInvalid(fmt.Errorf(
-			"config key %q in %s names no cell; way forward: unset it with `%s`, and name a row id `lym beam autonomy` prints and a level, %s, joined by %s, as in accept-held@full",
+			"config key %q in %s names no cell; way forward: unset it with `%s`, and name a row id `lym beam autonomy` prints and a level, %s, joined by %s, as in queue-move@full",
 			key, where, unsetCommand, strings.Join(levelNames(), ", "), stopclass.CellSeparator))
 	}
 	allowed := stopclass.AllowedOverrides(cell)

@@ -45,6 +45,8 @@ func rolePrefixKey(entry string, cfg Config) (string, error) {
 // It resolves each seam key to the Env closure it names, and an absent key leaves that closure unset.
 // It returns shedadapters.NewBouncer(cfg).
 // The optional key "seed_stencil" names the seed pass's template in place of the shared one.
+// The optional bool key "blocking_escalates" defaults to true:
+// a spent budget with an open BLOCKING finding escalates, unless the row sets the key false.
 // The optional bool key "harden_round", set true, refuses a nil Env.Harden.
 // It then fills the Bouncer's seed brief, round facts, live-red and halt seams from the campaign.
 // Its commit_seam value "harden" requires Env.Harden and commits through the campaign's final ledger archive.
@@ -92,6 +94,9 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	blockingEscalates, err := configBool(cfg, "blocking_escalates", false)
 	if err != nil {
 		return nil, err
+	}
+	if _, set := cfg["blocking_escalates"]; !set {
+		blockingEscalates = true
 	}
 	escalateDecisions, err := configBool(cfg, "escalate_decisions", false)
 	if err != nil {
@@ -360,13 +365,11 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		SettledBase:       settledBase,
 		AmendAllowance:    segment.AmendMaxBounces,
 
-		BlockingEscalates:    blockingEscalates,
-		EscalateDecisions:    escalateDecisions,
-		SpentBudgetEscalates: env.SpentBudgetEscalates,
-		HardCapOperatorAlone: env.HardCapOperatorAlone,
-		ScopeClosed:          scopeClosed,
-		ColorSegment:         colorSegment,
-		RolePrefix:           rolePrefix,
+		BlockingEscalates: blockingEscalates,
+		EscalateDecisions: escalateDecisions,
+		ScopeClosed:       scopeClosed,
+		ColorSegment:      colorSegment,
+		RolePrefix:        rolePrefix,
 
 		DecisionRecordPath: env.DecisionRecordPath,
 

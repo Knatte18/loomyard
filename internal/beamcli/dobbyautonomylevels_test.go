@@ -1,5 +1,5 @@
-// dobbyautonomystamps_test.go pins when a refused run's episode lets the refusal be posted again.
-// It is in package beamcli, since no hub can be made to fail a read or a post between two stamps.
+// dobbyautonomylevels_test.go pins when a refused run's episode lets the refusal be posted again.
+// It is in package beamcli, since no hub can be made to fail a read or a post between two reads.
 
 package beamcli
 
@@ -10,8 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRunAutonomyStamps_PostsARefusalOncePerEpisode feeds one run's reads through the refusal episode in order.
-func TestRunAutonomyStamps_PostsARefusalOncePerEpisode(t *testing.T) {
+// TestRunAutonomyLevels_PostsARefusalOncePerEpisode feeds one run's reads through the refusal episode in order.
+func TestRunAutonomyLevels_PostsARefusalOncePerEpisode(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -36,7 +36,7 @@ func TestRunAutonomyStamps_PostsARefusalOncePerEpisode(t *testing.T) {
 			t.Parallel()
 
 			posts, postFails := 0, false
-			stamps := &runAutonomyStamps{post: func(string) error {
+			levels := &runAutonomyLevels{post: func(string) error {
 				posts++
 				if postFails {
 					return errors.New("no orch")
@@ -45,7 +45,7 @@ func TestRunAutonomyStamps_PostsARefusalOncePerEpisode(t *testing.T) {
 			}}
 			for _, r := range tt.reads {
 				postFails = r.postFails
-				stamps.tellRefusal("task1", r.refusal, r.succeeded)
+				levels.tellRefusal("task1", r.refusal, r.succeeded)
 			}
 			if posts != tt.wantPosts {
 				t.Errorf("posts after %+v = %d; want %d", tt.reads, posts, tt.wantPosts)

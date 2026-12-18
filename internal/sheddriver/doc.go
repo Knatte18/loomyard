@@ -34,19 +34,17 @@
 //   - a paused run: hold, and hand back;
 //   - a stop the loop's envelope marks `deliberate_stop`, a loop lym ended on purpose: hand back;
 //   - a landing halt whose status records a kind the told `Deps.TransientLandingHalt` check marks transient,
-//     where the `landing-rerun` row gives lym the call at the run's level, the row's visit holds no re-run yet,
+//     where the row's visit holds no re-run yet,
 //     and the settlement table gives the landing class at the row's halt count to no operator: re-run it once;
 //   - a blocked stop the loop's envelope marks `hand_back`, or the told `Deps.HandsBack` check marks: hand back;
 //   - a blocked stop whose reason starts with the bounce-budget-exhausted prefix:
 //     re-step within the settlement table's bound, which grants one more budget, and hand back past it;
 //   - a blocked stop whose reason starts with the precondition-unmet prefix: hand back;
-//   - where the settlement table holds an accept at the run's level,
-//     under an `accept-held` override, an unread override place or a level that does not read,
-//     an awaiting review escalation `ArbiterSeam.AwaitsOperator` marks as the operator's alone:
-//     relay the notice and hand back under the operator-step class, with no arbiter;
 //   - an awaiting stop the arbiter would admit: the arbiter decides;
 //   - an awaiting stop with a parent notice: relay the notice and hand back;
 //   - any other awaiting stop: hand back;
+//   - a start refused for want of an approval only the operator gives, as the stop's refusal kind says:
+//     hand back under the operator-step class;
 //   - a stop the on-disk build could change, after the last step ran another build:
 //     hand over to a fresh driver of the on-disk build, once per build;
 //   - a refused board claim, when `Deps.BoardSync` is wired:
@@ -82,7 +80,7 @@
 //
 // The bounded rows read no class from other error text.
 // Their sources are the stop's transient class, its halt entry's Stuck cause and the bounce-budget prefix.
-// Their bound is the one `stopclass.Settle` gives for the class, the run's level and `CountAtRow`'s counts.
+// Their bound is the one `stopclass.Settle` gives for the class and `CountAtRow`'s counts, at every autonomy level.
 // Those counts include the stop itself.
 // The step loop of a Go-driven run re-steps none of the bounded transient classes, so each re-step of one is counted.
 // A re-step within the bound sends the parent no notice.
@@ -124,7 +122,7 @@
 // A stop handed over to a newer build takes the stale-build class, which counts as no halt.
 //
 // `CountAtRow` computes the halt count at a row and lym's settles of a class there, over the run's whole history.
-// A hand-back reads the verdict from `stopclass.Settle` for the stop's class, the run's level and those counts.
+// A hand-back reads the verdict from `stopclass.Settle` for the stop's class and those counts.
 // It records the class, the verdict, the count and the halt key on the stop record.
 // When the stop left a history entry, it records the same four on that entry through `Deps.RecordHalt`.
 // Its notices carry them as `class:`, `settle:`, `halts_at_row:` and `halt:` stamps.
@@ -165,7 +163,6 @@
 // Once the call reads a verdict file, it ends the tackler's strand;
 // a strand that fails to end is logged and the verdict stands.
 // The tackler's own hand-back goes to the arbiter before the run's parent where `ArbiterSeam.TakesHandBack` is set.
-// The settlement table must also give lym that call at the run's level.
 // The arbiter is handed the tackler's verdict file, and the question of its hand-on or refusal ends with the tackler's.
 // A hand-back the call made itself, as on a timeout, goes to the parent.
 // A tackler switched off, or a spawn budget spent, hands the stop back without a spawn.

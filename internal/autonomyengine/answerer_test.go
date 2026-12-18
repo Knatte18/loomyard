@@ -1,5 +1,5 @@
 // answerer_test.go pins the module's answerer over a real creel store driven in process and a fake agent shuttle:
-// its start on a question at full, the relay of its answer, its hand-ons, and a level dropped to off meanwhile.
+// its start on a question, the relay of its answer and its hand-ons, at the lowest autonomy level.
 // It pins too what becomes of the asker's held-turn notice while the answerer works.
 
 package autonomyengine_test
@@ -81,7 +81,7 @@ func forwardFileOf(t *testing.T, forward creelengine.Message, prefix string) str
 	return string(raw)
 }
 
-func TestModule_AnswersAQuestionAtFull(t *testing.T) {
+func TestModule_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -89,7 +89,7 @@ func TestModule_AnswersAQuestionAtFull(t *testing.T) {
 		questionPrefix = "[autonomy] question p: "
 		runPostPrefix  = "[autonomy] run-post p: "
 	)
-	w := newModuleWorld(t, stopclass.LevelFull)
+	w := newModuleWorld(t, stopclass.LevelOff)
 	shuttle := &shuttleFake{}
 	w.withAnswerer(shuttle)
 	module := w.newModule()
@@ -209,50 +209,4 @@ func TestModule_AnswersAQuestionAtFull(t *testing.T) {
 		t.Errorf("stopped strands = %v; want %s last of 6", shuttle.stopped, want)
 	}
 	assertSettled(t, w, orphaned)
-}
-
-func TestModule_LevelDroppedToOffSendsItemsToTheOrch(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const questionPrefix = "[autonomy] question p: "
-	w := newModuleWorld(t, stopclass.LevelFull)
-	shuttle := &shuttleFake{}
-	w.withAnswerer(shuttle)
-	module := w.newModule()
-	w.tick(module)
-
-	inFlight := w.post("may I run the trial?", true)
-	w.tick(module)
-	if len(shuttle.started) != 1 {
-		t.Fatalf("the module started %d answerers; want 1", len(shuttle.started))
-	}
-
-	// A question still in the mailbox once the level drops goes to the orch under the operator instruction.
-	w.level = stopclass.LevelOff
-	w.post("which port?", true)
-	w.tick(module)
-	queued := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix)
-	if header, _, _ := strings.Cut(queued, "\n"); header != "kind: question; verdict: operator" || !strings.Contains(queued, "which port?") {
-		t.Errorf("the queued question's forward opens %q; want %q over the question", header, "kind: question; verdict: operator")
-	}
-	if len(shuttle.started) != 1 {
-		t.Errorf("the module started %d answerers after the drop; want still 1", len(shuttle.started))
-	}
-
-	// The answerer in flight finishes, and its answer goes to the orch, not to the asker.
-	writeVerdict(t, shuttle, "verdict: answer\nanswer: run the trial as the record describes\n")
-	w.tick(module)
-	handedOn := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix)
-	if header, _, _ := strings.Cut(handedOn, "\n"); header != "kind: question; verdict: operator" {
-		t.Errorf("the handed-on question's forward opens %q; want %q", header, "kind: question; verdict: operator")
-	}
-	if !strings.Contains(handedOn, "run the trial as the record describes") {
-		t.Errorf("the handed-on question's forward lacks the answerer's answer:\n%s", handedOn)
-	}
-	for _, reply := range w.readAll(askerStrand) {
-		if reply.ReplyTo == inFlight {
-			t.Errorf("the asker got reply %+v after the level dropped; want none until the orch answers", reply)
-		}
-	}
 }

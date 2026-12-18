@@ -17,27 +17,8 @@ type SettingKey string
 
 // The actions, one per action row.
 const (
-	// ActionResume is resuming a halted run, ruling a circling stop or running a goto.
-	ActionResume Action = "resume"
-	// ActionDecisionAdd is recording a design choice with `lym loom decision add`.
-	ActionDecisionAdd Action = "decision-add"
-	// ActionDesignQuestion is answering an agent's design question.
-	ActionDesignQuestion Action = "design-question"
-	// ActionAcceptClean is accepting a review round with no open BLOCKING finding and a green gate.
-	ActionAcceptClean Action = "accept-clean"
-	// ActionAcceptHeld is accepting a review round over an open BLOCKING finding, a red gate or an unreadable input.
-	ActionAcceptHeld Action = "accept-held"
-	// ActionBudgetAccept is the arbiter accepting a review round past its spent budget.
-	ActionBudgetAccept Action = "budget-accept"
-	// ActionBlockingEscalate is the Bouncer handing a round past its spent budget to the run's parent.
-	// The round is not accepted.
-	ActionBlockingEscalate Action = "blocking-escalate"
-	// ActionScopeNote is filing a scope change as a board note and letting the run finish.
-	ActionScopeNote Action = "scope-note"
 	// ActionCancel is giving a run up with `lym batten cancel`.
 	ActionCancel Action = "cancel"
-	// ActionHold is holding a run with `lym tender pause --hold`.
-	ActionHold Action = "hold"
 	// ActionDarnFromTriage is bundling triaged notes into a darn task.
 	// Where lym takes it, the notes go to the triage agent.
 	ActionDarnFromTriage Action = "darn-from-triage"
@@ -50,12 +31,8 @@ const (
 	// and a triage agent that takes the line releases the tasks it makes itself.
 	// A line of several notes asks so only where the orch takes it for the project bundled fixes go to as well.
 	ActionReleaseDraft Action = "release-draft"
-	// ActionFileRecurring is filing and releasing the task a recurring note owes its period.
-	ActionFileRecurring Action = "file-recurring"
 	// ActionQueueMove is moving a task in the start queue.
 	ActionQueueMove Action = "queue-move"
-	// ActionPromoteSketch is promoting a motif run's Sketch to its raddle run.
-	ActionPromoteSketch Action = "promote-sketch"
 	// ActionDiscussion is running a Discussion with no operator interview.
 	ActionDiscussion Action = "discussion"
 	// ActionRaddleProposal is approving a raddle proposal at Raddle-Write, which files it.
@@ -104,10 +81,6 @@ const (
 	// ActionOrchChoice is the orch picking among the options it would put to the operator.
 	// It also covers a step no other row covers, bar the steps its text names, which stay the operator's.
 	ActionOrchChoice Action = "orch-choice"
-	// ActionChase is chasing the orch over an unsettled stall.
-	ActionChase Action = "chase"
-	// ActionKnockOff is posting a stall still standing after its second chase to Slack as a knock-off.
-	ActionKnockOff Action = "knock-off"
 	// ActionIntake is listing the hub's open issues and starting the intake agent on a timer.
 	ActionIntake Action = "intake"
 	// ActionIntakeByOrch is the orch starting the intake agent over the hub repository's open issues.
@@ -117,34 +90,9 @@ const (
 	ActionVetIssue Action = "vet-issue"
 	// ActionDriftJudge is a Drift judge ruling with the run's parent and never an operator interview.
 	ActionDriftJudge Action = "drift-judge"
-	// ActionBeamDrained is posting `[beam drained]` to the orch once a beam's work is done.
-	ActionBeamDrained Action = "beam-drained"
 	// ActionOrchWake is how a run event of a batchable class reaches the orch:
 	// a wake at once, or a line of the batched report its setting key lists the class for.
 	ActionOrchWake Action = "orch-wake"
-	// ActionArbiterRuling is the arbiter ruling a decision finding the record does not settle, after the scope closed.
-	ActionArbiterRuling Action = "arbiter-ruling"
-	// ActionHardCapExtend is one extra review round at the hard cap with an open BLOCKING finding.
-	ActionHardCapExtend Action = "hard-cap-extend"
-	// ActionTacklerHandBack is the arbiter taking a tackler's hand-back before the orch.
-	ActionTacklerHandBack Action = "tackler-hand-back"
-	// ActionLandingRerun is lym re-running a landing halted on transient failures only.
-	ActionLandingRerun Action = "landing-rerun"
-	// ActionNudgeAwait is the dobby nudging the agent holding a stalled row through creel and reading its reply itself.
-	// It comes before a piecer or the orch takes the stall.
-	ActionNudgeAwait Action = "nudge-await"
-	// ActionPiecerStart is the dobby starting a cold piecer for a run notice or a chase in place of the orch's wake.
-	ActionPiecerStart Action = "piecer-start"
-	// ActionPiecerResume is a piecer resuming a run with `lym loom resume`.
-	ActionPiecerResume Action = "piecer-resume"
-	// ActionPiecerRespawn is a piecer bringing a dead driver or a session stalled on an API error back.
-	ActionPiecerRespawn Action = "piecer-respawn"
-	// ActionPiecerNudge is a piecer nudging an agent of a run through creel.
-	ActionPiecerNudge Action = "piecer-nudge"
-	// ActionPiecerGoto is a piecer moving a run back onto a row with `lym loom goto`.
-	ActionPiecerGoto Action = "piecer-goto"
-	// ActionPiecerHold is a piecer holding a run with `lym tender pause --hold`.
-	ActionPiecerHold Action = "piecer-hold"
 	// ActionTriageAgentStart is the dobby starting a cold triage agent for a `[dobby triage]` line in place of the orch.
 	ActionTriageAgentStart Action = "triage-agent-start"
 	// ActionTriageAgentDarn is a triage agent making darn or motif tasks from its line's notes.
@@ -154,16 +102,8 @@ const (
 	ActionTriageAgentDarn Action = "triage-agent-darn"
 	// ActionTriageAgentSkip is a triage agent setting `triage_skip` with its reason on a note of its line.
 	ActionTriageAgentSkip Action = "triage-agent-skip"
-	// ActionAutonomyRoute is routing a run's post or a dobby line to the autonomy module of the run's own dobby.
-	// The orch is not the recipient.
-	ActionAutonomyRoute Action = "autonomy-route"
 	// ActionTidyRemoveNote is the board-tidy agent removing a note whose work a landed task's commit already did.
 	ActionTidyRemoveNote Action = "tidy-remove-note"
-	// ActionHeldRoundHold is lym holding a run over a review round that no accept or continue passes.
-	// It also holds a run whose halt the table leaves to the operator.
-	ActionHeldRoundHold Action = "held-round-hold"
-	// ActionAnswererStart is the autonomy module starting a cold answerer for a run agent's question in place of the orch.
-	ActionAnswererStart Action = "answerer-start"
 )
 
 // The setting keys an action row's text or setting verdict names.
@@ -250,72 +190,23 @@ type actionRow struct {
 
 // actionOrder lists the actions in the order of the table's rows.
 var actionOrder = []Action{
-	ActionResume, ActionDecisionAdd, ActionDesignQuestion, ActionAcceptClean, ActionAcceptHeld, ActionBudgetAccept,
-	ActionBlockingEscalate,
-	ActionScopeNote, ActionCancel, ActionHold, ActionDarnFromTriage, ActionDarnFromNote, ActionReleaseDraft,
-	ActionFileRecurring, ActionQueueMove, ActionPromoteSketch, ActionDiscussion, ActionRaddleProposal,
+	ActionCancel, ActionDarnFromTriage, ActionDarnFromNote, ActionReleaseDraft,
+	ActionQueueMove, ActionDiscussion, ActionRaddleProposal,
 	ActionMotifFromNote, ActionTaskFromNote, ActionFeatureNote, ActionResearchNote, ActionNoteRemoveMerge, ActionProjectOrWide,
 	ActionProfileOrProject,
 	ActionProfileTriageKeys, ActionSetAutonomy, ActionSetTriageKeys, ActionSetOtherKey, ActionSetCapacity, ActionSetHubWideKey, ActionHeddleRule,
-	ActionEndReview, ActionAdopt, ActionOtherHub, ActionOrchChoice, ActionChase, ActionKnockOff, ActionIntake, ActionIntakeByOrch,
+	ActionEndReview, ActionAdopt, ActionOtherHub, ActionOrchChoice, ActionIntake, ActionIntakeByOrch,
 	ActionVetIssue,
-	ActionDriftJudge, ActionBeamDrained, ActionOrchWake, ActionArbiterRuling, ActionHardCapExtend,
-	ActionTacklerHandBack, ActionLandingRerun, ActionNudgeAwait, ActionPiecerStart, ActionPiecerResume, ActionPiecerRespawn, ActionPiecerNudge,
-	ActionPiecerGoto, ActionPiecerHold, ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
-	ActionAutonomyRoute, ActionTidyRemoveNote, ActionHeldRoundHold, ActionAnswererStart,
+	ActionDriftJudge, ActionOrchWake,
+	ActionTriageAgentStart, ActionTriageAgentDarn, ActionTriageAgentSkip,
+	ActionTidyRemoveNote,
 }
 
 // actionTable is the action rows of the settlement table, one per action.
 var actionTable = map[Action]actionRow{
-	ActionResume: {
-		text: "resume a halted run, rule a circling stop, run a goto",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictOperator,
-		enforcedBy: enforcedByOrchRole,
-	},
-	ActionDecisionAdd: {
-		text: "record a design choice with `lym loom decision add`",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: VerdictOperator,
-		enforcedBy: enforcedByOrchRole,
-	},
-	ActionDesignQuestion: {
-		text: "answer an agent's design question",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictOperator,
-		enforcedBy: enforcedByOrchRole,
-	},
-	ActionAcceptClean: {
-		text: "accept a review round with no open BLOCKING finding and a green gate",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: VerdictOperator,
-		enforcedBy: enforcedByOrchRole,
-	},
-	ActionAcceptHeld: {
-		text: "accept a review round over an open BLOCKING finding, a red gate or an input that could not be read",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictHeld,
-		enforcedBy: enforcedByOrchRole,
-	},
-	ActionBudgetAccept: {
-		text: "the arbiter accepts a review round past its spent budget",
-		off:  VerdictNone, halts: VerdictLym, full: VerdictNone, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionBlockingEscalate: {
-		text: "hand a round past its spent budget with an open BLOCKING finding, a red gate or an unreadable input " +
-			"to the run's parent instead of accepting it",
-		off: VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictLym,
-		enforcedBy: enforcedByCode,
-	},
-	ActionScopeNote: {
-		text: "file a scope change as a board note and let the run finish",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictOperator,
-		enforcedBy: enforcedByOrchRole,
-	},
 	ActionCancel: {
 		text: "give a run up with `lym batten cancel`",
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
-		enforcedBy: enforcedByOrchRole,
-	},
-	ActionHold: {
-		text: "hold a run with `lym tender pause --hold`",
-		off:  VerdictOrch, halts: VerdictOrch, full: VerdictOrch, unread: VerdictOrch,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionDarnFromTriage: {
@@ -335,19 +226,9 @@ var actionTable = map[Action]actionRow{
 		off: VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
 		enforcedBy: enforcedByBoardPolicy,
 	},
-	ActionFileRecurring: {
-		text: "file and release the task a recurring note owes its period",
-		off:  VerdictLym, halts: VerdictLym, full: VerdictLym, unread: VerdictLym,
-		enforcedBy: enforcedByCode,
-	},
 	ActionQueueMove: {
 		text: "move a task in the start queue",
 		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, reports: true, unread: VerdictOperator,
-		enforcedBy: enforcedByOrchRole,
-	},
-	ActionPromoteSketch: {
-		text: "promote a motif run's Sketch to its raddle run",
-		off:  VerdictOperator, halts: VerdictOrch, full: VerdictOrch, unread: VerdictOperator,
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionDiscussion: {
@@ -464,16 +345,6 @@ var actionTable = map[Action]actionRow{
 		off: VerdictOperator, halts: VerdictOperator, full: VerdictOrch, reports: true, unread: VerdictOperator,
 		enforcedBy: enforcedByOrchRole,
 	},
-	ActionChase: {
-		text: "chase the orch over an unsettled stall",
-		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionKnockOff: {
-		text: "post a stall still standing after its second chase to Slack as a knock-off",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
 	ActionIntake: {
 		text: "list the hub's open issues and start the intake agent on a timer",
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
@@ -496,70 +367,10 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictSetting, halts: VerdictLym, full: VerdictLym, settingKey: KeyDriftJudgeAskParent, unread: VerdictSetting,
 		enforcedBy: enforcedByCode,
 	},
-	ActionBeamDrained: {
-		text: "post `[beam drained]` to the orch once a beam's work is done",
-		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
 	ActionOrchWake: {
 		text: "deliver a run event of a batchable class to the orch: at once, or in the batched report when %s lists its class",
 		keys: []SettingKey{KeyOrchWakeBatched},
 		off:  VerdictOrch, halts: VerdictOrch, full: VerdictSetting, settingKey: KeyOrchWakeBatched, unread: VerdictOrch,
-		enforcedBy: enforcedByCode,
-	},
-	ActionArbiterRuling: {
-		text: "the arbiter rules a decision finding the record does not settle, after the scope closed",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionHardCapExtend: {
-		text: "grant one extra review round at the hard cap with an open BLOCKING finding",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionTacklerHandBack: {
-		text: "the arbiter takes a tackler's hand-back before the orch: it records its call and resumes the run, or hands the stop on",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionLandingRerun: {
-		text: "re-run a landing halted on transient failures only",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionNudgeAwait: {
-		text: "nudge the agent holding an idle or overrun row through creel and read its reply, before a piecer or the orch takes the stall",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionPiecerStart: {
-		text: "start a cold piecer for a run notice or a chase in place of the orch's wake; what it cannot settle goes on to the orch",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionPiecerResume: {
-		text: "a piecer resumes a run with `lym loom resume`",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionPiecerRespawn: {
-		text: "a piecer brings a dead driver back with `lym loom start`, or a session stalled on an API error with `lym tender revive`",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionPiecerNudge: {
-		text: "a piecer nudges an agent of a run through creel",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionPiecerGoto: {
-		text: "a piecer moves a run back onto a row with `lym loom goto`",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionPiecerHold: {
-		text: "a piecer holds a run with `lym tender pause --hold`",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
 		enforcedBy: enforcedByCode,
 	},
 	ActionTriageAgentStart: {
@@ -578,25 +389,10 @@ var actionTable = map[Action]actionRow{
 		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
 		enforcedBy: enforcedByCode,
 	},
-	ActionAutonomyRoute: {
-		text: "route a run's post or a dobby line to the autonomy module of the run's dobby, which mails the orch the item's instruction",
-		off:  VerdictNone, halts: VerdictLym, full: VerdictLym, unread: VerdictLym,
-		enforcedBy: enforcedByCode,
-	},
 	ActionTidyRemoveNote: {
 		text: "the board-tidy agent removes a note whose work a landed task's commit already did, with a why naming the commit",
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictLym, unread: VerdictOperator,
 		enforcedBy: enforcedByBoardPolicy,
-	},
-	ActionHeldRoundHold: {
-		text: "hold a run with `lym tender pause --hold` over a round no accept or continue passes, or a halt that reads `settle: operator`",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
-	},
-	ActionAnswererStart: {
-		text: "start a cold answerer for a run agent's question in place of the orch; it answers within the run's records or hands the question on to the orch",
-		off:  VerdictNone, halts: VerdictNone, full: VerdictLym, unread: VerdictNone,
-		enforcedBy: enforcedByCode,
 	},
 }
 

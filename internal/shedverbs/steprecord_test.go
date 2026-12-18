@@ -113,8 +113,8 @@ func TestStepCmd_ShortEnvelopeOnStdoutFullEnvelopeInRecord(t *testing.T) {
 			"Refusal", 1,
 			func() shedengine.ProducerDef { return erroringRow("Only", errors.New("boom")) },
 			Hooks{},
-			[]string{"envelope_path", "error", "kind", "ok", "run_id", "trace_file", "transient"},
-			[]string{"error", "friction", "friction_dir", "kind", "ok", "run_id", "scratch_dir", "trace_file", "trace_id", "transient"},
+			[]string{"envelope_path", "error", "kind", "ok", "refusal", "run_id", "trace_file", "transient"},
+			[]string{"error", "friction", "friction_dir", "kind", "ok", "refusal", "run_id", "scratch_dir", "trace_file", "trace_id", "transient"},
 		},
 		{
 			// An awaiting halt with a parent notice, and a reflection status from AfterStep: both conditional short keys appear.
@@ -128,8 +128,8 @@ func TestStepCmd_ShortEnvelopeOnStdoutFullEnvelopeInRecord(t *testing.T) {
 			"RefusalWithFriction", 1,
 			func() shedengine.ProducerDef { return erroringRow("Only", errors.New("boom")) },
 			Hooks{AfterStep: afterStepReturning("noted")},
-			[]string{"envelope_path", "error", "friction", "kind", "ok", "run_id", "trace_file", "transient"},
-			[]string{"error", "friction", "friction_dir", "kind", "ok", "run_id", "scratch_dir", "trace_file", "trace_id", "transient"},
+			[]string{"envelope_path", "error", "friction", "kind", "ok", "refusal", "run_id", "trace_file", "transient"},
+			[]string{"error", "friction", "friction_dir", "kind", "ok", "refusal", "run_id", "scratch_dir", "trace_file", "trace_id", "transient"},
 		},
 	}
 	for _, tt := range tests {

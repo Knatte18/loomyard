@@ -40,7 +40,7 @@ func FlagCodeAutoAccept(existing []byte, _ []configengine.HubWorktree) (rewritte
 	return existing, nil, []string{fmt.Sprintf(
 		"has %s: true, set here or taken from the template default, "+
 			"which no longer accepts a round with an open BLOCKING finding at a spent budget "+
-			"on a perch whose recipe row sets blocking_escalates, as the shipped Code-Review rows do; "+
+			"unless the perch's recipe row sets blocking_escalates to false, as no shipped row does; "+
 			"such a round now escalates to the run's parent with cause budget, which accepts it or orders another round, "+
 			"and the value stays as it is",
 		FullKeyName(codeAutoAcceptKey))}, nil

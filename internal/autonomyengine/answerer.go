@@ -28,7 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // AnswererRole is the agent-name role of an answerer's strand.
@@ -181,8 +180,7 @@ type answererVerdict struct {
 	Reason string `yaml:"reason"`
 }
 
-// offerAnswerer starts an answerer on the question item.
-// It does so only when the answerer-start row gives lym the start at the run's level.
+// offerAnswerer starts an answerer on the question item, at every autonomy level.
 // orch is the orch the question goes to when the answerer hands it on.
 // It reports whether an answerer took the question, so the caller forwards nothing.
 // A failure to start reports false, so the question goes to the orch as before, and is logged once per episode.
@@ -198,9 +196,6 @@ func (m *Module) offerAnswerer(now time.Time, item Item, orch string) bool {
 	}
 	if _, answering := record.Answerers[item.ID]; answering {
 		return true
-	}
-	if stopclass.Decide(stopclass.ActionAnswererStart, m.deps.Level(item.Slug)) != stopclass.VerdictLym {
-		return false
 	}
 	return m.noteStep("start an answerer", m.startAnswerer(now, item, orch)) == nil
 }
@@ -257,7 +252,7 @@ func (m *Module) startAnswerer(now time.Time, item Item, orch string) error {
 		return err
 	}
 	m.record(item.Slug, fmt.Sprintf("started an answerer for question #%d from %s", item.ID, item.Sender),
-		"the answerer-start row gives lym the start at the run's level")
+		"an answerer reads the run's records before its question reaches the orch")
 	return nil
 }
 
@@ -297,8 +292,7 @@ func (m *Module) settleAnswerers(ctx context.Context, now time.Time) error {
 
 // settleAnswerer ends entry's answerer once its verdict is written or its deadline has passed.
 // The deadline moves out by the time the answerer waited at usage limits.
-// An answer is relayed to the asker only while the answerer-start row still gives lym at the level read now;
-// otherwise the question goes on to the orch.
+// An answer is relayed to the asker.
 // An escalate hands the question on at once.
 // A verdict that does not read may be caught mid-write, so it hands the question on only once the deadline has passed.
 // A question settled, moved to the orch or gone, or whose run left this dobby, ends its answerer with no hand-on.
@@ -328,10 +322,7 @@ func (m *Module) settleAnswerer(ctx context.Context, now time.Time, entry answer
 	switch {
 	case written && err == nil && verdict.Verdict == answererAnswer:
 		m.stopAnswerer(entry)
-		if stopclass.Decide(stopclass.ActionAnswererStart, m.deps.Level(entry.Run)) == stopclass.VerdictLym {
-			return m.relayAnswer(ctx, now, entry, verdict.Answer)
-		}
-		return m.startHandOn(ctx, entry, "the run's autonomy level no longer lets the module relay the answerer's answer, which was: "+verdict.Answer)
+		return m.relayAnswer(ctx, now, entry, verdict.Answer)
 	case written && err == nil:
 		m.stopAnswerer(entry)
 		return m.startHandOn(ctx, entry, "the answerer escalated: "+verdict.Reason)
@@ -422,8 +413,6 @@ func (m *Module) startHandOn(ctx context.Context, entry answererEntry, reason st
 
 // handOnQuestion sends entry's question to the orch with its hand-on reason, as the module forwards any question.
 // Recording the forward drops the entry in the same write, so the question goes out once.
-// The forward's instruction comes from the question's row at the level read now.
-// So a question handed on after the level dropped to off goes on to the operator.
 // A held-turn notice of the asker batched while the answerer worked goes to the orch first, as a run post.
 // The entry drops the notice once it is mailed,
 // so a hand-on retried after a failed question send does not mail it again.

@@ -14,13 +14,8 @@
 // They refuse unless the run awaits a pending escalation at a Bouncer row, or a halt at Finalize.
 // The one exception is a late `accept` on a round already accepted, whose run has left it:
 // that call answers ok, naming the round settled and needing nothing.
-// `accept` asks the settlement table's accept-held row and refuses where its verdict is `held`.
-// That is the verdict under an accept-held override.
-// It is also the verdict while a place that may hold overrides did not read at `full`, and at a level that does not read.
-// There it refuses a round with an open BLOCKING finding, a red live gate or an unread input,
-// and a Finalize halt whose fix reviews left findings open.
 // `continue --extra-round` first grants the segment its one extra round past the hard cap.
-// It does so where the settlement table's hard-cap-extend row and the round's facts leave that round open.
+// It does so where the round's facts leave that round open.
 // The continue verb's cap check reads the grant.
 
 package loomcli
@@ -33,14 +28,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
@@ -55,7 +47,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/spf13/cobra"
 )
@@ -72,13 +63,8 @@ const (
 	circlingWayRecipe    = `way forward: the embedded tapestry recipe failed to parse, so this lym build is broken; rebuild or reinstall lym, then re-run the verb`
 	circlingWayFinalize  = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; or run "lym loom circling accept %s" to land the change as it stands`
 	circlingWayInScope   = `way forward: "--in-scope" answers a decision escalation, or one whose segment holds its extra round past the hard cap; run "lym loom circling continue %s" without it, or read the brief's decision findings and name only their ids`
-	// circlingWayExtraRound takes the slug (%[1]s) and what the caller does at the hard cap (%[2]s).
-	circlingWayExtraRound = `way forward: without an open extra round, %[2]s; below the hard cap run "lym loom circling continue %[1]s" without "--extra-round"`
-	// circlingExtraRoundAccept is what the caller does at the hard cap where the accept-held row lets it accept.
-	// It takes the slug.
-	circlingExtraRoundAccept = `run "lym loom circling accept %s" to settle the round`
-	// circlingExtraRoundHandOn is what the caller does at the hard cap where the accept-held row reads held.
-	circlingExtraRoundHandOn = `hand the stop on`
+	// circlingWayExtraRound takes the slug (%[1]s).
+	circlingWayExtraRound = `way forward: without an open extra round, run "lym loom circling accept %[1]s" to settle the round, or hand the stop on; below the hard cap run "lym loom circling continue %[1]s" without "--extra-round"`
 	// circlingWayArbiterDone answers the arbiter when another caller holds the stop.
 	circlingWayArbiterDone = `way forward: hand the stop on in your verdict, quoting this refusal`
 	// circlingWayArbiterUnended answers the parent whose decision is recorded but whose end of the arbiter's attempt failed.
@@ -92,62 +78,7 @@ const (
 	circlingWayOverrideGone = `way forward: "lym loom status %[2]s" shows whether the run moved on; while it still awaits at the Bouncer row, record the decision again with "lym loom circling %[1]s %[2]s", then run "lym loom resume" in the task worktree`
 	// circlingWayOverrideUnread answers the parent who cannot tell whether its decision outlived the arbiter's conclusion.
 	circlingWayOverrideUnread = `way forward: re-run the verb, which is refused while the decision stands and records it again once it is gone; then run "lym loom resume" in the task worktree`
-	// circlingWayFull and circlingWayFinalizeFull take the slug (%[1]s) and the operator's fix (%[2]s).
-	// A held accept waits for the operator's word, so each names holding the run until then.
-	circlingWayFull         = `way forward: run "lym loom circling continue %[1]s" for another round below the perch's hard cap; at or past it the round waits for the operator, so hold the run with: lym tender pause %[1]s --hold "<note>", and post a line opening "[operator] held" until the operator's word; the accept passes once the operator %[2]s`
-	circlingWayFinalizeFull = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; or hold the run with: lym tender pause %[1]s --hold "<note>", and post a line opening "[operator] held" until the operator's word; the accept passes once the operator %[2]s`
 )
-
-// autonomyKeyName is the full name of the autonomy level's config key, as the refusals name it.
-var autonomyKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey)
-
-// acceptHeld reports whether the settlement table holds an accept at the run's autonomy reading.
-// It also returns what holds it and the operator's fix, each worded to read inside a refusal.
-// The accept is held in three ways:
-// the level did not read, a place that may hold overrides did not read, or an accept-held override holds it.
-// The cause and fix are empty where the accept is not held.
-func acceptHeld(deps circlingDeps) (held bool, cause, fix string) {
-	reading, refusal := deps.autonomy()
-	if stopclass.Decide(stopclass.ActionAcceptHeld, reading) != stopclass.VerdictHeld {
-		return false, "", ""
-	}
-	switch {
-	case !reading.Read && refusal != nil:
-		return true, fmt.Sprintf("the run's %s does not read (%s)", autonomyKeyName, refusal), unreadLevelFix
-	case !reading.Read:
-		return true, fmt.Sprintf("the run's %s does not read (the lym log names the cause)", autonomyKeyName), unreadLevelFix
-	case len(reading.Unread) > 0:
-		places := make([]string, len(reading.Unread))
-		ways := make([]string, len(reading.Unread))
-		for i, place := range reading.Unread {
-			places[i], ways[i] = place.Place, place.WayForward
-		}
-		return true, fmt.Sprintf("%s did not read, so the accept-held cell answers its narrowest verdict", strings.Join(places, ", ")),
-			fmt.Sprintf("makes what did not read readable: %s", strings.Join(ways, "; "))
-	}
-	cell := stopclass.Cell{Action: stopclass.ActionAcceptHeld, Level: reading.Level}
-	entry := beamsetting.AutonomyCellsKey + "." + cell.Name()
-	source := reading.Overrides[cell].Source
-	unset := "lym config beam --unset " + entry + ", run in the beam's worktree"
-	if source == deps.primeBeamFile {
-		unset = "lym config beam --layer default --unset " + entry + ", run from the prime worktree"
-	}
-	return true, fmt.Sprintf("the override %s in %s holds it", configengine.KeyName(beamsetting.Module, entry), source),
-		fmt.Sprintf("unsets or changes that override with `%s`", unset)
-}
-
-// unreadLevelFix is the operator's fix of a held accept whose cause is a level that did not read.
-const unreadLevelFix = "fixes the beam.autonomy value the cause names"
-
-// extraRoundWay returns the way forward of a refused extra round: the accept where the reading lets the caller accept,
-// and the hand-on where the accept-held row reads held.
-func extraRoundWay(reading stopclass.Reading, slug string) string {
-	atHardCap := fmt.Sprintf(circlingExtraRoundAccept, slug)
-	if stopclass.Decide(stopclass.ActionAcceptHeld, reading) == stopclass.VerdictHeld {
-		atHardCap = circlingExtraRoundHandOn
-	}
-	return fmt.Sprintf(circlingWayExtraRound, slug, atHardCap)
-}
 
 // circlingDeps holds every side effect of a circling verb, injected so tests can supply fakes.
 type circlingDeps struct {
@@ -172,15 +103,8 @@ type circlingDeps struct {
 	extraRound bool
 	// acceptFinalize records the fixer change as accepted from history index entry on, and commits the change description.
 	acceptFinalize func(entry int) error
-	// autonomy reads the run's autonomy reading and the refusal of a beam.autonomy value that does not read.
-	// An unread level is answered as the accept-held row's unread verdict.
-	autonomy func() (reading stopclass.Reading, refusal error)
-	// primeBeamFile is the path of the prime's Bolt beam.yaml, the source of an override the prime's Bolt file holds.
-	primeBeamFile string
 	// escalationFacts reads the facts of the latest escalated round of the Bouncer run directory named by subdir.
 	escalationFacts func(subdir string) (facts shedadapters.EscalationFacts, found bool, err error)
-	// fixReviewFindings returns the findings Finalize's fix reviews left open at history index entry.
-	fixReviewFindings func(entry int) ([]string, error)
 	// arbiterCaller reports whether the calling session is the run's own arbiter strand.
 	arbiterCaller bool
 	// arbiterCallerErr is the failure to tell whether the calling session is the run's arbiter, nil when it could tell.
@@ -206,9 +130,7 @@ type circlingDeps struct {
 // It refuses unless the run awaits at a Bouncer row and the latest round carries an escalation the Bouncer wrote.
 // The escalation is one of the circling, hard-cap, budget, decision or stalemate kinds, and a round takes one decision.
 // `continue` also refuses a round at or past its perch's hard cap, whoever asks; `accept` is never refused by the cap.
-// The settlement table's held verdict for an accept narrows `accept`, whoever asks.
-// It holds at `full` and at a level that does not read.
-// Where it holds, `accept` refuses a round with an open BLOCKING finding, a red live gate or an unread input.
+// `accept` passes over an open BLOCKING finding, a red live gate and an unread input too.
 // At a Bouncer row it takes any caller other than the run's arbiter as the run's parent.
 // It admits the arbiter only while its attempt holds the stop, and the parent always.
 // The parent's call over a live hold ends the arbiter's attempt once its decision is recorded.
@@ -271,22 +193,6 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 		if recorded {
 			grantedNow = true
 			grantStands = fmt.Sprintf(`the segment's extra round past the hard cap was granted at round %d and stands; re-run "lym loom circling continue %s" without "--extra-round"`, grantRound, slug)
-		}
-	}
-
-	if decision == shedadapters.CirclingAccept {
-		if isHeld, cause, fix := acceptHeld(deps); isHeld {
-			facts, found, err := deps.escalationFacts(subdir)
-			if err != nil && !errors.Is(err, shedadapters.ErrEscalationMalformed) {
-				return refuse("%s; %s", err, circlingWayRetry)
-			}
-			// A round with no escalation, or a malformed one, falls through to record, whose refusal names the way forward.
-			if found && err == nil {
-				if held := fullAutonomyAcceptHold(facts); held != "" {
-					return refuse("round %d at %s %s, and the settlement table's verdict for this accept is held because %s, so no accept passes it; %s",
-						facts.Round, st.CurrentProducer, held, cause, fmt.Sprintf(circlingWayFull, slug, fix))
-				}
-			}
 		}
 	}
 
@@ -438,16 +344,11 @@ func answerSettledAccept(out io.Writer, slug string, deps circlingDeps, decision
 }
 
 // grantExtraRound records the segment's extra round past the hard cap for the escalated round at subdir of row.
-// It returns the round the grant was recorded at and recorded true once it records it, and the refusal otherwise:
-// where the run's autonomy level does not read, or ExtraRoundOpen leaves the round closed at that level.
-// A grant the escalated round already holds stands where no decision is recorded for it,
-// and the level still grants the round:
+// It returns the round the grant was recorded at and recorded true once it records it,
+// and the refusal where the round's facts leave the extra round closed.
+// A grant the escalated round already holds stands where no decision is recorded for it:
 // nothing is recorded and no refusal returns, so the continue goes on under it.
 func grantExtraRound(deps circlingDeps, subdir, row, slug string) (round int, recorded bool, refusal string) {
-	reading, _ := deps.autonomy()
-	if !reading.Read {
-		return 0, false, fmt.Sprintf("the run's %s does not read, so no extra round past the hard cap opens at %s; %s", autonomyKeyName, row, extraRoundWay(reading, slug))
-	}
 	facts, found, err := deps.escalationFacts(subdir)
 	switch {
 	case errors.Is(err, shedadapters.ErrEscalationMalformed):
@@ -457,11 +358,11 @@ func grantExtraRound(deps circlingDeps, subdir, row, slug string) (round int, re
 	case !found:
 		return 0, false, fmt.Sprintf("the latest judged round at %s is not escalated; %s", row, circlingWayNot)
 	}
-	if facts.GrantedHere() && facts.Decision == "" && stopclass.Decide(stopclass.ActionHardCapExtend, reading) == stopclass.VerdictLym {
+	if facts.GrantedHere() && facts.Decision == "" {
 		return 0, false, ""
 	}
-	if open, closed := arbiterstop.ExtraRoundOpen(reading.Level, facts); !open {
-		return 0, false, fmt.Sprintf("no extra round past the hard cap is open at %s: %s; %s", row, closed, extraRoundWay(reading, slug))
+	if open, closed := arbiterstop.ExtraRoundOpen(facts); !open {
+		return 0, false, fmt.Sprintf("no extra round past the hard cap is open at %s: %s; %s", row, closed, fmt.Sprintf(circlingWayExtraRound, slug))
 	}
 	round, err = deps.grantExtraRound(subdir)
 	if err != nil {
@@ -474,28 +375,12 @@ func grantExtraRound(deps circlingDeps, subdir, row, slug string) (round int, re
 // accept marks the fixer's change accepted in Finalize's attempt record;
 // it commits the change description with the open findings appended, and the resume lands the change as it stands.
 // continue is refused, since a resume already runs the fix reviews afresh.
-// A rejecting fix review's findings block the change.
-// The settlement table holds an accept under an accept-held override.
-// It also holds an accept while an override place did not read at `full`, and at a level that does not read.
-// Where it holds, accept is therefore refused while the fix reviews left findings open.
 // A halt at Finalize on any other cause refuses both verbs.
 func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, st shedengine.Status, refuse func(format string, args ...any) int) int {
 	if decision != shedadapters.CirclingAccept {
 		return refuse("the run is halted at %s, where only accept settles fix reviews that ran out of rounds; %s", st.CurrentProducer, fmt.Sprintf(circlingWayFinalize, slug))
 	}
-	entry := rowEntry(st.History, st.CurrentProducer)
-	var err error
-	if isHeld, cause, fix := acceptHeld(deps); isHeld {
-		var findings []string
-		findings, err = deps.fixReviewFindings(entry)
-		if err == nil && len(findings) > 0 {
-			return refuse("the fix reviews at %s left findings open (%s), and the settlement table's verdict for this accept is held because %s, so no accept lands them; %s",
-				st.CurrentProducer, strings.Join(findings, "; "), cause, fmt.Sprintf(circlingWayFinalizeFull, slug, fix))
-		}
-	}
-	if err == nil {
-		err = deps.acceptFinalize(entry)
-	}
+	err := deps.acceptFinalize(rowEntry(st.History, st.CurrentProducer))
 	switch {
 	case errors.Is(err, landingshed.ErrNoFixReviewHalt):
 		return refuse("the run is halted at %s, but not after its fix reviews ran out of rounds; %s", st.CurrentProducer, circlingWayNotAtHalt)
@@ -568,23 +453,6 @@ func endArbiterAttemptAt(target *lymcwd.Location, markerPath string, marker loom
 		return "", err
 	}
 	return envelope.Verdict, nil
-}
-
-// fullAutonomyAcceptHold returns what in an escalated round no accept passes where the settlement table holds it.
-// That is an open BLOCKING finding, a red live gate or an input that could not be read.
-// It returns "" when the round holds none of them.
-func fullAutonomyAcceptHold(facts shedadapters.EscalationFacts) string {
-	var held []string
-	if len(facts.OpenBlocking) > 0 {
-		held = append(held, fmt.Sprintf("holds open BLOCKING findings (%s)", strings.Join(facts.OpenBlocking, ", ")))
-	}
-	if facts.LiveRed {
-		held = append(held, "has a red live gate")
-	}
-	if facts.Unreadable != "" {
-		held = append(held, fmt.Sprintf("has an input that could not be read (%s)", facts.Unreadable))
-	}
-	return strings.Join(held, " and ")
 }
 
 // circlingState holds the task slug and the dependencies the circling verbs use to settle an escalation.
@@ -688,15 +556,8 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), target, []string{description}, fmt.Sprintf("loom: accept the fixer change Finalize's fix reviews did not approve, for %s", seedSlug(target.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
 		},
-		autonomy: func() (stopclass.Reading, error) {
-			return hubgeom.AutonomyWithRefusal(target, target.WorktreeName)
-		},
-		primeBeamFile: configengine.ConfigFile(fabricengine.ConfigDirs(target).Board, beamsetting.Module),
 		escalationFacts: func(subdir string) (shedadapters.EscalationFacts, bool, error) {
 			return shedadapters.ReadEscalationFacts(filepath.Join(reviewsDir, subdir))
-		},
-		fixReviewFindings: func(entry int) ([]string, error) {
-			return landingshed.FixReviewOpenFindings(loomengine.LoomDurableDir(target), entry)
 		},
 		arbiterCaller:    arbiterCaller,
 		arbiterCallerErr: arbiterCallerErr,
@@ -793,7 +654,7 @@ func (c *loomCLI) circlingCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   circlingGroup,
 		Short: "settle a review segment's escalation: accept or continue",
-		Long: `circling holds the verbs through which the operator settles a review segment
+		Long: `circling holds the verbs through which the run's parent settles a review segment
 that escalated a round, because its judge found the rounds circling (a circling
 escalation), because a design-wrong finding is still open at the perch's hard
 cap (a hard-cap escalation), or because the review budget was spent and the
@@ -844,13 +705,11 @@ Example:
 		return cmd
 	}
 
-	accept := verb(shedadapters.CirclingAccept, "accept the escalated review loop as it stands and let the run proceed", `accept records the operator's acceptance of the round the Bouncer escalated,
+	accept := verb(shedadapters.CirclingAccept, "accept the escalated review loop as it stands and let the run proceed", `accept records the parent's acceptance of the round the Bouncer escalated,
 whether a circling, hard-cap, budget, decision or stalemate escalation. On resume the Bouncer
 settles the segment as approved and the run proceeds to the next row. The
-perch's hard cap never refuses it. Where the settlement table holds an
-accept, at a beam.autonomy of full or one that cannot be read, it refuses a
-round that holds an open BLOCKING finding, a red live gate or an input that
-could not be read, and a Finalize halt whose fix reviews left findings open.
+perch's hard cap never refuses it, and neither does an open BLOCKING finding,
+a red live gate or an input that could not be read.
 It resumes nothing itself: run "lym loom resume" in the task worktree.
 An accept on a round already accepted, once the run has left it, answers ok
 with "settled": the round needs nothing more.
@@ -862,7 +721,7 @@ it, and on resume Finalize lands the fixer's change as it stands.
 Example:
   lym loom circling accept <slug>`)
 
-	cont := verb(shedadapters.CirclingContinue, "run another review round after an escalation", `continue records the operator's decision to keep reviewing after the Bouncer
+	cont := verb(shedadapters.CirclingContinue, "run another review round after an escalation", `continue records the parent's decision to keep reviewing after the Bouncer
 escalated a round, whether a circling, hard-cap, budget, decision or stalemate
 escalation. On resume the Bouncer sends the segment back for another round. It runs one more
 round only below the perch's hard cap, which a granted extra round raises by one, and is refused at or past it, where
@@ -877,9 +736,8 @@ the hard cap, and for an id the review holds no such finding under.
 
 --extra-round grants the segment its one extra round past the perch's hard
 cap before the continue, which then runs below the raised cap. It is open
-only where the settlement table's hard-cap-extend row answers lym at the
-run's beam.autonomy, on a round the Bouncer left to the operator at the hard
-cap with an open BLOCKING finding, in a segment that holds no grant yet.
+only on an undecided round at or past the hard cap with an open BLOCKING
+finding and every input read, in a segment that holds no grant yet.
 A grant the round already holds stands, and the flag then goes on to the continue.
 
 Example:

@@ -142,8 +142,6 @@ func zeroEnvField(env Env, field string) Env {
 		env.Pawl.Notify = nil
 	case "Pawl.Paths.DrainMarker":
 		env.Pawl.Paths.DrainMarker = ""
-	case "Pawl.Autonomous":
-		env.Pawl.Autonomous = nil
 	case "Pawl.HoldsCommits":
 		env.Pawl.HoldsCommits = nil
 	case "Pawl.WorkRemains":
@@ -233,7 +231,7 @@ func simpleEntryCases() []simpleEntryCase {
 				"Pawl.Paths.LandRequest", "Pawl.Paths.DobbyStopMarker", "Pawl.Paths.AwaitMarker", "Pawl.Slug", "Pawl.RunID",
 				"Pawl.SetStatus", "Pawl.EntryProducer", "Pawl.OwnedElsewhere", "Pawl.StopDobby", "Pawl.StartDobby", "Pawl.DobbyLive",
 				"Pawl.Recheck", "Pawl.Notify", "Pawl.Now", "Pawl.Sleep",
-				"Pawl.Autonomous", "Pawl.HoldsCommits", "Pawl.WorkRemains", "Pawl.Paths.DrainMarker",
+				"Pawl.HoldsCommits", "Pawl.WorkRemains", "Pawl.Paths.DrainMarker",
 			},
 			unreadField: "Pawl.Down",
 		},

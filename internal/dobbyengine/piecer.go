@@ -1,4 +1,4 @@
-// piecer.go implements the dobby's piecer, a cold agent it starts under full autonomy in place of waking the orch.
+// piecer.go implements the dobby's piecer, a cold agent it starts in place of waking the orch, at every autonomy level.
 // It takes each run notice, bar a quiet one held back for the dobby's nudge, and each chase of an operational stop.
 // It also settles the piecers in flight: a settled stop records a lym-settle event with the piecer as actor.
 // A stop the piecer escalates or leaves past its deadline goes on to the orch, unless its run has moved on.
@@ -29,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 const (
@@ -69,34 +68,30 @@ var piecerStallKinds = []string{
 	stallKindDriver, stallKindArbiter, stallKindUnsettled, stallKindIdle, stallKindGate, stallKindVerify, stallKindOverrun,
 }
 
-// piecerVerb is one verb a piecer may run.
-// It holds the verb's name, the settlement-table row that decides it, and how the prompt words it.
+// piecerVerb is one verb a piecer may run: its name and how the prompt words it.
 // The wording's %[1]s is the run's task worktree, %[2]s its slug and %[3]s how long the nudge verb waits for a reply.
 type piecerVerb struct {
-	name   string
-	action stopclass.Action
-	how    string
+	name string
+	how  string
 }
 
 // piecerVerbs are the piecer's verbs, in the order the prompt lists them.
 var piecerVerbs = []piecerVerb{
-	{"resume", stopclass.ActionPiecerResume, "`env -C %[1]s lym loom resume --why \"<why>\"` wakes the run's halted driver, or re-steps a halted run that has none."},
-	{"respawn", stopclass.ActionPiecerRespawn, "`env -C %[1]s lym loom start` brings a dead driver back; `lym tender revive %[2]s` gives each session of the run stalled on an API error its carry-on line."},
-	{"nudge", stopclass.ActionPiecerNudge, "`lym creel post --wait-reply --timeout %[3]s <agent> \"<text>\"` asks an agent of the run for its state, or tells it to carry on, and prints its reply, or that none came within %[3]s; it never answers a question about the run's content or design."},
-	{"goto", stopclass.ActionPiecerGoto, "`env -C %[1]s lym loom goto --to <row> --why \"<why>\"` moves a halted run back onto the row it stands at or an earlier one and leaves it paused for a resume."},
-	{"hold", stopclass.ActionPiecerHold, "`lym tender pause %[2]s --hold \"<why>\"` holds the run when no other verb settles the stop and the run must not go on."},
+	{"resume", "`env -C %[1]s lym loom resume --why \"<why>\"` wakes the run's halted driver, or re-steps a halted run that has none."},
+	{"respawn", "`env -C %[1]s lym loom start` brings a dead driver back; `lym tender revive %[2]s` gives each session of the run stalled on an API error its carry-on line."},
+	{"nudge", "`lym creel post --wait-reply --timeout %[3]s <agent> \"<text>\"` asks an agent of the run for its state, or tells it to carry on, and prints its reply, or that none came within %[3]s; it never answers a question about the run's content or design."},
+	{"goto", "`env -C %[1]s lym loom goto --to <row> --why \"<why>\"` moves a halted run back onto the row it stands at or an earlier one and leaves it paused for a resume."},
+	{"hold", "`lym tender pause %[2]s --hold \"<why>\"` holds the run when no other verb settles the stop and the run must not go on."},
 }
 
 // PiecerDeps are the seams of the piecer, which the hub wiring gives to every dobby.
-// A nil Shuttle, Resolve, Level or KeepWarmCap starts no piecer,
+// A nil Shuttle, Resolve or KeepWarmCap starts no piecer,
 // and every run notice and chase goes to the orch as before.
 type PiecerDeps struct {
 	// Shuttle starts and stops the piecers, naming the strand each start launches.
 	Shuttle NamedAgentShuttle
 	// Resolve resolves beam.piecer's model-spec to the model choice a piecer launches with.
 	Resolve func(spec string) (shuttleengine.ModelChoice, error)
-	// Level reads the beam.autonomy level of the run slug; a failed read is an error, never a level.
-	Level func(slug string) (AutonomyLevel, error)
 	// KeepWarmCap is the longest a piecer on engine may block on one wait and keep its prompt cache warm;
 	// zero means the engine keeps nothing warm.
 	KeepWarmCap func(engine string) time.Duration
@@ -123,7 +118,7 @@ type PiecerState struct {
 	Line string `json:"line"`
 	// Place is where the run's child stood when the piecer started.
 	Place StopPlace `json:"place"`
-	// Verbs names the verbs the settlement table opened to the piecer.
+	// Verbs names the verbs the piecer's prompt gave it, which its verdict may name.
 	Verbs []string `json:"verbs,omitempty"`
 	// StrandGUID is the piecer's strand, and Strand its full agent name.
 	// A tender verb the piecer runs finds by that name the one run it may act on.
@@ -169,7 +164,7 @@ type PiecerPromptInput struct {
 	Class string
 	// Line is the stop's line as the orch would read it.
 	Line string
-	// Verbs are the verbs the settlement table opened, each a markdown list item naming its commands.
+	// Verbs are the piecer's verbs, each a markdown list item naming its commands.
 	Verbs string
 	// VerbNames names the verbs a settled verdict may record.
 	VerbNames string
@@ -233,21 +228,13 @@ func PiecerSpec(prompt, verdictPath, engine string, model shuttleengine.ModelCho
 	}
 }
 
-// offerPiecer starts a piecer on stop when the settlement table gives the stop to one at the run's level.
+// offerPiecer starts a piecer on stop.
 // It reports whether the piecer took the stop, so the caller sends no line for it.
 // A piecer already in flight for the stop takes it again, and a stop whose run has moved on is dropped as taken.
 // Any failure to start reports false, so the stop goes to the orch as before.
 func (d *daemon) offerPiecer(ctx context.Context, now time.Time, stop piecerStop) bool {
 	seams := d.deps.Piecer
-	if seams.Shuttle == nil || seams.Resolve == nil || seams.Level == nil || seams.KeepWarmCap == nil || stop.child.PairDir == "" {
-		return false
-	}
-	level, err := seams.Level(stop.slug)
-	if stopclass.Decide(stopclass.ActionPiecerStart, stopclass.Reading{Level: level, Read: err == nil}) != stopclass.VerdictLym {
-		return false
-	}
-	verbs := piecerVerbsAt(level)
-	if len(verbs) == 0 {
+	if seams.Shuttle == nil || seams.Resolve == nil || seams.KeepWarmCap == nil || stop.child.PairDir == "" {
 		return false
 	}
 	current, _, err := ReadState(d.geom.StatePath)
@@ -263,23 +250,12 @@ func (d *daemon) offerPiecer(ctx context.Context, now time.Time, stop piecerStop
 		d.logLine(now, fmt.Sprintf("dropped the stale stop %s of %s: its run has moved on", stop.key, stop.slug))
 		return true
 	}
-	if err := d.startPiecer(now, stop, verbs); err != nil {
+	if err := d.startPiecer(now, stop); err != nil {
 		d.piecerFailures.Fail("start", "dobbyengine: a piecer did not start; the stop goes to the orch", "slug", stop.slug, "key", stop.key, "error", err)
 		return false
 	}
 	d.piecerFailures.Recover("start", "dobbyengine: piecers start again", "slug", stop.slug)
 	return true
-}
-
-// piecerVerbsAt returns the verbs whose settlement-table row gives them to lym at level.
-func piecerVerbsAt(level AutonomyLevel) []piecerVerb {
-	var open []piecerVerb
-	for _, verb := range piecerVerbs {
-		if lymActs(verb.action, level) {
-			open = append(open, verb)
-		}
-	}
-	return open
 }
 
 // piecerTakesStall reports whether a chase of stall at stop goes to a piecer.
@@ -303,11 +279,11 @@ func (d *daemon) stopMovedOn(slug string, place StopPlace) (moved, read bool) {
 	return !found || placeOf(child) != place, true
 }
 
-// startPiecer launches a piecer on stop with verbs open to it and records it in the state record.
+// startPiecer launches a piecer on stop and records it in the state record.
 // It reads beam.piecer and beam.piecer_timeout_min from the dobby's own beam.yaml at each start,
 // so a change of model takes effect on the next stop.
 // A record that cannot be written ends the piecer again, so no unrecorded piecer is left running.
-func (d *daemon) startPiecer(now time.Time, stop piecerStop, verbs []piecerVerb) error {
+func (d *daemon) startPiecer(now time.Time, stop piecerStop) error {
 	seams := d.deps.Piecer
 	cfg, err := d.deps.LoadConfig()
 	if err != nil {
@@ -342,9 +318,9 @@ func (d *daemon) startPiecer(now time.Time, stop piecerStop, verbs []piecerVerb)
 	if keepWarm := seams.KeepWarmCap(engine); keepWarm > 0 {
 		nudgeWait = min(nudgeWait, keepWarm)
 	}
-	names := make([]string, len(verbs))
-	items := make([]string, len(verbs))
-	for i, verb := range verbs {
+	names := make([]string, len(piecerVerbs))
+	items := make([]string, len(piecerVerbs))
+	for i, verb := range piecerVerbs {
 		names[i] = verb.name
 		items[i] = fmt.Sprintf("- `%s`: %s", verb.name, fmt.Sprintf(verb.how, stop.child.PairDir, stop.slug, nudgeWait))
 	}

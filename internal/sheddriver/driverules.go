@@ -2,7 +2,7 @@
 // It parses the stop the loop's envelope names, or builds one from a status.
 // It also holds the disk facts the loop reads before deciding, and the one decision the table returns.
 // No branch reads a row or recipe name.
-// Each branch reads the envelope's fields, its kind, its transient class and the facts,
+// Each branch reads the envelope's fields, its kind, its transient class, its refusal kind and the facts,
 // and the budget-exhausted and precondition-unmet rows alone read the prefix of the reason or error text.
 
 package sheddriver
@@ -55,6 +55,8 @@ type Stop struct {
 	Friction     string
 	EnvelopePath string
 	Error        string
+	// Refusal is the kind of the marked refusal that failed the step, empty for any other stop.
+	Refusal string
 
 	// Outcome is the stepped producer's outcome as the step envelope reports it.
 	// A stop built from a status or a resumed attempt carries none.
@@ -96,6 +98,7 @@ func parseDriveStop(envelope []byte) (Stop, error) {
 		Reason       string `json:"reason"`
 		Kind         string `json:"kind"`
 		Transient    string `json:"transient"`
+		Refusal      string `json:"refusal"`
 		ParentNotice string `json:"parent_notice"`
 		Friction     string `json:"friction"`
 		EnvelopePath string `json:"envelope_path"`
@@ -129,6 +132,7 @@ func parseDriveStop(envelope []byte) (Stop, error) {
 		Reason:          reason,
 		Kind:            decoded.Kind,
 		Transient:       decoded.Transient,
+		Refusal:         decoded.Refusal,
 		ParentNotice:    decoded.ParentNotice,
 		Friction:        decoded.Friction,
 		EnvelopePath:    decoded.EnvelopePath,
@@ -164,6 +168,7 @@ func stopFromStatus(st shedengine.Status, handsBack func(producer, reason string
 		OK:              st.State != shedengine.StateFailed,
 		State:           string(st.State),
 		Transient:       st.Transient,
+		Refusal:         st.Refusal,
 		ParentNotice:    st.ParentNotice,
 		Error:           st.Error,
 		CurrentProducer: st.CurrentProducer,
@@ -189,9 +194,6 @@ type driveFacts struct {
 	EscalationPending bool
 	// BudgetEscalation is true when the awaiting stop is a review escalation of cause budget.
 	BudgetEscalation bool
-	// AwaitsOperator is true when the settlement table holds an accept at the run's level.
-	// It also needs the awaiting stop to be a review escalation, and its Bouncer to have recorded it as the operator's alone.
-	AwaitsOperator bool
 	// Watched is true when a live batten watches the run.
 	Watched bool
 	// BuildChanged is true when the on-disk build differs from the last step's.
@@ -212,7 +214,7 @@ type driveFacts struct {
 	LymSettles bool
 	// BoardSync is true when the recipe wires the board sync the board-claim rows need.
 	BoardSync bool
-	// LandingRerun is true when lym re-runs the landing halt at the stop once, as the landing-rerun row allows.
+	// LandingRerun is true when lym re-runs the landing halt at the stop once.
 	LandingRerun bool
 }
 
@@ -299,7 +301,7 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 	case stop.DeliberateStop:
 		return driveDecision{Action: driveActionHandBack, Rule: "lym ended the loop on purpose: hand back"}
 	case stop.HandBack && state == string(shedengine.StateBlocked) && facts.LandingRerun:
-		return driveDecision{Action: driveActionLandingRerun, Rule: "a landing halt of a transient kind, the first of its row's visit, that the settlement table gives lym: re-run the landing once"}
+		return driveDecision{Action: driveActionLandingRerun, Rule: "a landing halt of a transient kind, the first of its row's visit and short of the row's knock-off: re-run the landing once"}
 	case stop.HandBack && state == string(shedengine.StateBlocked):
 		return driveDecision{Action: driveActionHandBack, Rule: "a landing halt: only the orch's resume lifts it"}
 	case budgetExhausted(stop) && facts.LymSettles:
@@ -308,14 +310,14 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 		return driveDecision{Action: driveActionHandBack, Rule: "a bounce-budget-exhausted halt past the settlement table's bound: hand back"}
 	case preconditionUnmet(stop):
 		return driveDecision{Action: driveActionHandBack, Rule: "a precondition-unmet halt: hand back, no tackler settles it"}
-	case state == string(shedengine.StateAwaiting) && facts.AwaitsOperator:
-		return driveDecision{Action: driveActionRelayHandBack, Rule: "a review escalation at or past its perch's hard cap that no accept passes at full autonomy: relay it to the operator, with no arbiter"}
 	case state == string(shedengine.StateAwaiting) && facts.EscalationPending:
 		return driveDecision{Action: driveActionArbiter, Rule: "an awaiting review escalation: the arbiter decides"}
 	case state == string(shedengine.StateAwaiting) && stop.ParentNotice != "":
 		return driveDecision{Action: driveActionRelayHandBack, Rule: "an awaiting stop with a parent notice: relay it and hand back"}
 	case state == string(shedengine.StateAwaiting):
 		return driveDecision{Action: driveActionHandBack, Rule: "an awaiting stop: planned hand-back"}
+	case awaitsApproval(stop):
+		return driveDecision{Action: driveActionHandBack, Rule: "a start refused for want of the operator's approval: hand back, since no re-step, newer build or tackler gives it"}
 	case binaryEligible(stop) && facts.BuildChanged && !facts.HandedOver:
 		return driveDecision{Action: driveActionHandOver, Rule: "the on-disk build changed since the last step: hand over to a fresh driver"}
 	case lymClass == stopclass.ClassBoardClaim && facts.BoardSync && facts.LymSettles:
@@ -348,6 +350,11 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 		return driveDecision{Action: driveActionTackler, Rule: "no rule settles the stop: the tackler decides"}
 	}
 	return driveDecision{Action: driveActionHandBack, Rule: "no rule names the stop: hand back"}
+}
+
+// awaitsApproval reports whether stop is a start refused for want of an approval only the operator gives.
+func awaitsApproval(stop Stop) bool {
+	return stop.Refusal == string(shedengine.RefusalOperatorApproval)
 }
 
 // networkFailure reports whether stop is an error a git transport or GitHub API failure left:

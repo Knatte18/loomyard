@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
@@ -30,7 +29,9 @@ func seededStencils(t *testing.T) string {
 // TestPrompt asserts the shipped stencil renders every marker value and the edit directive.
 // It renders the hand-back directive naming the run's parent, or the no-parent one without a parent.
 // The recipe description renders too, and absent inputs and budget facts render as the literal none.
-// The autonomy level renders as given, and an empty one as off.
+// The budget rules stand in their order, the continue last.
+// The code leaves the continue open where a rule before it hands on, so the order is what hands the round on.
+// A round held past the hard cap's extra round goes to the run's parent.
 // No marker stays unfilled, and the verdict example is one the verdict reader accepts.
 //
 //testtiming:keep pins every marker value, absent inputs reading none, the parent and edit directives, and the worktree and Arbiter-Attempt trailer filled into the fix fragment, which TestCall_Edits does not assert
@@ -55,9 +56,7 @@ func TestPrompt(t *testing.T) {
 		VerdictPath:        "/hub/wt/.lym/arbiter/attempt-1/verdict.yaml",
 		AmendmentTarget:    "Plan-Burler-Review",
 		MayEdit:            true,
-		Autonomy:           dobbyengine.AutonomyFull,
 		BudgetFacts:        "- Accept: closed.\n- Continue: open.",
-		Rulings:            "open: the settlement table's verdict for an arbiter's ruling at autonomy level `full` is lym",
 		ExtraRound:         "closed: the segment's one extra round was granted at round 3",
 	}
 	batten := in
@@ -82,8 +81,8 @@ func TestPrompt(t *testing.T) {
 			want: []string{
 				in.Recipe, in.RunID, in.Slug, in.Worktree, in.EnvelopePath, in.ReportPath, in.BriefPath, in.CaseBriefPath, in.HandBackPath, in.DecisionRecordPath, in.SupportLogPath, in.VerdictPath,
 				"amendment target `" + in.AmendmentTarget + "`", fixHeading, "committed in `" + in.Worktree + "`", "`Arbiter-Attempt: " + in.RunID + "`",
-				"Your run's parent is `" + in.ParentName + "`", "autonomy level is `full`", "## Budget facts\n\n" + in.BudgetFacts + "\n",
-				"Your rulings are " + in.Rulings + ".", "The segment's extra round is " + in.ExtraRound + ".",
+				"Your run's parent is `" + in.ParentName + "`", "## Budget facts\n\n" + in.BudgetFacts + "\n",
+				"The segment's extra round is " + in.ExtraRound + ".",
 			},
 			wantNot: []string{noFixHeading, "No parent is recorded"},
 		},
@@ -99,8 +98,8 @@ func TestPrompt(t *testing.T) {
 			want: []string{"## The run\n\nnone\n", "No parent is recorded for this run."},
 			absent: []string{
 				"driver's stop or fork report `none`", "escalation brief `none`", "case brief `none`", "tackler's hand-back `none`", "amendment target `none`",
-				"decision record `none`", "support log `none`", "autonomy level is `off`", "## Budget facts\n\nnone\n",
-				"Your rulings are none.", "The segment's extra round is none.",
+				"decision record `none`", "support log `none`", "## Budget facts\n\nnone\n",
+				"The segment's extra round is none.",
 			},
 		},
 		{
@@ -138,6 +137,22 @@ func TestPrompt(t *testing.T) {
 			}
 			if !strings.Contains(got, directive) {
 				t.Errorf("Prompt() does not carry the parent directive %q", directive)
+			}
+			rest := got
+			for _, rule := range []string{
+				"When the facts name an input that could not be read",
+				"When every one is deferred and the accept is closed, hand on",
+				"Otherwise, when the continue is open, continue with",
+			} {
+				_, after, found := strings.Cut(rest, rule)
+				if !found {
+					t.Errorf("Prompt() does not carry the budget rule %q after the rules before it", rule)
+					break
+				}
+				rest = after
+			}
+			if want := "still held after its extra round goes to the run's parent: hand on"; !strings.Contains(got, want) {
+				t.Errorf("Prompt() does not carry %q", want)
 			}
 			stencilkit.RequireEditDirectiveOf(t, dir, got, engine, otherEngine)
 			if strings.Contains(got, "{{") {

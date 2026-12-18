@@ -29,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // pawlProgram is the program name the pawl rows sign their notices to the beam's orch with.
@@ -194,10 +193,6 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 			return shedrun.WriteWakeStamp(shedrun.WakeRecord(location, shedrun.SelfRunID), pawlengine.NameBeamAwait, at)
 		},
 		Notify: notifyPosted,
-		Autonomous: func() bool {
-			return stopclass.Decide(stopclass.ActionBeamDrained,
-				stopclass.Reading{Level: hubgeom.Autonomy(location, slug), Read: true}) == stopclass.VerdictLym
-		},
 		HoldsCommits: func() (bool, error) {
 			hub, err := prime()
 			if err != nil {

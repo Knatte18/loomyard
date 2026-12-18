@@ -444,6 +444,8 @@ envelope, holding "friction_dir", "scratch_dir" and
 "next_interrupt_policy"). Every error envelope carries "kind", and also
 "transient": the transient class name, or empty when the failure is not
 transient, so a supervisor can read what the step did and repair from it.
+"refusal" beside it names a refusal's kind, such as "operator-approval" for a
+start only the operator's approval clears, or is empty.
 --full prints the full envelope on stdout instead; the record, exit code
 and run state are unchanged.
 

@@ -763,7 +763,7 @@ func TestStepCmd_ErrorEnvelopesCarryLocations(t *testing.T) {
 				t.Errorf("transient = %v (present=%v); want present and empty", v, ok)
 			}
 			wantKeys := map[string]bool{
-				"ok": true, "error": true, "kind": true, "transient": true, "friction": true, "trace_file": true,
+				"ok": true, "error": true, "kind": true, "transient": true, "refusal": true, "friction": true, "trace_file": true,
 				"friction_dir": true, "scratch_dir": true, "trace_id": true, "run_id": true,
 			}
 			if len(env) != len(wantKeys) {
@@ -778,9 +778,10 @@ func TestStepCmd_ErrorEnvelopesCarryLocations(t *testing.T) {
 	}
 }
 
-// TestStepCmd_ErrorEnvelopesCarryTransientClass covers a PreStep, a BuildShed and a producer failure each carrying its transient class on the envelope while the kind is unchanged.
+// TestStepCmd_ErrorEnvelopesCarryTransientClassAndRefusalKind covers a PreStep, a BuildShed and a producer failure.
+// Each carries its transient class and refusal kind on the envelope while the kind is unchanged.
 // It also covers the busy refusal reporting an empty class even when the classifier would mark its error.
-func TestStepCmd_ErrorEnvelopesCarryTransientClass(t *testing.T) {
+func TestStepCmd_ErrorEnvelopesCarryTransientClassAndRefusalKind(t *testing.T) {
 	tiergate.Require(t, 0)
 	paths := newTestPaths(t)
 	seedStatus(t, paths, "Bad")
@@ -790,31 +791,38 @@ func TestStepCmd_ErrorEnvelopesCarryTransientClass(t *testing.T) {
 		spec          func() *Spec
 		wantKind      string
 		wantTransient string
+		wantRefusal   string
 	}{
 		{"PreStep", func() *Spec {
 			return &Spec{Hooks: Hooks{PreStep: func(ctx context.Context) (string, error) {
 				return KindUnseeded, shedengine.MarkTransient(shedengine.TransientGitTransport, errors.New("push"))
 			}}}
-		}, KindUnseeded, string(shedengine.TransientGitTransport)},
+		}, KindUnseeded, string(shedengine.TransientGitTransport), ""},
 		{"BuildShed", func() *Spec {
 			return &Spec{BuildShed: func() (*shedengine.Shed, error) {
 				return nil, shedengine.MarkTransient(shedengine.TransientAgentStart, errors.New("start"))
 			}}
-		}, KindBootstrap, string(shedengine.TransientAgentStart)},
+		}, KindBootstrap, string(shedengine.TransientAgentStart), ""},
+		{"ProducerRefusedForApproval", func() *Spec {
+			return &Spec{BuildShed: func() (*shedengine.Shed, error) {
+				refused := shedengine.MarkRefusal(shedengine.RefusalOperatorApproval, errors.New("not approved"))
+				return newFakeShed(paths, []shedengine.ProducerDef{erroringRow("Bad", refused)}), nil
+			}}
+		}, KindProducer, "", "operator-approval"},
 		{"Producer", func() *Spec {
 			return &Spec{BuildShed: func() (*shedengine.Shed, error) {
 				shed := newFakeShed(paths, []shedengine.ProducerDef{erroringRow("Bad", errors.New("api"))})
 				shed.Transient = func(error) shedengine.TransientClass { return shedengine.TransientGitHubAPI }
 				return shed, nil
 			}}
-		}, KindProducer, string(shedengine.TransientGitHubAPI)},
+		}, KindProducer, string(shedengine.TransientGitHubAPI), ""},
 		{"Busy", func() *Spec {
 			return &Spec{StepBusyKind: KindBusy, BuildShed: func() (*shedengine.Shed, error) {
 				shed := newFakeShed(paths, []shedengine.ProducerDef{stubRow("Bad")})
 				shed.Transient = func(error) shedengine.TransientClass { return shedengine.TransientGitHubAPI }
 				return shed, nil
 			}}
-		}, KindBusy, ""},
+		}, KindBusy, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -834,6 +842,9 @@ func TestStepCmd_ErrorEnvelopesCarryTransientClass(t *testing.T) {
 			}
 			if env["transient"] != tt.wantTransient {
 				t.Errorf("transient = %v; want %q", env["transient"], tt.wantTransient)
+			}
+			if env["refusal"] != tt.wantRefusal {
+				t.Errorf("refusal = %v; want %q", env["refusal"], tt.wantRefusal)
 			}
 		})
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/hostrunkit"
@@ -174,6 +175,8 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		wantErr     error
 		// wantErrText holds the texts a refusal names; empty means the session starts.
 		wantErrText []string
+		// wantRefusal is the refusal kind the error is marked with, empty for none.
+		wantRefusal shedengine.RefusalKind
 		wantNotices []string
 		wantWarning string
 		// wantScopeRequired is whether the strand asks reed for a pane that runs in a scope of its own.
@@ -187,7 +190,7 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 		{name: "SwitchAtShimStartsOutsideTenterWithTheShim", cfg: shimCfg, tenter: tenter, wantCmd: shimmedLine("launch-cmd"), wantResumeCmd: shimmedLine("resume-cmd")},
 		{name: "SwitchAtShimWithNoLymBinaryStartsWithoutTheShim", cfg: shimCfg, wantCmd: fixed("launch-cmd"), wantResumeCmd: fixed("resume-cmd")},
 		{name: "SwitchAtShimWithNoLymBinaryAndRequiredStartsNoSession", cfg: shimCfg, required: true, wantErrText: []string{"is shim but", "way forward: restart creel's daemon from a host shell"}},
-		{name: "SwitchAtShimInAHubWithNoHostGitPolicyStartsNoSession", cfg: shimInHubWithNoHostGitPolicy, tenter: tenter, wantErrText: hostGitRefusal(shimInHubWithNoHostGitPolicy.BoltDir)},
+		{name: "SwitchAtShimInAHubWithNoHostGitPolicyStartsNoSession", cfg: shimInHubWithNoHostGitPolicy, tenter: tenter, wantErrText: hostGitRefusal(shimInHubWithNoHostGitPolicy.BoltDir), wantRefusal: shedengine.RefusalOperatorApproval},
 		{
 			name:          "InAHubReadsBoltsConfigWithThisMachinesPathsAndProbesTheGuardedPaths",
 			cfg:           inHub,
@@ -235,9 +238,9 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 			wantNotices:   []string{`[tenter] the "writer" session starts under tenter, which does not enforce: terminal (dev.tty.legacy_tiocsti is 1)`},
 			wantWarning:   "tenter lacks terminal",
 		},
-		{name: "ARefusedStartStartsNoSession", cfg: inHub, tenter: tenter, checkErr: refusal, wantErr: tenting.ErrRefused, wantErrText: []string{"tenter approve"}},
-		{name: "AHubWithNoHostGitPolicyStartsNoSession", cfg: inHubWithNoHostGitPolicy, tenter: tenter, wantErrText: hostGitRefusal(inHubWithNoHostGitPolicy.BoltDir)},
-		{name: "AHubWhoseHostGitPolicyIsNotApprovedStartsNoSession", cfg: inHub, tenter: tenter, hostGitErr: refusal, wantErr: tenting.ErrRefused, wantErrText: hostGitRefusal(bolt)},
+		{name: "ARefusedStartStartsNoSession", cfg: inHub, tenter: tenter, checkErr: refusal, wantErr: tenting.ErrRefused, wantErrText: []string{"tenter approve"}, wantRefusal: shedengine.RefusalOperatorApproval},
+		{name: "AHubWithNoHostGitPolicyStartsNoSession", cfg: inHubWithNoHostGitPolicy, tenter: tenter, wantErrText: hostGitRefusal(inHubWithNoHostGitPolicy.BoltDir), wantRefusal: shedengine.RefusalOperatorApproval},
+		{name: "AHubWhoseHostGitPolicyIsNotApprovedStartsNoSession", cfg: inHub, tenter: tenter, hostGitErr: refusal, wantErr: tenting.ErrRefused, wantErrText: hostGitRefusal(bolt), wantRefusal: shedengine.RefusalOperatorApproval},
 		{name: "ATimedOutCheckStartsNoSessionAndNamesALessBusyMachine", cfg: tentingCfg, tenter: tenter, checkErr: timedOut, wantErr: tenting.ErrCheckTimedOut, wantErrText: []string{"limit of 2m0s", "way forward: start it again once the machine is less busy"}},
 		{
 			name:        "AWritableGuardedPathStartsNoSession",
@@ -289,6 +292,9 @@ func TestRunner_StartsSessionsInTenter(t *testing.T) {
 					if !strings.Contains(err.Error(), want) {
 						t.Errorf("Start() error = %q; want it to name %q", err, want)
 					}
+				}
+				if got := shedengine.RefusalOf(err); got != tt.wantRefusal {
+					t.Errorf("RefusalOf(Start() error) = %q; want %q", got, tt.wantRefusal)
 				}
 				if len(reed.AddStrandCalls) != 0 {
 					t.Errorf("AddStrand calls = %d; want 0", len(reed.AddStrandCalls))

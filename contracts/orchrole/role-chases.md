@@ -19,12 +19,12 @@ Settle it as its way forward says:
   or hold the run with `lym tender pause <slug> --hold <reason>` to keep it paused.
 
 A stall that still stands is chased again each interval, the line ending with the chase's count and when the first went;
-under full autonomy one that stands past its second chase is posted to the operator as a knock-off.
+one that stands past its second chase is posted to the operator as a knock-off.
 When a stall waits on something with a known end, answer its chase with `lym beam chase-wait <slug> '<stall-key>' --until <time>`,
 the stall key being the word after the slug in the chase line,
 in single quotes since a gate stall's key holds a `|`, which the shell reads as a pipe:
 the stall stays quiet until then, and is chased again if it still stands.
-Under full autonomy a stall already chased twice is also posted as a knock-off on the first tick after its wait ends
+A stall already chased twice is also posted as a knock-off on the first tick after its wait ends
 that is an interval past its last chase, so set a new wait before then when it needs longer.
 
 A chase the autonomy module forwards reaches you as its instruction says.

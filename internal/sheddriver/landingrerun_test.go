@@ -35,8 +35,8 @@ func landingEntry(row string, outcome shedengine.Outcome, repeats int) shedengin
 }
 
 // TestGoDriver_LandingRerun pins when lym re-runs a landing halt once and when it hands the halt back.
-// A transient kind at full autonomy is re-run once per visit of the row, across a driver restart;
-// a second halt in the same visit, any other kind and any other level are handed back,
+// A transient kind is re-run once per visit of the row, across a driver restart;
+// a second halt in the same visit and any other kind are handed back,
 // and a halt the re-run left counts toward the row's third halt.
 func TestGoDriver_LandingRerun(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -50,7 +50,6 @@ func TestGoDriver_LandingRerun(t *testing.T) {
 	}
 	tests := []struct {
 		name   string
-		level  stopclass.Level
 		seeded []SettleRecord
 		// afters is the status after each step; each step's envelope names its history length.
 		afters      []shedengine.Status
@@ -59,29 +58,19 @@ func TestGoDriver_LandingRerun(t *testing.T) {
 		wantHalts   int
 	}{
 		{
-			name:        "a transient halt at full is re-run once, and the second in the visit is handed back",
-			level:       stopclass.LevelFull,
+			name:        "a transient halt is re-run once, and the second in the visit is handed back",
 			afters:      []shedengine.Status{landingStatus(landingTransientKind, plan, halt), landingStatus(landingTransientKind, plan, refolded)},
 			wantActions: []string{shedrun.SettleLandingRerun, shedrun.SettleHandBack},
 			wantSettle:  stopclass.VerdictOrch, wantHalts: 2,
 		},
 		{
-			name:        "a spent fixer's halt at full is handed back at once",
-			level:       stopclass.LevelFull,
+			name:        "a spent fixer's halt is handed back at once",
 			afters:      []shedengine.Status{landingStatus("fixer-spent", plan, halt)},
 			wantActions: []string{shedrun.SettleHandBack},
 			wantSettle:  stopclass.VerdictOrch, wantHalts: 1,
 		},
 		{
-			name:        "a transient halt at halts is handed back as before",
-			level:       stopclass.LevelHalts,
-			afters:      []shedengine.Status{landingStatus(landingTransientKind, plan, halt)},
-			wantActions: []string{shedrun.SettleHandBack},
-			wantSettle:  stopclass.VerdictOrch, wantHalts: 1,
-		},
-		{
 			name:        "a driver restarted after the re-run hands the visit's next halt back",
-			level:       stopclass.LevelFull,
 			seeded:      []SettleRecord{earlierRerun},
 			afters:      []shedengine.Status{landingStatus(landingTransientKind, plan, refolded)},
 			wantActions: []string{shedrun.SettleLandingRerun, shedrun.SettleHandBack},
@@ -89,7 +78,6 @@ func TestGoDriver_LandingRerun(t *testing.T) {
 		},
 		{
 			name:   "a later visit of the row is re-run again, and its next halt is the row's third",
-			level:  stopclass.LevelFull,
 			seeded: []SettleRecord{earlierRerun},
 			afters: []shedengine.Status{
 				landingStatus(landingTransientKind, plan, halt, plan, halt),
@@ -100,7 +88,6 @@ func TestGoDriver_LandingRerun(t *testing.T) {
 		},
 		{
 			name:   "a goto onto the row starts a new visit",
-			level:  stopclass.LevelFull,
 			seeded: []SettleRecord{earlierRerun},
 			afters: []shedengine.Status{
 				landingStatus(landingTransientKind, plan, halt, landingEntry("Build", shedengine.OutcomeGoto, 0), halt),
@@ -121,7 +108,7 @@ func TestGoDriver_LandingRerun(t *testing.T) {
 			}
 
 			outcome := driveHaltRun(t, root, haltRun{
-				steps: len(tt.afters), level: tt.level, envelopes: envelopes, afters: tt.afters,
+				steps: len(tt.afters), envelopes: envelopes, afters: tt.afters,
 				transientLandingHalt: func(kind string) bool { return kind == landingTransientKind },
 			})
 

@@ -30,16 +30,18 @@ type StopRecordPaths struct {
 // classOf returns the settlement table's class of stop, decided as decision says with facts.
 // It returns "" for a stop outside the table.
 // A stop handed over to a newer build is a stale build, whatever left it.
+// A start refused for want of the operator's approval is an operator step, whatever transient class it also carries.
 // A stop of a class the rule table settles within the table's bound keeps that class, re-stepped or handed back.
 // Otherwise a network failure and a re-step of an interrupted step are waits outside the table,
 // and an awaiting stop that is no review escalation is a wait by design.
 // A gate failure only the run's parent settles is the parent's run question.
-// A review escalation that awaits the operator alone is an operator step, whatever its cause.
 func classOf(stop Stop, decision driveDecision, facts driveFacts) stopclass.Class {
 	state := stop.Key().State
 	switch {
 	case decision.Action == driveActionHandOver:
 		return stopclass.ClassStaleBuild
+	case awaitsApproval(stop):
+		return stopclass.ClassOperatorStep
 	case state == string(shedengine.StateBlocked) && facts.StuckCause == shedengine.StuckGateParent:
 		return stopclass.ClassRunQuestion
 	case lymClassOf(stop, facts.StuckCause) != "":
@@ -54,8 +56,6 @@ func classOf(stop Stop, decision driveDecision, facts driveFacts) stopclass.Clas
 		return stopclass.ClassLanding
 	case budgetExhausted(stop):
 		return stopclass.ClassBounceBudget
-	case state == string(shedengine.StateAwaiting) && facts.AwaitsOperator:
-		return stopclass.ClassOperatorStep
 	// The cause decides before eligibility does, so an admitted budget escalation keeps its own class.
 	case state == string(shedengine.StateAwaiting) && facts.BudgetEscalation:
 		return stopclass.ClassBudgetEscalation
@@ -140,8 +140,7 @@ func (d *goDriver) trackStop(stop Stop, class stopclass.Class) {
 
 // ensureTracked gives stop an identity when the driver reached it without deciding it, as a hand-back of a failure does.
 // A stop this driver already tracks keeps its identity and class, and a stop with no state gets none.
-// A stop it takes over from the record keeps a recorded escalation or operator-step class.
-// Those classes rest on facts not read here.
+// A stop it takes over from the record keeps a recorded escalation class, which rests on facts not read here.
 // Any other recorded class is classified afresh, so a class this binary does not know is never read.
 func (d *goDriver) ensureTracked(stop Stop) {
 	key := stop.Key()
@@ -151,7 +150,7 @@ func (d *goDriver) ensureTracked(stop Stop) {
 	d.loadStops()
 	if d.stops.Open && d.stops.Stop.StopKey == key {
 		switch stopclass.Class(d.stops.Stop.Class) {
-		case stopclass.ClassReviewEscalation, stopclass.ClassBudgetEscalation, stopclass.ClassOperatorStep:
+		case stopclass.ClassReviewEscalation, stopclass.ClassBudgetEscalation:
 			d.tracked, d.trackedKey = true, key
 			return
 		}
@@ -244,31 +243,9 @@ func (d *goDriver) stamped(record SettleRecord) SettleRecord {
 	return record
 }
 
-// autonomy returns the run's autonomy reading; an unwired Autonomy reads the level off, read.
-func (d *goDriver) autonomy() stopclass.Reading {
-	if d.deps.Autonomy == nil {
-		return stopclass.Reading{Level: stopclass.LevelOff, Read: true}
-	}
-	return d.deps.Autonomy()
-}
-
-// level returns the run's autonomy level, off when it did not read.
-func (d *goDriver) level() stopclass.Level {
-	if reading := d.autonomy(); reading.Read {
-		return reading.Level
-	}
-	return stopclass.LevelOff
-}
-
-// acceptHeld reports whether the settlement table holds an accept over an escalated round at the run's reading.
-// An unread level answers the row's unread verdict, which holds it.
-func (d *goDriver) acceptHeld() bool {
-	return stopclass.Decide(stopclass.ActionAcceptHeld, d.autonomy()) == stopclass.VerdictHeld
-}
-
 // recordHalt works out the halt facts of the hand-back at stop and records them.
 // The facts go on the stop record and, for a stop that left a halt entry, on that entry through RecordHalt.
-// The verdict is the settlement table's for the stop's class, the run's level and the counts at its row;
+// The verdict is the settlement table's for the stop's class and the counts at its row;
 // a stop the table gives lym is handed back to the orch, since lym did not settle it.
 // It returns the facts, the zero value for a stop outside the table, which records nothing.
 func (d *goDriver) recordHalt(stop Stop) shedengine.HaltFacts {
@@ -290,7 +267,7 @@ func (d *goDriver) recordHalt(stop Stop) shedengine.HaltFacts {
 	records = append(records, SettleRecord{StopKey: key, StopID: current.ID, Class: current.Class, HistoryIndex: current.HistoryIndex})
 	class := stopclass.Class(current.Class)
 	halts, lymSettles := CountAtRow(history, records, key.CurrentProducer, class)
-	verdict := stopclass.Settle(class, d.level(), halts, lymSettles).Verdict
+	verdict := stopclass.Settle(class, halts, lymSettles).Verdict
 	if verdict == stopclass.VerdictLym {
 		verdict = stopclass.VerdictOrch
 	}
@@ -305,7 +282,7 @@ func (d *goDriver) recordHalt(stop Stop) shedengine.HaltFacts {
 }
 
 // withinLymBound reports whether the settlement table gives lym stop, of class, at its row.
-// It reads the table for the run's level and the counts at the row over history and records.
+// It reads the table for the counts at the row over history and records.
 // The counts include the stop itself, under the identity the stop record holds open at its key, or a pending one.
 func (d *goDriver) withinLymBound(stop Stop, class stopclass.Class, history []shedengine.HistoryEntry, records []SettleRecord) bool {
 	d.loadStops()
@@ -316,7 +293,7 @@ func (d *goDriver) withinLymBound(stop Stop, class stopclass.Class, history []sh
 	}
 	current := SettleRecord{StopKey: key, StopID: id, Class: string(class), HistoryIndex: haltEntryIndex(stop, d.deps.PreconditionHaltsLeaveNoEntry)}
 	halts, lymSettles := CountAtRow(history, append(slices.Clone(records), current), key.CurrentProducer, class)
-	return stopclass.Settle(class, d.level(), halts, lymSettles).Verdict == stopclass.VerdictLym
+	return stopclass.Settle(class, halts, lymSettles).Verdict == stopclass.VerdictLym
 }
 
 // haltStamp renders facts as the stamps a hand-back's notice carries, each opening with "; ".

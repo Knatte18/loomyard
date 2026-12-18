@@ -1,4 +1,4 @@
-<!-- This is the answerer's launch prompt: the cold session a worktree's autonomy module starts under full autonomy
+<!-- This is the answerer's launch prompt: the cold session a worktree's autonomy module starts
      for one question a run's agent asked its parent, in place of the orch.
      It is filled via internal/stencil.Fill (internal/autonomyengine's AnswererPrompt) and typed into the session as its entire instruction set.
      Every marker below is a top-level {{.X}} substitution and every one is required non-empty:
