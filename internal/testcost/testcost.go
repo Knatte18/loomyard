@@ -2,6 +2,7 @@
 //
 // The line reports what the binary's tests cost in terms that do not depend on the machine or its load:
 // counts of the costly operations they made and the time they slept.
+// On Linux it also reports counts the kernel keeps: the binary's I/O and its children's page faults and context switches.
 // It also reports the CPU time of the binary and of the children it waited for.
 // That time depends on the machine but little on its load.
 // The line is Prefix followed by a Cost encoded as one JSON object.
@@ -30,6 +31,68 @@ type Counts struct {
 	TmuxServers int `json:"tmux_servers"`
 	// SleepSeconds is the time the binary's goroutines spent asleep, summed over goroutines and sampled.
 	SleepSeconds float64 `json:"sleep_seconds"`
+	// Kernel holds the counts the kernel keeps, nil where the binary could not read them, as off Linux.
+	Kernel *KernelCounts `json:"kernel,omitempty"`
+}
+
+// KernelCounts are the counts the kernel keeps of a test binary's work and of every child it reaped.
+// They need no root.
+type KernelCounts struct {
+	// ReadBytes and WriteBytes count the bytes the binary and its reaped children passed through read and write calls.
+	// ReadCalls and WriteCalls count those calls.
+	ReadBytes  int64 `json:"read_bytes"`
+	WriteBytes int64 `json:"write_bytes"`
+	ReadCalls  int64 `json:"read_calls"`
+	WriteCalls int64 `json:"write_calls"`
+	// MinorFaults counts the reaped children's page faults that no disk read served.
+	// MajorFaults counts those a disk read served.
+	MinorFaults int64 `json:"minor_faults"`
+	MajorFaults int64 `json:"major_faults"`
+	// VoluntarySwitches counts the times a reaped child gave up the CPU to wait.
+	// InvoluntarySwitches counts the times the scheduler took the CPU from one.
+	VoluntarySwitches   int64 `json:"voluntary_switches"`
+	InvoluntarySwitches int64 `json:"involuntary_switches"`
+}
+
+// Add returns the sum of k and other, field by field, nil when both are nil; a nil one adds nothing.
+func (k *KernelCounts) Add(other *KernelCounts) *KernelCounts {
+	if k == nil {
+		return other
+	}
+	if other == nil {
+		return k
+	}
+	return &KernelCounts{
+		ReadBytes:           k.ReadBytes + other.ReadBytes,
+		WriteBytes:          k.WriteBytes + other.WriteBytes,
+		ReadCalls:           k.ReadCalls + other.ReadCalls,
+		WriteCalls:          k.WriteCalls + other.WriteCalls,
+		MinorFaults:         k.MinorFaults + other.MinorFaults,
+		MajorFaults:         k.MajorFaults + other.MajorFaults,
+		VoluntarySwitches:   k.VoluntarySwitches + other.VoluntarySwitches,
+		InvoluntarySwitches: k.InvoluntarySwitches + other.InvoluntarySwitches,
+	}
+}
+
+// Lower returns k with each count lowered to other's where that is lower, nil when both are nil.
+// A nil one lowers nothing, so a baseline measured before the kernel counts existed takes the first ones measured.
+func (k *KernelCounts) Lower(other *KernelCounts) *KernelCounts {
+	if k == nil {
+		return other
+	}
+	if other == nil {
+		return k
+	}
+	return &KernelCounts{
+		ReadBytes:           min(k.ReadBytes, other.ReadBytes),
+		WriteBytes:          min(k.WriteBytes, other.WriteBytes),
+		ReadCalls:           min(k.ReadCalls, other.ReadCalls),
+		WriteCalls:          min(k.WriteCalls, other.WriteCalls),
+		MinorFaults:         min(k.MinorFaults, other.MinorFaults),
+		MajorFaults:         min(k.MajorFaults, other.MajorFaults),
+		VoluntarySwitches:   min(k.VoluntarySwitches, other.VoluntarySwitches),
+		InvoluntarySwitches: min(k.InvoluntarySwitches, other.InvoluntarySwitches),
+	}
 }
 
 // Cost is what one test binary's run cost: its counts, and the CPU time of the binary and of every child it waited for.
@@ -52,6 +115,7 @@ func (c Cost) Add(other Cost) Cost {
 			GitCalls:     c.GitCalls + other.GitCalls,
 			TmuxServers:  c.TmuxServers + other.TmuxServers,
 			SleepSeconds: c.SleepSeconds + other.SleepSeconds,
+			Kernel:       c.Kernel.Add(other.Kernel),
 		},
 		UserSeconds:   c.UserSeconds + other.UserSeconds,
 		SystemSeconds: c.SystemSeconds + other.SystemSeconds,

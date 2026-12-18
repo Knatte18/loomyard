@@ -339,6 +339,11 @@ and the CPU time of the binary and the children it waited for, which depends on 
 - The counts are every git process in the binary's process tree, the processes and tmux servers the kits start,
   and the time its goroutines spend asleep.
   A rise names why a package got slower.
+- On Linux the line also holds the counts the kernel keeps, with no root:
+  the bytes and calls of read and write of the binary and every child it reaped,
+  and the page faults and context switches of those children.
+  The binary is a child subreaper, so a daemon a test starts is reaped and counted when it exits before the line is printed.
+  These kernel counts are kept in the baselines and shown by `lym gate report`, and no call is judged against them.
 - The hub keeps a baseline of each package's counts per tier, and of its CPU time per tier and machine.
   A passing `finalize` call keeps what its runs measured, and the change's landing sets a missing baseline from it
   and lowers one the package now beats, so a baseline follows its package down and never rises by itself.

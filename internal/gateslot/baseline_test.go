@@ -146,6 +146,33 @@ func TestPackageBaselines(t *testing.T) {
 		}
 	})
 
+	t.Run("kernel counts follow down each on its own, and a measurement without them keeps the baseline's", func(t *testing.T) {
+		t.Parallel()
+		kernel := gateslot.BaselinesPath(t.TempDir())
+		for _, tt := range []struct{ measured, want *testcost.KernelCounts }{
+			{nil, nil},
+			{&testcost.KernelCounts{ReadBytes: 900, MinorFaults: 40}, &testcost.KernelCounts{ReadBytes: 900, MinorFaults: 40}},
+			{&testcost.KernelCounts{ReadBytes: 700, MinorFaults: 50}, &testcost.KernelCounts{ReadBytes: 700, MinorFaults: 40}},
+			{nil, &testcost.KernelCounts{ReadBytes: 700, MinorFaults: 40}},
+		} {
+			costs := map[string]testcost.Cost{pkg: {Counts: testcost.Counts{Kernel: tt.measured}}}
+			if err := gateslot.KeepMeasurement(kernel, "s1", []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: costs}}, at); err != nil {
+				t.Fatalf("KeepMeasurement() = %v; want nil", err)
+			}
+			if err := gateslot.SettleMeasurement(kernel, "s1", nil, at); err != nil {
+				t.Fatalf("SettleMeasurement() = %v; want nil", err)
+			}
+			baselines, err := gateslot.ReadBaselines(kernel)
+			if err != nil {
+				t.Fatalf("ReadBaselines() = %v; want nil", err)
+			}
+			got, _ := baselines.Of(pkg, 0, at)
+			if diff := cmp.Diff(tt.want, got.Counts.Kernel); diff != "" {
+				t.Errorf("kernel baseline after measuring %+v mismatch (-want +got):\n%s", tt.measured, diff)
+			}
+		}
+	})
+
 	t.Run("a malformed record is replaced by the measurement", func(t *testing.T) {
 		t.Parallel()
 		malformed := filepath.Join(t.TempDir(), "baselines.json")

@@ -32,6 +32,7 @@ func fixedFloor(least float64) func(float64) float64 {
 }
 
 // costCounts are the counts the ratchet judges, in the order a finding names them.
+// The kernel counts are not among them: they are recorded and reported until their spread between runs is known.
 var costCounts = []costCount{
 	{name: "processes", floor: fixedFloor(2), of: func(c testcost.Counts) float64 { return float64(c.Processes) }},
 	{name: "git calls", floor: fixedFloor(2), of: func(c testcost.Counts) float64 { return float64(c.GitCalls) }},

@@ -883,6 +883,7 @@
 // `droppable_exemptions` lists each package whose exemption a kept record noticed can go, with its newest such time.
 // `package_costs` gives, per package and tier, its cost baseline inside a hub, its stated rises,
 // and its newest cost a kept record measured, with that run's host and start.
+// A baseline and a cost measured on Linux hold the kernel counts too, which no call is judged against.
 // A baseline set under a rise names it in `raised_by`.
 // Inside a hub, `fixers` tallies the gate fixers of each reported slug from the hub's records repository.
 // It reads each archive tag and records branch of the slug, and counts a fixer kept at several of them once.

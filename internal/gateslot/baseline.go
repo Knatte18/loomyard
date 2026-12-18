@@ -47,6 +47,7 @@ type PackageBaseline struct {
 type TierBaseline struct {
 	// Counts holds, per count, the least any measured run made.
 	// The sleep time is lowered only by a measurement below it by more than SleepSlack.
+	// The kernel counts are kept and reported, and no call is judged against them.
 	Counts testcost.Counts `json:"counts"`
 	// CPUSeconds maps a machine name to the least CPU time a measured run on that machine took.
 	CPUSeconds map[string]float64 `json:"cpu_seconds,omitempty"`
@@ -267,6 +268,7 @@ func updateBaselines(path string, change func(PackageBaselines) PackageBaselines
 
 // lowerCounts returns baseline with each count lowered to measured's where that is lower.
 // The sleep time is lowered only when measured's is lower by more than SleepSlack.
+// A baseline with no kernel counts takes measured's.
 func lowerCounts(baseline, measured testcost.Counts) testcost.Counts {
 	sleep := baseline.SleepSeconds
 	if measured.SleepSeconds < sleep-SleepSlack(sleep) {
@@ -277,5 +279,6 @@ func lowerCounts(baseline, measured testcost.Counts) testcost.Counts {
 		GitCalls:     min(baseline.GitCalls, measured.GitCalls),
 		TmuxServers:  min(baseline.TmuxServers, measured.TmuxServers),
 		SleepSeconds: sleep,
+		Kernel:       baseline.Kernel.Lower(measured.Kernel),
 	}
 }

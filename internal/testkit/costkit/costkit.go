@@ -14,8 +14,23 @@
 //     A wait on a timer inside a select or a channel receive is no sleep and goes uncounted.
 //
 // Report adds the CPU time of the binary and of every child it waited for, on Linux and macOS, and prints the line.
-// The CPU time of a build handed to DiscountBuild is taken off it, since it depends on the build cache.
+// On Linux it also adds the counts the kernel keeps:
+// the bytes and calls of read and write of the binary and every child it reaped,
+// and the page faults and context switches of those children.
+// The CPU time, page faults and context switches of a build handed to DiscountBuild are taken off them.
+// They depend on the build cache.
+// The build's I/O stays in, since the kernel keeps no reaped child's I/O apart.
 // Snapshot reads the same figures without ending the measurement.
+//
+// On Linux, Start makes the binary a child subreaper.
+// A daemon a test starts, such as a tmux server, is then reparented to the binary when its starter exits,
+// and its figures join the binary's once it is reaped.
+// The kernel hands such an orphan to the binary's main thread, and the kit keeps the main goroutine on that thread.
+// No test runs on the main goroutine, so until Report the main thread's only children are adopted orphans.
+// On each child's exit until Report the kit reaps the main thread's exited children,
+// and it never takes a child a test started from that child's Wait.
+// Where the kernel lists no thread's children, the binary is no subreaper,
+// and an orphan's figures go to whichever process adopts it.
 //
 // A binary that inherits a trace2 event target leaves it as it is.
 // Its git events then reach whoever set it, such as the parent of a test binary re-executed as a helper.
@@ -129,6 +144,9 @@ func Start(dir string) {
 		m.openCensus()
 		m.listen(filepath.Join(dir, traceSocketName))
 	}
+	if !m.uncounted {
+		startReaping()
+	}
 	go m.sampleSleep()
 	running = m
 }
@@ -210,10 +228,12 @@ func CountTmuxServer() {
 }
 
 // DiscountBuild takes the CPU time of build, a finished build the binary waited for, off the run's CPU time.
-// That time includes the build's own waited children, and depends on what the build cache already holds.
+// On Linux it also takes the build's page faults and context switches off the run's.
+// Those figures include the build's own waited children, and depend on what the build cache already holds.
 func DiscountBuild(build *os.ProcessState) {
 	buildUserNanos.Add(int64(build.UserTime()))
 	buildSystemNanos.Add(int64(build.SystemTime()))
+	discountBuildKernel(build)
 }
 
 // Snapshot returns what the run has cost so far, its CPU time included.
@@ -225,6 +245,7 @@ func Snapshot() testcost.Cost {
 			GitCalls:     int(gitCalls.Load()),
 			TmuxServers:  int(tmuxServers.Load()),
 			SleepSeconds: time.Duration(sleepNanos.Load()).Seconds(),
+			Kernel:       kernelCounts(),
 		},
 		UserSeconds:   max(0, user-time.Duration(buildUserNanos.Load()).Seconds()),
 		SystemSeconds: max(0, system-time.Duration(buildSystemNanos.Load()).Seconds()),
@@ -233,6 +254,7 @@ func Snapshot() testcost.Cost {
 
 // Report ends the measurement Start began and writes the cost line to w.
 // It stops the sampler, reads the trace2 events already sent and unsets the event target Start set.
+// It reaps the orphans that have exited, so their figures are in the line, and then stops reaping.
 // A measurement that could not count git calls writes nothing.
 func Report(w io.Writer) {
 	runningMu.Lock()
@@ -263,6 +285,7 @@ func (m *measurement) end() {
 		os.Unsetenv(trace2EventEnv)
 	}
 	m.closeCensus()
+	stopReaping()
 }
 
 // readTrace counts the start event of every git process until the socket's read deadline passes or it closes.

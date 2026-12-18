@@ -574,6 +574,8 @@ and leaves the rest of the report as it was.
   Outcome: open; nothing has yet acted on the study.
 - [test-git-call-sources](test-git-call-sources.md) — how many of seven git-heavy test packages' git processes come from fixtures and how many from the code under test, the builders, code paths and tests behind each, and where to restructure.
   Outcome: open; the production git layer's lookups were cut by `git-lookups-in-process`, which reads repository config and remote URLs in process; the template and per-package restructures are still open.
+- [kernel-count-spread-2026-12-18](speed/kernel-count-spread-2026-12-18.md) — how far each kernel count of the cost line moves over ten tier2 runs of `internal/reedengine` on one machine, beside CPU time.
+  Outcome: open; the kernel counts are recorded and reported, and no call is judged against them yet.
 - [run-time-savings-study](run-time-savings-study.md) — where a week of landed darn runs and two weeks of arras runs still spend time they need not, read from reports, run records and code, with each place ranked by minutes saved per run.
   Outcome: open; rank 2 is declined, since a break the import graph cannot see must stop the landing rather than reach the main branch, so Finalize runs every tier over the whole tree at each landing; rank 3 is declined, since the Bouncer already verifies reported BLOCKING fixes before it escalates, 64 of the 67 round-1 continues, of every kind, answered a decision-class escalation while 3 were budget continues over open BLOCKING entries, and in 16 of the 31 runs whose round 2 raised a BLOCKING finding it was a defect the round-1 fix introduced or round 1 missed; ranks 1, 4 and 5 are still open.
 

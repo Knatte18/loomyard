@@ -14,6 +14,7 @@
 // IsAlive reports whether a pid answers a signal, which a zombie still does;
 // IsRunning reports whether it is alive and not a zombie,
 // so a process that exited but was not yet reaped counts as gone.
+// IsZombie reports whether a pid is such a process, which on Windows none is.
 //
 // Reap waits on a started command in the background,
 // so a detached child its starter never waits on leaves no zombie.

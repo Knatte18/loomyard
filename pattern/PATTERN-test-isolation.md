@@ -102,6 +102,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   and prints the package's cost line on stdout before its sweep.
   A test that sets the variable itself takes its own git calls out of the count.
   A binary that inherits a value keeps it, opens no socket and prints no cost line.
+  On Linux a binary that counts its git calls is also a child subreaper,
+  so a daemon a test starts is reaped by the binary when it exits before the cost line is printed, rather than by init.
 - A test that makes a directory read-only or unreadable takes the change from `permkit.Chmod`,
   which registers the restore that lets the test's temp tree be removed.
 - After the run `Main` sweeps the servers.

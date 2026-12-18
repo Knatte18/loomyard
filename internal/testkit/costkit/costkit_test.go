@@ -1,4 +1,5 @@
-// costkit_test.go covers the measurement of a test binary's run: git calls, kit processes, tmux servers and sleep.
+// costkit_test.go covers the measurement of a test binary's run.
+// It checks git calls, kit processes, tmux servers, sleep and kernel counts.
 // It spawns git.
 
 package costkit_test
@@ -62,6 +63,9 @@ func TestMeasurement(t *testing.T) {
 	// The goroutine sleeps far past the deadline, so it stays asleep for every sample the wait reads.
 	go time.Sleep(time.Hour)
 	awaitCost(t, func(cost testcost.Cost) bool { return cost.SleepSeconds > before.SleepSeconds })
+
+	// The kit reaps orphans only until Report, so the kernel counts are checked before it.
+	checkKernelCounts(t)
 
 	var line bytes.Buffer
 	costkit.Report(&line)

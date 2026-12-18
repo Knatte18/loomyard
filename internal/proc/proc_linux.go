@@ -30,11 +30,14 @@ func IsAlive(pid int) bool {
 // it still answers a signal, yet it is not running.
 // A live pid whose stat cannot be parsed counts as running.
 func IsRunning(pid int) bool {
-	if !IsAlive(pid) {
-		return false
-	}
+	return IsAlive(pid) && !IsZombie(pid)
+}
+
+// IsZombie reports whether the process identified by pid has exited and awaits its parent's wait.
+// It reports false when the process does not exist or its stat cannot be parsed.
+func IsZombie(pid int) bool {
 	fields, ok := statFieldsAfterName(pid)
-	return !ok || fields[0] != "Z"
+	return ok && fields[0] == "Z"
 }
 
 // StartTime returns the start time of the process identified by pid, in the form Claude's session registry uses.

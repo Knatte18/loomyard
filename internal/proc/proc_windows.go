@@ -56,6 +56,11 @@ func IsRunning(pid int) bool {
 	return IsAlive(pid)
 }
 
+// IsZombie reports false on Windows, which has no zombie state.
+func IsZombie(pid int) bool {
+	return false
+}
+
 // StartTime reports false on Windows, where no start time is readable, so a caller that needs one fails closed.
 func StartTime(pid int) (string, bool) {
 	return "", false

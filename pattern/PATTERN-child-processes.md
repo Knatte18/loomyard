@@ -73,3 +73,6 @@ so the process is reparented out of the starter's tree (the Slack relay).
 The starter still waits on the intermediate.
 The released process is reaped by whatever it is reparented to.
 No lym process is a child subreaper.
+A Go test binary that runs through `tmuxkit.Main` is one on Linux, so it can count a daemon's cost:
+`internal/testkit/costkit` keeps the main goroutine on the main thread, which the kernel hands every orphan to,
+and while it measures it reaps only the main thread's exited children, so a child a test started is left to its own Wait.
