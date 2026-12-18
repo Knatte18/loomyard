@@ -255,6 +255,7 @@
 // BudgetLine renders the budget line, which names the test packages over their time budget or their cost baseline.
 // FindBudgetFindings finds it.
 // The line says whether another failure stands beside them, so a site tells a result whose only failures they are.
+// It also names those of them whose test or fixture files the change under test edits.
 // BudgetFindingLine renders the line of one package's time finding and CostFindingLine of its cost finding;
 // both open alike, and WithoutBudgetLines drops them and the budget line.
 //

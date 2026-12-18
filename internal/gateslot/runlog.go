@@ -168,6 +168,9 @@ type RunRecord struct {
 	CostFindings []CostOverrun `json:"cost_findings,omitempty"`
 	// CostNotices lists the packages past their cost baseline that the change under test does not touch, sorted by package.
 	CostNotices []CostOverrun `json:"cost_notices,omitempty"`
+	// CostUnconfirmed lists, sorted by package, the CPU rises of touched packages that the re-run repeated on a loaded host.
+	// Each passes unconfirmed, as a time over its budget does on such a host.
+	CostUnconfirmed []CostOverrun `json:"cost_unconfirmed,omitempty"`
 	// Placement is how the run's machine was decided: the bar or cause that kept it here, and the weighing that placed it.
 	// It is nil on a record of a run never placed, such as a carried tier, and on one written before the field existed.
 	Placement *PlacementRecord `json:"placement,omitempty"`

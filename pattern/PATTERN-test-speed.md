@@ -365,6 +365,9 @@ and the CPU time of the binary and the children it waited for, which depends on 
   The sleep time is sampled, so its floor grows with the square root of the baseline.
   An untouched one passes with a notice, and a package with no baseline is judged by its time budget alone.
   Both keys are guard keys.
+- A CPU time still past its allowance in a re-run on the gate's own machine confirms nothing
+  when other work kept half that machine's CPU time busy around the re-run.
+  It passes with a notice, the run record keeps it apart, and the run's pass is not carried.
 - A change that must make a package costlier, such as a new broad test, states why with
   `lym gate baseline raise <package>... --reason <why>`.
   The rise drops the package's baselines and keeps them open for the change's task,

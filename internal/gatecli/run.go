@@ -370,11 +370,14 @@ type runEnd struct {
 	localOnly bool
 	// budget names the packages the run's budget and cost findings name; empty when it has none.
 	budget []string
+	// testsChanged names those of budget whose test or fixture files the change under test touches.
+	testsChanged []string
 	// budgetOnly is set when the run's only failure is a budget finding.
 	budgetOnly bool
 	// toolSkipped is set when a test of the run skipped for what its host lacks, so its pass is not carried.
 	toolSkipped bool
-	// budgetUnconfirmed is set when the run's budget re-run confirmed no time, so its pass is not carried.
+	// budgetUnconfirmed is set when the run's budget re-run confirmed no time, or confirmed a CPU time only on a loaded host.
+	// Its pass is then not carried.
 	budgetUnconfirmed bool
 }
 
@@ -607,6 +610,8 @@ type execution struct {
 	measured []gateslot.Measurement
 	// touched holds the directories of the packages the change under test touches, once a budget check read them.
 	touched map[string]bool
+	// touchedTests holds those of touched that hold a test or fixture file the change touches, read with touched.
+	touchedTests map[string]bool
 	// host is this machine's name, once a budget check read it.
 	host string
 	// placement is how the tier run under way was placed, which its records keep; nil outside a placed run.
@@ -878,8 +883,8 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
 		prebuiltLost: result.prebuiltLost && record.ExitCode != 0,
 		restoreError: nugetRestoreError(result.log), restoreOnFarm: record.Host != "",
-		budget: budget, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0,
-		budgetUnconfirmed: slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
+		budget: budget, testsChanged: e.testsChangedOf(run, budget), budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0,
+		budgetUnconfirmed: len(record.CostUnconfirmed) > 0 || slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
 			return notice.Kind == gateslot.BudgetNoticeRerunVoid || notice.Kind == gateslot.BudgetNoticeRerunLoaded
 		}),
 	}

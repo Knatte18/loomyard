@@ -113,6 +113,10 @@ const (
 	budgetOthersNone = "none"
 	// budgetOthersStand is the second clause's word when another failure stands beside the findings.
 	budgetOthersStand = "stand"
+	// budgetTestsClause opens the budget line's third clause, which names the packages with test or fixture edits.
+	budgetTestsClause = " tests changed: "
+	// budgetTestsNone is the third clause's word when the change edits no test or fixture file of the named packages.
+	budgetTestsNone = "none"
 	// budgetFindingPrefix opens the line of one package's budget finding, of its time or of its cost.
 	budgetFindingPrefix = "gate test: budget finding: "
 	// budgetWayForward is the way forward of a time budget finding.
@@ -128,14 +132,33 @@ const (
 
 // BudgetLine renders the budget line a gate call prints for a result holding a budget finding, of time or of cost.
 // packages are the import paths of the packages the findings name, which the line names sorted and once each.
+// testsChanged are those of packages whose test or fixture files the change edits, which the line names likewise.
 // othersStand says another failure stands beside the findings, such as a failed test, build or lint step.
-func BudgetLine(packages []string, othersStand bool) string {
+func BudgetLine(packages, testsChanged []string, othersStand bool) string {
 	others := budgetOthersNone
 	if othersStand {
 		others = budgetOthersStand
 	}
 	named := slices.Compact(slices.Sorted(slices.Values(packages)))
-	return fmt.Sprintf("%s%s;%s%s; way forward: %s", budgetFindingsPrefix, strings.Join(named, ", "), budgetOthersClause, others, budgetLineWayForward)
+	tests := budgetTestsNone
+	if len(testsChanged) > 0 {
+		tests = strings.Join(slices.Compact(slices.Sorted(slices.Values(testsChanged))), ", ")
+	}
+	return fmt.Sprintf("%s%s;%s%s;%s%s; way forward: %s",
+		budgetFindingsPrefix, strings.Join(named, ", "), budgetOthersClause, others, budgetTestsClause, tests, budgetLineWayForward)
+}
+
+// BudgetLineFacts is what a budget line states.
+type BudgetLineFacts struct {
+	// Packages names the packages of the findings, joined by ", ".
+	Packages string
+	// OthersStand says another failure stands beside the findings.
+	OthersStand bool
+	// TestsChanged names, joined by ", ", the named packages whose test or fixture files the change under test edits.
+	// It is empty when the change edits none of them, or when the line states nothing of their tests.
+	TestsChanged string
+	// TestsStated says the line states which named packages' test or fixture files the change edits.
+	TestsStated bool
 }
 
 // BudgetFindingLine renders the line of finding in the tier or guard run labelled run.
@@ -169,22 +192,53 @@ func CostFindingLine(run string, overrun CostOverrun) string {
 }
 
 // RisesText renders rises as one clause per rise, joined by commas.
-// A clause reads such as `git calls 40 over a baseline of 30 and 36 allowed`.
+// A clause reads such as `git calls 40, 4 past the 36 a baseline of 30 allows`, naming the margin past the allowance.
+// A clause's figures share the fewest decimals at which the measured value, the allowance and the margin read apart,
+// so a rise never prints as equal to its allowance.
 func RisesText(rises []CostRise) string {
 	clauses := make([]string, len(rises))
 	for i, rise := range rises {
-		clauses[i] = fmt.Sprintf("%s %s over a baseline of %s and %s allowed",
-			rise.Measure, measureText(rise.Measured), measureText(rise.Baseline), measureText(rise.Allowed))
+		digits := riseDecimals(rise)
+		clauses[i] = fmt.Sprintf("%s %s, %s past the %s a baseline of %s allows", rise.Measure,
+			measureText(rise.Measured, digits), measureText(rise.Measured-rise.Allowed, digits),
+			measureText(rise.Allowed, digits), measureText(rise.Baseline, digits))
 	}
 	return strings.Join(clauses, ", ")
 }
 
-// measureText renders a measure's value: a whole number without a fraction, any other with one decimal.
-func measureText(value float64) string {
-	if value == math.Trunc(value) {
+// riseDecimalsMost caps the decimals riseDecimals tries before it falls back to each figure's shortest exact form.
+const riseDecimalsMost = 6
+
+// riseDecimals returns the decimals the figures of rise render with, -1 for each figure's shortest exact form.
+// Whole figures render with none.
+// Any other rise takes the fewest decimals, from one, at which its measured value and allowance differ.
+// Its margin past the allowance must not read as zero there either, nor a baseline that is not whole.
+func riseDecimals(rise CostRise) int {
+	margin := rise.Measured - rise.Allowed
+	if isWhole(rise.Measured) && isWhole(rise.Allowed) && isWhole(rise.Baseline) {
+		return 0
+	}
+	for digits := 1; digits <= riseDecimalsMost; digits++ {
+		rounded := func(value float64) string { return strconv.FormatFloat(value, 'f', digits, 64) }
+		if rounded(rise.Measured) != rounded(rise.Allowed) && strings.Trim(rounded(margin), "0.") != "" &&
+			(isWhole(rise.Baseline) || strings.Trim(rounded(rise.Baseline), "0.") != "") {
+			return digits
+		}
+	}
+	return -1
+}
+
+// measureText renders a measure's value: a whole number without a fraction, any other with digits decimals.
+func measureText(value float64, digits int) string {
+	if isWhole(value) {
 		return strconv.FormatFloat(value, 'f', 0, 64)
 	}
-	return strconv.FormatFloat(value, 'f', 1, 64)
+	return strconv.FormatFloat(value, 'f', digits, 64)
+}
+
+// isWhole reports whether value has no fraction.
+func isWhole(value float64) bool {
+	return value == math.Trunc(value)
 }
 
 // budgetSource names where a budget comes from: the package's own exemption or the default.
@@ -199,22 +253,32 @@ func budgetSource(exempt bool) string {
 // A gate call prints it for every result holding a test package over its time budget or its cost baseline.
 // It prints it with or without other failures.
 // The line opens with budgetFindingsPrefix and names the packages' import paths joined by ", ".
-// It goes on with `; other failures: none` or `; other failures: stand`, then `; way forward: ` and the way forward.
-// The package list holds no semicolon.
-// packages is that list, and othersStand reports whether another failure stands beside the findings;
-// a second clause naming neither word reads as standing, so a malformed line never hides a failure.
+// It goes on with `; other failures: none` or `; other failures: stand`.
+// Then comes `; tests changed: ` with `none` or the packages whose test or fixture files the change edits.
+// Last comes `; way forward: ` with the way forward.
+// The package lists hold no semicolon.
+// A second clause naming neither word reads as another failure standing, so a malformed line never hides a failure.
+// A line with no tests clause states nothing of the packages' tests.
 // ok is false when log holds no budget line.
-func FindBudgetFindings(log string) (packages string, othersStand bool, ok bool) {
+func FindBudgetFindings(log string) (facts BudgetLineFacts, ok bool) {
 	for _, line := range strings.Split(log, "\n") {
 		rest, found := strings.CutPrefix(strings.TrimRight(line, "\r"), budgetFindingsPrefix)
 		if !found {
 			continue
 		}
-		packages, rest, _ = strings.Cut(rest, ";")
-		others, _, _ := strings.Cut(strings.TrimPrefix(rest, budgetOthersClause), ";")
-		return packages, others != budgetOthersNone, true
+		packages, rest, _ := strings.Cut(rest, ";")
+		others, rest, _ := strings.Cut(strings.TrimPrefix(rest, budgetOthersClause), ";")
+		facts = BudgetLineFacts{Packages: packages, OthersStand: others != budgetOthersNone}
+		if tests, stated := strings.CutPrefix(rest, budgetTestsClause); stated {
+			tests, _, _ = strings.Cut(tests, ";")
+			facts.TestsStated = true
+			if tests != budgetTestsNone {
+				facts.TestsChanged = tests
+			}
+		}
+		return facts, true
 	}
-	return "", false, false
+	return BudgetLineFacts{}, false
 }
 
 // WithoutBudgetLines returns log with every budget line and every budget finding's line left out.

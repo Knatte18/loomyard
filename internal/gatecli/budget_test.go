@@ -148,6 +148,11 @@ func TestBudgetJudgment(t *testing.T) {
 		wantPackageCosts []gateslot.PackageCost
 		wantCostFindings []gateslot.CostOverrun
 		wantCostNotices  []gateslot.CostOverrun
+		// wantCostUnconfirmed are the CPU rises the re-run repeated on a loaded host.
+		wantCostUnconfirmed []gateslot.CostOverrun
+		// testsTouched says the change touches a test file of package a; wantTestsChanged are the finding packages so named.
+		testsTouched     bool
+		wantTestsChanged []string
 		// wantBaselineA is package a's baseline in tier0 after the run, its update time aside; nil when it has none.
 		wantBaselineA *gateslot.TierBaseline
 	}{
@@ -302,8 +307,8 @@ func TestBudgetJudgment(t *testing.T) {
 			first: []string{goPackageEvent(exempt, "start", "", 0, 0), goPackageEvent(exempt, "pass", "", 0, 0.5)},
 		},
 		{
-			name: "a touched package whose git calls rise past their margin over the baseline fails with a cost finding, and no other call records it",
-			gate: "card", first: costed(pkgA, 40, 4), seeds: seedsA,
+			name: "a touched package whose git calls rise past their margin over the baseline fails with a cost finding naming its changed tests, and no other call records it",
+			gate: "card", first: costed(pkgA, 40, 4), seeds: seedsA, testsTouched: true, wantTestsChanged: []string{pkgA},
 			rerun: rerunCosted(costed(pkgA, 40, 4)), wantRerunTargets: []string{"./a"},
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 4)}},
 			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}}}},
@@ -348,7 +353,7 @@ func TestBudgetJudgment(t *testing.T) {
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 4)}},
 		},
 		{
-			name: "a CPU rise stands when the re-run lands on another machine", first: costed(pkgA, 30, 7), seeds: seedsA,
+			name: "a CPU rise stands when the re-run lands on a machine with no baseline of the package", first: costed(pkgA, 30, 7), seeds: seedsA,
 			rerun: func(t *testing.T) (tierResult, string) {
 				return tierResult{record: gateslot.RunRecord{Host: "kiln"}, packageTimes: measuredTimes(t, costed(pkgA, 30, 1)...)}, ""
 			},
@@ -356,6 +361,24 @@ func TestBudgetJudgment(t *testing.T) {
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
 			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "CPU seconds", Baseline: 4, Measured: 7, Allowed: 6}}}},
 			wantExit:         1, wantBudgetOnly: true,
+		},
+		{
+			name: "a CPU rise passes when the re-run lands on another machine whose own baseline it comes in within", first: costed(pkgA, 30, 7), seeds: seedsA,
+			rerun: func(t *testing.T) (tierResult, string) {
+				return tierResult{record: gateslot.RunRecord{Host: "septim"}, packageTimes: measuredTimes(t, costed(pkgA, 30, 5)...)}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
+		},
+		{
+			name:  "a touched package's CPU rise that its re-run repeats while other work kept this host busy passes unconfirmed",
+			first: costed(pkgA, 30, 7), seeds: seedsA, rerun: rerunCosted(costed(pkgA, 30, 6.5)), hostBusy: []float64{0.2, 0.8},
+			wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
+			wantCostUnconfirmed: []gateslot.CostOverrun{
+				{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "CPU seconds", Baseline: 4, Measured: 6.5, Allowed: 6}}},
+			},
+			wantUnconfirmed: true,
 		},
 		{
 			name: "a finalize run with a test skipped for a missing program moves no baseline of its package",
@@ -391,6 +414,9 @@ func TestBudgetJudgment(t *testing.T) {
 			e := &execution{
 				ctx: t.Context(), request: request, budget: newBudgetPolicy(cfg, request), ratchet: newRatchetPolicy(cfg, request, gateDir, now),
 				touched: touched, host: "neve", runLogDir: t.TempDir(),
+			}
+			if tt.testsTouched {
+				e.touchedTests = touched
 			}
 			var rerunTargets []string
 			rerunner := func(narrowed tierRun) (tierResult, string) {
@@ -429,6 +455,9 @@ func TestBudgetJudgment(t *testing.T) {
 			if diff := cmp.Diff(tt.wantCostNotices, got.record.CostNotices); diff != "" {
 				t.Errorf("CostNotices mismatch (-want +got):\n%s", diff)
 			}
+			if diff := cmp.Diff(tt.wantCostUnconfirmed, got.record.CostUnconfirmed); diff != "" {
+				t.Errorf("CostUnconfirmed mismatch (-want +got):\n%s", diff)
+			}
 			if tt.wantBaselineA != nil {
 				baselines, err := gateslot.ReadBaselines(gateslot.BaselinesPath(gateDir))
 				if err != nil {
@@ -455,6 +484,9 @@ func TestBudgetJudgment(t *testing.T) {
 			}
 			if end.budgetUnconfirmed != tt.wantUnconfirmed {
 				t.Errorf("report() budgetUnconfirmed = %v; want %v", end.budgetUnconfirmed, tt.wantUnconfirmed)
+			}
+			if diff := cmp.Diff(tt.wantTestsChanged, end.testsChanged); diff != "" {
+				t.Errorf("report() testsChanged mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

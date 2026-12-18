@@ -34,6 +34,9 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 		wantBudget      string
 		wantOthersStand bool
 		wantBudgetOnly  bool
+		// wantTestsChanged and wantTestsStated are what the budget line states of the packages' test files.
+		wantTestsChanged string
+		wantTestsStated  bool
 	}{
 		{name: "a crash line", logLines: []string{crashLine}, exit: "134", wantCrash: true, wantDetail: "tier1 (exit 134, SIGABRT)"},
 		{name: "a memory pressure line", logLines: []string{gateslot.MemoryPressureLine("tier1 (exit 1)")}, exit: "1", wantPressure: true, wantDetail: "tier1 (exit 1)"},
@@ -41,7 +44,11 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 		{name: "a prebuilt-lost line", logLines: []string{"--- FAIL: TestA (0.00s)", gateslot.PrebuiltLostLine("tier2 (exit 1)")}, exit: "1", wantLost: true, wantDetail: "tier2"},
 		{name: "a timeout line beside a crash line is a timeout", logLines: []string{timeoutLine, crashLine}, exit: "1", wantTimedOut: true, wantDetail: "tier2"},
 		{name: "neither line", logLines: []string{"FAIL"}, exit: "3"},
-		{name: "a budget line with no other failure", logLines: []string{"budget findings: example.com/m/slow; other failures: none; way forward: cut the tests"}, exit: "1", wantBudget: "example.com/m/slow", wantBudgetOnly: true},
+		{
+			name:     "a budget line with no other failure naming the package whose tests the change edits",
+			logLines: []string{"budget findings: example.com/m/slow; other failures: none; tests changed: example.com/m/slow; way forward: cut the tests"}, exit: "1",
+			wantBudget: "example.com/m/slow", wantBudgetOnly: true, wantTestsChanged: "example.com/m/slow", wantTestsStated: true,
+		},
 		{name: "a budget line beside a failed test", logLines: []string{"--- FAIL: TestA (0.00s)", "budget findings: example.com/m/slow, example.com/m/slower; other failures: stand; way forward: cut the tests"}, exit: "1", wantBudget: "example.com/m/slow, example.com/m/slower", wantOthersStand: true},
 	}
 	for _, tt := range tests {
@@ -70,6 +77,9 @@ func TestVerify_ReadsTheRunnerCrashAndTimeoutLines(t *testing.T) {
 			}
 			if res.BudgetFindings != tt.wantBudget || res.OtherFailuresStand != tt.wantOthersStand || res.BudgetOnly() != tt.wantBudgetOnly {
 				t.Errorf("Verify() = budget findings %q, others stand %v, budget-only %v; want %q, %v, %v", res.BudgetFindings, res.OtherFailuresStand, res.BudgetOnly(), tt.wantBudget, tt.wantOthersStand, tt.wantBudgetOnly)
+			}
+			if res.BudgetTestsChanged != tt.wantTestsChanged || res.BudgetTestsStated != tt.wantTestsStated {
+				t.Errorf("Verify() = budget tests changed %q, stated %v; want %q, %v", res.BudgetTestsChanged, res.BudgetTestsStated, tt.wantTestsChanged, tt.wantTestsStated)
 			}
 		})
 	}

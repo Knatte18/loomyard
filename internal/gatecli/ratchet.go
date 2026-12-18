@@ -166,17 +166,21 @@ func (e *execution) judgeCosts(run tierRun, result tierResult) costJudgment {
 	return judged
 }
 
-// confirmed returns overrun cut to the measures that are past their allowance in rerun too, and whether any is left.
+// confirmed returns overrun cut to the measures that are past their allowance in rerun too.
 // Each keeps the lower of the two measured values.
 // A re-run that judged no cost of the package leaves overrun as it is.
-// A re-run on another machine leaves the CPU time standing, which compares only on one machine.
-func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *measurement) (gateslot.CostOverrun, bool) {
+// A re-run on another machine leaves the CPU time standing unless that machine holds a CPU baseline of the package.
+// A CPU time compares only against the baseline of its own machine.
+// A CPU time past its allowance in a re-run on the same machine is unconfirmed on a loaded machine.
+// The machine is loaded when other work kept at least half its CPU time busy around the re-run.
+// Such a CPU time is cut from overrun and returned apart as loaded.
+func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *measurement) (gateslot.CostOverrun, []gateslot.CostRise) {
 	if rerun == nil || rerun.void != "" {
-		return overrun, true
+		return overrun, nil
 	}
 	again := rerun.times[overrun.Package]
 	if !again.measured || again.failed || !again.costed {
-		return overrun, true
+		return overrun, nil
 	}
 	one := map[string]packageTime{overrun.Package: again}
 	second := e.ratchet.overruns(e.costBaselines(), run.number, rerun.host, one)
@@ -184,20 +188,27 @@ func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *
 	if len(second) > 0 {
 		secondRises = second[0].Rises
 	}
-	var rises []gateslot.CostRise
+	baseline, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, run.number)
+	_, onRerunHost := baseline.CPUSeconds[rerun.host]
+	var rises, loaded []gateslot.CostRise
 	for _, rise := range overrun.Rises {
-		if rise.Measure == cpuMeasure && rerun.host != overrun.Host {
+		if rise.Measure == cpuMeasure && rerun.host != overrun.Host && !onRerunHost {
 			rises = append(rises, rise)
 			continue
 		}
 		index := slices.IndexFunc(secondRises, func(other gateslot.CostRise) bool { return other.Measure == rise.Measure })
-		if index >= 0 {
-			rise.Measured = min(rise.Measured, secondRises[index].Measured)
-			rises = append(rises, rise)
+		if index < 0 {
+			continue
 		}
+		rise.Measured = min(rise.Measured, secondRises[index].Measured)
+		if rise.Measure == cpuMeasure && rerun.hostBusy >= loadedHostBusyShare {
+			loaded = append(loaded, rise)
+			continue
+		}
+		rises = append(rises, rise)
 	}
 	overrun.Rises = rises
-	return overrun, len(rises) > 0
+	return overrun, loaded
 }
 
 // checkCosts reports judged, what judgeCosts read of result, the run of run.
@@ -205,6 +216,7 @@ func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *
 // A package the change under test touches that is past its baseline both in the run and in rerun is a cost finding:
 // its line joins the run's causes, and it fails the run as a budget-only failure when nothing else failed it.
 // An untouched one past its baseline passes with a notice line on stderr.
+// So does a CPU time that rerun repeats on a loaded host, which the record keeps apart as unconfirmed.
 // A finalize call's run that then passes adds its packages' costs to the call's measurements.
 func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgment, rerun *measurement) tierResult {
 	if !e.ratchet.on || run.guardStep {
@@ -231,12 +243,23 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 			printLine(e.request.stderr, line)
 			continue
 		}
-		finding, stands := e.confirmed(run, overrun, rerun)
-		if !stands {
-			line := fmt.Sprintf("gate test: budget notice: %s %s rose past its cost baseline on %s: %s; its re-run came in within it, so it passes",
-				label, overrun.Package, overrun.Host, gateslot.RisesText(overrun.Rises))
+		finding, loaded := e.confirmed(run, overrun, rerun)
+		if len(loaded) > 0 {
+			unconfirmed := gateslot.CostOverrun{Package: overrun.Package, Host: overrun.Host, Rises: loaded}
+			result.record.CostUnconfirmed = append(result.record.CostUnconfirmed, unconfirmed)
+			line := fmt.Sprintf("gate test: budget notice: %s %s rose past its cost baseline on %s in its run and its re-run: %s; "+
+				"other work kept %.0f%% of that host's CPU time busy around the re-run, so that CPU time is unconfirmed and is no finding",
+				label, overrun.Package, overrun.Host, gateslot.RisesText(loaded), rerun.hostBusy*100)
 			result.log = append(result.log, line+"\n"...)
 			printLine(e.request.stderr, line)
+		}
+		if cleared := risesWithout(overrun.Rises, finding.Rises, loaded); len(cleared) > 0 {
+			line := fmt.Sprintf("gate test: budget notice: %s %s rose past its cost baseline on %s: %s; its re-run came in within it, so it passes",
+				label, overrun.Package, overrun.Host, gateslot.RisesText(cleared))
+			result.log = append(result.log, line+"\n"...)
+			printLine(e.request.stderr, line)
+		}
+		if len(finding.Rises) == 0 {
 			continue
 		}
 		result.record.CostFindings = append(result.record.CostFindings, finding)
@@ -293,6 +316,15 @@ func (e *execution) costBaselines() gateslot.PackageBaselines {
 		e.ratchet.baselines = &read
 	}
 	return *e.ratchet.baselines
+}
+
+// risesWithout returns the rises of all whose measure none of the rises in kept names, in their order.
+func risesWithout(all []gateslot.CostRise, kept ...[]gateslot.CostRise) []gateslot.CostRise {
+	return slices.DeleteFunc(slices.Clone(all), func(rise gateslot.CostRise) bool {
+		return slices.ContainsFunc(kept, func(group []gateslot.CostRise) bool {
+			return slices.ContainsFunc(group, func(other gateslot.CostRise) bool { return other.Measure == rise.Measure })
+		})
+	})
 }
 
 // overrunPackages returns the packages overruns name, in their order.

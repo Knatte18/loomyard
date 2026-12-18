@@ -471,13 +471,33 @@ func (e *execution) touchedPackages(run tierRun, packages []string) map[string]b
 	return touched
 }
 
+// testsChangedOf returns those of packages whose directory holds a test or fixture file the change touches.
+// A fixture file is one under a fixture directory the hub's language table names.
+// They keep their order in packages.
+func (e *execution) testsChangedOf(run tierRun, packages []string) []string {
+	if len(packages) == 0 {
+		return nil
+	}
+	e.touchedDirs()
+	modules := runModules(run, e.request.root)
+	var changed []string
+	for _, pkg := range packages {
+		if dir := packageDir(modules, pkg); dir != "" && e.touchedTests[dir] {
+			changed = append(changed, pkg)
+		}
+	}
+	return changed
+}
+
 // touchedDirs returns the package directories that hold a file the change under test touches, read once per call.
 // A file in a directory no package owns, such as testdata, counts for the package directory above it.
+// It records the directories that hold a touched test file of any language the hub's table names too,
+// and those that hold a touched file under one of the table's fixture directories for Go packages.
 func (e *execution) touchedDirs() map[string]bool {
 	if e.touched != nil {
 		return e.touched
 	}
-	e.touched = map[string]bool{}
+	e.touched, e.touchedTests = map[string]bool{}, map[string]bool{}
 	if !e.inHub {
 		return e.touched
 	}
@@ -494,8 +514,16 @@ func (e *execution) touchedDirs() map[string]bool {
 		return e.touched
 	}
 	extensions := e.cfg.Languages.SourceExtensionsOf(langtable.ScopeGoPackages)
+	fixtureDirs := e.cfg.Languages.FixtureDirsOf(langtable.ScopeGoPackages)
 	for _, path := range paths {
-		e.touched[owningPackageDir(e.request.root, path, extensions)] = true
+		dir := owningPackageDir(e.request.root, path, extensions)
+		e.touched[dir] = true
+		inFixtureDir := slices.ContainsFunc(strings.Split(filepath.ToSlash(filepath.Dir(path)), "/"), func(segment string) bool {
+			return slices.Contains(fixtureDirs, segment)
+		})
+		if inFixtureDir || e.cfg.Languages.IsAnyTestFile(path) {
+			e.touchedTests[dir] = true
+		}
 	}
 	return e.touched
 }
@@ -540,6 +568,8 @@ func holdsSourceFile(dir string, extensions []string) bool {
 type budgetRuns struct {
 	// packages names the packages of every finding, in plan order.
 	packages []string
+	// testsChanged names those of packages whose test files the change under test touches, in plan order.
+	testsChanged []string
 	// othersStand is set once a failure other than a budget finding happened.
 	othersStand bool
 }
@@ -549,6 +579,7 @@ func (b *budgetRuns) add(end runEnd) {
 	switch {
 	case len(end.budget) > 0:
 		b.packages = append(b.packages, end.budget...)
+		b.testsChanged = append(b.testsChanged, end.testsChanged...)
 		b.othersStand = b.othersStand || !end.budgetOnly
 	case end.blocked || end.code != 0:
 		b.othersStand = true
@@ -560,5 +591,5 @@ func (b budgetRuns) printLine(stderr io.Writer) {
 	if len(b.packages) == 0 {
 		return
 	}
-	printLine(stderr, gateslot.BudgetLine(b.packages, b.othersStand))
+	printLine(stderr, gateslot.BudgetLine(b.packages, b.testsChanged, b.othersStand))
 }

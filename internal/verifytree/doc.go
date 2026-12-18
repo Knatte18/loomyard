@@ -18,6 +18,7 @@
 // Each judged no code, which Result.Unjudged reports.
 // A site stops on an unjudged result rather than hand it to a fixer.
 // A failed command whose log holds the budget line carries the over-budget packages in Result.BudgetFindings.
+// It carries those whose test or fixture files the change under test edits in Result.BudgetTestsChanged.
 // Result.BudgetOnly reports a result whose only failures they are.
 // A site halts on such a result with no rerun, bisection or fixer, since cutting tests to a time is the writer's call.
 // A site reruns a failed result whose budget findings stand beside other failures.

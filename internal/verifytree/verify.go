@@ -125,6 +125,11 @@ type Result struct {
 	BudgetFindings string
 	// OtherFailuresStand is set when the budget line states that a test, build or other failure stands beside the findings.
 	OtherFailuresStand bool
+	// BudgetTestsChanged names, joined by ", ", the packages of BudgetFindings whose test or fixture files the change edits.
+	// It is empty when the change edits none of them, or when the budget line states nothing of their tests.
+	BudgetTestsChanged string
+	// BudgetTestsStated is set when the budget line states which of its packages' test or fixture files the change edits.
+	BudgetTestsStated bool
 	// Detail names a shell start failure, the tier and timeout of a timed-out run, or the runs of an unjudged result.
 	Detail string
 	// Log is this run's own verify log, empty for a dirty or skipped result.
@@ -168,8 +173,17 @@ func (r Result) UnjudgedAdvice() string {
 func (r Result) BudgetOnly() bool { return r.BudgetFindings != "" && !r.OtherFailuresStand }
 
 // BudgetStop says what stopped a budget-only result, as words that follow a possessive such as "the verify command's".
+// When the budget line states it, the words also say which of the packages' test or fixture files the change edits.
+// A reader can then weigh a rise in a package whose tests the change left alone against the host's load.
 func (r Result) BudgetStop() string {
-	return "only failures are test packages over their time budget or their cost baseline: " + r.BudgetFindings
+	stop := "only failures are test packages over their time budget or their cost baseline: " + r.BudgetFindings
+	switch {
+	case !r.BudgetTestsStated:
+		return stop
+	case r.BudgetTestsChanged == "":
+		return stop + "; the change under test edits no test or fixture file of them"
+	}
+	return stop + "; the change under test edits the test or fixture files of " + r.BudgetTestsChanged
 }
 
 // BudgetAdvice is the way forward of a budget-only result, which goes back to its writer.
@@ -410,6 +424,7 @@ func parsePorcelainZ(out string) []string {
 // A failed command whose log holds the gate's budget line carries its packages in BudgetFindings.
 // That holds whatever else marks it.
 // OtherFailuresStand says whether the line states another failure beside them.
+// BudgetTestsChanged names those of them whose test or fixture files the change under test edits, as the line states.
 // A cancelled ctx is a returned error and writes no record.
 // With a site.Hold, a covering pause holds Verify before its command,
 // and it stops a running command at the pause's grace end.
@@ -545,7 +560,9 @@ func runAndRecord(ctx context.Context, p Paths, site Site, command, tree, commit
 		if !failed.TimedOut && !failed.RunnerCrash && !failed.MemoryPressure && !failed.ConfigRefused {
 			failed.PrebuiltLost, failed.Detail = prebuiltLostDetail(logPath)
 		}
-		failed.BudgetFindings, failed.OtherFailuresStand = budgetFindings(logPath)
+		budget := budgetLine(logPath)
+		failed.BudgetFindings, failed.OtherFailuresStand = budget.Packages, budget.OthersStand
+		failed.BudgetTestsChanged, failed.BudgetTestsStated = budget.TestsChanged, budget.TestsStated
 		return failed, false, nil
 	}
 
@@ -688,16 +705,15 @@ func configRefusalDetail(logPath string) (bool, string) {
 	return true, "gate test ran no test, as its gate config did not load: " + cause
 }
 
-// budgetFindings returns the packages the gate's budget line in the log at logPath names.
-// It also reports whether the line states another failure beside them.
-// An unreadable log, or one with no budget line, names none.
-func budgetFindings(logPath string) (string, bool) {
+// budgetLine returns what the gate's budget line in the log at logPath states.
+// An unreadable log, or one with no budget line, states nothing.
+func budgetLine(logPath string) gateslot.BudgetLineFacts {
 	data, err := os.ReadFile(logPath)
 	if err != nil {
-		return "", false
+		return gateslot.BudgetLineFacts{}
 	}
-	packages, othersStand, _ := gateslot.FindBudgetFindings(string(data))
-	return packages, othersStand
+	facts, _ := gateslot.FindBudgetFindings(string(data))
+	return facts
 }
 
 // HeadTree returns HEAD's tree SHA in worktree, so a caller can tell whether the tree a verify judged is still HEAD's.

@@ -35,6 +35,9 @@
 // The record holds the findings, the notices and the re-run's launches apart from `launches`;
 // the re-run writes no record of its own.
 // A call with a finding closes with `gateslot.BudgetLine`, which states whether other failures stand.
+// It also names the packages of the findings whose directory holds a test file or a fixture file the change touches.
+// A test file is one the test-file patterns of the hub's language table name,
+// and a fixture file is one under a fixture directory the table names for Go packages.
 // A `finalize` call over the whole tree notices an exempt package measured within the default, whose exemption can go.
 // Bound: one budget re-run per tier run.
 // The budget is an upper bound in wall seconds on every machine, for a test that hangs;
@@ -61,7 +64,11 @@
 // A touched package past its baseline, with the touched set the time budget reads, runs once more.
 // That run also holds the packages over their time budget.
 // It is a cost finding for the measures past their allowance in both runs; a re-run that judged no cost leaves them all.
-// A re-run on another machine leaves the CPU time standing.
+// A re-run on another machine leaves the CPU time standing when that machine holds no CPU baseline of the package;
+// when it holds one, the re-run is judged against it.
+// A CPU time still past its allowance in a re-run on the same machine is unconfirmed, as a time over budget is.
+// That holds when other work kept half that machine's CPU time busy around the re-run.
+// It passes with a notice line, the record keeps it apart, and the run's pass is not carried.
 // Its line, `gateslot.CostFindingLine`, names each rise and joins the run's causes.
 // It fails the run as a budget finding does, and the closing budget line names its package too.
 // An untouched package past its baseline passes with a notice line on stderr.

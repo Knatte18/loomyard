@@ -156,8 +156,8 @@ func (d detachRun) endedBudgetOnly() bool {
 	if err != nil {
 		return false
 	}
-	_, othersStand, found := gateslot.FindBudgetFindings(string(report))
-	return found && !othersStand
+	facts, found := gateslot.FindBudgetFindings(string(report))
+	return found && !facts.OthersStand
 }
 
 // settleLiveFixer waits on the live fixer record of an earlier run before the gate runs, under `phaseFixing`.

@@ -98,27 +98,40 @@ func TestWatchdogLine(t *testing.T) {
 		})
 	}
 
+	const pkgA, pkgB = "example.com/m/a", "example.com/m/b"
 	budgetTests := []struct {
-		name            string
-		log             string
-		wantPackages    string
-		wantOthersStand bool
-		wantOK          bool
+		name   string
+		log    string
+		want   BudgetLineFacts
+		wantOK bool
 	}{
-		{"the line alone with no other failure", "budget findings: example.com/m/a, example.com/m/b; other failures: none; way forward: cut the tests\r\n", "example.com/m/a, example.com/m/b", false, true},
-		{"the line beside a failed test", FailedRunsPrefix + "tier0 (exit 1)\nbudget findings: example.com/m/a; other failures: stand; way forward: cut the tests\n", "example.com/m/a", true, true},
-		{"a line naming neither word reads as standing", "budget findings: example.com/m/a; way forward: cut the tests\n", "example.com/m/a", true, true},
-		{"a log with no budget line", crashLine + "\n", "", false, false},
-		{"the rendered line names each package once, sorted", BudgetLine([]string{"example.com/m/b", "example.com/m/a", "example.com/m/b"}, false) + "\n", "example.com/m/a, example.com/m/b", false, true},
-		{"the rendered line beside another failure", "--- FAIL: TestA (0.00s)\n" + BudgetLine([]string{"example.com/m/a"}, true), "example.com/m/a", true, true},
+		{
+			"the line alone with no other failure", "budget findings: example.com/m/a, example.com/m/b; other failures: none; way forward: cut the tests\r\n",
+			BudgetLineFacts{Packages: "example.com/m/a, example.com/m/b"}, true,
+		},
+		{
+			"the line beside a failed test", FailedRunsPrefix + "tier0 (exit 1)\nbudget findings: example.com/m/a; other failures: stand; way forward: cut the tests\n",
+			BudgetLineFacts{Packages: pkgA, OthersStand: true}, true,
+		},
+		{"a line naming neither word reads as standing", "budget findings: example.com/m/a; way forward: cut the tests\n", BudgetLineFacts{Packages: pkgA, OthersStand: true}, true},
+		{"a log with no budget line", crashLine + "\n", BudgetLineFacts{}, false},
+		{
+			"the rendered line names each package once, sorted, and states that the change edits no test file of them",
+			BudgetLine([]string{pkgB, pkgA, pkgB}, nil, false) + "\n", BudgetLineFacts{Packages: "example.com/m/a, example.com/m/b", TestsStated: true}, true,
+		},
+		{
+			"the rendered line beside another failure names each package whose tests the change edits once, sorted",
+			"--- FAIL: TestA (0.00s)\n" + BudgetLine([]string{pkgA, pkgB}, []string{pkgB, pkgA, pkgB}, true),
+			BudgetLineFacts{Packages: "example.com/m/a, example.com/m/b", OthersStand: true, TestsChanged: "example.com/m/a, example.com/m/b", TestsStated: true}, true,
+		},
 	}
 	for _, tt := range budgetTests {
 		t.Run("Budget_"+tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			packages, othersStand, ok := FindBudgetFindings(tt.log)
-			if packages != tt.wantPackages || othersStand != tt.wantOthersStand || ok != tt.wantOK {
-				t.Errorf("FindBudgetFindings(%q) = %q, %v, %v; want %q, %v, %v", tt.log, packages, othersStand, ok, tt.wantPackages, tt.wantOthersStand, tt.wantOK)
+			got, ok := FindBudgetFindings(tt.log)
+			if got != tt.want || ok != tt.wantOK {
+				t.Errorf("FindBudgetFindings(%q) = %+v, %v; want %+v, %v", tt.log, got, ok, tt.want, tt.wantOK)
 			}
 		})
 	}
