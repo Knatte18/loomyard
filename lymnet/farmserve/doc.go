@@ -318,10 +318,17 @@
 // A farm with no RAM root refuses instead of granting.
 // Every language's caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log share one bound.
 // The bound is DefaultCacheBoundMB by default.
-// A grant that finds them over it holds every new grant until no run holds slots.
+// A grant that finds them past 80 % of it starts a live trim beside the runs.
+// At most one starts per change of the runs that hold slots.
+// A live trim removes the least recently used of the items a running run survives losing.
+// They are the log, and the Go build cache files and prebuilt binaries no run used since an hour before the oldest grant.
+// A build that misses a build cache file builds it again, and Go marks a use of such a file only once it is an hour old.
+// The live trim stops at three quarters of the bound, or once no such item is left.
+// A grant that finds them over the bound holds every new grant.
+// The hold lasts until a live trim brings them under the bound, or until no run holds slots.
 // So does a grant that finds the root's free space under its floor.
 // The queue report names the hold meanwhile.
-// A trim then removes their least recently used items until they hold three quarters of the bound.
+// Once no run holds slots, a trim removes their least recently used items until they hold three quarters of the bound.
 // It never removes a binary a live process runs, nor a prebuilt binary a run holds.
 // No other item takes a held binary's place, so the caches may then stay over that target.
 // A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.

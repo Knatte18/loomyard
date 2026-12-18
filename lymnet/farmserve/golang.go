@@ -38,9 +38,13 @@ func (goEnvToolchain) crashReportPattern() string {
 	return ""
 }
 
-// cacheItems implements serverToolchain: each file of the build cache.
+// cacheItems implements serverToolchain: each file of the build cache, a build file.
 func (goEnvToolchain) cacheItems(root string) ([]cacheItem, error) {
-	return fileItems(filepath.Join(root, netdirs.FarmGoCacheDirName))
+	items, err := fileItems(filepath.Join(root, netdirs.FarmGoCacheDirName))
+	for i := range items {
+		items[i].kind = itemBuildFile
+	}
+	return items, err
 }
 
 // goSumDependencies is the dependency kind of Go modules, kept in a module cache among a peer's caches.

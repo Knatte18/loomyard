@@ -92,6 +92,10 @@
 // so the weighed run's own figure from before a change to a host's setup keeps it off that host for at most a day.
 // It falls back to the other host's runs of the tier and gate key.
 // After those come the runs of every key of the tier, the host's before the other host's.
+// This machine's run times, in its expected run time and its wait alike, are scaled by its overrun for its load.
+// That is the median of how many times their unscaled expected run time its latest weighed runs of the last hour took;
+// an overrun of 1 or less scales nothing.
+// So a loaded machine whose history comes from quieter hours stops winning runs it would finish late.
 // RecentRunHistory and RunHistory.Expected give that run time to any reader, such as a view of the runs in flight.
 // The wait simulates the machine's queue.
 // Locally it counts the holders and the queue tickets of the run's priority or above.

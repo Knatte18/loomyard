@@ -39,6 +39,16 @@ func TestChooseMachine(t *testing.T) {
 	}
 	// local holds a record's host as the caller's records name it: none.
 	const local = ""
+	// weighed returns the record of a run of tier0 under key finalize on host, started at start before now, of wall seconds.
+	// Its weighing expected a local run time of expected seconds, scaled by an overrun of overrun.
+	weighed := func(host string, start time.Duration, expected, overrun, wall float64) RunRecord {
+		return RunRecord{
+			Tier: 0, GateKey: "finalize", Host: host, Command: "go test", Outcome: "passed", WallSec: wall, Start: ago(start),
+			Placement: &PlacementRecord{Machine: "local", Choice: &ChoiceRecord{LocalRunSec: expected, LocalOverrun: overrun}},
+		}
+	}
+	// busyLocal is this machine's one slot, held by a run of the tier and gate key that started 50 seconds ago.
+	busyLocal := LocalQueue{Slots: 1, Holders: []Holder{{Slot: 1, Tier: "tier0", GateKey: "card", Started: ago(50 * time.Second)}}}
 	idleFarm := func(slots int) *farmwire.QueueReport { return &farmwire.QueueReport{Slots: slots} }
 	const second = time.Second
 
@@ -62,6 +72,8 @@ func TestChooseMachine(t *testing.T) {
 		wantLocal, wantFarm                    time.Duration
 		wantLocalRT, wantLocalWait, wantFarmRT time.Duration
 		wantFarmWait                           time.Duration
+		// wantOverrun is the factor this machine's run times are scaled by, 0 for none.
+		wantOverrun float64
 	}{
 		{
 			name:    "FreeSlowMachineBeatsBusyFastOne",
@@ -110,6 +122,29 @@ func TestChooseMachine(t *testing.T) {
 			farm: idleFarm(1),
 			want: MachineFarm, wantLocal: 50 * second, wantFarm: 30 * second,
 			wantLocalRT: 30 * second, wantLocalWait: 20 * second, wantFarmRT: 30 * second,
+		},
+		{
+			// The recent runs took 2, 3 and 4 times their unscaled expected run time; the second's weighing had scaled it by 2.
+			name: "RecentLocalOverrunsScaleThisMachinesRunTimes",
+			records: slices.Concat(
+				runs(local, "card", 3, 100), runs(farm, "card", 3, 200),
+				[]RunRecord{weighed(local, 30*time.Minute, 100, 0, 200), weighed(local, 20*time.Minute, 200, 2, 300)},
+				[]RunRecord{weighed(local, 10*time.Minute, 100, 0, 400)},
+			),
+			local: busyLocal, farm: idleFarm(1),
+			want: MachineFarm, wantLocal: 550 * second, wantFarm: 200 * second,
+			wantLocalRT: 300 * second, wantLocalWait: 250 * second, wantFarmRT: 200 * second, wantOverrun: 3,
+		},
+		{
+			name: "OverrunsOfAnotherHostOrOverAnHourOldOrUnderTheEstimateScaleNothing",
+			records: slices.Concat(
+				runs(local, "card", 3, 100), runs(farm, "card", 3, 200),
+				[]RunRecord{weighed(local, 2*time.Hour, 100, 0, 400), weighed(farm, 10*time.Minute, 100, 0, 400)},
+				[]RunRecord{weighed(local, 5*time.Minute, 100, 0, 50)},
+			),
+			local: busyLocal, farm: idleFarm(1),
+			want: MachineLocal, wantLocal: 150 * second, wantFarm: 200 * second,
+			wantLocalRT: 100 * second, wantLocalWait: 50 * second, wantFarmRT: 200 * second,
 		},
 		{
 			name:  "NoRunAnywhereTakesTheTwoAsEqual",
@@ -382,7 +417,7 @@ func TestChooseMachine(t *testing.T) {
 			want := Choice{
 				Machine: tt.want, LocalFinish: tt.wantLocal, FarmFinish: tt.wantFarm,
 				LocalRunTime: tt.wantLocalRT, FarmRunTime: tt.wantFarmRT, LocalWait: tt.wantLocalWait, FarmWait: tt.wantFarmWait,
-				FarmFirst: tt.wantFarmFirst,
+				FarmFirst: tt.wantFarmFirst, LocalOverrun: tt.wantOverrun,
 			}
 			switch {
 			case tt.wantSecond:
@@ -424,8 +459,12 @@ func TestPlacementRecord_KeepsTheInputsThatDecideThePick(t *testing.T) {
 				}},
 			}
 
-			record := placement.Record(Choice{Machine: MachineLocal, FarmFirst: tt.farmFirst})
+			record := placement.Record(Choice{Machine: MachineLocal, FarmFirst: tt.farmFirst, LocalOverrun: 2.5})
 
+			// A later weighing reads the overrun back to unscale the local run time this weighing expected.
+			if record.LocalOverrun != 2.5 {
+				t.Errorf("Record() local overrun = %v; want 2.5", record.LocalOverrun)
+			}
 			if record.FarmFirst != tt.farmFirst {
 				t.Errorf("Record() farm first = %v; want %v", record.FarmFirst, tt.farmFirst)
 			}

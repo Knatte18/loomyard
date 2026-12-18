@@ -80,3 +80,42 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 		t.Errorf("stat of the log after the trim = %v, %v; want it present and empty", info, err)
 	}
 }
+
+func TestLiveTrimRemovesOnlyWhatARunningRunSurvivesLosingAndNoRunUsedSinceItsMark(t *testing.T) {
+	tiercheck.Require(t, 0)
+	t.Parallel()
+	at := func(minute int) time.Time { return time.Unix(int64(minute)*60, 0) }
+	root := &ramRoot{dir: t.TempDir(), boundMB: 1, jobs: farmstart.Jobs{}}
+	// Registered after TempDir, so it runs before TempDir's removal.
+	t.Cleanup(func() { makeWritable(root.dir) })
+	dir := root.peerAt("neve").dir
+	// The oldest run holding slots was granted at minute 100, so a live trim keeps what was used since minute 40.
+	oldBuildFile := filepath.Join(dir, netdirs.FarmGoCacheDirName, "ab", "old-d")
+	recentBuildFile := filepath.Join(dir, netdirs.FarmGoCacheDirName, "cd", "recent-d")
+	oldPrebuilt := filepath.Join(prebuiltStoreDir(dir), "runner")
+	moduleDir := filepath.Join(dir, netdirs.FarmGoModCacheDirName, "example.com", "m@v1.0.0")
+	logFile := filepath.Join(root.dir, netdirs.FarmLogName)
+	// The bound is 1 MB, so the target is 768 KB, which the module, the recent file and the log alone pass.
+	writeAged(t, filepath.Join(moduleDir, "m.go"), 300<<10, at(1))
+	mustDo(t, os.Chtimes(moduleDir, at(1), at(1)))
+	writeAged(t, oldBuildFile, 200<<10, at(2))
+	writeAged(t, oldPrebuilt, 200<<10, at(3))
+	writeAged(t, recentBuildFile, 200<<10, at(50))
+	writeAged(t, logFile, 400<<10, at(99))
+
+	root.trimLive(at(100))
+
+	for _, gone := range []string{oldBuildFile, oldPrebuilt} {
+		if _, err := os.Stat(gone); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("stat of %s after the live trim = %v; want it removed", gone, err)
+		}
+	}
+	for _, kept := range []string{moduleDir, recentBuildFile} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("stat of %s after the live trim = %v; want it kept", kept, err)
+		}
+	}
+	if info, err := os.Stat(logFile); err != nil || info.Size() != 0 {
+		t.Errorf("stat of the log after the live trim = %v, %v; want it present and empty", info, err)
+	}
+}

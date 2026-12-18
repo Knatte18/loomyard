@@ -252,7 +252,10 @@ type QueueReport struct {
 	Slots   int           `json:"slots"`
 	Holders []QueueHolder `json:"holders"`
 	Queued  []QueueHolder `json:"queued"`
-	// Hold names the trim or update the farm holds new runs back for until its holders end, empty while it holds none.
+	// Hold names the trim or update the farm holds new runs back for, empty while it holds none.
+	// An update hold lasts until the farm restarts for the update or gives it up.
+	// A trim hold ends once the caches and the free space are within their limits.
+	// It also ends with the trim that runs once no run holds slots.
 	Hold string `json:"hold,omitempty"`
 	// Refusal says why the server takes no new lease of this connection's peer and hub, apart from Slots and Hold.
 	// It is empty while the server takes leases.

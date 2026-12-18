@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Knatte18/lymnet/farmjob"
 	"github.com/Knatte18/lymnet/internal/links"
@@ -106,9 +107,11 @@ type noRoot struct {
 	dir string
 }
 
-func (n noRoot) pressure() (string, error) { return "", n.err() }
+func (n noRoot) pressure() (rootPressure, error) { return rootPressure{}, n.err() }
 
 func (n noRoot) trim() {}
+
+func (n noRoot) trimLive(time.Time) {}
 
 func (n noRoot) freeMB() (int64, error) { return 0, n.err() }
 

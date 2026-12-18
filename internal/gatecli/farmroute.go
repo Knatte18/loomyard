@@ -337,7 +337,7 @@ func (e *execution) notePlacement(run tierRun, placement gateslot.PlacementRecor
 	if choice := placement.Choice; choice != nil {
 		fields = append(fields, "pick", choice.Machine, "pinned", choice.Pinned, "farm_first", choice.FarmFirst,
 			"local_finish_s", choice.LocalFinishSec, "farm_finish_s", choice.FarmFinishSec,
-			"local_run_s", choice.LocalRunSec, "farm_run_s", choice.FarmRunSec,
+			"local_run_s", choice.LocalRunSec, "local_overrun", choice.LocalOverrun, "farm_run_s", choice.FarmRunSec,
 			"local_wait_s", choice.LocalWaitSec, "farm_wait_s", choice.FarmWaitSec,
 			"local_slots", choice.LocalSlots, "local_holders", len(choice.LocalHolders), "local_waiters", len(choice.LocalWaiters),
 			"farm_host", choice.FarmHost, "waiting", choice.Waiting, "priority", choice.Priority, "local_unread", choice.LocalUnread)

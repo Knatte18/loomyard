@@ -50,7 +50,7 @@ func TestChooseTrim(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var got []string
-			for _, item := range chooseTrim(tt.items, 80) {
+			for _, item := range chooseTrim(tt.items, 80, time.Time{}) {
 				got = append(got, item.path)
 			}
 			if !slices.Equal(got, tt.want) {
@@ -197,17 +197,19 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 			map[string]int{tarballFile: 7},
 			nil,
 			map[string]item{tarballFile: {itemFile, 7}}},
-		{"GoKeepsEachDownloadedFileAnItemAndAnExtractedModuleOne", mustLanguage(t, "go"),
+		{"GoKeepsEachDownloadedFileAnItemAnExtractedModuleOneAndEachBuildCacheFileABuildFile", mustLanguage(t, "go"),
 			map[string]int{
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.mod": 10,
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.zip": 10,
 				goModules + "/example.com/m@v1.0.0/m.go":                  10,
+				netdirs.FarmGoCacheDirName + "/ab/entry-d":                5,
 			},
 			nil,
 			map[string]item{
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.mod": {itemFile, 10},
 				goModules + "/cache/download/example.com/m/@v/v1.0.0.zip": {itemFile, 10},
 				goModules + "/example.com/m@v1.0.0":                       {itemModuleDir, 10},
+				netdirs.FarmGoCacheDirName + "/ab/entry-d":                {itemBuildFile, 5},
 			}},
 		{"DotnetKeepsAPackageVersionDirectoryAsOneItemOfItsFilesBytes", mustLanguage(t, "dotnet"),
 			map[string]int{

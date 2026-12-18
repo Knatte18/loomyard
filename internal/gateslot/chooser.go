@@ -33,6 +33,10 @@ const (
 	// An older run may predate a change to its host's setup, such as the farm's slots or parallel.
 	// A figure from such runs that makes a host look slower lasts while no run goes there to refresh it.
 	historyMaxAge = 24 * time.Hour
+	// overrunRuns is how many of this machine's latest weighed runs its overrun is the median of.
+	overrunRuns = 5
+	// overrunMaxAge is how long before the weighing a run may have started and still tell the load this machine carries.
+	overrunMaxAge = time.Hour
 )
 
 // Placement is what ChooseMachine weighs for one tier run.
@@ -112,8 +116,10 @@ type Choice struct {
 	FarmHost    string
 	LocalFinish time.Duration
 	FarmFinish  time.Duration
-	// LocalRunTime is the run's expected run time on this machine.
+	// LocalRunTime is the run's expected run time on this machine, scaled by LocalOverrun.
 	LocalRunTime time.Duration
+	// LocalOverrun is the factor this machine's run times were scaled by for its load, 0 when none scaled them.
+	LocalOverrun float64
 	// FarmRunTime is the run's expected run time on the farm, which its lease request sends.
 	FarmRunTime time.Duration
 	// LocalWait and FarmWait are the run's expected waits for slots on this machine and on the farm.
@@ -158,6 +164,9 @@ type ChoiceRecord struct {
 	FarmRunSec     float64 `json:"farm_run_seconds"`
 	LocalWaitSec   float64 `json:"local_wait_seconds"`
 	FarmWaitSec    float64 `json:"farm_wait_seconds"`
+	// LocalOverrun is the factor the local run time and wait were scaled by for this machine's load, 0 when none.
+	// A later weighing divides LocalRunSec by it to compare a run's wall time with its unscaled expected run time.
+	LocalOverrun float64 `json:"local_overrun,omitempty"`
 	// LocalSlots is this machine's slot count, and LocalHolders and LocalWaiters are its pool's holders and queue tickets.
 	LocalSlots   int          `json:"local_slots"`
 	LocalHolders []QueueEntry `json:"local_holders,omitempty"`
@@ -196,7 +205,7 @@ func (p Placement) Record(choice Choice) ChoiceRecord {
 		Machine: choice.Machine.String(), Pinned: p.Pinned != MachineNone, FarmFirst: choice.FarmFirst,
 		LocalFinishSec: choice.LocalFinish.Seconds(), FarmFinishSec: choice.FarmFinish.Seconds(),
 		LocalRunSec: choice.LocalRunTime.Seconds(), FarmRunSec: choice.FarmRunTime.Seconds(),
-		LocalWaitSec: choice.LocalWait.Seconds(), FarmWaitSec: choice.FarmWait.Seconds(),
+		LocalWaitSec: choice.LocalWait.Seconds(), FarmWaitSec: choice.FarmWait.Seconds(), LocalOverrun: choice.LocalOverrun,
 		LocalSlots: p.Local.Slots, Priority: int(p.Priority),
 	}
 	if p.Waiting != MachineNone {
@@ -241,6 +250,11 @@ func (p Placement) Record(choice Choice) ChoiceRecord {
 // After it comes the other host's median of those runs.
 // With no run on either host the two are taken as equal.
 // A host with no run of its own or of this machine takes the first run time another candidate has.
+// This machine's run times are then scaled by its overrun, which stands for the load it carries now.
+// They are the run's own run time and those its queue simulates.
+// The overrun is the median ratio of wall time to unscaled expected run time of its latest 5 runs to a verdict.
+// Only runs started within an hour before Placement.Now whose weighing expected a local run time count.
+// An overrun of 1 or less scales nothing.
 //
 // The expected wait simulates the machine's queue.
 // A holder or waiter whose tier ran on neither host within that day takes its run time from every retained run.
@@ -257,8 +271,9 @@ func ChooseMachine(p Placement) Choice {
 	}
 	history := RecentRunHistory(p.Records, p.Host, p.Now)
 	other := p.Farms[0].Host
+	overrun := p.localOverrun()
 	localRun := history.Expected(p.Host, other, p.Tier, p.GateKey)
-	localWait := p.localWait(history, other)
+	localWait := p.localWait(history, other, overrun)
 	runs := make([]time.Duration, len(p.Farms))
 	waits := make([]time.Duration, len(p.Farms))
 	finishes := make([]farmcore.Finish, len(p.Farms))
@@ -269,7 +284,7 @@ func ChooseMachine(p Placement) Choice {
 	// A host with no run of the tier, and none of this machine's to stand in, takes the first run time another candidate has.
 	// Left at zero it would weigh as a host that runs in no time and take the run from every peer listed before it.
 	fallback := cmp.Or(localRun, cmp.Or(runs...))
-	localRun = fallback
+	localRun = scaleRunTime(fallback, overrun)
 	for i := range runs {
 		runs[i] = cmp.Or(runs[i], fallback)
 	}
@@ -285,7 +300,7 @@ func ChooseMachine(p Placement) Choice {
 	choice := Choice{
 		Machine: MachineFarm, Peer: pick.Peer, FarmHost: p.Farms[chosen].Host,
 		LocalFinish: localWait + localRun, FarmFinish: finishes[chosen].Finish,
-		LocalRunTime: localRun, FarmRunTime: runs[chosen], LocalWait: localWait, FarmWait: waits[chosen],
+		LocalRunTime: localRun, LocalOverrun: overrun, FarmRunTime: runs[chosen], LocalWait: localWait, FarmWait: waits[chosen],
 		FarmFirst: pick.FarmFirst,
 	}
 	if pick.Here || p.Pinned == MachineLocal && !p.LocalBarred {
@@ -316,14 +331,15 @@ func (p Placement) farmHasFreeSlots(report farmwire.QueueReport) bool {
 
 // localWait returns how long the run is expected to wait for this machine's slots, given the runs of the last day.
 // other is the farm host whose runs stand in for a tier this machine has not run.
-func (p Placement) localWait(recent RunHistory, other string) time.Duration {
+// Each run time the queue takes is scaled by overrun, this machine's overrun.
+func (p Placement) localWait(recent RunHistory, other string, overrun float64) time.Duration {
 	retained := newRunHistory(p.Records, p.Host, time.Time{})
 	runTime := func(tier, gateKey string) time.Duration {
 		if figure := recent.Expected(p.Host, other, tier, gateKey); figure > 0 {
-			return figure
+			return scaleRunTime(figure, overrun)
 		}
 		// The slots are still taken, and a run time of 0 would read them as free now.
-		return retained.Expected(p.Host, other, tier, gateKey)
+		return scaleRunTime(retained.Expected(p.Host, other, tier, gateKey), overrun)
 	}
 	queue := newSlotQueue(p.Local.Slots)
 	for _, holder := range p.Local.Holders {
@@ -344,6 +360,44 @@ func (p Placement) localWait(recent RunHistory, other string) time.Duration {
 		queue.take(waiter.Slots, runTime(waiter.Tier, waiter.GateKey))
 	}
 	return queue.startOf(p.Slots)
+}
+
+// localOverrun returns this machine's overrun, the factor its expected run times are scaled by for its present load.
+// It is the median of how many times its unscaled expected run time each of this machine's latest 5 weighed runs took.
+// Only runs to a verdict started within an hour before Placement.Now whose weighing expected a local run time count.
+// Recent runs that took their expected time or less, or none at all, give 0, which scales nothing.
+func (p Placement) localOverrun() float64 {
+	since := p.Now.Add(-overrunMaxAge)
+	var ratios []float64
+	for i := len(p.Records) - 1; i >= 0 && len(ratios) < overrunRuns; i-- {
+		record := p.Records[i]
+		if record.Start.Before(since) || record.HostOr(p.Host) != p.Host || !countsTowardRunTime(record) {
+			continue
+		}
+		if record.Placement == nil || record.Placement.Choice == nil || record.Placement.Choice.LocalRunSec <= 0 {
+			continue
+		}
+		choice := record.Placement.Choice
+		// The weighed run time carries its own weighing's overrun.
+		// A ratio to it would sink to 1 under a steady load, so the ratio is to the unscaled run time.
+		unscaled := choice.LocalRunSec / cmp.Or(choice.LocalOverrun, 1)
+		ratios = append(ratios, record.WallSec/unscaled)
+	}
+	if len(ratios) == 0 {
+		return 0
+	}
+	if overrun := median(ratios); overrun > 1 {
+		return overrun
+	}
+	return 0
+}
+
+// scaleRunTime returns runTime scaled by overrun, or runTime itself for an overrun of 0.
+func scaleRunTime(runTime time.Duration, overrun float64) time.Duration {
+	if overrun == 0 {
+		return runTime
+	}
+	return time.Duration(float64(runTime) * overrun)
 }
 
 // NoSlotWait is the expected wait on a farm whose report offers no slot, longer than any queue's.
@@ -397,13 +451,19 @@ func newRunHistory(records []RunRecord, caller string, since time.Time) RunHisto
 		if record.Start.Before(since) {
 			continue
 		}
-		if record.Build || record.Carried || record.Abandoned || record.Outcome == OutcomeNoVerdict || record.Command == "" {
+		if !countsTowardRunTime(record) {
 			continue
 		}
 		host := record.HostOr(caller)
 		history[host] = append(history[host], record)
 	}
 	return history
+}
+
+// countsTowardRunTime reports whether record is of a tier run that ran a command to a verdict, unabandoned.
+// A build step and a carried tier count as none.
+func countsTowardRunTime(record RunRecord) bool {
+	return !record.Build && !record.Carried && !record.Abandoned && record.Outcome != OutcomeNoVerdict && record.Command != ""
 }
 
 // Expected returns the expected run time of tier, a key such as tier0, under gateKey on host:
@@ -440,15 +500,19 @@ func (h RunHistory) latest(host, tier, gateKey string, byKey bool) []float64 {
 	return walls
 }
 
-// medianWall returns the median of walls, a non-empty list of seconds, the mean of the middle two for an even count.
+// medianWall returns the median of walls, a non-empty list of seconds.
 func medianWall(walls []float64) time.Duration {
-	sorted := slices.Sorted(slices.Values(walls))
+	return time.Duration(median(walls) * float64(time.Second))
+}
+
+// median returns the median of values, a non-empty list, the mean of the middle two for an even count.
+func median(values []float64) float64 {
+	sorted := slices.Sorted(slices.Values(values))
 	middle := len(sorted) / 2
-	median := sorted[middle]
 	if len(sorted)%2 == 0 {
-		median = (sorted[middle-1] + sorted[middle]) / 2
+		return (sorted[middle-1] + sorted[middle]) / 2
 	}
-	return time.Duration(median * float64(time.Second))
+	return sorted[middle]
 }
 
 // slotQueue simulates when each slot of one machine frees, as offsets from now.

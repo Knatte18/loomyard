@@ -19,32 +19,53 @@ import (
 type fakeRoot struct {
 	free    int64
 	freeErr error
-	// over says the caches are over their bound, until a trim.
+	// over says the caches are over their bound, until a trim or a live trim that brings them under it.
 	over bool
+	// pastMark says the caches are past their low mark, until a trim or a live trim.
+	pastMark bool
+	// liveTrimUnderBound says a live trim brings the caches under their bound; without it they stay over it.
+	liveTrimUnderBound bool
 	// trims counts the trims.
 	trims int
+	// liveTrims holds the moment each live trim kept what runs used since.
+	liveTrims []time.Time
 	// onTrim, when set, is called inside each trim, after the caches are no longer over their bound.
 	onTrim func()
 }
 
-func (f *fakeRoot) pressure() (string, error) {
+func (f *fakeRoot) pressure() (rootPressure, error) {
 	switch {
 	case f.freeErr != nil:
-		return "", f.freeErr
+		return rootPressure{}, f.freeErr
 	case f.free < minFreeMB:
-		return "the free space is under its floor", nil
+		return rootPressure{hold: "the free space is under its floor"}, nil
 	case f.over:
-		return "the caches are over their bound", nil
+		return rootPressure{hold: "the caches are over their bound", pastMark: true}, nil
 	}
-	return "", nil
+	return rootPressure{pastMark: f.pastMark}, nil
 }
 
 func (f *fakeRoot) trim() {
 	f.trims++
-	f.over = false
+	f.over, f.pastMark = false, false
 	if f.onTrim != nil {
 		f.onTrim()
 	}
+}
+
+func (f *fakeRoot) trimLive(since time.Time) {
+	f.liveTrims = append(f.liveTrims, since)
+	f.pastMark = false
+	if f.liveTrimUnderBound {
+		f.over = false
+	}
+}
+
+// inlineLiveTrims makes s run each live trim on the goroutine that starts it.
+// A test then reads the live trim's effects once the call that started it returns.
+func inlineLiveTrims(s *scheduler) *scheduler {
+	s.background = func(trim func()) { trim() }
+	return s
 }
 
 func (f *fakeRoot) freeMB() (int64, error) { return f.free, f.freeErr }
@@ -81,7 +102,7 @@ func TestScheduler(t *testing.T) {
 	started := time.Unix(100, 0)
 	clock := func() time.Time { return started }
 	schedulerOf := func(slots int, free int64, freeErr error) *scheduler {
-		return newScheduler(slots, &fakeRoot{free: free, freeErr: freeErr}, clock)
+		return inlineLiveTrims(newScheduler(slots, &fakeRoot{free: free, freeErr: freeErr}, clock))
 	}
 	checkGrants := func(t *testing.T, log *answerLog, want ...uint32) {
 		t.Helper()
@@ -208,7 +229,7 @@ func TestScheduler(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			root := &fakeRoot{free: tt.free, freeErr: tt.freeErr}
-			s, log := newScheduler(2, root, clock), &answerLog{}
+			s, log := inlineLiveTrims(newScheduler(2, root, clock)), &answerLog{}
 
 			log.ask(s, 1, 1, 0)
 
@@ -229,10 +250,10 @@ func TestScheduler(t *testing.T) {
 		})
 	}
 
-	t.Run("AGrantOverTheBoundWaitsForTheHoldersAndATrim", func(t *testing.T) {
+	t.Run("AGrantOverTheBoundThatALiveTrimCannotLiftWaitsForTheHoldersAndATrim", func(t *testing.T) {
 		t.Parallel()
 		root := &fakeRoot{free: 8000}
-		s, log := newScheduler(2, root, clock), &answerLog{}
+		s, log := inlineLiveTrims(newScheduler(2, root, clock)), &answerLog{}
 		log.ask(s, 1, 1, 0)
 		root.over = true
 
@@ -241,6 +262,9 @@ func TestScheduler(t *testing.T) {
 		checkGrants(t, log, 1)
 		if hold := s.report("").Hold; !strings.HasPrefix(hold, "trim: the caches are over their bound") || root.trims != 0 {
 			t.Errorf("hold = %q after %d trims; want a trim hold and no trim while run 1 holds its slot", hold, root.trims)
+		}
+		if len(root.liveTrims) != 1 {
+			t.Errorf("live trims = %v; want one, started by the held request and not repeated by its own weighing", root.liveTrims)
 		}
 
 		s.release("hub", 1)
@@ -251,10 +275,41 @@ func TestScheduler(t *testing.T) {
 		}
 	})
 
+	t.Run("ALiveTrimThatBringsTheCachesUnderTheirBoundGrantsBeforeTheRunsEnd", func(t *testing.T) {
+		t.Parallel()
+		root := &fakeRoot{free: 8000, liveTrimUnderBound: true}
+		s, log := inlineLiveTrims(newScheduler(2, root, clock)), &answerLog{}
+		log.ask(s, 1, 1, 0)
+		root.over = true
+
+		log.ask(s, 2, 1, 0)
+
+		checkGrants(t, log, 1, 2)
+		if hold := s.report("").Hold; hold != "" || root.trims != 0 || len(root.liveTrims) != 1 {
+			t.Errorf("hold = %q after %d trims and live trims %v; want no hold, no trim and one live trim", hold, root.trims, root.liveTrims)
+		}
+	})
+
+	t.Run("CachesPastTheirLowMarkAreTrimmedLiveWhileRunsKeepStarting", func(t *testing.T) {
+		t.Parallel()
+		root := &fakeRoot{free: 8000}
+		s, log := inlineLiveTrims(newScheduler(2, root, func() time.Time { return started.Add(time.Minute) })), &answerLog{}
+		log.ask(s, 1, 1, 0)
+		root.pastMark = true
+
+		log.ask(s, 2, 1, 0)
+
+		checkGrants(t, log, 1, 2)
+		// Both runs were granted a minute after started, so the live trim keeps what was used since then.
+		if want := []time.Time{started.Add(time.Minute)}; !slices.Equal(root.liveTrims, want) || root.trims != 0 {
+			t.Errorf("live trims = %v after %d trims; want %v and no trim", root.liveTrims, root.trims, want)
+		}
+	})
+
 	t.Run("ARequestDuringATrimIsHeldAndStartsNoSecondTrim", func(t *testing.T) {
 		t.Parallel()
 		root := &fakeRoot{free: 8000}
-		s, log := newScheduler(2, root, clock), &answerLog{}
+		s, log := inlineLiveTrims(newScheduler(2, root, clock)), &answerLog{}
 		log.ask(s, 1, 1, 0)
 		root.over = true
 		log.ask(s, 2, 1, 0)
@@ -279,7 +334,7 @@ func TestScheduler(t *testing.T) {
 	t.Run("ATrimsMarkLastsOnlyForTheQueueItRanFor", func(t *testing.T) {
 		t.Parallel()
 		root := &fakeRoot{free: 8000}
-		s, log := newScheduler(2, root, clock), &answerLog{}
+		s, log := inlineLiveTrims(newScheduler(2, root, clock)), &answerLog{}
 		log.ask(s, 1, 1, 0)
 		root.over = true
 		log.ask(s, 2, 1, 0)
