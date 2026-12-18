@@ -343,7 +343,7 @@ func (c repositoryConfig) zeroSHA() string {
 func readRepositoryConfig(commonDir string) (repositoryConfig, error) {
 	var config repositoryConfig
 	path := filepath.Join(commonDir, configFileName)
-	parse, _, err := readConfigFile(path)
+	parse, _, err := readConfigFile(path, configParseCache{})
 	if err != nil {
 		return config, fmt.Errorf("dotgit: read %s: %w", path, err)
 	}

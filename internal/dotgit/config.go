@@ -88,8 +88,7 @@ var (
 // An include is read in place, relative to the file naming it when its path is relative,
 // and an includeIf only when its gitdir or onbranch condition holds.
 // An absent file is skipped, and so is an unreadable system or global file, as git skips them.
-// A file's parse is kept while the file stands unchanged.
-// So the files the worktrees of one repository share are parsed once.
+// A file's parse is kept for the call, so a file reached through two includes is parsed once.
 // It fails with ErrConfigUnsupported wherever git's answer could differ from the read:
 // for a file git refuses, or accepts but its releases read differently, or a hasconfig condition;
 // for an include path naming another user's home or git's prefix;
@@ -101,8 +100,9 @@ func ListConfig(dir, gitDir string, sources ConfigSources) (ConfigListing, error
 	if err != nil {
 		return ConfigListing{}, err
 	}
+	parses := configParseCache{}
 	if bare {
-		protected := configReader{home: sources.Home}
+		protected := configReader{home: sources.Home, parses: parses}
 		if err := protected.readOutside(sources); err != nil {
 			return ConfigListing{}, err
 		}
@@ -112,9 +112,9 @@ func ListConfig(dir, gitDir string, sources ConfigSources) (ConfigListing, error
 			}
 		}
 	}
-	reader := configReader{home: sources.Home, repository: repository}
+	reader := configReader{home: sources.Home, repository: repository, parses: parses}
 	if repository != nil {
-		if reader.worktreeConfig, reader.refStorage, err = readRepositoryFormat(repository.CommonDir); err != nil {
+		if reader.worktreeConfig, reader.refStorage, err = readRepositoryFormat(repository.CommonDir, parses); err != nil {
 			return ConfigListing{}, err
 		}
 	}
@@ -242,9 +242,9 @@ func isValidHead(content string) bool {
 // readRepositoryFormat reads the repository format from the config in commonDir, as git reads it, with no include:
 // whether the repository turns `extensions.worktreeConfig` on, and its ref storage.
 // It fails with ErrConfigUnsupported for a format version or an extension git does not know, and for a file git refuses.
-func readRepositoryFormat(commonDir string) (worktreeConfig bool, refStorage string, err error) {
+func readRepositoryFormat(commonDir string, parses configParseCache) (worktreeConfig bool, refStorage string, err error) {
 	path := filepath.Join(commonDir, configFileName)
-	parse, _, err := readConfigFile(path)
+	parse, _, err := readConfigFile(path, parses)
 	if err != nil {
 		return false, "", unsupported("read %s: %v", path, err)
 	}
@@ -291,6 +291,8 @@ type configReader struct {
 	worktreeConfig bool
 	refStorage     string
 	listing        ConfigListing
+	// parses keeps the parse of each file the listing read, so a file reached twice is parsed once.
+	parses configParseCache
 }
 
 // readOutside reads the system file and the global files of sources.
@@ -318,7 +320,7 @@ func (r *configReader) readTop(scope, path string, unreadableSkipped bool) error
 // readFile reads the file at path into scope at include depth depth, reading each include it names in place.
 func (r *configReader) readFile(scope, path string, depth int, unreadableSkipped bool) error {
 	r.listing.Files = append(r.listing.Files, path)
-	parse, found, err := readConfigFile(path)
+	parse, found, err := readConfigFile(path, r.parses)
 	if err != nil {
 		if unreadableSkipped && errors.Is(err, fs.ErrPermission) {
 			return nil

@@ -108,7 +108,7 @@
 // The config is read in process, as `git config --list` lists it.
 // It is kept per directory until a file it depends on changes.
 // The read follows includes, the gitdir and onbranch conditions of an includeIf, and a worktree's own config.
-// A config file the worktrees of one repository share is parsed once for all of them.
+// A config file's parse is kept for one read, so a file reached through two includes is parsed once.
 // The system config file's place comes from the environment, or else from one `git var` per process.
 // git lists the config instead wherever its answer could differ from the read:
 // under an environment variable that adds config or changes how git finds a repository;

@@ -1,4 +1,4 @@
-// configparse.go parses one git config file as git reads it, and keeps each file's parse while the file stands.
+// configparse.go parses one git config file as git reads it, and keeps each file's parse for one call.
 // It also reads a config boolean and splits a key into its section, subsection and variable.
 
 package dotgit
@@ -11,7 +11,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 )
 
@@ -310,36 +309,17 @@ type configFileParse struct {
 	readsApart bool
 }
 
-// parsedConfigFile is one config file's parse, kept with what the file looked like before it was read.
-type parsedConfigFile struct {
-	info  os.FileInfo
-	parse configFileParse
-}
-
-// configFileParses keeps the parse of each config file read, by its path; it is safe for concurrent use.
-var configFileParses = struct {
-	sync.Mutex
-	byPath map[string]parsedConfigFile
-}{byPath: map[string]parsedConfigFile{}}
+// configParseCache keeps the parse of each config file one call read, by its path.
+// It is not safe for concurrent use, and a call makes its own.
+type configParseCache map[string]configFileParse
 
 // readConfigFile returns the keys the config file at path sets, following no include.
 // found is false for a path that names no file, which git skips.
-// A file's parse stands while it keeps its identity, size and modification time,
-// so a config file every worktree of a repository reads is parsed once for all of them.
-// It fails with the stat or read error, or for content parseConfig refuses.
-func readConfigFile(path string) (parse configFileParse, found bool, err error) {
-	info, err := os.Stat(path)
-	if isMissing(err) {
-		return configFileParse{}, false, nil
-	}
-	if err != nil {
-		return configFileParse{}, false, err
-	}
-	configFileParses.Lock()
-	kept, keptFound := configFileParses.byPath[path]
-	configFileParses.Unlock()
-	if keptFound && os.SameFile(kept.info, info) && kept.info.Size() == info.Size() && kept.info.ModTime().Equal(info.ModTime()) {
-		return kept.parse, true, nil
+// The parse is kept in cache, so a file one call reaches twice, as through two includes, is parsed once.
+// It fails with the read error, or for content parseConfig refuses.
+func readConfigFile(path string, cache configParseCache) (parse configFileParse, found bool, err error) {
+	if kept, keptFound := cache[path]; keptFound {
+		return kept, true, nil
 	}
 	content, err := os.ReadFile(path)
 	if isMissing(err) {
@@ -352,9 +332,7 @@ func readConfigFile(path string) (parse configFileParse, found bool, err error) 
 	if err != nil {
 		return configFileParse{}, true, fmt.Errorf("dotgit: %s: %w", path, err)
 	}
-	configFileParses.Lock()
-	configFileParses.byPath[path] = parsedConfigFile{info: info, parse: parse}
-	configFileParses.Unlock()
+	cache[path] = parse
 	return parse, true, nil
 }
 
