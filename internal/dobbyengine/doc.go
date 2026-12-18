@@ -849,7 +849,7 @@
 //   - At every level it concludes the intake agent its record names once the report ends with `done`,
 //     its strand has ended or its deadline has passed, whoever started it.
 //     It sends one `[dobby intake]` line naming the notes filed, the entries folded into,
-//     the issues closed, the issues that wait for the operator's vetting and each failed line.
+//     the issues closed, the issues that wait for the operator's vetting by count and first numbers, and each failed line.
 //     It then clears the record, stops the strand and retries a line not sent on the next tick.
 //     While the autonomy module runs, the module is handed the line with the failed and waiting issues, and remembers them;
 //     otherwise the line goes to the nearest live orch through Intake.Post.

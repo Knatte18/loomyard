@@ -255,9 +255,9 @@ func intakeLine(record intakeagent.Record, done bool, outcomes intakeOutcomes, w
 	return line
 }
 
-// waitingClause names the issues numbered numbers as waiting for the operator's vetting.
+// waitingClause names the issues numbered numbers as waiting for the operator's vetting, by count and first numbers.
 func waitingClause(numbers []int) string {
-	return "waiting for the operator's vetting, left open on GitHub and off the board: " + listOrNone(issueRefs(numbers))
+	return "waiting for the operator's vetting, left open on GitHub and off the board: " + intakeagent.WaitingSummary(numbers)
 }
 
 // issueRefs renders each of numbers as a GitHub issue reference, such as "#7".

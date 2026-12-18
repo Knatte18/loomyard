@@ -26,6 +26,8 @@ type intakeMemory struct {
 	// Waiting holds the issues already named to the orch as waiting for vetting.
 	// The verb leaves them out while they read untrusted.
 	Waiting []int `json:"waiting,omitempty"`
+	// Flood marks a flood of waiting issues already named to the orch, so it is named once until a listing finds none.
+	Flood bool `json:"flood,omitempty"`
 }
 
 // intakeStart is the output of `lym board intake start`.
@@ -36,6 +38,11 @@ type intakeStart struct {
 	// Issues are the trusted issues the agent takes, and Waiting the untrusted ones not yet named.
 	Issues  []int `json:"issues"`
 	Waiting []int `json:"waiting"`
+	// WaitingSummary names the waiting issues by count and first numbers.
+	WaitingSummary string `json:"waiting_summary"`
+	// Flood marks a listing with too many untrusted open issues to start an agent.
+	// Waiting then holds only the first of all of them, those already named included.
+	Flood bool `json:"flood"`
 	// LeftOut holds each left-out issue a fresh listing still shows open, marked untrusted where it reads so.
 	LeftOut []leftOutIssue `json:"left_out"`
 }
@@ -56,6 +63,8 @@ type leftOutIssue struct {
 // With no agent started, the orch is mailed the waiting issues the verb printed, each named once.
 // A start that failed after the listing mails the waiting issues the same.
 // They are then named while the start keeps failing.
+// A listing that prints a flood of waiting issues mails the orch one line naming their count and first numbers,
+// and no later one does until a listing finds no flood.
 func (m *Module) runIntake(ctx context.Context, now time.Time, interval time.Duration, reading stopclass.Reading) (bool, error) {
 	if interval <= 0 || stopclass.Decide(stopclass.ActionIntake, reading) != stopclass.VerdictModule {
 		return false, nil
@@ -83,41 +92,60 @@ func (m *Module) runIntake(ctx context.Context, now time.Time, interval time.Dur
 	}
 	if !listing.OK {
 		failure := fmt.Errorf("start the intake agent: %s", listing.Error)
+		// Only a refusal after a listing prints a left-out list, and that listing found no flood.
+		if listing.LeftOut != nil {
+			if err := m.updateCache(func(c *cache) { c.Intake.Flood = false }); err != nil {
+				return false, errors.Join(failure, err)
+			}
+		}
 		if len(listing.Waiting) == 0 {
 			return false, failure
 		}
-		return false, errors.Join(failure, m.mailWaiting(listing.Waiting, reading))
+		return false, errors.Join(failure, m.mailWaiting(listing, reading))
 	}
 	err = m.updateCache(func(c *cache) {
 		c.Intake.Failed = slices.DeleteFunc(c.Intake.Failed, func(number int) bool { return !listing.leftOut(number, false) })
 		c.Intake.Waiting = slices.DeleteFunc(c.Intake.Waiting, func(number int) bool { return !listing.leftOut(number, true) })
+		c.Intake.Flood = c.Intake.Flood && listing.Flood
 	})
 	if err != nil {
 		return false, err
 	}
-	if listing.Strand != "" {
+	switch {
+	case listing.Strand != "":
 		m.record("", fmt.Sprintf("started the intake agent %s over %s", listing.Strand, issueList(listing.Issues)),
 			"the intake row gives the module the timed intake")
 		return false, nil
-	}
-	if len(listing.Waiting) == 0 {
+	case listing.Flood && memory.Flood:
+		return true, nil
+	case listing.Flood:
+		return true, m.mailIntakeLine(floodLine(listing.WaitingSummary), reading, func(c *cache) { c.Intake.Flood = true })
+	case len(listing.Waiting) == 0:
 		return true, nil
 	}
-	return true, m.mailWaiting(listing.Waiting, reading)
+	return true, m.mailWaiting(listing, reading)
 }
 
-// mailWaiting mails the orch the issues numbers as waiting for vetting, the operator's channel named at reading.
+// mailWaiting mails the orch the waiting issues of listing, the operator's channel named at reading.
 // Once mailed, the memory takes them as named.
-func (m *Module) mailWaiting(numbers []int, reading stopclass.Reading) error {
+func (m *Module) mailWaiting(listing intakeStart, reading stopclass.Reading) error {
+	return m.mailIntakeLine(waitingLine(listing.WaitingSummary), reading, func(c *cache) {
+		c.Intake.Waiting = appendNew(c.Intake.Waiting, listing.Waiting...)
+	})
+}
+
+// mailIntakeLine mails the orch one line of the intake timer, the operator's channel named at reading.
+// Once mailed, remember writes what the line named into the memory.
+func (m *Module) mailIntakeLine(line string, reading stopclass.Reading, remember func(c *cache)) error {
 	orch, recorded := m.deps.Orch()
 	if !recorded {
 		return fmt.Errorf("mail the orch the issues waiting for vetting: %w", errNoOrch)
 	}
-	it := item{kind: intakeKind, line: waitingLine(numbers), reach: stopclass.OperatorReach(reading)}
+	it := item{kind: intakeKind, line: line, reach: stopclass.OperatorReach(reading)}
 	if err := m.mail(it, orch, stopclass.VerdictOrch); err != nil {
 		return err
 	}
-	return m.updateCache(func(c *cache) { c.Intake.Waiting = appendNew(c.Intake.Waiting, numbers...) })
+	return m.updateCache(remember)
 }
 
 // leftOut reports whether the verb's left-out list holds the issue number, read untrusted where untrusted is set.
@@ -145,10 +173,16 @@ func (m *Module) handIntakeConclusion(line Line, reading stopclass.Reading) Outc
 	return outcome
 }
 
-// waitingLine names the issues numbers as waiting for the operator's vetting.
-func waitingLine(numbers []int) string {
-	return "the intake timer started no agent; waiting for the operator's vetting, left open on GitHub and off the board: " +
-		issueList(numbers)
+// waitingLine names the issues summary describes as waiting for the operator's vetting.
+func waitingLine(summary string) string {
+	return "the intake timer started no agent; waiting for the operator's vetting, left open on GitHub and off the board: " + summary
+}
+
+// floodLine names the flood of issues summary describes, which keeps the intake timer from starting any agent.
+func floodLine(summary string) string {
+	return "the intake timer starts no agent, trusted issues included, while a flood of issues waits for the operator's vetting, " +
+		"left open on GitHub and off the board: " + summary +
+		"; it names the flood this once, and takes issues in again once the operator has vetted or closed enough of them"
 }
 
 // issueList renders numbers as GitHub issue references, such as "#7, #9".

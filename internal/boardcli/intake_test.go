@@ -41,6 +41,8 @@ type fakeIssue struct {
 	stateReason string
 	pullRequest bool
 	labels      []string
+	// author is the login of the account that opened the issue; empty is fakeLogin.
+	author string
 	// body is the issue body; nil serves "Body <number>.".
 	body *string
 	// thread holds the issue's comments, oldest first; each is dated 2026-01-02 plus its index in days.
@@ -89,6 +91,10 @@ func (f *fakeInbox) issueJSON(issue fakeIssue) map[string]any {
 	if issue.body != nil {
 		body = *issue.body
 	}
+	author := fakeLogin
+	if issue.author != "" {
+		author = issue.author
+	}
 	view := map[string]any{
 		"number":       issue.number,
 		"title":        fmt.Sprintf("Issue %d", issue.number),
@@ -99,7 +105,7 @@ func (f *fakeInbox) issueJSON(issue fakeIssue) map[string]any {
 		"labels":       labels,
 		"comments":     len(issue.thread),
 		"created_at":   "2026-01-02T03:04:05Z",
-		"user":         map[string]string{"login": fakeLogin},
+		"user":         map[string]string{"login": author},
 	}
 	if issue.pullRequest {
 		view["pull_request"] = map[string]any{"url": "https://example.test/pr"}
@@ -690,6 +696,47 @@ func TestIntakeOutsiderIssue_StaysOffTheBoardUntilVetted(t *testing.T) {
 	})
 	if code != 0 || fmt.Sprint(envelope["issues"]) != "[]" || fmt.Sprint(envelope["left_out"]) != "[map[number:20 untrusted:false]]" {
 		t.Errorf("start with leave_out [20 19]: exit %d, %v; want no agent and issue 20 left out as trusted", code, envelope)
+	}
+}
+
+// TestIntakeStart_FloodOfWaitingIssuesStartsNoAgent pins the cap on issues waiting for the operator's vetting.
+// More of them than one intake takes start no agent, trusted issues included.
+// They are printed by their first numbers and count, read with no request for their comments.
+// Issues the payload leaves out count toward the cap while they read untrusted.
+func TestIntakeStart_FloodOfWaitingIssuesStartsNoAgent(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	var issues []fakeIssue
+	for number := 1; number <= 21; number++ {
+		issues = append(issues, fakeIssue{number: number, state: "open", author: "stranger", thread: []string{"Me too."}})
+	}
+	issues = append(issues, fakeIssue{number: 22, state: "open"})
+	inbox := newFakeInbox(t, issues...)
+	b, _ := newIntakeBoard(t)
+	places := intakeGeometry{prime: &lymcwd.Location{HubPath: t.TempDir()}}
+
+	code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places, intakeLeaveOut{}) })
+	if code != 0 || envelope["flood"] != true || envelope["strand"] != nil || fmt.Sprint(envelope["issues"]) != "[]" ||
+		fmt.Sprint(envelope["waiting"]) != "[1 2 3 4 5]" || envelope["waiting_summary"] != "21 issues, the first #1, #2, #3, #4, #5" {
+		t.Errorf("start over 21 waiting issues: exit %d, %v; want a flood with no agent and only the first five named", code, envelope)
+	}
+	if len(inbox.perIssueGets) != 0 {
+		t.Errorf("per-issue requests = %v; want none, since an issue an outsider opened is untrusted whatever its comments say", inbox.perIssueGets)
+	}
+
+	// An issue already named still counts, so 21 untrusted open issues stay a flood.
+	leave := intakeLeaveOut{LeaveOut: []int{22}, NamedWaiting: []int{21}}
+	code, envelope = runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places, leave) })
+	if code != 0 || envelope["flood"] != true || envelope["waiting_summary"] != "21 issues, the first #1, #2, #3, #4, #5" {
+		t.Errorf("start over 21 untrusted issues, one named: exit %d, %v; want a flood", code, envelope)
+	}
+
+	// With one closed, twenty are untrusted and open: no flood, and each one not yet named is waiting.
+	inbox.issues[0].state = "closed"
+	code, envelope = runHandler(t, func(out *bytes.Buffer) int { return intakeStart(out, b, inbox.repo, places, leave) })
+	waiting, _ := envelope["waiting"].([]any)
+	if code != 0 || envelope["flood"] != nil || len(waiting) != 19 || envelope["waiting_summary"] != "19 issues, the first #2, #3, #4, #5, #6" {
+		t.Errorf("start over 20 untrusted issues, one named: exit %d, %v; want no flood and 19 waiting", code, envelope)
 	}
 }
 

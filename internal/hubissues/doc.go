@@ -13,6 +13,7 @@
 // An author GitHub does not name is never trusted.
 // Intake keeps an untrusted issue open and off the board until the operator vets it.
 // The verdict always comes from the read that fetched the text.
+// ReadOpenIssues fetches no comments of an issue an untrusted account opened, since it reads untrusted whatever they say.
 //
 // The package never files an issue: filing LoomYard bugs belongs to selfreportengine, and intake never goes through it.
 // Each request carries its own deadline, so a call that spans pages gives each page a fresh one.

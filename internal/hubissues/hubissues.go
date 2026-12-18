@@ -195,7 +195,9 @@ func (r *Repo) ReadIssue(number int) (IssueRead, error) {
 
 // ReadOpenIssues reads every open issue with its comments fresh, pull requests excluded.
 // It judges each issue against the token's login and the trusted ones.
-// Comments are fetched only for an issue GitHub counts comments on.
+// Comments are fetched only for an issue GitHub counts comments on and whose author is trusted:
+// an issue an untrusted account opened reads untrusted whatever its comments say,
+// so a flood of outside issues costs no request beyond the listing's pages.
 func (r *Repo) ReadOpenIssues() ([]IssueRead, error) {
 	login, err := r.TokenLogin()
 	if err != nil {
@@ -208,7 +210,7 @@ func (r *Repo) ReadOpenIssues() ([]IssueRead, error) {
 	reads := make([]IssueRead, 0, len(issues))
 	for _, issue := range issues {
 		var comments []IssueComment
-		if issue.Comments > 0 {
+		if issue.Comments > 0 && r.trusts(login, issue.Author) {
 			if comments, err = r.ListIssueComments(issue.Number); err != nil {
 				return nil, fmt.Errorf("issue #%d: %w", issue.Number, err)
 			}

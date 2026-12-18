@@ -5,7 +5,7 @@
 // and a time limit that Deadline moves later by the strand's waits at usage limits.
 // The agent takes each issue to one of four outcomes:
 // a new note, a fold into a note, a close as noise or a close as already fixed.
-// It leaves an issue an outsider wrote to open and off the board, and reports it as waiting for the operator's vetting.
+// It leaves an issue an outsider wrote to open and off the board, to wait for the operator's vetting.
 // It ends its report with the line `done` and sends no message.
 // Conclude ends the agent: it stops the strand, reads the report and clears the record.
 // ReadReport reads a report without ending the agent, so a caller can act on it before the record clears.
@@ -18,4 +18,7 @@
 //
 // The caller tells every path, the record's and the report directory's, and builds the Shuttle the agent runs through.
 // IsStrand and BoardListing wire the record into the board that judges the strand's writes.
+//
+// FloodThreshold caps the issues waiting for vetting that one start takes.
+// WaitingSummary names such issues, by count and first numbers once there are more than a few.
 package intakeagent

@@ -150,8 +150,16 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 		return "", fmt.Errorf("intakeagent: read stencil %q: %w", stencilName, err)
 	}
 	var issues strings.Builder
+	var waiting []int
 	for _, issue := range in.Issues {
+		if issue.Untrusted {
+			waiting = append(waiting, issue.Number)
+			continue
+		}
 		fmt.Fprintf(&issues, "- #%d\n", issue.Number)
+	}
+	if len(waiting) > 0 {
+		fmt.Fprintf(&issues, "- waiting for the operator's vetting: %s\n", WaitingSummary(waiting))
 	}
 	filled, err := stencil.Fill(template, map[string]string{
 		"issues":                   strings.TrimSuffix(issues.String(), "\n"),

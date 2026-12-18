@@ -63,6 +63,9 @@
 // and each issue already named as waiting for vetting while it reads untrusted.
 // The cache drops a failed issue once the verb's left-out list lacks it, and a named one once that list shows it trusted.
 // A listing that started no agent owes triage its line, and the orch is mailed the waiting issues it printed, once.
+// A listing that printed a flood of waiting issues started no agent.
+// It mails the orch one line naming their count and first numbers.
+// No later listing mails another until one finds no flood.
 //
 // Paths holds the module's directory, a never-tracked cache a fresh machine starts without.
 // It holds the cache of offers, intake memory and tidy removals, and the forwards directory.

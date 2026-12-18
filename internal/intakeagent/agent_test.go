@@ -105,7 +105,7 @@ func TestStart_LaunchesTheAgentAndRecordsIt(t *testing.T) {
 		t.Errorf("spec = role %q, config role %q, timeout %s, outputs %v; want the intake role, its timeout and the report",
 			spec.Role, spec.ConfigRole, spec.Timeout, spec.OutputFiles)
 	}
-	for _, fragment := range []string{"- #12\n- #14", wantReport, "ly:orch"} {
+	for _, fragment := range []string{"- #12\n- waiting for the operator's vetting: #14", wantReport, "ly:orch"} {
 		if !strings.Contains(kit.engine.LastPrompt, fragment) {
 			t.Errorf("prompt lacks %q", fragment)
 		}

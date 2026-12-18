@@ -130,6 +130,9 @@
 // It starts only on the prime's owner machine and never beside a live intake strand.
 // Its payload may list issues to leave out while open, and issues already named as waiting, left out while untrusted.
 // It prints each left-out issue the listing shows open, marked untrusted where it reads so.
+// With more untrusted open issues than `intakeagent.FloodThreshold` it starts no agent, trusted issues included.
+// Left-out issues count toward that threshold.
+// It then prints `flood` with the first of those issues and their count alone.
 // A session of the intake agent's role gets a board that reads the intake record as `boardengine.Config.IntakeListing`.
 // `triage start` starts the triage agent through `internal/triageagent` over the notes of one triage line.
 // It runs in the prime or a beam, whose dobby concludes the agent from the triage record the verb writes.

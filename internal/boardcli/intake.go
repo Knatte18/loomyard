@@ -15,12 +15,14 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubissues"
+	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -208,10 +210,12 @@ An issue written to by an account that is neither the hub's own GitHub account n
 and reported as waiting for the operator's vetting.
 Refused while the record names a live strand, and on any machine but the one that owns the prime.
 
-Prints {"strand":...,"report":...,"issues":[...],"waiting":[...],"left_out":[...]},
-"waiting" naming the issues that wait for vetting and "left_out" each left-out issue the listing shows open,
-as {"number","untrusted"}.
-With no issue to take in it prints {"issues":[],"waiting":[...],"left_out":[...]} and starts nothing.
+Prints {"strand":...,"report":...,"issues":[...],"waiting":[...],"waiting_summary":...,"left_out":[...]},
+"waiting" naming the issues that wait for vetting, "waiting_summary" them by count and first numbers,
+and "left_out" each left-out issue the listing shows open, as {"number","untrusted"}.
+With no issue to take in it prints {"issues":[],"waiting":[...],"waiting_summary":...,"left_out":[...]} and starts nothing.
+With more than ` + strconv.Itoa(intakeagent.FloodThreshold) + ` untrusted open issues, left-out ones included, it starts nothing,
+trusted issues included, and prints "flood":true with only the first ` + strconv.Itoa(intakeagent.WaitingNamedFirst) + ` of them under "waiting".
 
 Examples:
   lym board intake start

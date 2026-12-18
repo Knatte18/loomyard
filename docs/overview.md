@@ -562,12 +562,16 @@ User-facing modules each get one `lym <module>` namespace:
   Intake trusts the account of the hub's token and each login `board.intake_trusted_logins` lists, none in the template.
   Only the operator sets that key: `lym config` refuses it from every agent session, the orch's included.
   An issue any other account wrote to stays open on GitHub and off the board:
-  the agent sees only its number and reports it, and the `[dobby intake]` line names it as waiting for the operator's vetting.
+  the agent sees only its number, and the `[dobby intake]` line names it as waiting for the operator's vetting.
   Once the operator has vetted it, the operator or the orch imports it as an ordinary note,
   with `"vetted_comments"` set to the number of comments the operator read.
   The import is refused when the issue now holds another number, so a comment added after the vetting is read first.
   While the prime's `beam.autonomy` is full, the prime's dobby lists the open issues every `beam.intake_interval_min`
   and starts the agent when one was written wholly by trusted accounts; at every level it concludes the agent.
+  Where a line to the orch names issues as waiting for vetting, it gives their count and first numbers once there are more than a few;
+  a flood's listing prints only the first of them.
+  A listing with more untrusted open issues than one intake takes, those already named included, is a flood:
+  it starts no agent, trusted issues included, and the orch hears of the flood once.
   A note whose `recur` names a period, `daily`, `weekly` or `monthly`, is a recurring note.
   At every level the prime's dobby has the board file one released task from it for each UTC period,
   a week being an ISO week, and the task's slug is the note's with the period's key appended, such as `upkeep-2026w51`.
@@ -1140,7 +1144,7 @@ User-facing modules each get one `lym <module>` namespace:
   alive or not, the runs it drives with their state, stage, time in stage and last pass, under a run at the implementer row its batches, and each released task it has not started with what the task waits on, and the beam's orch: strand live, watcher live and the recorded session, then the same accounts block the window draws, then one adopt check item per subject, shown only when the hub holds a record of it: the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
   Dobby starts the beam's released tasks from an empty status, drives their batten runs in short passes, sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, its own notices, the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents) and the `[run watch]` lines of every run it drives, one per stop or, under `beam.run_watch: rows`, one per change, a landing excepted and a stop told only once the run's arbiter no longer holds it and a stop of batten's own only once its live batten driver lets go of the run, unless a pause or a cancel covers it, and a `[dobby notice]` for a gate slot a driven run holds past its bound, spawns the board-tidy agent every few landings, and, while a beam's pull request is recorded, spawns a describer agent after each member landing to rewrite the beam's change description.
   The prime's dobby also concludes the intake agent with a `[dobby intake]` line.
-  Where the settlement table's intake row gives the autonomy module the step, the module's timer starts the agent, and mails the orch once each issue waiting for the operator's vetting that a listing finds with no agent started.
+  Where the settlement table's intake row gives the autonomy module the step, the module's timer starts the agent, and mails the orch once each issue waiting for the operator's vetting that a listing finds with no agent started, and once a flood of such issues, which starts no agent until it is gone.
   The prime's dobby also trims the build cache of the hub's scoper daily, and after a landing into any beam on the machine once six hours have passed since the last trim.
   The prime's dobby also squashes the board branch's history once a day, behind the default-off `fabric.bolt_squash`, where this machine does not read the root as owned elsewhere and no hub pause stands, and records each changed outcome as a hub event.
   The prime's dobby also expires the records store's archive tags on origin once a day past the default-off `fabric.origin_archive_tag_retention_days`, under the same owner and pause gates, and records each changed outcome as a hub event.
@@ -2714,7 +2718,7 @@ once each `beam.intake_interval_min` and where the `intake` row reads `module`, 
 It passes the verb the issues an earlier agent reported failed, left out while open,
 and the waiting issues already named, left out while they read untrusted.
 Its never-tracked cache keeps both lists, each issue dropped once the verb's left-out list shows it closed or trusted.
-A listing that started no agent owes triage its line, and the module mails the orch each new waiting issue once.
+A listing that started no agent owes triage its line, and the module mails the orch each new waiting issue once, and once a flood of such issues, which starts no agent until it is gone.
 The dobby hands it each intake conclusion with its failed and waiting issues, which it mails the orch and remembers.
 At `full`, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
 bar one the raddle store lists as filed and a draft task labelled `feature` while the `feature-note` row reads `operator`,

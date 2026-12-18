@@ -2,7 +2,8 @@
      to take the hub repository's open issues onto the board.
      It is filled via internal/stencil.Fill (internal/intakeagent's Prompt) and typed into the agent's session as its entire instruction set.
      Every marker below is a top-level {{.X}} substitution and every one is required non-empty:
-     {{.issues}} is the bulleted list of the numbers of the issues the agent works, {{.report_path}} the one file the agent writes,
+     {{.issues}} is the bulleted list of the numbers of the trusted issues the agent works,
+     with one bullet naming those that wait for the operator's vetting by count and first numbers, {{.report_path}} the one file the agent writes,
      {{.parent_directive}} the parent directive rendered by internal/parentdirective, naming the nearest live orch when there is one,
      and {{.edit_directive}} the edit directive of the engine the prompt launches on, rendered by internal/editdirective. -->
 
@@ -57,9 +58,10 @@ The board lets you write only the four outcomes below, and only for these issues
    that issue gets its `failed` line at once, with the refusal and the `close` payload.
    This holds for a close as noise or as already fixed, and for an import whose error is that refusal.
 6. Write the report to `{{.report_path}}`, then end your turn.
-   It holds one line per issue: the number, then the new slug, the note folded into, `closed` or `failed`,
+   It holds one line per issue you took to an outcome or failed: the number,
+   then the new slug, the note folded into, `closed` or `failed`,
    then the labels, close reason or error, then the slug of each note split from a comment.
-   The line of an issue that waits for the operator's vetting is the number and `waiting`.
+   An issue that waits for the operator's vetting gets no line.
    Its last line is `done`.
 
 ## What you never do

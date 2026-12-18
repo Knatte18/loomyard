@@ -6,6 +6,7 @@ package autonomyengine_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,6 +36,8 @@ type pathVerbs struct {
 	openIssues map[int]bool
 	// startFails makes a listing that holds trusted issues print a refusal, as when the agent fails to start.
 	startFails bool
+	// flood makes the listing print a flood of waiting issues, starting no agent.
+	flood bool
 	// calls holds every child's args, and payloads each start's payload by verb.
 	calls    [][]string
 	payloads map[string][]string
@@ -111,13 +114,23 @@ func (v *pathVerbs) intakeListing(payload string) map[string]any {
 			issues = append(issues, number)
 		}
 	}
+	if v.flood {
+		return map[string]any{
+			"ok": true, "issues": []int{}, "flood": true, "waiting": []int{30, 31, 32, 33, 34},
+			"waiting_summary": "21 issues, the first #30, #31, #32, #33, #34", "left_out": leftOut,
+		}
+	}
+	summary := ""
+	if len(waiting) > 0 {
+		summary = fmt.Sprintf("#%d", waiting[0])
+	}
 	if len(issues) > 0 && v.startFails {
-		return map[string]any{"ok": false, "error": "no window", "waiting": waiting, "left_out": leftOut}
+		return map[string]any{"ok": false, "error": "no window", "waiting": waiting, "waiting_summary": summary, "left_out": leftOut}
 	}
 	if len(issues) > 0 {
 		v.t.Fatalf("the intake listing for %s holds trusted issues %v; this fake starts no agent", payload, issues)
 	}
-	return map[string]any{"ok": true, "issues": issues, "waiting": waiting, "left_out": leftOut}
+	return map[string]any{"ok": true, "issues": issues, "waiting": waiting, "waiting_summary": summary, "left_out": leftOut}
 }
 
 // forwardOf reads the forward file a module mail names, and returns its header line and the whole file.
@@ -263,9 +276,26 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 	if got, err := module.Tick(ctx, autonomyengine.TickInput{Now: start.Add(5 * interval), IntakeInterval: interval}); err == nil || got.OwesTriageLine {
 		t.Errorf("Tick(%s) over a start that fails = %+v, %v; want no owed line and the start's error", start.Add(5*interval), got, err)
 	}
+	// A flood is named once while it lasts; a listing that finds none ends it, so the next flood is named again.
+	delete(verbs.openIssues, 4)
+	verbs.startFails, verbs.flood = false, true
+	tick(start.Add(6*interval), true)
+	tick(start.Add(7*interval), true)
+	verbs.flood = false
+	tick(start.Add(8*interval), true)
+	verbs.flood = true
+	tick(start.Add(9*interval), true)
+	// A start refused after its listing ends the flood too.
+	verbs.flood, verbs.startFails, verbs.openIssues[4] = false, true, false
+	if _, err := module.Tick(ctx, autonomyengine.TickInput{Now: start.Add(10 * interval), IntakeInterval: interval}); err == nil {
+		t.Errorf("Tick(%s) over a start that fails = nil error; want the start's error", start.Add(10*interval))
+	}
+	verbs.flood = true
+	tick(start.Add(11*interval), true)
 	wantIntake := []string{
 		`{"leave_out":[4]}`, `{"leave_out":[4],"named_waiting":[7]}`, `{"leave_out":[4],"named_waiting":[7]}`, `{"named_waiting":[7]}`,
-		`{"named_waiting":[7]}`, `{}`,
+		`{"named_waiting":[7]}`, `{}`, `{"named_waiting":[7]}`, `{"named_waiting":[7]}`, `{"named_waiting":[7]}`, `{"named_waiting":[7]}`,
+		`{"named_waiting":[7]}`, `{"named_waiting":[7]}`,
 	}
 	if !slices.Equal(verbs.payloads["intake"], wantIntake) {
 		t.Errorf("the intake starts' payloads = %v; want %v", verbs.payloads["intake"], wantIntake)
@@ -319,6 +349,9 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 		{orchStrand, "kind: intake; verdict: orch", "#7"},
 		{orchStrand, "kind: draft-offer; verdict: orch", "draft task waiter can be released"},
 		{orchStrand, "kind: intake; verdict: orch", "#7"},
+		{orchStrand, "kind: intake; verdict: orch", "a flood of issues waits for the operator's vetting, left open on GitHub and off the board: 21 issues, the first #30"},
+		{orchStrand, "kind: intake; verdict: orch", "a flood of issues waits for the operator's vetting, left open on GitHub and off the board: 21 issues, the first #30"},
+		{orchStrand, "kind: intake; verdict: orch", "a flood of issues waits for the operator's vetting, left open on GitHub and off the board: 21 issues, the first #30"},
 		{orchStrand, "kind: tidy; verdict: orch", "the module removed: none; it skipped: none"},
 		{orchStrand, "kind: tidy; verdict: orch", "the module removed: `done-note` (commit abc123); it skipped: " +
 			"`edited` (it was revised after the board-tidy agent read it), " +
@@ -351,7 +384,7 @@ func TestModule_CarriesTheBoardPathAtFull(t *testing.T) {
 	if got := module.Hand(ctx, triageLine(full, "fresh-c")); got.Kind != autonomyengine.OutcomeNotSent {
 		t.Errorf("Hand(triage) at halts = %+v; want not sent", got)
 	}
-	tick(start.Add(6*interval), false)
+	tick(start.Add(12*interval), false)
 	if len(verbs.calls) != calls || len(mailed) != mails {
 		t.Errorf("at halts the module ran %v and mailed %v; want nothing", verbs.calls[calls:], mailed[mails:])
 	}

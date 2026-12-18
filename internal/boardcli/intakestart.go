@@ -154,7 +154,11 @@ func readIntakeLeaveOut(args []string) (intakeLeaveOut, error) {
 // intakeStart starts the intake agent over every open issue of repo that no entry of b records.
 // It leaves out each issue of leave.LeaveOut, and each of leave.NamedWaiting while it reads untrusted.
 // It names each left-out issue the listing shows open, marked untrusted where it reads so.
-// It names the issues that wait for the operator's vetting apart, and starts no agent over such issues alone.
+// It names the issues that wait for the operator's vetting apart, with their summary.
+// It starts no agent over such issues alone.
+// With more untrusted open issues than the flood threshold it starts no agent, trusted issues included.
+// Left-out issues count toward that threshold.
+// It then prints the flood with the first of those issues and their count, so a flood costs no agent run.
 // It refuses on any machine but the prime's owner, and while the intake record names a live strand.
 // A refusal after the listing prints the waiting and left-out issues beside its error.
 func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, places intakeGeometry, leave intakeLeaveOut) int {
@@ -170,11 +174,15 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 		return outputError(out, err.Error())
 	}
 	var issues []intakeagent.ListedIssue
+	var untrustedOpen []int
 	trusted, waiting, leftOut := []int{}, []int{}, []leftOutIssue{}
 	for _, read := range reads {
 		number := read.Issue.Number
 		if _, done := recorded[number]; done {
 			continue
+		}
+		if read.Untrusted {
+			untrustedOpen = append(untrustedOpen, number)
 		}
 		if slices.Contains(leave.LeaveOut, number) || (read.Untrusted && slices.Contains(leave.NamedWaiting, number)) {
 			leftOut = append(leftOut, leftOutIssue{Number: number, Untrusted: read.Untrusted})
@@ -187,12 +195,19 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 			trusted = append(trusted, number)
 		}
 	}
+	if len(untrustedOpen) > intakeagent.FloodThreshold {
+		return output.Ok(out, map[string]any{
+			"issues": []int{}, "flood": true, "waiting": untrustedOpen[:intakeagent.WaitingNamedFirst],
+			"waiting_summary": intakeagent.WaitingSummary(untrustedOpen), "left_out": leftOut,
+		})
+	}
+	summary := intakeagent.WaitingSummary(waiting)
 	if len(trusted) == 0 {
-		return output.Ok(out, map[string]any{"issues": trusted, "waiting": waiting, "left_out": leftOut})
+		return output.Ok(out, map[string]any{"issues": trusted, "waiting": waiting, "waiting_summary": summary, "left_out": leftOut})
 	}
 
 	startRefused := func(message string) int {
-		return output.ErrFields(out, message, map[string]any{"waiting": waiting, "left_out": leftOut})
+		return output.ErrFields(out, message, map[string]any{"waiting": waiting, "waiting_summary": summary, "left_out": leftOut})
 	}
 	model, err := resolveModel(fabricengine.ConfigDirs(places.prime), intakeagent.ModelSpec)
 	if err != nil {
@@ -224,7 +239,8 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 		return startRefused(err.Error())
 	}
 	return output.Ok(out, map[string]any{
-		"strand": record.AgentName, "report": record.ReportPath, "issues": trusted, "waiting": waiting, "left_out": leftOut,
+		"strand": record.AgentName, "report": record.ReportPath, "issues": trusted, "waiting": waiting, "waiting_summary": summary,
+		"left_out": leftOut,
 	})
 }
 

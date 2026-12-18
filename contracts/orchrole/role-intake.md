@@ -16,18 +16,24 @@ To start one:
 - Run `lym board intake start`.
   It starts the agent over every open issue no entry records, and prints `"issues":[]` with nothing started when there is none.
   The issues it prints under `"waiting"` wait for the operator's vetting, as below.
+- `"flood":true` means more issues wait for that vetting than one intake takes:
+  it started no agent, trusted issues included, and `"waiting"` holds only the first of them.
+  Tell the operator its `"waiting_summary"` and that intake takes no issue in until enough of them are vetted or closed.
 - A refusal naming a running intake agent means one is at work already: tell the operator, and start no other.
 - A refusal naming another machine means the prime is owned there: tell the operator the orch it names, which runs the start.
 - Any other error envelope is handled as a lym bug under Where a finding goes in `role-findings.md`.
 
 The intake report reaches you as the dobby's `[dobby intake]` line through the run relay,
 or at `full` as the autonomy module's `[autonomy]` mail:
-once the agent is concluded, and, from the module's intake timer, when a listing finds only issues that wait for the operator's vetting.
+once the agent is concluded, and, from the module's intake timer,
+when a listing finds only issues that wait for the operator's vetting, or a flood of them.
 
 - An issue named as waiting for the operator's vetting holds text from an account
   that is neither the hub's own nor one `board.intake_trusted_logins` lists.
   It stays open on GitHub and off the board until the operator vets it, which is the `vet-issue` row's step in `lym beam autonomy`.
   Tell the operator its number and that it waits, and never vet it yourself.
+  When the report gives a count with the first numbers, tell the operator the count and the numbers it names,
+  and that the rest stand open on GitHub among the issues an account the hub does not trust wrote to.
   Ask the operator to give, with the vetting, the number of comments the issue held when they read it;
   never count them yourself, since a comment added after the reading would then pass as vetted.
   Once the operator says it is vetted,
