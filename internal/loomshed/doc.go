@@ -194,6 +194,7 @@
 // It releases every task it files, bar one under a park, which the board releases once that park lifts.
 // So the parent's dobby starts each once its waits have landed;
 // the beam shape releases its tasks once the project is a beam, and no lifted park releases one before that.
+// Its notice to the parent names each filed task that stands under a park, and claims no park when none does.
 // A step whose outputs carry the hash of the proposal now approved is skipped,
 // so a retry after a crash finishes the steps it missed.
 //

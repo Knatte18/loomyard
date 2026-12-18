@@ -90,6 +90,8 @@ type RaddleFileDeps struct {
 	CreateBeam func(project string) error
 	// ReleaseParts releases the filed draft tasks among slugs that stand under no park, in one write.
 	ReleaseParts func(slugs []string) error
+	// Parked returns, in their order, the draft tasks among slugs that stand under a park on the board.
+	Parked func(slugs []string) ([]string, error)
 	// Notify tells the run's parent what was filed.
 	Notify func(line string) error
 	// EndEntry ends the run's own board entry.
@@ -578,7 +580,15 @@ func (p *raddleFile) finish(ctx context.Context, current RaddleState, proposal r
 	}
 
 	if !current.NoticeSent {
-		if err := p.deps.Notify(raddleFiledNotice(proposal, landed)); err != nil {
+		parts := make([]string, len(proposal.Parts))
+		for i, part := range proposal.Parts {
+			parts[i] = part.Slug
+		}
+		parked, err := p.deps.Parked(parts)
+		if err != nil {
+			return p.halt(ctx, "read the parks over the filed tasks", err)
+		}
+		if err := p.deps.Notify(raddleFiledNotice(proposal, parked, landed)); err != nil {
 			return p.halt(ctx, "notify the parent", err)
 		}
 		if _, err := UpdateRaddleState(p.deps.StatePath, p.deps.StateLockPath, func(stored *RaddleState) { stored.NoticeSent = true }); err != nil {
@@ -609,10 +619,15 @@ func raddleFiledSlugs(proposal raddleparser.Proposal) []string {
 
 // raddleFiledNotice renders the line that tells the parent what the run filed:
 // the slugs of the filed entries, and that its tasks are released and start once the tasks they depend on have landed.
+// It names the filed tasks in parked as held back until their park lifts, and claims no park when parked is empty.
 // When any entries the proposal weighed landed meanwhile, it names them too.
-func raddleFiledNotice(proposal raddleparser.Proposal, landed []string) string {
+func raddleFiledNotice(proposal raddleparser.Proposal, parked, landed []string) string {
 	slugs := raddleFiledSlugs(proposal)
-	line := fmt.Sprintf("raddle: filed %d entries from the Sketch %s as the %s shape: %s; every filed task is released, bar one under a park, which is released once its park lifts; each starts once the tasks it depends on have landed", len(slugs), proposal.Sketch, proposal.Shape, strings.Join(slugs, ", "))
+	line := fmt.Sprintf("raddle: filed %d entries from the Sketch %s as the %s shape: %s; every filed task is released", len(slugs), proposal.Sketch, proposal.Shape, strings.Join(slugs, ", "))
+	if len(parked) > 0 {
+		line += ", bar those under a park, each released once its park lifts: " + strings.Join(parked, ", ")
+	}
+	line += "; each starts once the tasks it depends on have landed"
 	if len(landed) > 0 {
 		line += "; entries the proposal weighed that landed meanwhile: " + strings.Join(landed, ", ")
 	}

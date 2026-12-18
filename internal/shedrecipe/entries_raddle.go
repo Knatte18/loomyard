@@ -123,6 +123,7 @@ func raddleFileEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProdu
 		{"RaddleFile.File", deps.File},
 		{"RaddleFile.CreateBeam", deps.CreateBeam},
 		{"RaddleFile.ReleaseParts", deps.ReleaseParts},
+		{"RaddleFile.Parked", deps.Parked},
 		{"RaddleFile.Notify", deps.Notify},
 		{"RaddleFile.EndEntry", deps.EndEntry},
 		{"RaddleFile.Commit", deps.Commit},

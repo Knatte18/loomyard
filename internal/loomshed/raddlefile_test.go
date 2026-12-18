@@ -73,6 +73,8 @@ type raddleFileFixture struct {
 	claimed  []string
 	// releasedSlugs holds the slugs of the last ReleaseParts call.
 	releasedSlugs []string
+	// parked holds the slugs the Parked seam reports as standing under a park.
+	parked []string
 
 	// entry is the run's board entry the Entry seam reads.
 	entry loomshed.RaddleRunEntry
@@ -128,6 +130,9 @@ func newRaddleFileFixture(t *testing.T, proposal raddleparser.Proposal, mode loo
 		ReleaseParts: func(slugs []string) error {
 			f.releasedSlugs = slugs
 			return f.seam("release_parts")
+		},
+		Parked: func(slugs []string) ([]string, error) {
+			return slices.DeleteFunc(slices.Clone(slugs), func(slug string) bool { return !slices.Contains(f.parked, slug) }), nil
 		},
 		Notify: func(line string) error {
 			if err := f.seam("notify"); err != nil {
@@ -261,6 +266,30 @@ func TestRaddleFile(t *testing.T) {
 				}
 				if got := string(f.filings[0].SketchRecord); got != raddleFileRecord {
 					t.Errorf("stored Sketch record =\n%s\nwant the Sketch's own record", got)
+				}
+			})
+		}
+	})
+
+	t.Run("NoticeNamesTheParkedTasksAlone", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name   string
+			parked []string
+			want   string
+		}{
+			{"NoneParked", nil, "raddle: filed 2 entries from the Sketch sketch-x as the tasks shape: part-a, part-b; every filed task is released; each starts once the tasks it depends on have landed"},
+			{"OneParked", []string{"part-b"}, "raddle: filed 2 entries from the Sketch sketch-x as the tasks shape: part-a, part-b; every filed task is released, bar those under a park, each released once its park lifts: part-b; each starts once the tasks it depends on have landed"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeAuto, false)
+				f.parked = tt.parked
+				outcome, _, err := f.call()
+				requireDone(t, outcome, err)
+				if want := []string{tt.want}; !slices.Equal(f.notices, want) {
+					t.Errorf("notices = %q; want %q", f.notices, want)
 				}
 			})
 		}

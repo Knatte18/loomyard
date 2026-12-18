@@ -268,6 +268,29 @@ func raddleFileDeps(location *lymcwd.Location, slug string) loomshed.RaddleFileD
 			}
 			return board.ReleaseRaddleParts(slugs)
 		},
+		Parked: func(slugs []string) ([]string, error) {
+			board, err := openHubBoard(location)
+			if err != nil {
+				return nil, err
+			}
+			tasks, err := board.ListTasksFull()
+			if err != nil {
+				return nil, err
+			}
+			parks := boardengine.NewParks(tasks)
+			drafts := make(map[string]bool, len(tasks))
+			for _, task := range tasks {
+				drafts[task.Slug] = task.Status != nil && *task.Status == boardengine.StatusDraft
+			}
+			var parked []string
+			for _, slug := range slugs {
+				// A task already released is no longer held back, whatever park a later write set on it.
+				if _, parkedBy := parks.Of(slug); parkedBy != "" && drafts[slug] {
+					parked = append(parked, slug)
+				}
+			}
+			return parked, nil
+		},
 		// Notify names the run first, since the orch reads the notices of every run of the hub.
 		Notify: func(line string) error {
 			_, err := orchcli.NotifyParent(location, loomProgram, fmt.Sprintf("loom %s: %s", slug, line))
