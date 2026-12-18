@@ -3,7 +3,7 @@
 // It is a white-box test in package battencli because most tests stub Env.InnerRun after a real wire() call.
 // That stubbing needs the unexported wire method and the battenCLI receiver.
 //
-// The RealReadStatus_ steps and SeedChild_WritesASeedTheChildBootstrapAgreesWith keep those seams unstubbed.
+// SeedChild_SeedsTheChildFromItsOwnEntryOverPrimesBattenRecords keeps those seams unstubbed.
 // Nothing here spawns a real provider; such a run is costly and belongs in manual CLI driving.
 //
 // It sits at the integration tier because the package's own pre-run refusal performs a prime-name lookup:
@@ -360,12 +360,9 @@ func TestBattenIntegration_Rows(t *testing.T) {
 		steps     []rowStep
 	}{
 		{name: "SeedChild", sharedHub: true, steps: []rowStep{
-			{"SeedChild_WritesASeedTheChildBootstrapAgreesWith", stepSeedChild_WritesASeedTheChildBootstrapAgreesWith},
+			{"SeedChild_SeedsTheChildFromItsOwnEntryOverPrimesBattenRecords", stepSeedChild_SeedsTheChildFromItsOwnEntryOverPrimesBattenRecords},
 			{"SeedChild_WriteSeedRewrapsARealDisagreeingChildSeed", onOwnTaskHub(stepSeedChild_WriteSeedRewrapsARealDisagreeingChildSeed)},
-			{"SeedChild_WritesTheRunSettingsIntoThePairsLocalLayer", stepSeedChild_WritesTheRunSettingsIntoThePairsLocalLayer},
-			{"RealReadStatus_OnAFreshPairReportsAbsentRatherThanErroring", onOwnTaskHub(stepRealReadStatus_OnAFreshPairReportsAbsentRatherThanErroring)},
-			{"SeedChild_IgnoresPrimesCommittedBattenRecords", stepSeedChild_IgnoresPrimesCommittedBattenRecords},
-			{"RealReadStatus_IgnoresPrimesCommittedStatusForTheSameSlug", stepRealReadStatus_IgnoresPrimesCommittedStatusForTheSameSlug},
+			{"SeedChild_RunSettingTheLocalLayerClosesStandsItStuck", stepSeedChild_RunSettingTheLocalLayerClosesStandsItStuck},
 		}},
 		{name: "FourRowRun", sharedHub: true, steps: []rowStep{
 			{"FourRowRun_SeedsChildCommitsAndTearsDown", stepFourRowRun_SeedsChildCommitsAndTearsDown},
@@ -438,32 +435,98 @@ func onOwnTaskHub(run func(*testing.T, *hubforge.Hub)) func(*testing.T, *hubforg
 	}
 }
 
-// stepSeedChild_WritesASeedTheChildBootstrapAgreesWith drives Worktree-Create and Seed-Child for real.
-// It then asserts the property the child's own bootstrap depends on:
-// writing the seed the way that bootstrap will must be accepted by shedrun.WriteSeed, not refused as a disagreement.
-//
-// It rebuilds that seed's shape from the recorded origin rather than importing internal/loomcli,
-// and it asserts the recorded parent is what lands in the seed's params.
-// That keeps the shape from drifting into agreeing with itself while disagreeing with loom.
-func stepSeedChild_WritesASeedTheChildBootstrapAgreesWith(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-seed-agrees"
-	seedBoardTask(t, h, slug, "tapestry")
-
-	c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
-		return shedengine.Status{State: shedengine.StateDone}, true, nil
+// commitPrimeBattenRecords commits, on prime's pair, a batten seed and status for slug and a seed for otherSlug.
+// That is the state a finished or running prime-side batten run leaves.
+func commitPrimeBattenRecords(t *testing.T, h *hubforge.Hub, slug, otherSlug string) {
+	t.Helper()
+	seed := shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}
+	for _, id := range []string{slug, otherSlug} {
+		if err := shedrun.WriteSeed(h.Location, id, seed); err != nil {
+			t.Fatalf("write prime batten seed %q: %v", id, err)
+		}
+	}
+	statusRel := shedrun.StatusRel(h.Location, slug)
+	body, err := json.Marshal(shedengine.Status{
+		CurrentProducer: battenrecipe.NameRunShed,
+		State:           shedengine.StateRunning,
+		History:         []shedengine.HistoryEntry{},
 	})
-	seedEntryStatus(t, c, battenrecipe.NameWorktreeCreate, shedengine.StateRunning, nil)
+	if err != nil {
+		t.Fatalf("marshal prime status: %v", err)
+	}
+	statusPath := filepath.Join(h.Location.AnchorPath(), statusRel)
+	if err := os.MkdirAll(filepath.Dir(statusPath), 0o755); err != nil {
+		t.Fatalf("mkdir prime status dir: %v", err)
+	}
+	if err := os.WriteFile(statusPath, body, 0o644); err != nil {
+		t.Fatalf("write prime status: %v", err)
+	}
+	rels := []string{
+		shedrun.SeedRel(h.Location, slug),
+		shedrun.SeedRel(h.Location, otherSlug),
+		statusRel,
+	}
+	_, committed, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), h.Location,
+		rels, "test: prime batten records", fabricengine.EnvSyncOptions())
+	if err != nil {
+		t.Fatalf("commit prime batten records: %v", err)
+	}
+	if !committed {
+		t.Fatalf("the prime batten records were not committed")
+	}
+}
 
+// setRunSettings sets the run settings of h's board entry slug, written past `lym board upsert`'s own checks.
+func setRunSettings(t *testing.T, h *hubforge.Hub, slug string, settings map[string]any) {
+	t.Helper()
+	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+	if err != nil {
+		t.Fatalf("load board config: %v", err)
+	}
+	cfg.Path = h.BoardDir()
+	if _, err := boardengine.New(cfg).UpsertTask(map[string]any{"slug": slug, "run_settings": settings}); err != nil {
+		t.Fatalf("set run settings of %q: %v", slug, err)
+	}
+}
+
+// stepSeedChild_SeedsTheChildFromItsOwnEntryOverPrimesBattenRecords drives Worktree-Create and Seed-Child for real.
+// The task carries a run setting.
+// Prime has committed a batten seed and status for the task's own slug and a seed for another slug.
+// A prime-side batten run leaves that state.
+// The InnerRun seams stay unstubbed.
+//
+// The child's seed names the task's own recipe and the pair's recorded parent branch.
+// Batten's run directory records that recipe.
+// shedrun.WriteSeed accepts the seed the child's own bootstrap writes, and never refuses it as a disagreement.
+// The test rebuilds that seed's shape from the recorded origin rather than importing internal/loomcli.
+// That keeps the shape from drifting into agreeing with itself while disagreeing with loom.
+// The child carries none of prime's run directories.
+// The real status read of the fresh pair reports its status absent with a nil error.
+// That result tells innerRunProducer.Call to spawn.
+// The run setting lands in the pair's untracked local loom layer, which the loom loader resolves,
+// so the per-worktree config files show no change since the fork point.
+func stepSeedChild_SeedsTheChildFromItsOwnEntryOverPrimesBattenRecords(t *testing.T, h *hubforge.Hub) {
+	const slug = "batten-seed-child"
+	const otherSlug = "batten-seed-child-other"
+	seedBoardTask(t, h, slug, shedrun.RecipeTapestry)
+	setRunSettings(t, h, slug, map[string]any{"loom": map[string]any{"review": map[string]any{"max_bounces": 2}}})
+	commitPrimeBattenRecords(t, h, slug, otherSlug)
+
+	c := &battenCLI{location: h.Location}
+	if err := c.wire(h.Location, slug); err != nil {
+		t.Fatalf("wire(%s): %v", slug, err)
+	}
+	seedEntryStatus(t, c, battenrecipe.NameWorktreeCreate, shedengine.StateRunning, nil)
 	shed, err := battenrecipe.New(c.env, c.shedPaths)
 	if err != nil {
 		t.Fatalf("battenrecipe.New: %v", err)
 	}
 	ctx := context.Background()
-	if _, err := shed.Step(ctx); err != nil {
-		t.Fatalf("Step (Worktree-Create): %v", err)
-	}
-	if _, err := shed.Step(ctx); err != nil {
-		t.Fatalf("Step (Seed-Child): %v", err)
+	for _, row := range []string{battenrecipe.NameWorktreeCreate, battenrecipe.NameSeedChild} {
+		step, err := shed.Step(ctx)
+		if err != nil || step.Producer != row || step.Outcome != shedengine.Done {
+			t.Fatalf("Step (%s) = producer %q outcome %q reason %q, %v; want %q Done", row, step.Producer, step.Outcome, step.Reason, err, row)
+		}
 	}
 
 	childLocation, err := taskWorktreeLocation(h.Location, slug)
@@ -477,6 +540,9 @@ func stepSeedChild_WritesASeedTheChildBootstrapAgreesWith(t *testing.T, h *hubfo
 	if !originFound || origin.ParentBranch == "" {
 		t.Fatalf("child pair has no recorded parent branch; Worktree-Create is expected to record one")
 	}
+	if origin.ParentWorktree != h.Location.WorktreeName {
+		t.Errorf("child origin ParentWorktree = %q; want the prime %q", origin.ParentWorktree, h.Location.WorktreeName)
+	}
 
 	seed, seedFound, err := shedrun.ReadSeed(childLocation, shedrun.SelfRunID)
 	if err != nil {
@@ -485,17 +551,16 @@ func stepSeedChild_WritesASeedTheChildBootstrapAgreesWith(t *testing.T, h *hubfo
 	if !seedFound {
 		t.Fatalf("Seed-Child wrote no child seed")
 	}
-	// Batten's own run directory keeps the recipe the child was seeded with, which a done run needs once the pair is gone.
-	if got, err := shedrun.ReadChildRecipe(h.Location, slug); err != nil || got != seed.Recipe {
-		t.Errorf("batten's child-recipe record = %q, %v; want the child seed's recipe %q and nil", got, err, seed.Recipe)
-	}
-	if origin.ParentWorktree != h.Location.WorktreeName {
-		t.Errorf("child origin ParentWorktree = %q; want the prime %q", origin.ParentWorktree, h.Location.WorktreeName)
+	if seed.Recipe != shedrun.RecipeTapestry {
+		t.Errorf("child seed recipe = %q; want the task's own %q", seed.Recipe, shedrun.RecipeTapestry)
 	}
 	if got := seed.Params["parent"]; got != origin.ParentBranch {
 		t.Errorf("child seed params[parent] = %q; want the recorded parent branch %q", got, origin.ParentBranch)
 	}
-
+	// Batten's own run directory keeps the recipe the child was seeded with, which a done run needs once the pair is gone.
+	if got, err := shedrun.ReadChildRecipe(h.Location, slug); err != nil || got != seed.Recipe {
+		t.Errorf("batten's child-recipe record = %q, %v; want the child seed's recipe %q and nil", got, err, seed.Recipe)
+	}
 	// This seed is byte-for-byte what loom's own bootstrap writes on its first "lym loom start" in that worktree.
 	// Writing it must be a no-op, never a refusal.
 	bootstrapSeed := shedrun.Seed{
@@ -504,7 +569,58 @@ func stepSeedChild_WritesASeedTheChildBootstrapAgreesWith(t *testing.T, h *hubfo
 		Params: map[string]string{"parent": origin.ParentBranch},
 	}
 	if err := shedrun.WriteSeed(childLocation, shedrun.SelfRunID, bootstrapSeed); err != nil {
-		t.Fatalf("the child's own bootstrap seed was refused against Seed-Child's seed: %v", err)
+		t.Errorf("the child's own bootstrap seed was refused against Seed-Child's seed: %v", err)
+	}
+	if pathExists(shedrun.RunDir(childLocation, otherSlug)) {
+		t.Errorf("child carries prime's run directory for %q", otherSlug)
+	}
+
+	statusPath, statusLockPath, err := c.env.InnerRun.ResolveStatus()
+	if err != nil {
+		t.Fatalf("ResolveStatus on the fresh pair: %v", err)
+	}
+	if !pathExists(filepath.Dir(statusLockPath)) {
+		t.Errorf("ResolveStatus left the child's status-lock directory %s absent; the read that follows it needs one", filepath.Dir(statusLockPath))
+	}
+	st, found, err := c.env.InnerRun.ReadStatus(statusPath, statusLockPath)
+	if err != nil {
+		t.Errorf("ReadStatus on the fresh pair = %v; want a nil error reporting the status file absent", err)
+	}
+	if found {
+		t.Errorf("ReadStatus on the fresh pair reported found = true (state %q); want false, whatever prime committed for the slug", st.State)
+	}
+
+	local, err := os.ReadFile(configengine.LocalFile(childLocation.AnchorPath(), "loom"))
+	if err != nil || !strings.Contains(string(local), "max_bounces: 2") {
+		t.Fatalf("pair loom.local.yaml = %q, %v; want review.max_bounces: 2", local, err)
+	}
+	loomConfig, err := loomengine.LoadConfig(fabricengine.ConfigDirs(childLocation), "loom")
+	if err != nil {
+		t.Fatalf("load the pair's loom config: %v", err)
+	}
+	if loomConfig.Review.MaxBounces != 2 {
+		t.Errorf("resolved review.max_bounces = %d; want 2", loomConfig.Review.MaxBounces)
+	}
+	pairFabric, err := fabricengine.Open(childLocation)
+	if err != nil {
+		t.Fatalf("open the pair: %v", err)
+	}
+	taskBranch, err := pairFabric.CurrentBranch()
+	if err != nil {
+		t.Fatalf("task branch: %v", err)
+	}
+	var rels []string
+	for _, module := range configreg.Modules() {
+		if !module.HubWide {
+			rels = append(rels, configengine.ConfigFileRel(module.Name))
+		}
+	}
+	changes, err := fabricengine.ReadConfigChanges(childLocation, taskBranch, origin.ParentBranch, rels)
+	if err != nil {
+		t.Fatalf("read config changes: %v", err)
+	}
+	if len(changes.Files) != 0 {
+		t.Errorf("per-worktree config changes = %v; want none, the local layer is untracked", changes.Files)
 	}
 }
 
@@ -542,36 +658,6 @@ func stepSeedChild_WriteSeedRewrapsARealDisagreeingChildSeed(t *testing.T, h *hu
 	}
 }
 
-// stepRealReadStatus_OnAFreshPairReportsAbsentRatherThanErroring drives the real InnerRun seams:
-// Env.InnerRun.ResolveStatus and Env.InnerRun.ReadStatus, against a freshly created pair that has never run.
-//
-// It asserts that a status file that does not exist yet reports found == false with a nil error.
-// That result tells innerRunProducer.Call to spawn.
-func stepRealReadStatus_OnAFreshPairReportsAbsentRatherThanErroring(t *testing.T, h *hubforge.Hub) {
-	const slug = taskHubSlug
-
-	c := &battenCLI{}
-	if err := c.wire(h.Location, slug); err != nil {
-		t.Fatalf("wire(%s): %v", slug, err)
-	}
-
-	statusPath, statusLockPath, err := c.env.InnerRun.ResolveStatus()
-	if err != nil {
-		t.Fatalf("ResolveStatus on a fresh pair: %v", err)
-	}
-	if !pathExists(filepath.Dir(statusLockPath)) {
-		t.Errorf("ResolveStatus left the child's status-lock directory %s absent; the read that follows it needs one", filepath.Dir(statusLockPath))
-	}
-
-	st, found, err := c.env.InnerRun.ReadStatus(statusPath, statusLockPath)
-	if err != nil {
-		t.Fatalf("ReadStatus on a fresh pair = %v; want a nil error reporting the status file simply absent", err)
-	}
-	if found {
-		t.Errorf("ReadStatus on a fresh pair reported found = true (state %q); want false", st.State)
-	}
-}
-
 // stepFourRowRun_SeedsChildCommitsAndTearsDown runs the whole row list one row at a time.
 // The spawn is a stub, and the read-status answers StateDone.
 // The rows are Worktree-Create, Seed-Child, the Command rows, Run-Shed, Land and Worktree-Teardown.
@@ -581,18 +667,13 @@ func stepRealReadStatus_OnAFreshPairReportsAbsentRatherThanErroring(t *testing.T
 // It carries the pair's recorded parent branch as params.parent.
 // The seed is committed, not merely written, on the child's own records pair.
 // It asserts that the pair is gone after the teardown row.
-// It runs once per recipe a child may run.
+//
+// The task's recipe is darn.
+// No row after Seed-Child reads the recipe.
+// One run of the whole list therefore covers those rows for every recipe a child may run.
 func stepFourRowRun_SeedsChildCommitsAndTearsDown(t *testing.T, h *hubforge.Hub) {
-	for _, recipe := range []string{shedrun.RecipeTapestry, shedrun.RecipeDarn} {
-		t.Run(recipe, func(t *testing.T) {
-			fourRowRunForRecipe(t, h, recipe)
-		})
-	}
-}
-
-// fourRowRunForRecipe runs the whole row list over a Board task whose recipe is recipe.
-func fourRowRunForRecipe(t *testing.T, h *hubforge.Hub, recipe string) {
-	slug := "batten-four-row-" + recipe
+	const recipe = shedrun.RecipeDarn
+	const slug = "batten-four-row"
 	seedBoardTask(t, h, slug, recipe)
 
 	c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
@@ -1978,115 +2059,49 @@ func stepStatusFlagsAHaltedBattenOverADoneChild(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// stepSeedChild_WritesTheRunSettingsIntoThePairsLocalLayer drives Worktree-Create and Seed-Child.
-// The task carries run settings: the pair's local loom file holds the key, the loom loader resolves it,
-// and the per-worktree config files show no change since the fork point.
-// A second task whose board entry carries a key the local layer closes stands Seed-Child Stuck.
-// The entry is written past `lym board upsert`, and the stuck reason names the module, the key and the way forward.
+// stepSeedChild_RunSettingTheLocalLayerClosesStandsItStuck drives Worktree-Create and Seed-Child for a task.
+// The task's board entry carries a key the local layer closes.
+// Seed-Child stands Stuck, and the stuck reason names the module, the key and the way forward.
 // No child seed and no local file is written.
-func stepSeedChild_WritesTheRunSettingsIntoThePairsLocalLayer(t *testing.T, h *hubforge.Hub) {
-	runWorktreeCreateAndSeedChild := func(t *testing.T, slug string, settings map[string]any) shedengine.StepResult {
-		t.Helper()
-		seedBoardTask(t, h, slug, "tapestry")
-		cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
-		if err != nil {
-			t.Fatalf("load board config: %v", err)
-		}
-		cfg.Path = h.BoardDir()
-		if _, err := boardengine.New(cfg).UpsertTask(map[string]any{"slug": slug, "run_settings": settings}); err != nil {
-			t.Fatalf("set run settings of %q: %v", slug, err)
-		}
+func stepSeedChild_RunSettingTheLocalLayerClosesStandsItStuck(t *testing.T, h *hubforge.Hub) {
+	const slug = "batten-run-settings-closed"
+	seedBoardTask(t, h, slug, shedrun.RecipeTapestry)
+	setRunSettings(t, h, slug, map[string]any{"darn": map[string]any{"verify": "x"}})
 
-		c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
-			return shedengine.Status{State: shedengine.StateDone}, true, nil
-		})
-		seedEntryStatus(t, c, battenrecipe.NameWorktreeCreate, shedengine.StateRunning, nil)
-		shed, err := battenrecipe.New(c.env, c.shedPaths)
-		if err != nil {
-			t.Fatalf("battenrecipe.New: %v", err)
-		}
-		ctx := context.Background()
-		if _, err := shed.Step(ctx); err != nil {
-			t.Fatalf("Step (Worktree-Create): %v", err)
-		}
-		result, err := shed.Step(ctx)
-		if err != nil {
-			t.Fatalf("Step (Seed-Child): %v", err)
-		}
-		return result
+	c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
+		return shedengine.Status{State: shedengine.StateDone}, true, nil
+	})
+	seedEntryStatus(t, c, battenrecipe.NameWorktreeCreate, shedengine.StateRunning, nil)
+	shed, err := battenrecipe.New(c.env, c.shedPaths)
+	if err != nil {
+		t.Fatalf("battenrecipe.New: %v", err)
 	}
-
-	t.Run("a valid setting lands in the pair's local layer", func(t *testing.T) {
-		const slug = "batten-run-settings"
-		result := runWorktreeCreateAndSeedChild(t, slug, map[string]any{"loom": map[string]any{"review": map[string]any{"max_bounces": 2}}})
-		if result.Outcome != shedengine.Done {
-			t.Fatalf("Seed-Child outcome = %q (reason %q); want done", result.Outcome, result.Reason)
+	ctx := context.Background()
+	if _, err := shed.Step(ctx); err != nil {
+		t.Fatalf("Step (Worktree-Create): %v", err)
+	}
+	result, err := shed.Step(ctx)
+	if err != nil {
+		t.Fatalf("Step (Seed-Child): %v", err)
+	}
+	if result.Outcome != shedengine.Stuck {
+		t.Fatalf("Seed-Child outcome = %q; want stuck", result.Outcome)
+	}
+	for _, want := range []string{"darn", "verify", "lym board upsert", "lym batten run " + slug} {
+		if !strings.Contains(result.Reason, want) {
+			t.Errorf("stuck reason %q lacks %q", result.Reason, want)
 		}
-		pair, err := taskWorktreeLocation(h.Location, slug)
-		if err != nil {
-			t.Fatalf("resolve child location: %v", err)
-		}
-		local, err := os.ReadFile(configengine.LocalFile(pair.AnchorPath(), "loom"))
-		if err != nil || !strings.Contains(string(local), "max_bounces: 2") {
-			t.Fatalf("pair loom.local.yaml = %q, %v; want review.max_bounces: 2", local, err)
-		}
-		cfg, err := loomengine.LoadConfig(fabricengine.ConfigDirs(pair), "loom")
-		if err != nil {
-			t.Fatalf("load the pair's loom config: %v", err)
-		}
-		if cfg.Review.MaxBounces != 2 {
-			t.Errorf("resolved review.max_bounces = %d; want 2", cfg.Review.MaxBounces)
-		}
-
-		pairFabric, err := fabricengine.Open(pair)
-		if err != nil {
-			t.Fatalf("open the pair: %v", err)
-		}
-		taskBranch, err := pairFabric.CurrentBranch()
-		if err != nil {
-			t.Fatalf("task branch: %v", err)
-		}
-		origin, found, err := fabricengine.ReadOrigin(pair)
-		if err != nil || !found {
-			t.Fatalf("read origin: found %v, %v", found, err)
-		}
-		var rels []string
-		for _, module := range configreg.Modules() {
-			if !module.HubWide {
-				rels = append(rels, configengine.ConfigFileRel(module.Name))
-			}
-		}
-		changes, err := fabricengine.ReadConfigChanges(pair, taskBranch, origin.ParentBranch, rels)
-		if err != nil {
-			t.Fatalf("read config changes: %v", err)
-		}
-		if len(changes.Files) != 0 {
-			t.Errorf("per-worktree config changes = %v; want none, the local layer is untracked", changes.Files)
-		}
-	})
-
-	t.Run("a key the local layer closes stands Seed-Child Stuck", func(t *testing.T) {
-		const slug = "batten-run-settings-closed"
-		result := runWorktreeCreateAndSeedChild(t, slug, map[string]any{"darn": map[string]any{"verify": "x"}})
-		if result.Outcome != shedengine.Stuck {
-			t.Fatalf("Seed-Child outcome = %q; want stuck", result.Outcome)
-		}
-		for _, want := range []string{"darn", "verify", "lym board upsert", "lym batten run " + slug} {
-			if !strings.Contains(result.Reason, want) {
-				t.Errorf("stuck reason %q lacks %q", result.Reason, want)
-			}
-		}
-		pair, err := taskWorktreeLocation(h.Location, slug)
-		if err != nil {
-			t.Fatalf("resolve child location: %v", err)
-		}
-		if pathExists(configengine.LocalFile(pair.AnchorPath(), "darn")) {
-			t.Error("a darn local file was written despite the refusal")
-		}
-		if _, found, err := shedrun.ReadSeed(pair, shedrun.SelfRunID); err != nil || found {
-			t.Errorf("child seed found = %v, err %v; want none written", found, err)
-		}
-	})
+	}
+	pair, err := taskWorktreeLocation(h.Location, slug)
+	if err != nil {
+		t.Fatalf("resolve child location: %v", err)
+	}
+	if pathExists(configengine.LocalFile(pair.AnchorPath(), "darn")) {
+		t.Error("a darn local file was written despite the refusal")
+	}
+	if _, found, err := shedrun.ReadSeed(pair, shedrun.SelfRunID); err != nil || found {
+		t.Errorf("child seed found = %v, err %v; want none written", found, err)
+	}
 }
 
 // posixOnly returns run off Windows and nil on it.

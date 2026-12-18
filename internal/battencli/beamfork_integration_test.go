@@ -23,7 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// seedBeamBoard seeds h's board with the beam project b, holding tasks m, armed, late, crashed and left.
+// seedBeamBoard seeds h's board with the beam project b, holding tasks armed, late and left.
 // It also seeds the beam project inner under b, and the grouping project g holding task grouped.
 // The beam project orphan sits under the beam far, which has no pair here.
 // The task left is one whose local branch the caller leaves behind.
@@ -38,11 +38,9 @@ func seedBeamBoard(t *testing.T, h *hubforge.Hub) {
 	entries := []map[string]any{
 		{"slug": "b", "kind": "project"},
 		{"slug": "g", "kind": "project"},
-		{"slug": "m", "kind": "task", "project": "b"},
 		{"slug": "armed", "kind": "task", "project": "b"},
 		{"slug": "left", "kind": "task", "project": "b"},
 		{"slug": "late", "kind": "task", "project": "b"},
-		{"slug": "crashed", "kind": "task", "project": "b"},
 		{"slug": "inner", "kind": "project", "project": "b"},
 		{"slug": "far", "kind": "project"},
 		{"slug": "orphan", "kind": "project", "project": "far"},
@@ -71,24 +69,21 @@ func seedBeamBoard(t *testing.T, h *hubforge.Hub) {
 }
 
 // TestWorktreeCreate_ForksFromTheBeam asserts the create row forks a beam member's pair from the beam.
-// The fork succeeds while the prime holds tracked dirt.
-// A task of a grouping project forks from the prime.
-// A run armed from the beam's own location forks the member from the beam,
-// and a local branch left from a removed pair is refused with ErrBranchExists, since batten never adopts one.
+// The member's run is armed from the beam's own location, and its fork succeeds while the prime holds tracked dirt.
+// A task of a grouping project has the prime as its fork parent.
+// A local branch left from a removed pair is refused with ErrBranchExists, since batten never adopts one.
 // A beam project forks from its parent beam unmarked.
 // When that beam's pair is absent here, the project is refused, naming its parent's create.
 // A member whose beam holds once its pair is made loses the pair and is refused naming the two steps that progress.
 // A member that resumes over a complete pair while its beam holds does the same.
+//
+// Each pair this test makes costs a full create, so a step that needs a member's complete pair reuses one made before.
 func TestWorktreeCreate_ForksFromTheBeam(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	h := copyRegistered(t, &beamOnlyHub)
 	boardkit.InstallReplay(t)
-	primeName, err := fabricengine.PrimeName(h.Location)
-	if err != nil {
-		t.Fatalf("prime name: %v", err)
-	}
 	seedBeamBoard(t, h)
 	cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(h.Location))
 	if err != nil {
@@ -114,17 +109,23 @@ func TestWorktreeCreate_ForksFromTheBeam(t *testing.T) {
 		return origin.ParentWorktree
 	}
 
-	t.Run("MemberForksFromTheBeamWhileThePrimeIsDirty", func(t *testing.T) {
-		c := wireForHub(t, h, "m", nil)
-		if err := c.env.CreateWorktree(context.Background(), holdNothing); err != nil {
-			t.Fatalf("CreateWorktree(m): %v", err)
+	heldAtFinalize := func(string) (string, bool, error) { return "running · Finalize", true, nil }
+	wantHeldRefusal := func(t *testing.T, member string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("CreateWorktree(%s) = nil; want the member-hold refusal", member)
 		}
-		if got := parentOf(t, "m"); got != "b" {
-			t.Errorf("origin of m names parent worktree %q; want b", got)
+		for _, want := range []string{"lym batten cancel " + member, "lym batten run " + member, "lym batten status b", "lym board upsert"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("CreateWorktree(%s) = %q; want it to carry %q", member, err.Error(), want)
+			}
 		}
-	})
+		if _, statErr := os.Stat(fabricengine.WorktreePath(h.Location, member)); !os.IsNotExist(statErr) {
+			t.Errorf("the pair of %s is still there after the refusal (stat error %v); want it removed", member, statErr)
+		}
+	}
 
-	t.Run("RunArmedFromTheBeamStillForksTheMemberFromIt", func(t *testing.T) {
+	t.Run("RunArmedFromTheBeamForksTheMemberFromItWhileThePrimeIsDirty", func(t *testing.T) {
 		prime, err := ResolveBattenPrime(resolvePair(t, h, "b"))
 		if err != nil {
 			t.Fatalf("ResolveBattenPrime(b): %v", err)
@@ -138,6 +139,20 @@ func TestWorktreeCreate_ForksFromTheBeam(t *testing.T) {
 		}
 		if got := parentOf(t, "armed"); got != "b" {
 			t.Errorf("origin of armed names parent worktree %q; want b", got)
+		}
+	})
+
+	t.Run("MemberResumedOverACompletePairWhileItsBeamHoldsLosesThePair", func(t *testing.T) {
+		if !pathExists(fabricengine.WorktreePath(h.Location, "armed")) {
+			t.Fatalf("precondition: armed has no complete pair; the subtest that arms it from the beam makes it and must run first")
+		}
+		c := wireForHub(t, h, "armed", nil)
+		c.beamHold = heldAtFinalize
+		holds := &countingHold{}
+		wantHeldRefusal(t, "armed", c.env.CreateWorktree(context.Background(), holds.hold))
+		// The complete pair skips Add, so the removal takes the only hold.
+		if holds.takes != 1 || holds.releases != 1 {
+			t.Errorf("prime lock takes/releases = %d/%d; want 1/1", holds.takes, holds.releases)
 		}
 	})
 
@@ -172,22 +187,6 @@ func TestWorktreeCreate_ForksFromTheBeam(t *testing.T) {
 		}
 	})
 
-	heldAtFinalize := func(string) (string, bool, error) { return "running · Finalize", true, nil }
-	wantHeldRefusal := func(t *testing.T, member string, err error) {
-		t.Helper()
-		if err == nil {
-			t.Fatalf("CreateWorktree(%s) = nil; want the member-hold refusal", member)
-		}
-		for _, want := range []string{"lym batten cancel " + member, "lym batten run " + member, "lym batten status b", "lym board upsert"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("CreateWorktree(%s) = %q; want it to carry %q", member, err.Error(), want)
-			}
-		}
-		if _, statErr := os.Stat(fabricengine.WorktreePath(h.Location, member)); !os.IsNotExist(statErr) {
-			t.Errorf("the pair of %s is still there after the refusal (stat error %v); want it removed", member, statErr)
-		}
-	}
-
 	t.Run("MemberWhoseBeamHoldsAfterItsPairIsMadeLosesThePair", func(t *testing.T) {
 		c := wireForHub(t, h, "late", nil)
 		c.beamHold = heldAtFinalize
@@ -199,30 +198,15 @@ func TestWorktreeCreate_ForksFromTheBeam(t *testing.T) {
 		}
 	})
 
-	t.Run("MemberResumedOverACompletePairWhileItsBeamHoldsLosesThePair", func(t *testing.T) {
-		c := wireForHub(t, h, "crashed", nil)
-		if err := c.env.CreateWorktree(context.Background(), holdNothing); err != nil {
-			t.Fatalf("CreateWorktree(crashed): %v", err)
-		}
-		c.beamHold = heldAtFinalize
-		holds := &countingHold{}
-		wantHeldRefusal(t, "crashed", c.env.CreateWorktree(context.Background(), holds.hold))
-		// The complete pair skips Add, so the removal takes the only hold.
-		if holds.takes != 1 || holds.releases != 1 {
-			t.Errorf("prime lock takes/releases = %d/%d; want 1/1", holds.takes, holds.releases)
-		}
-	})
-
+	// Other create tests in this package make and assert a pair forked from the prime,
+	// so this step reads the fork parent alone.
 	t.Run("TaskOfAGroupingProjectForksFromThePrime", func(t *testing.T) {
-		if err := os.WriteFile(readme, clean, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		c := wireForHub(t, h, "grouped", nil)
-		if err := c.env.CreateWorktree(context.Background(), holdNothing); err != nil {
-			t.Fatalf("CreateWorktree(grouped): %v", err)
-		}
-		if got := parentOf(t, "grouped"); got != primeName {
-			t.Errorf("origin of grouped names parent worktree %q; want the prime %q", got, primeName)
+		parent, err := beamForkParent(h.Location, "grouped", func(beam string) (bool, error) {
+			t.Errorf("origin probed for beam %q; want no probe for a task outside any beam", beam)
+			return false, nil
+		})
+		if err != nil || parent != "" {
+			t.Errorf("beamForkParent(grouped) = %q, %v; want the prime, \"\", and nil", parent, err)
 		}
 	})
 

@@ -20,7 +20,11 @@ outcome: >-
   later commits restored the `remove` run in the hub-mutation scenario's push-and-unwire step, which the before run also counted,
   and moved the dobby readings test of a parked run's slot onto one copy of the one-pair template,
   and no run measured either, so `internal/fabriccli`'s fall on the tree that lands is somewhat below 321;
-  the code-under-test share of `internal/battencli` and `internal/fabriccli` is not restructured and stays open.
+  `battencli-code-share-restructure` folded the repeated create runs of `internal/battencli`'s three heaviest flows,
+  a fall in code git processes from 587 to 381 in `TestWorktreeCreate_ForksFromTheBeam`,
+  from 553 to 242 in the rows' `SeedChild` group and from 480 to 245 in their `FourRowRun` group,
+  with the package at 8,476 git processes against 9,300 on tree 9c7c8085e, a fall that also holds other changes since that tree;
+  the rest of `internal/battencli`'s code-under-test share and all of `internal/fabriccli`'s stay open.
 ```
 
 The package cost baselines show git processes as the bulk of the heaviest test packages' cost.
