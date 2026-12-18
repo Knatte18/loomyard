@@ -92,6 +92,9 @@ type RunStatus struct {
 	Halt string
 	// Error is the error the run stopped on, empty for none.
 	Error string
+	// EscalationDecided reports that the run awaits at a review row whose escalated round holds a recorded circling decision.
+	// The decision may be settled or not.
+	EscalationDecided bool
 	// Row is the row the run stands at.
 	// RowExits is the count of its status history's entries whose outcome ends a row visit: done, reroute or skipped.
 	Row      string

@@ -2686,6 +2686,8 @@ With the relay down or its tick record stale, the post goes to the orch itself.
 The level of a run decides only its triage lines, read as the relay takes each item.
 Before it forwards a review escalation or a run-watch halt line, it reads the run's state again:
 an escalation whose run no longer awaits at the stop it names, or a halt line whose run is no longer halted, goes nowhere.
+Nor does a halt line while the run awaits at an escalated round that already holds a recorded circling decision,
+settled or not, since the run's status shows the resume only once the row runs again.
 At its first tick after an upgrade the relay takes over what an older build's autonomy module kept under `.lym/autonomy/`:
 it removes the old tick record, moves the old relay record into its own, and hands its draft offers to the module's cache.
 It reads the old module's mailbox with a client signed as that module while a taken-over entry stands,

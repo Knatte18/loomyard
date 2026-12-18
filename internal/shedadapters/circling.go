@@ -278,6 +278,26 @@ func PendingEscalationCause(runDir string) (cause EscalationCause, briefPath str
 	return cause, briefPath, pending, err
 }
 
+// DecidedEscalation reports whether the run directory's latest round is escalated and holds a circling decision.
+// The decision may be settled or not.
+// A run directory with no round is not decided, nor is a latest round with no escalation record.
+// A malformed escalation record or decision file is returned as its error.
+func DecidedEscalation(runDir string) (bool, error) {
+	round, err := LatestRound(runDir)
+	if err != nil || round == 0 {
+		return false, err
+	}
+	_, _, escalated, err := readEscalation(runDir, round)
+	if err != nil || !escalated {
+		return false, err
+	}
+	_, _, _, decided, err := readCirclingDecision(runDir, round)
+	if err != nil {
+		return false, fmt.Errorf("shedadapters: circling decision %s: %w", circlingDecisionPath(runDir, round), err)
+	}
+	return decided, nil
+}
+
 // pendingEscalation reads the pending escalation of runDir's latest round, returning its round, cause and brief path.
 func pendingEscalation(runDir string) (round int, cause EscalationCause, briefPath string, pending bool, err error) {
 	round, err = ResolveRound(runDir, func(n int) string { return filepath.Base(roundReviewPath(runDir, n)) })

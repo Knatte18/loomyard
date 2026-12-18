@@ -463,7 +463,7 @@ func TestReadCirclingDecision(t *testing.T) {
 const escalationRecord = "---\nround: 1\ncause: budget\n---\nbrief\n"
 
 // TestPendingCirclingDecision pins PendingCirclingDecision over each layout of the latest round.
-// It pins PendingEscalation over the same layouts.
+// It pins PendingEscalation and DecidedEscalation over the same layouts.
 func TestPendingCirclingDecision(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -482,6 +482,8 @@ func TestPendingCirclingDecision(t *testing.T) {
 		wantEscalationMalformed bool
 		// wantCause is PendingEscalationCause's cause; empty where nothing is pending.
 		wantCause EscalationCause
+		// wantDecided is DecidedEscalation's result, whose error is expected exactly where wantEscalationMalformed is.
+		wantDecided bool
 	}{
 		{name: "no round", noRound: true},
 		{name: "no decision file"},
@@ -498,11 +500,13 @@ func TestPendingCirclingDecision(t *testing.T) {
 			escalationFile: escalationRecord,
 			decisionFile:   "---\nround: 1\ndecision: accept\ncause: budget\nsettled: false\n---\n",
 			want:           true,
+			wantDecided:    true,
 		},
 		{
 			name:           "escalated with a settled decision",
 			escalationFile: escalationRecord,
 			decisionFile:   "---\nround: 1\ndecision: accept\ncause: budget\nsettled: true\n---\n",
+			wantDecided:    true,
 		},
 		{name: "malformed escalation record", escalationFile: "not frontmatter\n", wantEscalationMalformed: true},
 	}
@@ -542,6 +546,11 @@ func TestPendingCirclingDecision(t *testing.T) {
 			}
 			if cause != tt.wantCause {
 				t.Errorf("PendingEscalationCause cause = %q; want %q", cause, tt.wantCause)
+			}
+
+			decided, decidedErr := DecidedEscalation(dir)
+			if decided != tt.wantDecided || (decidedErr != nil) != tt.wantEscalationMalformed {
+				t.Errorf("DecidedEscalation = (%v, %v); want (%v, an error %v)", decided, decidedErr, tt.wantDecided, tt.wantEscalationMalformed)
 			}
 
 			got, err := PendingCirclingDecision(dir)
