@@ -111,6 +111,14 @@
 // It then stops the orch strand and ends as done, even when the end failed.
 // A foreign owner stops nothing while OwnerWatch.UnderAdopt reports an adopt hold this machine wrote in Bolt.
 //
+// WatchDobby is the watcher process's check of the dobby of its worktree, run on a goroutine of its own beside Run.
+// It reads whether the dobby holds its lock every DobbyWatch.Every.
+// A dobby that reads not live at two reads in a row is started again, once per absence,
+// and the orch is told once of that start or of why it failed.
+// A dobby gone again before it read live is told of once more and not started again.
+// A start that finds the dobby live tells the orch nothing.
+// The check's state lives in memory, so a watcher re-exec or restart may start the dobby once more.
+//
 // # Idle rules
 //
 // In phase idle the watcher picks the trigger of a cycle in a fixed order:

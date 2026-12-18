@@ -248,7 +248,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 	}
 	wantLocalDenied := map[string][]string{
 		"batten":  {"close_window_command", "open_ide_command", "open_window_command", "seed_ide_command"},
-		"beam":    {"autonomy_cells", "hub_max_runs"},
+		"beam":    {"autonomy_cells", "dobby_memory_max_mib", "hub_max_runs"},
 		"claude":  {"account_letters", "account_numbers", "binary", "deny_ask_user_question", "pacing"},
 		"codex":   {"binary", "sandbox_mode", "writable_roots"},
 		"reed":    {"buttons", "debug_log", "mouse", "shell", "tmux", "tmux_conf"},
@@ -289,7 +289,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 			}
 			wantMachineKeys := []string{}
 			if m.Name == "beam" {
-				wantMachineKeys = []string{"hub_max_runs"}
+				wantMachineKeys = []string{"dobby_memory_max_mib", "hub_max_runs"}
 			}
 			if m.Name == "gate" {
 				wantMachineKeys = []string{"farm.listen", "farm.peers", "farm.ssh", "farm.tier_parallel", "farm.transport", "slots", "tier_parallel"}

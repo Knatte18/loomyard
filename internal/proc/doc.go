@@ -81,6 +81,7 @@
 // It waits until the process has joined the scope and checks the scope's `memory.max`.
 // The scope's `OOMPolicy` is `continue`, so a kill at the cap ends one process and leaves the rest running.
 // The scope sets `Delegate=yes`, so a program in it may make child cgroups below it, as systemd requires.
+// ProcessCgroup reads the cgroup a process runs in, so a caller tells a process already in its scope.
 // ProcessOOMKills reads a process's cgroup and the OOM kills its `memory.events` counts.
 // OOMKillsInCgroup reads the name and pid of each process the kernel journal records as OOM-killed in a cgroup.
 // It reads through `journalctl`.

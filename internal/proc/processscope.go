@@ -30,6 +30,13 @@ func CapProcessMemory(pid int, unit string, limit int64) (cgroup string, err err
 	return capProcessMemoryPlatform(pid, unit, limit)
 }
 
+// ProcessCgroup returns the cgroup of process pid below the cgroup v2 mount, in the form CapProcessMemory returns.
+// An error names a process that is gone or that lists no cgroup v2 path.
+// On Windows it always returns errors.ErrUnsupported.
+func ProcessCgroup(pid int) (string, error) {
+	return processCgroupPlatform(pid)
+}
+
 // ProcessOOMKills returns the cgroup of process pid and the count of processes the kernel's OOM killer ended in it.
 // The count covers a kill at the cgroup's own limit and one at the limit of a cgroup above it or of the host.
 // On Windows it always returns errors.ErrUnsupported.

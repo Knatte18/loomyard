@@ -686,6 +686,7 @@ func runDobbyWith(
 		}
 		return nil
 	}
+	deps.Confine, deps.OOMKills = dobbyConfine(), proc.OOMKillsInCgroup
 	switch err := dobbyengine.Run(ctx, geom, deps); {
 	case errors.Is(err, dobbyengine.ErrDobbyRunning):
 		return output.Ok(out, map[string]any{"already_running": true})

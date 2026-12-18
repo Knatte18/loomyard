@@ -12,6 +12,11 @@ func capProcessMemoryPlatform(int, string, int64) (string, error) {
 	return "", fmt.Errorf("%w: %w", ErrMemoryCap, errors.ErrUnsupported)
 }
 
+// processCgroupPlatform always fails: Windows has no cgroup to read.
+func processCgroupPlatform(int) (string, error) {
+	return "", errors.ErrUnsupported
+}
+
 // processOOMKillsPlatform always fails: Windows has no cgroup to read.
 func processOOMKillsPlatform(int) (string, int, error) {
 	return "", 0, errors.ErrUnsupported

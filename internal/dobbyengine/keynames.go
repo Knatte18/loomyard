@@ -16,6 +16,9 @@ const (
 	gateHoldMinKey    = "gate_hold_min"
 )
 
+// dobbyMemoryMaxKey is the beam.yaml key of the memory cap of the scope the dobby moves into.
+const dobbyMemoryMaxKey = "dobby_memory_max_mib"
+
 // haltChaseMinKey is the beam.yaml key of the minutes a stall stands before its chase.
 // The same minutes part one chase from the next, and the second chase from the knock-off post.
 const haltChaseMinKey = "halt_chase_min"

@@ -103,6 +103,15 @@ type Deps struct {
 	// Locked runs once the lock is held, before the state record is written; nil does nothing.
 	// An error from it ends the dobby.
 	Locked func() error
+	// Confine moves this process into a scope of its own whose memory is capped at limit bytes, 0 for no cap.
+	// It runs once Locked has, and returns the cgroup the process runs in afterwards.
+	// A process already in its own scope, as after a re-exec, stays there.
+	// A move that fails returns its error beside the cgroup the process stayed in, "" when that does not read.
+	// A nil Confine moves nothing, and the state record then names no cgroup.
+	Confine func(limit int64) (cgroup string, err error)
+	// OOMKills reads the processes the kernel journal records as OOM-killed in cgroup, oldest first.
+	// A fresh start reads it for the cgroup the dobby before it recorded; a nil OOMKills reads nothing.
+	OOMKills func(cgroup string) ([]proc.OOMKill, error)
 	// ProbeInterval is batten's `notice_probe_s`; a value below one second is floored to it with one Warn.
 	ProbeInterval time.Duration
 	// TickStarts runs first in each tick, so a seam can drop what it read for the last tick; nil does nothing.
@@ -394,6 +403,7 @@ func (d *daemon) run(ctx context.Context, reexec bool) error {
 			return err
 		}
 	}
+	d.confine(d.deps.Now())
 	if err := d.recordStart(); err != nil {
 		return err
 	}
@@ -426,6 +436,8 @@ type daemon struct {
 	probe time.Duration
 	// startTicks is this process's start time, written beside every pid the dobby records.
 	startTicks string
+	// cgroup is the cgroup Deps.Confine left this process in, "" when it named none.
+	cgroup string
 	// started is when this process started; a report mark made fresh lists the events stamped from it.
 	started time.Time
 	// reportFailures guards the batched report's reads, posts and mark writes by step.
@@ -691,6 +703,9 @@ func (d *daemon) postRefusedReexec(ctx context.Context) {
 // A record with this pid and these start ticks owes nothing.
 // One with this pid and no ticks owes a full pass and gains the ticks.
 // Any other start owes the catch-up from origin and a full pass, and rewrites the pid, the start time and the ticks.
+// It logs first whether the OOM killer ended the dobby the record named.
+// Every start records the cgroup Deps.Confine left this process in,
+// and a re-exec keeps the recorded one when it names none.
 // A re-exec follows no absence, so it owes the catch-up only while the record holds a wait, which only a success clears.
 // A fresh start drops the recorded wait, so a wait recorded after it counts from its own first failure.
 func (d *daemon) recordStart() error {
@@ -705,19 +720,25 @@ func (d *daemon) recordStart() error {
 	}
 	own := found && record.PID == os.Getpid()
 	if own && record.StartTicks == d.startTicks {
-		return nil
+		return d.recordCgroup(record)
 	}
 	d.owesAll = true
 	if own && record.StartTicks == "" {
 		return UpdateState(d.geom.StatePath, func(s *State) error {
 			s.StartTicks = d.startTicks
+			if d.cgroup != "" {
+				s.Cgroup = d.cgroup
+			}
 			return nil
 		})
 	}
-	d.oweCatchUp()
 	now := d.deps.Now()
+	if found {
+		d.logPreviousEnd(now, record)
+	}
+	d.oweCatchUp()
 	return UpdateState(d.geom.StatePath, func(s *State) error {
-		s.PID, s.StartTime, s.StartTicks = os.Getpid(), now.UTC().Format(time.RFC3339), d.startTicks
+		s.PID, s.StartTime, s.StartTicks, s.Cgroup = os.Getpid(), now.UTC().Format(time.RFC3339), d.startTicks, d.cgroup
 		s.CatchUp = nil
 		return nil
 	})
@@ -831,7 +852,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	seen := d.sleepWatch.Sleeps()
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
 		if s.PID == 0 {
-			s.PID, s.StartTime, s.StartTicks = os.Getpid(), now.UTC().Format(time.RFC3339), d.startTicks
+			s.PID, s.StartTime, s.StartTicks, s.Cgroup = os.Getpid(), now.UTC().Format(time.RFC3339), d.startTicks, d.cgroup
 			d.owesAll = true
 		}
 		for _, sleep := range seen {

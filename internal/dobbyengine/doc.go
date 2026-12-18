@@ -35,6 +35,8 @@
 //
 //   - The lock at Geometry.LockPath is the one decision whether this process is the dobby.
 //     A lock that stays held returns ErrDobbyRunning.
+//     Once it holds the lock it moves into a scope of its own capped at `beam.dobby_memory_max_mib`, through Deps.Confine.
+//     A fresh start logs the OOM kill that ended the dobby its state record names, read through Deps.OOMKills.
 //   - A beam dobby ends when its worktree is gone, after it stops the tidy and describer agents it last saw in flight.
 //     The test is the absence of the worktree's `.git` and never of its root,
 //     because every state write recreates the record's directory.
@@ -353,8 +355,7 @@
 //   - A stall still standing `beam.halt_chase_min` past its second chase is posted as a knock-off,
 //     whatever its kind, idle and row-overrun stalls included.
 //     The line of a post made while the orch's slack button is off or unreadable also goes to the orch, tried until it lands.
-//     A chase that finds no orch strand counts as sent, so the post still follows,
-//     but it writes no chase event.
+//     A chase that finds no orch strand counts as sent, so the post still follows, but it writes no chase event.
 //   - The orch answers a chase with `lym beam chase-wait <slug> <stall-key> --until <time>`,
 //     which RecordChaseWait keeps in the run's entry of the state record:
 //     the stall is neither chased nor posted until that time, and is chased again once it passes if it still stands.
@@ -518,8 +519,7 @@
 //
 // The batched report:
 //
-//   - The hand-backs, chases, run notices, landing notices and lym settles the dobby sends the orch
-//     each carry an event class.
+//   - The hand-backs, chases, run notices, landing notices and lym settles the dobby sends the orch carry an event class.
 //     A halt it reads is a hand-back, a `[dobby chase]` line a chase, and a run notice a run-notice.
 //     The line of a run that landed is a landing, bar a motif run's Sketch line and the line of an empty landing;
 //     those lines and the line of a run that ended without landing are hand-backs.

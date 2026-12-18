@@ -24,6 +24,8 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - dobby's loop in `internal/dobbyengine/loop.go`:
   it wakes on a file event, the exit of a pass it spawned or its timer, at most one tick a second,
   and it doubles the timer from batten's probe interval to a minute while no run is in flight,
+- the orch watcher's dobby check in `internal/orchengine/dobbywatch.go`:
+  it reads the dobby's lock once a minute and spawns nothing, bar the one start each absence of the dobby allows,
 - batten's Land row land-lock wait in `internal/battenshed/land.go`:
   it polls from one second and doubles to thirty seconds,
 - the parent lock wait in `internal/parentlock/acquire.go`:

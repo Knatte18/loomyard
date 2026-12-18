@@ -29,6 +29,8 @@ var unboundedWaitFiles = []string{
 	"internal/reedcli/watchdog.go",
 	"internal/reedcli/barpush.go",
 	"internal/orchengine/watchloop.go",
+	"internal/orchengine/dobbywatch.go",
+	"internal/orchcli/dobbywatch.go",
 	"internal/dobbyengine/loop.go",
 	"internal/hubview/run.go",
 	"internal/battenshed/land.go",

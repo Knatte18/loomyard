@@ -325,6 +325,10 @@
 // It runs `dobbyengine.Run` over `hubDobbyDeps` under a SIGINT/SIGTERM context.
 // It registers its `runproc` record only once `Run` holds the lock,
 // so the pair teardown of a landed beam can end that beam's dobby.
+// Once it holds the lock it moves into the scope `dobbyengine.ScopeUnit` names for its pid.
+// The scope is capped at `beam.dobby_memory_max_mib`, so the dobby never counts against its starting pane's cap.
+// That holds whether `lym beam start` ran in the orch's pane or in a host shell.
+// A dobby a test binary runs stays where it is.
 // It prints `already_running` when the lock stays held past the lock wait.
 //
 // Its gate-hold notices, run notices and watch lines carry the run's beam.autonomy level, read as each is built.

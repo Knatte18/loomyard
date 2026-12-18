@@ -349,8 +349,18 @@ A second watcher finding the first alive reports already_running and exits.`,
 				return c.relaunchAfterExit(st, slug)
 			}
 			watcher.WatchRestart(orchengine.OrchRestart{Resume: relaunch(false), Fresh: relaunch(true), Exited: exited})
-			watcher.WatchBinary(selfexec.New().Check)
+			binaryCheck := selfexec.New().Check
+			// A step of the dobby check in flight puts the re-exec off to a later tick, so the watcher's cycle never waits on it.
+			watcher.WatchBinary(func() {
+				if !c.dobbyStep.TryLock() {
+					return
+				}
+				defer c.dobbyStep.Unlock()
+				binaryCheck()
+			})
+			stopDobbyWatch := c.startDobbyWatch(ctx)
 			runErr := watcher.Run(ctx, c.sleep)
+			stopDobbyWatch()
 
 			if errors.Is(runErr, orchengine.ErrWatcherRunning) {
 				clihelp.SetExit(cmd.Context(), output.Ok(out, map[string]any{"already_running": true}))

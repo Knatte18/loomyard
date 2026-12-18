@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
@@ -124,18 +123,8 @@ var ErrBeamUpUnderTest = errors.New("orch: no worktree brought up under test")
 // So is a dobby that was refused or failed to start, carrying its detail.
 // It returns ErrBeamUpUnderTest, starting nothing, in a test binary.
 func BeamUpWorktree(prime *lymcwd.Location, worktree string) error {
-	if testing.Testing() {
-		return ErrBeamUpUnderTest
-	}
-	location, err := bringUpLocation(prime, worktree, lymcwd.ResolveWorktree)
-	if err != nil {
-		return err
-	}
-	report, err := BeamUp(location, BeamUpOptions{})
-	if err != nil {
-		return err
-	}
-	return dobbyStartError(worktree, report)
+	_, err := beamUpWorktree(prime, worktree)
+	return err
 }
 
 // bringUpLocation returns the location to bring up for the worktree named worktree.

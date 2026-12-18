@@ -1,5 +1,5 @@
 // loop_test.go pins dobby's daemon loop over a fake clock, a fake watch and a temp state record.
-// It covers the lock, the owner exit, the wakeups, the sleep record and the start-or-re-exec reading.
+// It covers the lock, the owner exit, the wakeups, the sleep record, the start-or-re-exec reading and the start's scope.
 // It also pins that a fresh start resumes a run a hub stop cut.
 
 package dobbyengine
@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -615,6 +616,47 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 		}
 		if notices := h.noticed(); len(notices) != 0 {
 			t.Errorf("notices = %v; want none", notices)
+		}
+	})
+
+	t.Run("a fresh start moves the dobby into a scope capped at its config, records the scope and logs the OOM kill that ended the dobby before it", func(t *testing.T) {
+		t.Parallel()
+		h := newLoopHarness(t, 1)
+		const paneScope = "/user.slice/user-1000.slice/user@1000.service/app.slice/lym-pane-3711678.scope"
+		const ownScope = "/user.slice/user-1000.slice/user@1000.service/app.slice/lym-dobby-4242.scope"
+		if err := UpdateState(h.geom.StatePath, func(s *State) error {
+			s.PID, s.StartTicks, s.Cgroup = 3549189, "earlier", paneScope
+			return nil
+		}); err != nil {
+			t.Fatalf("UpdateState() = %v; want nil", err)
+		}
+		h.deps.LoadConfig = func() (Config, error) { return Config{DobbyMemoryMaxMiB: 2}, nil }
+		var limits []int64
+		h.deps.Confine = func(limit int64) (string, error) {
+			limits = append(limits, limit)
+			return ownScope, nil
+		}
+		var journalReads []string
+		h.deps.OOMKills = func(cgroup string) ([]proc.OOMKill, error) {
+			journalReads = append(journalReads, cgroup)
+			return []proc.OOMKill{{PID: 3549190, Name: "lym"}, {PID: 3549189, Name: "lym"}}, nil
+		}
+
+		if err := h.run(t); err != nil {
+			t.Fatalf("Run() = %v; want nil", err)
+		}
+		if !slices.Equal(limits, []int64{2097152}) {
+			t.Errorf("Confine limits = %v; want one of 2097152 bytes", limits)
+		}
+		if !slices.Equal(journalReads, []string{paneScope}) {
+			t.Errorf("journal reads = %q; want one of the pane scope the record named", journalReads)
+		}
+		if _, ok := h.loggedLine("the previous dobby, pid 3549189, was ended by the kernel's OOM killer in " + paneScope); !ok {
+			t.Errorf("log = %+v; want the line naming the OOM kill of pid 3549189", h.logged())
+		}
+		record, _, err := ReadState(h.geom.StatePath)
+		if err != nil || record.PID != os.Getpid() || record.Cgroup != ownScope {
+			t.Errorf("ReadState() = %+v, %v; want this pid and its own scope recorded", record, err)
 		}
 	})
 }

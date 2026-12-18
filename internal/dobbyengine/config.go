@@ -154,6 +154,8 @@ type Config struct {
 	TaskHeadroom int `yaml:"task_headroom"`
 	// AdoptFixTries is the most fix tasks a failed adopt check files for the worktree's subject between two hand adopts; 0 files none.
 	AdoptFixTries int `yaml:"adopt_fix_tries"`
+	// DobbyMemoryMaxMiB is the memory cap, in MiB, of the scope the dobby moves into once it holds its lock; 0 sets no cap.
+	DobbyMemoryMaxMiB int `yaml:"dobby_memory_max_mib"`
 	// GateHoldFactor times a tier's gate.tiers.<tier>.timeout_min is how long a run may hold a gate slot unnoticed.
 	// 0 sends no gate-hold notice and opens no gate stall.
 	GateHoldFactor float64 `yaml:"gate_hold_factor"`
@@ -193,8 +195,8 @@ type Config struct {
 }
 
 // ConfigSpec returns beam's layered-load spec: a per-worktree module.
-// Every key but beam.hub_max_runs is open to the local layer.
-// That key bounds what the hub's worktrees share on one machine, so it takes a machine override instead.
+// beam.hub_max_runs and beam.dobby_memory_max_mib bound what the hub's worktrees share on one machine.
+// Each takes a machine override in place of a local one.
 // beam.pull_request decides how a task lands, never what lands,
 // so a task's run settings may set it like beam.land_notice.
 // test_map_upkeep, test_map_every and test_map_batch are retired: a layer that still holds one loads as if it did not,
@@ -221,6 +223,7 @@ func ConfigSpec() configengine.Spec {
 			AccountKey:                   configengine.CategoryNone,
 			TaskAccountKey:               configengine.CategoryNone,
 			"adopt_fix_tries":            configengine.CategoryNone,
+			dobbyMemoryMaxKey:            configengine.CategoryMachine,
 			gateHoldFactorKey:            configengine.CategoryNone,
 			gateHoldMinKey:               configengine.CategoryNone,
 			haltChaseMinKey:              configengine.CategoryNone,
@@ -291,6 +294,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		{"board_tidy_timeout_min", cfg.BoardTidyTimeoutMin},
 		{"task_headroom", cfg.TaskHeadroom},
 		{"adopt_fix_tries", cfg.AdoptFixTries},
+		{dobbyMemoryMaxKey, cfg.DobbyMemoryMaxMiB},
 	} {
 		if key.value < 0 {
 			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %d: must not be negative; way forward: fix it with `lym config beam --set %s=<value>`", keyName(key.name), key.value, key.name))

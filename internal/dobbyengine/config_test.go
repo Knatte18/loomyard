@@ -50,7 +50,7 @@ func readBeamValues(t *testing.T, baseDir string) map[string]any {
 func defaultsWith(change func(*Config)) Config {
 	cfg := Config{
 		MaxRuns: 3, HubMaxRuns: 8, BoardTidyEvery: 5, BoardTidyTimeoutMin: 30,
-		TaskHeadroom: 500, AdoptFixTries: 3,
+		TaskHeadroom: 500, AdoptFixTries: 3, DobbyMemoryMaxMiB: 16384,
 		GateHoldFactor: 1.5, GateHoldMin: 90, HaltChaseMin: 10,
 		IntakeIntervalMin: 60, TriageWaitH: 24,
 		OrchWakeBatched: "landing,lym-settle", ReportBatchMin: 60,

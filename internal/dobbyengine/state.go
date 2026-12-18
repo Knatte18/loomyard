@@ -22,6 +22,10 @@ type State struct {
 	// An exec keeps it; a fresh process with a reused pid does not.
 	// A record without the key decodes as empty.
 	StartTicks string `json:"start_ticks,omitempty"`
+	// Cgroup is the cgroup the dobby that last recorded itself runs in, below the cgroup v2 mount.
+	// The next fresh dobby reads the kernel journal of that cgroup to learn whether the OOM killer ended it.
+	// It is empty when that dobby moved into no scope of its own and read none.
+	Cgroup string `json:"cgroup,omitempty"`
 	// Sleeps are the sleep intervals dobby saw, for the idle clocks of the runs it drives.
 	Sleeps []pauserecord.Interval `json:"sleeps,omitempty"`
 	// Runs is the per-run record, keyed by slug.

@@ -8,6 +8,7 @@ package orchcli
 import (
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
@@ -101,6 +102,8 @@ type orchCLI struct {
 	// newCreel builds the creel seam the watcher and the bring-up call creel through, signing as the ORCHWATCH program.
 	newCreel     func() (orchengine.Creel, error)
 	spawnWatcher func() error
+	// dobbyStep is locked while the watcher's dobby check runs a step, and while the watcher replaces its binary.
+	dobbyStep sync.Mutex
 	// startLockWait is how long `stop` waits for start.lock before it refuses.
 	startLockWait time.Duration
 	sleep         func(time.Duration)

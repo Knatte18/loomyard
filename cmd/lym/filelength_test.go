@@ -41,7 +41,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/loomcli/decision.go":            2154,
 	"internal/loomcli/landingdeps.go":         1177,
 	"internal/loomcli/wiring.go":              1651,
-	"internal/orchcli/start.go":               1040,
+	"internal/orchcli/start.go":               1029,
 	"internal/orchengine/watcher.go":          1153,
 	"internal/planparser/validate.go":         1425,
 	"internal/reedengine/lifecycle.go":        1063,

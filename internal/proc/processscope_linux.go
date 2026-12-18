@@ -194,11 +194,20 @@ func processCgroupFile(pid int) string {
 	return "/proc/" + strconv.Itoa(pid) + "/cgroup"
 }
 
-// processOOMKillsPlatform reads pid's cgroup and the oom_kill count of that cgroup's memory.events file.
-func processOOMKillsPlatform(pid int) (string, int, error) {
+// processCgroupPlatform reads pid's cgroup from the process's cgroup listing.
+func processCgroupPlatform(pid int) (string, error) {
 	cgroup, ok := readCgroupV2Path(processCgroupFile(pid))
 	if !ok {
-		return "", 0, fmt.Errorf("read the cgroup of process %d: no cgroup v2 path in %s", pid, processCgroupFile(pid))
+		return "", fmt.Errorf("read the cgroup of process %d: no cgroup v2 path in %s", pid, processCgroupFile(pid))
+	}
+	return cgroup, nil
+}
+
+// processOOMKillsPlatform reads pid's cgroup and the oom_kill count of that cgroup's memory.events file.
+func processOOMKillsPlatform(pid int) (string, int, error) {
+	cgroup, err := processCgroupPlatform(pid)
+	if err != nil {
+		return "", 0, err
 	}
 	events, err := os.ReadFile(filepath.Join(cgroupMount, filepath.FromSlash(cgroup), cgroupMemoryEventsFile))
 	if err != nil {

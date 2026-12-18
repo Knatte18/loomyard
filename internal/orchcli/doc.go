@@ -82,6 +82,19 @@
 // Its prompt has the orch tell the operator that the stop button on the prime's status bar ends the whole hub.
 // In a beam it also has the orch say that the beam's stop button, `lym beam stop <slug>`, ends that beam.
 //
+// # The prime's watcher starts the prime's dobby again
+//
+// The prime's watcher reads once a minute whether the prime's dobby holds its lock, on a goroutine of its own.
+// A dobby gone at two reads in a row, as one the kernel's OOM killer ended, is brought up again as `BeamUpWorktree` does.
+// The orch is told once of that start or of why it failed, in a line signed as the DOBBY program.
+// A dobby gone again before it read live is not started again, and the orch is told once more, naming the dobby's log.
+// A start that finds the dobby live tells the orch nothing.
+// The watcher re-execs onto a replaced binary only between two steps of the check.
+// An exec during a step would cut a start halfway.
+// The check keeps its state in memory.
+// A watcher re-exec or restart therefore begins a new absence and may start the dobby again.
+// A beam's watcher checks no dobby.
+//
 // # Status restarts a dead watcher
 //
 // `status` is what the orch and the operator run when the orch goes quiet,
