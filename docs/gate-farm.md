@@ -685,11 +685,15 @@ The call's output names every test it moved, and the tier fails when one of them
 The tier's run record counts the moved tests in its test counts, and holds the tests and test binaries that run started in `skipped_rerun`;
 `lym gate report` gives their totals per call in `skipped_rerun_tests` and `skipped_rerun_binaries`.
 A tier whose counter cannot select tests by name, or whose command takes no targets or no `{args}`, runs again whole instead.
+On a machine that keeps the language row off itself that whole rerun goes to a connected farm,
+and the tier fails when tests skip there too.
 Only the `go-json` counter selects tests, with `-run`.
 A vstest tier that asks for a TRX results file, or runs more than one invocation, stays on the hub's machine too.
 So does a tier with `gate.tiers.<tier>.results` junit that runs more than one invocation.
 A `nextest` tier's JUnit file path lives in a tool config file, which the run's request carries and the farm writes beside its JUnit file.
 A JUnit file over 32 MiB leaves the farm attempt with no verdict, and the tier runs again on the hub's machine.
+A call whose farm runs skipped tests closes with a line of its own counting them,
+and how many of them did not run on the hub's machine either, which the call's verdict does not cover.
 A `shared_build` tier's run goes to the farm.
 The call's first such run there runs the hub's build first, and the farm keeps the tree a passing build left,
 so the call's later runs there skip the build,

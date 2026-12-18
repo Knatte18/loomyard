@@ -325,10 +325,12 @@ func (f *scopesHub) real(t *testing.T, args ...string) *runningGate {
 }
 
 // wantCarried checks that g passed with every tier carried and ran no tier command.
+// Its output must name --no-carry, so a caller learns how to run the tests again.
 func (f *scopesHub) wantCarried(t *testing.T, g *runningGate) {
 	t.Helper()
-	if g.exit != 0 || len(g.tierArgs(t)) != 0 || !strings.Contains(g.stdout.String(), " all carried ") {
-		t.Errorf("gate = exit %d, tier invocations %q, stdout %q; want every tier carried", g.exit, g.tierArgs(t), g.stdout.String())
+	out := g.stdout.String()
+	if g.exit != 0 || len(g.tierArgs(t)) != 0 || !strings.Contains(out, " all carried ") || !strings.Contains(out, "--no-carry") {
+		t.Errorf("gate = exit %d, tier invocations %q, stdout %q; want every tier carried and --no-carry named", g.exit, g.tierArgs(t), out)
 	}
 }
 

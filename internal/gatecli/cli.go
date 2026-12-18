@@ -100,7 +100,7 @@ Scope card needs --card <id> per card, all runs every tier whole bar --diff, --t
 Scope marked runs only the key's //lym:only tests.
 While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:only tests.
 <targets> beside --gate replace the scope, or narrow scope marked.
---tier N names a tier and may repeat; default tier0 without --upto or --gate.
+--tier N, or --tier tierN, names a tier and may repeat; default tier0 without --upto or --gate.
 --upto N adds every declared tier from 0 through N, bar a manual one, which --tier alone runs.
 Each tier takes the gate slots it asks for, bounded by its ` + tierKeyName("<tier>", tierTimeoutMinLeaf) + `.
 Without --wait, an agent strand's call runs in a detached runner it starts or joins and answers done false with exit 75 once its keep-warm cap passes:
@@ -145,7 +145,7 @@ Examples:
 	testCmd.Flags().StringVarP(&dir, "dir", "C", "", "directory the tiers run in, with explicit targets only; defaults to each tier's own dir, where a target path that names nothing is read from the worktree root")
 	testCmd.Flags().StringVar(&tags, "tags", "", "refused: name the tier that compiles the tags with --tier")
 	testCmd.Flags().StringVar(&gate, "gate", "", "key of "+keyName(gatesKey)+" whose tiers and scope the call runs; goes with none of --tier, --upto, --all and --base")
-	testCmd.Flags().Var(&tierFlagValue{numbers: &tiers}, "tier", "tier number to run, such as 3 for tier3; repeatable, default 0")
+	testCmd.Flags().Var(&tierFlagValue{numbers: &tiers}, "tier", "tier to run, by number or name, such as 3 or tier3; repeatable, default 0")
 	testCmd.Flags().IntVar(&upto, "upto", 0, "run every declared tier numbered 0 through N but the manual ones")
 	testCmd.Flags().StringArrayVar(&cards, "card", nil, "plan card id whose packages, and the packages that depend on them, are the scope; under --gate card every tier runs the cards' packages alone, and the guard step only the guard tests of the tiers the key lists or they cover; under --gate batch a tier above tier0 that does not cover tier0 runs the cards' packages alone; repeatable")
 	testCmd.Flags().BoolVar(&mainPackages, gateslot.MainPackagesFlag, false, "with --card under the go scoper, add every package main of tier0's module to the scope")
@@ -176,9 +176,8 @@ Examples:
 }
 
 // tierFlagValue is the value of the repeatable --tier flag: the tier numbers in the order typed.
-// Each comma-separated word must be a number;
-// any other word, such as a tier's name, is refused with the number form as its way forward,
-// so a caller who typed the name succeeds on the next try.
+// Each comma-separated word is a number, such as 2, or a tier's name as the gate prints it, such as tier2;
+// any other word is refused with both forms as its way forward.
 type tierFlagValue struct {
 	numbers *[]int
 }
@@ -188,9 +187,10 @@ func (v *tierFlagValue) Set(value string) error {
 	words := strings.Split(value, ",")
 	parsed := make([]int, 0, len(words))
 	for _, word := range words {
-		number, err := strconv.Atoi(strings.TrimSpace(word))
+		word = strings.TrimSpace(word)
+		number, err := strconv.Atoi(strings.TrimPrefix(word, tierNamePrefix))
 		if err != nil {
-			return errors.New(tierNumberRefusal(strings.TrimSpace(word)))
+			return errors.New(tierNumberRefusal(word))
 		}
 		parsed = append(parsed, number)
 	}
@@ -234,14 +234,9 @@ func RefusesRunAgentCall(cfg gateslot.Config, words []string) bool {
 	return tmuxTierRefusal(cfg, request) != ""
 }
 
-// tierNumberRefusal is the refusal for a --tier word that is no number.
-// A word that is a tier's name gets that tier's number in its example, and any other word tier0's.
+// tierNumberRefusal is the refusal for a --tier word that is neither a tier number nor a tier's name.
 func tierNumberRefusal(word string) string {
-	example := 0
-	if number, err := strconv.Atoi(strings.TrimPrefix(word, tierNamePrefix)); err == nil {
-		example = number
-	}
-	return fmt.Sprintf("--tier takes a tier number, and %q is none; way forward: pass the number alone, as in --tier %d for %s, then re-run the same command", word, example, tierName(example))
+	return fmt.Sprintf("--tier takes a tier number or a tier's name, and %q is neither; way forward: pass one of them, as in --tier 0 or --tier %s, then re-run the same command", word, tierName(0))
 }
 
 // testRequest is one `lym gate test` invocation after flag parsing.

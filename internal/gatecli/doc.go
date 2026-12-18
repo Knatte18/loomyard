@@ -44,6 +44,7 @@
 // # Verb
 //
 // The form is `lym gate test [-C <dir>] [--gate <key> [--diff | --tier0-base <rev>]] [--tier N]... [--upto N] [--card <id>]... [--main-packages] [--base <rev>] [--all] [--guards] [--stop-on-fail] [--no-carry] [--copies N] [--wait] [--restart] [<targets>...] [-- <args>]`.
+// `--tier` takes a tier's number, such as 2, or its name as the gate prints it, such as tier2.
 // It runs the tiers the hub declares in gate.yaml in ascending tier number.
 // It then runs the vet step and the guard step below when they are planned.
 // A run that fails does not stop the call: every later tier, vet and guard run still runs,
@@ -576,7 +577,8 @@
 // A tier with nothing left is carried: it takes no slot, runs no command and writes a run record with `carried` set.
 // Each entry names the logs of the runs whose passes it stands on.
 // The record of a tier carried whole or in part lists those logs as `reused_from`.
-// For a tier carried whole, a line before its summary line names them too.
+// For a tier carried whole, a line before its summary line says it is carried and ran no test.
+// That line names those logs, and `--no-carry` as the way to run its tests again.
 // A tier with `carry: false` is never carried and writes no entry.
 // Neither `gateslot.BilledTier` nor a manual tier is carried, since such a tier runs only when a call names it.
 // Nor is any tier of a `--gate` call whose key sets `gate.gates.<key>.reuse` to false;

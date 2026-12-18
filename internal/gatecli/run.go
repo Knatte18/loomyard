@@ -296,7 +296,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 				printLine(request.stderr, "gate test: the call was cancelled while its last run ended without a failure, so it exits 1; way forward: re-run the same command")
 			}
 			exe.printReport(inHub)
-			printFailedRuns(request.stderr, failed.labels, failed.firstFailed, true)
+			failed.printClosing(request.stderr, true)
 			budget.printLine(request.stderr)
 			return exitAfterSignal(caught, haltExitCode(end, failed.code))
 		}
@@ -319,7 +319,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		}
 	}
 	exe.printReport(inHub)
-	printFailedRuns(request.stderr, failed.labels, failed.firstFailed, false)
+	failed.printClosing(request.stderr, false)
 	if line := failed.unjudged.closingLine(); line != "" {
 		printLine(request.stderr, line)
 	}
@@ -375,6 +375,8 @@ type runEnd struct {
 	budgetOnly bool
 	// toolSkipped is set when a test of the run skipped for what its host lacks, so its pass is not carried.
 	toolSkipped bool
+	// farmSkips counts the tests a farm attempt of the run skipped for what the farm lacks, and those that then ran nowhere.
+	farmSkips farmSkipTally
 	// budgetUnconfirmed is set when the run's budget re-run confirmed no time, or confirmed a CPU time only on a loaded host.
 	// Its pass is then not carried.
 	budgetUnconfirmed bool
@@ -735,15 +737,13 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 }
 
 // reportCarried writes the run record and summary line of a tier the green record held green.
-// reusedFrom are the log paths of the earlier passes it reuses; the record carries them,
-// and a line naming them precedes the summary line.
+// reusedFrom are the log paths of the earlier passes it reuses; the record carries them.
+// A line saying the tier is carried, naming them and --no-carry, precedes the summary line.
 // The tier took no slot and ran no command, and reportCarried returns its pass.
 func (e *execution) reportCarried(run tierRun, reusedFrom []string) runEnd {
 	now := time.Now()
 	record := gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep, Start: now, End: now, Outcome: "passed", Carried: true, ReusedFrom: reusedFrom}
-	if len(reusedFrom) > 0 {
-		printLine(e.request.stderr, reusedLine(runLabel(run), reusedFrom))
-	}
+	printLine(e.request.stderr, carriedLine(runLabel(run), reusedFrom))
 	return e.report(run, tierResult{record: record}, slotWait{start: now, held: now})
 }
 
@@ -882,7 +882,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
 		prebuiltLost: result.prebuiltLost && record.ExitCode != 0,
 		restoreError: nugetRestoreError(result.log), restoreOnFarm: record.Host != "",
-		budget: budget, testsChanged: e.testsChangedOf(run, budget), budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0,
+		budget: budget, testsChanged: e.testsChangedOf(run, budget), budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
 		budgetUnconfirmed: len(record.CostUnconfirmed) > 0 || slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
 			return notice.Kind == gateslot.BudgetNoticeRerunVoid || notice.Kind == gateslot.BudgetNoticeRerunLoaded
 		}),

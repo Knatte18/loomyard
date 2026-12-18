@@ -659,9 +659,11 @@ func (g *greenRun) recordInertCarried(run tierRun, plan greenPlan, now time.Time
 	}
 }
 
-// reusedLine returns the stderr line a carried run prints, naming the earlier passes it reuses by their logs.
+// carriedLine returns the stderr line a carried run prints.
+// The line says the run ran no test and names the earlier passes it reuses by their logs.
+// It names --no-carry as the way to run its tests again.
 // A pass whose entry names no log is named as such.
-func reusedLine(label string, logs []string) string {
+func carriedLine(label string, logs []string) string {
 	named := make([]string, 0, len(logs))
 	for _, log := range logs {
 		if log == "" {
@@ -671,7 +673,12 @@ func reusedLine(label string, logs []string) string {
 			named = append(named, log)
 		}
 	}
-	return fmt.Sprintf("gate test: %s reuses the earlier pass of this tree, run %s", label, strings.Join(named, ", "))
+	reused := "the earlier pass of this tree"
+	if len(named) > 0 {
+		reused += ", run " + strings.Join(named, ", ")
+	}
+	return fmt.Sprintf("gate test: %s is carried, so it ran no test: it reuses %s; way forward: to run its tests again, re-run the same command with --%s",
+		label, reused, gateslot.NoCarryFlag)
 }
 
 // subtractPackages returns the packages of listed that green does not name, in listed's order.

@@ -86,6 +86,10 @@ type tierResult struct {
 	toolSkips []toolSkip
 	// toolSkipsHere and failedHere say toolSkips skipped, or the run failed, on this machine after a farm attempt passed.
 	toolSkipsHere, failedHere bool
+	// farmSkips are the tests a farm attempt of the run skipped for a program or host capability the farm lacks.
+	farmSkips []toolSkip
+	// farmSkipsRanHere says a run on this machine that held farmSkips followed that attempt.
+	farmSkipsRanHere bool
 }
 
 // needsPrebuiltLym reports whether run's tier asks for a prebuilt `lym` and a test the run executes may use it.
