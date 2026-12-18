@@ -6,7 +6,7 @@
 // It chases a stall that still stands again each beam.halt_chase_min, unless the orch set a wait on it.
 // It also posts a stall that stands past its second chase as a knock-off.
 // A chased stall covers the later stalls at its stop or row while it stands;
-// a chased idle or row-overrun stall covers only those two kinds, and one under a chase wait covers no question.
+// a chased idle or row-overrun stall covers only those two kinds, and one under a chase wait covers none.
 // The dobby first nudges the agent holding the row of an idle or row-overrun stall itself.
 // A batten run halted at one of its own rows gets its posts and chases as a running run's child does.
 // A pause holds every stall of its run.
@@ -409,7 +409,7 @@ func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, re
 // coverStall reports whether a chased stall covers stalls[i] at now, and records on it when the cover began or ended.
 // A stall not yet chased nor held is covered while another stall at its place stands chased and not held.
 // A chased stall that is slowness alone covers only a stall that is slowness alone.
-// One that a wait of waits keeps quiet covers no question, which its wait does not answer.
+// One that a wait of waits keeps quiet covers no stall, since its wait answers that stall alone.
 // Once the cover ends, the stall's chase interval counts anew from now.
 func coverStall(stalls []StallState, i int, waits []ChaseWait, now time.Time) bool {
 	stall := &stalls[i]
@@ -418,8 +418,7 @@ func coverStall(stalls []StallState, i int, waits []ChaseWait, now time.Time) bo
 	}
 	covered := slices.ContainsFunc(stalls, func(by StallState) bool {
 		return by.Place != "" && by.Place == stall.Place && !by.ChasedAt.IsZero() && by.HeldAt.IsZero() &&
-			(!slowKind(by.Kind) || slowKind(stall.Kind)) &&
-			(stall.Kind != stallKindQuestion || !chaseWaitStands(waits, by.Key, now))
+			(!slowKind(by.Kind) || slowKind(stall.Kind)) && !chaseWaitStands(waits, by.Key, now)
 	})
 	switch {
 	case covered && stall.CoveredAt.IsZero():

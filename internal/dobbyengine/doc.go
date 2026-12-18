@@ -407,7 +407,8 @@
 //     or the row a running child stands at, by row and history length.
 //     A chased stall that stands and no pause holds covers each stall at its place not yet chased:
 //     the covered stall is recorded as covered, and is neither chased nor posted.
-//     A chased idle or row-overrun stall covers only another idle or row-overrun stall; one under a wait covers no question.
+//     A chased idle or row-overrun stall covers only another idle or row-overrun stall;
+//     one under a wait covers none, since the wait answers that stall alone.
 //     Once nothing covers a stall its chase interval counts anew from that tick,
 //     and its post follows its chase as any other's does.
 //   - A pause lym set on its own judgment, whose covering entries all carry a lym reason and no hold reason,
