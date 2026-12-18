@@ -1341,22 +1341,63 @@ func TestKnockOffs_ChaseWait(t *testing.T) {
 		}
 	})
 
-	t.Run("AWaitOnAChasedVerifyLeavesAQuestionAtItsRowItsChase", func(t *testing.T) {
+	t.Run("AWaitLeavesALaterStallAtItsPlaceItsChase", func(t *testing.T) {
 		t.Parallel()
-		h, _, s, st := newStallHarness(t)
-		h.d.deps.RunNotices.Quiet = 0
-		t0 := h.clock.now()
-		st.verify, st.verifyRunning = VerifyReading{Started: t0, PID: 300}, true
-		h.probeAfter(0)
-		verifyKey := fmt.Sprintf("verify-300-%d", t0.Unix())
-		if err := RecordChaseWait(h.d.geom.StatePath, "task", verifyKey, t0.Add(3*time.Hour), h.clock.now()); err != nil {
-			t.Fatalf("RecordChaseWait() = %v; want nil", err)
+		tests := []struct {
+			name string
+			// chased opens a stall and ticks it to its chase, returning its key; later then opens a second stall at its place.
+			chased func(h *passHarness, f *noticeFake, st *stallFake) string
+			later  func(h *passHarness, s *knockOffFake)
+			// laterKey is the key the second stall's chase names; ticks drive the clock to that chase.
+			laterKey string
+			ticks    []time.Duration
+		}{
+			{
+				name: "AQuestionAtAVerifysRow",
+				chased: func(h *passHarness, _ *noticeFake, st *stallFake) string {
+					st.verify, st.verifyRunning = VerifyReading{Started: h.clock.now(), PID: 300}, true
+					key := fmt.Sprintf("verify-300-%d", h.clock.now().Unix())
+					h.probeAfter(0)
+					return key
+				},
+				later: func(h *passHarness, s *knockOffFake) {
+					s.questions = []QuestionReading{{ID: 7, From: "ly:task:driver", Asked: h.clock.now()}}
+				},
+				laterKey: "question-7",
+				ticks:    []time.Duration{time.Minute, 11 * time.Minute},
+			},
+			{
+				name: "AnArbiterStallAtAHaltsStop",
+				chased: func(h *passHarness, f *noticeFake, _ *stallFake) string {
+					stoppedAt(h, f, "blocked", "Code-Review")
+					f.child.Halt = HaltReading{Class: "unnamed", Settle: "orch", HaltsAtRow: 3, Key: "Code-Review/k1"}
+					h.probeAfter(11 * time.Minute)
+					return "Code-Review/k1"
+				},
+				later: func(h *passHarness, s *knockOffFake) {
+					s.attempts = []ArbiterAttemptReading{{Number: 1, Row: "Code-Review", HistoryLen: 4, State: "blocked", Deadline: h.clock.now().Add(time.Hour)}}
+				},
+				laterKey: "arbiter-Code-Review-1",
+				ticks:    []time.Duration{0, 50 * time.Second},
+			},
 		}
-		s.questions = []QuestionReading{{ID: 7, From: "ly:task:driver", Asked: h.clock.now()}}
-		h.probeAfter(time.Minute)
-		h.probeAfter(11 * time.Minute)
-		if diff := cmp.Diff([]string{"task " + verifyKey, "task question-7"}, chaseKeys(s.orch)); diff != "" {
-			t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h, f, s, st := newStallHarness(t)
+				h.d.deps.RunNotices.Quiet = 0
+				key := tt.chased(h, f, st)
+				if err := RecordChaseWait(h.d.geom.StatePath, "task", key, h.clock.now().Add(3*time.Hour), h.clock.now()); err != nil {
+					t.Fatalf("RecordChaseWait() = %v; want nil", err)
+				}
+				tt.later(h, s)
+				for _, tick := range tt.ticks {
+					h.probeAfter(tick)
+				}
+				if diff := cmp.Diff([]string{"task " + key, "task " + tt.laterKey}, chaseKeys(s.orch)); diff != "" {
+					t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
+				}
+			})
 		}
 	})
 
