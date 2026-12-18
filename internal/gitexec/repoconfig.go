@@ -47,8 +47,11 @@ const (
 // The in-process read does not follow them; while one is set, git lists the config itself.
 var unfollowedConfigEnv = []string{
 	"GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
-	"GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_OBJECT_DIRECTORY",
+	"GIT_COMMON_DIR", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_OBJECT_DIRECTORY",
 }
+
+// ceilingEnv lists the directories git's walk for a repository enters none of.
+const ceilingEnv = "GIT_CEILING_DIRECTORIES"
 
 // fileStamp is what a file looked like when it was stamped; a nil info means it was absent.
 // A stale stamp never matches, so the answer it guards is read again.
@@ -231,6 +234,17 @@ func configSources() (dotgit.ConfigSources, error) {
 		return dotgit.ConfigSources{}, errors.New("gitexec: no home is set, so git places the global config itself")
 	}
 	sources := dotgit.ConfigSources{Home: home}
+	// git ignores a relative entry and resolves no entry after an empty one; such a list is left to git.
+	for _, ceiling := range filepath.SplitList(os.Getenv(ceilingEnv)) {
+		if ceiling == "" || !filepath.IsAbs(ceiling) {
+			return dotgit.ConfigSources{}, errors.New("gitexec: " + ceilingEnv + " holds an empty or relative entry")
+		}
+		real, err := filepath.EvalSymlinks(ceiling)
+		if err != nil {
+			return dotgit.ConfigSources{}, err
+		}
+		sources.Ceilings = append(sources.Ceilings, real)
+	}
 	noSystem, err := dotgit.ParseConfigBool(os.Getenv(noSystemConfigEnv), true)
 	if err != nil {
 		return dotgit.ConfigSources{}, err

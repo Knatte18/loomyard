@@ -40,8 +40,12 @@ type ConfigEntry struct {
 	HasValue bool
 }
 
-// ConfigSources names the config files git reads outside a repository, and the directory `~/` stands for.
+// ConfigSources names the config files git reads outside a repository and the directory `~/` stands for.
+// It also names where the walk for a repository stops.
 type ConfigSources struct {
+	// Ceilings are the directories the walk for a repository enters none of, as GIT_CEILING_DIRECTORIES lists them.
+	// Each is absolute and resolved through symlinks.
+	Ceilings []string
 	// System is the system config file, and empty when git reads none.
 	System string
 	// Global are the global config files in the order git reads them.
@@ -93,7 +97,7 @@ var (
 // for a bare repository while the system or global config sets `safe.bareRepository`;
 // and for a gitdir condition that only a symlink in the git directory's path decides.
 func ListConfig(dir, gitDir string, sources ConfigSources) (ConfigListing, error) {
-	repository, bare, err := configRepository(dir, gitDir)
+	repository, bare, err := configRepository(dir, gitDir, sources.Ceilings)
 	if err != nil {
 		return ConfigListing{}, err
 	}
@@ -139,8 +143,10 @@ func unsupported(format string, args ...any) error {
 // It is the one gitDir names, or else the one found from dir.
 // bare is set for a repository found because dir lies in its git directory.
 // git takes such a repository only while `safe.bareRepository` allows it.
+// The walk from dir checks no ceiling that lies above dir, nor any directory above that ceiling.
+// git walks from dir's real path, so a dir whose path holds a symlink is left to git while ceilings are set.
 // A nil repository means git finds none.
-func configRepository(dir, gitDir string) (repository *Geometry, bare bool, err error) {
+func configRepository(dir, gitDir string, ceilings []string) (repository *Geometry, bare bool, err error) {
 	if gitDir != "" {
 		gitDir = resolveAgainst(dir, gitDir)
 		commonDir, err := readCommonDir(gitDir)
@@ -149,6 +155,10 @@ func configRepository(dir, gitDir string) (repository *Geometry, bare bool, err 
 			return nil, false, unsupported("--git-dir names %s, which is no repository", gitDir)
 		}
 		return &named, false, nil
+	}
+	stop, err := ceilingLength(filepath.Clean(dir), ceilings)
+	if err != nil {
+		return nil, false, err
 	}
 	for current := filepath.Clean(dir); ; {
 		info, statErr := os.Stat(filepath.Join(current, ".git"))
@@ -168,11 +178,35 @@ func configRepository(dir, gitDir string) (repository *Geometry, bare bool, err 
 			return &found, true, nil
 		}
 		parent := filepath.Dir(current)
-		if parent == current {
+		if parent == current || len(parent) <= stop {
 			return nil, false, nil
 		}
 		current = parent
 	}
+}
+
+// ceilingLength returns the length of the longest ceiling that is a proper ancestor of dir, or -1 when none is.
+// The walk checks no directory whose path is that long or shorter.
+// It fails with ErrConfigUnsupported for a dir whose path holds a symlink while ceilings are set.
+func ceilingLength(dir string, ceilings []string) (int, error) {
+	if len(ceilings) == 0 {
+		return -1, nil
+	}
+	if real, err := filepath.EvalSymlinks(dir); err != nil || real != dir {
+		return 0, unsupported("ceilings are set and %s is no real path", dir)
+	}
+	longest := -1
+	for _, ceiling := range ceilings {
+		ceiling = filepath.Clean(ceiling)
+		below := ceiling
+		if !strings.HasSuffix(below, string(filepath.Separator)) {
+			below += string(filepath.Separator)
+		}
+		if strings.HasPrefix(dir, below) && len(ceiling) > longest {
+			longest = len(ceiling)
+		}
+	}
+	return longest, nil
 }
 
 // gitDirectoryAt reports whether dir is itself a git directory, as git tests each directory it walks through.

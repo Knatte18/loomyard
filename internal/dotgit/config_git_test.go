@@ -220,6 +220,21 @@ func TestListConfig_MatchesGit(t *testing.T) {
 			present: []string{"sys.key", "xdg.key", "home.key"},
 		},
 		{
+			name: "ACeilingStopsTheWalk",
+			build: func(t *testing.T, layout *configLayout) {
+				local := initRepository(t, layout, "repo")
+				appendConfig(t, local, "[local]\n\tkey = yes\n")
+				ceiling := filepath.Join(layout.dir, "sub")
+				layout.dir = filepath.Join(ceiling, "deeper")
+				if err := os.MkdirAll(layout.dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				layout.sources.Ceilings = []string{ceiling}
+				layout.env = append(layout.env, "GIT_CEILING_DIRECTORIES="+ceiling)
+			},
+			absent: []string{"local.key"},
+		},
+		{
 			name: "AHasconfigConditionIsLeftToGit",
 			build: func(t *testing.T, layout *configLayout) {
 				local := initRepository(t, layout, "repo")
