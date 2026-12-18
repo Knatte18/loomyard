@@ -45,6 +45,16 @@ var LoomFinalSummarySpec []byte
 // LoomFinalSummarySpecName is the registered name of the final-summary spec, which a reader passes to stencilstore.
 const LoomFinalSummarySpecName = "loom-final-summary-spec"
 
+// LoomRunCallsSpec is the shipped-default rule set for the calls made on a run while it goes:
+// the causes of a review escalation, who settles a call, how one is recorded and what a closed scope takes.
+// The run's parent, its forks and the arbiter read it through `lym loom call-rules`.
+//
+//go:embed loom-run-calls-spec.md
+var LoomRunCallsSpec []byte
+
+// LoomRunCallsSpecName is the registered name of the run-calls spec, which a reader passes to stencilstore.
+const LoomRunCallsSpecName = "loom-run-calls-spec"
+
 // LoomDiscussionSpec is the decision-record, support-log and relevant-list format contract's shipped-default content.
 // Every writer of these files writes against its format, and internal/discussionparser checks it.
 //
@@ -119,6 +129,7 @@ var entries = []registryEntry{
 	{"loom-plan-csharp-spec", &LoomPlanCSharpSpec},
 	{"loom-parts-spec", &LoomPartsSpec},
 	{LoomFinalSummarySpecName, &LoomFinalSummarySpec},
+	{LoomRunCallsSpecName, &LoomRunCallsSpec},
 	{"loom-discussion-spec", &LoomDiscussionSpec},
 	{"landing-fixer-report-spec", &LandingFixerReportSpec},
 	{"landing-fix-review-spec", &LandingFixReviewSpec},

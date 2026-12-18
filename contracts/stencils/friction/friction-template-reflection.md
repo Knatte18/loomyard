@@ -66,9 +66,8 @@ A dropped event stays recoverable: the run's records archive keeps its notes, st
 For each issue, invoke `lym selfreport create` yourself, following its own guidance for the fields it expects, including the label.
 This prompt does not restate that contract.
 File only through `lym selfreport create`, never through `gh`.
-Inside a tent `lym selfreport create` refuses: do not retry it.
-File that issue instead as a board note with `lym board upsert` and `"kind":"note"`, its body the issue body you wrote,
-for the operator to file from a host shell, as the refusal's way forward names.
+Inside a tent `lym selfreport create` refuses: do not retry it, and take the way forward its refusal names,
+with the issue body you wrote.
 
 Each issue body states what happened, why it is abnormal and what to do.
 Its last line is a provenance line naming every run slug and note file the issue came from, each as `<slug>/<note file>`.

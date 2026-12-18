@@ -189,6 +189,48 @@ var jobPhraseRows = []jobPhraseRow{
 		phrases: []string{"not four darns", "crosses the <name> boundary"},
 	},
 	{
+		job:     "the causes of a review escalation",
+		owner:   specs.LoomRunCallsSpecName,
+		owns:    ownedBy(specs.LoomRunCallsSpecName),
+		phrases: []string{"stayed unchanged for the configured", "found no progress on recurring gating findings"},
+	},
+	{
+		job:     "who settles a call on a run, and what counts as an operator decision",
+		owner:   specs.LoomRunCallsSpecName,
+		owns:    ownedBy(specs.LoomRunCallsSpecName),
+		phrases: []string{"a run-level call decides how a run goes on", "is an unverified label"},
+	},
+	{
+		job:     "recording a call on a run, and a closed scope",
+		owner:   specs.LoomRunCallsSpecName,
+		owns:    ownedBy(specs.LoomRunCallsSpecName),
+		phrases: []string{"refuse every caller", "to added entries alone"},
+	},
+	{
+		job:     "what the run's parent does at a review escalation",
+		owner:   specs.LoomRunCallsSpecName,
+		owns:    ownedBy(specs.LoomRunCallsSpecName),
+		phrases: []string{"settle the round in this order"},
+	},
+	{
+		job:     "the arbiter's rule at each cause of a review escalation",
+		owner:   specs.LoomRunCallsSpecName,
+		owns:    ownedBy(specs.LoomRunCallsSpecName),
+		phrases: []string{"the parent's section above does not bind it"},
+	},
+	{
+		job:     "answering a request to review a run's step",
+		owner:   "orch-role-review-request",
+		owns:    ownedBy("orch-role-review-request"),
+		phrases: []string{"for a call it wants made rather than fixed"},
+	},
+	{
+		job:     "where the orch files a bug in lym",
+		owner:   "orch-role-findings",
+		owns:    ownedBy("orch-role-findings"),
+		phrases: []string{"lym's own bugs included when this hub works on loomyard"},
+	},
+	{
 		job:     "the timed gate call host rule",
 		owner:   specs.GateTimedHostSpecName,
 		owns:    ownedBy(specs.GateTimedHostSpecName),

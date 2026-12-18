@@ -1525,7 +1525,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli` + `internal/loomengine` + `internal/loomshed`.
   Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
-  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|output-paths|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
+  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the approval of a proposal that passed:
   the operator's, or under `beam.autonomy` halts or full the run's parent's, which the raddle agent asks for with a creel post that expects a reply.
@@ -1803,6 +1803,8 @@ User-facing modules each get one `lym <module>` namespace:
   unless it is a strand and a record there does not read.
   `lym loom description-rules` prints the hub's copy of the final-summary spec,
   the format and content rules of a change description, from any worktree of the hub, and arms no run.
+  `lym loom call-rules` prints the hub's copy of the run-calls spec the same way:
+  the causes of a review escalation, who settles a run-level call, how a call is recorded and what a closed scope takes.
   A review segment's escalation to the run's parent halts the run `awaiting`, the planned hand-off state:
   it behaves like `blocked` for resume.
   It spends no bounce budget, triggers no friction reflection and raises no anomaly.

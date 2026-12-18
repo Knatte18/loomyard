@@ -112,7 +112,10 @@ const exitRelaunchBeamMarker = "beam"
 
 // removedRoleFiles names the on-demand files an earlier release rendered beside the role and no release renders now.
 // RenderRoleFile deletes a copy of each, so a role directory never keeps a file the role no longer points to.
-var removedRoleFiles = []string{"role-autonomy.md", "role-autonomy-levels.md", "role-cold-agents.md"}
+var removedRoleFiles = []string{
+	"role-autonomy.md", "role-autonomy-levels.md", "role-cold-agents.md",
+	"role-record-review.md", "role-code-review.md", "role-drift-judge.md",
+}
 
 // decisionNoteTitleMarker is the role's marker that the decision-note title form fills.
 const decisionNoteTitleMarker = "decision_note_title"

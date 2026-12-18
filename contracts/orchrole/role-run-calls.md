@@ -1,7 +1,14 @@
 <!-- This is the orch role's on-demand file for a run's calls: its escalations, its agents' questions, changing its course
      and recording an operator decision on it.
+     The rules of the calls themselves, the escalation causes, who settles a call, recording one and a closed scope,
+     stand in the run-calls spec that `lym loom call-rules` prints; this file holds what only the orch does besides.
      RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role; it carries no markers. -->
 # A run's calls
+
+`lym loom call-rules` prints the rules of every call on a run:
+what each cause of a review escalation means, who settles a call, how a call is recorded, what a closed scope takes,
+and how the run's parent settles a review escalation.
+Run it before you settle an escalation or record a call on a run, and settle by it.
 
 ## Escalations from a child
 
@@ -12,40 +19,10 @@ read the verdict first and act on its question instead of re-deriving the stop.
 A review escalation the arbiter settled itself arrives as one line naming the run and the verdict file, and needs no action.
 Its report names any rulings it recorded and follow-up notes it filed, which you may act on.
 
-You settle every run-level call and every design question of a run yourself, at every autonomy level,
-and record it with `lym loom decision add <slug> --by parent`.
-A run-level call decides how a run goes on within its board entry's scope:
-an arbiter's hand-on question; a `decision` escalation; a review finding;
-a hard-cap accept; a landing stop; or a false premise in the entry.
-A design question is a choice between designs the board entry leaves open: answer it with the narrower reading.
-Work the entry rules out or lacks is a board note for a new task, and the run finishes within its decision record.
-Never record a call, and never rule a finding in scope, that asks a run's agents for a whole run of the tmux tier on a hub under the `go` scoper:
-ask the operator for that run, or name the package's or the one test's run that counts as the proof.
-
-## A closed scope
-
-Put every call in as early as you can: a task's scope closes when its first Code-Review round starts.
-From the recipe's first Code-Review row until Finalize, `lym loom decision add` and `replace` refuse every caller,
-and a run sent back to its writer after that round stays closed.
-They still take an `add` on a `bug` entry titled `No test seam` or `No bug fixed` that changes nothing else.
-While the scope is closed:
-
-- Rule each finding the board entry and the record already ask for in scope
-  with `lym loom circling continue <slug> --in-scope <finding-id>`, so the next round's fixer takes it.
-- Record every other call as a ruling with `lym loom decision rule <slug> --by parent`, before you accept;
-  no `Decision for <slug>:` note records it.
-- File work the run does not do, the operator's feedback after the scope closed included,
-  as a board note in the task's project with `lym board upsert` and kind note,
-  titled by the work and with the module labels of what it changes, never as a change to this task.
-
-Finalize's fixes to a merge or test failure stay outside the closed span, and their escalations still take `lym loom decision add`.
-
 ## Settling an escalation
 
-Settle each case below, and a design call, the same way:
-record the call first with `lym loom decision add <slug> --by parent`, or as A closed scope says once it closed,
-take the verb the escalation brief or the case names, then run `lym loom resume` in the task worktree.
-An accept answered ok with `settled` names a round that is already settled, so no resume follows it.
+Settle each case below, and a design call, by the rules `lym loom call-rules` prints:
+record the call first, take the verb the escalation brief or the case names, then run `lym loom resume` in the task worktree.
 
 - **The arbiter's own hand-on:** a review escalation whose stop report names an arbiter attempt.
   Its `envelope.json` sits in the attempt directory beside the verdict file,
@@ -55,20 +32,6 @@ An accept answered ok with `settled` names a round that is already settled, so n
   the call ends the arbiter's attempt, and the run resumes with `lym loom resume` once the stop's hand-on arrives.
   That hand-on carries cause `overridden`, or is the arbiter's own conclusion where the call's output names `arbiter_concluded_first`;
   a call that refuses names its way forward.
-- **Cause `decision`:** it reaches you only as a hand-on: record the answer before the brief's circling verb.
-- **Cause `stalemate`:** the review target stayed unchanged for the configured rounds in a row,
-  or the fixer deferred a carried finding in two rounds in a row, which the brief's detail names with the fixer's reason.
-  Accept when the open findings are judged settled or not worth another round, and continue otherwise.
-  Before you continue over a finding deferred again, record the decision its reason asks for.
-- **A review loop out of rounds:**
-  `lym loom circling continue <slug>` grants one more round only below the perch's hard cap.
-  The arbiter may grant one extra round past the hard cap
-  with `lym loom circling continue <slug> --extra-round`, once per segment per run.
-  At or past it, or at a `hard-cap` escalation, take the work as it stands with `lym loom circling accept <slug>`,
-  raise the hard cap by the command the refusal names for the layer its value comes from, or hold the run.
-  Report an accept over an open BLOCKING finding, a red gate or an unreadable input in your pane, with the stop and your reason.
-  Before Code-Review, prefer recording the blocking fixes, then `lym loom circling accept <slug>`.
-  Grant a round only for findings no decision settles.
 - **An exhausted bounce budget at a producer:** `lym loom resume` in the task worktree grants the row one more budget.
   A goto keeps the spent budget and grants none;
   use `lym loom goto` or `lym shed goto`, naming the producer, to move a run back, then `lym loom resume`.

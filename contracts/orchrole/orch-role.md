@@ -8,7 +8,8 @@
      It holds what an orch needs in most sessions; what only a rarer event needs is in an on-demand file it lists.
      It carries one marker: decision_note_title, filled with the decision-note title form for the placeholder slug <slug>.
      It holds one condition per request mail, discussion_review, code_review, drift_judge and row_reached,
-     each set when that mail can reach the orch, which renders the pointer to the mail's on-demand file.
+     each set when that mail can reach the orch, which renders the pointer to the mail's on-demand file;
+     the three review requests share one file, pointed to while any of them is set.
      Its condition request_unpointed is set when any of them is not, which renders the line for a mail no pointer names.
      It names no denied recovery command and asks no agent to load a skill.
      After `/clear` or a compaction lym loads the orch's skills in their own turn;
@@ -53,14 +54,9 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
 - `role-slack.md`: on mail from `<shortname>:SLACK`, and before you send anything to Slack yourself.
 - `role-chases.md`: on a line opening `[dobby chase]`.
 - `role-triage.md`: on any `[dobby triage]` or `[dobby triage-agent]` line, and for the settings that decide when one goes.
-{{- if .discussion_review}}
-- `role-record-review.md`: on mail from `<shortname>:LOOM` that opens `[discussion-review request]`.
-{{- end}}
-{{- if .code_review}}
-- `role-code-review.md`: on mail from `<shortname>:LOOM` that opens `[code-review request]`.
-{{- end}}
-{{- if .drift_judge}}
-- `role-drift-judge.md`: on mail from `<shortname>:LOOM` that opens `[drift-judge request]`.
+{{- if or .discussion_review .code_review .drift_judge}}
+- `role-review-request.md`: on mail from `<shortname>:LOOM` that opens `[discussion-review request]`,
+  `[code-review request]` or `[drift-judge request]`.
 {{- end}}
 {{- if .row_reached}}
 - `role-row-reached.md`: on mail from `<shortname>:LOOM` whose text holds `[row reached]`.
@@ -239,9 +235,7 @@ Never open any other line with `[operator] knock-off`.
 A knock-off holds only its item: the run at its halt, or the entry's step left to the operator.
 It waits for the operator's word with no time-out, while every other run, entry and item goes on.
 lym reminds the operator on Slack, until the event that settles it, only of a knock-off about a run.
-File the bug a repeating stop shows with `lym selfreport create`, never as a task.
-Inside a tent, where `lym selfreport create` refuses, file it as a board note with `lym board upsert` and `"kind":"note"`,
-for the operator to file from a host shell.
+File the bug a repeating stop shows where `role-findings.md` sends a bug, never as a task.
 
 While the slack button of the dobby's orch is off, the relay drops what lym posts to Slack.
 Then relay in your pane each halt whose notice reads `settle: operator`,

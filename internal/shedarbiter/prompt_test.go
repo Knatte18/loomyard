@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/contracts/specs"
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
@@ -29,7 +30,8 @@ func seededStencils(t *testing.T) string {
 // TestPrompt asserts the shipped stencil renders every marker value and the edit directive.
 // It renders the hand-back directive naming the run's parent, or the no-parent one without a parent.
 // The recipe description renders too, and absent inputs and budget facts render as the literal none.
-// The budget rules stand in their order, the continue last.
+// The prompt sends the arbiter to `lym loom call-rules` for its rule at each cause,
+// and the run-calls spec that verb prints holds the budget rules in their order, the continue last.
 // The code leaves the continue open where a rule before it hands on, so the order is what hands the round on.
 // A round held past the hard cap's extra round goes to the run's parent.
 // No marker stays unfilled, and the verdict example is one the verdict reader accepts.
@@ -63,6 +65,19 @@ func TestPrompt(t *testing.T) {
 	batten.Recipe = battenRecipe
 	batten.MayEdit = false
 	absent := PromptInput{RunID: in.RunID, Slug: in.Slug, Worktree: in.Worktree, EnvelopePath: in.EnvelopePath, VerdictPath: in.VerdictPath}
+	rest := string(specs.LoomRunCallsSpec)
+	for _, rule := range []string{
+		"When the facts name an input that could not be read",
+		"When every one is deferred and the accept is closed, hand on",
+		"Otherwise, when the continue is open, continue with",
+	} {
+		_, after, found := strings.Cut(rest, rule)
+		if !found {
+			t.Errorf("the run-calls spec does not carry the budget rule %q after the rules before it", rule)
+			break
+		}
+		rest = after
+	}
 	const fixHeading, noFixHeading = "## Your one fix", "## No fix of your own"
 	cases := []struct {
 		name string
@@ -138,18 +153,8 @@ func TestPrompt(t *testing.T) {
 			if !strings.Contains(got, directive) {
 				t.Errorf("Prompt() does not carry the parent directive %q", directive)
 			}
-			rest := got
-			for _, rule := range []string{
-				"When the facts name an input that could not be read",
-				"When every one is deferred and the accept is closed, hand on",
-				"Otherwise, when the continue is open, continue with",
-			} {
-				_, after, found := strings.Cut(rest, rule)
-				if !found {
-					t.Errorf("Prompt() does not carry the budget rule %q after the rules before it", rule)
-					break
-				}
-				rest = after
+			if want := "`lym loom call-rules`"; !strings.Contains(got, want) {
+				t.Errorf("Prompt() does not carry %q", want)
 			}
 			if want := "still held after its extra round goes to the run's parent: hand on"; !strings.Contains(got, want) {
 				t.Errorf("Prompt() does not carry %q", want)

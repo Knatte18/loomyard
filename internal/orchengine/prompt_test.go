@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -108,7 +109,7 @@ func TestRenderFiles_WriteWithoutLeadingComment(t *testing.T) {
 }
 
 // TestRenderRoleFile_RendersWhatTheWorktreeHasActive pins the view a render reads.
-// The role points to a request mail's file only for a request that can reach the orch.
+// The role points to a request mail's file only while a request that file handles can reach the orch.
 // The render carries no autonomy level, and it writes none of the on-demand files an earlier release rendered:
 // a stale copy of one left beside the role is deleted.
 // Every on-demand file is written beside the role, free of its comment and of unfilled markers.
@@ -118,20 +119,23 @@ func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
 	t.Parallel()
 
 	requestFiles := map[RoleRequest]string{
-		RequestDiscussionReview: "role-record-review.md",
-		RequestCodeReview:       "role-code-review.md",
-		RequestDriftJudge:       "role-drift-judge.md",
+		RequestDiscussionReview: "role-review-request.md",
+		RequestCodeReview:       "role-review-request.md",
+		RequestDriftJudge:       "role-review-request.md",
 		RequestRowReached:       "role-row-reached.md",
 	}
-	requestOfFile := make(map[string]RoleRequest, len(requestFiles))
+	requestsOfFile := make(map[string][]RoleRequest, len(requestFiles))
 	for request, file := range requestFiles {
-		requestOfFile[file] = request
+		requestsOfFile[file] = append(requestsOfFile[file], request)
 	}
 	everyRequest := map[RoleRequest]bool{}
 	for request := range requestFiles {
 		everyRequest[request] = true
 	}
-	removedFiles := []string{"role-autonomy.md", "role-autonomy-levels.md", "role-cold-agents.md"}
+	removedFiles := []string{
+		"role-autonomy.md", "role-autonomy-levels.md", "role-cold-agents.md",
+		"role-record-review.md", "role-code-review.md", "role-drift-judge.md",
+	}
 	tests := []struct {
 		name     string
 		requests map[RoleRequest]bool
@@ -187,8 +191,8 @@ func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
 					t.Errorf("on-demand file %s keeps an unfilled marker", name)
 				}
 				wantNamed := true
-				if request, isRequestFile := requestOfFile[name]; isRequestFile {
-					wantNamed = tt.requests[request]
+				if requests, isRequestFile := requestsOfFile[name]; isRequestFile {
+					wantNamed = slices.ContainsFunc(requests, func(request RoleRequest) bool { return tt.requests[request] })
 				}
 				if named := strings.Contains(string(role), "`"+name+"`"); named != wantNamed {
 					t.Errorf("role names %s = %v; want %v", name, named, wantNamed)

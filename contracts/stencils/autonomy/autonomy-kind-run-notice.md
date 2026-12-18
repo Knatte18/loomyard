@@ -17,10 +17,8 @@ Relay a knock-off you classify yourself with a line opening `[operator] knock-of
 then the halt, what you tried and the one action you ask for, and hold the run.
 When the hold is refused because another machine owns the run, the relay stands alone.
 Post no knock-off line for a halt outside the list.
-File with `lym selfreport create`, never as a task, the bug a repeating stop shows,
-and each defect or hub config stop you settle.
-Inside a tent, where `lym selfreport create` refuses, file each as a board note with `lym board upsert` and `"kind":"note"`,
-for the operator to file from a host shell.
+File the bug a repeating stop shows, and each defect or hub config stop you settle,
+where `role-findings.md` sends a bug, never as a task.
 A scope change, work the task's board entry rules out or lacks, is yours to settle:
 file it as a board note for a new task, and the run finishes within its decision record.
 A drift does-not-match stop is a run-level call:

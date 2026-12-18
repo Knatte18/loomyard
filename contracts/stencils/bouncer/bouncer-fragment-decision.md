@@ -1,13 +1,11 @@
 <!-- This is the decision detail of the Bouncer's escalation brief for cause `decision`: the questions the review cannot settle itself, the BLOCKING findings the round's review holds, the refusal the recorded answer would meet, and the verbs that record it.
-     renderDecisionDetail fills it and passes the result as the brief's cause_detail marker, after the cause list.
+     renderDecisionDetail fills it and passes the result as the brief's cause_detail marker, after the cause line.
      Every marker below is a top-level {{.X}} substitution: decision_findings, blocking_findings, refusal, answer_route and decide_verbs, each Go-filled and non-empty. -->
 
 ### Decision findings
 
 Each finding below is a question the review could not settle itself,
 or a design finding the round's fixer handed to you, with its reason, because no fix round can build it.
-Where an arbiter runs, it settles each finding the board entry and the decision record answer before the parent sees it.
-Settle each remaining finding yourself, a design question included, and follow a recorded operator decision that answers it.
 
 {{.decision_findings}}
 

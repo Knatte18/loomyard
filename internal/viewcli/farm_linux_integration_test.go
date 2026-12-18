@@ -219,6 +219,7 @@ func TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds(t *testing.T) {
 	}
 
 	release := holdBoardLock()
+	heldPost := time.Now()
 	status, body := post("farm", url.Values{"farm": {"false"}})
 	if status != http.StatusOK || !strings.Contains(body, "running farm since") || !strings.Contains(body, `hx-post="/h/farmed/end"`) {
 		t.Fatalf("farm off under the held lock = %d, %s; want 200, still running with its end action", status, body)
@@ -245,16 +246,28 @@ func TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds(t *testing.T) {
 	release()
 	pollUntil(t, "end of the refused child", func() bool { return len(children()) == 0 })
 	permkit.Chmod(t, gateFile, 0o644)
-	record, _, err := hubview.ReadState(hubview.Paths(stateDir))
-	if err != nil {
-		t.Fatal(err)
+	// A process list leaves out an exited child the server has not reaped yet,
+	// so the outcome the server writes after reaping it is waited for on its own.
+	var outcomes []hubview.ActionOutcome
+	var refused hubview.ActionOutcome
+	pollUntil(t, "outcome of the refused child", func() bool {
+		record, _, err := hubview.ReadState(hubview.Paths(stateDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		outcomes = record.Outcomes
+		at := slices.IndexFunc(outcomes, func(outcome hubview.ActionOutcome) bool { return outcome.Key == "farm" })
+		if at < 0 || !outcomes[at].Ended.After(heldPost) {
+			return false
+		}
+		refused = outcomes[at]
+		return true
+	})
+	if refused.Refusal == "" {
+		t.Fatalf("outcomes = %+v; want the farm child's refusal", outcomes)
 	}
-	at := slices.IndexFunc(record.Outcomes, func(outcome hubview.ActionOutcome) bool { return outcome.Key == "farm" })
-	if at < 0 || record.Outcomes[at].Refusal == "" {
-		t.Fatalf("outcomes = %+v; want the farm child's refusal", record.Outcomes)
-	}
-	if body := panel(); !strings.Contains(body, record.Outcomes[at].Refusal) {
-		t.Errorf("panel = %s; want %q on the switch", body, record.Outcomes[at].Refusal)
+	if body := panel(); !strings.Contains(body, refused.Refusal) {
+		t.Errorf("panel = %s; want %q on the switch", body, refused.Refusal)
 	}
 
 	release = holdBoardLock()

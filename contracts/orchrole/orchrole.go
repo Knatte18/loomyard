@@ -23,10 +23,6 @@ var (
 	benches []byte
 	//go:embed role-chases.md
 	chases []byte
-	//go:embed role-code-review.md
-	codeReview []byte
-	//go:embed role-drift-judge.md
-	driftJudge []byte
 	//go:embed role-findings.md
 	findings []byte
 	//go:embed role-hibernate.md
@@ -41,8 +37,8 @@ var (
 	pullRequest []byte
 	//go:embed role-raddle-split.md
 	raddleSplit []byte
-	//go:embed role-record-review.md
-	recordReview []byte
+	//go:embed role-review-request.md
+	reviewRequest []byte
 	//go:embed role-row-reached.md
 	rowReached []byte
 	//go:embed role-run-calls.md
@@ -62,8 +58,6 @@ var OnDemand = map[string][]byte{
 	"role-beams.md":          beams,
 	"role-benches.md":        benches,
 	"role-chases.md":         chases,
-	"role-code-review.md":    codeReview,
-	"role-drift-judge.md":    driftJudge,
 	"role-findings.md":       findings,
 	"role-hibernate.md":      hibernate,
 	"role-intake.md":         intake,
@@ -71,7 +65,7 @@ var OnDemand = map[string][]byte{
 	"role-operator-tools.md": operatorTools,
 	"role-pull-request.md":   pullRequest,
 	"role-raddle-split.md":   raddleSplit,
-	"role-record-review.md":  recordReview,
+	"role-review-request.md": reviewRequest,
 	"role-row-reached.md":    rowReached,
 	"role-run-calls.md":      runCalls,
 	"role-slack.md":          slack,

@@ -226,6 +226,13 @@
 // It holds the format and content rules every writer and reviewer of a change description follows.
 // It runs from any worktree of the hub, arms no run and writes nothing.
 //
+// # Call rules
+//
+// `lym loom call-rules` prints the hub's copy of the run-calls spec:
+// the causes of a review escalation, who settles a run-level call, how a call is recorded and what a closed scope takes.
+// The run's parent, its forks and the arbiter settle a run's calls by it.
+// It runs from any worktree of the hub, arms no run and writes nothing.
+//
 // # Validate plan card checks
 //
 // Every `lym loom validate-plan` mode but `--require-approved` also runs these card checks:

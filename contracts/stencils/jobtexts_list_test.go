@@ -38,7 +38,6 @@ var repeatedLineList = map[string]int{
 	"loom-template-part-writer + loom-template-plan":                                                                                          1,
 	"loom-template-parts-chair + loom-template-plan":                                                                                          1,
 	"orch-role-beams + orch-role-intake + orch-role-triage":                                                                                   1,
-	"orch-role-code-review + orch-role-record-review":                                                                                         3,
 	"pattern-directive-fixer + pattern-directive-judge":                                                                                       1,
 	"plugins/ly/skills/distill/SKILL.md + plugins/ly/skills/refresh/SKILL.md":                                                                 1,
 	"seat-directive-assistant + seat-directive-assistant-fanned":                                                                              2,
