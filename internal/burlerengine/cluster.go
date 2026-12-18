@@ -199,6 +199,9 @@ type mutatingGitCommand struct {
 // So does every push after a config key that may redirect it.
 // Such a key starts with remote., url., branch., include. or includeif.
 // It is named by git config, -c, --config-env, or a git clone -c or --config.
+// A remote's fetch or push key and a branch's remote, pushremote or merge key are not such keys.
+// They pick refs, or the upstream of a push with no destination.
+// A section rename or removal that names them makes them count.
 // A key holding a $ or a backquote the audit did not expand counts too, since it may name any key.
 // So does such a text the shell may split into more words, a key among them, wherever it stands in:
 // a git config option or option value, a word before the subcommand, or a git clone -c or --config setting.
@@ -322,8 +325,14 @@ func (repos *forkRepositories) gitInvocationMutates(invocation gitInvocation) (p
 	redirects := invocation.redirectsPush
 	switch invocation.subcommand {
 	case "config":
-		keys, options := readGitConfigArgs(invocation.args)
-		redirects = redirects || namesPushRedirectKey(invocation.args) ||
+		keys, options, namesSections := readGitConfigArgs(invocation.args)
+		keyMayRedirect := keyMayRedirectPush
+		if namesSections {
+			// A renamed or removed section moves or drops every key of a remote or branch, whatever its name ends in.
+			keyMayRedirect = func(key string) bool { return namesPushRedirectKey([]string{key}) }
+		}
+		others := slices.DeleteFunc(slices.Clone(invocation.args), func(word string) bool { return slices.Contains(keys, word) })
+		redirects = redirects || slices.ContainsFunc(keys, keyMayRedirect) || namesPushRedirectKey(others) ||
 			slices.ContainsFunc(keys, isUnexpandedShellWord) || slices.ContainsFunc(options, invocation.splitting.includes)
 	case "clone":
 		settings, words := cloneConfigValues(invocation.args)

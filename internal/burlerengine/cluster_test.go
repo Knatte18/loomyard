@@ -797,9 +797,14 @@ func TestFirstMutatingGitCommandScopesToForkRepositories(t *testing.T) {
 		{"push to a clone's remote named by an attached --origin", []string{"git init --bare /tmp/b.git && git clone --origin=up /tmp/b.git /tmp/w && git -C /tmp/w push up HEAD"}, ""},
 		{"push from a clone inside a created repository", []string{"git init /tmp/r && git init --bare /tmp/b.git && git clone /tmp/b.git /tmp/r/sub && git -C /tmp/r/sub push origin HEAD"}, ""},
 		{
-			"push after a branch key that may redirect it",
-			[]string{"git init --bare /tmp/b.git && git init /tmp/r", "git -C /tmp/r config branch.main.remote x", "git -C /tmp/r push /tmp/b.git main"},
-			"git -C /tmp/r push /tmp/b.git main",
+			"push to a created bare repository after its fetch refspec and upstream keys",
+			[]string{"d=/wt/.scratch/gitcheck; git init -q --bare $d/o.git && git init -q -b main $d/w && git -C $d/w -c user.email=a@b -c user.name=a commit -q --allow-empty -m one && git -C $d/w remote add origin $d/o.git && git -C $d/w config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' && git -C $d/w push -q origin HEAD:refs/heads/main && git -C $d/w config branch.main.remote origin && git -C $d/w config branch.main.merge refs/heads/main && git -C $d/w push -q --force origin HEAD:refs/heads/main; rm -r /wt/.scratch/gitcheck"},
+			"",
+		},
+		{
+			"push after a section rename between remote names ending in a refspec variable",
+			[]string{"git init --bare /tmp/b.git && git init /tmp/r && git -C /tmp/r remote add o.push /tmp/b.git", "git -C /tmp/r config --rename-section remote.t.push remote.o.push", "git -C /tmp/r push o.push main"},
+			"git -C /tmp/r push o.push main",
 		},
 		{
 			"push after a config key held in a variable the command set",

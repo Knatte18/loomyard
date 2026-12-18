@@ -12,6 +12,15 @@ import (
 // An include key counts because the file it names may hold any of the others.
 var gitPushRedirectKeyPrefixes = []string{"remote.", "url.", "branch.", "include.", "includeif."}
 
+// gitPushNeutralKeyVariables maps a config section to the push-neutral variables of its subsections.
+// None of them changes which repository a push with a destination reaches.
+// A remote's fetch or push refspec only picks refs,
+// and a branch's upstream keys matter only to a push that names no destination.
+var gitPushNeutralKeyVariables = map[string][]string{
+	"remote": {"fetch", "push"},
+	"branch": {"remote", "pushremote", "merge"},
+}
+
 // gitConfigValuedLongOptions holds the git config long options whose value is the following word.
 // That word is never read as a key.
 var gitConfigValuedLongOptions = []string{"--file", "--blob", "--type", "--default", "--comment", "--value", "--url"}
@@ -44,12 +53,24 @@ func namesPushRedirectKey(words []string) bool {
 	return false
 }
 
+// keyMayRedirectPush reports whether key, a config key a git call sets, may redirect a push.
+// It may when it can change which repository a push with a destination reaches.
+// A key of a remote or branch subsection ending in a variable that only picks refs or an upstream never does.
+// Section and variable compare case-insensitively, as git compares them.
+func keyMayRedirectPush(key string) bool {
+	section, rest, _ := strings.Cut(strings.ToLower(key), ".")
+	if lastDot := strings.LastIndexByte(rest, '.'); lastDot > 0 && slices.Contains(gitPushNeutralKeyVariables[section], rest[lastDot+1:]) {
+		return false
+	}
+	return namesPushRedirectKey([]string{key})
+}
+
 // settingMayRedirectPush reports whether setting may change where a push goes.
 // setting is a key=value pair given with -c, --config-env or a git clone --config.
-// It may when its key names a push-redirect key or holds text the audit did not expand.
+// It may when its key may redirect a push or holds text the audit did not expand.
 func settingMayRedirectPush(setting string) bool {
 	key, _, _ := strings.Cut(setting, "=")
-	return namesPushRedirectKey([]string{key}) || isUnexpandedShellWord(key)
+	return keyMayRedirectPush(key) || isUnexpandedShellWord(key)
 }
 
 // isUnexpandedShellWord reports whether word still holds a $ or a backquote, so the value the shell gives it is unknown.
@@ -61,9 +82,10 @@ func isUnexpandedShellWord(word string) bool {
 // keys holds the words that name the key or section the call acts on:
 // a subcommand such as set stands before the key, and a rename-section names two sections.
 // options holds every option word and option value, none of which is read as a key.
-func readGitConfigArgs(args []string) (keys, options []string) {
+// namesSections reports whether the call renames or removes a section, so its keys name sections rather than variables.
+func readGitConfigArgs(args []string) (keys, options []string, namesSections bool) {
 	var operands []string
-	renames := false
+	renames, removes := false, false
 	for i := 0; i < len(args); i++ {
 		word := args[i]
 		if word == "--" {
@@ -77,6 +99,7 @@ func readGitConfigArgs(args []string) (keys, options []string) {
 		options = append(options, word)
 		// A shorter prefix than --ren is ambiguous, which git refuses.
 		renames = renames || len(word) >= len("--ren") && strings.HasPrefix("--rename-section", word)
+		removes = removes || len(word) >= len("--rem") && strings.HasPrefix("--remove-section", word)
 		if gitConfigOptionTakesNextWord(word) && i+1 < len(args) {
 			i++
 			options = append(options, args[i])
@@ -84,12 +107,13 @@ func readGitConfigArgs(args []string) (keys, options []string) {
 	}
 	if len(operands) > 0 && gitConfigSubcommands[operands[0]] {
 		renames = operands[0] == "rename-section"
+		removes = operands[0] == "remove-section"
 		operands = operands[1:]
 	}
 	if renames {
-		return operands[:min(len(operands), 2)], options
+		return operands[:min(len(operands), 2)], options, true
 	}
-	return operands[:min(len(operands), 1)], options
+	return operands[:min(len(operands), 1)], options, removes
 }
 
 // gitConfigOptionTakesNextWord reports whether a git config option word takes the following word as its value.
