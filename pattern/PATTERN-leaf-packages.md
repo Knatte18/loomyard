@@ -164,14 +164,15 @@ Each reader is told its `Geometry` and derives no path of its own.
 
 ## `internal/lymtemp`
 
-Imports only the standard library and `internal/lock`, and `gofrs/flock` through it.
+Imports only the standard library and `internal/lock/oslock`, and `gofrs/flock` through it.
 It is importable from production code, not a kit.
 
 ## `internal/fswatch`
 
-Imports only the standard library, `github.com/fsnotify/fsnotify` and `internal/logger`.
+Imports only the standard library and `github.com/fsnotify/fsnotify`.
 - Every lym process that waits on a file event goes through it, so fsnotify is imported nowhere else.
-- `internal/logger` is admitted because fsnotify's error channel is drained and logged at Debug.
+- An fsnotify error after the watch opens is dropped unlogged,
+  so every test binary's entry point can watch a directory without the logger.
 
 ## `internal/secretpath`
 
