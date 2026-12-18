@@ -6,7 +6,7 @@ commit: f3a30d6b2
 by: one-instruction-per-job, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; job 4, test economy, landed as the shipped fragment `loom-fragment-test-economy`; rows 1, 2, 3, 7 and 11 of the first table are settled in place, and `PATTERN-one-job-text` with its repeated-line list and phrase table holds off new copies; rubrics, the Bouncer's stencils and the arbiter's now include fragments, and a fragment may include one more; the other jobs are not yet acted on.
+  open; job 4, test economy, landed as the shipped fragment `loom-fragment-test-economy`; rows 1, 2, 3, 7 and 11 of the first table are settled in place, and `PATTERN-one-job-text` with its repeated-line list and phrase table holds off new copies; rubrics, the Bouncer's stencils and the arbiter's now include fragments, and a fragment may include one more; the rules writers and reviewers share, jobs 1 to 3 on the stencil side, 5, 6, 20 and 21 with row 10, each stand in one text, `loom-fragment-run-limits`, the final-summary spec printed by `lym loom description-rules`, `loom-fragment-card-claims`, `loom-fragment-rename-mechanic`, `loom-fragment-design-write-limits` and the raddle proposal spec, with their phrase rows; jobs 7 to 19 and 22 are not yet acted on.
 ```
 
 ## Result

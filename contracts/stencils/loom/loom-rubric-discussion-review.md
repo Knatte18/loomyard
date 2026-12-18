@@ -48,10 +48,7 @@ Do not flag any of the following as a finding:
   a test, a recorded command and its output, or the tool's documentation.
   One that states the behavior without the result or the pin is a finding, because every later round repeats the experiment to check it.
 - **A bug entry's record without its fault, cause or test.**
-  For a board entry labelled `bug`, the record states the observed fault and how to reproduce it,
-  the root cause or what is still unknown about it,
-  and the test that fails on the merge base, why no test seam exists, or that the entry fixes no bug.
-  A record that omits one of them is a finding.
+  For a board entry labelled `bug`, a record that omits a statement `### A bug entry's record` in `{{.specs_dir}}/loom/loom-discussion-spec.md` asks for is a finding.
 - **A check left for the reviewer to infer.**
   A record whose change must measure a figure, make a doc statement true or add a test, and whose `## Acceptance criteria` does not name the figure and its measured case, the doc statement, or the test's intent and tier, is a finding.
   The fix names each in the criteria, as the discussion spec says.
@@ -64,22 +61,14 @@ Do not flag any of the following as a finding:
 - **A test asked per case.**
   A Decision or acceptance criterion that asks for a test the test-economy rule does not admit is a finding,
   raised and grounded as that rule's review list says; its fix asks for the test the rule admits.
-- **A Decision that edits the task's own board entry.**
-  A Decision that asks the run to change this task's own board entry's body or scope, through `lym board` or otherwise, is a finding, because the run's board lock refuses such a change.
-  A Decision that writes another entry, the entry's status or its `run_settings`, or changes board-module code is not flagged by this bullet.
-- **A Decision that files or promotes a task.**
-  A Decision that files a follow-up as a task, or promotes a note, is a finding, because only the operator decides what becomes a task and the board refuses a run's agent that creates or promotes one.
-  Its fix files the follow-up as a note.
-  A task filed or promoted on the board of a hub the run's own hub lists in `creel.sandbox_hubs` is not flagged.
-- **A Decision that hands the run a hub-wide config write.**
-  A Decision that has the run write a hub-wide config module, one `lym config --help` lists as hub-wide, of its own hub,
-  or of any hub its own hub does not list in `creel.sandbox_hubs`, is a finding, because a task session's write there is refused.
-  A hub so listed takes the write from the run in that hub's prime worktree.
-  That hub still refuses the run a write of its `creel` config, so a Decision that has the run write it is a finding too.
-  Its fix names the hub orch or the operator, working from the prime worktree, as the one who applies it.
+- **A Decision that crosses a run limit.**
+  A Decision that asks the run for a step `## What a run is refused` below refuses is a finding.
+  Its fix files a follow-up as a note, or names the hub orch or the operator, working from the prime worktree, as the one who applies a refused write.
 - **The writer/reviewer symmetry note.**
   The discussion writer's own stencil is `{{.stencils_dir}}/loom/loom-template-discussion.md`, and the record rules it follows are in `{{.specs_dir}}/loom/loom-discussion-spec.md`: read them to learn what the writer was told not to gather.
   Whatever it says not to gather, this rubric must not flag as missing, or the additive bias reappears even with the writer-side fix in place.
+
+{{template "loom-fragment-run-limits"}}
 
 ## Amendment
 

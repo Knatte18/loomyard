@@ -68,12 +68,16 @@ func TestLoomRubrics(t *testing.T) {
 			}
 
 			dir := t.TempDir()
-			path := stencilstore.Path(dir, tt.name)
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatalf("os.MkdirAll(%q) = %v; want nil error", filepath.Dir(path), err)
-			}
-			if err := os.WriteFile(path, tt.def, 0o644); err != nil {
-				t.Fatalf("os.WriteFile(%q) = %v; want nil error", path, err)
+			// Every registered stencil is written so the fragments a rubric includes resolve.
+			for _, name := range Registry().Names() {
+				def, _ := Registry().Default(name)
+				path := stencilstore.Path(dir, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatalf("os.MkdirAll(%q) = %v; want nil error", filepath.Dir(path), err)
+				}
+				if err := os.WriteFile(path, def, 0o644); err != nil {
+					t.Fatalf("os.WriteFile(%q) = %v; want nil error", path, err)
+				}
 			}
 
 			const record = "Webster has begun these batches: batch 1 (done)."

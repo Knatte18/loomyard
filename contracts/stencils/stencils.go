@@ -272,6 +272,31 @@ var LoomFragmentNoRecordLater []byte
 //go:embed loom/loom-fragment-test-economy.md
 var LoomFragmentTestEconomy []byte
 
+// LoomFragmentRunLimits is the rule set of what a run's session is refused, and who acts in the run's place.
+// Texts that write, review or judge a design, a plan or code include it by name.
+//
+//go:embed loom/loom-fragment-run-limits.md
+var LoomFragmentRunLimits []byte
+
+// LoomFragmentCardClaims is the rule set every plan card keeps.
+// The plan writer follows it and the plan reviewer checks it.
+// The block that states the card format and the rubric that reviews plan cards include it by name.
+//
+//go:embed loom/loom-fragment-card-claims.md
+var LoomFragmentCardClaims []byte
+
+// LoomFragmentRenameMechanic is the `## Rename mechanic` section a plan with a `Rename` card carries verbatim.
+// The block that states the card format includes it by name.
+//
+//go:embed loom/loom-fragment-rename-mechanic.md
+var LoomFragmentRenameMechanic []byte
+
+// LoomFragmentDesignWriteLimits is what a design agent may write: its own output files, and nothing else in the worktree.
+// A design agent's prompt includes it by name to bound what that agent writes.
+//
+//go:embed loom/loom-fragment-design-write-limits.md
+var LoomFragmentDesignWriteLimits []byte
+
 // LoomRubricDiscussionReview is the Discussion-Review rubric, read by every row of the Discussion-Review perch.
 //
 //go:embed loom/loom-rubric-discussion-review.md
@@ -1204,6 +1229,10 @@ var entries = []registryEntry{
 	{"loom-fragment-tooling-names", &LoomFragmentToolingNames},
 	{"loom-fragment-no-record-later", &LoomFragmentNoRecordLater},
 	{"loom-fragment-test-economy", &LoomFragmentTestEconomy},
+	{"loom-fragment-run-limits", &LoomFragmentRunLimits},
+	{"loom-fragment-card-claims", &LoomFragmentCardClaims},
+	{"loom-fragment-rename-mechanic", &LoomFragmentRenameMechanic},
+	{"loom-fragment-design-write-limits", &LoomFragmentDesignWriteLimits},
 	{"loom-rubric-discussion-review", &LoomRubricDiscussionReview},
 	{"loom-rubric-plan-review", &LoomRubricPlanReview},
 	{"loom-rubric-code-review", &LoomRubricCodeReview},

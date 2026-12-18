@@ -61,8 +61,7 @@ Do not flag any of the following as a finding:
 - **A missing `ImpactSummary` on any card, or an incomplete `After` list.**
   Both belong to `Plan-Review`, which has already passed.
 - **A fix that needs a whole run of the tmux tier.**
-  On a hub under the `go` scoper, `lym gate test` refuses a run agent's `--tier` or `--upto` call of the tier that holds the tmux tests when it names no package, on the farm too.
-  A finding asking for tmux-tier proof names the package to run, or the one test, instead.
+  `## What a run is refused` below refuses such a run, so a finding asking for tmux-tier proof names the package to run, or the one test, instead.
   When the answer key itself asks for that run, raise one finding of class `decision` at severity MEDIUM naming the run.
   Its fix text tells the fixer to defer the finding to the run's parent,
   who asks the operator for that run, or files it as a board note and accepts the work as it stands.
@@ -132,11 +131,13 @@ Do not flag any of the following as a finding:
   Read the declarations rendered into your directive, never the plan's or the record's section, so a bullet appended after the gate is checked too.
   Raise nothing when every declared entry lands, or when your directive declares none.
 - **The change description.**
-  A claim in `_lym/landing/summary.md` that the diff does not bear out is a finding.
-  A `fix` key that edits the change description proposes text in the format `{{.specs_dir}}/loom/loom-final-summary-spec.md` defines, which `lym loom validate-description` checks:
+  A claim in `_lym/landing/summary.md` that the diff does not bear out is a finding,
+  and so is a line that breaks a content rule of `{{.specs_dir}}/loom/loom-final-summary-spec.md`.
+  A `fix` key that edits the change description proposes text in the format that spec defines, which `lym loom validate-description` checks:
   in its `## Merge danger` section, the `**Door:**` line holds `one-way` or `two-way` alone and the `**Blast radius:**` line one word alone, never prose or a list.
 - **Names of the tooling.**
-  A repository document the diff adds or changes, or the change description, that names the tooling which wrote the change is a finding: LoomYard or lym, the board or a board entry, the Sketch or the decision record, another task, a gate or a tier of that tooling, or what the parent recorded.
+  A repository document the diff adds or changes that names the tooling which wrote the change is a finding,
+  by the rule `{{.stencils_dir}}/loom/loom-fragment-tooling-names.md` states.
   A name the repository itself holds, as its own subject, is not flagged.
 - **Merge danger.**
   Check the door the change description's `## Merge danger` section calls against the diff;
@@ -151,8 +152,7 @@ Do not flag any of the following as a finding:
   Its fix text tells the fixer to leave the code in place and defer the finding to the run's parent, since its only sound change, a ruling on the correction, is the parent's and lies outside the fixer's write surface.
   The record takes no new correction once this review has begun, so the parent files a correction the record lacks as a board note for a new task.
 - **A step that edits the task's own board entry, with a decision record alone.**
-  A step that changes this task's own board entry's body or scope is a finding, because the run's board lock refuses such a change.
-  A step writing another entry, the entry's status or its `run_settings`, or changing board-module code is not flagged by this bullet.
+  A step that changes this task's own board entry's body or scope, which `## What a run is refused` below refuses, is a finding.
   Such a step goes through `lym board` into the records repository, so the committed diff never shows it: the evidence is a claim in the change description that the run changed this task's own entry's body or scope, read as the writer's claim like the rest of that description.
   A decision-record step asking for such a change is evidence only of the request.
   A step left out through the writer's own-entry route is no scope finding once the record carries its `Added after Discussion` entry;
@@ -173,6 +173,8 @@ Do not flag any of the following as a finding:
   - a tautological test names the independent value it should assert;
   - a behavior the diff adds or fixes that broke before or guards something critical, with no test that would catch its break,
     names the uncovered behavior and is MEDIUM at most.
+
+{{template "loom-fragment-run-limits"}}
 
 ## Amendment
 

@@ -143,6 +143,7 @@ func TestTemplate_FillsWithAllMarkers(t *testing.T) {
 		{
 			name:     "review format",
 			template: stencils.BurlerReviewFormat,
+			includes: map[string][]byte{"loom-fragment-run-limits": stencils.LoomFragmentRunLimits},
 			values:   map[string]string{},
 		},
 		{

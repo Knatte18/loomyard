@@ -36,9 +36,7 @@ Do not ask the operator first unless the brief leaves open which step comes firs
   a stall, a dead session or a reboot then loses at most one step.
 - After each committed step, show the operator what you committed and go on to the next step.
   Stop only for a choice the brief leaves open, or when the operator stops you.
-- Write any board result with `lym board` as a note.
-  A run's agent never changes its own run's entry, and never creates or promotes a task except on the board of a hub its own hub lists in `creel.sandbox_hubs`;
-  the board refuses both, and the operator promotes a note when they want one.
+- Write any board result with `lym board` as a note, within `## What a run is refused` below.
 - Record each thing the operator settles that changes the task's scope with `lym loom decision add --by operator`.
   Once a Code-Review round has run on this task, the record takes no such call:
   file it as a board note for a new task with `lym board upsert` and kind note.
@@ -51,6 +49,8 @@ Start any tmux a trial needs outside lym, on a server of its own: `tmux -L <name
 The name never opens with `lym-`, the prefix every hub's server carries.
 Kill that server before you run `lym loom sampler-done`.
 Commit what the trial settled as an ordinary change.
+
+{{template "loom-fragment-run-limits"}}
 
 {{template "loom-fragment-test-economy"}}
 

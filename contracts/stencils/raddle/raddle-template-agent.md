@@ -45,8 +45,6 @@ Read no more of the code than that.
 Start with explore subagents.
 List every question the reading raises, such as where a symbol is used or which package owns a concern.
 {{template "engine-subagent-lookups"}}
-A fresh subagent sees none of this session, so each prompt carries its whole question and asks for a short answer naming files and spans.
-A fork does not serve here: it inherits this session's whole context.
 
 ## Step 3 — Weigh the split
 
@@ -60,37 +58,28 @@ Put no design question to the operator before the proposal passes the spec's che
   a `darn` part past 2,000 changed lines, tests included and deleted lines left out,
   or past about eight packages, cut into chained darns wherever a seam holds.
   The package count counts only packages the part edits by hand, never packages a tool only moves files into or out of.
-  The checks refuse a `darn` part past 2,000 changed lines: where no seam holds, it is an `arras` part.
+  Where no seam holds, such a part is an `arras` part.
   Weigh each part's fixed run cost against its size, and say in each part's `cost_line` why its split stands.
 - Never split mechanical work by its steps.
   Work a tool or script does, such as moves by `git mv`, a rename across files or a rewrite driven by a mapping table,
   is one part that writes the tool and runs it phase by phase, never one part per phase, step or batch of files.
   Its size is the tool's own lines and the edits by hand it leaves, never the lines it moves or writes.
-- File at most three parts.
-  A split past three states in the proposal's `parts_reason` why each part past the third cannot merge into another.
-  The checks refuse a split past three parts with no reason.
-  Chained parts the size cut forces count toward the bound,
-  so such a split past three states in `parts_reason` that its parts are cut by size.
-- State in the proposal's `cost.line` the run count first, as `<N> runs`, one run per part,
-  and the fixed cost each run pays whatever its size, from `lym report cost` and `lym report timing`,
+- File at most three parts, chained parts the size cut forces among them.
+  A split past three gives its reason in the proposal's `parts_reason`, as the spec defines it.
+- Price the split in the proposal's `cost.line`, in the form the spec gives:
+  the run count, one run per part, and the fixed cost each run pays whatever its size, from `lym report cost` and `lym report timing`,
   so the approver sees what each part adds.
-  The checks read the first `<N> runs` the line states, and refuse it when it differs from the number of parts.
 - `darn` is the recipe of every part that can run as darns.
   `lym board entry-types` prints what each entry type becomes; the rules here add a split's own bounds on its parts.
   Choose `arras` for a part only when it cannot be cut into at most four chained `darn` parts,
-  and state why in its `cost_line` as `not four darns: <why>`, naming the interface or data shape a single plan must fix.
-  The checks refuse an `arras` part whose `cost_line` states no such reason.
-  A part is filed with its decision record, so a part that needs a plan names `arras`, never `tapestry`.
+  and say in its `cost_line`, in the form the spec gives, which interface or data shape a single plan must fix.
   Cut an `arras` part past about 4,000 changed lines, tests included and deleted lines left out,
   at a seam into chained parts; when no seam holds, say why in its `cost_line` and price the cut in `next_best`.
 - A split with more than two `arras` parts is expensive.
   For each, say why it needs its own plan and cannot run as darns,
   and put the cheaper split and its price in `next_best`.
-- Give every part the profile `light`, `darn` and `arras` alike:
-  the Sketch's Discussion already reviewed its design, so the extra review `solid` buys is spent twice.
-  The one exception is an `arras` part whose change crosses a trust or process boundary, such as tenting, the broker, release or the farm:
-  give it `solid`, and name the boundary in its `cost_line` as `crosses the <name> boundary`.
-  The checks refuse any other profile.
+- Give each part the profile the spec's `profile` key allows: `light`, since the Sketch's Discussion already reviewed its design
+  and the extra review `solid` buys is spent twice, or `solid` for the spec's trust or process boundary alone.
   A part's size, the packages it touches or the lines it changes are no reason for `solid`.
   Split a part that bundles unrelated changes on different packages instead of raising it to `solid`.
 - Put the docs a part's change makes stale in that part, and the docs on the split's work as a whole in its last code part.
@@ -103,11 +92,9 @@ Put no design question to the operator before the proposal passes the spec's che
   A part that renames or moves names across the repository depends on every released task that is not done.
   Leave an edge out only when the overlap is a few lines that merge by hand,
   or when the other task removes what the part builds on.
-  Then name the other task's slug in the part's `cost_line` with the reason:
-  the checks refuse a part that shares a package with an open task
-  when neither a `depends_on` path nor its `cost_line` reaches that task.
+  Then name the other task's slug in the part's `cost_line` with the reason, as the spec's `depends-missing` check asks.
   Tell the operator which edge you left out and why.
-  Give no part an edge to a task that is done; the checks refuse it.
+  Give no part an edge to a task that is done.
   A Sketch whose raddle run has filed nothing yet can take no edge:
   name it and the packages the two share in the part's `cost_line`.
 - Check every task an open risk of the record names against the board and the main branch's history.
@@ -139,8 +126,7 @@ Put no design question to the operator before the proposal passes the spec's che
 - When a live entry of `PATTERN.md` or `PATTERN.local.md` absorbs a PATTERN change the Sketch declares, map the change with the part's `pattern_clusters`, so the part's record declares the live entry; a contract line that folds it in is not enough.
 - Weigh the next-best split too, since the proposal states its cost beside the chosen one.
 - Write each cost line so it says when a cell it rests on reads "too few runs", and never guess a figure for such a cell.
-- A `cost_line` states the sum of that part's package sizes as `<N> changed lines`, which the checks compare with the sum.
-  A package's size counts every line the part adds or writes anew there:
+- A package's size counts every line the part adds or writes anew there:
   production code, its tests and test data, which land about as many lines as the code,
   and the lines a rewrite by hand writes anew, never the lines a tool moves or writes.
   Count deleted lines apart from changed lines, and moved tests that will be deleted as deleted.
@@ -167,16 +153,7 @@ into the proposal instead: in the part's `cost_line`, or in `next_best.line`.
 
 Never call the {{template "engine-question-tool"}} tool at any point in this session, in any mode.
 
-## What you may write
+{{template "loom-fragment-design-write-limits"}}
 
-The only file you create or modify in this session is `{{.proposal_path}}`.
-Everything else in the worktree is read-only to you.
-In particular, never write, move, delete, or reconcile any of:
-
-- **`_lym/config/`** — the driver's own configuration, read fresh on every invocation. `lym config reconcile --apply` counts as editing it.
-- **`_lym/shed/<slug>/`** — the phase machine's status file. The driver owns it.
-- **repository source files**, the board, and **git history**: no `git add`, `git commit`, `git checkout`, `git restore`, or any other mutating git command. Committing your file is the loop owner's job, not yours.
-
-If a tool you are told to run fails because something outside that file looks broken, do not repair it.
-Say so plainly in your last message, and stop if it blocks Step 1.
-A broken environment is a fact for the operator to act on.
+Your one output file is `{{.proposal_path}}`.
+Name a tool that fails over something broken outside it in your last message.

@@ -72,11 +72,52 @@ var jobPhraseRows = []jobPhraseRow{
 		phrases: editRulePhrases,
 	},
 	{
+		job:     "what a run is refused",
+		owner:   "loom-fragment-run-limits",
+		owns:    ownedBy("loom-fragment-run-limits"),
+		phrases: []string{"lists as hub-wide", "refuses a run's agent that creates or promotes", "holds the tmux tests"},
+	},
+	{
+		job:     "the change description's content",
+		owner:   "loom-final-summary-spec",
+		owns:    ownedBy("loom-final-summary-spec"),
+		phrases: []string{"item 3 of the task", "at most 72 characters"},
+	},
+	{
+		job:     "what every plan card keeps",
+		owner:   "loom-fragment-card-claims",
+		owns:    ownedBy("loom-fragment-card-claims"),
+		phrases: []string{"who reads or writes a field or value"},
+	},
+	{
+		job:     "the rename mechanic",
+		owner:   "loom-fragment-rename-mechanic",
+		owns:    ownedBy("loom-fragment-rename-mechanic"),
+		phrases: []string{"zero remaining old-name"},
+	},
+	{
+		job:     "what a design agent may write",
+		owner:   "loom-fragment-design-write-limits",
+		owns:    ownedBy("loom-fragment-design-write-limits"),
+		phrases: []string{"counts as editing it"},
+	},
+	{
+		job:     "a raddle proposal's field forms",
+		owner:   "raddle-proposal-spec",
+		owns:    ownedBy("raddle-proposal-spec"),
+		phrases: []string{"not four darns", "crosses the <name> boundary"},
+	},
+	{
 		job:     "the timed gate call host rule",
 		owner:   specs.GateTimedHostSpecName,
-		owns:    func(name string) bool { return name == specs.GateTimedHostSpecName },
+		owns:    ownedBy(specs.GateTimedHostSpecName),
 		phrases: []string{"times from different hosts do not compare", "names local times"},
 	},
+}
+
+// ownedBy returns an owns function that accepts the one text keyed owner.
+func ownedBy(owner string) func(name string) bool {
+	return func(name string) bool { return name == owner }
 }
 
 // jobTexts returns the agent-facing body of every text lym ships to agents.

@@ -35,10 +35,15 @@ var LoomPlanCSharpSpec []byte
 var LoomPartsSpec []byte
 
 // LoomFinalSummarySpec is the final-summary format contract's shipped-default content.
-// Every producer of a task's final summary writes against its format and validation, and its consumers parse it.
+// Every producer of a task's final summary writes against its format, validation and content rules.
+// Its consumers parse it.
+// Its writers and reviewers read it through `lym loom description-rules`, or by its deployed path.
 //
 //go:embed loom-final-summary-spec.md
 var LoomFinalSummarySpec []byte
+
+// LoomFinalSummarySpecName is the registered name of the final-summary spec, which a reader passes to stencilstore.
+const LoomFinalSummarySpecName = "loom-final-summary-spec"
 
 // LoomDiscussionSpec is the decision-record, support-log and relevant-list format contract's shipped-default content.
 // Every writer of these files writes against its format, and internal/discussionparser checks it.
@@ -113,7 +118,7 @@ var entries = []registryEntry{
 	{"loom-plan-checks-spec", &LoomPlanChecksSpec},
 	{"loom-plan-csharp-spec", &LoomPlanCSharpSpec},
 	{"loom-parts-spec", &LoomPartsSpec},
-	{"loom-final-summary-spec", &LoomFinalSummarySpec},
+	{LoomFinalSummarySpecName, &LoomFinalSummarySpec},
 	{"loom-discussion-spec", &LoomDiscussionSpec},
 	{"landing-fixer-report-spec", &LandingFixerReportSpec},
 	{"landing-fix-review-spec", &LandingFixReviewSpec},

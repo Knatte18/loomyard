@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/contracts/stencils"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -115,11 +116,16 @@ func TestJoinParts(t *testing.T) {
 		for _, want := range []string{
 			"approved: false", "language: go", "# Plan: Joined task", "`alpha`, `beta`, `gamma`, `delta`, `epsilon`",
 			"3 — resign — resign", "## Shared Decisions\n\n### Part alpha\n\n### Decision: alpha-choice",
-			"## Rename mechanic\n\n1. For a file pair",
 		} {
 			if !strings.Contains(overview, want) {
 				t.Errorf("00-overview.md = %q; want it to contain %q", overview, want)
 			}
+		}
+		// The section a joined plan ends with is the one a single writer copies out of the shipped stencil.
+		_, fenced, _ := strings.Cut(string(stencils.LoomFragmentRenameMechanic), "```markdown\n")
+		mechanic, _, closed := strings.Cut(fenced, "\n```")
+		if !closed || !strings.HasSuffix(overview, "\n\n"+mechanic+"\n") {
+			t.Errorf("00-overview.md = %q; want it to end with the stencil's fenced section %q", overview, mechanic)
 		}
 		if strings.Contains(overview, "this part's own text") || strings.Contains(overview, "### Part epsilon") {
 			t.Errorf("00-overview.md = %q; want the canonical rename mechanic and no shared decisions of epsilon", overview)

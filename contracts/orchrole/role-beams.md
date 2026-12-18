@@ -38,14 +38,8 @@ When the operator says so, run:
   run `merge-parent` and let its task land first.
 - `lym beam merge-parent <slug>`, which brings the parent in.
 
-Write the description for a reader of the pull request:
-
-- Its heading line is the pull request's title, at most 72 characters.
-- State the end result, what the beam ended up with, never the way there.
-- List every member pull request.
-- Never list the decisions made along the way, from the project record or elsewhere.
-- Close it with the `## Merge danger` section the final-summary spec, `loom-final-summary-spec.md`, defines,
-  its door and blast radius called for the beam's whole landing; the draft leaves both as placeholders.
+Write the description by the rules `lym loom description-rules` prints, its section on a beam's description included.
+The draft leaves the `## Merge danger` door and blast radius as placeholders for you to call.
 
 Change it whenever you or the operator want, then run `lym beam describe <slug>` again.
 

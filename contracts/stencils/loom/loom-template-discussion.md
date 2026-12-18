@@ -73,10 +73,9 @@ You MUST NOT gather exact signatures, `file:line` citations, interface shapes, o
 Start the exploration with explore subagents, before you read code in this session.
 Once Step 1 has shown you the task, list every question the exploration raises, such as where a symbol is used, which module owns a concern or how a flow runs today.
 {{template "engine-subagent-lookups"}}
-A fresh subagent sees none of this session, so each prompt carries its whole question, keeps to the bounds above, and asks for a short answer naming files and spans.
+Each prompt keeps to the bounds above.
 A subagent returns only what bears on its question, so every later turn of this session carries its short answer instead of the code it read.
 Once the batch returns, read in this session only the code you need to see yourself, and send the reads and searches of each turn together.
-A fork does not serve here: it inherits this session's whole context.
 
 A factual question the design rests on is settled here, never deferred.
 Such a question asks a fact, not a choice: which version of a tool or dependency has a feature, how an upstream project behaves, what the code does today.
@@ -103,12 +102,8 @@ Cover:
 - **What the reviewer will check** — settle now, and record under `## Acceptance criteria` as the discussion spec says,
   each figure the change must measure and state and the case it is measured on, each doc statement the change must make true, and each new test's intent and tier.
 
-When the entry is labelled `bug`, the design also settles the observed fault and how to reproduce it,
-its root cause or what is still unknown about it,
-and the test that will fail on the merge base and pass after the fix,
-why no test seam exists, or that the entry fixes no bug.
-The fault and its cause are facts Step 2 researches, never interview questions;
-the record states all three as the discussion spec's bug-entry rule says.
+When the entry is labelled `bug`, the design also settles what `### A bug entry's record` in `{{.specs_dir}}/loom/loom-discussion-spec.md` has the record state.
+The fault and its cause are facts Step 2 researches, never interview questions.
 
 For every question, give your **recommended answer**.
 Where there are distinct viable approaches, propose 2–3 with explicit trade-offs, leading with the recommendation.
@@ -116,17 +111,11 @@ Challenge the problem itself, not just the proposed solution — "is this the ri
 **Design the full scope now.**
 Never propose an MVP phase or an "add this later" deferral — that is not this task's call to make.
 Apply YAGNI: do not design for a hypothetical requirement nobody asked for.
-**Leave this task's own board entry alone.**
-No decision asks the run to change this task's own board entry's body or scope, through `lym board` or otherwise, because the run's board lock refuses such a change.
-The landing's status write, a `run_settings` write, a decision to file or change another board entry and a change to the board module's code are outside this rule.
-A follow-up a decision files goes on the board as a note, never as a task, and no decision promotes a note: only the operator decides what becomes a task, and the board refuses a run's agent that creates or promotes one, except on the board of a hub its own hub lists in `creel.sandbox_hubs`.
-**Leave hub-wide config to the hub.**
-A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused on its own hub,
-and on any hub its own hub does not list in `creel.sandbox_hubs`.
-A hub so listed takes the write from the run in that hub's prime worktree.
-That hub still refuses the run a write of its `creel` config.
-The hub orch or the operator applies such a write from the prime worktree.
+**Keep the run within its limits.**
+No decision asks the run for a step that `## What a run is refused` below refuses.
 A decision that changes a setting the run is refused names the hub orch or the operator, working from the prime worktree, as the one who applies it, never the run.
+
+{{template "loom-fragment-run-limits"}}
 
 ## Step 4 — How to get answers
 
@@ -164,27 +153,7 @@ A design change in that turn may update `{{.relevant_path}}` in the same turn.
 
 Never call the {{template "engine-question-tool"}} tool at any point in this session, in either mode — see Step 4 above for the correct channel to ask questions through.
 
-## What you may write
+{{template "loom-fragment-design-write-limits"}}
 
-You are a **design** agent. The only files you create or modify in this session are the three named in Step 5:
-
-- `{{.decision_record_path}}`
-- `{{.support_log_path}}`
-- `{{.relevant_path}}`
-
-Everything else in the worktree is read-only to you. In particular, never write, move, delete, or reconcile any of:
-
-- **`_lym/config/`** — this is the driver's own configuration, read fresh on every invocation.
-  Editing it changes how the run that spawned you behaves, and how the next one does.
-  `lym config reconcile --apply` counts as editing it.
-- **`_lym/shed/<slug>/`** — the phase machine's status file. The driver owns it; a write from here corrupts orchestration state.
-- **`_lym/plan/`** — a later phase's artifact, not yours.
-- **repository source files**, and **git history**: no `git add`, `git commit`, `git checkout`, `git restore`, or any other mutating git command.
-  Committing your three files is the loop owner's job, not yours.
-
-Read whatever you need — that is Step 2's whole point — but read it read-only.
-
-If a tool you are told to run fails because something outside those three files looks broken, **do not repair it**.
-Say so plainly in `{{.support_log_path}}`'s `## Question ledger`, and, if it blocks Step 1 outright, stop and report that instead of working around it.
-A broken environment is a fact for the operator to act on;
-an agent that quietly fixes its own surroundings hides the fault and can change the behaviour of the very run it is part of.
+Your output files are the three Step 5 names.
+Name a tool that fails over something broken outside them in `{{.support_log_path}}`'s `## Question ledger`.

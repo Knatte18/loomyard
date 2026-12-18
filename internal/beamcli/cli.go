@@ -67,20 +67,7 @@ It prints as markdown, not JSON; an error prints as JSON. It runs from any workt
 
 Example:
   lym beam triage-rules`,
-		specs.BeamTriageSpecName, hubOfCwd)
-}
-
-// hubOfCwd resolves the hub that holds the command's cwd.
-func hubOfCwd(ctx context.Context) (string, error) {
-	cwd, err := lymcwd.CwdFrom(ctx)
-	if err != nil {
-		return "", err
-	}
-	location, err := lymcwd.Resolve(cwd)
-	if err != nil {
-		return "", fmt.Errorf("%w; way forward: run it inside a worktree of the hub", err)
-	}
-	return location.HubPath, nil
+		specs.BeamTriageSpecName, specverb.HubOfCwd)
 }
 
 // prCmd returns the `beam pr` group, whose verbs act on the pull request from a beam's branch into its parent.

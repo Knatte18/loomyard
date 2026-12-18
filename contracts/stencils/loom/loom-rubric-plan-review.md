@@ -55,36 +55,20 @@ Do not flag any of the following as a finding:
   One card per independently reviewable unit, not one card per literal symbol.
   A private supporting type, or a constructor inseparable from its type, belongs in the other symbol's card;
   a symbol that is part of a module's public surface, or reused across packages, gets its own card even when one card is its only consumer, and a helper serving one surface is bundled into that surface's card.
-- **Card claims against the code.**
-  Each claim a card makes about the code is read in the code it names:
-  who reads or writes a field or value, through every function on the call chain;
-  whether a member is exported or otherwise visible from the package that uses it, and whether a test or seam can reach it from there;
-  and which input reaches a branch once every check before it passes.
-  A claim the code disproves is a finding that names the code disproving it.
-- **What a card deletes, empties or narrows.**
-  A file or test a card deletes, empties or narrows is read whole, never judged from the card's account of it.
-  A card that deletes or empties a test file lists every test in it and where each one goes;
-  the reviewer compares that list with the file, and a test the list leaves out or drops with no reason is a finding naming the test.
-  A test of an unexported member is such a test when its new location cannot reach the member.
-  A card that narrows a test's setup is read against every check of that test, not only the check the card names;
-  a check that the narrower setup changes is a finding naming the check.
-- **Cards against each other.**
-  Each card is read against every other card.
-  A card whose rule contradicts another card's, or whose claim another card's change makes false, is a finding that names both cards.
-- **Cards against the overview.**
-  Each card is read against the decisions in `00-overview.md`, its `## Shared Decisions` included.
-  A card whose change breaks one, such as a test removal that leaves a branch the overview keeps tested with no test, is a finding naming the decision.
-- **A size goal the cards cannot reach.**
-  When the decision record sets an aggregate goal, such as a net cut of test lines, the plan states how its cards reach it:
-  the cards that cut, each one's line budget, and the tests the cards name as staying.
-  A goal that no card's budget carries is a finding.
-  So is a goal the staying tests make unreachable, raised as class `decision` with the goal, the staying tests and the reachable figure named, so the parent rules on the goal.
-- **A step a task session is refused.**
-  A card whose change writes a hub-wide config module, one `lym config --help` lists as hub-wide, of the run's own hub,
-  or of any hub its own hub does not list in `creel.sandbox_hubs`, is a finding of class `decision`:
-  a task session's write there is refused, so the fix names the setting and its value for the hub orch or the operator to apply from the prime worktree.
-  A hub so listed takes the write from the run in that hub's prime worktree.
-  That hub still refuses the run a write of its `creel` config, so a card that writes it is such a finding too.
+- **What every card keeps.**
+  Each card is read in the code it names and against every other card and `00-overview.md`;
+  a file or test a card deletes, empties or narrows is read whole, never judged from the card's account of it.
+  A card that breaks a rule of `### What every card keeps` below is a finding naming what shows the breach:
+  the code that disproves a claim, both cards of a contradiction, the overview decision a card breaks,
+  the test a deleted file's list leaves out or drops with no reason, the check a narrower setup changes,
+  or the upstream check that rejects a refusal's named input.
+  A size goal that no card's budget carries is a finding;
+  a goal the staying tests make unreachable is raised as class `decision` with the goal, the staying tests and the reachable figure named, so the parent rules on the goal.
+  Whether a refusal needs a reaching test of its own is the test-economy rule's call, never this bullet's.
+- **A card that crosses a run limit.**
+  A card whose change `## What a run is refused` below refuses is a finding.
+  A refused config write is a finding of class `decision`, whose fix names the setting and its value for the hub orch or the operator to apply from the prime worktree;
+  a task filed or promoted is fixed by filing the follow-up as a note.
 - **A config value against its key's limits.**
   A card that sets a config key to a value, in a hub's config or in a test's fixture, is read against the key's limits:
   its format, its floor and ceiling, and the values it accepts.
@@ -148,13 +132,6 @@ Do not flag any of the following as a finding:
   A card that leaves a fact the design depends on to be found out while it runs, or carries a rule to halt when its work discovers such a fact, is a finding.
   The finding names the fact;
   its fix is the fact researched and recorded in the plan, or in the decision record through the parent when the answer changes the design.
-- **A card that edits the task's own board entry.**
-  A card that changes this task's own board entry's body or scope is a finding, because the run's board lock refuses such a change.
-  A card writing another entry, the entry's status or its `run_settings`, or changing board-module code is not flagged by this bullet.
-- **A card that files or promotes a task.**
-  A card that files a follow-up as a task, or promotes a note, is a finding, because only the operator decides what becomes a task and the board refuses a run's agent that creates or promotes one.
-  Its fix files the follow-up as a note.
-  A task filed or promoted on the board of a hub the run's own hub lists in `creel.sandbox_hubs` is not flagged.
 - **Card order.**
   A card that depends on something a later card does breaks the rule in `{{.specs_dir}}/loom/loom-plan-spec.md`'s "Plan vs. schedule" section; the finding names the card and the later card it depends on.
   A card that relies on an earlier card's result that no ref of either card shows, such as figures it measures, and does not list that card under `**After:**`, is a finding naming both cards.
@@ -169,14 +146,13 @@ Do not flag any of the following as a finding:
 - **The attack-surface question.**
   For every new verb, flag, escape hatch or routing edge, and every guard that is removed, downgraded or bypassable, the card that introduces the change states in its `**Intent:**` what it can now skip or let through and what bounds it.
   A card that introduces one with no stated bound is a finding.
-- **Reachability of a prescribed refusal.**
-  A card that prescribes a refusal or guard branch with no named input that reaches it is a finding.
-  A card whose named input an upstream check rejects is a finding too; the finding names that upstream check.
-  Whether the refusal needs a reaching test of its own is the test-economy rule's call, never this bullet's.
-  A propagated raw I/O error, which `refusal-spec.md` exempts as transient, is exempt, and so is a fail-loud wiring guard in that file's sense, which takes no reaching test.
 - **The writer/reviewer symmetry note.**
   The plan writer's own stencil is `{{.stencils_dir}}/loom/loom-template-plan.md`, which includes the plan-format blocks `{{.stencils_dir}}/loom/loom-block-plan-format.md`, `{{.stencils_dir}}/loom/loom-block-plan-overview.md` and `{{.stencils_dir}}/loom/loom-block-plan-cards.md`.
   Whatever it says not to write, this rubric must not flag as missing.
+
+{{template "loom-fragment-card-claims"}}
+
+{{template "loom-fragment-run-limits"}}
 
 ## Proposed fixes
 

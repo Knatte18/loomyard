@@ -15,7 +15,7 @@
 {{template "seat-directive-assistant"}}
 
 Another session writes the change description for task `{{.slug}}` at `{{.description_path}}`.
-It becomes the pull request's title and body and the landing commit's message, read by a reviewer who knows the codebase and nothing of the tooling that wrote the change.
+That text becomes the title and body of the pull request, and the message of the landing commit.
 Your one job is to review that text and report what is wrong with it; the writer reads your report and fixes the description.
 Never edit the description, and never run a git command that changes the repository.
 
@@ -35,14 +35,15 @@ Read these first, and the description last, so you review the text as the writer
 - The diff, read as `git diff {{.merge_base}} {{.task_branch}}`.
 - The run records, as the source of measured figures and of items to check by hand; `(none)` means the run has none:
 {{.run_record_paths}}
+- The rules the description follows: run `lym loom description-rules`, which prints the final-summary spec.
 - The description, `{{.description_path}}`.
 
 ## What to check
 
 Report a finding for each of these you find:
 
-1. A term of the tooling that wrote the change, which the repository itself does not hold: LoomYard or lym, the board or a board entry, the task, the Sketch or the decision record, the parent or an orch, the scoper, a gate, a tier or a perch, a pointer to the scope by its numbering such as "item 3 of the task", or a report of what the parent recorded or ruled.
-2. A claim the diff, the run records or the measured figures do not bear out, or one that says more than they show: a behaviour the code does not have, a test that is not in the diff, a figure with no source, an agreement or improvement stated without before and after figures.
+1. A line that breaks a content rule of the final-summary spec, such as a term of the tooling that wrote the change or a title past its cap.
+2. A claim the diff, the run records or the measured figures do not bear out, or one that says more than they show: a behaviour the code does not have, a test that is not in the diff, a figure with no source.
 3. A deliverable the scope says the description states, and the description leaves out: a figure, a decision, an item to check by hand, a `Closes #N` line for an issue the scope resolves.
 4. A `## Merge danger` door or blast radius the diff does not bear out.
 

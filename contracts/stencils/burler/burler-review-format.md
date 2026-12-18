@@ -4,7 +4,8 @@
      `composeReviewPrompt` and `composeFixPrompt` (internal/burlerengine/prompt.go) read it from there at call time.
      They render it unchanged into each half's instruction directory.
      The reviewer step names its path as the format it writes; the fixer seat names its path as the format it reads.
-     It carries no marker, so it names no path of either half. -->
+     It carries no marker, so it names no path of either half.
+     It includes loom-fragment-run-limits, the steps a run is refused, which a fix never asks for. -->
 
 ## Review-file format
 
@@ -55,12 +56,8 @@ Frontmatter rules, all strict:
   the fixer makes no second checkout, and an installed binary is no build of a known commit.
   A finding that needs such a figure is raised as class `decision`,
   with a `fix` that names the figure, the commit it is taken at and why the target needs it, so the finding reaches the run's parent.
-- A `fix` never asks for a write to a hub-wide config module, one `lym config --help` lists as hub-wide, of the run's own hub,
-  or of any hub its own hub does not list in `creel.sandbox_hubs`: a task session's write there is refused.
-  A hub so listed takes the write from the run in that hub's prime worktree.
-  That hub still refuses the run a write of its `creel` config.
-  The hub orch or the operator applies such a write from the prime worktree.
-  A finding that needs a refused write is raised as class `decision`,
+- A `fix` never asks for a step `## What a run is refused` below refuses.
+  A finding that needs a refused config write is raised as class `decision`,
   with a `fix` that names the setting and its value for the hub orch or the operator to apply from the prime worktree.
 - A finding on an aggregate, such as a net count of lines, names in its `fix` the measurable bar that closes it, the count it starts from and the target,
   and the candidates you read and verified to reach it, each by location.
@@ -122,3 +119,5 @@ When you departed from a focus directive this round, add a `## Focus departures`
 Write one entry per departed directive, quoting the directive and giving your reason for departing.
 Omit the section when you departed from none.
 The section is prose and never a frontmatter key — the frontmatter schema above is unchanged.
+
+{{template "loom-fragment-run-limits"}}

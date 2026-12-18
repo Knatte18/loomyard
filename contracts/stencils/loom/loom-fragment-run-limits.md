@@ -1,0 +1,33 @@
+<!-- This is the one text of what a run's session is refused, and who acts in its place:
+     a change of the task's own board entry, a task filed or promoted, a hub-wide config write and a whole run of the tmux tier.
+     The writers of a design, a plan or code include it with the bare {{template "loom-fragment-run-limits"}},
+     and so do the rubrics that review them, the review-file format and the arbiter.
+     Each says beside it only what its own reader does about a breach.
+     It declares no marker and no engine block. -->
+
+## What a run is refused
+
+A run's sessions work inside these limits.
+A step, decision, card or fix that crosses one is refused, and the one who acts in the run's place is named with each.
+
+- **The task's own board entry.**
+  A run never changes its own task's board entry's body or scope, through `lym board` or otherwise, because the run's board lock refuses such a change.
+  The landing's status write, a `run_settings` write, a write of another board entry and a change to the board module's code stay allowed.
+  A step the board entry or the decision record asks for that would make such a change is never made.
+  The run's parent records its drop as an `Added after Discussion` entry with `lym loom decision add`;
+  once a Code-Review round has run, the record takes no such entry, and the parent rules on the drop with `lym loom decision rule`.
+- **A task filed or promoted.**
+  A follow-up goes on the board as a note, never as a task, and a run promotes no note:
+  only the operator decides what becomes a task, and the board refuses a run's agent that creates or promotes one,
+  except on the board of a hub its own hub lists in `creel.sandbox_hubs`.
+  A note that waits on another entry, this task included, names that wait in its `depends_on`, set with `lym board set-deps`, never in its body.
+- **A hub-wide config write.**
+  A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused on its own hub,
+  and on any hub its own hub does not list in `creel.sandbox_hubs`.
+  A hub so listed takes the write from the run in that hub's prime worktree, but still refuses the run a write of its `creel` config.
+  The hub orch or the operator applies a refused write from the prime worktree, never the run.
+- **A whole run of the tmux tier.**
+  On a hub under the `go` scoper, `lym gate test` refuses a run agent's `--tier` or `--upto` call of the tier that holds the tmux tests
+  when the call names no package, on the farm too.
+  Proof from that tier is a run of one named package or of one test;
+  a run of the whole tier is the operator's to ask for, never the run's.

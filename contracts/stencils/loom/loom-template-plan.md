@@ -49,27 +49,19 @@ Plan on it only once you ask your parent to record it and the record carries it.
 Never write such an addition into the plan as an operator addition.
 With no parent recorded, stop and report the addition instead of planning on it.
 
-The same route covers a drop of a decided step that changes this task's own board entry's body or scope.
-Ask your parent to record the drop with `lym loom decision add` as an `Added after Discussion` entry, and plan without the step only once the record carries that entry.
+No card crosses a limit of `## What a run is refused` below.
+A decided step that changes this task's own board entry's body or scope goes the same route as a scope addition:
+ask your parent to record the drop, and plan without the step only once the record carries that entry.
 With no parent recorded, stop and report the step instead of planning on or without it.
 The route admits a drop of an own-entry step only: no other decided step is dropped through it.
-
-A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused on its own hub,
-and on any hub its own hub does not list in `creel.sandbox_hubs`.
-A hub so listed takes the write from the run in that hub's prime worktree.
-That hub still refuses the run a write of its `creel` config.
-The hub orch or the operator applies such a write from the prime worktree.
-No card makes a refused write: a decision that asks the run for one goes to your parent,
+A decision that asks the run for a refused config write goes to your parent,
 to record that the hub orch or the operator applies it from the prime worktree.
 
 When the record sets an aggregate goal, such as a net cut of test lines, check it against the tests the record and your cards keep before you write the cards.
 A goal those tests make unreachable goes to your parent, naming the reachable figure, to record a changed goal;
 plan on the changed goal once the record carries it.
 
-No card changes this task's own board entry's body or scope, because the run's board lock refuses such a change.
-The landing's status write, a `run_settings` write, a card that writes another board entry and a card that changes the board module's code stay allowed.
-A follow-up a card files goes on the board as a note, never as a task, and no card promotes a note: only the operator decides what becomes a task, and the board refuses a run's agent that creates or promotes one, except on the board of a hub its own hub lists in `creel.sandbox_hubs`.
-A note a card files that waits on another entry, this task included, names that wait in its `depends_on`, set with `lym board set-deps`, never in its body.
+{{template "loom-fragment-run-limits"}}
 
 ## Step 2 — Explore the codebase
 
@@ -77,7 +69,6 @@ Before planning, start from the code the relevant list names, then read the othe
 
 List the lookups the plan needs, such as where a symbol is used or which files follow a pattern.
 {{template "engine-subagent-lookups"}}
-A fresh subagent sees none of this session, so each prompt carries its whole question and asks for a short answer naming files and members.
 Keep in this session the reading the plan's design needs: the decision record, the relevant list and the code your cards change.
 
 {{template "loom-block-plan-glyphs"}}

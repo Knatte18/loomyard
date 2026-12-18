@@ -1,17 +1,33 @@
 // specverb.go holds Command, the constructor of a verb that prints one deployed spec as markdown.
+// It also holds HubOfCwd, the hub resolver such a verb takes.
 
 package specverb
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/spf13/cobra"
 )
+
+// HubOfCwd returns the hub that holds the cwd carried by ctx.
+func HubOfCwd(ctx context.Context) (string, error) {
+	cwd, err := lymcwd.CwdFrom(ctx)
+	if err != nil {
+		return "", err
+	}
+	location, err := lymcwd.Resolve(cwd)
+	if err != nil {
+		return "", fmt.Errorf("%w; way forward: run it inside a worktree of the hub", err)
+	}
+	return location.HubPath, nil
+}
 
 // Command returns a verb named use that prints the hub's copy of the spec specName as markdown, not JSON.
 // hubPath resolves the hub whose specs directory holds the copy from the command's context.

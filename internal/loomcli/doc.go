@@ -219,6 +219,12 @@
 // It runs from any directory of the worktree or its records sibling, above a subdirectory anchor too.
 // It arms no run and needs no loom seed.
 //
+// # Description rules
+//
+// `lym loom description-rules` prints the hub's copy of the final-summary spec.
+// It holds the format and content rules every writer and reviewer of a change description follows.
+// It runs from any worktree of the hub, arms no run and writes nothing.
+//
 // # Validate plan card checks
 //
 // Every `lym loom validate-plan` mode but `--require-approved` also runs these card checks:

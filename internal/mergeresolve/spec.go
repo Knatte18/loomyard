@@ -96,7 +96,7 @@ func buildConflictSpec(deps Deps, paths []string, attempt int) (shuttleengine.Sp
 // The edit directive in it is the copy for the named engine, so the prompt suits the engine the session runs on.
 // It reads the stencils from deps.StencilsDir and needs no shuttle.
 func RenderConflictPrompt(deps Deps, paths []string, reportPath, engine string) (string, error) {
-	template, err := stencilstore.Read(deps.StencilsDir, conflictStencilName)
+	template, err := stencilstore.ReadForEngine(deps.StencilsDir, engine, conflictStencilName)
 	if err != nil {
 		return "", err
 	}

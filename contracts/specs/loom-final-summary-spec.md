@@ -10,6 +10,7 @@ That step is the `Describe` row of the tapestry, darn and sampler recipes, or th
 It writes `_lym/landing/summary.md`.
 Its body is a change description, what the change does and why for a PR reviewer, rather than a run narrative.
 The contract names no producer, so any last-content-producing step can satisfy it.
+`lym loom description-rules` prints this spec, the one text of the format and content rules every writer and reviewer of a change description follows.
 
 ## Format and validation
 
@@ -21,7 +22,48 @@ Each of the following is checked, and each violation is its own distinct error:
 - its first non-blank line must be a `# ` heading;
 - the title after that `# ` prefix must be non-empty.
 
+`lym loom validate-description` and every gate that checks a change description also require a title of at most 72 characters
+and a non-empty body, and refuse a `Co-Authored-By` line.
+`Publish` and `Finalize` do not check these three.
+
 Everything after the heading line is the body, carried verbatim.
+
+## Content
+
+Every writer of a change description follows these rules, and its reviewers check the text against them.
+
+- **The reader** knows the codebase but has not seen the work that produced the change.
+  The description describes the diff as it stands now.
+- **The title** is the pull request's title.
+- **The body** covers what changes for the user or the code, and why;
+  one `Closes #N` line per issue the change resolves;
+  the design decisions a reviewer needs to know;
+  anything to check or run by hand that was not run;
+  and last, the `## Merge danger` section below, its door and blast radius called from the diff as it stands now.
+- **The way there** is never described: no batches, cards, forks, the Master, verify gates, glyph deviations or review rounds.
+  Naming a module the change touches is fine.
+- **The tooling's names.**
+  The reader knows nothing of the tooling that wrote the change.
+  The description names nothing of it that the repository itself does not hold:
+  not LoomYard or lym, the board or a board entry, the task, the Sketch or the decision record, the parent or an orch, the scoper, a gate, a tier or a perch.
+  It never points at the scope by its numbering, as "item 3 of the task" does, and never reports what the parent recorded or ruled:
+  it states the requirement or the decision itself.
+  `## Forbidden terms` below names the check that refuses a line holding such a term.
+- **Figures.**
+  A claim that a result agrees with a reference, or that the change improves one,
+  carries before and after figures from the current code, taken from the change's commits or its regression check.
+  A claim with none is left out.
+- **Credits.** No `Co-Authored-By` line and no credit lines: the landing appends the credit block.
+
+### A beam's description
+
+A beam's description is the title and body of the beam's pull request, rewritten as its members land.
+It follows the rules above, with these in place of the body's list:
+
+- It states the end result, what the beam ended up with, never the way there,
+  and never lists the decisions made along the way, from the project record or elsewhere.
+- It lists every member pull request by its number, so a reader can follow each step to the result on its own.
+- Its `## Merge danger` section is called for the beam's whole landing.
 
 ## Merge danger
 

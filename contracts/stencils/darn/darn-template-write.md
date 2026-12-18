@@ -78,14 +78,9 @@ Check whether landed work, another board entry or another run overtook or contra
 
 ## Step 5 — Write the change description
 
-Write the change description, `{{.description_path}}`, in the format the final-summary spec defines at `{{.specs_dir}}/loom/loom-final-summary-spec.md`.
+Write the change description, `{{.description_path}}`, by the format and content rules of the final-summary spec at `{{.specs_dir}}/loom/loom-final-summary-spec.md`.
 Take its path from `lym loom output-paths` right before you write it, as a stop report too.
-Read that spec for the format; it is authoritative and this prompt does not restate it.
-Write the description for a reviewer who knows the codebase but has not seen this session, and never describe the session's own process.
-That reviewer knows nothing of the tooling that ran this session: name nothing of it that the repository itself does not hold, such as LoomYard, lym, the board, the task, the Sketch, the decision record, the parent, an orch, a gate or a tier, and never "item N of the task"; state the requirement or the decision itself.
-Close it with the `## Merge danger` section the spec defines, its door and blast radius called from your diff.
-A claim that a result agrees with a reference, or that the change improves one, carries before and after figures from the current code, taken from your commits or the drift verdict.
-Leave out a claim that has none.
+Read that spec before you write; it is authoritative and this prompt does not restate it.
 
 Before handing off, run `lym loom validate-description` and fix every finding it reports.
 A clean `validate-description` run is the last thing you do before you end your turn.
@@ -99,26 +94,19 @@ On that line, or when a message from your parent carries a correction, re-read t
 When the message names a correction the record does not yet hold, ask your parent to record it, follow the message meanwhile, and name it as an unrecorded parent correction in the change description's design decisions.
 You never run `lym loom decision add` yourself; the verb refuses a task session.
 
-A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused on its own hub,
-and on any hub its own hub does not list in `creel.sandbox_hubs`.
-A hub so listed takes the write from the run in that hub's prime worktree.
-That hub still refuses the run a write of its `creel` config.
-The hub orch or the operator applies such a write from the prime worktree.
-No step makes a refused write: when the record asks the run for one, leave it out and ask your parent to record that the hub orch or the operator applies it from the prime worktree.
+{{template "loom-fragment-run-limits"}}
+
+No step crosses a limit above.
+When the record asks the run for a refused config write, leave it out and ask your parent to record that the hub orch or the operator applies it from the prime worktree.
 With no parent to ask, stop and report the write.
 
-No step changes this task's own board entry's body or scope, because the run's board lock refuses such a change.
-The landing's status write, a `run_settings` write, a step that writes another board entry and a step that changes the board module's code stay allowed.
-A follow-up you file goes on the board as a note, never as a task, and you never promote a note: only the operator decides what becomes a task, and the board refuses a run's agent that creates or promotes one, except on the board of a hub its own hub lists in `creel.sandbox_hubs`.
-When the board entry or the decision record asks for such a step, leave it out from the start and ask your parent to record the drop with `lym loom decision add`.
+When the board entry or the decision record asks for a step that changes this task's own board entry, leave it out from the start and ask your parent to record the drop.
 Until the record carries that `Added after Discussion` entry, name the omission in the change description's design decisions as an unrecorded parent correction.
 Once the entry exists, the omission is no deviation from the amended board entry.
-Once a Code-Review round has run, no entry can record the drop:
-your parent records it as a ruling with `lym loom decision rule`, and the omission stays named in the design decisions.
+Once a Code-Review round has run, your parent's ruling records the drop, and the omission stays named in the design decisions.
 With no parent to ask, stop and report the step,
 unless a parent's ruling in the record's `## Rulings` section says the scope is closed and files the drop: then leave the step out and name it.
-The route admits a drop of an own-entry step only: no other step is left out through it.
-A note that waits on another entry, this task included, names that wait in its `depends_on`, set with `lym board set-deps`, never in its body.{{.sealed_expectation}}{{.bug_entry}}
+The route admits a drop of an own-entry step only: no other step is left out through it.{{.sealed_expectation}}{{.bug_entry}}
 
 {{template "loom-fragment-test-economy"}}
 
