@@ -356,7 +356,17 @@
 // A language `gate.farm.toolchains` names counts only when the listener gave the run its toolchain.
 // A test skips so when its skip reason, such as a lookup error it prints, says the program is not on PATH.
 // A host capability is missing when the reason names Landlock, the user bus or tenter's approval store.
-// It is missing too when the reason says the test was skipped inside a farm run,
+// It is missing too when the reason says the host has no systemd user manager to cap a scope's memory.
+// So it is when the reason says the host has no uv-managed CPython, or that a host name does not resolve there.
+// So it is when the reason says the host refuses an unprivileged network or PID namespace.
+// So it is when the reason says the user manager does not hand the cpu controller to a scope.
+// So it is when the reason says the host lists no memory.events or no cgroup v2 path for a process.
+// So it is when the reason says the kernel does not list a process's children in /proc,
+// or that the host keeps no dpkg status.
+// So it is when the reason says the setting dev.tty.legacy_tiocsti is on,
+// or that the host's git is below a version a test needs or cannot create a reftable repository.
+// So it is when the reason says npm's local cache lacks what a test installs, or that cargo-nextest is not installed.
+// So it is when the reason says the test was skipped inside a farm run,
 // or that tenter does not enforce one of its layers here.
 // That rerun is the tier's one rerun in the call.
 package gatecli

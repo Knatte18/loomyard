@@ -15,7 +15,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -72,11 +71,9 @@ func TestArbiterVerb_RecordsNotesAndRulings(t *testing.T) {
 				OpenBlocking: []string{"k1"},
 				Deferred:     []shedadapters.DeferredFinding{{ID: "F1", Summary: "the gate skips a row", Reason: "needs a design change"}},
 			}
-			level := dobbyengine.AutonomyHalts
 			if tt.ruled {
 				verdict += "rulings:\n  - finding: D1\n    call: keep the guard\n    follow_up:\n      title: Set the hub key\n      body: the guard needs the key\n      labels: [config]\n"
 				facts = shedadapters.EscalationFacts{Round: 2, Cause: shedadapters.EscalationDecision, Decision: shedadapters.CirclingAccept}
-				level = dobbyengine.AutonomyFull
 			}
 			if err := os.WriteFile(loomengine.ArbiterVerdictPath(attemptDir(1)), []byte(verdict), 0o644); err != nil {
 				t.Fatalf("WriteFile(verdict) = %v; want nil", err)
@@ -92,7 +89,6 @@ func TestArbiterVerb_RecordsNotesAndRulings(t *testing.T) {
 				AttemptDir: attemptDir,
 				MarkerPath: filepath.Join(root, "arbiter.json"),
 				Stop: arbiterstop.Readers{
-					Autonomy:        func() dobbyengine.AutonomyLevel { return level },
 					EscalationFacts: func(string) (shedadapters.EscalationFacts, bool, error) { return facts, true, nil },
 				},
 				PendingCirclingDecision: func(string) (bool, error) { return true, nil },

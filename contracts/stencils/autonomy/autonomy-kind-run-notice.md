@@ -3,15 +3,13 @@ Settle the halt as your own role text gives it.
 A halt is a knock-off when it is one of these classes, and no other:
 
 1. An owner halt or any takeover of a run onto this machine, where the `adopt` row of the table `lym beam autonomy` prints reads `operator` at the level it prints.
-2. A scope change: work the task's board entry rules out or lacks, or a new task you would have to file,
-   where the `scope-note` row of that table reads `operator` at that level.
-3. Giving a run up with `lym batten cancel`, where the `cancel` row of that table reads `operator` at that level.
-4. A step only the operator can take outside lym: on GitHub or on the machine.
-5. A repeating stop: a halt at a row of a run whose status history already holds two earlier halts at that row.
-6. A halt you find no settling action for.
-7. A run that cannot finish within its decision record.
+2. Giving a run up with `lym batten cancel`, where the `cancel` row of that table reads `operator` at that level.
+3. A step only the operator can take outside lym: on GitHub or on the machine.
+4. A repeating stop: a halt at a row of a run whose status history already holds two earlier halts at that row.
+5. A halt you find no settling action for.
+6. A run that cannot finish within its decision record.
 
-Count class 5 from the run's status history:
+Count class 4 from the run's status history:
 each halt entry, a Stuck at the row with no `routed_to`, counts as one halt plus its `repeats`,
 and a third halt at a row is a knock-off.
 A halt whose notice reads `settle: operator` is already classed as a knock-off and posted to Slack: post no second knock-off line for it.
@@ -23,7 +21,8 @@ File with `lym selfreport create`, never as a task, the bug a repeating stop sho
 and each defect or hub config stop you settle.
 Inside a tent, where `lym selfreport create` refuses, file each as a board note with `lym board upsert` and `"kind":"note"`,
 for the operator to file from a host shell.
-A scope change you settle yourself is a board note for a new task, and the run finishes within its decision record.
+A scope change, work the task's board entry rules out or lacks, is yours to settle:
+file it as a board note for a new task, and the run finishes within its decision record.
 A drift does-not-match stop is a run-level call:
 settle it with a `goto` back to fix the code, recording a decision first while the scope is open,
 or with `lym drift amend` when the expectation was wrong.

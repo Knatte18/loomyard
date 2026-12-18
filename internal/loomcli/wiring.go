@@ -928,23 +928,17 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		LiveStrands: reedengine.LiveStrandNames(reedEngine.Status),
 	}
 
-	verdictFailingClosed := func(action stopclass.Action) stopclass.Verdict {
-		reading, _ := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
-		return stopclass.Decide(action, reading)
-	}
 	c.env = shedrecipe.Env{
-		PreflightBatcher:     preflightBatcher,
-		PreflightDrift:       preflightDrift,
-		PreflightGate:        preflightGate(location),
-		Cwd:                  cwd,
-		AnchorPath:           anchorPath,
-		SpentBudgetEscalates: func() bool { return verdictFailingClosed(stopclass.ActionBlockingEscalate) == stopclass.VerdictLym },
-		HardCapOperatorAlone: func() bool { return verdictFailingClosed(stopclass.ActionAcceptHeld) == stopclass.VerdictHeld },
-		AmendmentPath:        loomengine.LoomAmendmentRecord(location),
-		HaltConflictDir:      runplan.ConflictDir(websterGeom.AnchorRoot),
-		ConfigDirs:           fabricengine.ConfigDirs(location),
-		WorktreeRoot:         location.WorktreePath(),
-		RunScratchDir:        shedrun.ScratchDir(location, c.runID),
+		PreflightBatcher: preflightBatcher,
+		PreflightDrift:   preflightDrift,
+		PreflightGate:    preflightGate(location),
+		Cwd:              cwd,
+		AnchorPath:       anchorPath,
+		AmendmentPath:    loomengine.LoomAmendmentRecord(location),
+		HaltConflictDir:  runplan.ConflictDir(websterGeom.AnchorRoot),
+		ConfigDirs:       fabricengine.ConfigDirs(location),
+		WorktreeRoot:     location.WorktreePath(),
+		RunScratchDir:    shedrun.ScratchDir(location, c.runID),
 		GateFindingsFile: func(row string) string {
 			return shedrun.GateFindingsFile(location, c.runID, row)
 		},

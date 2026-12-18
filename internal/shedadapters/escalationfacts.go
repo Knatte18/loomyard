@@ -12,7 +12,7 @@ import (
 )
 
 // EscalationFacts is what a review segment's latest escalated round holds.
-// The arbiter's rules for a `budget` escalation decide from it, and so does the accept a run at full autonomy refuses.
+// The arbiter's rules for a `budget` escalation decide from it.
 type EscalationFacts struct {
 	// Round is the escalated round.
 	Round int
@@ -26,11 +26,8 @@ type EscalationFacts struct {
 	// LiveRed reports that the round's live gate was red when the Bouncer escalated it.
 	LiveRed bool
 	// AtHardCap reports that the round was at or past its perch's hard cap when the Bouncer escalated it.
-	// A record an older build wrote carries only the operator-alone mark, which was written only at the hard cap.
+	// A record an older build wrote can carry only its operator-alone mark, which was written only at the hard cap.
 	AtHardCap bool
-	// AwaitsOperator reports that the Bouncer recorded the round as the operator's alone:
-	// at or past its perch's hard cap while the operator holds the accept, holding what no accept passes.
-	AwaitsOperator bool
 	// OpenBlocking lists the keys of the round's ledger entries open at severity BLOCKING, in ledger order.
 	OpenBlocking []string
 	// Deferred lists the BLOCKING findings of the round's review that the round's fixer report marks deferred.
@@ -89,7 +86,6 @@ func ReadEscalationFacts(runDir string) (facts EscalationFacts, found bool, err 
 		Decision:        decision,
 		LiveRed:         header.LiveRed != nil && *header.LiveRed,
 		AtHardCap:       header.AtHardCap || header.AwaitsOperator,
-		AwaitsOperator:  header.AwaitsOperator,
 		ReviewPath:      roundReviewPath(runDir, round),
 		LedgerPath:      ledgerPath(runDir, round),
 		FixerReportPath: roundFixerReportPath(runDir, round),

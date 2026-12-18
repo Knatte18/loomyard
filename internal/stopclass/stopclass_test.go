@@ -1,4 +1,4 @@
-// stopclass_test.go pins each class's verdicts and bound per autonomy level and halt count, and Settle's reading order.
+// stopclass_test.go pins each class's verdicts and bound per halt count, and Settle's reading order.
 // It also pins every action row's verdicts, overrides and unread verdict.
 // It pins the strings of the levels and verdicts, which levels are on, and the stamps that read as a level.
 
@@ -18,40 +18,20 @@ const (
 	operator = stopclass.VerdictOperator
 )
 
-// verdictGrid holds a class's verdicts at the first, second and third halt at a row, per level.
-type verdictGrid map[stopclass.Level][3]stopclass.Verdict
+// verdictRow holds a class's verdicts at the first, second and third halt at a row.
+type verdictRow [3]stopclass.Verdict
 
 var (
 	// retriedOnce is a class lym retries once, then hands to the orch, and that turns a knock-off at the third halt.
-	retriedOnce = verdictGrid{
-		stopclass.LevelOff:   {lym, orch, orch},
-		stopclass.LevelHalts: {lym, orch, operator},
-		stopclass.LevelFull:  {lym, orch, operator},
-	}
+	retriedOnce = verdictRow{lym, orch, operator}
 	// handedOn is a class the orch takes from the first halt and that turns a knock-off at the third halt.
-	handedOn = verdictGrid{
-		stopclass.LevelOff:   {orch, orch, orch},
-		stopclass.LevelHalts: {orch, orch, operator},
-		stopclass.LevelFull:  {orch, orch, operator},
-	}
+	handedOn = verdictRow{orch, orch, operator}
 	// waited is a wait lym settles every time.
-	waited = verdictGrid{
-		stopclass.LevelOff:   {lym, lym, lym},
-		stopclass.LevelHalts: {lym, lym, lym},
-		stopclass.LevelFull:  {lym, lym, lym},
-	}
+	waited = verdictRow{lym, lym, lym}
 	// orchOnly is a class the orch takes at every halt, with no counted operator case.
-	orchOnly = verdictGrid{
-		stopclass.LevelOff:   {orch, orch, orch},
-		stopclass.LevelHalts: {orch, orch, orch},
-		stopclass.LevelFull:  {orch, orch, orch},
-	}
-	// alwaysKnockOff is a class that reaches the operator at every halt under autonomy.
-	alwaysKnockOff = verdictGrid{
-		stopclass.LevelOff:   {orch, orch, orch},
-		stopclass.LevelHalts: {operator, operator, operator},
-		stopclass.LevelFull:  {operator, operator, operator},
-	}
+	orchOnly = verdictRow{orch, orch, orch}
+	// alwaysKnockOff is a class that reaches the operator at every halt.
+	alwaysKnockOff = verdictRow{operator, operator, operator}
 )
 
 // TestSettle_TableRows pins each class's verdicts and bound.
@@ -63,7 +43,7 @@ func TestSettle_TableRows(t *testing.T) {
 	tests := []struct {
 		class stopclass.Class
 		bound int
-		want  verdictGrid
+		want  verdictRow
 	}{
 		{stopclass.ClassBoardClaim, 1, retriedOnce},
 		{stopclass.ClassPause, stopclass.BoundUnlimited, waited},
@@ -85,18 +65,12 @@ func TestSettle_TableRows(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(string(tt.class), func(t *testing.T) {
 			t.Parallel()
-			for level, verdicts := range tt.want {
-				for index, want := range verdicts {
-					halts := index + 1
-					got := stopclass.Settle(tt.class, level, halts, halts-1)
-					if got.Verdict != want || got.Bound != tt.bound {
-						t.Errorf("Settle(%s, %s, %d, %d) = %+v; want {Verdict:%s Bound:%d}",
-							tt.class, level, halts, halts-1, got, want, tt.bound)
-					}
+			for index, want := range tt.want {
+				halts := index + 1
+				got := stopclass.Settle(tt.class, halts, halts-1)
+				if got.Verdict != want || got.Bound != tt.bound {
+					t.Errorf("Settle(%s, %d, %d) = %+v; want {Verdict:%s Bound:%d}", tt.class, halts, halts-1, got, want, tt.bound)
 				}
-			}
-			if got := stopclass.Settle(tt.class, stopclass.LevelOff, 9, 9).Verdict; got == operator {
-				t.Errorf("Settle(%s, off, 9, 9).Verdict = %s; want a verdict other than operator", tt.class, got)
 			}
 		})
 	}
@@ -126,7 +100,6 @@ func TestDecide_ActionRows(t *testing.T) {
 	t.Parallel()
 
 	const (
-		held    = stopclass.VerdictHeld
 		setting = stopclass.VerdictSetting
 		none    = stopclass.VerdictNone
 	)
@@ -139,12 +112,6 @@ func TestDecide_ActionRows(t *testing.T) {
 			stopclass.LevelHalts: {operator, orch},
 			stopclass.LevelFull:  {operator, orch},
 		}
-		// acceptHeldCells are openCells where the level full also lets an override hold the action.
-		acceptHeldCells = map[stopclass.Level][]stopclass.Verdict{
-			stopclass.LevelOff:   {operator, orch},
-			stopclass.LevelHalts: {operator, orch},
-			stopclass.LevelFull:  {held, operator, orch},
-		}
 	)
 	tests := []struct {
 		action           stopclass.Action
@@ -154,22 +121,11 @@ func TestDecide_ActionRows(t *testing.T) {
 		// reports is whether the orch reports the action to the operator once it takes it.
 		reports bool
 	}{
-		{stopclass.ActionResume, operator, orch, orch, operator, openCells, true},
-		{stopclass.ActionDecisionAdd, operator, orch, orch, operator, openCells, false},
-		{stopclass.ActionDesignQuestion, operator, orch, orch, operator, openCells, true},
-		{stopclass.ActionAcceptClean, operator, orch, orch, operator, openCells, false},
-		{stopclass.ActionAcceptHeld, operator, orch, orch, held, acceptHeldCells, true},
-		{stopclass.ActionBudgetAccept, none, lym, none, none, closedCells, false},
-		{stopclass.ActionBlockingEscalate, none, none, lym, lym, closedCells, false},
-		{stopclass.ActionScopeNote, operator, orch, orch, operator, openCells, true},
 		{stopclass.ActionCancel, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionHold, orch, orch, orch, orch, openCells, false},
 		{stopclass.ActionDarnFromTriage, operator, operator, lym, operator, closedCells, false},
 		{stopclass.ActionDarnFromNote, operator, operator, lym, operator, closedCells, false},
 		{stopclass.ActionReleaseDraft, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionFileRecurring, lym, lym, lym, lym, closedCells, false},
 		{stopclass.ActionQueueMove, operator, orch, orch, operator, openCells, true},
-		{stopclass.ActionPromoteSketch, operator, orch, orch, operator, openCells, false},
 		{stopclass.ActionDiscussion, setting, lym, lym, setting, closedCells, false},
 		{stopclass.ActionRaddleProposal, setting, orch, orch, setting, closedCells, false},
 		{stopclass.ActionMotifFromNote, operator, operator, lym, operator, closedCells, false},
@@ -190,32 +146,15 @@ func TestDecide_ActionRows(t *testing.T) {
 		{stopclass.ActionAdopt, operator, operator, orch, operator, openCells, true},
 		{stopclass.ActionOtherHub, operator, operator, orch, operator, openCells, true},
 		{stopclass.ActionOrchChoice, operator, operator, orch, operator, openCells, true},
-		{stopclass.ActionChase, none, lym, lym, none, closedCells, false},
-		{stopclass.ActionKnockOff, none, none, lym, none, closedCells, false},
 		{stopclass.ActionIntake, none, none, lym, none, closedCells, false},
 		{stopclass.ActionIntakeByOrch, operator, operator, orch, operator, openCells, true},
 		{stopclass.ActionVetIssue, operator, operator, operator, operator, closedCells, false},
 		{stopclass.ActionDriftJudge, setting, lym, lym, setting, closedCells, false},
-		{stopclass.ActionBeamDrained, none, lym, lym, none, closedCells, false},
 		{stopclass.ActionOrchWake, orch, orch, setting, orch, closedCells, false},
-		{stopclass.ActionArbiterRuling, none, none, lym, none, closedCells, false},
-		{stopclass.ActionHardCapExtend, none, none, lym, none, closedCells, false},
-		{stopclass.ActionTacklerHandBack, none, none, lym, none, closedCells, false},
-		{stopclass.ActionLandingRerun, none, none, lym, none, closedCells, false},
-		{stopclass.ActionNudgeAwait, none, none, lym, none, closedCells, false},
-		{stopclass.ActionPiecerStart, none, none, lym, none, closedCells, false},
-		{stopclass.ActionPiecerResume, none, none, lym, none, closedCells, false},
-		{stopclass.ActionPiecerRespawn, none, none, lym, none, closedCells, false},
-		{stopclass.ActionPiecerNudge, none, none, lym, none, closedCells, false},
-		{stopclass.ActionPiecerGoto, none, none, lym, none, closedCells, false},
-		{stopclass.ActionPiecerHold, none, none, lym, none, closedCells, false},
 		{stopclass.ActionTriageAgentStart, none, none, lym, none, closedCells, false},
 		{stopclass.ActionTriageAgentDarn, none, none, lym, none, closedCells, false},
 		{stopclass.ActionTriageAgentSkip, none, none, lym, none, closedCells, false},
-		{stopclass.ActionAutonomyRoute, none, lym, lym, lym, closedCells, false},
 		{stopclass.ActionTidyRemoveNote, operator, operator, lym, operator, closedCells, false},
-		{stopclass.ActionHeldRoundHold, none, none, lym, none, closedCells, false},
-		{stopclass.ActionAnswererStart, none, none, lym, none, closedCells, false},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.action), func(t *testing.T) {
@@ -237,7 +176,7 @@ func TestDecide_ActionRows(t *testing.T) {
 				if got := stopclass.Decide(tt.action, stopclass.Reading{Level: level, Read: true}); got != shipped {
 					t.Errorf("Decide(%s, %s read) = %s; want %s", tt.action, level, got, shipped)
 				}
-				for _, overridden := range []stopclass.Verdict{held, operator, orch, lym} {
+				for _, overridden := range []stopclass.Verdict{operator, orch, lym} {
 					want := shipped
 					if slices.Contains(allowed, overridden) {
 						want = overridden
@@ -285,7 +224,7 @@ func TestDecide_ActionRows(t *testing.T) {
 				}
 			}
 		}
-		for _, name := range []string{"accept-held", "nope@full", "accept-held@on"} {
+		for _, name := range []string{"cancel", "nope@full", "cancel@on"} {
 			if got, ok := stopclass.ParseCell(name); ok {
 				t.Errorf("ParseCell(%q) = %v, true; want false", name, got)
 			}
@@ -385,24 +324,21 @@ func TestSettle_ReadsOperatorThenLymThenOrch(t *testing.T) {
 	tests := []struct {
 		name       string
 		class      stopclass.Class
-		level      stopclass.Level
 		haltsAtRow int
 		lymSettles int
 		want       stopclass.Verdict
 	}{
-		{"ThirdHaltOutranksLymBound", stopclass.ClassAgentFailure, stopclass.LevelFull, 3, 0, operator},
-		{"FourthHaltStaysAKnockOff", stopclass.ClassGateAttempts, stopclass.LevelHalts, 4, 3, operator},
-		{"ThirdHaltAtLevelOffLeavesLymBound", stopclass.ClassAgentFailure, stopclass.LevelOff, 3, 0, lym},
-		{"LymBoundOutranksOrch", stopclass.ClassBoardClaim, stopclass.LevelHalts, 2, 0, lym},
-		{"PastLymBoundGoesToOrch", stopclass.ClassBounceBudget, stopclass.LevelFull, 1, 1, orch},
-		{"WaitIgnoresHaltCount", stopclass.ClassPause, stopclass.LevelFull, 5, 5, lym},
+		{"ThirdHaltOutranksLymBound", stopclass.ClassAgentFailure, 3, 0, operator},
+		{"FourthHaltStaysAKnockOff", stopclass.ClassGateAttempts, 4, 3, operator},
+		{"LymBoundOutranksOrch", stopclass.ClassBoardClaim, 2, 0, lym},
+		{"PastLymBoundGoesToOrch", stopclass.ClassBounceBudget, 1, 1, orch},
+		{"WaitIgnoresHaltCount", stopclass.ClassPause, 5, 5, lym},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := stopclass.Settle(tt.class, tt.level, tt.haltsAtRow, tt.lymSettles).Verdict; got != tt.want {
-				t.Errorf("Settle(%s, %s, %d, %d).Verdict = %s; want %s",
-					tt.class, tt.level, tt.haltsAtRow, tt.lymSettles, got, tt.want)
+			if got := stopclass.Settle(tt.class, tt.haltsAtRow, tt.lymSettles).Verdict; got != tt.want {
+				t.Errorf("Settle(%s, %d, %d).Verdict = %s; want %s", tt.class, tt.haltsAtRow, tt.lymSettles, got, tt.want)
 			}
 		})
 	}

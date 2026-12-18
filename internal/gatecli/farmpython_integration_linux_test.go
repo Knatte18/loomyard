@@ -198,7 +198,8 @@ func requireManagedPython(t *testing.T, uv string) string {
 	out, err := cmd.Output()
 	if err != nil {
 		if strings.Contains(stderr.String(), "No interpreter found") {
-			t.Skipf("this machine has no uv-managed CPython %s; `uv python install` installs one; uv said: %s", farmPythonRequirement, stderr.String())
+			t.Logf("uv said: %s", stderr.String())
+			t.Skipf("this machine has no uv-managed CPython %s; `uv python install` installs one", farmPythonRequirement)
 		}
 		t.Fatalf("%q: %v\n%s", cmd.Args, err, stderr.String())
 	}

@@ -177,8 +177,6 @@ type Deps struct {
 	// A record that cannot be read gives the found stop the identity the settle records last name at its key,
 	// and a new one when none names it.
 	StopRecord StopRecordPaths
-	// Autonomy reads the run's autonomy level, its overrides and whether it read at a hand-back; nil reads off, read.
-	Autonomy func() stopclass.Reading
 	// RecordHalt writes a hand-back's halt facts on the halt entry at index of the run's status, an entry at row;
 	// nil writes them on the stop record alone.
 	RecordHalt func(index int, row string, facts shedengine.HaltFacts) error
@@ -575,7 +573,7 @@ func (d *goDriver) takePendingAttempt() string {
 // A verdict is acted on only when the run is where the tackler found it:
 // a moved run discards the verdict and acts on the fresh state as a new stop,
 // and a worktree the tackler changed hands back as tampered.
-// A hand-back of the tackler's own goes to the arbiter first where arbiterTakesHandBack says so.
+// A hand-back of the tackler's own goes to the arbiter first where the wired arbiter takes one.
 // It returns the stop to go on with, marked Restep when the run is to be stepped;
 // or exit true when the driver is finished.
 func (d *goDriver) tackle(ctx context.Context, stop Stop) (next Stop, exit bool, err error) {
@@ -657,8 +655,8 @@ func (d *goDriver) tackle(ctx context.Context, stop Stop) (next Stop, exit bool,
 		}
 		return d.arbitrate(ctx, stop, envelope)
 	}
-	if envelope.Cause == "" && d.arbiterTakesHandBack() {
-		d.rules = append(d.rules, "the tackler handed the stop back, and the settlement table gives the arbiter a tackler's hand-back at the run's level: the arbiter decides")
+	if envelope.Cause == "" && d.deps.Arbiter != nil && d.deps.Arbiter.TakesHandBack {
+		d.rules = append(d.rules, "the tackler handed the stop back, and the arbiter takes a tackler's hand-back before the run's parent: the arbiter decides")
 		return d.arbitrate(ctx, stop, envelope)
 	}
 	h := driveHandBack{Question: envelope.Question, Rules: []string{"the tackler handed the stop back: " + envelope.Reason}}
@@ -818,13 +816,6 @@ func (d *goDriver) facts(stop Stop) (driveFacts, error) {
 			logger.Warn("sheddriver: drive: the escalation's cause is unreadable; reading it as no budget escalation", "run", d.deps.RunID, "row", key.CurrentProducer, "error", err)
 		}
 		facts.BudgetEscalation = budget && err == nil
-	}
-	if key.State == string(shedengine.StateAwaiting) && d.deps.Arbiter != nil && d.deps.Arbiter.AwaitsOperator != nil && d.acceptHeld() {
-		awaits, err := d.deps.Arbiter.AwaitsOperator(key.CurrentProducer)
-		if err != nil {
-			logger.Warn("sheddriver: drive: whether the escalation awaits the operator is unreadable; reading it as one the arbiter may judge", "run", d.deps.RunID, "row", key.CurrentProducer, "error", err)
-		}
-		facts.AwaitsOperator = awaits && err == nil
 	}
 	if key.State == string(shedengine.StateBlocked) && d.deps.Arbiter != nil && d.deps.Arbiter.JudgesFirst != nil {
 		// A status-built stop carries the halt text in Error.

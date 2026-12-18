@@ -12,7 +12,6 @@ import (
 // landingRerunDue reports whether lym re-runs the landing halt at stop once.
 // stop must be a blocked hand-back.
 // status, read at stop's key, must record a halt kind the told check marks transient.
-// The landing-rerun row must answer lym at the run's level.
 // It reports false when records hold a re-run in the row's current visit.
 // It also reports false when the settlement table gives the landing class at the row's halt count to the operator.
 // status and found are the status read for the stop's facts, and records the run's settle records.
@@ -24,14 +23,11 @@ func (d *goDriver) landingRerunDue(stop Stop, status shedengine.Status, found bo
 	if !found || StopKeyOf(status) != key || !d.deps.TransientLandingHalt(status.HaltKind) {
 		return false
 	}
-	if stopclass.Decide(stopclass.ActionLandingRerun, d.autonomy()) != stopclass.VerdictLym {
-		return false
-	}
 	if rerunInVisit(status.History, records, key) {
 		return false
 	}
 	halts, lymSettles := CountAtRow(status.History, records, key.CurrentProducer, stopclass.ClassLanding)
-	return stopclass.Settle(stopclass.ClassLanding, d.level(), halts, lymSettles).Verdict != stopclass.VerdictOperator
+	return stopclass.Settle(stopclass.ClassLanding, halts, lymSettles).Verdict != stopclass.VerdictOperator
 }
 
 // rerunInVisit reports whether records hold a landing re-run at key's row in the visit of key's halt entry.

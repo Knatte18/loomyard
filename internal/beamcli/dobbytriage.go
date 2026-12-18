@@ -1,11 +1,10 @@
 // dobbytriage.go fills the seams of every dobby's triage over a hub:
-// the board's notes with their triage reading, the dobby's own level, and the line to the dobby's own orch.
+// the board's notes with their triage reading, the dobby's own level and its triage agent.
 
 package beamcli
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"slices"
 	"sync"
@@ -17,18 +16,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// hubTriageDeps fills the triage seams of the dobby of worktree over the hub of prime.
+// hubTriageDeps fills the triage seams of the dobby of worktree over the hub of prime, all but Post.
 // beam is the dobby's beam slug, the empty slug for the prime's, and dirs the dobby's config layers.
-// Its lines go to the orch of worktree alone and never walk up to an ancestor orch.
-// A line fails while that orch is not live, since a recorded strand does not say the orch runs,
-// so a stopped orch takes none and the notes the line lists stay fresh for a later tick.
 // Its triage agent runs in worktree.
 // Each read of the notes reads the board's label vocabulary, its default recipe and the run profiles through worktree.
 func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs configengine.Dirs) dobbyengine.TriageDeps {
@@ -44,16 +39,6 @@ func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs
 		},
 		Level: autonomyReader(prime, beam),
 		Agent: dobbyTriageAgentDeps(worktree, dirs),
-		Post: func(_ context.Context, line string, level dobbyengine.AutonomyLevel) error {
-			live, err := orchcli.OrchLive(worktree)
-			if err != nil {
-				return err
-			}
-			if !live {
-				return fmt.Errorf("the orch of %s is not live, so the triage line waits for a later tick", worktree.WorktreePath())
-			}
-			return requirePosted(orchcli.NotifyOrchAt(worktree, dobbyProgram, orchcli.StampAutonomy(line, level)))
-		},
 	}
 }
 

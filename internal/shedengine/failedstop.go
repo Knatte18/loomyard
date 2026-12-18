@@ -22,6 +22,8 @@ type FailedStopRequest struct {
 	Error string
 	// Transient is the class of the failure, empty when it is not transient.
 	Transient TransientClass
+	// Refusal is the kind of the refusal that failed the step, empty when it was no marked refusal.
+	Refusal RefusalKind
 	// WayForward is the clause the recorded error ends in, joined as "; way forward: <clause>"; empty adds none.
 	WayForward string
 }
@@ -37,7 +39,7 @@ type FailedStopResult struct {
 }
 
 // WriteFailedStop records a failure stop in a status file that still reads running.
-// It writes state failed, the error text and the transient class;
+// It writes state failed, the error text, the transient class and the refusal kind;
 // history, pause_requested and both pause conditions stay as they are.
 // It takes the run lock without waiting and reports Busy when another holder has it.
 // It runs no CommitStatus: the next step's persist commits the file.
@@ -87,7 +89,7 @@ func WriteFailedStop(req FailedStopRequest) (FailedStopResult, error) {
 		cur.State = StateFailed
 		cur.Error = errorText
 		cur.Transient = string(req.Transient)
-		cur.Refusal = ""
+		cur.Refusal = string(req.Refusal)
 		cur.HaltKind = ""
 		cur.ParentNotice = ""
 		prevLast := cur.Activity.Last

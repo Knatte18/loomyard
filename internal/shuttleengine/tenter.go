@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tenting"
@@ -256,9 +257,10 @@ func primeRefusal(gitDir, stopped string) string {
 }
 
 // refusedStart returns the error of a check start tenter refused with err; stopped names what the refusal stops.
-// It names the operator's approval as the way forward.
+// It names the operator's approval as the way forward,
+// and it carries the mark of a refusal that waits for that approval, so the run it fails halts for the operator.
 func refusedStart(confinement tenting.Confinement, err error, stopped string) error {
-	return fmt.Errorf("shuttle: %w, so %s; way forward: for a config not approved or a layer missing since its approval, review and approve it with %s from your own terminal, outside tenter; for any other refusal, fix what tenter names", err, stopped, confinement.ApproveLine())
+	return shedengine.MarkRefusal(shedengine.RefusalOperatorApproval, fmt.Errorf("shuttle: %w, so %s; way forward: for a config not approved or a layer missing since its approval, review and approve it with %s from your own terminal, outside tenter; for any other refusal, fix what tenter names", err, stopped, confinement.ApproveLine()))
 }
 
 // checkFunc makes a check start of tenter under a confinement from a directory.

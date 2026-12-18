@@ -185,14 +185,16 @@ type StepLocations struct {
 	RunID       string
 }
 
-// stepErrFields builds an error envelope's extra fields: kind, transient, friction and the five location keys.
+// stepErrFields builds an error envelope's extra fields: kind, transient, refusal, friction and the five location keys.
 // friction is the AfterStep hook's status, or the empty string where no step ran.
 // transient is the class name shedengine.TransientOf reports for the failure, or the empty string when it is not transient;
 // it is a key, not a kind.
-func stepErrFields(kind, transient, friction string, loc StepLocations) map[string]any {
+// refusal is the kind shedengine.RefusalOf reports for it, or the empty string when it is no marked refusal.
+func stepErrFields(kind, transient, refusal, friction string, loc StepLocations) map[string]any {
 	return map[string]any{
 		"kind":         kind,
 		"transient":    transient,
+		"refusal":      refusal,
 		"friction":     friction,
 		"trace_file":   loc.TraceFile,
 		"friction_dir": loc.FrictionDir,
@@ -219,11 +221,12 @@ func shortStepEnvelope(full map[string]any, envelopePath string) map[string]any 
 }
 
 // shortStepErrFields builds the short error envelope's extra fields from the full ones and the record's path.
-// The key set is closed at: kind, transient, run_id, trace_file and envelope_path, plus friction only when non-empty.
+// The key set is closed at: kind, transient, refusal, run_id, trace_file and envelope_path.
+// A non-empty friction adds its key.
 // The error message travels beside them as output.ErrFields' own "error" key.
 func shortStepErrFields(full map[string]any, envelopePath string) map[string]any {
 	short := map[string]any{"envelope_path": envelopePath}
-	for _, key := range []string{"kind", "transient", "run_id", "trace_file"} {
+	for _, key := range []string{"kind", "transient", "refusal", "run_id", "trace_file"} {
 		short[key] = full[key]
 	}
 	if friction, _ := full["friction"].(string); friction != "" {
@@ -379,25 +382,29 @@ func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 			locations := func() StepLocations {
 				return StepLocations{TraceFile: logger.TraceFile(), FrictionDir: spec.FrictionDir, ScratchDir: spec.ScratchDir, TraceID: logger.TraceID(), RunID: spec.RunID}
 			}
-			refuse := func(kind, transient, friction, msg string) {
-				logger.Warn("shed: step refused", "kind", kind, "transient", transient, "error", msg)
-				clihelp.SetExit(ctx, emitStep(out, rec, full, false, msg, stepErrFields(kind, transient, friction, locations()), shortStepErrFields))
+			refuse := func(kind, transient, refusal, friction, msg string) {
+				logger.Warn("shed: step refused", "kind", kind, "transient", transient, "refusal", refusal, "error", msg)
+				clihelp.SetExit(ctx, emitStep(out, rec, full, false, msg, stepErrFields(kind, transient, refusal, friction, locations()), shortStepErrFields))
+			}
+			// fail refuses with err's own text, transient class and refusal kind.
+			fail := func(kind, friction string, err error) {
+				refuse(kind, string(shedengine.TransientOf(err)), string(shedengine.RefusalOf(err)), friction, err.Error())
 			}
 
 			if spec.Hooks.PreStep != nil {
 				if kind, err := spec.Hooks.PreStep(ctx); err != nil {
-					refuse(kind, string(shedengine.TransientOf(err)), "", err.Error())
+					fail(kind, "", err)
 					return nil
 				}
 			}
 
 			if spec.BuildShed == nil {
-				refuse(KindBootstrap, "", "", "shedverbs: step: no BuildShed constructor configured")
+				refuse(KindBootstrap, "", "", "", "shedverbs: step: no BuildShed constructor configured")
 				return nil
 			}
 			shed, err := spec.BuildShed()
 			if err != nil {
-				refuse(KindBootstrap, string(shedengine.TransientOf(err)), "", err.Error())
+				fail(KindBootstrap, "", err)
 				return nil
 			}
 
@@ -409,7 +416,7 @@ func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 					friction = spec.Hooks.AfterStep(ctx, res, err)
 				}
 				if errors.Is(err, shedengine.ErrLockedCheckRefused) {
-					refuse(spec.StepBusyKind, "", friction, err.Error())
+					refuse(spec.StepBusyKind, "", "", friction, err.Error())
 					return nil
 				}
 				if errors.Is(err, shedengine.ErrShedBusy) {
@@ -417,10 +424,10 @@ func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 					if spec.StepBusyMessage != "" {
 						msg = spec.StepBusyMessage
 					}
-					refuse(spec.StepBusyKind, "", friction, msg)
+					refuse(spec.StepBusyKind, "", "", friction, msg)
 					return nil
 				}
-				refuse(KindProducer, string(shedengine.TransientOf(err)), friction, err.Error())
+				fail(KindProducer, friction, err)
 				return nil
 			}
 			logger.Info("shed: step done", "producer", res.Producer, "outcome", string(res.Outcome), "state", string(res.State), "next", res.Next, "reason", res.Reason)

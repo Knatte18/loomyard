@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // Receiver is the agent a post goes to.
@@ -55,7 +54,6 @@ func ParentOf(location *lymcwd.Location, strand string, live func(worktree *lymc
 // the walk recorded an orch strand;
 // the run is neither the prime nor a beam;
 // the run's parent worktree is the prime or a beam;
-// the run's autonomy settles the post at the module;
 // the parent worktree's dobby is live;
 // and the module's tick record is fresh at now.
 // Otherwise it answers orch unchanged.
@@ -110,11 +108,6 @@ func moduleOfRun(location *lymcwd.Location, run string, now time.Time) (module s
 		if err != nil {
 			return "", false, err
 		}
-	}
-
-	level, read := hubgeom.AutonomyQuietly(prime, run)
-	if stopclass.Decide(stopclass.ActionAutonomyRoute, stopclass.Reading{Level: level, Read: read}) != stopclass.VerdictLym {
-		return "", false, nil
 	}
 
 	geometry, err := hubgeom.DobbyGeometry(prime, parent.WorktreeName)

@@ -8,8 +8,6 @@ package loomcli
 
 import (
 	"bytes"
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -296,7 +294,8 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		}
 	})
 
-	t.Run("CirclingAcceptRefusesOverAnUnreadInput", func(t *testing.T) {
+	// The round's record names a red live gate and its ledger an open BLOCKING finding, over a level that does not read.
+	t.Run("CirclingAcceptPassesOverAnOpenBlockingFindingAndARedGate", func(t *testing.T) {
 		statusLock := shedrun.StatusLock(location, shedrun.SelfRunID)
 		runDir := filepath.Join(loomengine.LoomReviewsDir(location), "code")
 		beamConfig := configengine.ConfigFile(location.AnchorPath(), "beam")
@@ -309,83 +308,18 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		if err := state.WriteJSON(shedrun.StatusFile(location, shedrun.SelfRunID), statusLock, awaiting); err != nil {
 			t.Fatalf("seed the run status: %v", err)
 		}
-		// The round holds no ledger, so its facts name an unread input.
 		files := map[string]string{
 			beamConfig: "autonomy: maybe\n",
-			filepath.Join(runDir, "round-1-review.md"):     "review\n",
-			filepath.Join(runDir, "round-1-escalation.md"): "---\nround: 1\ncause: budget\nunreadable: false\nlive_red: false\n---\n",
+			filepath.Join(runDir, "round-1-review.md"):         "review\n",
+			filepath.Join(runDir, "round-1-escalation.md"):     "---\nround: 1\ncause: budget\nunreadable: false\nlive_red: true\n---\n",
+			filepath.Join(runDir, "round-1-bouncer-ledger.md"): "---\nround: 1\nledger:\n  - key: alpha\n    status: open\n    rounds: [1]\n    class: design\n    severity: BLOCKING\n---\nprose\n",
 		}
 		for path, content := range files {
 			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 				t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
 			}
 		}
-
-		code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "accept")
-
-		if code != 1 || !strings.Contains(out, "could not be read") || !strings.Contains(out, "fixes the beam.autonomy value the cause names") {
-			t.Errorf("circling accept = %d, %s; want 1 and the refusal naming the unread input and the fix of the beam.autonomy value", code, out)
-		}
-	})
-
-	// The steps below reuse the run, the round files and the pair's beam.yaml the step above wrote.
-	// Each rewrites the two beam.yaml files it varies, and the last restores the Bolt file.
-	writeBeamFiles := func(t *testing.T, pairBeam, boltSuffix string) {
-		t.Helper()
-		pairPath := configengine.ConfigFile(location.AnchorPath(), "beam")
-		boltPath := configengine.ConfigFile(hub.BoardDir(), "beam")
-		boltOriginal, err := os.ReadFile(boltPath)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("ReadFile(%q) = %v; want nil or a missing file", boltPath, err)
-		}
-		if err := os.MkdirAll(filepath.Dir(boltPath), 0o755); err != nil {
-			t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(boltPath), err)
-		}
-		t.Cleanup(func() {
-			if err == nil {
-				_ = os.WriteFile(boltPath, boltOriginal, 0o644)
-				return
-			}
-			_ = os.Remove(boltPath)
-		})
-		for path, content := range map[string]string{pairPath: pairBeam, boltPath: string(boltOriginal) + boltSuffix} {
-			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-				t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-			}
-		}
-	}
-
-	t.Run("CirclingAcceptRefusesOverAnOverrideInTheBoltFile", func(t *testing.T) {
-		writeBeamFiles(t, "autonomy: full\n", "autonomy_cells:\n  accept-held@full: held\n")
-
-		code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "accept")
-
-		for _, want := range []string{"beam.autonomy_cells.accept-held@full", "--layer default", "from the prime worktree"} {
-			if code != 1 || !strings.Contains(out, want) {
-				t.Errorf("circling accept = %d, %s; want 1 and a refusal containing %q", code, out, want)
-			}
-		}
-	})
-
-	t.Run("CirclingAcceptRefusesOverABoltFileThatDoesNotParse", func(t *testing.T) {
-		writeBeamFiles(t, "autonomy: full\n", "autonomy_cells: [unclosed\n")
-
-		code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "accept")
-
-		for _, want := range []string{configengine.ConfigFile(hub.BoardDir(), "beam"), "did not read", "narrowest verdict"} {
-			if code != 1 || !strings.Contains(out, want) {
-				t.Errorf("circling accept = %d, %s; want 1 and a refusal containing %q", code, out, want)
-			}
-		}
-	})
-
-	t.Run("CirclingAcceptPassesOverAnOpenBlockingFindingAtFull", func(t *testing.T) {
-		writeBeamFiles(t, "autonomy: full\n", "")
-		runDir := filepath.Join(loomengine.LoomReviewsDir(location), "code")
-		const ledger = "---\nround: 1\nledger:\n  - key: alpha\n    status: open\n    rounds: [1]\n    class: design\n    severity: BLOCKING\n---\nprose\n"
-		if err := os.WriteFile(filepath.Join(runDir, "round-1-bouncer-ledger.md"), []byte(ledger), 0o644); err != nil {
-			t.Fatalf("seed the round's ledger: %v", err)
-		}
+		t.Cleanup(func() { _ = os.Remove(beamConfig) })
 
 		code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "accept")
 

@@ -112,7 +112,7 @@ type moduleWorld struct {
 	// onLevel runs on each level read with the slug read, nil for none.
 	onLevel func(slug string)
 	// runState reads the run's state again before a forward, nil for a module that reads none.
-	runState func(slug string) (shedengine.State, string, bool, error)
+	runState func(slug string) (autonomyengine.RunStatus, bool, error)
 }
 
 // newModuleWorld opens a creel store over a fake delivery and clock, with the orch and the asker hooked in.
@@ -316,32 +316,23 @@ func (w *moduleWorld) awaitsReply() bool {
 	return awaits
 }
 
-func TestModule_ChaseSaysWhoRelaysAStandingStall(t *testing.T) {
+func TestModule_ChaseLeavesAStandingStallOpen(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	tests := []struct {
-		level stopclass.Level
-		want  string
-	}{
-		{stopclass.LevelHalts, "Relay a stall you find no settling action for yourself as a knock-off."},
-		{stopclass.LevelFull, "Leave a stall you find no settling action for open"},
+	const (
+		prefix = "[autonomy] chase p: "
+		want   = "Leave a stall you find no settling action for open"
+	)
+	w := newModuleWorld(t, stopclass.LevelHalts)
+	module := w.newModule()
+	w.tick(module)
+	item := autonomyengine.Item{Kind: autonomyengine.KindChase, Slug: runSlug, Line: "[dobby chase] p driver: dead", Sender: "ly:DOBBY"}
+	if err := module.Hand(context.Background(), item); err != nil {
+		t.Fatalf("Hand(chase) = %v; want nil", err)
 	}
-	for _, tt := range tests {
-		t.Run(string(tt.level), func(t *testing.T) {
-			t.Parallel()
-			const prefix = "[autonomy] chase p: "
-			w := newModuleWorld(t, tt.level)
-			module := w.newModule()
-			w.tick(module)
-			item := autonomyengine.Item{Kind: autonomyengine.KindChase, Slug: runSlug, Line: "[dobby chase] p driver: dead", Sender: "ly:DOBBY"}
-			if err := module.Hand(context.Background(), item); err != nil {
-				t.Fatalf("Hand(chase) = %v; want nil", err)
-			}
-			if got := forwardFileOf(t, w.forwardOf(prefix), prefix); !strings.Contains(got, tt.want) {
-				t.Errorf("the chase's forward at %s lacks %q:\n%s", tt.level, tt.want, got)
-			}
-		})
+	if got := forwardFileOf(t, w.forwardOf(prefix), prefix); !strings.Contains(got, want) {
+		t.Errorf("the chase's forward lacks %q:\n%s", want, got)
 	}
 }
 
@@ -377,8 +368,8 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	if !strings.Contains(string(raw), "which schema?") {
 		t.Errorf("forward file lacks the question: %q", raw)
 	}
-	if strings.Contains(string(raw), "with the narrower reading") {
-		t.Errorf("forward file at halts asks for the narrower reading: %q", raw)
+	if !strings.Contains(string(raw), "with the narrower reading") {
+		t.Errorf("forward file at halts does not ask for the narrower reading: %q", raw)
 	}
 
 	// A second module over the same paths stands for a restart and relays the orch's reply.
@@ -498,11 +489,9 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 		t.Errorf("os.Stat(%q) = %v; want the open question's forward file kept past the bound", openPath, err)
 	}
 
-	// A run notice with no orch recorded returns the seam's error, and at off the item's own post runs.
-	directCalls := 0
+	// A run notice with no orch recorded returns the seam's error, and at off the module mails the notice as at any level.
 	notice := autonomyengine.Item{
 		Kind: autonomyengine.KindRunNotice, Slug: runSlug, Line: "p halted at Code-Review", Sender: "ly:DOBBY",
-		Direct: func() error { directCalls++; return nil },
 	}
 	w.orchRecords = false
 	if err := module.Hand(context.Background(), notice); !errors.Is(err, dobbyengine.ErrNoOrchStrand) {
@@ -510,13 +499,10 @@ func TestModule_RelaysAQuestionThroughTheOrch(t *testing.T) {
 	}
 	w.orchRecords = true
 	w.level = stopclass.LevelOff
-	postedBefore = w.postedByModule()
 	if err := module.Hand(context.Background(), notice); err != nil {
 		t.Errorf("Hand(run notice, off) = %v; want nil", err)
 	}
-	if directCalls != 1 || w.postedByModule() != postedBefore {
-		t.Errorf("Hand at off made %d direct calls and %d module posts; want 1 and 0", directCalls, w.postedByModule()-postedBefore)
-	}
+	w.forwardOf("[autonomy] run-notice p: ")
 
 	if len(w.events) == 0 {
 		t.Fatalf("the module recorded no hub event; want one for each action")
@@ -561,11 +547,11 @@ func TestModule_DropsAForwardWhoseRunLeftItsStop(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			w := newModuleWorld(t, stopclass.LevelHalts)
-			w.runState = func(slug string) (shedengine.State, string, bool, error) {
+			w.runState = func(slug string) (autonomyengine.RunStatus, bool, error) {
 				if slug != runSlug {
 					t.Errorf("RunState(%q); want the run %q", slug, runSlug)
 				}
-				return tt.state, tt.halt, tt.found, nil
+				return autonomyengine.RunStatus{State: tt.state, Halt: tt.halt}, tt.found, nil
 			}
 			module := w.newModule()
 			w.tick(module)

@@ -48,7 +48,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shedworktree"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
 
@@ -152,9 +151,7 @@ func tacklerFor(dirs configengine.Dirs, recipe string, reg modelspec.Registry) (
 // So the arbiter, not the tackler, judges these stops first:
 // a blocked stop at the weave row and a landing escalate, before either reaches the parent.
 // No other stop is marked.
-// An undecided review escalation its Bouncer recorded as the operator's alone is marked for the driver to relay at once.
-// One whose segment's extra round past the hard cap is open, or was granted at it, is left to the arbiter.
-// The arbiter also takes a tackler's own hand-back before the run's parent, where the settlement table allows it.
+// The arbiter also takes a tackler's own hand-back before the run's parent.
 func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.ArbiterSeam {
 	seam := shedarbiter.Seam(arbiterDeps, runID, func(producer string) bool {
 		return arbiterstop.EscalationEligible(producer, arbiterDeps.Stop)
@@ -169,13 +166,6 @@ func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.Arb
 		}
 		cause, _, pending, err := arbiterDeps.Stop.PendingEscalation(producer)
 		return pending && cause == shedadapters.EscalationBudget, err
-	}
-	seam.AwaitsOperator = func(producer string) (bool, error) {
-		if arbiterDeps.Stop.EscalationFacts == nil {
-			return false, nil
-		}
-		facts, found, err := arbiterDeps.Stop.EscalationFacts(producer)
-		return found && arbiterstop.AwaitsOperator(arbiterDeps.Stop.AutonomyLevel(), facts), err
 	}
 	return seam
 }
@@ -408,10 +398,6 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		// The shed loom drives restores the task branch before any row, and a failed restore halts with the history unchanged.
 		PreconditionHaltsLeaveNoEntry: true,
 		StopRecord:                    sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, c.runID), LockPath: shedrun.StopRecordLock(location, c.runID)},
-		Autonomy: func() stopclass.Reading {
-			reading, _ := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
-			return reading
-		},
 		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
 			_, err := shedengine.RecordHaltFacts(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, index, row, facts)
 			return err

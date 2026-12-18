@@ -151,7 +151,7 @@ type RunState struct {
 	HaltEvent string `json:"halt_event,omitempty"`
 	// Pause is the run's pause episode, nil while no pause covers the run and its lift owes no resume.
 	Pause *PauseEpisode `json:"pause,omitempty"`
-	// KnockOff is what the dobby posted to Slack and chased about the run under autonomy.
+	// KnockOff is what the dobby posted to Slack and chased about the run.
 	// It also records when a pause last covered and left the run.
 	KnockOff KnockOffState `json:"knock_off,omitzero"`
 	// LegacyKnockOff is the same memory as an earlier build recorded it, under the key severe.
@@ -160,7 +160,7 @@ type RunState struct {
 	// Park is the memory of the run's park: its close and its resumes, zero while the run is not parked.
 	Park ParkState `json:"park,omitzero"`
 	// OperatorPosts are the knock-offs about the run that other senders posted to the hub's Slack program.
-	// An orch's held line is one, and each stands until its end event comes.
+	// A held line is one, and each stands until its end event comes.
 	OperatorPosts []OperatorPost `json:"operator_posts,omitempty"`
 	// ChaseWaits are the waits the orch set on chases of the run's stalls, each keeping its stall quiet until its time.
 	// Only RecordChaseWait writes them.

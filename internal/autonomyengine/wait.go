@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // heldWaitBound is how long after the answer to an agent's last question its held-turn notices stay batched.
@@ -88,7 +87,7 @@ func (m *Module) endWait(sender string) error {
 }
 
 // batchHeldNotice batches the run post item, which names orch as its fallback, in place of mailing it.
-// It does so when item is a held-turn notice and the autonomy-route row gives lym the item at the run's level.
+// It does so when item is a held-turn notice of an agent that waits on purpose.
 // The notice is batched on the answerer working on the agent's question, where one is.
 // Otherwise it is batched on the agent's wait, where that began less than heldWaitBound before now.
 // A held-turn notice it does not batch supersedes every notice of the agent batched before, which it drops.
@@ -109,8 +108,7 @@ func (m *Module) batchHeldNotice(item Item, orch string, now time.Time) (bool, e
 	}
 	questionID, answering := answeredQuestionOf(record, agent)
 	wait, waiting := record.Waits[agent]
-	routed := stopclass.Decide(stopclass.ActionAutonomyRoute, m.deps.Level(item.Slug)) == stopclass.VerdictLym
-	if !routed || !(answering || waiting && now.Sub(wait.AnsweredAt) < heldWaitBound) {
+	if !answering && !(waiting && now.Sub(wait.AnsweredAt) < heldWaitBound) {
 		// The caller mails this newer notice, so an older one must not follow it.
 		return false, m.endWait(agent)
 	}

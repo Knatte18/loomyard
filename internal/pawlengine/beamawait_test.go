@@ -418,9 +418,9 @@ func TestBeamAwait(t *testing.T) {
 			wantSleeps:  seconds(1),
 		},
 		{
-			name: "AnAutonomousBeamThatHoldsCommitsWithNoWorkPostsExactlyOneDrainedLineAndWritesTheMarker",
+			name: "ABeamThatHoldsCommitsWithNoWorkPostsExactlyOneDrainedLineAndWritesTheMarker",
 			setup: func(t *testing.T, w *world) {
-				w.autonomous, w.holdsCommits = true, true
+				w.holdsCommits = true
 				cancelAfter(w, 3)
 			},
 			wantCancelled: true, wantEvents: []string{beamAwait},
@@ -431,7 +431,7 @@ func TestBeamAwait(t *testing.T) {
 			name: "AReentryAfterTheDrainPostedPostsNoFurtherLine",
 			setup: func(t *testing.T, w *world) {
 				w.status = "Beam-Await"
-				w.autonomous, w.holdsCommits = true, true
+				w.holdsCommits = true
 				touch(t, w.paths.AwaitMarker)
 				touch(t, w.paths.DrainMarker)
 				cancelAfter(w, 1)
@@ -444,7 +444,7 @@ func TestBeamAwait(t *testing.T) {
 			setup: func(t *testing.T, w *world) {
 				w.status = "Beam-Await"
 				w.dobbyLive = false
-				w.autonomous, w.holdsCommits = true, true
+				w.holdsCommits = true
 				touch(t, w.paths.AwaitMarker)
 				touch(t, w.paths.DrainMarker)
 				cancelAfter(w, 2)
@@ -456,7 +456,7 @@ func TestBeamAwait(t *testing.T) {
 		{
 			name: "WorkThatOpensAgainRemovesTheMarkerAndTheNextDrainPostsASecondLine",
 			setup: func(t *testing.T, w *world) {
-				w.autonomous, w.holdsCommits = true, true
+				w.holdsCommits = true
 				w.onSleep = func(n int) {
 					switch n {
 					case 1:
@@ -478,7 +478,6 @@ func TestBeamAwait(t *testing.T) {
 		{
 			name: "NoCommitsBeyondTheParentPostsNoDrainedLine",
 			setup: func(t *testing.T, w *world) {
-				w.autonomous = true
 				cancelAfter(w, 1)
 			},
 			wantCancelled: true, wantEvents: []string{beamAwait},
@@ -489,7 +488,7 @@ func TestBeamAwait(t *testing.T) {
 			setup: func(t *testing.T, w *world) {
 				w.status = "Beam-Await"
 				w.ready = true
-				w.autonomous, w.holdsCommits = true, true
+				w.holdsCommits = true
 				touch(t, w.paths.AwaitMarker)
 				cancelAfter(w, 1)
 			},
@@ -499,16 +498,7 @@ func TestBeamAwait(t *testing.T) {
 		{
 			name: "RemainingWorkPostsNoDrainedLine",
 			setup: func(t *testing.T, w *world) {
-				w.autonomous, w.holdsCommits, w.workRemains = true, true, true
-				cancelAfter(w, 1)
-			},
-			wantCancelled: true, wantEvents: []string{beamAwait},
-			wantFiles: map[string]bool{"drain": false},
-		},
-		{
-			name: "AutonomyOffPostsNoDrainedLine",
-			setup: func(t *testing.T, w *world) {
-				w.holdsCommits = true
+				w.holdsCommits, w.workRemains = true, true
 				cancelAfter(w, 1)
 			},
 			wantCancelled: true, wantEvents: []string{beamAwait},
@@ -517,7 +507,7 @@ func TestBeamAwait(t *testing.T) {
 		{
 			name: "AFailedDrainPostWritesNoMarkerSoTheNextWakePostsAgain",
 			setup: func(t *testing.T, w *world) {
-				w.autonomous, w.holdsCommits = true, true
+				w.holdsCommits = true
 				w.notifyErr = errors.New("no orch strand")
 				cancelAfter(w, 2)
 			},
@@ -528,7 +518,7 @@ func TestBeamAwait(t *testing.T) {
 		{
 			name: "APostThatReachedNoOrchWritesNoMarker",
 			setup: func(t *testing.T, w *world) {
-				w.autonomous, w.holdsCommits = true, true
+				w.holdsCommits = true
 				w.notifyUnposted = true
 				cancelAfter(w, 1)
 			},
@@ -539,7 +529,6 @@ func TestBeamAwait(t *testing.T) {
 		{
 			name: "AFailingHoldsCommitsPostsNothingAndLeavesAbsentTheMarker",
 			setup: func(t *testing.T, w *world) {
-				w.autonomous = true
 				w.holdsErr = errors.New("ref unreadable")
 				cancelAfter(w, 1)
 			},
@@ -550,7 +539,7 @@ func TestBeamAwait(t *testing.T) {
 			name: "AFailingWorkRemainsPostsNothingAndLeavesTheMarkerStanding",
 			setup: func(t *testing.T, w *world) {
 				w.status = "Beam-Await"
-				w.autonomous, w.holdsCommits = true, true
+				w.holdsCommits = true
 				w.remainsErr = errors.New("board unreadable")
 				touch(t, w.paths.AwaitMarker)
 				touch(t, w.paths.DrainMarker)

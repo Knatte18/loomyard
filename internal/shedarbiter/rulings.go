@@ -1,24 +1,21 @@
 // rulings.go holds the arbiter call's side of the calls an arbiter takes on its own at a review escalation.
-// That is what its prompt says of its rulings and of the segment's extra round past the hard cap.
-// It is also the check that the settlement table gives it its rulings.
+// That is what its prompt says of the segment's extra round past the hard cap,
+// and the check that a verdict's rulings are the arbiter's to make at the stop.
 // It writes the record each ruling leaves on the run, and the board note of each ruling's follow-up work.
 
 package shedarbiter
 
 import (
-	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // followUpNoteLabel is the type label of a ruling's follow-up note, which names work rather than a defect.
@@ -36,24 +33,11 @@ func (c *Call) escalationFacts() (shedadapters.EscalationFacts, bool, error) {
 	return c.deps.Stop.EscalationFacts(c.status.CurrentProducer)
 }
 
-// rulingsReading renders what the arbiter's prompt says of its rulings at level:
-// open where the settlement table has lym rule a decision finding, closed otherwise, with the table's verdict.
-// An empty level reads as off.
-func rulingsReading(level dobbyengine.AutonomyLevel) string {
-	level = cmp.Or(level, dobbyengine.AutonomyOff)
-	verdict := stopclass.Decide(stopclass.ActionArbiterRuling, stopclass.Reading{Level: level, Read: true})
-	state := "closed"
-	if verdict == stopclass.VerdictLym {
-		state = "open"
-	}
-	return fmt.Sprintf("%s: the settlement table's verdict for an arbiter's ruling at autonomy level `%s` is %s", state, level, verdict)
-}
-
-// extraRoundReading renders what the arbiter's prompt says of the segment's extra round past the hard cap at level.
+// extraRoundReading renders what the arbiter's prompt says of the segment's extra round past the hard cap.
 // It is the literal none for a stop that awaits no review escalation whose facts read.
 // A grant recorded at the escalated round reads as granted:
 // the continue below the raised cap is still to be recorded, unless the round already holds it.
-func (c *Call) extraRoundReading(level dobbyengine.AutonomyLevel) string {
+func (c *Call) extraRoundReading() string {
 	facts, found, err := c.escalationFacts()
 	if err != nil || !found {
 		return AbsentPath
@@ -64,7 +48,7 @@ func (c *Call) extraRoundReading(level dobbyengine.AutonomyLevel) string {
 		}
 		return fmt.Sprintf("granted at round %d, this round: the segment's hard cap is raised by one, so `lym loom circling continue %s` runs below it", facts.Round, c.deps.Prompt.Slug)
 	}
-	open, closed := arbiterstop.ExtraRoundOpen(cmp.Or(level, dobbyengine.AutonomyOff), facts)
+	open, closed := arbiterstop.ExtraRoundOpen(facts)
 	if !open {
 		return "closed: " + closed
 	}
@@ -72,17 +56,12 @@ func (c *Call) extraRoundReading(level dobbyengine.AutonomyLevel) string {
 }
 
 // rulingPrecondition returns why rulings are not the arbiter's to make at the call's stop, or "" when they are.
-// They are where the settlement table has lym rule a decision finding at the run's level.
-// The stop must also await a review escalation whose facts read, of cause decision or with its extra round granted at it.
+// The stop must await a review escalation whose facts read, of cause decision or with its extra round granted at it.
 // The task's scope must be closed too, since an open scope records such a call as a decision instead.
 // A verdict with no rulings needs none of these.
 func (c *Call) rulingPrecondition(rulings []loomengine.ArbiterRuling) string {
 	if len(rulings) == 0 {
 		return ""
-	}
-	level := cmp.Or(c.deps.Stop.AutonomyLevel(), dobbyengine.AutonomyOff)
-	if verdict := stopclass.Decide(stopclass.ActionArbiterRuling, stopclass.Reading{Level: level, Read: true}); verdict != stopclass.VerdictLym {
-		return fmt.Sprintf("the verdict carries rulings, and the settlement table's verdict for an arbiter's ruling at autonomy level `%s` is %s", level, verdict)
 	}
 	facts, found, err := c.escalationFacts()
 	if err != nil {

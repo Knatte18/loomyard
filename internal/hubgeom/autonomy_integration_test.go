@@ -121,8 +121,8 @@ func TestAutonomy(t *testing.T) {
 		},
 		{
 			name: "a beam's override reaches its task's reading with the beam's file as its source", beamValue: "halts",
-			beamCells: "{scope-note@full: operator}", slug: task, want: dobbyengine.AutonomyHalts,
-			wantCell: stopclass.Cell{Action: "scope-note", Level: stopclass.LevelFull}, fromBeam: true,
+			beamCells: "{cancel@full: operator}", slug: task, want: dobbyengine.AutonomyHalts,
+			wantCell: stopclass.Cell{Action: "cancel", Level: stopclass.LevelFull}, fromBeam: true,
 		},
 	}
 	for _, tt := range tests {

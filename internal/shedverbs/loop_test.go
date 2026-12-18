@@ -188,7 +188,7 @@ func (fx *loopFixture) writeSuccess(traceID string, res shedengine.StepResult) {
 
 func (fx *loopFixture) writeError(traceID, kind, transient, msg string) {
 	fx.t.Helper()
-	fields := stepErrFields(kind, transient, "", StepLocations{TraceID: traceID, RunID: "run-1"})
+	fields := stepErrFields(kind, transient, "", "", StepLocations{TraceID: traceID, RunID: "run-1"})
 	fields["ok"] = false
 	fields["error"] = msg
 	fx.writeRecord(traceID, fields)
@@ -262,7 +262,7 @@ func TestLoop_RunsUntilStopAndPrintsOneEnvelope(t *testing.T) {
 			scripts:  []childScript{stdoutRefusal},
 			wantStop: LoopStopError,
 			wantExit: 1,
-			wantStep: map[string]any{"kind": KindBootstrap, "transient": "", "run_id": "", "trace_file": "/trace/child.log", "envelope_path": ""},
+			wantStep: map[string]any{"kind": KindBootstrap, "transient": "", "refusal": "", "run_id": "", "trace_file": "/trace/child.log", "envelope_path": ""},
 		},
 	}
 	for _, tt := range tests {
@@ -455,7 +455,7 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 			t.Fatalf("decode the interrupted record: %v", err)
 		}
 		wantRecord := map[string]any{
-			"ok": false, "error": wantText, "kind": KindInterrupted, "transient": "", "friction": "reflected",
+			"ok": false, "error": wantText, "kind": KindInterrupted, "transient": "", "refusal": "", "friction": "reflected",
 			"trace_file": traceFile, "friction_dir": fx.spec.FrictionDir, "scratch_dir": fx.spec.ScratchDir, "trace_id": id, "run_id": "run-1",
 		}
 		if !reflect.DeepEqual(record, wantRecord) {

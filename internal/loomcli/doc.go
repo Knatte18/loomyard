@@ -169,8 +169,7 @@
 // so the run's driver hands the stop on at once instead of at the arbiter's deadline.
 // An attempt that concluded on its own first may have withdrawn the decision.
 // The call then reports whether it stands.
-// `circling accept` asks the settlement table's accept-held row and refuses where its verdict is `held`.
-// That verdict holds under an `accept-held` override, an unread override place or a level that does not read.
+// `circling accept` passes over an open BLOCKING finding, a red live gate and an unread input, at every autonomy level.
 // A late `circling accept` on a round already accepted, whose run has left it, records nothing.
 // It answers ok with `settled` in place of the refusal of a run not awaiting at a Bouncer row.
 //

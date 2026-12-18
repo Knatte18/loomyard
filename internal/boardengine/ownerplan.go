@@ -88,6 +88,13 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 			}
 			claim := req.Claim
 			entry.Status = &claim
+		// A root-drive write turns a self-driven beam root-driven, and leaves every other entry alone.
+		case req.RootDrive:
+			if !isBeam || entry.RootDriven {
+				continue
+			}
+			entry.OwnerMachine = ""
+			entry.RootDriven = true
 		// A root-driven beam records no owner of its own, so it reads the owner of the worktree above it.
 		case isBeam && entry.RootDriven && !req.Takeover:
 		case isBeam:
@@ -154,9 +161,13 @@ func heldBeamColors(tasks []Task, slug string) []string {
 
 // ownerWriteMessage returns the commit message of the owner write req.
 // It names the machine and the slugs and prime it writes, or the names a replace set takes over when it holds any.
+// A root-drive write names the slugs it makes root-driven.
 func ownerWriteMessage(req OwnerRequest) string {
 	if replaced := slices.DeleteFunc(slices.Clone(req.Replace), func(name string) bool { return name == "" }); len(replaced) > 0 {
 		return fmt.Sprintf("board: owner %s replacing %s", req.Machine, strings.Join(replaced, ", "))
+	}
+	if req.RootDrive {
+		return "board: make " + strings.Join(req.Slugs, ", ") + " root-driven"
 	}
 	subjects := slices.Clone(req.Slugs)
 	if req.Prime {

@@ -63,6 +63,7 @@
 // A front task's project and kind are fixed, and a run-held entry takes no change to either field.
 // SetOwners writes the beam flag through OwnerRequest.Beam, in the one commit that records the owner.
 // It refuses the flag on a project holding an account or run settings, which a beam keeps in its beam.yaml.
+// With OwnerRequest.RootDrive it instead clears a self-driven beam's owner and sets its root-driven mark.
 // Board.EndBeam clears it for a beam that ends with no landing, leaving a plain project with its members.
 //
 // The account field names the Claude account an entry's runs take: `auto` or a hub letter A to Z.

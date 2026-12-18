@@ -13,6 +13,9 @@ type RefusalKind string
 const (
 	// RefusalPause is a step refused because a live pause covered the run: a stop the pause caused.
 	RefusalPause RefusalKind = "pause"
+	// RefusalOperatorApproval is a start refused for want of an approval only the operator gives, from a terminal.
+	// No re-step, newer build or agent clears it.
+	RefusalOperatorApproval RefusalKind = "operator-approval"
 )
 
 // refusalError carries a refusal kind beside the error it wraps.

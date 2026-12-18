@@ -42,9 +42,11 @@ func (c EscalationCause) valid() bool {
 var ErrEscalationMalformed = errors.New("shedadapters: escalation record is malformed")
 
 // escalationHeader mirrors an escalation file's YAML frontmatter.
-// Unreadable, LiveRed, AtHardCap and AwaitsOperator carry the round's escalationState.
+// Unreadable, LiveRed and AtHardCap carry the round's escalationState.
 // Every record is written with the first two keys, so a nil one marks a record that never recorded the state.
-// AtHardCap and AwaitsOperator are written only when set, so a record that lacks one has it unset.
+// AtHardCap is written only when set, so a record that lacks it has it unset.
+// AwaitsOperator is never written.
+// An older build set it at a round at or past its perch's hard cap, and it reads as AtHardCap does.
 type escalationHeader struct {
 	Round          int    `yaml:"round"`
 	Cause          string `yaml:"cause"`
@@ -63,9 +65,6 @@ type escalationState struct {
 	liveRed bool
 	// atHardCap reports that the round is at or past its perch's hard cap.
 	atHardCap bool
-	// awaitsOperator reports that only the operator settles the round:
-	// it is at or past the hard cap while the operator holds the accept, and holds what no accept passes.
-	awaitsOperator bool
 }
 
 // writeEscalation writes round's escalation brief file and, when notice is non-empty, its parent notice file.
@@ -75,7 +74,7 @@ func writeEscalation(runDir string, round int, cause EscalationCause, brief, not
 	if !cause.valid() {
 		return fmt.Errorf("shedadapters: escalation cause must be %q, %q, %q, %q or %q, got %q", EscalationCircling, EscalationBudget, EscalationHardCap, EscalationDecision, EscalationStalemate, cause)
 	}
-	headerBytes, err := yaml.Marshal(escalationHeader{Round: round, Cause: string(cause), Unreadable: &state.unreadable, LiveRed: &state.liveRed, AtHardCap: state.atHardCap, AwaitsOperator: state.awaitsOperator})
+	headerBytes, err := yaml.Marshal(escalationHeader{Round: round, Cause: string(cause), Unreadable: &state.unreadable, LiveRed: &state.liveRed, AtHardCap: state.atHardCap})
 	if err != nil {
 		return fmt.Errorf("bouncer: render escalation frontmatter: %w", err)
 	}

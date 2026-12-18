@@ -140,37 +140,28 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 		}
 	}
 
-	writeBeamAutonomy(t, task.AnchorPath(), "halts")
-	postNotices(t)
-	var rerouted []string
-	err = moduleClient.ReadAll(func(messages []creelengine.Message) error {
-		for _, message := range messages {
-			rerouted = append(rerouted, message.Body+" | "+message.Fallback)
+	// The route asks no level: at either level every notice reaches the module, with the beam's orch as fallback.
+	for _, level := range []string{"halts", "off"} {
+		writeBeamAutonomy(t, task.AnchorPath(), level)
+		postNotices(t)
+		var rerouted []string
+		err = moduleClient.ReadAll(func(messages []creelengine.Message) error {
+			for _, message := range messages {
+				rerouted = append(rerouted, message.Body+" | "+message.Fallback)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("module ReadAll() after the notices at %s: %v", level, err)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("module ReadAll() after the notices: %v", err)
-	}
-	wantRerouted := []string{
-		"a halt; autonomy: halts | " + beamOrch,
-		"a hold | " + beamOrch,
-		"an absent pair | " + beamOrch,
-		"a stopped session; autonomy: halts | " + beamOrch,
-	}
-	if strings.Join(rerouted, "\n") != strings.Join(wantRerouted, "\n") {
-		t.Errorf("mail of %s at halts = %q; want %q", module, rerouted, wantRerouted)
-	}
-
-	before := len(postedMails(t, h))
-	writeBeamAutonomy(t, task.AnchorPath(), "off")
-	postNotices(t)
-	var receivers []string
-	for _, mail := range postedMails(t, h)[before:] {
-		receivers = append(receivers, mail.To)
-	}
-	wantReceivers := []string{beamOrch, beamOrch, beamOrch, beamOrch}
-	if strings.Join(receivers, "\n") != strings.Join(wantReceivers, "\n") {
-		t.Errorf("receivers of the notices at off = %q; want %q", receivers, wantReceivers)
+		wantRerouted := []string{
+			"a halt; autonomy: " + level + " | " + beamOrch,
+			"a hold | " + beamOrch,
+			"an absent pair | " + beamOrch,
+			"a stopped session; autonomy: " + level + " | " + beamOrch,
+		}
+		if strings.Join(rerouted, "\n") != strings.Join(wantRerouted, "\n") {
+			t.Errorf("mail of %s at %s = %q; want %q", module, level, rerouted, wantRerouted)
+		}
 	}
 }

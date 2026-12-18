@@ -26,13 +26,13 @@ func inboxTestRuns() []HubRun {
 	at := func(ago time.Duration) time.Time { return inboxTestNow.Add(-ago) }
 	return []HubRun{
 		{Slug: "alpha", Handle: "T1", Title: "Alpha", State: runfsm.Halted, Row: "Code-Review", Halt: &Halt{
-			Class: stopclass.ClassOperatorStep, HaltsAtRow: 1, StuckCause: "needs a key", Since: at(time.Hour), Level: stopclass.LevelHalts,
+			Class: stopclass.ClassOperatorStep, HaltsAtRow: 1, StuckCause: "needs a key", Since: at(time.Hour),
 		}},
 		{Slug: "bravo", State: runfsm.Halted, Row: "Webster", Halt: &Halt{
-			Class: stopclass.ClassRowDefect, HaltsAtRow: 1, Since: at(2 * time.Hour), Level: stopclass.LevelHalts, ChaseAfter: 30 * time.Minute,
+			Class: stopclass.ClassRowDefect, HaltsAtRow: 1, Since: at(2 * time.Hour), ChaseAfter: 30 * time.Minute,
 		}},
 		{Slug: "charlie", State: runfsm.Halted, Row: "Webster", Halt: &Halt{
-			Class: stopclass.ClassRowDefect, HaltsAtRow: 3, Since: at(30 * time.Minute), Level: stopclass.LevelFull,
+			Class: stopclass.ClassRowDefect, HaltsAtRow: 3, Since: at(30 * time.Minute),
 		}},
 		{
 			Slug: "delta", Title: "Delta", State: runfsm.Landing, Row: "PR-Review", RowSince: at(3 * time.Hour),
@@ -42,11 +42,11 @@ func inboxTestRuns() []HubRun {
 			Asking:      []AskingSession{{Strand: "ly:delta:webster", Since: at(5 * time.Minute)}},
 		},
 		{Slug: "echo", State: runfsm.Halted, Row: "Plan", Halt: &Halt{
-			Since: at(4 * time.Hour), Level: stopclass.LevelOff, ChaseAfter: 30 * time.Minute, Awaiting: true,
+			Since: at(4 * time.Hour), ChaseAfter: 30 * time.Minute, Awaiting: true,
 		}},
 		{Slug: "foxtrot", State: runfsm.Queued},
 		{Slug: "golf", State: runfsm.Halted, Row: "Plan", Halt: &Halt{
-			Class: "a-later-builds-class", HaltsAtRow: 1, Since: at(3 * time.Hour), Level: stopclass.LevelHalts,
+			Class: "a-later-builds-class", HaltsAtRow: 1, Since: at(3 * time.Hour),
 		}},
 		{
 			Slug: "hotel", State: runfsm.Cancelled, Row: "PR-Review",
@@ -91,7 +91,7 @@ func TestInboxItems(t *testing.T) {
 	if echo := items[len(items)-3]; echo.Detail != "waits at Plan" || echo.ChaseAfter != 0 {
 		t.Errorf("awaiting halt with no class = %+v; want a wait at Plan with no chase", echo)
 	}
-	unclassed := InboxItems([]HubRun{{Slug: "india", State: runfsm.Halted, Row: "Plan", Halt: &Halt{Level: stopclass.LevelOff, ChaseAfter: time.Minute}}})
+	unclassed := InboxItems([]HubRun{{Slug: "india", State: runfsm.Halted, Row: "Plan", Halt: &Halt{ChaseAfter: time.Minute}}})
 	if len(unclassed) != 1 || unclassed[0].Detail != "halt at Plan" || unclassed[0].ChaseAfter != time.Minute {
 		t.Errorf("InboxItems(blocked halt with no class) = %+v; want a held halt at Plan, chased", unclassed)
 	}

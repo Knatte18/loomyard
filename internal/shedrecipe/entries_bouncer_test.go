@@ -1394,7 +1394,8 @@ func callStalemateBouncer(t *testing.T, stalemateRounds int) (shedengine.Outcome
 
 // TestBouncerEntry_BlockingEscalatesAndColorSegment covers the two optional keys the Merge-Review perch's Bouncer row carries.
 // A round-1 judge call writes a CONTINUE verdict over a ledger holding an open BLOCKING entry, with the row's budget spent and its auto-accept set.
-// blocking_escalates turns that auto-accept into an escalation, and color_segment colors the judge's session, the review color where absent.
+// An absent blocking_escalates turns that auto-accept into an escalation, and a false one keeps it.
+// color_segment colors the judge's session, the review color where absent.
 // scope_closed changes what a decision escalation tells the parent to do.
 func TestBouncerEntry_BlockingEscalatesAndColorSegment(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -1410,14 +1411,14 @@ func TestBouncerEntry_BlockingEscalatesAndColorSegment(t *testing.T) {
 		// wantReason, when set, is text the escalation reason holds.
 		wantReason string
 	}{
-		{name: "scope_closed names the closed-scope route in a decision escalation", extra: Config{"escalate_decisions": true, "scope_closed": true}, autoAccept: true, decisionReview: true, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review, wantReason: "since the task's scope is closed"},
-		{name: "absent keys auto-accept in the review color", autoAccept: true, wantOutcome: shedengine.Done, wantSegment: segmentcolor.Review},
-		{name: "a decision finding without escalate_decisions settles as today", autoAccept: true, decisionReview: true, wantOutcome: shedengine.Done, wantSegment: segmentcolor.Review},
-		{name: "escalate_decisions escalates a decision finding to the parent", extra: Config{"escalate_decisions": true}, autoAccept: true, decisionReview: true, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review},
-		{name: "blocking_escalates escalates the open BLOCKING entry to the parent", extra: Config{"blocking_escalates": true}, autoAccept: true, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review},
-		{name: "a null auto-accept is false, so the soft-cap rule runs", autoAccept: nil, wantOutcome: shedengine.Stuck, wantSegment: segmentcolor.Review},
+		{name: "scope_closed names the closed-scope route in a decision escalation", extra: Config{"blocking_escalates": false, "escalate_decisions": true, "scope_closed": true}, autoAccept: true, decisionReview: true, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review, wantReason: "since the task's scope is closed"},
+		{name: "absent keys escalate the open BLOCKING entry in the review color", autoAccept: true, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review},
+		{name: "blocking_escalates false auto-accepts", extra: Config{"blocking_escalates": false}, autoAccept: true, wantOutcome: shedengine.Done, wantSegment: segmentcolor.Review},
+		{name: "a decision finding without escalate_decisions settles as today", extra: Config{"blocking_escalates": false}, autoAccept: true, decisionReview: true, wantOutcome: shedengine.Done, wantSegment: segmentcolor.Review},
+		{name: "escalate_decisions escalates a decision finding to the parent", extra: Config{"blocking_escalates": false, "escalate_decisions": true}, autoAccept: true, decisionReview: true, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review},
+		{name: "a null auto-accept is false, so the soft-cap rule runs", extra: Config{"blocking_escalates": false}, autoAccept: nil, wantOutcome: shedengine.Stuck, wantSegment: segmentcolor.Review},
 		{name: "a hard cap of 1 offers only accept", extra: Config{"blocking_escalates": true}, autoAccept: true, hardCap: 1, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review},
-		{name: "color_segment colors the judge", extra: Config{"color_segment": "merge"}, autoAccept: true, wantOutcome: shedengine.Done, wantSegment: segmentcolor.Merge},
+		{name: "color_segment colors the judge", extra: Config{"blocking_escalates": false, "color_segment": "merge"}, autoAccept: true, wantOutcome: shedengine.Done, wantSegment: segmentcolor.Merge},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

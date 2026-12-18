@@ -1,6 +1,5 @@
-// dobbynoticestamp_integration_test.go proves how a dobby's lines about a run reach the orch under the run's autonomy:
-// each goes out by its own post, stamped with the level, at off.
-// At any other level each goes out as one of the dobby's autonomy module's mails.
+// dobbynoticestamp_integration_test.go proves how a dobby's lines about a run reach the orch:
+// each goes out as one of the dobby's autonomy module's mails, whatever the run's autonomy level.
 // It also proves that a run's refused autonomy reaches the orch when the dobby lists the run.
 // The proof runs over a real hub, with creel's daemon in process on a fake delivery.
 
@@ -156,56 +155,45 @@ func journaledPosts(t *testing.T, prime *lymcwd.Location) []journaledPost {
 	return posts
 }
 
-// TestHubDobbyDeps_RunMailsCarryTheRunsAutonomy proves a dobby's run lines reach the orch as its beam.autonomy says.
+// TestHubDobbyDeps_RunLinesGoOutThroughTheModule proves a dobby's run lines reach the orch as its module's mails.
 // The subtests share one hub and its creel log, and run in order:
 // the second reads the mails posted after the first has finished.
-func TestHubDobbyDeps_RunMailsCarryTheRunsAutonomy(t *testing.T) {
+func TestHubDobbyDeps_RunLinesGoOutThroughTheModule(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	h, shortname, task := orchMailHub(t)
 	prime := h.Location
 
-	// RunNoticePostCarriesTheRunsAutonomy pins the dobby's hand-off of its lines about a run:
+	// ModuleMailsEachLine pins the dobby's hand-off of its lines about a run:
 	// the gate-hold notice, the run notice and the watch line.
 	// The prime's dobby signs unscoped and a beam's dobby signs in its own scope, and both name the run "task1".
-	// The level is read from the run's beam.yaml when each line is handed on.
-	// At off the dobby posts the line itself, stamped with the level.
-	// At any other level the dobby's autonomy module mails the orch one mail per line, signed in the same scope.
-	// A refused value reads as the unread level, which the module takes.
-	// The dobby tells its orch of the refusal once, before the first line the module takes.
+	// The dobby's autonomy module mails the orch one mail per line, signed in the same scope, at the lowest level too.
+	// The run's level is read from its beam.yaml when each line is handed on.
+	// The dobby tells its orch of a refused value once, before the first line the module takes.
 	// A read that succeeds ends that episode, so a later refusal is told again.
 	// A watch line carries its run's tag and no topic, so no mail here replaces another unread one.
-	t.Run("RunNoticePostCarriesTheRunsAutonomy", func(t *testing.T) {
+	t.Run("ModuleMailsEachLine", func(t *testing.T) {
 		tests := []struct {
 			name string
 			// dobby names the dobby's worktree, and autonomy is the run's beam.yaml value.
 			dobby, autonomy string
 			// scope is what precedes the program name in the dobby's and the module's senders.
 			scope string
-			// wantVerdict is the verdict the run notice's forward file names; empty where the dobby posts the lines itself.
-			wantVerdict string
 			// wantRefusal says the dobby tells its orch of the refused value once, before the first line the module takes.
 			wantRefusal bool
 		}{
-			{"PrimeDobbyHalts", prime.WorktreeName, "halts", shortname + ":", "orch", false},
-			{"BeamDobbyOff", "task1", "off", shortname + ":task1:", "", false},
-			{"PrimeDobbyFull", prime.WorktreeName, "full", shortname + ":", "orch", false},
-			{"BeamDobbyRefused", "task1", "maybe", shortname + ":task1:", "operator", true},
+			{"PrimeDobbyOff", prime.WorktreeName, "off", shortname + ":", false},
+			{"BeamDobbyRefused", "task1", "maybe", shortname + ":task1:", true},
 		}
-		type noticeFile struct{ verdict, line string }
 		var want []postedMail
-		var wantNoticeFiles []noticeFile
+		var wantNoticeLines []string
 		wantWatchPosts := 0
 		for _, tt := range tests {
-			routed := tt.wantVerdict != ""
 			dobbySender, moduleSender := tt.scope+"DOBBY", tt.scope+"AUTONOMY"
-			// mailOf is the mail the line of kind produces: the module's when the run's level routes it, the dobby's otherwise.
-			mailOf := func(kind, line string) postedMail {
-				if routed {
-					return postedMail{moduleSender, autonomyMailPrefix + kind + " task1:"}
-				}
-				return postedMail{dobbySender, line + "; autonomy: " + tt.autonomy}
+			// mailOf is the module's mail of a line of kind.
+			mailOf := func(kind string) postedMail {
+				return postedMail{moduleSender, autonomyMailPrefix + kind + " task1:"}
 			}
 
 			geom, err := hubgeom.DobbyGeometry(prime, tt.dobby)
@@ -224,22 +212,20 @@ func TestHubDobbyDeps_RunMailsCarryTheRunsAutonomy(t *testing.T) {
 			if err := deps.GateHolds.Post(t.Context(), "task1", holdLine); err != nil {
 				t.Fatalf("%s: GateHolds.Post = %v; want nil", tt.name, err)
 			}
-			want = append(want, mailOf("gate-hold", holdLine))
+			want = append(want, mailOf("gate-hold"))
 
 			line := tt.name + ": the driver died"
 			if err := deps.RunNotices.Post(t.Context(), "task1", line); err != nil {
 				t.Fatalf("%s: RunNotices.Post = %v; want nil", tt.name, err)
 			}
-			want = append(want, mailOf("run-notice", line))
-			if routed {
-				wantNoticeFiles = append(wantNoticeFiles, noticeFile{tt.wantVerdict, line})
-			}
+			want = append(want, mailOf("run-notice"))
+			wantNoticeLines = append(wantNoticeLines, line)
 
 			watchLine := tt.name + ": the run halted"
 			if posted, err := deps.RunWatch.Post(t.Context(), "task1", watchLine); !posted || err != nil {
 				t.Fatalf("%s: RunWatch.Post = %v, %v; want true, nil", tt.name, posted, err)
 			}
-			want = append(want, mailOf("run-watch", watchLine))
+			want = append(want, mailOf("run-watch"))
 			wantWatchPosts++
 
 			if !tt.wantRefusal {
@@ -260,10 +246,9 @@ func TestHubDobbyDeps_RunMailsCarryTheRunsAutonomy(t *testing.T) {
 				}
 				wantWatchPosts++
 				if later.wantRefusal {
-					want = append(want, postedMail{dobbySender, refusalPrefix}, postedMail{moduleSender, autonomyMailPrefix + "run-watch task1:"})
-					continue
+					want = append(want, postedMail{dobbySender, refusalPrefix})
 				}
-				want = append(want, postedMail{dobbySender, later.line + "; autonomy: off"})
+				want = append(want, mailOf("run-watch"))
 			}
 		}
 
@@ -277,19 +262,17 @@ func TestHubDobbyDeps_RunMailsCarryTheRunsAutonomy(t *testing.T) {
 			if path, isNotice := strings.CutPrefix(post.Body, autonomyMailPrefix+"run-notice task1: "); isNotice {
 				noticeFiles = append(noticeFiles, path)
 				if want := runNoticeTags("task1"); post.Topic != want.Topic || post.Run != want.Run {
-					t.Errorf("run-notice forward %q has topic %q and run %q; want the tags of the dobby's own post, %q and %q",
+					t.Errorf("run-notice forward %q has topic %q and run %q; want the run notice's tags, %q and %q",
 						post.Body, post.Topic, post.Run, want.Topic, want.Run)
 				}
 			}
 			if strings.HasPrefix(post.Body, autonomyMailPrefix+"gate-hold task1: ") {
 				if want := gateHoldTags("task1"); post.Topic != want.Topic || post.Run != want.Run {
-					t.Errorf("gate-hold forward %q has topic %q and run %q; want the tags of the dobby's own post, %q and %q",
+					t.Errorf("gate-hold forward %q has topic %q and run %q; want the gate hold's tags, %q and %q",
 						post.Body, post.Topic, post.Run, want.Topic, want.Run)
 				}
 			}
-			isWatch := strings.HasPrefix(post.Body, autonomyMailPrefix+"run-watch task1:") ||
-				strings.Contains(post.Body, ": the run halted") || strings.Contains(post.Body, ": the value is fixed")
-			if !isWatch {
+			if !strings.HasPrefix(post.Body, autonomyMailPrefix+"run-watch task1:") {
 				continue
 			}
 			watchPosts++
@@ -301,22 +284,22 @@ func TestHubDobbyDeps_RunMailsCarryTheRunsAutonomy(t *testing.T) {
 			t.Errorf("the journal holds %d posted watch mails; want %d", watchPosts, wantWatchPosts)
 		}
 
-		// The forward file names the verdict of the run notice's row, and quotes the line without its stamp.
-		if len(noticeFiles) != len(wantNoticeFiles) {
-			t.Fatalf("the journal holds %d run-notice forward files; want %d", len(noticeFiles), len(wantNoticeFiles))
+		// The forward file gives the run notice to the orch at any level, and quotes the line.
+		if len(noticeFiles) != len(wantNoticeLines) {
+			t.Fatalf("the journal holds %d run-notice forward files; want %d", len(noticeFiles), len(wantNoticeLines))
 		}
-		for i, wantFile := range wantNoticeFiles {
+		for i, wantLine := range wantNoticeLines {
 			data, err := os.ReadFile(noticeFiles[i])
 			if err != nil {
 				t.Fatalf("ReadFile(%q) = %v; want nil", noticeFiles[i], err)
 			}
 			content := string(data)
 			firstLine, _, _ := strings.Cut(content, "\n")
-			if wantFirstLine := "kind: run-notice; verdict: " + wantFile.verdict; firstLine != wantFirstLine {
+			if wantFirstLine := "kind: run-notice; verdict: orch"; firstLine != wantFirstLine {
 				t.Errorf("the first line of %q = %q; want %q", noticeFiles[i], firstLine, wantFirstLine)
 			}
-			if quoted := "```\n" + wantFile.line + "\n```\n"; !strings.Contains(content, quoted) {
-				t.Errorf("%q holds no quote of %q; want the line without its stamp, in %q", noticeFiles[i], wantFile.line, content)
+			if quoted := "```\n" + wantLine + "\n```\n"; !strings.Contains(content, quoted) {
+				t.Errorf("%q holds no quote of %q, in %q", noticeFiles[i], wantLine, content)
 			}
 		}
 	})

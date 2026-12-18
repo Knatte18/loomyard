@@ -100,7 +100,7 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 			run.RowSince = entryTime(newest)
 		}
 		if reading.State == runfsm.Halted {
-			run.Halt = readHalt(prime, slug, records.Child, chaseAfter)
+			run.Halt = readHalt(records.Child, chaseAfter)
 		}
 		if inputs.OwnedElsewhere {
 			run.PushedAt = readPushedAt(handles, prime, slug)
@@ -189,11 +189,10 @@ func haltChaseAfter(prime *lymcwd.Location) time.Duration {
 	return time.Duration(cfg.HaltChaseMin) * time.Minute
 }
 
-// readHalt returns the halt of a halted run's child, read at the autonomy level of the run's own beam.
+// readHalt returns the halt of a halted run's child.
 // A halt with no facts recorded on an entry of its own, such as a wait by design, has an empty class.
-func readHalt(prime *lymcwd.Location, slug string, child shedengine.Status, chaseAfter time.Duration) *hubview.Halt {
-	level, _ := hubgeom.AutonomyQuietly(prime, slug)
-	halt := &hubview.Halt{Level: level, ChaseAfter: chaseAfter, Awaiting: child.State == shedengine.StateAwaiting}
+func readHalt(child shedengine.Status, chaseAfter time.Duration) *hubview.Halt {
+	halt := &hubview.Halt{ChaseAfter: chaseAfter, Awaiting: child.State == shedengine.StateAwaiting}
 	if entry, found := haltEntry(child); found {
 		halt.Since = entryTime(entry)
 		if entry.Halt != "" {
@@ -207,21 +206,12 @@ func readHalt(prime *lymcwd.Location, slug string, child shedengine.Status, chas
 }
 
 // circlingActions returns the names of the circling actions open for a halt of class that left child as it stands.
-// A review escalation, the one that awaits the operator alone included, takes both.
+// A review escalation takes both.
 // A run blocked at Finalize has fix reviews that ran out of rounds, which only accept settles.
 func circlingActions(class stopclass.Class, child shedengine.Status) []string {
-	both := []string{hubview.ActionCirclingContinue, hubview.ActionCirclingAccept}
 	switch {
 	case class == stopclass.ClassReviewEscalation || class == stopclass.ClassBudgetEscalation:
-		return both
-	case class == stopclass.ClassOperatorStep && child.State == shedengine.StateAwaiting:
-		_, bouncer, err := loomrecipe.BouncerRunSubdir(child.CurrentProducer)
-		if err != nil {
-			logger.Warn("view: the recipes do not read, so no circling action shows", "row", child.CurrentProducer, "error", err)
-		}
-		if bouncer {
-			return both
-		}
+		return []string{hubview.ActionCirclingContinue, hubview.ActionCirclingAccept}
 	case child.State == shedengine.StateBlocked && child.CurrentProducer == loomshed.NameFinalize:
 		return []string{hubview.ActionCirclingAccept}
 	}

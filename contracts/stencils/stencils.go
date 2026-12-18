@@ -422,16 +422,9 @@ var BouncerFragmentDecideOpen []byte
 
 // BouncerFragmentDecideCapped is the Bouncer's shipped-default decide step of the escalation brief:
 // it applies to a round at or past its perch's hard cap and fills the brief's decide_options marker.
-// A round only the operator settles takes another fragment.
 //
 //go:embed bouncer/bouncer-fragment-decide-capped.md
 var BouncerFragmentDecideCapped []byte
-
-// BouncerFragmentDecideOperator is the Bouncer's shipped-default decide step of the escalation brief:
-// it applies to a round only the operator settles and fills the brief's decide_options marker.
-//
-//go:embed bouncer/bouncer-fragment-decide-operator.md
-var BouncerFragmentDecideOperator []byte
 
 // BouncerFragmentDecision is the Bouncer's shipped-default decision detail of the escalation brief:
 // it fills the brief's cause_detail marker for cause decision.
@@ -754,9 +747,9 @@ var BeamFragmentBoardTidyNoUpkeep []byte
 var BeamTemplateDescribe []byte
 
 // BeamTemplatePiecer is the piecer's shipped-default opening prompt.
-// It opens the cold session a worktree's dobby starts under full autonomy for one stop of a run it drives.
+// It opens the cold session a worktree's dobby starts for one stop of a run it drives.
 // The stop is a run notice, or the chase of a stall.
-// The session settles the operational stop with the verbs the settlement table opens to it, or hands it to the orch.
+// The session settles the operational stop with the verbs its prompt names, or hands it to the orch.
 //
 //go:embed beam/beam-template-piecer.md
 var BeamTemplatePiecer []byte
@@ -1063,11 +1056,6 @@ var AutonomyVerdictOrch []byte
 //go:embed autonomy/autonomy-verdict-operator.md
 var AutonomyVerdictOperator []byte
 
-// AutonomyVerdictHeld is the forward file's instruction for an item that has the orch hold the run.
-//
-//go:embed autonomy/autonomy-verdict-held.md
-var AutonomyVerdictHeld []byte
-
 // AutonomyVerdictInfo is the forward file's instruction for an item that gives the orch no step.
 //
 //go:embed autonomy/autonomy-verdict-info.md
@@ -1098,17 +1086,12 @@ var AutonomyKindChase []byte
 //go:embed autonomy/autonomy-chase-posted.md
 var AutonomyChasePosted []byte
 
-// AutonomyChaseRelayed is the closing rule of a chase whose standing stall only the orch relays as a knock-off.
-//
-//go:embed autonomy/autonomy-chase-relayed.md
-var AutonomyChaseRelayed []byte
-
-// AutonomyQuestionNarrow is the closing rule of a question the orch answers where it takes the narrower reading.
+// AutonomyQuestionNarrow is the closing rule of a question the orch answers: it takes the narrower reading.
 //
 //go:embed autonomy/autonomy-question-narrow.md
 var AutonomyQuestionNarrow []byte
 
-// AutonomyKindGateHold is the rules fragment for a review round or run the settlement table holds.
+// AutonomyKindGateHold is the rules fragment for the notice of a gate slot a run holds past its bound.
 //
 //go:embed autonomy/autonomy-kind-gate-hold.md
 var AutonomyKindGateHold []byte
@@ -1160,7 +1143,7 @@ var AutonomyReplyAnswerer []byte
 var AutonomyHandOn []byte
 
 // AutonomyAnswerer is the answerer's shipped-default opening prompt.
-// It opens the cold session a worktree's autonomy module starts under full autonomy for one question a run's agent asked.
+// It opens the cold session a worktree's autonomy module starts for one question a run's agent asked.
 // The session answers the question within the run's records, or hands it on to the orch.
 //
 //go:embed autonomy/autonomy-answerer.md
@@ -1252,7 +1235,6 @@ var entries = []registryEntry{
 	{"bouncer-template-escalation", &BouncerTemplateEscalation},
 	{"bouncer-fragment-decide-open", &BouncerFragmentDecideOpen},
 	{"bouncer-fragment-decide-capped", &BouncerFragmentDecideCapped},
-	{"bouncer-fragment-decide-operator", &BouncerFragmentDecideOperator},
 	{"bouncer-fragment-decision", &BouncerFragmentDecision},
 	{"bouncer-fragment-parent-review", &BouncerFragmentParentReview},
 	{"bouncer-template-parent-notice", &BouncerTemplateParentNotice},
@@ -1355,14 +1337,12 @@ var entries = []registryEntry{
 	{"gatefix-fragment-stale-allowlist", &GatefixFragmentStaleAllowlist},
 	{"autonomy-verdict-orch", &AutonomyVerdictOrch},
 	{"autonomy-verdict-operator", &AutonomyVerdictOperator},
-	{"autonomy-verdict-held", &AutonomyVerdictHeld},
 	{"autonomy-verdict-info", &AutonomyVerdictInfo},
 	{"autonomy-kind-question", &AutonomyKindQuestion},
 	{"autonomy-kind-run-post", &AutonomyKindRunPost},
 	{"autonomy-kind-run-notice", &AutonomyKindRunNotice},
 	{"autonomy-kind-chase", &AutonomyKindChase},
 	{"autonomy-chase-posted", &AutonomyChasePosted},
-	{"autonomy-chase-relayed", &AutonomyChaseRelayed},
 	{"autonomy-question-narrow", &AutonomyQuestionNarrow},
 	{"autonomy-kind-gate-hold", &AutonomyKindGateHold},
 	{"autonomy-kind-run-watch", &AutonomyKindRunWatch},

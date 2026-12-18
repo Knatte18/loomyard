@@ -1,5 +1,5 @@
 // dobbyrunwatch.go fills the run watch's seams of a dobby over a hub:
-// a run's watch level, its post to the orch, and whether the run's arbiter holds its child's halted stop.
+// a run's watch level, and whether the run's arbiter holds its child's halted stop.
 
 package beamcli
 
@@ -14,18 +14,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
-	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// runWatchDeps fills the run watch's seams of the dobby of beam, whose worktree is worktree, over the hub of prime.
-// settings reads a run's setting chain, and autonomy stamps each line with its run's autonomy level.
-func runWatchDeps(prime, worktree *lymcwd.Location, beam string, settings *tickBoard, autonomy *runAutonomyStamps) dobbyengine.RunWatchDeps {
+// runWatchDeps fills the run watch's seams of a dobby over the hub of prime.
+// settings reads a run's setting chain, and post takes each line about a run.
+func runWatchDeps(prime *lymcwd.Location, settings *tickBoard, post func(ctx context.Context, slug, line string) (bool, error)) dobbyengine.RunWatchDeps {
 	return dobbyengine.RunWatchDeps{
 		Level: func(slug string) (string, error) {
 			chain, err := settings.taskSettingChain(slug)
@@ -34,12 +32,7 @@ func runWatchDeps(prime, worktree *lymcwd.Location, beam string, settings *tickB
 			}
 			return dobbyengine.LookupRunWatch(chain)
 		},
-		// The post carries its run's tag and no topic,
-		// so no notice replaces an unread one, and the run's teardown drops it unread.
-		Post: func(_ context.Context, slug, line string) (bool, error) {
-			stamped := autonomy.stamp(slug, line)
-			return orchcli.NotifyRunFrom(worktree, beam, dobbyProgram, creelengine.PostTags{Run: slug}, stamped)
-		},
+		Post:         post,
 		ArbiterHolds: arbiterHoldsChildStop(prime),
 	}
 }

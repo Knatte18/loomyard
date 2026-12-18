@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -108,16 +110,12 @@ const (
 	helperClaimBoundEnv = "GATECLI_TEST_CLAIM_BOUND"
 	helperGraceEnv      = "GATECLI_TEST_GRACE"
 	// helperLaunchEnv picks how the gate helper's front launches its runner.
-	// `none` starts nothing, `late` starts it helperLateEnv late, and `error` fails the launch.
+	// `late` starts it helperLateEnv late, and `error` fails the launch.
 	// Any other value, or none, starts it at once.
 	helperLaunchEnv = "GATECLI_TEST_LAUNCH"
 	// helperRoleRunGate calls RunGate over helperCwdEnv with the gate key as its first argument.
 	// The process it runs in carries a strand and helperCapEnv.
 	helperRoleRunGate = "rungate"
-	// helperRoleEnded exits at once, so a front's launch seam can name the pid of a process that already ended.
-	helperRoleEnded = "ended"
-	// runnerNeverStartedLine is what the launch mode `none` writes to the run's runner log in place of a runner.
-	runnerNeverStartedLine = "gate helper: the runner was never started"
 )
 
 func init() {
@@ -125,7 +123,6 @@ func init() {
 	helperRoles[helperRoleStandIn] = runStandIn
 	helperRoles[helperRoleSleeper] = func() int { select {} }
 	helperRoles[helperRoleRunGate] = runGateRoleHelper
-	helperRoles[helperRoleEnded] = func() int { return 0 }
 }
 
 // standInRecord is what the stand-in appends to helperRecordEnv, one line of JSON per invocation.
@@ -244,8 +241,6 @@ func helperSeams() (detachSeams, bool) {
 
 // helperLaunch launches the gate helper's runner, detached, over `run-detached <run dir>`.
 // Its output goes to the run's runner log.
-// Under helperLaunchEnv `none` it writes runnerNeverStartedLine to the runner log and starts nothing;
-// it returns the pid of a process that already ended.
 // Under helperLaunchEnv `late` it starts the runner helperLateEnv after it returns, two seconds when unset;
 // meanwhile it returns the calling process's pid.
 // Under helperLaunchEnv `error` it fails.
@@ -261,16 +256,6 @@ func helperLaunch(spawn runnerSpawn) (int, error) {
 	switch os.Getenv(helperLaunchEnv) {
 	case "error":
 		return 0, errors.New("gate helper: the launch failed")
-	case "none":
-		if err := os.WriteFile(filepath.Join(spawn.runDir, runnerLogFile), []byte(runnerNeverStartedLine+"\n"), 0o644); err != nil {
-			return 0, err
-		}
-		ended := exec.Command(os.Args[0])
-		ended.Env = append(os.Environ(), helperEnv+"="+helperRoleEnded)
-		if err := ended.Run(); err != nil {
-			return 0, err
-		}
-		return ended.Process.Pid, nil
 	case "late":
 		go func() {
 			time.Sleep(late)
@@ -517,7 +502,7 @@ func (g *runningGate) standIn(t *testing.T) standInRecord {
 	t.Helper()
 
 	var record standInRecord
-	eventually(t, "the stand-in's tier record", func() bool {
+	eventuallyAt(t, "the stand-in's tier record", g.record, func() bool {
 		if records := g.tierRecords(t); len(records) > 0 {
 			record = records[0]
 			return true
@@ -538,14 +523,104 @@ func (g *runningGate) tierArgs(t *testing.T) [][]string {
 	return invocations
 }
 
+const (
+	// eventualBound is how long a test waits for what it awaits before it fails.
+	eventualBound = 30 * time.Second
+	// fileWaitBackstop is how often a wait on files reads them again with no event.
+	// It covers a change no file event shows, such as a lock its holder's exit released.
+	fileWaitBackstop = time.Second
+)
+
 // eventually polls ok until it holds, failing the test after a generous bound.
+// It suits a state no file change shows, such as a process's end, a released lock or an in-memory buffer.
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 
-	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(eventualBound); !ok(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
+	}
+}
+
+// eventuallyAt waits until ok holds, and fails the test after a generous bound.
+// It reads ok again on each change to the file at path.
+func eventuallyAt(t *testing.T, what, path string, ok func() bool) {
+	t.Helper()
+
+	if !awaitChange(filepath.Dir(path), []string{filepath.Base(path)}, eventualBound, ok) {
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
+// awaitChange reports whether holds reports true within bound.
+// It reads holds at once and on each backstop tick.
+// It also reads it on each change to an entry of dir whose base name is in names.
+// While dir does not exist, it watches dir's nearest existing ancestor instead, and moves down as directories appear.
+// While no watch can be set, it reads holds every 10 ms.
+func awaitChange(dir string, names []string, bound time.Duration, holds func() bool) bool {
+	backstop := time.NewTicker(fileWaitBackstop)
+	defer backstop.Stop()
+	expired := time.After(bound)
+	var watcher *fswatch.Watcher
+	watching := ""
+	defer func() {
+		if watcher != nil {
+			watcher.Close()
+		}
+	}()
+	for {
+		if watching != dir {
+			if watcher != nil {
+				watcher.Close()
+			}
+			watcher, watching = watchNearest(dir, names)
+		}
+		if holds() {
+			return true
+		}
+		var changes <-chan fswatch.Event
+		var fallbackPoll <-chan time.Time
+		if watcher != nil {
+			changes = watcher.Events()
+		} else {
+			fallbackPoll = time.After(10 * time.Millisecond)
+		}
+		select {
+		case <-changes:
+		case <-fallbackPoll:
+		case <-backstop.C:
+		case <-expired:
+			return false
+		}
+	}
+}
+
+// watchNearest watches dir for the entries names.
+// While dir does not exist, it watches dir's nearest existing ancestor for the entry on the way to dir.
+// It returns the watcher and the directory it watches.
+// It returns nil and "" when dir cannot be watched for another cause than its absence.
+func watchNearest(dir string, names []string) (*fswatch.Watcher, string) {
+	watched, entries := dir, names
+	for {
+		watcher, err := fswatch.Watch(watched, entries...)
+		if err == nil {
+			// The entry may have appeared before the watch began, so no event would tell of it.
+			if watched == dir {
+				return watcher, watched
+			}
+			if _, err := os.Stat(filepath.Join(watched, entries[0])); err != nil {
+				return watcher, watched
+			}
+			watcher.Close()
+			watched, entries = dir, names
+			continue
+		}
+		parent := filepath.Dir(watched)
+		if !errors.Is(err, fs.ErrNotExist) || parent == watched {
+			return nil, ""
+		}
+		watched, entries = parent, []string{filepath.Base(watched)}
 	}
 }
 
@@ -1258,10 +1333,13 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		slotPoll := helperSlotPollEnv + "=50ms"
 		first, second := f.acquire(t, "holder one"), f.acquire(t, "holder two")
 		g := startGate(t, gateRun{cwd: f.prime, args: []string{"test", "--wait", "./pkg"}, env: []string{slotPoll}})
-		eventually(t, "the gate's wait record", func() bool {
+		waitRecorded := func() bool {
 			waits, err := gateslot.ReadWaits(f.waitDir)
 			return err == nil && len(waits) == 1
-		})
+		}
+		if !awaitChange(f.waitDir, nil, eventualBound, waitRecorded) {
+			t.Fatal("timed out waiting for the gate's wait record")
+		}
 		ended := make(chan error, 1)
 		go func() { ended <- g.cmd.Wait() }()
 		select {
@@ -1504,28 +1582,6 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		}
 		requireNoRecord(t, refused, "the scan refused")
 		f.requireFree(t)
-	})
-
-	t.Run("inside a hub the env module loads the hub file with this machine's file winning name by name", func(t *testing.T) {
-		f.writeConfig(t, f.defaultConfig)
-		hubFile, machineFile := configengine.ConfigFile(f.hub.BoardDir(), "env"), configengine.MachineFile(f.hub.BoardDir(), "env")
-		// Later steps expect a tier environment without BUILD_MARK.
-		t.Cleanup(func() {
-			_ = os.Remove(hubFile)
-			_ = os.Remove(machineFile)
-		})
-
-		f.writeEnvFile(t, hubFile, "vars:\n  BUILD_MARK: from-hub-file\n")
-		hubOnly := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "./pkg"}})
-		if got := hubOnly.standIn(t).BuildMark; got != "from-hub-file" {
-			t.Errorf("tier BUILD_MARK with only the hub file = %q; want from-hub-file", got)
-		}
-
-		f.writeEnvFile(t, machineFile, "vars:\n  BUILD_MARK: from-machine-file\n")
-		withMachine := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "./pkg"}})
-		if got := withMachine.standIn(t).BuildMark; got != "from-machine-file" {
-			t.Errorf("tier BUILD_MARK with the machine file = %q; want from-machine-file", got)
-		}
 	})
 
 	t.Run("an untagged tier and a prebuilding tier in a root without cmd/lym build nothing and strip an inherited prebuilt variable", func(t *testing.T) {

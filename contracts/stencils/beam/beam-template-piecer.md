@@ -1,10 +1,10 @@
-<!-- This is the piecer's launch prompt: the cold session a worktree's dobby starts under full autonomy
+<!-- This is the piecer's launch prompt: the cold session a worktree's dobby starts
      for one run notice, or one chase of an operational stall, of a run it drives, in place of waking the orch.
      It is filled via internal/stencil.Fill (internal/dobbyengine's PiecerPrompt) and typed into the session as its entire instruction set.
      Every marker below is a top-level {{.X}} substitution and every one is required non-empty:
      {{.slug}} is the run's slug, {{.pair_dir}} its task worktree, {{.stop_class}} the kind of stop,
      {{.stop_line}} the stop's line as the orch would read it,
-     {{.verbs}} the verbs the settlement table opened to the piecer, one list item each with its commands,
+     {{.verbs}} the verbs the piecer may settle with, one list item each with its commands,
      {{.verb_names}} the verb names a settled verdict may record, {{.verdict_path}} the one file the piecer writes,
      {{.parent_directive}} the hand-back variant of the shared parent directive rendered by internal/parentdirective,
      and {{.edit_directive}} the edit directive of the engine the prompt launches on, rendered by internal/editdirective.

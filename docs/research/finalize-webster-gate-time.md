@@ -6,7 +6,11 @@ commit: bb0b3edff
 by: finalize-webster-gate-time, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; section 5's third step is acted on, as every test binary's entry point now links no `lymdirs`; placement, the split call and Neve's parallelism are not.
+  open; section 5's third step is acted on, as every test binary's entry point now links no `lymdirs`;
+  of its open points, the coverage gap is closed (`farm-skipped-tests-run-local`):
+  a passing farm call already ran most of the skipped tests on the local machine,
+  and the memory-cap, Python toolchain and name-resolution skips now go there too.
+  Placement, the split call and Neve's parallelism are not acted on.
 ```
 
 A measurement report: it records one reading of the gate's run records on 2026-12-17 and is not kept current.

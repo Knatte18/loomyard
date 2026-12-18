@@ -54,15 +54,15 @@ func (m *Module) settledStop(item Item) bool {
 	default:
 		return false
 	}
-	state, halt, found, err := m.deps.RunState(item.Slug)
+	status, found, err := m.deps.RunState(item.Slug)
 	if err != nil {
 		logger.Warn("autonomyengine: the run's state does not read, so the item goes out unjudged", "kind", item.Kind, "slug", item.Slug, "error", err)
 		return false
 	}
-	if !found || !slices.Contains(standing, state) {
+	if !found || !slices.Contains(standing, status.State) {
 		return true
 	}
-	return stampedHalt != "" && halt != "" && halt != stampedHalt
+	return stampedHalt != "" && status.Halt != "" && status.Halt != stampedHalt
 }
 
 // escalationStamp returns the halt stamp line carries and reports whether its class is a review or budget escalation.

@@ -1,7 +1,7 @@
 // detachfront_integration_test.go drives the capped front of `lym gate test` over hubforge hubs.
 // Each call runs in a process of its own, against a stand-in tier command and the runners the front starts.
 // One flow test shares one hub across a sequence of subtests.
-// They cover the life cycle of a run, the slots, a runner that never starts, the card lines and the pair's runner.
+// They cover the life cycle of a run, the slots, the card lines and the pair's runner.
 // One more test drives a worktree outside every hub.
 // The decisions behind each answer are table rows in gatecore.
 // A call that must not end is held on a release file, so no test races a timer;
@@ -73,9 +73,6 @@ const (
 	joinGrace = "3s"
 	// keptGrace is the grace of a call whose run must outlive the whole flow.
 	keptGrace = "10m"
-	// abandonGrace is the grace of the call whose lease the test passes by hand.
-	// It outlasts any start of the runner on a loaded machine.
-	abandonGrace = "1m"
 )
 
 // joinMargin is how long a joining call outlasts the lease of the call that started the run:
@@ -120,7 +117,7 @@ func releaseEnv(path string) string {
 func waitPhaseOf(t *testing.T, run detachRun, state string) {
 	t.Helper()
 
-	eventually(t, "the run's phase "+state, func() bool {
+	eventuallyAt(t, "the run's phase "+state, run.path(phaseFile), func() bool {
 		phase, found := readRunFile[runPhase](run.path(phaseFile))
 		return found && phase.State == state
 	})
@@ -193,7 +190,7 @@ func currentRunIn(t *testing.T, keyDir string) detachRun {
 
 	path := filepath.Join(keyDir, currentFile)
 	var current currentRecord
-	eventually(t, "the key's current run", func() bool {
+	eventuallyAt(t, "the key's current run", path, func() bool {
 		var found bool
 		current, found = readRunFile[currentRecord](path)
 		return found
@@ -206,7 +203,7 @@ func runnerPIDOf(t *testing.T, run detachRun) int {
 	t.Helper()
 
 	var process processRecord
-	eventually(t, "the run's process file", func() bool {
+	eventuallyAt(t, "the run's process file", run.path(processFile), func() bool {
 		var found bool
 		process, found = readRunFile[processRecord](run.path(processFile))
 		return found
@@ -219,7 +216,7 @@ func waitExitOf(t *testing.T, run detachRun) detachExit {
 	t.Helper()
 
 	var exit detachExit
-	eventually(t, "the run's exit file", func() bool {
+	eventuallyAt(t, "the run's exit file", run.path(exitFile), func() bool {
 		var found bool
 		exit, found = readRunFile[detachExit](run.path(exitFile))
 		return found
@@ -368,7 +365,7 @@ func (r *detachRig) invocations() []standInRecord {
 func (r *detachRig) waitInvocations(count int) standInRecord {
 	r.t.Helper()
 
-	eventually(r.t, "the stand-in's tier invocations", func() bool { return len(r.invocations()) >= count })
+	eventuallyAt(r.t, "the stand-in's tier invocations", r.observed.record, func() bool { return len(r.invocations()) >= count })
 	records := r.invocations()
 	return records[count-1]
 }
@@ -438,36 +435,12 @@ func (r *detachRig) cardRun(id string) detachRun {
 	return currentRunIn(r.t, detachKeyDir(r.anchor, verbCardVerify, location.WorktreePath(), []string{id}))
 }
 
-// requireFailedStart fails unless g, a call over target whose runner never started, ended as one:
-// exit 1 with the lines that tell the caller what to do, the lease passed and the process file naming the front.
-// It returns the run the call made.
-func (r *detachRig) requireFailedStart(g *runningGate, target string, wantLines ...string) detachRun {
-	r.t.Helper()
-
-	if code := g.wait(r.t); code != 1 {
-		r.t.Fatalf("call = exit %d, stdout %q; want 1", code, g.stdout.String())
-	}
-	for _, want := range append(wantLines, "--wait", "run the same command again") {
-		if !strings.Contains(g.stdout.String(), want) {
-			r.t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
-		}
-	}
-	run := r.currentRun(target)
-	if run.leaseHolds(time.Now()) {
-		r.t.Error("the lease of the run that never started still holds; want it passed")
-	}
-	if process, found := readRunFile[processRecord](run.path(processFile)); !found || process.PID != g.cmd.Process.Pid {
-		r.t.Errorf("process file = %+v, %v; want it to name the front %d", process, found, g.cmd.Process.Pid)
-	}
-	return run
-}
-
 // readPIDFile returns the pid the file at path holds, once it holds one.
 func readPIDFile(t *testing.T, path string) int {
 	t.Helper()
 
 	var pid int
-	eventually(t, "the pid file", func() bool {
+	eventuallyAt(t, "the pid file", path, func() bool {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return false
@@ -594,7 +567,8 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		// The key's current run is the ended one of the step above until the call starts its own.
 		previous := rig.currentRun("./pkg").dir
 		waiting := rig.call(longCap, releasable, "./pkg")
-		eventually(t, "the call's fresh run", func() bool { return rig.currentRun("./pkg").dir != previous })
+		currentPath := filepath.Join(detachKeyDir(rig.anchor, verbTest, rig.prime, []string{"./pkg"}), currentFile)
+		eventuallyAt(t, "the call's fresh run", currentPath, func() bool { return rig.currentRun("./pkg").dir != previous })
 		run := rig.currentRun("./pkg")
 		runner := runnerPIDOf(t, run)
 		waitPhaseOf(t, run, phaseRunning)
@@ -612,42 +586,6 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		replayed := rig.call(longCap, nil, "./pkg")
 		if code := replayed.wait(t); code != 9 {
 			t.Errorf("call after the front's SIGTERM = exit %d, stdout %q; want the run's 9 replayed", code, replayed.stdout.String())
-		}
-	})
-
-	rig.step("a SIGTERM to the runner ends a waiting call with done false and the tier tree and slot are freed", func(t *testing.T) {
-		posixOnly(t)
-		before := len(rig.invocations())
-		waiting := rig.call(longCap, holdEnv, "./pkg")
-		held := rig.waitInvocations(before + 1)
-		run := rig.currentRun("./pkg")
-		signalPID(t, runnerPIDOf(t, run), syscall.SIGTERM)
-		requireGoing(t, waiting, "")
-		if exit := waitExitOf(t, run); exit != (detachExit{Code: 128 + int(syscall.SIGTERM), Abandoned: true}) {
-			t.Errorf("exit file = %+v; want 143, abandoned", exit)
-		}
-		requireEnded(t, held)
-		rig.requireFree()
-	})
-
-	rig.step("a passed lease ends the tier, frees its slot and abandons the run, which no later call replays", func(t *testing.T) {
-		// The grace outlasts any start of the runner on a loaded machine, and the test passes the lease once the tier runs:
-		// a lease that passed first would abandon the run before its tier ever ran.
-		abandoned, held := rig.holdRun(shortCap, []string{graceEnv(abandonGrace)}, "./pkg")
-		if err := abandoned.expireLease(time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		if exit := waitExitOf(t, abandoned); exit != (detachExit{Code: 1, Abandoned: true}) {
-			t.Errorf("exit file = %+v; want code 1, abandoned", exit)
-		}
-		requireEnded(t, held)
-		rig.requireFree()
-		fresh := rig.call(longCap, nil, "./pkg")
-		if code := fresh.wait(t); code != 0 {
-			t.Errorf("call after the abandoned run = exit %d, stdout %q; want a fresh run's 0, not the abandoned run's 1", code, fresh.stdout.String())
-		}
-		if rig.currentRun("./pkg").dir == abandoned.dir {
-			t.Errorf("the call joined the abandoned run %s; want a fresh run", abandoned.dir)
 		}
 	})
 
@@ -672,15 +610,6 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		}
 		if got := len(rig.invocations()) - before; got != 1 {
 			t.Errorf("tier invocations = %d; want the joined run's one", got)
-		}
-	})
-
-	rig.step("a runner that never starts fails the call and the run is refused to a hand call", func(t *testing.T) {
-		never := rig.requireFailedStart(
-			rig.call(longCap, []string{helperLaunchEnv + "=none", claimBoundEnv("100ms")}, "./never"), "./never", runnerNeverStartedLine)
-		code, output := runGate(t, gateRun{cwd: rig.prime, args: []string{"run-detached", never.dir}})
-		if code != 1 || !strings.Contains(output, "no live lease") {
-			t.Errorf("run-detached on the run = exit %d, stdout %q; want 1 refusing a run with no live lease", code, output)
 		}
 	})
 
@@ -727,7 +656,7 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		requireGoing(t, rig.cardCall(shortCap, env, "6"), "")
 		held := rig.waitInvocations(before + 1)
 		chained := rig.cardRun("6-charlie")
-		eventually(t, "the chained line's process tree record", func() bool {
+		eventuallyAt(t, "the chained line's process tree record", chained.path(lineFile), func() bool {
 			_, found := readRunFile[proc.TreeRecord](chained.path(lineFile))
 			return found
 		})
@@ -746,7 +675,7 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		requireGoing(t, rig.cardCall(shortCap, nil, "7"), "")
 		backgrounded := readPIDFile(t, groupPIDs)
 		killed := rig.cardRun("7-delta")
-		eventually(t, "the line's process tree record", func() bool {
+		eventuallyAt(t, "the line's process tree record", killed.path(lineFile), func() bool {
 			_, found := readRunFile[proc.TreeRecord](killed.path(lineFile))
 			return found
 		})

@@ -203,7 +203,7 @@ func TestFarmPair(t *testing.T) {
 		if listen != cfg.Farm.Listen {
 			t.Errorf("gate farm pair answered listen %q; the config holds %q", listen, cfg.Farm.Listen)
 		}
-		waitFarmStatus(t, lym, prime, func(s farmStatusDoc) bool { return s.Live && s.Address == cfg.Farm.Listen })
+		waitFarmStatus(t, lym, prime, farmPaths(h.Location), func(s farmStatusDoc) bool { return s.Live && s.Address == cfg.Farm.Listen })
 		record, _, err := farmlisten.ReadState(farmPaths(h.Location))
 		if err != nil {
 			t.Fatal(err)

@@ -10,7 +10,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
@@ -125,93 +124,12 @@ func TestEligibility_InterruptedPawlRows(t *testing.T) {
 	}
 }
 
-// TestCheckStop_CarriesAutonomy pins the level on the Stop CheckStop returns for an admitted budget escalation.
-// The level is the Autonomy reader's answer, or AutonomyOff when no reader is set.
-func TestCheckStop_CarriesAutonomy(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name     string
-		autonomy func() dobbyengine.AutonomyLevel
-		want     dobbyengine.AutonomyLevel
-	}{
-		{name: "full", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyFull }, want: dobbyengine.AutonomyFull},
-		{name: "halts", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyHalts }, want: dobbyengine.AutonomyHalts},
-		{name: "nil reader reads off", want: dobbyengine.AutonomyOff},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			readers := Readers{
-				PendingEscalation: func(string) (shedadapters.EscalationCause, string, bool, error) {
-					return shedadapters.EscalationBudget, "brief.md", true, nil
-				},
-				InterruptPolicy: func(string) string { return "" },
-				Autonomy:        tt.autonomy,
-			}
-			status := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: "Plan-Bouncer"}
-
-			stop, briefPath, err := CheckStop(status, "", "", false, readers)
-
-			if err != nil {
-				t.Fatalf("CheckStop() error = %v; want nil", err)
-			}
-			if briefPath != "brief.md" {
-				t.Errorf("CheckStop() briefPath = %q; want %q", briefPath, "brief.md")
-			}
-			if stop.Autonomy != tt.want {
-				t.Errorf("CheckStop() Stop.Autonomy = %q; want %q", stop.Autonomy, tt.want)
-			}
-		})
-	}
-}
-
-// TestCheckStop_TacklerHandBack pins that a tackler's hand-back to the arbiter is eligible at full autonomy alone.
-// At every other level, an unset reader reading off, the refusal ends with HandBackWayForward.
-func TestCheckStop_TacklerHandBack(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name     string
-		autonomy func() dobbyengine.AutonomyLevel
-		wantErr  bool
-	}{
-		{name: "full", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyFull }},
-		{name: "halts", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyHalts }, wantErr: true},
-		{name: "nil reader reads off", wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			readers := Readers{InterruptPolicy: func(string) string { return "" }, Autonomy: tt.autonomy}
-			status := shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Darn-Write", Error: "the writer asks which restore the farm run takes"}
-
-			stop, _, err := CheckStop(status, "", "", true, readers)
-
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("CheckStop(hand-back) error = %v; want an error: %v", err, tt.wantErr)
-			}
-			if tt.wantErr && !strings.HasSuffix(err.Error(), HandBackWayForward) {
-				t.Errorf("CheckStop(hand-back) error = %q; want it to end with %q", err, HandBackWayForward)
-			}
-			if !stop.TacklerHandBack {
-				t.Error("CheckStop(hand-back) Stop.TacklerHandBack = false; want true")
-			}
-		})
-	}
-}
-
 // TestEscalationEligible pins EscalationEligible over fake readers:
 // only a pending hard-cap, circling, budget, decision or stalemate escalation is eligible.
-// An escalation only the operator settles is not, unless its segment's extra round is open or granted at it.
 // Every refused row also runs Check over an awaiting status and wants the refusal to end with HandBackWayForward.
 func TestEscalationEligible(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// operatorAlone is a round at full autonomy the Bouncer left to the operator at the hard cap, its grant at grantRound.
-	operatorAlone := func(grantRound int) *shedadapters.EscalationFacts {
-		return &shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: grantRound}
-	}
 	tests := []struct {
 		name string
 		// producer is the awaiting row; empty means a Bouncer row.
@@ -219,22 +137,8 @@ func TestEscalationEligible(t *testing.T) {
 		cause    shedadapters.EscalationCause
 		pending  bool
 		err      error
-		// facts is what the facts reader finds, at autonomy full; nil leaves the reader unset.
-		facts *shedadapters.EscalationFacts
-		want  bool
+		want     bool
 	}{
-		{name: "pending budget at the hard cap with the extra round open", cause: shedadapters.EscalationBudget, pending: true, facts: operatorAlone(0), want: true},
-		{name: "pending budget at the hard cap granted at this round", cause: shedadapters.EscalationBudget, pending: true, facts: operatorAlone(4), want: true},
-		{name: "pending budget at the raised hard cap after the grant", cause: shedadapters.EscalationBudget, pending: true, facts: operatorAlone(3)},
-		{
-			name: "pending budget whose grant at the same round number was carried from an earlier generation", cause: shedadapters.EscalationBudget, pending: true,
-			facts: &shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"F1"}, GrantRound: 4, GrantCarried: true},
-		},
-		{
-			name: "pending budget at the hard cap left to the orch has its extra round open", cause: shedadapters.EscalationBudget, pending: true,
-			facts: &shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationBudget, AtHardCap: true, OpenBlocking: []string{"F1"}},
-			want:  true,
-		},
 		{name: "pending hard-cap", cause: shedadapters.EscalationHardCap, pending: true, want: true},
 		{name: "pending circling", cause: shedadapters.EscalationCircling, pending: true, want: true},
 		{name: "pending budget", cause: shedadapters.EscalationBudget, pending: true, want: true},
@@ -253,10 +157,6 @@ func TestEscalationEligible(t *testing.T) {
 					return tt.cause, "brief.md", tt.pending, tt.err
 				},
 				InterruptPolicy: func(string) string { return "" },
-			}
-			if tt.facts != nil {
-				readers.Autonomy = func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyFull }
-				readers.EscalationFacts = func(string) (shedadapters.EscalationFacts, bool, error) { return *tt.facts, true, nil }
 			}
 			producer := tt.producer
 			if producer == "" {

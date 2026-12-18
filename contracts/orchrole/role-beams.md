@@ -69,7 +69,7 @@ Then run `lym loom resume` in the beam's worktree after the fix the halt names.
 
 ## A drained beam
 
-lym posts `[beam drained] <slug>` once an autonomous beam's work is done.
+lym posts `[beam drained] <slug>` once a beam's work is done.
 On that line, take these steps from the first not done, for the beam the line names:
 
 1. Run `lym beam merge-parent <slug>` only when `lym beam pr open` refuses a conflict.

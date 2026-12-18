@@ -156,7 +156,8 @@ and `lym help index` lists every command meant for you.
 - **Parallel tasks, beams and machines.** Tasks run in parallel.
   A project on the board can become a **beam**, a long-lived branch its tasks land into and that lands as one unit.
   A new beam is root-driven: the prime's orch and dobby drive its tasks.
-  `lym adopt <beam>` makes it self-driven, with an orch and a dobby of its own.
+  `lym adopt <beam>` makes it self-driven, with an orch and a dobby of its own,
+  and `lym beam root-drive <beam>` hands it back to the orch and dobby above it.
   A run's state is pushed with the records repository.
   Each board entry has one owner machine, and `lym adopt` takes a beam, or the prime's work,
   and its runs over from another of your machines.

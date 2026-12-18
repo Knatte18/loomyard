@@ -52,7 +52,6 @@ func NewBeamAwait(name string, deps Deps) (*BeamAwait, error) {
 		seam{"ReadyStands", deps.ReadyStands != nil},
 		seam{"StampWake", deps.StampWake != nil},
 		seam{"Notify", deps.Notify != nil},
-		seam{"Autonomous", deps.Autonomous != nil},
 		seam{"HoldsCommits", deps.HoldsCommits != nil},
 		seam{"WorkRemains", deps.WorkRemains != nil},
 		seam{"Paths.DrainMarker", deps.Paths.DrainMarker != ""},
@@ -272,16 +271,13 @@ func (r *awaitRun) noticeDownDobby() {
 	}
 }
 
-// noticeDrain posts one `[beam drained]` line when the beam's work is done while its orch is autonomous.
+// noticeDrain posts one `[beam drained]` line when the beam's work is done.
 // The work is done when the beam holds commits beyond its parent and no member or child pair remains.
 // A standing ready record also keeps the work from counting as done.
 // Remaining work removes the drain marker, so a member that opens again lets the next drain post again.
 // The marker is written once the post reached an orch, and a standing marker posts nothing.
 // A seam that fails is logged and decides nothing on that wake.
 func (r *awaitRun) noticeDrain() {
-	if !r.deps.Autonomous() {
-		return
-	}
 	remains, err := r.deps.WorkRemains()
 	if err != nil {
 		logger.Warn("pawlengine: whether work remains under the beam could not be read, so no drain notice is decided", "producer", r.name, "error", err)

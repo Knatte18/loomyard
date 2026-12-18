@@ -7,6 +7,7 @@
 //   - `lym beam merge-parent <slug>` files a task that merges a beam's parent branch into it;
 //   - `lym beam start [slug] [--all]` brings up a beam's dobby and orch;
 //   - `lym beam stop [slug] [--all]` brings them down, and with `--all` the whole hub on this machine;
+//   - `lym beam root-drive <slug>` makes a self-driven beam root-driven again, the reverse of `lym adopt <slug>`;
 //   - `lym beam status` shows every local dobby and orch;
 //   - `lym beam autonomy` prints the worktree's `beam.autonomy` level and the resolved settlement table's action rows,
 //     which say what each level lets the orch decide, so the orch reads its powers from the table at the level in force.
@@ -64,7 +65,8 @@
 // The dobby and orch of the nearest self-driven worktree above it drive its tasks and ask its landing.
 // That is the prime's at the top, and the beam runs no dobby or orch of its own.
 // A project that is a beam already keeps its mark, so a beam made before the mark existed stays self-driven.
-// `lym adopt <slug>` records an owner for a root-driven beam and makes it self-driven.
+// `lym adopt <slug>` records an owner for a root-driven beam and makes it self-driven,
+// and `lym beam root-drive <slug>` makes it root-driven again.
 // `lym beam start` and `lym beam status` leave a root-driven beam out, and `lym beam start <slug>` refuses one.
 // So the envelope of a root-driven beam names the adopt and then `lym beam start <slug>` as the way to its own orch.
 // A run in flight is reported live and starts nothing.
@@ -260,6 +262,20 @@
 // Bound: the stop ends agent steps mid-step; a run's transitions are pushed or owed,
 // so the cut step runs again once `lym beam start --all` or `lym s` brings the hub back.
 // A stop that dies midway leaves its pause entry, which `lym tender resume` lifts.
+//
+// # root-drive
+//
+// `root-drive <slug>` resolves its target as `stop` does and refuses the prime.
+// Before anything stops, it refuses an entry the board does not hold as an open beam.
+// It refuses a beam that is root-driven already and a beam another machine owns.
+// It refuses a beam whose worktree above another machine owns, since a root-driven beam moves with that worktree.
+// It refuses a run from inside the beam's own orch pane, since the stop ends that pane before the board write.
+// It then calls `orchcli.BeamDown` and makes the owner write only once the beam's orch and dobby are down.
+// The write clears the beam's owner and sets its root-driven mark.
+// So the beam's own dobby never drives its runs beside the dobby above it.
+// The dobby and orch of the nearest self-driven worktree above then drive the beam's tasks, runs and landing.
+// They read the board's mark at their next tick, so a run in flight goes on and nothing restarts.
+// A failed stop leaves the beam self-driven, and the refusal names `lym beam start <slug>`.
 //
 // # status
 //

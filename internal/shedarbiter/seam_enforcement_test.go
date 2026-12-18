@@ -19,7 +19,6 @@ var shedarbiterAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentconfig",
 	"github.com/Knatte18/loomyard/internal/arbiterstop",
 	"github.com/Knatte18/loomyard/internal/discussionparser",
-	"github.com/Knatte18/loomyard/internal/dobbyengine",
 	"github.com/Knatte18/loomyard/internal/editdirective",
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/loomengine",
@@ -31,7 +30,6 @@ var shedarbiterAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/shuttleengine",
 	"github.com/Knatte18/loomyard/internal/stencil",
 	"github.com/Knatte18/loomyard/internal/stencilstore",
-	"github.com/Knatte18/loomyard/internal/stopclass",
 }
 
 // shedarbiterDeniedImport reports whether importPath is one of the imports the package never makes:

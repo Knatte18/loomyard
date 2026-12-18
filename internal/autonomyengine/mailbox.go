@@ -25,7 +25,7 @@ import (
 // The waiting drafts fall due together once none has changed for a quiet window.
 // Once one has waited three windows, each that has stood a window is due.
 // All those due at now go in one offer.
-// It drops the held halts of runs gone from the dobby, and retries the holds and held lines still owed.
+// It drops the held halts of runs gone from the dobby, and retries the holds still owed.
 // It removes the forward files and answerer directories the module no longer needs.
 // It writes the tick record only once the mailbox read succeeded.
 // Each step's failure is logged once per episode and the later steps still run.
@@ -43,7 +43,7 @@ func (m *Module) Tick(ctx context.Context, now time.Time) error {
 		m.noteStep("mark the held mail", m.markHeld()),
 		m.noteStep("offer the draft tasks", m.offerDrafts(now)),
 		m.noteStep("prune the held halts", m.pruneHeld()),
-		m.noteStep("retry the owed holds", m.retryHeld(ctx)),
+		m.noteStep("retry the owed holds", m.retryHeld()),
 		m.noteStep("prune the forwards and answerers", m.pruneFiles(now)),
 	}
 	if readErr == nil {
@@ -226,10 +226,9 @@ func (m *Module) handleReply(ctx context.Context, now time.Time, reply creelengi
 }
 
 // forwardPost dispatches a post or question that a run sent the module to the orch it names, or to the dobby's orch.
-// A question goes to an answerer instead where the answerer-start row gives lym the start at the run's level read now.
+// A question goes to an answerer instead, unless none starts.
 // A post or question ends its sender's wait.
 // A held-turn notice of an agent within its wait, or whose question an answerer works on, is batched instead.
-// It is batched only where lym takes the item at the run's level.
 // It records the message in the relay record's Sent list once it went out or was batched.
 // A failure of that record after the message went out wraps errSentUnrecorded.
 func (m *Module) forwardPost(ctx context.Context, now time.Time, message creelengine.Message) error {

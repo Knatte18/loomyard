@@ -1,5 +1,5 @@
 <!-- This is the instruction a forward file opens with when the item is for information:
-     the kind has no settlement row, or its verdict gives the orch no step.
+     its kind or its verdict gives the orch no step, or the run is held for the operator.
      It is filled via internal/stencil.FillOptional by internal/autonomyengine.
      {{.kind_rules}} is the item kind's fragment and is required non-empty.
      {{.slug}} is the item's run, optional, blank for an item about no run. -->

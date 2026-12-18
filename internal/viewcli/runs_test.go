@@ -107,7 +107,6 @@ func TestCirclingActions(t *testing.T) {
 	}{
 		{"ReviewEscalation", stopclass.ClassReviewEscalation, shedengine.StateBlocked, "Code-Review", both},
 		{"BudgetEscalation", stopclass.ClassBudgetEscalation, shedengine.StateBlocked, "Code-Review", both},
-		{"OperatorStepAwaitingAtABouncer", stopclass.ClassOperatorStep, shedengine.StateAwaiting, loomshed.NameCodeBouncer, both},
 		{"BlockedAtFinalize", stopclass.ClassUnnamed, shedengine.StateBlocked, loomshed.NameFinalize, []string{"circling-accept"}},
 		{"OperatorStepBlockedAtAReview", stopclass.ClassOperatorStep, shedengine.StateBlocked, "Code-Review", nil},
 	}

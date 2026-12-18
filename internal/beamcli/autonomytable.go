@@ -76,8 +76,9 @@ func autonomyCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Prints the worktree's ` + autonomyName() + ` level, read as a run reads it, and the
 resolved settlement table's action rows: one row per kind of decision, one column per
-level. A cell names who takes the action: the operator, the orch, lym, held
-(nobody, the run is held) or none, or the setting that decides. A cell reading
+level. A cell names who takes the action: the operator, the orch, lym or
+none, or the setting that decides. A run's stops have no row, since the orch
+settles those of the runs it parents at every level. A cell reading
 "orch, reports" has the orch take the action and report it to the operator
 afterwards. A cell an override set names the place that set it and its shipped
 verdict, and a cell narrowed because a place did not read names that place.
