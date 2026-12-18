@@ -114,7 +114,9 @@
 // under an environment variable that adds config or changes how git finds a repository;
 // and for a hasconfig condition, a file git refuses or a repository format the read does not know.
 // RemoteURL reads a remote's URL from the same config, as `git remote get-url` prints it.
-// It runs that command for a remote with no URL or a URL rewrite git refuses.
+// It runs that command for a name no config entry configures, a remote with no URL, or a URL rewrite git refuses.
+// ConfiguredRemoteURL is the in-process half alone: it fails with ErrRemoteURLNeedsGit where RemoteURL runs git,
+// so a caller with its own runner asks git through that runner.
 // Bound: a key git refuses only where a command reads it, such as a core key written with no value, fails no read.
 // Bound: git's check of a repository's owner, and its stop at a mount point, are not followed.
 // A repository either would make git refuse or miss is read.

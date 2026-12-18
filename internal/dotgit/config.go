@@ -91,7 +91,7 @@ var (
 // A file's parse is kept while the file stands unchanged.
 // So the files the worktrees of one repository share are parsed once.
 // It fails with ErrConfigUnsupported wherever git's answer could differ from the read:
-// for a file git refuses or a hasconfig condition;
+// for a file git refuses, or accepts but its releases read differently, or a hasconfig condition;
 // for an include path naming another user's home or git's prefix;
 // for a repository format git does not know;
 // for a bare repository while the system or global config sets `safe.bareRepository`;
