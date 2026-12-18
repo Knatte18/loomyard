@@ -194,7 +194,9 @@ Its version is rustc's release with cargo-nextest's appended, such as `1.83.0+ne
 so a new rustc or a new cargo-nextest provisions the farm again.
 A rustc under `/usr` or `/usr/local`, or a sysroot not laid out as rustup's, keeps the tier on this machine,
 and the line names rustup and `cargo install --locked cargo-nextest` as the way forward.
-The farm machine's setup script installs `gcc` and `libc6-dev`, since rustc links a test binary with the system's C compiler.
+The farm machine needs `gcc` and `libc6-dev`, since rustc links a test binary with the system's C compiler.
+The operator installs them in the farm's distribution with `sudo apt-get install --no-install-recommends gcc libc6-dev`,
+which the farm's lacking-package line names.
 
 A run sends the crates.io crates of the worktree's `Cargo.lock`.
 This machine's gate call fetches each crate the farm lacks from crates.io, checks it against the lock's checksum,

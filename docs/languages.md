@@ -168,7 +168,9 @@ The `farm` block:
   It may also hold `{toolchain}`, the program the run uses.
 - `go_flags` are appended to `GOFLAGS` of every command of a farm run.
 - `prebuilds` lets a farm run ask for its program under test to be built once, before its commands.
-- `system_packages` are the OS packages the farm machine's setup script installs for a hub whose farm runs the language.
+- `system_packages` are the OS packages the farm machine needs for a hub whose farm runs the language.
+  The operator installs them in the farm's distribution with `sudo apt-get install --no-install-recommends <packages>`,
+  which the farm's lacking-package line names.
 - `dependencies` is the dependency kind.
 
 The `python` row's block is one example: its `run_settings` set uv offline, `UV_PYTHON` through `{toolchain}`

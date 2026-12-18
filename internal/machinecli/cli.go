@@ -3,6 +3,8 @@
 package machinecli
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
@@ -28,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/vscode"
+	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/peerengine"
 )
@@ -91,8 +94,10 @@ type deps struct {
 	accountNumbers func() ([]int, error)
 	// peerRecord returns this machine's record of the peers it serves and how.
 	peerRecord func() (peerengine.Record, error)
-	// farmServer starts the own-user farm server through lymPath and reports whether one served already.
-	farmServer func(lymPath string) (running bool, err error)
+	// units returns the operator's systemd user manager.
+	units func() (farmserve.UserUnits, error)
+	// stateDir returns the per-user lym state directory of the peer record.
+	stateDir func() (string, error)
 	// setup are the seams of the setup report.
 	setup machinesetup.Deps
 	// inTent reports whether this process runs inside a tent.
@@ -153,10 +158,20 @@ func productionDeps() deps {
 		desktop:        desktoplauncher.Locate,
 		accountNumbers: registeredAccountNumbers,
 		peerRecord:     readPeerRecord,
-		farmServer:     spawnOwnUserServer,
-		setup:          setupDeps(),
-		inTent:         tenting.Inside,
-		releaseDirs:    netstate.ReleaseDirs,
+		units: func() (farmserve.UserUnits, error) {
+			configHome, err := os.UserConfigDir()
+			if err != nil {
+				return farmserve.UserUnits{}, fmt.Errorf("resolve the operator's config directory: %w", err)
+			}
+			return farmserve.UserUnitsOf(configHome), nil
+		},
+		stateDir: func() (string, error) {
+			dirs, err := netstate.PeerDirs()
+			return dirs.State, err
+		},
+		setup:       setupDeps(),
+		inTent:      tenting.Inside,
+		releaseDirs: netstate.ReleaseDirs,
 	}
 }
 
@@ -235,10 +250,11 @@ It keeps one launcher per registered Claude account, which runs lym claude login
 <n>: a missing one is added and one whose number is no longer registered is
 removed.
 
-While lym peer serve on --own-user is in force it also starts the farm server that
+Once lym peer start has started the peer service it starts that service too, and
+while lym peer serve on --own-user is in force it also starts the farm server that
 runs the peers' gate tier runs as this user, each run confined to a subordinate
 id with the home directory masked. A machine that cannot confine a run so serves
-no peer, and the result names what to check; the hubs start all the same.
+no peer, and the result names what to check.
 
 A hub that does not read, or a worktree that does not start, makes it exit
 non-zero; fix the cause it names and run it again.

@@ -1,6 +1,5 @@
 // farmmachine.go keeps what every hub on this machine shares of one farm machine.
 // Its record holds the farm machine's SSH destination and each paired hub's packages.
-// The one setup script is rendered from that record.
 // An SSH check tells whether the farm machine trusts this machine and holds a hub's packages.
 
 package gatecli
@@ -11,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -19,9 +17,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -49,34 +45,12 @@ func farmMachineDir(stateDir string, target sshTarget) string {
 	return filepath.Join(stateDir, lymdirs.FarmMachinesDirName, name)
 }
 
-// machineSetupPackages returns the OS packages the setup script installs for every hub machine records:
-// the tools every farm run needs, then each hub's packages in the order of the hubs' paths, each once.
-// It refuses a name that is no Debian package name.
-// The record is a file outside every hub, and each name is written into a script that runs as root.
-func machineSetupPackages(machine farmMachine) ([]string, error) {
-	packages := slices.Clone(farmToolPackages)
-	for _, hub := range slices.Sorted(maps.Keys(machine.Packages)) {
-		for _, name := range machine.Packages[hub] {
-			if !langtable.IsDebianPackageName(name) {
-				return nil, fmt.Errorf("the farm machine's record names %q for the hub at %s, which is no Debian package name", name, hub)
-			}
-			if !slices.Contains(packages, name) {
-				packages = append(packages, name)
-			}
-		}
-	}
-	return packages, nil
-}
-
 // writeFarmMachineSetup records the pairing of the hub at hubPath with the farm machine target names.
 // The record keeps destination as this machine's, for every hub on it, and packages as the hub's own.
 // It drops each recorded hub whose path no longer exists.
-// It then rewrites that farm machine's setup script from every recorded hub's packages.
 // The hub's entries in every other farm machine's record stay, so a hub pairs with several farm machines at once.
-// It returns target's script path and the packages that script installs.
-func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, destination string, packages []string) (string, []string, error) {
-	dir := farmMachineDir(stateDir, target)
-	return updateFarmMachine(dir, target.port, func(machine *farmMachine) {
+func writeFarmMachineSetup(stateDir, hubPath string, target sshTarget, destination string, packages []string) error {
+	return updateFarmMachine(farmMachineDir(stateDir, target), func(machine *farmMachine) {
 		for hub := range machine.Packages {
 			if _, err := os.Stat(hub); hub != hubPath && errors.Is(err, fs.ErrNotExist) {
 				delete(machine.Packages, hub)
@@ -159,32 +133,21 @@ func listsExistingHub(machine farmMachine) bool {
 }
 
 // updateFarmMachine applies change to the record of the farm machine whose directory is dir.
-// It then rewrites that machine's setup script, for SSH port port, from the packages of each recorded hub.
-// It returns the script's path and the packages it installs.
-// The record and the script are written under one lock, so concurrent pairings leave a script that matches the record.
-func updateFarmMachine(dir, port string, change func(*farmMachine)) (string, []string, error) {
+// The update runs under the record's lock, so concurrent pairings each keep the others' entries.
+func updateFarmMachine(dir string, change func(*farmMachine)) error {
 	record := filepath.Join(dir, lymdirs.FarmMachineRecordName)
-	script := filepath.Join(dir, lymdirs.FarmSetupScriptName)
-	var installed []string
-	badEntry := false
 	err := state.UpdateJSON(record, record+".lock", func(machine farmMachine, _ bool) (farmMachine, error) {
 		if machine.Packages == nil {
 			machine.Packages = map[string][]string{}
 		}
 		change(&machine)
-		var err error
-		installed, err = machineSetupPackages(machine)
-		if err != nil {
-			badEntry = true
-			return machine, fmt.Errorf("%w; way forward: remove %s, then run `lym gate farm pair` from each hub paired with that farm machine", err, record)
-		}
-		return machine, fsx.AtomicWriteBytes(script, []byte(renderFarmSetupScript(port, installed)))
+		return machine, nil
 	})
-	if err != nil && !badEntry {
+	if err != nil {
 		err = fmt.Errorf("%w; way forward: remove %s when it holds no valid record, then run `lym gate farm pair` from each hub paired with that farm machine; "+
 			"otherwise re-run the same command", err, record)
 	}
-	return script, installed, err
+	return err
 }
 
 // probeFarmPackages logs in to the farm machine at destination as peer, with this machine's key for that peer.

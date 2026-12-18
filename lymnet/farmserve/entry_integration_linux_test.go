@@ -107,6 +107,54 @@ func handoffNaming(t *testing.T, handoff []byte, peer string) []byte {
 	return renamed
 }
 
+func TestFarmKeysPrintsTheKeyLinesForTheFarmUserAlone(t *testing.T) {
+	tiercheck.Require(t, 1)
+	t.Parallel()
+	bin := farmstart.Install(t)
+
+	// A policy as an earlier build wrote it, whose peer has no public key.
+	earlier := filepath.Join(t.TempDir(), "policy.json")
+	const earlierPolicy = `{"serving_off":false,"peers":[{"name":"peer","hubs":[],"slots":1}]}`
+	if err := os.WriteFile(earlier, []byte(earlierPolicy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	earlierFlags := append([]string{"-test-root", farmkit.ShortDir(t)}, farmkit.ProbeFlagsWithPolicy(t, earlier)...)
+
+	tests := []struct {
+		name  string
+		user  string
+		flags []string
+		code  int
+		// peer is the peer whose one line is printed, empty when nothing is.
+		peer string
+	}{
+		{"TheFarmUserGetsALinePerPeer", netdirs.FarmUserName, entryFlags(t), 0, farmkit.Peer},
+		{"AnotherUserGetsNothing", "root", entryFlags(t), 0, ""},
+		{"APolicyWithoutAPeersKeyGivesNoKeys", netdirs.FarmUserName, earlierFlags, 1, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stdout, stderr, code, err := farmstart.Run(bin, t.TempDir(), nil, sessionDeadline,
+				append([]string{farmwire.FarmCommand, peerengine.FarmKeysMode, tt.user}, tt.flags...)...)
+
+			if err != nil || code != tt.code {
+				t.Fatalf("keys %s = exit %d, stderr %q, error %v; want exit %d", tt.user, code, stderr, err, tt.code)
+			}
+			if tt.peer == "" {
+				if stdout != "" {
+					t.Errorf("keys %s printed %q; want nothing", tt.user, stdout)
+				}
+				return
+			}
+			if strings.Count(stdout, "\n") != 1 || !strings.HasSuffix(stdout, " lym-peer-"+tt.peer+"\n") {
+				t.Errorf("keys %s printed %q; want one line, the one of peer %s", tt.user, stdout, tt.peer)
+			}
+		})
+	}
+}
+
 func TestFarmEntryServesItsCommandWordsAlone(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
@@ -203,6 +251,46 @@ func TestFarmEntryServesItsCommandWordsAlone(t *testing.T) {
 		}
 	})
 
+	t.Run("ForwardEndsOnceThePolicyDropsThePeer", func(t *testing.T) {
+		t.Parallel()
+		flags := append(entryFlags(t), "-test-policy-recheck", "1s")
+		cmd := exec.Command(bin, entryArgs(farmkit.Peer, flags)...)
+		cmd.Env = append(os.Environ(), peerengine.OriginalCommandEnv+"="+peerengine.EntryForward)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = stdin.Close() })
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
+
+		line, err := bufio.NewReader(stdout).ReadString('\n')
+		if err != nil || strings.TrimSpace(line) != farmwire.ForwardReadyLine {
+			t.Fatalf("first line = %q, error %v; want %q", line, err, farmwire.ForwardReadyLine)
+		}
+		farmkit.WritePolicy(t, flagValue(t, flags, "-test-policy"), peerengine.Policy{})
+		exited := make(chan error, 1)
+		go func() { exited <- cmd.Wait() }()
+		select {
+		case <-exited:
+		case <-time.After(sessionDeadline):
+			t.Fatal("the forward held after the policy dropped its peer")
+		}
+
+		const want = "no longer approves peer " + farmkit.Peer
+		if code := cmd.ProcessState.ExitCode(); code != 1 || !strings.Contains(stderr.String(), want) {
+			t.Errorf("forward = exit %d, stderr %q; want exit 1 naming %q", code, stderr.String(), want)
+		}
+	})
+
 	t.Run("PortPrintsThePortThePolicyPinsForTheHub", func(t *testing.T) {
 		t.Parallel()
 		flags := entryFlags(t)
@@ -240,7 +328,7 @@ func TestFarmEntryServesItsCommandWordsAlone(t *testing.T) {
 			{"AnOriginNotAccepted", farmkit.Peer, peerengine.EntryPort + " " + otherOrigin, nil,
 				[]string{"lym peer approve " + farmkit.Peer + " --hubs " + farmkit.Origin + "," + otherOrigin}},
 			{"APeerThePolicyLacks", "stranger", peerengine.EntryForward, nil,
-				[]string{"lym peer approve stranger --offer <token>", "peer setup script"}},
+				[]string{"lym peer approve stranger --offer <token>", "lym peer start"}},
 			{"AHandoffNamingAnotherPeer", farmkit.Peer, peerengine.EntryStart, foreign,
 				[]string{"peer intruder", "peer " + farmkit.Peer, "lym machine name " + farmkit.Peer}},
 		}

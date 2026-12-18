@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shell"
@@ -29,9 +30,6 @@ import (
 
 // ErrNoLauncher reports that no terminal launcher is known on this machine.
 var ErrNoLauncher = errors.New("no terminal window launcher known here")
-
-// wslInteropPath exists on every WSL machine whose Windows interop is enabled, the interop wt.exe needs.
-const wslInteropPath = "/proc/sys/fs/binfmt_misc/WSLInterop"
 
 // Launcher opens terminal windows through one platform's terminal program.
 type Launcher struct {
@@ -76,7 +74,8 @@ func resolve(p probe) (Launcher, error) {
 	if p.goos != "linux" {
 		return Launcher{}, fmt.Errorf("%w: no launcher for %s", ErrNoLauncher, p.goos)
 	}
-	if p.getenv("WSL_DISTRO_NAME") != "" || p.fileExists(wslInteropPath) {
+	// The interop file also says wt.exe, a Windows program, can run.
+	if p.getenv(desktoplauncher.WSLDistroEnv) != "" || p.fileExists(desktoplauncher.WSLInteropPath) {
 		program, err := p.lookPath("wt.exe")
 		if err != nil {
 			return Launcher{}, fmt.Errorf("%w: WSL without wt.exe on PATH: %v", ErrNoLauncher, err)

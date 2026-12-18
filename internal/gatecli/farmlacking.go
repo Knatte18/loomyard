@@ -20,9 +20,7 @@ import (
 type farmLackingNotice struct {
 	// SSH is the farm machine's SSH destination.
 	SSH string `json:"ssh"`
-	// SetupScript is the path of the farm machine's setup script, which installs the lacking packages.
-	SetupScript string `json:"setup_script"`
-	// Packages are the lacking packages, in the order the setup script installs them.
+	// Packages are the lacking packages, in the order the hub names them.
 	Packages []string `json:"packages"`
 }
 
@@ -39,7 +37,7 @@ func recordFarmLacking(path string, notice farmLackingNotice) error {
 
 // farmLackingWarning returns the line a gate call prints while the notice at path names a lacking package.
 // The notice counts only when it is of the farm machine at currentSSH, the SSH destination the hub is paired with now.
-// The line names the packages, the farm machine and the setup script that installs them.
+// The line names the packages, the farm machine and the root step on it that installs them.
 // It returns "" when no notice names one, and when the notice is of another farm machine.
 // It also returns "" for a notice that cannot be read, which is only a cache.
 func farmLackingWarning(path, currentSSH string) string {
@@ -52,6 +50,11 @@ func farmLackingWarning(path, currentSSH string) string {
 		return ""
 	}
 	return fmt.Sprintf("gate test: the farm machine at %s lacks %s, which this hub's runs need; "+
-		"way forward: run %s on it once more, which installs them, then run `lym gate farm pair`, which clears this warning",
-		notice.SSH, strings.Join(notice.Packages, ", "), notice.SetupScript)
+		"way forward: run %s in its distribution, which installs them, then run `lym gate farm pair`, which clears this warning",
+		notice.SSH, strings.Join(notice.Packages, ", "), farmInstallCommand(notice.Packages))
+}
+
+// farmInstallCommand returns the root step that installs packages on a farm machine, to run in its distribution.
+func farmInstallCommand(packages []string) string {
+	return "`sudo apt-get install --no-install-recommends " + strings.Join(packages, " ") + "`"
 }

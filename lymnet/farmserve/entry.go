@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netdirs"
@@ -23,10 +24,16 @@ import (
 // handoffBoundBytes bounds the handoff a start reads, so the pairing it holds fits a pipe's capacity.
 const handoffBoundBytes = 32 << 10
 
+// forwardRecheck is the wait between two rereads of the policy while a peer's forward holds.
+const forwardRecheck = time.Minute
+
+// minForwardRecheck is the shortest such wait the options can name.
+const minForwardRecheck = time.Second
+
 // RunEntry serves the one command a peer's SSH session asked for, reading stdin from in and printing to out.
 // It refuses a peer opts.PolicyFile does not approve, whatever the command.
 // The commands are the peerengine words.
-// `forward` holds while in stays open after printing the ready line.
+// `forward` prints the ready line, then holds while in stays open and the policy keeps the peer's ports.
 // `port <origin>` prints the loopback port pinned for that hub of the peer.
 // `start` reads a handoff from in and starts or reaches the farm server that serves the peer's hub.
 // `packages <name>…` prints the named OS packages the machine lacks, one per line.
@@ -40,7 +47,7 @@ func RunEntry(opts Options, peer, command string, in io.Reader, out io.Writer) e
 	if !approved {
 		return fmt.Errorf("farmserve: %s does not approve peer %s; "+
 			"way forward: the operator runs `lym peer offer %s` on %s, then `lym peer approve %s --offer <token>` on %s, "+
-			"then the peer setup script on %s, each from a shell outside any lym session",
+			"then `lym peer start` on %s, each from a shell outside any lym session",
 			opts.Machine, peer, opts.Machine, peer, peer, opts.Machine, opts.Machine)
 	}
 	fields := strings.Fields(command)
@@ -53,14 +60,13 @@ func RunEntry(opts Options, peer, command string, in io.Reader, out io.Writer) e
 		if _, err := fmt.Fprintln(out, farmwire.ForwardReadyLine); err != nil {
 			return fmt.Errorf("farmserve: print the forward's ready line: %w", err)
 		}
-		_, err := io.Copy(io.Discard, in)
-		return err
+		return holdForward(opts, peer, hubPorts(entry), in)
 	case word == peerengine.EntryPort && len(arguments) == 1:
 		return printPinnedPort(opts, peer, entry, arguments[0], out)
 	case word == peerengine.EntryStart && len(arguments) == 0:
 		return startForPeer(opts, peer, in, out)
 	case word == peerengine.EntryPackages && len(arguments) > 0:
-		missing, err := missingPackages(cmp.Or(opts.DpkgStatus, netdirs.FarmDpkgStatusFile), arguments)
+		missing, err := peerengine.MissingPackages(cmp.Or(opts.DpkgStatus, netdirs.FarmDpkgStatusFile), arguments)
 		if err != nil {
 			return err
 		}
@@ -70,6 +76,55 @@ func RunEntry(opts Options, peer, command string, in io.Reader, out io.Writer) e
 		return nil
 	}
 	return refuseCommand(command)
+}
+
+// holdForward holds a peer's forward session while in stays open, and returns nil at its end.
+// Every recheck period it rereads the policy.
+// It returns an error once the policy no longer approves peer.
+// It also returns an error once the policy gives peer another set of ports than held, which is sorted.
+// A policy that cannot be read is no change.
+func holdForward(opts Options, peer string, held []int, in io.Reader) error {
+	ended := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, in)
+		ended <- err
+	}()
+	ticker := time.NewTicker(max(cmp.Or(opts.PolicyRecheck, forwardRecheck), minForwardRecheck))
+	defer ticker.Stop()
+	for {
+		select {
+		case err := <-ended:
+			return err
+		case <-ticker.C:
+		}
+		policy, err := peerengine.ReadPolicy(opts.PolicyFile)
+		if err != nil {
+			netlog.Debug("farmserve: the forward holds over an unreadable policy", "path", opts.PolicyFile, "err", err)
+			continue
+		}
+		entry, approved := policy.Accepts(peer)
+		change := ""
+		switch {
+		case !approved:
+			change = "no longer approves peer " + peer
+		case !slices.Equal(hubPorts(entry), held):
+			change = "changed the ports of peer " + peer
+		default:
+			continue
+		}
+		return fmt.Errorf("farmserve: %s %s, so its forward ends; the sender's listener asks for its port again",
+			opts.Machine, change)
+	}
+}
+
+// hubPorts returns the ports of the peer's accepted hubs, sorted.
+func hubPorts(entry peerengine.PolicyPeer) []int {
+	ports := make([]int, len(entry.Hubs))
+	for i, hub := range entry.Hubs {
+		ports[i] = hub.Port
+	}
+	slices.Sort(ports)
+	return ports
 }
 
 // refuseCommand returns the refusal of a command none of the entry's words matches.
@@ -163,51 +218,4 @@ func startEntryServer(opts Options, handoff farmwire.Handoff) (string, error) {
 	}
 	spawn.Reap(cmd, what)
 	return logPath, nil
-}
-
-// missingPackages returns the names among named that the dpkg status file at dpkgStatus holds no installed package for.
-// A name is held when an installed package has it or provides it.
-// The names come back in the order they were named, each once.
-func missingPackages(dpkgStatus string, named []string) ([]string, error) {
-	data, err := os.ReadFile(dpkgStatus)
-	if err != nil {
-		return nil, fmt.Errorf("farmserve: read the dpkg status: %w", err)
-	}
-	held := map[string]bool{}
-	name, status, provides := "", "", ""
-	// A stanza ends at a blank line; its Status field's last word is the package's state.
-	flush := func() {
-		if fields := strings.Fields(status); name != "" && len(fields) == 3 && fields[2] == "installed" {
-			held[name] = true
-			for entry := range strings.SplitSeq(provides, ",") {
-				if names := strings.Fields(entry); len(names) > 0 {
-					held[strings.SplitN(names[0], ":", 2)[0]] = true
-				}
-			}
-		}
-		name, status, provides = "", "", ""
-	}
-	for line := range strings.Lines(string(data)) {
-		line = strings.TrimRight(line, "\r\n")
-		if strings.TrimSpace(line) == "" {
-			flush()
-			continue
-		}
-		if value, found := strings.CutPrefix(line, "Package:"); found {
-			name = strings.TrimSpace(value)
-		} else if value, found := strings.CutPrefix(line, "Status:"); found {
-			status = value
-		} else if value, found := strings.CutPrefix(line, "Provides:"); found {
-			provides = value
-		}
-	}
-	flush()
-
-	var missing []string
-	for _, wanted := range named {
-		if !held[wanted] && !slices.Contains(missing, wanted) {
-			missing = append(missing, wanted)
-		}
-	}
-	return missing, nil
 }

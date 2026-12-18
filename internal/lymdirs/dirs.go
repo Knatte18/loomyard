@@ -481,11 +481,6 @@ const FarmJoinLogName = "join.log"
 // It sits on the calling machine.
 const FarmLackingName = "lacking.json"
 
-// FarmSetupScriptName is the file under a farm machine's directory that holds that farm machine's setup script.
-// The operator runs it on the farm machine, and again when a pairing asks for it.
-// It sits on the calling machine.
-const FarmSetupScriptName = "lymfarm-setup.cmd"
-
 // FarmMachinesDirName is the directory under the per-user lym state directory that holds one directory per farm machine.
 // Each is named by the farm machine's SSH host and port.
 // It holds what every hub on the calling machine shares of that farm machine.
@@ -539,7 +534,7 @@ const OwnFarmToolchainDirName = netdirs.OwnFarmToolchainDirName
 const OwnFarmStoresDirName = netdirs.OwnFarmStoresDirName
 
 // OwnFarmStartLogName is the file under own-user mode's install directory that holds the output of the server's start.
-const OwnFarmStartLogName = "start.log"
+const OwnFarmStartLogName = netdirs.OwnFarmStartLogName
 
 // OwnFarmMountParent is the directory an own-user server covers with a tmpfs in its own mount namespace.
 // Its mount points and the RAM root lie there, outside the operator's home, which every runner masks.

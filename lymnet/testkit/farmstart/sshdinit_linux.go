@@ -245,8 +245,17 @@ func buildRoot(container sshdContainer) error {
 	if err := mountHostParts(root); err != nil {
 		return err
 	}
-	if err := installLogin(root, container.SSHD.Login); err != nil {
+	if err := installLogin(root, container.SSHD.Login, container.SSHD.KeysCommand); err != nil {
 		return err
+	}
+	for target, source := range container.SSHD.Binds {
+		mountPoint := filepath.Join(root, target)
+		if err := os.MkdirAll(mountPoint, 0o755); err != nil {
+			return err
+		}
+		if err := unix.Mount(source, mountPoint, "", unix.MS_BIND|unix.MS_REC, ""); err != nil {
+			return fmt.Errorf("bind %s at %s: %w", source, target, err)
+		}
 	}
 
 	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
@@ -310,6 +319,10 @@ func buildRoot(container sshdContainer) error {
 }
 
 // mountHostParts gives the root at root the host's programs and libraries, a fresh proc and the devices sshd opens.
+// The root's /usr is a tmpfs of the container's own, which binds the host's /usr subdirectories:
+// sshd refuses an authorized keys command below a directory that root does not own,
+// and the host's /usr shows as unmapped in the container.
+// The host's /usr/local stays out, since the login directory is made there.
 func mountHostParts(root string) error {
 	bind := func(source string) error {
 		if err := unix.Mount(source, filepath.Join(root, source), "", unix.MS_BIND|unix.MS_REC, ""); err != nil {
@@ -317,8 +330,33 @@ func mountHostParts(root string) error {
 		}
 		return nil
 	}
-	if err := bind("/usr"); err != nil {
+	if err := unix.Mount("tmpfs", filepath.Join(root, "usr"), "tmpfs", 0, "mode=755"); err != nil {
+		return fmt.Errorf("mount the root's /usr: %w", err)
+	}
+	usrEntries, err := os.ReadDir("/usr")
+	if err != nil {
 		return err
+	}
+	for _, entry := range usrEntries {
+		source := filepath.Join("/usr", entry.Name())
+		switch {
+		case entry.Name() == "local":
+		case entry.Type()&fs.ModeSymlink != 0:
+			target, err := os.Readlink(source)
+			if err != nil {
+				return err
+			}
+			if err := links.Create(filepath.Join(root, source), target); err != nil {
+				return err
+			}
+		case entry.IsDir():
+			if err := os.Mkdir(filepath.Join(root, source), 0o755); err != nil {
+				return err
+			}
+			if err := bind(source); err != nil {
+				return err
+			}
+		}
 	}
 	for _, dir := range []string{"/bin", "/sbin", "/lib", "/lib64"} {
 		info, err := os.Lstat(dir)
@@ -358,13 +396,18 @@ func mountHostParts(root string) error {
 	return nil
 }
 
-// installLogin writes login as the farm user's login of the root at root, when login is not empty.
-// The login's directory lies below the host's programs, so a filesystem of the container's own covers its parent.
-func installLogin(root, login string) error {
-	if login == "" {
+// installLogin writes login and keysCommand into the login directory under the directory root.
+// The first is the farm user's login, the second sshd's authorized keys command.
+// Each is left out when empty, and both are left out together with the login directory.
+// Both files are root-owned, as are the directories above them.
+func installLogin(root, login, keysCommand string) error {
+	if login == "" && keysCommand == "" {
 		return nil
 	}
 	parent := filepath.Join(root, path.Dir(netdirs.FarmLoginDir))
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return err
+	}
 	if err := unix.Mount("tmpfs", parent, "tmpfs", 0, "mode=755"); err != nil {
 		return fmt.Errorf("mount the login's parent directory: %w", err)
 	}
@@ -372,7 +415,15 @@ func installLogin(root, login string) error {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, netdirs.FarmLoginName), []byte(login), 0o755)
+	for _, file := range []struct{ name, text string }{{netdirs.FarmLoginName, login}, {netdirs.FarmKeysName, keysCommand}} {
+		if file.text == "" {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, file.name), []byte(file.text), 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // copyInto copies the file at source to the new file target with mode.

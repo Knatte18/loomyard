@@ -119,8 +119,8 @@ func peerCause(choice farmcore.PeerChoice, cfg gateslot.Config) string {
 		farm := farmMachinesNamed(cfg)
 		return fmt.Sprintf("this machine approves no peer, so no tier run of the hub leaves it; way forward, each step the operator's from a shell outside any lym session: "+
 			"install lym on %s and have it trust the release key with `lym machine release trust`, "+
-			"run `lym peer offer` and `lym peer approve` on both machines, "+
-			"then run the peer setup script of %s once, a one-time step per pair of machines that changes no config while the offer's destination matches %s",
+			"run `lym peer start` on %s and the root steps it prints, "+
+			"then run `lym peer offer` and `lym peer approve` on both machines, a one-time step per pair of machines that changes no config while the offer's destination matches %s",
 			farm, farm, keyName(gateslot.FarmSSHKey))
 	case farmcore.PeerSSHUnmatched:
 		return fmt.Sprintf("%s matches %d of the peers this machine approves by user, host and port, and %s is unset; "+
@@ -178,7 +178,7 @@ func reapprovalSteps(peers []string) []string {
 			accepted += fmt.Sprintf(" --slots %d", max(peer.Slots, 1))
 		}
 		steps = append(steps, fmt.Sprintf("on %s run `lym peer offer %s --ssh ssh://%s@<host>:<port>`, then here `lym peer approve %s --offer <token>%s`; "+
-			"or, for a peer that serves as its own user, on %s run `lym peer serve on --own-user` and `lym peer offer %s`, "+
+			"or, for a peer that serves as its own user, on %s run `lym peer serve on --own-user`, `lym peer start` and `lym peer offer %s`, "+
 			"then here `lym peer approve %s --offer <token>%s` with the fresh offer, and add %s to %s",
 			name, machine, lymdirs.FarmUserName, name, accepted,
 			name, machine, name, accepted, name, keyName(gateslot.FarmPeersKey)))

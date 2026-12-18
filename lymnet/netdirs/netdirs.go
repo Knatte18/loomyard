@@ -56,14 +56,42 @@ const PeersDirName = "peers"
 // It names each peer this machine approved, what it accepts from each and the loopback ports it pinned for them.
 const PeerRecordName = "peers.json"
 
+// PeerServiceLockName is the lock file in the peers directory that the running peer service holds.
+// A second service finds it held and ends.
+const PeerServiceLockName = "peer-service.lock"
+
+// PeerServiceLogName is the file in the peers directory that holds the output of a peer service started outside its unit.
+const PeerServiceLogName = "peer-service.log"
+
+// PeerServiceUnitName is the systemd user unit that runs the peer service.
+const PeerServiceUnitName = "lym-peer-service.service"
+
+// OwnFarmServerUnitName is the systemd user unit that runs the farm server in own-user mode.
+const OwnFarmServerUnitName = "lym-farm-server.service"
+
 // PeerSetupScriptName is the peer setup script of a machine with the farm user, in the peers directory beside the record.
-// The operator runs it as root, and every locked change of the record rewrites it.
+// The operator runs it as root, and `lym peer start` alone writes it.
 const PeerSetupScriptName = "peer-setup.sh"
 
-// PeerSetupAppliedName is the file in the policy directory that holds the revision of the last peer setup script run.
-// The script writes it as its last step.
-// The peer record frees a revoked peer's ports only for a revision at or below it.
-const PeerSetupAppliedName = "setup-applied"
+// WindowsSetupScriptName is the Windows script of a farm machine in WSL, in the peers directory beside the record.
+// The operator runs it from Windows, and `lym peer start` alone writes it.
+// An earlier build's script had another name, so the task cleanup of that script never matches this one.
+const WindowsSetupScriptName = "lym-farm-setup.cmd"
+
+// FarmSetupRecordDir is the absolute directory on a farm machine that holds what each root step recorded of its last run.
+// The root steps make it, owned by root, so no other user changes a record.
+const FarmSetupRecordDir = "/var/lib/lymfarm-setup"
+
+// PeerSetupRecordName is the file in the setup record directory that the peer setup script writes as its last step.
+// It holds the script's revision, the boot it ran in and the SSH port it set.
+const PeerSetupRecordName = "peer-setup.json"
+
+// WindowsSetupRecordName is the file in the setup record directory that the Windows host script writes as its last step.
+// It holds the script's revision and the port it set.
+const WindowsSetupRecordName = "windows-setup.json"
+
+// BootIDFile is the file that holds the id of the machine's current boot, which differs after every boot.
+const BootIDFile = "/proc/sys/kernel/random/boot_id"
 
 // PeerKeyPrefix opens the name of this machine's key for a peer in the credential directory;
 // the peer's machine name follows it, and the public half sits beside it with a `.pub` suffix.
@@ -102,6 +130,10 @@ const PeerPortFirst = 42100
 
 // PeerPortLast is the highest loopback port the peer record pins for such a hub.
 const PeerPortLast = 42999
+
+// PeerDiscoveryPort is the port the peer discovery of a farm machine listens on.
+// It lies below the pinned range, so the Windows logon task can proxy it on the host's tailnet address alone.
+const PeerDiscoveryPort = 42099
 
 // FarmPolicyDir is the absolute directory on a farm-user machine that holds the policy file.
 // The peer setup script makes it, owned by the operator's user and readable by the farm user, which writes nothing there.
@@ -145,3 +177,7 @@ const FarmLoginDir = "/usr/local/lib/lymfarm"
 // Every peer's key runs it as its forced command.
 // The peer setup script writes it, owned by root, so no lym and no farm user can change it.
 const FarmLoginName = "login"
+
+// FarmKeysName is the file in the login directory that sshd runs as the farm user's AuthorizedKeysCommand.
+// The peer setup script writes it, owned by root, and it runs the farm user's lym in its keys mode.
+const FarmKeysName = "keys"

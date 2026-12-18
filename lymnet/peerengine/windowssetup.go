@@ -1,0 +1,206 @@
+// windowssetup.go renders the Windows script that readies a WSL farm machine: its logon task and its farm user.
+
+package peerengine
+
+import (
+	"encoding/base64"
+	"encoding/binary"
+	"fmt"
+	"path"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+
+	"github.com/Knatte18/lymnet/netdirs"
+)
+
+const (
+	// windowsScriptMode lets the Windows host read the script, which holds no secret, through the distribution's file share.
+	windowsScriptMode = 0o644
+	// FarmLogonTask is the one scheduled task the Windows script registers.
+	// It runs the logon steps at the operator's logon, which hold WSL up and point the ports at it.
+	FarmLogonTask = "lym farm logon"
+	// farmLogonLog is the file the logon steps append their errors to, as a path under the Windows ProgramData directory.
+	farmLogonLog = netdirs.FarmUserName + "\\logon.log"
+	// earlierSetupScriptName is the file name of the setup script an earlier build wrote.
+	// The Windows script removes the scheduled tasks that run it.
+	earlierSetupScriptName = "lymfarm-setup.cmd"
+	// earlierKeeperTask is the boot task, and the title of the window, an earlier build's script kept WSL up with.
+	earlierKeeperTask = "lymfarm SSH"
+	// earlierKeeperHoldArgs are the wsl.exe arguments by which an earlier keeper held WSL up as root.
+	earlierKeeperHoldArgs = "-u root -e sleep infinity"
+	// farmHoldTitle is the title of the minimized window that holds WSL up.
+	// It is the earlier keeper's title, so a machine's window that keeps WSL up has one name across builds.
+	farmHoldTitle = earlierKeeperTask
+	// farmWatchTitle is the title of the window that shows what the farm machine runs for its peers.
+	farmWatchTitle = "lymfarm watch"
+	// tailnetWaitMinutes bounds how long the logon steps wait for the host's tailnet address.
+	tailnetWaitMinutes = 10
+)
+
+// farmLogonCommand is the PowerShell command the logon task runs, and the Windows script runs once itself.
+// Each step records its error in the log and leaves the later steps running, and the command exits 1 when a step failed.
+// Every wsl.exe call names the operator's user, since a call without one runs as the distribution's default user.
+// {distro}, {user}, {port}, {disc}, {task}, {log}, {hold} and {minutes} stand for the values the script fills in.
+const farmLogonCommand = `$ErrorActionPreference='Stop'
+$global:failed=$false
+function Invoke-Step($name,$body){try{& $body}catch{$global:failed=$true;$log=Join-Path $env:ProgramData '{log}';New-Item -ItemType Directory -Force -Path (Split-Path $log) -ea 0|Out-Null;Add-Content -Path $log -Value ((Get-Date -Format o)+' '+$name+': '+$_) -ea 0}}
+Invoke-Step 'open the hold window' {
+$open=Get-CimInstance Win32_Process -Filter "Name='cmd.exe'"|?{$_.CommandLine -match '{hold}'}
+if(-not $open){Start-Process cmd.exe -WindowStyle Minimized -ArgumentList '/c title {hold} & wsl.exe -d {distro} -u {user} -e sleep infinity'}}
+Invoke-Step 'read the WSL address' {
+$global:ip=([string](wsl.exe -d {distro} -u {user} -e hostname -I)).Trim().Split(' ')[0]
+if(-not $global:ip){throw 'WSL has no address'}}
+Invoke-Step 'point the SSH port at WSL' {
+if(-not $global:ip){throw 'no WSL address to point at'}
+Get-NetFirewallRule -DisplayName '{task} *' -ea 0|?{$_.DisplayName -ne '{task} {port}'}|%{$stale=$_.DisplayName.Substring('{task} '.Length);netsh interface portproxy delete v4tov4 listenport=$stale listenaddress=0.0.0.0|Out-Null;Remove-NetFirewallRule -Name $_.Name}
+netsh interface portproxy delete v4tov4 listenport={port} listenaddress=0.0.0.0|Out-Null
+netsh interface portproxy add v4tov4 listenport={port} listenaddress=0.0.0.0 connectport={port} connectaddress=$global:ip
+if($LASTEXITCODE -ne 0){throw 'netsh did not point port {port} at WSL'}
+if(-not (Get-NetFirewallRule -DisplayName '{task} {port}' -ea 0)){New-NetFirewallRule -DisplayName '{task} {port}' -Direction Inbound -Protocol TCP -LocalPort {port} -Action Allow|Out-Null}}
+Invoke-Step 'point the discovery port at WSL' {
+if(-not (Get-Command tailscale -ea 0)){return}
+if(-not $global:ip){throw 'no WSL address to point at'}
+$deadline=(Get-Date).AddMinutes({minutes});$wait=5;$tail=''
+while($true){
+try{$tail=([string](&{$ErrorActionPreference='Continue';tailscale ip -4 2>$null})) -split '\s+'|?{$_}|select -First 1}catch{$tail=''}
+if($tail -match '^\d{1,3}(\.\d{1,3}){3}$'){break}
+if((Get-Date) -ge $deadline){throw 'tailscale gave no IPv4 address within {minutes} minutes'}
+Start-Sleep $wait;$wait=[Math]::Min($wait*2,60)}
+netsh interface portproxy delete v4tov4 listenport={disc} listenaddress=$tail|Out-Null
+netsh interface portproxy add v4tov4 listenport={disc} listenaddress=$tail connectport={disc} connectaddress=$global:ip
+if($LASTEXITCODE -ne 0){throw 'netsh did not point port {disc} at WSL'}
+Get-NetFirewallRule -DisplayName 'lym farm discovery {disc}' -ea 0|Remove-NetFirewallRule
+New-NetFirewallRule -DisplayName 'lym farm discovery {disc}' -Direction Inbound -Protocol TCP -LocalPort {disc} -LocalAddress $tail -Action Allow|Out-Null}
+if($global:failed){exit 1}`
+
+// windowsSetupScript is the Windows batch script of a WSL farm machine.
+// It readies the distribution for the farm's server, which runs as the unprivileged farm user.
+// It asks for administrator rights, and it holds no hub, peer or package data.
+// Run from a network path, such as the distribution's file share, it first copies itself to %TEMP% and runs the copy:
+// it shuts WSL down while it runs, and cmd reads a batch file anew at each line.
+// A step that fails leaves the later steps running, and the script then writes no setup record and says the setup failed.
+// The words in braces stand for the values the script fills in.
+const windowsSetupScript = `@echo off
+rem Readies this Windows machine as a gate farm in its WSL distribution {distro}: SSH on port {port}, the farm user {farmuser}.
+rem lym peer start writes this script. It holds no hub or peer and installs no package: the peer setup script, run inside the distribution, does both.
+rem Its scheduled task "{task}" runs at the operator's logon: it holds WSL up and points the ports at WSL's address.
+set "self=%~f0"
+if "%self:~0,2%" neq "\\" goto run
+copy /y "%~f0" "%TEMP%\%~nx0" >nul && "%TEMP%\%~nx0"
+echo Setup failed: the script could not be copied to %TEMP%. & pause & exit /b 1
+:run
+net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath '%~f0'" & exit /b)
+set failed=
+
+rem 1. Keep the WSL VM up when no console holds it, under NAT networking and with no swap.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $nl=[Environment]::NewLine; $f=Join-Path $env:USERPROFILE '.wslconfig'; $t=''; if (Test-Path $f) { $t=[string](Get-Content $f -Raw) }; $added=@(); foreach ($kv in 'networkingMode=nat','vmIdleTimeout=-1','swap=0') { $k=$kv.Split('=')[0]; if ($t -notmatch ('(?m)^\s*'+$k+'\s*=')) { if ($t -notmatch '\[wsl2\]') { $t=$t.TrimEnd()+$nl+'[wsl2]'+$nl }; $t=$t -replace '\[wsl2\]',('[wsl2]'+$nl+$kv); $added+=$kv } }; if ($added) { Set-Content -Path $f -Value $t; Write-Host ('Set '+($added -join ', ')+' in .wslconfig; restarting WSL'); wsl --shutdown }"
+if %errorlevel% neq 0 set failed=1
+
+rem 2. Let systemd start sshd, and keep Windows drives and Windows programs out of the distribution.
+wsl -d {distro} -u root -e sh -c "set -e; f=/etc/wsl.conf; touch $f; c=0; grep -q '^systemd=true' $f || { printf '\n[boot]\nsystemd=true\n' >>$f; c=1; }; grep -q '^\[automount\]' $f || { printf '\n[automount]\nenabled=false\n' >>$f; c=1; }; grep -q '^\[interop\]' $f || { printf '\n[interop]\nenabled=false\n' >>$f; c=1; }; [ $c = 0 ] || touch /run/lymfarm-restart"
+if %errorlevel% neq 0 set failed=1
+wsl -d {distro} -u root -e test -f /run/lymfarm-restart && (echo Wrote /etc/wsl.conf, restarting WSL& wsl --shutdown)
+
+rem 3. Create the farm user {farmuser}, its install directory {install}, its toolchain directory {toolchains} and its RAM root {ramroot}.
+rem    The RAM root is a tmpfs of the farm user that /etc/fstab mounts at every start of the distribution.
+rem    A farm server still running as root from an earlier setup is stopped, its RAM root mount is dropped,
+rem    and its files are handed to {farmuser}.
+wsl -d {distro} -u root -e sh -c "set -e; id -u {farmuser} >/dev/null 2>&1 || useradd --create-home --shell /bin/bash {farmuser}; pkill -u root -f '^{install}/' && sleep 2 || true; if mountpoint -q {ramroot} && ! findmnt -no OPTIONS {ramroot} | grep -qw uid=$(id -u {farmuser}); then umount -l {ramroot}; fi; mkdir -p {ramroot}; install -d -o {farmuser} -g {farmuser} -m 0700 {install}; chown -R {farmuser}:{farmuser} {install}; install -d -o {farmuser} -g {farmuser} -m 0755 {toolchains}; grep -q ' {ramroot} ' /etc/fstab || echo tmpfs {ramroot} tmpfs size={ramsize},mode=0700,uid=$(id -u {farmuser}),gid=$(id -g {farmuser}),nosuid,nodev 0 0 >>/etc/fstab; mountpoint -q {ramroot} || mount {ramroot}"
+if %errorlevel% neq 0 set failed=1
+
+rem 4. Remove what earlier setups left: every scheduled task whose action runs a {earlier},
+rem    the boot task "{keeper}" with the keeper it ran, and the firewall rules and port proxies of its ports.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $name=[regex]::Escape('{earlier}'); $old=@(Get-ScheduledTask | Where-Object { @($_.Actions | Where-Object { ([string]$_.Execute + ' ' + [string]$_.Arguments) -match $name }).Count -gt 0 }); $boot=@(Get-ScheduledTask -TaskName '{keeper}' -ErrorAction SilentlyContinue); foreach ($task in ($old + $boot)) { Stop-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false; Write-Host ('Removed the scheduled task ' + $task.TaskPath + $task.TaskName) }; Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'cmd.exe' -or $_.Name -eq 'wsl.exe') -and $_.CommandLine -match '{keeperhold}' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host ('Stopped the earlier keeper process ' + $_.ProcessId) }; Get-NetFirewallRule -DisplayName '{keeper} *' -ErrorAction SilentlyContinue | ForEach-Object { $stale=$_.DisplayName.Substring('{keeper} '.Length); netsh interface portproxy delete v4tov4 listenport=$stale listenaddress=0.0.0.0 | Out-Null; Remove-NetFirewallRule -Name $_.Name }"
+if %errorlevel% neq 0 set failed=1
+
+rem 5. Register the one task "{task}", which runs the logon steps at the operator's logon.
+rem    The encoded steps pass through a variable: they and the registration together exceed the length cmd reads of a line.
+set "lymlogon={logon}"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name; $action=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand ' + $env:lymlogon); $trigger=New-ScheduledTaskTrigger -AtLogOn -User $user; $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest; $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName '{task}' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null; Write-Host 'Registered the task {task}, which holds WSL up and points the ports at it at every logon'"
+if %errorlevel% neq 0 set failed=1
+
+rem 6. Run the task's steps once now.
+powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand {logon}
+if %errorlevel% neq 0 set failed=1
+
+rem 7. Keep Windows from writing the VM's memory to disk; turning hibernation off also turns fast startup off.
+powercfg /hibernate off
+if %errorlevel% neq 0 set failed=1
+
+rem 8. On a machine that only serves, one whose distribution holds no hub, keep the window "{watchtitle}" open.
+rem    It shows which machine and hub runs which tests here, once the peer setup script has installed lym.
+{hubcheck}
+if not defined hubs powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $visible=Get-CimInstance Win32_Process -Filter 'Name=''cmd.exe''' | Where-Object { $_.CommandLine -match '{watchtitle}' }; if (-not $visible) { Start-Process cmd.exe -ArgumentList '/c title {watchtitle} & echo Waits for the peer setup script to install lym. & powershell -NoProfile -Command $wait=5; do { wsl.exe -d {distro} -u {farmuser} -e {watch}; $code=$LASTEXITCODE; if ($code -ne 0) { Start-Sleep $wait; $wait=$wait*2; if ($wait -gt 60) { $wait=60 } } } while ($code -ne 0)'; Write-Host 'Started the window {watchtitle}' } else { Write-Host 'The window {watchtitle} is already open' }"
+if %errorlevel% neq 0 set failed=1
+
+rem 9. Record this run, only when no step failed, so a failed run leaves this script named as lacking.
+rem    The record's JSON is written with octal escapes, since a quote does not survive the batch line.
+if not defined failed wsl -d {distro} -u root -e sh -c "set -e; install -d -o root -g root -m 0755 {recorddir}; f=$(mktemp {recorddir}/.tmp-XXXXXX); printf '\173\042revision\042:{revision},\042port\042:\042{port}\042\175\n' >$f; chown root:root $f; chmod 0644 $f; mv -f $f {recorddir}/{recordfile}"
+if %errorlevel% neq 0 set failed=1
+
+if defined failed (echo Setup failed; see the messages above.) else (echo Ready: the task {task} holds WSL up and points port {port} at it at every logon.)
+
+rem 10. Take up the farm user this script made, as the operator's user, and print the peer setup script to run.
+wsl.exe -d {distro} -u {user} -e "{lym}" peer start & pause
+`
+
+// checkWindowsSteps refuses a call whose WSL fields no Windows script line can carry.
+// A distribution name and a login name may hold letters, digits, '.', '_' and '-'.
+// A batch line reads none of these as syntax.
+func checkWindowsSteps(dirs Dirs, steps RootSteps) error {
+	for _, field := range []struct{ name, value string }{{"Distro", steps.Distro}, {"User", steps.User}} {
+		if !machineNamePattern.MatchString(field.value) {
+			return fmt.Errorf("write the root steps: RootSteps.%s %q is no distribution or user name the Windows script can carry, a wiring fault", field.name, field.value)
+		}
+	}
+	if strings.ContainsAny(dirs.Lym, "\"\r\n") {
+		return fmt.Errorf("write the root steps: Dirs.Lym %q holds a quote or a line break the Windows script cannot carry, a wiring fault", dirs.Lym)
+	}
+	return nil
+}
+
+// windowsHostPath returns the path at which Windows reaches the file at linuxPath in the WSL distribution distro.
+func windowsHostPath(distro, linuxPath string) string {
+	return `\\wsl.localhost\` + distro + strings.ReplaceAll(linuxPath, "/", `\`)
+}
+
+// renderWindowsSetupScript returns the Windows script of a WSL farm machine, with Windows line endings.
+// The caller has checked the fields checkWindowsSteps names.
+func renderWindowsSetupScript(dirs Dirs, steps RootSteps) string {
+	logon := strings.NewReplacer(
+		"{distro}", steps.Distro, "{user}", steps.User, "{port}", steps.Port, "{disc}", strconv.Itoa(netdirs.PeerDiscoveryPort),
+		"{task}", FarmLogonTask, "{log}", farmLogonLog, "{hold}", farmHoldTitle, "{minutes}", strconv.Itoa(tailnetWaitMinutes),
+	).Replace(farmLogonCommand)
+
+	hubCheck := "set hubs="
+	if steps.HubRecords != "" && steps.HubPathKey != "" {
+		hubCheck += "\nwsl -d " + steps.Distro + " -u root -e sh -c \"grep -qs " + steps.HubPathKey + " " + steps.HubRecords + "\"\n" +
+			"if %errorlevel% equ 0 set hubs=1"
+	}
+	watch := strings.Join([]string{path.Join(netdirs.FarmInstallDir, netdirs.FarmServerName), farmVerb, FarmWatchMode}, " ")
+	script := strings.NewReplacer(
+		"{hubcheck}", hubCheck,
+		"{distro}", steps.Distro, "{user}", steps.User, "{farmuser}", netdirs.FarmUserName, "{port}", steps.Port,
+		"{task}", FarmLogonTask, "{earlier}", earlierSetupScriptName, "{keeper}", earlierKeeperTask,
+		"{keeperhold}", earlierKeeperHoldArgs, "{logon}", encodePowerShellCommand(logon),
+		"{watchtitle}", farmWatchTitle, "{watch}", watch,
+		"{install}", netdirs.FarmInstallDir, "{toolchains}", netdirs.FarmToolchainParent,
+		"{ramroot}", netdirs.FarmRAMRootDir, "{ramsize}", netdirs.FarmRAMRootSize,
+		"{recorddir}", netdirs.FarmSetupRecordDir, "{recordfile}", netdirs.WindowsSetupRecordName,
+		"{revision}", strconv.Itoa(WindowsSetupRevision),
+		"{lym}", strings.ReplaceAll(dirs.Lym, "%", "%%"),
+	).Replace(windowsSetupScript)
+	return strings.ReplaceAll(script, "\n", "\r\n")
+}
+
+// encodePowerShellCommand returns command as PowerShell's -EncodedCommand takes it: the base64 of its UTF-16LE bytes.
+// The encoding carries the command through the quoting of a batch line and a scheduled task's arguments unchanged.
+func encodePowerShellCommand(command string) string {
+	units := utf16.Encode([]rune(command))
+	encoded := make([]byte, 0, 2*len(units))
+	for _, unit := range units {
+		encoded = binary.LittleEndian.AppendUint16(encoded, unit)
+	}
+	return base64.StdEncoding.EncodeToString(encoded)
+}

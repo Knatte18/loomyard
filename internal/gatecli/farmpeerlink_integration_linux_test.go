@@ -171,7 +171,7 @@ func (l *peerLink) stayWithNoFarm(t *testing.T) {
 	t.Run("NoApprovalNamesTheApprovalsAndTheSetupScript", func(t *testing.T) {
 		l.approve(t)
 		l.setKeys(t, "true", peerLinkFarmSSH, "[]")
-		l.stays(t, "lym peer approve", "peer setup script")
+		l.stays(t, "lym peer approve", "lym peer start")
 	})
 	t.Run("AnSSHDestinationMatchedByNoEntryNamesGateFarmPeers", func(t *testing.T) {
 		l.approve(t, farm)
@@ -495,7 +495,7 @@ func (l *peerLink) dropAnEarlierBuildsPairing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"lym peer approve", "peer setup script"} {
+	for _, want := range []string{"lym peer approve", "lym peer start"} {
 		if !strings.Contains(string(log), want) {
 			t.Errorf("server log = %s; want it to name %q", log, want)
 		}

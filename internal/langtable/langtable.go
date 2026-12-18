@@ -342,7 +342,8 @@ type Farm struct {
 	// That build runs before the run's commands.
 	Prebuilds bool
 	// SystemPackages are the OS packages of the libraries the toolchain loads at run time.
-	// The farm machine's setup script installs them for a hub whose farm runs the language.
+	// The farm machine installs them in its distribution for a hub whose farm runs the language.
+	// The root step is `sudo apt-get install --no-install-recommends <packages>`.
 	SystemPackages []string
 	// Dependencies is the code that finds, sends and keeps the dependencies a worktree names.
 	Dependencies DependencyKind

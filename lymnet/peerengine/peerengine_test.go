@@ -3,11 +3,18 @@
 package peerengine_test
 
 import (
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -29,6 +36,7 @@ const (
 
 // machineDirs returns the directories of a machine whose own release key is the key of seed, or of no key when seed is 0.
 // Its policy directory exists only when withPolicyDir is set.
+// It starts in boot "boot-1" with no root step recorded.
 func machineDirs(t *testing.T, seed byte, withPolicyDir bool) peerengine.Dirs {
 	t.Helper()
 	state := t.TempDir()
@@ -39,10 +47,13 @@ func machineDirs(t *testing.T, seed byte, withPolicyDir bool) peerengine.Dirs {
 		}
 	}
 	dirs := peerengine.Dirs{
-		Release:    lymrelease.Dirs{State: state, Credential: filepath.Join(state, netdirs.CredentialDirName)},
-		State:      state,
-		PolicyFile: filepath.Join(policyDir, netdirs.FarmPolicyFileName),
+		Release:        lymrelease.Dirs{State: state, Credential: filepath.Join(state, netdirs.CredentialDirName)},
+		State:          state,
+		PolicyFile:     filepath.Join(policyDir, netdirs.FarmPolicyFileName),
+		SetupRecordDir: filepath.Join(t.TempDir(), "setup"),
+		BootIDFile:     filepath.Join(t.TempDir(), "boot_id"),
 	}
+	setBoot(t, dirs, "boot-1")
 	if seed != 0 {
 		if err := os.MkdirAll(dirs.Release.Credential, 0o700); err != nil {
 			t.Fatal(err)
@@ -52,6 +63,27 @@ func machineDirs(t *testing.T, seed byte, withPolicyDir bool) peerengine.Dirs {
 		}
 	}
 	return dirs
+}
+
+// setBoot makes the machine of dirs run in the boot with the given id.
+func setBoot(t *testing.T, dirs peerengine.Dirs, boot string) {
+	t.Helper()
+	if err := os.WriteFile(dirs.BootIDFile, []byte(boot+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writePeerSetupRecord writes the peer setup record that the script of the given revision leaves after a run in boot.
+// It writes the JSON the script prints, with the port 22.
+func writePeerSetupRecord(t *testing.T, dirs peerengine.Dirs, revision int, boot string) {
+	t.Helper()
+	if err := os.MkdirAll(dirs.SetupRecordDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := fmt.Sprintf("{\"revision\":%d,\"boot\":%q,\"port\":\"22\"}\n", revision, boot)
+	if err := os.WriteFile(filepath.Join(dirs.SetupRecordDir, netdirs.PeerSetupRecordName), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // offerToken returns the token of a machine called name that trusts the release key of trustedSeed, made for peer.
@@ -64,6 +96,44 @@ func offerToken(t *testing.T, name, peer string) string {
 		t.Fatalf("MakeOffer(%s) failed: %v", name, err)
 	}
 	return token
+}
+
+// approveFarmPeer approves peer for hubs on a farm-user machine from token.
+func approveFarmPeer(t *testing.T, dirs peerengine.Dirs, peer, token string, hubs ...string) {
+	t.Helper()
+	if _, _, err := peerengine.Approve(dirs, peerengine.Approval{
+		Machine: "home", Peer: peer, Token: token, Hubs: hubs, FarmUser: true,
+	}); err != nil {
+		t.Fatalf("Approve(%s) failed: %v", peer, err)
+	}
+}
+
+// offeredKey returns the public key the offer of token carries.
+func offeredKey(t *testing.T, token string) string {
+	t.Helper()
+	offer, err := peerengine.ReadOffer(token)
+	if err != nil {
+		t.Fatalf("ReadOffer() failed: %v", err)
+	}
+	return offer.PublicKey
+}
+
+// decodeLogonCommand returns the PowerShell command the Windows script hands -EncodedCommand.
+func decodeLogonCommand(t *testing.T, windows string) string {
+	t.Helper()
+	match := regexp.MustCompile(`-EncodedCommand ([A-Za-z0-9+/=]+)`).FindStringSubmatch(windows)
+	if match == nil {
+		t.Fatal("the Windows script holds no encoded command")
+	}
+	raw, err := base64.StdEncoding.DecodeString(match[1])
+	if err != nil {
+		t.Fatalf("decode the logon command: %v", err)
+	}
+	units := make([]uint16, len(raw)/2)
+	for i := range units {
+		units[i] = binary.LittleEndian.Uint16(raw[2*i:])
+	}
+	return string(utf16.Decode(units))
 }
 
 func TestOfferRoundTripsIntoTheApprovingRecord(t *testing.T) {
@@ -223,14 +293,242 @@ func TestPoolSumsTheApprovedCapsWithACapBelowOneCountingAsOne(t *testing.T) {
 	}
 }
 
+func TestKeyLinesHoldEachApprovedPeerToItsForcedCommandAndPorts(t *testing.T) {
+	tiercheck.Require(t, 0)
+	t.Parallel()
+
+	t.Run("EachApprovedPeerHasOneLine", func(t *testing.T) {
+		t.Parallel()
+		dirs := machineDirs(t, trustedSeed, true)
+		alphaToken, betaToken := offerToken(t, "alpha", "home"), offerToken(t, "beta", "home")
+		approveFarmPeer(t, dirs, "alpha", alphaToken, hubOne, hubTwo)
+		approveFarmPeer(t, dirs, "beta", betaToken)
+		alphaKey, betaKey := offeredKey(t, alphaToken), offeredKey(t, betaToken)
+		// Gamma's offer carries an option and a second key line after its key.
+		gammaOffer, err := peerengine.ReadOffer(offerToken(t, "gamma", "home"))
+		if err != nil {
+			t.Fatalf("ReadOffer(gamma) failed: %v", err)
+		}
+		gammaKey := gammaOffer.PublicKey
+		gammaOffer.PublicKey += ` evil" command="/bin/sh -c x"` + "\nssh-ed25519 AAAAsecond"
+		data, err := json.Marshal(gammaOffer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		approveFarmPeer(t, dirs, "gamma", "lympeer1."+base64.RawURLEncoding.EncodeToString(data), hubThree)
+		// The record, which an own-user machine reads as its policy, holds each key as its offer made it.
+		policy, err := peerengine.ReadPolicy(dirs.RecordPath())
+		if err != nil {
+			t.Fatalf("ReadPolicy() failed: %v", err)
+		}
+
+		got, err := peerengine.KeyLines(policy)
+
+		if err != nil {
+			t.Fatalf("KeyLines() failed: %v", err)
+		}
+		want := `restrict,port-forwarding,permitlisten="localhost:42100",permitlisten="localhost:42101",` +
+			`command="/usr/local/lib/lymfarm/login alpha" ` + alphaKey + " lym-peer-alpha\n" +
+			`restrict,command="/usr/local/lib/lymfarm/login beta" ` + betaKey + " lym-peer-beta\n" +
+			`restrict,port-forwarding,permitlisten="localhost:42102",` +
+			`command="/usr/local/lib/lymfarm/login gamma" ` + gammaKey + " lym-peer-gamma\n"
+		if got != want {
+			t.Errorf("KeyLines() = %q; want %q", got, want)
+		}
+	})
+
+	t.Run("PeerOfAnEarlierBuildsPolicyWithoutAKeyIsRefused", func(t *testing.T) {
+		t.Parallel()
+		const earlierPolicy = `{"serving_off":false,"peers":[{"name":"alpha","hubs":[],"slots":1}]}`
+		var policy peerengine.Policy
+		if err := json.Unmarshal([]byte(earlierPolicy), &policy); err != nil {
+			t.Fatal(err)
+		}
+
+		lines, err := peerengine.KeyLines(policy)
+
+		if err == nil || lines != "" || !strings.Contains(err.Error(), "lym peer start") {
+			t.Errorf("KeyLines() = %q, %v; want no line and a refusal naming `lym peer start`", lines, err)
+		}
+	})
+}
+
+func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) {
+	tiercheck.Require(t, 0)
+	t.Parallel()
+
+	dirs := machineDirs(t, trustedSeed, true)
+	// The quote in the path pins the quoting of a word the peer setup script runs as root.
+	const lym = "/opt/operator's/lym"
+	dirs.Lym = lym
+	alphaToken, betaToken := offerToken(t, "alpha", "home"), offerToken(t, "beta", "home")
+	approveFarmPeer(t, dirs, "alpha", alphaToken, hubOne, hubTwo)
+	approveFarmPeer(t, dirs, "beta", betaToken, hubThree)
+	alphaKey, betaKey := offeredKey(t, alphaToken), offeredKey(t, betaToken)
+	const distro, operator = "Ubuntu-24.04", "operator"
+	scripts, err := peerengine.WriteRootSteps(dirs, peerengine.RootSteps{
+		Port: "2222", FarmUser: true, WSL: true, Distro: distro, User: operator,
+		HubRecords: "/home/*/.lym/hubs/*.json", HubPathKey: "hub_path",
+	})
+	if err != nil {
+		t.Fatalf("WriteRootSteps() failed: %v", err)
+	}
+	if scripts.Peer != dirs.SetupScriptPath() || scripts.Windows != dirs.WindowsSetupScriptPath() {
+		t.Fatalf("WriteRootSteps() = %+v; want the paths %s and %s", scripts, dirs.SetupScriptPath(), dirs.WindowsSetupScriptPath())
+	}
+	readScript := func(t *testing.T, path string) string {
+		t.Helper()
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(content)
+	}
+
+	t.Run("PeerSetupScript", func(t *testing.T) {
+		t.Parallel()
+		info, err := os.Stat(scripts.Peer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("peer setup script mode = %v; want 0600", info.Mode().Perm())
+		}
+		script := readScript(t, scripts.Peer)
+
+		for _, unwanted := range []string{"alpha", "beta", strings.Fields(alphaKey)[1], strings.Fields(betaKey)[1],
+			`"serving_off"`, `"public_key"`, "example.com"} {
+			if strings.Contains(script, unwanted) {
+				t.Errorf("the peer setup script holds %q; want no peer, key or policy text", unwanted)
+			}
+		}
+		for _, want := range []string{
+			"revision=1\n",
+			"Match User lymfarm\nAuthorizedKeysCommand /usr/local/lib/lymfarm/keys %u\nAuthorizedKeysCommandUser lymfarm\n",
+			"printf '%s' '' >\"$file\"\nchown root:root \"$file\"\nchmod 0644 \"$file\"\nmv -f \"$file\" \"$home/.ssh\"/authorized_keys\n",
+			"runuser -u lymfarm -- sh -c '",
+			"' < '/opt/operator'\\''s/lym'\n",
+		} {
+			if !strings.Contains(script, want) {
+				t.Errorf("the peer setup script lacks %q", want)
+			}
+		}
+		check := strings.Index(script, "runuser -u lymfarm -- /usr/local/lib/lymfarm/keys lymfarm >/dev/null")
+		dropIn := strings.Index(script, "Match User lymfarm")
+		if check < 0 || dropIn < 0 || check > dropIn {
+			t.Errorf("the keys check stands at %d and the drop-in at %d; want the check first", check, dropIn)
+		}
+
+		if !strings.Contains(script, "/var/lib/lymfarm/") {
+			t.Fatal("the peer setup script names nothing under /var/lib/lymfarm/, so the check below proves nothing")
+		}
+		quoted := regexp.MustCompile(`'(?:[^']|'\\'')*'`)
+		for line := range strings.Lines(quoted.ReplaceAllString(script, "''")) {
+			if strings.HasPrefix(line, "runuser -u lymfarm") {
+				continue
+			}
+			words := strings.Fields(line)
+			for i, word := range words {
+				if strings.HasPrefix(word, "/var/lib/lymfarm/") && (i == 0 || slices.Contains([]string{"exec", "sh", ";", "&&", "||", "|"}, words[i-1])) {
+					t.Errorf("root runs %s in the line %q; want the farm user's files run behind runuser", word, strings.TrimSpace(line))
+				}
+			}
+		}
+	})
+
+	t.Run("WindowsScript", func(t *testing.T) {
+		t.Parallel()
+		windows := readScript(t, scripts.Windows)
+
+		if strings.Contains(strings.ReplaceAll(windows, "\r\n", ""), "\n") {
+			t.Error("the Windows script holds a line ending that is no CRLF")
+		}
+		for _, line := range strings.Split(windows, "\r\n") {
+			if len(line) > 8191 {
+				t.Errorf("a Windows script line is %d characters; want at most 8191, which cmd reads", len(line))
+			}
+		}
+		for _, unwanted := range []string{"example.com", "openssh-server", "tmux", "apt-get",
+			"authorized_keys", "sshd_config", "PermitRootLogin"} {
+			if strings.Contains(windows, unwanted) {
+				t.Errorf("the Windows script holds %q; want no hub origin, package, SSH key or sshd setting", unwanted)
+			}
+		}
+		if strings.Contains(windows, "CommandLine -match 'lymfarm SSH'") {
+			t.Error("the Windows script stops processes by the hold window's title; want a rerun to keep that window")
+		}
+		if regexp.MustCompile(`\bgit\b`).MatchString(windows) {
+			t.Error("the Windows script names the package git; want no package")
+		}
+		if got := strings.Count(windows, "Register-ScheduledTask"); got != 1 || !strings.Contains(windows, "-TaskName 'lym farm logon'") {
+			t.Errorf("the Windows script registers %d tasks; want the one task 'lym farm logon'", got)
+		}
+		for _, want := range []string{
+			"Unregister-ScheduledTask", "lymfarm-setup.cmd", "lymfarm SSH", "-LogonType Interactive", "-RunLevel Highest",
+		} {
+			if !strings.Contains(windows, want) {
+				t.Errorf("the Windows script lacks %q", want)
+			}
+		}
+		for line := range strings.Lines(windows) {
+			if strings.Contains(line, "windows-setup.json") && !strings.HasPrefix(line, "if not defined failed wsl ") {
+				t.Errorf("the line that writes the setup record is %q; want it behind the no-failure check", line)
+			}
+		}
+		lines := strings.Split(strings.TrimSpace(windows), "\r\n")
+		wantLast := `wsl.exe -d ` + distro + ` -u ` + operator + ` -e "` + lym + `" peer start & pause`
+		if got := lines[len(lines)-1]; got != wantLast {
+			t.Errorf("the Windows script's last line = %q; want %q", got, wantLast)
+		}
+
+		logon := decodeLogonCommand(t, windows)
+		for _, want := range []string{
+			"tailscale ip -4", "listenport=42099 listenaddress=$tail", "listenport=2222 listenaddress=0.0.0.0",
+			"title lymfarm SSH &",
+		} {
+			if !strings.Contains(logon, want) {
+				t.Errorf("the logon command lacks %q", want)
+			}
+		}
+		for _, name := range []string{"hubcheck", "distro", "user", "farmuser", "port", "disc", "task", "log", "hold",
+			"minutes", "earlier", "keeper", "keeperhold", "logon", "watchtitle", "watch", "install", "toolchains",
+			"ramroot", "ramsize", "recorddir", "recordfile", "revision", "lym"} {
+			if placeholder := "{" + name + "}"; strings.Contains(windows, placeholder) || strings.Contains(logon, placeholder) {
+				t.Errorf("the Windows script or its logon command still holds the placeholder %s", placeholder)
+			}
+		}
+		calls := strings.Split(logon, "wsl.exe")[1:]
+		if len(calls) == 0 {
+			t.Error("the logon command calls no wsl.exe")
+		}
+		for _, call := range calls {
+			if !strings.HasPrefix(call, " -d "+distro+" -u "+operator+" ") {
+				t.Errorf("a wsl.exe call of the logon command continues %q; want it to run as the operator's user %s", call[:min(len(call), 40)], operator)
+			}
+		}
+	})
+}
+
 func TestPolicyFileFollowsEveryChange(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 
+	// One token per peer name, so a second approval of a peer keeps its key.
+	var tokensLock sync.Mutex
+	tokens := map[string]string{}
+	tokenOf := func(t *testing.T, peer string) string {
+		t.Helper()
+		tokensLock.Lock()
+		defer tokensLock.Unlock()
+		if tokens[peer] == "" {
+			tokens[peer] = offerToken(t, peer, "home")
+		}
+		return tokens[peer]
+	}
 	approve := func(t *testing.T, dirs peerengine.Dirs, peer string, farmUser bool, hubs ...string) peerengine.PolicyWrite {
 		t.Helper()
 		_, write, err := peerengine.Approve(dirs, peerengine.Approval{
-			Machine: "home", Peer: peer, Token: offerToken(t, peer, "home"), Hubs: hubs, FarmUser: farmUser,
+			Machine: "home", Peer: peer, Token: tokenOf(t, peer), Hubs: hubs, FarmUser: farmUser,
 		})
 		if err != nil {
 			t.Fatalf("Approve(%s) failed: %v", peer, err)
@@ -246,21 +544,6 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		return policy
 	}
 	hub := func(name string) string { return "git@example.com:org/" + name + ".git" }
-	revision := func(t *testing.T, dirs peerengine.Dirs) int {
-		t.Helper()
-		record, err := peerengine.ReadRecord(dirs)
-		if err != nil {
-			t.Fatalf("ReadRecord() failed: %v", err)
-		}
-		return record.Setup
-	}
-	writeApplied := func(t *testing.T, dirs peerengine.Dirs, applied int) {
-		t.Helper()
-		file := filepath.Join(filepath.Dir(dirs.PolicyFile), netdirs.PeerSetupAppliedName)
-		if err := os.WriteFile(file, []byte(strconv.Itoa(applied)+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	portOf := func(t *testing.T, dirs peerengine.Dirs, peer string) int {
 		t.Helper()
 		entry, accepted := readPolicy(t, dirs.PolicyFile).Accepts(peer)
@@ -273,14 +556,26 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 	t.Run("FarmUserMachineKeepsPolicyThroughApproveServeAndRevoke", func(t *testing.T) {
 		t.Parallel()
 		dirs := machineDirs(t, trustedSeed, true)
+		// A lym and a destination are in place, which once made every verb write a setup script.
+		dirs.Lym = "/unused/lym"
+		if _, err := peerengine.MakeOffer(dirs, peerengine.OfferRequest{
+			Machine: "home", Peer: "probe", SSH: "ssh://lymfarm@home.lan:2222", Mode: peerengine.ModeFarmUser, FarmUser: true,
+		}); err != nil {
+			t.Fatalf("MakeOffer() failed: %v", err)
+		}
 
 		if write := approve(t, dirs, "alpha", true, hubOne, hubTwo); write != peerengine.PolicyWritten {
 			t.Fatalf("Approve(alpha) policy write = %v; want PolicyWritten", write)
 		}
+		offer, err := peerengine.ReadOffer(tokenOf(t, "alpha"))
+		if err != nil {
+			t.Fatalf("ReadOffer(alpha) failed: %v", err)
+		}
 		want := peerengine.Policy{Peers: []peerengine.PolicyPeer{{
-			Name:  "alpha",
-			Hubs:  []peerengine.AcceptedHub{{Origin: hubOne, Port: 42100}, {Origin: hubTwo, Port: 42101}},
-			Slots: 1,
+			Name:      "alpha",
+			PublicKey: offer.PublicKey,
+			Hubs:      []peerengine.AcceptedHub{{Origin: hubOne, Port: 42100}, {Origin: hubTwo, Port: 42101}},
+			Slots:     1,
 		}}}
 		if diff := cmp.Diff(want, readPolicy(t, dirs.PolicyFile)); diff != "" {
 			t.Errorf("policy after approving alpha mismatch (-want +got):\n%s", diff)
@@ -307,7 +602,7 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 			t.Error("policy after serve off has ServingOff false; want true")
 		}
 
-		beforeRevoke := revision(t, dirs)
+		// Alpha is revoked in boot-1, which holds ports 42100 and 42101.
 		if _, _, err := peerengine.Revoke(dirs, "alpha", true); err != nil {
 			t.Fatalf("Revoke(alpha) failed: %v", err)
 		}
@@ -315,37 +610,109 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		if _, accepted := policy.Accepts("alpha"); accepted {
 			t.Error("policy still accepts alpha after its revoke")
 		}
+		for _, untouched := range []string{dirs.SetupScriptPath(), dirs.SetupRecordDir} {
+			if _, err := os.Stat(untouched); !os.IsNotExist(err) {
+				t.Errorf("stat %s error = %v; want it absent, since no verb writes a root step or its record", untouched, err)
+			}
+		}
+
+		parkedRows := []struct {
+			name string
+			// prepare moves the machine to the row's boot and root step record.
+			prepare func(t *testing.T)
+			peer    string
+			want    int
+		}{
+			{"NoPeerSetupRecord", func(t *testing.T) {}, "gamma", 42103},
+			{"BootEqualToTheRevokesBootAfterTheDropInRan", func(t *testing.T) {
+				writePeerSetupRecord(t, dirs, peerengine.KeysDropInRevision, "boot-0")
+			}, "delta", 42104},
+			{"BootEqualToTheRootStepsBoot", func(t *testing.T) {
+				setBoot(t, dirs, "boot-2")
+				writePeerSetupRecord(t, dirs, peerengine.KeysDropInRevision, "boot-2")
+			}, "epsilon", 42105},
+			{"RootStepBelowTheDropInAfterABootChange", func(t *testing.T) {
+				setBoot(t, dirs, "boot-3")
+				writePeerSetupRecord(t, dirs, peerengine.KeysDropInRevision-1, "boot-2")
+			}, "zeta", 42106},
+			{"NoPeerSetupRecordAfterABootChange", func(t *testing.T) {
+				if err := os.Remove(filepath.Join(dirs.SetupRecordDir, netdirs.PeerSetupRecordName)); err != nil {
+					t.Fatal(err)
+				}
+			}, "eta", 42107},
+			{"BootDiffersFromTheRevokesAndTheRootStepsAfterTheDropIn", func(t *testing.T) {
+				writePeerSetupRecord(t, dirs, peerengine.KeysDropInRevision, "boot-2")
+			}, "theta", 42100},
+		}
+		for _, row := range parkedRows {
+			row.prepare(t)
+			approve(t, dirs, row.peer, true, hub(row.peer))
+			if got := portOf(t, dirs, row.peer); got != row.want {
+				t.Errorf("%s: %s's port = %d; want %d", row.name, row.peer, got, row.want)
+			}
+		}
+		approve(t, dirs, "alpha-again", true, hub("again"))
+		if got := portOf(t, dirs, "alpha-again"); got != 42101 {
+			t.Errorf("alpha-again's port = %d; want alpha's second port 42101, freed with the first", got)
+		}
+
+		// Narrowing iota to one hub parks the dropped hub's port in the boot the approval ran in.
+		approve(t, dirs, "iota", true, hub("seven"), hub("eight"))
+		approve(t, dirs, "iota", true, hub("seven"))
+		approve(t, dirs, "kappa", true, hub("nine"))
+		if got := portOf(t, dirs, "kappa"); got != 42110 {
+			t.Errorf("kappa's port = %d; want 42110, since iota's dropped port 42109 stays parked in the boot of its approval", got)
+		}
+		setBoot(t, dirs, "boot-4")
+		approve(t, dirs, "lambda", true, hub("ten"))
+		if got := portOf(t, dirs, "lambda"); got != 42109 {
+			t.Errorf("lambda's port = %d; want iota's dropped port 42109 once a boot freed it", got)
+		}
+	})
+
+	t.Run("ApprovalWithAChangedKeyParksTheOldPortsAndPinsFreshOnes", func(t *testing.T) {
+		t.Parallel()
+		dirs := machineDirs(t, trustedSeed, true)
+		approve(t, dirs, "alpha", true, hubOne, hubTwo)
+		approve(t, dirs, "beta", true, hubThree)
+
+		if _, _, err := peerengine.Approve(dirs, peerengine.Approval{
+			Machine: "home", Peer: "alpha", Token: offerToken(t, "alpha", "home"), Hubs: []string{hubOne, hubTwo}, FarmUser: true,
+		}); err != nil {
+			t.Fatalf("Approve(alpha, new key) failed: %v", err)
+		}
+		alpha, _ := readPolicy(t, dirs.PolicyFile).Accepts("alpha")
+		want := []peerengine.AcceptedHub{{Origin: hubOne, Port: 42103}, {Origin: hubTwo, Port: 42104}}
+		if diff := cmp.Diff(want, alpha.Hubs); diff != "" {
+			t.Errorf("alpha's hubs after a key change mismatch (-want +got):\n%s", diff)
+		}
 
 		approve(t, dirs, "gamma", true, hubFour)
-		gamma, _ := readPolicy(t, dirs.PolicyFile).Accepts("gamma")
-		if len(gamma.Hubs) != 1 || gamma.Hubs[0].Port != 42103 {
-			t.Errorf("gamma's hubs = %v; want hub four pinned to 42103, since alpha's ports stay out of reach", gamma.Hubs)
+		if got := portOf(t, dirs, "gamma"); got != 42105 {
+			t.Errorf("gamma's port = %d; want 42105, since alpha's old ports 42100 and 42101 stay parked", got)
+		}
+	})
+
+	t.Run("EntryOfAnEarlierBuildIsFreedByTheRootStepsBootChange", func(t *testing.T) {
+		t.Parallel()
+		dirs := machineDirs(t, trustedSeed, true)
+		const earlierRecord = `{"serving_off":false,"peers":[],"revoked":[{"name":"old","ports":[42100],"setup":3}],"setup":3}`
+		if err := os.MkdirAll(filepath.Dir(dirs.RecordPath()), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dirs.RecordPath(), []byte(earlierRecord), 0o644); err != nil {
+			t.Fatal(err)
 		}
 
-		// A script of the revision before alpha's revoke still holds alpha's key line.
-		writeApplied(t, dirs, beforeRevoke)
-		approve(t, dirs, "delta", true, hub("five"))
-		if got := portOf(t, dirs, "delta"); got != 42104 {
-			t.Errorf("delta's port = %d; want 42104, since alpha's ports stay held for a script before its revoke", got)
+		approve(t, dirs, "alpha", true, hubOne)
+		if got := portOf(t, dirs, "alpha"); got != 42101 {
+			t.Errorf("alpha's port = %d; want 42101, since the earlier entry's port 42100 stays parked with no peer setup record", got)
 		}
-
-		writeApplied(t, dirs, revision(t, dirs))
-		approve(t, dirs, "epsilon", true, hub("six"))
-		if got := portOf(t, dirs, "epsilon"); got != 42100 {
-			t.Errorf("epsilon's port = %d; want alpha's lowest port 42100, freed by a script of the current revision", got)
-		}
-
-		// Narrowing eta to one hub leaves the dropped hub's port in the applied key line.
-		approve(t, dirs, "eta", true, hub("seven"), hub("eight"))
-		approve(t, dirs, "eta", true, hub("seven"))
-		approve(t, dirs, "theta", true, hub("nine"))
-		if got := portOf(t, dirs, "theta"); got != 42106 {
-			t.Errorf("theta's port = %d; want 42106, since eta's dropped port 42105 stays held until its approval's revision is written", got)
-		}
-		writeApplied(t, dirs, revision(t, dirs))
-		approve(t, dirs, "iota", true, hub("ten"))
-		if got := portOf(t, dirs, "iota"); got != 42105 {
-			t.Errorf("iota's port = %d; want eta's dropped port 42105 once a script of that approval's revision ran", got)
+		writePeerSetupRecord(t, dirs, peerengine.KeysDropInRevision, "boot-1")
+		setBoot(t, dirs, "boot-2")
+		approve(t, dirs, "beta", true, hubTwo)
+		if got := portOf(t, dirs, "beta"); got != 42100 {
+			t.Errorf("beta's port = %d; want the earlier entry's port 42100 once the boot changed since the root step", got)
 		}
 	})
 
@@ -371,12 +738,25 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		if err := os.Mkdir(filepath.Dir(dirs.PolicyFile), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, write, err := peerengine.SetServing(dirs, true, peerengine.ModeFarmUser, true); err != nil || write != peerengine.PolicyWritten {
-			t.Fatalf("SetServing(on) = %v, %v; want PolicyWritten", write, err)
+		sync := func() os.FileInfo {
+			t.Helper()
+			if write, err := peerengine.SyncPolicy(dirs, true); err != nil || write != peerengine.PolicyWritten {
+				t.Fatalf("SyncPolicy() = %v, %v; want PolicyWritten", write, err)
+			}
+			info, err := os.Stat(dirs.PolicyFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return info
 		}
+		written := sync()
 		alpha, accepted := readPolicy(t, dirs.PolicyFile).Accepts("alpha")
 		if !accepted || len(alpha.Hubs) != 1 || alpha.Hubs[0].Origin != hubOne {
 			t.Errorf("Accepts(alpha) = %v, %v; want the earlier approval of hub one", alpha, accepted)
+		}
+		// A rewrite renames a new file over the old one.
+		if unchanged := sync(); !os.SameFile(written, unchanged) || !unchanged.ModTime().Equal(written.ModTime()) {
+			t.Error("SyncPolicy() rewrote a policy file that already matched the record")
 		}
 	})
 

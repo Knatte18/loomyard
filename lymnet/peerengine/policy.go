@@ -1,21 +1,29 @@
-// policy.go holds the policy file a serving process reads, and how the record's verbs keep it in step with the record.
+// policy.go holds the policy file a serving process reads, how it is kept in step with the record,
+// and the authorized-key lines it states.
 
 package peerengine
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/Knatte18/lymnet/internal/records"
+	"github.com/Knatte18/lymnet/netdirs"
 )
 
 // policyFileMode lets the farm user read the policy file.
 const policyFileMode = 0o644
+
+// errRecordUnchanged ends a locked read of the record with nothing written to the record.
+var errRecordUnchanged = errors.New("record unchanged")
 
 // PolicyWrite reports how a change to the record reached the policy.
 type PolicyWrite int
@@ -35,6 +43,8 @@ const (
 type PolicyPeer struct {
 	// Name is the peer's machine name.
 	Name string `json:"name"`
+	// PublicKey is the peer's public key for this machine, empty in a policy an earlier build wrote.
+	PublicKey string `json:"public_key"`
 	// Hubs are the hubs the machine accepts work from the peer for, with their pinned ports.
 	Hubs []AcceptedHub `json:"hubs"`
 	// Slots is the most slots the peer's runs take at once.
@@ -97,9 +107,87 @@ func (r Record) Pool() int {
 func policyOf(record Record) Policy {
 	policy := Policy{ServingOff: record.ServingOff, Peers: make([]PolicyPeer, 0, len(record.Peers)), KeptOff: record.KeptOff}
 	for _, peer := range record.Peers {
-		policy.Peers = append(policy.Peers, PolicyPeer{Name: peer.Name, Hubs: peer.Hubs, Slots: peer.Slots})
+		// The policy takes the key's type and data alone.
+		// No option or second line of an offer's key reaches the policy file or the setup script.
+		// A key that does not parse stays as it is, for KeyLines to refuse.
+		publicKey, err := authorizedKey(peer.PublicKey)
+		if err != nil {
+			publicKey = peer.PublicKey
+		}
+		policy.Peers = append(policy.Peers, PolicyPeer{Name: peer.Name, PublicKey: publicKey, Hubs: peer.Hubs, Slots: peer.Slots})
 	}
 	return policy
+}
+
+// KeyLines returns the farm user's authorized-key lines for policy, one for each approved peer.
+// Each line holds the peer's key to the farm user's login as its forced command, given the peer's name.
+// It lets the key listen on the ports of the peer's accepted hubs alone.
+// It refuses a peer with no public key, and one whose name or key does not parse.
+func KeyLines(policy Policy) (string, error) {
+	var text strings.Builder
+	for _, peer := range policy.Peers {
+		if err := validateMachineName(peer.Name); err != nil {
+			return "", err
+		}
+		if peer.PublicKey == "" {
+			return "", fmt.Errorf("the policy holds no public key for peer %s: "+
+				"run `lym peer start` on this machine, which writes the policy anew", peer.Name)
+		}
+		key, err := authorizedKey(peer.PublicKey)
+		if err != nil {
+			return "", fmt.Errorf("peer %s: %w", peer.Name, err)
+		}
+		options := []string{"restrict"}
+		// port-forwarding with no permitlisten would let the peer listen on every port.
+		if len(peer.Hubs) > 0 {
+			options = append(options, "port-forwarding")
+			for _, hub := range peer.Hubs {
+				options = append(options, fmt.Sprintf(`permitlisten="localhost:%d"`, hub.Port))
+			}
+		}
+		options = append(options, fmt.Sprintf(`command="%s %s"`, loginPath(), peer.Name))
+		text.WriteString(strings.Join(options, ",") + " " + key + " " + peerKeyCommentPrefix + peer.Name + "\n")
+	}
+	return text.String(), nil
+}
+
+// HasFarmUser reports whether this machine has the farm user's account.
+func HasFarmUser() bool {
+	_, err := user.Lookup(netdirs.FarmUserName)
+	return err == nil
+}
+
+// SyncPolicy brings the policy in step with the record and reports how the policy stands.
+// It writes the policy file only when the file's content differs from the record's.
+// A change the record took before the policy directory existed so reaches the policy once the directory does.
+func SyncPolicy(dirs Dirs, farmUser bool) (PolicyWrite, error) {
+	var written PolicyWrite
+	// The record's lock keeps a newer policy, written by a concurrent change, from being overwritten with an older one.
+	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(record Record, _ bool) (Record, error) {
+		if farmUser {
+			want, err := policyText(record)
+			if err != nil {
+				return Record{}, err
+			}
+			held, err := os.ReadFile(dirs.PolicyFile)
+			switch {
+			case err == nil && bytes.Equal(held, want):
+				written = PolicyWritten
+				return Record{}, errRecordUnchanged
+			case err != nil && !errors.Is(err, fs.ErrNotExist):
+				return Record{}, fmt.Errorf("read policy: %w", err)
+			}
+		}
+		var err error
+		if written, err = writePolicy(dirs, record, farmUser); err != nil {
+			return Record{}, err
+		}
+		return Record{}, errRecordUnchanged
+	})
+	if !errors.Is(err, errRecordUnchanged) {
+		return PolicyNone, err
+	}
+	return written, nil
 }
 
 // writePolicy brings the policy in step with record and reports how.

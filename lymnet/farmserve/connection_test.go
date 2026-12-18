@@ -161,7 +161,7 @@ func TestAdmitNamesTheShareOrTheCauseAndWayForward(t *testing.T) {
 		{"ServingOff", "", servingOff, peerShare{}, []string{"serving is off", "`lym peer serve on` on septim"}},
 		{"AnUnapprovedPeer", "", peerengine.Policy{}, peerShare{}, []string{
 			"does not approve peer peer", "`lym peer offer septim` on peer", "`lym peer approve peer --offer <token>` on septim",
-			"peer setup script", "outside any lym session"}},
+			"`lym peer start` on septim", "outside any lym session"}},
 		{"AnUnacceptedHub", "", kitPolicy(2, "other"), peerShare{}, []string{
 			"`lym peer approve peer --hubs other," + farmkit.Origin + " --slots 2` on septim"}},
 		{"ARowKeptOff", "go", keptOffPolicy("go"), peerShare{}, []string{

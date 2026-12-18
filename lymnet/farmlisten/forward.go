@@ -175,7 +175,8 @@ func forwardCause(destination string, err error, printed string) string {
 	}
 	return fmt.Sprintf("the SSH session to %s that carries the farm's connection ended: %v%s; "+
 		"way forward: when ssh names a remote port forwarding that failed or was refused, "+
-		"run the serving machine's peer setup script, as root outside any lym session, if it has not run since that machine accepted this hub; "+
+		"run `lym peer start` on the serving machine, then the root step it prints, as root outside any lym session, "+
+		"if it has not run since that machine accepted this hub; "+
 		"when it has, end the process there that holds the port the cause names; "+
 		"otherwise check that the farm machine answers over SSH", destination, err, printed)
 }

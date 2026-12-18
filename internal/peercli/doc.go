@@ -1,5 +1,5 @@
 // Package peercli builds the `lym peer` group with its verbs.
-// They are `offer`, `approve`, `revoke`, `list`, `keep-off` and `serve on|off`.
+// They are `start`, `offer`, `approve`, `revoke`, `list`, `keep-off` and `serve on|off`.
 // A peer is a machine approved on both sides; the verbs keep this machine's side of that approval in the peer record.
 // Every verb is a thin call into peerengine, which owns the record, the offer token and the policy file.
 //
@@ -8,9 +8,34 @@
 // Every verb but `link` carries the operator audience, and the result goes in the envelope under `peer`.
 // A refusal goes through output.Err with a message that names its way forward.
 //
-// On a machine with the farm user, `offer --ssh`, `approve`, `revoke` and `serve on|off` rewrite the setup script.
-// The notes of `offer --ssh`, `approve` and `revoke` end with the way forward: the operator runs `sudo sh <script path>`.
-// Run in the production seams, they hand peerengine the running lym as the one the script installs.
+// `start` readies the machine to link and serve, and it is the one start step.
+// On its first run it records the serving mode: own-user when the machine has no farm user, farm-user otherwise.
+// It records the SSH port its offers name, which is `--ssh-port` when given and the recorded port otherwise.
+// With neither, the port is 2222 in a WSL distribution with a farm user or with neither a farm user nor a mode.
+// Elsewhere it is 22.
+// It writes the root-step scripts and keeps lingering.
+// It keeps the systemd user units of the peer service and, in own-user mode, of the farm server.
+// It starts each process through its unit or directly.
+// It prints the mode, the port, the scripts' paths, the units and what started,
+// and each root step the machine still lacks with its command, or that there is nothing else to do.
+// A WSL distribution with neither a farm user nor a recorded mode records no mode and starts nothing:
+// it prints the Windows script as the missing root step, whose last step runs `start` again.
+// Run again it changes nothing that holds, and it never changes a recorded mode or `serve off`.
+// It refuses inside a tent; it runs under a strand.
+// It also refuses in WSL when the session sets no distribution name, except on a machine in own-user mode.
+// It grants nothing: it approves no peer, hub or slot.
+//
+// `offer` on a machine that serves names its destination as `ssh://<user>@<host>:<port>`.
+// The user is the farm user in farm-user mode and the operator's login name in own-user mode.
+// The host is the tailnet address when the machine has one, else its host name, and the port is the one `start` recorded.
+// A serving machine with no recorded port is refused, naming `start`; a machine in no mode names no destination.
+// `--ssh` names a destination instead, and on a machine with the farm user a port other than the recorded one is refused.
+//
+// `approve`, `keep-off` and `serve on|off` name the root steps a machine lags in, and `start` as the way forward.
+// Their notes, and the `root_steps` of `list`, hold each step with its command.
+// `revoke` says the peer's ports stay parked until the next boot after the drop-in's root step,
+// and that a forward the peer holds ends within a minute.
+// Run in the production seams, the verbs hand peerengine the running lym as the one the scripts install.
 //
 // `approve` prints the farm server's pool, the sum of the approved peers' caps, as `pool_slots`.
 // Beside it are `default_slots`, the count that suits the machine's `threads`,

@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/toolfloor"
 	"github.com/Knatte18/lymnet/farmserve"
-	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // runFarm runs the farm mode that args names, whose first element is the mode word, and ends the process.
@@ -26,7 +26,7 @@ func runFarm(args []string) {
 	// and the freeze verb cannot run inside a runner's namespaces.
 	gitexec.SkipFreeze()
 	// The watch view is drawn by lym's status pane, which the farm server does not know.
-	if len(args) == 1 && args[0] == farmwire.WatchMode {
+	if len(args) == 1 && args[0] == peerengine.FarmWatchMode {
 		os.Exit(farmWatchCommand())
 	}
 	os.Exit(farmserve.RunMode(farmHost(), args))

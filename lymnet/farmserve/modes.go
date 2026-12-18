@@ -30,6 +30,7 @@ const (
 	serveMode = farmwire.ServeMode
 	probeMode = farmwire.ProbeMode
 	entryMode = peerengine.FarmEntryMode
+	keysMode  = peerengine.FarmKeysMode
 )
 
 // testRAMRootName is the RAM root's directory under the directory the test root flag names.
@@ -163,6 +164,17 @@ func ModeArgs(args []string) ([]string, bool) {
 // It takes the serve mode's `-test-` flags after the peer, and nothing of the asked command ever becomes a flag.
 // It exits 1 with one line on stderr when the peer or the command is refused.
 //
+// `lym farm keys <user>` is what sshd runs, as the farm user, for the authorized keys of a user who logs in.
+// For the farm user it prints one line for each peer the policy approves, and for any other user nothing.
+// It takes the serve mode's `-test-` flags after the user, writes nothing and starts no process.
+// It exits 0 once it printed, a missing policy file included.
+// Run as root, or over a policy it cannot read or render, it exits 1 with one line on stderr.
+// sshd reads that as no keys.
+//
+// `lym farm peer-service` keeps the policy file in step with the peer record until SIGINT or SIGTERM, and then exits 0.
+// It takes no argument, runs as the operator's user and holds a lock in the peers directory while it runs.
+// It exits 3 when another peer service holds that lock, and 1 when it cannot start.
+//
 // `lym farm watch` shows in a terminal what this machine's farm server runs for its peers, one row per run.
 // It reads the server's status record, in either serving mode, and runs until SIGINT or SIGTERM, when it exits 0.
 // It redraws at most once a second, and less often while nothing runs.
@@ -213,6 +225,10 @@ func RunMode(host Host, args []string) int {
 		return runRefuseReleaseMode(args)
 	case len(args) > 1 && args[0] == entryMode:
 		return runEntryMode(host, args)
+	case len(args) > 1 && args[0] == keysMode:
+		return runKeysMode(host, args)
+	case len(args) > 0 && args[0] == peerServiceMode:
+		return runPeerServiceMode(host, args)
 	default:
 		return refuseUnknownMode(args)
 	}
@@ -227,9 +243,10 @@ func fail(code int, err ...any) int {
 // refuseUnknownMode prints the refusal of a command line no mode knows and returns its exit code.
 func refuseUnknownMode(args []string) int {
 	fmt.Fprintf(os.Stderr, "lym farm: unknown mode %q; way forward: run `lym farm %s`, `lym farm %s`, "+
-		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>`, `lym farm %s <peer>` or `lym farm %s`\n",
+		"`lym farm %s <run directory>`, `lym farm %s <run directory> <toolchain parent>`, `lym farm %s [%s] <cause>`, "+
+		"`lym farm %s <peer>`, `lym farm %s <user>`, `lym farm %s` or `lym farm %s`\n",
 		args, serveMode, probeMode, RunnerMode, CommandsMode, farmwire.RefuseReleaseMode, farmwire.RefusePreviousFlag,
-		entryMode, farmwire.WatchMode)
+		entryMode, keysMode, peerServiceMode, peerengine.FarmWatchMode)
 	return exitUsage
 }
 
@@ -256,6 +273,32 @@ func runEntryMode(host Host, args []string) int {
 	if err := RunEntry(opts, args[1], os.Getenv(peerengine.OriginalCommandEnv), os.Stdin, os.Stdout); err != nil {
 		return fail(exitFailure, err)
 	}
+	return 0
+}
+
+// runKeysMode runs the keys mode over args: the mode word, the user who logs in and the serve mode's flags.
+// It prints the authorized-key lines of the policy for the farm user, and nothing for any other user.
+func runKeysMode(host Host, args []string) int {
+	opts, _, ok := serveOptions(host, append([]string{args[0]}, args[2:]...))
+	if !ok {
+		return exitUsage
+	}
+	// sshd runs the mode as the farm user, so a run as root means a broken drop-in.
+	if err := probeNotRoot(os.Geteuid()); err != nil {
+		return fail(exitFailure, err)
+	}
+	if args[1] != netdirs.FarmUserName {
+		return 0
+	}
+	policy, err := peerengine.ReadPolicy(opts.PolicyFile)
+	if err != nil {
+		return fail(exitFailure, fmt.Errorf("%w; way forward: run `lym peer start` on this machine, which writes the policy anew", err))
+	}
+	lines, err := peerengine.KeyLines(policy)
+	if err != nil {
+		return fail(exitFailure, err)
+	}
+	fmt.Print(lines)
 	return 0
 }
 

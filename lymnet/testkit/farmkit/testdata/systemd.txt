@@ -1,0 +1,53 @@
+== not-found
+# systemctl --user show --property=LoadState,UnitFileState,ActiveState lym-recording-probe.service
+# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+exit 0
+LoadState=not-found
+ActiveState=inactive
+UnitFileState=
+== disabled
+# systemctl --user show --property=LoadState,UnitFileState,ActiveState lym-recording-probe.service
+# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+exit 0
+LoadState=loaded
+ActiveState=inactive
+UnitFileState=disabled
+== enabled-inactive
+# systemctl --user show --property=LoadState,UnitFileState,ActiveState lym-recording-probe.service
+# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+exit 0
+LoadState=loaded
+ActiveState=inactive
+UnitFileState=enabled
+== active
+# systemctl --user show --property=LoadState,UnitFileState,ActiveState lym-recording-probe.service
+# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+exit 0
+LoadState=loaded
+ActiveState=active
+UnitFileState=enabled
+== linger-yes
+# loginctl show-user knatte --property=Linger
+# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+exit 0
+Linger=yes
+== linger-no
+# loginctl show-user knatte --property=Linger
+# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+exit 0
+Linger=no
+== linger-no-session
+# loginctl show-user nobody --property=Linger
+# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+exit 1
+Failed to get user: User ID 65534 is not logged in or lingering
+== linger-refused
+# loginctl --no-ask-password enable-linger root, run unprivileged
+# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+exit 1
+Could not enable linger: Connection timed out
+== no-bus
+# env -u XDG_RUNTIME_DIR -u DBUS_SESSION_BUS_ADDRESS systemctl --user show lym-recording-probe.service
+# 2026-12-18, systemd 259 (259.9-0ubuntu0.1)
+exit 1
+Failed to connect to user scope bus via local transport: $DBUS_SESSION_BUS_ADDRESS and $XDG_RUNTIME_DIR not defined (consider using --machine=<user>@.host --user to connect to bus of other user)

@@ -18,15 +18,47 @@
 //
 // The policy file is what a serving process reads to decide which peer it takes work from.
 // Every change to the record rewrites it in the same locked step, where the machine keeps one apart from the record.
+// SyncPolicy rewrites it when it differs from the record, as after a change made before the policy directory existed.
 // A machine that serves under its own user reads the record itself as the policy.
+// The policy carries each peer's public key, and KeyLines renders the farm user's authorized-key lines from it.
 //
-// On a machine with the farm user, every locked change of the record raises the record's setup revision.
-// The same step rewrites the peer setup script beside the record.
-// The script comes from the policy, the peers' keys and the destination the offers name.
-// The operator runs that script as root.
+// WriteRootSteps alone writes the root steps, two scripts that lie beside the record, and no change of the record does.
+// A script holds no peer, no key and no hub: sshd reads the peers' keys from the policy file through the farm user's lym.
+// The operator runs each script once per machine, as root or from Windows.
+// The peer setup script serves a machine with the farm user.
+// It installs the OS packages the farm needs and the operator's lym as the farm user's server.
+// It also installs the farm user's login and the keys wrapper.
+// It checks as the farm user that the keys mode answers, and only then writes sshd's drop-in.
+// The drop-in's Match User block has sshd run the keys wrapper as the farm user.
+// So sshd never runs that user's lym as root.
 // It also makes the directory the farm user's server keeps its status record in.
-// Its last step writes the revision it carries into the policy directory.
-// A revoked peer's key lines still let it listen on its ports, which are freed only for a revision the script reached.
+// The Windows script serves a farm machine in WSL.
+// It creates the farm user and its directories, and installs no package.
+// It registers the one logon task that holds WSL up and points the SSH and discovery ports at it.
+// It ends by taking up the farm user.
+// A script's last step writes its setup record under netdirs.FarmSetupRecordDir.
+// The peer setup record holds the script's revision, the boot it ran in and the SSH port it set.
+// PeerSetupRevision and WindowsSetupRevision name the revisions, which rise only when a script itself changes.
+// A revoked peer's connection may still listen on its ports, so they stay parked in the record's revoked entries.
+// An entry is freed once the record's revision is KeysDropInRevision or later,
+// and the current boot differs from both the entry's boot and the boot the script ran in.
+// An approval that changes a peer's public key parks all the peer's earlier ports as a revoke does.
+//
+// Start is a machine's start step.
+// On a first run, one whose record holds no mode, it records the serving mode.
+// The mode is farm-user with a farm user and own-user without.
+// A WSL distribution with neither a farm user nor a recorded mode records none and writes the Windows script alone.
+// It never changes a recorded mode or the serving switch.
+// It records the SSH port the machine's offers name, the operator's, else the recorded one.
+// Failing both it takes the port of a destination an earlier build stored.
+// Failing that it takes 2222 in WSL with a farm user, else 22.
+// It then writes the root steps and syncs the policy, and names each root step the machine lacks.
+// An own-user machine has no farm user, so Start writes it no Windows script.
+// LackingRootSteps names the Windows script when its record is missing, below its revision or names another port.
+// It never names it in own-user mode.
+// In farm-user mode it names the peer setup script on the same grounds.
+// It names the peer setup script too when dpkg's status lacks a base package.
+// RecordPeerServiceStarted marks the record once the peer service runs.
 //
 // On a farm-user machine a peer's SSH login runs one forced command, the farm user's login that LoginScript renders.
 // The setup script writes it owned by root, with the release key the machine trusts in it.
@@ -34,6 +66,7 @@
 // Any other goes to `lym farm entry <peer>`, which serves the command the peer asked for.
 // FarmEntryMode, the command words and OriginalCommandEnv are declared here.
 // The sender, the serving machine's setup script and the entry all spell them.
+// FarmKeysMode is declared beside them, the mode sshd asks for the farm user's authorized keys.
 // SSHCommand builds every sender's login to a peer.
 // It offers this machine's key for that peer alone and asks for those words.
 //

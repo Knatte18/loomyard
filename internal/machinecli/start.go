@@ -141,6 +141,8 @@ type startResult struct {
 	AccountLaunchersRemoved []int `json:"account_launchers_removed,omitempty"`
 	// FarmServer is the own-user farm server's outcome, nil on a machine that serves no peer so.
 	FarmServer *startFarmServer `json:"farm_server,omitempty"`
+	// PeerService is the peer service's outcome, nil on a machine where no `lym peer start` started it.
+	PeerService *startFarmServer `json:"peer_service,omitempty"`
 	// Warnings are the steps that failed for every hub without failing the verb.
 	Warnings []string `json:"warnings,omitempty"`
 }
@@ -221,7 +223,8 @@ func runStart(out io.Writer, d deps, shortname string) int {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("the Claude account launchers were not all kept: %v", err))
 		}
 	}
-	// A machine that can serve no peer still brings back its hubs, so this fails nothing.
+	// A machine that can serve no peer still brings back its hubs, so these fail nothing.
+	result.PeerService = startPeerService(d, lymPath)
 	result.FarmServer = startOwnUserServer(d, lymPath)
 	fields := map[string]any{"start": result}
 	if failed {

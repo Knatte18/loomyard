@@ -9,7 +9,6 @@ var (
 	ProvisionPackages     = provisionPackages
 	LackingPackages       = lackingPackages
 	ReadInstalledPackages = readInstalledPackages
-	MissingPackages       = missingPackages
 )
 
 // StorePairing stores pairing in the install directory installDir, as a server that joined it does.

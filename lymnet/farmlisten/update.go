@@ -250,10 +250,12 @@ func (h *hub) removeRepinMark() {
 
 // LymWaysForward words the two ways the lym of a farm machine changes, each a step that reaches it from outside the farm.
 // One is a newer signed release that reaches it.
-// The other is a run of that machine's peer setup script with the operator's newer lym on that machine.
+// The other is a run of the peer setup script that `lym peer start` writes and prints on that machine.
+// That script installs the operator's newer lym there.
 // A refusal that asks for a farm of this hub's build ends in it.
 const LymWaysForward = "a newer signed release reaches the farm machine, " +
-	"or the operator's newer `lym` is installed there by a run of that machine's peer setup script from a shell outside any lym session"
+	"or the operator's newer `lym` is installed there by a run of the peer setup script that `lym peer start` writes and prints on that machine, " +
+	"from a shell outside any lym session"
 
 // buildCause returns why a farm of build farm takes no run of a hub whose lym is build own.
 // lacking says which side lacks a verified release the farm could take, and why.

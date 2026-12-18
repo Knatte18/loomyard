@@ -84,10 +84,10 @@ func (c *connection) admit() (peerShare, farmcore.Admission, string) {
 		return peerShare{}, admission, fmt.Sprintf("%s takes no new lease from any peer, since its serving is off; "+
 			"way forward: the operator runs `lym peer serve on` on %s from a shell outside any lym session", machine, machine)
 	case farmcore.AdmitPeerUnapproved:
-		// Only a farm user's machine has a setup script, which an own-user one's record stands in for.
+		// Only a farm user's machine has root steps, which an own-user one's record stands in for.
 		setup := ""
 		if c.dialer.opts.OwnUser == nil {
-			setup = fmt.Sprintf("then the peer setup script on %s, ", machine)
+			setup = fmt.Sprintf("then `lym peer start` on %s, ", machine)
 		}
 		return peerShare{}, admission, fmt.Sprintf("%s does not approve peer %s; "+
 			"way forward: the operator runs `lym peer offer %s` on %s, then `lym peer approve %s --offer <token>` on %s, "+

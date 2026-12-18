@@ -75,7 +75,9 @@ func LoginScript(installDir string, trusted ed25519.PublicKey, platform string) 
 	b.add("}")
 	if trusted == nil {
 		b.add("refuse " + shellQuote("this farm machine trusts no release key, so its login installs no release; "+
-			"way forward: trust the signing machine's key with `lym machine release trust` on this machine, then run its peer setup script again"))
+			"way forward: trust the signing machine's key with `lym machine release trust` on this machine, "+
+			"then run `lym peer start` on this machine and the peer setup script it prints, "+
+			"since only `lym peer start` writes the script anew with the trusted key"))
 		return b.text.String()
 	}
 	encoded := lymrelease.EncodeKey(trusted)

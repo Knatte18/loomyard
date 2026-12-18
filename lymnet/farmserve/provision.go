@@ -293,7 +293,7 @@ func readTmuxLine() string {
 // It returns why the farm takes no run of the caller, with the way forward, when a step fails, and "" otherwise.
 // It starts nothing while an update is put in place, and that update waits for it to end.
 // A provision that arrives during an update waits for it, and fails once ctx ends first.
-// The server installs no package, since that needs root: the farm machine's setup script installs them.
+// The server installs no package, since that needs root: the operator installs them in the farm machine's distribution.
 // It serves without the packages the machine lacks, but a git or tmux below lym's floor fails there.
 func (m *machine) provision(ctx context.Context, request farmwire.Provision, streams []toolchainStream) string {
 	if !m.enterProvision(ctx) {
@@ -318,8 +318,8 @@ func (m *machine) provision(ctx context.Context, request farmwire.Provision, str
 	if down := m.toolBelowFloor(); down != "" {
 		return down
 	}
-	forward := "run `lym gate farm pair` on the hub's machine and run the setup script it writes once more on the farm machine, " +
-		"which installs them"
+	forward := "run `sudo apt-get install --no-install-recommends " + strings.Join(lacking, " ") +
+		"` in the farm machine's distribution, which installs them"
 	if m.ownUser {
 		forward = "install them as root on that machine, then end the farm server there and run `lym machine start`"
 	}

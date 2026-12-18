@@ -129,7 +129,9 @@ type FarmConfig struct {
 	SSH string `yaml:"ssh"`
 	// Transport is how a farm reaches this machine's listener: FarmTransportDirect or FarmTransportSSH.
 	Transport string `yaml:"transport"`
-	// Packages are the OS packages a tier run of the hub needs on the farm, which the farm machine's setup script installs.
+	// Packages are the OS packages a tier run of the hub needs on the farm.
+	// The farm machine installs them in its distribution.
+	// The root step is `sudo apt-get install --no-install-recommends <packages>`.
 	Packages []string `yaml:"packages"`
 	// Toolchains are the languages, besides the hub's own, whose toolchains a tier run of the hub needs on PATH on the farm.
 	// The farm gets this machine's toolchain of each, and a run gets the dependencies the worktree names in each.

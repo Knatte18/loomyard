@@ -464,7 +464,8 @@ func (s *server) join(pairing farmwire.Pairing) error {
 func prepareRAMRoot(opts Options) *ramRoot {
 	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize, opts.CacheBoundMB)
 	if err != nil {
-		forward := "run the farm machine's setup script once more, which mounts the RAM root for the farm user, " +
+		forward := "run `lym peer start` in the farm machine's distribution, then run " + netdirs.WindowsSetupScriptName +
+			" it prints as administrator, which mounts the RAM root for the farm user, " +
 			"then run `lym gate farm start` on the hub's machine"
 		if opts.OwnUser != nil {
 			forward = "end this server, then run `lym machine start`"

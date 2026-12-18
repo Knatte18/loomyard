@@ -5,7 +5,6 @@ package gatecli
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -18,7 +17,6 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
-	"unicode/utf16"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -772,85 +770,6 @@ func TestChoosePeerFarm(t *testing.T) {
 	}
 }
 
-func TestRenderFarmSetupScript(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	script := renderFarmSetupScript("2222", []string{"git", "tmux", "libunwind8"})
-
-	if strings.Contains(strings.ReplaceAll(script, "\r\n", ""), "\n") {
-		t.Errorf("setup script holds a line feed with no carriage return before it; a batch script needs Windows line endings")
-	}
-	for _, placeholder := range []string{
-		"{port}", "{title}", "{script}", "{user}", "{install}", "{toolchains}", "{ramroot}", "{ramsize}", "{packages}",
-		"{watchtitle}", "{watch}", "{hubs}", "{hubkey}", "{point}", "{keeper}", "{hold}", "{log}",
-	} {
-		if strings.Contains(script, placeholder) {
-			t.Errorf("setup script keeps the placeholder %s", placeholder)
-		}
-	}
-	for _, want := range []string{
-		"for p in git tmux libunwind8; do",
-		"m=$m' openssh-server'",
-		"echo tmpfs /srv/lf tmpfs size=",
-		",mode=0700,uid=$(id -u lymfarm),gid=$(id -g lymfarm),nosuid,nodev 0 0 >>/etc/fstab",
-		"/var/lib/lymfarm-toolchains",
-		"$name=[regex]::Escape('lymfarm-setup.cmd')",
-		"Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false",
-		"-Command \"$ErrorActionPreference='Stop'; $ip=([string](wsl -u root -e hostname -I))",
-		// The task is registered before the earlier keeper is stopped, so a failed registration leaves it running.
-		"-Force | Out-Null; Get-ScheduledTask -TaskName 'lymfarm SSH' | Stop-ScheduledTask; Get-CimInstance Win32_Process |",
-		"($_.Name -eq 'cmd.exe' -and $_.CommandLine -match 'lymfarm SSH') -or ($_.Name -eq 'wsl.exe' -and $_.CommandLine -match '-u root -e sleep infinity')",
-		"$trigger=New-ScheduledTaskTrigger -AtStartup;",
-		"-LogonType S4U -RunLevel Highest;",
-		"Register-ScheduledTask -TaskName 'lymfarm SSH' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force",
-		"Start-ScheduledTask -TaskName 'lymfarm SSH';",
-		"grep -qs hub_path /home/*/.local/state/lym/hubs/hubs.json",
-		"if not defined hubs powershell",
-		"/c title lymfarm watch & ",
-		"wsl.exe -u lymfarm -e /var/lib/lymfarm/lym farm watch;",
-		"$wait=5; do {",
-		"Start-Sleep $wait; $wait=$wait*2; if ($wait -gt 60) { $wait=60 }",
-	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("setup script lacks %q; want it to hold that step", want)
-		}
-	}
-	if strings.Contains(script, "Start-Process cmd.exe -ArgumentList '/c title lymfarm SSH") {
-		t.Errorf("setup script opens a keeper window; want the scheduled task to keep WSL running in its place")
-	}
-	// The keeper task's command travels base64-encoded as UTF-16LE.
-	_, encodedFrom, found := strings.Cut(script, "-EncodedCommand ")
-	encoded, _, _ := strings.Cut(encodedFrom, "'")
-	raw, err := base64.StdEncoding.DecodeString(encoded)
-	if !found || err != nil || len(raw)%2 != 0 {
-		t.Fatalf("setup script's keeper command %q is no base64 of UTF-16LE text: found %t, err %v", encoded, found, err)
-	}
-	units := make([]uint16, len(raw)/2)
-	for i := range units {
-		units[i] = uint16(raw[2*i]) | uint16(raw[2*i+1])<<8
-	}
-	keeper := string(utf16.Decode(units))
-	for _, want := range []string{
-		"while ($true) { try { $ErrorActionPreference='Stop'; $ip=",
-		"netsh interface portproxy add v4tov4 listenport=2222 listenaddress=0.0.0.0 connectport=2222 connectaddress=$ip;",
-		"New-NetFirewallRule -DisplayName 'lymfarm SSH 2222' -Direction Inbound -Protocol TCP -LocalPort 2222 -Action Allow",
-		"; wsl.exe -u root -e sleep infinity; if ($LASTEXITCODE -ne 0) { throw ('wsl.exe ended with exit code ' + $LASTEXITCODE) } }",
-		"catch { $log=Join-Path $env:ProgramData 'lymfarm\\keeper.log';",
-		"New-Item -ItemType Directory -Force -Path (Split-Path $log)",
-		"Add-Content -Path $log -Value ((Get-Date -Format o) + ' ' + $_) -ErrorAction SilentlyContinue }; Start-Sleep 60 }",
-	} {
-		if !strings.Contains(keeper, want) {
-			t.Errorf("keeper task's command %q lacks %q; want it to point the port and hold WSL up", keeper, want)
-		}
-	}
-	for _, forbidden := range []string{"authorized_keys", "sshd_config", "PermitRootLogin", ">>/root/.ssh", ">>~root", ">> /root/.ssh", "-u root -e sh -c \"mkdir -p /root/.ssh"} {
-		if strings.Contains(script, forbidden) {
-			t.Errorf("setup script holds %q; want no SSH key and no sshd setting written by it", forbidden)
-		}
-	}
-}
-
 func TestFarmSetupPackages(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -917,13 +836,20 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 		}
 	}
 	target := sshTarget{user: "lymfarm", host: "fe80::1", port: "2222"}
-	write := func(hub string, packages ...string) (string, []string) {
+	write := func(hub string, packages ...string) {
 		t.Helper()
-		script, installed, err := writeFarmMachineSetup(stateDir, hub, target, destination, packages)
-		if err != nil {
+		if err := writeFarmMachineSetup(stateDir, hub, target, destination, packages); err != nil {
 			t.Fatalf("writeFarmMachineSetup(%s) error = %v", hub, err)
 		}
-		return script, installed
+	}
+	recordPath := filepath.Join(farmMachineDir(stateDir, target), lymdirs.FarmMachineRecordName)
+	recorded := func() map[string][]string {
+		t.Helper()
+		machine, _, err := state.ReadJSON[farmMachine](recordPath, recordPath+".lock")
+		if err != nil {
+			t.Fatalf("read the farm machine's record: %v", err)
+		}
+		return machine.Packages
 	}
 
 	if _, err := pairedFarmDestination(stateDir); err == nil || !strings.Contains(err.Error(), "no farm machine this machine is paired with records its SSH destination") {
@@ -931,14 +857,16 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 	}
 
 	write(hubA, "git", "tmux", "jq")
-	script, installed := write(hubB, "git", "tmux", "libunwind8")
+	write(hubB, "git", "tmux", "libunwind8")
 
-	wantScript := filepath.Join(stateDir, lymdirs.FarmMachinesDirName, "fe80__1-2222", lymdirs.FarmSetupScriptName)
-	if want := []string{"git", "tmux", "jq", "libunwind8"}; script != wantScript || !slices.Equal(installed, want) {
-		t.Errorf("writeFarmMachineSetup() = %s, %q; want %s, %q", script, installed, wantScript, want)
+	if want := map[string][]string{hubA: {"git", "tmux", "jq"}, hubB: {"git", "tmux", "libunwind8"}}; !reflect.DeepEqual(recorded(), want) {
+		t.Errorf("record after two hubs paired = %q; want %q", recorded(), want)
 	}
-	if data, err := os.ReadFile(script); err != nil || !strings.Contains(string(data), "for p in git tmux jq libunwind8; do") {
-		t.Errorf("setup script = %q, %v; want it to install every paired hub's packages", data, err)
+	if machineDir := filepath.Dir(recordPath); filepath.Base(machineDir) != "fe80__1-2222" {
+		t.Errorf("farm machine directory = %s; want one named fe80__1-2222", machineDir)
+	}
+	if scripts, err := filepath.Glob(filepath.Join(filepath.Dir(recordPath), "*.cmd")); err != nil || len(scripts) != 0 {
+		t.Errorf("batch scripts in the farm machine's directory = %q, %v; want none", scripts, err)
 	}
 	// The pairing is this machine's, so every hub on it takes the farm machine's destination from the record.
 	if got, err := pairedFarmDestination(stateDir); err != nil || got != destination {
@@ -946,20 +874,22 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 	}
 
 	// A hub's later pairing replaces its own packages and keeps the other hub's.
-	if _, installed := write(hubA, "git", "tmux"); !slices.Equal(installed, []string{"git", "tmux", "libunwind8"}) {
-		t.Errorf("writeFarmMachineSetup() after hub a paired again installs %q; want git, tmux and hub b's libunwind8", installed)
+	write(hubA, "git", "tmux")
+	if want := map[string][]string{hubA: {"git", "tmux"}, hubB: {"git", "tmux", "libunwind8"}}; !reflect.DeepEqual(recorded(), want) {
+		t.Errorf("record after hub a paired again = %q; want hub a's new packages and hub b's kept", recorded())
 	}
 
 	if err := os.Remove(hubB); err != nil {
 		t.Fatal(err)
 	}
-	if _, installed := write(hubA, "git", "tmux"); !slices.Equal(installed, []string{"git", "tmux"}) {
-		t.Errorf("writeFarmMachineSetup() after hub b was removed installs %q; want git and tmux alone", installed)
+	write(hubA, "git", "tmux")
+	if want := map[string][]string{hubA: {"git", "tmux"}}; !reflect.DeepEqual(recorded(), want) {
+		t.Errorf("record after hub b was removed = %q; want hub a alone", recorded())
 	}
 
 	// A hub that pairs with another farm machine stays in the first one's record.
 	other := sshTarget{user: "lymfarm", host: "septim", port: "2223"}
-	if _, _, err := writeFarmMachineSetup(stateDir, hubA, other, otherDestination, []string{"git", "tmux"}); err != nil {
+	if err := writeFarmMachineSetup(stateDir, hubA, other, otherDestination, []string{"git", "tmux"}); err != nil {
 		t.Fatalf("writeFarmMachineSetup(%s) with another farm machine error = %v", hubA, err)
 	}
 	machines, err := listPairedFarmMachines(stateDir)
@@ -1030,17 +960,11 @@ func TestWriteFarmMachineSetup(t *testing.T) {
 		t.Errorf("pairedFarmDestination() over an IPv6 record that keeps no destination = %v; want a refusal that none records a destination", err)
 	}
 
-	record := filepath.Join(filepath.Dir(script), lymdirs.FarmMachineRecordName)
-	for _, tt := range []struct{ name, record, want string }{
-		{"NoDebianPackageName", fmt.Sprintf(`{"packages":{%q:["gcc; rm -rf /"]}}`, hubs), `names "gcc; rm -rf /"`},
-		{"NoRecord", "not json", "way forward: remove " + record},
-	} {
-		if err := os.WriteFile(record, []byte(tt.record), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := writeFarmMachineSetup(stateDir, hubA, target, destination, []string{"git", "tmux"}); err == nil || !strings.Contains(err.Error(), tt.want) {
-			t.Errorf("writeFarmMachineSetup() over the record of %s = %v; want a refusal holding %q", tt.name, err, tt.want)
-		}
+	if err := os.WriteFile(recordPath, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFarmMachineSetup(stateDir, hubA, target, destination, []string{"git", "tmux"}); err == nil || !strings.Contains(err.Error(), "way forward: remove "+recordPath) {
+		t.Errorf("writeFarmMachineSetup() over an unreadable record = %v; want a refusal naming %s", err, recordPath)
 	}
 }
 
@@ -1048,8 +972,9 @@ func TestFarmLackingWarning(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const lackingLine = "gate test: the farm machine at ssh://lymfarm@farm.lan:2222 lacks tmux, libicu-dev, which this hub's runs need; " +
-		"way forward: run /state/lymfarm-setup.cmd on it once more, which installs them, then run `lym gate farm pair`, which clears this warning"
-	lacking := farmLackingNotice{SSH: "ssh://lymfarm@farm.lan:2222", SetupScript: "/state/lymfarm-setup.cmd", Packages: []string{"tmux", "libicu-dev"}}
+		"way forward: run `sudo apt-get install --no-install-recommends tmux libicu-dev` in its distribution, which installs them, " +
+		"then run `lym gate farm pair`, which clears this warning"
+	lacking := farmLackingNotice{SSH: "ssh://lymfarm@farm.lan:2222", Packages: []string{"tmux", "libicu-dev"}}
 	tests := []struct {
 		name     string
 		recorded []farmLackingNotice
@@ -1058,8 +983,8 @@ func TestFarmLackingWarning(t *testing.T) {
 		want    string
 	}{
 		{"NoNoticeWarnsOfNothing", nil, lacking.SSH, ""},
-		{"ANoticeNamingPackagesWarnsOfThemAndTheSetupScript", []farmLackingNotice{lacking}, lacking.SSH, lackingLine},
-		{"APairingThatFindsNothingLackingClearsTheWarning", []farmLackingNotice{lacking, {SSH: lacking.SSH, SetupScript: lacking.SetupScript}}, lacking.SSH, ""},
+		{"ANoticeNamingPackagesWarnsOfThemAndTheInstallStep", []farmLackingNotice{lacking}, lacking.SSH, lackingLine},
+		{"APairingThatFindsNothingLackingClearsTheWarning", []farmLackingNotice{lacking, {SSH: lacking.SSH}}, lacking.SSH, ""},
 		{"ANoticeOfAFarmMachineTheHubNoLongerUsesWarnsOfNothing", []farmLackingNotice{lacking}, "ssh://lymfarm@other.lan:2222", ""},
 	}
 	for _, tt := range tests {
@@ -1076,6 +1001,17 @@ func TestFarmLackingWarning(t *testing.T) {
 			}
 		})
 	}
+	t.Run("ANoticeAnEarlierBuildWroteStillWarns", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), lymdirs.FarmLackingName)
+		earlier := `{"ssh":"ssh://lymfarm@farm.lan:2222","setup_script":"/state/lymfarm-setup.cmd","packages":["tmux","libicu-dev"]}`
+		if err := os.WriteFile(path, []byte(earlier), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := farmLackingWarning(path, lacking.SSH); got != lackingLine {
+			t.Errorf("farmLackingWarning() of an earlier build's notice = %q; want %q", got, lackingLine)
+		}
+	})
 	t.Run("AnUnreadableNoticeWarnsOfNothing", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), lymdirs.FarmLackingName)

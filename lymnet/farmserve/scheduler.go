@@ -431,7 +431,8 @@ func (s *scheduler) weigh(measured measurement) admission {
 // noRootRefusal returns the refusal of a farm whose RAM root cannot be read, err saying why.
 // ownUser says the farm serves as the operator's own user.
 func noRootRefusal(err error, ownUser bool) string {
-	forward := "run the farm machine's setup script once more, which mounts the RAM root for the farm user, " +
+	forward := "run `lym peer start` in the farm machine's distribution, then run " + netdirs.WindowsSetupScriptName +
+		" it prints as administrator, which mounts the RAM root for the farm user, " +
 		"stop the farm's server as the farm user there, then run `lym gate farm start` on the hub's machine"
 	if ownUser {
 		forward = "end the farm server on that machine, then run `lym machine start` there"

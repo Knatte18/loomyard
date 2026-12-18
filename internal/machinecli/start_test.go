@@ -30,7 +30,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmserve"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
 // The machines of the start fixtures: this machine and another one.
@@ -112,6 +115,8 @@ type terminalCall struct {
 
 // startCalls records what a start did outside the envelope.
 type startCalls struct {
+	// systemd answers the machine's systemctl calls from recordings and keeps them.
+	systemd *farmkit.Systemd
 	// beamStarts holds `<hub dir name>: <args>` per `lym beam start` child.
 	beamStarts []string
 	workspaces []string
@@ -126,7 +131,8 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 	if err := os.MkdirAll(desktop.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	calls := &startCalls{}
+	stateDir := t.TempDir()
+	calls := &startCalls{systemd: farmkit.NewSystemd(t)}
 	byHub := map[string]hubFixture{}
 	byBoard := map[string]hubFixture{}
 	live := []hubregistry.Entry{}
@@ -194,6 +200,10 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 		desktop:        func() (desktoplauncher.Desktop, error) { return desktop, nil },
 		accountNumbers: func() ([]int, error) { return nil, nil },
 		peerRecord:     func() (peerengine.Record, error) { return peerengine.Record{}, nil },
+		units: func() (farmserve.UserUnits, error) {
+			return farmserve.UserUnits{Dir: filepath.Join(root, "units"), Booted: func() bool { return true }, Run: calls.systemd.Run}, nil
+		},
+		stateDir: func() (string, error) { return stateDir, nil },
 	}
 	return d, calls, desktop
 }
@@ -717,48 +727,109 @@ func TestStart_StartsTheFarmServerOnlyWhileOwnUserServingIsOn(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// serve changes the machine's serving through the peer record's own verbs.
-		serve func(t *testing.T, dirs peerengine.Dirs)
-		// running and startErr are what a start of the server answers.
-		running  bool
-		startErr error
-		want     *startFarmServer
+		// setup changes the machine's record through the peer record's own verbs, and its units and state directory.
+		setup func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd)
+		// wantFarmServer and wantPeerService are the outcomes of each process, "" for none.
+		wantFarmServer, wantPeerService string
+		// wantFarmDetail is a substring the farm server's detail must carry.
+		wantFarmDetail string
+		// wantUnitStarts are the units a `systemctl --user start` ran for.
+		wantUnitStarts []string
 	}{
-		{"AMachineThatChoseNoModeStartsNone", func(*testing.T, peerengine.Dirs) {}, false, nil, nil},
-		{"OwnUserServingStartsIt", serveOwnUser, false, nil, &startFarmServer{Outcome: startStarted}},
-		{"AServerThatServesAlreadyIsLeftAlone", serveOwnUser, true, nil, &startFarmServer{Outcome: startRunning}},
-		{"ServingTurnedOffStartsNone", func(t *testing.T, dirs peerengine.Dirs) {
-			serveOwnUser(t, dirs)
-			if _, _, err := peerengine.SetServing(dirs, false, peerengine.ModeOwnUser, false); err != nil {
-				t.Fatal(err)
-			}
-		}, false, nil, nil},
-		{"ARefusalIsReportedAndFailsNothing", serveOwnUser, false, errors.New("no subordinate range; way forward: add one"),
-			&startFarmServer{Outcome: startFailed, Detail: "no subordinate range; way forward: add one"}},
+		{name: "AMachineThatChoseNoModeStartsNone", setup: func(*testing.T, peerengine.Dirs, *farmkit.Systemd) {}},
+		{
+			name: "AnActiveFarmServerUnitReadsRunningAndIsNotStarted",
+			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
+				serveOwnUser(t, dirs)
+				systemd.SetState(netdirs.OwnFarmServerUnitName, "active")
+			},
+			wantFarmServer: startRunning,
+		},
+		{
+			name: "ServingTurnedOffStartsNone",
+			setup: func(t *testing.T, dirs peerengine.Dirs, _ *farmkit.Systemd) {
+				serveOwnUser(t, dirs)
+				if _, _, err := peerengine.SetServing(dirs, false, peerengine.ModeOwnUser, false); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "AnUnreadablePidFileFailsTheFarmServerAndStartsNoUnit",
+			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
+				serveOwnUser(t, dirs)
+				systemd.SetState(netdirs.OwnFarmServerUnitName, "enabled-inactive")
+				pidFile := filepath.Join(dirs.State, netdirs.OwnFarmInstallDirName, netdirs.FarmServerPidName)
+				if err := os.MkdirAll(pidFile, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantFarmServer: startFailed,
+			wantFarmDetail: "read the farm server's pid file",
+		},
+		{
+			name: "ARecordedPeerServiceStartsItsLoadedUnit",
+			setup: func(t *testing.T, dirs peerengine.Dirs, systemd *farmkit.Systemd) {
+				if err := peerengine.RecordPeerServiceStarted(dirs); err != nil {
+					t.Fatal(err)
+				}
+				systemd.SetState(netdirs.PeerServiceUnitName, "enabled-inactive")
+			},
+			wantPeerService: startStarted,
+			wantUnitStarts:  []string{netdirs.PeerServiceUnitName},
+		},
+		{
+			name: "ARecordWithNoPeerServiceStartsNone",
+			setup: func(_ *testing.T, _ peerengine.Dirs, systemd *farmkit.Systemd) {
+				systemd.SetState(netdirs.PeerServiceUnitName, "enabled-inactive")
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			d, _, _ := newStartDeps(t, t.TempDir())
-			dirs := peerengine.Dirs{State: t.TempDir()}
-			tt.serve(t, dirs)
-			d.peerRecord = func() (peerengine.Record, error) { return peerengine.ReadRecord(dirs) }
-			started := 0
-			d.farmServer = func(string) (bool, error) {
-				started++
-				return tt.running, tt.startErr
+			d, calls, _ := newStartDeps(t, t.TempDir())
+			stateDir, err := d.stateDir()
+			if err != nil {
+				t.Fatal(err)
 			}
+			dirs := peerengine.Dirs{State: stateDir}
+			tt.setup(t, dirs, calls.systemd)
+			d.peerRecord = func() (peerengine.Record, error) { return peerengine.ReadRecord(dirs) }
 
 			code, result, message := runStartVerb(t, d)
 
-			if code != 0 || !reflect.DeepEqual(result.FarmServer, tt.want) {
-				t.Errorf("start = exit %d, %q, farm server %+v; want exit 0 and %+v", code, message, result.FarmServer, tt.want)
+			if code != 0 {
+				t.Errorf("start = exit %d, %q; want exit 0, since a failed process fails nothing", code, message)
 			}
-			if wantStarts := tt.want != nil; (started == 1) != wantStarts {
-				t.Errorf("starts of the farm server = %d; want one: %v", started, wantStarts)
+			if got := outcomeOf(result.FarmServer); got != tt.wantFarmServer {
+				t.Errorf("farm server outcome = %q; want %q", got, tt.wantFarmServer)
+			}
+			if got := outcomeOf(result.PeerService); got != tt.wantPeerService {
+				t.Errorf("peer service outcome = %q; want %q", got, tt.wantPeerService)
+			}
+			if tt.wantFarmDetail != "" && !strings.Contains(result.FarmServer.Detail, tt.wantFarmDetail) {
+				t.Errorf("farm server detail = %q; want it to carry %q", result.FarmServer.Detail, tt.wantFarmDetail)
+			}
+			var gotUnitStarts []string
+			for _, call := range calls.systemd.Calls {
+				if unit, ok := strings.CutPrefix(call, "systemctl --user start "); ok {
+					gotUnitStarts = append(gotUnitStarts, unit)
+				}
+			}
+			if !slices.Equal(gotUnitStarts, tt.wantUnitStarts) {
+				t.Errorf("units started = %q; want %q", gotUnitStarts, tt.wantUnitStarts)
 			}
 		})
 	}
+}
+
+// outcomeOf returns the outcome of a process's start, or the empty string for none.
+func outcomeOf(started *startFarmServer) string {
+	if started == nil {
+		return ""
+	}
+	return started.Outcome
 }
 
 // serveOwnUser turns own-user serving on in the peer record of dirs.

@@ -159,6 +159,13 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it waits from five seconds, doubling to a minute while the refusal and the slots it reports are unchanged;
   a `lymnet/internal/watch` event on the policy file also wakes it, never within a second of its previous read,
   and it spawns nothing,
+- the policy recheck of a peer's held forward in `lymnet/farmserve/entry.go`:
+  it rereads the policy once a minute while the peer's ports there are unchanged, and ends once they change;
+  it spawns nothing,
+- the peer service's policy sync in `lymnet/farmserve/peerservice.go`:
+  it syncs the policy from the peer record once a minute;
+  a `lymnet/internal/watch` event on the record also wakes it, and no two syncs start within a second of each other;
+  it spawns nothing,
 - the farm server's free-space sampler in `lymnet/farmserve/freespace.go`:
   it wakes once a second, only while a run is active,
 - the farm listener's accept loop in `lymnet/farmlisten/accept.go`:
@@ -187,9 +194,12 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it waits from five seconds, doubling to a minute while no other release is installed;
   a `lymnet/internal/watch` event on the release directory also wakes it, never within a second of that event,
   and it spawns nothing,
-- the `lymfarm watch` window's retry in the farm setup script of `internal/gatecli/farmssh.go`:
+- the `lymfarm watch` window's retry in the Windows script that `lymnet/peerengine/windowssetup.go` renders:
   it runs `lym farm watch` again after each failure, from 5 seconds doubling to 60 seconds,
   and spawns one `wsl.exe` per try,
+- the logon task's read of the host's tailnet address in the same script:
+  it tries again after each failure for up to ten minutes, from 5 seconds doubling to 60 seconds,
+  and spawns one `tailscale` per try,
 - the wait for a replaced farm listener's drain in `internal/gatecli/pair.go`:
   it wakes only while that listener drains,
   from one second doubling to eight seconds while the listener's lock stays held;

@@ -209,7 +209,7 @@ func (s *server) keepPeerRuns(changed <-chan struct{}) {
 		}
 		if !warned {
 			warned = true
-			forward := "run this machine's peer setup script again, which makes the directory"
+			forward := "run `lym peer start` on this machine and the root step it prints, which makes the directory"
 			if s.opts.OwnUser != nil {
 				forward = "make the directory writable for this user, then run `lym machine start` once this server has ended"
 			}

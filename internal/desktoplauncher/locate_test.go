@@ -28,7 +28,7 @@ func TestLocate_ChoosesDirectoryAndFormPerPlatform(t *testing.T) {
 	}{
 		{name: "LinuxFreedesktop", goos: "linux", dirs: []string{"/home/u/Skrivebord"}, want: Desktop{Dir: "/home/u/Skrivebord", Form: FormFreedesktop}},
 		{name: "OverrideWinsOnLinux", goos: "linux", env: map[string]string{desktopEnv: "/run/desk"}, dirs: []string{"/run/desk"}, want: Desktop{Dir: "/run/desk", Form: FormFreedesktop}},
-		{name: "WSLByEnv", goos: "linux", env: map[string]string{wslDistroEnv: "Ubuntu"}, dirs: []string{"/mnt/c/Users/u/Desktop"}, want: Desktop{Dir: "/mnt/c/Users/u/Desktop", Form: FormWindowsWSL, Distro: "Ubuntu"}},
+		{name: "WSLByEnv", goos: "linux", env: map[string]string{WSLDistroEnv: "Ubuntu"}, dirs: []string{"/mnt/c/Users/u/Desktop"}, want: Desktop{Dir: "/mnt/c/Users/u/Desktop", Form: FormWindowsWSL, Distro: "Ubuntu"}},
 		{name: "WSLByInterop", goos: "linux", interop: true, dirs: []string{"/mnt/c/Users/u/Desktop"}, want: Desktop{Dir: "/mnt/c/Users/u/Desktop", Form: FormWindowsWSL}},
 		{name: "NativeWindows", goos: "windows", dirs: []string{"/mnt/c/Users/u/Desktop"}, want: Desktop{Dir: "/mnt/c/Users/u/Desktop", Form: FormWindows}},
 		{name: "MissingDirectory", goos: "linux", wantNone: true},
