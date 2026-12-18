@@ -64,6 +64,8 @@
 // The InnerRun row also reads the hub's pause record through the Pause seam.
 // While it covers the slug, the row spawns, resumes and revives nothing.
 // RespawnCapReached reads the respawn count for a reader outside the row.
+// HaltQuiet reads for such a reader whether a blocked or failed child's pass has work yet.
+// It has none once a pass saw the halt, spent its revive and sent its notices, until the halt's binary re-step is due.
 //
 // The InnerRun row notifies through the injected Notify seam (notice.go).
 // A notice is one line, sent once per episode and informational: a delivery failure is only warned about.

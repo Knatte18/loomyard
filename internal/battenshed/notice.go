@@ -322,12 +322,8 @@ const driverNotRevivedText = "driver strand could not be revived; " + loomStartR
 
 // reviveFailed reports whether the revive marker says the revive of the episode's driver strand failed.
 func (p *innerRunProducer) reviveFailed() bool {
-	raw, err := os.ReadFile(revivedFile(p.scratchDir, p.name))
-	if err != nil {
-		return false
-	}
-	fields := strings.Fields(string(raw))
-	return len(fields) == 2 && fields[1] == "failed"
+	result, _ := readReviveResult(p.scratchDir, p.name)
+	return result == reviveResultFailed
 }
 
 // stateChangeReady decides whether the state-changed notice may go now, and returns its report clause.

@@ -67,6 +67,8 @@ func TestPlanPass(t *testing.T) {
 			rs.LastPassExit = exited.Add(-time.Second)
 		}, probe, passContinue},
 		{"ChildDrivingOwedGivesFull", func(run *RunView, rs *RunState) { run.ChildDriving = true; rs.FullPassOwed = true }, probe, passFull},
+		{"ChildHaltQuietProbeGivesNone", func(run *RunView, _ *RunState) { run.ChildHaltQuiet = true }, probe, passNone},
+		{"ChildHaltQuietChildWriteGivesContinue", func(run *RunView, _ *RunState) { run.ChildHaltQuiet = true }, passTrigger{ProbeTick: true, ChildWrite: true}, passContinue},
 	}
 
 	// A run whose verdict does not act, and a run with a cancel under way beside an act verdict, get none on every trigger.

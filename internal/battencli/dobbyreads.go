@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -333,9 +334,12 @@ type runActs struct {
 // A parked run with a dependency pending takes no slot.
 // A parked run also carries whether its child's driver lock is held.
 // A running run carries whether its child drives.
-// Such a child's status reads running and its driver lock is held.
+// Such a child's status reads running and its Go driver lock or its run lock is held.
 // No parent lock record names its run, and its batten-watched marker is as a pass would leave it.
-// A read of any of these that fails leaves the child not driving, with one Warn per episode.
+// A halted run carries whether its child's halt is quiet.
+// Such a child is blocked or failed, and the record batten's Run-Shed row keeps shows nothing for a pass to do yet.
+// The same lock record and marker readings hold for it.
+// A read of any of these that fails leaves the child not driving and its halt not quiet, with one Warn per episode.
 // Whether its pair is present is read from its task worktree's path.
 // It also carries whether a cancel kept its pair and when that cancel finished.
 // It carries whether the registry reads its owner as another machine and whether a Bolt hold holds it.
@@ -430,6 +434,16 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 				return nil
 			},
 			func() error {
+				quiet, err := childHaltQuiet(prime, view.Run, records, parentLocks, pair, slug, now)
+				if err != nil {
+					unreadableChildHalt.Fail(slug, "battencli: whether a halted run's child halt is quiet is unreadable, so it keeps its probe passes", "slug", slug, "error", err)
+					return nil
+				}
+				unreadableChildHalt.Recover(slug, "battencli: whether a halted run's child halt is quiet reads again", "slug", slug)
+				view.ChildHaltQuiet = quiet
+				return nil
+			},
+			func() error {
 				recipe, err := shedrun.ReadChildRecipe(prime, slug)
 				view.Motif = recipe == shedrun.RecipeMotif
 				return err
@@ -507,20 +521,51 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableChildDriving logger.EpisodeSet
 
+// unreadableChildHalt keeps one failure episode per halted run whose child halt does not read.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
+var unreadableChildHalt logger.EpisodeSet
+
 // childDriving reports whether the child in pair of slug's run, in state run, drives.
-// It does when the run is running, the child's status in records reads running and the child's Go driver lock is held.
-// No parent lock record in locks may name the child's run, and the run's batten-watched marker must be in step.
-// A child that drives needs no batten pass until a status write, since a pass would only find it at work;
-// a record naming its run needs the pass that watches the lock for idleness,
-// and a marker out of step needs the pass that rewrites it, since the child's driver reads it at every stop.
+// It does when the run is running, the child's status in records reads running,
+// and the child's Go driver lock or its run lock is held; a step of an llm driver holds the run lock.
+// No parent lock record in locks may name its run, and the run's batten-watched marker must be in step.
+// A child that drives needs no batten pass until a status write, since a pass would only find it at work.
 func childDriving(prime *lymcwd.Location, run runfsm.State, records runfsm.Records, locks *parentlock.Store, pair *lymcwd.Location, slug string) (bool, error) {
 	if run != runfsm.Running || !records.ChildFound || records.Child.State != shedengine.StateRunning {
 		return false, nil
 	}
-	held, err := lockHeld(shedrun.DriverLock(pair, shedrun.SelfRunID))
-	if err != nil || !held {
+	for _, path := range []string{shedrun.DriverLock(pair, shedrun.SelfRunID), shedrun.RunLock(pair, shedrun.SelfRunID)} {
+		held, err := lockHeld(path)
+		if err != nil {
+			return false, err
+		}
+		if held {
+			return passWatchesNothing(prime, locks, pair, slug)
+		}
+	}
+	return false, nil
+}
+
+// childHaltQuiet reports whether the blocked or failed child in pair of slug's run, in state run, has a quiet halt.
+// It has when the run is halted and the record batten's Run-Shed row keeps shows nothing for a pass to do at now.
+// No parent lock record in locks may name its run, and the run's batten-watched marker must be in step.
+// A quiet halt needs no batten pass until a status write or until its binary re-step is due.
+func childHaltQuiet(prime *lymcwd.Location, run runfsm.State, records runfsm.Records, locks *parentlock.Store, pair *lymcwd.Location, slug string, now time.Time) (bool, error) {
+	if run != runfsm.Halted || !records.ChildFound {
+		return false, nil
+	}
+	quiet, err := battenshed.HaltQuiet(shedrun.ScratchDir(prime, slug), battenrecipe.NameRunShed, records.Child, now)
+	if err != nil || !quiet {
 		return false, err
 	}
+	return passWatchesNothing(prime, locks, pair, slug)
+}
+
+// passWatchesNothing reports whether a pass of slug's run, whose child is in pair, has no lock record or marker to tend.
+// No parent lock record in locks may name the child's run, and the run's batten-watched marker must be in step.
+// A record naming its run needs the pass that watches the lock for idleness,
+// and a marker out of step needs the pass that rewrites it, since the child's driver reads it at every stop.
+func passWatchesNothing(prime *lymcwd.Location, locks *parentlock.Store, pair *lymcwd.Location, slug string) (bool, error) {
 	_, named, err := runLockRecord(locks, slug, pair.WorktreePath())
 	if err != nil || named {
 		return false, err

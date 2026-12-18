@@ -107,6 +107,8 @@ type memoryRestep struct {
 	NextAt      time.Time     `json:"next_at"`
 	Attempts    int           `json:"attempts"`
 	DirtyLogged []string      `json:"dirty_logged"`
+	// Off reports that the re-step never acts on the halt Stop names.
+	Off bool `json:"off"`
 }
 
 // loadMemory reads the memory record into the producer and into a fresh childWait, which becomes the Call's wait state.
@@ -139,7 +141,7 @@ func (p *innerRunProducer) applyMemory(memory innerRunMemory) {
 	p.driverBusyNoticed = memory.DriverBusyNoticed
 	p.ownedBy, p.ownedSubject, p.ownerNoticed, p.ownerDue, p.ownerCovered = memory.OwnedBy, memory.OwnedSubject, memory.OwnerNoticed, memory.OwnerDue, memory.OwnerCovered
 	p.failures.Restore(memory.Failures)
-	p.restep = restepWatch{stop: memory.Restep.Stop, build: memory.Restep.Build, interval: memory.Restep.Interval, nextAt: memory.Restep.NextAt, attempts: memory.Restep.Attempts, dirtyLogged: memory.Restep.DirtyLogged}
+	p.restep = restepWatch{stop: memory.Restep.Stop, build: memory.Restep.Build, interval: memory.Restep.Interval, nextAt: memory.Restep.NextAt, attempts: memory.Restep.Attempts, dirtyLogged: memory.Restep.DirtyLogged, off: memory.Restep.Off}
 	p.watchedAnswer = watchedAnswer(memory.WatchedAnswer)
 	p.respawns, p.respawnStatusTime = memory.Respawns, memory.RespawnStatusTime
 
@@ -169,7 +171,7 @@ func (p *innerRunProducer) saveMemory() {
 		OwnerDue:          p.ownerDue,
 		OwnerCovered:      p.ownerCovered,
 		Failures:          p.failures.Ticks(),
-		Restep:            memoryRestep{Stop: p.restep.stop, Build: p.restep.build, Interval: p.restep.interval, NextAt: p.restep.nextAt, Attempts: p.restep.attempts, DirtyLogged: p.restep.dirtyLogged},
+		Restep:            memoryRestep{Stop: p.restep.stop, Build: p.restep.build, Interval: p.restep.interval, NextAt: p.restep.nextAt, Attempts: p.restep.attempts, DirtyLogged: p.restep.dirtyLogged, Off: p.restep.off},
 		WatchedAnswer:     int(p.watchedAnswer),
 		Respawns:          p.respawns,
 		RespawnStatusTime: p.respawnStatusTime,

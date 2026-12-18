@@ -60,8 +60,8 @@ func haltWarnedFile(scratchDir, producer string) string {
 	return filepath.Join(scratchDir, producer+haltWarnedFileSuffix)
 }
 
-// revivedFileSuffix is the fixed suffix of the marker recording that a driver revive was tried in this halt episode.
-// It holds the attempting process's pid and the attempt's result, `ok` or `failed`, on one line; only its presence is read.
+// revivedFileSuffix is the fixed suffix of the marker recording that the driver revive of this halt episode is spent.
+// It holds the writing process's pid and the result, `ok`, `failed` or `none` for no strand to revive, on one line.
 const revivedFileSuffix = "-revived"
 
 // revivedFile returns the path of the revive once-marker.
@@ -960,8 +960,8 @@ type driverRevival struct {
 // A retiring strand is left to `lym loom start`.
 // A live strand needs nothing.
 // A child with no driver strand has nothing to revive, which it never tells from a Go-driven child by the seed.
-// The attempt is recorded in the revived marker, which stands until the episode ends;
-// its presence alone says the episode was tried, since each pass is a new process.
+// The attempt, or the finding of no strand, is recorded in the revived marker, which stands until the episode ends;
+// a marker recording an attempt says the episode was tried, since each pass builds a new producer.
 // It changes no run state and removes no park marker.
 // Every failure is warned about and never fails the row; a repeating strand is read once per episode.
 func (p *innerRunProducer) reviveDeadDriver(ctx context.Context) driverRevival {
@@ -973,14 +973,16 @@ func (p *innerRunProducer) reviveDeadDriver(ctx context.Context) driverRevival {
 	p.seamRecovered(failDriverStrandRead)
 	switch strand {
 	case ChildDriverNone:
+		if _, found := readReviveResult(p.scratchDir, p.name); !found {
+			p.writeRevivedMarker(reviveResultNone)
+		}
 		return driverRevival{startFallback: true}
 	case ChildDriverDead:
 	default:
 		return driverRevival{}
 	}
 
-	markerPath := revivedFile(p.scratchDir, p.name)
-	if _, err := os.Stat(markerPath); err == nil {
+	if result, found := readReviveResult(p.scratchDir, p.name); found && result != reviveResultNone {
 		// Already tried in this episode,
 		// and the strand is dead still.
 		return driverRevival{startFallback: true}
@@ -990,17 +992,13 @@ func (p *innerRunProducer) reviveDeadDriver(ctx context.Context) driverRevival {
 	reviveErr := p.deps.ReviveStrands(ctx)
 	after, readErr := p.deps.DriverStrand(ctx)
 	revived := reviveErr == nil && readErr == nil && after == ChildDriverLive
-	result := "failed"
+	result := reviveResultFailed
 	if revived {
-		result = "ok"
+		result = reviveResultOK
 	} else {
 		logger.Warn("battenshed: the revive left the child's driver strand not live", "producer", p.name, "slug", p.slug, "revive_error", reviveErr, "read_error", readErr, "strand", after)
 	}
-	if err := os.MkdirAll(p.scratchDir, 0o755); err != nil {
-		logger.Warn("battenshed: create scratch directory for revived marker failed", "producer", p.name, "slug", p.slug, "scratchDir", p.scratchDir, "error", err)
-	} else if err := os.WriteFile(markerPath, []byte(strconv.Itoa(os.Getpid())+" "+result+"\n"), 0o644); err != nil {
-		logger.Warn("battenshed: write revived marker failed", "producer", p.name, "slug", p.slug, "path", markerPath, "error", err)
-	}
+	p.writeRevivedMarker(result)
 	return driverRevival{startFallback: !revived}
 }
 

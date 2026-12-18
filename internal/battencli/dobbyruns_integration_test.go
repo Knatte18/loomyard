@@ -195,7 +195,7 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 // TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn reads a pending dependency off the entry's current depends_on.
 // It reads no slot for a parked run that waits on one.
 // It reads the child driver lock of a parked run only.
-// It reads a running run's child as driving under its held driver lock.
+// It reads a running run's child as driving under its held driver lock, or under the run lock an llm driver's step holds.
 // That holds only while no parent lock record names its run and its batten-watched marker is in step.
 func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -210,6 +210,8 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 		slug            string
 		parked          bool
 		childDriverHeld bool
+		// childRunHeld holds the child's run lock, as a step of its llm driver does.
+		childRunHeld bool
 		// lockNamed writes a parent lock record naming the run's child.
 		lockNamed bool
 		// staleMarker writes a batten-watched marker no orch strand accounts for.
@@ -220,6 +222,7 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 		{slug: working, childDriverHeld: true},
 		{slug: "landing", childDriverHeld: true, lockNamed: true},
 		{slug: "unsynced", childDriverHeld: true, staleMarker: true},
+		{slug: "stepping", childRunHeld: true},
 	}
 	h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{working}})
 	// The board holds the dependency as the entry's current depends_on, which the run's own records do not name.
@@ -229,7 +232,8 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 		`{"id":2,"slug":"ready","title":"R","kind":"task","labels":["bug"],"status":"running · Ahead-Await"},`+
 		`{"id":3,"slug":"`+working+`","title":"K","kind":"task","labels":["bug"],"status":"running · Webster"},`+
 		`{"id":4,"slug":"landing","title":"L","kind":"task","labels":["bug"],"status":"running · Webster"},`+
-		`{"id":5,"slug":"unsynced","title":"U","kind":"task","labels":["bug"],"status":"running · Webster"}]}`)
+		`{"id":5,"slug":"unsynced","title":"U","kind":"task","labels":["bug"],"status":"running · Webster"},`+
+		`{"id":6,"slug":"stepping","title":"S","kind":"task","labels":["bug"],"status":"running · Webster"}]}`)
 	for _, run := range runs {
 		if run.slug != working {
 			hubforge.AddPair(t, h, run.slug)
@@ -252,6 +256,9 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 		}
 		if run.childDriverHeld {
 			holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
+		}
+		if run.childRunHeld {
+			holdLock(t, shedrun.RunLock(pair, shedrun.SelfRunID))
 		}
 		if run.lockNamed {
 			store := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(h.Path))}
@@ -302,6 +309,7 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 		working:    {childDriving: true},
 		"landing":  {},
 		"unsynced": {},
+		"stepping": {childDriving: true},
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("DobbyRuns() readings = %+v; want %+v", got, want)

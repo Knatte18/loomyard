@@ -268,7 +268,8 @@ func TestInnerRun_HaltedRevivesADeadDriverOncePerEpisode(t *testing.T) {
 		{name: "AnEarlierPassMarkerStandsForTheEpisode", strands: []ChildDriverStrand{ChildDriverDead}, marker: strconv.Itoa(os.Getpid()+1) + " failed\n", warned: "2\n", wantStart: true, wantMarkerAs: strconv.Itoa(os.Getpid()+1) + " failed"},
 		{name: "RetiringStrandIsLeftToStart", strands: []ChildDriverStrand{ChildDriverRetiring}},
 		{name: "LiveStrandNeedsNothing", strands: []ChildDriverStrand{ChildDriverLive}},
-		{name: "NoStrandHasNothingToReviveAndNamesStart", strands: []ChildDriverStrand{ChildDriverNone}, wantStart: true},
+		{name: "NoStrandHasNothingToReviveAndNamesStart", strands: []ChildDriverStrand{ChildDriverNone}, wantStart: true, wantMarkerAs: strconv.Itoa(os.Getpid()) + " none"},
+		{name: "AStrandDeadAfterNoneIsStillRevived", strands: []ChildDriverStrand{ChildDriverDead, ChildDriverLive}, marker: strconv.Itoa(os.Getpid()) + " none\n", warned: "2\n", wantRevives: 1, wantMarkerAs: strconv.Itoa(os.Getpid()) + " ok"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -658,6 +659,68 @@ func TestInnerRun_BinaryChangeSkipsALandingHalt(t *testing.T) {
 			}
 			if (h.marker() != "") != (tt.wantSpawns > 0) {
 				t.Errorf("marker = %q; want one only when the child was re-stepped", h.marker())
+			}
+		})
+	}
+}
+
+// TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep runs passes over a blocked child with a new producer each.
+// It then reads the record they leave as a reader outside the row does.
+// A halt is quiet once a pass saw it, spent its revive and sent its notices, until its binary re-step is due.
+func TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name     string
+		strand   ChildDriverStrand
+		handBack bool
+		unsent   bool
+		passes   int
+		// after is how long after the last pass the record is read.
+		after time.Duration
+		// read changes the child status the record is read against.
+		read func(status *shedengine.Status)
+		want bool
+	}{
+		{name: "ASpentHaltBeforeItsReStepIsQuiet", passes: 1, want: true},
+		{name: "AHaltWhoseReStepIsDueIsNot", passes: 1, after: 2 * time.Second},
+		{name: "AHandBackHaltHasNoReStepToWaitFor", handBack: true, passes: 1, after: time.Hour, want: true},
+		{name: "ALiveDriverStrandLeavesTheReviveUnspent", strand: ChildDriverLive, passes: 1},
+		{name: "AnUnsentNoticeIsNot", unsent: true, passes: 1},
+		{name: "AFailedReviveOwesItsDriverDeadNotice", strand: ChildDriverDead, passes: 1},
+		{name: "AFailedReviveWithBothNoticesSentIsQuiet", strand: ChildDriverDead, passes: 2, want: true},
+		{name: "ALongerHistoryIsANewHalt", passes: 1, read: func(s *shedengine.Status) { s.History = append(s.History, shedengine.HistoryEntry{}) }},
+		{name: "AChildBackRunningIsNot", passes: 1, read: func(s *shedengine.Status) { s.State = shedengine.StateRunning }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newRestepHarness(t)
+			h.strand, h.changed = tt.strand, false
+			if tt.handBack {
+				h.handBack = func(shedengine.Status) bool { return true }
+			}
+			h.producer()
+			h.deps.PairDir = func() (string, error) { return "/wt/task", nil }
+			h.deps.Notify = func(context.Context, string) (bool, error) { return !tt.unsent, nil }
+			for pass := range tt.passes {
+				if pass > 0 {
+					h.clock.Sleep(context.Background(), h.poll)
+				}
+				if outcome, ptr, err := h.producer().Call(context.Background()); err != nil || outcome != shedengine.Yield {
+					t.Fatalf("pass %d = %v %+v %v; want a Yield", pass, outcome, ptr, err)
+				}
+			}
+			child := h.status
+			child.History = slices.Clone(h.status.History)
+			if tt.read != nil {
+				tt.read(&child)
+			}
+
+			got, err := HaltQuiet(h.scratchDir, "innerrun", child, h.clock.Now().Add(tt.after))
+
+			if err != nil || got != tt.want {
+				t.Errorf("HaltQuiet() = %v, %v; want %v, nil", got, err, tt.want)
 			}
 		})
 	}

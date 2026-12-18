@@ -66,9 +66,15 @@ type RunView struct {
 	// It is read for a parked run only.
 	ChildDriverLockHeld bool
 	// ChildDriving reports whether the child of a running run is driving:
-	// its status reads running, its Go driver lock is held, no parent lock record names its run,
+	// its status reads running, its Go driver lock or its run lock is held, no parent lock record names its run,
 	// and the run's batten-watched marker is as a pass would leave it.
+	// A step of an llm driver holds the run lock, so between two of its steps the child does not read as driving.
 	ChildDriving bool
+	// ChildHaltQuiet reports whether the child of a halted run has nothing for a pass to do yet:
+	// it is blocked or failed, a pass saw the halt, spent its revive and sent its notices,
+	// and the halt's binary re-step is off or not yet due.
+	// No parent lock record names its run, and the run's batten-watched marker is as a pass would leave it.
+	ChildHaltQuiet bool
 	// DependencyPending reports whether the board lists a pending dependency in the run entry's current depends_on.
 	DependencyPending bool
 	// AheadMarked reports whether the run's board entry carries a plan-ahead mark:
@@ -195,8 +201,8 @@ type passTrigger struct {
 // The lift of a pause that covered the run gives the full pass, and an owed full pass is given with it.
 // A continue pass needs the run at Run-Shed, with no full pass owed and no lift to answer.
 // Every other pass is full.
-// A probe tick alone gives no continue pass to a run whose child is driving:
-// that pass would only find the child still at work, at the cost of a chain of processes.
+// A probe tick alone gives no continue pass to a run whose child is driving or whose child's halt is quiet:
+// that pass would only find the child still at work, or its halt with nothing to do, at the cost of a chain of processes.
 // A run recorded owned elsewhere gets a full pass at the lift and on each probe tick; no other trigger gives it one.
 func planPass(run RunView, rs RunState, trigger passTrigger) passKind {
 	if !drivable(run) || run.CancelMarker || trigger.InFlight || run.DriverLockHeld {
@@ -219,7 +225,7 @@ func planPass(run RunView, rs RunState, trigger passTrigger) passKind {
 	if rs.FullPassOwed || run.Producer != producerRunShed || trigger.Lift {
 		return passFull
 	}
-	if run.ChildDriving && !changed {
+	if (run.ChildDriving || run.ChildHaltQuiet) && !changed {
 		return passNone
 	}
 	return passContinue
@@ -260,7 +266,7 @@ type passEnd struct {
 // A done or cancelled run is driven no further.
 // Unless a pass of it is in flight, it takes no slot, is planned no pass, and its state entry is dropped.
 // It leaves d.busy set while any run is in flight or could be given a pass on the next probe tick.
-// A run whose child drives sets it too.
+// A run whose child drives, or whose child's halt is quiet, sets it too.
 func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 	d.tickCtx = ctx
 	d.collectExits(now)
@@ -308,8 +314,9 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 		case kind != passNone:
 			d.busy = true
 			d.spawn(run, kind, now)
-		case planPass(run, rs, probe) != passNone || planLiftPass(run, rs, probe) != passNone || drivable(run) && run.ChildDriving:
-			// A run whose child drives gets no pass from a probe tick, but its notices and stall watch still run on one.
+		case planPass(run, rs, probe) != passNone || planLiftPass(run, rs, probe) != passNone || drivable(run) && (run.ChildDriving || run.ChildHaltQuiet):
+			// A run whose child drives or whose child's halt is quiet gets no pass from a probe tick.
+			// Its notices and stall watch still run on one, and a later probe tick reads whether its halt turned due.
 			d.busy = true
 		}
 	}

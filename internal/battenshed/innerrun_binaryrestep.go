@@ -43,6 +43,8 @@ type restepWatch struct {
 	attempts int
 	// dirtyLogged is the uncommitted-path list last logged at Info for this halt and build, so an unchanged list logs at Debug.
 	dirtyLogged []string
+	// off reports that the re-step never acts on this halt: it is not wired, or the halt is a hand-back halt.
+	off bool
 }
 
 // restepStopKey identifies one halt of the child: its state, its row and the length of its history.
@@ -59,6 +61,8 @@ func restepStopKey(status shedengine.Status) string {
 // the on-disk build differs from the child's last step's,
 // and the task pair has no uncommitted path outside the run's records;
 // and the marker does not already name this halt and this build.
+// A blocked or failed halt it never acts on, with the re-step unwired or a hand-back halt, is recorded as off,
+// so a reader outside the row knows no check of that halt is ever due.
 // It spawns nothing while another machine owns the run,
 // and a spawn refused as owned elsewhere pauses the run and writes no marker.
 // The marker is written only after the spawn returns success, so a batten restart repeats nothing.
@@ -69,11 +73,18 @@ func restepStopKey(status shedengine.Status) string {
 // It returns to the probe on a change.
 func (p *innerRunProducer) binaryRestep(ctx context.Context, w *childWait) *waitEnd {
 	status := w.status
-	if !p.restepOn || p.ownedBy != "" || (status.State != shedengine.StateBlocked && status.State != shedengine.StateFailed) || p.deps.HandBack(status) {
+	if status.State != shedengine.StateBlocked && status.State != shedengine.StateFailed {
 		return nil
 	}
 	stop := restepStopKey(status)
-	if stop != p.restep.stop {
+	if !p.restepOn || p.deps.HandBack(status) {
+		p.restep = restepWatch{stop: stop, off: true}
+		return nil
+	}
+	if p.ownedBy != "" {
+		return nil
+	}
+	if stop != p.restep.stop || p.restep.off {
 		p.restep = restepWatch{stop: stop, interval: p.noticeProbe}
 	}
 	now := p.deps.Now()

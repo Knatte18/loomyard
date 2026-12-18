@@ -85,24 +85,24 @@
 //     That includes a hold set and lifted between two ticks, which the pause record's resumed entry shows.
 //   - A done batten run is driven no further and takes no slot under `beam.max_runs`.
 //     Nor is a cancelled one, whether or not its cancel kept its pair: it is owed no pass and leaves the state record.
-//   - A continue pass needs the run at Run-Shed with no full pass owed and no lift to answer.
-//     Every other pass is full.
+//   - A continue pass needs the run at Run-Shed with no full pass owed and no lift to answer; every other pass is full.
 //     The state record keeps a full pass owed until one exits 0.
 //   - A probe tick alone gives no continue pass to a run whose child drives (RunView.ChildDriving):
-//     the child's status reads running under its held Go driver lock, no parent lock record names its run,
-//     and the run's batten-watched marker is as a pass would leave it.
-//     Such a pass would only find the child at work, so the run's next pass waits for a status write,
-//     batten's or the child's, or another trigger.
-//     The run still keeps the loop waking at the probe interval.
+//     the child's status reads running under its held Go driver lock or the run lock a step of its llm driver holds,
+//     no parent lock record names its run, and the run's batten-watched marker is as a pass would leave it.
+//     Such a pass would only find the child at work, so the next pass waits for a status write or another trigger.
+//     Nor does it give one to a run whose child's halt is quiet (RunView.ChildHaltQuiet):
+//     the child is blocked or failed, a pass saw the halt, spent its revive and sent its notices,
+//     its binary re-step is off or not yet due, and the same lock record and marker readings hold.
+//     Either run keeps the loop waking at the probe interval, so a probe tick once its re-step is due gives the pass.
 //   - Each pass runs inside the dobby's process and wakes the loop when it exits, as a watch event does.
 //     When the pass moved the run on, to another producer or a longer history, or refused to continue it,
-//     that tick gives the run its next pass, so the next row starts without waiting for a probe tick.
-//     A pass that yielded where the run stood gives none, so a run waiting at a row is not passed on every wake.
+//     that tick gives the run its next pass; a pass that yielded where the run stood gives none.
 //   - A pass that exits as owned by another machine keeps the run's full pass owed and marks it owned elsewhere.
-//     Dobby pauses nothing: it releases the parent lock record naming its child and owes the catch-up from origin.
-//     It posts one notice per owner episode naming `lym adopt <subject>`.
-//   - A covered pass, a pass a live batten driver of the run refused, or a pass its catch-up stopped, counts as no failure.
-//     The third failure in a row with one error text posts one notice to the nearest live orch.
+//     Dobby pauses nothing: it releases the parent lock record naming its child and owes the catch-up from origin,
+//     and posts one notice per owner episode naming `lym adopt <subject>`.
+//   - A covered pass, a pass a live batten driver of the run refused, or a pass its catch-up stopped, counts as no failure;
+//     the third failure in a row with one error text posts one notice to the nearest live orch.
 //   - A task waits on the board as `draft` until released, and dobby starts it from an empty status.
 //     A task starts only when its dependencies are done or it starts ahead of them, its parent is this dobby's worktree,
 //     no other machine owns it, no refusal awaits every start of its slug, no pause covers the hub or the slug,

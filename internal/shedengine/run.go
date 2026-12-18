@@ -547,7 +547,7 @@ func (s *Shed) Run(ctx context.Context) (Result, error) {
 	// internal/state's per-write lock does not substitute for it.
 	// That lock is held only for one write, never across a whole Call.
 	// Two concurrent runs could therefore both read the same current_producer and both spawn it.
-	runLock, locked, err := lock.TryAcquireWriteLock(s.LockPath)
+	runLock, locked, err := lock.AcquireWriteLockWithin(s.LockPath, lock.ProbeGrace)
 	if err != nil {
 		return Result{}, fmt.Errorf("shedengine: acquire run lock %q: %w", s.LockPath, err)
 	}
@@ -606,7 +606,7 @@ func (s *Shed) Step(ctx context.Context) (StepResult, error) {
 		return StepResult{}, err
 	}
 
-	runLock, locked, err := lock.TryAcquireWriteLock(s.LockPath)
+	runLock, locked, err := lock.AcquireWriteLockWithin(s.LockPath, lock.ProbeGrace)
 	if err != nil {
 		return StepResult{}, fmt.Errorf("shedengine: acquire run lock %q: %w", s.LockPath, err)
 	}
