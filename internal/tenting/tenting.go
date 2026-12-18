@@ -10,7 +10,6 @@
 // It also creates the Go caches the policy's env points the agent at.
 // It writes the directory whose `git` script stands in for git in the agent's session.
 // It checks a start before it is made, so a refusal or a missing layer is known before the session starts.
-// It makes a start again that tenter refused only because its binary was replaced on disk meanwhile.
 // It asks the kernel whether it offers the Landlock ABI tenter needs to enforce file grants at all.
 // The check also probes, from inside tenter, which of the paths it is given the started program can write or read.
 // A socket check probes which unix sockets the started program can connect to and which directories it can bind in.
@@ -799,17 +798,7 @@ func (c Confinement) timeLimit() time.Duration {
 // A start the limit kills is an error that matches ErrCheckTimedOut and names the limit and the time it ran.
 // A tenter that cannot be started at all is an error that does not match ErrRefused.
 // The start runs in the caller's environment less any inherited ConfigDirEnv, with c's ConfigDir set in its place.
-// A start refused because its binary was replaced on disk meanwhile is made again, within a limit of its own.
-func (c Confinement) runCheck(dir, checker string, checkerArgs []string) (report Check, stdout string, err error) {
-	err = StartThroughReplacement(c.Tenter, func() error {
-		report, stdout, err = c.runCheckOnce(dir, checker, checkerArgs)
-		return err
-	})
-	return report, stdout, err
-}
-
-// runCheckOnce makes one check start of runCheck.
-func (c Confinement) runCheckOnce(dir, checker string, checkerArgs []string) (Check, string, error) {
+func (c Confinement) runCheck(dir, checker string, checkerArgs []string) (Check, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.timeLimit())
 	defer cancel()
 	program, args := c.Argv(checker, checkerArgs, nil)

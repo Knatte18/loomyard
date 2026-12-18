@@ -105,8 +105,6 @@ no host git follows the worktree's HEAD.
   While that policy is missing or not approved, each operation refuses with nothing changed, naming the copy and `lym tenter approve`.
 - A layer the machine enforced at the approval and lacks now refuses each operation too.
   That refusal names the layer and the machine's repair, and never calls the policy missing or not approved.
-  Only a refusal whose lym binary was replaced on disk during the start is tried again, under the same policy and approval:
-  tenter cannot mount a replaced binary by its name, and so reports a layer missing that the machine enforces.
 - A stage runs `git add` against a private copy of the index in a stage directory under `lym-host`,
   and refuses a gitlink under its pathspecs before and after the add.
 - The host opens a file the tent can write without following a link, and takes only a regular file.

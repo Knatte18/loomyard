@@ -1,6 +1,6 @@
 // broadhostgit_linux_test.go pins the host git verbs on a pair's own branch under the shipped policy:
 // the refusals while the policy is not in force, a stage, a commit, the two kinds of reset, and the stage sweep.
-// It pins the refusal for a layer missing since the approval, and the new start of a binary replaced while it starts.
+// It pins that a start runs from a binary unlinked, or replaced while it starts, with every layer it was approved with.
 // It also pins that no process a confined git leaves outlives that git.
 
 package fabricengine_test
@@ -190,7 +190,7 @@ func TestHostGit_RunsEachOperationOnTheOwnBranchUnderThePolicy(t *testing.T) {
 		t.Errorf("CheckHostGit() with the policy approved = %v; want nil", err)
 	}
 
-	t.Run("AReplacedBinaryIsStartedAgainAndAMissingLayerIsNamed", func(t *testing.T) {
+	t.Run("AnUnlinkedOrReplacedBinaryStartsWithEveryLayer", func(t *testing.T) {
 		confinement, err := tenting.ForHostGit(tenter, configDir, worktree, t.TempDir())
 		if err != nil {
 			t.Fatalf("ForHostGit() = %v", err)
@@ -216,7 +216,7 @@ func TestHostGit_RunsEachOperationOnTheOwnBranchUnderThePolicy(t *testing.T) {
 			}
 		})
 		// Each start runs the binary from a file unlinked by then, as one replaced after its exec is.
-		// tenter's namespaces probe cannot mount such a file, so tenter reports the layer missing.
+		// No path reaches such a file, so a namespaces probe that mounted the binary's own file would find the layer missing.
 		writeStart := func(t *testing.T, replace string) {
 			t.Helper()
 			script := "#!/bin/sh\nln '" + kept + "' '" + tenter + ".gone'\nexec 9<'" + tenter + ".gone'\nrm '" + tenter + ".gone'\n" +
@@ -240,10 +240,8 @@ func TestHostGit_RunsEachOperationOnTheOwnBranchUnderThePolicy(t *testing.T) {
 		}
 		for call, run := range calls {
 			writeStart(t, "")
-			err := run()
-			if err == nil || !strings.Contains(err.Error(), "is installed and approved, but this machine does not enforce the namespaces layer now") ||
-				strings.Contains(err.Error(), "missing or not approved") {
-				t.Errorf("%s() with the namespaces layer missing = %v; want a refusal naming the layer and an approved policy", call, err)
+			if err := run(); err != nil {
+				t.Errorf("%s() with the binary unlinked = %v; want nil", call, err)
 			}
 
 			writeStart(t, "ln '"+kept+"' '"+tenter+".new'\nmv -f '"+tenter+".new' '"+tenter+"'\n")

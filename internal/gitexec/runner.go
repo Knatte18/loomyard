@@ -186,12 +186,9 @@ func (r *Runner) start() error {
 }
 
 // startOnce starts the shell through the wrapper.
-// A wrapper tenter refused because its binary was replaced on disk meanwhile is started again.
 func (r *Runner) startOnce() error {
 	program, argv, wrapperEnv := r.wrap(runnerShell, []string{"-c", runnerScript, runnerShell, r.spool})
-	return tenting.StartThroughReplacement(program, func() error {
-		return r.startShell(program, argv, wrapperEnv)
-	})
+	return r.startShell(program, argv, wrapperEnv)
 }
 
 // startShell makes one start of the shell, which wrapper runs with argv, and waits for its ready line.

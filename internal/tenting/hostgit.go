@@ -161,7 +161,7 @@ func HostGitStartRefusal(configDir string, cause error) error {
 	}
 	return fmt.Errorf("tenting: the host git policy in %s is installed and approved, but this machine does not enforce the %s layer now, "+
 		"which it did at the approval, so nothing was changed; "+
-		"way forward: run the same command again, and if it is refused again, make the machine enforce the layer as before; "+
+		"way forward: make the machine enforce the layer as before, then run the same command again; "+
 		"%s from a host shell shows why the layer is missing: answer no there, since yes approves starts without it: %w",
 		configDir, layer, Confinement{ConfigDir: configDir}.ApproveLine(), cause)
 }
