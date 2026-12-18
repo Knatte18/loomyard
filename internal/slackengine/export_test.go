@@ -4,7 +4,10 @@ package slackengine
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // Floor and Ceiling are the shortest and longest wait a relay loop takes between passes.
@@ -47,8 +50,16 @@ func (out *outbound) Read(ctx context.Context) (time.Duration, error) { return o
 type BridgeSender = bridgeSender
 
 // NewBridgeSender builds a bridge sender over the seams.
+// It reads no peer link until SetPeerDirs names one, so it never reads the user's own.
 func NewBridgeSender(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock, keeper *ChannelKeeper) *BridgeSender {
-	return newBridgeSender(geom, mailbox, slack, clock, keeper)
+	sender := newBridgeSender(geom, mailbox, slack, clock, keeper)
+	sender.peerDirs = func() (peerengine.Dirs, error) { return peerengine.Dirs{}, errors.New("the test names no peer link") }
+	return sender
+}
+
+// SetPeerDirs makes the sender read the peer link at dirs.
+func (s *BridgeSender) SetPeerDirs(dirs peerengine.Dirs) {
+	s.peerDirs = func() (peerengine.Dirs, error) { return dirs, nil }
 }
 
 // Send takes the machine mail creel holds and posts it, and reports whether it posted.

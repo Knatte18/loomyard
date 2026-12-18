@@ -532,24 +532,34 @@
 // A binary that does not know these events or `of` values reads each such message as an id alone.
 //
 // A post to a `<machine>::<name>` address is journaled as a machine-outbound message under a new id.
-// Only an orch strand posts to another machine, and only to an orch of it, and the Slack relay alone carries the message.
+// Only an orch strand posts to another machine, and only to an orch of it.
+// One of two carriers takes the message.
+// The peer service takes it over a link that reaches the machine, and the Slack relay otherwise.
 // The engine learns this machine's names and whether an orch may send through the told MachineBridge;
 // a daemon with a nil MachineBridge refuses such a post.
 // Each refusal carries its own way forward and journals nothing.
 // `inject`, `interrupt`, `hold`, `release`, `forward` and `post --interrupt` refuse such a name, naming `lym creel post`.
 //
-// Only the relay, the program `<shortname>:SLACK`, takes, reports on and settles a machine-outbound message.
+// Only a carrier takes, reports on and settles a machine-outbound message:
+// the relay as the program `<shortname>:SLACK`, the peer service as `<shortname>:PEER`.
 // It does so through `machine-take`, `machine-report` and `machine-settle`.
+// Both are handed every pending message, and which one carries a message is theirs to settle.
+// A message both carried is settled by the first settle, and the second changes nothing.
+// The peer service returns a message the other machine's creel refused.
+// Its reason is led by MachinePeerRefused, and such a message stays returned when the relay settles it delivered later.
 // Bound: on Linux a program claim through the Go client is accepted from an orch strand's pane;
 // it is also accepted from a process in no pane, and off Linux from any process.
-// So any of them can make the `SLACK` claim and take, settle or deliver bridge mail.
+// So any of them can make the `SLACK` or `PEER` claim and take, settle or deliver bridge mail.
 // This is the bound a program claim has for every program.
 //
-// A message unsettled an hour after its post is returned by a scheduler timer that runs whether or not the relay runs.
+// A message unsettled an hour after its post is returned by a scheduler timer that runs whether or not a carrier runs.
 //
-// `machine-deliver` takes one message from an orch of another machine, from the relay's program alone.
-// A delivery whose sender address and sending id creel already stored is answered with the id it gave and stores nothing.
-// A delivery that differs from the stored message in receiver, reply-to id, post time or body is refused as an id clash.
+// `machine-deliver` takes one message from an orch of another machine, from a carrier's program alone.
+// A delivery whose sender address and sending id creel already stored is answered with the id it gave and stores nothing,
+// so a message both carriers bring is stored once.
+// A delivery that differs from the stored message in receiver, reply-to id or body is refused as an id clash.
+// Two carriers report different post times for one message,
+// so a post time is a clash only when it is more than two hours from the stored one.
 // This holds within the journal's retention, which MachineInboundRetention names.
 // The mail is stamped trusted when its sender is an orch.
 // Bound: this verb is the one edge through which mail reaches an orch stamped `(other machine, trusted orch)`.

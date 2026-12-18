@@ -1,5 +1,5 @@
 // machinemail_test.go pins mail across machines inside creel.
-// It covers the relay's take, report and settle verbs with the machine mail hour.
+// It covers the carriers' take, report and settle verbs with the machine mail hour.
 // It covers the deliver verb with its dedupe, its reply rules and the replies and forwards of the mail it stores.
 // It covers the post to the Slack relay's program, which asks the bridge whether the relay would post it.
 
@@ -21,6 +21,8 @@ import (
 const (
 	// slack is the relay's program on the hub of the tests.
 	slack = "ly:SLACK"
+	// peerService is the peer service's program on the hub of the tests.
+	peerService = "ly:PEER"
 	// remoteOrch is the orch of the machine osl the tests exchange mail with.
 	remoteOrch = "osl::zz:orch"
 )
@@ -228,6 +230,17 @@ func TestStore_MachineOutbound(t *testing.T) {
 				t.Errorf("notices to the sender = %q; want the return notice and one late notice", notices)
 			}
 		}},
+		{"ASettleDeliveredAfterAPeerRefusalLeavesTheMessageReturnedAndTellsNoOneItReached", func(t *testing.T, e *env) {
+			id := e.post(t, strand(orch), remoteOrch, "refused over the link")
+			must(t, e.store.SettleMachineReturned(program(peerService), id, creelengine.MachinePeerRefused+": creel: zz:orch takes no such message"))
+			must(t, e.store.SettleMachineDelivered(relay, id, "1760000000.000100"))
+			if got := eventsOf(e.store.Log(creelengine.LogFilter{ID: id})); !slices.Equal(got, []string{"machine-outbound", "machine-returned"}) {
+				t.Errorf("events of the refused message = %v; want its post and its return only", got)
+			}
+			if notices := e.noticeSubjects(orch); len(notices) != 1 {
+				t.Errorf("notices to the sender = %q; want the return notice alone", notices)
+			}
+		}},
 		{"ASettleReturnedWithChannelNotFoundReturnsTheMessageWithThatReason", func(t *testing.T, e *env) {
 			id := e.post(t, strand(orch), remoteOrch, "nowhere")
 			must(t, e.store.SettleMachineReturned(relay, id, "channel_not_found"))
@@ -235,7 +248,31 @@ func TestStore_MachineOutbound(t *testing.T) {
 				t.Errorf("the message returned = (%q, %v); want channel_not_found", reason, returned)
 			}
 		}},
-		{"TakeReportAndSettleAreRefusedToEveryoneButTheBridgeProgram", func(t *testing.T, e *env) {
+		{"ThePeerProgramTakesSettlesDeliveredWithNoTimestampAndReturnsAPeerRefusalNamingIt", func(t *testing.T, e *env) {
+			carrier := program(peerService)
+			carried := e.post(t, strand(orch), remoteOrch, "over the link")
+			refused := e.post(t, strand(orch), remoteOrch, "refused over the link")
+			taken, err := e.store.TakeMachineOutbound(carrier)
+			must(t, err)
+			if len(taken) != 2 || taken[0].ID != carried || taken[1].ID != refused {
+				t.Errorf("the peer program's take answered %+v; want #%d and #%d", taken, carried, refused)
+			}
+			must(t, e.store.SettleMachineDelivered(carrier, carried, ""))
+			must(t, e.store.SettleMachineDelivered(relay, carried, "1760000000.000100"))
+			if got := eventsOf(e.store.Log(creelengine.LogFilter{ID: carried})); !slices.Equal(got, []string{"machine-outbound", "machine-delivered"}) {
+				t.Errorf("events of the message both carriers settled = %v; want its post and one delivery", got)
+			}
+			reason := creelengine.MachinePeerRefused + ": creel: zz:orch takes no such message"
+			must(t, e.store.SettleMachineReturned(carrier, refused, reason))
+			if got, returned := e.returnedReason(refused); !returned || got != reason {
+				t.Errorf("the refused message returned = (%q, %v); want %q", got, returned, reason)
+			}
+			notices := e.noticeSubjects(orch)
+			if len(notices) != 1 || !strings.Contains(notices[0], "zz:orch takes no such message") || !strings.Contains(notices[0], "the refusal of osl") {
+				t.Errorf("notices to the sender = %q; want one quoting the refusal and naming the refusal of osl as the way forward", notices)
+			}
+		}},
+		{"TakeReportAndSettleAreRefusedToEveryoneButTheCarrierPrograms", func(t *testing.T, e *env) {
 			id := e.post(t, strand(orch), remoteOrch, "mine")
 			verbs := []func(creelengine.Sender) error{
 				func(from creelengine.Sender) error { _, err := e.store.TakeMachineOutbound(from); return err },
@@ -245,9 +282,9 @@ func TestStore_MachineOutbound(t *testing.T) {
 					return e.store.SettleMachineReturned(from, id, "channel_not_found")
 				},
 			}
-			for _, from := range []creelengine.Sender{strand(orch), program(batten), program("ly:zz:SLACK"), external()} {
+			for _, from := range []creelengine.Sender{strand(orch), program(batten), program("ly:zz:SLACK"), program("ly:zz:PEER"), external()} {
 				for _, verb := range verbs {
-					wantErr(t, verb(from), "lym creel post", slack, from.Name)
+					wantErr(t, verb(from), "lym creel post", slack, peerService, from.Name)
 				}
 			}
 			if got := eventsOf(e.store.Log(creelengine.LogFilter{ID: id})); !slices.Equal(got, []string{"machine-outbound"}) {
@@ -372,6 +409,19 @@ func TestStore_MachineInbound(t *testing.T) {
 		name string
 		run  func(t *testing.T, e *env)
 	}{
+		{"AMessageThePeerProgramDeliveredIsStoredOnceWhenTheRelayBringsItToo", func(t *testing.T, e *env) {
+			first, err := e.store.DeliverMachine(program(peerService), machineMail(remoteOrch, 7, "hello"))
+			must(t, err)
+			// The relay reports the time of its own post, not the sending creel's.
+			relayed := machineMail(remoteOrch, 7, "hello")
+			relayed.Posted = epoch.Add(time.Minute)
+			if again := e.deliverMachine(t, relayed); again != first {
+				t.Errorf("the relay's deliver of the message the peer program delivered answered #%d; want #%d", again, first)
+			}
+			if unread := e.unreadOf(t, orch); len(unread) != 1 || unread[0].ID != first || !unread[0].Trusted {
+				t.Errorf("unread mail = %+v; want the one trusted message #%d", unread, first)
+			}
+		}},
 		{"ADeliverFromAnOrchStoresTrustedMailAndASecondOfTheSameIdAnswersTheSameIdStoringNothing", func(t *testing.T, e *env) {
 			first := e.deliverMachine(t, machineMail(remoteOrch, 7, "hello"))
 			if again := e.deliverMachine(t, machineMail(remoteOrch, 7, "hello")); again != first {
@@ -391,7 +441,7 @@ func TestStore_MachineInbound(t *testing.T) {
 			}{
 				{"Body", func(mail *creelengine.MachineMail) { mail.Body = "a new message under a reused id" }},
 				{"ReplyTo", func(mail *creelengine.MachineMail) { mail.ReplyTo = 3 }},
-				{"PostTime", func(mail *creelengine.MachineMail) { mail.Posted = epoch.Add(time.Second) }},
+				{"FarPostTime", func(mail *creelengine.MachineMail) { mail.Posted = epoch.Add(3 * time.Hour) }},
 			}
 			for _, mutation := range mutations {
 				mail := machineMail(remoteOrch, 7, "hello")

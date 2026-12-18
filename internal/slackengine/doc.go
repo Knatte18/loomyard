@@ -62,6 +62,9 @@
 // A message of a machine the operator has not approved waits, with one notice in the channel.
 // A message for an orch whose button is off waits without a notice.
 // A message is written to a post record before creel settles it delivered, so no restart posts it twice.
+// The peer service's meeting record says which machines an open peer link carries mail to.
+// A message to such a machine is left to the link for two minutes after its post, and posted only if still pending then.
+// The receiving creel stores a message both routes brought once.
 //
 // A channel is archived only when its orch retires, never by `lym slack stop` or a button switched off.
 // The relay starts through a double fork, so no pane's tree holds it.

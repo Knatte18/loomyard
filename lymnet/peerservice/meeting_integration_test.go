@@ -1,5 +1,5 @@
 // meeting_integration_test.go has two peer services meet over loopback sockets.
-// It checks which offers each records as pending.
+// It checks which offers each records as pending, which links open and the letters a link carries.
 
 package peerservice_test
 
@@ -227,7 +227,7 @@ func wantPendingHubs(t *testing.T, step string, dirs peerengine.Dirs, machine st
 
 // meetingState is what a test expects of one recorded meeting.
 type meetingState struct {
-	approves, linked bool
+	approves, linked, mail bool
 }
 
 // meetingsOf returns the meetings recorded on dirs by machine, and fails the test when a machine has two.
@@ -242,7 +242,7 @@ func meetingsOf(t *testing.T, dirs peerengine.Dirs) map[string]meetingState {
 		if _, twice := states[meeting.Machine]; twice {
 			t.Errorf("meetings of %s: more than one in %+v", meeting.Machine, meetings)
 		}
-		states[meeting.Machine] = meetingState{approves: meeting.Approves, linked: meeting.Linked}
+		states[meeting.Machine] = meetingState{approves: meeting.Approves, linked: meeting.Linked, mail: meeting.Mail}
 	}
 	return states
 }
@@ -536,6 +536,70 @@ func TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending(t *testing.T) 
 		betaWait.fire <- time.Time{}
 		awaitLinked(t, "beta revoked alpha", beta, "alpha", false)
 		awaitLinked(t, "beta revoked alpha", alpha, "beta", false)
+	})
+
+	t.Run("CarriesLettersBothWaysOverALinkAndSettlesEachAnswer", func(t *testing.T) {
+		t.Parallel()
+		alpha, beta := machine(t, "alpha"), machine(t, "beta")
+		posted := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+		toBeta := farmwire.PeerMail{From: "al:orch", ID: 7, To: "be:orch", Body: "hello", Posted: posted}
+		toNoOne := farmwire.PeerMail{From: "al:orch", ID: 8, To: "be:driver", Body: "for no one", Posted: posted}
+		toAlpha := farmwire.PeerMail{From: "be:orch", ID: 3, To: "al:orch", ReplyTo: 7, Body: "hello back", Posted: posted, Tented: true}
+		alphaMail := &netkit.StandInMachineMail{Orchs: []string{"al:orch"}}
+		alphaMail.Hold("beta", toBeta, toNoOne)
+		betaMail := &netkit.StandInMachineMail{Orchs: []string{"be:orch"}}
+		betaMail.Hold("alpha", toAlpha)
+
+		port := freePort(t)
+		script := &statusScript{results: []statusResult{
+			{status: recordedStatus(t, "", "127.0.0.3")},
+			{status: recordedStatus(t, "127.0.0.2", "127.0.0.3")},
+		}}
+		after := newFakeAfter()
+		run(t, &peerservice.Discovery{
+			Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Mail: alphaMail, Machine: "alpha", FarmUser: true,
+			Operator: "operator", Status: script.read, Port: port, After: after.After,
+			Dial: func(ctx context.Context, address string) (net.Conn, error) {
+				dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP("127.0.0.2")}, Timeout: waitBound}
+				return dialer.DialContext(ctx, "tcp", address)
+			},
+		})
+		run(t, &peerservice.Discovery{
+			Dirs: beta, Facts: netkit.StandInHubFacts{Set: "one"}, Mail: betaMail, Machine: "beta", FarmUser: true,
+			Operator: "operator", WSL: true, Port: port, After: func(time.Duration) <-chan time.Time { return nil },
+			WSLAddress: func() (netip.Addr, error) { return netip.MustParseAddr("127.0.0.3"), nil },
+		})
+		fire := func() { after.next(t).fire <- time.Time{} }
+
+		fire()
+		waitFor(t, "each records the other's offer", func() bool {
+			return len(pendingOf(t, alpha, "beta")) == 1 && len(pendingOf(t, beta, "alpha")) == 1
+		})
+		approvePending(t, alpha, "alpha", "beta", firstHub)
+		approvePending(t, beta, "beta", "alpha", firstHub)
+		fire()
+		awaitLinked(t, "both approve", alpha, "beta", true)
+		waitFor(t, "every letter is answered", func() bool { return len(alphaMail.Settled()) == 2 && len(betaMail.Settled()) == 1 })
+
+		if diff := cmp.Diff([]netkit.DeliveredLetter{{Peer: "alpha", Letter: toBeta}}, betaMail.Delivered()); diff != "" {
+			t.Errorf("letters beta took mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]netkit.DeliveredLetter{{Peer: "beta", Letter: toAlpha}}, alphaMail.Delivered()); diff != "" {
+			t.Errorf("letters alpha took mismatch (-want +got):\n%s", diff)
+		}
+		wantAlphaSettled := []netkit.SettledLetter{
+			{Peer: "beta", Letter: toBeta},
+			{Peer: "beta", Letter: toNoOne, Refusal: "no orch of this machine is called be:driver"},
+		}
+		if diff := cmp.Diff(wantAlphaSettled, alphaMail.Settled()); diff != "" {
+			t.Errorf("answers alpha settled mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]netkit.SettledLetter{{Peer: "alpha", Letter: toAlpha}}, betaMail.Settled()); diff != "" {
+			t.Errorf("answers beta settled mismatch (-want +got):\n%s", diff)
+		}
+		if got := meetingsOf(t, alpha)["beta"]; got != (meetingState{approves: true, linked: true, mail: true}) {
+			t.Errorf("alpha's meeting with beta = %+v; want an approved link that carries mail", got)
+		}
 	})
 
 	t.Run("EndsAnExchangeWhoseOfferNamesAnotherMachineThanTheHello", func(t *testing.T) {

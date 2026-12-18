@@ -161,6 +161,7 @@
 // After the offers each side sends a FramePeerLink holding a PeerLink, which opens a link where both approve.
 // On an open link each side sends fresh FramePeerOffer and FramePeerLink frames.
 // It also pushes a release with a FrameReleasePush, its FrameReleasePushChunk frames and its FrameUpdateChunk frames.
+// Between sides whose PeerLink sets Mail, it also carries FramePeerMail letters and FramePeerMailAck answers.
 // A link ends on any other frame.
 //
 // # Frozen messages

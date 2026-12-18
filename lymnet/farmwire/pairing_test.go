@@ -175,9 +175,9 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameToolchainEnd, farmwire.FrameProvisionState,
 			farmwire.FrameResultsChunk, farmwire.FrameReleaseOffer, farmwire.FrameReleaseFetch, farmwire.FrameReleaseChunk,
 			farmwire.FrameReleaseHeld, farmwire.FrameReleasePush, farmwire.FrameReleasePushChunk, farmwire.FrameRepin,
-			farmwire.FramePeerHello, farmwire.FramePeerOffer, farmwire.FramePeerLink,
+			farmwire.FramePeerHello, farmwire.FramePeerOffer, farmwire.FramePeerLink, farmwire.FramePeerMail, farmwire.FramePeerMailAck,
 		}
-		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27}
+		want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29}
 		if !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
 		}
@@ -202,7 +202,9 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.ReleaseRefusal{}, []string{"serial", "build", "cause"}},
 			{farmwire.PeerHello{}, []string{"machine"}},
 			{farmwire.PeerOffer{}, []string{"token"}},
-			{farmwire.PeerLink{}, []string{"approves", "release_running", "release_refused", "release_key"}},
+			{farmwire.PeerLink{}, []string{"approves", "release_running", "release_refused", "release_key", "mail,omitempty"}},
+			{farmwire.PeerMail{}, []string{"from", "id", "to", "reply_to,omitempty", "delivered_to,omitempty", "body", "posted", "tented,omitempty"}},
+			{farmwire.PeerMailAck{}, []string{"from", "id", "refusal,omitempty"}},
 			{farmwire.ReleaseOffer{}, []string{"manifest", "signature"}},
 			{farmwire.ReleaseFetch{}, []string{"serial"}},
 			{farmwire.ReleaseChunk{}, []string{"part", "offset", "data", "last"}},

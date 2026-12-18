@@ -25,6 +25,8 @@ type Meeting struct {
 	Approves bool `json:"approves"`
 	// Linked says a link to the peer is open.
 	Linked bool `json:"linked"`
+	// Mail says the open link carries letters between the orchs of the two machines.
+	Mail bool `json:"mail,omitempty"`
 }
 
 // meetingState is the record file's content.

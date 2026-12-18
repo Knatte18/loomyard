@@ -1,6 +1,6 @@
-// machinemail.go implements the Slack relay's verbs over mail to another machine, and creel's hour on that mail.
-// The relay takes the pending messages, reports why it holds one and settles each as delivered or returned.
-// A scheduler timer returns every message still unsettled an hour after its post, whether or not the relay runs.
+// machinemail.go implements the carriers' verbs over mail to another machine, and creel's hour on that mail.
+// A carrier takes the pending messages, reports why it holds one and settles each as delivered or returned.
+// A scheduler timer returns every message still unsettled an hour after its post, whether or not a carrier runs.
 
 package creelengine
 
@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -15,21 +16,29 @@ import (
 )
 
 // BridgeProgram is the program name of the Slack relay, which the hub's shortname leads as `<shortname>:SLACK`.
-// Only that program takes, reports on, settles and delivers mail across machines.
+// It is one of the two carriers that take, report on, settle and deliver mail across machines.
 const BridgeProgram = "SLACK"
 
-// The verbs the relay sends creel about mail to another machine.
+// PeerProgram is the program name of the peer service, which the hub's shortname leads as `<shortname>:PEER`.
+// It is the other carrier: it takes the mail to a machine a peer link reaches and delivers the mail such a link brings.
+const PeerProgram = "PEER"
+
+// The verbs a carrier sends creel about mail to another machine.
 const (
 	// VerbMachineTake asks for the pending machine-outbound messages, oldest first.
 	VerbMachineTake = "machine-take"
-	// VerbMachineReport tells creel why the relay holds a message.
+	// VerbMachineReport tells creel why the carrier holds a message.
 	VerbMachineReport = "machine-report"
-	// VerbMachineSettle settles a message as delivered to Slack or as returned.
+	// VerbMachineSettle settles a message as delivered to the other machine or as returned.
 	VerbMachineSettle = "machine-settle"
 )
 
 // MachineUnsettled is the reason of a message that came back at its hour with no hold reason ever reported.
 const MachineUnsettled = "bridge-unsettled"
+
+// MachinePeerRefused leads the reason of a message returned because the receiving machine's creel refused it over a link.
+// The refusal that machine gave follows it, after a colon.
+const MachinePeerRefused = "peer-refused"
 
 // The hold reasons the relay reports whose return notice names what clears them.
 const (
@@ -42,7 +51,7 @@ const (
 // machineHourFloor is the shortest wait the machine hour loop takes between passes.
 const machineHourFloor = time.Second
 
-// MachineOutbound is a pending message to an orch of another machine, as a take hands it to the relay.
+// MachineOutbound is a pending message to an orch of another machine, as a take hands it to a carrier.
 type MachineOutbound struct {
 	ID int64 `json:"id"`
 	// From is the local orch and To the full <machine>::<name> address of the receiving orch.
@@ -61,19 +70,24 @@ type MachineOutbound struct {
 	Tented bool `json:"tented,omitempty"`
 }
 
-// requireBridgeProgram refuses a sender other than this hub's relay program, `<shortname>:SLACK`.
-// A scoped `<shortname>:<slug>:SLACK` is refused.
-// verb names what the sender tried to do with bridge mail.
-func (s *Store) requireBridgeProgram(sender Sender, verb string) error {
-	want, err := agentname.FormatProgram(s.geom.Shortname, BridgeProgram)
+// requireMachineCarrier refuses a sender other than this hub's two carrier programs.
+// They are `<shortname>:SLACK` and `<shortname>:PEER`.
+// A scoped `<shortname>:<slug>:SLACK` is refused, and so is a scoped PEER.
+// verb names what the sender tried to do with mail across machines.
+func (s *Store) requireMachineCarrier(sender Sender, verb string) error {
+	relay, err := agentname.FormatProgram(s.geom.Shortname, BridgeProgram)
 	if err != nil {
 		return fmt.Errorf("creel: cannot name the bridge program: %w", err)
 	}
-	if sender.Kind == KindProgram && sender.Name == want {
+	peer, err := agentname.FormatProgram(s.geom.Shortname, PeerProgram)
+	if err != nil {
+		return fmt.Errorf("creel: cannot name the peer program: %w", err)
+	}
+	if sender.Kind == KindProgram && (sender.Name == relay || sender.Name == peer) {
 		return nil
 	}
-	return fmt.Errorf("creel: only %s may %s bridge mail, and %s is not it; way forward: post to another machine with lym creel post <machine>::<name> \"<text>\"",
-		want, verb, sender.Name)
+	return fmt.Errorf("creel: only %s or %s may %s bridge mail, and %s is neither; way forward: post to another machine with lym creel post <machine>::<name> \"<text>\"",
+		relay, peer, verb, sender.Name)
 }
 
 // machineEntryLocked returns the machine-outbound message id, or a refusal naming the id when creel holds none.
@@ -115,11 +129,11 @@ func (s *Store) returnDueMachineLocked(listing strandListing) ([]*machineOutboun
 	return remaining, nil
 }
 
-// TakeMachineOutbound hands the relay the pending machine-outbound messages, oldest first.
+// TakeMachineOutbound hands a carrier the pending machine-outbound messages, oldest first.
 // A message whose hour has passed is returned first and never handed out.
-// Only the relay's program may take.
+// Only a carrier's program may take, and both carriers are handed every pending message.
 func (s *Store) TakeMachineOutbound(sender Sender) ([]MachineOutbound, error) {
-	if err := s.requireBridgeProgram(sender, "take"); err != nil {
+	if err := s.requireMachineCarrier(sender, "take"); err != nil {
 		return nil, err
 	}
 	listing := s.listStrands()
@@ -143,12 +157,12 @@ func (s *Store) TakeMachineOutbound(sender Sender) ([]MachineOutbound, error) {
 	return taken, nil
 }
 
-// ReportMachineHold records why the relay holds the pending machine-outbound message id.
+// ReportMachineHold records why a carrier holds the pending machine-outbound message id.
 // It journals the reason only when it differs from the last one, and writes nothing for a settled message.
 // An id creel holds no machine-outbound message for is refused.
-// Only the relay's program may report.
+// Only a carrier's program may report.
 func (s *Store) ReportMachineHold(sender Sender, id int64, reason string) error {
-	if err := s.requireBridgeProgram(sender, "report"); err != nil {
+	if err := s.requireMachineCarrier(sender, "report"); err != nil {
 		return err
 	}
 	return s.do(func() error {
@@ -163,13 +177,15 @@ func (s *Store) ReportMachineHold(sender Sender, id int64, reason string) error 
 	})
 }
 
-// SettleMachineDelivered journals that the relay posted the machine-outbound message id to Slack at slackTS.
-// A message creel already returned is settled delivered all the same, and its sender is told in a late notice.
-// A message already delivered changes nothing.
+// SettleMachineDelivered journals that a carrier delivered the machine-outbound message id.
+// slackTS is the timestamp of the relay's post in Slack, and empty for the peer service, which posts nothing there.
+// A message creel returned because the receiving machine refused it stays returned.
+// Any other message creel already returned is settled delivered all the same, and its sender is told in a late notice.
+// A message already delivered changes nothing, so the second carrier's settle of a message both carried is a no-op.
 // An id creel holds no machine-outbound message for is refused.
-// Only the relay's program may settle.
+// Only a carrier's program may settle.
 func (s *Store) SettleMachineDelivered(sender Sender, id int64, slackTS string) error {
-	if err := s.requireBridgeProgram(sender, "settle"); err != nil {
+	if err := s.requireMachineCarrier(sender, "settle"); err != nil {
 		return err
 	}
 	listing := s.listStrands()
@@ -182,6 +198,9 @@ func (s *Store) SettleMachineDelivered(sender Sender, id int64, slackTS string) 
 			return nil
 		}
 		wasReturned := entry.State == outboundReturned
+		if wasReturned && strings.HasPrefix(entry.Reason, MachinePeerRefused) {
+			return nil
+		}
 		if err := s.writer.append(record{Event: eventMachineDelivered, ID: id, SlackTS: slackTS}); err != nil {
 			return err
 		}
@@ -195,12 +214,12 @@ func (s *Store) SettleMachineDelivered(sender Sender, id int64, slackTS string) 
 	})
 }
 
-// SettleMachineReturned returns the pending machine-outbound message id with the relay's reason code.
+// SettleMachineReturned returns the pending machine-outbound message id with the carrier's reason.
 // A message already settled is left alone.
 // An id creel holds no machine-outbound message for is refused.
-// Only the relay's program may settle.
+// Only a carrier's program may settle.
 func (s *Store) SettleMachineReturned(sender Sender, id int64, reason string) error {
-	if err := s.requireBridgeProgram(sender, "settle"); err != nil {
+	if err := s.requireMachineCarrier(sender, "settle"); err != nil {
 		return err
 	}
 	listing := s.listStrands()
@@ -232,9 +251,13 @@ func (s *Store) returnMachineLocked(entry *machineOutboundEntry, reason string, 
 
 // machineHoldWayForward words what clears the reason a message to orchs of machine came back.
 // The reason is a hold reason the relay reported, or MachineUnsettled when it reported none.
-// Posting again only holds the message again until it is cleared.
+// It may also be a refusal the other machine gave over a link, which MachinePeerRefused leads.
+// Posting again only holds the message again until a hold is cleared.
 func machineHoldWayForward(reason, machine string) string {
 	const holdsAgain = ", since posting again only holds the message again until then"
+	if strings.HasPrefix(reason, MachinePeerRefused) {
+		return fmt.Sprintf("act on the refusal of %s that the reason quotes", machine)
+	}
 	switch reason {
 	case MachineUnsettled:
 		return "ask the operator to check that this hub's slack relay runs and that a slack button of this hub is on" + holdsAgain

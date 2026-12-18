@@ -92,7 +92,8 @@ func widestMachineLine(from, to, deliveredTo, body string) string {
 // It refuses an empty body.
 // It refuses a line over the cap once the bridge envelope and stamp are counted.
 // It refuses a tented sender's post that would pass the hub's daily Slack budget, and counts one it journals.
-// Nothing is delivered here: the Slack relay alone carries the message, with whether its sender ran inside a tent.
+// Nothing is delivered here: a carrier takes the message, with whether its sender ran inside a tent.
+// The carrier is the peer service over a link that reaches the machine, and the Slack relay otherwise.
 // The post arms the machine hour timer.
 func (s *Store) postMachine(sender Sender, receiver, body string, opts PostOptions) (int64, *Waiter, error) {
 	bridge := s.bridge

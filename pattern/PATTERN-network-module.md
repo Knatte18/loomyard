@@ -5,7 +5,7 @@ which stands apart from the CLI so that a consumer of the links changes none of 
 
 ## The module and its layers
 
-Rule: Writing network or farm code: in the `lymnet` module, importing no lym package, its network layer never its farm layer; lym reaches it through its API and its two interfaces; each owner a lym rule names has one module counterpart; tests use the module's test main. (test)
+Rule: Writing network or farm code: in the `lymnet` module, importing no lym package, its network layer never its farm layer; lym reaches it through its API and its interfaces; each owner a lym rule names has one module counterpart; tests use the module's test main. (test)
 
 Each clause below names what holds it.
 
@@ -40,6 +40,8 @@ A new consumer reads this list before it picks its frame types, and adds itself 
 
 - The hub facts interface `peerservice.HubFacts`, which lym implements, and which the peer service asks at each offer exchange.
   `TestHubFacts_TheStandInAnswersAsTheReaderDoes` in `cmd/lym` holds the module's stand-in to lym's reader.
+- The machine mail interface `peerservice.MachineMail`, which lym implements over creel, and whose letters the links carry.
+  `TestMachineMail_TheStandInAnswersAsTheCarrierDoes` in `cmd/lym` holds the module's stand-in to lym's carrier.
 
 ## Owners and their counterparts
 

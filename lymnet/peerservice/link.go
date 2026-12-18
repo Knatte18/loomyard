@@ -1,4 +1,5 @@
-// link.go holds the link between two approved peers, which carries fresh offers both ways while it is open.
+// link.go holds the link between two approved peers.
+// An open link carries fresh offers and releases both ways, and the mail of a side that takes it.
 
 package peerservice
 
@@ -41,27 +42,42 @@ type heldLink struct {
 	mu     sync.Mutex
 	theirs farmwire.PeerLink
 
-	// offers and links bound how often the peer sends each frame; the reader alone uses them.
-	offers, links frameRate
+	// offers and links bound how often the peer sends each frame, and mail its letters and answers together;
+	// the reader alone uses them.
+	offers, links, mail frameRate
 	// sentSerial is the serial of the release sent on this link, 0 for none; the writer alone uses it.
 	sentSerial uint64
+
+	// mailWake holds one pending signal for the writer to send the queued answers and look for letters.
+	mailWake chan struct{}
+	// mailMu guards answers and sentMail.
+	mailMu sync.Mutex
+	// answers are the answers to the peer's letters that the writer is still to send.
+	answers []farmwire.PeerMailAck
+	// sentMail holds each letter sent on this link and not yet answered.
+	sentMail map[mailKey]sentLetter
 }
 
-// frameRate admits one frame a second, after a first burst.
+// frameRate admits perSecond frames a second, after a first burst.
 type frameRate struct {
-	tokens float64
-	last   time.Time
+	tokens, burst, perSecond float64
+	last                     time.Time
 }
 
-// newFrameRate returns the rate of a frame the peer sent once already.
+// newFrameRate returns the rate of a frame the peer sent once already: one a second after a burst of frameBurst.
 func newFrameRate(now time.Time) frameRate {
-	return frameRate{tokens: frameBurst - 1, last: now}
+	return frameRate{tokens: frameBurst - 1, burst: frameBurst, perSecond: 1, last: now}
+}
+
+// newMailRate returns the rate of the peer's letters and answers, of which it sent none yet.
+func newMailRate(now time.Time) frameRate {
+	return frameRate{tokens: mailBurst, burst: mailBurst, perSecond: mailPerSecond, last: now}
 }
 
 // admit reports whether a frame arriving at now is within the rate.
 func (r *frameRate) admit(now time.Time) bool {
 	// Credit above the burst is kept, and nothing refills over it.
-	r.tokens = min(max(frameBurst, r.tokens), r.tokens+now.Sub(r.last).Seconds())
+	r.tokens = min(max(r.burst, r.tokens), r.tokens+now.Sub(r.last).Seconds()*r.perSecond)
 	r.last = now
 	if r.tokens < 1 {
 		return false
@@ -72,8 +88,15 @@ func (r *frameRate) admit(now time.Time) bool {
 
 // credit admits the frames that queued while this side did not read for blocked.
 func (r *frameRate) credit(blocked time.Duration) {
-	r.tokens += blocked.Seconds()
+	r.tokens += blocked.Seconds() * r.perSecond
 	r.last = r.last.Add(blocked)
+}
+
+// creditBlocked credits every rate of the link for blocked, the time its reader spent in a call instead of reading.
+func (l *heldLink) creditBlocked(blocked time.Duration) {
+	l.offers.credit(blocked)
+	l.links.credit(blocked)
+	l.mail.credit(blocked)
 }
 
 func (l *heldLink) latest() farmwire.PeerLink {
@@ -133,6 +156,7 @@ func (d *Discovery) link(
 	meeting := Meeting{Machine: peer.Machine, PublicKey: peer.PublicKey, Met: d.nowFunc()(), Approves: theirs.Approves}
 	if !own.Approves || !theirs.Approves {
 		meeting.Linked = held != nil
+		meeting.Mail = held != nil && d.Mail != nil && held.latest().Mail
 		return RecordMeeting(d.Dirs, meeting)
 	}
 	if ctx.Err() != nil {
@@ -146,6 +170,7 @@ func (d *Discovery) link(
 		_ = held.conn.Close()
 	}
 	meeting.Linked = true
+	meeting.Mail = d.Mail != nil && theirs.Mail
 	if err := RecordMeeting(d.Dirs, meeting); err != nil {
 		return err
 	}
@@ -153,7 +178,8 @@ func (d *Discovery) link(
 	open := &heldLink{
 		conn: conn, peer: peer.Machine, publicKey: peer.PublicKey, remote: remote, dialled: dialled,
 		wake: make(chan struct{}, 1), done: make(chan struct{}), theirs: theirs,
-		offers: newFrameRate(now), links: newFrameRate(now),
+		offers: newFrameRate(now), links: newFrameRate(now), mail: newMailRate(now),
+		mailWake: make(chan struct{}, 1), sentMail: map[mailKey]sentLetter{},
 	}
 	if d.links == nil {
 		d.links = map[string]*heldLink{}
@@ -242,9 +268,12 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 		if err := d.receiveRelease(ctx, open.conn, push); err != nil {
 			return err
 		}
-		open.offers.credit(time.Since(began))
-		open.links.credit(time.Since(began))
+		open.creditBlocked(time.Since(began))
 		return nil
+	case farmwire.FramePeerMail:
+		return d.takeLetter(open, frame.Body)
+	case farmwire.FramePeerMailAck:
+		return d.takeAnswer(open, frame.Body)
 	}
 	return fmt.Errorf("the peer sent a frame of type %d on a link", frame.Type)
 }
@@ -253,10 +282,13 @@ func (d *Discovery) takeFrame(ctx context.Context, open *heldLink, frame farmwir
 // At its start it sends the release the peer is to take.
 // At each wake it checks the peer is still approved, then sends a fresh offer, a fresh link frame and any release.
 // Two such rounds are at least sendFloor apart, so wakes within that time count as one.
+// Between them it carries mail: the answers to the peer's letters, and the letters the host holds for the peer.
+// Every frame of a side goes through its writer, so no letter falls between the parts of a release.
 func (d *Discovery) writeLink(open *heldLink) {
 	// The link step's frames count as the first round.
 	sent := time.Now()
 	send := d.pushRelease
+	mail := newMailPoll(d.Mail != nil)
 	for {
 		d.frames.RLock()
 		err := send(open)
@@ -266,10 +298,8 @@ func (d *Discovery) writeLink(open *heldLink) {
 			_ = open.conn.Close()
 			return
 		}
-		select {
-		case <-open.done:
+		if !d.carryMailUntilWoken(open, mail) {
 			return
-		case <-open.wake:
 		}
 		if !d.stillApproves(open) {
 			_ = open.conn.Close()
@@ -292,6 +322,31 @@ func (d *Discovery) writeLink(open *heldLink) {
 		}
 		sent = time.Now()
 		send = d.sendRound
+	}
+}
+
+// carryMailUntilWoken runs the rounds of mail on open until a wake asks for a fresh offer round, and then reports true.
+// It reports false once the link ended, and closes the link when a mail send fails.
+func (d *Discovery) carryMailUntilWoken(open *heldLink, mail *mailPoll) bool {
+	for {
+		select {
+		case <-open.done:
+			return false
+		case <-open.wake:
+			return true
+		case <-open.mailWake:
+			mail.wake()
+		case <-mail.timer:
+			d.frames.RLock()
+			progressed, err := d.sendMail(open)
+			d.frames.RUnlock()
+			if err != nil {
+				netlog.Warn("peerservice: ending a link that takes no more letters", "peer", open.peer, "err", err)
+				_ = open.conn.Close()
+				return false
+			}
+			mail.ran(progressed)
+		}
 	}
 }
 
@@ -331,7 +386,7 @@ func (d *Discovery) sendRound(open *heldLink) error {
 
 // ownLinkFrame returns what this side says about itself to a peer it approves or not.
 func (d *Discovery) ownLinkFrame(approves bool) (farmwire.PeerLink, error) {
-	own := farmwire.PeerLink{Approves: approves}
+	own := farmwire.PeerLink{Approves: approves, Mail: d.Mail != nil}
 	running, _, err := lymrelease.ReleaseSerial(d.Dirs.Release.ReleaseDir())
 	if err != nil {
 		return own, fmt.Errorf("read the release this machine holds: %w", err)

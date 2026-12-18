@@ -31,6 +31,7 @@ func TestFarmRunRoute(t *testing.T) {
 	protocol := scankit.NetworkModulePath + "/farmwire"
 	allowed := scankit.NewAllowlist([]scankit.Entry{
 		{Key: "cmd/lym/", Why: "runs the farm's modes"},
+		{Key: "internal/creelcli/", Why: "hands the peer service creel's machine mail in farmwire's letter type and carries no tier run"},
 		{Key: "internal/gatecli/", Why: "asks for a farm run"},
 		{Key: "internal/gateslot/", Why: "weighs the farm's queue reports for the hub's slots and names the variables a farm run sets"},
 		{Key: "lymnet/farmcaller/", Why: "provisions a farm from the calling machine"},
@@ -41,6 +42,7 @@ func TestFarmRunRoute(t *testing.T) {
 		{Key: "lymnet/peerservice/", Why: "the peer service exchanges offers and releases over farmwire and carries no tier run"},
 		{Key: "lymnet/testkit/farmkit/", Why: "drives both ends in tests"},
 		{Key: "lymnet/testkit/farmstart/", Why: "starts the farm's modes and stands in for its jobs in tests"},
+		{Key: "lymnet/testkit/netkit/", Why: "stands in for creel's machine mail in tests of the peer service"},
 	})
 	scankit.Walk(t, scankit.Options{Roots: scankit.SourceRoots("tools")}, func(f *scankit.File) {
 		for _, spec := range f.AST(t, scankit.SharedMode).Imports {

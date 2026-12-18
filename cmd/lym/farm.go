@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/Knatte18/loomyard/internal/buildinfo"
+	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -40,6 +41,7 @@ func farmHost() farmserve.Host {
 		Floors:     farmserve.ToolFloors{Git: toolfloor.GitFloor, Tmux: toolfloor.TmuxFloor},
 		Production: buildinfo.IsProduction(),
 		HubFacts:   hubFactsReader{},
+		Mail:       creelcli.PeerMail{},
 		Lym:        selfexec.LymBinary,
 		Machine:    machinename.Name,
 		Peers:      netstate.PeerDirs,

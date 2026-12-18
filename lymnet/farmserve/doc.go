@@ -17,6 +17,7 @@
 // On a machine with the farm user each sync also shares the release the machine holds, and its lym.
 // It copies them into the release share the peer setup script makes, for the farm user's server to follow.
 // It runs peerservice's discovery beside the sync, with the hubs the Host's HubFacts returns.
+// Its links carry the mail of the Host's Mail, and none when the Host has no Mail.
 // It runs discovery again after a minute when it returns an error.
 // A discovery that installed a release a peer pushed ends the service,
 // and the mode restarts as the installed lym under the same arguments, so its unit's main process stays.

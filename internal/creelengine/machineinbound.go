@@ -1,4 +1,4 @@
-// machineinbound.go implements the receiving half of mail across machines: the relay's deliver verb.
+// machineinbound.go implements the receiving half of mail across machines: the carriers' deliver verb.
 // It checks the sender and the receiver.
 // It answers a repeated delivery with the id it already gave, and refuses a different message under a held id.
 // It stores the mail as unread, stamped with its sending machine.
@@ -13,12 +13,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 )
 
-// VerbMachineDeliver offers creel one message from an orch of another machine; only the relay's program sends it.
+// VerbMachineDeliver offers creel one message from an orch of another machine; only a carrier's program sends it.
 const VerbMachineDeliver = "machine-deliver"
 
 // MachineInboundRetention is how long creel recognizes a delivery it already stored.
-// It is the journal's retention, so the relay never skips a message within that window.
+// It is the journal's retention.
+// Within that window no carrier stores a message twice, whichever of the two brought it first.
 const MachineInboundRetention = journalRetention
+
+// repeatPostTimeBound is how far apart the post times of two deliveries of one message may lie.
+// Two carriers report different times for one message, each within the outbound deadline of its post,
+// and the rest of the bound allows for the difference between their clocks.
+// A sender whose ids restart reuses an id outside it, and that new message is refused rather than dropped as a repeat.
+const repeatPostTimeBound = 2 * outboundDeadline
 
 // MachineMail is the mail of one machine-deliver request.
 type MachineMail struct {
@@ -43,8 +50,10 @@ type MachineMail struct {
 // DeliverMachine stores one message from an orch of another machine as unread mail for an orch of this hub.
 // It answers the id the message has here.
 // A message the sender and sending id already delivered is answered with its id and stored again never.
-// One that differs from the held message in receiver, reply-to id, post time or body is refused as an id clash.
-// It refuses a sender other than the relay's program.
+// That holds whichever carrier delivered it before.
+// One that differs from the held message in receiver, reply-to id or body is refused as an id clash.
+// So is one whose post time is more than two hours from the held one.
+// It refuses a sender other than a carrier's program.
 // It refuses a sender address that does not parse or names this machine.
 // It refuses a receiver that is no orch of this hub, an empty body and a line over the cap.
 // A reply-to must name a message this hub sent from the receiver to the orch the message was delivered to:
@@ -55,7 +64,7 @@ type MachineMail struct {
 // Mail a tented sender sent to an orch whose last launch was untented is dropped:
 // the drop is journaled and the refusal names the orch of the sender's hub as the route that carries it.
 func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
-	if err := s.requireBridgeProgram(sender, "deliver"); err != nil {
+	if err := s.requireMachineCarrier(sender, "deliver"); err != nil {
 		return 0, err
 	}
 	bridge := s.bridge
@@ -95,14 +104,15 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 			if held.SendingMachine == "" || held.From != mail.Sender || held.SendingID != mail.SendingID {
 				continue
 			}
-			if held.DeliveredTo != mail.Receiver || held.ReplyTo != mail.ReplyTo || held.Body != mail.Body || !held.RemotePosted.Equal(mail.Posted) {
+			apart := held.RemotePosted.Sub(mail.Posted).Abs()
+			if held.DeliveredTo != mail.Receiver || held.ReplyTo != mail.ReplyTo || held.Body != mail.Body || apart > repeatPostTimeBound {
 				highest := mail.SendingID
 				for _, other := range s.state.messages {
 					if other.SendingMachine != "" && other.From == mail.Sender {
 						highest = max(highest, other.SendingID)
 					}
 				}
-				return fmt.Errorf("creel: id clash: this hub holds message #%d from %s under the sending id %d with another receiver, reply-to, post time or body, within its %d-day retention; way forward: the sender posts the text anew until its sending id passes %d, the highest this hub holds from it",
+				return fmt.Errorf("creel: id clash: this hub holds message #%d from %s under the sending id %d with another receiver, reply-to, body or a post time over two hours away, within its %d-day retention; way forward: the sender posts the text anew until its sending id passes %d, the highest this hub holds from it",
 					held.ID, mail.Sender, mail.SendingID, int(MachineInboundRetention/(24*time.Hour)), highest)
 			}
 			id = held.ID

@@ -77,6 +77,10 @@ const (
 	FramePeerOffer FrameType = 26
 	// FramePeerLink carries what each side of a link says about itself, in both directions, and carries no run id.
 	FramePeerLink FrameType = 27
+	// FramePeerMail carries one letter between the orchs of two machines over a link, and FramePeerMailAck its answer.
+	// Each goes in both directions, only to a side whose PeerLink says it takes mail, and carries no run id.
+	FramePeerMail    FrameType = 28
+	FramePeerMailAck FrameType = 29
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
@@ -227,6 +231,37 @@ type PeerLink struct {
 	ReleaseRefused uint64 `json:"release_refused"`
 	// ReleaseKey is the release key whose releases the sender installs, in standard base64, empty when it installs none.
 	ReleaseKey string `json:"release_key"`
+	// Mail says the sender takes letters on the link and answers each.
+	// A side that never sets it ends a link that carries it a letter, so no letter goes to such a side.
+	Mail bool `json:"mail,omitempty"`
+}
+
+// PeerMail is one letter from an orch of the sending machine to an orch of the receiving one.
+type PeerMail struct {
+	// From is the sending orch's name without a machine, and ID the id the sending hub gave the letter.
+	// The two name the letter on the link.
+	From string `json:"from"`
+	ID   int64  `json:"id"`
+	// To is the receiving orch's name without a machine.
+	To string `json:"to"`
+	// ReplyTo is the receiving hub's id of the letter this one answers, 0 for none.
+	ReplyTo int64 `json:"reply_to,omitempty"`
+	// DeliveredTo names the orch of the sending machine that the answered letter was delivered to.
+	// Only a reply from an orch that letter was forwarded to sets it.
+	DeliveredTo string `json:"delivered_to,omitempty"`
+	Body        string `json:"body"`
+	// Posted is when the sending orch posted the letter.
+	Posted time.Time `json:"posted"`
+	// Tented says the sending orch ran inside a tent.
+	Tented bool `json:"tented,omitempty"`
+}
+
+// PeerMailAck answers the letter From and ID name: the receiving hub took it, or refused it for good.
+type PeerMailAck struct {
+	From string `json:"from"`
+	ID   int64  `json:"id"`
+	// Refusal is the receiving hub's refusal, empty when it took the letter.
+	Refusal string `json:"refusal,omitempty"`
 }
 
 // Handoff is what a newly started farm server tells the one already running.

@@ -9,6 +9,8 @@
 // The first verb of a hub starts its daemon detached, and `daemon` is what that spawn runs.
 // A process inside a tent starts none, so a verb that finds no daemon there is refused with the way forward.
 // A Go caller with no request to send starts the daemon through `StartHubDaemon`.
+// `PeerMail` is the peer service's machine mail over the daemons of this machine's live hubs.
+// It signs as each hub's `<shortname>:PEER` program and calls only a daemon that runs, starting none.
 // A tented verb reaches the strand broker through the dial `BrokerDial` returns.
 // The dial's client claims nothing and starts no daemon.
 // `BrokerClient` returns the same client directly, for its git and sandbox requests.

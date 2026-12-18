@@ -1,5 +1,6 @@
 // bridgeout.go is the relay's sending of machine mail.
 // It posts each message creel holds for another machine's orch to the bridge channel of its pair.
+// It leaves a young message to a peer link that carries mail to its machine.
 // It holds what cannot be posted yet, and settles each message with creel.
 
 package slackengine
@@ -11,12 +12,21 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/netstate"
+	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 )
+
+// peerHandover is how long the relay leaves a message to a peer link that carries mail to its machine.
+// The link offers a letter again each minute it stays unanswered, so a link that holds has carried it by then.
+// A link that does not, or a meeting record the peer service left stale, delays the message by this much alone.
+const peerHandover = 2 * time.Minute
 
 const (
 	// peerUnapprovedReason is the hold reason for mail to a machine the operator has not approved.
@@ -41,14 +51,40 @@ type bridgeSender struct {
 	geom    Geometry
 	mailbox Mailbox
 	slack   SlackClient
+	clock   Clock
 	keeper  *channelKeeper
+	// peerDirs returns the directories of this machine's peer link, whose meeting record says which links carry mail.
+	peerDirs func() (peerengine.Dirs, error)
 	// held holds the notice keys of the holds the current send met.
 	held map[string]bool
 }
 
-// newBridgeSender returns a sender over the seams.
-func newBridgeSender(geom Geometry, mailbox Mailbox, slack SlackClient, _ Clock, keeper *channelKeeper) *bridgeSender {
-	return &bridgeSender{geom: geom, mailbox: mailbox, slack: slack, keeper: keeper, held: map[string]bool{}}
+// newBridgeSender returns a sender over the seams, reading the current user's peer link.
+func newBridgeSender(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock, keeper *channelKeeper) *bridgeSender {
+	return &bridgeSender{
+		geom: geom, mailbox: mailbox, slack: slack, clock: clock, keeper: keeper, peerDirs: netstate.PeerDirs, held: map[string]bool{},
+	}
+}
+
+// linkCarriedMachines returns the machines an open peer link carries mail to, as the peer service's meeting record says.
+// A record that does not read carries mail to none, so the relay posts every message itself.
+func (s *bridgeSender) linkCarriedMachines() map[string]bool {
+	dirs, err := s.peerDirs()
+	var meetings []peerservice.Meeting
+	if err == nil {
+		meetings, err = peerservice.ReadMeetings(dirs)
+	}
+	if err != nil {
+		logger.Debug("slackengine: the peer links are not read, so the relay posts all machine mail", "error", err)
+		return nil
+	}
+	carried := map[string]bool{}
+	for _, meeting := range meetings {
+		if meeting.Linked && meeting.Mail {
+			carried[meeting.Machine] = true
+		}
+	}
+	return carried
 }
 
 // relayProgramSender is the sender of the relay's own lines: its creel program name on the machine, and the program icon.
@@ -95,6 +131,7 @@ func (s *bridgeSender) settleDelivered(posts *bridgePosts, id int64, ts string) 
 // A message the post record still holds as accepted, because its settle failed, is never posted again.
 // The next send's settle takes it up.
 // A held message creel returned at its hour is no longer taken, so it is never posted.
+// A message to a machine an open peer link carries mail to is left to the link until it is peerHandover old.
 // The refusal counts of messages creel no longer holds are dropped.
 // So is the notice mark of each hold no taken message meets any more.
 // A rate limit ends the send; any other failure of one message leaves the rest to go on.
@@ -114,9 +151,13 @@ func (s *bridgeSender) send(ctx context.Context) (bool, error) {
 		failures = append(failures, settleErr)
 	}
 	failures = append(failures, s.dropStaleRefusals(&posts, messages)...)
+	carried := s.linkCarriedMachines()
 	posted := false
 	for _, message := range messages {
 		if _, accepted := posts.Accepted[message.ID]; accepted {
+			continue
+		}
+		if carried[message.ReceivingMachine] && s.clock.Now().Sub(message.Posted) < peerHandover {
 			continue
 		}
 		sent, err := s.sendOne(ctx, message, &posts)

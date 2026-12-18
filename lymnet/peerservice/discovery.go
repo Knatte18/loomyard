@@ -72,6 +72,9 @@ type Discovery struct {
 	// Release is the machine that installs the releases peers push and whose held release they are pushed.
 	// The zero value installs none and pushes none.
 	Release lymrelease.Machine
+	// Mail is the host's mail between the orchs of this machine and those of its peers, which the links carry.
+	// Nil carries none, and tells each peer so.
+	Mail MachineMail
 
 	mu        sync.Mutex
 	status    tailnet.Status

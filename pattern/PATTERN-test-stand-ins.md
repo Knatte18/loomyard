@@ -42,6 +42,8 @@ It stands in for lym in these places alone, and a contract test of lym holds eac
 
 - The hub facts reader: `netkit.StandInHubFacts` in `lymnet/testkit/netkit`,
   held by `TestHubFacts_TheStandInAnswersAsTheReaderDoes` in `cmd/lym`.
+- The machine mail carrier: `netkit.StandInMachineMail` in `lymnet/testkit/netkit`,
+  held by `TestMachineMail_TheStandInAnswersAsTheCarrierDoes` in `cmd/lym`.
 
 What is not a stand-in:
 

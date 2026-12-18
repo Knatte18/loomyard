@@ -15,6 +15,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
+
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -191,6 +194,33 @@ func TestBridgeSend(t *testing.T) {
 		wantSettled := []machineCall{{Verb: "SettleDelivered", ID: 1, Arg: firstTimestamp}}
 		if got := b.mailbox.machineLog("SettleDelivered"); !cmp.Equal(wantSettled, got) {
 			t.Errorf("settles mismatch (-want +got):\n%s", cmp.Diff(wantSettled, got))
+		}
+	})
+
+	t.Run("MessageToAMachineALinkCarriesMailToIsLeftToTheLinkUntilTheHandoverPasses", func(t *testing.T) {
+		t.Parallel()
+		b := newBridgeRun(t)
+		b.approve()
+		dirs := peerengine.UserDirs(t.TempDir())
+		meeting := peerservice.Meeting{Machine: "osl", PublicKey: "osl-key", Met: b.clock.Now(), Approves: true, Linked: true, Mail: true}
+		if err := peerservice.RecordMeeting(dirs, meeting); err != nil {
+			t.Fatal(err)
+		}
+		b.sender.SetPeerDirs(dirs)
+		b.mailbox.setPending(b.message(1, "hello"))
+		if b.mustSend() {
+			t.Errorf("Send reported a post of a message the link carries")
+		}
+		if posts := b.posts(); len(posts) != 0 {
+			t.Errorf("posts within the handover = %+v; want none", posts)
+		}
+		b.wantReports(1)
+		b.clock.Advance(2 * time.Minute)
+		if !b.mustSend() {
+			t.Fatalf("Send reported no post once the handover passed")
+		}
+		if posts := b.posts(); len(posts) != 1 || posts[0].Arg != envelopeText(1, "hello") {
+			t.Errorf("posts after the handover = %+v; want one carrying %q", posts, envelopeText(1, "hello"))
 		}
 	})
 

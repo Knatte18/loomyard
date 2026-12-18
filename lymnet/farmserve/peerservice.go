@@ -330,6 +330,7 @@ func runPeerServiceMode(host Host, args []string) int {
 	discovery := &peerservice.Discovery{
 		Dirs:     dirs,
 		Facts:    host.HubFacts,
+		Mail:     host.Mail,
 		Machine:  machine,
 		FarmUser: peerengine.HasFarmUser(),
 		Operator: operator.Username,

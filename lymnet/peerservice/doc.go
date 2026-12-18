@@ -3,6 +3,7 @@
 // Package peerservice is the network side of the peer service.
 // It finds a machine's peers on the tailnet, exchanges offers with them and carries the link between them.
 // It asks its host for the hubs this machine serves through the HubFacts interface, and imports no lym package.
+// It carries its host's mail between the orchs of two machines through the MachineMail interface.
 //
 // # Discovery
 //
@@ -51,4 +52,23 @@
 // It sends a serial once on a link.
 // The receiver installs it through lymrelease.Install, which verifies it, orders it and probes its lym.
 // Once it installed one, Run ends every link and returns ErrInstalled.
+//
+// # Mail
+//
+// A Discovery with Mail carries its host's letters between the orchs of two machines over each link.
+// Each side's link frame says whether it takes mail.
+// A side sends letters only to a peer that does, since a side that does not ends the link at the first one.
+// A side's writer sends every frame of that side, so no letter falls between the parts of a release.
+// A round of mail sends the answers the side owes.
+// It then sends a few of the letters its host holds for the peer that are due.
+// A letter is due once, and again each minute it stays unanswered.
+// A round runs when the link opens and when an answer is owed, at most once a second.
+// Otherwise it runs two seconds after a round that sent anything, a wait an idle link doubles up to thirty seconds.
+// The receiving side hands each letter to its host.
+// It answers with the host's refusal, or with none when the host took it.
+// A host that gives no answer has no answer sent, so the sender sends the letter again.
+// The sending side settles each answered letter with its host, and forgets a letter its host settled by another route.
+// A peer that sends letters and answers past a burst and a rate per second ends the link.
+// The meeting of a link records whether it carries mail.
+// So another route of the host can leave those letters to the link.
 package peerservice

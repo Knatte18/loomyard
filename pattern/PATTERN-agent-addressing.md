@@ -4,7 +4,7 @@ Agent names are formed only via `internal/agentname`, and messages to another se
 
 ## Trust and relay
 
-Rule: Messages across hubs carry the receiving daemon's confirmation with the sending one; messages across machines go orch to orch through the Slack relay; mail from a tented strand to an untented one is refused bar a post, reply or forward to an orch of the sender's own hub, which `PATTERN-tent-exits` also keeps.
+Rule: Messages across hubs carry the receiving daemon's confirmation with the sending one; messages across machines go orch to orch over a peer link that carries mail to the machine, and through the Slack relay otherwise; mail from a tented strand to an untented one is refused bar a post, reply or forward to an orch of the sender's own hub, which `PATTERN-tent-exits` also keeps.
 
 The clauses are the Across hubs, Across machines and Tented to untented sections below.
 
@@ -21,9 +21,13 @@ Held by the tests in `internal/creelengine` and by review.
 
 ## Across machines
 
-Rule: Messaging an orch of another machine: only an orch with a slack button posts and replies, only to an orch, as a creel post to `<machine>::<name>` that creel journals and the Slack relay alone carries; mail from another machine reaches an agent only from creel's deliver verb that only `<shortname>:SLACK` may call, stamped `(other machine, …)`, with authority only for the orch of a machine the operator approved.
+Rule: Messaging an orch of another machine: only an orch with a slack button posts and replies, only to an orch, as a creel post to `<machine>::<name>` that creel journals and one of two carriers takes: the peer service over a link to that machine whose two sides take mail, and the Slack relay otherwise, which also posts a message still pending two minutes after its post; mail from another machine reaches an agent only from creel's deliver verb that only `<shortname>:SLACK` and `<shortname>:PEER` may call, stored once whichever carrier brings it, stamped `(other machine, …)`, with authority only for the orch of a machine the operator approved: by `lym approve` for the relay, by `lym peer approve` for a link.
 
-Held by the tests in `internal/creelengine` and `internal/slackengine`.
+The Slack relay stays the route that reaches every machine, such as one outside the tailnet or one whose link is down.
+
+Held by the tests in `internal/creelengine` and `internal/slackengine`,
+by `TestTwoPeerServicesMeetAndEachRecordsTheOthersOfferAsPending` in `lymnet/peerservice` for what a link carries,
+and by `TestMachineMail_TheStandInAnswersAsTheCarrierDoes` in `cmd/lym`.
 
 ## Tented to untented
 

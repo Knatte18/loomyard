@@ -80,6 +80,9 @@ type Host struct {
 	// HubFacts reads the hubs this machine serves, which the peer service's offers name.
 	// The peer service mode fails when it is nil.
 	HubFacts peerservice.HubFacts
+	// Mail is the mail between the orchs of this machine and those of its peers, which the peer service's links carry.
+	// Nil carries none.
+	Mail peerservice.MachineMail
 	// Lym returns the program's path.
 	Lym func() (string, error)
 	// Machine returns the machine's name.
