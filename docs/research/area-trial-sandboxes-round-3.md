@@ -13,6 +13,7 @@ outcome: >-
   the orch of a hub that lists a sandbox hub may now defer a run's drift baseline there,
   on the host and through the strand broker;
   step 3 was rerun on `cs` and `sbone` and is still red (trial-step3-rerun-cs-sbone);
+  a second rerun is green on `sbone` and `lyt` and red on `cs` at the tented tests (trial-step3-rer-1b9c97-decisions);
   nothing has yet acted on the other findings.
 ```
 

@@ -4,10 +4,10 @@
 date: 2026-12-18
 commit: ef2ddaa2b
 by: trial-step3-rerun-cs-sbone, darn writer on claude-sonnet-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; the write probe now counts no write that lands in tenter's private home (tent-probe-private-home);
-  step 3 is still owed on both hubs.
+  the write probe now counts no write that lands in tenter's private home (tent-probe-private-home),
+  and step 3 was rerun on both hubs and lyt (trial-step3-rer-1b9c97-decisions).
 ```
 
 A rerun of step 3 of [the third sandbox trial](area-trial-sandboxes-round-3.md)
