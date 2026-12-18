@@ -40,6 +40,7 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"CherryPickAbort",
 	"pushWithRebaseRetry",
 	"pushRequests",
+	"resolvePushDestination",
 	"recordPush",
 	"moveTrackingRef",
 	"HasUnpushed",

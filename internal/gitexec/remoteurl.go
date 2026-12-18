@@ -15,8 +15,9 @@ import (
 // gitDirOption opens the global option that names a repository's git directory.
 const gitDirOption = "--git-dir="
 
-// errRemoteURLNeedsGit marks a config whose remote URL only git can answer.
-var errRemoteURLNeedsGit = errors.New("gitexec: only git can answer this remote's URL")
+// ErrRemoteURLNeedsGit is wrapped by the failure of a read of a remote's URL that only git can answer.
+// It covers a name no config entry configures, a remote with no URL, and a config the read does not follow.
+var ErrRemoteURLNeedsGit = errors.New("gitexec: only git can answer this remote's URL")
 
 // urlRewrite is one url.<base> section's rewrites: base stands in for every URL that starts with one of prefixes.
 type urlRewrite struct {
@@ -24,24 +25,34 @@ type urlRewrite struct {
 	prefixes []string
 }
 
-// RemoteURL returns the URL `git remote get-url` prints for the remote name, the push URL when push is set.
+// ConfiguredRemoteURL returns the URL `git remote get-url` prints for the remote name, the push URL when push is set.
 // gitDirArgs are the global options a call names the repository's git directory with, as `--git-dir=<path>`;
 // with none, the repository is found from cwd.
 // It reads the config in process and starts no git.
-// It runs `git remote get-url` only where that read cannot answer as git would.
-// A remote with no URL configured is such a case, since git answers it from its legacy remote files.
-// It fails, as git does, for a name the repository's own config, or a file it includes, configures no remote of.
+// It fails with ErrRemoteURLNeedsGit where that read cannot answer as git would:
+// for a name no config entry configures, a remote with no URL, or a config the read does not follow.
+// git answers the first two from its legacy remote files.
+func ConfiguredRemoteURL(gitDirArgs []string, cwd, name string, push bool) (string, error) {
+	gitDir, named := gitDirOf(gitDirArgs)
+	if !named {
+		return "", fmt.Errorf("%w: global options %q name more than a git directory", ErrRemoteURLNeedsGit, gitDirArgs)
+	}
+	kept, err := repoConfigs.configFor(gitDir, cwd)
+	if err != nil {
+		return "", fmt.Errorf("%w: read the config in %s: %v", ErrRemoteURLNeedsGit, cwd, err)
+	}
+	return remoteURLFromConfig(kept.entries, name, push)
+}
+
+// RemoteURL returns the URL `git remote get-url` prints for the remote name, the push URL when push is set.
+// gitDirArgs are the global options a call names the repository's git directory with, as `--git-dir=<path>`;
+// with none, the repository is found from cwd.
+// It reads the config in process, and runs `git remote get-url` only where that read cannot answer as git would.
+// git answers a name no config entry configures, so it refuses an unconfigured name itself.
 func RemoteURL(gitDirArgs []string, cwd, name string, push bool) (string, error) {
-	if gitDir, named := gitDirOf(gitDirArgs); named {
-		if kept, err := repoConfigs.configFor(gitDir, cwd); err == nil {
-			url, err := remoteURLFromConfig(kept.entries, name, push)
-			if !errors.Is(err, errRemoteURLNeedsGit) {
-				if err != nil {
-					return "", fmt.Errorf("gitexec: read the URL of remote %s in %s: %w", name, cwd, err)
-				}
-				return url, nil
-			}
-		}
+	url, err := ConfiguredRemoteURL(gitDirArgs, cwd, name, push)
+	if !errors.Is(err, ErrRemoteURLNeedsGit) {
+		return url, err
 	}
 	args := slices.Concat(gitDirArgs, []string{"remote", "get-url"})
 	if push {
@@ -72,8 +83,8 @@ func gitDirOf(gitDirArgs []string) (gitDir string, named bool) {
 // Its push URLs are its pushurl keys, rewritten the same way;
 // a remote with none pushes to the URLs a url.<base>.pushInsteadOf prefix rewrites, or else to its URLs.
 // The answer is the first URL.
-// It fails for a name no local or worktree entry configures, which git refuses.
-// It fails with errRemoteURLNeedsGit for a remote with no URL, or a URL key or rewrite git refuses or reads apart.
+// It fails with ErrRemoteURLNeedsGit for a name no local or worktree entry configures, a remote with no URL,
+// and a URL key or rewrite git refuses or reads apart.
 func remoteURLFromConfig(entries []dotgit.ConfigEntry, name string, push bool) (string, error) {
 	var urls, pushURLs []string
 	var rewrites, pushRewrites []urlRewrite
@@ -83,7 +94,7 @@ func remoteURLFromConfig(entries []dotgit.ConfigEntry, name string, push bool) (
 		switch {
 		case section == "url" && (variable == "insteadof" || variable == "pushinsteadof"):
 			if !hasSubsection || !entry.HasValue {
-				return "", fmt.Errorf("%w: %s has no base or no value", errRemoteURLNeedsGit, entry.Key)
+				return "", fmt.Errorf("%w: %s has no base or no value", ErrRemoteURLNeedsGit, entry.Key)
 			}
 			if variable == "insteadof" {
 				rewrites = addURLRewrite(rewrites, subsection, entry.Value)
@@ -99,7 +110,7 @@ func remoteURLFromConfig(entries []dotgit.ConfigEntry, name string, push bool) (
 			}
 			// An empty URL clears the list from git 2.46 on and is a URL before it.
 			if !entry.HasValue || entry.Value == "" {
-				return "", fmt.Errorf("%w: %s is empty", errRemoteURLNeedsGit, entry.Key)
+				return "", fmt.Errorf("%w: %s is empty", ErrRemoteURLNeedsGit, entry.Key)
 			}
 			if variable == "url" {
 				urls = append(urls, entry.Value)
@@ -109,10 +120,10 @@ func remoteURLFromConfig(entries []dotgit.ConfigEntry, name string, push bool) (
 		}
 	}
 	if !configured {
-		return "", fmt.Errorf("no remote %s is configured in the repository", name)
+		return "", fmt.Errorf("%w: no config entry configures remote %s", ErrRemoteURLNeedsGit, name)
 	}
 	if len(urls) == 0 {
-		return "", fmt.Errorf("%w: remote %s has no URL", errRemoteURLNeedsGit, name)
+		return "", fmt.Errorf("%w: remote %s has no URL", ErrRemoteURLNeedsGit, name)
 	}
 	explicitPush := len(pushURLs) > 0
 	for i, url := range pushURLs {
