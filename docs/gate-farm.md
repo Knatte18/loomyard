@@ -113,8 +113,8 @@ The farm machine's forced command, its login, hands the start to `lym farm entry
 which starts the farm's server in a session of its own, as the farm user, with its output in a log.
 A start fetches no build.
 The farm's `lym` is the operator's, which the peer setup script installs on the farm machine whenever it differs from the installed one,
-and a signed, newer release a caller deploys replaces it, see Releases over the peer links below.
-A farm that holds a release swaps to another only by update or by such a deploy.
+and a signed, newer release a caller deploys or the farm machine shares replaces it, see Releases over the peer links below.
+A farm that holds a release swaps to another only by update, by such a deploy or by its machine's shared release.
 The deploy reaches the farm machine through its login, which runs no `lym`,
 so a `lym` there that cannot serve never blocks the next release.
 A swapped start whose start probes fail puts the previous `lym` back.
@@ -230,7 +230,8 @@ A machine with the farm user keeps a peer setup script beside the peer record, a
 The operator runs it as root inside the distribution that serves: `sudo sh <path>`.
 It refuses when `runuser` or the farm user is missing.
 It installs `openssh-server`, git and tmux, when the distribution lacks one.
-It makes the policy directory and the status directory `/var/lib/lymfarm-status`, and installs this machine's `lym` as the farm server.
+It makes the policy directory, the release share `/var/lib/lymfarm-release` and the status directory `/var/lib/lymfarm-status`,
+and installs this machine's `lym` as the farm server.
 It writes the policy file's directory but no peer: the policy holds each peer's key and ports, written by every verb that changes them.
 It writes the login and the keys command wrapper, owned by root,
 leaves the farm user's `authorized_keys` empty and root-owned, and writes the sshd drop-in with the SSH port, then restarts sshd.
@@ -305,7 +306,27 @@ A machine passes on a release it installed:
 its listeners restart as the new `lym` once their runs have ended, and connect again.
 A farm server that serves as the operator's own user restarts the same way.
 A farm user's server takes a new `lym` from a caller's deploy over SSH, a caller's push over the link,
-or the next run of the peer setup script.
+the release its own machine shares, or the next run of the peer setup script.
+
+### A farm user's server follows its machine's release
+
+On a farm-user machine the operator's peer service shares the release the machine holds with the farm user's server.
+At each of its syncs, once a minute and at each change of the peer record, it copies that release and its `lym`
+into `/var/lib/lymfarm-release`, which the peer setup script makes owned by the operator and readable by the farm user.
+It shares only a release that verifies against the key the machine trusts and whose `lym` is the installed one,
+so a dev build or a hand deploy shares nothing.
+A production deploy on a machine that holds the release key signs a release.
+That release, or one the machine's peer service installs, so reaches the farm user's server within a minute.
+A deploy on a machine without the key signs no release,
+so the `lym` it installs is shared only when it matches a release the machine already holds.
+
+The server reads the share at its start, at each change there and on a timer that backs off to a minute.
+It takes the release there as a caller's push: verified against its pin, newer than the release it stores, runs or takes,
+refused neither by build nor by serial, its plugin tar matching the manifest and its `lym` probed before the swap.
+A release whose `lym` the server runs already, as after a run of the peer setup script, is stored and offered to every caller.
+So a machine that only sends runs to the farm takes the new release from the farm's offer at its next connection.
+A machine whose peer setup script ran before the share was one of its steps shares nothing until the script runs again,
+which `lym peer start` names as lacking.
 
 ### Deploying to a farm-user machine over SSH
 

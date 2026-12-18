@@ -61,7 +61,7 @@ type Options struct {
 	// When its start probes fail, it puts the previous binary back and restarts as it.
 	Swapped bool
 	// BuildID, Machine and Threads are what the server tells each caller about itself, beside its pool.
-	// The server changes its build only by a release a caller pushes.
+	// The server changes its build only by a release a caller pushes or its machine shares.
 	BuildID string
 	Machine string
 	// Threads is the machine's hardware thread count, by which a caller sizes the parallelism of its runs.
@@ -130,6 +130,10 @@ type Options struct {
 	IDFiles IDFiles
 	// OwnUser is set in own-user mode, as AsOwnUser sets it; nil for a farm user's server.
 	OwnUser *OwnUser
+	// ReleaseShare is the directory a farm user's server finds the release its machine's operator shares in.
+	// The server takes that release by the checks of a caller's push.
+	// Empty, and every start in own-user mode, follows none.
+	ReleaseShare string
 	// Ready is called once the server is about to serve its stored pairings; nil calls nothing.
 	Ready func()
 }
@@ -181,6 +185,7 @@ func BuildID(path string) (string, error) {
 // It returns an error naming the field for a pairing it cannot serve,
 // and an error wrapping ctx's error when ctx ends before the pairing is read.
 // A caller may update the server by pushing a release the pinned key signed, newer than the one it runs.
+// A farm user's server takes such a release from opts.ReleaseShare too, where its machine shares the one it holds.
 // Run then replaces the process with a swapped start of the binary the update put in place.
 // It returns only when that fails.
 // A swapped start reads no pairing, and returns ErrRunning when another server holds the lock.
@@ -400,6 +405,8 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 		if opts.OwnUser.Senders != nil {
 			s.loops.Go(s.followSenders)
 		}
+	} else if opts.ReleaseShare != "" {
+		s.loops.Go(s.updates.followShared)
 	}
 	if opts.StatusDir != "" {
 		readyStatusDir(opts)

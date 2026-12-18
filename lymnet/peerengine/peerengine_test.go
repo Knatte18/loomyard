@@ -697,7 +697,7 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 			}
 		}
 		for _, want := range []string{
-			"revision=1\n",
+			"revision=2\n",
 			"Match User lymfarm\nAuthorizedKeysCommand /usr/local/lib/lymfarm/keys %u\nAuthorizedKeysCommandUser lymfarm\n",
 			"printf '%s' '' >\"$file\"\nchown root:root \"$file\"\nchmod 0644 \"$file\"\nmv -f \"$file\" \"$home/.ssh\"/authorized_keys\n",
 			"runuser -u lymfarm -- sh -c '",

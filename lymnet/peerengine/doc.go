@@ -59,6 +59,7 @@
 // The drop-in's Match User block has sshd run the keys wrapper as the farm user.
 // So sshd never runs that user's lym as root.
 // It also makes the directory the farm user's server keeps its status record in.
+// It makes the release share too, owned by the operator's user, which the peer service copies the machine's release into.
 // The Windows script serves a farm machine in WSL.
 // It creates the farm user and its directories, and installs no package.
 // It registers the one logon task that holds WSL up and points the SSH and discovery ports at it.

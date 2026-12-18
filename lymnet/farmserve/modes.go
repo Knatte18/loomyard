@@ -449,6 +449,7 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		Backoff:          DefaultBackoff(),
 		IDFiles:          idFiles,
 		PolicyFile:       filepath.Join(netdirs.FarmPolicyDir, netdirs.FarmPolicyFileName),
+		ReleaseShare:     netdirs.FarmReleaseShareDir,
 	}
 	if *testBackoff > 0 {
 		if *testBackoff < testBackoffFloor {
@@ -476,6 +477,8 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		}
 		opts.PolicyRecheck = *testPolicyRecheck
 		opts.HubsRecheck = *testHubsRecheck
+		// A test's server never takes the release the machine running the test shares.
+		opts.ReleaseShare = ""
 	}
 	return opts, *failStart, true
 }

@@ -190,6 +190,9 @@ type updater struct {
 	releases *releaseStore
 	// connectedOnce settles the previous binary at a swapped start's first connection.
 	connectedOnce sync.Once
+	// unfitShare is the signature file of the last shared release whose parts failed their check, nil while none did.
+	// Only the goroutine that follows the release share reads and writes it.
+	unfitShare os.FileInfo
 
 	// mu guards pending, blocked and the received state, release and claimed mark of each update.
 	mu      sync.Mutex
@@ -209,6 +212,9 @@ type incomingUpdate struct {
 	release *incomingRelease
 	// installed says the server's machine installed the binary itself, so no caller sends it and conn and file are nil.
 	installed bool
+	// shared says the binary is the lym of the release the server's machine shares.
+	// No caller sends it, so conn and file are nil.
+	shared bool
 	// claimed is set by whichever comes first: the swap, or a repin that gives the update up.
 	claimed bool
 	// digest and size are those of what arrived so far.
@@ -236,9 +242,13 @@ func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 	}
 	if u.pending != nil {
 		u.blocked = append(u.blocked, c)
-		if u.pending.installed {
+		switch {
+		case u.pending.installed:
 			return nil, fmt.Sprintf("the farm restarts as lym build %s, which its machine installed; "+
 				"way forward: this caller asks again at its next connection, once the farm has restarted", shortBuild(u.pending.build))
+		case u.pending.shared:
+			return nil, fmt.Sprintf("the farm takes lym build %s, which its machine shares; "+
+				"way forward: this caller asks again at its next connection, once that update has ended", shortBuild(u.pending.build))
 		}
 		return nil, takenFromAnother(u.pending.build)
 	}
@@ -383,7 +393,8 @@ func (u *updater) await(p *incomingUpdate, idle <-chan struct{}) {
 	}
 	u.machine.releaseProvisions()
 	u.giveUp(p, refusal)
-	if !retryAt.IsZero() {
+	// An update no caller sent is taken again at the next read of its directory.
+	if !retryAt.IsZero() && p.conn != nil {
 		p.conn.closeAt(retryAt)
 	}
 }
@@ -399,7 +410,7 @@ func (u *updater) pendingSerial() uint64 {
 }
 
 // dropUnpinned gives up the pending update whose release does not verify against key, unless its swap has begun.
-// It closes that caller's connection, so the caller connects again and is told the pin.
+// It closes the connection of the caller that sent it, so the caller connects again and is told the pin.
 func (u *updater) dropUnpinned(key ed25519.PublicKey) {
 	u.mu.Lock()
 	p := u.pending
@@ -417,13 +428,16 @@ func (u *updater) dropUnpinned(key ed25519.PublicKey) {
 	}
 	netlog.Warn("farmserve: gave up an update whose release the new pin does not verify", "build", p.build)
 	u.giveUp(p, "")
-	p.conn.conn.Close()
+	if p.conn != nil {
+		p.conn.conn.Close()
+	}
 }
 
 // giveUp ends p without putting it in place.
 // It removes the received file and the release's plugin spool, and lifts the hold on new grants.
 // It closes the connections refused meanwhile, so their callers ask anew.
 // A non-empty refusal is why the farm takes no run of p's caller, and the caller is told it.
+// The refusal of an update no caller sent is logged instead.
 func (u *updater) giveUp(p *incomingUpdate, refusal string) {
 	u.mu.Lock()
 	if u.pending != p {
@@ -448,8 +462,12 @@ func (u *updater) giveUp(p *incomingUpdate, refusal string) {
 	for _, c := range blocked {
 		c.conn.Close()
 	}
-	if refusal != "" {
+	switch {
+	case refusal == "":
+	case p.conn != nil:
 		p.conn.refuseRuns(refusal)
+	default:
+		netlog.Warn("farmserve: gave up an update no caller sent", "build", p.build, "cause", refusal)
 	}
 }
 

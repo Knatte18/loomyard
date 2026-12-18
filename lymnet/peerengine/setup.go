@@ -361,6 +361,7 @@ func renderSetupScript(dirs Dirs, steps RootSteps) (string, error) {
 	b.add(`if [ -n "$missing" ]; then apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing; fi`)
 
 	b.add("install -d -m 0755 -o " + uid + " -g " + gid + " " + netdirs.FarmPolicyDir)
+	b.add("install -d -m 0755 -o " + uid + " -g " + gid + " " + netdirs.FarmReleaseShareDir)
 	b.add("[ -d " + netdirs.FarmInstallDir + " ] || install -d -o " + netdirs.FarmUserName + " -g " + netdirs.FarmUserName +
 		" -m 0700 " + netdirs.FarmInstallDir)
 	// Ahead of the server's install, so a server that starts next finds the directory its status record goes to.

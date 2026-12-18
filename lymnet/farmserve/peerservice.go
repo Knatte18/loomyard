@@ -56,13 +56,17 @@ type PeerService struct {
 	After func(time.Duration) <-chan time.Time
 	// Discovery finds the machine's peers and exchanges offers with them; nil runs no discovery.
 	Discovery *peerservice.Discovery
+	// Release is the machine whose release a machine with the farm user shares in Dirs.ReleaseShare.
+	// A Release with no Lym shares none.
+	Release lymrelease.Machine
 }
 
 // RunPeerService keeps the policy file in step with the peer record until ctx ends, and then returns nil.
 // It syncs at its start, at each change of the record, and once every recheck period,
 // so a policy directory a root step makes later gets the policy within that period.
+// On a machine with the farm user each sync also shares the release the machine holds with the farm user's server.
 // Two syncs start at least a second apart.
-// A failed sync is logged once per episode and never ends the service.
+// A failed sync or share is logged once per episode and never ends the service.
 // It runs the service's Discovery beside the sync, and kicks it at each change of the record.
 // A discovery that returns an error is logged once per episode and run again after the recheck period.
 // A discovery that returns peerservice.ErrInstalled ends the service, which returns that error.
@@ -120,9 +124,10 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 		}()
 	}
 
-	warned := false
+	warned, shareWarned := false, false
 	for {
-		if _, err := peerengine.SyncPolicy(service.Dirs, farmUser()); err != nil {
+		hasFarmUser := farmUser()
+		if _, err := peerengine.SyncPolicy(service.Dirs, hasFarmUser); err != nil {
 			err = fmt.Errorf("%w; way forward: fix the cause named there, or run `lym peer start` on this machine", err)
 			if warned {
 				netlog.Debug("farmserve: the policy is still not in step with the peer record", "err", err)
@@ -132,6 +137,9 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 			warned = true
 		} else {
 			warned = false
+		}
+		if hasFarmUser {
+			shareWarned = shareRelease(service, shareWarned)
 		}
 		floor := after(peerServiceFloor)
 		wake := after(recheck)
@@ -162,6 +170,25 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 		case <-floor:
 		}
 	}
+}
+
+// shareRelease shares the release service's machine holds with the farm user's server, and reports whether it failed.
+// A failure is warned about when warned is false, the first of its episode, and logged at debug while it repeats.
+func shareRelease(service PeerService, warned bool) bool {
+	if service.Release.Lym == "" || service.Dirs.ReleaseShare == "" {
+		return false
+	}
+	_, err := lymrelease.Share(service.Release, service.Dirs.ReleaseShare)
+	if err == nil {
+		return false
+	}
+	err = fmt.Errorf("%w; way forward: fix the cause named there, after which the next sync shares the release", err)
+	if warned {
+		netlog.Debug("farmserve: the release is still not shared with the farm user", "err", err)
+	} else {
+		netlog.Warn("farmserve: the release is not shared with the farm user", "err", err)
+	}
+	return true
 }
 
 // runDiscovery runs discovery until ctx ends and runs it again after the wait whenever it returns an error.
@@ -291,6 +318,15 @@ func runPeerServiceMode(host Host, args []string) int {
 		dirs.PolicyFile = filepath.Join(dirs.State, netdirs.PeersDirName, "test-"+netdirs.FarmPolicyFileName)
 		service.FarmUser = func() bool { return false }
 	}
+	release := lymrelease.Machine{
+		Dirs: dirs.Release, Lym: lym, Home: home,
+		Production: host.Production,
+		ProbeBound: farmwire.UpdateProbeBound,
+		Probe: func(ctx context.Context, binary string) (string, error) {
+			return lymrelease.RunProbe(ctx, binary, farmwire.UpdateProbeBound)
+		},
+		TempDir: host.TempDir,
+	}
 	discovery := &peerservice.Discovery{
 		Dirs:     dirs,
 		Facts:    host.HubFacts,
@@ -299,15 +335,7 @@ func runPeerServiceMode(host Host, args []string) int {
 		Operator: operator.Username,
 		WSL:      peerservice.InWSL(),
 		Status:   tailnet.Read,
-		Release: lymrelease.Machine{
-			Dirs: dirs.Release, Lym: lym, Home: home,
-			Production: host.Production,
-			ProbeBound: farmwire.UpdateProbeBound,
-			Probe: func(ctx context.Context, binary string) (string, error) {
-				return lymrelease.RunProbe(ctx, binary, farmwire.UpdateProbeBound)
-			},
-			TempDir: host.TempDir,
-		},
+		Release:  release,
 	}
 	if listen != "" {
 		meetOnTestAddresses(discovery, listen, peer)
@@ -315,7 +343,7 @@ func runPeerServiceMode(host Host, args []string) int {
 	if recheck > 0 {
 		discovery.After = func(wait time.Duration) <-chan time.Time { return time.After(min(wait, recheck)) }
 	}
-	service.Dirs, service.Discovery = dirs, discovery
+	service.Dirs, service.Discovery, service.Release = dirs, discovery, release
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	err = RunPeerService(ctx, service)

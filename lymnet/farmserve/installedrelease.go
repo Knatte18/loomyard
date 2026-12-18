@@ -1,5 +1,6 @@
 // installedrelease.go has an own-user server follow a release its machine installs by another way than the server.
 // The server then restarts as that release's lym, and so offers it over its links.
+// It also holds the wait both own-user and farm-user servers follow a release directory of their machine by.
 
 package farmserve
 
@@ -24,7 +25,16 @@ const (
 // It reads the machine's release at a change of the release directory and on a timer.
 // It returns once it took one or the server ends.
 func (u *updater) followInstalled() {
-	dir := u.releases.dirs().ReleaseDir()
+	u.followRelease(u.releases.dirs().ReleaseDir(), func() bool {
+		build, found := u.installedBuild()
+		return found && u.takeInstalled(build)
+	})
+}
+
+// followRelease calls take at its start, at each change of dir and on a timer whose wait doubles up to a minute.
+// A change of dir sets the wait back to its first value.
+// It returns once take reports true or the server ends.
+func (u *updater) followRelease(dir string, take func() bool) {
 	var watcher *watch.Watcher
 	var events <-chan watch.Event
 	defer func() {
@@ -43,7 +53,7 @@ func (u *updater) followInstalled() {
 				watcher, events = opened, opened.Events()
 			}
 		}
-		if build, found := u.installedBuild(); found && u.takeInstalled(build) {
+		if take() {
 			return
 		}
 		select {

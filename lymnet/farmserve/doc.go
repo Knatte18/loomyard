@@ -14,6 +14,8 @@
 // Its peer-service mode, RunPeerService, runs until a signal and keeps the policy file in step with the peer record:
 // it syncs at its start, at each change of the record and once a minute,
 // so a policy directory made later gets the policy.
+// On a machine with the farm user each sync also shares the release the machine holds, and its lym.
+// It copies them into the release share the peer setup script makes, for the farm user's server to follow.
 // It runs peerservice's discovery beside the sync, with the hubs the Host's HubFacts returns.
 // It runs discovery again after a minute when it returns an error.
 // A discovery that installed a release a peer pushed ends the service,
@@ -64,6 +66,8 @@
 // # Update
 //
 // The server changes its binary only by a release a caller pushes: the signed manifest, the plugin tar and the lym.
+// A farm user's server also follows the release its machine shares, which it judges and puts in place as a push.
+// Shared release below covers that.
 // A request to update to another build by its SHA-256 alone is refused, and its caller is granted no run.
 // A push is refused, and its caller granted no run, when its release fails a check.
 // The release must verify against the pin and be of the server's platform.
@@ -128,6 +132,20 @@
 // Giving the stored release up records it so, and then makes the earlier release the stored one or removes both.
 // A swapped start that runs the stored release and fails its start probes gives it up.
 // When that cannot be recorded it puts nothing back and ends with the error.
+//
+// # Shared release
+//
+// A farm user's server reads the release share of its machine at its start, at each change of the share and on a timer.
+// The timer's wait doubles from five seconds to a minute, and a change sets it back.
+// The operator's peer service copies the release the machine holds there, with its lym, which the farm user may read.
+// The server takes the release there when it verifies against the pin for this platform.
+// Its serial must be above the stored, running and pending ones, and neither its build nor its serial refused for good.
+// It copies the plugin tar into the install directory, which must unpack to the manifest's tree hash.
+// A release whose lym the server runs already is then stored, and offered to each caller as a stored release is.
+// For any other it copies the lym too, which must match the manifest's SHA-256, and takes it as an update.
+// A release whose parts fail such a check is not staged again until the share is written anew.
+// That update waits, probes, swaps and restarts as a pushed one does, and a failed probe refuses it for good.
+// A release refused, or one that cannot be put in place, leaves the server following the share for the next.
 //
 // # RAM root
 //

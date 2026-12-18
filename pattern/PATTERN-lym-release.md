@@ -38,6 +38,11 @@ Each clause below names what holds it.
   `TestAReleaseOfferShortOfTheProbeInstallsNothing` in `lymnet/farmlisten` holds that.
   An own-user server restarts as a release its machine installed by another way, and then offers it;
   `TestAReleaseOfTheServersMachineInstallsOnTheMachineItServes` in `internal/farmlive` holds that.
+- From its own machine to a farm user's server: the operator's peer service shares only a release the machine holds verified,
+  and the server takes it by a caller's push's checks, its pin, a newer serial, no refusal and the plugin's tree hash,
+  then probes and swaps to it as to a push.
+  `TestShareCopiesOnlyAHeldVerifiedReleaseForEveryUser` in `lymnet/lymrelease`
+  and `TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease` in `lymnet/farmserve` hold it.
 - Both ways over the link between two peer services, which carries a release only to a peer that names the sender's key:
   `TestAPeerServiceInstallsOnlyAVerifiedNewerProbedReleaseAndPushesTheOneItHolds` in `internal/farmlive` holds it.
 

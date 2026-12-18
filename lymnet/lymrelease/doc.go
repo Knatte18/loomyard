@@ -41,4 +41,8 @@
 // It keeps user and hub config, stencils, heddle layers and the credential directory.
 // It also keeps all state outside the plugin's cache version directory, as a hand deploy does.
 // It renames lym last, so an install that dies part way leaves a machine that holds no release and installs again.
+//
+// Share copies the release a machine holds, with its lym, into a directory every user of the machine reads.
+// A server that runs as another user on the machine follows the release there.
+// It checks that release against its own trusted key, as it checks any release it receives.
 package lymrelease

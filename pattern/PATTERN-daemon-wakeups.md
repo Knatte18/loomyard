@@ -201,6 +201,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it waits from five seconds, doubling to a minute while no other release is installed;
   a `lymnet/internal/watch` event on the release directory also wakes it, never within a second of that event,
   and it spawns nothing,
+- the farm user's farm server's read of the release share in `lymnet/farmserve/sharedrelease.go`:
+  it waits from five seconds, doubling to a minute, for as long as the server serves;
+  a `lymnet/internal/watch` event on the share also wakes it, never within a second of that event;
+  and it spawns one probe only for a shared release it takes as an update,
 - the `lymfarm watch` window's retry in the Windows script that `lymnet/peerengine/windowssetup.go` renders:
   it runs `lym farm watch` again after each failure, from 5 seconds doubling to 60 seconds,
   and spawns one `wsl.exe` per try,

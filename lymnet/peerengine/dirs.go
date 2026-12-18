@@ -20,6 +20,8 @@ type Dirs struct {
 	State string
 	// PolicyFile is the path of the policy file a farm-user machine keeps apart from the record.
 	PolicyFile string
+	// ReleaseShare is the directory a farm-user machine shares the release it holds in, for the farm user's server to follow.
+	ReleaseShare string
 	// Lym is the path of the operator's lym.
 	// The peer setup script installs it as the farm server, and the Windows script runs it in the distribution.
 	// WriteRootSteps refuses it empty.
@@ -47,6 +49,7 @@ func UserDirs(state string) Dirs {
 		Release:        lymrelease.UserDirs(state),
 		State:          state,
 		PolicyFile:     filepath.Join(netdirs.FarmPolicyDir, netdirs.FarmPolicyFileName),
+		ReleaseShare:   netdirs.FarmReleaseShareDir,
 		SetupRecordDir: netdirs.FarmSetupRecordDir,
 		BootIDFile:     netdirs.BootIDFile,
 		DpkgStatus:     netdirs.FarmDpkgStatusFile,

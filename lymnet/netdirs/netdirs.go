@@ -151,6 +151,14 @@ const FarmPolicyDir = "/var/lib/lymfarm-policy"
 // It names each approved peer, the hubs and ports it may use and its slot cap, for the farm user's server to read.
 const FarmPolicyFileName = "policy.json"
 
+// FarmReleaseShareDir is the absolute directory on a farm-user machine that holds the release the machine holds.
+// It holds that release's manifest, signature and plugin tar, and its lym, for the farm user's server to follow.
+// The peer setup script makes it, owned by the operator's user and readable by the farm user, which writes nothing there.
+const FarmReleaseShareDir = "/var/lib/lymfarm-release"
+
+// ReleaseShareLymName is the file in the release share directory that holds the shared release's lym.
+const ReleaseShareLymName = "lym"
+
 // FarmStatusDir is the absolute directory on a farm-user machine that holds the status record of the runs for peers.
 // The peer setup script makes it, owned by the farm user and readable by every user, and each run's runner masks it.
 const FarmStatusDir = "/var/lib/lymfarm-status"

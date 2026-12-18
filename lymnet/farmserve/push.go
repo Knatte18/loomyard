@@ -257,12 +257,9 @@ func (c *connection) dropRelease() {
 // A failed store refuses the caller runs and closes the connection after the retry span.
 func (c *connection) storeRunningRelease(release *incomingRelease) {
 	updates := c.dialer.updates
-	previous := filepath.Join(updates.opts.InstallDir, netdirs.FarmPreviousServerName)
-	// The binary the server runs stays even when it is no earlier release's lym.
-	keepPrevious := keepsPrevious(updates.opts.InstallDir) || updates.opts.RunnerBinary == previous
 	var err error
 	if updates.opts.OwnUser == nil {
-		err = updates.releases.store(release, keepPrevious)
+		err = updates.releases.store(release, updates.keepsPreviousBinary())
 	} else {
 		err = updates.installRelease(release, updates.opts.RunnerBinary)
 	}
@@ -275,6 +272,13 @@ func (c *connection) storeRunningRelease(release *incomingRelease) {
 		"free the install directory of whatever blocks the write, after which the caller pushes it again", err))
 	// Never at once, since the caller would push the plugin tar again about once a second.
 	c.closeAt(c.dialer.opts.Now().Add(updateRetryAfter))
+}
+
+// keepsPreviousBinary reports whether a store of the release whose lym the server runs keeps the previous binary.
+// It keeps an earlier release's lym, and the binary the server runs even when that is no earlier release's lym.
+func (u *updater) keepsPreviousBinary() bool {
+	previous := filepath.Join(u.opts.InstallDir, netdirs.FarmPreviousServerName)
+	return keepsPrevious(u.opts.InstallDir) || u.opts.RunnerBinary == previous
 }
 
 // takeReleaseUpdate takes release's lym as an update, whose chunks the caller sends next.
