@@ -16,6 +16,48 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+func TestCallerBelowOrchPane_ReadsTheTrackedStrandsPane(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// inPane is whether this process runs below pane 4242, the pane the tracked strand reports.
+		inPane bool
+		// untracked leaves reed tracking no orch strand.
+		untracked bool
+		want      bool
+	}{
+		{name: "a caller below the tracked strand's pane", inPane: true, want: true},
+		{name: "a caller outside the tracked strand's pane"},
+		{name: "an untracked strand has no pane", inPane: true, untracked: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var strands []reedengine.StrandStatus
+			if !tt.untracked {
+				strands = []reedengine.StrandStatus{{GUID: "g1", Name: "orch", Live: true, PanePID: 4242}}
+			}
+			h := newStartHarness(t, strands...)
+			if err := orchengine.SaveState(h.cli.paths, orchengine.State{Strand: "g1", Phase: orchengine.PhaseIdle}); err != nil {
+				t.Fatal(err)
+			}
+			h.cli.callerInPane = func(panePID int) bool { return tt.inPane && panePID == 4242 }
+
+			got, err := h.cli.callerBelowOrchPane()
+
+			if err != nil {
+				t.Fatalf("callerBelowOrchPane() error = %v; want none", err)
+			}
+			if got != tt.want {
+				t.Errorf("callerBelowOrchPane() = %v; want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBeamDown_StopsOrchThenTheDobbyThenTheOrchProcess(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

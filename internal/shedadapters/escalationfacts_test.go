@@ -242,12 +242,13 @@ func TestReadEscalationFacts(t *testing.T) {
 			want:      standard(func(f *EscalationFacts) { f.LiveRed = true }),
 		},
 		{
-			name: "a record marked as awaiting the operator reports it",
+			name: "a record an older build marked as the operator's alone reads at the hard cap",
 			layout: func(t *testing.T, dir string) {
-				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{awaitsOperator: true})
+				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
+				writeFactsFile(t, escalationPath(dir, 1), "---\nround: 1\ncause: budget\nunreadable: false\nlive_red: false\nawaits_operator: true\n---\nbrief\n")
 			},
 			wantFound: true,
-			want:      standard(func(f *EscalationFacts) { f.AtHardCap, f.AwaitsOperator = true, true }),
+			want:      standard(func(f *EscalationFacts) { f.AtHardCap = true }),
 		},
 		{
 			name: "a grant recorded over the round's escalation is granted here",

@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // ArbiterSeam is the stronger agent a tackler escalation, or a stop only it may judge, goes to.
@@ -30,15 +29,10 @@ type ArbiterSeam struct {
 	// BudgetEscalation reports whether the awaiting stop at producer is a review escalation of cause budget.
 	// The stop's class names such an escalation; nil marks none.
 	BudgetEscalation func(producer string) (bool, error)
-	// AwaitsOperator reports whether the awaiting stop at producer is a review escalation recorded as the operator's alone.
-	// Such a round is past its perch's hard cap with no extra round open, and holds what no accept passes at full.
-	// The driver reads it only at full autonomy, and nil marks none.
-	AwaitsOperator func(producer string) (bool, error)
 	// FileNote files note on the board, creating it or rewriting the entry of the same slug.
 	// The driver calls it for each note an arbiter resume's outcome carries, before the run goes on.
 	FileNote func(note ArbiterNote) error
 	// TakesHandBack is whether this arbiter takes a tackler's own hand-back before the run's parent.
-	// The driver sends it one only where the settlement table also gives lym that call at the run's level.
 	TakesHandBack bool
 }
 
@@ -83,15 +77,6 @@ type ArbiterOutcome struct {
 type arbiterSettled struct {
 	stop        Stop
 	verdictPath string
-}
-
-// arbiterTakesHandBack reports whether a tackler's own hand-back goes to the arbiter before the run's parent.
-// It does when the recipe's arbiter takes one and the settlement table gives lym that call at the run's level.
-func (d *goDriver) arbiterTakesHandBack() bool {
-	if d.deps.Arbiter == nil || !d.deps.Arbiter.TakesHandBack {
-		return false
-	}
-	return stopclass.Decide(stopclass.ActionTacklerHandBack, d.autonomy()) == stopclass.VerdictLym
 }
 
 // withoutHandBackClause returns text without its clause that sends the reader to the run's parent.

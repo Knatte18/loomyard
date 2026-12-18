@@ -1,4 +1,4 @@
-// item_test.go pins each item kind's disposition at each level, unread included, as the settlement table decides it.
+// item_test.go pins each item kind's disposition at each level, unread included.
 
 package autonomyengine_test
 
@@ -34,17 +34,17 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 		{
 			name: "HaltNotice",
 			item: &autonomyengine.Item{Kind: autonomyengine.KindRunNotice, Slug: "p", Sender: "ly:DOBBY", Line: "p halted at Code-Review"},
-			off:  "operator", halts: "orch", full: "orch", unread: "operator",
+			off:  "orch", halts: "orch", full: "orch", unread: "orch",
 		},
 		{
 			name: "Question",
 			item: &autonomyengine.Item{Kind: autonomyengine.KindQuestion, Slug: "p", Sender: "ly:p:darn", ID: 4, Line: "which schema?"},
-			off:  "operator", halts: "orch", full: "orch", unread: "operator",
+			off:  "orch", halts: "orch", full: "orch", unread: "orch",
 		},
 		{
 			name: "HandOn",
 			item: &autonomyengine.Item{Kind: autonomyengine.KindQuestion, Slug: "p", Sender: "ly:p:darn", ID: 5, Line: "which index?", HandOn: "the answerer escalated: open"},
-			off:  "operator", halts: "orch", full: "orch", unread: "operator",
+			off:  "orch", halts: "orch", full: "orch", unread: "orch",
 		},
 		{
 			name: "RunWatchNotice",
@@ -56,14 +56,12 @@ func TestDisposition_ByKindAndLevel(t *testing.T) {
 			item: &autonomyengine.Item{Kind: autonomyengine.KindReport, Sender: "ly:DOBBY", Line: "[dobby report] 3 events"},
 			off:  "info", halts: "info", full: "info", unread: "info",
 		},
-		{name: "QuestionTakenByAnAnswerer", action: stopclass.ActionAnswererStart, off: "none", halts: "none", full: "lym", unread: "none"},
 		{name: "StaleRulingNote", action: stopclass.ActionTidyRemoveNote, off: "operator", halts: "operator", full: "lym", unread: "operator"},
 		{
 			name: "DraftOffer",
 			item: &autonomyengine.Item{Kind: autonomyengine.KindDraftOffer, Slug: "p", Sender: "ly:AUTONOMY", Line: "draft task p can be released"},
 			off:  "operator", halts: "operator", full: "orch", unread: "operator",
 		},
-		{name: "HeldRound", action: stopclass.ActionHeldRoundHold, off: "none", halts: "none", full: "lym", unread: "none"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -94,12 +92,8 @@ func disposition(t *testing.T, stencilsDir string, item *autonomyengine.Item, ac
 	if item == nil {
 		return string(stopclass.Decide(action, stopclass.Reading{Level: level, Read: read}))
 	}
-	verdict := stopclass.VerdictNone
-	row, covered := autonomyengine.RowOf(item.Kind)
-	if covered {
-		verdict = stopclass.Decide(row, stopclass.Reading{Level: level, Read: read})
-	}
-	path, err := autonomyengine.WriteForward(stencilsDir, autonomyengine.PathsAt(t.TempDir()), *item, autonomyengine.InstructionOf(item.Kind, verdict, covered))
+	verdict, asksStep := autonomyengine.VerdictOf(item.Kind, stopclass.Reading{Level: level, Read: read})
+	path, err := autonomyengine.WriteForward(stencilsDir, autonomyengine.PathsAt(t.TempDir()), *item, autonomyengine.InstructionOf(item.Kind, verdict, asksStep))
 	if err != nil {
 		t.Fatalf("WriteForward(%s) = _, %v; want nil error", item.Kind, err)
 	}

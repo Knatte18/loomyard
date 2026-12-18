@@ -23,17 +23,19 @@ func TestLookupAutonomyCells(t *testing.T) {
 		chain := buildChain(t, []placeSpec{
 			{
 				name: "task", entry: true, worktree: true,
-				file:        "autonomy_cells:\n  accept-held@full: held\n",
-				runSettings: beamRunSettings(beamsetting.AutonomyCellsKey, map[string]any{"accept-held@full": "held"}),
+				file:        "autonomy_cells:\n  heddle-rule@full: operator\n",
+				runSettings: beamRunSettings(beamsetting.AutonomyCellsKey, map[string]any{"heddle-rule@full": "operator"}),
 			},
 			{
 				name: "beam", worktree: true,
-				file:  "autonomy_cells:\n  queue-move@halts: operator\n  scope-note@full: operator\n",
+				file:  "autonomy_cells:\n  queue-move@halts: operator\n  adopt@full: operator\n",
 				local: "autonomy_cells:\n  cancel@full: operator\n",
 			},
 			{
+				// The accept-held, hard-cap-extend and resume rows are gone, so each leftover is skipped, whatever its verdict.
 				board: true,
-				file:  "autonomy_cells:\n  queue-move@halts: orch\n  resume@off: orch\n  accept-held@halts: held\n  deploy@full: operator\n",
+				file: "autonomy_cells:\n  queue-move@halts: orch\n  other-hub@halts: orch\n  queue-move@off: held\n" +
+					"  accept-held@full: held\n  hard-cap-extend@full: none\n  resume@off: orch\n",
 			},
 		})
 		beamFile := configengine.ConfigFile(chain.Places[1].Anchor, beamsetting.Module)
@@ -43,8 +45,8 @@ func TestLookupAutonomyCells(t *testing.T) {
 
 		wantOverrides := map[stopclass.Cell]stopclass.Override{
 			{Action: stopclass.ActionQueueMove, Level: stopclass.LevelHalts}: {Verdict: stopclass.VerdictOperator, Source: beamFile},
-			{Action: stopclass.ActionScopeNote, Level: stopclass.LevelFull}:  {Verdict: stopclass.VerdictOperator, Source: beamFile},
-			{Action: stopclass.ActionResume, Level: stopclass.LevelOff}:      {Verdict: stopclass.VerdictOrch, Source: boltFile},
+			{Action: stopclass.ActionAdopt, Level: stopclass.LevelFull}:      {Verdict: stopclass.VerdictOperator, Source: beamFile},
+			{Action: stopclass.ActionOtherHub, Level: stopclass.LevelHalts}:  {Verdict: stopclass.VerdictOrch, Source: boltFile},
 		}
 		if !reflect.DeepEqual(got.Overrides, wantOverrides) {
 			t.Errorf("LookupAutonomyCells().Overrides = %v; want %v", got.Overrides, wantOverrides)
@@ -53,8 +55,8 @@ func TestLookupAutonomyCells(t *testing.T) {
 			t.Fatalf("LookupAutonomyCells().Refused = %v; want one entry", got.Refused)
 		}
 		refused := got.Refused[0]
-		if refused.Name != "accept-held@halts" || refused.Value != "held" || refused.Source != boltFile {
-			t.Errorf("Refused[0] = %+v; want accept-held@halts = held from %s", refused, boltFile)
+		if refused.Name != "queue-move@off" || refused.Value != "held" || refused.Source != boltFile {
+			t.Errorf("Refused[0] = %+v; want queue-move@off = held from %s", refused, boltFile)
 		}
 		for _, want := range []string{"operator", "orch", "--layer default"} {
 			if !strings.Contains(refused.WayForward, want) {
@@ -100,7 +102,7 @@ func TestLookupAutonomyCells(t *testing.T) {
 
 	t.Run("LocalLayerRefusesTheKey", func(t *testing.T) {
 		t.Parallel()
-		document := []byte("autonomy_cells:\n  accept-held@full: held\n")
+		document := []byte("autonomy_cells:\n  queue-move@full: operator\n")
 		if err := configengine.ValidateLocal(ConfigSpec(), document); err == nil {
 			t.Errorf("ValidateLocal(ConfigSpec(), %q) = nil; want a refusal", document)
 		}
@@ -113,7 +115,7 @@ func TestAutonomyCellsReading_CarriesTheLookup(t *testing.T) {
 
 	cells := AutonomyCells{
 		Overrides: map[stopclass.Cell]stopclass.Override{
-			{Action: stopclass.ActionResume, Level: stopclass.LevelOff}: {Verdict: stopclass.VerdictOrch, Source: "file"},
+			{Action: stopclass.ActionQueueMove, Level: stopclass.LevelOff}: {Verdict: stopclass.VerdictOrch, Source: "file"},
 		},
 		Unread: []stopclass.UnreadPlace{{Place: "place", WayForward: "fix it"}},
 	}

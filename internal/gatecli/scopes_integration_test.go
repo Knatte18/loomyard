@@ -812,6 +812,7 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 }
 
 // TestGateTest_DotnetBuildStep runs the shared build of a dotnet scope in tier0's slots and fails the call with its exit.
+// An inert or empty diff runs none, and a carry: false tier that opts into it runs it first.
 func TestGateTest_DotnetBuildStep(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

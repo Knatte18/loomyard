@@ -946,7 +946,7 @@ func TestFinalize_ConfigChangeNotice(t *testing.T) {
 	autonomyCellsSet := fabriclayout.ConfigChanges{
 		Files: []string{"beam.yaml"}, Base: "base111", Tip: "tip222", ParentTip: "parent333",
 		Contents: map[string]fabriclayout.ConfigFileContents{
-			"beam.yaml": {Base: []byte("max_runs: 3\n"), Tip: []byte("autonomy_cells:\n  accept-held@full: held\nmax_runs: 3\n"), Parent: []byte("max_runs: 3\n")},
+			"beam.yaml": {Base: []byte("max_runs: 3\n"), Tip: []byte("autonomy_cells:\n  queue-move@full: operator\nmax_runs: 3\n"), Parent: []byte("max_runs: 3\n")},
 		},
 	}
 	parentMoved := fabriclayout.ConfigChanges{

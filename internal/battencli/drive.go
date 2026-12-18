@@ -44,7 +44,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedworktree"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // battenTacklerRecipe is the one-line description of a batten run the tackler's prompt names under its run heading.
@@ -383,10 +382,6 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 		StopRecord: sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, slug), LockPath: shedrun.StopRecordLock(location, slug)},
 		// A landing halt names its kind on the status, and landingshed names which kinds a re-run can pass.
 		TransientLandingHalt: landingshed.TransientHalt,
-		Autonomy: func() stopclass.Reading {
-			reading, _ := hubgeom.AutonomyWithRefusal(location, slug)
-			return reading
-		},
 		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
 			_, err := shedengine.RecordHaltFacts(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, index, row, facts)
 			return err

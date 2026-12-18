@@ -153,12 +153,10 @@ func (s *runnerAgentShuttle) StartNamed(spec shuttleengine.Spec) (guid, name str
 
 // dobbyPiecerDeps fills the piecer's seams for the dobby of worktree, whose config layers are dirs.
 // A piecer runs in the dobby's worktree, and its model-spec is resolved against the hub's registry at each start.
-// autonomy reads each run's beam.autonomy level from the tick's board reading.
-func dobbyPiecerDeps(worktree *lymcwd.Location, dirs configengine.Dirs, autonomy *runAutonomyStamps) dobbyengine.PiecerDeps {
+func dobbyPiecerDeps(worktree *lymcwd.Location, dirs configengine.Dirs) dobbyengine.PiecerDeps {
 	return dobbyengine.PiecerDeps{
 		Shuttle:     &runnerAgentShuttle{worktree: worktree},
 		Resolve:     func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
-		Level:       autonomy.readLevelOrError,
 		KeepWarmCap: func(engine string) time.Duration { return piecerKeepWarmCap(worktree, dirs, engine) },
 	}
 }

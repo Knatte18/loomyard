@@ -46,10 +46,10 @@ func TestAutonomyView_CarriesTheResolvedCells(t *testing.T) {
 		Level: stopclass.LevelFull,
 		Read:  true,
 		Overrides: map[stopclass.Cell]stopclass.Override{
-			{Action: stopclass.ActionAcceptHeld, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictHeld, Source: boltFile},
+			{Action: stopclass.ActionCancel, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator, Source: boltFile},
 		},
 		Refused: []stopclass.RefusedOverride{
-			{Name: "resume@full", Value: "lym", Source: boltFile, WayForward: "give resume@full operator or orch"},
+			{Name: "adopt@full", Value: "lym", Source: boltFile, WayForward: "give adopt@full operator or orch"},
 		},
 		Unread: []stopclass.UnreadPlace{
 			{Place: "the beam \"alpha\"", WayForward: "make the worktree of \"alpha\" on this machine"},
@@ -77,12 +77,12 @@ func TestAutonomyView_CarriesTheResolvedCells(t *testing.T) {
 		return nil
 	}
 
-	acceptHeld := cell("accept-held", "full")
-	if acceptHeld["verdict"] != "held" || acceptHeld["shipped"] != "orch" || acceptHeld["unread_place"] != "the beam \"alpha\"" {
-		t.Errorf("accept-held@full = %v; want verdict held, shipped orch, the unread place", acceptHeld)
+	cancelRun := cell("cancel", "full")
+	if cancelRun["verdict"] != "operator" || cancelRun["shipped"] != "orch" || cancelRun["unread_place"] != "the beam \"alpha\"" {
+		t.Errorf("cancel@full = %v; want verdict operator, shipped orch, the unread place", cancelRun)
 	}
-	if source, set := acceptHeld["source"]; set && source != "" {
-		t.Errorf("accept-held@full source = %v; want none while a place is unread, since the unread place decided the verdict", source)
+	if source, set := cancelRun["source"]; set && source != "" {
+		t.Errorf("cancel@full source = %v; want none while a place is unread, since the unread place decided the verdict", source)
 	}
 	queueMove := cell("queue-move", "halts")
 	if queueMove["verdict"] != "operator" || queueMove["shipped"] != "orch" || queueMove["unread_place"] != "the beam \"alpha\"" {
@@ -90,7 +90,7 @@ func TestAutonomyView_CarriesTheResolvedCells(t *testing.T) {
 	}
 
 	refused := view["refused"].([]any)
-	if len(refused) != 1 || refused[0].(map[string]any)["way_forward"] != "give resume@full operator or orch" {
+	if len(refused) != 1 || refused[0].(map[string]any)["way_forward"] != "give adopt@full operator or orch" {
 		t.Errorf("refused = %v; want the one refused override with its way forward", refused)
 	}
 	unread := view["unread_places"].([]any)
@@ -124,7 +124,7 @@ func TestOverviewAutonomyTable_MatchesTheRenderer(t *testing.T) {
 	if start < 0 {
 		t.Fatalf("docs/overview.md lacks the line %s", overviewTableStart)
 	}
-	mutated := doc[:start] + strings.Replace(doc[start:], "| orch |", "| held |", 1)
+	mutated := doc[:start] + strings.Replace(doc[start:], "| orch |", "| lym |", 1)
 	if overviewTableMismatch(mutated, want) == "" {
 		t.Error("a changed verdict cell inside the markers reports no mismatch")
 	}

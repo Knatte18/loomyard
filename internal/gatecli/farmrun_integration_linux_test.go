@@ -398,13 +398,26 @@ func killServer(t *testing.T, server *exec.Cmd) {
 // awaitState waits until the listener's state record satisfies holds.
 func (r *farmRig) awaitState(t *testing.T, what string, holds func(farmlisten.State) bool) {
 	t.Helper()
-	eventually(t, what, func() bool {
-		record, found, err := farmlisten.ReadState(r.paths)
-		if err != nil {
+	awaitListenerState(t, what, r.paths, farmStatusBound, holds)
+}
+
+// awaitListenerState returns the state record of the listener at paths once holds reports true of it.
+// It reads the record again on each rewrite, and fails the test, naming what, once bound passes.
+func awaitListenerState(t *testing.T, what string, paths farmlisten.Paths, bound time.Duration, holds func(farmlisten.State) bool) farmlisten.State {
+	t.Helper()
+	var record farmlisten.State
+	var found bool
+	held := awaitChange(filepath.Dir(paths.State), []string{filepath.Base(paths.State)}, bound, func() bool {
+		var err error
+		if record, found, err = farmlisten.ReadState(paths); err != nil {
 			t.Fatal(err)
 		}
 		return found && holds(record)
 	})
+	if !held {
+		t.Fatalf("timed out after %s waiting for %s; the last state read is %+v, found %v", bound, what, record, found)
+	}
+	return record
 }
 
 // callEnv keeps a call these tests start from reading as an agent's or as one inside an enclosing slot.
@@ -455,22 +468,22 @@ func (r *farmRig) records(t *testing.T) []gateslot.RunRecord {
 // so a holder of an earlier run that has not yet left the farm's queue would send the next call here.
 func (r *farmRig) awaitIdleFarm(t *testing.T) {
 	t.Helper()
-	waitFarmStatus(t, r.lym, r.prime, func(s farmStatusDoc) bool { return len(s.Holders) == 0 && s.Queue == 0 })
+	waitFarmStatus(t, r.lym, r.prime, r.paths, func(s farmStatusDoc) bool { return len(s.Holders) == 0 && s.Queue == 0 })
 }
 
 // awaitFile waits for a file at path, which a farm run makes once its cold build is done.
 func awaitFile(t *testing.T, path string) []byte {
 	t.Helper()
 	var data []byte
-	for deadline := time.Now().Add(farmCallBound); ; time.Sleep(20 * time.Millisecond) {
+	written := awaitChange(filepath.Dir(path), []string{filepath.Base(path)}, farmCallBound, func() bool {
 		var err error
-		if data, err = os.ReadFile(path); err == nil && len(data) > 0 {
-			return data
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no file at %s within %s", path, farmCallBound)
-		}
+		data, err = os.ReadFile(path)
+		return err == nil && len(data) > 0
+	})
+	if !written {
+		t.Fatalf("no file at %s within %s", path, farmCallBound)
 	}
+	return data
 }
 
 // leaseRun is one run the test itself holds through the listener's socket.
@@ -616,7 +629,7 @@ func (r *farmRig) refuseASecondFarmAndDrain(t *testing.T, port int) []*exec.Cmd 
 	// The second server's install directory holds a lock of its own, and its RAM root is a tmpfs of its own mount namespace.
 	second := r.startServer(t, lymbin.InstallFarm(t, r.farm), r.testRoot, port)
 	r.awaitState(t, "a second farm is refused", func(s farmlisten.State) bool { return s.Refused != nil && len(s.Farms) == 1 })
-	refused := waitFarmStatus(t, r.lym, r.prime, func(farmStatusDoc) bool { return true }).Refused
+	refused := waitFarmStatus(t, r.lym, r.prime, r.paths, func(farmStatusDoc) bool { return true }).Refused
 	if refused == nil || refused.Machine != r.machine || refused.At == "" || refused.WayForward != "stop the farm server on that machine, or end the connected one" {
 		t.Errorf("farm status refused = %+v; want %s refused with the way forward", refused, r.machine)
 	}
@@ -627,7 +640,7 @@ func (r *farmRig) refuseASecondFarmAndDrain(t *testing.T, port int) []*exec.Cmd 
 	awaitFile(t, started)
 	setGateKey(t, r.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "false")
 	r.awaitState(t, "the listener drains", func(s farmlisten.State) bool { return s.Draining })
-	if got := waitFarmStatus(t, r.lym, r.prime, func(farmStatusDoc) bool { return true }); got.Up || !got.Live || !strings.HasPrefix(got.Reason, "the farm listener is draining: ") {
+	if got := waitFarmStatus(t, r.lym, r.prime, r.paths, func(farmStatusDoc) bool { return true }); got.Up || !got.Live || !strings.HasPrefix(got.Reason, "the farm listener is draining: ") {
 		t.Errorf("farm status while draining = %+v; want a live listener that is down for its drain", got)
 	}
 
@@ -653,7 +666,7 @@ func (r *farmRig) refuseASecondFarmAndDrain(t *testing.T, port int) []*exec.Cmd 
 		return !held
 	})
 	// The record the listener left names a farm refusal, which a listener that is not live shows no longer.
-	if got := waitFarmStatus(t, r.lym, r.prime, func(farmStatusDoc) bool { return true }); got.Up || got.Live || len(got.Farms) != 0 || got.Refused != nil ||
+	if got := waitFarmStatus(t, r.lym, r.prime, r.paths, func(farmStatusDoc) bool { return true }); got.Up || got.Live || len(got.Farms) != 0 || got.Refused != nil ||
 		!strings.Contains(got.Reason, "next `lym gate test` call") {
 		t.Errorf("farm status with no listener = %+v; want it down with no farm and no refusal", got)
 	}
@@ -1174,7 +1187,7 @@ func (r *farmRig) rerunLocallyAfterTheServerIsCut(t *testing.T, marker string) {
 		t.Errorf("records = %+v; want a no-verdict one on %s with no failed test, then a passing local rerun; the gate call printed:\n%s",
 			records, r.machine, got.out)
 	}
-	down := waitFarmStatus(t, r.lym, r.prime, func(s farmStatusDoc) bool { return !s.Up })
+	down := waitFarmStatus(t, r.lym, r.prime, r.paths, func(s farmStatusDoc) bool { return !s.Up })
 	if !strings.HasPrefix(down.Reason, "no farm is connected") {
 		t.Errorf("farm status after the farm was killed = %+v; want the no-farm reason", down)
 	}
@@ -1255,7 +1268,7 @@ func (r *farmRig) showAWaitThatMovesToThisMachine(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Remove(elsewhere) })
 
-	farm := waitFarmStatus(t, r.lym, r.prime, func(s farmStatusDoc) bool { return len(s.Holders) == 1 && s.Queue == 1 })
+	farm := waitFarmStatus(t, r.lym, r.prime, r.paths, func(s farmStatusDoc) bool { return len(s.Holders) == 1 && s.Queue == 1 })
 	if got := farm.Holders[0]; !farm.Up || farm.Reason != "" || got.Host != r.machine || got.Worktree != r.prime || got.Tier != "tier9" {
 		t.Errorf("farm status = %+v; want an up farm held by tier9 of %s on %s", farm, r.prime, r.machine)
 	}
@@ -1300,7 +1313,7 @@ func (r *farmRig) showAWaitThatMovesToThisMachine(t *testing.T) {
 	if got.err != nil || got.code != 0 || !strings.Contains(got.out, want) {
 		t.Fatalf("gate test = exit %d, %v, %s; want a pass that prints %q", got.code, got.err, got.out, want)
 	}
-	if status := waitFarmStatus(t, r.lym, r.prime, func(s farmStatusDoc) bool { return s.Queue == 0 }); len(status.Holders) != 1 {
+	if status := waitFarmStatus(t, r.lym, r.prime, r.paths, func(s farmStatusDoc) bool { return s.Queue == 0 }); len(status.Holders) != 1 {
 		t.Errorf("farm status = %+v; want the call's request gone from the queue and the test's lease still held", status)
 	}
 	// The earlier records start an hour back with no wait, so the call's own record sorts last.

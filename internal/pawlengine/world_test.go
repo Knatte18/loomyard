@@ -57,9 +57,9 @@ type world struct {
 	handOffErr   error
 	// notifyUnposted makes Notify report a post that reached no orch.
 	notifyUnposted bool
-	// autonomous, holdsCommits and workRemains are what the drain seams answer; the error fields fail them.
-	autonomous, holdsCommits, workRemains bool
-	holdsErr, remainsErr                  error
+	// holdsCommits and workRemains are what the drain seams answer; the error fields fail them.
+	holdsCommits, workRemains bool
+	holdsErr, remainsErr      error
 
 	events  []string
 	notices []string
@@ -223,7 +223,6 @@ func (w *world) deps() pawlengine.Deps {
 			w.notices = append(w.notices, line)
 			return !w.notifyUnposted && w.notifyErr == nil, w.notifyErr
 		},
-		Autonomous:   func() bool { return w.autonomous },
 		HoldsCommits: func() (bool, error) { return w.holdsCommits, w.holdsErr },
 		WorkRemains:  func() (bool, error) { return w.workRemains, w.remainsErr },
 		Down:         func() error { w.record("down"); return nil },

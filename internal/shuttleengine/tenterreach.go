@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tenting"
 )
@@ -160,7 +161,8 @@ func outsideTentGuards(cfg Config, worktreeRoot, tenterPath string, seams tenter
 // A session inside tenter or at shim commits through git the host runs under the hub's host git policy.
 // With that policy missing or not approved, the session would do its work and then fail at its first commit.
 // A failed check is an error.
-// For a missing or unapproved policy it names the policy's directory and how the operator installs and approves it.
+// For a missing or unapproved policy it names the policy's directory and how the operator installs and approves it,
+// and it carries the mark of a refusal that waits for the operator's approval.
 // Outside a hub, and for a worktree root that holds no git checkout, no host git runs, so neither is checked.
 // Inside a tent the outer start passed this check, so it is not made again.
 // The check start runs through seams' check under the tenter at tenterPath, nil meaning the real one.
@@ -179,10 +181,15 @@ func checkHostGit(cfg Config, worktreeRoot, tenterPath string, seams tenterSeams
 			return err
 		}
 	}
-	if err := fabricengine.CheckHostGit(tenterPath, hubOfBolt(cfg.BoltDir), worktreeRoot, check); err != nil {
-		return fmt.Errorf("shuttle: no session starts, since the check that the host can run the git its commits go through failed: %w", err)
+	err := fabricengine.CheckHostGit(tenterPath, hubOfBolt(cfg.BoltDir), worktreeRoot, check)
+	if err == nil {
+		return nil
 	}
-	return nil
+	refused := fmt.Errorf("shuttle: no session starts, since the check that the host can run the git its commits go through failed: %w", err)
+	if errors.Is(err, tenting.ErrHostGitNotApproved) {
+		return shedengine.MarkRefusal(shedengine.RefusalOperatorApproval, refused)
+	}
+	return refused
 }
 
 // hubOfBolt answers the hub whose Bolt checkout is boltDir, which lies directly inside the hub.

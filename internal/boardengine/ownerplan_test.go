@@ -234,6 +234,27 @@ func TestOwnerWritePlan(t *testing.T) {
 			wantRootDriven: map[string]bool{"rooted": false},
 		},
 		{
+			name: "ARootDriveClearsTheOwnerOfASelfDrivenBeamAndMarksIt", primeOwner: "neve",
+			extra:        func(t *testing.T, store *Store) { addBeam(t, store, "mine", "neve", false) },
+			req:          OwnerRequest{Machine: "neve", Slugs: []string{"mine", "grouping"}, RootDrive: true},
+			wantMessage:  "board: make mine, grouping root-driven",
+			wantRecorded: []string{"mine"}, wantOwners: map[string]string{"mine": "", "grouping": ""}, wantPrime: "neve",
+			wantRootDriven: map[string]bool{"mine": true, "grouping": false},
+		},
+		{
+			name: "ARootDriveOfABeamAnotherMachineOwnsIsLost", primeOwner: "neve",
+			req:      OwnerRequest{Machine: "neve", Slugs: []string{"boxed"}, RootDrive: true},
+			wantLost: map[string]string{"boxed": "box"}, wantOwners: map[string]string{"boxed": "box"}, wantPrime: "neve",
+			wantRootDriven: map[string]bool{"boxed": false},
+		},
+		{
+			name: "ARootDriveUnderAPrimeAnotherMachineOwnsStandsAndReadsAsLost", primeOwner: "box",
+			extra:    func(t *testing.T, store *Store) { addBeam(t, store, "mine", "neve", false) },
+			req:      OwnerRequest{Machine: "neve", Slugs: []string{"mine"}, RootDrive: true},
+			wantLost: map[string]string{"mine": "box"}, wantOwners: map[string]string{"mine": ""}, wantPrime: "box",
+			wantRootDriven: map[string]bool{"mine": true},
+		},
+		{
 			name: "TheBeamFlagOverAProjectHoldingAnAccountIsRefused", primeOwner: "neve",
 			req:     OwnerRequest{Machine: "neve", Slugs: []string{"accounted"}, Beam: true},
 			wantErr: []string{`"accounted"`, "account", "lym board upsert", "beam.yaml"},
@@ -373,6 +394,7 @@ func TestOwnerAndHoldWrites_RefuseABadRequestBeforeTheBoard(t *testing.T) {
 		{"AReplaceSetWithPrime", setOwners(OwnerRequest{Machine: "neve", Replace: []string{"box"}, Prime: true}), "replace set"},
 		{"AReplaceSetWithClaim", setOwners(OwnerRequest{Machine: "neve", Replace: []string{"box"}, Slugs: []string{"alpha"}, Claim: claim}), "replace set"},
 		{"AReplaceSetWithTakeover", setOwners(OwnerRequest{Machine: "neve", Replace: []string{"box"}, Takeover: true}), "replace set"},
+		{"ARootDriveWithTakeover", setOwners(OwnerRequest{Machine: "neve", Slugs: []string{"beamer"}, RootDrive: true, Takeover: true}), "root-drive write"},
 		{"AHoldOfAnUnknownKind", writeHold(Hold{Kind: "pause", Machine: "osl46"}), `"pause"`},
 		{"AnAdoptFixHoldWithNoFixTask", writeHold(Hold{Kind: HoldKindAdoptFix, Machine: "osl46"}), "FixTask"},
 	}

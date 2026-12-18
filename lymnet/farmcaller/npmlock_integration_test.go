@@ -53,7 +53,9 @@ func TestNPMLockContract(t *testing.T) {
 	}
 	args := []string{"install", "--package-lock-only", "--offline", "--ignore-scripts", "--no-audit", "--no-fund"}
 	if output, err := run("npm", args...); err != nil {
-		t.Skip("npm's local cache cannot resolve the project: " + output)
+		// A skip is read by its last printed line, so npm's output goes before the reason.
+		t.Log(output)
+		t.Skip("npm's local cache cannot resolve the project")
 	}
 
 	if *recordNPMLock {

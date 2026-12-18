@@ -253,22 +253,12 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 // so no gate call waits out its timeout on a farm that is down.
 func (r *farmRig) awaitProvisioned(t *testing.T) {
 	t.Helper()
-	for deadline := time.Now().Add(farmProvisionBound); ; time.Sleep(100 * time.Millisecond) {
-		state, found, err := farmlisten.ReadState(r.paths)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if found && len(state.Farms) == 1 {
-			if farm := state.Farms[0]; farm.Down != "" {
-				t.Fatalf("the farm refused the hub's provisioning: %s", farm.Down)
-			} else if farm.Provisioned {
-				return
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the farm neither met nor refused the hub's provisioning within %s; the last state read is %+v",
-				farmProvisionBound, state)
-		}
+	state := awaitListenerState(t, "the farm to meet or refuse the hub's provisioning", r.paths, farmProvisionBound,
+		func(s farmlisten.State) bool {
+			return len(s.Farms) == 1 && (s.Farms[0].Down != "" || s.Farms[0].Provisioned)
+		})
+	if down := state.Farms[0].Down; down != "" {
+		t.Fatalf("the farm refused the hub's provisioning: %s", down)
 	}
 }
 

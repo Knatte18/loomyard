@@ -6,7 +6,10 @@ commit: bb0b3edff
 by: finalize-webster-gate-time, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; of its open points, the coverage gap is closed (`farm-skipped-tests-run-local`):
+  a passing farm call already ran most of the skipped tests on the local machine,
+  and the memory-cap, Python toolchain and name-resolution skips now go there too.
+  Neither way to cut finalize time is built.
 ```
 
 A measurement report: it records one reading of the gate's run records on 2026-12-17 and is not kept current.

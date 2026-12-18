@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -139,49 +138,6 @@ func TestLoomArbiterSeam_BudgetEscalation(t *testing.T) {
 			seam := loomArbiterSeam(shedarbiter.Deps{Stop: arbiterstop.Readers{PendingEscalation: tt.reading}}, "run-1")
 			if got, err := seam.BudgetEscalation(loomshed.NameWeave); got != tt.want || err != nil {
 				t.Errorf("BudgetEscalation() = (%t, %v); want (%t, nil)", got, err, tt.want)
-			}
-		})
-	}
-}
-
-// TestLoomArbiterSeam_AwaitsOperator pins that only a marked escalation with no recorded decision awaits the operator,
-// and that a marked round whose extra round is open at the run's level goes to the arbiter instead.
-func TestLoomArbiterSeam_AwaitsOperator(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	reading := func(facts shedadapters.EscalationFacts, found bool) func(string) (shedadapters.EscalationFacts, bool, error) {
-		return func(string) (shedadapters.EscalationFacts, bool, error) { return facts, found, nil }
-	}
-	marked := shedadapters.EscalationFacts{AtHardCap: true, AwaitsOperator: true}
-	decided := shedadapters.EscalationFacts{AtHardCap: true, AwaitsOperator: true, Decision: shedadapters.CirclingAccept}
-	tests := []struct {
-		name    string
-		reading func(string) (shedadapters.EscalationFacts, bool, error)
-		// autonomy is the run's level, unset reading off.
-		autonomy dobbyengine.AutonomyLevel
-		want     bool
-	}{
-		{name: "a marked round with no decision", reading: reading(marked, true), want: true},
-		{
-			name:     "a marked round at full with an open BLOCKING finding and no grant has its extra round open",
-			reading:  reading(shedadapters.EscalationFacts{AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"F1"}}, true),
-			autonomy: dobbyengine.AutonomyFull,
-		},
-		{name: "a marked round with a recorded decision", reading: reading(decided, true)},
-		{name: "no escalation found", reading: reading(marked, false)},
-		{name: "no facts reader"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			readers := arbiterstop.Readers{EscalationFacts: tt.reading}
-			if tt.autonomy != "" {
-				readers.Autonomy = func() dobbyengine.AutonomyLevel { return tt.autonomy }
-			}
-			seam := loomArbiterSeam(shedarbiter.Deps{Stop: readers}, "run-1")
-			if got, err := seam.AwaitsOperator(loomshed.NameWeave); got != tt.want || err != nil {
-				t.Errorf("AwaitsOperator() = (%t, %v); want (%t, nil)", got, err, tt.want)
 			}
 		})
 	}

@@ -222,6 +222,43 @@ func TestLoopIntegration_PanicKillsTheInFlightStepTree(t *testing.T) {
 	waitUntil(t, 30*time.Second, "the panicked loop's in-flight step tree to be killed", func() bool { return processEnded(pid) })
 }
 
+// A lym end signals the loop and its step child together, and the child can be reaped first.
+func TestLoopIntegration_ASignalledChildStaysRecordedInFlight(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	tests := []struct {
+		name         string
+		script       string
+		wantRecorded bool
+	}{
+		{"a child ended by a terminating signal stays recorded", "kill -TERM $$", true},
+		{"a child that exited on its own is cleared", "exit 1", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			waitErr := exec.Command("sh", "-c", tt.script).Run()
+			if waitErr == nil {
+				t.Fatalf("sh -c %q succeeded; want a failed exit", tt.script)
+			}
+			fx := newLoopFixture(t, func(*loopFixture, string, ChildRequest) error { return waitErr })
+			observed, recorded := false, false
+			// The loop asks for the orphaned step's note right after the child's exit, before it removes its pid file.
+			fx.spec.Loop.OnStepOrphaned = func(string) string {
+				record, found, err := ReadLoopPIDRecord(fx.spec.Loop.PIDPath)
+				observed, recorded = found && err == nil, record.Child.PID != 0
+				return ""
+			}
+
+			fx.execute()
+
+			if !observed || recorded != tt.wantRecorded {
+				t.Errorf("pid record after sh -c %q: read %v, child recorded %v; want read and recorded %v", tt.script, observed, recorded, tt.wantRecorded)
+			}
+		})
+	}
+}
+
 // openLoopLog creates the loop log of spec holding the starting mark a spawn writes.
 // It returns the log open for appending as a keeper's output.
 func openLoopLog(t *testing.T, spec *Spec) *os.File {

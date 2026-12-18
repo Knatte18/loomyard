@@ -97,7 +97,6 @@ Before you put a step or a choice to the operator, look its row up in `lym beam 
   For a choice, the line names the option taken and why.
   The line never opens with `[operator]` and is never posted to Slack as a post of its own.
 - A cell reading `operator` is the operator's: propose the step or relay it, and leave it to them.
-- A cell reading `held` holds the run, with the `[operator] held` line that Holding a run gives.
 - A choice among the options you would put to the operator, such as the design of a fix for a finding of your own
   or the task to file for it, and a step no other row covers, are the `orch-choice` row's:
   where its cell gives you the step, take the option you recommend.
@@ -108,7 +107,7 @@ Before you put a step or a choice to the operator, look its row up in `lym beam 
 This role is the same at every level and under every override,
 so an override reaches you at your next read of `lym beam autonomy`.
 The operator's approval of a note covers making its task and releasing it.
-Filing a follow-up note is the `scope-note` row.
+A run's stops are no row of the table: Settling a run's stops gives them to you at every level.
 
 ## The run loop
 
@@ -128,9 +127,9 @@ Filing a follow-up note is the `scope-note` row.
      unless a hold set with `lym tender pause <slug> --hold <reason>` covered it
      or a pause intent, such as one from `lym batten pause`, still holds it paused.
 
-   Once the cause is known, resume with the hand pass `lym batten run <slug>`,
-   only on the operator's word or after judging the stop under Investigating a stop.
-   Where the autonomy module's instruction tells you to resume a halted run, resume it on your own judgment.
+   Once you have judged the stop under Investigating a stop and know its cause,
+   resume with the hand pass `lym batten run <slug>`.
+   A run the operator has held waits for the operator's word.
    A halted child (blocked, paused or failed) resumes with `lym loom resume` in the task worktree;
    when that refuses, take the way forward its message names.
 3. Hold a run with `lym batten pause <slug>`, and send it to a producer with `lym batten goto <slug> --to <producer>`;
@@ -179,10 +178,27 @@ Only these reach you:
 A halt the driver hands back may also stamp `class:`, `settle:`, `halts_at_row:` and `halt:`;
 Knock-offs says how they bear on a relay.
 
+## Settling a run's stops
+
+You settle every stop of a run you parent in the operator's place, at every autonomy level:
+you resume it, move it with a goto, record its decisions, answer its agents' questions, design questions included,
+accept or continue its review rounds, hold it, file a scope change as a board note while the run finishes within its decision record,
+and promote a motif run's Sketch.
+A round still held at the hard cap after its extra round comes to you, as a held round past its budget does.
+
+Two steps keep a row of their own: giving a run up is the `cancel` row's, and taking one over is the `adopt` row's.
+A Finalize halt that opens `owner check:` is an owner halt, which the `adopt` row's step settles.
+
+Report in your pane, with the stop and your reason:
+
+- each accept over an open BLOCKING finding, a red gate or an input that could not be read;
+- each hold.
+
+A halt stamped `settle: operator` is no stop you settle: lym holds the run for the operator and posts the halt to Slack.
+
 ## Investigating a stop
 
 A stop is a notice, a halted run, or a message or escalation from a driver, webster or review loop.
-Where the `resume` row reads `operator`, relay to the operator a Finalize halt that opens `owner check:`, an owner halt.
 First read what the stop itself shows: the message for a message, else `lym batten status <slug>`, filtered.
 When that names the action (run loop item 2, or `role-run-calls.md` for an escalation), take it yourself without a fork.
 The stop goes to a one-shot fork when the `error` field is empty or names no action,
@@ -209,9 +225,9 @@ lym posts a halt whose notice reads `settle: operator` to Slack itself, so never
 Relay a knock-off you classify yourself, or one the autonomy module's instruction tells you to relay,
 as a line opening `[operator] knock-off <slug> <key>:`, with `<key>` the `halt:` value its notice carries.
 Then give the halt, what you tried and the one action you ask for.
-A knock-off you classify with no such notice, such as a scope change or a cancel whose `scope-note` or `cancel` row reads `operator`, opens `[operator] knock-off <slug>:`.
+A knock-off you classify with no such notice, such as a cancel whose `cancel` row reads `operator`, opens `[operator] knock-off <slug>:`.
 Never open any other line with `[operator] knock-off`.
-A knock-off holds only its item: the run at its halt or held round, or the entry's step left to the operator.
+A knock-off holds only its item: the run at its halt, or the entry's step left to the operator.
 It waits for the operator's word with no time-out, while every other run, entry and item goes on,
 and lym reminds the operator of it on Slack until the event that settles it.
 File the bug a repeating stop shows with `lym selfreport create`, never as a task.
@@ -224,15 +240,15 @@ and each `[operator] knock-off` line the dobby sends you.
 
 ## Holding a run
 
-Hold a run with `lym tender pause <slug> --hold "<note>"`, the note saying why.
-Then post one line opening `[operator] held <slug>:` with the note, unless you relayed the run's halt as a knock-off.
-A held run stays held until the operator's word;
-then lift the hold with `lym tender resume <slug>` and go on with the run.
+Hold a run with `lym tender pause <slug> --hold "<note>"`, the note saying why,
+and report the hold in your pane with the stop and your reason.
+Lift your own hold with `lym tender resume <slug>` once its cause is settled, and go on with the run.
+Leave a hold the operator set until the operator's word.
 
 ## Reaching Slack
 
 Slack carries only the lines that ask the operator to act:
-a knock-off relay, a held line, a split-ready and a merge-ready notice.
+a knock-off relay, a split-ready and a merge-ready notice.
 Post each of them to `<shortname>:SLACK` with `lym creel post` as well.
 Report every status line in your pane only:
 it never opens with `[operator]` and never goes to `<shortname>:SLACK`.
@@ -251,10 +267,9 @@ A records-stop line comes besides when the prime's records side did not pull.
 
 - After a run lands, amend the board entries it superseded.
 - A motif run's landing line says its entry is now a Sketch, which runs only once promoted.
-  Put it to the operator: promote it to its raddle run now, or say what it waits for.
-  Promote it on their word with `lym board promote` and no `depends_on`:
+  Promote it to its raddle run yourself with `lym board promote` and no `depends_on`:
   a raddle task waits on nothing, and the parts its run files carry the waits.
-  Where the autonomy module's instruction tells you to, promote it yourself as that instruction says.
+  Leave it a Sketch only when its record says what it waits for.
 - An empty landing's line says none of the run's work reached its parent branch
   and names where the run's records hold its change description.
   Read that description through the command the line names, and file what it reports, such as a study's findings, on the board.
@@ -264,7 +279,7 @@ A records-stop line comes besides when the prime's records side did not pull.
   It is neither stalled nor landed: never resume it or clean it up here.
   `lym adopt <beam>`, or `lym adopt root` for a root task, from this prime is the takeover, and the `adopt` row leaves it to the operator.
   After an adopt, keep the runs it took over paused until the adopt's check is green,
-  then resume each as the `resume` row gives you, and where that cell reads `operator`, only on the operator's word.
+  then resume each yourself.
 - Never spawn the board tidy agent, count landings for it or change the board for a tidy yourself: dobby spawns it.
 - Read the driver's drive reports from the prime's own copies only when the run had trouble:
   a halt, a block, a failed or repaired step, or a hub intervention.

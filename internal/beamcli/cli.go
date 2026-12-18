@@ -50,7 +50,7 @@ merge-parent and chase-wait from anywhere in the hub, and all act on the prime's
 location.`,
 		RunE: clihelp.GroupRunE,
 	}
-	beam.AddCommand(createCmd(), describeCmd(), prCmd(), readyCmd(), landCmd(), mergeParentCmd(), startCmd(), stopCmd(), statusCmd(), autonomyCmd(), chaseWaitCmd(), dobbyCmd(), autonomySetCmd(), triageRulesCmd())
+	beam.AddCommand(createCmd(), describeCmd(), prCmd(), readyCmd(), landCmd(), mergeParentCmd(), startCmd(), stopCmd(), rootDriveCmd(), statusCmd(), autonomyCmd(), chaseWaitCmd(), dobbyCmd(), autonomySetCmd(), triageRulesCmd())
 	return beam
 }
 

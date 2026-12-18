@@ -396,7 +396,7 @@ func TestRun(t *testing.T) {
 		again.ListHubs = func([]string) []hubview.Hub {
 			return []hubview.Hub{{Shortname: "aa", Path: "/hubs/aa", ReadRuns: func() ([]hubview.HubRun, error) {
 				return []hubview.HubRun{{Slug: "alpha", State: runfsm.Halted, Row: "Plan", Halt: &hubview.Halt{
-					Class: stopclass.ClassOperatorStep, HaltsAtRow: 1, Level: stopclass.LevelHalts,
+					Class: stopclass.ClassOperatorStep, HaltsAtRow: 1,
 				}}}, nil
 			}}}
 		}

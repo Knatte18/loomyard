@@ -129,10 +129,10 @@ func TestRenderToDisk_ShowsTheHubSettingsRows(t *testing.T) {
 			cells: stopclass.Reading{
 				Level: stopclass.LevelFull, Read: true,
 				Overrides: map[stopclass.Cell]stopclass.Override{
-					{Action: stopclass.ActionAcceptHeld, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictHeld, Source: "/bolt/beam.yaml"},
+					{Action: stopclass.ActionQueueMove, Level: stopclass.LevelFull}: {Verdict: stopclass.VerdictOperator, Source: "/bolt/beam.yaml"},
 				},
 			},
-			wantPage: "| held (set in /bolt/beam.yaml; shipped orch) |",
+			wantPage: "| operator (set in /bolt/beam.yaml; shipped orch) |",
 		},
 		{
 			name:     "AutonomyPageSaysTheRootsLevelDidNotRead",

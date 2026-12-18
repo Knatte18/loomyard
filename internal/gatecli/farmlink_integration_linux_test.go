@@ -159,7 +159,7 @@ func TestAnOwnUserRunnerTakesRunsOverThePeerLink(t *testing.T) {
 	)
 	lymbin.StartUnprivilegedFarm(t, argv, nil, stderr)
 	pidFile := filepath.Join(installDir, lymdirs.FarmServerPidName)
-	eventually(t, "the runner serves", func() bool {
+	eventuallyAt(t, "the runner serves", pidFile, func() bool {
 		_, err := os.Stat(pidFile)
 		return err == nil
 	})

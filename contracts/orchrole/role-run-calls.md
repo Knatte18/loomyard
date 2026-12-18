@@ -12,15 +12,15 @@ read the verdict first and act on its question instead of re-deriving the stop.
 A review escalation the arbiter settled itself arrives as one line naming the run and the verdict file, and needs no action.
 Its report names any rulings it recorded and follow-up notes it filed, which you may act on.
 
-You settle every run-level call yourself and record it with `lym loom decision add <slug> --by parent`.
+You settle every run-level call and every design question of a run yourself, at every autonomy level,
+and record it with `lym loom decision add <slug> --by parent`.
 A run-level call decides how a run goes on within its board entry's scope:
 an arbiter's hand-on question; a `decision` escalation; a review finding;
 a hard-cap accept; a landing stop; or a false premise in the entry.
-Only a design question goes to the operator:
-what to build, a change of a task's scope, or a choice between designs the board entry leaves open.
+A design question is a choice between designs the board entry leaves open: answer it with the narrower reading.
+Work the entry rules out or lacks is a board note for a new task, and the run finishes within its decision record.
 Never record a call, and never rule a finding in scope, that asks a run's agents for a whole run of the tmux tier on a hub under the `go` scoper:
 ask the operator for that run, or name the package's or the one test's run that counts as the proof.
-Where the autonomy module's instruction says no question goes to the operator, it says what takes its place.
 
 ## A closed scope
 
@@ -55,9 +55,6 @@ An accept answered ok with `settled` names a round that is already settled, so n
   the call ends the arbiter's attempt, and the run resumes with `lym loom resume` once the stop's hand-on arrives.
   That hand-on carries cause `overridden`, or is the arbiter's own conclusion where the call's output names `arbiter_concluded_first`;
   a call that refuses names its way forward.
-  A design question goes to the operator in plain words instead:
-  a repeat notice for the slug asks nothing again while it is with the operator,
-  and the orch note names the slug until the operator answers.
 - **Cause `decision`:** it reaches you only as a hand-on: record the answer before the brief's circling verb.
 - **Cause `stalemate`:** the review target stayed unchanged for the configured rounds in a row,
   or the fixer deferred a carried finding in two rounds in a row, which the brief's detail names with the fixer's reason.
@@ -65,12 +62,11 @@ An accept answered ok with `settled` names a round that is already settled, so n
   Before you continue over a finding deferred again, record the decision its reason asks for.
 - **A review loop out of rounds:**
   `lym loom circling continue <slug>` grants one more round only below the perch's hard cap.
-  Where the `hard-cap-extend` row gives it, the arbiter may grant one extra round past the hard cap
+  The arbiter may grant one extra round past the hard cap
   with `lym loom circling continue <slug> --extra-round`, once per segment per run.
   At or past it, or at a `hard-cap` escalation, take the work as it stands with `lym loom circling accept <slug>`,
-  or raise the hard cap by the command the refusal names for the layer its value comes from.
-  An accept over an open BLOCKING entry follows the `accept-held` row:
-  where it reads held, hold the run and post the `[operator] held` line, as the refusal's way forward names.
+  raise the hard cap by the command the refusal names for the layer its value comes from, or hold the run.
+  Report an accept over an open BLOCKING finding, a red gate or an unreadable input in your pane, with the stop and your reason.
   Before Code-Review, prefer recording the blocking fixes, then `lym loom circling accept <slug>`.
   Grant a round only for findings no decision settles.
 - **An exhausted bounce budget at a producer:** `lym loom resume` in the task worktree grants the row one more budget.
@@ -89,8 +85,6 @@ An accept answered ok with `settled` names a round that is already settled, so n
   Two runs with related work never talk to each other; you align them.
   Settle the peers' hand-on escalations as one joint call naming both runs, never in a fork,
   and record and resume each run on its own.
-  A joint design question goes to the operator as one question,
-  and a peer's hand-on that arrives while it is with the operator joins it.
 
 A review escalation without the arbiter agent's own hand-on is a fault.
 Handle it under the role's Investigating a stop; never decide it as a design call.
@@ -107,7 +101,6 @@ When the fault is diagnosed and acted on and a question still stands, settle it 
 Answer a run agent's creel question with `lym creel post --reply <id> "<text>"`.
 When the answer is a call you record with `lym loom decision add`, record it first and reply after,
 and send no reply that only promises a later one.
-Settle a run-level call yourself; put a design question to the operator first, then answer the agent with the operator's answer.
 A question the autonomy module forwards is answered as its instruction says.
 An agent that asked in its pane instead reaches you as a hold notice; answer it as the role's Messaging says.
 A checkout you make for a run's agent, such as one of an older commit for a before measurement,

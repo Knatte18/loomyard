@@ -1,5 +1,5 @@
 // recordsfamily_beam_test.go drives the production closures of a pawl run over real beam pairs and real git:
-// its autonomy seam, its beam mark and its landing record seams.
+// its beam mark and its landing record seams.
 
 package loomcli
 
@@ -22,23 +22,21 @@ import (
 const (
 	beamPullRequestURL = "https://github.com/o/r/pull/7"
 
-	// recordsAutonomyBeam and recordsLandingBeam are the beam pairs, marked as beams when the template is built.
-	recordsAutonomyBeam = "autonomy-beam"
-	recordsLandingBeam  = "landing-beam"
+	// recordsLandingBeam is the beam pair, marked as a beam when the template is built.
+	recordsLandingBeam = "landing-beam"
 	// recordsMarkedPair and recordsHaltedPair are plain pairs, whose beam mark is the step's own work.
 	recordsMarkedPair = "marked-pair"
 	recordsHaltedPair = "halted-pair"
 )
 
-// recordsBeamPairsRegistration is the template of a hub holding two beam pairs and two plain pairs.
-// The beam pairs are added first, so they see a hub with no beam config of its own.
+// recordsBeamPairsRegistration is the template of a hub holding a beam pair and two plain pairs.
+// The beam pair is added first, so it sees a hub with no beam config of its own.
 // The hub's beam config sets both account keys and max_runs.
 // It is committed before the plain pairs are added, so they fork holding it.
 var recordsBeamPairsRegistration = &hubforge.Registration{
 	Key:  "loomcli-records-beam-pairs",
 	Base: hubforge.Shape{Anchor: "."},
 	Build: func(tb testing.TB, h *hubforge.Hub) {
-		hubforge.AddPairWith(tb, h, recordsAutonomyBeam, fabricengine.AddOptions{Beam: true})
 		hubforge.AddPairWith(tb, h, recordsLandingBeam, fabricengine.AddOptions{Beam: true})
 		hubforge.SeedConfig(tb, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\nmax_runs: 3\n"})
 		hubforge.AddPair(tb, h, recordsMarkedPair)
@@ -48,7 +46,6 @@ var recordsBeamPairsRegistration = &hubforge.Registration{
 
 // TestRecordsFamily_BeamPairClosuresWriteTheirRecords drives the pawl run's production closures.
 // They run over one copy of the beam hub.
-// The autonomy seam reads the beam's autonomy.
 // The beam mark drops the accounts the beam forked with and commits the drop.
 // The landing record seams read and drop the recorded pull request and commit the landing directory.
 // Each step works on a pair of its own, so the steps share the hub and not a pair's state.
@@ -65,21 +62,6 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 		}
 		return location
 	}
-
-	// The seam asks whether the beam's autonomy is halts or full.
-	t.Run("AutonomousReadsFullAsOn", func(t *testing.T) {
-		beam := resolve(t, recordsAutonomyBeam)
-		writeConfigFile(t, configengine.ConfigFile(beam.AnchorPath(), "beam"), "autonomy: full\n")
-
-		deps, err := pawlDeps(beam, recordsAutonomyBeam)
-		if err != nil {
-			t.Fatalf("pawlDeps(%s) error = %v; want nil", recordsAutonomyBeam, err)
-		}
-
-		if !deps.Autonomous() {
-			t.Error("Autonomous() = false under beam.autonomy full; want true")
-		}
-	})
 
 	// The first mark of a new beam keeps neither account key its parent's beam.yaml set.
 	// It follows the account set above it.

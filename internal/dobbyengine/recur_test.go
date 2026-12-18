@@ -21,8 +21,7 @@ func TestFileRecurringFilesAtMostOncePerInterval(t *testing.T) {
 			calls = append(calls, now)
 			return []string{"upkeep-2026w51"}, nil
 		},
-		FileRecurringLevel: func() (AutonomyLevel, error) { return AutonomyOff, nil },
-		Log:                func(_, line string, _ bool) { lines = append(lines, line) },
+		Log: func(_, line string, _ bool) { lines = append(lines, line) },
 	}}
 	for _, at := range []time.Time{start, start.Add(59 * time.Second), start.Add(time.Minute)} {
 		if err := d.fileRecurring(at); err != nil {

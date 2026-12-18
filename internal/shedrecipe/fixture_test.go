@@ -92,7 +92,6 @@ func validPawlDeps(dir string) pawlengine.Deps {
 		ReadyStands:         func() (bool, error) { return false, nil },
 		StampWake:           func(time.Time) error { return nil },
 		Notify:              func(string) (bool, error) { return true, nil },
-		Autonomous:          func() bool { return false },
 		HoldsCommits:        func() (bool, error) { return false, nil },
 		WorkRemains:         func() (bool, error) { return false, nil },
 		Down:                noop,

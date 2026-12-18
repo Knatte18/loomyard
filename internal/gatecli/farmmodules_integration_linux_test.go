@@ -147,7 +147,7 @@ func TestUses(t *testing.T) {
 	// gate runs a tier0 call that waits until the farm is idle, so a run already on record still goes to the farm.
 	gate := func(t *testing.T, want int, env ...string) string {
 		t.Helper()
-		waitFarmStatus(t, rig.lym, rig.prime, func(s farmStatusDoc) bool { return len(s.Holders) == 0 && s.Queue == 0 })
+		rig.awaitIdleFarm(t)
 		clear(seen)
 		for _, r := range rig.records(t) {
 			seen[recordKey(r)] = true

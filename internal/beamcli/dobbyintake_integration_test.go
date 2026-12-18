@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runprofile"
@@ -260,8 +261,15 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree(%s) = %v; want nil", beam, err)
 	}
-	beamDeps := hubTriageDeps(prime, beamLocation, beam, h.BoardDir(), configengine.Dirs{})
-	if err := beamDeps.Post(t.Context(), "[dobby triage] a covered note", dobbyengine.AutonomyFull); err == nil {
+	beamGeometry, err := hubgeom.DobbyGeometry(prime, beamLocation.WorktreeName)
+	if err != nil {
+		t.Fatalf("DobbyGeometry(%s) = %v; want nil", beam, err)
+	}
+	beamDeps, err := hubDobbyDeps(prime, beamGeometry)
+	if err != nil {
+		t.Fatalf("hubDobbyDeps(%s) = %v; want nil", beam, err)
+	}
+	if err := beamDeps.Triage.Post(t.Context(), "[dobby triage] a covered note", dobbyengine.AutonomyFull); err == nil {
 		t.Errorf("the beam's triage Post() = nil; want an error while the beam's orch is not recorded")
 	}
 	if got := postedMails(t, prime); len(got) != 0 {

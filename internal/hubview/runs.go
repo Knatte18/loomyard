@@ -81,8 +81,6 @@ type Halt struct {
 	StuckCause string
 	// Since is when the run halted.
 	Since time.Time
-	// Level is the autonomy level of the run's own beam.
-	Level stopclass.Level
 	// ChaseAfter is how long a halt another settler holds waits before the operator is told of it.
 	ChaseAfter time.Duration
 	// Awaiting reports that the run stands awaiting, so a halt of it that records no class is a wait by design.

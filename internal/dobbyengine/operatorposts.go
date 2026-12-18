@@ -1,4 +1,4 @@
-// operatorposts.go records the knock-offs other senders post to the hub's Slack program, such as an orch's held line.
+// operatorposts.go records the knock-offs other senders post to the hub's Slack program, such as a held line.
 // The wait reminders remind of each, as of the dobby's own knock-off posts, until the event that settles it.
 
 package dobbyengine

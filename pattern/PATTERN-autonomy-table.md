@@ -15,14 +15,16 @@ the config check, the lookup and `Decide` all ask it.
 No caller applies an override itself.
 A branch that compares a level itself keeps a second copy of the table's answer, and the two drift apart.
 A site that acts on an action asks `Decide` and maps the verdict to its behaviour:
-`operator` acts on the operator's word, `held` refuses, `lym` is lym acting alone.
-A site whose action the table lacks gets a row with today's behaviour in the same change.
+`operator` acts on the operator's word, `lym` is lym acting alone.
+A site whose action depends on the level and has no row gets one with today's behaviour in the same change.
+Run machinery has no row and asks no level: the arbiter, the landing re-run, the stall chain, the knock-off and the relay,
+and the orch's settling of the stops of the runs it parents, run at every level.
 A refusal that a verdict causes names that verdict and its way forward.
 A level a site could not read answers the row's unread verdict, never a comparison against an empty level.
 
 ## Go asks the resolved cell and the overviews render it
 
-Rule: Go asks the table, the autonomy module and `internal/orchroute` included, and the overview's autonomy block, `lym beam autonomy` and `AUTONOMY.md` are rendered from the resolved table, never written by hand.
+Rule: Go asks the table, the autonomy module included, and the overview's autonomy block, `lym beam autonomy` and `AUTONOMY.md` are rendered from the resolved table, never written by hand.
 
 `stopclass.RenderActions` renders the resolved rows with each row's enforcement, and `beamcli`'s table renderer names each config key in full through `hubgeom`'s key map,
 which `lym beam autonomy` and `AUTONOMY.md` share.

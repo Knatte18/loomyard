@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
@@ -31,11 +30,11 @@ func (c *Call) budgetFacts() (shedadapters.EscalationFacts, bool, error) {
 	return facts, true, nil
 }
 
-// budgetPromptFacts renders the budget facts the arbiter's prompt names at level.
+// budgetPromptFacts renders the budget facts the arbiter's prompt names.
 // They are the round's inputs, live gate, open BLOCKING entries, deferrals and spent continue.
 // They end with which options the rules leave open.
 // Facts that do not read are named as an unread input, which the rules hand on.
-func (c *Call) budgetPromptFacts(level dobbyengine.AutonomyLevel) string {
+func (c *Call) budgetPromptFacts() string {
 	facts, budget, err := c.budgetFacts()
 	switch {
 	case err != nil:
@@ -43,7 +42,7 @@ func (c *Call) budgetPromptFacts(level dobbyengine.AutonomyLevel) string {
 	case !budget:
 		return AbsentPath
 	}
-	ruling := arbiterstop.RuleBudget(level, facts)
+	ruling := arbiterstop.RuleBudget(facts)
 	inputs := "every input read"
 	if facts.Unreadable != "" {
 		inputs = "could not be read: " + facts.Unreadable
@@ -86,7 +85,7 @@ func (c *Call) budgetPrecondition() string {
 	if !budget {
 		return ""
 	}
-	ruling := arbiterstop.RuleBudget(c.deps.Stop.AutonomyLevel(), facts)
+	ruling := arbiterstop.RuleBudget(facts)
 	refused := (facts.Decision == shedadapters.CirclingAccept && !ruling.MayAccept) || (facts.Decision == shedadapters.CirclingContinue && !ruling.MayContinue)
 	if !refused {
 		return ""

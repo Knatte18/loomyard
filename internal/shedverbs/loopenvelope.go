@@ -111,7 +111,7 @@ func interruptedError(runID, producer, cause string) (string, string) {
 // It returns the envelope with the path written, which is empty when no record could be kept.
 func interruptedRecord(spec *Spec, traceID, errText, traceFile, friction string) (map[string]any, string) {
 	locations := StepLocations{TraceFile: traceFile, FrictionDir: spec.FrictionDir, ScratchDir: spec.ScratchDir, TraceID: traceID, RunID: spec.RunID}
-	fields := stepErrFields(KindInterrupted, "", friction, locations)
+	fields := stepErrFields(KindInterrupted, "", "", friction, locations)
 	var buf bytes.Buffer
 	output.ErrFields(&buf, errText, fields)
 	if spec.StepsDir != "" {
@@ -134,7 +134,7 @@ func stdoutErrEnvelope(stdout []byte) (map[string]any, bool) {
 	if succeeded, present := envelope["ok"].(bool); !present || succeeded {
 		return nil, false
 	}
-	for _, key := range []string{"kind", "transient", "run_id", "trace_file"} {
+	for _, key := range []string{"kind", "transient", "refusal", "run_id", "trace_file"} {
 		if _, present := envelope[key]; !present {
 			envelope[key] = ""
 		}

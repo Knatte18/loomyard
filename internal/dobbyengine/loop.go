@@ -219,9 +219,9 @@ type Deps struct {
 	// They also remind of each knock-off post the state record holds open.
 	WaitReminders WaitReminderDeps
 	// KnockOff are the seams of the knock-off posts, the stall chase and the Slack reach warning;
-	// a nil KnockOff.Level runs none.
+	// a nil KnockOff.Slack or KnockOff.Orch runs none.
 	KnockOff KnockOffDeps
-	// Piecer are the seams of the piecer, which takes a run notice or a chase in place of the orch where the table lets it.
+	// Piecer are the seams of the piecer, which takes a run notice or an operational chase in place of the orch.
 	// A nil Piecer.Shuttle starts none.
 	Piecer PiecerDeps
 	// CanLand reads whether the beam slug is flagged ready with nothing working under it, and who owns its parent.
@@ -268,9 +268,6 @@ type Deps struct {
 	// FileRecurring has the board file the task each recurring note owes the period at now, and returns the tasks filed.
 	// The hub wiring gives it to the prime's dobby alone; a nil FileRecurring files none.
 	FileRecurring func(now time.Time) (filed []string, err error)
-	// FileRecurringLevel reads the beam.autonomy the prime's own chain resolves to.
-	// It is wired with FileRecurring, and a failed read is an error, never a level.
-	FileRecurringLevel func() (AutonomyLevel, error)
 	// Triage are the seams of the covered-note triage, which the hub wiring gives to every dobby.
 	// A nil Triage.Notes runs none.
 	Triage TriageDeps

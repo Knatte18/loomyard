@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
+	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
@@ -85,8 +86,12 @@ func requireRefusal(t *testing.T, bin, dir, leaf, want string) {
 	}
 }
 
+// farmStatusBound is how long a test waits for the listener's record or status to show what it waits for.
+const farmStatusBound = 30 * time.Second
+
 // waitFarmStatus runs `lym gate status` in dir until its farm object satisfies holds, and returns it.
-func waitFarmStatus(t *testing.T, bin, dir string, holds func(farmStatusDoc) bool) farmStatusDoc {
+// It runs the status again on each change to the state record or socket at paths, and once a second without one.
+func waitFarmStatus(t *testing.T, bin, dir string, paths farmlisten.Paths, holds func(farmStatusDoc) bool) farmStatusDoc {
 	t.Helper()
 	var last string
 	var status farmStatusDoc
@@ -108,11 +113,9 @@ func waitFarmStatus(t *testing.T, bin, dir string, holds func(farmStatusDoc) boo
 		t.Logf("gate status output with no farm object: %s", last)
 		return false
 	}
-	// Each poll starts a lym process, so the tick stays well above one process's run time.
-	for deadline := time.Now().Add(30 * time.Second); !satisfied(); time.Sleep(250 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for gate status to show what the test waits for; last output: %s", last)
-		}
+	names := []string{filepath.Base(paths.State), filepath.Base(paths.Socket)}
+	if !awaitChange(filepath.Dir(paths.State), names, farmStatusBound, satisfied) {
+		t.Fatalf("timed out waiting for gate status to show what the test waits for; last output: %s", last)
 	}
 	return status
 }
@@ -305,7 +308,8 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	listener, listenerStderr := startListen()
 	_, binary, _ := startServer(token)
 
-	status := waitFarmStatus(t, lym, prime, func(s farmStatusDoc) bool { return len(s.Farms) == 1 })
+	paths := farmPaths(h.Location)
+	status := waitFarmStatus(t, lym, prime, paths, func(s farmStatusDoc) bool { return len(s.Farms) == 1 })
 	machine, err := machinename.Name()
 	if err != nil {
 		t.Fatal(err)
@@ -324,7 +328,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	wrong, _, wrongStderr := startServer(wrongToken)
 	requireNamesProofWithoutTokens("the wrong server", wrongStderr, "proof")
 	requireNamesProofWithoutTokens("the listener", listenerStderr, "failed the proof")
-	if got := waitFarmStatus(t, lym, prime, func(farmStatusDoc) bool { return true }); len(got.Farms) != 1 {
+	if got := waitFarmStatus(t, lym, prime, paths, func(farmStatusDoc) bool { return true }); len(got.Farms) != 1 {
 		t.Errorf("farms after a wrong token = %+v; want the first farm alone", got.Farms)
 	}
 	endProcess(t, wrong, syscall.SIGKILL)
@@ -366,7 +370,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	}
 	defer holder.Close()
 	requireRefusal(t, lym, prime, "listen", written)
-	got := waitFarmStatus(t, lym, prime, func(s farmStatusDoc) bool { return s.BindCause != "" })
+	got := waitFarmStatus(t, lym, prime, paths, func(s farmStatusDoc) bool { return s.BindCause != "" })
 	if got.Live || !strings.Contains(got.BindCause, written) || !strings.Contains(got.BindCause, "lym gate farm pair") {
 		t.Errorf("farm status = %+v; want no live listener and a cause naming %s and lym gate farm pair", got, written)
 	}

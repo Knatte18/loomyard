@@ -125,13 +125,28 @@ func RefusesPolicy(output string) bool {
 	return strings.Contains(output, "run tenter approve")
 }
 
+// ErrHostGitNotApproved marks the refusal of a host git policy that is missing or not approved.
+// Only the operator's approval clears such a refusal.
+var ErrHostGitNotApproved = errors.New("the host git policy is missing or not approved")
+
+// hostGitNotApproved is a refusal that matches ErrHostGitNotApproved under a message of its own.
+type hostGitNotApproved struct {
+	message string
+}
+
+// Error returns the refusal's message.
+func (e hostGitNotApproved) Error() string { return e.message }
+
+// Is reports whether target is ErrHostGitNotApproved.
+func (e hostGitNotApproved) Is(target error) bool { return target == ErrHostGitNotApproved }
+
 // HostGitRefusal returns the refusal of a host git operation while the policy in configDir is missing or not approved.
-// Its way forward installs and approves the shipped policy.
+// It matches ErrHostGitNotApproved, and its way forward installs and approves the shipped policy.
 func HostGitRefusal(configDir string) error {
-	return fmt.Errorf("tenting: the host git policy in %s is missing or not approved, so nothing was changed; "+
+	return hostGitNotApproved{message: fmt.Sprintf("tenting: the host git policy in %s is missing or not approved, so nothing was changed; "+
 		"way forward: from a host shell, copy %s of the loomyard repository, at the commit the running lym was built from, "+
 		"into %s, then approve it with %s",
-		configDir, hostGitPolicyFile, configDir, Confinement{ConfigDir: configDir}.ApproveLine())
+		configDir, hostGitPolicyFile, configDir, Confinement{ConfigDir: configDir}.ApproveLine())}
 }
 
 // HostGitStartRefusal returns the refusal of a host git operation whose start tenter refused.

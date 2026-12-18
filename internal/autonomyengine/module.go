@@ -64,19 +64,23 @@ type Deps struct {
 	// Nil holds no run.
 	// A hold refused because another machine owns the run returns an error wrapping ErrRunOwnedElsewhere.
 	Hold func(slug, note string) error
-	// Slack posts one line to the hub's Slack program; nil posts none.
-	Slack func(ctx context.Context, line string) error
-	// HeldRound reads the review round the run slug awaits at.
-	// It reports whether no accept or continue passes the round, with the hold note naming why.
-	HeldRound func(slug string) (note string, held bool, err error)
-	// RunState reads the run slug's own shed run as its status holds it now:
-	// its state, and the halt key of the stop it stands at, empty where the status records none.
-	// It reports whether the status exists.
+	// RunState reads the run slug's own shed run as its status holds it now, and reports whether the status exists.
 	// The module reads it again before it forwards a review escalation or a run-watch halt line.
-	// Nil reads none, so every such item goes out.
-	RunState func(slug string) (state shedengine.State, halt string, found bool, err error)
-	// Answerer starts the answerers that take a run agent's question where the answerer-start row gives lym the start.
+	// It also reads it to name the operator's step in a hold's note.
+	// Nil reads none, so every such item goes out and a hold's note names the halt alone.
+	RunState func(slug string) (status RunStatus, found bool, err error)
+	// Answerer starts the answerers that take a run agent's question.
 	Answerer AnswererDeps
+}
+
+// RunStatus is what the module reads of a run's status.
+type RunStatus struct {
+	// State is the run's state.
+	State shedengine.State
+	// Halt is the halt key of the stop the run stands at, empty where the status records none.
+	Halt string
+	// Error is the error the run stopped on, empty for none.
+	Error string
 }
 
 // Module is the autonomy module of one dobby.
@@ -94,9 +98,7 @@ func New(deps Deps) *Module {
 	return &Module{deps: deps, failing: map[string]bool{}}
 }
 
-// Hand takes one line the dobby would mail the orch.
-// At a level where the module does not route, the line goes out by the item's own post.
-// Otherwise the module mails the orch the item's instruction.
+// Hand takes one line the dobby would mail the orch, and mails the orch the item's instruction at every level.
 // It returns dobbyengine.ErrNoOrchStrand when the orch it would mail records no strand.
 // A chase line naming a question the module already forwards is no new item.
 func (m *Module) Hand(ctx context.Context, item Item) error {
@@ -115,9 +117,6 @@ func (m *Module) Hand(ctx context.Context, item Item) error {
 		}
 	}
 
-	if stopclass.Decide(stopclass.ActionAutonomyRoute, m.deps.Level(item.Slug)) != stopclass.VerdictLym {
-		return item.Direct()
-	}
 	resolveOrch := m.deps.Orch
 	if item.Orch != nil {
 		resolveOrch = item.Orch
@@ -130,26 +129,22 @@ func (m *Module) Hand(ctx context.Context, item Item) error {
 }
 
 // dispatch mails orch one line naming the forward file of item and records a hub event for it.
-// The row of the item's kind at the item's level picks the instruction; a kind no row covers gets the information one.
+// The verdict of the item's kind picks the instruction; a kind that gives the orch no step gets the information one.
 // A question goes out as a question and enters the relay record; any other item carries its topic.
-// A post or notice whose run the module holds for a held round gets the information instruction.
-// A question keeps its row's instruction, since its asker still waits for the answer.
+// A post or notice whose run the module holds for the operator gets the information instruction.
+// A question keeps its own instruction, since its asker still waits for the answer.
 // A forward carries the item's run, or its slug when the item's tags name none, so a run's teardown can drop it;
 // a line about no run carries neither.
 // A review escalation or run-watch halt line whose run has left that stop is dropped, and nothing is mailed.
-func (m *Module) dispatch(ctx context.Context, item Item, orch string) error {
+func (m *Module) dispatch(_ context.Context, item Item, orch string) error {
 	if m.dropSettledStop(item) {
 		return nil
 	}
-	held := m.holdHeldRound(ctx, item) && item.Kind != KindQuestion
-	verdict := stopclass.VerdictNone
-	row, covered := rowOf(item.Kind)
-	if covered {
-		verdict = stopclass.Decide(row, m.deps.Level(item.Slug))
-	}
-	in := instructionOf(item.Kind, verdict, covered && !held)
+	held := m.holdOperatorHalt(item) && item.Kind != KindQuestion
+	verdict, asksStep := verdictOf(item.Kind, m.deps.Level(item.Slug))
+	in := instructionOf(item.Kind, verdict, asksStep && !held)
 	if in.label != infoLabel {
-		in.closingStencil = m.closingStencilOf(item)
+		in.closingStencil = closingStencils[item.Kind]
 	}
 	return m.send(item, orch, in)
 }
@@ -184,26 +179,8 @@ func (m *Module) send(item Item, orch string, in instruction) error {
 		return fmt.Errorf("mail %s the %s item of %q: %w", orch, item.Kind, item.Slug, err)
 	}
 	m.record(item.Slug, fmt.Sprintf("mailed %s the %s item with its %s instruction", orch, item.Kind, in.label),
-		fmt.Sprintf("the %s verdict of the item's row", in.label))
+		fmt.Sprintf("the %s verdict of the item's kind", in.label))
 	return nil
-}
-
-// closingStencilOf returns the stencil of the rule that ends item's instruction at the level of its run, or "" for none.
-// It carries the rules that differ between levels sharing one verdict.
-func (m *Module) closingStencilOf(item Item) string {
-	reading := m.deps.Level(item.Slug)
-	lymTakes := func(action stopclass.Action) bool {
-		return stopclass.Decide(action, reading) == stopclass.VerdictLym
-	}
-	switch {
-	case item.Kind == KindChase && lymTakes(stopclass.ActionKnockOff):
-		return chasePostedStencilName
-	case item.Kind == KindChase:
-		return chaseRelayedStencilName
-	case item.Kind == KindQuestion && lymTakes(stopclass.ActionAnswererStart):
-		return questionNarrowStencilName
-	}
-	return ""
 }
 
 // forwardLine is the one line mailed to the orch: the item's kind and slug, then the forward file's path.

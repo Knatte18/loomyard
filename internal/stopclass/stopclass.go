@@ -42,23 +42,24 @@ const (
 	ClassOwnerHalt Class = "owner-halt"
 	// ClassOperatorStep is a step only the operator can take, or a halt with no settling action open.
 	// The orch classifies it, with one exception that the driver classes itself.
-	// The exception is a review escalation at full autonomy that no accept or continue passes.
+	// The exception is a start refused for want of the operator's approval.
 	ClassOperatorStep Class = "operator-step"
 	// ClassUnnamed is a stop no other class names, which the stop tackler takes first.
 	ClassUnnamed Class = "unnamed"
 )
 
-// Level is a beam.autonomy level: how far the orch settles a run's halts without the operator.
+// Level is a beam.autonomy level: which steps outside a run's own machinery go on without the operator.
+// The action rows give each step's taker at each level.
 // Its values are the strings the config holds, so a level read from config converts with Level(value).
 type Level string
 
 // The autonomy levels.
 const (
-	// LevelOff relays to the operator every halt the orch does not settle.
+	// LevelOff leaves the steps of most action rows to the operator.
 	LevelOff Level = "off"
-	// LevelHalts has the orch settle every halt but the knock-offs.
+	// LevelHalts gives the orch the everyday steps of a hub, such as a queue move or a config key.
 	LevelHalts Level = "halts"
-	// LevelFull has the orch settle every halt and never ask the operator; only a knock-off reaches them.
+	// LevelFull gives the orch and lym every step a row does not keep for the operator.
 	LevelFull Level = "full"
 )
 
@@ -98,11 +99,8 @@ const (
 	// VerdictOperator makes the stop a knock-off: it waits for the operator.
 	// An action on it is taken only on the operator's word, the orch proposing or relaying,
 	// and a verb run on it acts on that word.
-	// At the level full it is no ask: the orch holds the run or leaves the entry.
+	// At the level full it is no ask: the orch leaves the entry.
 	VerdictOperator Verdict = "operator"
-	// VerdictHeld has nobody take the action: a verb run on it refuses,
-	// and the orch holds the run and posts its `[operator]` held line, which brings the operator to it.
-	VerdictHeld Verdict = "held"
 	// VerdictSetting leaves the action to the layered config key the row names, as the key decides.
 	VerdictSetting Verdict = "setting"
 	// VerdictNone has nobody take the action at that level.
@@ -123,7 +121,7 @@ type Decision struct {
 	Bound int
 }
 
-// operatorCase is when a class reaches the operator under the levels "halts" and "full".
+// operatorCase is when a class reaches the operator.
 type operatorCase int
 
 const (
@@ -168,27 +166,21 @@ func Known(class Class) bool {
 	return known
 }
 
-// Settle decides who settles a stop of class at level, from the row's halt count and lym's settles of the class there.
-// It answers the operator when the level is "halts" or "full" and the class's operator case holds.
+// Settle decides who settles a stop of class, from the row's halt count and lym's settles of the class there.
+// It answers the operator when the class's operator case holds.
 // Otherwise it answers lym while lymSettles is within the class's bound, and the orch after that.
-// It panics on a class or level outside its constants, which only a caller's own bug produces.
-func Settle(class Class, level Level, haltsAtRow, lymSettles int) Decision {
+// The answer is the same at every autonomy level.
+// It panics on a class outside its constants, which only a caller's own bug produces.
+func Settle(class Class, haltsAtRow, lymSettles int) Decision {
 	row, ok := table[class]
 	if !ok {
 		panic(fmt.Sprintf("stopclass: unknown class %q", class))
 	}
 	decision := Decision{Verdict: VerdictOrch, Bound: row.lymBound}
-	switch level {
-	case LevelOff:
-	case LevelHalts, LevelFull:
-		if row.operator == operatorAlways || (row.operator == operatorThirdHalt && haltsAtRow >= knockOffHaltAtRow) {
-			decision.Verdict = VerdictOperator
-			return decision
-		}
-	default:
-		panic(fmt.Sprintf("stopclass: unknown level %q", level))
-	}
-	if row.lymBound == BoundUnlimited || lymSettles < row.lymBound {
+	switch {
+	case row.operator == operatorAlways || (row.operator == operatorThirdHalt && haltsAtRow >= knockOffHaltAtRow):
+		decision.Verdict = VerdictOperator
+	case row.lymBound == BoundUnlimited || lymSettles < row.lymBound:
 		decision.Verdict = VerdictLym
 	}
 	return decision

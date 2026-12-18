@@ -297,7 +297,7 @@ func (c *Call) removeMarker(why string) error {
 // It renders the prompt before it records the attempt,
 // so a render failure leaves no attempt for a later call to attach to and spends none of the spawn budget.
 func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.ArbiterEnvelope, error) {
-	stop, briefPath, err := arbiterstop.CheckStop(c.status, c.stop.Kind, c.stop.Transient, c.in.HandBackPath != "", c.deps.Stop)
+	stop, briefPath, err := arbiterstop.CheckStop(c.status, c.stop.Kind, c.stop.Transient, c.deps.Stop)
 	if err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
@@ -340,12 +340,10 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 	promptInput.VerdictPath = loomengine.ArbiterVerdictPath(dir)
 	promptInput.AmendmentTarget = c.deps.AmendmentTarget()
 	promptInput.MayEdit = c.deps.Worktree != nil
-	promptInput.Autonomy = stop.Autonomy
 	if stop.EscalationCause == shedadapters.EscalationBudget {
-		promptInput.BudgetFacts = c.budgetPromptFacts(stop.Autonomy)
+		promptInput.BudgetFacts = c.budgetPromptFacts()
 	}
-	promptInput.Rulings = rulingsReading(stop.Autonomy)
-	promptInput.ExtraRound = c.extraRoundReading(stop.Autonomy)
+	promptInput.ExtraRound = c.extraRoundReading()
 	engine := c.deps.Shuttle.EngineName(settings.ModelChoice)
 	prompt, err := Prompt(c.deps.StencilsDir, engine, promptInput)
 	if err != nil {
@@ -524,7 +522,7 @@ func (c *Call) conclude(attempt loomengine.ArbiterAttempt) (loomengine.ArbiterEn
 
 // resumePrecondition returns what stops a resume from being sound at the call's stop, or empty when nothing does.
 // commits are the arbiter's own commits: a resume after any needs a goto, so the run's own rows check them.
-// Rulings the settlement table does not give the arbiter at the run's level are not sound either.
+// Rulings that are not the arbiter's to make at the stop are not sound either.
 func (c *Call) resumePrecondition(verdict loomengine.ArbiterVerdict, commits []string) string {
 	if len(commits) > 0 && verdict.Goto == "" {
 		return "a resume after the arbiter's commits needs a goto target, so the run's own rows check them, and the verdict names none"

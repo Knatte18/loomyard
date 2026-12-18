@@ -7,8 +7,8 @@ var (
 	WriteForward = writeForward
 	// InstructionOf exposes instructionOf.
 	InstructionOf = instructionOf
-	// RowOf exposes rowOf.
-	RowOf = rowOf
+	// VerdictOf exposes verdictOf.
+	VerdictOf = verdictOf
 	// OfferQuietWindow exposes offerQuietWindow.
 	OfferQuietWindow = offerQuietWindow
 	// OfferWaitCap exposes offerWaitCap.

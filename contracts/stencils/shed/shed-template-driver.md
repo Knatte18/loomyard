@@ -72,8 +72,10 @@ so a fix to a halted run is made by the run's own agents, through `reject` or a 
 
 ## Error and interrupted stops
 
-The error envelope carries `kind`, one of six values or empty, plus `transient`, `trace_file` and `envelope_path`, and its `loop.stop` is `error` or `interrupted`.
+The error envelope carries `kind`, one of six values or empty, plus `transient`, `refusal`, `trace_file` and `envelope_path`, and its `loop.stop` is `error` or `interrupted`.
 `transient` is a class name, or empty when the failure is not transient; read that key and never match error text.
+A `refusal` of `operator-approval` is a start only the operator's approval clears:
+it is handed back with the envelope's error, with no fork, no arbiter and no re-launch, whatever its `kind`.
 
 A stop whose `loop` object carries `deliberate_stop` is one lym made on purpose.
 It is handed back with no fork, no arbiter and no re-launch, whatever its `kind`.

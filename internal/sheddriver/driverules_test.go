@@ -87,10 +87,18 @@ func TestDecideDrive(t *testing.T) {
 		{name: "precondition halt on a changed build still hands back", stop: preconditionHaltStop, facts: driveFacts{BuildChanged: true}, want: driveActionHandBack},
 		{name: "blocked stop containing the precondition prefix past its start goes to the tackler", stop: Stop{OK: true, State: "blocked", LoopState: "blocked", Reason: "halted: " + preconditionHaltReason, CurrentProducer: "Plan-Write", HistoryLength: 3}, want: driveActionTackler},
 		{name: "awaiting with a pending escalation", stop: awaitingStop("a notice"), facts: driveFacts{EscalationPending: true}, want: driveActionArbiter},
-		{name: "awaiting with an escalation only the operator settles skips the arbiter", stop: awaitingStop("a notice"), facts: driveFacts{EscalationPending: true, AwaitsOperator: true}, want: driveActionRelayHandBack},
 		{name: "awaiting with a parent notice", stop: awaitingStop("a notice"), want: driveActionRelayHandBack},
 		{name: "awaiting with nothing to relay", stop: awaitingStop(""), want: driveActionHandBack},
 		{name: "blocked stop goes to the tackler", stop: blockedStop, want: driveActionTackler},
+		{
+			name: "a start refused for the operator's approval hands back on a changed build, within a class's bound",
+			stop: func() Stop {
+				stop := errorStop(shedverbs.KindProducer, string(shedengine.TransientFixerFork))
+				stop.Refusal = string(shedengine.RefusalOperatorApproval)
+				return stop
+			}(),
+			facts: driveFacts{BuildChanged: true, LymSettles: true}, want: driveActionHandBack,
+		},
 		{name: "binary-eligible stop on a changed build hands over", stop: blockedStop, facts: driveFacts{BuildChanged: true}, want: driveActionHandOver},
 		{name: "producer error on a changed build hands over", stop: errorStop(shedverbs.KindProducer, ""), facts: driveFacts{BuildChanged: true}, want: driveActionHandOver},
 		{name: "hand-over already made for this build goes on to the next row", stop: blockedStop, facts: driveFacts{BuildChanged: true, HandedOver: true}, want: driveActionTackler},

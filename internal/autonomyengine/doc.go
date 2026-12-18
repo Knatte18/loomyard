@@ -1,12 +1,10 @@
 // Package autonomyengine is the autonomy module that every dobby runs once a tick.
 // The module takes the posts a run sends to its orch parent and the lines the dobby hands on.
-// It settles each by the autonomy level of its run, so an item reaches the orch only as that level allows.
+// It relays them at every autonomy level.
 // A Module is built with New over its Deps and driven by its dobby through Hand and Tick.
 //
 // Hand takes one line the dobby would mail the orch.
-// The route row's verdict at the item's level decides whether the module takes it.
-// Where it does not, the item's own post sends the line as before.
-// Where it does, the module mails the orch one line naming a forward file, tagged with the item's run and topic.
+// The module mails the orch one line naming a forward file, tagged with the item's run and topic.
 // A chase line naming a question the module already forwards adds no item.
 // A question goes out as a question, and the module keeps it in the relay record.
 // The module's every action is recorded as a hub event.
@@ -38,7 +36,7 @@
 // An original that is settled, moved to the orch or gone takes no reply, and the answer is dropped.
 // Only the instruction is the module's text: a quoted message and a relayed answer are data under it.
 //
-// A question goes to an answerer instead where the answerer-start row gives lym the start at its run's level.
+// A question goes to an answerer first; a question no answerer starts on goes to the orch.
 // The answerer is a cold agent started through shuttle in a pane.
 // It runs on the model beam.answerer names, for beam.answerer_timeout_min.
 // Both are read from the dobby's own beam.yaml at each start.
@@ -49,16 +47,12 @@
 // An answer goes to the asker as a reply signed as the module.
 // The reply's instruction names the answer as the answerer's reading of the run's records.
 // The answer is quoted under it.
-// It goes only while the answerer-start row still gives lym at the level read when the verdict settles.
 // Other ends send the question to the orch as the module forwards any question.
 // The answerer's reason is quoted under it.
-// The ends are these: an escalate; a level changed meanwhile; a reply creel refuses;
+// The ends are these: an escalate; a reply creel refuses;
 // a verdict that does not read past the deadline; and a deadline past.
 // The deadline moves out by the answerer's waits at a usage limit.
 // A question settled, moved to the orch or gone, or whose run left the dobby, ends its answerer with no hand-on.
-// The module reads the level and its cell overrides per item.
-// So a level dropped to off sends each item still in the mailbox to the orch under its off instruction.
-// An answerer in flight then finishes.
 //
 // Tick also offers the orch the releasable draft tasks under the module's worktree.
 // It does so where the release-draft row gives the orch the release.
@@ -84,8 +78,7 @@
 // An answer the module relays to a run agent starts the agent's wait, which the relay record keeps.
 // While it lasts, a held-turn notice of that agent, a run post a program signed, is batched in place of mailing it.
 // The batch is a hub event for the batched report.
-// It batches only where the autonomy-route row gives lym the notice at the run's level.
-// A held-turn notice mailed instead, at another level or past the hour, ends the wait and drops the notice batched.
+// A held-turn notice mailed instead, past the hour, ends the wait and drops the notice batched.
 // A post or question of the agent's own ends the wait and drops every notice of the agent batched.
 // A wait that lasts an hour after the answer ends on the next tick, and its newest batched notice goes to the orch.
 // The module does not read the answer's words.
@@ -96,13 +89,11 @@
 // It goes to the orch, ahead of the question, only when the answerer hands the question on.
 // An answer relayed to the agent drops it, as does an answerer ended with no hand-on.
 //
-// A run post, question or run notice that carries a halt stamp may hold its run.
-// It does so only where the held-round-hold row gives lym the hold at the run's level.
-// A halt stamped `settle: operator` holds the run with nothing more posted.
-// A review or budget escalation whose round Deps.HeldRound reads as held holds the run.
-// One `[operator] held <slug>:` line then goes to Slack.
+// A run post, question or run notice of a halt stamped `settle: operator` holds its run for the operator.
+// The module posts nothing more, since the dobby posts the halt's knock-off.
+// The hold's note names the step of a halt of class operator-step, read from the run's status, and else the halt.
 // The relay record keeps each held halt, so one halt is taken up once.
-// A hold or held line that fails stays owed, and Tick retries it.
+// A hold that fails stays owed, and Tick retries it.
 // A hold refused because another machine owns the run is not retried.
 // Once the hold succeeded the orch gets a post or notice of the halt for information.
 //
@@ -127,11 +118,13 @@
 // A reader that routes to the module, or that holds off a fallback, reads it so.
 // A dead or stuck module leaves its record stale, and what would have gone to it goes to the orch.
 //
-// An Item is one thing the module takes, of one Kind, and a kind's settlement row gives its verdict.
+// An Item is one thing the module takes, of one Kind, and the kind gives its verdict.
+// A question, post, notice, chase or gate hold of a run is the orch's to settle at every level.
+// The release-draft and darn-from-triage rows decide a draft offer and a triage line at the item's level.
 // The module mails the orch a line that names a forward file under Paths' forwards directory.
 // The file opens with one line naming the item's kind and verdict, which a test reads.
 // Under it comes the instruction, built from a verdict stencil and a kind stencil read at call time.
-// A chase or question may end with one more rule, from a stencil the level picks.
+// A chase and a question end with one more rule, from a stencil of their own.
 // Under that comes the original message, quoted as data in a fence the message cannot close.
 // A notice's trailing autonomy stamp, which begins at StampSeparator, is left out of the quote.
 // The instruction already applies the level.

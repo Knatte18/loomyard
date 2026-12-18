@@ -1,16 +1,12 @@
 // Package stopclass holds the stop classes of a run and the one settlement table that decides who settles each.
-// Settle takes a class, an autonomy level, the halt count at the stop's row and lym's settles of the class there.
-// It answers lym, the orch or the operator, with lym's bound for the class.
+// Settle takes a class, the halt count at the stop's row and lym's settles of the class there.
+// It answers lym, the orch or the operator, with lym's bound for the class, the same at every autonomy level.
 //
 // The verdict is read in a fixed order:
 //
-//  1. The operator, when the level is "halts" or "full" and the class's operator case holds:
-//     always, or at the third halt at the row and after.
+//  1. The operator, when the class's operator case holds: always, or at the third halt at the row and after.
 //  2. lym, while lym's settles of the class at the row are within its bound.
 //  3. The orch otherwise.
-//
-// At level "off" the operator case never applies, and a stop lym does not settle goes to the orch.
-// lym's bound applies at every level.
 //
 // A bound of one grants lym one settle of its own, such as a fresh start or a re-step, per class at the row.
 // An unlimited bound marks a wait lym always settles, such as a pause that lifts.
@@ -24,6 +20,8 @@
 // Settle answers the counted cases alone.
 //
 // The table decides actions as well as stop classes.
+// Its action rows cover the steps around a hub's runs: the board, the config, landings and other hubs.
+// What drives a run or settles one of its stops has no row, since it goes the same way at every level.
 // Each action row gives one verdict per autonomy level, and Decide is the one reader of a row's verdict for a branch.
 // Decide takes a Reading: the level, whether it read, the overrides read with it and the places that did not read.
 // A level that did not read answers the row's unread verdict, whatever overrides the reading holds.

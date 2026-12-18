@@ -89,16 +89,12 @@ func TestRunPostReceiver(t *testing.T) {
 		orch      Receiver
 		want      Receiver
 	}{
-		{name: "A run under the prime at halts goes to the prime's module", run: "p", level: "halts", parent: primeName, dobbyLive: true, tick: tickFresh,
+		{name: "A run under the prime at off goes to the prime's module", run: "p", level: "off", parent: primeName, dobbyLive: true, tick: tickFresh,
 			orch: Receiver{Name: primeOrch, Recorded: true}, want: Receiver{Name: primeModule, Recorded: true, Fallback: primeOrch}},
-		{name: "A run under the prime at full goes to the prime's module", run: "p", level: "full", parent: primeName, dobbyLive: true, tick: tickFresh,
-			orch: Receiver{Name: primeOrch, Recorded: true}, want: Receiver{Name: primeModule, Recorded: true, Fallback: primeOrch}},
-		{name: "A run whose level is refused reads unread and goes to the module", run: "p", level: "bogus", parent: primeName, dobbyLive: true, tick: tickFresh,
+		{name: "A run whose level is refused goes to the module", run: "p", level: "bogus", parent: primeName, dobbyLive: true, tick: tickFresh,
 			orch: Receiver{Name: primeOrch, Recorded: true}, want: Receiver{Name: primeModule, Recorded: true, Fallback: primeOrch}},
 		{name: "A beam's run goes to the beam's module", run: "m", level: "halts", parent: "b", dobbyLive: true, tick: tickFresh,
 			orch: Receiver{Name: beamOrch, Recorded: true}, want: Receiver{Name: beamModule, Recorded: true, Fallback: beamOrch}},
-		{name: "A run at off stays with the orch", run: "p", level: "off", parent: primeName, dobbyLive: true, tick: tickFresh,
-			orch: Receiver{Name: primeOrch, Recorded: true}, want: Receiver{Name: primeOrch, Recorded: true}},
 		{name: "A run whose dobby lock is free stays with the orch", run: "p", level: "halts", parent: primeName, dobbyLive: false, tick: tickFresh,
 			orch: Receiver{Name: primeOrch, Recorded: true}, want: Receiver{Name: primeOrch, Recorded: true}},
 		{name: "A run whose tick record is stale stays with the orch", run: "p", level: "halts", parent: primeName, dobbyLive: true, tick: tickStale,

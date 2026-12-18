@@ -4,7 +4,6 @@
 package beamcli
 
 import (
-	"context"
 	"fmt"
 	"time"
 
@@ -16,11 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubissues"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/orchcli"
 )
 
-// hubIntakeDeps fills the intake seams of the prime's dobby over the hub of prime.
-// The dobby's lines go from prime to the nearest live orch, stamped with the level each post names.
+// hubIntakeDeps fills the intake seams of the prime's dobby over the hub of prime, all but Post.
 // A model or shuttle that does not resolve is an error, which leaves the intake off.
 func hubIntakeDeps(prime *lymcwd.Location, boardDir string) (dobbyengine.IntakeDeps, error) {
 	model, err := resolveModel(fabricengine.ConfigDirs(prime), intakeagent.ModelSpec)
@@ -51,9 +48,6 @@ func hubIntakeDeps(prime *lymcwd.Location, boardDir string) (dobbyengine.IntakeD
 				return nil, err
 			}
 			return store.RecordedIssues(), nil
-		},
-		Post: func(_ context.Context, line string, level dobbyengine.AutonomyLevel) error {
-			return requirePosted(orchcli.NotifyFromScoped(prime, "", dobbyProgram, orchcli.StampAutonomy(line, level)))
 		},
 		Shuttle: shuttle,
 		Model:   model,

@@ -61,8 +61,6 @@ type Deps struct {
 	Notify func(line string) (posted bool, err error)
 	// Down takes the beam's dobby and orch down.
 	Down func() error
-	// Autonomous reports whether the beam's orch is autonomous, read at call time.
-	Autonomous func() bool
 	// HoldsCommits reports whether the beam holds commits beyond its parent.
 	HoldsCommits func() (bool, error)
 	// WorkRemains reports whether any member task of the beam is open, drafts included, or any child pair of the beam exists.

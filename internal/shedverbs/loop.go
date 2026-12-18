@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
@@ -295,6 +296,7 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 	var (
 		errText   string
 		transient string
+		refusal   string
 		traceFile string
 	)
 	interrupted := stop == LoopStopInterrupted
@@ -319,6 +321,7 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 	case LoopStopError, LoopStopBusy:
 		errText, _ = res.full["error"].(string)
 		transient, _ = res.full["transient"].(string)
+		refusal, _ = res.full["refusal"].(string)
 	}
 
 	if (stop == LoopStopError || stop == LoopStopInterrupted) && !res.statusStop {
@@ -328,6 +331,7 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 			StatusLockPath: spec.StatusLockPath,
 			Error:          errText,
 			Transient:      shedengine.TransientClass(transient),
+			Refusal:        shedengine.RefusalKind(refusal),
 		})
 		if err != nil {
 			logger.Warn("shed: loop could not write the failed stop", "error", err.Error())
@@ -346,12 +350,13 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 		}
 		res.full, res.path = interruptedRecord(spec, res.traceID, errText, traceFile, friction)
 	}
-	// A stop the status file does not record leaves the envelope with no kind and no transient class:
+	// A stop the status file does not record leaves the envelope with no kind, transient class or refusal kind:
 	// every driver hands such a stop back and never re-launches it over a status file that may still read running.
 	// The step record already on disk keeps its kind.
 	if unrecorded && res.full != nil {
 		res.full["kind"] = ""
 		res.full["transient"] = ""
+		res.full["refusal"] = ""
 	}
 	logger.Info("shed: loop stop", "stop", string(stop), "steps", obj.Steps, "trace_id", res.traceID, "error", errText)
 
@@ -663,7 +668,11 @@ func runChild(ctx context.Context, spec *Spec, argv []string, traceID string, id
 	go func() { waitDone <- child.Wait() }()
 	kill, waitErr := waitForChild(ctx, loop, child, now(), traceID, idleWindow, waitDone)
 	logger.Info("shed: loop child exited", "pid", child.Record().PID, "trace_id", traceID, "idle_kill", kill != nil, "error", errorText(waitErr))
-	record(proc.TreeRecord{})
+	// A child ended by a terminating signal never finished its step, and what signalled it may be ending the loop too.
+	// The pid record keeps naming it, so the stop of a loop that dies here still reports the step in flight.
+	if kill != nil || !endedByTerminatingSignal(waitErr) {
+		record(proc.TreeRecord{})
+	}
 	killNote := ""
 	if kill != nil && loop.OnWatchdogKill != nil {
 		killNote = loop.OnWatchdogKill(*kill)
@@ -699,6 +708,20 @@ func runChild(ctx context.Context, spec *Spec, argv []string, traceID string, id
 		}
 	}
 	return childResult{traceID: traceID, cause: cause}
+}
+
+// endedByTerminatingSignal reports whether waitErr says a process was ended by SIGINT, SIGTERM or SIGHUP.
+func endedByTerminatingSignal(waitErr error) bool {
+	var exit *exec.ExitError
+	if !errors.As(waitErr, &exit) {
+		return false
+	}
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	if !ok || !status.Signaled() {
+		return false
+	}
+	signalled := status.Signal()
+	return signalled == syscall.SIGINT || signalled == syscall.SIGTERM || signalled == syscall.SIGHUP
 }
 
 // childEnvironment is the process environment with LYM_TRACE_ID set to traceID, so the child keeps its own trace group.

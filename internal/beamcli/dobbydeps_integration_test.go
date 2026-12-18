@@ -1083,8 +1083,8 @@ func TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick(t *testing.T) {
 	if level, err := deps.RunWatch.Level("b"); level != "stops" || err != nil {
 		t.Errorf("RunWatch.Level(b) within the tick that read the board = %q, %v; want stops, nil", level, err)
 	}
-	if level, err := deps.KnockOff.Level("b"); level != dobbyengine.AutonomyOff || err != nil {
-		t.Errorf("KnockOff.Level(b) within the tick that read the board = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyOff)
+	if level, err := deps.Report.Level("b"); level != dobbyengine.AutonomyOff || err != nil {
+		t.Errorf("Report.Level(b) within the tick that read the board = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyOff)
 	}
 	if got := memberParent(); got != prime {
 		t.Errorf("Tasks() parent of m with no beam above it = %q; want %q", got, prime)
@@ -1100,8 +1100,8 @@ func TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick(t *testing.T) {
 		t.Errorf("Tasks() parent of m moved under b in the next tick = %q; want b", got)
 	}
 
-	if level, err := deps.KnockOff.Level("b"); level != dobbyengine.AutonomyFull || err != nil {
-		t.Errorf("KnockOff.Level(b) in the next tick = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyFull)
+	if level, err := deps.Report.Level("b"); level != dobbyengine.AutonomyFull || err != nil {
+		t.Errorf("Report.Level(b) in the next tick = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyFull)
 	}
 
 	if on, err := deps.LandNotice("b"); !on || err != nil {

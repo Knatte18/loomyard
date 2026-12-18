@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,20 +39,19 @@ func (f piecerShuttleFake) StartNamed(spec shuttleengine.Spec) (string, string, 
 // piecerFake is what the piecer's seams of one test report, and what they were asked.
 type piecerFake struct {
 	shuttle *tidyShuttleFake
-	level   AutonomyLevel
 	// timeoutMin is the beam.piecer_timeout_min the dobby reads.
 	timeoutMin int
 	// events are the hub events the dobby recorded, as kind/actor/class/delivery.
 	events []string
 }
 
-// wirePiecer gives the harness's dobby the piecer's seams, every run at level and lym settles batched.
+// wirePiecer gives the harness's dobby the piecer's seams.
+// Every run reads level, which decides only whether a lym settle is batched, as full has it, or wakes the orch.
 func wirePiecer(t *testing.T, h *passHarness, level AutonomyLevel) *piecerFake {
 	t.Helper()
 	stencils := filepath.Join(t.TempDir(), "stencils")
 	stencilkit.SeedInto(t, stencils)
-	p := &piecerFake{shuttle: &tidyShuttleFake{}, level: level, timeoutMin: 10}
-	readLevel := func(string) (AutonomyLevel, error) { return p.level, nil }
+	p := &piecerFake{shuttle: &tidyShuttleFake{}, timeoutMin: 10}
 	h.d.deps.StencilsDir = stencils
 	h.d.geom.PiecerDir = filepath.Join(t.TempDir(), PiecerDirName)
 	h.d.deps.Piecer = PiecerDeps{
@@ -59,10 +59,9 @@ func wirePiecer(t *testing.T, h *passHarness, level AutonomyLevel) *piecerFake {
 		Resolve: func(string) (shuttleengine.ModelChoice, error) {
 			return shuttleengine.ModelChoice{Engine: "claude"}, nil
 		},
-		Level:       readLevel,
 		KeepWarmCap: func(string) time.Duration { return 4 * time.Minute },
 	}
-	h.d.deps.Report.Level = readLevel
+	h.d.deps.Report.Level = func(string) (AutonomyLevel, error) { return level, nil }
 	load := h.d.deps.LoadConfig
 	h.d.deps.LoadConfig = func() (Config, error) {
 		cfg, err := load()
@@ -184,8 +183,7 @@ func TestPiecer_TheDobbyNudgesTheAgentBeforeAPiecerTakesAnIdleStall(t *testing.T
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h, f, s := newKnockOffHarness(t)
-			s.level = AutonomyFull
+			h, f, _ := newKnockOffHarness(t)
 			p := wirePiecer(t, h, AutonomyFull)
 			f.runs = []AgentRun{{Producer: agent, LastActivity: h.clock.now()}}
 			var nudges []string
@@ -263,7 +261,8 @@ func TestPiecer_RunNotice(t *testing.T) {
 	t.Parallel()
 	const runNoticeWake = "run-notice//run-notice/wake"
 	tests := []struct {
-		name  string
+		name string
+		// level is what the batched report reads the run at, unset reading full.
 		level AutonomyLevel
 		// verdict is the piecer's verdict file, written after its start; empty writes none.
 		verdict string
@@ -273,45 +272,48 @@ func TestPiecer_RunNotice(t *testing.T) {
 		started int
 		tail    string
 		events  []string
+		// settleLine opens the line that tells the orch of a settled stop, empty for none.
+		settleLine string
 	}{
 		{
-			name: "AtHaltsTheNoticeGoesToTheOrchAndNoPiecerStarts", level: AutonomyHalts,
-			tail: "history 0", events: []string{runNoticeWake},
+			name: "AtHaltsASettledVerdictWakesTheOrchWithThePiecersCall", level: AutonomyHalts,
+			verdict: "verdict: settled\nverb: respawn\nwhy: the driver strand had died\n",
+			started: 1, events: []string{"settle/piecer/lym-settle/wake"}, settleLine: "[dobby piecer] task: the piecer settled",
 		},
 		{
-			name: "ASettledVerdictRecordsThePiecersCallAsABatchedLymSettle", level: AutonomyFull,
+			name:    "ASettledVerdictRecordsThePiecersCallAsABatchedLymSettle",
 			verdict: "verdict: settled\nverb: respawn\nwhy: the driver strand had died; lym loom start brought it back\n",
 			started: 1, events: []string{"settle/piecer/lym-settle/batched"},
 		},
 		{
-			name: "AVerdictWhoseUnquotedWhyHoldsAColonIsRead", level: AutonomyFull,
+			name:    "AVerdictWhoseUnquotedWhyHoldsAColonIsRead",
 			verdict: "verdict: settled\nverb: respawn\nwhy: the driver strand had died: lym loom start brought it back\n",
 			started: 1, events: []string{"settle/piecer/lym-settle/batched"},
 		},
 		{
-			name: "ABrokenVerdictsYAMLWordsAreDecodedAndALaterKeyLineKeepsTheFirst", level: AutonomyFull,
+			name:    "ABrokenVerdictsYAMLWordsAreDecodedAndALaterKeyLineKeepsTheFirst",
 			verdict: "verdict: \"settled\" # done\nverb: |-\n  respawn\nwhy: the driver strand had died: lym loom start brought it back\nverb: was dead\n",
 			started: 1, events: []string{"settle/piecer/lym-settle/batched"},
 		},
 		{
-			name: "AnEscalateSendsTheNoticeOnWithItsQuestion", level: AutonomyFull,
+			name:    "AnEscalateSendsTheNoticeOnWithItsQuestion",
 			verdict: "verdict: escalate\nwhy: the driver dies at once\nquestion: Hold the run or file a selfreport? I recommend the hold.\n",
 			started: 1, tail: "; the piecer escalated: Hold the run or file a selfreport? I recommend the hold.", events: []string{runNoticeWake},
 		},
 		{
-			name: "APiecerPastItsDeadlineHandsTheStopOn", level: AutonomyFull,
+			name:    "APiecerPastItsDeadlineHandsTheStopOn",
 			after:   func(h *passHarness, _ *noticeFake) { h.advance(11 * time.Minute) },
 			started: 1, tail: "; the piecer wrote no verdict by its deadline", events: []string{runNoticeWake},
 		},
 		{
-			name: "AVerbTheTableDidNotOpenHandsTheStopOn", level: AutonomyFull,
+			name:    "AVerbThePiecerHasNotHandsTheStopOn",
 			verdict: "verdict: settled\nverb: cancel\nwhy: the run is stuck\n",
 			after:   func(h *passHarness, _ *noticeFake) { h.advance(11 * time.Minute) },
 			started: 1, tail: "; the piecer's verdict does not read: a settled verdict names the verb \"cancel\", which is none of `resume`, `respawn`, `nudge`, `goto`, `hold`, `none`",
 			events: []string{runNoticeWake},
 		},
 		{
-			name: "AStopWhoseRunMovedOnIsDroppedAfterItsEscalate", level: AutonomyFull,
+			name:    "AStopWhoseRunMovedOnIsDroppedAfterItsEscalate",
 			verdict: "verdict: escalate\nwhy: unsure\nquestion: Resume it?\n",
 			after:   func(_ *passHarness, f *noticeFake) { f.child.HistoryLen = 5 },
 			started: 1,
@@ -321,7 +323,11 @@ func TestPiecer_RunNotice(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h, f := newNoticeHarness(t)
-			p := wirePiecer(t, h, tt.level)
+			level := tt.level
+			if level == "" {
+				level = AutonomyFull
+			}
+			p := wirePiecer(t, h, level)
 			f.alive = false
 			h.advance(driverStartGrace)
 			h.tick(true)
@@ -366,6 +372,13 @@ func TestPiecer_RunNotice(t *testing.T) {
 				t.Errorf("run notices = %q; want none", notices)
 			case tt.tail != "" && (len(notices) != 1 || !strings.HasSuffix(notices[0], tt.tail)):
 				t.Errorf("run notices = %q; want one ending %q", notices, tt.tail)
+			}
+			settled := slices.DeleteFunc(slices.Clone(h.fake.notices), func(line string) bool { return !strings.HasPrefix(line, piecerLinePrefix) })
+			switch {
+			case tt.settleLine == "" && len(settled) != 0:
+				t.Errorf("settle lines = %q; want none", settled)
+			case tt.settleLine != "" && (len(settled) != 1 || !strings.HasPrefix(settled[0], tt.settleLine)):
+				t.Errorf("settle lines = %q; want one opening %q", settled, tt.settleLine)
 			}
 			if diff := cmp.Diff(tt.events, p.events); diff != "" {
 				t.Errorf("events mismatch (-want +got):\n%s", diff)
@@ -487,7 +500,6 @@ func TestPiecer_ChaseOfAnUnsettledHalt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h, f, s := newKnockOffHarness(t)
-			s.level = AutonomyFull
 			p := wirePiecer(t, h, AutonomyFull)
 			tt.run(t, h, f, s, p)
 		})

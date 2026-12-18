@@ -33,10 +33,10 @@ func chaseWaitCmd() *cobra.Command {
 		Long: `Answers a "[dobby chase]" line with a wait: the stall <stall-key> of the run
 <slug>, the key the chase line names after the slug, is neither chased again nor
 posted as a knock-off until the --until time. A stall that still stands then is
-chased again on the dobby's next probe tick. Under full autonomy a stall already
-chased twice is also posted as a knock-off on the first tick after its wait ends
-that is an interval past its last chase, so set a new wait before then when it
-needs longer. --until takes an RFC 3339 time or a duration from now, such as 90m.
+chased again on the dobby's next probe tick. A stall already chased twice is
+also posted as a knock-off on the first tick after its wait ends that is an
+interval past its last chase, so set a new wait before then when it needs
+longer. --until takes an RFC 3339 time or a duration from now, such as 90m.
 A new wait on the same stall replaces the old one.
 
 Quote the stall key: a gate stall's holds a "|", which the shell reads as a pipe.

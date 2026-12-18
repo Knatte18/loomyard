@@ -14,7 +14,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -141,8 +140,6 @@ type callFixture struct {
 	// escalationFacts is what the facts reader finds at the escalation; nil finds none.
 	escalationFacts    *shedadapters.EscalationFacts
 	escalationFactsErr error
-	// autonomy is the run's autonomy level; empty reads as the reader's unset level.
-	autonomy dobbyengine.AutonomyLevel
 	// scopeClosed is what the scope reader answers.
 	scopeClosed bool
 	// slug replaces the task slug the prompt inputs carry when non-empty.
@@ -296,7 +293,6 @@ func (f *callFixture) deps() Deps {
 				return f.escalationCause, f.escalationBrief, f.escalationOpen, nil
 			},
 			InterruptPolicy: func(producer string) string { return f.interruptPolicy[producer] },
-			Autonomy:        func() dobbyengine.AutonomyLevel { return f.autonomy },
 			EscalationFacts: func(string) (shedadapters.EscalationFacts, bool, error) {
 				if f.escalationFactsErr != nil || f.escalationFacts == nil {
 					return shedadapters.EscalationFacts{}, false, f.escalationFactsErr
@@ -323,15 +319,21 @@ func (f *callFixture) deps() Deps {
 	}
 }
 
-// escalateOverBudget makes the fixture's stop a pending review escalation of cause budget at autonomy level.
+// escalateOverBudget makes the fixture's stop a pending review escalation of cause budget.
 // The stop's decision is recorded, and the facts reader answers facts.
-func (f *callFixture) escalateOverBudget(level dobbyengine.AutonomyLevel, facts shedadapters.EscalationFacts) {
+func (f *callFixture) escalateOverBudget(facts shedadapters.EscalationFacts) {
 	facts.Cause = shedadapters.EscalationBudget
 	f.escalationOpen = true
 	f.escalationCause = shedadapters.EscalationBudget
 	f.circlingPending = true
-	f.autonomy = level
 	f.escalationFacts = &facts
+}
+
+// redGateRound is deferredBlockingRound over a red live gate, which closes the accept and leaves the continue open.
+func redGateRound(decision shedadapters.CirclingDecision) shedadapters.EscalationFacts {
+	facts := deferredBlockingRound(decision)
+	facts.LiveRed = true
+	return facts
 }
 
 // deferredBlockingRound returns the facts of a round that holds two open BLOCKING findings its fixer defers.
@@ -465,8 +467,8 @@ func TestCall_SpawnPath(t *testing.T) {
 				f.escalationOpen = true
 				f.escalationBrief = filepath.Join(f.root, "round-2-escalation.md")
 			},
-			// An unset level reads off, and a stop that is no budget escalation has no budget facts.
-			wantPromptHas: []string{"autonomy level is `off`", "## Budget facts\n\nnone\n"},
+			// A stop that is no budget escalation has no budget facts.
+			wantPromptHas: []string{"## Budget facts\n\nnone\n"},
 		},
 		{
 			name: "awaiting at a hard-cap escalation", producer: "Plan-Bouncer", state: shedengine.StateAwaiting, wantBrief: true,
@@ -477,23 +479,23 @@ func TestCall_SpawnPath(t *testing.T) {
 			},
 		},
 		{
-			name: "awaiting at a budget escalation under level halts names the level and both options open", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
+			name: "awaiting at a budget escalation names both options open", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyHalts, deferredBlockingRound(""))
+				f.escalateOverBudget(deferredBlockingRound(""))
 			},
-			wantPromptHas: []string{"autonomy level is `halts`", "- Accept: open.", "- Continue: open.", "- Open BLOCKING ledger entries: k1, k2."},
+			wantPromptHas: []string{"- Accept: open.", "- Continue: open.", "- Open BLOCKING ledger entries: k1, k2."},
 		},
 		{
-			name: "awaiting at a budget escalation under level off names the level and the accept closed", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
+			name: "awaiting at a budget escalation over a red gate names the accept closed", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyOff, deferredBlockingRound(""))
+				f.escalateOverBudget(redGateRound(""))
 			},
-			wantPromptHas: []string{"autonomy level is `off`", "- Accept: closed.", "- Continue: open."},
+			wantPromptHas: []string{"- Live gate: red.", "- Accept: closed.", "- Continue: open."},
 		},
 		{
 			name: "awaiting at a budget escalation whose facts do not read names an unread input", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyHalts, deferredBlockingRound(""))
+				f.escalateOverBudget(deferredBlockingRound(""))
 				f.escalationFactsErr = errors.New("ledger torn")
 			},
 			wantPromptHas: []string{"the escalation's facts could not be read: ledger torn", "- Accept: closed.", "- Continue: closed."},
@@ -501,7 +503,7 @@ func TestCall_SpawnPath(t *testing.T) {
 		{
 			name: "awaiting at a budget escalation whose extra round was granted and continue recorded says so", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyFull, shedadapters.EscalationFacts{Round: 4, Decision: shedadapters.CirclingContinue, AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"k1"}, GrantRound: 4})
+				f.escalateOverBudget(shedadapters.EscalationFacts{Round: 4, Decision: shedadapters.CirclingContinue, AtHardCap: true, OpenBlocking: []string{"k1"}, GrantRound: 4})
 			},
 			wantPromptHas: []string{"granted at round 4, this round, and its continue is recorded"},
 		},
@@ -680,7 +682,7 @@ func TestCall_SpawnPath(t *testing.T) {
 	t.Run("brokered call answers the host's envelope, spawns nothing and files no note", func(t *testing.T) {
 		t.Parallel()
 		f := newCallFixture(t, "Plan-Bouncer", shedengine.StateAwaiting)
-		f.escalateOverBudget(dobbyengine.AutonomyHalts, deferredBlockingRound(shedadapters.CirclingAccept))
+		f.escalateOverBudget(deferredBlockingRound(shedadapters.CirclingAccept))
 		f.scopeClosed = true
 		want := loomengine.ArbiterEnvelope{Verdict: "hand-on", Reason: "the host settled it", Attempt: 2}
 		var settled Input
@@ -1320,7 +1322,6 @@ func TestSeam_JudgeDeferredNote(t *testing.T) {
 	const boardSlugLimit = 32
 	tests := []struct {
 		name        string
-		level       dobbyengine.AutonomyLevel
 		facts       shedadapters.EscalationFacts
 		scopeClosed bool
 		// slug replaces the fixture's task slug when non-empty.
@@ -1329,36 +1330,36 @@ func TestSeam_JudgeDeferredNote(t *testing.T) {
 		wantNote   bool
 	}{
 		{
-			name: "an accept at a closed scope with open BLOCKING findings leaves a note", level: dobbyengine.AutonomyHalts,
+			name:  "an accept at a closed scope with open BLOCKING findings leaves a note",
 			facts: deferredBlockingRound(shedadapters.CirclingAccept), scopeClosed: true, wantResume: true, wantNote: true,
 		},
 		{
-			name: "a task slug past the board's limit still yields a slug within it", level: dobbyengine.AutonomyHalts,
+			name:  "a task slug past the board's limit still yields a slug within it",
 			facts: deferredBlockingRound(shedadapters.CirclingAccept), scopeClosed: true, slug: "a-very-long-task-slug-that-overflows-the-limit",
 			wantResume: true, wantNote: true,
 		},
 		{
-			name: "an accept at an open scope leaves no note", level: dobbyengine.AutonomyHalts,
+			name:  "an accept at an open scope leaves no note",
 			facts: deferredBlockingRound(shedadapters.CirclingAccept), wantResume: true,
 		},
 		{
-			name: "an accept with no open BLOCKING finding leaves no note", level: dobbyengine.AutonomyHalts,
+			name:  "an accept with no open BLOCKING finding leaves no note",
 			facts: shedadapters.EscalationFacts{Round: 3, Decision: shedadapters.CirclingAccept}, scopeClosed: true, wantResume: true,
 		},
 		{
-			name: "a continue at a closed scope leaves no note", level: dobbyengine.AutonomyHalts,
+			name:  "a continue at a closed scope leaves no note",
 			facts: deferredBlockingRound(shedadapters.CirclingContinue), scopeClosed: true, wantResume: true,
 		},
 		{
-			name: "an accept the rules close is handed on and leaves no note", level: dobbyengine.AutonomyOff,
-			facts: deferredBlockingRound(shedadapters.CirclingAccept), scopeClosed: true,
+			name:  "an accept the rules close is handed on and leaves no note",
+			facts: redGateRound(shedadapters.CirclingAccept), scopeClosed: true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			f := newCallFixture(t, "Plan-Bouncer", shedengine.StateAwaiting)
-			f.escalateOverBudget(tt.level, tt.facts)
+			f.escalateOverBudget(tt.facts)
 			f.scopeClosed = tt.scopeClosed
 			f.slug = tt.slug
 			f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(1), resumeVerdict) }
@@ -1406,10 +1407,10 @@ func TestSeam_JudgeDeferredNote(t *testing.T) {
 }
 
 // TestSeam_JudgeRulings covers the arbiter's own rulings at a review escalation.
-// Where the settlement table gives them at the run's level, a resume that closed the segment records each ruling.
+// Where the scope is closed and the stop holds a finding to rule, a resume that closed the segment records each ruling.
 // It carries one note per ruling's follow-up, in the task's project with the follow-up's labels.
 // A second call records the same rulings and yields the same slug.
-// Where the table does not, the call hands the same resume on and records nothing.
+// Elsewhere the call hands the same resume on and records nothing.
 func TestSeam_JudgeRulings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1428,7 +1429,6 @@ func TestSeam_JudgeRulings(t *testing.T) {
 	}
 	tests := []struct {
 		name    string
-		level   dobbyengine.AutonomyLevel
 		facts   shedadapters.EscalationFacts
 		verdict string
 		// scopeOpen leaves the task's scope open, where the default is a closed one.
@@ -1439,33 +1439,28 @@ func TestSeam_JudgeRulings(t *testing.T) {
 		wantReason string
 	}{
 		{
-			name: "at full a ruling that leaves no fixer work closes the segment with an accept", level: dobbyengine.AutonomyFull,
+			name:  "a ruling that leaves no fixer work closes the segment with an accept",
 			facts: decisionRound(shedadapters.CirclingAccept), verdict: rulingVerdict("accept operator-surface-task"),
 		},
 		{
-			name: "at full a ruling that leaves fixer work closes the segment with an in-scope continue", level: dobbyengine.AutonomyFull,
+			name:  "a ruling that leaves fixer work closes the segment with an in-scope continue",
 			facts: decisionRound(shedadapters.CirclingContinue), verdict: rulingVerdict("continue operator-surface-task --in-scope D1"),
 		},
 		{
-			name: "at halts the same ruling hands on", level: dobbyengine.AutonomyHalts,
-			facts: decisionRound(shedadapters.CirclingAccept), verdict: rulingVerdict("accept operator-surface-task"), wantCause: sheddriver.CausePrecondition,
-			wantReason: "verdict for an arbiter's ruling at autonomy level `halts` is none",
-		},
-		{
-			name: "at full the same ruling with the task's scope still open hands on", level: dobbyengine.AutonomyFull,
+			name:  "the same ruling with the task's scope still open hands on",
 			facts: decisionRound(shedadapters.CirclingAccept), verdict: rulingVerdict("accept operator-surface-task"), scopeOpen: true,
 			wantCause: sheddriver.CausePrecondition, wantReason: "the task's scope is still open",
 		},
 		{
-			name: "at full a ruling at a hard-cap escalation holding no grant hands on", level: dobbyengine.AutonomyFull,
+			name:    "a ruling at a hard-cap escalation holding no grant hands on",
 			facts:   shedadapters.EscalationFacts{Round: 2, Cause: shedadapters.EscalationHardCap, Decision: shedadapters.CirclingAccept},
 			verdict: rulingVerdict("accept operator-surface-task"), wantCause: sheddriver.CausePrecondition, wantReason: "the escalation's cause is hard-cap with no extra round granted",
 		},
 		{
-			name: "at full a budget escalation at the hard cap whose segment holds a grant continues below the raised cap", level: dobbyengine.AutonomyFull,
+			name: "a budget escalation at the hard cap whose segment holds a grant continues below the raised cap",
 			facts: shedadapters.EscalationFacts{
 				Round: 4, Cause: shedadapters.EscalationBudget, Decision: shedadapters.CirclingContinue,
-				AtHardCap: true, AwaitsOperator: true, OpenBlocking: []string{"k1"}, ContinueSpent: true, GrantRound: 4,
+				AtHardCap: true, OpenBlocking: []string{"k1"}, ContinueSpent: true, GrantRound: 4,
 			},
 			verdict: rulingVerdict("continue operator-surface-task --extra-round --in-scope D1"),
 		},
@@ -1476,7 +1471,7 @@ func TestSeam_JudgeRulings(t *testing.T) {
 			f := newCallFixture(t, "Code-Bouncer", shedengine.StateAwaiting)
 			f.producerRowNames = append(f.producerRowNames, "Code-Bouncer")
 			f.escalationOpen, f.escalationCause, f.circlingPending = true, tt.facts.Cause, true
-			f.autonomy, f.escalationFacts = tt.level, &tt.facts
+			f.escalationFacts = &tt.facts
 			f.scopeClosed = !tt.scopeOpen
 			f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(1), tt.verdict) }
 			if err := os.WriteFile(f.envelopePath, []byte(f.stopEnvelope), 0o644); err != nil {
@@ -1617,10 +1612,10 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			wantRelaunch: "lym shed step " + testRun + " --until-stop --arbiter-attempt 1",
 		},
 		{
-			name: "a resume recording an accept the rules close under level off hands on as a precondition", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
+			name: "a resume recording an accept the rules close hands on as a precondition", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			verdict: resumeVerdict,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyOff, deferredBlockingRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CausePrecondition,
 			wantReason: "the accept recorded for round 2 is one the budget rules close", wantQuestion: "decision was withdrawn", wantWithdrawn: true,
@@ -1629,7 +1624,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			name: "the arbiter's own hand-on over an accept the rules close withdraws it", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			verdict: handOnVerdict,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyOff, deferredBlockingRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantQuestion: "decision was withdrawn", wantWithdrawn: true,
 		},
@@ -1637,14 +1632,14 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			name: "a timeout over an accept the rules close withdraws it", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			waitResult: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyOff, deferredBlockingRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout, wantRunStops: 1, wantWithdrawn: true,
 		},
 		{
 			name: "an overridden attempt's hand-on keeps a decision the rules close", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyOff, deferredBlockingRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
 				f.fake.onStart = func(shuttleengine.Spec) {
 					if err := loomengine.MarkArbiterOverridden(f.attemptDir(1)); err != nil {
 						t.Error(err)
@@ -1658,7 +1653,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			name: "a closed decision that cannot be withdrawn is named in the question", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			verdict: resumeVerdict,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyOff, deferredBlockingRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
 				f.withdrawErr = errors.New("read-only directory")
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CausePrecondition, wantQuestion: "could not be withdrawn (read-only directory)",
@@ -1669,16 +1664,16 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			setup: func(f *callFixture) {
 				facts := deferredBlockingRound(shedadapters.CirclingContinue)
 				facts.ContinueSpent = true
-				f.escalateOverBudget(dobbyengine.AutonomyHalts, facts)
+				f.escalateOverBudget(facts)
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CausePrecondition,
 			wantReason: "the continue recorded for round 2 is one the budget rules close", wantWithdrawn: true,
 		},
 		{
-			name: "a resume recording an accept under level halts over deferred open BLOCKING findings goes on", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
+			name: "a resume recording an accept over deferred open BLOCKING findings goes on", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			verdict: resumeVerdict,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyHalts, deferredBlockingRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(deferredBlockingRound(shedadapters.CirclingAccept))
 			},
 			wantVerdict:  loomengine.ArbiterVerdictResume,
 			wantRelaunch: "lym shed step " + testRun + " --until-stop --arbiter-attempt 1",
@@ -1687,7 +1682,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			name: "a resume at a budget escalation whose facts do not read hands on as a precondition", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			verdict: resumeVerdict,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(dobbyengine.AutonomyHalts, deferredBlockingRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(deferredBlockingRound(shedadapters.CirclingAccept))
 				f.escalationFactsErr = errors.New("ledger torn")
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CausePrecondition,

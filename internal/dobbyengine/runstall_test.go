@@ -142,19 +142,6 @@ func TestKnockOffs_IdleStall(t *testing.T) {
 			wantChased: true,
 		},
 		{
-			name:      "UnderFullItIsNotPostedBeforeItStandsAnIntervalPastItsSecondChase",
-			wantLines: 2,
-			setup: func(_ *passHarness, _ *noticeFake, s *knockOffFake, _ *stallFake) {
-				s.level = AutonomyFull
-			},
-			act: func(_ *testing.T, h *passHarness, _ *knockOffFake) {
-				h.probeAfter(46 * time.Minute)
-				h.probeAfter(11 * time.Minute)
-				h.probeAfter(time.Hour)
-			},
-			wantChased: true,
-		},
-		{
 			name: "AParkMarkHoldsItOff",
 			setup: func(_ *passHarness, _ *noticeFake, _ *knockOffFake, st *stallFake) {
 				st.declared["Plan-Write"] = true
@@ -245,11 +232,10 @@ func TestKnockOffs_IdleStall(t *testing.T) {
 		requireLines(t, s, 2)
 	})
 
-	t.Run("UnderFullItIsChasedAgainAndPostedOnceItStandsAnIntervalPastItsSecondChase", func(t *testing.T) {
+	t.Run("ItIsChasedAgainAndPostedOnceItStandsAnIntervalPastItsSecondChase", func(t *testing.T) {
 		t.Parallel()
 		h, _, s, _ := newStallHarness(t)
 		t0 := h.clock.now()
-		s.level = AutonomyFull
 		h.probeAfter(46 * time.Minute)
 		h.probeAfter(11 * time.Minute)
 		h.probeAfter(11 * time.Minute)
@@ -297,7 +283,7 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 		wantLines   int
 	}{
 		{
-			name:      "AHoldPastItsBoundUnderTrueSendsOneLineTheChase",
+			name:      "AHoldPastItsBoundSendsOneLineTheChase",
 			wantLines: 1,
 			act: func(t *testing.T, h *passHarness, s *knockOffFake, start time.Time) {
 				h.tickAt(start, 52*time.Minute)
@@ -308,17 +294,6 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 				h.tick(true)
 			},
 			wantChases: func(start time.Time) []string { return []string{gateKey(start)} },
-		},
-		{
-			name: "UnderFalseTheNoticeGoesAndNoChase",
-			setup: func(_ *noticeFake, s *knockOffFake, _ *stallFake, _ *gateHoldFake, _ time.Time) {
-				s.level = AutonomyOff
-			},
-			act: func(_ *testing.T, h *passHarness, _ *knockOffFake, start time.Time) {
-				h.tickAt(start, 53*time.Minute)
-				h.tick(true)
-			},
-			wantNotices: 1,
 		},
 		{
 			name: "AChaseHeldByAPauseLeavesTheNotice",
@@ -482,11 +457,10 @@ func TestKnockOffs_GateAndVerifyStalls(t *testing.T) {
 		}
 	})
 
-	t.Run("UnderFullTheGateStallIsPostedOneIntervalAfterItsSecondChase", func(t *testing.T) {
+	t.Run("TheGateStallIsPostedOneIntervalAfterItsSecondChase", func(t *testing.T) {
 		t.Parallel()
 		h, _, s, _, _ := newGateStallHarness(t)
 		start := h.clock.now()
-		s.level = AutonomyFull
 		h.tickAt(start, 53*time.Minute)
 		h.tickAt(start, 64*time.Minute)
 		if len(s.slack) != 0 {
@@ -517,10 +491,8 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 			mediansErr error
 			// boundMin is the bound in minutes the row's stall opens at.
 			boundMin int
-			// full runs the row under full autonomy, where a stall that is not slowness alone is also posted.
-			full bool
 		}{
-			{name: "APhaseOfFiveLandedRunsBoundsTheRowAtThreeMedians", row: "Darn-Write", medians: phase(1800, 5), boundMin: 90, full: true},
+			{name: "APhaseOfFiveLandedRunsBoundsTheRowAtThreeMedians", row: "Darn-Write", medians: phase(1800, 5), boundMin: 90},
 			{name: "TheBoundIsNeverUnderSixtyMinutes", row: "Darn-Write", medians: phase(600, 5), boundMin: 60},
 			{name: "AThinPhaseTakesTheFallback", row: "Darn-Write", medians: phase(1800, 4), boundMin: 180},
 			{name: "ARecipeWithNoPhasesTakesTheFallback", row: "Darn-Write", medians: map[string]map[string]PhaseMedianReading{}, boundMin: 180},
@@ -535,9 +507,6 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 				h.d.deps.RunNotices.Quiet = 0
 				f.child.CurrentProducer, f.child.Recipe, f.child.HistoryLen = tt.row, "darn", 4
 				st.medians, st.mediansErr = tt.medians, tt.mediansErr
-				if tt.full {
-					s.level = AutonomyFull
-				}
 				bound := time.Duration(tt.boundMin) * time.Minute
 
 				h.probeAfter(bound - time.Minute)
@@ -775,32 +744,29 @@ func TestKnockOffs_RowOverrunStall(t *testing.T) {
 			},
 		}
 		for _, tt := range tests {
-			for _, level := range []AutonomyLevel{AutonomyHalts, AutonomyFull} {
-				t.Run(fmt.Sprintf("%s_%v", tt.name, level), func(t *testing.T) {
-					t.Parallel()
-					h, f, s := newOverrunHarness(t)
-					s.level = level
-					h.probeAfter(time.Minute)
-					h.probeAfter(2 * time.Hour)
-					h.probeAfter(11 * time.Minute)
-					requireChases(t, s, 1)
-					// Two intervals: long enough for a second chase and then a post to fall due.
-					tt.interrupt(f)
-					h.probeAfter(11 * time.Minute)
-					h.probeAfter(11 * time.Minute)
-					requireLines(t, s, 1)
-					if len(s.slack) != 0 {
-						t.Errorf("Slack posts while the row's work is hidden or under way = %q; want none", s.slack)
-					}
-					tt.end(f)
-					h.probeAfter(time.Minute)
-					h.probeAfter(11 * time.Minute)
-					if diff := cmp.Diff([]string{"task overrun-Darn-Write-4"}, firstChaseKeys(s.orch)); diff != "" {
-						t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
-					}
-					requireLines(t, s, 3)
-				})
-			}
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h, f, s := newOverrunHarness(t)
+				h.probeAfter(time.Minute)
+				h.probeAfter(2 * time.Hour)
+				h.probeAfter(11 * time.Minute)
+				requireChases(t, s, 1)
+				// Two intervals: long enough for a second chase and then a post to fall due.
+				tt.interrupt(f)
+				h.probeAfter(11 * time.Minute)
+				h.probeAfter(11 * time.Minute)
+				requireLines(t, s, 1)
+				if len(s.slack) != 0 {
+					t.Errorf("Slack posts while the row's work is hidden or under way = %q; want none", s.slack)
+				}
+				tt.end(f)
+				h.probeAfter(time.Minute)
+				h.probeAfter(11 * time.Minute)
+				if diff := cmp.Diff([]string{"task overrun-Darn-Write-4"}, firstChaseKeys(s.orch)); diff != "" {
+					t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
+				}
+				requireLines(t, s, 3)
+			})
 		}
 	})
 
