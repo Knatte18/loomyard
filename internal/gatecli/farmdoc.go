@@ -337,6 +337,8 @@
 // A tier whose counter kind cannot select tests is rerun whole instead.
 // So is one whose command takes no targets or no `{args}`.
 // The pass of an upkeep call with no `--host` that holds such skips stands on the farm, the skips named.
+// A call whose farm attempts skipped tests so closes with a line of its own counting them.
+// The line also counts those that did not run on this machine either, which the call's verdict does not cover.
 // It fails when a test skipped for a program the farm run had on PATH:
 // the program of the hub's language, or of another language whose toolchain the farm's run result names the run got.
 // A language `gate.farm.toolchains` names counts only when the listener gave the run its toolchain.

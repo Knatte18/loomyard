@@ -1,7 +1,7 @@
 // closing.go holds the rules that close a `lym gate test` call: which runs failed, the exit code they leave,
 // and the closing lines.
 // Those lines name the failed runs, a halt, a --stop-on-fail stop and an unjudged failure.
-// They also name the tiers a card pass did not run.
+// They also name the tiers a card pass did not run, and count the tests the farm skipped.
 
 package gatecli
 
@@ -16,6 +16,7 @@ import (
 
 // callFailures collects the failed runs of one call, in the order the call reached them.
 // It holds the labels the closing line names, the exit code of the first failure and whether any failure judged the code.
+// It also counts the tests the call's farm attempts skipped.
 type callFailures struct {
 	// labels are the failed runs' labels, the build's before the first tier it blocked.
 	labels []string
@@ -24,10 +25,20 @@ type callFailures struct {
 	firstFailed string
 	buildNamed  bool
 	unjudged    unjudgedRuns
+	farmSkips   farmSkipTally
+}
+
+// farmSkipTally counts the tests farm attempts skipped for a program or host capability the farm lacks.
+type farmSkipTally struct {
+	// skipped counts those tests, and unrun those of them that did not run on this machine either.
+	skipped, unrun int
 }
 
 // addRun records the run of the plan that ended as end, when it failed or the build blocked it.
+// It counts the run's farm skips whatever its outcome.
 func (c *callFailures) addRun(run tierRun, end runEnd) {
+	c.farmSkips.skipped += end.farmSkips.skipped
+	c.farmSkips.unrun += end.farmSkips.unrun
 	if end.blocked {
 		c.unjudged.judged = true
 		// The build is a failed run counted before the first tier it blocked.
@@ -126,6 +137,35 @@ func printFailedRuns(stderr io.Writer, failures []string, firstFailed string, ha
 		suffix = "; the call stopped there, so later runs did not run"
 	}
 	printLine(stderr, fmt.Sprintf("%s%s; the exit code is %s's%s", gateslot.FailedRunsPrefix, strings.Join(failures, ", "), firstFailed, suffix))
+}
+
+// printClosing writes the closing line naming every failed run, then the line counting the farm's skips, to stderr.
+// halted says a run halted the call.
+func (c callFailures) printClosing(stderr io.Writer, halted bool) {
+	printFailedRuns(stderr, c.labels, c.firstFailed, halted)
+	if line := c.farmSkips.line(); line != "" {
+		printLine(stderr, line)
+	}
+}
+
+// line returns the closing line counting the tests the farm skipped and those of them that did not run on this machine.
+// It is "" when the farm skipped none.
+// A count of tests that ran on neither machine says the call's verdict does not cover them.
+// A test that fails here would otherwise pass unnoticed while the farm skips it.
+func (t farmSkipTally) line() string {
+	if t.skipped == 0 {
+		return ""
+	}
+	tests := "1 test"
+	if t.skipped > 1 {
+		tests = fmt.Sprintf("%d tests", t.skipped)
+	}
+	opening := "gate test: farm skips: the farm skipped " + tests + " for a missing program or host capability"
+	if t.unrun == 0 {
+		return opening + ", and every one of them ran on this machine"
+	}
+	return fmt.Sprintf("%s, and %d of them did not run on this machine either, so this call's verdict does not cover them; "+
+		"way forward: run them as the skip lines above say", opening, t.unrun)
 }
 
 // stopsCall reports whether a run that ended so stops a --stop-on-fail call.

@@ -170,6 +170,8 @@ type fallbackCase struct {
 	wantToolSkipped bool
 	// wantSkippedRerun is what the last record says the local run of the farm-skipped tests started, nil for no such run.
 	wantSkippedRerun *gateslot.SkippedRerun
+	// wantFarmSkips is the count of tests the farm skipped that the run's end gives the call's closing line.
+	wantFarmSkips farmSkipTally
 }
 
 // invocationArgs is the targets and the {args} words of a run of one invocation.
@@ -298,24 +300,25 @@ func fallbackCases() []fallbackCase {
 			farm: skipsUVOnTheFarm, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
 			wantLine: "running only those tests on this machine: " + farmFixturePackage + " TestNeedsUV", wantLocal: 1, wantRecords: []string{"passed"},
 			wantLocalRun:     &invocationArgs{targets: []string{"./pkg"}, args: []string{"-run", "^(TestNeedsUV)$"}},
-			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1},
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
 		},
 		{
 			name: "a test moved here that fails here fails the run", takesArgs: true,
 			farm: skipsUVOnTheFarm, piece: failsUVHere, wantPlacements: []wantPlacement{farmed},
 			wantLine: "running only those tests on this machine", wantLocal: 1, wantRecords: []string{"failed"}, wantFailed: 1,
-			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1},
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1},
 		},
 		{
 			name: "a test moved here that skips here too keeps the pass from being carried", takesArgs: true,
 			farm: skipsUVOnTheFarm, piece: skipsUVHere, wantPlacements: []wantPlacement{farmed},
 			wantLine: "on this machine, so its pass is not carried", wantLocal: 1, wantRecords: []string{"passed"}, wantToolSkipped: true,
-			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1},
+			wantSkippedRerun: &gateslot.SkippedRerun{Tests: 1, Binaries: 1}, wantFarmSkips: farmSkipTally{skipped: 1, unrun: 1},
 		},
 		{
 			name: "a test moved here that gets no local slots fails the run", takesArgs: true, noLocalSlots: true,
 			farm: skipsUVOnTheFarm, piece: passesUVHere, wantPlacements: []wantPlacement{farmed},
 			wantLine: "did not run on this machine: it took no slots", wantRecords: []string{"failed"}, wantToolSkipped: true,
+			wantFarmSkips: farmSkipTally{skipped: 1, unrun: 1},
 		},
 	}
 }
@@ -513,6 +516,9 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if failed := tt.wantRecords[len(tt.wantRecords)-1] == "failed"; (end.code != 0) != failed || end.toolSkipped != tt.wantToolSkipped {
 		t.Errorf("runGreenAware() code = %d, toolSkipped = %v; want a nonzero code %v and toolSkipped %v",
 			end.code, end.toolSkipped, failed, tt.wantToolSkipped)
+	}
+	if end.farmSkips != tt.wantFarmSkips {
+		t.Errorf("runGreenAware() farm skips = %+v; want %+v", end.farmSkips, tt.wantFarmSkips)
 	}
 	if starts != 1 || !slices.Equal(ended, []string{tt.wantRecords[len(tt.wantRecords)-1]}) {
 		t.Errorf("observer heard %d starts and the ends %q; want one start and the last record's end", starts, ended)
