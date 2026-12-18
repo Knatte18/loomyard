@@ -163,7 +163,9 @@ const (
 		"whose every open BLOCKING finding the current fixer report defers"
 	// operatorStepLine names what both levels do with a step only the operator can take.
 	operatorStepLine = "at both levels, a run waiting on a step only the operator can take is held, " +
-		"so the stall watch, the piecer and the chase leave it alone, and the step reaches the operator on Slack"
+		"so the stall watch, the piecer and the chase leave it alone; the step reaches the operator on Slack, " +
+		"and the run relay files one user note on the board naming the step and the commands that close the note, " +
+		"lift the hold and resume the run"
 	// noLevelSetLine names the widening a hub whose beam.yaml sets no level gets.
 	noLevelSetLine = "sets no beam.autonomy, so the template default moves from off to halts with no value rewritten, " + autonomyOffWidening
 )
