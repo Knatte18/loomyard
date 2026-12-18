@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/spf13/cobra"
 )
 
@@ -51,6 +52,34 @@ func BeamDown(location *lymcwd.Location) (BeamDownReport, error) {
 		return BeamDownReport{}, err
 	}
 	return c.beamDown()
+}
+
+// CallerInOrchPane reports whether this process runs below the pane of the orch strand of the worktree at location.
+// BeamDown ends such a caller with the strand's removal, so a caller that must outlive the bring-down reads this first.
+// A worktree with no reed session, or whose recorded strand is not tracked, has no such pane.
+func CallerInOrchPane(location *lymcwd.Location) (bool, error) {
+	c := &orchCLI{}
+	if err := wireHostCLI(c, location, "reading whether this process runs in a worktree's orch pane"); err != nil {
+		return false, err
+	}
+	return c.callerBelowOrchPane()
+}
+
+// callerBelowOrchPane reports whether this process runs below the pane of the tracked orch strand.
+func (c *orchCLI) callerBelowOrchPane() (bool, error) {
+	st, err := orchengine.LoadState(c.paths)
+	if err != nil {
+		return false, err
+	}
+	strands, err := c.strands.Strands()
+	if errors.Is(err, reedengine.ErrNoSession) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	strand, tracked := trackedStrand(strands, st.Strand)
+	return tracked && c.callerInPane != nil && c.callerInPane(strand.PanePID), nil
 }
 
 // beamDown runs the bring-down steps on a receiver that has already been wired.
@@ -96,7 +125,8 @@ func (c *orchCLI) endLiveDobby(report *BeamDownReport) error {
 // The record in that directory names the account the next start resumes the session under.
 // A failed record is logged and the removal goes on, since it costs only that account.
 // It holds start.lock for the removal, so a status restart never binds a watcher to a strand being removed.
-// An untracked or unrecorded strand reports removed false; strand is the one the orch state records.
+// An untracked or unrecorded strand reports removed false, as does a worktree with no reed session;
+// strand is the one the orch state records.
 // It waits for a running bring-up or orch relaunch up to startLockWait, then refuses naming the lock.
 func (c *orchCLI) stopOrch() (removed bool, strand string, err error) {
 	if err := os.MkdirAll(c.paths.Dir, 0o755); err != nil {
@@ -121,7 +151,7 @@ func (c *orchCLI) stopOrch() (removed bool, strand string, err error) {
 		}
 	}
 	strands, err := c.strands.Strands()
-	if err != nil {
+	if err != nil && !errors.Is(err, reedengine.ErrNoSession) {
 		return false, "", err
 	}
 	_, tracked := trackedStrand(strands, st.Strand)
@@ -139,7 +169,8 @@ func (c *orchCLI) stopCmd() *cobra.Command {
 		Short:       "remove the orchestrator strand",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `stop removes the recorded orchestrator strand when reed tracks it. An untracked
-or unrecorded strand reports removed: false rather than an error. The watcher
+or unrecorded strand reports removed: false rather than an error. So does a
+worktree with no reed session. The watcher
 exits on its own once the strand is gone, and the next start resumes the
 recorded session under the account it ran on: stop first records the session's
 run as interrupted, which keeps its run directory until that resume. stop

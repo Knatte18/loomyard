@@ -51,7 +51,7 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
   The orch and dobby of the nearest self-driven worktree above it, the prime's at the top, drive its tasks.
   It moves with that worktree's owner machine, and `lym beam create` makes one.
   A **self-driven** beam runs its own orch and dobby on its owner machine.
-  `lym adopt <beam>` makes a root-driven beam self-driven.
+  `lym adopt <beam>` makes a root-driven beam self-driven, and `lym beam root-drive <beam>` makes it root-driven again.
 - **pair**: a task's code worktree together with its records worktree.
 - **peer**: a machine linked with this one by approval on both sides, which may run this machine's gate tier runs and send it its own. Never: node, cluster member, mesh member.
 - **farm**: a machine that runs another machine's gate tier runs through its farm server, a peer or a machine that only serves. Never: worker, build server.

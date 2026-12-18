@@ -98,6 +98,11 @@ type OwnerRequest struct {
 	// Without Takeover, a root-driven beam the request names keeps no owner;
 	// with it, the write records the owner and makes the beam self-driven, as `lym adopt` of the beam does.
 	RootDriven bool
+	// RootDrive clears the recorded owner of each named open beam project and marks it root-driven,
+	// so it reads the owner of the worktree above it, whose dobby and orch then drive its tasks.
+	// A named entry that is no beam, or is root-driven already, is left alone.
+	// It goes with Slugs alone: no Prime, Claim, Takeover, Replace or Beam.
+	RootDrive bool
 	// BeamColor picks the colour of a beam without one, given the colours the other open beams hold; nil records none.
 	BeamColor func(held []string) string
 	// ParentOf gives an entry's parent slug, "" for the prime, as a read judges it; nil reads every parent as the prime.
@@ -151,6 +156,9 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 
 	if len(req.Replace) > 0 && (len(req.Slugs) > 0 || req.Prime || req.Claim != "" || req.Takeover) {
 		return OwnerWrite{}, errors.New("board: the replace set goes with no slugs, prime, claim or takeover: pass it from `lym machine name`'s sweep alone")
+	}
+	if req.RootDrive && (req.Prime || req.Claim != "" || req.Takeover || len(req.Replace) > 0 || req.Beam) {
+		return OwnerWrite{}, errors.New("board: the root-drive write goes with slugs alone: pass no prime, claim, takeover, replace set or beam flag beside it")
 	}
 
 	cfg := ApplySkipEnv(Config{Path: boardDir})
