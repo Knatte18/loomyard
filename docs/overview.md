@@ -328,6 +328,7 @@ github.com/Knatte18/loomyard/
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark, and the web log beside the record, one line per web search or page fetch an agent asked for
 ├── internal/hubissues/           the GitHub issues of the hub's own repository that `lym board intake` lists, reads, comments on and closes, with each issue's trust verdict from its authors
 ├── internal/intakeagent/         the intake agent, which takes the hub repository's open issues onto the board in its own window, and its record of the strand and the issues it works
+├── internal/triageagent/         the triage agent, which bundles a triage line's notes into tasks in its own window, its start, and the triage record its dobby concludes it from
 ├── internal/pullrequest/         the run's pull-request record and its GitHub calls, for PR-Review, Finalize and pair teardown
 ├── internal/reviewcli/           the review CLI command (`lym review <branch|pull request number>`, which files and releases a review task)
 ├── internal/reviewtask/          the review task: a sampler task over a branch origin already holds, and the read of whether its branch or pull request still stands
@@ -554,6 +555,7 @@ User-facing modules each get one `lym <module>` namespace:
   Intake never goes through selfreport.
   Inside a tent `lym board intake close` refuses, and `import` writes the board and leaves the issue's comment and close to a host shell.
   `lym board intake start` starts the intake agent, which triages every open issue in its own window.
+  `lym board triage start` starts the triage agent over one triage line's notes, as the Autonomy section says.
   The board bounds that agent's strand to its listing's four outcomes.
   Intake trusts the account of the hub's token and each login `board.intake_trusted_logins` lists, none in the template.
   Only the operator sets that key: `lym config` refuses it from every agent session, the orch's included.
@@ -2601,9 +2603,18 @@ A row visit gets one nudge: a later stall at the same visit goes on with the fir
 The quiet run notice of an idle episode the nudge takes goes to no piecer and wakes no orch,
 so the episode spends a piecer only once the nudge has gone unheeded.
 
-At `full`, a dobby gives each `[dobby triage]` line to a triage agent in place of posting it to the orch.
+At `full`, a dobby gives each `[dobby triage]` line to a triage agent in place of posting it to the orch:
+it runs `lym board triage start` as a child with the line's notes, their new and due marks and the line's level.
+The verb reads each note again and leaves out, naming it, one the agent may not take:
+a note whose `note-to-task` row at its own level and cell overrides gives the module no step,
+one under another beam, a Sketch, a parked note, one with `outsider_text` or a `triage_skip`,
+a `feature` note the operator keeps and a note titled `Decision for <slug>:`.
+It refuses a run agent's session, any machine but the worktree's owner machine,
+and a worktree whose own level gives the module no `note-to-task` step.
+A line whose every note is left out is dropped; any other refusal hands the line to the orch with the refusal quoted.
+Where the worktree's own level refuses the start, that line asks for proposals to the operator.
 The triage agent is a cold agent, at most one per dobby, counting one whose line still owes the orch its hand-on;
-while it runs, a further line at `full` waits and its notes stay fresh.
+while its record stands, the verb refuses and a further line at `full` waits, its notes fresh.
 Its model is the worktree-wide `beam.triage_agent`, `sonnet` by default, read at each start,
 and `beam.triage_agent_timeout_min`, 20 by default, bounds its run.
 The settlement table's `note-to-task` row opens its board writes:
@@ -2621,14 +2632,17 @@ a `feature` note the `feature-note` row keeps for the operator,
 a `research` note the `research-note` row gives the orch, and a note titled `Decision for <slug>:`.
 It also skips a note that waits for the agent that filed it, one triage does not cover included.
 A note still a note `beam.triage_wait_h` after a sweep line listed it is listed again.
+A sweep line whose start the verb refuses, other than over a live agent, counts as listed.
 The board's guard holds its strand to those writes over the notes of its record, `.lym/beam/triage.json`,
-which the dobby writes at the start and removes at the conclusion.
+which the verb writes at the start and the dobby removes once it has concluded the agent.
+The dobby marks the record ended before it stops the strand, and the board refuses the strand's writes from then on.
 A settled line records a `lym-settle` event whose actor is the triage agent, batched as `beam.orch_wake_batched` decides,
 or else posted as a `[dobby triage-agent]` line.
 A settle whose agent held the release write names the tasks the board reads as released and asks the orch nothing;
 a hand-on asks the orch to release the agent's tasks still drafts.
 An escalate, an unreadable report and the deadline hand the line on to the orch, rendered again over the notes still covered,
 ending with the tasks the agent made, the notes it removed and its question or reason; it is posted until it posts.
+The record keeps the owed hand-on and marks it mailed once it is out, so no retry or restart mails it twice.
 The agent's board writes reach `digest.md`.
 
 Each dobby runs an autonomy module, signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY`.
@@ -2674,8 +2688,10 @@ Its forward file holds one line per draft, naming what each task depends on
 and the running or released tasks sharing one of its module labels.
 Its instruction has the orch release the draft only when its body records no operator hold:
 an `Operator decision` passage that keeps it waiting, a wait on the farm or another machine, or a disabled tool.
-A draft the orch leaves is offered again only once its entry changes.
-The module reads the board again as it mails each offer,
+The module learns the drafts from `lym board release-offers`, a read-only verb it runs as a child,
+which prints each release it would offer with the `revised` time of the draft, or of the project and each draft member.
+A draft the orch leaves is offered again only once the board revises one of those entries.
+The module reads the plan again as it mails each offer,
 and drops an offer naming a task no longer in draft; the next tick plans what is left of it.
 The drafts triage makes at `full` reach the orch through the same offers.
 At every level the module also holds a run, with `lym tender pause --hold`, over a halt stamped `settle: operator`.

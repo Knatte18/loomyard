@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -55,11 +54,9 @@ type Deps struct {
 	// Record appends a hub event.
 	// Nil records none.
 	Record func(hubevents.Draft)
-	// Board opens the hub's board, its writes signed as Sender, with the board config it was opened from.
-	// The module reads the draft tasks it offers the orch through it; nil offers none.
-	Board func() (*boardengine.Board, boardengine.Config, error)
-	// Beam is the slug of the dobby's beam, empty for the prime's dobby; the module offers only the draft tasks under it.
-	Beam string
+	// ReleaseOffers reads the plan of the draft tasks under the dobby's worktree that the module offers the orch.
+	// It is the plan `lym board release-offers` prints; nil offers none.
+	ReleaseOffers func() (ReleasePlan, error)
 	// Hold holds the run slug with a hold whose reason is note, as `lym tender pause --hold` does.
 	// Nil holds no run.
 	// A hold refused because another machine owns the run returns an error wrapping ErrRunOwnedElsewhere.

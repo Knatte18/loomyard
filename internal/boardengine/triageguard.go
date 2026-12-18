@@ -4,64 +4,25 @@
 package boardengine
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"slices"
 	"strings"
 
-	flock "github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// TriageRecord is the triage agent's record, which the board judges the triage strand's writes by.
-// It stands only while the agent works its listing.
+// TriageRecord is what the board reads of the triage agent's record, which it judges the triage strand's writes by.
+// The record stands from the agent's start until its conclusion.
 type TriageRecord struct {
 	// Strand is the full agent name of the triage strand the record names.
-	Strand string `json:"strand"`
+	Strand string
 	// Listing holds the slugs of the notes the strand works.
-	Listing []string `json:"listing"`
+	Listing []string
 	// Releases opens the release write: the strand sets the depends_on of a task it made and releases it.
-	Releases bool `json:"releases,omitempty"`
+	Releases bool
+	// Ended reports that the agent's conclusion has ended the strand, which then writes nothing.
+	Ended bool
 }
-
-// ReadTriageRecord reads the triage record at path under its lock, reporting false when none stands.
-func ReadTriageRecord(path string) (TriageRecord, bool, error) {
-	return state.ReadJSON[TriageRecord](path, triageRecordLockPath(path))
-}
-
-// StartTriageRecord writes the triage record at path that start returns, holding the record's lock while start runs.
-// A board write of the strand start launches reads the record under that lock, so it waits until the record stands.
-// An error from start writes nothing and is returned.
-func StartTriageRecord(path string, start func() (TriageRecord, error)) error {
-	return state.UpdateJSON(path, triageRecordLockPath(path), func(TriageRecord, bool) (TriageRecord, error) { return start() })
-}
-
-// RemoveTriageRecord removes the triage record at path under its lock; a record that does not stand is no error.
-func RemoveTriageRecord(path string) error {
-	held, err := flock.AcquireWriteLock(triageRecordLockPath(path))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("lock the triage record: %w", err)
-	}
-	defer held.Release()
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove the triage record: %w", err)
-	}
-	return nil
-}
-
-// triageRecordLockPath returns the lock that guards the triage record at path.
-func triageRecordLockPath(path string) string {
-	return flock.TrackedFileLockPath(path, triageRecordLockSuffix)
-}
-
-// triageRecordLockSuffix is appended to the triage record's path to name the lock that guards it.
-const triageRecordLockSuffix = ".lock"
 
 // triageProfiles are the run profiles a task the triage strand creates may name.
 var triageProfiles = []string{"light", "solid"}
@@ -81,7 +42,8 @@ const triageWrites = "way forward: make only the triage strand's writes: " +
 // checkTriageStrand refuses a net change from the triage strand that its record does not allow.
 // A board with no triage record reader judges nothing and returns "", which is every board but a triage strand's.
 // On a pass it returns the strand the record names, which may create the task its create write makes.
-// The strand passes only while the record names it, and then only with the writes the record opens.
+// The strand passes only while the record names it and does not mark it ended.
+// It then passes only with the writes the record opens.
 // A create write makes one note of the listing a draft darn or motif task.
 // It may remove other notes of the listing it folds in.
 // A skip write sets the triage skip of a note of the listing that carries none.
@@ -101,6 +63,10 @@ func (b *Board) checkTriageStrand(loaded, after []Task, renamedFrom string) (str
 	}
 	if !found || record.Strand != b.strandName {
 		return "", fmt.Errorf("the triage record does not name the triage strand %s, so it writes nothing to the board; "+
+			"way forward: end this strand, since its triage has been concluded", b.strandName)
+	}
+	if record.Ended {
+		return "", fmt.Errorf("the triage record marks the triage strand %s ended, so it writes nothing to the board; "+
 			"way forward: end this strand, since its triage has been concluded", b.strandName)
 	}
 	if renamedFrom != "" {

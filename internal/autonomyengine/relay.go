@@ -60,10 +60,10 @@ type relayRecord struct {
 	Held map[string]heldHalt `json:"held,omitempty"`
 	// Answerers maps the id of each question an answerer works on to what the module keeps of it.
 	Answerers map[int64]answererEntry `json:"answerers,omitempty"`
-	// Offered maps the slug of each draft offer the orch was mailed to the fingerprint of its entries then,
-	// so an offer goes out again only once one of its entries changes.
+	// Offered maps the slug of each draft offer the orch was mailed to the revised key of its entries then,
+	// so an offer goes out again only once one of its entries is revised.
 	Offered map[string]string `json:"offered,omitempty"`
-	// Pending maps the slug of each draft offer that waits to be mailed to its fingerprint and the start of its wait.
+	// Pending maps the slug of each draft offer that waits to be mailed to its revised key and the start of its wait.
 	Pending map[string]pendingOffer `json:"pending_offers,omitempty"`
 	// Waits maps each run agent the module relayed an answer to, and that has posted nothing since, to its wait.
 	Waits map[string]agentWait `json:"waits,omitempty"`

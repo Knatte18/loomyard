@@ -1,6 +1,9 @@
-// triageagent_test.go pins the triage agent over the triage harness.
-// It covers when a `[dobby triage]` line starts an agent in place of the orch's post.
+// triageagent_test.go pins the dobby's side of the triage agent over the triage harness.
+// It covers when a `[dobby triage]` line runs the start verb in place of the orch's post, and what each refusal does.
 // It also covers how a settle, an escalate, a report that does not read, the deadline and a restart conclude the agent.
+// It covers how the records an older build left are concluded or removed.
+// The start seam stands in for the verb's child process: it starts the agent through triageagent.Start,
+// so the triage record the dobby concludes from is the one the verb writes.
 
 package dobbyengine
 
@@ -14,13 +17,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // triageAgentStrand is the full agent name the fake shuttle gives every triage agent's strand.
@@ -31,8 +35,10 @@ type triageAgentShuttleFake struct {
 	*tidyShuttleFake
 	// startErr is what StartNamed returns in place of a start.
 	startErr error
-	// afterStart runs after a start that succeeded, when set.
-	afterStart func()
+	// recordPath is the triage record, read at each stop.
+	recordPath string
+	// endedAtStop holds, for each stop, whether the triage record then marked the strand ended.
+	endedAtStop []bool
 }
 
 func (f *triageAgentShuttleFake) StartNamed(spec shuttleengine.Spec) (string, string, error) {
@@ -40,26 +46,65 @@ func (f *triageAgentShuttleFake) StartNamed(spec shuttleengine.Spec) (string, st
 		return "", "", f.startErr
 	}
 	guid, err := f.Start(spec)
-	if err == nil && f.afterStart != nil {
-		f.afterStart()
-	}
 	return guid, triageAgentStrand, err
+}
+
+func (f *triageAgentShuttleFake) StopStrand(guid string) error {
+	record, _, _ := triageagent.ReadRecord(f.recordPath)
+	f.endedAtStop = append(f.endedAtStop, record.Ended)
+	return f.tidyShuttleFake.StopStrand(guid)
 }
 
 // triageAgentFake holds what the triage agent's seams of one test answer, and what the dobby recorded through them.
 type triageAgentFake struct {
 	shuttle *triageAgentShuttleFake
+	// payloads are the start verb's payloads, in order.
+	payloads []triageagent.StartPayload
+	// refusal, when set, is the verb's output in place of a start.
+	refusal *triageagent.StartOutput
 	// entries are the board entries the board reading answers.
 	entries []TaskView
 	events  []hubevents.Draft
 }
 
-// wire gives d the triage agent's seams, the board reading and an event recorder.
-func (f *triageAgentFake) wire(d *daemon) {
+// wire gives the daemon of h the triage agent's seams, the board reading and an event recorder.
+// The start seam starts the agent over the payload's notes h.notes holds, through triageagent.Start.
+func (f *triageAgentFake) wire(h *intakeHarness) {
+	d := h.d
+	f.shuttle.recordPath = d.geom.TriageRecord
 	d.deps.Triage.Agent = TriageAgentDeps{
 		Shuttle: f.shuttle,
-		Resolve: func(string) (shuttleengine.ModelChoice, error) {
-			return shuttleengine.ModelChoice{Engine: "claude"}, nil
+		Start: func(_ context.Context, payload triageagent.StartPayload) (triageagent.StartOutput, error) {
+			f.payloads = append(f.payloads, payload)
+			if f.refusal != nil {
+				return *f.refusal, nil
+			}
+			var taken []NoteView
+			var fresh, due []string
+			for _, listed := range payload.Notes {
+				if at := slices.IndexFunc(h.notes, func(note NoteView) bool { return note.Slug == listed.Slug }); at >= 0 {
+					taken = append(taken, h.notes[at])
+				}
+				if listed.New {
+					fresh = append(fresh, listed.Slug)
+				}
+				if listed.Due {
+					due = append(due, listed.Slug)
+				}
+			}
+			notes := make([]triageagent.Note, len(taken))
+			for i, note := range taken {
+				notes[i] = note.TriageNote()
+			}
+			record, err := triageagent.Start(f.shuttle, triageagent.StartRequest{
+				RecordPath: d.geom.TriageRecord, AttemptsDir: d.geom.TriageAgentDir, StencilsDir: d.deps.StencilsDir,
+				Model: shuttleengine.ModelChoice{Engine: "claude"}, Timeout: 20 * time.Minute, Level: payload.Level,
+				Notes: notes, New: fresh, Due: due, Sweep: payload.Sweep, Releases: TriageReleases(taken), Now: h.now,
+			})
+			if err != nil {
+				return triageagent.StartOutput{Error: err.Error()}, nil
+			}
+			return triageagent.StartOutput{OK: true, Strand: record.Strand, Report: record.ReportPath(), Listing: record.Listing}, nil
 		},
 	}
 	d.deps.Tasks = func() ([]TaskView, error) { return slices.Clone(f.entries), nil }
@@ -80,12 +125,11 @@ func newTriageAgentHarness(t *testing.T) (*intakeHarness, *triageAgentFake) {
 	t.Helper()
 	h := newIntakeHarness(t, 60)
 	h.level = AutonomyFull
-	h.cfg.TriageAgent, h.cfg.TriageAgentTimeoutMin = "sonnet", 20
 	root := t.TempDir()
 	h.d.geom.TriageRecord = filepath.Join(root, "triage.json")
 	h.d.geom.TriageAgentDir = filepath.Join(root, TriageAgentDirName)
 	f := &triageAgentFake{shuttle: &triageAgentShuttleFake{tidyShuttleFake: &tidyShuttleFake{}}}
-	f.wire(h.d)
+	f.wire(h)
 	triageTick(h, triageMinute(0))
 	return h, f
 }
@@ -115,32 +159,20 @@ func skippedNote(note NoteView) NoteView {
 	return note
 }
 
-// agentInFlight returns the triage agent the state record holds, failing the test when none is.
-func agentInFlight(h *intakeHarness) TriageAgentState {
-	h.t.Helper()
-	agent := h.state().TriageAgent
-	if agent == nil {
-		h.t.Fatalf("the state record holds no triage agent; want one")
+// standingRecord reads the triage record, reporting false when none stands.
+func standingRecord(t *testing.T, h *intakeHarness) (triageagent.Record, bool) {
+	t.Helper()
+	record, found, err := triageagent.ReadRecord(h.d.geom.TriageRecord)
+	if err != nil {
+		t.Fatalf("ReadRecord() = %v; want nil", err)
 	}
-	return *agent
+	return record, found
 }
 
-// writeTriageReport writes body as the report of the triage agent in flight.
-func writeTriageReport(h *intakeHarness, body string) {
-	h.t.Helper()
-	path := filepath.Join(agentInFlight(h).Dir, triageAgentReportFile)
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		h.t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
-	}
-}
-
-// recordListing reads the triage record, reporting nil when none stands.
+// recordListing reads the triage record's listing, nil when none stands.
 func recordListing(t *testing.T, h *intakeHarness) []string {
 	t.Helper()
-	record, found, err := boardengine.ReadTriageRecord(h.d.geom.TriageRecord)
-	if err != nil {
-		t.Fatalf("ReadTriageRecord() = %v; want nil", err)
-	}
+	record, found := standingRecord(t, h)
 	if !found {
 		return nil
 	}
@@ -150,38 +182,46 @@ func recordListing(t *testing.T, h *intakeHarness) []string {
 	return record.Listing
 }
 
+// writeTriageReport writes body as the report of the triage agent the record names.
+func writeTriageReport(h *intakeHarness, body string) {
+	h.t.Helper()
+	record, found := standingRecord(h.t, h)
+	if !found {
+		h.t.Fatalf("no triage record stands; want one")
+	}
+	if err := os.WriteFile(record.ReportPath(), []byte(body), 0o644); err != nil {
+		h.t.Fatalf("WriteFile(%s) = %v; want nil", record.ReportPath(), err)
+	}
+}
+
 func TestTriageAgent(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("ALineAtFullStartsOneAgentAndHoldsTheNextLine", func(t *testing.T) {
+	t.Run("ALineAtFullRunsTheStartVerbOnceAndHoldsTheNextLine", func(t *testing.T) {
 		t.Parallel()
 		h, f := newTriageAgentHarness(t)
 		h.notes = []NoteView{immediateNote("alpha"), immediateNote("beta")}
 
 		triageTick(h, triageMinute(1))
 
-		if len(f.shuttle.started) != 1 || len(h.posts) != 0 {
-			t.Fatalf("agents started %d, posts %+v; want 1 and none", len(f.shuttle.started), h.posts)
+		want := triageagent.StartPayload{Level: AutonomyFull, Notes: []triageagent.PayloadNote{{Slug: "alpha", New: true}, {Slug: "beta", New: true}}}
+		if len(f.payloads) != 1 || !slices.Equal(f.payloads[0].Notes, want.Notes) || f.payloads[0].Level != want.Level || f.payloads[0].Sweep {
+			t.Fatalf("start payloads = %+v; want one, %+v", f.payloads, want)
 		}
-		spec := f.shuttle.started[0]
-		if spec.Role != TriageAgentRole || spec.ConfigRole != agentconfig.RoleTriage || spec.ContextCap != 0 || spec.Timeout != 20*time.Minute ||
-			!strings.Contains(spec.Prompt, "N-alpha `alpha`") || !strings.Contains(spec.Prompt, "N-beta `beta`") {
-			t.Errorf("agent spec role %q, config role %q, context cap %d, timeout %v, prompt %q; want the triage role, no cap, 20m and both notes",
-				spec.Role, spec.ConfigRole, spec.ContextCap, spec.Timeout, spec.Prompt)
+		if len(h.posts) != 0 {
+			t.Errorf("posts = %+v; want none", h.posts)
 		}
-		if listing := recordListing(t, h); !slices.Equal(listing, []string{"alpha", "beta"}) {
-			t.Errorf("triage record listing = %v; want [alpha beta]", listing)
-		}
-		if record, _, err := boardengine.ReadTriageRecord(h.d.geom.TriageRecord); err != nil || !record.Releases ||
-			!strings.Contains(spec.Prompt, triageAgentReleaseWrite) {
-			t.Errorf("triage record %+v (%v), prompt %q; want the release write open in both", record, err, spec.Prompt)
+		record, _ := standingRecord(t, h)
+		if !slices.Equal(record.Listing, []string{"alpha", "beta"}) || !record.Releases || record.Level != AutonomyFull ||
+			!record.Deadline.Equal(triageMinute(21)) {
+			t.Errorf("triage record = %+v; want alpha and beta listed, the release write open, at full, due at minute 21", record)
 		}
 		if triage := f.eventsOf(hubevents.KindTriage); len(triage) != 1 {
 			t.Errorf("triage events = %+v; want one", triage)
 		}
-		if seen := h.state().Triage.Seen; len(seen) != 0 {
-			t.Errorf("seen while the agent runs = %v; want none", seen)
+		if memory := h.state(); len(memory.Triage.Seen) != 0 || memory.TriageAgent != nil {
+			t.Errorf("seen while the agent runs = %v, state agent %+v; want none and none", memory.Triage.Seen, memory.TriageAgent)
 		}
 
 		err := UpdateState(h.d.geom.StatePath, func(s *State) error {
@@ -195,9 +235,9 @@ func TestTriageAgent(t *testing.T) {
 		triageTick(h, triageMinute(2))
 
 		memory := h.state().Triage
-		if len(f.shuttle.started) != 1 || len(h.posts) != 0 || !memory.LineOwed || slices.Contains(memory.Seen, "gamma") {
-			t.Errorf("a second line: agents started %d, posts %+v, owed %t, seen %v; want 1, none, owed and gamma unseen",
-				len(f.shuttle.started), h.posts, memory.LineOwed, memory.Seen)
+		if len(f.payloads) != 1 || len(h.posts) != 0 || !memory.LineOwed || slices.Contains(memory.Seen, "gamma") {
+			t.Errorf("a second line: starts %d, posts %+v, owed %t, seen %v; want 1, none, owed and gamma unseen",
+				len(f.payloads), h.posts, memory.LineOwed, memory.Seen)
 		}
 	})
 
@@ -253,7 +293,7 @@ func TestTriageAgent(t *testing.T) {
 			at: 22, prefix: triageLinePrefix, contains: "; the triage agent's report does not read: ", released: true,
 		},
 		{
-			name: "NoReportByTheDeadlineHandsTheLineOn",
+			name: "NoReportByTheDeadlineHandsTheLineOnOnce",
 			at:   22, prefix: triageLinePrefix, contains: "; the triage agent wrote no report by its deadline", asks: true,
 		},
 	}
@@ -311,18 +351,21 @@ func TestTriageAgent(t *testing.T) {
 				settles[0].Class != hubevents.ClassLymSettle || settles[0].Delivery != tt.settled):
 				t.Errorf("settle events = %+v; want one lym-settle by %s delivered %s", settles, triageAgentStrand, tt.settled)
 			}
-			if agent := h.state().TriageAgent; agent != nil || recordListing(t, h) != nil || !slices.Equal(f.shuttle.stopped, []string{"strand-1"}) {
-				t.Errorf("after the conclusion: agent %+v, strands stopped %q; want no agent, no record and strand-1 stopped", agent, f.shuttle.stopped)
+			if recordListing(t, h) != nil || !slices.Equal(f.shuttle.stopped, []string{"strand-1"}) || !slices.Equal(f.shuttle.endedAtStop, []bool{true}) {
+				t.Errorf("after the conclusion: strands stopped %q, record ended at each stop %v; want no record, strand-1 stopped once, the record ended first",
+					f.shuttle.stopped, f.shuttle.endedAtStop)
 			}
 			if seen := h.state().Triage.Seen; !slices.Contains(seen, "gamma") {
 				t.Errorf("seen = %v; want gamma, the note the agent skipped", seen)
 			}
 
-			// The orch clears gamma's skip: the next line lists it.
+			// The orch clears gamma's skip: the next line starts a second agent and mails nothing.
+			posts := len(h.posts)
 			h.notes = []NoteView{immediateNote("gamma"), immediateNote("delta")}
 			triageTick(h, triageMinute(tt.at+1))
-			if listing := recordListing(t, h); len(f.shuttle.started) != 2 || !slices.Equal(listing, []string{"gamma", "delta"}) {
-				t.Errorf("after the skip is cleared: agents started %d, listing %v; want 2 and [gamma delta]", len(f.shuttle.started), listing)
+			if listing := recordListing(t, h); len(f.payloads) != 2 || !slices.Equal(listing, []string{"gamma", "delta"}) || len(h.posts) != posts {
+				t.Errorf("after the skip is cleared: starts %d, listing %v, posts %d; want 2, [gamma delta] and still %d",
+					len(f.payloads), listing, len(h.posts), posts)
 			}
 		})
 	}
@@ -354,7 +397,7 @@ func TestTriageAgent(t *testing.T) {
 		}
 	})
 
-	t.Run("AHandOnThatFailsIsRetriedAndItsNotesStayUnseen", func(t *testing.T) {
+	t.Run("AHandOnThatFailsIsRetriedWhileTheBoardRefusesTheEndedStrand", func(t *testing.T) {
 		t.Parallel()
 		h, _ := newTriageAgentHarness(t)
 		h.notes = []NoteView{immediateNote("alpha")}
@@ -364,19 +407,28 @@ func TestTriageAgent(t *testing.T) {
 
 		triageTick(h, triageMinute(2))
 
-		memory := h.state()
-		if len(h.posts) != 0 || memory.TriageAgent == nil || memory.TriageAgent.HandOn == "" || slices.Contains(memory.Triage.Seen, "alpha") {
-			t.Fatalf("the orch down: posts %+v, agent %+v, seen %v; want none, the hand-on owed and alpha unseen",
-				h.posts, memory.TriageAgent, memory.Triage.Seen)
+		record, found := standingRecord(t, h)
+		if len(h.posts) != 0 || !found || !record.Ended || record.HandOn == "" || record.Mailed || slices.Contains(h.state().Triage.Seen, "alpha") {
+			t.Fatalf("the orch down: posts %+v, record %+v (standing %t), seen %v; want none, an ended record owing an unmailed hand-on and alpha unseen",
+				h.posts, record, found, h.state().Triage.Seen)
 		}
+		boardDir := t.TempDir()
+		boardkit.WriteBoard(t, boardDir, `{"id":1,"slug":"alpha","title":"Alpha","kind":"note","labels":["bug"],"depends_on":[]}`)
+		board := boardengine.New(boardengine.Config{
+			Path: boardDir, Readme: "Home.md", DesignPrefix: "proposal-", SkipGit: true, StrandName: triageAgentStrand,
+			Types: []boardengine.Label{{Name: "bug"}}, TriageListing: triageagent.BoardListing(h.d.geom.TriageRecord),
+		})
+		if _, err := board.UpsertTask(map[string]any{"slug": "alpha", "triage_skip": "too late"}); err == nil || !strings.Contains(err.Error(), "marks the triage strand") {
+			t.Errorf("the ended strand's write = %v; want the refusal of a strand its record marks ended", err)
+		}
+
 		h.orchDown = false
 		triageTick(h, triageMinute(3))
 
-		memory = h.state()
-		if len(h.posts) != 1 || !strings.HasSuffix(h.posts[0].line, "; the triage agent escalated: Build alpha?") ||
-			memory.TriageAgent != nil || !slices.Contains(memory.Triage.Seen, "alpha") {
-			t.Errorf("the orch back: posts %+v, agent %+v, seen %v; want the hand-on posted, no agent and alpha seen",
-				h.posts, memory.TriageAgent, memory.Triage.Seen)
+		if _, found := standingRecord(t, h); len(h.posts) != 1 || !strings.HasSuffix(h.posts[0].line, "; the triage agent escalated: Build alpha?") ||
+			found || !slices.Contains(h.state().Triage.Seen, "alpha") {
+			t.Errorf("the orch back: posts %+v, record standing %t, seen %v; want the hand-on posted, no record and alpha seen",
+				h.posts, found, h.state().Triage.Seen)
 		}
 	})
 
@@ -401,39 +453,57 @@ func TestTriageAgent(t *testing.T) {
 		}
 	})
 
-	t.Run("AFailedStartPostsTheLineAsToday", func(t *testing.T) {
+	t.Run("AStartRefusal", func(t *testing.T) {
 		t.Parallel()
-		h, f := newTriageAgentHarness(t)
-		f.shuttle.startErr = errors.New("no window")
-		h.notes = []NoteView{immediateNote("alpha")}
-
-		triageTick(h, triageMinute(1))
-
-		lines := h.postsWith(triageLinePrefix)
-		if len(lines) != 1 || !strings.Contains(lines[0].line, releaseAsk) || h.state().TriageAgent != nil || recordListing(t, h) != nil {
-			t.Errorf("triage lines %+v; want the line posted at full, no agent and no record", lines)
+		tests := []struct {
+			name string
+			// refusal is the verb's output, nil for a start the shuttle fails.
+			refusal *triageagent.StartOutput
+			// posted is the text the one posted line ends with, empty for no post.
+			posted string
+			// proposes reports that the posted line asks for proposals to the operator in place of the release.
+			proposes bool
+			// seen reports that the line's note enters the seen set.
+			seen bool
+		}{
+			{name: "OfAStartThatFailsPostsTheLineWithTheRefusal", posted: "; the triage agent did not start: start the triage agent: no window"},
+			{name: "OverALiveAgentHoldsTheLine", refusal: &triageagent.StartOutput{Error: "the triage agent lives", Refusal: triageagent.RefusalAgentLive}},
+			{name: "OverAnEndedAgentPostsTheLineWithTheRefusal",
+				refusal: &triageagent.StartOutput{Error: "its strand has ended", Refusal: triageagent.RefusalAgentEnded},
+				posted:  "; the triage agent did not start: its strand has ended"},
+			{name: "OfTheWorktreesOwnLevelPostsTheLineAskingForProposals",
+				refusal: &triageagent.StartOutput{Error: "no triage agent starts here", Refusal: triageagent.RefusalWorktreeLevel},
+				posted:  "; the triage agent did not start: no triage agent starts here", proposes: true},
+			{name: "ThatLeavesOutEveryNoteDropsTheLine", seen: true, refusal: &triageagent.StartOutput{
+				Error: "every listed note is left out", Refusal: triageagent.RefusalNoNote,
+				LeftOut: []triageagent.LeftOut{{Slug: "alpha", Why: "it is parked"}},
+			}},
 		}
-	})
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h, f := newTriageAgentHarness(t)
+				f.shuttle.startErr = errors.New("no window")
+				f.refusal = tt.refusal
+				h.notes = []NoteView{immediateNote("alpha")}
 
-	t.Run("AStateWriteThatFailsAfterTheStartStopsTheAgentAndPostsTheLine", func(t *testing.T) {
-		t.Parallel()
-		h, f := newTriageAgentHarness(t)
-		h.notes = []NoteView{immediateNote("alpha")}
-		// A directory in place of the state record makes the write that follows the start fail.
-		f.shuttle.afterStart = func() {
-			if err := os.Remove(h.d.geom.StatePath); err != nil {
-				t.Errorf("Remove(%s) = %v; want nil", h.d.geom.StatePath, err)
-			}
-			if err := os.Mkdir(h.d.geom.StatePath, 0o755); err != nil {
-				t.Errorf("Mkdir(%s) = %v; want nil", h.d.geom.StatePath, err)
-			}
-		}
+				triageTick(h, triageMinute(1))
 
-		triageTick(h, triageMinute(1))
-
-		lines := h.postsWith(triageLinePrefix)
-		if len(lines) != 1 || !slices.Equal(f.shuttle.stopped, []string{"strand-1"}) || recordListing(t, h) != nil {
-			t.Errorf("triage lines %+v, strands stopped %q; want the line posted, strand-1 stopped and no record", lines, f.shuttle.stopped)
+				lines := h.postsWith(triageLinePrefix)
+				switch {
+				case tt.posted == "" && len(lines) != 0:
+					t.Errorf("triage lines = %+v; want none", lines)
+				case tt.posted != "" && (len(lines) != 1 || !strings.HasSuffix(lines[0].line, tt.posted) ||
+					strings.Contains(lines[0].line, releaseAsk) == tt.proposes || strings.Contains(lines[0].line, "propose") != tt.proposes):
+					t.Errorf("triage lines = %+v; want one at full ending %q, asking for proposals: %t", lines, tt.posted, tt.proposes)
+				}
+				if seen := slices.Contains(h.state().Triage.Seen, "alpha"); seen != tt.seen && tt.posted == "" {
+					t.Errorf("alpha seen = %t; want %t", seen, tt.seen)
+				}
+				if _, found := standingRecord(t, h); found {
+					t.Error("a triage record stands; want none")
+				}
+			})
 		}
 	})
 
@@ -463,8 +533,8 @@ func TestTriageAgent(t *testing.T) {
 				triageTick(h, triageMinute(1))
 
 				lines := h.postsWith(triageLinePrefix)
-				if len(f.shuttle.started) != 0 || len(lines) != 1 || lines[0].level != tt.wantLevel || !strings.Contains(lines[0].line, "propose") {
-					t.Errorf("agents started %d, triage lines %+v; want none and one proposing line at %s", len(f.shuttle.started), lines, tt.wantLevel)
+				if len(f.payloads) != 0 || len(lines) != 1 || lines[0].level != tt.wantLevel || !strings.Contains(lines[0].line, "propose") {
+					t.Errorf("starts %d, triage lines %+v; want none and one proposing line at %s", len(f.payloads), lines, tt.wantLevel)
 				}
 			})
 		}
@@ -494,50 +564,128 @@ func TestTriageAgent(t *testing.T) {
 
 		triageTick(h, triageMinute(1))
 
-		if len(f.shuttle.started) != 1 || len(h.posts) != 0 || !agentInFlight(h).Sweep {
-			t.Fatalf("agents started %d, posts %+v; want one sweep agent and no post", len(f.shuttle.started), h.posts)
-		}
-		if listing := recordListing(t, h); !slices.Equal(listing, []string{"docs-note"}) {
-			t.Errorf("sweep listing = %v; want [docs-note]: the decision, parked, feature, research, young covered and run-waiting notes stay out", listing)
-		}
-		if prompt := f.shuttle.started[0].Prompt; !strings.Contains(prompt, "R-docs `docs-note` (docs, board)") ||
-			!strings.Contains(prompt, " due") || !strings.Contains(prompt, "recipe `motif`") {
-			t.Errorf("sweep prompt = %q; want docs-note marked due and the motif write open", prompt)
+		wantNotes := []triageagent.PayloadNote{{Slug: "docs-note", Due: true}}
+		if record, _ := standingRecord(t, h); len(f.payloads) != 1 || !f.payloads[0].Sweep || !slices.Equal(f.payloads[0].Notes, wantNotes) ||
+			len(h.posts) != 0 || !record.Sweep {
+			t.Fatalf("start payloads %+v, posts %+v; want one sweep start over %+v alone, a sweep record and no post: "+
+				"the decision, parked, feature, research, young covered and run-waiting notes stay out", f.payloads, h.posts, wantNotes)
 		}
 
 		writeTriageReport(h, "verdict: settled\nwhy: docs alone\nnotes:\n  docs-note: skipped\n")
 		triageTick(h, triageMinute(2))
 		triageTick(h, triageMinute(3))
 
-		if memory := h.state(); len(f.shuttle.started) != 1 || memory.TriageAgent != nil || !memory.Triage.SweptAt["docs-note"].Equal(triageMinute(1)) {
-			t.Errorf("after the settle: agents started %d, agent %+v, swept %v; want 1, none and docs-note swept at minute 1",
-				len(f.shuttle.started), memory.TriageAgent, memory.Triage.SweptAt)
+		if memory := h.state(); len(f.payloads) != 1 || !memory.Triage.SweptAt["docs-note"].Equal(triageMinute(1)) {
+			t.Errorf("after the settle: starts %d, swept %v; want 1 and docs-note swept at minute 1", len(f.payloads), memory.Triage.SweptAt)
 		}
 
 		// The note is still a note once beam.triage_wait_h has passed since its sweep.
 		h.notes = []NoteView{uncovered}
 		triageTick(h, triageMinute(1+24*60))
 
-		if listing := recordListing(t, h); len(f.shuttle.started) != 2 || !slices.Equal(listing, []string{"docs-note"}) {
-			t.Errorf("past the wait: agents started %d, listing %v; want 2 and [docs-note]", len(f.shuttle.started), listing)
+		if listing := recordListing(t, h); len(f.payloads) != 2 || !slices.Equal(listing, []string{"docs-note"}) {
+			t.Errorf("past the wait: starts %d, listing %v; want 2 and [docs-note]", len(f.payloads), listing)
 		}
 	})
 
-	t.Run("ARestartedDobbyConcludesItsAgentFromTheStateRecord", func(t *testing.T) {
+	t.Run("ARefusedSweepStartWaitsOutTheTriageWait", func(t *testing.T) {
+		t.Parallel()
+		h, f := newTriageAgentHarness(t)
+		f.refusal = &triageagent.StartOutput{Error: "no triage agent starts here", Refusal: triageagent.RefusalWorktreeLevel}
+		uncovered := bugNoteAt("docs-note", "R-docs", triageMinute(0).Add(30*time.Second))
+		uncovered.Labels = []string{"docs", "board"}
+		h.notes = []NoteView{uncovered}
+
+		triageTick(h, triageMinute(1))
+		triageTick(h, triageMinute(2))
+
+		if len(f.payloads) != 1 {
+			t.Errorf("starts within the wait = %d; want 1", len(f.payloads))
+		}
+		triageTick(h, triageMinute(1+24*60))
+		if len(f.payloads) != 2 {
+			t.Errorf("starts past the wait = %d; want 2", len(f.payloads))
+		}
+	})
+
+	t.Run("ARestartedDobbyConcludesItsAgentFromTheTriageRecord", func(t *testing.T) {
 		t.Parallel()
 		h, f := newTriageAgentHarness(t)
 		h.notes = []NoteView{immediateNote("alpha")}
 		triageTick(h, triageMinute(1))
 		h.restart()
-		f.wire(h.d)
+		f.wire(h)
 		f.entries = []TaskView{{Slug: "alpha", Kind: boardengine.KindTask}}
 		h.notes = nil
 		writeTriageReport(h, "verdict: settled\nwhy: alpha alone\nnotes:\n  alpha: task alpha\n")
 
 		triageTick(h, triageMinute(2))
 
-		if lines := h.postsWith(triageAgentLinePrefix); len(lines) != 1 || h.state().TriageAgent != nil {
-			t.Errorf("after the restart: settle lines %+v; want one, and no agent left", lines)
+		if _, found := standingRecord(t, h); len(h.postsWith(triageAgentLinePrefix)) != 1 || found {
+			t.Errorf("after the restart: settle lines %+v, record standing %t; want one, and no record left", h.postsWith(triageAgentLinePrefix), found)
+		}
+	})
+
+	t.Run("AnOlderBuildsRecords", func(t *testing.T) {
+		t.Parallel()
+		// bare is the triage record an older build wrote beside its state record's agent: the strand and its listing alone.
+		const bare = `{"strand":"ly:triage","listing":["alpha"]}`
+		tests := []struct {
+			name string
+			// record is the triage record's file, and kept the agent the state record keeps, nil for none.
+			record string
+			kept   *triageagent.Record
+			// concluded reports that the kept agent's report concludes it with one settle line.
+			concluded bool
+		}{
+			{name: "AnAgentTheStateRecordKeepsIsConcludedFromThatEntry", record: bare, concluded: true, kept: &triageagent.Record{
+				StrandGUID: "strand-9", Strand: triageAgentStrand, Level: AutonomyFull, Listing: []string{"alpha"}, New: []string{"alpha"},
+				Started: triageMinute(0), Deadline: triageMinute(20),
+			}},
+			{name: "AKeptAgentReplacesARecordThatDoesNotDecode", record: `{"strand":`, concluded: true, kept: &triageagent.Record{
+				StrandGUID: "strand-9", Strand: triageAgentStrand, Level: AutonomyFull, Listing: []string{"alpha"}, New: []string{"alpha"},
+				Started: triageMinute(0), Deadline: triageMinute(20),
+			}},
+			{name: "ABareRecordWithNoEntryIsRemovedWithNoMail", record: bare},
+			{name: "ARecordThatDoesNotDecodeIsRemovedWithNoMail", record: `{"strand":`},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h, f := newTriageAgentHarness(t)
+				if err := os.WriteFile(h.d.geom.TriageRecord, []byte(tt.record), 0o644); err != nil {
+					t.Fatalf("WriteFile(triage record) = %v; want nil", err)
+				}
+				if tt.kept != nil {
+					tt.kept.Dir = t.TempDir()
+					if err := os.WriteFile(tt.kept.ReportPath(), []byte("verdict: settled\nwhy: alpha alone\nnotes:\n  alpha: task alpha\n"), 0o644); err != nil {
+						t.Fatalf("WriteFile(report) = %v; want nil", err)
+					}
+					err := UpdateState(h.d.geom.StatePath, func(s *State) error {
+						s.TriageAgent = tt.kept
+						return nil
+					})
+					if err != nil {
+						t.Fatalf("UpdateState() = %v; want nil", err)
+					}
+					// The note stays on the board, since the triage step drops a seen note the board no longer holds.
+					h.notes = []NoteView{immediateNote("alpha")}
+				}
+
+				triageTick(h, triageMinute(1))
+
+				memory := h.state()
+				if _, found := standingRecord(t, h); found || memory.TriageAgent != nil {
+					t.Errorf("record standing %t, state agent %+v; want neither", found, memory.TriageAgent)
+				}
+				settles := h.postsWith(triageAgentLinePrefix)
+				if tt.concluded != (len(settles) == 1 && slices.Contains(memory.Triage.Seen, "alpha")) || len(h.posts) != len(settles) {
+					t.Errorf("posts %+v, seen %v; want one settle line and alpha seen: %t", h.posts, memory.Triage.Seen, tt.concluded)
+				}
+				if len(f.payloads) != 0 {
+					t.Errorf("starts = %d; want none", len(f.payloads))
+				}
+			})
 		}
 	})
 }

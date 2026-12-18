@@ -486,7 +486,8 @@
 // A release write is open while the record's Releases is set.
 // It changes only the depends_on of a draft task of the listing and that task's release from draft.
 // A task labelled feature is never released.
-// Every other change is refused naming its way forward, and so is every write once the record no longer names the strand.
+// Every other change is refused naming its way forward.
+// So is every write once the record no longer names the strand or marks it ended.
 // A listed note the board no longer holds as a note is refused with the way forward to report it gone.
 //
 // # Rename

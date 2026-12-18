@@ -1,6 +1,7 @@
-// dobbywire.go exports the battencli wirings the beam daemon and the intake verbs reuse.
-// One releases a run's parent lock record; the others build a shuttle runner over a worktree's reed geometry,
-// and the intake agent's shuttle over the prime's.
+// dobbywire.go exports the battencli wirings the beam daemon and the intake and triage verbs reuse.
+// One releases a run's parent lock record.
+// One builds a shuttle runner over a worktree's reed geometry.
+// The others build the intake agent's shuttle over the prime's and the triage agent's over a worktree's.
 
 package battencli
 
@@ -12,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // ReleaseRunParentLock releases the parent lock record that names the run of slug's task pair.
@@ -57,4 +59,18 @@ func IntakeShuttle(prime *lymcwd.Location) (*intakeagent.Shuttle, error) {
 	}
 	access.Runner.SetPause(pauseGeometry)
 	return intakeagent.NewShuttle(access.Runner, access.Reed), nil
+}
+
+// TriageShuttle builds the shuttle the triage agent runs through over worktree, with reed over the worktree's session.
+func TriageShuttle(worktree *lymcwd.Location) (*triageagent.RunnerShuttle, error) {
+	access, err := primeAccess(worktree, fabricengine.ConfigDirs(worktree))
+	if err != nil {
+		return nil, err
+	}
+	pauseGeometry, err := hubgeom.PauseGeometry(worktree)
+	if err != nil {
+		return nil, err
+	}
+	access.Runner.SetPause(pauseGeometry)
+	return triageagent.NewShuttle(access.Runner, access.Reed), nil
 }

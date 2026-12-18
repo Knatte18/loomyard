@@ -117,6 +117,16 @@ func TriageRecordPath(location *lymcwd.Location, slug string) (string, error) {
 	return filepath.Join(beamDir, lymdirs.TriageRecordName), nil
 }
 
+// TriageAgentDirPath returns the directory of the triage agent's attempts in the worktree slug names in location's hub.
+// slug is a beam's slug, or empty for the prime; the directory lies beside the worktree's triage record.
+func TriageAgentDirPath(location *lymcwd.Location, slug string) (string, error) {
+	beamDir, err := namedDobbyBeamDir(location, slug)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(beamDir, dobbyengine.TriageAgentDirName), nil
+}
+
 // DobbyStatePath returns the path of the state record the dobby of one worktree of location's hub keeps.
 // slug names that worktree, a beam's slug, or is empty for the prime.
 // The record lies in the worktree's own `.lym/beam/` directory.

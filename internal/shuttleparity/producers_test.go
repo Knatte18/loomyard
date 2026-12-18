@@ -38,6 +38,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
@@ -111,7 +112,7 @@ func producers(t *testing.T, fx parityFixture) []producer {
 		{"internal/dobbyengine#TidySpec", buildBoardTidy},
 		{"internal/dobbyengine#BeamDescribeSpec", buildBeamDescribe},
 		{"internal/dobbyengine#PiecerSpec", buildPiecer},
-		{"internal/dobbyengine#TriageAgentSpec", buildTriageAgent},
+		{"internal/triageagent#Spec", buildTriageAgent},
 		{"internal/autonomyengine#AnswererSpec", buildAnswerer},
 		{"internal/intakeagent#Spec", buildIntakeAgent},
 		{"internal/mergeresolve#buildConflictSpec", buildConflict},
@@ -430,7 +431,7 @@ func buildAnswerer(fx parityFixture, engine string) (shuttleengine.Spec, error) 
 
 func buildTriageAgent(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
-	prompt, err := dobbyengine.TriageAgentPrompt(env.StencilsDir, engine, dobbyengine.TriageAgentPromptInput{
+	prompt, err := triageagent.Prompt(env.StencilsDir, engine, triageagent.PromptInput{
 		Notes:      "- N1 `stand-in-note` (board) 2h old new",
 		Writes:     "- the stand-in write",
 		Date:       "2026-12-05",
@@ -442,7 +443,7 @@ func buildTriageAgent(fx parityFixture, engine string) (shuttleengine.Spec, erro
 	}
 	return promptSpec(engine, prompt, shuttleengine.Spec{
 		ConfigRole: agentconfig.RoleTriage,
-		Role:       dobbyengine.TriageAgentRole,
+		Role:       triageagent.Role,
 	}), nil
 }
 

@@ -220,6 +220,8 @@ func TestTriageStrandGuard(t *testing.T) {
 		{name: "RecordGone", noRecord: true, act: upsert(map[string]any{"slug": "kept", "triage_skip": "waits"}), wayForward: "end this strand"},
 		{name: "RecordNamesAnotherStrand", record: &boardengine.TriageRecord{Strand: "ly:other-beam:triage", Listing: listed.Listing},
 			act: upsert(darn("kept", nil)), wayForward: "end this strand"},
+		{name: "RecordMarksTheStrandEnded", record: &boardengine.TriageRecord{Strand: triageStrand, Listing: listed.Listing, Ended: true},
+			act: upsert(map[string]any{"slug": "kept", "triage_skip": "waits"}), wayForward: "end this strand"},
 	}
 
 	for _, tt := range tests {

@@ -35,7 +35,15 @@ func TestModule_MailsTheOrchNothingForAReleasedDraftOrAnAgentWaitingOnItsAnswer(
 		Types: []boardengine.Label{{Name: "feature"}, {Name: "bug"}},
 	}
 	board := boardengine.New(config)
-	w.board = func() (*boardengine.Board, boardengine.Config, error) { return board, config, nil }
+	level := func(slug string) stopclass.Reading {
+		if w.onLevel != nil {
+			w.onLevel(slug)
+		}
+		return stopclass.Reading{Level: w.level, Read: true}
+	}
+	w.releaseOffers = func() (autonomyengine.ReleasePlan, error) {
+		return autonomyengine.PlanReleases(board, config, "", level)
+	}
 	module := w.newModule()
 
 	// The offers wait out their quiet window from a tick one window back.
@@ -44,6 +52,8 @@ func TestModule_MailsTheOrchNothingForAReleasedDraftOrAnAgentWaitingOnItsAnswer(
 	releasedOnRead := map[string]string{"lone": "lone", "proj": "member"}
 	w.onLevel = func(slug string) {
 		if released, releases := releasedOnRead[slug]; releases {
+			// The plan is read again as the offer is mailed, so each draft is released at its first read alone.
+			delete(releasedOnRead, slug)
 			if err := board.SetStatus(released, nil); err != nil {
 				t.Errorf("SetStatus(%s, released) = %v; want nil", released, err)
 			}

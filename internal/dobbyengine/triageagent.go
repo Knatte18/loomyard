@@ -1,7 +1,8 @@
-// triageagent.go implements the dobby's triage agent, a cold agent that takes a `[dobby triage]` line.
-// Its line holds notes the settlement table's note-to-task row gives the autonomy module.
-// It also concludes the agent: a settled report records a lym-settle event with the agent as actor.
-// An escalate, a report that does not read or the deadline owes the orch the line, posted until it posts.
+// triageagent.go holds the dobby's side of the triage agent, a cold agent that takes a `[dobby triage]` line.
+// The dobby starts it by running `lym board triage start` as a child, over notes the note-to-task row gives the module.
+// It concludes the agent from the triage record that verb writes.
+// A settled report records a lym-settle event.
+// An escalate, a report that does not read or the deadline owe the orch the line, mailed once.
 
 package dobbyengine
 
@@ -11,38 +12,22 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/parentdirective"
-	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/stencil"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
-const (
-	// TriageAgentRole is the agent-name role of a triage agent's strand.
-	TriageAgentRole = agentname.RoleTriage
-	// triageAgentStencilName is the registered name of the triage agent's opening stencil.
-	triageAgentStencilName = "beam-template-triage-agent"
-	// triageAgentReportFile is the file in a triage agent's attempt directory that the agent writes its report to.
-	triageAgentReportFile = "report.yaml"
-	// triageAgentLinePrefix opens the line the orch gets for a triage line an agent settled while lym settles wake it.
-	triageAgentLinePrefix = "[dobby triage-agent] "
-	// triageAgentDirLayout names an attempt directory by its start's UTC time.
-	triageAgentDirLayout = "20060102T150405Z"
-)
+// triageAgentLinePrefix opens the line the orch gets for a triage line an agent settled while lym settles wake it.
+const triageAgentLinePrefix = "[dobby triage-agent] "
 
 // The verdicts a triage agent writes, and the outcomes its report gives a listed note.
 const (
@@ -60,73 +45,14 @@ const (
 	triageOutcomeGone = "gone"
 )
 
-// triageAgentWrites are how the prompt words the triage agent's board writes, in the order it lists them.
-// The settlement table's note-to-task row opens them all wherever the agent takes a line.
-var triageAgentWrites = []string{
-	"A create write turns one group into a draft darn task: " +
-		"kind `task` with recipe `darn`, the profile `lym board entry-types` gives it, where that is `light` or `solid`, " +
-		"priority `normal`, a body, labels and the project, and naming no status, so the board drafts the task. " +
-		"A note whose profile is another is left a note, reported `waits` and escalated to the orch with that profile. " +
-		"A group of one note takes `lym board upsert` of that note with these fields, and keeps its title and its `depends_on`. " +
-		"A bundle takes `lym board merge`, which keeps one note and folds the group's other notes into it, " +
-		"its `upsert` giving the kept note these fields, a `title` that covers every note in the group, " +
-		"and a `depends_on` holding every entry the group's notes' `depends_on` name. " +
-		"Run `lym board merge --help` for its payload.",
-	"A note `lym board entry-types` makes a motif task, " +
-		"never a `bug` or `enhancement` note with no `motif_reason` already on it, becomes a draft motif task of its own: " +
-		"a create write of that note alone, with recipe `motif` in place of `darn` and the other fields as for a darn task.",
-	"A skip write sets `triage_skip` on a listed note that carries none, and changes nothing else: " +
-		"`lym board upsert '{\"slug\":\"<slug>\",\"triage_skip\":\"<reason>\",\"why\":\"<why>\"}'`, the reason opening as What you do says.",
-}
-
-// triageAgentReleaseWrite is how the prompt words the release write, open where the agent releases the tasks it makes.
-const triageAgentReleaseWrite = "A release write releases a task you made, once it is made, " +
-	"unless it carries the `feature` label or its body records an operator hold. " +
-	"First set the task's `depends_on` with `lym board set-deps '{\"slug\":\"<slug>\",\"depends_on\":[...],\"why\":\"<why>\"}'`: " +
-	"every entry its notes' `depends_on` name and every wait its notes' items above name, " +
-	"less a task it bundles itself and a wait on the task made from a note that became no task, " +
-	"a wait on a note folded into a bundle naming the bundle's task, " +
-	"and the chain each notice of your board writes asks for, less a wait that would close a cycle. " +
-	"Then release it with `lym board set-status '{\"slug\":\"<slug>\",\"status\":null,\"why\":\"<why>\"}'`."
-
 // TriageAgentDeps are the seams of the triage agent, which the hub wiring gives to every dobby.
-// A nil Shuttle or Resolve starts no triage agent, and every `[dobby triage]` line goes to the orch as before.
+// A nil Shuttle or Start starts no triage agent, and every `[dobby triage]` line goes to the orch as before.
 type TriageAgentDeps struct {
-	// Shuttle starts and stops the triage agents, naming the strand each start launches.
-	// The triage record carries that name, which the board compares with a writing session's name.
-	Shuttle NamedAgentShuttle
-	// Resolve resolves beam.triage_agent's model-spec to the model choice a triage agent launches with.
-	Resolve func(spec string) (shuttleengine.ModelChoice, error)
-}
-
-// TriageAgentState is the triage agent in flight, or one whose line still owes the orch its hand-on.
-// The state record keeps it, so a restarted dobby concludes it.
-type TriageAgentState struct {
-	// StrandGUID is the agent's strand, and Strand its full agent name.
-	StrandGUID string `json:"strand_guid"`
-	Strand     string `json:"strand"`
-	// Level is the autonomy level of the line the agent took, at which its settle is delivered and its hand-on posted.
-	Level AutonomyLevel `json:"level"`
-	// Listing holds the slugs of the notes the line listed, New those it marked new and Due those it marked due.
-	Listing []string `json:"listing"`
-	New     []string `json:"new,omitempty"`
-	Due     []string `json:"due,omitempty"`
-	// Dir is the agent's attempt directory, which holds its report.
-	Dir string `json:"dir"`
-	// Started is when the agent started.
-	Started time.Time `json:"started,omitzero"`
-	// Deadline is when the agent is due to have written its report, before its waits at a usage limit move it.
-	Deadline time.Time `json:"deadline"`
-	// HandOn is why the line goes on to the orch once the agent ended without settling it; empty while none is owed.
-	HandOn string `json:"hand_on,omitempty"`
-	// Sweep reports that the agent took a sweep line, whose notes triage did not take, rather than a triage line.
-	Sweep bool `json:"sweep,omitempty"`
-	// Releases reports that the agent releases the tasks it makes, through the release write, in the step that makes them.
-	Releases bool `json:"releases,omitempty"`
-	// Waits words, for each listed note's slug, what its task waits on before that release, as read at the agent's start;
-	// a hand-on names them to the orch.
-	// The notes the agent makes into tasks are no longer read as notes once it ends.
-	Waits map[string]string `json:"waits,omitempty"`
+	// Shuttle stops a triage agent's strand and reads its waits at a usage limit.
+	Shuttle AgentShuttle
+	// Start runs `lym board triage start` over payload as a child in the dobby's worktree and returns its output.
+	// An error is a run that gave no output; a refusal is an output that is not OK.
+	Start func(ctx context.Context, payload triageagent.StartPayload) (triageagent.StartOutput, error)
 }
 
 // TriageAgentReport is what a triage agent writes to its report file.
@@ -141,164 +67,84 @@ type TriageAgentReport struct {
 	Question string `yaml:"question"`
 }
 
-// TriageAgentPromptInput carries what the triage agent stencil's markers are filled from.
-type TriageAgentPromptInput struct {
-	// Notes is the line's listing, one markdown list item per note with its handle, slug, labels, age and marks.
-	Notes string
-	// Writes are the agent's board writes, one markdown list item each.
-	Writes string
-	// Date is the start's date, which opens the reason of a skip.
-	Date string
-	// ReportPath is the one file the agent writes.
-	ReportPath string
-	// Parent is the name of the nearest live orch, empty when there is none.
-	Parent string
-}
-
-// TriageAgentPrompt composes a triage agent's launch prompt for the engine named engine.
-// It reads the triage agent stencil from stencilsDir at call time and fills its markers from in.
-// The hand-back parent directive names in.Parent, since the report file is the agent's channel to the orch.
-// A stencil read or fill error is returned wrapped with the stencil's name.
-func TriageAgentPrompt(stencilsDir, engine string, in TriageAgentPromptInput) (string, error) {
-	directive, err := parentdirective.HandBack(stencilsDir, in.Parent)
-	if err != nil {
-		return "", err
-	}
-	editDirective, err := editdirective.Directive(stencilsDir, engine)
-	if err != nil {
-		return "", err
-	}
-	template, err := stencilstore.Read(stencilsDir, triageAgentStencilName)
-	if err != nil {
-		return "", fmt.Errorf("dobby: triage agent prompt: read stencil %q: %w", triageAgentStencilName, err)
-	}
-	filled, err := stencil.Fill(template, map[string]string{
-		"notes":                    in.Notes,
-		"writes":                   in.Writes,
-		"date":                     in.Date,
-		"report_path":              in.ReportPath,
-		parentdirective.MarkerName: directive,
-		editdirective.MarkerName:   editDirective,
-	})
-	if err != nil {
-		return "", fmt.Errorf("dobby: triage agent prompt: fill stencil %q: %w", triageAgentStencilName, err)
-	}
-	return string(filled), nil
-}
-
-// TriageAgentSpec composes the shuttle spec a triage agent launches from.
-// PromptEngine is engine, the engine the prompt was rendered for, which must be the one model resolves to.
-// OutputFiles holds reportPath alone, and ConfigRole is the triage role, whose skills come from agents.yaml.
-// Segment is the coordinator, since the agent acts for the orch; the session is autonomous and its context is not capped.
-func TriageAgentSpec(prompt, reportPath, engine string, model shuttleengine.ModelChoice, timeout time.Duration) shuttleengine.Spec {
-	return shuttleengine.Spec{
-		Prompt:       prompt,
-		PromptEngine: engine,
-		ConfigRole:   agentconfig.RoleTriage,
-		OutputFiles:  []string{reportPath},
-		ModelChoice:  model,
-		Timeout:      timeout,
-		Role:         TriageAgentRole,
-		Segment:      segmentcolor.Coordinator,
-	}
-}
-
 // triageAgentWired reports whether the triage agent's seams are wired, so it can take a line in place of the orch.
 func (d *daemon) triageAgentWired() bool {
 	seams := d.deps.Triage.Agent
-	return seams.Shuttle != nil && seams.Resolve != nil
+	return seams.Shuttle != nil && seams.Start != nil
 }
 
-// startTriageAgent launches a triage agent on the line of level over listed, fresh and due being its new and due marks.
-// listed holds notes the settlement table's note-to-task row gives the autonomy module.
+// triageAgentStands reports whether a triage record stands, so no line starts another agent.
+func (d *daemon) triageAgentStands() (bool, error) {
+	_, found, err := triageagent.ReadRecord(d.geom.TriageRecord)
+	if errors.Is(err, state.ErrDecode) {
+		return true, nil
+	}
+	return found, err
+}
+
+// startTriageAgent runs the start verb over the line of level that lists listed.
+// fresh and due are the line's new and due marks.
 // sweep marks a sweep line, whose notes triage did not take.
-// It reads beam.triage_agent and beam.triage_agent_timeout_min from the dobby's own beam.yaml at each start.
-// The release write opens where triageReleases answers true for listed.
-// The prompt then opens it and words each note's waits, and the triage record opens it to the board.
-// It writes the triage record naming the agent's strand under the record's lock, held from before the launch,
-// so a board write of the agent waits until its record stands.
-// A failure leaves no agent running and no record standing, and the caller posts the line to the orch.
-func (d *daemon) startTriageAgent(now time.Time, level AutonomyLevel, listed []NoteView, fresh, due []string, sweep bool) error {
-	seams := d.deps.Triage.Agent
-	var writes []string
-	for _, how := range triageAgentWrites {
-		writes = append(writes, "- "+how)
-	}
-	releases := triageReleases(listed)
-	if releases {
-		writes = append(writes, "- "+triageAgentReleaseWrite)
-	}
-	cfg, err := d.deps.LoadConfig()
-	if err != nil {
-		return fmt.Errorf("load beam.yaml for the triage agent's model: %w", err)
-	}
-	choice, err := seams.Resolve(cfg.TriageAgent)
-	if err != nil {
-		return fmt.Errorf("resolve the triage agent's model %q: %w", cfg.TriageAgent, err)
-	}
-	engine, err := seams.Shuttle.EngineName(choice)
-	if err != nil {
-		return fmt.Errorf("resolve the triage agent's engine: %w", err)
-	}
-	orch := ""
-	if d.deps.NearestOrch != nil {
-		if orch, err = d.deps.NearestOrch(); err != nil {
-			return fmt.Errorf("read the nearest live orch: %w", err)
-		}
-	}
-	dir := filepath.Join(d.geom.TriageAgentDir, now.UTC().Format(triageAgentDirLayout))
-	// A directory left by an agent started in the same second holds its report, which this agent must not be read as.
-	if err := os.RemoveAll(dir); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	reportPath := filepath.Join(dir, triageAgentReportFile)
-	prompt, err := TriageAgentPrompt(d.deps.StencilsDir, engine, TriageAgentPromptInput{
-		Notes: "- " + strings.Join(triageItems(listed, fresh, due, now, releases), "\n- "), Writes: strings.Join(writes, "\n"),
-		Date: now.UTC().Format(time.DateOnly), ReportPath: reportPath, Parent: orch,
-	})
-	if err != nil {
-		return err
-	}
-	timeout := time.Duration(cfg.TriageAgentTimeoutMin) * time.Minute
-	agent := TriageAgentState{Level: level, New: slices.Clone(fresh), Due: slices.Clone(due), Dir: dir, Started: now, Deadline: now.Add(timeout), Sweep: sweep}
+// It returns the verb's output, and an error unless the verb started the agent.
+func (d *daemon) startTriageAgent(ctx context.Context, level AutonomyLevel, listed []NoteView, fresh, due []string, sweep bool) (triageagent.StartOutput, error) {
+	payload := triageagent.StartPayload{Sweep: sweep, Level: level}
 	for _, note := range listed {
-		agent.Listing = append(agent.Listing, note.Slug)
-	}
-	if releases {
-		agent.Releases, agent.Waits = true, noteWaits(listed)
-	}
-	// The state record holds no agent, so a record that stands is a crashed or reverted dobby's, or one that does not decode.
-	if err := boardengine.RemoveTriageRecord(d.geom.TriageRecord); err != nil {
-		return err
-	}
-	err = boardengine.StartTriageRecord(d.geom.TriageRecord, func() (boardengine.TriageRecord, error) {
-		guid, name, err := seams.Shuttle.StartNamed(TriageAgentSpec(prompt, reportPath, engine, choice, timeout))
-		if err != nil {
-			return boardengine.TriageRecord{}, fmt.Errorf("start the triage agent: %w", err)
-		}
-		agent.StrandGUID, agent.Strand = guid, name
-		return boardengine.TriageRecord{Strand: name, Listing: agent.Listing, Releases: agent.Releases}, nil
-	})
-	if err == nil {
-		err = UpdateState(d.geom.StatePath, func(s *State) error {
-			s.TriageAgent = &agent
-			return nil
+		payload.Notes = append(payload.Notes, triageagent.PayloadNote{
+			Slug: note.Slug, New: slices.Contains(fresh, note.Slug), Due: slices.Contains(due, note.Slug),
 		})
 	}
+	started, err := d.deps.Triage.Agent.Start(ctx, payload)
 	if err != nil {
-		if agent.StrandGUID != "" {
-			d.endTriageAgent(agent)
-		}
-		return err
+		return started, err
 	}
-	logger.Info("dobbyengine: a triage agent started", "worktree", d.geom.WorktreeName, "strand", agent.Strand, "notes", agent.Listing)
-	return nil
+	if !started.OK {
+		return started, errors.New(started.Error)
+	}
+	logger.Info("dobbyengine: a triage agent started", "worktree", d.geom.WorktreeName, "strand", started.Strand, "notes", started.Listing)
+	return started, nil
 }
 
-// concludeTriageAgent concludes the triage agent the state record holds.
+// leftOutSlugs returns the slugs of left that slugs holds.
+func leftOutSlugs(left []triageagent.LeftOut, slugs []string) []string {
+	var out []string
+	for _, note := range left {
+		if slices.Contains(slugs, note.Slug) {
+			out = append(out, note.Slug)
+		}
+	}
+	return out
+}
+
+// standingTriageAgent reads the triage agent the dobby concludes, reporting false when none stands.
+// An agent an older build kept in the state record is carried onto the triage record first.
+// It replaces the bare record that build left there.
+// A record that does not decode, or names no deadline or attempt directory, is removed with no mail:
+// a crash of an older build can leave one, and its notes, never marked, stay fresh.
+func (d *daemon) standingTriageAgent() (triageagent.Record, bool, error) {
+	current, _, err := ReadState(d.geom.StatePath)
+	if err != nil {
+		return triageagent.Record{}, false, err
+	}
+	if kept := current.TriageAgent; kept != nil {
+		if err := triageagent.Write(d.geom.TriageRecord, *kept); err != nil {
+			return triageagent.Record{}, false, err
+		}
+		err := UpdateState(d.geom.StatePath, func(s *State) error {
+			s.TriageAgent = nil
+			return nil
+		})
+		return *kept, err == nil, err
+	}
+	record, found, err := triageagent.ReadRecord(d.geom.TriageRecord)
+	if errors.Is(err, state.ErrDecode) || (err == nil && found && !record.Complete()) {
+		logger.Warn("dobbyengine: a triage record that names no agent to conclude is removed with no mail",
+			"worktree", d.geom.WorktreeName, "path", d.geom.TriageRecord, "error", err)
+		return triageagent.Record{}, false, triageagent.Remove(d.geom.TriageRecord)
+	}
+	return record, found, err
+}
+
+// concludeTriageAgent concludes the triage agent the triage record holds.
 // It concludes the agent on the tick its report reads, or once its deadline has passed.
 // The agent's waits at a usage limit move the deadline out.
 // A report caught mid-write may not read, so one that does not read concludes the agent only at the deadline.
@@ -308,34 +154,37 @@ func (d *daemon) concludeTriageAgent(ctx context.Context, now time.Time) {
 	if d.deps.Triage.Agent.Shuttle == nil || d.deps.Triage.Notes == nil {
 		return
 	}
-	current, _, err := ReadState(d.geom.StatePath)
+	agent, found, err := d.standingTriageAgent()
 	if err != nil {
-		stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "read the state record for the triage agent", err)
+		stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "read the triage record", err)
 		return
 	}
-	agent := current.TriageAgent
-	if agent == nil {
+	if !found {
 		return
 	}
 	if agent.HandOn != "" {
-		d.postTriageHandOn(ctx, now, *agent)
+		d.postTriageHandOn(ctx, now, agent)
 		return
 	}
-	report, written, err := readTriageAgentReport(filepath.Join(agent.Dir, triageAgentReportFile), agent.Listing)
+	report, written, err := readTriageAgentReport(agent.ReportPath(), agent.Listing)
 	switch {
 	case written && err == nil && report.Verdict == triageAgentSettled:
-		d.endTriageAgent(*agent)
-		d.settleTriageAgent(ctx, now, *agent, report)
+		if d.endTriageAgent(agent) {
+			d.settleTriageAgent(ctx, now, agent, report)
+		}
 	case written && err == nil:
-		d.endTriageAgent(*agent)
-		d.oweTriageHandOn(ctx, now, *agent, "the triage agent escalated: "+report.Question)
+		if d.endTriageAgent(agent) {
+			d.oweTriageHandOn(ctx, now, agent, "the triage agent escalated: "+report.Question)
+		}
 	case now.Before(d.agentDeadline(d.deps.Triage.Agent.Shuttle, agent.StrandGUID, agent.Deadline, now)):
 	case written:
-		d.endTriageAgent(*agent)
-		d.oweTriageHandOn(ctx, now, *agent, "the triage agent's report does not read: "+err.Error())
+		if d.endTriageAgent(agent) {
+			d.oweTriageHandOn(ctx, now, agent, "the triage agent's report does not read: "+err.Error())
+		}
 	default:
-		d.endTriageAgent(*agent)
-		d.oweTriageHandOn(ctx, now, *agent, "the triage agent wrote no report by its deadline")
+		if d.endTriageAgent(agent) {
+			d.oweTriageHandOn(ctx, now, agent, "the triage agent wrote no report by its deadline")
+		}
 	}
 }
 
@@ -380,19 +229,21 @@ func readTriageAgentReport(path string, listing []string) (TriageAgentReport, bo
 	return report, true, nil
 }
 
-// settleTriageAgent ends a settled agent: the line's notes enter the triage memory and the agent leaves the state record.
+// settleTriageAgent ends a settled agent: the line's notes enter the triage memory and the triage record goes.
 // Its call is then recorded as one lym-settle event with the agent's strand as actor.
 // The event goes to the batched report while the dobby's beam.orch_wake_batched lists lym-settle.
 // Otherwise, or when the batched append fails, a `[dobby triage-agent]` line names the call to the orch at once.
 // The event then records a wake when that line was sent, and stays batched when it was not.
 // Where the agent releases the tasks it makes, the call also names the tasks the board reads as released.
 // It asks the orch nothing.
-func (d *daemon) settleTriageAgent(ctx context.Context, now time.Time, agent TriageAgentState, report TriageAgentReport) {
+func (d *daemon) settleTriageAgent(ctx context.Context, now time.Time, agent triageagent.Record, report TriageAgentReport) {
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
 		markTriageListed(&s.Triage, agent)
-		s.TriageAgent = nil
 		return nil
 	})
+	if err == nil {
+		err = triageagent.Remove(d.geom.TriageRecord)
+	}
 	if err != nil {
 		stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "record the triage agent's settle", err)
 		return
@@ -501,16 +352,12 @@ func triageTasksMade(listing []string, outcomes map[string]string) (order []stri
 	return order, made
 }
 
-// oweTriageHandOn records that the line of agent goes on to the orch with reason, then tries the hand-on at once.
-// The reason is stored before the post, so a post that fails is tried again on every later tick.
-func (d *daemon) oweTriageHandOn(ctx context.Context, now time.Time, agent TriageAgentState, reason string) {
+// oweTriageHandOn records on the triage record that the line of agent goes on to the orch with reason.
+// It then tries the hand-on at once.
+// The reason is stored before the mail, so a mail that fails is tried again on every later tick.
+func (d *daemon) oweTriageHandOn(ctx context.Context, now time.Time, agent triageagent.Record, reason string) {
 	agent.HandOn = oneLine(reason)
-	err := UpdateState(d.geom.StatePath, func(s *State) error {
-		if s.TriageAgent != nil && s.TriageAgent.StrandGUID == agent.StrandGUID {
-			s.TriageAgent.HandOn = agent.HandOn
-		}
-		return nil
-	})
+	err := triageagent.Update(d.geom.TriageRecord, agent.StrandGUID, func(record *triageagent.Record) { record.HandOn = agent.HandOn })
 	if err != nil {
 		stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "record the triage agent's hand-on", err)
 		return
@@ -519,12 +366,13 @@ func (d *daemon) oweTriageHandOn(ctx context.Context, now time.Time, agent Triag
 	d.postTriageHandOn(ctx, now, agent)
 }
 
-// postTriageHandOn posts the line agent owes the orch, rendered over the board as it reads now.
-// The post is recorded as a triage event.
-// Once it posts, the line's notes enter the triage memory and the agent leaves the state record.
-// A state update that fails after the post is tried again on the next tick without posting the line twice.
-func (d *daemon) postTriageHandOn(ctx context.Context, now time.Time, agent TriageAgentState) {
-	if d.triageHandOnPostedStrand != agent.StrandGUID {
+// postTriageHandOn mails the line agent owes the orch, rendered over the board as it reads now.
+// It records the mail as a triage event.
+// Once mailed, the triage record marks it so, so no retry or restart mails it twice.
+// The line's notes then enter the triage memory and the triage record goes, so the next line starts an agent.
+// A write that fails after the mail is tried again on the next tick without mailing the line twice.
+func (d *daemon) postTriageHandOn(ctx context.Context, now time.Time, agent triageagent.Record) {
+	if !agent.Mailed && d.triageHandOnPostedStrand != agent.StrandGUID {
 		line, err := d.triageHandOnLine(agent, now)
 		if err != nil {
 			stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "read the board for the triage agent's hand-on", err)
@@ -536,12 +384,19 @@ func (d *daemon) postTriageHandOn(ctx context.Context, now time.Time, agent Tria
 		}
 		d.triageHandOnPostedStrand = agent.StrandGUID
 		d.recordEvent(hubevents.KindTriage, "", eventText(line))
+		err = triageagent.Update(d.geom.TriageRecord, agent.StrandGUID, func(record *triageagent.Record) { record.Mailed = true })
+		if err != nil {
+			stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "mark the triage agent's hand-on mailed", err)
+			return
+		}
 	}
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
 		markTriageListed(&s.Triage, agent)
-		s.TriageAgent = nil
 		return nil
 	})
+	if err == nil {
+		err = triageagent.Remove(d.geom.TriageRecord)
+	}
 	if err != nil {
 		stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "record the triage agent's hand-on", err)
 		return
@@ -560,7 +415,7 @@ func (d *daemon) postTriageHandOn(ctx context.Context, now time.Time, agent Tria
 // It then also names the waits of each listed note still covered.
 // While a task is left a draft, it names those of each removed note too, which a bundle may have folded in.
 // The agent's question or reason closes it.
-func (d *daemon) triageHandOnLine(agent TriageAgentState, now time.Time) (string, error) {
+func (d *daemon) triageHandOnLine(agent triageagent.Record, now time.Time) (string, error) {
 	board, err := d.deps.Triage.Notes()
 	if err != nil {
 		return "", err
@@ -637,37 +492,90 @@ func (d *daemon) triageAgentBoardWrites(listing []string) (made, drafts, removed
 // markTriageListed records the notes the line of agent marked new as seen and no longer held,
 // and the notes it marked due as listed due.
 // The notes of a sweep line are recorded as swept at the agent's start instead.
-func markTriageListed(memory *TriageState, agent TriageAgentState) {
+func markTriageListed(memory *TriageState, agent triageagent.Record) {
 	if agent.Sweep {
-		if memory.SweptAt == nil {
-			memory.SweptAt = map[string]time.Time{}
-		}
-		for _, slug := range agent.Listing {
-			memory.SweptAt[slug] = agent.Started
-		}
+		markSwept(memory, agent.Listing, agent.Started)
 		return
 	}
-	for _, slug := range agent.New {
+	markListed(memory, agent.New, agent.Due)
+}
+
+// markListed records the notes of fresh as seen and no longer held, and the notes of due as listed due.
+func markListed(memory *TriageState, fresh, due []string) {
+	for _, slug := range fresh {
 		if !slices.Contains(memory.Seen, slug) {
 			memory.Seen = append(memory.Seen, slug)
 		}
 	}
-	memory.Held = slices.DeleteFunc(memory.Held, func(slug string) bool { return slices.Contains(agent.New, slug) })
-	for _, slug := range agent.Due {
+	memory.Held = slices.DeleteFunc(memory.Held, func(slug string) bool { return slices.Contains(fresh, slug) })
+	for _, slug := range due {
 		if !slices.Contains(memory.DueListed, slug) {
 			memory.DueListed = append(memory.DueListed, slug)
 		}
 	}
 }
 
-// endTriageAgent stops the strand of agent and removes the triage record.
-// With the record gone, the board refuses any later write of the strand.
-// A failure is logged: the strand ends on its own at its timeout.
-func (d *daemon) endTriageAgent(agent TriageAgentState) {
+// markSwept records the notes of slugs as swept at at.
+func markSwept(memory *TriageState, slugs []string, at time.Time) {
+	if memory.SweptAt == nil {
+		memory.SweptAt = map[string]time.Time{}
+	}
+	for _, slug := range slugs {
+		memory.SweptAt[slug] = at
+	}
+}
+
+// endTriageAgent marks the triage record of agent ended, so the board refuses any later write of the strand.
+// It then stops the strand.
+// It reports whether the record was marked; a failure is logged once per episode and the next tick tries again.
+// A strand that does not stop is logged, since it ends on its own at its timeout.
+func (d *daemon) endTriageAgent(agent triageagent.Record) bool {
+	err := triageagent.Update(d.geom.TriageRecord, agent.StrandGUID, func(record *triageagent.Record) { record.Ended = true })
+	if err != nil {
+		stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "mark the triage agent ended", err)
+		return false
+	}
 	if err := d.deps.Triage.Agent.Shuttle.StopStrand(agent.StrandGUID); err != nil {
 		logger.Warn("dobbyengine: a triage agent's strand did not stop", "worktree", d.geom.WorktreeName, "strand", agent.StrandGUID, "error", err)
 	}
-	if err := boardengine.RemoveTriageRecord(d.geom.TriageRecord); err != nil {
-		logger.Warn("dobbyengine: the triage record was not removed", "worktree", d.geom.WorktreeName, "path", d.geom.TriageRecord, "error", err)
+	return true
+}
+
+// TriageNote returns note as the item of a triage line words it.
+func (note NoteView) TriageNote() triageagent.Note {
+	return triageagent.Note{
+		Slug: note.Slug, Handle: note.Handle, Created: note.Created, Labels: note.Labels, TriageTypes: note.Triage.Types,
+		ModuleLabels: note.ModuleLabels, ModuleWaits: note.ModuleWaits,
 	}
+}
+
+// StartLeavesOut returns why a triage agent's start for the dobby of beam leaves note out.
+// It returns empty when the start takes the note.
+// The empty beam is the prime.
+// It leaves out a note under another beam and a note whose chain did not read.
+// It leaves out one the note-to-task row does not give the autonomy module, at the note's own level and cell overrides.
+// It also leaves out a Sketch, a parked note and a note with outsider text or a triage_skip.
+// So it does a feature note the operator keeps and a note titled `Decision for <slug>:`.
+func (note NoteView) StartLeavesOut(beam string) string {
+	switch {
+	case note.ParentBeam != beam:
+		return "it is under another beam"
+	case note.ChainUnread:
+		return "its board chain's settings do not read"
+	case !moduleActs(stopclass.ActionNoteToTask, note.Cells.Reading(note.Level, true)):
+		return "the note-to-task row gives the autonomy module no step at its level"
+	case note.Sketch:
+		return "it is a Sketch"
+	case note.Parked:
+		return "it is parked"
+	case note.OutsiderText:
+		return "it carries outsider text"
+	case note.TriageSkip != "":
+		return "it carries a triage_skip"
+	case note.operatorKeepsFeature():
+		return "it is a feature note the operator keeps"
+	case strings.HasPrefix(note.Title, decisionNoteTitlePrefix):
+		return "it records a decision for a task"
+	}
+	return ""
 }

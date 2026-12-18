@@ -4,8 +4,7 @@
 // The verbs upsert, upsert-batch, set-status, remove, get, list, list-full, merge and set-deps come from storeVerbs.
 // Command itself builds verbs such as promote, queue, rename, raddle and sync.
 // The verbs a session consults to fill in an entry, such as labels, come from pickListCommands.
-// The intake group (list, import, close, start) comes from intakeCommand in intake.go.
-// It works over the hub repository the hubRepo closure opens from the resolved location.
+// The intake and triage groups come from intake.go and triagestart.go, intake over the repository hubRepo opens.
 // list and find take --text to print the compact listing from text.go instead of JSON.
 // Configuration resolution happens once in a PersistentPreRunE.
 // The config file (board.readme, board.design_prefix) is loaded from the Bolt checkout's _lym/config/board.yaml.
@@ -153,7 +152,7 @@ requiring a git repo.
 	cmd.RunE = clihelp.GroupRunE
 
 	cmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		if cmd.Name() == "board" || cmd.Name() == "intake" {
+		if cmd.Name() == "board" || cmd.Name() == "intake" || cmd.Name() == "triage" {
 			return nil
 		}
 
@@ -533,6 +532,7 @@ Examples:
 		rerenderCmd,
 		syncCmd,
 		intakeCommand(board, hubRepo, intakePlaces),
+		triageCommand(&location), releaseOffersCommand(board, &config, &location),
 		openCommand(func() *lymcwd.Location { return location }),
 	)
 

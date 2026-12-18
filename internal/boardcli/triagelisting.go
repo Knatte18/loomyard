@@ -9,6 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // triageStrandSlug reports whether strandName is a session of the triage agent's role.
@@ -37,6 +38,6 @@ func triageListing(strandName string, location *lymcwd.Location) func() (boarden
 		if err != nil {
 			return boardengine.TriageRecord{}, false, err
 		}
-		return boardengine.ReadTriageRecord(recordPath)
+		return triageagent.BoardListing(recordPath)()
 	}
 }

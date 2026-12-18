@@ -582,7 +582,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			parent, err := orchcli.NoticeDestination(worktree)
 			return parent.Name, err
 		},
-		Triage:          hubTriageDeps(prime, worktree, geom.Slug, boardDir, dirs),
+		Triage:          hubTriageDeps(prime, worktree, geom.Slug, boardDir),
 		FrictionReflect: dobbyFrictionReflectDeps(worktree, dirs),
 	}
 	deps.Triage.Post = handLeveledLine(module, autonomyengine.KindTriage, ownLiveOrchStrand(worktree))

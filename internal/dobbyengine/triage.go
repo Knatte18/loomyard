@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // triageGapFactor times the longest wait between two ticks is the gap bound:
@@ -43,7 +44,7 @@ type TriageDeps struct {
 	// It fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
 	// Agent are the seams of the triage agent, which takes a line in place of the orch where the table lets it.
-	// A nil Agent.Shuttle starts none.
+	// A nil Agent.Shuttle or Agent.Start starts none.
 	Agent TriageAgentDeps
 }
 
@@ -154,7 +155,7 @@ type TriageState struct {
 	DueListed []string `json:"due_listed,omitempty"`
 	// LineOwed reports that a concluded agent or a listing that started none owes a line while a covered note is fresh.
 	LineOwed bool `json:"line_owed,omitempty"`
-	// SweptAt maps each note a sweep line listed to when its agent started;
+	// SweptAt maps each note a sweep line listed to when its agent started, or when the verb refused the start;
 	// a sweep line lists it again once beam.triage_wait_h has passed since.
 	SweptAt map[string]time.Time `json:"swept_at,omitempty"`
 	// LastTick is the last tick the dobby recorded, nil before the first.
@@ -329,18 +330,23 @@ func (d *daemon) triageStep(ctx context.Context, now time.Time) (TriageTick, err
 	}
 	wait := time.Duration(cfg.TriageWaitH) * time.Hour
 	d.postTriage(ctx, now, wait, notes)
-	d.sweepStep(now, wait, notes)
+	d.sweepStep(ctx, now, wait, notes)
 	return tick, nil
 }
 
 // decisionNoteTitlePrefix opens the title of a note that records a decision for a task, `Decision for <slug>:`.
 const decisionNoteTitlePrefix = "Decision for "
 
-// sweepStep starts a triage agent on a sweep line over the notes triage did not take, while no triage agent is in flight.
+// sweepStep starts a triage agent on a sweep line over the notes triage did not take, while no triage record stands.
 // The line lists the candidates of the first level, in the order of the levels, that holds any, each marked due.
-// A failure is logged once per episode, and the notes wait for a later tick.
-func (d *daemon) sweepStep(now time.Time, wait time.Duration, notes []NoteView) {
-	if d.deps.Triage.Agent.Shuttle == nil || d.deps.Triage.Agent.Resolve == nil {
+// A note the start leaves out is recorded as swept now.
+// So is every note of a start the verb refuses, so the verb does not run again on each tick.
+// A start refused while another agent lives records nothing.
+// Neither does a run that gave no output, and its notes wait for a later tick.
+// A run cut off by its time bound or by the dobby's shutdown is one.
+// A failure other than a live agent or a start that leaves out every note is logged once per episode.
+func (d *daemon) sweepStep(ctx context.Context, now time.Time, wait time.Duration, notes []NoteView) {
+	if !d.triageAgentWired() {
 		return
 	}
 	current, _, err := ReadState(d.geom.StatePath)
@@ -348,7 +354,12 @@ func (d *daemon) sweepStep(now time.Time, wait time.Duration, notes []NoteView) 
 		stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "read the state record for a sweep line", err)
 		return
 	}
-	if current.TriageAgent != nil {
+	stands, err := d.triageAgentStands()
+	if err != nil {
+		stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "read the triage record for a sweep line", err)
+		return
+	}
+	if stands {
 		return
 	}
 	candidates := sweepCandidates(notes, current.Triage.SweptAt, wait, now, d.sweepTakes)
@@ -361,8 +372,22 @@ func (d *daemon) sweepStep(now time.Time, wait time.Duration, notes []NoteView) 
 		for i, note := range atLevel {
 			slugs[i] = note.Slug
 		}
-		if err := d.startTriageAgent(now, level, atLevel, nil, slugs, true); err != nil {
-			stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "start the triage agent on a sweep line", err)
+		started, err := d.startTriageAgent(ctx, level, atLevel, nil, slugs, true)
+		swept := leftOutSlugs(started.LeftOut, slugs)
+		// Only a refusal the verb answered carries an error text; a run that gave no output is left for a later tick.
+		if started.Error != "" && started.Refusal != triageagent.RefusalAgentLive {
+			swept = slugs
+		}
+		if len(swept) > 0 {
+			if err := UpdateState(d.geom.StatePath, func(s *State) error { markSwept(&s.Triage, swept, now); return nil }); err != nil {
+				stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "record the notes of a sweep line's start as swept", err)
+				return
+			}
+		}
+		if err != nil {
+			if started.Refusal != triageagent.RefusalAgentLive && started.Refusal != triageagent.RefusalNoNote {
+				stepFailed(&d.triageAgentFailures, d.geom.WorktreeName, "start the triage agent on a sweep line", err)
+			}
 			return
 		}
 		d.recordEvent(hubevents.KindTriage, "", eventText(sweepLine(atLevel, now)))
@@ -403,7 +428,7 @@ func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.D
 
 // sweepLine is the `[dobby triage]` sweep line listing listed, each note marked due.
 // It asks for darn or motif tasks.
-// Where triageReleases answers true for listed, it asks for each task's release in the same step.
+// Where TriageReleases answers true for listed, it asks for each task's release in the same step.
 // Each note's item then words its waits.
 // Otherwise it asks for drafts and releases none, since each comes back as the autonomy module's draft offer.
 func sweepLine(listed []NoteView, now time.Time) string {
@@ -412,7 +437,7 @@ func sweepLine(listed []NoteView, now time.Time) string {
 		slugs[i] = note.Slug
 	}
 	ask := "to bundle into draft darn or motif tasks, releasing none, since each comes back as the autonomy module's draft offer: "
-	releases := triageReleases(listed)
+	releases := TriageReleases(listed)
 	if releases {
 		ask = "to bundle into darn or motif tasks, " + releaseAsk
 	}
@@ -424,13 +449,13 @@ func sweepLine(listed []NoteView, now time.Time) string {
 const releaseAsk = "releasing each task in the same step once its depends_on holds what its notes wait on, " +
 	"less a task it bundles itself: "
 
-// triageReleases reports whether the tasks made from listed are released in the step that makes them:
+// TriageReleases reports whether the tasks made from listed are released in the step that makes them:
 // by the orch from a line it gets, or by the triage agent from a line it takes.
 // It does when the settlement table's release-draft row gives the orch the release at the level of every note of listed.
 // Each note's cell overrides apply to its own reading of the row.
 // Two or more notes may be bundled into the project bundled fixes go to, so the row must then give the release there too.
 // A task made then skips the autonomy module's draft offer, which would only delay the same release.
-func triageReleases(listed []NoteView) bool {
+func TriageReleases(listed []NoteView) bool {
 	orchReleasesAt := func(reading stopclass.Reading) bool {
 		return stopclass.Decide(stopclass.ActionReleaseDraft, reading) == stopclass.VerdictOrch
 	}
@@ -474,10 +499,13 @@ func (d *daemon) recordTriageTick(tick TriageTick) error {
 // Lines go when triageLineGoes says so over the fresh notes.
 // They also go on a probe tick for a listed note that has waited wait since its creation with no line listing it due.
 // It posts one line per triage group that holds a fresh or due note among the listed ones.
-// A line of notes the autonomy module takes starts the triage agent in place of its post, where its seams are wired.
-// A failed start posts the line, and while an agent is in flight such a line does not go and its notes stay fresh.
-// A note enters the seen set, or is recorded as listed due, only once its own line posts.
-// A note of a line an agent took does so once the agent settles or its hand-on posts.
+// A line of notes the autonomy module takes runs the start verb in place of its post, where the agent's seams are wired.
+// While a triage record stands, or the verb refuses over one whose strand lives, such a line does not go.
+// Its notes then stay fresh.
+// A start that leaves out every note drops the line; any other refusal posts the line with the refusal quoted.
+// Where the worktree's own level refuses the start, the posted line asks for proposals to the operator.
+// A note enters the seen set, or is recorded as listed due, only once its own line posts or the start leaves it out.
+// A note of a line an agent took does so once the agent settles or its hand-on is mailed.
 // The owed flag clears at a tick that has no fresh note, and otherwise once every line holding a fresh note has posted.
 // A failure is logged once per episode, and a note whose line failed stays fresh for a later tick.
 func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Duration, notes []NoteView) {
@@ -525,17 +553,43 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 			}
 			line := triageLine(group.module, atLevel, levelFresh, levelDue, now)
 			if group.module && d.triageAgentWired() {
-				if current.TriageAgent != nil {
+				stands, err := d.triageAgentStands()
+				if err != nil {
+					failed("read the triage record", err)
+				}
+				if err != nil || stands {
 					freshFailed = freshFailed || len(levelFresh) > 0
 					continue
 				}
-				err := d.startTriageAgent(now, level, atLevel, levelFresh, levelDue, false)
-				if err == nil {
+				started, err := d.startTriageAgent(ctx, level, atLevel, levelFresh, levelDue, false)
+				dropped := started.Refusal == triageagent.RefusalNoNote
+				if err == nil || dropped {
+					leftFresh, leftDue := levelFresh, levelDue
+					if !dropped {
+						leftFresh, leftDue = leftOutSlugs(started.LeftOut, levelFresh), leftOutSlugs(started.LeftOut, levelDue)
+					}
+					if err := UpdateState(d.geom.StatePath, func(s *State) error { markListed(&s.Triage, leftFresh, leftDue); return nil }); err != nil {
+						failed("record the notes the triage agent's start left out", err)
+					}
+				}
+				switch {
+				case err == nil:
 					d.recordEvent(hubevents.KindTriage, "", eventText(line))
 					d.logLine(now, fmt.Sprintf("triage agent started at %s: %d notes, %d new, %d due", level, len(atLevel), len(levelFresh), len(levelDue)))
 					continue
+				case dropped:
+					d.logLine(now, fmt.Sprintf("triage line dropped at %s: the triage agent's start left out every note", level))
+					continue
+				case started.Refusal == triageagent.RefusalAgentLive:
+					freshFailed = freshFailed || len(levelFresh) > 0
+					continue
 				}
 				failed("start the triage agent, so the line goes to the orch", err)
+				// The refusal's way forward is the operator, so the line must not also ask the orch to bundle the notes.
+				if started.Refusal == triageagent.RefusalWorktreeLevel {
+					line = triageLine(false, atLevel, levelFresh, levelDue, now)
+				}
+				line += "; the triage agent did not start: " + oneLine(err.Error())
 			}
 			if err := d.deps.Triage.Post(ctx, line, level); err != nil {
 				failed("post the triage line", err)
@@ -592,7 +646,7 @@ func (g triageGroup) holds(note NoteView) bool {
 // Each note is worded with its handle, slug, labels less its triage types, age and marks, oldest first.
 // A line of notes the autonomy module does not take asks for proposals to the operator.
 // A line of notes it takes, module, gives the orch the note-to-task step: it asks for the notes bundled into darn tasks.
-// Where triageReleases then answers true for listed, it asks for each task's release in the same step.
+// Where TriageReleases then answers true for listed, it asks for each task's release in the same step.
 // Each note's item then words its waits.
 // Otherwise it asks for drafts and releases none, since each comes back as the autonomy module's draft offer.
 func triageLine(module bool, listed []NoteView, fresh, due []string, now time.Time) string {
@@ -600,7 +654,7 @@ func triageLine(module bool, listed []NoteView, fresh, due []string, now time.Ti
 	releases := false
 	if module {
 		ask = "notes to bundle into draft darn tasks, releasing none, since each comes back as the autonomy module's draft offer: "
-		if releases = triageReleases(listed); releases {
+		if releases = TriageReleases(listed); releases {
 			ask = "notes to bundle into darn tasks, " + releaseAsk
 		}
 	}
@@ -609,67 +663,17 @@ func triageLine(module bool, listed []NoteView, fresh, due []string, now time.Ti
 
 // triageItems words each note of listed, oldest first, as its handle, slug, labels less its triage types and age.
 // A note is marked new when fresh holds it and due when due does.
-// With waits set, each item ends with what the note's task waits on before its release, as releaseWaits words it.
+// With waits set, each item ends with what the note's task waits on before its release.
 func triageItems(listed []NoteView, fresh, due []string, now time.Time, waits bool) []string {
-	listed = oldestFirst(listed)
-	items := make([]string, len(listed))
+	notes := make([]triageagent.Note, len(listed))
 	for i, note := range listed {
-		labels := slices.DeleteFunc(slices.Clone(note.Labels), func(label string) bool { return slices.Contains(note.Triage.Types, label) })
-		item := fmt.Sprintf("%s `%s` (%s) %s old", note.Handle, note.Slug, listOrNone(labels), boardengine.FormatAge(note.Created, now))
-		if slices.Contains(fresh, note.Slug) {
-			item += " new"
-		}
-		if slices.Contains(due, note.Slug) {
-			item += " due"
-		}
-		if waits {
-			item += releaseWaits(note, listed[:i])
-		}
-		items[i] = item
+		notes[i] = note.TriageNote()
 	}
-	return items
-}
-
-// oldestFirst returns a copy of listed ordered by creation, notes created together keeping their order.
-func oldestFirst(listed []NoteView) []NoteView {
-	listed = slices.Clone(listed)
-	slices.SortStableFunc(listed, func(a, b NoteView) int { return a.Created.Compare(b.Created) })
-	return listed
-}
-
-// noteWaits maps the slug of each note of listed to what its task waits on before its release.
-// The words are those releaseWaits gives over the notes older than it.
-// A note whose task waits on nothing has no entry.
-func noteWaits(listed []NoteView) map[string]string {
-	listed = oldestFirst(listed)
-	waits := map[string]string{}
-	for i, note := range listed {
-		if words := releaseWaits(note, listed[:i]); words != "" {
-			waits[note.Slug] = words
-		}
-	}
-	return waits
+	return triageagent.Items(notes, fresh, due, now, waits)
 }
 
 // releaseClause asks the orch to settle the tasks a triage agent made, releasing each task in the same step.
 // items names, with their waits, the agent's tasks still drafts and the notes whose waits the orch still needs.
 func releaseClause(items []string) string {
 	return "; settle the tasks made, " + releaseAsk + strings.Join(items, "; ")
-}
-
-// releaseWaits words what the task made from note waits on before its release, empty when it waits on nothing.
-// It waits on each task of the note's ModuleWaits.
-// It also waits on the task made from each note of older that shares a module label with it.
-// Each note waits only on older ones, so two notes of a line never wait on each other.
-func releaseWaits(note NoteView, older []NoteView) string {
-	waits := codeSpans(note.ModuleWaits)
-	for _, other := range older {
-		if slices.ContainsFunc(note.ModuleLabels, func(label string) bool { return slices.Contains(other.ModuleLabels, label) }) {
-			waits = append(waits, fmt.Sprintf("the task made from `%s`", other.Slug))
-		}
-	}
-	if len(waits) == 0 {
-		return ""
-	}
-	return ", waits on " + strings.Join(waits, ", ")
 }

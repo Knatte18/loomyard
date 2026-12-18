@@ -251,7 +251,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		}
 	}
 
-	primeDeps := hubTriageDeps(prime, prime, "", h.BoardDir(), configengine.Dirs{})
+	primeDeps := hubTriageDeps(prime, prime, "", h.BoardDir())
 	if level, err := primeDeps.Level(); level != dobbyengine.AutonomyFull || err != nil {
 		t.Errorf("the prime's triage Level() = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyFull)
 	}

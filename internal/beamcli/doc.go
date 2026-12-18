@@ -39,7 +39,7 @@
 // The post fails while that orch is not live and never walks up to an ancestor orch.
 // The notes then stay fresh for a later tick.
 // The triage seams also start the triage agent, which takes a line at `full` in place of the orch.
-// It runs in the dobby's worktree on the model `beam.triage_agent` names.
+// They run `lym board triage start` as a child in the dobby's worktree, where the agent runs.
 // Only the prime's dobby is wired with the issue intake, whose seams also read the hub repository's open issues.
 // The module is hub-only, so it declares no `cliwire.Module`.
 // Every verb but `start`, `stop` and `triage-rules` resolves its location through `battencli.ResolveBattenPrime`,

@@ -1,13 +1,14 @@
 // dobbyagents.go fills the seams of the cold agents a dobby starts besides the board tidy.
 // A beam's describer agent runs after a member landing, a root-driven beam's from the dobby driving its tasks.
 // The piecer takes a run notice or a chase.
-// The triage agent takes a `[dobby triage]` line.
+// The triage agent takes a `[dobby triage]` line, started by `lym board triage start` run as a child.
 // It also holds the shuttle those agents start on and the model resolution their specs go through.
 
 package beamcli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -29,14 +30,23 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
-// dobbyTriageAgentDeps fills the triage agent's seams for the dobby of worktree, whose config layers are dirs.
-// A triage agent runs in the dobby's worktree, and its model-spec is resolved against the hub's registry at each start.
-func dobbyTriageAgentDeps(worktree *lymcwd.Location, dirs configengine.Dirs) dobbyengine.TriageAgentDeps {
+// dobbyTriageAgentDeps fills the triage agent's seams for the dobby of worktree.
+// A triage agent starts through `lym board triage start`, run as a child in the worktree, and runs in the worktree.
+func dobbyTriageAgentDeps(worktree *lymcwd.Location) dobbyengine.TriageAgentDeps {
 	return dobbyengine.TriageAgentDeps{
 		Shuttle: &runnerAgentShuttle{worktree: worktree},
-		Resolve: func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
+		Start: func(ctx context.Context, payload triageagent.StartPayload) (triageagent.StartOutput, error) {
+			raw, err := json.Marshal(payload)
+			if err != nil {
+				return triageagent.StartOutput{}, err
+			}
+			var started triageagent.StartOutput
+			err = runLymVerb(ctx, worktree, &started, "board", "triage", "start", string(raw))
+			return started, err
+		},
 	}
 }
 

@@ -1,0 +1,131 @@
+// record.go holds the triage record, which names the triage agent's strand and the line it works,
+// and the writes its concluder makes to it.
+
+package triageagent
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stopclass"
+)
+
+// lockSuffix is appended to the triage record's path to name the lock that guards it.
+const lockSuffix = ".lock"
+
+// Record is the triage agent's record, standing from the agent's start until its concluder removes it.
+type Record struct {
+	// StrandGUID is the shuttle strand the agent runs in.
+	StrandGUID string `json:"strand_guid"`
+	// Strand is the strand's full agent name, which the board compares with a writing session's name.
+	Strand string `json:"strand"`
+	// Starter is who started the agent: the agent name of the start's caller, or the operator.
+	Starter string `json:"starter,omitempty"`
+	// Level is the autonomy level of the line the agent took, at which its settle is delivered and its hand-on mailed.
+	Level stopclass.Level `json:"level"`
+	// Listing holds the slugs of the notes the agent works, New those the line marked new and Due those it marked due.
+	Listing []string `json:"listing"`
+	New     []string `json:"new,omitempty"`
+	Due     []string `json:"due,omitempty"`
+	// Sweep reports that the agent took a sweep line, whose notes triage did not take, rather than a triage line.
+	Sweep bool `json:"sweep,omitempty"`
+	// Dir is the agent's attempt directory, which holds its report.
+	Dir string `json:"dir"`
+	// Started is when the agent started.
+	Started time.Time `json:"started,omitzero"`
+	// Deadline is when the agent is due to have written its report, before its waits at a usage limit move it.
+	Deadline time.Time `json:"deadline"`
+	// Releases opens the release write: the agent sets the depends_on of a task it made and releases it.
+	Releases bool `json:"releases,omitempty"`
+	// Waits words, for each listed note's slug, what its task waits on before that release, as read at the agent's start.
+	// A hand-on names them to the orch, since a note the agent made into a task no longer reads as a note.
+	Waits map[string]string `json:"waits,omitempty"`
+	// HandOn is why the line goes on to the orch once the agent ended without settling it; empty while none is owed.
+	HandOn string `json:"hand_on,omitempty"`
+	// Mailed reports that the hand-on reached the orch, so no retry or restart mails it twice.
+	Mailed bool `json:"mailed,omitempty"`
+	// Ended reports that the concluder ended the agent, so the board refuses its strand's writes.
+	Ended bool `json:"ended,omitempty"`
+}
+
+// ReportPath returns the one file the agent of r writes.
+func (r Record) ReportPath() string {
+	return filepath.Join(r.Dir, ReportFile)
+}
+
+// Complete reports whether r names the deadline and the attempt directory a conclusion needs.
+// A crash of an older build can leave a record that names neither.
+func (r Record) Complete() bool {
+	return !r.Deadline.IsZero() && r.Dir != ""
+}
+
+// errOtherStrand aborts an update of a record that does not name the strand the update is for, so it writes nothing.
+var errOtherStrand = errors.New("triageagent: the triage record does not name the strand")
+
+// lockPath returns the lock that guards the record at path.
+func lockPath(path string) string {
+	return lock.TrackedFileLockPath(path, lockSuffix)
+}
+
+// ReadRecord reads the record at path under its lock, reporting false when none stands.
+// A record that does not decode returns an error wrapping state.ErrDecode.
+func ReadRecord(path string) (Record, bool, error) {
+	return state.ReadJSON[Record](path, lockPath(path))
+}
+
+// Write writes record at path under its lock, in place of whatever stands there.
+// It carries an agent an older build's dobby kept in its own state record onto the record that build left beside it.
+func Write(path string, record Record) error {
+	return state.WriteJSON(path, lockPath(path), record)
+}
+
+// Update applies mutate to the record at path under its lock while the record names the strand guid.
+// It writes nothing when no record stands or the record names another strand.
+func Update(path, guid string, mutate func(*Record)) error {
+	err := state.UpdateJSON(path, lockPath(path), func(current Record, found bool) (Record, error) {
+		if !found || current.StrandGUID != guid {
+			return current, errOtherStrand
+		}
+		mutate(&current)
+		return current, nil
+	})
+	if errors.Is(err, errOtherStrand) {
+		return nil
+	}
+	return err
+}
+
+// Remove removes the record at path under its lock; a record that does not stand is no error.
+func Remove(path string) error {
+	held, err := lock.AcquireWriteLock(lockPath(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("lock the triage record: %w", err)
+	}
+	defer held.Release()
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove the triage record: %w", err)
+	}
+	return nil
+}
+
+// BoardListing returns the reader a board judges a triage strand's writes by.
+// Each call reads the record at path, reporting false when none stands.
+func BoardListing(path string) func() (boardengine.TriageRecord, bool, error) {
+	return func() (boardengine.TriageRecord, bool, error) {
+		record, found, err := ReadRecord(path)
+		if err != nil || !found {
+			return boardengine.TriageRecord{}, found, err
+		}
+		return boardengine.TriageRecord{Strand: record.Strand, Listing: record.Listing, Releases: record.Releases, Ended: record.Ended}, true, nil
+	}
+}

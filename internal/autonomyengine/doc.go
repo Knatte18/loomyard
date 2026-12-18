@@ -66,13 +66,17 @@
 // That takes every draft member qualifying, and the row giving the orch the release at the project's own level too.
 // Each offer's line names what each task depends on.
 // The line also names the tasks sharing one of its module labels that run or stand released, bar one that waits on it.
-// The relay record keeps a fingerprint of each offer's entries, so an offer goes out once until one of them changes.
+// The module reads its offers from `lym board release-offers`, run as a child, which prints the plan and writes nothing.
+// The relay record keeps the revised time of each offer's entries.
+// An offer goes out once until one of them is revised.
+// A digest an older build kept there is converted to the revised times of the first read.
+// No standing draft is offered again for it.
 // The waiting offers go out together once no waiting offer's entries have changed for a quiet window, read at each tick.
 // A write within the window starts it again, so a draft the orch edits or releases at once gets no offer.
 // Once one offer has waited three windows, every offer whose own entries have stood a window goes out,
 // so a draft edited without end holds back no other.
 // Every offer due at one tick goes out as one draft-offer item, its line holding one line per offer.
-// The board is read again as the item is mailed.
+// The plan is read again as the item is mailed.
 // An offer naming a task no longer in draft is left out, and the next tick plans what is left of it.
 //
 // An answer the module relays to a run agent starts the agent's wait, which the relay record keeps.

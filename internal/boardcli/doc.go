@@ -118,7 +118,16 @@
 // `intake start` starts the intake agent through `internal/intakeagent` over every open issue no entry records.
 // It starts only on the prime's owner machine and never beside a live intake strand.
 // A session of the intake agent's role gets a board that reads the intake record as `boardengine.Config.IntakeListing`.
+// `triage start` starts the triage agent through `internal/triageagent` over the notes of one triage line.
+// It runs in the prime or a beam, whose dobby concludes the agent from the triage record the verb writes.
+// It reads each note again and leaves out, naming them, the notes the triage agent may not take.
+// It refuses while any triage record stands.
+// It refuses a run agent's session and any machine but the worktree's owner.
+// It refuses a payload listing a slug twice.
+// It refuses a worktree whose own level gives the autonomy module no note-to-task step.
 // A session of the triage agent's role gets a board that reads the triage record as `boardengine.Config.TriageListing`.
+// `release-offers` prints, and writes nothing, the draft releases the worktree's autonomy module offers the orch.
+// It plans them through `internal/autonomyengine`, each entry's level read from its board chain.
 // The record lies in the `.lym/beam/` directory of the worktree its name's slug names, or the prime's.
 // Such a session's profile change passes the run-settings check, since the board's triage guard judges it.
 // Its `intake list`, `import` and `close` take only issues of its listing,

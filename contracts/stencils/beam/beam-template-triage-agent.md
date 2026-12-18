@@ -3,7 +3,7 @@
      The line is a triage line over the covered notes, or a sweep line over the notes triage did not take.
      The triage rules themselves are the one triage instruction `lym beam triage-rules` prints, which this prompt points at;
      the prompt holds only the agent's own role: its listing, its writes, its refusals, its escalation and its report.
-     It is filled via internal/stencil.Fill (internal/dobbyengine's TriageAgentPrompt) and typed into the session as its entire instruction set.
+     It is filled via internal/stencil.Fill (internal/triageagent's Prompt) and typed into the session as its entire instruction set.
      Every marker below is a top-level {{.X}} substitution and every one is required non-empty:
      {{.notes}} is the line's listing, one list item per note with its handle, slug, labels, age and its new or due mark,
      {{.writes}} the board writes the settlement table opens to the agent, one list item each,

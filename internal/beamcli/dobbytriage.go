@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -23,24 +24,37 @@ import (
 )
 
 // hubTriageDeps fills the triage seams of the dobby of worktree over the hub of prime, all but Post.
-// beam is the dobby's beam slug, the empty slug for the prime's, and dirs the dobby's config layers.
+// beam is the dobby's beam slug, the empty slug for the prime's.
 // Its triage agent runs in worktree.
 // Each read of the notes reads the board's label vocabulary, its default recipe and the run profiles through worktree.
-func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string, dirs configengine.Dirs) dobbyengine.TriageDeps {
+func hubTriageDeps(prime, worktree *lymcwd.Location, beam, boardDir string) dobbyengine.TriageDeps {
 	var reads logger.EpisodeSet
 	return dobbyengine.TriageDeps{
-		Notes: func() ([]dobbyengine.NoteView, error) {
-			cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(worktree), "board")
-			if err != nil {
-				return nil, fmt.Errorf("load the board config for the notes' module labels: %w", err)
-			}
-			isDriverRun := driverRunMatcher(fabricengine.ConfigDirs(worktree), cfg.DefaultRecipe)
-			return triageNotes(prime, boardDir, cfg.Vocabulary(), cfg.BundledFixesProject, isDriverRun, &reads)
-		},
+		Notes: func() ([]dobbyengine.NoteView, error) { return readTriageNotes(prime, worktree, boardDir, &reads) },
 		Level: autonomyReader(prime, beam),
 		Cells: autonomyCellsReader(prime, beam),
-		Agent: dobbyTriageAgentDeps(worktree, dirs),
+		Agent: dobbyTriageAgentDeps(worktree),
 	}
+}
+
+// TriageNotes reads every open note on the board of prime's hub with its triage reading.
+// It reads them as the dobby of worktree does.
+// A note whose chain does not read is logged and marked ChainUnread.
+func TriageNotes(prime, worktree *lymcwd.Location) ([]dobbyengine.NoteView, error) {
+	var reads logger.EpisodeSet
+	return readTriageNotes(prime, worktree, fabriclayout.BoardDir(prime.HubPath), &reads)
+}
+
+// readTriageNotes reads every open note on the board at boardDir with its triage reading.
+// It reads the board's label vocabulary, its default recipe and the run profiles through worktree.
+// A failed read of a note's chain, a filing run or its profile is logged once per episode in reads.
+func readTriageNotes(prime, worktree *lymcwd.Location, boardDir string, reads *logger.EpisodeSet) ([]dobbyengine.NoteView, error) {
+	cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(worktree), "board")
+	if err != nil {
+		return nil, fmt.Errorf("load the board config for the notes' module labels: %w", err)
+	}
+	isDriverRun := driverRunMatcher(fabricengine.ConfigDirs(worktree), cfg.DefaultRecipe)
+	return triageNotes(prime, boardDir, cfg.Vocabulary(), cfg.BundledFixesProject, isDriverRun, reads)
 }
 
 // triageNotes reads every open note on the board at boardDir, whatever its labels.

@@ -145,7 +145,7 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 		return output.Ok(out, map[string]any{"issues": trusted, "waiting": waiting})
 	}
 
-	model, err := resolveIntakeModel(fabricengine.ConfigDirs(places.prime))
+	model, err := resolveModel(fabricengine.ConfigDirs(places.prime), intakeagent.ModelSpec)
 	if err != nil {
 		return outputError(out, fmt.Sprintf("the intake agent's model %s does not resolve: %v", intakeagent.ModelSpec, err))
 	}
@@ -201,9 +201,9 @@ func refuseOffPrimeOwner(prime *lymcwd.Location) error {
 		"way forward: ask the prime's orch there, %s, to run `lym board intake start`", owners.Prime, agentname.FormatMachineAddress(owners.Prime, orch))
 }
 
-// resolveIntakeModel resolves the intake agent's model spec against the hub's model registry.
-func resolveIntakeModel(dirs configengine.Dirs) (shuttleengine.ModelChoice, error) {
-	parsed, err := modelspec.Parse(intakeagent.ModelSpec)
+// resolveModel resolves the model spec against the model registry of the config layers dirs.
+func resolveModel(dirs configengine.Dirs, spec string) (shuttleengine.ModelChoice, error) {
+	parsed, err := modelspec.Parse(spec)
 	if err != nil {
 		return shuttleengine.ModelChoice{}, err
 	}

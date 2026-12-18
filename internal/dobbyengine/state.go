@@ -10,6 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // State is dobby's record of one beam worktree.
@@ -83,8 +84,9 @@ type State struct {
 	Intake IntakeState `json:"intake,omitzero"`
 	// Triage is the prime's dobby's memory of the bug notes it listed for triage and of the ticks that read them.
 	Triage TriageState `json:"triage,omitzero"`
-	// TriageAgent is the triage agent in flight, or one whose line still owes the orch its hand-on, nil when none is.
-	TriageAgent *TriageAgentState `json:"triage_agent,omitempty"`
+	// TriageAgent is a triage agent an older build kept here, nil when none is.
+	// The triage record keeps the agent now, and the next conclusion carries this one onto it.
+	TriageAgent *triageagent.Record `json:"triage_agent,omitempty"`
 	// CacheTrim is the prime's dobby's memory of its build cache trims.
 	CacheTrim CacheTrimState `json:"cache_trim,omitzero"`
 	// BoltSquash is the prime's dobby's memory of its daily squash attempts of the board branch.

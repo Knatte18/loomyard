@@ -98,19 +98,22 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 	stencilkit.SeedInto(t, stencilsDir)
 	// second's and slow's own levels read halts, so each waits until its level reads full.
 	levels := map[string]stopclass.Level{"second": stopclass.LevelHalts, "slow": stopclass.LevelHalts}
+	level := func(slug string) stopclass.Reading {
+		if level, set := levels[slug]; set {
+			return stopclass.Reading{Level: level, Read: true}
+		}
+		return stopclass.Reading{Level: stopclass.LevelFull, Read: true}
+	}
 	module := autonomyengine.New(autonomyengine.Deps{
-		Creel:  storeCreel{store: store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: new(bool)},
-		Sender: moduleSender,
-		Orch:   func() (string, bool) { return orchStrand, true },
-		Level: func(slug string) stopclass.Reading {
-			if level, set := levels[slug]; set {
-				return stopclass.Reading{Level: level, Read: true}
-			}
-			return stopclass.Reading{Level: stopclass.LevelFull, Read: true}
-		},
+		Creel:       storeCreel{store: store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: new(bool)},
+		Sender:      moduleSender,
+		Orch:        func() (string, bool) { return orchStrand, true },
+		Level:       level,
 		StencilsDir: stencilsDir,
 		Paths:       autonomyengine.PathsAt(filepath.Join(root, "worktree")),
-		Board:       func() (*boardengine.Board, boardengine.Config, error) { return board, config, nil },
+		ReleaseOffers: func() (autonomyengine.ReleasePlan, error) {
+			return autonomyengine.PlanReleases(board, config, "", level)
+		},
 	})
 	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	tickAt := func(at time.Time) {
@@ -120,15 +123,19 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 			t.Fatalf("Tick(%s) = %v; want nil", now, err)
 		}
 	}
+	// Each write stamps its entry revised at the tick's time, so two writes a tick apart read as two revisions.
 	setDeps := func(slug string, deps []string) {
 		t.Helper()
-		if _, err := board.SetDeps(slug, deps); err != nil {
-			t.Fatalf("SetDeps(%s, %v) = %v; want nil", slug, deps, err)
+		if _, err := board.UpsertTask(map[string]any{"slug": slug, "depends_on": deps, "revised": now.Format(time.RFC3339)}); err != nil {
+			t.Fatalf("UpsertTask(%s, depends_on %v) = %v; want nil", slug, deps, err)
 		}
 	}
 	writeDraft := func(slug string) {
 		t.Helper()
-		fields := map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}, "status": boardengine.StatusDraft}
+		fields := map[string]any{
+			"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}, "status": boardengine.StatusDraft,
+			"revised": now.Format(time.RFC3339),
+		}
 		if _, err := board.UpsertTask(fields); err != nil {
 			t.Fatalf("UpsertTask(%s) = %v; want nil", slug, err)
 		}

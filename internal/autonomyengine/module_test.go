@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -107,8 +106,8 @@ type moduleWorld struct {
 	runsUnknown bool
 	// answerer is the module's answerer seams, zero for a module that starts none.
 	answerer autonomyengine.AnswererDeps
-	// board opens the board the module offers drafts from, nil for a module that offers none.
-	board func() (*boardengine.Board, boardengine.Config, error)
+	// releaseOffers reads the plan of the drafts the module offers, nil for a module that offers none.
+	releaseOffers func() (autonomyengine.ReleasePlan, error)
 	// onLevel runs on each level read with the slug read, nil for none.
 	onLevel func(slug string)
 	// runState reads the run's state again before a forward, nil for a module that reads none.
@@ -158,13 +157,13 @@ func (w *moduleWorld) newModule() *autonomyengine.Module {
 			}
 			return stopclass.Reading{Level: w.level, Read: true}
 		},
-		Runs:        func() ([]string, bool) { return w.listedRuns, !w.runsUnknown },
-		StencilsDir: w.stencil,
-		Paths:       w.paths,
-		Record:      func(draft hubevents.Draft) { w.events = append(w.events, draft) },
-		Board:       w.board,
-		RunState:    w.runState,
-		Answerer:    w.answerer,
+		Runs:          func() ([]string, bool) { return w.listedRuns, !w.runsUnknown },
+		StencilsDir:   w.stencil,
+		Paths:         w.paths,
+		Record:        func(draft hubevents.Draft) { w.events = append(w.events, draft) },
+		ReleaseOffers: w.releaseOffers,
+		RunState:      w.runState,
+		Answerer:      w.answerer,
 	})
 }
 

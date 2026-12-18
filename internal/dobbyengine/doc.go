@@ -920,26 +920,19 @@
 //
 // The triage agent:
 //
-//   - Where a line's notes are those the note-to-task row gives the autonomy module,
-//     and Triage.Agent is wired, the line starts a triage agent in place of its post.
-//     The line's listed notes, with their new and due marks, are the agent's listing,
-//     and the line is recorded as a triage event as a posted one is.
-//     A failed start posts the line to the orch.
-//   - A dobby runs one triage agent at a time, counting one whose line still owes the orch its hand-on.
-//     While one does, a line it would take does not go: its notes stay fresh, and an owed line stays owed.
-//   - The agent is a cold agent started through Triage.Agent.Shuttle from the stencil `beam-template-triage-agent`,
-//     on the model beam.triage_agent names, read from the dobby's own beam.yaml at each start,
-//     for beam.triage_agent_timeout_min, with no cap on its context.
-//     Its prompt names the create, motif and skip writes the note-to-task row opens to it.
-//   - The grouping and the notes left out come from `lym beam triage-rules`,
-//     and each task's recipe and profile from `lym board entry-types`.
-//     Its prompt's writes bound those profiles to light or solid.
-//   - The dobby writes the triage record naming the agent's strand and its listing under the record's lock,
-//     held from before the launch, so the board bounds the strand's writes from its first one.
-//     The state record keeps the agent, so a restarted dobby concludes it.
+//   - Where a line's notes are those the note-to-task row gives the autonomy module and Triage.Agent is wired,
+//     the line runs `lym board triage start` as a child in place of its post, over its notes' marks and its level.
+//     It is recorded as a triage event as a posted line is.
+//   - The verb starts the agent and writes the triage record the dobby concludes it from.
+//     While a record stands, or a start is refused over a live strand, a line the agent would take does not go.
+//     A start that leaves out every note drops the line, and any other refusal posts it with the refusal quoted.
+//     Where the worktree's own level refuses the start, the posted line asks for proposals to the operator.
+//     A note a start leaves out is recorded as listed, as a posted line's notes are.
+//   - The agent runs from the stencil `beam-template-triage-agent` on the model beam.triage_agent names.
+//     Its grouping follows `lym beam triage-rules`, and each task's recipe and profile `lym board entry-types`.
 //   - At the end of every tick, whatever hold stands, the dobby concludes the agent once its report reads,
 //     or once its deadline, moved out by its waits at a usage limit, has passed.
-//     It stops the strand and removes the triage record.
+//     It marks the triage record ended before it stops the strand, so the board refuses the strand's writes from then on.
 //   - A settled report records one lym-settle event with the agent's strand as actor,
 //     naming each task made with its notes and each note skipped, waiting or gone.
 //     It is batched while beam.orch_wake_batched lists lym-settle, and otherwise posted as a `[dobby triage-agent]` line.
@@ -948,16 +941,17 @@
 //     The agent then sets each task's depends_on and releases it, bar a feature task.
 //     Its settle names the tasks the board reads as released and asks the orch nothing;
 //     a hand-on asks the orch to release the agent's tasks still drafts.
-//   - An escalate, a report that does not read and the deadline owe the orch the line,
-//     rendered again over the listed notes still covered.
-//     It ends with the tasks the agent made and the notes it removed, read from the board, and its question or reason,
-//     and it is posted on every tick until it posts.
+//   - An escalate, a report that does not read and the deadline owe the orch the line, which the triage record keeps.
+//     It is rendered over the listed notes still covered, with the tasks the agent made, the notes it removed and its reason.
+//     It is posted on every tick until it posts, and the record then marks it mailed, so no retry mails it twice.
 //   - The notes the line marked new enter the seen set and leave the held set, and the due ones the due-listed set,
-//     only once the agent settles or its hand-on posts.
+//     once the agent settles or its hand-on is mailed; the triage record then goes, so the next line starts an agent.
+//   - An agent an older build kept in the state record is carried onto the triage record and concluded.
+//     A record that does not decode, or names no deadline or attempt directory, is removed with no mail.
 //
 // The sweep line:
 //
-//   - After the triage step, while no triage agent is in flight, the dobby starts one on a sweep line.
+//   - After the triage step, while no triage record stands, the dobby starts an agent on a sweep line.
 //     The line lists the notes triage did not take that the note-to-task row gives the autonomy module,
 //     at the first level that holds any.
 //     Such a note is one triage does not cover, or a covered note still a note past `beam.triage_wait_h`.
@@ -968,6 +962,9 @@
 //     a note titled `Decision for <slug>:`, and a note a sweep line listed less than `beam.triage_wait_h` ago.
 //   - Its notes are each marked due, and the agent concludes as on a triage line.
 //     Once it settles or its hand-on posts, State.Triage.SweptAt takes its notes.
+//   - A start the verb refuses, other than over a live agent, puts the line's notes in State.Triage.SweptAt,
+//     so the verb does not run again before `beam.triage_wait_h` has passed.
+//     A run that gave no output records nothing.
 //
 // The hub events:
 //

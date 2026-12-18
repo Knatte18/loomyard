@@ -35,6 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reportcli"
 	"github.com/Knatte18/loomyard/internal/reportengine"
 	"github.com/Knatte18/loomyard/internal/retroengine"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // dateLayout is the form --since and --until take.
@@ -269,9 +270,7 @@ func openBoard(location *lymcwd.Location) (*boardengine.Board, error) {
 		if err != nil {
 			return nil, err
 		}
-		cfg.TriageListing = func() (boardengine.TriageRecord, bool, error) {
-			return boardengine.ReadTriageRecord(recordPath)
-		}
+		cfg.TriageListing = triageagent.BoardListing(recordPath)
 	}
 	return boardengine.New(cfg), nil
 }
