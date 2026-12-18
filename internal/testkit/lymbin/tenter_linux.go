@@ -83,7 +83,9 @@ func ApproveTenter(t *testing.T, tenter, configDir string) {
 		t.Skip("this kernel lacks the Landlock ABI tenter needs, so a start would not be confined as the test asserts")
 	}
 	if err != nil && strings.Contains(output.String(), "legacy_tiocsti") {
-		t.Skipf("tenter refuses while the setting dev.tty.legacy_tiocsti is on; output:\n%s", output.String())
+		// A skip is read by its last printed line, so the output goes before the reason.
+		t.Logf("tenter approve output:\n%s", output.String())
+		t.Skip("tenter refuses while the setting dev.tty.legacy_tiocsti is on")
 	}
 	if err != nil {
 		t.Fatalf("tenter approve: %v; output:\n%s", err, output.String())

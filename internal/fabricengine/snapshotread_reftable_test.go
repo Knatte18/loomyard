@@ -33,7 +33,9 @@ func TestSnapshotReader_ReadsARefsNotFilesRepositoryThroughGit(t *testing.T) {
 
 	dir := t.TempDir()
 	if _, err := gitexec.Run([]string{"init", "--ref-format=reftable", "-b", "main"}, dir); err != nil {
-		t.Skipf("this git cannot create a reftable repository: %v", err)
+		// A skip is read by its last printed line, so git's error goes before the reason.
+		t.Logf("git init: %v", err)
+		t.Skip("this git cannot create a reftable repository")
 	}
 	reader := fabricengine.NewSnapshotReaderForTest()
 

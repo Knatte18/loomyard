@@ -124,7 +124,9 @@ func TestVitestJUnitContract(t *testing.T) {
 	suite := t.TempDir()
 	copySuite(t, vitestSuiteDir, suite)
 	if output, err := runInDir(t, suite, "npm", "install", "--offline", "--no-audit", "--no-fund"); err != nil {
-		t.Skip("vitest is not in npm's local cache: " + output)
+		// A skip is read by its last printed line, so npm's output goes before the reason.
+		t.Log(output)
+		t.Skip("vitest is not in npm's local cache")
 	}
 	versionOf := func(name string, args ...string) string {
 		output, err := runInDir(t, suite, name, args...)
@@ -173,7 +175,8 @@ func TestNextestJUnitContract(t *testing.T) {
 	}
 	crate := t.TempDir()
 	if output, err := runInDir(t, crate, "cargo", "nextest", "--version"); err != nil {
-		t.Skip("cargo-nextest is not installed: " + output)
+		t.Log(output)
+		t.Skip("cargo-nextest is not installed")
 	}
 	sources := map[string]string{
 		"Cargo.toml": "[package]\nname = \"suite\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",

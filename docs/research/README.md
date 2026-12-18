@@ -290,7 +290,7 @@ and leaves the rest of the report as it was.
 - [ts-farm-node-dist-send](ts-farm-node-dist-send.md) — a gate call with a Node version the farm lacked: the listener's lines for the send, and the vitest tier's result on the farm.
   Outcome: open; nothing has yet acted on the study.
 - [finalize-webster-gate-time](finalize-webster-gate-time.md) — where finalize and webster gate time goes per host and package, why Neve takes about three times Septim's time, and running the reached packages alone against splitting one call across both machines.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; the coverage gap in its open points is closed (`farm-skipped-tests-run-local`), and neither way to cut finalize time is built.
 - [neve-gate-parallelism-bench](neve-gate-parallelism-bench.md) — whole-tree `tier2` on Neve at `-p=4`, 6 and 8: wall time, CPU, processes and load per setting, and a `-p=8` call that failed a load-bound test.
   Outcome: open; nothing has yet acted on the study.
 
@@ -405,9 +405,7 @@ and leaves the rest of the report as it was.
   while step 3 is red on `cs` and `sbone`, where no tented writer could commit before the host git policy was approved;
   after the approval a tented dotnet build failed the gate on `cs`, and on `sbone` the commit was refused again;
   step 4 is green on `sbone`, and step 5 ran on neither.
-- [tenting-dotnet-nuget-denied](tenting-dotnet-nuget-denied.md) — why `dotnet restore` and `dotnet build` fail inside a tent on `cs`:
-  MSBuild's worker nodes cannot bind their pipe in `/tmp`, and behind that NuGet cannot read `~/.nuget/NuGet/NuGet.Config`,
-  with the grants that cure both and why the `/tmp` one should not ship as it stands.
+- [tenting-dotnet-nuget-denied](tenting-dotnet-nuget-denied.md) — why `dotnet restore` and `dotnet build` fail inside a tent on `cs`: MSBuild's worker nodes cannot bind their pipe in `/tmp`, and behind that NuGet cannot read `~/.nuget/NuGet/NuGet.Config`, with the grants that cure both and why the `/tmp` one should not ship as it stands.
   Outcome: open; nothing has yet acted on the study.
 
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.

@@ -605,6 +605,12 @@ stands for its other tests, and only the skipped tests run again on the hub's ma
 A skip counts so when its reason says a program is not on PATH, or names Landlock, the user bus or tenter's approval store.
 It counts too when its reason says the test was skipped inside a farm run, whose sandbox keeps the test from judging its code.
 So does a reason saying that tenter does not enforce one of its layers here.
+It counts too when its reason says the host has no systemd user manager to cap a scope's memory, has no uv-managed CPython, or that a host name does not resolve there.
+So does a reason saying the host refuses an unprivileged network or PID namespace, its user manager does not hand the cpu controller to a scope, or it lists no memory.events or no cgroup v2 path for a process.
+It counts too when its reason says the kernel does not list a process's children in /proc, or the host keeps no dpkg status.
+So does a reason saying the setting `dev.tty.legacy_tiocsti` is on,
+or that the host's git is below a version a test needs or cannot create a reftable repository.
+It counts too when its reason says npm's local cache lacks what a test installs, or that cargo-nextest is not installed.
 The call's output names every test it moved, and the tier fails when one of them fails or cannot run there.
 A tier whose counter cannot select tests by name, or whose command takes no targets or no `{args}`, runs again whole instead.
 Only the `go-json` counter selects tests, with `-run`.
