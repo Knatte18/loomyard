@@ -336,6 +336,8 @@
 // and its `skipped_rerun` holds the tests and test binaries that local run started, so their cost reads apart.
 // A tier whose counter kind cannot select tests is rerun whole instead.
 // So is one whose command takes no targets or no `{args}`.
+// On a machine that keeps the run's row off, that whole rerun goes to a connected peer,
+// and the tier fails when tests skip there too.
 // The pass of an upkeep call with no `--host` that holds such skips stands on the farm, the skips named.
 // A call whose farm attempts skipped tests so closes with a line of its own counting them.
 // The line also counts those that did not run on this machine either, which the call's verdict does not cover.

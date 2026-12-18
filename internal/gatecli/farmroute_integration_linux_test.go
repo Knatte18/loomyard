@@ -223,6 +223,7 @@ func fallbackCases() []fallbackCase {
 	skipsUVHere := func(*testing.T, *farmRig) string {
 		return `printf '%s\n' '` + strings.Join(slices.Concat([]string{startedHere}, skipsUV, passedIn("0.5")[3:]), "' '") + "'"
 	}
+	crashedSkipping := &endedLease{output: strings.Join(skipsUV, "\n") + "\n", result: farmwire.RunResult{ExitCode: 134}}
 	return []fallbackCase{
 		{
 			name: "a rerun of a shared-build tier builds locally before it runs", farm: crashed, piece: func(*testing.T, *farmRig) string { return "exit 134" },
@@ -233,11 +234,12 @@ func fallbackCases() []fallbackCase {
 			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}, {"local", "crashed its test runner on the farm"}},
 		},
 		{
-			name: "a rerun of a shared-build tier whose local build fails runs no command", farm: crashed, piece: func(*testing.T, *farmRig) string { return "exit 134" },
+			name: "a rerun of a shared-build tier whose local build fails runs no command", farm: crashedSkipping, piece: func(*testing.T, *farmRig) string { return "exit 134" },
 			build: func(prime string) string {
 				return `[ "$(pwd -P)" != "$(cd '` + prime + `' && pwd -P)" ]`
 			},
 			wantLine: "the local rerun of tier6 did not run, since the build failed", wantLocal: 0, wantRecords: []string{"failed", "failed", "failed"}, wantBuildBlock: true,
+			wantFarmSkips: farmSkipTally{skipped: 1, unrun: 1},
 			wantPlacements: []wantPlacement{farmed, {"local", "crashed its test runner on the farm"}, {"local", "crashed its test runner on the farm"}},
 		},
 		{

@@ -165,7 +165,7 @@ func (t farmSkipTally) line() string {
 		return opening + ", and every one of them ran on this machine"
 	}
 	return fmt.Sprintf("%s, and %d of them did not run on this machine either, so this call's verdict does not cover them; "+
-		"way forward: run them as the skip lines above say", opening, t.unrun)
+		"way forward: take the step the lines above name", opening, t.unrun)
 }
 
 // stopsCall reports whether a run that ended so stops a --stop-on-fail call.
