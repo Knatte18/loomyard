@@ -2664,6 +2664,8 @@ a hand-on asks the orch to release the agent's tasks still drafts.
 An escalate, an unreadable report and the deadline hand the line on to the orch, rendered again over the notes still covered,
 ending with the tasks the agent made, the notes it removed and its question or reason; it is posted until it posts.
 The record keeps the owed hand-on and marks it mailed once it is out, so no retry or restart mails it twice.
+Before the deadline, the dobby also ends an agent with no report whose session, idle or holding a draft, never started its line,
+and removes its record with its notes unmarked, so the line goes again; it does so a capped number of times.
 The agent's board writes reach `digest.md`.
 
 Each dobby runs a run relay (`internal/relayengine`), signed `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`.

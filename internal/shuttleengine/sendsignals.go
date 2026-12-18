@@ -21,8 +21,13 @@ func turnStartedSince(engine Engine, eventsPath string, offset int64) bool {
 // Its instruction is promptLine, trimmed; a turn the operator or another send started never counts as the prompt's.
 // An engine that cannot parse session signals, or an unreadable events file, reports false.
 func promptTurnStartedSince(engine Engine, eventsPath string, offset int64, promptLine string) bool {
+	return turnStartMatchedSince(engine, eventsPath, offset, promptTurnMatch(promptLine))
+}
+
+// promptTurnMatch accepts the turn start whose instruction is promptLine, trimmed.
+func promptTurnMatch(promptLine string) func(SessionSignal) bool {
 	instruction := strings.TrimSpace(promptLine)
-	return turnStartMatchedSince(engine, eventsPath, offset, func(signal SessionSignal) bool { return signal.Instruction == instruction })
+	return func(signal SessionSignal) bool { return signal.Instruction == instruction }
 }
 
 // commandTurnStartedSince reports whether the events file holds a turn start past byte offset.
@@ -47,7 +52,12 @@ func turnStartMatchedSince(engine Engine, eventsPath string, offset int64, match
 	if err != nil || offset > int64(len(data)) {
 		return false
 	}
-	signals, _ := parser.ParseSessionSignals(data[offset:])
+	return turnStartMatchedIn(parser, data[offset:], match)
+}
+
+// turnStartMatchedIn reports whether events, the bytes of an events file, hold a turn start that match accepts.
+func turnStartMatchedIn(parser SessionSignalParser, events []byte, match func(SessionSignal) bool) bool {
+	signals, _ := parser.ParseSessionSignals(events)
 	for _, signal := range signals {
 		if signal.Kind == SessionSignalTurnStart && match(signal) {
 			return true

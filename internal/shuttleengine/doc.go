@@ -411,6 +411,7 @@
 // Run.DeliverPendingPrompt types it through the guarded paste-submit.
 // It does so when no turn start carries it past RunState.PromptOffset,
 // so a step that died between its skill-load turns and its prompt delivery still gets its task.
+// Runner.PromptTaken reads the same turn start for a caller that does not wait on the run.
 // The run's events offset is the events file's size just before the prompt is sent;
 // readers that replay the events file without Waiting, such as Attach, start there.
 //

@@ -41,6 +41,7 @@
 // The triage seams also conclude the triage agent, which takes a line at `full` in place of the orch.
 // The autonomy module starts it, running `lym board triage start` as a child in the dobby's worktree.
 // The child runs under `<shortname>:AUTONOMY`.
+// The triage seams read whether the agent's session took its line from its run record and its pane.
 // Only the prime's dobby is wired with the issue intake, whose seams also read the hub repository's open issues.
 // The module is hub-only, so it declares no `cliwire.Module`.
 // Every verb but `start`, `stop` and `triage-rules` resolves its location through `battencli.ResolveBattenPrime`,

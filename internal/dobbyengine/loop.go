@@ -638,6 +638,16 @@ type daemon struct {
 	triageFailures           logger.Episode
 	triageAgentFailures      logger.Episode
 	triageHandOnPostedStrand string
+	// triageUndeliveredStrand is the triage agent first read idle with its line never started at triageUndeliveredSince.
+	// A session holding a draft in its input box counts as idle.
+	// triageLineRestarts counts the restarts of such agents since a line was last read as taken.
+	// triageLineReads is the failure episode of that reading.
+	// triageCapLoggedStrand is the strand whose line about standing past the restart cap was logged.
+	triageCapLoggedStrand   string
+	triageUndeliveredStrand string
+	triageUndeliveredSince  time.Time
+	triageLineRestarts      int
+	triageLineReads         logger.Episode
 	// intakeMarkReads is the failure episode of the triage step's read of the intake record.
 	intakeMarkReads logger.Episode
 	// cacheTrim delivers the outcome of the build cache trim in flight, nil when none is; cacheTrimFailures guards its step.

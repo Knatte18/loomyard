@@ -49,8 +49,7 @@
 //   - Between ticks the binary check re-execs onto a changed lym binary.
 //   - Any existing path of Geometry.MoveRecords means an anchor change stands.
 //     While it stands, a tick spawns no pass, starts no task, runs no tidy or landing step and sends no notice.
-//     An owed full pass stays owed.
-//     An empty list gates nothing.
+//     An owed full pass stays owed, and an empty list gates nothing.
 //   - The log records changes only, each one line stamped with its time, and a heartbeat.
 //     The in-process memory of logged states means a re-exec logs no change it did not see.
 //
@@ -223,8 +222,7 @@
 //   - Each tick hands every leftover pair whose wait ran out to one call of Deps.TearDownLeftovers,
 //     with a retry wait that doubles up to an hour after each failure.
 //     A pair the teardown keeps on purpose, reported by a PairKeptError with its reason, waits as a failed one does.
-//     A teardown in flight holds the binary check until it ends.
-//     A nil TearDownLeftovers tears nothing down.
+//     A teardown in flight holds the binary check until it ends, and a nil TearDownLeftovers tears nothing down.
 //   - The pair of a cancelled run whose cancel kept it stays, and each fresh start posts one notice naming it.
 //
 // The landing step:
@@ -935,6 +933,8 @@
 //     Its grouping follows `lym beam triage-rules`, and each task's recipe and profile `lym board entry-types`.
 //   - At the end of every tick, whatever hold stands, the dobby concludes the agent once its report reads,
 //     or once its deadline, moved out by its waits at a usage limit, has passed.
+//     Before the deadline it ends an agent with no report whose session, idle or holding a draft, never started its line,
+//     and removes its record with its notes unmarked, so the line goes again, up to `triageLineRestarts` times.
 //     It marks the triage record ended before it stops the strand, so the board refuses the strand's writes from then on.
 //   - A settled report records one lym-settle event with the agent's strand as actor,
 //     naming each task made with its notes and each note skipped, waiting or gone.

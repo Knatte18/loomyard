@@ -2,6 +2,7 @@
 // It covers when a `[dobby triage]` line is handed to the autonomy module in place of the orch's post.
 // It covers what the dobby remembers of each outcome the module settles it with.
 // It also covers how a settle, an escalate, a report that does not read, the deadline and a restart conclude the agent.
+// It covers the restart of an agent whose line never reached its idle session.
 // It covers how the records an older build left are concluded or removed.
 // The module's Hand stands in for the module and its start verb's child process.
 // It starts the agent through triageagent.Start.
@@ -72,6 +73,8 @@ type triageAgentFake struct {
 	// entries are the board entries the board reading answers.
 	entries []TaskView
 	events  []hubevents.Draft
+	// reading is what every agent's line reads as: the zero value is a held session with its line never started.
+	reading TriageLineReading
 }
 
 // wire gives the daemon of h the triage agent's seams, a module, the board reading and an event recorder.
@@ -79,7 +82,7 @@ type triageAgentFake struct {
 func (f *triageAgentFake) wire(h *intakeHarness) {
 	d := h.d
 	f.shuttle.recordPath = d.geom.TriageRecord
-	d.deps.Triage.Agent = TriageAgentDeps{Shuttle: f.shuttle}
+	d.deps.Triage.Agent = TriageAgentDeps{Shuttle: f.shuttle, LineUndelivered: func(string) (TriageLineReading, error) { return f.reading, nil }}
 	d.deps.Module = ModuleDeps{
 		Runs: func() bool { return !f.moduleOff },
 		Hand: func(_ context.Context, line autonomyengine.Line) autonomyengine.Outcome { return f.hand(h, line) },
@@ -692,6 +695,78 @@ func TestTriageAgent(t *testing.T) {
 
 		if _, found := standingRecord(t, h); len(h.postsWith(triageAgentLinePrefix)) != 1 || found {
 			t.Errorf("after the restart: settle lines %+v, record standing %t; want one, and no record left", h.postsWith(triageAgentLinePrefix), found)
+		}
+	})
+
+	t.Run("AnAgentWhoseLineNeverReachedItsIdleSessionIsRestartedTwice", func(t *testing.T) {
+		t.Parallel()
+		h, f := newTriageAgentHarness(t)
+		f.reading = TriageLineReading{Idle: true}
+		h.notes = []NoteView{immediateNote("alpha")}
+		triageTick(h, triageMinute(1))
+		triageTick(h, triageMinute(2))
+		triageTick(h, triageMinute(3))
+		if len(f.payloads) != 1 || len(f.shuttle.stopped) != 0 {
+			t.Fatalf("within the grace: starts %d, strands stopped %q; want 1 and none", len(f.payloads), f.shuttle.stopped)
+		}
+
+		triageTick(h, triageMinute(4))
+
+		want := []triageagent.PayloadNote{{Slug: "alpha", New: true}}
+		if len(f.payloads) != 2 || !slices.Equal(f.payloads[1].Notes, want) || !slices.Equal(f.shuttle.stopped, []string{"strand-1"}) ||
+			!slices.Equal(f.shuttle.endedAtStop, []bool{true}) || len(h.posts) != 0 {
+			t.Fatalf("past the grace: starts %+v, strands stopped %q, ended at each stop %v, posts %+v; "+
+				"want a second start over alpha as new, strand-1 stopped once its record was ended, and no post",
+				f.payloads, f.shuttle.stopped, f.shuttle.endedAtStop, h.posts)
+		}
+		if record, _ := standingRecord(t, h); record.StrandGUID != "strand-2" {
+			t.Errorf("triage record strand = %q; want strand-2", record.StrandGUID)
+		}
+
+		// A restart whose record write failed after its strand stopped is finished on the next tick, with no reading.
+		record, _ := standingRecord(t, h)
+		err := triageagent.Update(h.d.geom.TriageRecord, record.StrandGUID, func(r *triageagent.Record) { r.Ended = true })
+		if err != nil {
+			t.Fatalf("Update() = %v; want nil", err)
+		}
+		triageTick(h, triageMinute(5))
+		if len(f.payloads) != 3 || !slices.Equal(f.shuttle.stopped, []string{"strand-1"}) {
+			t.Fatalf("after the interrupted restart: starts %d, strands stopped %q; want 3 and strand-1 alone", len(f.payloads), f.shuttle.stopped)
+		}
+
+		// A held reading with the line still untaken starts the grace again and leaves the restarts counted.
+		f.reading = TriageLineReading{}
+		triageTick(h, triageMinute(6))
+		f.reading = TriageLineReading{Idle: true}
+		for minute := 7; minute <= 14; minute++ {
+			triageTick(h, triageMinute(minute))
+		}
+		if len(f.payloads) != 3 || !slices.Equal(f.shuttle.stopped, []string{"strand-1"}) {
+			t.Errorf("past two restarts: starts %d, strands stopped %q; want 3 and strand-1 alone", len(f.payloads), f.shuttle.stopped)
+		}
+
+		// A line read as taken resets the count, so the next idle agent with its line never started is restarted again.
+		f.reading = TriageLineReading{Taken: true, Idle: true}
+		triageTick(h, triageMinute(15))
+		f.reading = TriageLineReading{Idle: true}
+		for minute := 16; minute <= 18; minute++ {
+			triageTick(h, triageMinute(minute))
+		}
+		if len(f.payloads) != 4 || !slices.Equal(f.shuttle.stopped, []string{"strand-1", "strand-3"}) {
+			t.Errorf("after a taken reading: starts %d, strands stopped %q; want 4, and strand-1 then strand-3", len(f.payloads), f.shuttle.stopped)
+		}
+	})
+
+	t.Run("AnAgentWhoseLineWasTakenIsNeverRestarted", func(t *testing.T) {
+		t.Parallel()
+		h, f := newTriageAgentHarness(t)
+		f.reading = TriageLineReading{Taken: true, Idle: true}
+		h.notes = []NoteView{immediateNote("alpha")}
+		for minute := 1; minute <= 10; minute++ {
+			triageTick(h, triageMinute(minute))
+		}
+		if len(f.payloads) != 1 || len(f.shuttle.stopped) != 0 {
+			t.Errorf("an idle agent that took its line: starts %d, strands stopped %q; want 1 and none", len(f.payloads), f.shuttle.stopped)
 		}
 	})
 
