@@ -75,7 +75,7 @@ type Admission struct {
 
 // Admit reads the host facts for req on this machine and judges req from caller, the placed strand name, on them.
 func Admit(caller string, req Request) (Admission, error) {
-	return Judge(caller, req, ReadFacts(caller, req.Target))
+	return Judge(caller, req, ReadFacts(caller, req))
 }
 
 // Judge admits req from caller, a strand name, on facts, or refuses it naming the way forward.
@@ -85,7 +85,7 @@ func Judge(caller string, req Request, facts Facts) (Admission, error) {
 	if err != nil {
 		return Admission{}, err
 	}
-	if err := judgeCaller(caller, req.Target, facts); err != nil {
+	if err := judgeCaller(caller, row, req.Target, facts); err != nil {
 		return Admission{}, err
 	}
 	if facts.HubPathErr != nil {
@@ -147,9 +147,10 @@ func rowOf(req Request) (Row, error) {
 }
 
 // judgeCaller refuses a caller whose own hub is target, or that is no run session of a hub listing target.
-func judgeCaller(caller, target string, facts Facts) error {
+// On a row an orch sends it also admits an orch of a hub listing target.
+func judgeCaller(caller string, row Row, target string, facts Facts) error {
 	listKey := creelconfig.KeyName(creelconfig.SandboxHubsKey)
-	permitted, err := Permits(caller, target, func(string) ([]string, error) { return facts.Sandboxes, facts.SandboxesErr })
+	permitted, err := permits(caller, target, row.OrchSends, func(string) ([]string, error) { return facts.Sandboxes, facts.SandboxesErr })
 	if errors.Is(err, hubregistry.ErrUnresolved) {
 		return fmt.Errorf("sandbox: read %s of the caller's hub: %w", listKey, err)
 	}
@@ -163,8 +164,10 @@ func judgeCaller(caller, target string, facts Facts) error {
 	switch {
 	case target == "":
 		return fmt.Errorf("sandbox: the request names no sandbox hub; way forward: name a shortname that %s of your hub lists", listKey)
-	case err != nil || name.Slug == "":
-		return fmt.Errorf("sandbox: the caller %q is no run session of a hub, and only a run session drives its hub's sandboxes; way forward: run the verb itself in the prime of the hub %s", caller, target)
+	case err != nil || !sessionAdmitted(name, row.OrchSends):
+		return fmt.Errorf("sandbox: the caller %q is no run session of a hub, and only a run session drives its hub's sandboxes, "+
+			"bar an orch of that hub, which sends %s alone; way forward: run the verb itself in the prime of the hub %s",
+			caller, strings.Join(OrchRows(), ", "), target)
 	case name.Shortname == target:
 		return fmt.Errorf("sandbox: %s is the caller's own hub, which is never its own sandbox; way forward: run the verb itself, or ask your parent session to", target)
 	}
@@ -285,18 +288,22 @@ func childArgs(row Row, req Request) []string {
 	return args
 }
 
-// ReadFacts reads on this machine what Judge needs for a request from caller, a strand name, on the hub target.
-// It reads the target's worktrees and tenting only once the caller's sandbox list permits the target.
-// It checks that the Bolt record of the hub the machine records under target reads that shortname.
+// ReadFacts reads on this machine what Judge needs for req from caller, a strand name.
+// It reads the caller's sandbox list only for a run session, or for an orch on a row an orch sends.
+// It reads the target's worktrees and tenting only once that list permits the target.
+// It checks that the Bolt record of the hub the machine records under the target reads that shortname.
 // A read that fails is kept as its fact's error, for Judge to refuse with.
-func ReadFacts(caller, target string) Facts {
+func ReadFacts(caller string, req Request) Facts {
 	var facts Facts
+	orchAdmitted := OrchMaySend(req.Row)
 	name, err := agentname.Parse(caller)
-	if err != nil || name.Slug == "" {
+	if err != nil || !sessionAdmitted(name, orchAdmitted) {
 		return facts
 	}
+	target := req.Target
 	facts.Sandboxes, facts.SandboxesErr = recordedSandboxes(name.Shortname)
-	if permitted, _ := Permits(caller, target, func(string) ([]string, error) { return facts.Sandboxes, facts.SandboxesErr }); !permitted {
+	sandboxesOf := func(string) ([]string, error) { return facts.Sandboxes, facts.SandboxesErr }
+	if permitted, _ := permits(caller, target, orchAdmitted, sandboxesOf); !permitted {
 		return facts
 	}
 	facts.HubPath, facts.HubPathErr = recordedHub(target)

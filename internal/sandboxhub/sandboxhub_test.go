@@ -112,7 +112,7 @@ func TestChildStatus(t *testing.T) {
 	}
 }
 
-// TestRunMayWrite drives the decision over hubs on disk.
+// TestRunMayWrite drives the write and deferral decisions over hubs on disk.
 // It reads a machine record of hubs, Bolt shortname records and a creel.yaml.
 // It is not parallel: it sets the per-user state directory through the environment.
 func TestRunMayWrite(t *testing.T) {
@@ -161,11 +161,18 @@ func TestRunMayWrite(t *testing.T) {
 		name       string
 		strandName string
 		hubPath    string
-		want       bool
+		// deferral asks MayDefer instead of RunMayWrite.
+		deferral bool
+		want     bool
 		// wantErr is a text the error holds, its way forward for a refusal; empty for no error.
 		wantErr string
 	}{
 		{name: "RunOfOwnerWritesListedSandbox", strandName: "ly:some-task:darn", hubPath: sandbox, want: true},
+		{name: "RunOfOwnerDefersInListedSandbox", strandName: "ly:some-task:darn", hubPath: sandbox, deferral: true, want: true},
+		{name: "OrchOfOwnerDefersInListedSandbox", strandName: "ly:orch", hubPath: sandbox, deferral: true, want: true},
+		{name: "OrchOfOwnerWritesListedSandbox", strandName: "ly:orch", hubPath: sandbox},
+		{name: "PrimeStrandOfOwnerThatIsNoOrchDefers", strandName: "ly:planner", hubPath: sandbox, deferral: true},
+		{name: "OrchOfOwnerDefersInUnlistedHub", strandName: "ly:orch", hubPath: other, deferral: true},
 		{name: "RunOfOwnerOnUnlistedHub", strandName: "ly:some-task:darn", hubPath: other},
 		{
 			name: "SecondCloneOfAListedSandbox", strandName: "ly:some-task:darn", hubPath: secondClone,
@@ -179,10 +186,15 @@ func TestRunMayWrite(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := sandboxhub.RunMayWrite(tt.strandName, tt.hubPath)
+			check, checkName := sandboxhub.RunMayWrite, "RunMayWrite"
+			if tt.deferral {
+				check, checkName = sandboxhub.MayDefer, "MayDefer"
+			}
+
+			got, err := check(tt.strandName, tt.hubPath)
 
 			if got != tt.want || (err == nil) != (tt.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
-				t.Errorf("RunMayWrite(%q, %s) = %v, %v; want %v and an error holding %q", tt.strandName, tt.hubPath, got, err, tt.want, tt.wantErr)
+				t.Errorf("%s(%q, %s) = %v, %v; want %v and an error holding %q", checkName, tt.strandName, tt.hubPath, got, err, tt.want, tt.wantErr)
 			}
 		})
 	}

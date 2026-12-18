@@ -6,22 +6,36 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
 )
 
-// sandboxCallerScope places the caller of a sandbox request, refusing any caller but a task strand outside the prime.
+// sandboxCallerScope places the caller of a sandbox request.
+// It admits a task strand outside the prime.
+// It admits an orchestrator, numbered or not, unless the request names a row an orchestrator does not send.
 // It refuses a platform that cannot place callers and a program sender first.
-func sandboxCallerScope(caller Record, facts Facts) (callerScope, error) {
+func sandboxCallerScope(caller Record, req Request, facts Facts) (callerScope, error) {
 	if err := checkBrokerPeer(facts); err != nil {
 		return callerScope{}, err
 	}
-	scope, err := newCallerScope(caller, facts)
+	name, err := parseCallerName(caller)
 	if err != nil {
 		return callerScope{}, err
 	}
-	if scope.orch || scope.own.Slug == "" {
+	orch := agentname.MatchesRole(name.Role, agentname.RoleOrch)
+	if orch && req.Sandbox != nil && !sandboxhub.OrchMaySend(req.Sandbox.Row) {
 		return callerScope{}, refuse(RuleCaller,
-			fmt.Sprintf("%s is no task strand, and only a task strand drives a sandbox hub its own hub lists", caller.Name),
+			fmt.Sprintf("%s is an orchestrator, which drives a sandbox hub its own hub lists with %s alone",
+				caller.Name, strings.Join(sandboxhub.OrchRows(), ", ")),
+			"send that row, send the request from a strand of a task worktree, or run the verb from a host shell")
+	}
+	scope, err := placeCallerScope(caller, name, orch, facts)
+	if err != nil {
+		return callerScope{}, err
+	}
+	if !orch && scope.own.Slug == "" {
+		return callerScope{}, refuse(RuleCaller,
+			fmt.Sprintf("%s is no task strand, and only a task strand or an orchestrator drives a sandbox hub its own hub lists", caller.Name),
 			"send the request from a strand of a task worktree, or run the verb from a host shell")
 	}
 	return scope, nil

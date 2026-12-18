@@ -402,6 +402,8 @@ and leaves the rest of the report as it was.
   a hub's reconcile now removes a `{skip_file}` argument left in its drift commands and tells the hub's orch;
   a revive now names each session it leaves stopped, with the way out, and tells the orch above its run;
   the commit refused under an approved policy met a `lym` binary replaced while tenter started, which is now started again;
+  the orch of a hub that lists a sandbox hub may now defer a run's drift baseline there,
+  on the host and through the strand broker;
   nothing has yet acted on the other findings; `lyt` pause, resume and a hub restart are green and a tenting-on run took 6.6 min against 5.3 min off,
   while step 3 is red on `cs` and `sbone`, where no tented writer could commit before the host git policy was approved;
   after the approval a tented dotnet build failed the gate on `cs`, and on `sbone` the commit was refused again;

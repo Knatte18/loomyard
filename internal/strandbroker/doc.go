@@ -57,9 +57,12 @@
 // Each of these operations is refused while HEAD is off its branch or a git operation is unfinished there.
 // A commit whose pathspecs reach a nested repository or gitlink is refused.
 //
-// A sandbox request is admitted only from a task strand placed outside the prime whose own hub lists the target.
+// A sandbox request is admitted only from a strand of a hub that lists the target.
+// The strand is a task strand placed outside the prime, or an orchestrator, numbered or not and in the prime too.
+// An orchestrator is admitted for a row the table marks as its own alone.
 // internal/sandboxhub's judge decides that from creel.sandbox_hubs, on the placed name.
-// An orchestrator, a strand of the prime and a target that is the caller's own hub are refused.
+// An orchestrator on any other row is refused.
+// So are every other strand of the prime and a target that is the caller's own hub.
 // The judge's refusal of a row, flag, slug or payload becomes the broker's, with its way forward.
 //
 // # Handler

@@ -10,6 +10,8 @@
 // They are also a pause, resume or revive of its runs, and the deferral of a run's drift baseline.
 // The permit leaves a hub's creel.yaml refused, since its lists would let an owner run reach its own hub.
 // A run session is a session whose strand name carries a task slug; its shortname names the hub it runs in.
+// The deferral alone is also permitted to an orch of the owning hub, numbered or not, in the prime too.
+// Every other session of the owning hub's prime stays refused.
 // A shortname resolves per machine, so a sandbox hub is one beside the owning hub on the same machine.
 // The hub written must be the one the machine record holds under its shortname, so another clone of a sandbox is not one.
 // Like the refusals it lifts, the permit guards a mistaken write, not a determined agent:
@@ -21,7 +23,8 @@
 // A row names a lym verb path, where it runs, whether it writes, the slug and payload it takes and the flags it admits.
 // A request is typed: the target's shortname, the row, the slug, the payload and the declared flags' values.
 // It never carries an argv, an environment, a directory or a key.
-// The judge admits a request only for a run session whose own hub lists the target, never the session's own hub.
+// The judge admits a request only from a hub whose list names the target, never from the target itself:
+// for a run session on every row, and for an orch on a row marked as one it sends, which `drift defer` alone is.
 // It refuses an undeclared flag and a flag that names a file.
 // It admits a slug only as the plain name of a task worktree that the sandbox's fabric lists on this machine.
 // A config row with none of its print, resolved, set and unset flags is refused, so no editor opens.

@@ -1,5 +1,6 @@
-// sandboxhub.go holds the permit: whether a run session of one hub may write another hub of the machine as a sandbox,
-// and the reads of the machine record of hubs and of the owning hub's sandbox list it rests on.
+// sandboxhub.go holds the permit: whether a run session of one hub may write another hub of the machine as a sandbox.
+// It also holds whether an orch of the hub may defer a drift baseline there.
+// It holds the reads of the machine record of hubs and of the owning hub's sandbox list the permit rests on.
 
 package sandboxhub
 
@@ -23,8 +24,16 @@ import (
 // It reports false and reads no list for a name that does not parse or carries no task slug.
 // It does the same for an empty target and for a target that is the session's own hub.
 func Permits(strandName, target string, sandboxesOf func(owner string) ([]string, error)) (bool, error) {
+	return permits(strandName, target, false, sandboxesOf)
+}
+
+// permits reports whether strandName may write target as a sandbox.
+// The session's hub must list target in its sandbox list and must not be target itself.
+// It admits a session with a task slug, and with orchAdmitted also an orch, numbered or not.
+// sandboxesOf answers the sandbox list of the hub of a shortname, and its error is returned.
+func permits(strandName, target string, orchAdmitted bool, sandboxesOf func(owner string) ([]string, error)) (bool, error) {
 	name, err := agentname.Parse(strandName)
-	if err != nil || name.Slug == "" || target == "" || name.Shortname == target {
+	if err != nil || !sessionAdmitted(name, orchAdmitted) || target == "" || name.Shortname == target {
 		return false, nil
 	}
 	sandboxes, err := sandboxesOf(name.Shortname)
@@ -34,7 +43,13 @@ func Permits(strandName, target string, sandboxesOf func(owner string) ([]string
 	return slices.Contains(sandboxes, target), nil
 }
 
-// RunMayWrite reports Permits for a write into the hub at hubPath.
+// sessionAdmitted reports whether name is a session the permit covers: a run session, or with orchAdmitted also an orch.
+func sessionAdmitted(name agentname.Name, orchAdmitted bool) bool {
+	return name.Slug != "" || (orchAdmitted && agentname.MatchesRole(name.Role, agentname.RoleOrch))
+}
+
+// RunMayWrite reports whether strandName may write the hub at hubPath as a sandbox.
+// It admits a session with a task slug whose own hub lists that hub's shortname, never a session of that hub itself.
 // It reads that hub's shortname from its Bolt record; a hub with none is no sandbox.
 // It reads the sandbox list from the creel.yaml of the session's hub.
 // The machine record of hubs under the per-user state directory locates that hub by shortname.
@@ -42,8 +57,33 @@ func Permits(strandName, target string, sandboxesOf func(owner string) ([]string
 // A state directory, record or config that does not read is an error naming its cause.
 // A listed shortname the record does not hold at hubPath, as its one hub, is an error too.
 func RunMayWrite(strandName, hubPath string) (bool, error) {
+	return mayWrite(strandName, hubPath, Permits)
+}
+
+// MayDefer reports whether strandName may defer the drift baseline of a run of the hub at hubPath.
+// It admits a run session or an orch, numbered or not, of a hub whose sandbox list names that hub's shortname.
+// It never admits a session of that hub itself.
+// The list, the shortname and the machine record of hubs are read as for any other sandbox write,
+// and a read that fails is an error naming its cause.
+func MayDefer(strandName, hubPath string) (bool, error) {
+	return mayWrite(strandName, hubPath, permitsWithOrch)
+}
+
+// permitsWithOrch reports whether strandName may write target as a sandbox, admitting an orch beside a task session.
+// The session's hub must list target in its sandbox list and must not be target itself.
+// sandboxesOf answers the sandbox list of the hub of a shortname, and its error is returned.
+func permitsWithOrch(strandName, target string, sandboxesOf func(owner string) ([]string, error)) (bool, error) {
+	return permits(strandName, target, true, sandboxesOf)
+}
+
+// mayWrite reports whether strandName may write the hub at hubPath as a sandbox.
+// permit judges the strand name against that hub's shortname and the sandbox list of the strand's own hub.
+// A permitted write is still an error unless the machine record holds that shortname at hubPath.
+func mayWrite(strandName, hubPath string,
+	permit func(strandName, target string, sandboxesOf func(owner string) ([]string, error)) (bool, error),
+) (bool, error) {
 	target, _ := fabricengine.ReadShortname(fabriclayout.BoltDir(hubPath))
-	permitted, err := Permits(strandName, target, recordedSandboxes)
+	permitted, err := permit(strandName, target, recordedSandboxes)
 	if err != nil || !permitted {
 		return false, err
 	}

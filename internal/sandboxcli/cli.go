@@ -28,7 +28,8 @@ func Command() *cobra.Command {
 		Short: "run one admitted lym verb on a hub your hub owns as a sandbox",
 		Long: fmt.Sprintf(`sandbox runs one row of a closed table of lym verbs on the sandbox hub
 <shortname>, which %s of the caller's hub lists. Only a run
-session of that hub may call it, never on its own hub.
+session of that hub may call it, never on its own hub; an orch of that hub,
+numbered or not, may send the drift defer row alone.
 
 Reads are admitted whatever the sandbox's tenting. Writes are admitted only
 while the tenting of the sandbox's prime is on, bar the one write that turns it

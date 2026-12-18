@@ -27,7 +27,8 @@ type callerScope struct {
 // A start also refuses a role, spec or gated kind the typed request set does not admit.
 // A start or relaunch is refused while tenting is off or no tenter is found.
 // A git request is refused in the prime, and where it would reach past what the caller's own branch admits.
-// A sandbox request is refused from the prime and from an orchestrator, and where the sandbox judge refuses its row.
+// A sandbox request is refused from a strand of the prime that is no orchestrator.
+// It is refused from an orchestrator for a row no orchestrator sends, and where the sandbox judge refuses its row.
 func Decide(verb string, caller Record, req Request, facts Facts) (Action, error) {
 	switch verb {
 	case VerbGit:
@@ -37,7 +38,7 @@ func Decide(verb string, caller Record, req Request, facts Facts) (Action, error
 		}
 		return scope.decideGit(req)
 	case VerbSandbox:
-		scope, err := sandboxCallerScope(caller, facts)
+		scope, err := sandboxCallerScope(caller, req, facts)
 		if err != nil {
 			return Action{}, err
 		}
@@ -78,10 +79,9 @@ func checkBrokerPeer(facts Facts) error {
 
 // newCallerScope parses the caller's name and finds its own worktree.
 func newCallerScope(caller Record, facts Facts) (callerScope, error) {
-	name, err := agentname.Parse(caller.Name)
+	name, err := parseCallerName(caller)
 	if err != nil {
-		return callerScope{}, refuse(RuleCaller, fmt.Sprintf("the caller's strand name %q does not parse: %v", caller.Name, err),
-			"start the strand again under a valid name")
+		return callerScope{}, err
 	}
 	orch := name.Role == agentname.RoleOrch
 	if !orch && name.Slug == "" {
@@ -89,6 +89,21 @@ func newCallerScope(caller Record, facts Facts) (callerScope, error) {
 			fmt.Sprintf("the caller %s is neither an orchestrator nor a task strand with a slug", caller.Name),
 			"ask from the orchestrator or from a strand of a task worktree")
 	}
+	return placeCallerScope(caller, name, orch, facts)
+}
+
+// parseCallerName parses the caller's strand name, refusing one that does not parse.
+func parseCallerName(caller Record) (agentname.Name, error) {
+	name, err := agentname.Parse(caller.Name)
+	if err != nil {
+		return agentname.Name{}, refuse(RuleCaller, fmt.Sprintf("the caller's strand name %q does not parse: %v", caller.Name, err),
+			"start the strand again under a valid name")
+	}
+	return name, nil
+}
+
+// placeCallerScope finds the caller's own worktree, refusing a caller whose worktree the hub does not hold.
+func placeCallerScope(caller Record, name agentname.Name, orch bool, facts Facts) (callerScope, error) {
 	scope := callerScope{record: caller, name: name, orch: orch, facts: facts}
 	own, found := scope.worktreeByPath(caller.Worktree)
 	if !found {

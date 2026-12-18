@@ -109,10 +109,10 @@ func (h *Handler) Serve(ctx context.Context, verb string, peer creelengine.Broke
 	}
 	if brokerVerb == VerbSandbox && req.Sandbox != nil {
 		// Decide runs the caller check again; running it first keeps a refused caller from any read of the target hub.
-		if _, err := sandboxCallerScope(caller, facts); err != nil {
+		if _, err := sandboxCallerScope(caller, req, facts); err != nil {
 			return nil, err
 		}
-		facts.Sandbox = sandboxhub.ReadFacts(caller.Name, req.Sandbox.Target)
+		facts.Sandbox = sandboxhub.ReadFacts(caller.Name, req.Sandbox.hubRequest())
 	}
 	action, err := Decide(brokerVerb, caller, req, facts)
 	if err != nil {

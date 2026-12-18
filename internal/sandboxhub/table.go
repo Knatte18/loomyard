@@ -1,10 +1,11 @@
 // table.go holds the closed table of lym verbs a run session drives on a sandbox hub and the flags each row admits.
-// It also renders the help text from them.
+// It marks the rows an orch of the owning hub may send, and renders the help text from the table.
 
 package sandboxhub
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -73,6 +74,8 @@ type Row struct {
 	PayloadLabel string
 	// Flags are the flags the row admits; every other flag is refused.
 	Flags []FlagSpec
+	// OrchSends marks a row that an orch of the owning hub, numbered or not, may send as well as its run sessions.
+	OrchSends bool
 }
 
 // Row ids the judge treats apart, and the flags it reads, by their long names.
@@ -122,7 +125,7 @@ var table = []Row{
 		Flags: []FlagSpec{{Name: "grace", Kind: FlagSingle}, {Name: "hold", Kind: FlagSingle}, whyFlag}},
 	{ID: "tender resume", Place: PlacePrime, Writes: true, Slug: NeedOptional, SlugIsArgument: true, Flags: []FlagSpec{whyFlag}},
 	{ID: "tender revive", Place: PlacePrime, Writes: true, Slug: NeedOptional, SlugIsArgument: true},
-	{ID: "drift defer", Place: PlacePrime, Writes: true, Slug: NeedRequired, SlugIsArgument: true},
+	{ID: "drift defer", Place: PlacePrime, Writes: true, Slug: NeedRequired, SlugIsArgument: true, OrchSends: true},
 	{ID: "loom resume", Place: PlaceTaskWorktree, Writes: true, Slug: NeedRequired,
 		Flags: []FlagSpec{{Name: "no-wait", Kind: FlagSwitch}, whyFlag}},
 }
@@ -130,6 +133,22 @@ var table = []Row{
 // Rows returns the table's rows, reads first.
 func Rows() []Row {
 	return append([]Row(nil), table...)
+}
+
+// OrchMaySend reports whether an orch of the owning hub may send a request of the row whose verb path is id.
+func OrchMaySend(id string) bool {
+	return slices.ContainsFunc(table, func(row Row) bool { return row.ID == id && row.OrchSends })
+}
+
+// OrchRows answers the verb paths of the rows an orch of the owning hub may send, in table order.
+func OrchRows() []string {
+	var ids []string
+	for _, row := range table {
+		if row.OrchSends {
+			ids = append(ids, row.ID)
+		}
+	}
+	return ids
 }
 
 // FlagKindOf answers the kind of the flag name among the rows whose verb path is id, and whether any of them declares it.
@@ -216,7 +235,9 @@ func HelpText() string {
 	for _, rule := range configRules() {
 		fmt.Fprintf(&text, "  - %s\n", rule)
 	}
-	text.WriteString("\nA flag no row declares, and any flag that names a file, is refused.\n")
+	text.WriteString("\nA run session of the owning hub may send every row; an orch of that hub sends " +
+		strings.Join(OrchRows(), ", ") + " alone.\n")
+	text.WriteString("A flag no row declares, and any flag that names a file, is refused.\n")
 	text.WriteString("A slug is admitted only as the plain name of a started task's worktree.\n")
 	text.WriteString("A records <path> opens with one of: " + strings.Join(recordsRoots, ", ") + "; with no path the row lists them.\n")
 	return text.String()

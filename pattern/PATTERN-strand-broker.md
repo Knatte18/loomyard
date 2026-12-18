@@ -28,7 +28,8 @@ for a caller placed by its kernel credentials and its pane's identity record, ne
 - An orchestrator lists, ends and relaunches the strands of its own worktree and of every worktree it parents.
 - A `git` request acts only in the caller's own worktree, for a records commit or pull in its own pair's records worktree,
   or for a board commit or pull in the hub's Bolt checkout, and every one from the prime is refused.
-- A `sandbox` request is admitted only from a task strand placed outside the prime, as its own section states.
+- A `sandbox` request is admitted only from a task strand placed outside the prime,
+  or from an orchestrator for a row the table marks as one it sends, as its own section states.
 - No request carries a key, a command line, an argv or an environment,
   or caller text bar what its kind states:
   `fabric-merge`'s step and `merge-stage`'s paths, the git request's commit message and pathspecs,
@@ -77,9 +78,12 @@ or an error when the daemon stops before the child's end.
 - Its caller text is the target's shortname, the row's verb path, the slug, the payload, the declared flags' values
   and, for the records row, a path relative to its root.
   It carries no argv, environment, directory or key.
-- It is admitted only for a task strand placed outside the prime whose own hub lists the target in `creel.sandbox_hubs`,
-  judged by `sandboxhub.Permits` on the placed name.
-  An orchestrator, a strand of the prime, a program sender, a peer in no pane and the caller's own hub are refused.
+- It is admitted only for a strand of a hub that lists the target in `creel.sandbox_hubs`, judged by
+  `internal/sandboxhub`'s judge on the placed name:
+  a task strand placed outside the prime, or, for `drift defer`, the one row the table marks as an orchestrator's,
+  an orchestrator, numbered or not and in the prime too.
+  An orchestrator on any other row, every other strand of the prime, a program sender, a peer in no pane
+  and the caller's own hub are refused.
   A request sent to another hub's daemon is refused there by placement, since that daemon's reed holds no pane of the caller.
 - The host builds the child's argv as the row's verb path and declared flags, then `--`, then the positionals the row's verb takes.
   No caller text reaches a shell, a pane or a config key.

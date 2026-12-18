@@ -4,6 +4,7 @@
 package sandboxhub_test
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"path/filepath"
@@ -57,14 +58,29 @@ func TestJudge(t *testing.T) {
 	unrecorded := tented
 	unrecorded.HubPathErr = errors.New("the hub at that path records another shortname")
 
+	deferRequest := sandboxhub.Request{Target: "lyt", Row: "drift defer", Slug: "some-task"}
 	tests := []struct {
-		name  string
-		req   sandboxhub.Request
-		facts sandboxhub.Facts
+		name string
+		// caller is the request's strand name; empty stands for runCaller.
+		caller string
+		req    sandboxhub.Request
+		facts  sandboxhub.Facts
 		// wantArgs is the admitted child's argv; wantRefusal, when set, a phrase of the refusal instead.
 		wantArgs    []string
 		wantRefusal string
 	}{
+		{name: "DeferFromThePrimeOrchOfTheListingHub", caller: "ly:orch", facts: tented, req: deferRequest,
+			wantArgs: []string{"drift", "defer", "--", "some-task"}},
+		{name: "DeferFromANumberedPrimeOrchOfTheListingHub", caller: "ly:orch-2", facts: tented, req: deferRequest,
+			wantArgs: []string{"drift", "defer", "--", "some-task"}},
+		{name: "WriteOfAnotherRowFromThePrimeOrch", caller: "ly:orch", facts: tented,
+			req:         sandboxhub.Request{Target: "lyt", Row: "board upsert", Payload: `{"slug":"trial"}`},
+			wantRefusal: "which sends drift defer alone"},
+		{name: "DeferFromAPrimeStrandThatIsNoOrch", caller: "ly:planner", facts: tented, req: deferRequest,
+			wantRefusal: "is no run session of a hub"},
+		{name: "DeferFromThePrimeOrchOnAHubTheListLacks", caller: "ly:orch", facts: tented,
+			req:         sandboxhub.Request{Target: "other", Row: "drift defer", Slug: "some-task"},
+			wantRefusal: "does not list other"},
 		{name: "ReadOnUntentedSandbox", facts: untented,
 			req:      sandboxhub.Request{Target: "lyt", Row: "board list"},
 			wantArgs: []string{"board", "list", "--"}},
@@ -150,7 +166,7 @@ func TestJudge(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			admission, err := sandboxhub.Judge(runCaller, tt.req, tt.facts)
+			admission, err := sandboxhub.Judge(cmp.Or(tt.caller, runCaller), tt.req, tt.facts)
 
 			if tt.wantRefusal != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantRefusal) {

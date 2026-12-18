@@ -10,6 +10,8 @@ outcome: >-
   a hub's reconcile now removes a `{skip_file}` argument left in its drift commands and tells the hub's orch;
   a revive now names each session it leaves stopped, with the way out, and tells the orch above its run;
   the commit refused under an approved policy met a `lym` binary replaced while tenter started, which is now started again;
+  the orch of a hub that lists a sandbox hub may now defer a run's drift baseline there,
+  on the host and through the strand broker;
   nothing has yet acted on the other findings.
 ```
 

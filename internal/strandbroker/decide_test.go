@@ -1,4 +1,5 @@
-// decide_test.go covers the broker's rules of placement, scope, start spec and git request, over hand-built facts.
+// decide_test.go covers the broker's rules of placement, scope, start spec, git and sandbox request.
+// It runs them over hand-built facts.
 
 package strandbroker_test
 
@@ -511,6 +512,18 @@ func TestDecide(t *testing.T) {
 			want: servedSandbox("loom", "status", "--")},
 		{name: "SandboxFromThePrimeOrchRefused", verb: strandbroker.VerbSandbox, caller: orchMain,
 			req: sandboxReq("sb", "board list", "", ""), facts: sandboxHost, wantRule: strandbroker.RuleCaller},
+		{name: "SandboxDeferFromThePrimeOrchServed", verb: strandbroker.VerbSandbox, caller: orchMain,
+			req: sandboxReq("sb", "drift defer", "t1", ""), facts: sandboxHost,
+			want: wantAction{worktree: "main", starter: "ly:orch", owner: lymcwd.BoltDirName, sandboxArgs: []string{"drift", "defer", "--", "t1"}}},
+		{name: "SandboxDeferFromANumberedPrimeOrchServed", verb: strandbroker.VerbSandbox,
+			caller: record("ly:orch-2", "/hub/main", "", "%1", 101),
+			req:    sandboxReq("sb", "drift defer", "t1", ""), facts: sandboxHost,
+			want: wantAction{worktree: "main", starter: "ly:orch-2", owner: lymcwd.BoltDirName, sandboxArgs: []string{"drift", "defer", "--", "t1"}}},
+		{name: "SandboxDeferFromAPrimeStrandThatIsNoOrchRefused", verb: strandbroker.VerbSandbox,
+			caller: record("ly:planner", "/hub/main", "", "%1", 101),
+			req:    sandboxReq("sb", "drift defer", "t1", ""), facts: sandboxHost, wantRule: strandbroker.RuleCaller},
+		{name: "SandboxDeferFromThePrimeOrchOnAHubTheListLacksRefused", verb: strandbroker.VerbSandbox, caller: orchMain,
+			req: sandboxReq("other", "drift defer", "t1", ""), facts: sandboxHost, wantRule: strandbroker.RuleSandbox, wantWay: "ask the operator to add other"},
 		{name: "SandboxFromATaskOrchRefused", verb: strandbroker.VerbSandbox, caller: orchA,
 			req: sandboxReq("sb", "board list", "", ""), facts: sandboxHost, wantRule: strandbroker.RuleCaller},
 		{name: "SandboxFromAProgramRefused", verb: strandbroker.VerbSandbox, caller: taskA,

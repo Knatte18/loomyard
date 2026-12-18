@@ -1,4 +1,5 @@
-// Package sandboxcli is the `lym sandbox` verb: a run session drives a hub its own hub owns as a sandbox.
+// Package sandboxcli is the `lym sandbox` verb: a run session drives a hub its own hub owns as a sandbox,
+// and an orch of that hub defers a drift baseline there.
 //
 // `lym sandbox <shortname> <verb path> [<slug>] [<payload>] [flags]` reads its command line into a typed request.
 // The request names one row of internal/sandboxhub's table.

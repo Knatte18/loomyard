@@ -110,14 +110,14 @@ func readEntriesFile(path string) (string, error) {
 
 // callerBy runs the caller check of verb in this worktree's run and returns who the caller is for a record.
 // It returns the operator for an unnamed shell and the run's parent otherwise.
-// For `defer` alone it also admits a run session of a hub that owns this hub as a sandbox.
+// For `defer` alone it also admits a run session or an orch of a hub that owns this hub as a sandbox.
 func (w *worktree) callerBy(verb string) (string, error) {
 	strand := os.Getenv(agentname.StrandNameEnv)
 	orchsAbove := func() ([]hubgeom.Parent, error) { return hubgeom.OrchChainAbove(w.location) }
 	parent := func() (hubgeom.Parent, error) { return orchcli.NearestLiveParent(w.location) }
 	sandbox := func() (bool, error) { return false, nil }
 	if verb == "defer" {
-		sandbox = func() (bool, error) { return sandboxhub.RunMayWrite(strand, w.location.HubPath) }
+		sandbox = func() (bool, error) { return sandboxhub.MayDefer(strand, w.location.HubPath) }
 	}
 	if err := checkParentCaller(verb, strand, orchsAbove, parent, sandbox); err != nil {
 		return "", err
