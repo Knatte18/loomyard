@@ -38,4 +38,11 @@
 // It does so through ReadSet or ReadForEngine.
 // An engine with no copy of an included block is a MissingEngineBlockError naming the block, the engine and the file,
 // so a caller can tell that refusal apart from any other read error.
+//
+// # Fragments
+//
+// A fragment is another stencil that a stencil includes with the bare {{template "<name>"}} action.
+// ReadForEngine writes each fragment in place, and ReadSet returns each as a block.
+// A fragment may include engine blocks and one more fragment, which includes engine blocks alone.
+// A fragment nested deeper is refused, naming the fragment that includes it.
 package stencilstore

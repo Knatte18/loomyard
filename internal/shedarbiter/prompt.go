@@ -71,7 +71,8 @@ type PromptInput struct {
 }
 
 // Prompt composes the arbiter session's launch prompt for the engine named engine.
-// It reads the arbiter stencil in stencilsDir and fills it with in.
+// It reads the arbiter stencil in stencilsDir for engine, with its fragments and engine blocks in place.
+// It fills that stencil with in.
 // It renders the hand-back parent directive naming in.ParentName, since the verdict file is the arbiter's only channel.
 // It also renders the edit directive of engine.
 // Its edit rules are the one-shot fix fragment when in.MayEdit is set, and the no-fix fragment otherwise.
@@ -88,11 +89,11 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	editScope, err := editScope(stencilsDir, in)
+	editScope, err := editScope(stencilsDir, engine, in)
 	if err != nil {
 		return "", err
 	}
-	template, err := stencilstore.Read(stencilsDir, stencilName)
+	template, err := stencilstore.ReadForEngine(stencilsDir, engine, stencilName)
 	if err != nil {
 		return "", fmt.Errorf("loom: arbiter prompt: read stencil %q: %w", stencilName, err)
 	}
@@ -125,13 +126,14 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 // editScope returns the arbiter's edit rules.
 // When in.MayEdit is set, they are the fix fragment filled with in's worktree and run.
 // Otherwise they are the no-fix fragment.
+// Either is read for engine.
 // It returns the read or fill error wrapped with the fragment's name.
-func editScope(stencilsDir string, in PromptInput) (string, error) {
+func editScope(stencilsDir, engine string, in PromptInput) (string, error) {
 	name := noFixStencilName
 	if in.MayEdit {
 		name = fixStencilName
 	}
-	template, err := stencilstore.Read(stencilsDir, name)
+	template, err := stencilstore.ReadForEngine(stencilsDir, engine, name)
 	if err != nil {
 		return "", fmt.Errorf("loom: arbiter prompt: read stencil %q: %w", name, err)
 	}

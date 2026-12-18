@@ -28,6 +28,14 @@ func hasFanName(fans []string) bool {
 	return false
 }
 
+// seatEngine returns the engine choice launches on: the engine it names, else defaultEngine.
+func seatEngine(choice shuttleengine.ModelChoice, defaultEngine string) string {
+	if choice.Engine != "" {
+		return choice.Engine
+	}
+	return defaultEngine
+}
+
 // effectiveFanList returns the per-round fan list a row runs: the wiring's list when it names a fan, else the recipe profile's one fan, else the wiring's list.
 func effectiveFanList(wiring []string, profileFan string) []string {
 	switch {
@@ -142,7 +150,8 @@ func burlerReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPro
 	if err != nil {
 		return nil, err
 	}
-	profile, err := burlerRoundProfile(profileCfg, env.StencilsDir, env.SpecsDir, notes)
+	firstReview, _ := segment.Models.Pick(1)
+	profile, err := burlerRoundProfile(profileCfg, env.StencilsDir, seatEngine(firstReview, env.DefaultEngine), env.SpecsDir, notes)
 	if err != nil {
 		return nil, err
 	}
@@ -150,14 +159,14 @@ func burlerReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedPro
 	if err != nil {
 		return nil, err
 	}
-	var rubric func() (string, error)
+	var rubric func(review shuttleengine.ModelChoice) (string, error)
 	if rubricStencil != "" {
-		rubric = func() (string, error) {
+		rubric = func(review shuttleengine.ModelChoice) (string, error) {
 			roundNotes, err := reviewRubricNotes(row, env, runDir)
 			if err != nil {
 				return "", err
 			}
-			return shedadapters.ReadRubric(env.StencilsDir, rubricStencil, env.SpecsDir, roundNotes)
+			return shedadapters.ReadRubric(env.StencilsDir, seatEngine(review, env.DefaultEngine), rubricStencil, env.SpecsDir, roundNotes)
 		}
 	}
 	profile.Segment = colorSegment
@@ -393,9 +402,11 @@ func burlerRoundFileSet(entry, field string, cfg Config) (burlerengine.FileSet, 
 // That asymmetry is deliberate: a literal rubric is author-written prose.
 // Filling it would turn any bare {{ into a parse-template error, and impose specs-directory semantics on it.
 //
+// The rubric stencil is read for engine, the engine the first round's reviewer runs on.
+//
 // Beyond that exclusivity rule, burlerengine.Profile.validate checks the profile's inner required fields.
 // Repeating those checks here would drift from it.
-func burlerRoundProfile(cfg Config, stencilsDir, specsDir string, notes shedadapters.RubricNotes) (burlerengine.Profile, error) {
+func burlerRoundProfile(cfg Config, stencilsDir, engine, specsDir string, notes shedadapters.RubricNotes) (burlerengine.Profile, error) {
 	targetCfg, err := configMap(cfg, "target", false)
 	if err != nil {
 		return burlerengine.Profile{}, err
@@ -453,7 +464,7 @@ func burlerRoundProfile(cfg Config, stencilsDir, specsDir string, notes shedadap
 		if err := requireAbsRoot("BurlerReview", "SpecsDir", specsDir); err != nil {
 			return burlerengine.Profile{}, err
 		}
-		filled, err := shedadapters.ReadRubric(stencilsDir, rubricStencil, specsDir, notes)
+		filled, err := shedadapters.ReadRubric(stencilsDir, engine, rubricStencil, specsDir, notes)
 		if err != nil {
 			return burlerengine.Profile{}, fmt.Errorf("shedrecipe: BurlerReview: rubric_stencil %q: %w", rubricStencil, err)
 		}

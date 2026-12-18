@@ -91,11 +91,12 @@ type BurlerHalfDeps struct {
 	// Diff reads the unified diff a spawned reviewer is given in pieces, read by the review producer once per spawning call.
 	// Nil gives no diff, and so does a failed read, which is logged.
 	Diff func() (string, error)
-	// Rubric reads the rubric a round's reviewers are given.
+	// Rubric reads the rubric a round's reviewers are given, rendered for the round's review model choice.
+	// The round's other seats, an assistant on another engine included, are given the same text.
 	// The review producer calls it once per Call, before it builds the round's profile.
 	// Its answer replaces the profile's rubric; a read error fails the call, with no reviewer spawned.
 	// Nil keeps the profile's rubric, as a row with a literal rubric does.
-	Rubric func() (string, error)
+	Rubric func(review shuttleengine.ModelChoice) (string, error)
 }
 
 // AssistSettings is one review segment's assistant reviewer seat: the per-round model and fan lists, the keys they came from and the assistant's run bound.
@@ -174,8 +175,8 @@ type BurlerReviewProducer struct {
 	hardenerRound bool
 	// diff, when non-nil, reads the diff a spawned reviewer is given.
 	diff func() (string, error)
-	// rubric, when non-nil, reads each round's rubric.
-	rubric func() (string, error)
+	// rubric, when non-nil, reads each round's rubric for the round's review model choice.
+	rubric func(review shuttleengine.ModelChoice) (string, error)
 	// gateFindingsPath, when non-empty, is the file an exhausted gate's findings are kept in.
 	gateFindingsPath string
 	profile          burlerengine.Profile
@@ -361,7 +362,8 @@ func (p *BurlerReviewProducer) Call(ctx context.Context) (shedengine.Outcome, sh
 
 	rubric := p.profile.Rubric
 	if p.rubric != nil {
-		if rubric, err = p.rubric(); err != nil {
+		review, _ := p.models.Pick(round)
+		if rubric, err = p.rubric(review); err != nil {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): round %d: read the rubric: %w", p.name, burlerReviewEngineLabel, round, err)
 		}
 	}

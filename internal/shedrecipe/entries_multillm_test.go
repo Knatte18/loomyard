@@ -106,15 +106,16 @@ func TestMultiLLMEntry_ConstructionFailures(t *testing.T) {
 		})
 	}
 
-	t.Run("IncludeThatIncludes", func(t *testing.T) {
+	t.Run("IncludeNestedPastTheDepth", func(t *testing.T) {
 		t.Parallel()
 		env := newTestEnv(t)
 		writeMultiLLMStencils(t, env)
 		writeStencilFile(t, env.StencilsDir, "multillm-seat", `{{template "multillm-block"}}`+"\n")
 		writeStencilFile(t, env.StencilsDir, "multillm-block", `{{template "multillm-other"}}`+"\n")
-		writeStencilFile(t, env.StencilsDir, "multillm-other", "Leaf.\n")
+		writeStencilFile(t, env.StencilsDir, "multillm-other", `{{template "multillm-leaf"}}`+"\n")
+		writeStencilFile(t, env.StencilsDir, "multillm-leaf", "Leaf.\n")
 		_, err := multiLLMEntry(RowIdentity{Name: "Row"}, validMultiLLMConfig(), env)
-		assertErrContains(t, err, "includes resolve one level deep")
+		assertErrContains(t, err, "past the 2 levels fragments nest")
 	})
 }
 

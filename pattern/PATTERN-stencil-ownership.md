@@ -45,6 +45,11 @@ Rule: Writing one engine's wording into a stencil, a spec or prompt text Go fill
 - A seat stencil's blocks resolve through `stencilstore.ReadSet`;
   a producer that fills a stencil or a fragment with no include map reads it through `stencilstore.ReadForEngine`,
   for the engine its model choice resolves to.
+  A rubric is read the same way, for the engine of the seat it is rendered for.
+  A text for a run's parent, whose engine the producer does not know, is read for no engine and includes no engine block.
+- A fragment is another stencil included with the bare `{{template "<name>"}}`.
+  It may include engine blocks and one more fragment, which includes engine blocks alone;
+  `internal/stencilstore` refuses a fragment nested deeper.
 - A Codex copy says what the Claude copy says in Codex's terms:
   a fresh subagent is `spawn_agent` with `fork_turns: "none"`, a fork is `spawn_agent` with `fork_turns: "all"`,
   waiting is `wait_agent`, an edit is `apply_patch`, a read is a read-only shell command,

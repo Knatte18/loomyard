@@ -27,6 +27,7 @@ type RubricNotes struct {
 }
 
 // ReadRubric reads the rubric stencil name from stencilsDir and strips its stamp banner.
+// Its fragments and engine blocks are written in place for engine, the engine of the seat the rubric is rendered for.
 // It fills the markers with specsDir, stencilsDir and notes, and returns the filled text.
 //
 // The banner is stripped before the fill.
@@ -41,8 +42,8 @@ type RubricNotes struct {
 // Only stencil-sourced rubrics go through here.
 // A literal rubric string, author prose set through a config key, must not:
 // a bare {{ in it fails to parse, and its text would take on specs_dir semantics it never had.
-func ReadRubric(stencilsDir, name, specsDir string, notes RubricNotes) (string, error) {
-	raw, err := stencilstore.Read(stencilsDir, name)
+func ReadRubric(stencilsDir, engine, name, specsDir string, notes RubricNotes) (string, error) {
+	raw, err := stencilstore.ReadForEngine(stencilsDir, engine, name)
 	if err != nil {
 		return "", fmt.Errorf("shedadapters: read rubric %q: %w", name, err)
 	}

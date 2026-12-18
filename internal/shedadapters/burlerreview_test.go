@@ -53,7 +53,7 @@ type halfProducerSpec struct {
 	// diff is the deps' diff reader; nil gives no diff.
 	diff func() (string, error)
 	// rubric is the deps' rubric reader; nil keeps the profile's rubric.
-	rubric func() (string, error)
+	rubric func(review shuttleengine.ModelChoice) (string, error)
 	// haltConflictDir is the deps' conflict directory holding the plan executor's halt reason; empty reads none.
 	haltConflictDir string
 }
@@ -486,11 +486,20 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 		t.Parallel()
 		spec := newHalfSpec()
 		spec.profile.Rubric = "the template's rubric"
-		spec.rubric = func() (string, error) { return "the round's rubric", nil }
+		reviewChoice := shuttleengine.ModelChoice{Engine: "e1", Model: "m1"}
+		spec.models = burlerengine.RoundModels{Review: []shuttleengine.ModelChoice{reviewChoice}}
+		var gotChoice shuttleengine.ModelChoice
+		spec.rubric = func(review shuttleengine.ModelChoice) (string, error) {
+			gotChoice = review
+			return "the round's rubric", nil
+		}
 		runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
 
 		shedfake.CallOK(t, newReviewProducer(t, filepath.Join(t.TempDir(), "run"), runner, spec))
 
+		if gotChoice != reviewChoice {
+			t.Errorf("Rubric seam got review choice %+v; want the round's %+v", gotChoice, reviewChoice)
+		}
 		if got := runner.GotReviewProfiles[0].Rubric; got != "the round's rubric" {
 			t.Errorf("spawned profile's Rubric = %q; want the Rubric seam's answer", got)
 		}
@@ -503,7 +512,7 @@ func TestBurlerReviewProducer_Call_ProfileAndOpts(t *testing.T) {
 		t.Parallel()
 		sentinel := errors.New("rubric unreadable")
 		spec := newHalfSpec()
-		spec.rubric = func() (string, error) { return "", sentinel }
+		spec.rubric = func(shuttleengine.ModelChoice) (string, error) { return "", sentinel }
 		runner := &shedfake.BurlerHalfRunner{ReviewResults: []burlerengine.ReviewResult{reviewDone("d")}}
 		p := newReviewProducer(t, filepath.Join(t.TempDir(), "run"), runner, spec)
 

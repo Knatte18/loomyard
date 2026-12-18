@@ -27,7 +27,10 @@ func writeStampedRubric(t *testing.T, dir, name, body string) {
 	}
 }
 
-// TestReadRubric covers the fill, the strip and the errors; "{dir}" in want stands for the
+// rubricTestEngine is the engine TestReadRubric reads each rubric for.
+const rubricTestEngine = "e"
+
+// TestReadRubric covers the fill, the strip, the includes and the errors; "{dir}" in want stands for the
 // stencils dir the row was read from. An exact want also pins the stamp banner stripped.
 //
 //testtiming:keep pins the rubric fill and strip: both markers substituted, the stamp banner removed, a markerless rubric unchanged, and the errors for an empty specs dir or an unreadable rubric
@@ -35,9 +38,11 @@ func TestReadRubric(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name     string
-		rubric   string
-		body     string
+		name   string
+		rubric string
+		body   string
+		// includes are the stencils the rubric includes, keyed by stencil name.
+		includes map[string]string
 		specsDir string
 		// websterRecord is the note ReadRubric fills the webster_record marker from.
 		websterRecord string
@@ -132,6 +137,17 @@ func TestReadRubric(t *testing.T) {
 			want:     "# Rubric\n\nSpecs /abs/specs, stencils {dir}.\n",
 		},
 		{
+			name:   "writes its fragments and engine blocks in place for the engine",
+			rubric: "bouncer-rubric-test",
+			body:   "# Rubric\n\n{{template \"bouncer-fragment-rule\"}}\n",
+			includes: map[string]string{
+				"bouncer-fragment-rule":                                "Cite {{.specs_dir}} with {{template \"engine-tool\"}}.",
+				stencilstore.EngineBlockName(rubricTestEngine, "tool"): "the read tool\n",
+			},
+			specsDir: "/abs/specs",
+			want:     "# Rubric\n\nCite /abs/specs with the read tool.\n",
+		},
+		{
 			name:     "markerless rubric renders unchanged",
 			rubric:   "bouncer-rubric-test",
 			body:     "# Rubric\n\nBe thorough. No markers here.\n",
@@ -166,8 +182,11 @@ func TestReadRubric(t *testing.T) {
 			if tt.body != "" {
 				writeStampedRubric(t, dir, tt.rubric, tt.body)
 			}
+			for name, body := range tt.includes {
+				writeStampedRubric(t, dir, name, body)
+			}
 
-			got, err := ReadRubric(dir, tt.rubric, tt.specsDir, RubricNotes{WebsterRecord: tt.websterRecord, Amendment: tt.amendment, GateTiers: tt.gateTiers, ReviewBase: tt.reviewBase})
+			got, err := ReadRubric(dir, rubricTestEngine, tt.rubric, tt.specsDir, RubricNotes{WebsterRecord: tt.websterRecord, Amendment: tt.amendment, GateTiers: tt.gateTiers, ReviewBase: tt.reviewBase})
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatalf("ReadRubric() = nil error; want one containing %q", tt.wantErr)
@@ -198,7 +217,7 @@ func TestReadRubric_EmptyStencilsDirIsAnError(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeStampedRubric(t, "", "bouncer-rubric-test", "# Rubric\n\nSee {{.stencils_dir}}.\n")
 
-	got, err := ReadRubric("", "bouncer-rubric-test", "/abs/specs", RubricNotes{})
+	got, err := ReadRubric("", rubricTestEngine, "bouncer-rubric-test", "/abs/specs", RubricNotes{})
 	if err == nil {
 		t.Fatal("ReadRubric(stencilsDir=\"\") = nil error; want non-nil")
 	}

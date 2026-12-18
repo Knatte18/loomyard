@@ -250,10 +250,10 @@ func (b *Bouncer) runVerifier(round int, keys []string, fixed []burlerengine.Fin
 
 // RenderVerifyPrompt fills the verifier pass's prompt for round for the named engine.
 // keys are the open BLOCKING ledger keys it rules on, and fixed the BLOCKING findings the fixer reported fixed.
-// The edit directive is the engine's own copy.
+// The template and the edit directive are read for engine.
 // It fails when the template or a directive cannot be read or filled.
 func (b *Bouncer) RenderVerifyPrompt(engine string, round int, keys []string, fixed []burlerengine.Finding) (string, error) {
-	template, err := stencilstore.Read(b.cfg.StencilsDir, verifyStencil)
+	template, err := stencilstore.ReadForEngine(b.cfg.StencilsDir, engine, verifyStencil)
 	if err != nil {
 		return "", fmt.Errorf("read the verify template: %w", err)
 	}

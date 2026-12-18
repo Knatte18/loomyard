@@ -158,7 +158,7 @@ type Env struct {
 	StatusLockPath string
 	// StencilsDir is the told stencils directory, read by Bouncer.
 	StencilsDir string
-	// DefaultEngine holds shuttle.engine, which a MultiLLM seat with no engine in its model spec runs on.
+	// DefaultEngine holds shuttle.engine, the engine a model choice that names no engine launches on.
 	DefaultEngine string
 	// SpecsDir is the told deployed-specs directory, read by the Bouncer and BurlerReview entries.
 	// It is a run-wide root, the class Env carries,

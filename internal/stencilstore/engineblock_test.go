@@ -40,6 +40,8 @@ func TestReadSet(t *testing.T) {
 	writeNamed(t, dir, EngineBlockName("codex", "tool-words"), "Use apply_patch.\n")
 	writeNamed(t, dir, "seat-nested", "Lead.\n{{template \"seat-worded\"}}\n")
 	writeNamed(t, dir, "seat-worded", "Worded: {{template \"engine-tool-words\"}}\n")
+	writeNamed(t, dir, "seat-two-levels", "Lead.\n{{template \"seat-outer\"}}\n")
+	writeNamed(t, dir, "seat-outer", "Outer: {{template \"seat-worded\"}}")
 
 	tests := []struct {
 		name       string
@@ -53,6 +55,7 @@ func TestReadSet(t *testing.T) {
 		{name: "EngineBlockReadsTheClaudeCopy", engine: "claude", stencil: "seat-engined", wantBlocks: map[string]string{"seat-block": "Block.\n", "engine-tool-words": "Use Edit."}},
 		{name: "EngineBlockReadsTheCodexCopy", engine: "codex", stencil: "seat-engined", wantBlocks: map[string]string{"seat-block": "Block.\n", "engine-tool-words": "Use apply_patch."}},
 		{name: "PlainIncludeCarriesItsEngineBlocksInPlace", engine: "codex", stencil: "seat-nested", wantBlocks: map[string]string{"seat-worded": "Worded: Use apply_patch.\n"}},
+		{name: "PlainIncludeCarriesItsOwnFragmentInPlace", engine: "claude", stencil: "seat-two-levels", wantBlocks: map[string]string{"seat-outer": "Outer: Worded: Use Edit.\n"}},
 		{name: "EngineWithNoCopyIsAMissingBlock", engine: "gemini", stencil: "seat-engined", wantMissed: &MissingEngineBlockError{Block: "tool-words", Engine: "gemini", Path: filepath.Join(dir, "engine", "gemini", "tool-words.md")}},
 		{name: "EngineBlockWithNoEngineIsRefused", stencil: "seat-engined", wantErr: `stencilstore: stencil "seat-engined" includes engine block "tool-words", but no engine was named to read it for; way forward:`},
 		{name: "UnreadableStencil", engine: "claude", stencil: "seat-absent", wantErr: `stencilstore: read stencil "seat-absent"`},
@@ -111,6 +114,12 @@ func TestReadForEngine(t *testing.T) {
 	writeNamed(t, dir, "withfragment", "Lead.\n{{template \"fragment\"}}Tail.\n")
 	writeNamed(t, dir, "withmissing", "Lead.\n{{template \"absent-fragment\"}}\n")
 	writeNamed(t, dir, "trimmed", "Use {{- template \"engine-tool\"}}.\n")
+	writeNamed(t, dir, "inner", "<!-- Inner header. -->\ninner {{template \"engine-tool\"}}")
+	writeNamed(t, dir, "outer", "outer, {{template \"inner\"}}.")
+	writeNamed(t, dir, "withtwolevels", "Lead: {{template \"outer\"}}\n")
+	writeNamed(t, dir, "middle", "middle {{template \"inner\"}}")
+	writeNamed(t, dir, "outerdeep", "outer {{template \"middle\"}}")
+	writeNamed(t, dir, "toodeep", "Lead: {{template \"outerdeep\"}}\n")
 	writeNamed(t, dir, "nested", "Use {{template \"engine-nesting\"}}.\n")
 
 	tests := []struct {
@@ -130,6 +139,8 @@ func TestReadForEngine(t *testing.T) {
 		{name: "NoEngineIsRefused", stencil: "inline", wantErr: `but no engine was named to read it for; way forward:`},
 		{name: "TrimmedActionIsRefused", engine: "claude", stencil: "trimmed", wantErr: `stencilstore: stencil "trimmed" leaves engine block "tool" unresolved; way forward:`},
 		{name: "EngineBlockIncludingAnotherIsRefused", engine: "claude", stencil: "nested", wantErr: `stencilstore: stencil "nested" leaves engine block "tool" unresolved; way forward:`},
+		{name: "FragmentIncludesOneMoreFragment", engine: "codex", stencil: "withtwolevels", want: "Lead: outer, inner `apply_patch`.\n"},
+		{name: "ThirdLevelOfFragmentsIsRefused", engine: "claude", stencil: "toodeep", wantErr: `stencilstore: fragment "middle" includes fragment "inner", past the 2 levels fragments nest; way forward:`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

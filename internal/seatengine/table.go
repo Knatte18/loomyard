@@ -501,7 +501,7 @@ func validateValues(owner string, values map[string]string) error {
 
 // validateStencil checks that the stencil named stencilName and every block it includes are readable from stencilsDir.
 // An engine block is read for engine.
-// It also checks that no included block includes another.
+// It also checks that no included block carries an include left unresolved.
 // It returns the sorted names of the blocks the stencil includes.
 // label is the name an error gives the seat the stencil opens.
 func validateStencil(stencilsDir, engine, label, stencilName string) ([]string, error) {
@@ -516,7 +516,7 @@ func validateStencil(stencilsDir, engine, label, stencilName string) ([]string, 
 			return nil, fmt.Errorf("seatengine: seat %q: include %q: %w", label, name, err)
 		}
 		if len(nested) > 0 {
-			return nil, fmt.Errorf("seatengine: seat %q: include %q declares an include of its own; includes resolve one level deep", label, name)
+			return nil, fmt.Errorf("seatengine: seat %q: include %q carries an include stencilstore did not resolve; way forward: write it as the bare {{template \"<name>\"}} within the fragment nesting depth", label, name)
 		}
 	}
 	return names, nil

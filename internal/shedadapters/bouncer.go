@@ -1717,7 +1717,7 @@ func (b *Bouncer) escalationState(round int, unreadable bool) escalationState {
 // The brief's cause_detail marker carries detail and renders as nothing when detail is empty.
 // The notice interpolates the slug and the brief path, then ends with the cause's way forward on the same line.
 func (b *Bouncer) renderEscalation(round int, cause EscalationCause, detail string) (brief, notice string, err error) {
-	briefTemplate, err := stencilstore.Read(b.cfg.StencilsDir, "bouncer-template-escalation")
+	briefTemplate, err := stencilstore.ReadForEngine(b.cfg.StencilsDir, parentTextEngine, "bouncer-template-escalation")
 	if err != nil {
 		return "", "", fmt.Errorf("read escalation brief stencil: %w", err)
 	}
@@ -1725,7 +1725,7 @@ func (b *Bouncer) renderEscalation(round int, cause EscalationCause, detail stri
 	if b.atHardCap(round) {
 		fragmentName = "bouncer-fragment-decide-capped"
 	}
-	fragmentTemplate, err := stencilstore.Read(b.cfg.StencilsDir, fragmentName)
+	fragmentTemplate, err := stencilstore.ReadForEngine(b.cfg.StencilsDir, parentTextEngine, fragmentName)
 	if err != nil {
 		return "", "", fmt.Errorf("read escalation decide fragment: %w", err)
 	}
@@ -1733,7 +1733,7 @@ func (b *Bouncer) renderEscalation(round int, cause EscalationCause, detail stri
 	if err != nil {
 		return "", "", fmt.Errorf("fill escalation decide fragment: %w", err)
 	}
-	noticeTemplate, err := stencilstore.Read(b.cfg.StencilsDir, "bouncer-template-parent-notice")
+	noticeTemplate, err := stencilstore.ReadForEngine(b.cfg.StencilsDir, parentTextEngine, "bouncer-template-parent-notice")
 	if err != nil {
 		return "", "", fmt.Errorf("read parent notice stencil: %w", err)
 	}
@@ -1974,19 +1974,19 @@ const seedBriefMarker = "seed_brief"
 // RenderSeedPrompt fills the seed pass's prompt for the named engine, from SeedStencil or the shared seed template.
 // The prompt names focusPath as the file the seed writes and carries the rubric, the artifacts and the directives,
 // and the seed brief when SeedBrief is set.
-// The edit directive is the engine's own copy.
+// The template, the rubric and the edit directive are read for engine.
 // It fails when the template, rubric, seed brief or a directive cannot be read or filled.
 func (b *Bouncer) RenderSeedPrompt(engine, focusPath string) (string, error) {
 	seedStencil := b.cfg.SeedStencil
 	if seedStencil == "" {
 		seedStencil = defaultSeedStencil
 	}
-	seedTemplate, err := stencilstore.Read(b.cfg.StencilsDir, seedStencil)
+	seedTemplate, err := stencilstore.ReadForEngine(b.cfg.StencilsDir, engine, seedStencil)
 	if err != nil {
 		return "", &promptRenderError{"shedadapters: bouncer seed template unreadable", err}
 	}
 
-	rubric, err := ReadRubric(b.cfg.StencilsDir, b.cfg.RubricStencil, b.cfg.SpecsDir, b.rubricNotes())
+	rubric, err := ReadRubric(b.cfg.StencilsDir, engine, b.cfg.RubricStencil, b.cfg.SpecsDir, b.rubricNotes())
 	if err != nil {
 		return "", &promptRenderError{"shedadapters: bouncer rubric unreadable", err}
 	}
@@ -2045,7 +2045,7 @@ func (b *Bouncer) excludesLenses(round int) (bool, string) {
 
 // RenderJudgePrompt fills the judge pass's prompt for round for the named engine.
 // The prompt carries the rubric, the round's facts file, the previous ledger when it parses, and the directives.
-// The edit directive is the engine's own copy.
+// The template, the rubric and the edit directive are read for engine.
 // It writes the round's facts file, which the prompt names, and so fails when that file cannot be written.
 // It also fails when the template, rubric, a directive or the declared PATTERN changes cannot be read or filled.
 func (b *Bouncer) RenderJudgePrompt(engine string, round int) (string, error) {
@@ -2069,11 +2069,11 @@ func (b *Bouncer) RenderJudgePrompt(engine string, round int) (string, error) {
 		}
 	}
 
-	judgeTemplate, err := stencilstore.Read(b.cfg.StencilsDir, "bouncer-template-judge")
+	judgeTemplate, err := stencilstore.ReadForEngine(b.cfg.StencilsDir, engine, "bouncer-template-judge")
 	if err != nil {
 		return "", &promptRenderError{"shedadapters: bouncer judge template unreadable", err}
 	}
-	rubric, err := ReadRubric(b.cfg.StencilsDir, b.cfg.RubricStencil, b.cfg.SpecsDir, b.rubricNotes())
+	rubric, err := ReadRubric(b.cfg.StencilsDir, engine, b.cfg.RubricStencil, b.cfg.SpecsDir, b.rubricNotes())
 	if err != nil {
 		return "", &promptRenderError{"shedadapters: bouncer rubric unreadable", err}
 	}
@@ -2139,8 +2139,8 @@ func (b *Bouncer) parentAsker() *parentAsker {
 
 // renderParentReviewBlock returns the section of the judge's prompt that tells the judge to await the parent's review.
 // It fails when the parent-review fragment cannot be read or filled.
-func (b *Bouncer) renderParentReviewBlock() (string, error) {
-	fragment, err := stencilstore.Read(b.cfg.StencilsDir, "bouncer-fragment-parent-review")
+func (b *Bouncer) renderParentReviewBlock(engine string) (string, error) {
+	fragment, err := stencilstore.ReadForEngine(b.cfg.StencilsDir, engine, "bouncer-fragment-parent-review")
 	if err != nil {
 		return "", &promptRenderError{"shedadapters: bouncer parent-review fragment unreadable", err}
 	}
@@ -2183,7 +2183,7 @@ func (b *Bouncer) judgeCall(ctx context.Context, n int) (shedengine.Outcome, she
 		return b.degrade(ctx, renderFailureReason(err), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n, "cause", renderFailureCause(err))
 	}
 	if parentAsk != 0 {
-		block, err := b.renderParentReviewBlock()
+		block, err := b.renderParentReviewBlock(engine)
 		if err != nil {
 			return b.degrade(ctx, renderFailureReason(err), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n, "cause", renderFailureCause(err))
 		}

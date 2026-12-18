@@ -104,7 +104,7 @@ func TestTable_Validate(t *testing.T) {
 	t.Parallel()
 	dir := seatedStencils(t)
 	writeStencil(t, dir, "seat-test-nested", "Nested.\n{{template \"seat-test-includer\"}}\n")
-	writeStencil(t, dir, "seat-test-includer", "Block.\n{{template \"seat-directive-advisor\"}}\n")
+	writeStencil(t, dir, "seat-test-includer", "Block.\n{{template \"seat-directive-advisor\" .}}\n")
 	writeStencil(t, dir, "seat-test-broken", "{{template \"seat-test-absent\"}}\n")
 	writeStencil(t, dir, "seat-test-bare", "Lead {{.seat_name}}.\n")
 
@@ -244,8 +244,8 @@ func TestTable_Validate(t *testing.T) {
 		{name: "an invalid role prefix", mutate: func(tb *Table) { tb.RolePrefix = "Multi" }, wantErr: "role prefix"},
 		{name: "an empty role prefix", mutate: func(tb *Table) { tb.RolePrefix = "" }, wantErr: "role prefix"},
 		{name: "an unreadable seat stencil", mutate: func(tb *Table) { tb.Seats[1].Stencil = "seat-test-absent" }, wantErr: `seat "multi-advisor-1": stencilstore: read stencil "seat-test-absent"`},
-		{name: "an unreadable included block", mutate: func(tb *Table) { tb.Seats[0].Stencil = "seat-test-broken" }, wantErr: `seat "multi": stencilstore: read stencil "seat-test-absent"`},
-		{name: "an included block that includes", mutate: func(tb *Table) { tb.Seats[0].Stencil = "seat-test-nested" }, wantErr: `seat "multi": include "seat-test-includer" declares an include of its own`},
+		{name: "an unreadable included block", mutate: func(tb *Table) { tb.Seats[0].Stencil = "seat-test-broken" }, wantErr: `seat "multi": stencilstore: stencil "seat-test-broken" includes stencil "seat-test-absent", which does not exist`},
+		{name: "an included block that includes", mutate: func(tb *Table) { tb.Seats[0].Stencil = "seat-test-nested" }, wantErr: `seat "multi": include "seat-test-includer" carries an include stencilstore did not resolve`},
 		{name: "a table value naming a reserved marker", mutate: func(tb *Table) { tb.Values = map[string]string{"inputs": "x"} }, wantErr: `table: value "inputs" collides with a reserved marker`},
 		{name: "a seat value naming a reserved marker", mutate: func(tb *Table) { tb.Seats[1].Values = map[string]string{"seat_name": "x"} }, wantErr: `seat "multi-advisor-1": value "seat_name" collides with a reserved marker`},
 		{name: "a whitespace-only table value", mutate: func(tb *Table) { tb.Values = map[string]string{"topic": " \n"} }, wantErr: `table: value "topic" is empty`},

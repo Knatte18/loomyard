@@ -30,6 +30,11 @@ const (
 	EscalationStalemate EscalationCause = "stalemate"
 )
 
+// parentTextEngine is the engine the texts for the run's parent are read for.
+// It is none, since the Bouncer does not know the parent's engine.
+// Such a text may therefore include fragments but no engine block.
+const parentTextEngine = ""
+
 // valid reports whether c is one of the five legal EscalationCause spellings.
 func (c EscalationCause) valid() bool {
 	return c == EscalationCircling || c == EscalationBudget || c == EscalationHardCap || c == EscalationDecision || c == EscalationStalemate

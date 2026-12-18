@@ -80,7 +80,7 @@ func TestLoomRubrics(t *testing.T) {
 			const tier = "- tier1: the hub's first tier"
 			const amendment = "Review only the change since commit abc123."
 			const reviewBase = "0123abcd4567ef"
-			got, err := shedadapters.ReadRubric(dir, tt.name, "/abs/specs/dir", shedadapters.RubricNotes{
+			got, err := shedadapters.ReadRubric(dir, "", tt.name, "/abs/specs/dir", shedadapters.RubricNotes{
 				WebsterRecord: record, GateTiers: tier, Amendment: amendment, ReviewBase: reviewBase,
 			})
 			if err != nil {

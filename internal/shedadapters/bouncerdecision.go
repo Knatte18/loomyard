@@ -262,7 +262,7 @@ func (b *Bouncer) decisionRefusal(round int, verdict bouncerVerdict, ledger ledg
 // if so, the fragment says that an accept escalates the round again while the refusal holds.
 // A refusal over a dropped ledger key also makes the fragment say that a continue meets the same check.
 func (b *Bouncer) renderDecisionDetail(round int, refusal string, held bool) (string, error) {
-	template, err := stencilstore.Read(b.cfg.StencilsDir, "bouncer-fragment-decision")
+	template, err := stencilstore.ReadForEngine(b.cfg.StencilsDir, parentTextEngine, "bouncer-fragment-decision")
 	if err != nil {
 		return "", fmt.Errorf("read decision fragment: %w", err)
 	}
