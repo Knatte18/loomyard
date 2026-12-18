@@ -22,7 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // boardSyncs records the detached board syncs every walk of the binary asks for.
@@ -37,7 +37,7 @@ var uninstallOrchMail func()
 // TestMain runs HermeticGitEnv before any test spawns git.
 // It sets FABRIC_SKIP_PUSH so a commit's detached push child never re-executes the test binary.
 // It installs the recording board sync and notifier, heddle's worktree seam and the test-only reinterpretation.
-// It then runs the tests under tmuxkit.Main.
+// It then runs the tests under testmain.Main.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
 	os.Setenv("FABRIC_SKIP_PUSH", "1")
@@ -53,7 +53,7 @@ func TestMain(m *testing.M) {
 		}
 		return modules
 	})
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }
 
 // fakeReinterpretationID names the test-only reinterpretation of the slack module.

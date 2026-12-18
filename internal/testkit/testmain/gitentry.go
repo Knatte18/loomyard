@@ -1,7 +1,7 @@
 // gitentry.go holds Main's check for a `.git` that appears directly in a shared temp directory during a run.
 // It also holds the watch that names the test binaries and processes running at the moment the entry appeared.
 
-package tmuxkit
+package testmain
 
 import (
 	"errors"
@@ -162,17 +162,17 @@ func describeGitEntry(path, dir string, sighting gitEntrySighting, seen bool) st
 	var line string
 	switch {
 	case !seen:
-		line = fmt.Sprintf("tmuxkit: machine finding, this package is not failed for it: %s appeared during this package's run, and no watch saw which test binaries ran when it appeared; %s", path, gitEntryCause)
+		line = fmt.Sprintf("testmain: machine finding, this package is not failed for it: %s appeared during this package's run, and no watch saw which test binaries ran when it appeared; %s", path, gitEntryCause)
 	case !sighting.attributed:
-		line = fmt.Sprintf("tmuxkit: machine finding, this package is not failed for it: %s appeared at %s, and the processes running then are unknown: this platform has no process table to read, or the one read does not hold this binary; %s", path, sighting.at.Format(time.TimeOnly+".000"), gitEntryCause)
+		line = fmt.Sprintf("testmain: machine finding, this package is not failed for it: %s appeared at %s, and the processes running then are unknown: this platform has no process table to read, or the one read does not hold this binary; %s", path, sighting.at.Format(time.TimeOnly+".000"), gitEntryCause)
 	case sighting.ownInDir:
-		line = fmt.Sprintf("tmuxkit: %s appeared at %s while a process of this package was working in %s, so it is blamed on this package; %s", path, sighting.at.Format(time.TimeOnly+".000"), dir, gitEntryCause)
+		line = fmt.Sprintf("testmain: %s appeared at %s while a process of this package was working in %s, so it is blamed on this package; %s", path, sighting.at.Format(time.TimeOnly+".000"), dir, gitEntryCause)
 	default:
 		beside := "none"
 		if len(sighting.others) > 0 {
 			beside = strings.Join(sighting.others, ", ")
 		}
-		line = fmt.Sprintf("tmuxkit: machine finding, this package is not failed for it: %s appeared at %s with no process of this package working in %s; test binaries running beside this one: %s; the writer is one of them, this package or a process that is no test binary; %s", path, sighting.at.Format(time.TimeOnly+".000"), dir, beside, gitEntryCause)
+		line = fmt.Sprintf("testmain: machine finding, this package is not failed for it: %s appeared at %s with no process of this package working in %s; test binaries running beside this one: %s; the writer is one of them, this package or a process that is no test binary; %s", path, sighting.at.Format(time.TimeOnly+".000"), dir, beside, gitEntryCause)
 	}
 	if seen && len(sighting.inDir) > 0 {
 		line += fmt.Sprintf("; processes working in %s then: %s", dir, strings.Join(sighting.inDir, ", "))
@@ -185,19 +185,19 @@ func describeGitEntry(path, dir string, sighting gitEntrySighting, seen bool) st
 // A symlink or file is never removed or followed.
 func removeStrayGitEntry(path string, info fs.FileInfo) string {
 	if !info.IsDir() {
-		return fmt.Sprintf("tmuxkit: %s is not a directory; remove it by hand", path)
+		return fmt.Sprintf("testmain: %s is not a directory; remove it by hand", path)
 	}
 	err := os.Remove(path)
 	switch {
 	case err == nil:
-		return fmt.Sprintf("tmuxkit: removed the empty directory %s", path)
+		return fmt.Sprintf("testmain: removed the empty directory %s", path)
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Sprintf("tmuxkit: %s was already removed by another process", path)
+		return fmt.Sprintf("testmain: %s was already removed by another process", path)
 	}
 	if entries, readErr := os.ReadDir(path); readErr == nil && len(entries) > 0 {
-		return fmt.Sprintf("tmuxkit: %s is not an empty directory; remove it by hand", path)
+		return fmt.Sprintf("testmain: %s is not an empty directory; remove it by hand", path)
 	}
-	return fmt.Sprintf("tmuxkit: could not remove %s: %v; remove it by hand", path, err)
+	return fmt.Sprintf("testmain: could not remove %s: %v; remove it by hand", path, err)
 }
 
 // snapshotProcesses returns the sighting of a `.git` that appeared in dir at at, read from /proc.

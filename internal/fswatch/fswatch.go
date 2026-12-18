@@ -7,8 +7,6 @@ import (
 	"sync"
 
 	"github.com/fsnotify/fsnotify"
-
-	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 // Event is one change to an entry of the watched directory.
@@ -94,11 +92,10 @@ func (w *Watcher) forward(wanted map[string]struct{}) {
 			case <-w.done:
 				return
 			}
-		case err, ok := <-w.watcher.Errors:
+		case _, ok := <-w.watcher.Errors:
 			if !ok {
 				return
 			}
-			logger.Debug("fswatch: fsnotify error", "error", err)
 		case <-w.done:
 			return
 		}

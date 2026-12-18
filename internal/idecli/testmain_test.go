@@ -11,10 +11,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/ideengine"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain calls `gitkit.HermeticGitEnv` before any test, then runs the tests under `tmuxkit.Main`.
+// TestMain calls `gitkit.HermeticGitEnv` before any test, then runs the tests under `testmain.Main`.
 // It points `KeybindingsPath` at a temporary directory for the whole package run.
 // `KeybindingsPath` is process-global state, so no test writes the operator's real keybindings.json.
 func TestMain(m *testing.M) {
@@ -25,7 +25,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	ideengine.KeybindingsPath = func() (string, error) { return filepath.Join(dir, "keybindings.json"), nil }
-	code := tmuxkit.Main(m)
+	code := testmain.Main(m)
 	os.RemoveAll(dir)
 	os.Exit(code)
 }

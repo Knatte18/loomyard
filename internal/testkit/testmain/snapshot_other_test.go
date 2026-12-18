@@ -1,8 +1,8 @@
 //go:build !linux
 
-// tmuxkit_snapshot_other_test.go holds the tier-1 test of the process snapshot off Linux, where no process table is read.
+// snapshot_other_test.go holds the tier-1 test of the process snapshot off Linux, where no process table is read.
 
-package tmuxkit
+package testmain
 
 import (
 	"testing"

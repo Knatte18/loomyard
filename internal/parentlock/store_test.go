@@ -13,13 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// TestMain runs the package's tests under tmuxkit.Main, so their temp files live in the process run directory and go with it.
+// TestMain runs the package's tests under testmain.Main,
+// so their temp files live in the process run directory and go with it.
 func TestMain(m *testing.M) {
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }
 
 // fakeProcesses is a liveness table keyed by pid and start time.

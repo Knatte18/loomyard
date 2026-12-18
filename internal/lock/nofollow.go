@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/lock/oslock"
 )
 
 // AcquireWriteLockNoFollow acquires an exclusive lock on the file rel below dir, blocking until available.
@@ -32,10 +33,10 @@ func acquireNoFollow(dir, rel string, wait bool) (*FileLock, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("acquire write lock: %w", err)
 	}
-	release, locked, err := flockFile(file, wait)
+	held, locked, err := oslock.LockFile(file, wait)
 	if err != nil || !locked {
 		file.Close()
 		return nil, false, err
 	}
-	return &FileLock{release: release}, true, nil
+	return held, true, nil
 }

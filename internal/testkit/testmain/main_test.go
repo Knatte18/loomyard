@@ -1,4 +1,4 @@
-package tmuxkit
+package testmain
 
 import (
 	"bytes"
@@ -112,7 +112,7 @@ func TestAfterRun_ReportsFailedRemovalKeepingTheCode(t *testing.T) {
 		if got != code {
 			t.Errorf("afterRun code = %d, want the input code %d unchanged", got, code)
 		}
-		if want := "tmuxkit: remove run directory " + dir + ": directory in use; the next start's sweep removes it\n"; out.String() != want {
+		if want := "testmain: remove run directory " + dir + ": directory in use; the next start's sweep removes it\n"; out.String() != want {
 			t.Errorf("afterRun output = %q, want %q", out.String(), want)
 		}
 	}

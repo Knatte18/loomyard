@@ -20,7 +20,7 @@ The level is `Info` for a lifecycle spawn and `Debug` for a spawn inside a polli
   Two kinds of site also call it directly.
   The drive wiring in `internal/loomcli` and the wire in `internal/battencli` each resolve the path once at wiring.
   The geometry builders in `internal/hubgeom` hand the path to a spawner that refuses to start under `go test`.
-  `tmuxkit.Main` exits 2 on a positional first argument, so a pin that slips past still never runs a suite.
+  `testmain.Main` exits 2 on a positional first argument, so a pin that slips past still never runs a suite.
 - A retry loop around a real spawn caps attempt COUNT, not only elapsed time.
 
 ### Log levels

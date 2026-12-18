@@ -484,7 +484,7 @@ const ReportOutsideAnyTestSuffix = ", failed outside any test"
 // leakedProcessMid follows that process's id in it.
 // Such a line fails a package whose tests all passed, so a rerun of the package need not repeat the failure.
 const (
-	leakedProcessOpen = "tmuxkit: process "
+	leakedProcessOpen = "testmain: process "
 	leakedProcessMid  = " left running by the package in "
 )
 
@@ -492,8 +492,8 @@ const (
 // go test's exit status line, and the notes a package's test main prints about the machine and its run directory.
 const (
 	exitStatusOpen         = "exit status "
-	machineFindingOpen     = "tmuxkit: machine finding, this package is not failed for it:"
-	removeRunDirectoryOpen = "tmuxkit: remove run directory "
+	machineFindingOpen     = "testmain: machine finding, this package is not failed for it:"
+	removeRunDirectoryOpen = "testmain: remove run directory "
 )
 
 // IsLeakedProcessLine reports whether line, trimmed of its indent, names a process a package's tests left running.

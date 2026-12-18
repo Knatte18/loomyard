@@ -6,9 +6,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under the hermetic git environment and tmuxkit.Main.
+// testmain_test.go runs the package's tests under the hermetic git environment and testmain.Main.
 // The hermetic git environment keeps the hub-backed integration test off the operator's gitconfig,
 // and every temp file lives in the process run directory.
 // GOCACHE points at an empty directory, which a go build cache trim refuses,
@@ -13,7 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 func TestMain(m *testing.M) {
@@ -24,5 +24,5 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	os.Setenv("GOCACHE", cache)
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

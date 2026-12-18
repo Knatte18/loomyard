@@ -56,6 +56,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -242,12 +243,12 @@ func findStepPIDs(worktree string) []int {
 		return nil
 	}
 	var pids []int
-	for _, pid := range tmuxkit.Pids() {
-		cwd, ok := tmuxkit.ProcCwd(pid)
+	for _, pid := range testmain.Pids() {
+		cwd, ok := testmain.ProcCwd(pid)
 		if !ok || cwd != worktree {
 			continue
 		}
-		argv, ok := tmuxkit.ProcArgv(pid)
+		argv, ok := testmain.ProcArgv(pid)
 		if !ok {
 			continue
 		}

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lock/oslock"
 )
 
 // creationGrace is how long a run directory is left alone after its modification time.
@@ -191,7 +191,7 @@ func ownerDead(path string, now time.Time) (bool, error) {
 		}
 		return false, err
 	}
-	held, acquired, err := lock.TryAcquireWriteLock(lockPath)
+	held, acquired, err := oslock.TryAcquireWrite(lockPath)
 	if err != nil {
 		return false, ignoreNotExist(err)
 	}

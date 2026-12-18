@@ -1,4 +1,4 @@
-// rundir_integration_test.go pins that a test binary under tmuxkit.Main keeps its temp files in a run directory.
+// rundir_integration_test.go pins that a test binary under testmain.Main keeps its temp files in a run directory.
 // The run directory lies under the lym temp root, and nothing is left behind after a passing or a failing run.
 // The test re-executes the gitkit test binary as its own helper.
 

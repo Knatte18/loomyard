@@ -54,6 +54,6 @@ The second interface, the hub facts reader, belongs to the peer service, its one
 | Processes | `proc` | `spawn` | `TestNetworkModule_EachConcernHasItsOwner` |
 | Git | `gitexec` | `internal/gitstore` | `TestNetworkModule_EachConcernHasItsOwner` |
 | Run slots | the slot pool | the farm server's scheduler and run slot | review alone |
-| Test main | `tmuxkit.Main` | `testmain.Main` | `TestTmuxIsolation_EveryTestPackageRunsThroughTmuxkitMain` |
+| Test main | `testmain.Main` | `testmain.Main` | `TestTmuxIsolation_EveryTestPackageRunsThroughTestmainMain` |
 | Test tiers | `tiergate` | `tiercheck` | `TestTierPurity_UntaggedTestsSpawnNothing` |
 | Test binaries | `lymbin` | `farmstart` | `TestEnforcement_TestkitInvariant` |

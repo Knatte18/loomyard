@@ -2,7 +2,7 @@
 // gitkit.HermeticGitEnv() runs once before any test.
 // It keeps boardcli's git-spawning fixtures from inheriting the operator's global gitconfig;
 // see PATTERN-test-isolation.
-// The binary also runs under tmux isolation through tmuxkit.Main.
+// The binary also runs under tmux isolation through testmain.Main.
 
 package boardcli
 
@@ -11,12 +11,12 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // TestMain runs gitkit.HermeticGitEnv() before any test in this package spawns git;
-// it then runs the tests under tmuxkit.Main.
+// it then runs the tests under testmain.Main.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

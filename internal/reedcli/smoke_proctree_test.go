@@ -1,5 +1,5 @@
 // smoke_proctree_test.go provides the process-tree probes the smoke harness uses on Linux.
-// The probes read the process table only through tmuxkit,
+// The probes read the process table only through testmain,
 // so this file opens nothing under /proc itself and shells out to nothing.
 // It copies the process-tree logic rather than importing it from reedengine.
 // Its equivalents there are unexported and bound to an *Engine value.
@@ -7,7 +7,7 @@
 // its caller functions in smoke_test.go compile on every GOOS, gated only by the `tmux || llm` tag.
 // They branch on runtime.GOOS into this file, so this file must compile everywhere too.
 // It references hubHolder, which smoke_test.go declares, so both exist only inside the test binary.
-// The tmuxkit probes are portable Go and report nothing on a non-Linux GOOS.
+// The testmain probes are portable Go and report nothing on a non-Linux GOOS.
 
 package reedcli
 
@@ -15,11 +15,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // linuxDescendantClosure expands roots to roots-plus-their-transitive-descendants.
-// It builds a pid-to-ppid map from the process table the tmuxkit probes report.
+// It builds a pid-to-ppid map from the process table the testmain probes report.
 // It then repeatedly absorbs any pid whose parent is already accepted.
 // It degrades to the bare roots if the process table cannot be read,
 // so a caller reaping a pane's process subtree can still kill the roots it knows about.
@@ -28,8 +28,8 @@ func linuxDescendantClosure(roots []int) []int {
 		return nil
 	}
 	pidToPPID := make(map[int]int)
-	for _, pid := range tmuxkit.Pids() {
-		if ppid, ok := tmuxkit.ProcPPID(pid); ok {
+	for _, pid := range testmain.Pids() {
+		if ppid, ok := testmain.ProcPPID(pid); ok {
 			pidToPPID[pid] = ppid
 		}
 	}
@@ -88,8 +88,8 @@ func linuxArgvHasFlagValue(argv []string, flag, value string) bool {
 // linuxTmuxSocketPids returns the pids of every process whose argv names binary and a "-L socket" pair.
 func linuxTmuxSocketPids(binary, socket string) []int {
 	var out []int
-	for _, pid := range tmuxkit.Pids() {
-		argv, ok := tmuxkit.ProcArgv(pid)
+	for _, pid := range testmain.Pids() {
+		argv, ok := testmain.ProcArgv(pid)
 		if !ok {
 			continue
 		}
@@ -104,15 +104,15 @@ func linuxTmuxSocketPids(binary, socket string) []int {
 // Linux reports each cwd directly, so every holder it finds is a real leak.
 func linuxHubHolders(dir string) []hubHolder {
 	var holders []hubHolder
-	for _, pid := range tmuxkit.Pids() {
-		cwd, ok := tmuxkit.ProcCwd(pid)
+	for _, pid := range testmain.Pids() {
+		cwd, ok := testmain.ProcCwd(pid)
 		if !ok {
 			continue
 		}
 		if cwd != dir && !strings.HasPrefix(cwd, dir+string(filepath.Separator)) {
 			continue
 		}
-		name, _ := tmuxkit.ProcComm(pid)
+		name, _ := testmain.ProcComm(pid)
 		holders = append(holders, hubHolder{pid: pid, name: name})
 	}
 	return holders

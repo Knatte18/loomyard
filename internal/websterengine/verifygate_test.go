@@ -200,9 +200,9 @@ func TestVerifyGate_FlakyFailurePassesOnRerunWithNote(t *testing.T) {
 	}{
 		{
 			name:        "a failing package",
-			firstLog:    "    tmuxkit: a stray entry\n" + failingPackageLog,
+			firstLog:    "    testmain: a stray entry\n" + failingPackageLog,
 			wantWarns:   []string{"integration verify: flaky failures passed or vanished on rerun: example.com/mod/internal/a"},
-			wantNote:    []string{"(flaky):", "- example.com/mod/internal/a, first run's log /verify/verify-1.log", "      tmuxkit: a stray entry"},
+			wantNote:    []string{"(flaky):", "- example.com/mod/internal/a, first run's log /verify/verify-1.log", "      testmain: a stray entry"},
 			wantSummary: "- `example.com/mod/internal/a`",
 		},
 		{

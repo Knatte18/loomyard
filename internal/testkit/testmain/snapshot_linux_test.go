@@ -1,7 +1,7 @@
-// tmuxkit_snapshot_linux_test.go holds the tier-1 test of the process snapshot.
+// snapshot_linux_test.go holds the tier-1 test of the process snapshot.
 // The snapshot reads /proc, so the test runs only on Linux.
 
-package tmuxkit
+package testmain
 
 import (
 	"fmt"

@@ -431,8 +431,9 @@ github.com/Knatte18/loomyard/
 ├── internal/gocmdenv/            the `GOTOOLCHAIN=local` and `-mod=readonly` pins of a go command run on a worktree's module, a stdlib-only leaf
 ├── internal/gitrepo/             typed Repo over one local git checkout: go-git for local reads, gitexec for remote-auth/mutation
 ├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction, the token's own login, the credential directory outside every tent and the proxy route a tented call takes — no other per-operation wrappers
-├── internal/lock/                shared file locking
-├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories, a session directory for a process that outlives its starter, swept once the owner path it names is gone, a leaf over the standard library and `internal/lock`
+├── internal/lock/                shared file locking, refusing a lock file in a tracked tree
+├── internal/lock/oslock/         the plain OS file locks `internal/lock` builds on, for a lock file that never sits in a checkout
+├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories, a session directory for a process that outlives its starter, swept once the owner path it names is gone, a leaf over the standard library and `internal/lock/oslock`
 ├── internal/gateslot/            the hub-wide pool of gate slots: file-lock slots, holder records, the inherited-slot environment and wait records, and the test packages' cost baselines
 ├── internal/cardverify/          the runner of a plan card's `**Verify:**` lines, shared by webster's record-batch re-run and `lym gate card-verify`: a gate call runs unslotted, any other line takes one slot under a timeout
 ├── internal/parentlock/          the per-branch parent lock: one record valid while its owner process lives, a ticket queue and compare-and-release
@@ -2901,9 +2902,12 @@ It provides module-root lookup, file walk and allowlists that report stale entri
 It also provides a vacuity floor and an import-allowlist assertion.
 `internal/testkit/plankit` is the one test-side writer of valid plans, rendering through `planparser`'s format constant.
 It also holds the file-tree fixture glyph resolution needs.
-`internal/testkit/tmuxkit` gives each test package one isolated tmux socket directory through `Main`.
+`internal/testkit/testmain` is the entry point every test package's `TestMain` runs through.
+It gives the test binary one run directory and one isolated tmux socket directory, and sweeps both after the run.
+Every test binary links it, so its imports reach no `lymdirs`, and a change elsewhere reaches only the tests importing it.
+`internal/testkit/tmuxkit` starts the hermetic tmux servers a test drives.
 It gives each test a self-cleaning `-L` key through `Socket`.
-`internal/testkit/costkit` measures each test binary that runs through `tmuxkit.Main` and prints its cost line:
+`internal/testkit/costkit` measures each test binary that runs through `testmain.Main` and prints its cost line:
 the git processes, the processes the kits start, the tmux servers, the sampled sleep and the CPU time.
 `internal/testkit/stencilkit` seeds stencil fixtures from the registry through `stencilstore`.
 Seeded files carry production's hash stamp.

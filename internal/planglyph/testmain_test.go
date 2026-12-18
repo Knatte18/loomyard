@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -24,8 +24,8 @@ func (failingTypesLoader) load(string, []string) ([]*packages.Package, error) {
 // so an untagged test never spawns go list.
 var defaultTypesLoader typesLoader = failingTypesLoader{}
 
-// TestMain sets up the hermetic git environment, then runs the tests under tmuxkit.Main.
+// TestMain sets up the hermetic git environment, then runs the tests under testmain.Main.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

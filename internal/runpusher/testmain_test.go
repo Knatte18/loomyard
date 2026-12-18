@@ -1,4 +1,4 @@
-// testmain_test.go runs the package's tests under tmuxkit.Main, in the hermetic git environment its hub fixtures need.
+// testmain_test.go runs the package's tests under testmain.Main, in the hermetic git environment its hub fixtures need.
 // Their temp files then live in the process run directory and go with it.
 // It also serves the child process that holds a pusher lock for a takeover test.
 
@@ -12,7 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 const (
@@ -29,7 +29,7 @@ func TestMain(m *testing.M) {
 		os.Exit(holdPusherLock(hub, os.Getenv(recordHolderEnv) != ""))
 	}
 	gitkit.HermeticGitEnv()
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }
 
 // heldTarget is the pair target of hub whose pusher lock the child holds.

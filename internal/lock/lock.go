@@ -5,16 +5,10 @@
 package lock
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"time"
 
-	"github.com/gofrs/flock"
+	"github.com/Knatte18/loomyard/internal/lock/oslock"
 )
-
-// boundedWaitRetryDelay is the pause between acquisition attempts while a bounded wait polls a held lock.
-const boundedWaitRetryDelay = 10 * time.Millisecond
 
 // ProbeGrace is how long an acquirer waits on a held lock before it refuses.
 // A read-only probe takes the lock only briefly, to learn whether it is held.
@@ -22,24 +16,14 @@ const boundedWaitRetryDelay = 10 * time.Millisecond
 const ProbeGrace = 250 * time.Millisecond
 
 // FileLock is a held file-based advisory lock, exclusive or shared.
-// Being an OS file lock, it coordinates across processes, since each lym command runs as one short-lived process.
-type FileLock struct {
-	// fl holds a lock taken by path; it is nil for a lock taken without following a symlink.
-	fl *flock.Flock
-	// release gives up a lock taken without following a symlink, and is nil otherwise.
-	release func() error
-}
+type FileLock = oslock.Lock
 
 // AcquireWriteLock acquires an exclusive lock, blocking until available.
 func AcquireWriteLock(lockPath string) (*FileLock, error) {
 	if err := refuseTrackedTree(lockPath); err != nil {
 		return nil, err
 	}
-	fl := flock.New(lockPath)
-	if err := fl.Lock(); err != nil {
-		return nil, fmt.Errorf("acquire write lock: %w", err)
-	}
-	return &FileLock{fl: fl}, nil
+	return oslock.AcquireWrite(lockPath)
 }
 
 // TryAcquireWriteLock attempts to acquire an exclusive lock without blocking.
@@ -48,15 +32,7 @@ func TryAcquireWriteLock(lockPath string) (*FileLock, bool, error) {
 	if err := refuseTrackedTree(lockPath); err != nil {
 		return nil, false, err
 	}
-	fl := flock.New(lockPath)
-	locked, err := fl.TryLock()
-	if err != nil {
-		return nil, false, fmt.Errorf("try acquire write lock: %w", err)
-	}
-	if !locked {
-		return nil, false, nil
-	}
-	return &FileLock{fl: fl}, true, nil
+	return oslock.TryAcquireWrite(lockPath)
 }
 
 // AcquireWriteLockWithin acquires an exclusive lock, waiting at most wait for it.
@@ -66,18 +42,7 @@ func AcquireWriteLockWithin(lockPath string, wait time.Duration) (*FileLock, boo
 	if err := refuseTrackedTree(lockPath); err != nil {
 		return nil, false, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
-	defer cancel()
-
-	fl := flock.New(lockPath)
-	_, err := fl.TryLockContext(ctx, boundedWaitRetryDelay)
-	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("acquire write lock within %s: %w", wait, err)
-	}
-	return &FileLock{fl: fl}, true, nil
+	return oslock.AcquireWriteWithin(lockPath, wait)
 }
 
 // AcquireReadLock acquires a shared lock, blocking until available.
@@ -85,11 +50,7 @@ func AcquireReadLock(lockPath string) (*FileLock, error) {
 	if err := refuseTrackedTree(lockPath); err != nil {
 		return nil, err
 	}
-	fl := flock.New(lockPath)
-	if err := fl.RLock(); err != nil {
-		return nil, fmt.Errorf("acquire read lock: %w", err)
-	}
-	return &FileLock{fl: fl}, nil
+	return oslock.AcquireRead(lockPath)
 }
 
 // TryAcquireReadLock attempts to acquire a shared lock without blocking.
@@ -98,25 +59,5 @@ func TryAcquireReadLock(lockPath string) (*FileLock, bool, error) {
 	if err := refuseTrackedTree(lockPath); err != nil {
 		return nil, false, err
 	}
-	fl := flock.New(lockPath)
-	locked, err := fl.TryRLock()
-	if err != nil {
-		return nil, false, fmt.Errorf("try acquire read lock: %w", err)
-	}
-	if !locked {
-		return nil, false, nil
-	}
-	return &FileLock{fl: fl}, true, nil
-}
-
-// Release gives up the lock, so that another holder can acquire it.
-func (l *FileLock) Release() error {
-	release := l.release
-	if release == nil {
-		release = l.fl.Unlock
-	}
-	if err := release(); err != nil {
-		return fmt.Errorf("release lock: %w", err)
-	}
-	return nil
+	return oslock.TryAcquireRead(lockPath)
 }

@@ -1,6 +1,6 @@
-// tmuxkit_integration_linux_test.go holds the tmuxkit integration tests that find processes through /proc, which only Linux has.
+// main_integration_linux_test.go holds the kit's tests that find processes through /proc, which only Linux has.
 
-package tmuxkit
+package testmain
 
 import (
 	"fmt"
@@ -18,6 +18,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func requireTmux(t *testing.T) string {
+	t.Helper()
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Skip("tmux not on PATH")
+	}
+	return tmux
+}
+
+func hasServer(tmux, key string) bool {
+	return exec.Command(tmux, "-L", key, "has-session").Run() == nil
+}
 
 // TestSweep_KillsServersAndPaneTreesUnderItsDirectoryOnly pins the sweep's reach.
 // The server under its directory goes, with a pane child that ignores the hangup `kill-server` sends.
@@ -61,8 +74,11 @@ func TestSweep_KillsServersAndPaneTreesUnderItsDirectoryOnly(t *testing.T) {
 		t.Fatalf("pane child %q never started", payload)
 	}
 
-	other := Socket(t, tmux)
-	if out, err := exec.Command(tmux, "-L", other, "new-session", "-d", "-s", "kit").CombinedOutput(); err != nil {
+	// The second server lives under this binary's own TMUX_TMPDIR, outside the swept directory.
+	other := "lymsweep-" + strconv.Itoa(os.Getpid())
+	RegisterKey(other)
+	t.Cleanup(func() { KillServer(tmux, other) })
+	if out, err := exec.Command(tmux, "-f", os.DevNull, "-L", other, "new-session", "-d", "-s", "kit").CombinedOutput(); err != nil {
 		t.Fatalf("start second server: %v\n%s", err, out)
 	}
 
@@ -126,7 +142,7 @@ func TestAfterRun_LeftoverProcesses(t *testing.T) {
 	if code != 1 {
 		t.Errorf("afterRun code = %d; want 1 for a stray process", code)
 	}
-	want := fmt.Sprintf("tmuxkit: process %d left running by the package in %s: %q\n", stray.Process.Pid, dir, []string{"sleep", "60"})
+	want := fmt.Sprintf("testmain: process %d left running by the package in %s: %q\n", stray.Process.Pid, dir, []string{"sleep", "60"})
 	if !strings.Contains(out.String(), want) {
 		t.Errorf("output %q does not name the stray process by pid, cwd and argv (want %q)", out.String(), want)
 	}
@@ -179,8 +195,8 @@ func TestAfterRun_ProcessOfAnEarlierRun(t *testing.T) {
 	t.Parallel()
 
 	const (
-		earlierFinding = "tmuxkit: machine finding, this package is not failed for it: process %d in %s belongs to a process tree older than this test binary, so an earlier run whose directory had this path left it; it is killed: %q\n"
-		leftFinding    = "tmuxkit: process %d left running by the package in %s: %q\n"
+		earlierFinding = "testmain: machine finding, this package is not failed for it: process %d in %s belongs to a process tree older than this test binary, so an earlier run whose directory had this path left it; it is killed: %q\n"
+		leftFinding    = "testmain: process %d left running by the package in %s: %q\n"
 		// A wait on an earlier run's process lasts until that process exits by itself.
 		// The output then leaves it unnamed.
 		longGrace = 2 * time.Minute

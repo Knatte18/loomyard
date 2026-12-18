@@ -186,7 +186,7 @@ func TestFailedTests(t *testing.T) {
 }
 
 // leakedLine is the line a package's test main prints for a process its tests left running.
-const leakedLine = `tmuxkit: process 4242 left running by the package in /tmp/lym-kit-1: ["sleep" "60"]`
+const leakedLine = `testmain: process 4242 left running by the package in /tmp/lym-kit-1: ["sleep" "60"]`
 
 // TestNamedFailedTests pins that every named failed test of a report is read, whatever else the report holds.
 // A test below the report's cut line is not read.

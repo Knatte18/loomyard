@@ -11,5 +11,7 @@
 // Watch returns an fsnotify failure at open or add, such as the inotify watch limit or an unsupported filesystem.
 // The caller then falls back to its poll cadence.
 //
-// The package imports only the standard library, fsnotify and internal/logger.
+// An fsnotify error after the watch opens, such as an overflow of the kernel's event queue, is dropped unlogged.
+// The package imports only the standard library and fsnotify,
+// so every test binary's entry point can watch a directory without lym's logger.
 package fswatch

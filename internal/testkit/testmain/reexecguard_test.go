@@ -1,6 +1,6 @@
 // reexecguard_test.go pins which arguments make Main refuse to run the suite.
 
-package tmuxkit
+package testmain
 
 import (
 	"bytes"

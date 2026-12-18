@@ -2,14 +2,14 @@
 
 // flock_other.go refuses to lock an already open lock file on a platform that has no such lock built.
 
-package lock
+package oslock
 
 import (
 	"errors"
 	"os"
 )
 
-// flockFile refuses: a lock on a file opened without following a symlink is built for Linux only.
-func flockFile(file *os.File, wait bool) (release func() error, locked bool, err error) {
+// LockFile refuses: a lock on an open file is built for Linux only.
+func LockFile(file *os.File, wait bool) (*Lock, bool, error) {
 	return nil, false, errors.New("lock: a lock that follows no symlink is built for Linux only")
 }

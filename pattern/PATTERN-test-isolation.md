@@ -21,12 +21,17 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 
 ## tmux isolation
 
-- Every test package runs its tests through `tmuxkit.Main`,
+- Every test package runs its tests through `testmain.Main` of `internal/testkit/testmain`,
   so no test touches the operator's default tmux socket directory;
   its `t.TempDir` trees live in the process run directory.
-  In `lymnet` the entry point is `testmain.Main`.
+  In `lymnet` the entry point is the module's own `testmain.Main`.
 - On every platform that compiles any of the package's test files, a file declaring `TestMain` compiles,
-  and every `TestMain` in the package calls `tmuxkit.Main`, or `testmain.Main` in `lymnet`.
+  and every `TestMain` in the package calls its entry point.
+- Every test binary links the entry point, so a change to any package its imports reach reaches every test package.
+  Its imports therefore reach few lym packages and none of `lymdirs`, `logger` or `lymcwd`:
+  a change to any other package reaches only the test packages whose code imports it.
+  A package whose tests start no tmux server imports no tmux kit; `tmuxkit` starts the servers and builds on `testmain`.
+  Enforced by `internal/testkit/enforcement_test.go`, which holds every package of that closure to a closed import set.
 - The rule covers every test package, not only those that start tmux:
   starting tmux has no static shape, so every package carries the one call;
   it costs one run directory per test binary.
@@ -47,7 +52,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   `Socket` mints one,
   and `KillOnCleanup` covers a key the test did not mint, such as a `reedengine.ServerName` key of a fixture hub.
 - `PackageServer` returns one key per test binary, with a hermetic server started on first use.
-  It has no cleanup of its own, because `Main`'s sweep kills every server under the kit's directory.
+  It has no cleanup of its own, because `testmain.Main`'s sweep kills every server under the run's socket directory.
   A test takes it only when it names its own sessions and kills no server.
   The test must also assert nothing about the server's whole session set.
   A test that drives reed through a hub keeps the hub's `reedengine.ServerName` key;
@@ -60,7 +65,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   A test that asserts on the log files of a server reed starts itself registers its key after its first boot instead.
 - Both `Socket` and `KillOnCleanup` run `kill-server` at cleanup and then remove that key's socket file,
   so a run leaves none behind.
-  Every kit kill of a server, at cleanup or in `Main`'s sweep,
+  Every kit kill of a server, at cleanup or in `testmain.Main`'s sweep,
   then kills each process still in a session one of its panes led.
   The hangup `kill-server` sends misses a pane child that ignores SIGHUP or sits outside the terminal's foreground.
   The removal touches one path only: the key's socket under the current `TMUX_TMPDIR`'s per-user directory.
@@ -71,7 +76,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 
 ## Private temp directory and leftovers
 
-- `tmuxkit.Main` runs in the process run directory of `internal/lymtemp`.
+- `testmain.Main` runs in the process run directory of `internal/lymtemp`.
   It points `TMPDIR` (and `TMP` and `TEMP` on Windows) at that directory, as it does `TMUX_TMPDIR`,
   so every `t.TempDir`, `os.MkdirTemp("")`, `lymbin` build and child temp file of a test package lands there.
   `Main` also sets `GIT_CEILING_DIRECTORIES` to that directory on every platform,
@@ -109,12 +114,12 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   an earlier binary whose run directory had the same name left it, killed before its own sweep,
   and a later start's sweep of `internal/lymtemp` removed that directory.
   Off Linux the scan is skipped.
-- The probes behind the scan are kit exports: `Pids`, `ProcArgv`, `ProcCwd`, `ProcExe` and `IsWatchdog`.
+- The probes behind the scan are `testmain` exports: `Pids`, `ProcArgv`, `ProcCwd`, `ProcExe` and `IsWatchdog`.
   They read files only and start nothing.
 - Before the sweep, `Main` checks the sockets under its directory's per-user directory:
   in a run whose `LYM_TEST_TIER` selection holds neither `tier2` nor `tier3`, every socket is a finding;
   in a run holding either, only a socket with an unregistered key is a finding.
-  A test registers a key through `Socket`, `KillOnCleanup` or `PackageServer`.
+  A test registers a key through `tmuxkit`'s `Socket`, `KillOnCleanup` or `PackageServer`.
   A finding fails the package with exit 1, naming the key and the way forward:
   make the test a `tier2` test, or register the key.
   The check runs before the sweep because the sweep removes the socket files it reads.
@@ -153,7 +158,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   - `exit-empty off`, so the server outlives having no session.
   - `@lym_test_server on`.
 - A server reed starts sources the file `reed.tmux_conf` names.
-  `tmuxkit.Main` empties that setting by unsetting `LYM_REED_TMUX_CONF`,
+  `testmain.Main` empties that setting by unsetting `LYM_REED_TMUX_CONF`,
   so a test that exercises it sets `LYM_REED_TMUX_CONF` to a file it wrote and registers its key after reed's first boot.
 - The pre-start applies the environment hygiene reed's own server spawn applies:
   the server's environment is the test process's, less these variables:
@@ -161,7 +166,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   Every session and pane on the key inherits from that server.
   The Claude filter copies the scrub the engines declare.
   The kit cannot import that scrub, because reed's own tests import the kit.
-  `shuttleengines`' `TestEnvScrub_MatchesTmuxkitServerEnviron` pins `tmuxkit.ServerEnviron` to that scrub.
+  `tmuxkit`'s `TestServerEnviron_MatchesEveryEnginesScrub` pins `tmuxkit.ServerEnviron` to that scrub.
 - Reed's `sessionlessSocketHolderPersists` is the one production accommodation:
   before its grace loop it asks the holder `show-options -gqv @lym_test_server`,
   and a holder answering `on` is never stale.
@@ -196,6 +201,7 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
 - No non-test file under `internal/testkit/` imports an `internal/*cli` package.
 - No non-test file under `internal/testkit/` imports `os/exec`, `internal/gitexec` or `internal/gitkit`.
   None imports `internal/hubforge`, `internal/testkit/lymbin`, `internal/testkit/tmuxkit` or `internal/testkit/llmkit`.
+  None but `tmuxkit` imports `internal/testkit/testmain`.
   - `internal/testkit/lymbin` is exempt from the `os/exec` ban alone.
     The exemption covers `go build` of `./cmd/lym`, running the built `lym` under group kill,
     and starting an installed `lym` as the farm server, or its start script, ended at cleanup:
@@ -207,10 +213,12 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
     In `lymnet` a farm server starts only through `lymnet/testkit/farmstart`.
     An `internal/farmlive` test may start the commands mode `lym farm commands` from `lymbin.Build` the same way.
     Banning its import keeps the kit-on-kit exemption from handing another kit a transitive `go build`.
-  - `internal/testkit/tmuxkit` is also exempt from the `os/exec` ban alone, bounded to these uses:
-    running the `tmux` binary against sockets under its own directory or its own fixture keys;
-    starting servers under the kit's own config;
+  - `internal/testkit/testmain` is also exempt from the `os/exec` ban alone, bounded to these uses:
+    running the `tmux` binary against sockets under the run's own directory or registered keys,
     and the post-run `/proc` scan that kills a leftover process.
+    Only `tmuxkit` imports it, for the same reason.
+  - `internal/testkit/tmuxkit` is also exempt from the `os/exec` ban alone,
+    bounded to starting servers under the kit's own config on its own fixture keys.
     No other kit imports it, for the same reason.
   - `internal/testkit/llmkit` is also exempt from the `os/exec` ban alone.
     The exemption covers `exec.LookPath` for the `claude` binary; it starts nothing.

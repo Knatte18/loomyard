@@ -47,8 +47,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -635,7 +635,7 @@ func runGate(t *testing.T, run gateRun) (int, string) {
 
 // processGone reports whether pid has ended; a zombie nobody reaped counts as ended.
 func processGone(pid int) bool {
-	state, ok := tmuxkit.ProcState(pid)
+	state, ok := testmain.ProcState(pid)
 	if !ok {
 		return !proc.IsAlive(pid)
 	}

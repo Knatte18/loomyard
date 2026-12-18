@@ -1,7 +1,7 @@
 // gitentry_test.go holds the tests of the shared-temp-directory `.git` check.
 // They cover its report, its watch and its process classification.
 
-package tmuxkit
+package testmain
 
 import (
 	"bytes"
@@ -82,7 +82,7 @@ func TestCheckNewGitEntries(t *testing.T) {
 			seed:       mkdirGit,
 			sightings:  []gitEntrySighting{aloneNotInDir},
 			wantCode:   0,
-			wantOutput: []string{"machine finding, this package is not failed for it", "test binaries running beside this one: none", "removed the empty directory"},
+			wantOutput: []string{"testmain: machine finding, this package is not failed for it:", "test binaries running beside this one: none", "removed the empty directory"},
 		},
 		{
 			name:      "EntrySeenBesideOtherTestBinariesKeepsTheCodeAndNamesThemAsCandidates",

@@ -25,7 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -61,7 +61,7 @@ func (h *brokerHub) newSandboxHub(t *testing.T) *hubforge.Hub {
 
 	sandbox := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	// A board write the flow makes starts a detached pusher, which can outlive the flow.
-	tmuxkit.KillPushersOnCleanup(t, outside)
+	testmain.KillPushersOnCleanup(t, outside)
 	hubforge.AddPair(t, sandbox, sandboxTaskSlug)
 	if err := fabricengine.WriteShortname(sandbox.BoardDir(), sandboxShortname); err != nil {
 		t.Fatalf("WriteShortname(%s) = %v", sandboxShortname, err)

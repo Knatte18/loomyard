@@ -290,7 +290,7 @@ and leaves the rest of the report as it was.
 - [ts-farm-node-dist-send](ts-farm-node-dist-send.md) — a gate call with a Node version the farm lacked: the listener's lines for the send, and the vitest tier's result on the farm.
   Outcome: open; nothing has yet acted on the study.
 - [finalize-webster-gate-time](finalize-webster-gate-time.md) — where finalize and webster gate time goes per host and package, why Neve takes about three times Septim's time, and running the reached packages alone against splitting one call across both machines.
-  Outcome: open; the coverage gap in its open points is closed (`farm-skipped-tests-run-local`), and neither way to cut finalize time is built.
+  Outcome: open; section 5's third step is acted on, as every test binary's entry point now links no `lymdirs`; the coverage gap in its open points is closed (`farm-skipped-tests-run-local`); placement, the split call and Neve's parallelism are not.
 - [neve-gate-parallelism-bench](neve-gate-parallelism-bench.md) — whole-tree `tier2` on Neve at `-p=4`, 6 and 8: wall time, CPU, processes and load per setting, and a `-p=8` call that failed a load-bound test.
   Outcome: open; nothing has yet acted on the study.
 

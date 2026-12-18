@@ -1600,6 +1600,8 @@ func TestLoop_TerminatingSignalIsMarkedInTheLoopLog(t *testing.T) {
 	tests := []struct {
 		name    string
 		endedBy func() (string, bool)
+		// late delivers the signal only once the step child has ended and the loop has asked who ended it.
+		late bool
 		// wantSender is the mark's clause between the signal and the end of the mark.
 		wantSender string
 	}{
@@ -1617,6 +1619,12 @@ func TestLoop_TerminatingSignalIsMarkedInTheLoopLog(t *testing.T) {
 			endedBy:    func() (string, bool) { return "process 77 (lym batten cancel run-1)", true },
 			wantSender: " from lym's end of the run's processes by process 77 (lym batten cancel run-1)",
 		},
+		{
+			name:       "LymEndSignalDeliveredAfterTheStepChildEnded_LeavesNoEnvelope",
+			endedBy:    func() (string, bool) { return "process 77 (lym batten cancel run-1)", true },
+			late:       true,
+			wantSender: " from lym's end of the run's processes by process 77 (lym batten cancel run-1)",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1624,6 +1632,9 @@ func TestLoop_TerminatingSignalIsMarkedInTheLoopLog(t *testing.T) {
 			raised := make(chan os.Signal, 1)
 			var raisedSignal os.Signal
 			fx := newLoopFixture(t, func(fx *loopFixture, traceID string, req ChildRequest) error {
+				if tt.late {
+					return errors.New("signal: terminated")
+				}
 				received <- syscall.SIGTERM
 				raisedSignal = <-raised
 				return halting(shedengine.StateDone, "", 1)(fx, traceID, req)
@@ -1631,10 +1642,23 @@ func TestLoop_TerminatingSignalIsMarkedInTheLoopLog(t *testing.T) {
 			fx.spec.Loop.Signals = func() (<-chan os.Signal, func()) { return received, func() {} }
 			fx.spec.Loop.Raise = func(sig os.Signal) { raised <- sig }
 			fx.spec.Loop.EndedBy = tt.endedBy
+			if tt.late {
+				var deliver sync.Once
+				fx.spec.Loop.EndedBy = func() (string, bool) {
+					deliver.Do(func() { received <- syscall.SIGTERM })
+					return tt.endedBy()
+				}
+			}
 
 			var out bytes.Buffer
 			clihelp.Execute(stepCmd(stepTexts(), fx.spec), &out, detachedArgs(detachedLoopID))
 
+			if tt.late {
+				select {
+				case raisedSignal = <-raised:
+				default:
+				}
+			}
 			if raisedSignal != syscall.SIGTERM {
 				t.Errorf("raised signal = %v; want SIGTERM, raised once the loop recorded it", raisedSignal)
 			}

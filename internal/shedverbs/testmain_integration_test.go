@@ -11,11 +11,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/fsizekit"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // TestMain runs a helper role or a file size limit child when the binary was started as one.
-// Otherwise it runs HermeticGitEnv before any test spawns git, then the tests under tmuxkit.Main.
+// Otherwise it runs HermeticGitEnv before any test spawns git, then the tests under testmain.Main.
 func TestMain(m *testing.M) {
 	if code, isHelper := runHelperRole(); isHelper {
 		os.Exit(code)
@@ -24,5 +24,5 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	gitkit.HermeticGitEnv()
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

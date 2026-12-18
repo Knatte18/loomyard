@@ -1,6 +1,6 @@
-// testmain_test.go runs the package's tests under tmuxkit.Main.
+// testmain_test.go runs the package's tests under testmain.Main.
 // Their temp files live in the process run directory and go with it.
-// It is an external test package because tmuxkit imports proc.
+// It is an external test package because testmain imports proc.
 // It also runs the test binary as a memory hog when a capped-run test asks for one.
 
 package proc_test
@@ -11,18 +11,18 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // memoryHogEnv makes the test binary a child that keeps the megabytes the variable names and then exits 0.
 const memoryHogEnv = "PROC_TEST_MEMORY_HOG_MB"
 
-// TestMain runs a memory hog when memoryHogEnv is set, and the tests under tmuxkit.Main otherwise.
+// TestMain runs a memory hog when memoryHogEnv is set, and the tests under testmain.Main otherwise.
 func TestMain(m *testing.M) {
 	if megabytes := os.Getenv(memoryHogEnv); megabytes != "" {
 		os.Exit(hoardMemory(megabytes))
 	}
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }
 
 // hoardMemory keeps megabytes megabytes, writing each one so the host counts it, and returns the process exit code.

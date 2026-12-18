@@ -1,7 +1,7 @@
 // proc.go holds the kit's read-only /proc probes for processes and the recognizer for a reed watchdog daemon.
 // Each probe reports nothing where /proc does not exist.
 
-package tmuxkit
+package testmain
 
 import (
 	"os"

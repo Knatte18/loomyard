@@ -13,16 +13,13 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/modelspec"
-	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // forksWithoutAuditEngine declares RequirementForks through Supports but has no ForkAuditor.
@@ -220,33 +217,17 @@ func TestNames_EqualModelspecEngineNames(t *testing.T) {
 	}
 }
 
-// TestEnvScrub_MatchesTmuxkitServerEnviron pins every engine's scrub against the kit's server-environment filter.
+// TestEnvScrub_DropsTheConfigDirectoryAndUnionsEntries pins that the scrub drops the account's config directory.
 // It also pins the union over several entries as sorted and deduplicated.
-func TestEnvScrub_MatchesTmuxkitServerEnviron(t *testing.T) {
+func TestEnvScrub_DropsTheConfigDirectoryAndUnionsEntries(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	environ := []string{
-		"HOME=/home/x", "CLAUDECODE=1", "CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDE_CONFIG_DIR=/x", "CLAUDE_CODEX=keep", "CODEX_HOME=/home/x/.lym/codex",
-		logger.TraceIDEnv + "=abc", "LYM_STRAND_NAME=ab:orch", "LYM_PARENT=ab:driver", pauserecord.RunProcessEnv + "=1", "LYM_OTHER=keep", "PATH=/bin",
-	}
-
-	clean, _ := EnvScrub().Apply(environ)
+	clean, _ := EnvScrub().Apply([]string{"CLAUDE_CONFIG_DIR=/x", "PATH=/bin"})
 	for _, entry := range clean {
 		if strings.HasPrefix(entry, "CLAUDE_CONFIG_DIR=") {
 			t.Errorf("EnvScrub().Apply left %q; want the account's config directory scrubbed", entry)
 		}
-	}
-	var want []string
-	for _, entry := range clean {
-		switch strings.SplitN(entry, "=", 2)[0] {
-		case logger.TraceIDEnv, "LYM_STRAND_NAME", "LYM_PARENT", pauserecord.RunProcessEnv:
-		default:
-			want = append(want, entry)
-		}
-	}
-	if got := tmuxkit.ServerEnviron(environ); !reflect.DeepEqual(got, want) {
-		t.Errorf("tmuxkit.ServerEnviron = %q; want %q", got, want)
 	}
 
 	union := scrubOf(map[string]entry{

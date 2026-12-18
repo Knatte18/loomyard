@@ -16,16 +16,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // TestMain runs gitkit.HermeticGitEnv() before any test in this binary spawns git, per PATTERN-test-isolation.
-// It then runs the tests under tmuxkit.Main.
+// It then runs the tests under testmain.Main.
 // It compiles only under the integration tag; the untagged logger test binary gets its TestMain from testmain_test.go.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }
 
 // initPlainGitRepo turns dir into a plain git repository root and returns its symlink-resolved spelling.

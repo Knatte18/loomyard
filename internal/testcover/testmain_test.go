@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // standInRecordEnv names the file a re-exec'd test binary, acting as a stand-in, records its arguments into.
@@ -48,12 +48,12 @@ const standInChildPIDSuffix = ".child-pid"
 // The test's cleanup kills the child long before.
 const standInChildSleep = 5 * time.Minute
 
-// TestMain runs a stand-in when standInRecordEnv is set, and the tests under tmuxkit.Main otherwise.
+// TestMain runs a stand-in when standInRecordEnv is set, and the tests under testmain.Main otherwise.
 func TestMain(m *testing.M) {
 	if record := os.Getenv(standInRecordEnv); record != "" {
 		os.Exit(runStandIn(record, os.Args[1:]))
 	}
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }
 
 // runStandIn writes args, one per line, to record and acts on them, returning the process exit code.

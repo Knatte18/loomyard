@@ -1,7 +1,7 @@
 // testmain_test.go wires the package's test binary into the hermetic git test environment.
 // gitkit.HermeticGitEnv() runs once before any test.
 // It keeps configcli's git-spawning fixtures from inheriting the operator's global gitconfig.
-// The binary also runs under tmux isolation through tmuxkit.Main.
+// The binary also runs under tmux isolation through testmain.Main.
 
 package configcli
 
@@ -10,11 +10,11 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain sets the hermetic git environment, then runs the tests under tmuxkit.Main.
+// TestMain sets the hermetic git environment, then runs the tests under testmain.Main.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

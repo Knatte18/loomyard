@@ -1,4 +1,4 @@
-// testmain_test.go runs the test binary under tmux isolation through tmuxkit.Main.
+// testmain_test.go runs the test binary under tmux isolation through testmain.Main.
 // No test here spawns git, so it needs no hermetic git call.
 // The file carries no build tag, so its one TestMain compiles under every tag set.
 
@@ -8,10 +8,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
-// TestMain runs the tests under tmuxkit.Main.
+// TestMain runs the tests under testmain.Main.
 func TestMain(m *testing.M) {
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

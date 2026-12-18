@@ -30,8 +30,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -232,7 +232,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	holdHeavyTree(t, lightTreeUnits)
 	lym := lymbin.Build(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	tmuxkit.KillPushersOnCleanup(t, h.Path)
+	testmain.KillPushersOnCleanup(t, h.Path)
 	prime := h.PrimeWorktree()
 
 	requireRefusal(t, lym, t.TempDir(), "listen", "from a directory inside the hub's worktrees")

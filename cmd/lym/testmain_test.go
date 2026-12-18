@@ -11,15 +11,15 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // TestMain reports the process's wrapperState and exits when wrapperStateEnv is set, so no setup changes what it reads.
-// Otherwise it runs HermeticGitEnv() before any test spawns git, then runs the tests under tmuxkit.Main.
+// Otherwise it runs HermeticGitEnv() before any test spawns git, then runs the tests under testmain.Main.
 func TestMain(m *testing.M) {
 	if os.Getenv(wrapperStateEnv) != "" {
 		os.Exit(reportWrapperState(os.Stdout, os.Stderr))
 	}
 	gitkit.HermeticGitEnv()
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }

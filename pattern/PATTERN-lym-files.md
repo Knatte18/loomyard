@@ -175,6 +175,8 @@ It never lives directly in the system temp directory.
 - Each process has one run directory below the root, named `r` plus four random lower-case letters or digits.
   It is created 0700 with `os.Mkdir`; a taken name is retried up to a bound and then refused, naming the root.
   The directory holds a lock file its process holds until it removes the directory.
+  That lock comes from `internal/lock/oslock`, the base `lock` builds on, without `lock`'s refusal of a tracked tree:
+  the root never lies in a checkout, and the temp package then reaches no `lymdirs` name.
   `lymtemp.MkdirTemp` and `lymtemp.CreateTemp` create below it.
 - A session directory is named `s` plus the first four bytes of the SHA-256 of an owner path, hex-encoded.
   `lymtemp.SessionDir` makes it below the root, created 0700 and refused unless it is the user's private directory.
@@ -185,7 +187,7 @@ It never lives directly in the system temp directory.
 - A process takes a lym root as its own when its system temp directory is already a run or session directory under it.
   It makes its run directory beside the parent's, so nesting never pushes a tmux socket path past the `sun_path` limit.
   No code hands a child a `TMPDIR` that is not a run directory or a session directory.
-- `tmuxkit.Main` removes the run directory after a test binary's run, and `lym`'s `main` removes it on normal exit.
+- `testmain.Main` removes the run directory after a test binary's run, and `lym`'s `main` removes it on normal exit.
 - `Root.Sweep` removes the run directories of dead owners.
   It removes a directory past the creation grace of 10 minutes whose lock the sweep can take, or that has none.
   It also removes a session directory, with its owner file, once the owner path the file names is gone.

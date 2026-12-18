@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
 // helperEnv, when set to a key of helperRoles, turns the test binary into that helper role.
@@ -47,7 +47,7 @@ func awaitRelease(path string) {
 // It is empty outside the integration tier.
 var helperRoles = map[string]func() int{}
 
-// TestMain runs the tests under tmuxkit.Main, or runs the helper role helperEnv names.
+// TestMain runs the tests under testmain.Main, or runs the helper role helperEnv names.
 func TestMain(m *testing.M) {
 	if role, ok := helperRoles[os.Getenv(helperEnv)]; ok {
 		if os.Getenv(helperEnv) == helperRoleStandIn {
@@ -56,5 +56,5 @@ func TestMain(m *testing.M) {
 		os.Exit(role())
 	}
 	gitkit.HermeticGitEnv()
-	os.Exit(tmuxkit.Main(m))
+	os.Exit(testmain.Main(m))
 }
