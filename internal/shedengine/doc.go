@@ -69,6 +69,8 @@
 //
 // A Stuck verdict whose OutputPointer.Halt is set blocks the run at its own row with the producer's Reason.
 // It ignores OnStuck, is budget-exempt, and can only stop a run, never advance or route it.
+// The status file and the result's Reason hold that reason on one line,
+// and the result's HaltReport keeps its line breaks for a reader that quotes an agent's report whole.
 // Its OutputPointer.HaltKind is persisted as the blocked status's halt_kind, and every other write clears it,
 // so a driver that reads the status tells the halt's cause by the producer's named kind, never by the reason text.
 // A set OutputPointer.ClearPauseAfter clears, in the same write, a pause_after naming the row, with its label.

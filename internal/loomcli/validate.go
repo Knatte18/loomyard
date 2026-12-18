@@ -97,11 +97,14 @@ Example:
 	}
 }
 
+// validateDescriptionVerb is the name of the `validate-description` loom subcommand.
+const validateDescriptionVerb = "validate-description"
+
 // validateDescriptionCmd builds the `validate-description` subcommand: the standalone form of the
 // check the Describe row's own gate runs, callable by the Describe agent before handoff.
 func (c *loomCLI) validateDescriptionCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:         "validate-description",
+		Use:         validateDescriptionVerb,
 		Short:       "run the check the Describe row's own gate runs standalone against the current change description",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `validate-description runs summaryparser.ValidateDescription against the

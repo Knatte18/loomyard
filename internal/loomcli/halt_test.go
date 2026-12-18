@@ -287,18 +287,23 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 		tests := []struct {
 			name   string
 			reason string
+			// report is the result's HaltReport; empty leaves it unset.
+			report string
 			// wantAnomaly is the anomaly kind the note carries; empty skips the check.
 			wantAnomaly loomengine.AnomalyKind
+			// wantFenced is the fenced reason block the note carries; empty skips the check.
+			wantFenced string
 		}{
-			{"BudgetExhausted", shedengine.ReasonBounceBudgetExhausted + ": Plan-Write", ""},
-			{"Escalation", "stuck", loomengine.AnomalyEscalation},
+			{"BudgetExhausted", shedengine.ReasonBounceBudgetExhausted + ": Plan-Write", "", "", ""},
+			{"Escalation", "stuck", "", loomengine.AnomalyEscalation, "```\nstuck\n```\n"},
+			{"EscalationQuotesTheReportWithItsLineBreaks", "## Stop - a list", "## Stop\n\n- a list", loomengine.AnomalyEscalation, "```\n## Stop\n\n- a list\n```\n"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
 				f := newHaltFixture(t)
-				res := shedengine.Result{Outcome: shedengine.RunBlocked, HaltedProducer: loomshed.NameWeave, Reason: tt.reason, History: make([]shedengine.HistoryEntry, 2)}
+				res := shedengine.Result{Outcome: shedengine.RunBlocked, HaltedProducer: loomshed.NameWeave, Reason: tt.reason, HaltReport: tt.report, History: make([]shedengine.HistoryEntry, 2)}
 
 				if got := f.c.loomPostRun(context.Background(), res, nil)["friction"]; got != frictionengine.StatusSkipped {
 					t.Fatalf("friction = %v; want %q", got, frictionengine.StatusSkipped)
@@ -306,6 +311,9 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 				note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
 				if tt.wantAnomaly != "" && !strings.Contains(note, "anomaly: "+string(tt.wantAnomaly)) {
 					t.Errorf("loom-halt.md = %q; want it to carry the %s anomaly", note, tt.wantAnomaly)
+				}
+				if tt.wantFenced != "" && !strings.Contains(note, tt.wantFenced) {
+					t.Errorf("loom-halt.md = %q; want its reason block %q", note, tt.wantFenced)
 				}
 			})
 		}

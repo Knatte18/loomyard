@@ -88,6 +88,15 @@ func writeHaltNote(frictionDir string, n haltNote) error {
 	return nil
 }
 
+// blockedReason returns the reason a blocked halt's note quotes:
+// the producer's report with its line breaks kept when it gave one, and the one-line reason otherwise.
+func blockedReason(report, reason string) string {
+	if report != "" {
+		return report
+	}
+	return reason
+}
+
 // reflectHalt writes n as a halt note and returns the envelope's "friction" status, always skipped.
 // It spawns no reflection, so no stop holds the driver lock for a friction session.
 // A note write failure only logs.
@@ -164,7 +173,7 @@ func (c *loomCLI) loomAfterStep(ctx context.Context, res shedengine.StepResult, 
 		return c.reflectHalt(haltNote{
 			Producer:  res.Producer,
 			State:     shedengine.StateBlocked,
-			Reason:    res.Reason,
+			Reason:    blockedReason(res.HaltReport, res.Reason),
 			History:   res.History,
 			TraceFile: logger.TraceFile(),
 		})

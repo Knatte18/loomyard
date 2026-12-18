@@ -1779,7 +1779,8 @@ User-facing modules each get one `lym <module>` namespace:
   so a halted or later run, a part writer, a Plan-Burler-Fix fixer and Webster cannot reach it,
   and it overwrites only the plan directory.
   `validate-description` runs the same checks the `Describe` row's `description` gate runs, standalone.
-  It checks `_lym/landing/summary.md`, with the same exit-code and findings-envelope contract.
+  It checks `_lym/landing/summary.md`, with the same exit-code and findings-envelope contract,
+  from any directory of the worktree or its records sibling.
   `lint-comments [--base <commit>]` runs `internal/commentlint` over the worktree:
   it reports the fixed-column-wrapped breaks and the over-long lines in `//` comment blocks that the working tree creates,
   uncommitted edits and untracked files included.
@@ -1817,6 +1818,8 @@ User-facing modules each get one `lym <module>` namespace:
   A `blocked` or `failed` halt writes a Go halt note and starts no reflection;
   no row of the run runs one either,
   and a dobby reflects over the note once the run's `Land` hands it on.
+  The note quotes a producer's own report, such as an agent's stop report, with its line breaks kept,
+  in a fence longer than any fence inside it.
   A review segment settles a spent bounce budget by the soft-cap rule.
   The rule reads the judge's per-finding `mechanical` or `design-wrong` fix tags.
   It escalates to the run's parent, also `awaiting`, for a circling design-wrong finding, a stalemate or at the hard cap.

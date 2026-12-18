@@ -74,6 +74,18 @@ func TestRenderParse(t *testing.T) {
 			wantContain: "history:\n- Code-Bouncer / stuck / 2026-01-02T03:04:05Z / repeats 2, last at 2026-01-02T03:15:00Z" +
 				" / routed to Code-Burler-Review\n",
 		},
+		{
+			name: "an agent's markdown report keeps its line breaks and its own fence inside a longer fence",
+			note: Note{
+				Producer:  "Darn-Write",
+				State:     "blocked",
+				Reason:    "## Stop report\n\n```yaml\nkind: stop\n```\n\nproducer: a line of the report",
+				Anomaly:   "escalation-to-human",
+				TraceFile: "t",
+			},
+			wantContain: "\n\n````\n## Stop report\n\n```yaml\nkind: stop\n```\n\nproducer: a line of the report\n````\n\n" +
+				"producer: Darn-Write\n",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

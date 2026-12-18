@@ -301,14 +301,7 @@ func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err == nil {
 		// A cwd the verb's resolver refuses is left to the verb's own resolve.
-		resolve := lymcwd.Resolve
-		switch {
-		case cmd.Name() == shuttleengine.OutputPathsVerb:
-			resolve = lymcwd.ResolveInside
-		case verbActsOnWorktreeFiles(cmd.Name()):
-			resolve = lymcwd.ResolveWithin
-		}
-		if location, resolveErr := resolve(cwd); resolveErr == nil {
+		if location, resolveErr := cwdResolver(cmd.Name())(cwd); resolveErr == nil {
 			hubgeom.ReconcileBeforeLoad(location)
 		}
 	}
@@ -384,7 +377,7 @@ func inReviewGroup(cmd *cobra.Command) bool {
 // That includes `step`, which drives a producer through `shedengine.Shed.Step`.
 func verbUsesLightweightWiring(name string) bool {
 	switch name {
-	case "status", "pause", "goto", "validate-discussion", "validate-plan", "validate-parts", "validate-description", "lint-comments", "lint-pattern", "lint-tiers", "strip-notebooks", "commit-records", "insert-card", "remove-card", "restore-renumber", "raddle-propose", "raddle-approve":
+	case "status", "pause", "goto", "validate-discussion", "validate-plan", "validate-parts", validateDescriptionVerb, "lint-comments", "lint-pattern", "lint-tiers", "strip-notebooks", "commit-records", "insert-card", "remove-card", "restore-renumber", "raddle-propose", "raddle-approve":
 		return true
 	default:
 		return false

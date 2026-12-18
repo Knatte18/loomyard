@@ -333,9 +333,25 @@ func wiringWebsterParentBranch(t *testing.T) {
 
 // wiringArmWorktreeFileVerbs arms lint-comments with the cwd at the template pair's records sibling over hub.
 // The verb acts on the code checkout beside it and names the checkout as its worktree.
+// It also arms validate-description from a folder below the checkout's root.
+// From there the verb checks the same change description it checks from the root.
 func wiringArmWorktreeFileVerbs(t *testing.T, hub *hubforge.Hub) {
 	root := hub.PairCodeWorktree(hubforge.TemplatePairSlug)
 	sibling := hub.PairRecordsSibling(hubforge.TemplatePairSlug)
+
+	subfolder := filepath.Join(root, "nested", "deeper")
+	if err := os.MkdirAll(subfolder, 0o755); err != nil {
+		t.Fatalf("MkdirAll(%s) = %v; want nil", subfolder, err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(filepath.Join(root, "nested")) })
+	fromSubfolder := newLoomCLI()
+	if _, err := fromSubfolder.arm(subfolder, validateDescriptionVerb, nil); err != nil {
+		t.Fatalf("arm(%s, %s) = %v; want nil", subfolder, validateDescriptionVerb, err)
+	}
+	wantDescription := filepath.Join(root, "_lym", "landing", "summary.md")
+	if fromSubfolder.env.DescriptionPath != wantDescription {
+		t.Errorf("DescriptionPath = %q; want %q", fromSubfolder.env.DescriptionPath, wantDescription)
+	}
 
 	c := newLoomCLI()
 	if _, err := c.arm(sibling, "lint-comments", nil); err != nil {

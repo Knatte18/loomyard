@@ -563,11 +563,13 @@ func TestStep_StuckReasonPersistence(t *testing.T) {
 		name   string
 		reason string
 		want   string
+		// wantReport is the HaltReport the result carries: the reason trimmed, line breaks kept.
+		wantReport string
 	}{
-		{"supplied", "x", "x"},
-		{"empty", "", ReasonNoOnStuckTarget},
-		{"whitespace only", " \t\r\n ", ReasonNoOnStuckTarget},
-		{"multi-line", "line one\r\n\nline two", "line one line two"},
+		{"supplied", "x", "x", "x"},
+		{"empty", "", ReasonNoOnStuckTarget, ""},
+		{"whitespace only", " \t\r\n ", ReasonNoOnStuckTarget, ""},
+		{"multi-line", " line one\r\n\nline two\n", "line one line two", "line one\r\n\nline two"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -585,6 +587,9 @@ func TestStep_StuckReasonPersistence(t *testing.T) {
 			}
 			if res.State != StateBlocked || res.Reason != tc.want {
 				t.Errorf("State, Reason = %q, %q; want %q, %q", res.State, res.Reason, StateBlocked, tc.want)
+			}
+			if res.HaltReport != tc.wantReport {
+				t.Errorf("HaltReport = %q; want %q", res.HaltReport, tc.wantReport)
 			}
 			got := readStatus(t, statusPath, statusLockPath)
 			if got.State != StateBlocked || got.Error != tc.want || got.Activity.Wait != tc.want {

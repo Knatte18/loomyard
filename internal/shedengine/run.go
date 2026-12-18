@@ -125,6 +125,10 @@ type StepResult struct {
 	// On a paused step it is the same text the status file records as pause_reason.
 	// On a Stuck routed by OnStuck that leaves the run running, it is the producer's reason, empty when it named none.
 	Reason string
+	// HaltReport is the producer's own reason, trimmed, with its line breaks kept.
+	// It is set only alongside a blocked halt at a Stuck verdict's own row whose producer gave a reason;
+	// Reason and the status file hold the same text on one line.
+	HaltReport string
 	// ParentNotice is the producer's one-line notice for the run's parent, populated only alongside StateAwaiting.
 	ParentNotice string
 	// History is the full persisted history as it stands when this step returns, not only the
@@ -429,7 +433,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 			if err := s.persistHalt(st.CurrentProducer, reason, nextHistory, kind, clearPauseAfter); err != nil {
 				return StepResult{}, err
 			}
-			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, History: nextHistory}, nil
+			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, HaltReport: strings.TrimSpace(output.Reason), History: nextHistory}, nil
 		// An exempt Stuck skips the budget comparison below.
 		// Comparing would block the first exempt one, since the count already reads N after N counted Stucks.
 		// The count argument is st.History, the slice read at step 1, never nextHistory.
@@ -581,6 +585,7 @@ func (s *Shed) Run(ctx context.Context) (Result, error) {
 			Outcome:        RunOutcome(res.State),
 			HaltedProducer: res.Next,
 			Reason:         res.Reason,
+			HaltReport:     res.HaltReport,
 			History:        res.History,
 		}, nil
 	}

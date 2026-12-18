@@ -4,7 +4,6 @@
 package haltnote
 
 import (
-	"bytes"
 	"errors"
 	"strconv"
 	"strings"
@@ -14,8 +13,10 @@ import (
 const NoteID = "loom-halt"
 
 const (
-	titlePrefix   = "loom halted "
-	fence         = "```"
+	titlePrefix = "loom halted "
+	// minFence is the shortest fence around the reason; a reason that holds a backtick run as long gets a longer one.
+	minFence      = "```"
+	fenceRune     = '`'
 	historyHeader = "history:"
 	noHistoryLine = "no history entries"
 	// routedPrefix opens a history row's last field when the row's step routed the run on.
@@ -26,12 +27,11 @@ const (
 	repeatsPrefix = "repeats "
 	lastAtInfix   = ", last at "
 	// parentHeader opens a section that older binaries wrote; Parse skips every line under it.
-	parentHeader    = "parent fabric status:"
-	rowSeparator    = " / "
-	noteFileName    = NoteID + ".md"
-	numberedPrefix  = NoteID + "-"
-	noteFileSuffix  = ".md"
-	fenceThenFields = "\n" + fence + "\n\nproducer: "
+	parentHeader   = "parent fabric status:"
+	rowSeparator   = " / "
+	noteFileName   = NoteID + ".md"
+	numberedPrefix = NoteID + "-"
+	noteFileSuffix = ".md"
 )
 
 // Note is one halt note. Every field is a string or an int.
@@ -62,11 +62,14 @@ type Row struct {
 }
 
 // Render returns the halt note file for n: a title, the reason in a fence, then the producer, state and history lines.
+// The reason keeps its line breaks.
+// Its fence is longer than every backtick run in it, so a markdown report with fences of its own stays whole.
 // A history row that folds repeated steps carries `repeats <N>, last at <time>`,
 // so a note written at a repeat halt shows the repeat and its time.
 // A history row whose step handed the run on ends with `routed to <producer>`.
 func Render(n Note) []byte {
 	var b strings.Builder
+	fence := fenceFor(n.Reason)
 	b.WriteString(titlePrefix + n.State + " at " + n.Producer + "\n\n")
 	b.WriteString(fence + "\n" + n.Reason + "\n" + fence + "\n\n")
 	b.WriteString("producer: " + n.Producer + "\n")
@@ -93,23 +96,61 @@ func Render(n Note) []byte {
 	return []byte(b.String())
 }
 
+// fenceFor returns the fence Render puts around reason:
+// three backticks, or one more than the longest backtick run in reason, so no line of reason closes it.
+func fenceFor(reason string) string {
+	longest, run := 0, 0
+	for _, r := range reason {
+		if r != fenceRune {
+			run = 0
+			continue
+		}
+		run++
+		longest = max(longest, run)
+	}
+	return strings.Repeat(string(fenceRune), max(len(minFence), longest+1))
+}
+
+// isFenceLine reports whether line is a fence: three or more backticks and nothing else.
+func isFenceLine(line string) bool {
+	return len(line) >= len(minFence) && strings.Trim(line, string(fenceRune)) == ""
+}
+
+// cutReason splits text at its fenced reason.
+// The opening fence is the first fence line; the reason runs to the next line equal to it.
+// It returns the reason, the text after the closing fence, and false when text holds no closed fence.
+func cutReason(text string) (reason, rest string, ok bool) {
+	for offset := 0; offset < len(text); {
+		line, _, _ := strings.Cut(text[offset:], "\n")
+		offset += len(line) + 1
+		if !isFenceLine(line) {
+			continue
+		}
+		closing := "\n" + line + "\n"
+		body := "\n" + text[min(offset, len(text)):]
+		end := strings.Index(body, closing)
+		if end < 0 {
+			return "", "", false
+		}
+		return body[min(1, end):end], body[end+len(closing):], true
+	}
+	return "", "", false
+}
+
 // Parse reads a halt note back, skipping every line it does not know.
+// The reason keeps its line breaks.
 // It errors only when the `producer:` or `state:` line is missing.
 func Parse(data []byte) (Note, error) {
 	var n Note
 	var sawProducer, sawState bool
 
-	rest := data
-	if i := bytes.Index(data, []byte(fenceThenFields)); i >= 0 {
-		head := string(data[:i])
-		if open := strings.Index(head, fence+"\n"); open >= 0 {
-			n.Reason = head[open+len(fence)+1:]
-		}
-		rest = data[i+len("\n"+fence+"\n\n"):]
+	rest := string(data)
+	if reason, after, ok := cutReason(rest); ok {
+		n.Reason, rest = reason, after
 	}
 
 	section := ""
-	for _, line := range strings.Split(string(rest), "\n") {
+	for _, line := range strings.Split(rest, "\n") {
 		switch {
 		case line == historyHeader:
 			section = historyHeader

@@ -215,11 +215,7 @@ func (c *loomCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec, e
 // armServing is arm with the loom-only recipe refusals on or off.
 // A caller that arms the engine stack for a run of any recipe passes servesLoomOnly false.
 func (c *loomCLI) armServing(cwd string, verb string, args []string, servesLoomOnly bool) (shedverbs.Spec, error) {
-	resolve := lymcwd.Resolve
-	if verbActsOnWorktreeFiles(verb) {
-		resolve = lymcwd.ResolveWithin
-	}
-	location, err := resolve(cwd)
+	location, err := cwdResolver(verb)(cwd)
 	if err != nil {
 		// lymcwd's resolve errors are already self-describing, the "not a git repository" sentinel among them;
 		// pass them through bare rather than doubling that same text on top of them.
@@ -242,6 +238,27 @@ func (c *loomCLI) armServing(cwd string, verb string, args []string, servesLoomO
 // a session anchored at the records sibling reaches the code it edits without changing directory.
 func verbActsOnWorktreeFiles(name string) bool {
 	return name == "lint-comments"
+}
+
+// verbReadsOnlyRunRecords reports whether the named loom subcommand reads only the run's records and takes no path.
+// Its answer is the same from every directory of the worktree or its records sibling, so it runs from any of them.
+func verbReadsOnlyRunRecords(name string) bool {
+	return name == shuttleengine.OutputPathsVerb || name == validateDescriptionVerb
+}
+
+// cwdResolver returns the resolver that turns the cwd of the named loom subcommand into its worktree's location.
+// A verb that acts on the code checkout's files resolves from the anchored directory, below it or the records sibling.
+// A verb that reads only the run's records resolves from any directory of the worktree or its records sibling.
+// Every other verb resolves from the anchored directory alone.
+func cwdResolver(verb string) func(cwd string) (*lymcwd.Location, error) {
+	switch {
+	case verbActsOnWorktreeFiles(verb):
+		return lymcwd.ResolveWithin
+	case verbReadsOnlyRunRecords(verb):
+		return lymcwd.ResolveInside
+	default:
+		return lymcwd.Resolve
+	}
 }
 
 // armAt resolves and records the addressed run-id.
@@ -644,7 +661,7 @@ func (c *loomCLI) loomPostRun(ctx context.Context, result shedengine.Result, run
 		frictionStatus = c.reflectHalt(haltNote{
 			Producer:  result.HaltedProducer,
 			State:     shedengine.StateBlocked,
-			Reason:    result.Reason,
+			Reason:    blockedReason(result.HaltReport, result.Reason),
 			History:   result.History,
 			TraceFile: logger.TraceFile(),
 		})

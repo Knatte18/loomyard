@@ -9,6 +9,7 @@
 // No run reflects its friction notes: a run ends at its Finalize row, and no row spawns a reflection agent.
 // A `blocked` or `failed` halt and an interrupted stop write their Go halt note and spawn no reflection,
 // so no stop holds the driver lock for a friction session and `lym loom resume` never waits on one.
+// A blocked halt's note quotes the producer's own report with its line breaks kept, such as an agent's stop report.
 // An interrupted stop's note carries the `interrupted-stop` anomaly kind, never `producer-hard-failure`.
 // A lym end of the run's processes, as a cancel, a teardown or a hand-over, stops a loop on purpose.
 // The note of such a stop carries `deliberate-stop` instead.
@@ -210,6 +211,8 @@
 //
 // `lint-comments` runs from the anchored directory, any directory below it, or anywhere in the records sibling.
 // From each it acts on the same worktree's code checkout.
+// `validate-description` runs from any directory of the worktree or its records sibling, above a subdirectory anchor too.
+// From each it checks the same change description.
 //
 // # Output paths
 //
