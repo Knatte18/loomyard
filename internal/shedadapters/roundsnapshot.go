@@ -1,6 +1,6 @@
 // roundsnapshot.go implements the per-round snapshot record, round-<n>-snapshot.json in the run directory.
 // The review producer writes the round's start into it.
-// The fix producer adds whether decisions were routed, and why its fixer ran again.
+// The fix producer adds whether decisions were routed, why its fixer ran again, and that a failed gate retired the round.
 // The record is tracked with the run, and every write goes through internal/state so unknown keys survive.
 
 package shedadapters
@@ -24,6 +24,8 @@ const roundSnapshotLockSuffix = ".lock"
 // DecisionsRouted is a pointer so an absent flag is told apart from false.
 // FixerRerun is nil until a fix exit records why its fixer ran again, and is cleared when its round is retired.
 // RulingDigests holds one digest per ruling block the decision record held at the round's start.
+// GateRetired is set when a finished fix whose gate failed retired the round.
+// The next fix over the round clears it when it starts.
 type roundSnapshot struct {
 	FixScope        string                `json:"fix_scope"`
 	TargetPaths     []string              `json:"target_paths"`
@@ -33,6 +35,7 @@ type roundSnapshot struct {
 	RulingDigests   []string              `json:"ruling_digests,omitempty"`
 	DecisionsRouted *bool                 `json:"decisions_routed,omitempty"`
 	FixerRerun      *fixerRerunRecord     `json:"fixer_rerun,omitempty"`
+	GateRetired     bool                  `json:"gate_retired,omitempty"`
 }
 
 // fixerRerunRecord keeps the latest reason a round's fixer ran again, for the next fixer over the same accepted review.

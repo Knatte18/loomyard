@@ -1,7 +1,7 @@
 // burlerfix_test.go tests BurlerFixProducer over shedfake.BurlerHalfRunner.
 // It covers the refusal of a round with no accepted review and the hand-on of an unjudged round.
 // It also covers the fix a finished round carries and records, and the decision findings it sends to the parent.
-// It also covers the gate-failed and changed-review exits with their archive sets.
+// It also covers the gate-failed and changed-review exits with their archive sets, and the row's next call after each.
 // It also covers every other failure exit and the reason a fixer that runs again is told.
 // It also covers cancellation, and probe and resume.
 
@@ -400,6 +400,8 @@ func TestBurlerFixProducer_Call_SendsDecisionFindingsToTheParent(t *testing.T) {
 // a counted Stuck with an empty Path, the gate's reason and attempts.
 // A changed review is a hard error ending with the way forward;
 // both exits archive the review, fixer report and acceptance record together and drop the round's rerun record.
+// A resume makes the row's next call once the gate-failed exit's counted Stuck blocked the run.
+// That call hands on BudgetExempt with an empty Path and spawns nothing; after a changed review it still refuses.
 // A gate that failed terminally halts the run with the gate's stop and log path instead.
 // A budget stop over a fixer report that parses archives nothing.
 // The row's next call then hands the kept round on for judgment.
@@ -576,6 +578,15 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 			}
 			if snapshot, _, snapErr := readRoundSnapshot(runDir, 1); snapErr != nil || snapshot.FixerRerun != nil {
 				t.Errorf("round 1 snapshot rerun = %+v, %v; want none once the round is retired", snapshot.FixerRerun, snapErr)
+			}
+			outcome, ptr, err = p.Call(context.Background())
+			if tt.wantStuck {
+				const wantReason = "round 1 was retired after its fixer's gate failed; handing on for a fresh review"
+				if err != nil || outcome != shedengine.Stuck || ptr.Path != "" || !ptr.BudgetExempt || ptr.Reason != wantReason || ptr.StuckCause != "" {
+					t.Errorf("next Call() = %q, %+v, %v; want a BudgetExempt hand-on with an empty Path and reason %q", outcome, ptr, err, wantReason)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "round 1 has no accepted review; "+wayForwardToReview) {
+				t.Errorf("next Call() error = %v; want the refusal of a round with no accepted review", err)
 			}
 			if runner.FixCalls != 1 {
 				t.Errorf("Fix calls = %d; want 1, since neither exit is retried", runner.FixCalls)

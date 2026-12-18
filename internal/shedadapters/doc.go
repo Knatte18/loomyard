@@ -148,10 +148,14 @@
 // The exception is a reviewer that could not be stopped, which returns bare with nothing archived.
 // A review with no acceptance record beside it is an orphan and is reviewed again.
 // The fix row requires the next round's accepted review.
-// Without one it is a hard error whose way forward is a goto to the review row and a resume.
+// Without one, and without the gate's mark below, it is a hard error;
+// its way forward is a goto to the review row and a resume.
 // A finished fix hands on BudgetExempt.
 // A finished fix whose gate failed archives the round's files and returns a counted Stuck with an empty path,
 // so the Bouncer's next round reviews afresh.
+// The round's snapshot record marks it retired by its gate until the next fix over it starts.
+// When that Stuck spends the row's bounce budget, the run blocks at the fix row with the round already archived,
+// so a resume finds the mark and hands on BudgetExempt with an empty path, as the Stuck would have.
 // A gate that failed terminally halts the run at the fix row instead:
 // such a stop, as a cost baseline is, is one that no fix or review mends.
 // A budget stop whose fixer report passes its check keeps the round,
