@@ -847,7 +847,8 @@
 //     A report without `done` counts as none, and the line names the agent's start time and `lym board intake start`.
 //   - While the prime's `beam.autonomy` is full and the tick schedules, it lists the hub repository's open issues
 //     no entry records once per `beam.intake_interval_min`, keeping the listing's time in State.Intake.
-//     A listing that holds an issue written wholly by the hub's own token starts the intake agent.
+//     A listing that holds an issue written wholly by trusted accounts starts the intake agent:
+//     the account of the hub's token and those `board.intake_trusted_logins` lists.
 //     An issue any other account wrote to stays open, off the board, until the operator vets it, and one line names it once.
 //     No listing goes while an agent's record stands, and a listing error is retried at the next interval.
 //     An issue an agent reported failed is left out until a listing no longer shows it open.

@@ -23,7 +23,8 @@ To start one:
 The dobby's `[dobby intake]` line is the one report you get: once the agent is concluded,
 or when a listing finds only issues that wait for the operator's vetting.
 
-- An issue named as waiting for the operator's vetting holds text from an account other than the hub's own.
+- An issue named as waiting for the operator's vetting holds text from an account
+  that is neither the hub's own nor one `board.intake_trusted_logins` lists.
   It stays open on GitHub and off the board until the operator vets it, which is the `vet-issue` row's step in `lym beam autonomy`.
   Tell the operator its number and that it waits, and never vet it yourself.
   Ask the operator to give, with the vetting, the number of comments the issue held when they read it;
@@ -34,5 +35,10 @@ or when a listing finds only issues that wait for the operator's vetting.
   It is then an ordinary note, which triage covers.
   A refusal saying the issue now holds another number of comments goes to the operator, who reads the issue again:
   import it again only with the number the operator then gives.
+  When the operator says the account is their own, its login belongs in `board.intake_trusted_logins`,
+  and intake then takes its issues with no vetting.
+  Setting that key is the `vet-issue` row's step in `lym beam autonomy`, and `lym config` refuses it from your session.
+  Give the operator the command to run in the hub's prime worktree, from a shell outside any lym session:
+  `lym config board --set 'intake_trusted_logins=[<login>]'`, with every login already listed kept in the list.
 - A `failed` line in that report is handled as a lym bug under Where a finding goes in `role-findings.md`;
   the handling names the issue and, for a failed close, the `close` payload.

@@ -72,7 +72,7 @@ func Command() *cobra.Command {
 		if err != nil {
 			return nil, err
 		}
-		return hubissues.Open(url)
+		return hubissues.Open(url, config.IntakeTrustedLogins...)
 	}
 	// intakePlaces places the intake agent's files under the prime, resolved only when an intake verb or strand asks.
 	intakePlaces := func() (intakeGeometry, error) {

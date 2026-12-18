@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +29,8 @@ type Repo struct {
 	client *github.Client
 	owner  string
 	name   string
+	// trustedLogins are the accounts trusted beside the token's own.
+	trustedLogins []string
 	// perRequest is the deadline of each request.
 	perRequest time.Duration
 }
@@ -61,14 +64,15 @@ type IssueComment struct {
 type IssueRead struct {
 	Issue    Issue
 	Comments []IssueComment
-	// Untrusted reports whether the issue or a comment has an author other than the token's own login.
-	// An author GitHub does not name counts as other.
+	// Untrusted reports whether the issue or a comment has an author that is neither the token's own login nor a trusted one.
+	// An author GitHub does not name is never trusted.
 	Untrusted bool
 }
 
 // Open returns the Repo of the GitHub repository remoteURL names, authenticated through githubclient.
+// Its trust verdicts accept the accounts trustedLogins names beside the token's own.
 // It refuses a URL that does not name a GitHub repository, naming the URL.
-func Open(remoteURL string) (*Repo, error) {
+func Open(remoteURL string, trustedLogins ...string) (*Repo, error) {
 	owner, name, err := githubclient.ParseOwnerRepo(remoteURL)
 	if err != nil {
 		return nil, fmt.Errorf("the hub's repository %s is not a GitHub repository, so it has no issues to take in: %w", remoteURL, err)
@@ -78,12 +82,13 @@ func Open(remoteURL string) (*Repo, error) {
 		logger.Warn("hubissues: github call failed", "action", "new github client", "cause", err)
 		return nil, fmt.Errorf("github client unavailable: %w", err)
 	}
-	return New(client, owner, name), nil
+	return New(client, owner, name, trustedLogins...), nil
 }
 
 // New returns the Repo owner/name reached through client, each request bounded by the package's call timeout.
-func New(client *github.Client, owner, name string) *Repo {
-	return &Repo{client: client, owner: owner, name: name, perRequest: callTimeout}
+// Its trust verdicts accept the accounts trustedLogins names beside the token's own.
+func New(client *github.Client, owner, name string, trustedLogins ...string) *Repo {
+	return &Repo{client: client, owner: owner, name: name, trustedLogins: trustedLogins, perRequest: callTimeout}
 }
 
 // FullName returns the repository as "owner/name".
@@ -170,7 +175,7 @@ func (r *Repo) TokenLogin() (string, error) {
 }
 
 // ReadIssue reads the issue numbered number and all its comments fresh.
-// It judges their authors against the token's login.
+// It judges their authors against the token's login and the trusted ones.
 // The login is read first, so the verdict covers every comment the read returns.
 func (r *Repo) ReadIssue(number int) (IssueRead, error) {
 	login, err := r.TokenLogin()
@@ -185,11 +190,11 @@ func (r *Repo) ReadIssue(number int) (IssueRead, error) {
 	if err != nil {
 		return IssueRead{}, err
 	}
-	return IssueRead{Issue: issue, Comments: comments, Untrusted: untrusted(login, issue, comments)}, nil
+	return IssueRead{Issue: issue, Comments: comments, Untrusted: r.untrusted(login, issue, comments)}, nil
 }
 
 // ReadOpenIssues reads every open issue with its comments fresh, pull requests excluded.
-// It judges each issue against the token's login.
+// It judges each issue against the token's login and the trusted ones.
 // Comments are fetched only for an issue GitHub counts comments on.
 func (r *Repo) ReadOpenIssues() ([]IssueRead, error) {
 	login, err := r.TokenLogin()
@@ -208,22 +213,25 @@ func (r *Repo) ReadOpenIssues() ([]IssueRead, error) {
 				return nil, fmt.Errorf("issue #%d: %w", issue.Number, err)
 			}
 		}
-		reads = append(reads, IssueRead{Issue: issue, Comments: comments, Untrusted: untrusted(login, issue, comments)})
+		reads = append(reads, IssueRead{Issue: issue, Comments: comments, Untrusted: r.untrusted(login, issue, comments)})
 	}
 	return reads, nil
 }
 
-// untrusted reports whether issue or one of comments has an author other than login, an unnamed author included.
-func untrusted(login string, issue Issue, comments []IssueComment) bool {
-	if issue.Author != login {
-		return true
+// untrusted reports whether issue or one of comments has an author that is neither login nor a trusted login.
+func (r *Repo) untrusted(login string, issue Issue, comments []IssueComment) bool {
+	return !r.trusts(login, issue.Author) ||
+		slices.ContainsFunc(comments, func(comment IssueComment) bool { return !r.trusts(login, comment.Author) })
+}
+
+// trusts reports whether author is login, the token's own, or a trusted login.
+// A trusted login matches in any letter case, as GitHub reads logins.
+// An author GitHub does not name is never trusted, even by a blank trusted login.
+func (r *Repo) trusts(login, author string) bool {
+	if author == "" {
+		return false
 	}
-	for _, comment := range comments {
-		if comment.Author != login {
-			return true
-		}
-	}
-	return false
+	return author == login || slices.ContainsFunc(r.trustedLogins, func(trusted string) bool { return strings.EqualFold(trusted, author) })
 }
 
 // CommentAndClose posts comment on the issue, then closes it.

@@ -173,13 +173,11 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 		t.Helper()
 		f.reset(t)
 		seedHubBoardConfig(t, filepath.Dir(f.cwd), "readme: Home.md\ndesign_prefix: proposal-\ntypes:\n  bug: Something broken\nlabels:\n  board: The task board\n")
-		for _, payload := range append([]string{
+		mustUpsertBatch(t, append([]string{
 			`{"slug":"D","title":"D","kind":"task","labels":["bug"]}`,
 			`{"slug":"X","title":"X","kind":"task","labels":["bug","board"]}`,
 			`{"slug":"Y","title":"Y","kind":"task","labels":["bug","board"],"depends_on":["D"]}`,
-		}, extra...) {
-			mustUpsert(t, payload)
-		}
+		}, extra...)...)
 	}
 	wantSibling := func(t *testing.T, result map[string]any) {
 		t.Helper()
@@ -246,7 +244,21 @@ func stepSiblingWarning(t *testing.T, f *cliFixture) {
 
 // stepRenderFailureWarning tests each reporting write verb whose save lands while its board files fail to write.
 // The verb exits 0 and carries the render warning, naming `lym board rerender`, under the envelope's "warning".
+// The verbs run in order on one board whose render always fails, so each finds what the verbs before it saved.
 func stepRenderFailureWarning(t *testing.T, f *cliFixture) {
+	mustUpsertBatch(t,
+		`{"slug":"D","title":"D","kind":"task","labels":["bug"]}`,
+		`{"slug":"X","title":"X","kind":"task","labels":["bug"]}`,
+		`{"slug":"N","title":"N","kind":"note","labels":["bug"]}`)
+	// A directory where the README goes fails the render's file write after the save.
+	readme := filepath.Join(fabriclayout.BoardDir(filepath.Dir(f.cwd)), "Home.md")
+	if err := os.Remove(readme); err != nil {
+		t.Fatalf("remove the rendered README: %v", err)
+	}
+	if err := os.Mkdir(readme, 0o755); err != nil {
+		t.Fatalf("make the README path a directory: %v", err)
+	}
+
 	tests := []struct {
 		name    string
 		args    []string
@@ -258,25 +270,12 @@ func stepRenderFailureWarning(t *testing.T, f *cliFixture) {
 		{"set-deps", []string{"set-deps", `{"slug":"X","depends_on":["D"]}`}, ""},
 		{"promote", []string{"promote", `{"slug":"N"}`}, "task"},
 		{"set-status", []string{"set-status", `{"slug":"X","status":null}`}, ""},
-		{"remove", []string{"remove", `{"slug":"X"}`}, ""},
 		{"rename", []string{"rename", `{"slug":"X","to":"renamed"}`}, "task"},
+		{"remove", []string{"remove", `{"slug":"renamed"}`}, ""},
 		{"prune", []string{"prune", "--apply"}, "removed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f.reset(t)
-			mustUpsert(t, `{"slug":"D","title":"D","kind":"task","labels":["bug"]}`)
-			mustUpsert(t, `{"slug":"X","title":"X","kind":"task","labels":["bug"]}`)
-			mustUpsert(t, `{"slug":"N","title":"N","kind":"note","labels":["bug"]}`)
-			// A directory where the README goes fails the render's file write after the save.
-			readme := filepath.Join(fabriclayout.BoardDir(filepath.Dir(f.cwd)), "Home.md")
-			if err := os.Remove(readme); err != nil {
-				t.Fatalf("remove the rendered README: %v", err)
-			}
-			if err := os.Mkdir(readme, 0o755); err != nil {
-				t.Fatalf("make the README path a directory: %v", err)
-			}
-
 			result := runJSON(t, 0, tt.args...)
 			warning, _ := result["warning"].(string)
 			if !strings.Contains(warning, "writing the board files failed") || !strings.Contains(warning, "`lym board rerender`") {
@@ -553,9 +552,9 @@ func stepStrictPayloadShapes(t *testing.T, f *cliFixture) {
 			name: "set_deps_empty_array_clears",
 			setup: func(t *testing.T) {
 				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-				runCLI(t, "upsert", `{"slug":"task-b","title":"B","labels":["bug"]}`)
-				runCLI(t, "set-deps", `{"slug":"task-b","depends_on":["task-a"]}`)
+				mustUpsertBatch(t,
+					`{"slug":"task-a","title":"A","labels":["bug"]}`,
+					`{"slug":"task-b","title":"B","labels":["bug"],"depends_on":["task-a"]}`)
 			},
 			verb:         "set-deps",
 			payload:      `{"slug":"task-b","depends_on":[]}`,
@@ -794,6 +793,48 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 		return task
 	}
 
+	// The reads share one board, whose entries get the ids 0, 1 and 2 in this order.
+	mustUpsertBatch(t,
+		`{"slug":"task-a","title":"A","kind":"task","labels":["bug"]}`,
+		`{"slug":"note-b","title":"B","labels":["bug"]}`,
+		`{"slug":"halt-escalation-messages","title":"H","kind":"task","labels":["bug"]}`)
+	reads := []struct {
+		name, payload string
+		// wantSlug and wantHandle name the entry get prints, and wantError a substring of its refusal instead.
+		wantSlug, wantHandle, wantError string
+	}{
+		{name: "get_by_slug", payload: `{"slug":"task-a"}`, wantSlug: "task-a", wantHandle: "T1"},
+		// JSON decodes 0 as float64(0), so the first-created entry pins the int-versus-float64 boundary.
+		{name: "get_by_id", payload: `{"id":0}`, wantSlug: "task-a", wantHandle: "T1"},
+		{name: "get_by_handle_key", payload: `{"handle":"B1"}`, wantSlug: "note-b", wantHandle: "B1"},
+		{name: "get_by_bare_handle_in_any_case", payload: `t1`, wantSlug: "task-a", wantHandle: "T1"},
+		{name: "get_by_bare_slug", payload: `halt-escalation-messages`, wantSlug: "halt-escalation-messages", wantHandle: "T2"},
+		{name: "get_neither_key_errors", payload: `{}`, wantError: "one of slug, id or handle is required"},
+		{name: "get_both_keys_errors", payload: `{"slug":"x","handle":"T1"}`, wantError: "only one of slug, id or handle may be given"},
+		{name: "get_bare_payload_with_leading_digit_is_invalid_json", payload: `1abc`, wantError: "invalid json:"},
+		{name: "get_bare_payload_with_space_is_invalid_json", payload: `my task`, wantError: "invalid json:"},
+		{name: "get_malformed_handle_errors", payload: `{"handle":"T01"}`, wantError: `handle "T01" is not a letter followed by a number`},
+		// 1.5 must error, not silently truncate to id 1, which is note-b.
+		{name: "get_fractional_id_errors", payload: `{"id":1.5}`, wantError: "id must be an integer"},
+		{name: "get_unknown_key_errors", payload: `{"id_or_slug":"x"}`, wantError: "unknown field"},
+	}
+	for _, tt := range reads {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.wantError != "" {
+				result := runJSON(t, 1, "get", tt.payload)
+				if message, _ := result["error"].(string); result["ok"] != false || !strings.Contains(message, tt.wantError) {
+					t.Errorf("get %s = %v; want ok false and an error containing %q", tt.payload, result, tt.wantError)
+				}
+				return
+			}
+			result := runJSON(t, 0, "get", tt.payload)
+			task, _ := result["task"].(map[string]any)
+			if result["ok"] != true || task["slug"] != tt.wantSlug || task["handle"] != tt.wantHandle {
+				t.Errorf("get %s = %v; want ok true and %s carrying handle %s", tt.payload, result, tt.wantSlug, tt.wantHandle)
+			}
+		})
+	}
+
 	tests := []struct {
 		name         string
 		setup        func(*testing.T) // seeds cwd + board state
@@ -807,145 +848,6 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 		assertStdout func(*testing.T, string)
 	}{
 		{
-			name: "get_by_slug",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-			},
-			verb:         "get",
-			payload:      `{"slug":"task-a"}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, result map[string]any) {
-				task, ok := result["task"].(map[string]any)
-				if !ok {
-					t.Fatalf("expected task object, got %v", result["task"])
-				}
-				if task["slug"] != "task-a" {
-					t.Errorf("get_by_slug: got slug %v; want task-a", task["slug"])
-				}
-			},
-		},
-		{
-			name: "get_by_id",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				// The first upserted task gets id=0.
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-			},
-			verb:         "get",
-			payload:      `{"id":0}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, result map[string]any) {
-				// id:0 must resolve the first-created task.
-				// It pins the int-versus-float64 JSON-number decode boundary, since JSON decodes 0 as float64(0).
-				task, ok := result["task"].(map[string]any)
-				if !ok {
-					t.Fatalf("get_by_id: expected task object for id=0, got %v", result["task"])
-				}
-				if task["slug"] != "task-a" {
-					t.Errorf("get_by_id: got slug %v; want task-a", task["slug"])
-				}
-			},
-		},
-		{
-			name: "get_neither_key_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "get",
-			payload:      `{}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "one of slug, id or handle is required",
-		},
-		{
-			name: "get_both_keys_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "get",
-			payload:      `{"slug":"x","handle":"T1"}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "only one of slug, id or handle may be given",
-		},
-		{
-			name: "get_by_handle_key",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","kind":"task","labels":["bug"]}`)
-				runCLI(t, "upsert", `{"slug":"note-b","title":"B","labels":["bug"]}`)
-			},
-			verb:         "get",
-			payload:      `{"handle":"B1"}`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, result map[string]any) {
-				task, _ := result["task"].(map[string]any)
-				if task["slug"] != "note-b" || task["handle"] != "B1" {
-					t.Errorf("get handle B1: got %v; want note-b carrying handle B1", task)
-				}
-			},
-		},
-		{
-			name: "get_by_bare_handle_in_any_case",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","kind":"task","labels":["bug"]}`)
-			},
-			verb:         "get",
-			payload:      `t1`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, result map[string]any) {
-				task, _ := result["task"].(map[string]any)
-				if task["slug"] != "task-a" {
-					t.Errorf("get t1: got %v; want task-a", task)
-				}
-			},
-		},
-		{
-			name: "get_by_bare_slug",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"halt-escalation-messages","title":"H","kind":"task","labels":["bug"]}`)
-			},
-			verb:         "get",
-			payload:      `halt-escalation-messages`,
-			wantExitCode: 0,
-			wantOK:       true,
-			assertResult: func(t *testing.T, result map[string]any) {
-				task, _ := result["task"].(map[string]any)
-				if task["slug"] != "halt-escalation-messages" {
-					t.Errorf("get halt-escalation-messages: got %v; want halt-escalation-messages", task)
-				}
-			},
-		},
-		{
-			name: "get_bare_payload_with_leading_digit_is_invalid_json",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "get",
-			payload:      `1abc`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "invalid json:",
-		},
-		{
-			name: "get_bare_payload_with_space_is_invalid_json",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "get",
-			payload:      `my task`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "invalid json:",
-		},
-		{
 			name: "set_status_bare_handle_lacks_status",
 			setup: func(t *testing.T) {
 				f.reset(t)
@@ -955,42 +857,6 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 			wantExitCode: 1,
 			wantOK:       false,
 			wantError:    "missing required field: status",
-		},
-		{
-			name: "get_malformed_handle_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "get",
-			payload:      `{"handle":"T01"}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    `handle "T01" is not a letter followed by a number`,
-		},
-		{
-			name: "get_fractional_id_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","labels":["bug"]}`)
-				runCLI(t, "upsert", `{"slug":"task-b","title":"B","labels":["bug"]}`)
-			},
-			verb: "get",
-			// 1.5 must error, not silently truncate to task id 1 (task-b).
-			payload:      `{"id":1.5}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "id must be an integer",
-		},
-		{
-			name: "get_unknown_key_errors",
-			setup: func(t *testing.T) {
-				f.reset(t)
-			},
-			verb:         "get",
-			payload:      `{"id_or_slug":"x"}`,
-			wantExitCode: 1,
-			wantOK:       false,
-			wantError:    "unknown field",
 		},
 		{
 			name: "remove_by_slug",
@@ -1106,8 +972,9 @@ func stepLookupContract(t *testing.T, f *cliFixture) {
 			name: "set_deps_by_id",
 			setup: func(t *testing.T) {
 				f.reset(t)
-				runCLI(t, "upsert", `{"slug":"task-a","title":"A","kind":"task","labels":["bug"]}`)
-				runCLI(t, "upsert", `{"slug":"task-b","title":"B","kind":"task","labels":["bug"]}`)
+				mustUpsertBatch(t,
+					`{"slug":"task-a","title":"A","kind":"task","labels":["bug"]}`,
+					`{"slug":"task-b","title":"B","kind":"task","labels":["bug"]}`)
 			},
 			verb:         "set-deps",
 			payload:      `{"id":1,"depends_on":["task-a"]}`,

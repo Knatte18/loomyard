@@ -283,7 +283,8 @@ lym board intake close '{"issue":15,"reason":"Already fixed by 6fa7f1740 on main
   A label `upsert` on a folded entry carries the entry's whole label list, since `labels` replaces it.
   - From the intake agent's strand, `list`, `import` and `close` take only the strand's issues, a fold goes only into a note,
     and a note split from a comment names its issue in `"issues"`.
-- An issue an account other than the hub's own GitHub account opened or commented on waits for the operator's vetting.
+- Intake trusts the hub's own GitHub account and each login `board.intake_trusted_logins` lists, which only the operator sets.
+  An issue any other account opened or commented on waits for the operator's vetting.
   It stays open and off the board: `import` refuses it, and from the intake agent's strand `close` does too.
   That strand's `list` prints only its number, under `waiting`, and `start` names it there as well.
   Vetting it is the `vet-issue` row's step in `lym beam autonomy`.

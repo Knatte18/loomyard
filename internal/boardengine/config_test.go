@@ -16,7 +16,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLoadConfig_ScalarKeysAndTemplateDefaults checks two things: that LoadConfig reads the scalar keys,
+// TestLoadConfig_ScalarKeysAndTemplateDefaults checks two things:
+// that LoadConfig reads the scalar keys and the board.intake_trusted_logins list,
 // and that it resolves absent board.types and board.labels keys to the template defaults.
 // A path: key of any shape is ignored, because Config.Path is tagged yaml:"-".
 // The board data dir is owned by fabriclayout.BoltDir, with no relative-path resolution and no env override.
@@ -35,7 +36,7 @@ func TestLoadConfig_ScalarKeysAndTemplateDefaults(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := writeBoardConfig(t, tt.pathKey+"readme: Home.md\ndesign_prefix: proposal-\n")
+			dir := writeBoardConfig(t, tt.pathKey+"readme: Home.md\ndesign_prefix: proposal-\nintake_trusted_logins: [work-login]\n")
 
 			cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: dir}, "board")
 			if err != nil {
@@ -49,6 +50,9 @@ func TestLoadConfig_ScalarKeysAndTemplateDefaults(t *testing.T) {
 			}
 			if cfg.DesignPrefix != "proposal-" {
 				t.Errorf("expected DesignPrefix %q, got %q", "proposal-", cfg.DesignPrefix)
+			}
+			if !reflect.DeepEqual(cfg.IntakeTrustedLogins, []string{"work-login"}) {
+				t.Errorf("IntakeTrustedLogins = %v; want [work-login]", cfg.IntakeTrustedLogins)
 			}
 			if got := cfg.Outputs().Types; !reflect.DeepEqual(got, []string{boardengine.SketchType, "bug", "enhancement", "feature", "research", boardengine.UserType}) {
 				t.Errorf("type names = %v; want [sketch bug enhancement feature research user]", got)

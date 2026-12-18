@@ -95,12 +95,17 @@ func autonomyReader(prime *lymcwd.Location, slug string) func() (dobbyengine.Aut
 
 // unrecordedOpenIssues reads every open issue of the hub's repository that no entry of the board at boardDir records.
 // Each issue carries the trust verdict of this one fresh read.
+// The trusted logins are read from the hub's board config at each call, so a changed list applies with no daemon restart.
 func unrecordedOpenIssues(prime *lymcwd.Location, boardDir string) ([]intakeagent.ListedIssue, error) {
 	url, err := fabricengine.HubRepoURL(prime)
 	if err != nil {
 		return nil, err
 	}
-	repo, err := hubissues.Open(url)
+	config, err := boardengine.HubConfig(prime.HubPath)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := hubissues.Open(url, config.IntakeTrustedLogins...)
 	if err != nil {
 		return nil, err
 	}

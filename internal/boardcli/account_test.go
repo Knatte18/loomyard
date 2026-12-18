@@ -42,17 +42,14 @@ func stepAccount(t *testing.T, f *cliFixture) {
 	// The accounts are registered under HOME and XDG_STATE_HOME, which stay set for every subtest of the step.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	// register registers the accounts 1 and 2 on this machine through the account keeper.
-	register := func(t *testing.T) {
-		t.Helper()
-		keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
-		if !ok {
-			t.Fatal("AccountKeeper() found none")
-		}
-		for _, number := range []int{1, 2} {
-			if err := keeper.RegisterAccount(number); err != nil {
-				t.Fatalf("RegisterAccount(%d) = %v; want nil", number, err)
-			}
+	// The accounts 1 and 2 are registered on this machine, outside the board a reset empties.
+	keeper, ok := shuttleengines.AccountKeeper(configengine.Dirs{}, shuttleengine.Worktree{})
+	if !ok {
+		t.Fatal("AccountKeeper() found none")
+	}
+	for _, number := range []int{1, 2} {
+		if err := keeper.RegisterAccount(number); err != nil {
+			t.Fatalf("RegisterAccount(%d) = %v; want nil", number, err)
 		}
 	}
 	// wantRefusal fails unless result is a refusal whose error holds every text of want.
@@ -83,25 +80,30 @@ func stepAccount(t *testing.T, f *cliFixture) {
 		{"a registered legacy number as a JSON number", `2`, "2"},
 		{"a registered letter", `"B"`, "B"},
 	}
-	for _, tt := range stores {
-		t.Run("upsert stores "+tt.name, func(t *testing.T) {
-			f.reset(t)
-			register(t)
-			runJSON(t, 0, "upsert", fmt.Sprintf(task, tt.value))
-			if got := storedAccount(t, "acc"); got != tt.want {
-				t.Errorf("stored account = %v; want %q", got, tt.want)
+	t.Run("upsert and promote --account store each valid form as text", func(t *testing.T) {
+		f.reset(t)
+		notes := make([]string, len(stores))
+		for i := range stores {
+			notes[i] = fmt.Sprintf(`{"slug":"promoted-%d","title":"N","labels":["bug"]}`, i)
+		}
+		mustUpsertBatch(t, notes...)
+		for i, tt := range stores {
+			runJSON(t, 0, "upsert", fmt.Sprintf(`{"slug":"upserted-%d","title":"A","kind":"task","labels":["bug"],"account":%s}`, i, tt.value))
+			runJSON(t, 0, "promote", fmt.Sprintf(`{"slug":"promoted-%d"}`, i), "--account", tt.want)
+		}
+		stored := map[string]any{}
+		for _, entry := range runJSON(t, 0, "list-full")["tasks"].([]any) {
+			listed := entry.(map[string]any)
+			stored[listed["slug"].(string)] = listed["account"]
+		}
+		for i, tt := range stores {
+			for _, verb := range []string{"upserted", "promoted"} {
+				if got := stored[fmt.Sprintf("%s-%d", verb, i)]; got != tt.want {
+					t.Errorf("stored account of the entry %s with %s = %v; want %q", verb, tt.name, got, tt.want)
+				}
 			}
-		})
-		t.Run("promote --account stores "+tt.name, func(t *testing.T) {
-			f.reset(t)
-			register(t)
-			mustUpsert(t, note)
-			runJSON(t, 0, "promote", `{"slug":"n"}`, "--account", tt.want)
-			if got := storedAccount(t, "n"); got != tt.want {
-				t.Errorf("stored account = %v; want %q", got, tt.want)
-			}
-		})
-	}
+		}
+	})
 
 	const formsWayForward = "auto, a letter A to Z, or a legacy account number 1 to 26"
 	refusals := []struct {
@@ -115,26 +117,6 @@ func stepAccount(t *testing.T, f *cliFixture) {
 		{"a letter the owner machine does not register", `"C"`, []string{"account C maps to number 3", "does not register", "the registered numbers are 1, 2", "auto", "lym claude account register 3"}},
 		{"a legacy number the owner machine does not register", `"3"`, []string{"account C maps to number 3", "does not register", "the registered numbers are 1, 2", "auto", "lym claude account register 3"}},
 	}
-	for _, tt := range refusals {
-		t.Run("upsert refuses "+tt.name, func(t *testing.T) {
-			f.reset(t)
-			register(t)
-			wantRefusal(t, runJSON(t, 1, "upsert", fmt.Sprintf(task, tt.value)), tt.want...)
-			if task := runJSON(t, 0, "get", `{"slug":"acc"}`)["task"]; task != nil {
-				t.Errorf("stored task = %v; want the refused upsert to write nothing", task)
-			}
-		})
-		t.Run("promote --account refuses "+tt.name, func(t *testing.T) {
-			f.reset(t)
-			register(t)
-			mustUpsert(t, note)
-			wantRefusal(t, runJSON(t, 1, "promote", `{"slug":"n"}`, "--account", strings.Trim(tt.value, `"`)), tt.want...)
-			if got, _ := runJSON(t, 0, "get", `{"slug":"n"}`)["task"].(map[string]any); got["kind"] != boardengine.KindNote {
-				t.Errorf("entry n = %v; want it left a note", got)
-			}
-		})
-	}
-
 	typeRefusals := []struct {
 		name, value string
 		want        []string
@@ -142,21 +124,33 @@ func stepAccount(t *testing.T, f *cliFixture) {
 		{"a fraction", `1.5`, []string{"1.5", "a letter A to Z"}},
 		{"a value that is neither text nor a number", `true`, []string{"account must be text or a number"}},
 	}
-	for _, tt := range typeRefusals {
-		t.Run("upsert refuses "+tt.name, func(t *testing.T) {
-			f.reset(t)
-			register(t)
-			wantRefusal(t, runJSON(t, 1, "upsert", fmt.Sprintf(task, tt.value)), tt.want...)
-			if task := runJSON(t, 0, "get", `{"slug":"acc"}`)["task"]; task != nil {
-				t.Errorf("stored task = %v; want the refused upsert to write nothing", task)
-			}
-		})
-	}
+	t.Run("a refused account writes nothing", func(t *testing.T) {
+		f.reset(t)
+		mustUpsert(t, note)
+		for _, tt := range refusals {
+			t.Run("upsert refuses "+tt.name, func(t *testing.T) {
+				wantRefusal(t, runJSON(t, 1, "upsert", fmt.Sprintf(task, tt.value)), tt.want...)
+			})
+			t.Run("promote --account refuses "+tt.name, func(t *testing.T) {
+				wantRefusal(t, runJSON(t, 1, "promote", `{"slug":"n"}`, "--account", strings.Trim(tt.value, `"`)), tt.want...)
+			})
+		}
+		for _, tt := range typeRefusals {
+			t.Run("upsert refuses "+tt.name, func(t *testing.T) {
+				wantRefusal(t, runJSON(t, 1, "upsert", fmt.Sprintf(task, tt.value)), tt.want...)
+			})
+		}
+		if task := runJSON(t, 0, "get", `{"slug":"acc"}`)["task"]; task != nil {
+			t.Errorf("stored task = %v; want the refused upserts to write nothing", task)
+		}
+		if got, _ := runJSON(t, 0, "get", `{"slug":"n"}`)["task"].(map[string]any); got["kind"] != boardengine.KindNote {
+			t.Errorf("entry n = %v; want the refused promotes to leave it a note", got)
+		}
+	})
 
 	t.Run("another machine's write of an unregistered number is stored", func(t *testing.T) {
 		f.reset(t)
 		seedBoardFile(t, f.cwd, `{"version":1,"prime_owner":"elsewhere-machine","entries":[]}`)
-		register(t)
 		runJSON(t, 0, "upsert", fmt.Sprintf(task, `"3"`))
 		if got := storedAccount(t, "acc"); got != "3" {
 			t.Errorf("stored account = %v; want 3", got)
@@ -166,7 +160,6 @@ func stepAccount(t *testing.T, f *cliFixture) {
 	t.Run("a beam project refuses an account naming its beam.yaml", func(t *testing.T) {
 		f.reset(t)
 		seedBoardFile(t, f.cwd, `{"version":1,"entries":[{"id":0,"slug":"bm","title":"Beam","kind":"project","labels":["bug"],"beam":true}]}`)
-		register(t)
 		wantRefusal(t, runJSON(t, 1, "upsert", `{"slug":"bm","account":"2"}`), `"bm"`, "lym config beam --set account=<value>")
 	})
 
@@ -183,7 +176,6 @@ func stepAccount(t *testing.T, f *cliFixture) {
 
 	t.Run("a task session's change is refused through either verb", func(t *testing.T) {
 		f.reset(t)
-		register(t)
 		runJSON(t, 0, "upsert", fmt.Sprintf(task, `"2"`))
 		mustUpsert(t, note)
 		t.Setenv(agentname.StrandNameEnv, "ly:task-a:loom")
@@ -194,7 +186,6 @@ func stepAccount(t *testing.T, f *cliFixture) {
 
 	t.Run("a change on an entry a run holds returns the notice", func(t *testing.T) {
 		f.reset(t)
-		register(t)
 		runJSON(t, 0, "upsert", fmt.Sprintf(task, `"2"`))
 		runJSON(t, 0, "set-status", `{"slug":"acc","status":"`+boardengine.RunStatus("running", "Worktree-Create")+`"}`)
 		result := runJSON(t, 0, "upsert", `{"slug":"acc","account":"1"}`)

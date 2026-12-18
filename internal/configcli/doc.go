@@ -52,6 +52,11 @@
 // The refusal names the operator or the beam's orch writing it in the beam's worktree.
 // A bare `lym config beam` editor save at that layer is unguarded, since it needs a terminal a run's agents do not hold.
 //
+// A `--set` or `--unset` of `board.intake_trusted_logins` is refused from every agent session, the hub orch's included:
+// any `LYM_STRAND_NAME`, and any process inside a tent.
+// The list says whose GitHub issues reach the board with no vetting, so only the operator's own shell writes it.
+// An editor save is unguarded here too, for the same reason.
+//
 // With a module name, `lym config <module>` opens the file in the editor through `configengine.Edit`.
 // An empty or whitespace-only result aborts the edit and leaves the file unchanged.
 // With no module and neither `--print` nor `--set`, it prints its help and resolves no cwd.

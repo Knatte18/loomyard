@@ -66,7 +66,8 @@ func (c *captureLog) all() []requestCapture {
 }
 
 // newRepo returns the test repository reached through a fixed-token client pointed at server, so no token is resolved.
-func newRepo(t *testing.T, server *httptest.Server) *hubissues.Repo {
+// It trusts trustedLogins beside the token's own login.
+func newRepo(t *testing.T, server *httptest.Server, trustedLogins ...string) *hubissues.Repo {
 	t.Helper()
 	client := github.NewClient(nil).WithAuthToken("test-token")
 	parsed, err := url.Parse(server.URL + "/")
@@ -74,7 +75,7 @@ func newRepo(t *testing.T, server *httptest.Server) *hubissues.Repo {
 		t.Fatalf("url.Parse(%s): %v", server.URL, err)
 	}
 	client.BaseURL = parsed
-	return hubissues.New(client, repoOwner, repoName)
+	return hubissues.New(client, repoOwner, repoName, trustedLogins...)
 }
 
 // newIssueServer returns a server that answers every request with status and respBody, recording each request in log.
@@ -477,15 +478,17 @@ func (s trustServer) handle(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(comments)
 }
 
-// TestReadIssue_JudgesEveryAuthorAgainstTheTokenLogin pins the trust verdict of one fresh read.
-// An issue is untrusted when its author or a comment's is not the token's login, or is not named;
+// TestReadIssue_JudgesEveryAuthorAgainstTheTrustedLogins pins the trust verdict of one fresh read.
+// An issue is untrusted when its author or a comment's is neither the token's login nor a trusted one, or is not named;
 // a login that does not read fails the read.
-func TestReadIssue_JudgesEveryAuthorAgainstTheTokenLogin(t *testing.T) {
+func TestReadIssue_JudgesEveryAuthorAgainstTheTrustedLogins(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name          string
-		login         string
+		name  string
+		login string
+		// trusted are the logins trusted beside login.
+		trusted       []string
 		authors       []string
 		wantUntrusted bool
 		wantErr       bool
@@ -494,6 +497,9 @@ func TestReadIssue_JudgesEveryAuthorAgainstTheTokenLogin(t *testing.T) {
 		{name: "OutsiderComment", login: "lym-bot", authors: []string{"lym-bot", "lym-bot", "stranger"}, wantUntrusted: true},
 		{name: "OutsiderAuthor", login: "lym-bot", authors: []string{"stranger"}, wantUntrusted: true},
 		{name: "UnnamedCommentAuthor", login: "lym-bot", authors: []string{"lym-bot", ""}, wantUntrusted: true},
+		{name: "TrustedAuthorInAnotherCase", login: "lym-bot", trusted: []string{"Work-Login"}, authors: []string{"work-login", "lym-bot", "work-login"}},
+		{name: "OutsiderCommentOnATrustedIssue", login: "lym-bot", trusted: []string{"work-login"}, authors: []string{"work-login", "stranger"}, wantUntrusted: true},
+		{name: "UnnamedAuthorBesideABlankTrustedLogin", login: "lym-bot", trusted: []string{""}, authors: []string{""}, wantUntrusted: true},
 		{name: "LoginUnread", login: "", authors: []string{"lym-bot"}, wantErr: true},
 	}
 	for _, tt := range tests {
@@ -502,7 +508,7 @@ func TestReadIssue_JudgesEveryAuthorAgainstTheTokenLogin(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(trustServer{login: tt.login, authors: map[int][]string{1: tt.authors}}.handle))
 			t.Cleanup(server.Close)
 
-			got, err := newRepo(t, server).ReadIssue(1)
+			got, err := newRepo(t, server, tt.trusted...).ReadIssue(1)
 
 			if tt.wantErr {
 				if err == nil {

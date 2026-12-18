@@ -112,7 +112,8 @@ const (
 	ActionIntake Action = "intake"
 	// ActionIntakeByOrch is the orch starting the intake agent over the hub repository's open issues.
 	ActionIntakeByOrch Action = "intake-by-orch"
-	// ActionVetIssue is vetting an issue an account other than the hub's own wrote to, which lets intake import it.
+	// ActionVetIssue is vetting an issue an account the hub does not trust wrote to, which lets intake import it.
+	// It also covers listing an account as trusted, which lets intake import its issues with no vetting.
 	ActionVetIssue Action = "vet-issue"
 	// ActionDriftJudge is a Drift judge ruling with the run's parent and never an operator interview.
 	ActionDriftJudge Action = "drift-judge"
@@ -195,6 +196,8 @@ const (
 	KeyMaxRuns SettingKey = "max-runs"
 	// KeyGateHost is the key for where a task's gate tier runs go.
 	KeyGateHost SettingKey = "gate-host"
+	// KeyIntakeTrustedLogins is the key that lists the further accounts intake trusts as the operator's own.
+	KeyIntakeTrustedLogins SettingKey = "intake-trusted-logins"
 )
 
 // reportsCell is how a rendered cell reads where the orch takes the action and then reports it to the operator.
@@ -482,7 +485,8 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByRoleIntake,
 	},
 	ActionVetIssue: {
-		text: "vet an issue an account other than the hub's own wrote to, which lets intake import it",
+		text: "vet an issue an account the hub does not trust wrote to, which lets intake import it, or set %s, which trusts an account",
+		keys: []SettingKey{KeyIntakeTrustedLogins},
 		off:  VerdictOperator, halts: VerdictOperator, full: VerdictOperator, unread: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByRoleIntake,
 	},

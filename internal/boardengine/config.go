@@ -34,6 +34,8 @@ type Config struct {
 	// BundledFixesProject is the slug of the project bundled fixes go to, "" for none.
 	// A draft task in it is released on its own, never waiting for the project's other draft members.
 	BundledFixesProject string `yaml:"bundled_fixes_project"`
+	// IntakeTrustedLogins are the GitHub logins intake trusts as the operator's own, beside the account of the hub's token.
+	IntakeTrustedLogins []string `yaml:"intake_trusted_logins"`
 	// Types are the type labels;
 	// Labels are every other configured label, both in board.yaml order.
 	// LoadConfig decodes them from the yaml node tree,
@@ -186,8 +188,12 @@ const DefaultRecipeKey = "default_recipe"
 // BundledFixesProjectKey is the board.yaml key naming the project bundled fixes go to.
 const BundledFixesProjectKey = "bundled_fixes_project"
 
+// IntakeTrustedLoginsKey is the board.yaml key listing the GitHub logins intake trusts as the operator's own.
+const IntakeTrustedLoginsKey = "intake_trusted_logins"
+
 // ConfigSpec returns the board's layered-load spec.
-// Every key names the board's vocabulary or files, so none may be set in the local layer.
+// None of its keys may be set in the local layer.
+// The list of trusted intake logins guards the operator's vetting; every other key names the board's vocabulary or files.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     "board",
@@ -199,6 +205,7 @@ func ConfigSpec() configengine.Spec {
 			"design_prefix":        configengine.CategoryCrossPair,
 			DefaultRecipeKey:       configengine.CategoryCrossPair,
 			BundledFixesProjectKey: configengine.CategoryCrossPair,
+			IntakeTrustedLoginsKey: configengine.CategoryGuard,
 			"types":                configengine.CategoryCrossPair,
 			"labels":               configengine.CategoryCrossPair,
 		},

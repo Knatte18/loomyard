@@ -109,6 +109,7 @@
 // Only an intake verb resolves that repository, so every other verb works offline.
 // `intake import` prints the slug of the entry it wrote, which for a fold is the entry folded into.
 // `intake import` judges the issue's authors from the read that fetched its text and passes the verdict to the board.
+// An outsider is any account but the one of the hub's token and those `board.intake_trusted_logins` lists.
 // The board refuses an issue an outsider wrote to until the payload's `vetted_comments` says the operator vetted it.
 // That is the number of comments the operator read, and the board refuses an issue that now holds another number,
 // so a comment added after the vetting is read before it is imported.

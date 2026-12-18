@@ -1,4 +1,4 @@
-// keynames.go renders the full names of the board.yaml label lists the package's refusals cite.
+// keynames.go renders the full names of the board.yaml lists the package's refusals cite.
 
 package boardengine
 
@@ -12,4 +12,9 @@ func typesName() string {
 // labelsName returns the full name of the board.yaml list of other labels.
 func labelsName() string {
 	return configengine.KeyName("board", "labels")
+}
+
+// intakeTrustedLoginsName returns the full name of the board.yaml list of logins intake trusts.
+func intakeTrustedLoginsName() string {
+	return configengine.KeyName("board", IntakeTrustedLoginsKey)
 }

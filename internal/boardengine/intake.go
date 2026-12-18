@@ -46,7 +46,7 @@ type ImportRequest struct {
 	Brief  string
 	Labels []string
 	Into   string
-	// Untrusted reports that an account other than the hub's own wrote to Issue.
+	// Untrusted reports that an account the hub does not trust wrote to Issue.
 	// It refuses the import unless VettedComments is set.
 	// The caller judges it from the same read that fetched Issue, so the verdict always covers the text written.
 	Untrusted bool
@@ -135,12 +135,12 @@ func (b *Board) ImportIssue(req ImportRequest) (ImportResult, error) {
 }
 
 // WaitsForVetting returns the refusal of an import or close of the issue numbered number.
-// An account other than the hub's own wrote to that issue, and the operator has not vetted it.
+// An account the hub does not trust wrote to that issue, and the operator has not vetted it.
 func WaitsForVetting(number int) error {
-	return fmt.Errorf("issue #%d holds text from an account other than the hub's own GitHub account, "+
+	return fmt.Errorf("issue #%d holds text from an account that is neither the hub's own GitHub account nor one %s lists, "+
 		"so it stays open and off the board until the operator vets it; "+
 		"way forward: leave it open and report it `waiting`, and once the operator has vetted it, "+
-		"the operator or an orch runs `lym board intake import` with \"vetted_comments\" set to the number of comments the operator read", number)
+		"the operator or an orch runs `lym board intake import` with \"vetted_comments\" set to the number of comments the operator read", number, intakeTrustedLoginsName())
 }
 
 // vettingOutdated returns the refusal of an import of issue, which the operator vetted when it held vetted comments.

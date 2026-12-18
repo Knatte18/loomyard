@@ -35,6 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -177,6 +178,8 @@ func TestConfigOverRealHub(t *testing.T) {
 		{name: "task pair is refused setting landing's deploy", module: "landing", set: "deploy=./update-plugins.sh", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
 		{name: "prime under a slug-bearing strand name is refused", module: "board", set: "labels.guard=desc", cwd: primeWorktreePath, strand: "ly:" + slug + ":webster", wantCode: 1, wantErr: "task session"},
 		{name: "prime under the hub orch's slug-free name is allowed", module: "board", set: "labels.guard=desc", cwd: primeWorktreePath, strand: "ly:orch", wantWritten: "guard: desc"},
+		{name: "prime under the hub orch's name is refused setting the logins intake trusts", module: "board", set: "intake_trusted_logins=[work-login]", cwd: primeWorktreePath, strand: "ly:orch", wantCode: 1, wantErr: "outside any lym session"},
+		{name: "prime under no strand name is allowed setting the logins intake trusts", module: "board", set: "intake_trusted_logins=[work-login]", cwd: primeWorktreePath, wantWritten: "work-login"},
 		{name: "task pair is refused writing a machine file naming the prime", module: "gate", layer: "machine", set: "tier_parallel.tier0=8", cwd: codeWorktreePath, wantCode: 1, wantErr: "prime worktree"},
 		{name: "an autonomy_cells verdict its row does not allow is refused naming the allowed verdicts", module: "beam", layer: "default", set: "autonomy_cells.accept-held@halts=held", cwd: primeWorktreePath, wantCode: 1, wantErr: "operator, orch"},
 		{name: "a task strand's worktree-layer autonomy_cells write is refused naming the beam's orch", module: "beam", layer: "worktree", set: "autonomy_cells.queue-move@halts=operator", cwd: codeWorktreePath, strand: "ly:" + slug + ":webster", wantCode: 1, wantErr: "the beam's orch"},
@@ -187,6 +190,8 @@ func TestConfigOverRealHub(t *testing.T) {
 	for _, row := range guardRows {
 		t.Run("hub-wide write guard: "+row.name, func(t *testing.T) {
 			t.Setenv(agentname.StrandNameEnv, row.strand)
+			// The tests may themselves run inside a tent, whose mark refuses the operator's row.
+			t.Setenv(tenting.InsideEnv, "")
 			checkedFile := configengine.ConfigFile(boardDir, row.module)
 			if row.layer == string(configengine.LayerWorktree) {
 				// A worktree write syncs fabric; the push it would spawn cannot run in-process.

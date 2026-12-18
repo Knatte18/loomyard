@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -139,6 +140,29 @@ func refuseTaskStrandCellWrite(dirs configDirs, module string, keys []string) er
 	}
 	return fmt.Errorf("a worktree-layer write of %s is refused from the task session %s; way forward: the operator or the beam's orch runs the write in the beam's worktree",
 		configengine.KeyName(beamsetting.Module, beamsetting.AutonomyCellsKey), strandName)
+}
+
+// refuseAgentTrustedLoginsWrite refuses a write of board.intake_trusted_logins from an agent session or inside a tent.
+// The list says whose GitHub issues reach the board with no vetting by the operator,
+// so every agent is refused, the hub's orch and a run that may write the hub as a sandbox included.
+// It refuses when module is board and a written key is board.intake_trusted_logins or an entry under it.
+// The refusal guards a mistaken write, not a determined agent: it reads the marks the environment holds.
+func refuseAgentTrustedLoginsWrite(module string, keys []string) error {
+	if module != boardengine.ConfigSpec().Name || !slices.ContainsFunc(keys, func(key string) bool {
+		return key == boardengine.IntakeTrustedLoginsKey || strings.HasPrefix(key, boardengine.IntakeTrustedLoginsKey+".")
+	}) {
+		return nil
+	}
+	session := "the agent session " + os.Getenv(agentname.StrandNameEnv)
+	switch {
+	case tenting.Inside():
+		session = "a process inside a tent"
+	case os.Getenv(agentname.StrandNameEnv) == "":
+		return nil
+	}
+	return fmt.Errorf("a write of %s is refused from %s, since the list says whose GitHub issues reach the board with no vetting by the operator; "+
+		"way forward: the operator runs the write from the hub's prime worktree, in a shell outside any lym session",
+		configengine.KeyName(module, boardengine.IntakeTrustedLoginsKey), session)
 }
 
 // refuseHubWrite runs the hub-wide write guard on a write of module.

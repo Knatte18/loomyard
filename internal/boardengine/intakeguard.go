@@ -13,7 +13,7 @@ import (
 type IntakeListing struct {
 	// AgentName is the full agent name of the strand the record names.
 	AgentName string
-	// Untrusted maps each issue number of the strand's listing to whether a read saw an author other than the hub's token.
+	// Untrusted maps each issue number of the strand's listing to whether a read saw an author the hub does not trust.
 	Untrusted map[int]bool
 }
 

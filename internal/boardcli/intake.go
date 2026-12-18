@@ -81,7 +81,8 @@ the comments import carries into the entry's body.
 The filtering is the same in both modes.
 From the intake agent's strand it lists only the issues of the strand's listing,
 and only once the read's trust verdicts are written into the intake record.
-There an issue an account other than the hub's own GitHub account wrote to prints no text:
+There an issue written to by an account that is neither the hub's own GitHub account nor one
+` + boardKeyName(boardengine.IntakeTrustedLoginsKey) + ` lists prints no text:
 its number stands in "waiting", since it waits for the operator's vetting.
 
 Examples:
@@ -125,7 +126,7 @@ The board is written before GitHub; when the comment or close then fails, the er
 printout and the "close" payload to run.
 An issue whose body is blank adds "empty_body": true, and one that names files under ` + lymdirs.DotLymDirName + `/ adds
 "local_paths"; the entry body carries an import note for each.
-An issue that an account other than the hub's own opened or commented on is refused and stays open until the
+An issue or comment by an account neither the hub's own nor in ` + boardKeyName(boardengine.IntakeTrustedLoginsKey) + ` is refused until the
 operator vets it: then "vetted_comments", the number of comments the operator read, imports it. Only the operator
 passes it, or an orch on the operator's word. Another number of comments on the issue refuses the import.
 From the intake agent's strand only an issue of the strand's listing is imported, into a note.
@@ -199,7 +200,8 @@ The agent takes each issue to a new note, a fold into a note, a close as noise o
 writes its report under the prime's ` + lymdirs.DotLymDirName + `/` + lymdirs.BeamDirName + `/` + lymdirs.IntakeReportDirName + `/ directory, its last line done,
 and sends no message. The intake record names its strand and its issues while it runs,
 and the board refuses every write of the strand those outcomes do not need.
-An issue an account other than the hub's own GitHub account wrote to is left open, kept off the board
+An issue written to by an account that is neither the hub's own GitHub account nor one
+` + boardKeyName(boardengine.IntakeTrustedLoginsKey) + ` lists is left open, kept off the board
 and reported as waiting for the operator's vetting.
 Refused while the record names a live strand, and on any machine but the one that owns the prime.
 

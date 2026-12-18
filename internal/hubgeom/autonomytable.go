@@ -4,6 +4,7 @@ package hubgeom
 
 import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/driftengine"
@@ -29,5 +30,6 @@ func AutonomyTableKeys() map[stopclass.SettingKey]string {
 		stopclass.KeyReportBatchMin:        beamKey(beamsetting.ReportBatchMinKey),
 		stopclass.KeyMaxRuns:               configengine.KeyName(beamsetting.Module, dobbyengine.MaxRunsKey),
 		stopclass.KeyGateHost:              beamKey(beamsetting.GateHostKey),
+		stopclass.KeyIntakeTrustedLogins:   configengine.KeyName("board", boardengine.IntakeTrustedLoginsKey),
 	}
 }

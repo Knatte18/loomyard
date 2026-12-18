@@ -100,7 +100,7 @@ type Task struct {
 	// empty when no write has stamped it.
 	// Only a write that stores the record sets it, and a payload naming it is refused as an unknown field.
 	RecordBodySHA256 string `json:"record_body_sha256,omitempty"`
-	// OutsiderText marks an entry holding unvetted text from a GitHub issue an account other than the hub's own wrote to.
+	// OutsiderText marks an entry holding unvetted text from a GitHub issue an account the hub does not trust wrote to.
 	// An import refuses such an issue until the operator vets it and sets no mark, so only an older build's entry holds one.
 	// A merge and a recurring filing carry it over, and no write clears it.
 	// A payload naming it is refused as an unknown field.

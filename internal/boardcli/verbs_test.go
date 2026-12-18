@@ -42,6 +42,12 @@ func mustUpsert(t *testing.T, payload string) {
 	runJSON(t, 0, "upsert", payload)
 }
 
+// mustUpsertBatch upserts the entries of payloads, in order, in one write.
+func mustUpsertBatch(t *testing.T, payloads ...string) {
+	t.Helper()
+	runJSON(t, 0, "upsert-batch", `{"tasks":[`+strings.Join(payloads, ",")+`]}`)
+}
+
 // slugsOf returns the slug of each element of result["tasks"], in order.
 func slugsOf(t *testing.T, result map[string]any) []string {
 	t.Helper()
@@ -187,8 +193,11 @@ func stepTaskSessionFilesNotesOnly(t *testing.T, f *cliFixture) {
 
 // stepQueue pins the queue verb's payload, its queue envelope and list's queue places.
 func stepQueue(t *testing.T, f *cliFixture) {
+	mustUpsertBatch(t,
+		`{"slug":"first","title":"first","kind":"task","labels":["bug"]}`,
+		`{"slug":"second","title":"second","kind":"task","labels":["bug"]}`,
+		`{"slug":"third","title":"third","kind":"task","labels":["bug"]}`)
 	for _, slug := range []string{"first", "second", "third"} {
-		mustUpsert(t, `{"slug":"`+slug+`","title":"`+slug+`","kind":"task","labels":["bug"]}`)
 		runJSON(t, 0, "set-status", `{"slug":"`+slug+`","status":null}`)
 	}
 	queueSlugs := func(result map[string]any) []string {
@@ -315,13 +324,14 @@ func stepPrune(t *testing.T, f *cliFixture) {
 }
 
 func stepFind(t *testing.T, f *cliFixture) {
-	mustUpsert(t, `{"slug":"needle-slug","title":"A","labels":["bug"]}`)
-	mustUpsert(t, `{"slug":"b","title":"has Needle title","labels":["bug"]}`)
-	mustUpsert(t, `{"slug":"c","title":"C","labels":["bug"],"brief":"needle in brief"}`)
-	mustUpsert(t, `{"slug":"d","title":"D","labels":["bug"],"body":"body mentions needle"}`)
-	mustUpsert(t, `{"slug":"e","title":"E","labels":["bug"],"body":"needle in a finished entry"}`)
+	mustUpsertBatch(t,
+		`{"slug":"needle-slug","title":"A","labels":["bug"]}`,
+		`{"slug":"b","title":"has Needle title","labels":["bug"]}`,
+		`{"slug":"c","title":"C","labels":["bug"],"brief":"needle in brief"}`,
+		`{"slug":"d","title":"D","labels":["bug"],"body":"body mentions needle"}`,
+		`{"slug":"e","title":"E","labels":["bug"],"body":"needle in a finished entry"}`,
+		`{"slug":"f","title":"unrelated","labels":["bug"]}`)
 	runJSON(t, 0, "set-status", `{"slug":"e","status":"done"}`)
-	mustUpsert(t, `{"slug":"f","title":"unrelated","labels":["bug"]}`)
 
 	got := slugsOf(t, runJSON(t, 0, "find", "needle"))
 	if len(got) != 5 {
@@ -347,9 +357,10 @@ func seedUndecidedLabel(t *testing.T, cwd string) {
 
 func stepListAndFindLabelFilter(t *testing.T, f *cliFixture) {
 	seedUndecidedLabel(t, f.cwd)
-	mustUpsert(t, `{"slug":"one","title":"One","kind":"note","labels":["bug"]}`)
-	mustUpsert(t, `{"slug":"two","title":"Two","kind":"note","labels":["bug","undecided"]}`)
-	mustUpsert(t, `{"slug":"three","title":"Three","kind":"note","labels":["enhancement","undecided"]}`)
+	mustUpsertBatch(t,
+		`{"slug":"one","title":"One","kind":"note","labels":["bug"]}`,
+		`{"slug":"two","title":"Two","kind":"note","labels":["bug","undecided"]}`,
+		`{"slug":"three","title":"Three","kind":"note","labels":["enhancement","undecided"]}`)
 
 	if got := slugsOf(t, runJSON(t, 0, "list", "--label", "bug", "--label", "undecided")); len(got) != 1 || got[0] != "two" {
 		t.Fatalf("list --label bug --label undecided: slugs = %v, want [two]", got)
@@ -694,12 +705,13 @@ func stepProjects(t *testing.T, f *cliFixture) {
 // list --project keeps only its members, in JSON and --text.
 // list --text shows each member's project; remove refuses the project while a member is open, naming it.
 func stepProjectMembers(t *testing.T, f *cliFixture) {
-	mustUpsert(t, `{"slug":"proj","title":"Proj","kind":"project","labels":["bug"]}`)
-	mustUpsert(t, `{"slug":"open-task","title":"Open","kind":"task","labels":["bug"],"project":"proj"}`)
-	mustUpsert(t, `{"slug":"idea","title":"Idea","kind":"note","labels":["bug"],"project":"proj"}`)
-	mustUpsert(t, `{"slug":"landed","title":"Landed","kind":"task","labels":["bug"],"project":"proj"}`)
+	mustUpsertBatch(t,
+		`{"slug":"proj","title":"Proj","kind":"project","labels":["bug"]}`,
+		`{"slug":"open-task","title":"Open","kind":"task","labels":["bug"],"project":"proj"}`,
+		`{"slug":"idea","title":"Idea","kind":"note","labels":["bug"],"project":"proj"}`,
+		`{"slug":"landed","title":"Landed","kind":"task","labels":["bug"],"project":"proj"}`,
+		`{"slug":"outside","title":"Outside","kind":"task","labels":["bug"]}`)
 	runJSON(t, 0, "set-status", `{"slug":"landed","status":"done"}`)
-	mustUpsert(t, `{"slug":"outside","title":"Outside","kind":"task","labels":["bug"]}`)
 
 	membersOf := func(group any) (slugs, kinds []string) {
 		for _, entry := range group.([]any) {

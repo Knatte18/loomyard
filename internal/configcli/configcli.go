@@ -559,6 +559,11 @@ func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengin
 	if writeFlag != "" && len(args) < 1 {
 		return output.Err(out, "module required with "+writeFlag)
 	}
+	if writeFlag != "" {
+		if err := refuseAgentTrustedLoginsWrite(args[0], writtenKeys(setFlags, unsetFlags)); err != nil {
+			return output.Err(out, err.Error())
+		}
+	}
 	if len(setFlags) > 0 {
 		pairs, err := parseSetFlags(setFlags)
 		if err != nil {

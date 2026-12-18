@@ -35,7 +35,7 @@ type Record struct {
 // ListedIssue is one issue of the intake agent's listing.
 type ListedIssue struct {
 	Number int `json:"number"`
-	// Untrusted reports whether any read during the strand's life saw an author other than the hub's own token.
+	// Untrusted reports whether any read during the strand's life saw an author the hub does not trust.
 	// Once set it stays set.
 	Untrusted bool `json:"untrusted"`
 }

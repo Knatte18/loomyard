@@ -278,7 +278,8 @@
 // An entry records the issues it came from in its issues field, and an issue already recorded is never imported twice.
 // boardengine imports nothing GitHub-specific.
 // The caller converts a fetched issue into InboxIssue and makes every network call outside the board lock.
-// An issue an account other than the hub's own wrote to is refused with WaitsForVetting until the operator vets it.
+// The hub trusts the account of its token and each login `board.intake_trusted_logins` lists.
+// An issue any other account wrote to is refused with WaitsForVetting until the operator vets it.
 // The caller passes the trust verdict in from the read that fetched the text.
 // Only the operator's or an orch's session may pass ImportRequest.VettedComments, and the import is then an ordinary one.
 // It is the number of comments the operator read, and an issue that now holds another number is refused,

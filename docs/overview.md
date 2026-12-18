@@ -554,13 +554,15 @@ User-facing modules each get one `lym <module>` namespace:
   Inside a tent `lym board intake close` refuses, and `import` writes the board and leaves the issue's comment and close to a host shell.
   `lym board intake start` starts the intake agent, which triages every open issue in its own window.
   The board bounds that agent's strand to its listing's four outcomes.
-  An issue an account other than the hub's own wrote to stays open on GitHub and off the board:
+  Intake trusts the account of the hub's token and each login `board.intake_trusted_logins` lists, none in the template.
+  Only the operator sets that key: `lym config` refuses it from every agent session, the orch's included.
+  An issue any other account wrote to stays open on GitHub and off the board:
   the agent sees only its number and reports it, and the `[dobby intake]` line names it as waiting for the operator's vetting.
   Once the operator has vetted it, the operator or the orch imports it as an ordinary note,
   with `"vetted_comments"` set to the number of comments the operator read.
   The import is refused when the issue now holds another number, so a comment added after the vetting is read first.
   While the prime's `beam.autonomy` is full, the prime's dobby lists the open issues every `beam.intake_interval_min`
-  and starts the agent when one was written wholly by the hub's own token; at every level it concludes the agent.
+  and starts the agent when one was written wholly by trusted accounts; at every level it concludes the agent.
   A note whose `recur` names a period, `daily`, `weekly` or `monthly`, is a recurring note.
   At every level the prime's dobby has the board file one released task from it for each UTC period,
   a week being an ISO week, and the task's slug is the note's with the period's key appended, such as `upkeep-2026w51`.
@@ -2741,7 +2743,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `knock-off` | post a stall still standing after its second chase to Slack as a knock-off | none | none | lym | code |
 | `intake` | list the hub's open issues and start the intake agent on a timer | none | none | lym | code |
 | `intake-by-orch` | the orch starts the intake agent over the hub's open issues | operator | operator | orch, reports | text: contracts/orchrole/role-intake.md |
-| `vet-issue` | vet an issue an account other than the hub's own wrote to, which lets intake import it | operator | operator | operator | text: contracts/orchrole/role-intake.md |
+| `vet-issue` | vet an issue an account the hub does not trust wrote to, which lets intake import it, or set board.intake_trusted_logins, which trusts an account | operator | operator | operator | text: contracts/orchrole/role-intake.md |
 | `drift-judge` | a Drift judge rules with the run's parent and never an operator interview; drift.judge_ask_parent decides at the level off | setting: drift.judge_ask_parent | lym | lym | code |
 | `beam-drained` | post `[beam drained]` to the orch once a beam's work is done | none | lym | lym | code |
 | `orch-wake` | deliver a run event of a batchable class to the orch: at once, or in the batched report when beam.orch_wake_batched lists its class | orch | orch | setting: beam.orch_wake_batched | code |
