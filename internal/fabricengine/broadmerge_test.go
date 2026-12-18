@@ -71,9 +71,9 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 
 	t.Run("LandsThePairAndPushesOnlyTheLandingTip", func(t *testing.T) {
 		t.Parallel()
-		const slug = "lands"
-		h := newBroadHub(t)
-		_, branch := addBroadPair(t, h, slug)
+		const slug = hubforge.TemplatePairSlug
+		h := newBroadPairHub(t)
+		_, branch := pairLocationAndBranch(t, h, slug)
 		prime := h.PrimeWorktree()
 		primeBranch := broadPushPrimeCode(t, h)
 		primeStart := gitkit.RevParse(t, prime, "HEAD")
@@ -153,9 +153,9 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 
 	t.Run("AConflictingPairIsRefusedReportedAbortedAndResolvedBeforeItLands", func(t *testing.T) {
 		t.Parallel()
-		const slug = "clashes"
-		h := newBroadHub(t)
-		pairLoc, branch := addBroadPair(t, h, slug)
+		const slug = hubforge.TemplatePairSlug
+		h := newBroadPairHub(t)
+		pairLoc, branch := pairLocationAndBranch(t, h, slug)
 		prime, pairDir := h.PrimeWorktree(), h.PairCodeWorktree(slug)
 		primeBranch := headBranch(t, prime)
 		primeStart := commitFile(t, prime, "clash.txt", "prime side\n")
@@ -247,10 +247,10 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 
 	t.Run("HandsOverTheUnpushedTipsUnderOwnerTagsAndResetsTheParent", func(t *testing.T) {
 		t.Parallel()
-		const slug = "handed-over"
+		const slug = hubforge.TemplatePairSlug
 		entry := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-16T10:00:00Z"}
-		h := newBroadHub(t)
-		pairLoc, branch := addBroadPair(t, h, slug)
+		h := newBroadPairHub(t)
+		pairLoc, branch := pairLocationAndBranch(t, h, slug)
 		recordsBranch := fabriclayout.RecordsBranchName(branch)
 		prime, pairDir, recordsDir := h.PrimeWorktree(), h.PairCodeWorktree(slug), h.PairRecordsSibling(slug)
 		primeBranch := broadPushPrimeCode(t, h)
@@ -316,10 +316,10 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 
 	t.Run("LeavesTheParentHoldingAnotherRunsLandingThePairMergedIn", func(t *testing.T) {
 		t.Parallel()
-		const slug = "merged-in"
+		const slug = hubforge.TemplatePairSlug
 		entry := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-16T10:00:00Z"}
-		h := newBroadHub(t)
-		pairLoc, branch := addBroadPair(t, h, slug)
+		h := newBroadPairHub(t)
+		pairLoc, branch := pairLocationAndBranch(t, h, slug)
 		prime, pairDir := h.PrimeWorktree(), h.PairCodeWorktree(slug)
 		primeBranch := broadPushPrimeCode(t, h)
 		mustGit(prime, "commit", "-q", "--allow-empty", "-m", broadLandingMessage("another-run"))
@@ -355,10 +355,10 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 
 	t.Run("PushesTheTipTheLastTransitionNamesToOrigin", func(t *testing.T) {
 		t.Parallel()
-		const slug = "owed-tip"
+		const slug = hubforge.TemplatePairSlug
 		entry := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-16T10:00:00Z"}
-		h := newBroadHub(t)
-		pairLoc, branch := addBroadPair(t, h, slug)
+		h := newBroadPairHub(t)
+		pairLoc, branch := pairLocationAndBranch(t, h, slug)
 		recordsBranch := fabriclayout.RecordsBranchName(branch)
 		localCode := commitFile(t, h.PairCodeWorktree(slug), "owed.txt", "owed\n")
 		transition := "transition\n\n" + fabriclayout.TransitionTrailerKey + ": " + slug + "\n" + fabriclayout.WarpSHATrailerKey + ": " + localCode
@@ -398,26 +398,21 @@ type broadTakeoverHub struct {
 	statusRel          string
 }
 
-// newBroadTakeoverHub builds a hub with the pair slug and commits and pushes a run record on both records branches.
-func newBroadTakeoverHub(t *testing.T, slug string) *broadTakeoverHub {
+// newBroadTakeoverHub copies a hub whose pair holds a run record, pushed, on both records branches.
+func newBroadTakeoverHub(t *testing.T) *broadTakeoverHub {
 	t.Helper()
-	h := newBroadHub(t)
-	pair, branch := addBroadPair(t, h, slug)
+	const slug = hubforge.TemplatePairSlug
+	h := copyBroadRegistered(t, takeoverRunHub)
+	pair, branch := pairLocationAndBranch(t, h, slug)
 	statusRel, err := fabricengine.TreeStatusRelForTest(slug)
 	if err != nil {
 		t.Fatalf("TreeStatusRelForTest(%q) error = %v", slug, err)
 	}
-	b := &broadTakeoverHub{
+	return &broadTakeoverHub{
 		hub: h, pair: pair, slug: slug, codeBranch: branch, statusRel: statusRel,
 		recordsBranch:      fabriclayout.RecordsBranchName(branch),
 		primeRecordsBranch: headBranch(t, h.PrimeRecords()),
 	}
-	const record = `{"kept":"as is"}`
-	commitFile(t, h.PairRecordsSibling(slug), statusRel, record)
-	gitkit.Git(t, h.PairRecordsSibling(slug), "push", "origin", b.recordsBranch)
-	commitFile(t, h.PrimeRecords(), statusRel, record)
-	gitkit.Git(t, h.PrimeRecords(), "push", "origin", b.primeRecordsBranch)
-	return b
 }
 
 // request returns the takeover of the hub's run by machine oslo.
@@ -475,8 +470,8 @@ func TestTakeOverRun_MovesARunToThisMachineOrRefusesWithNothingMoved(t *testing.
 
 	t.Run("RefusesOnAHeldTeardownLockAndThenTakesTheRunOver", func(t *testing.T) {
 		t.Parallel()
-		const slug = "moved-run"
-		b := newBroadTakeoverHub(t, slug)
+		b := newBroadTakeoverHub(t)
+		slug := b.slug
 		h := b.hub
 		hubPath := h.Location.HubPath
 		localCode := commitFile(t, h.PairCodeWorktree(slug), "local-code.txt", "code\n")
@@ -561,9 +556,8 @@ func TestTakeOverRun_MovesARunToThisMachineOrRefusesWithNothingMoved(t *testing.
 
 	t.Run("RefusesAReAnchoredRecordsBranchBeforeAnyEntryIsWritten", func(t *testing.T) {
 		t.Parallel()
-		const slug = "re-anchored"
-		b := newBroadTakeoverHub(t, slug)
-		commitFile(t, b.hub.PairRecordsSibling(slug), lymcwd.AnchorFileName, "sub\n")
+		b := newBroadTakeoverHub(t)
+		commitFile(t, b.hub.PairRecordsSibling(b.slug), lymcwd.AnchorFileName, "sub\n")
 		before := b.tips(t)
 
 		_, err := traced(t, "TakeOverRun", func() (fabriclayout.TakeOverResult, error) {
@@ -591,9 +585,8 @@ func TestTakeOverRun_LandsTheEntryOnATipPushedWhileItsPushWasRejected(t *testing
 	tiergate.Require(t, 1)
 	// Not parallel: the hook before the landing's push is process-global.
 
-	const slug = "rejected-landing"
 	const pushedBefore = 2
-	b := newBroadTakeoverHub(t, slug)
+	b := newBroadTakeoverHub(t)
 	h := b.hub
 	branches := []string{b.recordsBranch, b.primeRecordsBranch}
 	// The prime's records branch needs an upstream, which its landing retries over.
@@ -644,8 +637,8 @@ func TestDropLocal_KeepsACommitMadeAfterItTaggedTheTip(t *testing.T) {
 	tiergate.Require(t, 1)
 	// Not parallel: the hook after the drop reads the tip again is process-global.
 
-	const slug = "dropped-run"
-	b := newBroadTakeoverHub(t, slug)
+	b := newBroadTakeoverHub(t)
+	slug := b.slug
 	h := b.hub
 	code := h.PairCodeWorktree(slug)
 	local := commitFile(t, code, "local-code.txt", "code\n")

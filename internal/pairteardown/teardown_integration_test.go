@@ -53,11 +53,12 @@ type livePair struct {
 	socky string
 }
 
-// liveHub copies a hub for the calling test and returns it with the multiplexer binary its reed config names.
+// liveHub copies a hub holding the template pair for the calling test.
+// It returns the hub with the multiplexer binary its reed config names.
 // The hub's tmux server is killed when the test ends.
 func liveHub(t *testing.T) (*hubforge.Hub, string) {
 	t.Helper()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyHub(t, plainPairShape)
 	cfg, err := reedengine.LoadConfig(configengine.Dirs{Anchor: h.Location.AnchorPath()}, "reed")
 	if err != nil {
 		t.Fatalf("reedengine.LoadConfig: %v", err)
@@ -70,11 +71,17 @@ func liveHub(t *testing.T) (*hubforge.Hub, string) {
 }
 
 // addLivePair adds a pair to h and starts a session with a stub strand named by the driver role.
-// Each pair gets its own Teardown and reed engine; the session ends when the calling test finishes.
 func addLivePair(t *testing.T, h *hubforge.Hub, tmuxBinary, slug string) *livePair {
 	t.Helper()
 
 	hubforge.AddPair(t, h, slug)
+	return startLivePair(t, h, tmuxBinary, slug)
+}
+
+// startLivePair starts a session with a stub strand named by the driver role in the pair slug that h already holds.
+// Each pair gets its own Teardown and reed engine; the session ends when the calling test finishes.
+func startLivePair(t *testing.T, h *hubforge.Hub, tmuxBinary, slug string) *livePair {
+	t.Helper()
 
 	td, err := pairteardown.New(h.Location)
 	if err != nil {
@@ -245,7 +252,7 @@ func TestRun_RefusalsLeaveTheSessionAndStrandsLive(t *testing.T) {
 	t.Parallel()
 
 	h, tmux := liveHub(t)
-	p := addLivePair(t, h, tmux, "pt-refused")
+	p := startLivePair(t, h, tmux, hubforge.TemplatePairSlug)
 
 	runSteps(t, []struct {
 		name string
@@ -321,7 +328,7 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 		run  func(t *testing.T)
 	}{
 		{"EndsTheSessionRemovesThePairAndLeavesAnUnseededRunsClaimDraft", func(t *testing.T) {
-			p := addLivePair(t, h, tmux, "pt-run")
+			p := startLivePair(t, h, tmux, hubforge.TemplatePairSlug)
 			board := holdBoardEntry(t, h, p.slug)
 
 			res, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug})
@@ -407,7 +414,7 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 			if _, err := exec.LookPath("flock"); err != nil {
 				t.Skipf("flock not found, so no stand-in loop can hold the loop lock: %v", err)
 			}
-			p := addLivePair(t, h, tmux, "pt-loop")
+			p := startLivePair(t, h, tmux, hubforge.TemplatePairSlug)
 			task, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(p.h.Location, p.slug))
 			if err != nil {
 				t.Fatalf("ResolveWorktree: %v", err)

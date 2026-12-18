@@ -82,64 +82,132 @@ func TestCopyRegistered_KeysBuildConcurrentlyOnceEach(t *testing.T) {
 	}
 }
 
-// buildStateSlug is the pair the build-state registration's build adds.
+// buildStateSlug is the pair the build-state registrations' build adds.
 const buildStateSlug = "built-pair"
 
-// buildStateRegistration commits and pushes a file on the board and adds a pair, over the base shape's one pair.
-var buildStateRegistration = &Registration{
-	Key:  "test-build-state",
-	Base: Shape{Anchor: ".", Pairs: []string{TemplatePairSlug}},
-	Build: func(tb testing.TB, h *Hub) {
-		gitkit.CommitFile(tb, h.BoardDir(), "built.txt", "built\n", "hubforge test: build commit")
-		gitkit.Git(tb, h.BoardDir(), "push", "--quiet", "origin", "HEAD")
-		AddPair(tb, h, buildStateSlug)
-	},
+// buildState commits and pushes a file on the board and adds a pair.
+func buildState(tb testing.TB, h *Hub) {
+	gitkit.CommitFile(tb, h.BoardDir(), "built.txt", "built\n", "hubforge test: build commit")
+	pushBoard(tb, h)
+	AddPair(tb, h, buildStateSlug)
 }
 
-// TestCopyRegistered_CopyHoldsTheBuildAndIsolatesWrites asserts that a copy holds the build's commit and every pair.
+// The build-state registrations run buildState over the base shape's one pair, on each hub kind.
+var (
+	buildStateRegistration = &Registration{
+		Key:   "test-build-state",
+		Base:  Shape{Anchor: ".", Pairs: []string{TemplatePairSlug}},
+		Build: buildState,
+	}
+	buildStateOneRepositoryRegistration = &Registration{
+		Key:   "test-build-state-one-repository",
+		Base:  Shape{Anchor: ".", Pairs: []string{TemplatePairSlug}, OneRepository: true},
+		Build: buildState,
+	}
+)
+
+// pushBoard pushes the board's HEAD to the ref its branch merges from in its origin.
+// A one-repository board merges from a ref outside refs/heads/, which a push of HEAD alone would miss.
+func pushBoard(tb testing.TB, h *Hub) {
+	tb.Helper()
+
+	gitkit.Git(tb, h.BoardDir(), "push", "--quiet", "origin", "HEAD:"+boardUpstreamRef(tb, h))
+}
+
+// boardUpstreamRef returns the ref in its origin that the board's branch merges from.
+func boardUpstreamRef(tb testing.TB, h *Hub) string {
+	tb.Helper()
+
+	branch := gitkit.CurrentBranch(tb, h.BoardDir())
+	return gitkit.Git(tb, h.BoardDir(), "config", "--get", "branch."+branch+".merge")
+}
+
+// TestCopyRegistered_CopyHoldsTheBuildAndIsolatesWrites runs one row per hub kind.
+// It asserts that a copy holds the build's commit and every pair.
 // Its board's history is as long as the template's, with the relocated binding folded into its HEAD and pushed.
+// A one-repository copy's code and records share one origin under the copy's root, whose code branch the fold left alone.
 // It writes and pushes into that copy, and asserts the template is unchanged and a later copy holds none of the write.
 func TestCopyRegistered_CopyHoldsTheBuildAndIsolatesWrites(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := CopyRegistered(t, buildStateRegistration)
-	template := templateFor(t, buildStateRegistration)
+	tests := []struct {
+		name         string
+		registration *Registration
+	}{
+		{"TwoOrigins", buildStateRegistration},
+		{"OneRepository", buildStateOneRepositoryRegistration},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	if got, err := os.ReadFile(filepath.Join(h.BoardDir(), "built.txt")); err != nil || string(got) != "built\n" {
-		t.Errorf("the copy's board built.txt = %q, %v; want %q", got, err, "built\n")
+			h := CopyRegistered(t, tt.registration)
+			template := templateFor(t, tt.registration)
+
+			if got, err := os.ReadFile(filepath.Join(h.BoardDir(), "built.txt")); err != nil || string(got) != "built\n" {
+				t.Errorf("the copy's board built.txt = %q, %v; want %q", got, err, "built\n")
+			}
+			if subjects := gitkit.Git(t, h.BoardDir(), "log", "--format=%s"); !strings.Contains(subjects, "hubforge test: build commit") {
+				t.Errorf("the copy's board log = %q; want the build's commit in it", subjects)
+			}
+			copyHistory := gitkit.RevListCount(t, h.BoardDir(), "HEAD")
+			if built := gitkit.RevListCount(t, template.hub.BoardDir(), "HEAD"); copyHistory != built {
+				t.Errorf("the copy's board history holds %d commits; want the template's %d", copyHistory, built)
+			}
+			assertBindingFoldedAndPushed(t, h)
+			for _, slug := range []string{TemplatePairSlug, buildStateSlug} {
+				if _, err := os.Stat(h.PairCodeWorktree(slug)); err != nil {
+					t.Errorf("pair %s's code worktree in the copy: %v", slug, err)
+				}
+				if _, err := os.Stat(h.PairRecordsSibling(slug)); err != nil {
+					t.Errorf("pair %s's records sibling in the copy: %v", slug, err)
+				}
+			}
+			copyRoot := filepath.Dir(h.Container)
+			if stale, err := findRootReference(copyRoot, template.root); err != nil || stale != "" {
+				t.Errorf("findRootReference(the copy, the template root) = %q, %v; want no file naming the template root", stale, err)
+			}
+			if tt.registration.Base.OneRepository {
+				assertOneOriginUnderTheCopy(t, h, copyRoot)
+			}
+
+			gitkit.CommitFile(t, h.BoardDir(), "written.txt", "written\n", "hubforge test: write to the copy")
+			pushBoard(t, h)
+
+			if current, err := fingerprint(template.root); err != nil || current != template.fingerprint {
+				t.Errorf("the template's fingerprint after a write to its copy = %s, %v; want the build-time %s", current, err, template.fingerprint)
+			}
+			later := CopyRegistered(t, tt.registration)
+			if _, err := os.Stat(filepath.Join(later.BoardDir(), "written.txt")); !os.IsNotExist(err) {
+				t.Errorf("a later copy's board holds the earlier copy's write (stat err = %v); want it absent", err)
+			}
+		})
 	}
-	if subjects := gitkit.Git(t, h.BoardDir(), "log", "--format=%s"); !strings.Contains(subjects, "hubforge test: build commit") {
-		t.Errorf("the copy's board log = %q; want the build's commit in it", subjects)
+}
+
+// assertOneOriginUnderTheCopy asserts that the copy's code and records clones fetch from one origin under copyRoot.
+// It also asserts that origin's main branch is still the code bare's commit, which no board push moved.
+func assertOneOriginUnderTheCopy(t *testing.T, h *Hub, copyRoot string) {
+	t.Helper()
+
+	if h.CodeBare != h.RecordsBare || !strings.HasPrefix(h.CodeBare, copyRoot+string(filepath.Separator)) {
+		t.Errorf("the copy's code bare %s and records bare %s; want one origin under the copy's root %s", h.CodeBare, h.RecordsBare, copyRoot)
 	}
-	copyHistory := gitkit.RevListCount(t, h.BoardDir(), "HEAD")
-	if built := gitkit.RevListCount(t, template.hub.BoardDir(), "HEAD"); copyHistory != built {
-		t.Errorf("the copy's board history holds %d commits; want the template's %d", copyHistory, built)
-	}
-	assertBindingFoldedAndPushed(t, h)
-	for _, slug := range []string{TemplatePairSlug, buildStateSlug} {
-		if _, err := os.Stat(h.PairCodeWorktree(slug)); err != nil {
-			t.Errorf("pair %s's code worktree in the copy: %v", slug, err)
+	for _, clone := range []string{h.PrimeWorktree(), h.PrimeRecords(), h.BoardDir()} {
+		if url := gitkit.Git(t, clone, "remote", "get-url", "origin"); url != filepath.ToSlash(h.CodeBare) {
+			t.Errorf("origin of %s = %q; want the copy's one origin %q", clone, url, filepath.ToSlash(h.CodeBare))
 		}
-		if _, err := os.Stat(h.PairRecordsSibling(slug)); err != nil {
-			t.Errorf("pair %s's records sibling in the copy: %v", slug, err)
-		}
 	}
-
-	gitkit.CommitFile(t, h.BoardDir(), "written.txt", "written\n", "hubforge test: write to the copy")
-	gitkit.Git(t, h.BoardDir(), "push", "--quiet", "origin", "HEAD")
-
-	if current, err := fingerprint(template.root); err != nil || current != template.fingerprint {
-		t.Errorf("the template's fingerprint after a write to its copy = %s, %v; want the build-time %s", current, err, template.fingerprint)
-	}
-	later := CopyRegistered(t, buildStateRegistration)
-	if _, err := os.Stat(filepath.Join(later.BoardDir(), "written.txt")); !os.IsNotExist(err) {
-		t.Errorf("a later copy's board holds the earlier copy's write (stat err = %v); want it absent", err)
+	codeBare, _ := buildBareTemplate()
+	if got, want := gitkit.RevParse(t, h.CodeBare, "refs/heads/main"), gitkit.RevParse(t, codeBare, "refs/heads/main"); got != want {
+		t.Errorf("origin's refs/heads/main = %s; want the code commit %s", got, want)
 	}
 }
 
 // assertBindingFoldedAndPushed asserts that the copy's board is clean and its HEAD is its upstream.
-// The HEAD is also its branch's tip in the copy's records bare, and the tracking ref's newest reflog entry names it.
+// The HEAD is also the tip of the board's upstream in the copy's records bare.
+// The tracking ref's newest reflog entry names it.
 func assertBindingFoldedAndPushed(t *testing.T, h *Hub) {
 	t.Helper()
 
@@ -151,9 +219,9 @@ func assertBindingFoldedAndPushed(t *testing.T, h *Hub) {
 	if upstream := gitkit.RevParse(t, board, "@{upstream}"); upstream != head {
 		t.Errorf("the copy's board upstream = %s; want its HEAD %s, with the relocated binding pushed", upstream, head)
 	}
-	branch := gitkit.CurrentBranch(t, board)
-	if tip := gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+branch); tip != head {
-		t.Errorf("the tip of %s in the copy's records bare = %s; want the board's HEAD %s", branch, tip, head)
+	upstreamRef := boardUpstreamRef(t, h)
+	if tip := gitkit.RevParse(t, h.RecordsBare, upstreamRef); tip != head {
+		t.Errorf("the tip of %s in the copy's records bare = %s; want the board's HEAD %s", upstreamRef, tip, head)
 	}
 	trackingRef := gitkit.Git(t, board, "rev-parse", "--symbolic-full-name", "@{upstream}")
 	if newest := gitkit.Git(t, board, "reflog", "show", "-n", "1", "--format=%H", trackingRef); newest != head {

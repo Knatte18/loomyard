@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -18,7 +19,7 @@ func TestRecordsReadings_ListCommitsSinceARevisionAndReadAPathAtIt(t *testing.T)
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	l, _ := addBroadPair(t, newBroadHub(t), "records-readings")
+	l, _ := pairLocationAndBranch(t, newBroadPairHub(t), hubforge.TemplatePairSlug)
 	weft := fabricengine.RecordsWorktree(l)
 	const beam, notes = "_lym/config/beam.yaml", "_lym/notes.md"
 	since := commitFile(t, weft, beam, "level: 1\n")

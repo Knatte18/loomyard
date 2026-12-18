@@ -48,7 +48,9 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 		// wantErr is whether the verb returns an error; a row with a wantCheck always does.
 		wantErr    bool
 		wantStands bool
-		act        func(t *testing.T, h *hubforge.Hub) guardOutcome
+		// withPair copies a hub that holds the pair hubforge.TemplatePairSlug; the others copy a hub with no pair.
+		withPair bool
+		act      func(t *testing.T, h *hubforge.Hub) guardOutcome
 	}{
 		{
 			name:       "UnwireOfAJunctionResolvingOutsideItsWorktreeIsRefusedAtContainment",
@@ -96,9 +98,10 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 			name:       "ResetOverTrackedChangesOutsideItsOwnPathsIsRefusedAtDirtiness",
 			wantCheck:  fabricengine.CheckDirtiness,
 			wantStands: true,
+			withPair:   true,
 			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
-				const slug = "guard-reset-dirty"
-				pair, _ := addBroadPair(t, h, slug)
+				const slug = hubforge.TemplatePairSlug
+				pair, _ := pairLocationAndBranch(t, h, slug)
 				code := pair.WorktreePath()
 				f, err := fabricengine.Open(pair)
 				if err != nil {
@@ -131,9 +134,10 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 			name:       "ParentResetOverATrackedChangeOnARewrittenPathIsRefusedAtDirtiness",
 			wantCheck:  fabricengine.CheckDirtiness,
 			wantStands: true,
+			withPair:   true,
 			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
-				const slug = "guard-parent-reset"
-				pair, branch := addBroadPair(t, h, slug)
+				const slug = hubforge.TemplatePairSlug
+				pair, branch := pairLocationAndBranch(t, h, slug)
 				code := pair.WorktreePath()
 				mustGit(code, "branch", "--set-upstream-to=origin/"+branch)
 				head := commitFile(t, code, "landed.txt", "committed\n")
@@ -155,9 +159,10 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 			name:       "ParentResetOfABranchMovedSinceItWasJudgedIsRefused",
 			wantErr:    true,
 			wantStands: true,
+			withPair:   true,
 			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
-				const slug = "guard-parent-moved"
-				pair, branch := addBroadPair(t, h, slug)
+				const slug = hubforge.TemplatePairSlug
+				pair, branch := pairLocationAndBranch(t, h, slug)
 				code := pair.WorktreePath()
 				mustGit(code, "branch", "--set-upstream-to=origin/"+branch)
 				judged := commitFile(t, code, "judged.txt", "judged\n")
@@ -174,9 +179,10 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 			name:       "RemoveOverAnUntrackedFileIsRefusedWithoutForce",
 			wantErr:    true,
 			wantStands: true,
+			withPair:   true,
 			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
-				const slug = "guard-remove-unforced"
-				pair, _ := addBroadPair(t, h, slug)
+				const slug = hubforge.TemplatePairSlug
+				pair, _ := pairLocationAndBranch(t, h, slug)
 				writeUntracked(t, pair.WorktreePath(), "stray.txt", "stray\n")
 				_, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
 					return h.Topology.Remove(h.Location, slug, false, false, "")
@@ -185,10 +191,11 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 			},
 		},
 		{
-			name: "RemoveOverAnUntrackedFileGoesThroughWithForce",
+			name:     "RemoveOverAnUntrackedFileGoesThroughWithForce",
+			withPair: true,
 			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
-				const slug = "guard-remove-forced"
-				pair, _ := addBroadPair(t, h, slug)
+				const slug = hubforge.TemplatePairSlug
+				pair, _ := pairLocationAndBranch(t, h, slug)
 				writeUntracked(t, pair.WorktreePath(), "stray.txt", "stray\n")
 				res, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
 					return h.Topology.Remove(h.Location, slug, true, false, "")
@@ -224,7 +231,12 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := newBroadHub(t)
+			var h *hubforge.Hub
+			if tt.withPair {
+				h = newBroadPairHub(t)
+			} else {
+				h = newBroadHub(t)
+			}
 
 			got := tt.act(t, h)
 
@@ -258,10 +270,10 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 func TestRequiredSeams_RefuseAVerbBeforeItActs(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	const slug = "unsupplied"
-	h := newBroadHub(t)
+	const slug = hubforge.TemplatePairSlug
+	h := newBroadPairHub(t)
 	l := h.Location
-	pair, branch := addBroadPair(t, h, slug)
+	pair, branch := pairLocationAndBranch(t, h, slug)
 	code, weft := pair.WorktreePath(), h.PairRecordsSibling(slug)
 	weftBranch := fabriclayout.RecordsBranchName(branch)
 

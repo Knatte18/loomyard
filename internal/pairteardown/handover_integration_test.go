@@ -48,11 +48,15 @@ type handOverFixture struct {
 	sleeperG chan struct{}
 }
 
-// newHandOverHub returns a hub that the flow's fixtures share, one pair each.
+// plainPairShape is the start hub of a test that needs one plain pair under the template's slug.
+var plainPairShape = hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}}
+
+// newHandOverHub returns a copy of a hub that holds the template pair.
+// The flow's first fixture takes that pair, and each later fixture adds a pair of its own.
 func newHandOverHub(t *testing.T) *hubforge.Hub {
 	t.Helper()
 
-	return hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	return hubforge.CopyHub(t, plainPairShape)
 }
 
 // addHandOverFixture adds the pair of the run slug to h and builds the fixture around it.
@@ -60,7 +64,15 @@ func newHandOverHub(t *testing.T) *hubforge.Hub {
 func addHandOverFixture(t *testing.T, h *hubforge.Hub, slug string, plantTakeover bool) *handOverFixture {
 	t.Helper()
 
-	added := hubforge.AddPair(t, h, slug)
+	hubforge.AddPair(t, h, slug)
+	return wireHandOverFixture(t, h, slug, plantTakeover)
+}
+
+// wireHandOverFixture builds the fixture around the pair of the run slug, which h already holds.
+// The takeover entry is on the pair's records branch only when plantTakeover is set.
+func wireHandOverFixture(t *testing.T, h *hubforge.Hub, slug string, plantTakeover bool) *handOverFixture {
+	t.Helper()
+
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 	if err != nil {
 		t.Fatalf("ResolveWorktree: %v", err)
@@ -73,7 +85,7 @@ func addHandOverFixture(t *testing.T, h *hubforge.Hub, slug string, plantTakeove
 	gitkit.CommitFile(t, h.PairCodeWorktree(slug), "code-file.txt", "code\n", "code transition")
 	gitkit.CommitFile(t, h.PairRecordsSibling(slug), "records-file.txt", "records\n", "records transition")
 	if plantTakeover {
-		f.plantRunRecord(t, fabriclayout.RecordsBranchName(added.Branch), slug, shedengine.Status{State: shedengine.StateRunning}, &f.entry)
+		f.plantRunRecord(t, fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, h.PairCodeWorktree(slug))), slug, shedengine.Status{State: shedengine.StateRunning}, &f.entry)
 	}
 
 	sleeper := exec.Command("sleep", "300")
@@ -200,7 +212,7 @@ func TestHandOverOwnedElsewhere(t *testing.T) {
 		h := newHandOverHub(t)
 
 		t.Run("OwedCommitsAndArchiveTagsReachOriginTheProcessEndsAndThePairIsGone", func(t *testing.T) {
-			f := addHandOverFixture(t, h, "owed-run", false)
+			f := wireHandOverFixture(t, h, hubforge.TemplatePairSlug, false)
 			f.writeLocalBattenRecord(t)
 			// Only an uncommitted file leaves a tip origin lacks once the owed commits are pushed, so each side holds one to archive.
 			for _, dir := range []string{h.PairCodeWorktree(f.slug), h.PairRecordsSibling(f.slug)} {
@@ -289,7 +301,7 @@ func TestHandOverOwnedElsewhere(t *testing.T) {
 
 	t.Run("AFailedPushReturnsItsErrorAndWritesNoArchiveTagAndNoMark", func(t *testing.T) {
 		t.Parallel()
-		f := addHandOverFixture(t, newHandOverHub(t), "refused-run", false)
+		f := wireHandOverFixture(t, newHandOverHub(t), hubforge.TemplatePairSlug, false)
 		refuseRecordsPushes(t, f.h)
 
 		notify, lines := recordNotices()
@@ -336,11 +348,9 @@ func writeLedgerEntry(t *testing.T, hubPath string, key pushledger.Key, entry *p
 func TestPushRun_StopsShortOfAHeldRecordsCommit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	const slug = hubforge.TemplatePairSlug
+	h := newHandOverHub(t)
 	boardkit.InstallReplay(t)
-
-	const slug = "held-run"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	added := hubforge.AddPair(t, h, slug)
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 	if err != nil {
 		t.Fatalf("ResolveWorktree: %v", err)
@@ -357,7 +367,7 @@ func TestPushRun_StopsShortOfAHeldRecordsCommit(t *testing.T) {
 	push(pair, slug, pairteardown.RunPush{})
 
 	records := h.PairRecordsSibling(slug)
-	recordsRef := "refs/heads/" + fabriclayout.RecordsBranchName(added.Branch)
+	recordsRef := "refs/heads/" + fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, h.PairCodeWorktree(slug)))
 	originRecords := func() string { return gitkit.RevParse(t, h.RecordsBare, recordsRef) }
 	below := gitkit.CommitFile(t, records, "below.txt", "below\n", "records below the hold")
 	held := gitkit.CommitFile(t, records, "held.txt", "held\n", "held records")
@@ -465,7 +475,7 @@ func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 		h := newHandOverHub(t)
 
 		t.Run("OutsideThePairTheProcessEndsThePairIsGoneAndTheMarkStands", func(t *testing.T) {
-			f := addHandOverFixture(t, h, "outside-run", true)
+			f := wireHandOverFixture(t, h, hubforge.TemplatePairSlug, true)
 
 			err := run(f, pairteardown.RunPush{})
 
@@ -585,13 +595,14 @@ func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 	// The run slug is taken over on origin, and origin's prime records branch moved past the local tip.
 	// It returns the fixture, the prime's branch and the prime's local tip before any push.
 	const (
-		takenOverSlug = "taken-over-run"
+		takenOverSlug = hubforge.TemplatePairSlug
 		keptSlug      = "kept-run"
 	)
 	primeAhead := func(t *testing.T) (*handOverFixture, string, string) {
 		t.Helper()
+		h := newHandOverHub(t)
 		boardkit.InstallReplay(t)
-		f := addHandOverFixture(t, newHandOverHub(t), takenOverSlug, false)
+		f := wireHandOverFixture(t, h, takenOverSlug, false)
 		primeRecords := f.h.PrimeRecords()
 		branch := gitkit.CurrentBranch(t, primeRecords)
 		gitkit.Git(t, primeRecords, "push", "--set-upstream", "origin", branch)

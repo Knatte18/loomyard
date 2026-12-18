@@ -15,7 +15,7 @@ import (
 // so a new engine test of a rule raises the count and fails the cap.
 // TestBoltSquash_FoldsOriginAndRealignsBothClones is why the cap holds its hub and second-clone builders:
 // the squash's flow runs on both layouts of a hub, and its outcomes are table rows in internal/fabriccore.
-const builderCallCap = 66
+const builderCallCap = 65
 
 func TestEngineTests_StayWithinTheBuilderCallCap(t *testing.T) {
 	tiergate.Require(t, 0)

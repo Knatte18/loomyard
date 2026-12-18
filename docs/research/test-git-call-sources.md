@@ -7,7 +7,12 @@ by: test-git-call-sources, darn writer on claude-opus-5-5
 status: open
 outcome: >-
   open; the recommendation to cut the production git layer's lookups was acted on by `git-lookups-in-process`,
-  which reads repository config and remote URLs in process; the template and per-package restructures are still open.
+  which reads repository config and remote URLs in process;
+  the template recommendation was acted on by `hubforge-onerepo-fabric-teardown`
+  for `internal/fabricengine`, `internal/pairteardown` and `internal/landingshed`,
+  over templates that can now be one-repository hubs,
+  and is still open for `internal/battencli`, `internal/beamcli`, `internal/boardengine` and `internal/fabriccli`;
+  the restructure of `internal/battencli` and `internal/fabriccli` is open and left to `batten-fabric-test-restructure`.
 ```
 
 The package cost baselines show git processes as the bulk of the heaviest test packages' cost.

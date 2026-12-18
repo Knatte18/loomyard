@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
@@ -52,9 +53,9 @@ func installTenterInFreshHome(t *testing.T) (tenter, stateDir string) {
 func TestHostGit_RunsEachOperationOnTheOwnBranchUnderThePolicy(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	const slug = "host-git"
-	h := newBroadHub(t)
-	l, branch := addBroadPair(t, h, slug)
+	const slug = hubforge.TemplatePairSlug
+	h := newBroadPairHub(t)
+	l, branch := pairLocationAndBranch(t, h, slug)
 	worktree := l.WorktreePath()
 	tenter, stateDir := installTenterInFreshHome(t)
 

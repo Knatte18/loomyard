@@ -33,11 +33,10 @@ import (
 func TestReadRunPulled(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	boardkit.InstallReplay(t)
 
-	const slug = "pulled"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, slug)
+	const slug = hubforge.TemplatePairSlug
+	h := hubforge.CopyHub(t, plainPairShape)
+	boardkit.InstallReplay(t)
 	writeStatus(t, h.Location, slug, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Run-Shed"})
 	second := hubforge.CloneSecond(t, h)
 	hold := boardengine.Hold{
@@ -94,17 +93,17 @@ func TestReadRunPulled(t *testing.T) {
 }
 
 // TestReadRun_ListingAndCache drives a RunListing and ReadRun over one hub, with a pair for each step.
+// The first step takes the template pair the hub starts with.
 // The step that removes the never-tracked directories runs last, since it takes the other pair's status with them.
 func TestReadRun_ListingAndCache(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+
+	h := hubforge.CopyHub(t, plainPairShape)
 	boardkit.InstallReplay(t)
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-
 	t.Run("ARunListingReadsEveryRunAgainstItsFirstBoltReading", func(t *testing.T) {
-		const slug = "listed"
-		hubforge.AddPair(t, h, slug)
+		const slug = hubforge.TemplatePairSlug
 		writeStatus(t, h.Location, slug, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Run-Shed"})
 		parentOf := func(slug string) (string, error) { return hubgeom.ParentOf(h.Location, slug) }
 

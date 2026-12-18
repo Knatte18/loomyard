@@ -28,8 +28,8 @@ func TestTeardownLock_TakeOverMovesOntoTheTipPushedWhileItWaited(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const slug = "taken-over-mid-wait"
-	b := newBroadTakeoverHub(t, slug)
+	b := newBroadTakeoverHub(t)
+	slug := b.slug
 	h := b.hub
 	lockPath := fabriclayout.TeardownLockPath(h.Location.HubPath, slug)
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
@@ -136,9 +136,9 @@ func TestPairPushLock_PushSendsTheCommitsMadeWhileItWaited(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const slug = "push-lock-wait"
-	h := newBroadHub(t)
-	l, branch := addBroadPair(t, h, slug)
+	const slug = hubforge.TemplatePairSlug
+	h := newBroadPairHub(t)
+	l, branch := pairLocationAndBranch(t, h, slug)
 	records := fabricengine.RecordsWorktree(l)
 	release, err := fabricengine.HoldPairPushLock(l)
 	if err != nil {

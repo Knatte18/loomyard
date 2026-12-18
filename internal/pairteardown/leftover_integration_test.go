@@ -1,7 +1,8 @@
 //go:build !windows
 
 // leftover_integration_test.go drives RemoveOrphanPair, RemoveBenchPairs and a review pair's removals over hub pairs.
-// Each test is one flow over a hub that holds a pair for each of its steps, so the steps run one after another.
+// The orphan steps each take a copy of a hub holding a pair with local work.
+// The other tests are one flow over a hub that holds a pair for each of its steps, so the steps run one after another.
 // Its steps pin the archive-then-remove order and the checks that run first.
 
 package pairteardown_test
@@ -56,15 +57,31 @@ func ownerArchiveTags(t *testing.T, bare, slug string) []string {
 	return strings.Fields(gitkit.Git(t, bare, "tag", "--list", fabriclayout.OwnerArchiveTagPrefix+slug+"/*"))
 }
 
+// pairWithLocalWork is a hub holding the template pair, with a local commit origin lacks and an uncommitted file.
+var pairWithLocalWork = &hubforge.Registration{
+	Key:  "pairteardown-pair-with-local-work",
+	Base: plainPairShape,
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		addLocalWork(tb, h, hubforge.TemplatePairSlug)
+	},
+}
+
 // addPairWithLocalWork adds the pair slug to h with a local commit origin lacks and an uncommitted file.
 func addPairWithLocalWork(t *testing.T, h *hubforge.Hub, slug string) {
 	t.Helper()
 
 	hubforge.AddPair(t, h, slug)
+	addLocalWork(t, h, slug)
+}
+
+// addLocalWork gives the pair slug of h a local commit origin lacks and an uncommitted file.
+func addLocalWork(tb testing.TB, h *hubforge.Hub, slug string) {
+	tb.Helper()
+
 	code := h.PairCodeWorktree(slug)
-	gitkit.CommitFile(t, code, "local.txt", "local\n", "a commit origin lacks")
+	gitkit.CommitFile(tb, code, "local.txt", "local\n", "a commit origin lacks")
 	if err := os.WriteFile(filepath.Join(code, "uncommitted.txt"), []byte("uncommitted\n"), 0o644); err != nil {
-		t.Fatalf("write the uncommitted file: %v", err)
+		tb.Fatalf("write the uncommitted file: %v", err)
 	}
 }
 
@@ -130,16 +147,15 @@ func refuseCodePushesNaming(t *testing.T, h *hubforge.Hub, part string) {
 	}
 }
 
-// TestRemoveOrphanPair drives RemoveOrphanPair over orphan pairs, one pair for each step of a flow over one hub.
-// Each pair holds a local commit origin lacks and an uncommitted file.
-// The step that has the archive tag push refused runs last, since its hook stays on the code origin.
+// TestRemoveOrphanPair drives RemoveOrphanPair over an orphan pair, each step over a hub copy of its own.
+// The pair holds a local commit origin lacks and an uncommitted file.
 func TestRemoveOrphanPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	// requireRefused fails the test unless slug's removal errs with wantErr and leaves the pair standing, untagged.
-	requireRefused := func(t *testing.T, slug, wantErr string) {
+	const slug = hubforge.TemplatePairSlug
+	// requireRefused fails the test unless the removal of slug errs with wantErr and leaves the pair standing, untagged.
+	requireRefused := func(t *testing.T, h *hubforge.Hub, wantErr string) {
 		t.Helper()
 		_, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug)
 		if err == nil || !strings.Contains(err.Error(), wantErr) {
@@ -152,8 +168,8 @@ func TestRemoveOrphanPair(t *testing.T) {
 	}
 
 	t.Run("AnOrphanPairIsArchivedAndRemoved", func(t *testing.T) {
-		const slug = "orphan-run"
-		addPairWithLocalWork(t, h, slug)
+		t.Parallel()
+		h := hubforge.CopyRegistered(t, pairWithLocalWork)
 
 		if _, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug); err != nil {
 			t.Fatalf("RemoveOrphanPair() error = %v; want nil", err)
@@ -172,37 +188,37 @@ func TestRemoveOrphanPair(t *testing.T) {
 	})
 
 	t.Run("ABoardEntryNamingThePairRefusesTheRemoval", func(t *testing.T) {
-		const slug = "orphan-board"
-		addPairWithLocalWork(t, h, slug)
+		t.Parallel()
+		h := hubforge.CopyRegistered(t, pairWithLocalWork)
 		holdBoardEntry(t, h, slug)
 
-		requireRefused(t, slug, "a board entry names it")
+		requireRefused(t, h, "a board entry names it")
 	})
 
 	t.Run("ABattenRunDirectoryNamingThePairRefusesTheRemoval", func(t *testing.T) {
-		const slug = "orphan-rundir"
-		addPairWithLocalWork(t, h, slug)
+		t.Parallel()
+		h := hubforge.CopyRegistered(t, pairWithLocalWork)
 		if err := os.MkdirAll(shedrun.RunDir(h.Location, slug), 0o755); err != nil {
 			t.Fatalf("create the batten run directory: %v", err)
 		}
 
-		requireRefused(t, slug, "a batten run directory names it")
+		requireRefused(t, h, "a batten run directory names it")
 	})
 
 	t.Run("ALiveRegisteredProcessRefusesTheRemoval", func(t *testing.T) {
-		const slug = "orphan-live"
-		addPairWithLocalWork(t, h, slug)
+		t.Parallel()
+		h := hubforge.CopyRegistered(t, pairWithLocalWork)
 		registerLiveProcess(t, h, slug)
 
-		requireRefused(t, slug, "a process registered under it lives")
+		requireRefused(t, h, "a process registered under it lives")
 	})
 
 	t.Run("ARefusedArchiveTagPushLeavesThePairStanding", func(t *testing.T) {
-		const slug = "orphan-refused"
-		addPairWithLocalWork(t, h, slug)
+		t.Parallel()
+		h := hubforge.CopyRegistered(t, pairWithLocalWork)
 		refuseCodePushesNaming(t, h, "")
 
-		requireRefused(t, slug, "archive the tips")
+		requireRefused(t, h, "archive the tips")
 	})
 }
 

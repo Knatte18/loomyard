@@ -38,19 +38,30 @@ const TemplatePairSlug = "pair"
 // No tb.TempDir path element carries this prefix, so no copy path has a template root as a string prefix.
 const templatePrefix = "hubforge-template-"
 
+// oneRepositoryMark ends the name of a one-repository shape, so no such shape shares a name with a two-origin one.
+const oneRepositoryMark = "@one-repository"
+
 // Shape is the hub a template is built as: the anchor ("." or "backend") plus the ordered slugs of the pairs added to it.
+// OneRepository builds the hub over one origin that holds the code, the records and the board.
+// `lym fabric clone --single-repo` seeds that origin from the code repository on its main branch.
 type Shape struct {
-	Anchor string
-	Pairs  []string
+	Anchor        string
+	Pairs         []string
+	OneRepository bool
 }
 
 // name is the fixture name failures cite: the anchor, a plus sign and the comma-joined pair slugs.
+// A one-repository shape's name ends in a mark.
 func (s Shape) name() string {
-	return s.Anchor + "+" + strings.Join(s.Pairs, ",")
+	name := s.Anchor + "+" + strings.Join(s.Pairs, ",")
+	if s.OneRepository {
+		name += oneRepositoryMark
+	}
+	return name
 }
 
 // Shapes returns the closed set of shapes CopyHub and SharedHub accept:
-// the "." and "backend" anchors, each with no pair and with the one pair TemplatePairSlug.
+// the "." and "backend" anchors, each with no pair and with the one pair TemplatePairSlug, all two-origin.
 func Shapes() []Shape {
 	var shapes []Shape
 	for _, anchor := range []string{".", "backend"} {
@@ -66,7 +77,7 @@ func Shapes() []Shape {
 type Registration struct {
 	// Key names the template in every failure about it.
 	Key string
-	// Base is the anchor and the ordered pair slugs the hub is built with before Build runs.
+	// Base is the anchor, the ordered pair slugs and the hub kind the hub is built with before Build runs.
 	Base Shape
 	// Build brings the template's hub to its start state; a nil Build leaves the base hub as it is.
 	// It captures no per-call data: a test derives the paths it needs from its copy's Hub,
@@ -76,8 +87,8 @@ type Registration struct {
 	// It makes no process-wide change the TB cannot see, since every later copy or test in the binary would inherit it:
 	// no os.Setenv, os.MkdirTemp, global git config, package-global seam setter or once-only registration.
 	// It also reaches no code whose result such a registration changes, such as a Bolt replay.
-	// It pushes every commit it makes on the board, and pushes nothing else into the records bare:
-	// the build fails when the board's HEAD is not its branch's tip in the records bare.
+	// It pushes every commit it makes on the board, and pushes nothing else to the board's upstream:
+	// the build fails when the board's HEAD is not the tip of the board's upstream in the records bare.
 	Build func(tb testing.TB, h *Hub)
 }
 
@@ -104,14 +115,16 @@ func shapeRegistration(tb testing.TB, shape Shape) *Registration {
 
 // hubTemplate is one built template: the root that holds the bares and the hub, and the Hub built there.
 // primeCwd is the directory the Hub's Location resolves from, and fingerprint is the digest of the tree at build time.
+// boardPushRefspec is the refspec a copy force-pushes the board's folded HEAD with.
 // poisoned is set once a write to the shared tree is seen.
 type hubTemplate struct {
-	name        string
-	root        string
-	hub         *Hub
-	primeCwd    string
-	fingerprint string
-	poisoned    atomic.Bool
+	name             string
+	root             string
+	hub              *Hub
+	primeCwd         string
+	fingerprint      string
+	boardPushRefspec string
+	poisoned         atomic.Bool
 }
 
 // templateSlot is the cache entry of one key: the registration that owns the key and the template built for it.
@@ -192,6 +205,7 @@ func buildTemplate(tb testing.TB, registration *Registration) (*hubTemplate, []s
 
 // buildTemplateIn builds registration's template in its own lymtemp root, never from a copy of another template.
 // It copies the bares, clones the hub, adds the base shape's pairs and runs Build.
+// A one-repository base copies the code bare alone, as the one origin, and seeds the hub's records and board into it.
 // It then checks the board against its upstream tip, packs every repository and takes the fingerprint.
 func buildTemplateIn(tb testing.TB, registration *Registration) *hubTemplate {
 	tb.Helper()
@@ -207,52 +221,76 @@ func buildTemplateIn(tb testing.TB, registration *Registration) *hubTemplate {
 		tb.Fatalf("resolve root: %v", err)
 	}
 
-	templateWarp, templateWeft := buildBareTemplate()
-	warpBare := filepath.Join(root, "bares", "warp-bare")
-	weftBare := filepath.Join(root, "bares", "weft-bare")
-	if err := copyDirRecursive(templateWarp, warpBare); err != nil {
-		tb.Fatalf("copy warp bare: %v", err)
-	}
-	if err := copyDirRecursive(templateWeft, weftBare); err != nil {
-		tb.Fatalf("copy weft bare: %v", err)
-	}
+	oneRepository := registration.Base.OneRepository
 	container := filepath.Join(root, "container")
-	if err := os.Mkdir(container, 0o755); err != nil {
-		tb.Fatalf("mkdir container: %v", err)
+	var hub *Hub
+	var primeCwd string
+	templateWarp, templateWeft := buildBareTemplate()
+	if oneRepository {
+		origin := filepath.Join(root, "bares", "origin")
+		if err := copyDirRecursive(templateWarp, origin); err != nil {
+			tb.Fatalf("copy the origin: %v", err)
+		}
+		if err := os.Mkdir(container, 0o755); err != nil {
+			tb.Fatalf("mkdir container: %v", err)
+		}
+		hub, primeCwd = cloneHub(tb, registration.Base.Anchor, origin, origin, container, true)
+	} else {
+		warpBare := filepath.Join(root, "bares", "warp-bare")
+		weftBare := filepath.Join(root, "bares", "weft-bare")
+		if err := copyDirRecursive(templateWarp, warpBare); err != nil {
+			tb.Fatalf("copy warp bare: %v", err)
+		}
+		if err := copyDirRecursive(templateWeft, weftBare); err != nil {
+			tb.Fatalf("copy weft bare: %v", err)
+		}
+		if err := os.Mkdir(container, 0o755); err != nil {
+			tb.Fatalf("mkdir container: %v", err)
+		}
+		hub, primeCwd = cloneHub(tb, registration.Base.Anchor, warpBare, weftBare, container, false)
 	}
-
-	hub, primeCwd := cloneHub(tb, registration.Base.Anchor, warpBare, weftBare, container, false)
 	for _, slug := range registration.Base.Pairs {
 		AddPair(tb, hub, slug)
 	}
 	if registration.Build != nil {
 		registration.Build(tb, hub)
 	}
-	requireBoardAtUpstreamTip(tb, hub)
+	boardPushRefspec := requireBoardAtUpstreamTip(tb, hub, oneRepository)
 	packRepositories(tb, root)
 
 	built, err := fingerprint(root)
 	if err != nil {
 		tb.Fatalf("fingerprint: %v", err)
 	}
-	return &hubTemplate{name: registration.Key, root: root, hub: hub, primeCwd: primeCwd, fingerprint: built}
+	return &hubTemplate{name: registration.Key, root: root, hub: hub, primeCwd: primeCwd, fingerprint: built, boardPushRefspec: boardPushRefspec}
 }
 
-// requireBoardAtUpstreamTip fails tb unless the board's HEAD is the tip of the board's branch in the records bare.
+// requireBoardAtUpstreamTip fails tb unless the board's HEAD is the tip of the board's upstream in the records bare.
 // The tip is read from the bare, never from the board's tracking ref,
 // so a commit pushed into the bare from elsewhere counts.
 // A copy folds its relocated binding into the board's HEAD and force-pushes it.
 // That would drop any commit the bare holds beyond that HEAD.
-func requireBoardAtUpstreamTip(tb testing.TB, h *Hub) {
+// It returns the refspec that force-push names.
+// A two-origin board's upstream is its branch under refs/heads/, which pushing HEAD reaches.
+// A one-repository board's upstream is the ref its branch merges from, outside refs/heads/.
+// A refspec of HEAD alone would force the board onto origin's code branch, so the push names that ref.
+func requireBoardAtUpstreamTip(tb testing.TB, h *Hub, oneRepository bool) string {
 	tb.Helper()
 
 	board := h.BoardDir()
 	branch := gitkit.CurrentBranch(tb, board)
 	head := gitkit.RevParse(tb, board, "HEAD")
-	tip := gitkit.RevParse(tb, h.RecordsBare, "refs/heads/"+branch)
-	if head != tip {
-		tb.Fatalf("the board's HEAD %s is not the tip %s of %s in the records bare; push every board commit, and push nothing else into the bare", head, tip, branch)
+	upstream := "refs/heads/" + branch
+	pushRefspec := "HEAD"
+	if oneRepository {
+		upstream = gitkit.Git(tb, board, "config", "--get", "branch."+branch+".merge")
+		pushRefspec = "HEAD:" + upstream
 	}
+	tip := gitkit.RevParse(tb, h.RecordsBare, upstream)
+	if head != tip {
+		tb.Fatalf("the board's HEAD %s is not the tip %s of %s in the records bare; push every board commit, and push nothing else to it", head, tip, upstream)
+	}
+	return pushRefspec
 }
 
 // packRepositories packs every repository under root, so it holds no loose object and no loose branch ref.
@@ -460,23 +498,23 @@ func copyTemplate(tb testing.TB, template *hubTemplate) *Hub {
 		tb.Fatalf("hubforge: copy of %q: %v", template.name, err)
 	}
 	hub := hubAt(tb, template, root)
-	commitRelocatedBinding(tb, fabriclayout.BoltDir(hub.Path))
+	commitRelocatedBinding(tb, fabriclayout.BoltDir(hub.Path), template.boardPushRefspec)
 	return hub
 }
 
 // commitRelocatedBinding amends the board's HEAD commit to fold in the relocated `.lym-warp` binding.
-// It then force-pushes that commit to the copy's own records bare.
+// It then force-pushes that commit to the board's upstream in the copy's own records bare, through pushRefspec.
 // The relocation rewrites the binding's working-tree file.
 // The committed blob, compressed in the object store, still names the template's warp bare.
 // Amending the commit leaves the board clean against its HEAD and upstream.
 // It keeps the board's history as long as the template's.
 // The amend names the binding file, so it stages the file itself.
 // Git writes the reflog entries of HEAD, the branch and the tracking ref as for any commit and push.
-func commitRelocatedBinding(tb testing.TB, boardDir string) {
+func commitRelocatedBinding(tb testing.TB, boardDir, pushRefspec string) {
 	tb.Helper()
 
 	gitkit.Git(tb, boardDir, "commit", "--amend", "--no-edit", "--quiet", "--", fabriclayout.WarpBindingFileName)
-	gitkit.Git(tb, boardDir, "push", "--force", "--quiet", "origin", "HEAD")
+	gitkit.Git(tb, boardDir, "push", "--force", "--quiet", "origin", pushRefspec)
 }
 
 // SharedHub returns the template's own hub for a test that only reads it:

@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
@@ -85,8 +86,8 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 	})
 
 	t.Run("RollsBackAFailedAddOfAPairOriginHolds", func(t *testing.T) {
-		const slug = "add-rolled-back"
-		h := removedPair(t, slug)
+		const slug = hubforge.TemplatePairSlug
+		h := removedPair(t)
 		l := h.Location
 		recordsRoot := mustRecordsRepoRoot(t, l)
 		// A records branch on origin past its archive tag makes the pair live, so Add adopts both branches from origin.
@@ -235,10 +236,10 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 
 	t.Run("WithRemote", func(t *testing.T) {
 		t.Parallel()
-		const slug = "remove-remote"
-		h := newBroadHub(t)
+		const slug = hubforge.TemplatePairSlug
+		h := newBroadPairHub(t)
 		l := h.Location
-		_, branch := addBroadPair(t, h, slug)
+		_, branch := pairLocationAndBranch(t, h, slug)
 		recordsBranch := fabriclayout.RecordsBranchName(branch)
 		recordsTip := commitFile(t, h.PairRecordsSibling(slug), "_lym/record.txt", "run record\n")
 		recordsRoot := mustRecordsRepoRoot(t, l)
@@ -321,23 +322,30 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		)
 	})
 
-	const checkedOut = "remove-checked-out"
 	checkouts := []struct {
-		name, prefix, colleague string
+		name string
+		// slug is the pair's slug; a colleague's branch named after it makes the slug's name part of the row.
+		slug string
+		// prefixed copies the hub whose pair sits on a branch under a prefix, with a topology of that prefix.
+		prefixed  bool
+		colleague string
 		// ownOnlyOnOrigin deletes the slug's own branches locally before the removal, leaving origin's.
 		ownOnlyOnOrigin bool
 	}{
-		{"AfterACheckoutOfAColleaguesBranch", "", "knut/colleague-work", false},
-		{"AfterACheckoutOfAColleaguesBranchNamedAfterTheSlug", "me/", "knut/" + checkedOut, false},
-		{"AfterACheckoutOfAColleaguesBranchNamedAfterTheSlugWithTheOwnBranchesOnlyOnOrigin", "me/", "knut/" + checkedOut, true},
+		{"AfterACheckoutOfAColleaguesBranch", hubforge.TemplatePairSlug, false, "knut/colleague-work", false},
+		{"AfterACheckoutOfAColleaguesBranchNamedAfterTheSlug", prefixedPairSlug, true, "knut/" + prefixedPairSlug, false},
+		{"AfterACheckoutOfAColleaguesBranchNamedAfterTheSlugWithTheOwnBranchesOnlyOnOrigin", prefixedPairSlug, true, "knut/" + prefixedPairSlug, true},
 	}
 	for _, tt := range checkouts {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			h := newBroadHub(t)
-			h.Topology = fabricengine.NewTopology(fabricengine.Config{BranchPrefix: tt.prefix})
+			h := newBroadPairHub(t)
+			if tt.prefixed {
+				h = newBroadPrefixedPairHub(t)
+			}
 			l := h.Location
-			pair, own := addBroadPair(t, h, checkedOut)
+			checkedOut := tt.slug
+			pair, own := pairLocationAndBranch(t, h, checkedOut)
 			ownRecords := fabriclayout.RecordsBranchName(own)
 			commitFile(t, h.PairRecordsSibling(checkedOut), "_lym/record.txt", "run record\n")
 			mustGit(h.PairCodeWorktree(checkedOut), "branch", tt.colleague)
@@ -379,10 +387,10 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 
 	t.Run("OriginUnreachable", func(t *testing.T) {
 		t.Parallel()
-		const slug = "remove-unreachable"
-		h := newBroadHub(t)
+		const slug = hubforge.TemplatePairSlug
+		h := newBroadPairHub(t)
 		l := h.Location
-		_, branch := addBroadPair(t, h, slug)
+		_, branch := pairLocationAndBranch(t, h, slug)
 		recordsRoot := mustRecordsRepoRoot(t, l)
 		recordsTip := refAt(t, recordsRoot, "refs/heads/"+fabriclayout.RecordsBranchName(branch))
 		mustBreakOrigin(t, recordsRoot)
@@ -417,10 +425,9 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 				t.Skip("directory mode bits bind neither Windows nor root")
 			}
-			const slug = "remove-read-only"
-			h := newBroadHub(t)
+			const slug = hubforge.TemplatePairSlug
+			h := newBroadPairHub(t)
 			l := h.Location
-			addBroadPair(t, h, slug)
 			weft := h.PairRecordsSibling(slug)
 			commitFile(t, weft, "scratch/cache/entry.txt", "a cached file\n")
 			permkit.Chmod(t, filepath.Join(weft, "scratch", "cache"), 0o555)
@@ -446,10 +453,10 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 
 	t.Run("DiscardsAnUnlandedTaskBranchUnderAnArchiveTag", func(t *testing.T) {
 		t.Parallel()
-		const slug = "discard-unlanded"
-		h := newBroadHub(t)
+		const slug = hubforge.TemplatePairSlug
+		h := newBroadPairHub(t)
 		l := h.Location
-		_, branch := addBroadPair(t, h, slug)
+		_, branch := pairLocationAndBranch(t, h, slug)
 		localTip := commitFile(t, h.PairCodeWorktree(slug), "unlanded.txt", "work no parent holds\n")
 		// With no in-flight probe the removal's housekeeping runs the full gc, which writes a commit graph.
 		recordsRoot := mustRecordsRepoRoot(t, l)
@@ -640,10 +647,10 @@ func TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch(t *testing.T
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const slug = "stale-pair"
-	h := newBroadHub(t)
+	const slug = hubforge.TemplatePairSlug
+	h := newBroadPairHub(t)
 	l := h.Location
-	_, branch := addBroadPair(t, h, slug)
+	_, branch := pairLocationAndBranch(t, h, slug)
 	recordsBranch := fabriclayout.RecordsBranchName(branch)
 	recordsPath := h.PairRecordsSibling(slug)
 	recordsTip := commitFile(t, recordsPath, "tracked.md", "committed\n")

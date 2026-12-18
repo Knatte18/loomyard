@@ -1,6 +1,8 @@
-// broadrig_test.go is the shared rig of the engine's broad tests:
-// a fresh hub and pair, a verb parked on a lock its test holds, the counting run's per-call trace directories,
-// and the reads and assertions over refs, worktrees, junctions, files and mutation kinds.
+// broadrig_test.go is the shared rig of the engine's broad tests.
+// It copies each test's hub from a hub template and adds the pairs a template lacks.
+// It parks a verb on a lock its test holds and keeps the counting run's per-call trace directories.
+// It also holds the reads and assertions over refs, worktrees, junctions, files and mutation kinds.
+// The package's registered hub templates, for each start hub beyond the closed shape set, live here too.
 //
 // A counting run counts the git processes each verb call starts.
 // It sets the variable countingRunRootEnv names to an absolute directory.
@@ -98,34 +100,130 @@ func setEnvForCall(t *testing.T, key, value string) (restore func()) {
 	}
 }
 
+// copyBroadShape returns a copy of the template of shape, which is one of the closed shape set, that t owns.
+func copyBroadShape(t testing.TB, shape hubforge.Shape) *hubforge.Hub {
+	t.Helper()
+	return hubforge.CopyHub(t, shape)
+}
+
+// copyBroadRegistered returns a copy of the template of registration that t owns.
+func copyBroadRegistered(t testing.TB, registration *hubforge.Registration) *hubforge.Hub {
+	t.Helper()
+	return hubforge.CopyRegistered(t, registration)
+}
+
 // newBroadHub returns a fresh two-repository hub at the "." anchor, holding no pair.
 func newBroadHub(t *testing.T) *hubforge.Hub {
 	t.Helper()
-	return hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	return copyBroadShape(t, hubforge.Shape{Anchor: "."})
+}
+
+// newBroadPairHub returns a fresh two-repository hub at the "." anchor, holding the pair hubforge.TemplatePairSlug.
+func newBroadPairHub(t *testing.T) *hubforge.Hub {
+	t.Helper()
+	return copyBroadShape(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+}
+
+// oneRepositoryHub is a one-repository hub at the "." anchor, holding no pair.
+var oneRepositoryHub = &hubforge.Registration{
+	Key:  "fabricengine-one-repository",
+	Base: hubforge.Shape{Anchor: ".", OneRepository: true},
 }
 
 // newBroadOneRepoHub returns a fresh one-repository hub, holding no pair.
 func newBroadOneRepoHub(t *testing.T) *hubforge.Hub {
 	t.Helper()
-	return hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
+	return copyBroadRegistered(t, oneRepositoryHub)
+}
+
+// syncPairHub is a hub holding the pair hubforge.TemplatePairSlug, whose two branches track their origin branches.
+var syncPairHub = &hubforge.Registration{
+	Key:  "fabricengine-sync-pair",
+	Base: hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}},
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		tb.Helper()
+		_, branch := pairLocationAndBranch(tb, h, hubforge.TemplatePairSlug)
+		syncGit(tb, h.PairCodeWorktree(hubforge.TemplatePairSlug), "branch", "--set-upstream-to=origin/"+branch)
+		syncGit(tb, h.PairRecordsSibling(hubforge.TemplatePairSlug), "branch", "--set-upstream-to=origin/"+fabriclayout.RecordsBranchName(branch))
+	},
+}
+
+// takeoverRunHub is a hub whose pair hubforge.TemplatePairSlug holds a run record on its records branch.
+// The prime's records branch holds the same record, and both records branches are pushed.
+var takeoverRunHub = &hubforge.Registration{
+	Key:  "fabricengine-takeover-run",
+	Base: hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}},
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		tb.Helper()
+		slug := hubforge.TemplatePairSlug
+		statusRel, err := fabricengine.TreeStatusRelForTest(slug)
+		if err != nil {
+			tb.Fatalf("TreeStatusRelForTest(%q) error = %v", slug, err)
+		}
+		_, branch := pairLocationAndBranch(tb, h, slug)
+		const record = `{"kept":"as is"}`
+		commitFile(tb, h.PairRecordsSibling(slug), statusRel, record)
+		gitkit.Git(tb, h.PairRecordsSibling(slug), "push", "origin", fabriclayout.RecordsBranchName(branch))
+		commitFile(tb, h.PrimeRecords(), statusRel, record)
+		gitkit.Git(tb, h.PrimeRecords(), "push", "origin", headBranch(tb, h.PrimeRecords()))
+	},
+}
+
+// prefixedPairSlug is the slug of the pair of prefixedPairHub.
+// Its name is part of what the tests that copy that hub assert, through the branches of a colleague.
+const prefixedPairSlug = "remove-checked-out"
+
+// prefixedPairBranchPrefix is the branch prefix of the topology prefixedPairHub's pair was added through.
+const prefixedPairBranchPrefix = "me/"
+
+// prefixedPairHub is a hub holding the pair prefixedPairSlug, added on a branch under prefixedPairBranchPrefix.
+var prefixedPairHub = &hubforge.Registration{
+	Key:  "fabricengine-prefixed-pair",
+	Base: hubforge.Shape{Anchor: "."},
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		tb.Helper()
+		h.Topology = fabricengine.NewTopology(fabricengine.Config{BranchPrefix: prefixedPairBranchPrefix})
+		addBroadPairWith(tb, h, prefixedPairSlug, fabricengine.AddOptions{})
+	},
+}
+
+// newBroadPrefixedPairHub returns a fresh hub holding the pair prefixedPairSlug.
+// Its topology adds pairs under the branch prefix that pair was added with.
+func newBroadPrefixedPairHub(t *testing.T) *hubforge.Hub {
+	t.Helper()
+	h := copyBroadRegistered(t, prefixedPairHub)
+	h.Topology = fabricengine.NewTopology(fabricengine.Config{BranchPrefix: prefixedPairBranchPrefix})
+	return h
+}
+
+// pairLocation returns the location of the code worktree of slug in h.
+func pairLocation(t testing.TB, h *hubforge.Hub, slug string) *lymcwd.Location {
+	t.Helper()
+	l, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
+	if err != nil {
+		t.Fatalf("ResolveWorktree(%s): %v", h.PairCodeWorktree(slug), err)
+	}
+	return l
+}
+
+// pairLocationAndBranch returns the location of the code worktree of slug in h and the branch that worktree is on.
+func pairLocationAndBranch(t testing.TB, h *hubforge.Hub, slug string) (*lymcwd.Location, string) {
+	t.Helper()
+	return pairLocation(t, h, slug), headBranch(t, h.PairCodeWorktree(slug))
 }
 
 // addBroadPair adds slug to h and pushes both of its branches.
 // It returns the location of the pair's code worktree and the pair's code branch.
-func addBroadPair(t *testing.T, h *hubforge.Hub, slug string) (*lymcwd.Location, string) {
+func addBroadPair(t testing.TB, h *hubforge.Hub, slug string) (*lymcwd.Location, string) {
 	t.Helper()
 	return addBroadPairWith(t, h, slug, fabricengine.AddOptions{})
 }
 
 // addBroadPairWith is addBroadPair with the options of the add.
-func addBroadPairWith(t *testing.T, h *hubforge.Hub, slug string, opts fabricengine.AddOptions) (*lymcwd.Location, string) {
+func addBroadPairWith(t testing.TB, h *hubforge.Hub, slug string, opts fabricengine.AddOptions) (*lymcwd.Location, string) {
 	t.Helper()
 	added := hubforge.AddPairWith(t, h, slug, opts)
-	l, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
-	if err != nil {
-		t.Fatalf("ResolveWorktree(%s): %v", h.PairCodeWorktree(slug), err)
-	}
-	return l, added.Branch
+	return pairLocation(t, h, slug), added.Branch
 }
 
 // addBroadMergeTask adds the pair beam and, forked from it, the pair of the task merging the beam's parent.
@@ -139,7 +237,7 @@ func addBroadMergeTask(t *testing.T, h *hubforge.Hub, beam string) string {
 }
 
 // commitFile commits content at the slash-separated path rel of the checkout at dir and returns the new HEAD.
-func commitFile(t *testing.T, dir, rel, content string) string {
+func commitFile(t testing.TB, dir, rel, content string) string {
 	t.Helper()
 	return gitkit.CommitFile(t, dir, rel, content, "commit "+rel)
 }
@@ -168,13 +266,12 @@ func setupConflictingDivergence(t *testing.T, dir, branch, filename string) {
 	gitkit.CommitFile(t, dir, filename, "current content\n", "diverge "+filename+" on current")
 }
 
-// removedPair returns a fresh hub to which slug was added and then removed.
-func removedPair(t *testing.T, slug string) *hubforge.Hub {
+// removedPair returns a fresh hub from which the pair hubforge.TemplatePairSlug was removed.
+func removedPair(t *testing.T) *hubforge.Hub {
 	t.Helper()
-	h := newBroadHub(t)
-	addBroadPair(t, h, slug)
-	if _, err := h.Topology.Remove(h.Location, slug, false, false, ""); err != nil {
-		t.Fatalf("setup Remove(%q): %v", slug, err)
+	h := newBroadPairHub(t)
+	if _, err := h.Topology.Remove(h.Location, hubforge.TemplatePairSlug, false, false, ""); err != nil {
+		t.Fatalf("setup Remove(%q): %v", hubforge.TemplatePairSlug, err)
 	}
 	return h
 }
@@ -357,7 +454,7 @@ func findCleanupEntry(t *testing.T, entries []fabriclayout.CleanupBranchEntry, b
 }
 
 // headBranch returns the branch the checkout at dir is on.
-func headBranch(t *testing.T, dir string) string {
+func headBranch(t testing.TB, dir string) string {
 	t.Helper()
 	return gitkit.CurrentBranch(t, dir)
 }

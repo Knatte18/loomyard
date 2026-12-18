@@ -37,12 +37,13 @@ type syncPair struct {
 	recordsBranch string
 }
 
-// newSyncPair builds a hub holding the pair slug, both of its branches pushed and tracking origin.
-func newSyncPair(t *testing.T, slug string) syncPair {
+// newSyncPair copies a hub holding the pair hubforge.TemplatePairSlug, both of its branches pushed and tracking origin.
+func newSyncPair(t *testing.T) syncPair {
 	t.Helper()
-	h := newBroadHub(t)
-	l, branch := addBroadPair(t, h, slug)
-	p := syncPair{
+	const slug = hubforge.TemplatePairSlug
+	h := copyBroadRegistered(t, syncPairHub)
+	l, branch := pairLocationAndBranch(t, h, slug)
+	return syncPair{
 		hub:           h,
 		location:      l,
 		slug:          slug,
@@ -51,13 +52,10 @@ func newSyncPair(t *testing.T, slug string) syncPair {
 		codeBranch:    branch,
 		recordsBranch: fabriclayout.RecordsBranchName(branch),
 	}
-	syncGit(t, p.code, "branch", "--set-upstream-to=origin/"+p.codeBranch)
-	syncGit(t, p.records, "branch", "--set-upstream-to=origin/"+p.recordsBranch)
-	return p
 }
 
 // syncGit runs git in dir and returns its trimmed output, failing the test when git fails.
-func syncGit(t *testing.T, dir string, args ...string) string {
+func syncGit(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	out, err := gitexec.Run(gitArgsFor(dir, args), dir)
 	if err != nil {
@@ -180,7 +178,7 @@ func TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin(t *testing.T) {
 
 	t.Run("PairFastForwardsBothSidesThenRefusesARewoundBranch", func(t *testing.T) {
 		t.Parallel()
-		p := newSyncPair(t, "pull-pair")
+		p := newSyncPair(t)
 		f, err := fabricengine.Open(p.location)
 		if err != nil {
 			t.Fatalf("Open() error = %v", err)
@@ -345,7 +343,6 @@ func (endedLedger) CommitRuns(before, after []byte, _ []string) ([]string, error
 func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	t.Cleanup(fabricengine.RegisterBoltReplayer(endedLedger{}))
 
 	rows := []struct {
 		name string
@@ -657,10 +654,16 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			requireSyncTip(t, p.records, "HEAD", recordsTip)
 		}},
 	}
-	for _, row := range rows {
+	// Each row's hub is copied before the replayer is registered, which every verb in the process then reads.
+	pairs := make([]syncPair, len(rows))
+	for i := range rows {
+		pairs[i] = newSyncPair(t)
+	}
+	t.Cleanup(fabricengine.RegisterBoltReplayer(endedLedger{}))
+	for i, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			row.run(t, newSyncPair(t, "sync-push"))
+			row.run(t, pairs[i])
 		})
 	}
 }
@@ -678,8 +681,8 @@ func TestCommit_CommitsOnlyTheNamedPathsAndRecordsEachCommit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const slug = "commit-pair"
-	p := newSyncPair(t, slug)
+	p := newSyncPair(t)
+	slug := p.slug
 	f, err := fabricengine.Open(p.location)
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)

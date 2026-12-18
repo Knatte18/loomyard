@@ -15,6 +15,14 @@
 // A build that fails fails its caller and every later caller naming the key, without a rebuild.
 // CopyHub and CopyRegistered relocate the template into the test's own tb.TempDir.
 //
+// A Registration whose Base carries Shape's OneRepository mark builds its template as a one-repository hub:
+// one origin, copied from the code bare, holds the code, and the records and board the clone seeds under it.
+// The build checks the board against the ref its branch merges from in that origin,
+// and a copy force-pushes its folded board commit to that ref, never to origin's code branch.
+// The mark is part of the shape's name, so CopyHub and SharedHub refuse a one-repository shape,
+// and a one-repository template takes a registration of its own.
+// NewOneRepoHub stays for a one-off hub and for one on a code branch other than main.
+//
 // A build's process-wide calls are outside its TB's reach.
 // They are os.Setenv, os.MkdirTemp, global git config, a package-global seam setter and a once-only registration.
 // The TB's Context kept past the build is one too.

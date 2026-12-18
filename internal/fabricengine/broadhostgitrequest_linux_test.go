@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/hostrunkit"
@@ -67,8 +68,8 @@ func nestedRepository(t *testing.T, worktree, rel string) (head, marker string) 
 func TestHostGitRequest_ActsOnTheOwnBranchFromItsFacts(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	h := newBroadHub(t)
-	l, branch := addBroadPair(t, h, "request")
+	h := newBroadPairHub(t)
+	l, branch := pairLocationAndBranch(t, h, hubforge.TemplatePairSlug)
 	worktree, prime := l.WorktreePath(), h.PrimeWorktree()
 	tenter, _ := installTenterInFreshHome(t)
 	lymbin.ApproveTenter(t, tenter, hostrunkit.InstallHostGitPolicy(t, l.HubPath))

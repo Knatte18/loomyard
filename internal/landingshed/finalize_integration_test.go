@@ -336,44 +336,70 @@ func TestFinalize_OverRealHub(t *testing.T) {
 	})
 }
 
+// trackedFile is a path and its content, committed on a hub's prime.
+type trackedFile struct{ path, content string }
+
+// plainTrackedFiles give the directory proj its own ignore rules and one tracked file.
+// One more tracked file stands at the top.
+var plainTrackedFiles = []trackedFile{{"proj/.gitignore", "bin/\nobj/\n"}, {"proj/src.txt", "source\n"}, {"top.txt", "top\n"}}
+
+// plainTrackedHub is a hub whose prime commits plainTrackedFiles before the pairs task and parent are added.
+var plainTrackedHub = &hubforge.Registration{
+	Key:  "landingshed-plain-tracked",
+	Base: hubforge.Shape{Anchor: "."},
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		commitTrackedFilesAndAddPairs(tb, h, plainTrackedFiles)
+	},
+}
+
+// commitTrackedFilesAndAddPairs commits tracked on h's prime in order, then adds the pairs task and parent.
+// The pairs fork after the commits, so both carry the files.
+func commitTrackedFilesAndAddPairs(tb testing.TB, h *hubforge.Hub, tracked []trackedFile) {
+	tb.Helper()
+	for _, f := range tracked {
+		writeWithParents(tb, filepath.Join(h.PrimeWorktree(), f.path), f.content)
+		gitkit.Git(tb, h.PrimeWorktree(), "add", "-f", f.path)
+		gitkit.Git(tb, h.PrimeWorktree(), "commit", "-q", "-m", "add "+f.path)
+	}
+	hubforge.AddPair(tb, h, "task")
+	hubforge.AddPair(tb, h, "parent")
+}
+
+// writeWithParents writes content to path, making its parent directories first.
+func writeWithParents(tb testing.TB, path, content string) {
+	tb.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		tb.Fatalf("MkdirAll(%s): %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		tb.Fatalf("WriteFile(%s): %v", path, err)
+	}
+}
+
 // TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory lands a task whose parent deleted the directory proj.
 // The task worktree holds files that only proj's own ignore rules ignored.
 func TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	write := func(t *testing.T, path, content string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatalf("MkdirAll(%s): %v", filepath.Dir(path), err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile(%s): %v", path, err)
-		}
-	}
-	// A file is a path and its content; the files are committed in order.
-	type file struct{ path, content string }
-	plain := []file{{"proj/.gitignore", "bin/\nobj/\n"}, {"proj/src.txt", "source\n"}, {"top.txt", "top\n"}}
-
 	type scene struct {
 		task  string
 		deps  landingshed.Deps
 		first bool
 	}
-	// setup gives the task and the parent pair the tracked files.
+	// setup gives the task and the parent pair the tracked files, copying plainTrackedHub when tracked is nil.
 	// It deletes proj on the parent and leaves leftovers in the task worktree.
 	// A fastForward task has no commit of its own, so its merge-in is a fast-forward.
 	// A first task has no merge record of an earlier merge-in.
-	setup := func(t *testing.T, tracked []file, leftovers []string, fastForward, first bool) scene {
+	setup := func(t *testing.T, tracked []trackedFile, leftovers []string, fastForward, first bool) scene {
 		t.Helper()
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		for _, f := range tracked {
-			write(t, filepath.Join(h.PrimeWorktree(), f.path), f.content)
-			gitkit.Git(t, h.PrimeWorktree(), "add", "-f", f.path)
-			gitkit.Git(t, h.PrimeWorktree(), "commit", "-q", "-m", "add "+f.path)
+		var h *hubforge.Hub
+		if tracked == nil {
+			h = hubforge.CopyRegistered(t, plainTrackedHub)
+		} else {
+			h = hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			commitTrackedFilesAndAddPairs(t, h, tracked)
 		}
-		hubforge.AddPair(t, h, "task")
-		hubforge.AddPair(t, h, "parent")
 		task, parent := h.PairCodeWorktree("task"), h.PairCodeWorktree("parent")
 		// The test commits to the parent and pushes nothing, so the parent branch tracks no upstream.
 		gitkit.Git(t, parent, "branch", "--unset-upstream")
@@ -383,7 +409,7 @@ func TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory(t *testing.T) {
 		gitkit.Git(t, parent, "rm", "-r", "-q", "proj")
 		gitkit.Git(t, parent, "commit", "-q", "-m", "delete proj")
 		for _, leftover := range leftovers {
-			write(t, filepath.Join(task, leftover), "leftover\n")
+			writeWithParents(t, filepath.Join(task, leftover), "leftover\n")
 		}
 
 		l, err := lymcwd.ResolveWorktree(task)
@@ -427,23 +453,24 @@ func TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory(t *testing.T) {
 
 	leftovers := []string{"proj/bin/x", "proj/obj/y"}
 	lands := []struct {
-		name        string
-		tracked     []file
+		name string
+		// tracked is nil for the plain tracked files of plainTrackedHub.
+		tracked     []trackedFile
 		leftovers   []string
 		fastForward bool
 		first       bool
 		// killed stops the first call right after the merge-in, before the merge record is written.
 		killed bool
 	}{
-		{name: "ATrueMergeInRemovesThemAndLands", tracked: plain, leftovers: leftovers},
-		{name: "AFastForwardMergeInRemovesThemAndLands", tracked: plain, leftovers: leftovers, fastForward: true},
-		{name: "ATasksFirstMergeInRemovesThem", tracked: plain, leftovers: leftovers, first: true},
-		{name: "AResumeAfterAStopBehindAFirstMergeInRemovesThem", tracked: plain, leftovers: leftovers, first: true, killed: true},
-		{name: "AResumeAfterAStopBehindALaterMergeInRemovesThem", tracked: plain, leftovers: leftovers, killed: true},
+		{name: "ATrueMergeInRemovesThemAndLands", leftovers: leftovers},
+		{name: "AFastForwardMergeInRemovesThemAndLands", leftovers: leftovers, fastForward: true},
+		{name: "ATasksFirstMergeInRemovesThem", leftovers: leftovers, first: true},
+		{name: "AResumeAfterAStopBehindAFirstMergeInRemovesThem", leftovers: leftovers, first: true, killed: true},
+		{name: "AResumeAfterAStopBehindALaterMergeInRemovesThem", leftovers: leftovers, killed: true},
 		{
 			// Git re-includes no file under an excluded directory, so the nested negation keeps nothing.
 			name:      "ANegationUnderAnIgnoredDirectoryKeepsNothing",
-			tracked:   []file{{"proj/sub/.gitignore", "!keep.txt\n"}, {"proj/.gitignore", "sub/\n"}},
+			tracked:   []trackedFile{{"proj/sub/.gitignore", "!keep.txt\n"}, {"proj/.gitignore", "sub/\n"}},
 			leftovers: []string{"proj/sub/keep.txt"},
 		},
 	}
@@ -475,7 +502,7 @@ func TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory(t *testing.T) {
 
 	t.Run("AFileNoRuleIgnoredASymlinkAndANestedRepositoryStay", func(t *testing.T) {
 		t.Parallel()
-		s := setup(t, plain, []string{"proj/bin/x", "proj/obj/repo/inner.txt"}, false, false)
+		s := setup(t, nil, []string{"proj/bin/x", "proj/obj/repo/inner.txt"}, false, false)
 		gitkit.Git(t, filepath.Join(s.task, "proj", "obj", "repo"), "init", "-q")
 		if err := os.Symlink("x", filepath.Join(s.task, "proj", "bin", "link")); err != nil {
 			t.Skipf("no symlink on this host: %v", err)
@@ -486,7 +513,7 @@ func TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory(t *testing.T) {
 			t.Fatal("Call() = nil error; want the stop")
 		}
 		// A file no rule ignored would halt the first call before its merge-in, so it appears behind the stop.
-		write(t, filepath.Join(s.task, "proj", "notes.txt"), "notes\n")
+		writeWithParents(t, filepath.Join(s.task, "proj", "notes.txt"), "notes\n")
 
 		pointer := shedfake.RequireOutcome(t, finalize(t, s.deps), shedengine.Stuck)
 
@@ -502,8 +529,8 @@ func TestFinalize_RemovesIgnoredLeftoversOfADeletedDirectory(t *testing.T) {
 
 	t.Run("ATrackedChangeStillHalts", func(t *testing.T) {
 		t.Parallel()
-		s := setup(t, plain, leftovers, false, false)
-		write(t, filepath.Join(s.task, "top.txt"), "changed\n")
+		s := setup(t, nil, leftovers, false, false)
+		writeWithParents(t, filepath.Join(s.task, "top.txt"), "changed\n")
 
 		pointer := shedfake.RequireOutcome(t, finalize(t, s.deps), shedengine.Stuck)
 

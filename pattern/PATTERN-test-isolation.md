@@ -268,7 +268,12 @@ No hub is hand-assembled.
   `hubforge.CopyRegistered` copies it the way `CopyHub` copies a shape's.
   Its template is the base shape's `fabriccli.CloneAndWire` hub plus the build function's steps, never a copy.
   The build's TB fails it on `Cleanup`, `Setenv`, `TempDir`, `Chdir`, `ArtifactDir` or a skip,
-  and the build fails unless the board's HEAD is its branch's tip in the records bare.
+  and the build fails unless the board's HEAD is the tip of the board's upstream in the records bare.
+- A base shape with `OneRepository` set builds a one-repository hub: one origin, copied from the code bare,
+  that the clone seeds with the records and the board under the namespace `PATTERN-single-repo-hub` sets.
+  Its board's upstream is the ref its branch merges from there,
+  and a copy force-pushes its folded board commit to that ref, so origin's code branch keeps the code commit.
+  The mark is part of the shape's name: `CopyHub` and `SharedHub` refuse such a shape, and it takes a registration of its own.
 - A build function makes no process-wide change its TB cannot see:
   no `os.Setenv`, `os.MkdirTemp`, global git config, package-global seam setter or once-only registration,
   and no code whose result such a registration changes, such as a Bolt replay.

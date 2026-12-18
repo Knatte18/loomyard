@@ -22,7 +22,7 @@ import (
 func TestPushRescue_KeepsARescueBranchCurrentAndOpensANewOneOverARewrite(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	p := newSyncPair(t, "task")
+	p := newSyncPair(t)
 	originTip := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
 	opened := time.Date(2026, 12, 7, 10, 15, 0, 0, time.UTC)
 	first := commitFile(t, p.code, "work.txt", "work\n")

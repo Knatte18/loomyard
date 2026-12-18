@@ -346,7 +346,7 @@ func TestCloneHub_BuildsAHubFromItsOriginAndReplacesAStandingOne(t *testing.T) {
 	t.Parallel()
 
 	const anchor = "backend"
-	origin := hubforge.CopyHub(t, hubforge.Shape{Anchor: anchor})
+	origin := copyBroadShape(t, hubforge.Shape{Anchor: anchor})
 	options := fabriclayout.CloneOptions{
 		WeftURL:   filepath.ToSlash(origin.RecordsBare),
 		WarpURL:   filepath.ToSlash(origin.CodeBare),

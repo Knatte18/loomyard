@@ -20,7 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRemovalSeams drives the removal's single calls over one hub, one step after another.
+// TestRemovalSeams drives the removal's single calls over one hub holding the template pair, one step after another.
 // The record steps pin that only a cancelled record is deleted unless any state is asked for.
 // They also pin that a tracked record's removal is committed.
 // The pull request step runs last, since it seeds the fabric config with a branch prefix.
@@ -28,7 +28,7 @@ import (
 func TestRemovalSeams(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyHub(t, plainPairShape)
 	td, err := pairteardown.New(h.Location)
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -74,8 +74,7 @@ func TestRemovalSeams(t *testing.T) {
 
 	// The close names the pair's bare slug when fabric.branch_prefix is set over a pair made under the empty prefix.
 	t.Run("ClosePairPullRequest_NamesTheBareSlugBranchOfAPairMadeBeforeAPrefix", func(t *testing.T) {
-		const slug = "pr-bare"
-		hubforge.AddPair(t, h, slug)
+		const slug = hubforge.TemplatePairSlug
 		hubforge.SeedFabricConfig(t, h, "branch_prefix: hanf/\npathspec: \"\"\n")
 		td, err := pairteardown.New(h.Location)
 		if err != nil {
