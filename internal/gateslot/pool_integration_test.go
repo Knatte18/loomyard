@@ -7,10 +7,10 @@ import (
 	"bufio"
 	"context"
 	"os"
-	"os/exec"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -19,7 +19,7 @@ func TestAcquire_HolderProcessDeathFreesSlot(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	child := exec.Command(os.Args[0])
+	child := execkit.Command(os.Args[0])
 	child.Env = append(os.Environ(), childSlotDirEnv+"="+dir)
 	stdout, err := child.StdoutPipe()
 	if err != nil {

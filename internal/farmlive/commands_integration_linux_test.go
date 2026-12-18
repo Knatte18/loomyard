@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
@@ -72,7 +73,7 @@ func completedRun(t *testing.T, bin, runDir string, request farmwire.RunRequest,
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), commandsDeadline)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, bin, farmwire.FarmCommand, farmserve.CommandsMode, runDir, t.TempDir())
+	cmd := execkit.CommandContext(ctx, bin, farmwire.FarmCommand, farmserve.CommandsMode, runDir, t.TempDir())
 	// The server's runner starts the commands without an enclosing run's marker.
 	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		return strings.HasPrefix(entry, farmwire.GateProcessEnv+"=")
@@ -134,7 +135,7 @@ func completedRun(t *testing.T, bin, runDir string, request farmwire.RunRequest,
 // buildTestdataCommand builds the command in testdata/name to path, as a static binary.
 func buildTestdataCommand(t *testing.T, name, path string) {
 	t.Helper()
-	build := exec.Command("go", "build", "-o", path, filepath.Join("testdata", name, "main.go"))
+	build := execkit.Command("go", "build", "-o", path, filepath.Join("testdata", name, "main.go"))
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build %s: %v\n%s", name, err, output)

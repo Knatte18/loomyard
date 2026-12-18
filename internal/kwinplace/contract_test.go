@@ -9,7 +9,6 @@ import (
 	"errors"
 	"maps"
 	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -221,7 +221,7 @@ func TestContract_TheRealKWinAppliesAsRecorded(t *testing.T) {
 	openThrowaway := func() Window {
 		t.Helper()
 		title := "kwinplace-contract-" + randomRunID()
-		window := exec.Command("konsole", "--separate", "-p", "tabtitle="+title, "-e", "sleep", "120")
+		window := execkit.Command("konsole", "--separate", "-p", "tabtitle="+title, "-e", "sleep", "120")
 		if err := window.Start(); err != nil {
 			t.Fatal(err)
 		}

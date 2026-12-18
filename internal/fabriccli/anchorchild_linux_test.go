@@ -7,13 +7,13 @@ package fabriccli_test
 
 import (
 	"os"
-	"os/exec"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -22,7 +22,7 @@ import (
 // Cleanup ends both.
 func childOfFreshParent(t *testing.T) (parentPID, childPID int) {
 	t.Helper()
-	parent := exec.Command("sh", "-c", "sleep 60 & wait")
+	parent := execkit.Command("sh", "-c", "sleep 60 & wait")
 	if err := parent.Start(); err != nil {
 		t.Fatalf("start the stand-in dobby: %v", err)
 	}

@@ -225,6 +225,9 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
   - `internal/testkit/llmkit` is also exempt from the `os/exec` ban alone.
     The exemption covers `exec.LookPath` for the `claude` binary; it starts nothing.
     Only test files of `tier3` tests and support files import it, and no other kit does, for the same reason.
+  - `internal/testkit/execkit` is also exempt from the `os/exec` ban alone,
+    bounded to building the command a test starts itself and counting it as one process of the run.
+    It starts nothing, and it refuses git, whose processes the cost measurement counts from git's own trace events.
 - A kit imports only the lowest packages defining the types it fakes.
   A package an import cycle bars from a kit keeps exactly one local copy,
   and a fixture used by one package stays in that package's `_test.go` files.

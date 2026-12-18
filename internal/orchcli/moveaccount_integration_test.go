@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -23,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -34,10 +34,11 @@ func TestMoveAccountVerb_RelaunchesOnlyOnceTheStartingProcessHasExited(t *testin
 	saveSeedState(t, h, orchengine.State{Phase: orchengine.PhaseIdle, Strand: "g1"})
 	fakeRenewal(h, movedRenewal, nil)
 	// The starting process lives until its standard input closes, which the verb's first wait does.
-	caller := exec.Command("cat")
+	name, args := "cat", []string(nil)
 	if runtime.GOOS == "windows" {
-		caller = exec.Command("cmd", "/c", "more")
+		name, args = "cmd", []string{"/c", "more"}
 	}
+	caller := execkit.Command(name, args...)
 	stdin, err := caller.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

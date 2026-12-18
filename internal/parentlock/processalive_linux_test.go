@@ -6,13 +6,13 @@ package parentlock_test
 
 import (
 	"errors"
-	"os/exec"
 	"testing"
 
 	"golang.org/x/sys/unix"
 
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -20,7 +20,7 @@ func TestProcessAlive_UnreapedHolderReadsAsDead(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	holder := exec.Command("sleep", "30")
+	holder := execkit.Command("sleep", "30")
 	if err := holder.Start(); err != nil {
 		t.Fatalf("start sleep: %v", err)
 	}

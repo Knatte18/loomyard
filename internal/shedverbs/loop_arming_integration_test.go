@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/spf13/cobra"
@@ -104,7 +105,7 @@ func (f *loomRunFixture) runBuilt(t *testing.T, args ...string) ([]byte, int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), shedverbs.LoopStepBoundForTest)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, f.lym, args...)
+	cmd := execkit.CommandContext(ctx, f.lym, args...)
 	cmd.Dir = f.worktree
 	cmd.WaitDelay = time.Second
 	var stderr bytes.Buffer

@@ -15,7 +15,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -60,7 +60,7 @@ const reapForceKillGrace = 5 * time.Second
 // That leaves the state the reap exists to clean up: a live session whose worktree is gone.
 func orphanWorktree(t *testing.T, worktreeRoot string) {
 	t.Helper()
-	if err := exec.Command("rm", "-rf", worktreeRoot).Run(); err != nil {
+	if err := execkit.Command("rm", "-rf", worktreeRoot).Run(); err != nil {
 		t.Fatalf("orphanWorktree: rm -rf %s: %v", worktreeRoot, err)
 	}
 }
@@ -69,7 +69,7 @@ func orphanWorktree(t *testing.T, worktreeRoot string) {
 // A case uses it to snapshot a session's pane process pids independently of the engine under test.
 func reapListPanePIDs(t *testing.T, tmuxPath, socket, session string) []int {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", "="+session+":", "-F", "#{pane_pid}").Output()
+	out, err := execkit.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", "="+session+":", "-F", "#{pane_pid}").Output()
 	if err != nil {
 		return nil
 	}

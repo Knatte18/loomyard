@@ -19,7 +19,6 @@ package loomcli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -40,6 +39,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/statuspane"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 )
 
 // verbSmokeTimeout bounds one step or `start` invocation.
@@ -50,7 +50,7 @@ const verbSmokeTimeout = 60 * time.Second
 // It reads through the tmux binary on the engine's socket, so the helper sees what a viewer's session shows.
 func readFollow(t *testing.T, eng *reedengine.Engine) string {
 	t.Helper()
-	out, err := exec.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", "="+eng.SessionName()+":", "#{@lym_follow}").Output()
+	out, err := execkit.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", "="+eng.SessionName()+":", "#{@lym_follow}").Output()
 	if err != nil {
 		t.Fatalf("read @lym_follow: %v", err)
 	}
@@ -60,7 +60,7 @@ func readFollow(t *testing.T, eng *reedengine.Engine) string {
 // setFollow sets the session option @lym_follow of eng's session to value.
 func setFollow(t *testing.T, eng *reedengine.Engine, value string) {
 	t.Helper()
-	if out, err := exec.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "set-option", "-t", "="+eng.SessionName()+":", "@lym_follow", value).CombinedOutput(); err != nil {
+	if out, err := execkit.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "set-option", "-t", "="+eng.SessionName()+":", "@lym_follow", value).CombinedOutput(); err != nil {
 		t.Fatalf("set @lym_follow %s: %v; output: %s", value, err, out)
 	}
 }
@@ -68,7 +68,7 @@ func setFollow(t *testing.T, eng *reedengine.Engine, value string) {
 // windowID returns the id of the window target names, a pane id or the session's current window "=<session>:".
 func windowID(t *testing.T, eng *reedengine.Engine, target string) string {
 	t.Helper()
-	out, err := exec.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", target, "#{window_id}").Output()
+	out, err := execkit.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", target, "#{window_id}").Output()
 	if err != nil {
 		t.Fatalf("read the window of %s: %v", target, err)
 	}
@@ -257,7 +257,7 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 		current := "=" + eng.SessionName() + ":"
 		// The viewer sits on the shell window, which outlives the resume.
 		// The resume replaces the status strand added above, so that strand's window does not.
-		if out, err := exec.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "select-window", "-t", current+"shell").CombinedOutput(); err != nil {
+		if out, err := execkit.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "select-window", "-t", current+"shell").CombinedOutput(); err != nil {
 			t.Fatalf("select the shell window: %v; output: %s", err, out)
 		}
 		before := windowID(t, eng, current)
@@ -430,7 +430,7 @@ func runStartBesideRunsStrand(t *testing.T, exe string, loc *lymcwd.Location, wo
 	}
 	display := func(pane, format string) string {
 		t.Helper()
-		shown, err := exec.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", pane, format).Output()
+		shown, err := execkit.Command(tmuxBinaryPath(t), "-L", eng.Socket(), "display-message", "-p", "-t", pane, format).Output()
 		if err != nil {
 			t.Fatalf("read %s of %s: %v", format, pane, err)
 		}

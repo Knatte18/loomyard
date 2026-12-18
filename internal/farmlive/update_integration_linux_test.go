@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
@@ -442,7 +443,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 	// The listener names no peer, so the deploy of its one link names none either.
 	secondListener.Deploys = []farmlisten.Deploy{{
 		Install: func(ctx context.Context) *exec.Cmd {
-			cmd := exec.CommandContext(ctx, "sh", "-c", login, "login", farmkit.Peer)
+			cmd := execkit.CommandContext(ctx, "sh", "-c", login, "login", farmkit.Peer)
 			cmd.Env = append(os.Environ(), peerengine.OriginalCommandEnv+"="+peerengine.ReleaseInstallWord)
 			return cmd
 		},

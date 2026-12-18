@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -28,7 +29,7 @@ func TestRunnerCopiesTheCrashReportOfACrashedDotnetRuntime(t *testing.T) {
 	if err != nil {
 		t.Skip("dotnet is not on PATH")
 	}
-	probe := exec.Command(dotnet, "--version")
+	probe := execkit.Command(dotnet, "--version")
 	probe.Env = append(os.Environ(), "DOTNET_CLI_HOME="+t.TempDir(), "DOTNET_NOLOGO=1", "DOTNET_CLI_TELEMETRY_OPTOUT=1")
 	version, err := probe.Output()
 	if err != nil {

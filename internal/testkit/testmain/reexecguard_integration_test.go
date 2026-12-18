@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -30,7 +31,7 @@ func TestMain_ExitsTwoWithoutRunningTheSuiteOnAPositionalArgument(t *testing.T) 
 		t.Fatalf("os.Executable() error = %v", err)
 	}
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command(executable, "slack", "bar")
+	cmd := execkit.Command(executable, "slack", "bar")
 	childTemp := t.TempDir()
 	cmd.Env = append(os.Environ(), guardChildEnv+"=1", "TMPDIR="+childTemp)
 	cmd.Stdout = &stdout

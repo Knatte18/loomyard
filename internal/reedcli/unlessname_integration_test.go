@@ -9,7 +9,6 @@ package reedcli
 import (
 	"bytes"
 	"encoding/json"
-	"os/exec"
 	"strings"
 	"testing"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 )
 
 // unlessRun runs one reed verb in worktree and returns its exit code and decoded envelope.
@@ -56,7 +56,7 @@ func unlessStatus(t *testing.T, worktree, paneOf string) (guids []string, sessio
 // Each line carries the pane's id, height and active flag.
 func unlessPanes(t *testing.T, tmux, socket, session string) string {
 	t.Helper()
-	out, err := exec.Command(tmux, "-L", socket, "list-panes", "-s", "-t", "="+session, "-F", "#{pane_id} #{pane_height} #{pane_active}").Output()
+	out, err := execkit.Command(tmux, "-L", socket, "list-panes", "-s", "-t", "="+session, "-F", "#{pane_id} #{pane_height} #{pane_active}").Output()
 	if err != nil {
 		t.Fatalf("tmux list-panes: %v", err)
 	}
@@ -134,7 +134,7 @@ func runUnlessNameSteps(t *testing.T, h *hubforge.Hub, worktree string) {
 		if orchPane == "" {
 			t.Fatalf("no pane id for %q in status", orchName)
 		}
-		if err := exec.Command(cfg.Tmux, "-L", socket, "kill-pane", "-t", orchPane).Run(); err != nil {
+		if err := execkit.Command(cfg.Tmux, "-L", socket, "kill-pane", "-t", orchPane).Run(); err != nil {
 			t.Fatalf("tmux kill-pane: %v", err)
 		}
 

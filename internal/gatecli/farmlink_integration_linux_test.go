@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/sshkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -133,7 +134,7 @@ func TestAnOwnUserRunnerTakesRunsOverThePeerLink(t *testing.T) {
 	stores := filepath.Join(installDir, lymdirs.OwnFarmStoresDirName)
 	// The caches belong to a subordinate id, so a test that fails before the server removes them leaves them to this.
 	t.Cleanup(func() {
-		if out, err := exec.Command("unshare", "--map-auto", "--map-root-user", "rm", "-rf", stores).CombinedOutput(); err != nil {
+		if out, err := execkit.Command("unshare", "--map-auto", "--map-root-user", "rm", "-rf", stores).CombinedOutput(); err != nil {
 			t.Errorf("remove the peers' caches: %v: %s", err, out)
 		}
 	})

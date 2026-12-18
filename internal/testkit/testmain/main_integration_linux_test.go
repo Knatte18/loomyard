@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -29,7 +30,7 @@ func requireTmux(t *testing.T) string {
 }
 
 func hasServer(tmux, key string) bool {
-	return exec.Command(tmux, "-L", key, "has-session").Run() == nil
+	return execkit.Command(tmux, "-L", key, "has-session").Run() == nil
 }
 
 // TestSweep_KillsServersAndPaneTreesUnderItsDirectoryOnly pins the sweep's reach.
@@ -47,12 +48,12 @@ func TestSweep_KillsServersAndPaneTreesUnderItsDirectoryOnly(t *testing.T) {
 	// A sleep length unique to this process names the pane child among every process on the host.
 	payload := []string{"sleep", strconv.Itoa(1_000_000 + os.Getpid())}
 	immune := fmt.Sprintf("trap '' HUP; %s & wait", strings.Join(payload, " "))
-	start := exec.Command(tmux, "-L", "swept", "new-session", "-d", "-s", "kit", "sh", "-c", immune)
+	start := execkit.Command(tmux, "-L", "swept", "new-session", "-d", "-s", "kit", "sh", "-c", immune)
 	start.Env = append(os.Environ(), "TMUX_TMPDIR="+dir)
 	if out, err := start.CombinedOutput(); err != nil {
 		t.Fatalf("start server: %v\n%s", err, out)
 	}
-	has := exec.Command(tmux, "-L", "swept", "has-session")
+	has := execkit.Command(tmux, "-L", "swept", "has-session")
 	has.Env = start.Env
 	if err := has.Run(); err != nil {
 		t.Fatalf("server not running before the sweep: %v", err)
@@ -78,13 +79,13 @@ func TestSweep_KillsServersAndPaneTreesUnderItsDirectoryOnly(t *testing.T) {
 	other := "lymsweep-" + strconv.Itoa(os.Getpid())
 	RegisterKey(other)
 	t.Cleanup(func() { KillServer(tmux, other) })
-	if out, err := exec.Command(tmux, "-f", os.DevNull, "-L", other, "new-session", "-d", "-s", "kit").CombinedOutput(); err != nil {
+	if out, err := execkit.Command(tmux, "-f", os.DevNull, "-L", other, "new-session", "-d", "-s", "kit").CombinedOutput(); err != nil {
 		t.Fatalf("start second server: %v\n%s", err, out)
 	}
 
 	sweep(dir, os.Getuid())
 
-	after := exec.Command(tmux, "-L", "swept", "has-session")
+	after := execkit.Command(tmux, "-L", "swept", "has-session")
 	after.Env = start.Env
 	if after.Run() == nil {
 		t.Error("server under the swept directory survived the sweep")
@@ -126,9 +127,9 @@ func TestAfterRun_LeftoverProcesses(t *testing.T) {
 		t.Cleanup(func() { _ = cmd.Process.Kill() })
 		return cmd
 	}
-	stray := start(exec.Command("sleep", "60"))
+	stray := start(execkit.Command("sleep", "60"))
 	// The watchdog stand-in blocks in the shell's read builtin on a pipe the test holds open.
-	watchdogCmd := exec.Command("sh", "-c", "read -r line", "x", "reed", "watchdog")
+	watchdogCmd := execkit.Command("sh", "-c", "read -r line", "x", "reed", "watchdog")
 	hold, err := watchdogCmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +231,7 @@ func TestAfterRun_ProcessOfAnEarlierRun(t *testing.T) {
 			}
 			t.Cleanup(func() { os.RemoveAll(dir) })
 
-			cmd := exec.Command(tt.argv[0], tt.argv[1:]...)
+			cmd := execkit.Command(tt.argv[0], tt.argv[1:]...)
 			cmd.Dir = dir
 			hold, err := cmd.StdinPipe()
 			if err != nil {
@@ -332,7 +333,7 @@ func TestProcStartTicks_FollowsTheUptimeClock(t *testing.T) {
 	if runStart != own {
 		t.Errorf("run start Main kept = %d; want the binary's own start %d", runStart, own)
 	}
-	child := exec.Command("sleep", "60")
+	child := execkit.Command("sleep", "60")
 	if err := child.Start(); err != nil {
 		t.Fatalf("start %v: %v", child.Args, err)
 	}

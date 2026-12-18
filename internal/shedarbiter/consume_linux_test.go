@@ -5,7 +5,6 @@ package shedarbiter
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/fsizekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -90,7 +90,7 @@ func TestConsumeAttempt_FailedStatusWriteLeavesTheAttemptUnapplied(t *testing.T)
 // It returns the text of the error the operation returned, empty for nil.
 func runUnderFileSizeLimit(t *testing.T, name string, limitBytes uint64, dir string) string {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd := execkit.Command(os.Args[0], "-test.run=^$")
 	cmd.Env = append(os.Environ(), fsizekit.ChildEnviron(name, limitBytes, dir)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

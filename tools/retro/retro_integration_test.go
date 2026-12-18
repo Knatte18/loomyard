@@ -18,6 +18,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -162,7 +163,7 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("bash", script, out, "run-a", "run-gone")
+	cmd := execkit.Command("bash", script, out, "run-a", "run-gone")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "PROJECTS="+projects, "HUB="+hub, "RECORDS="+records)
 	if output, err := cmd.CombinedOutput(); err != nil {

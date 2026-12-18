@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -71,22 +73,16 @@ func TestLauncher_OpenRunsTheChosenCommandLine(t *testing.T) {
 				t.Errorf("Open() pid = %d; want 0", pid)
 			}
 
-			deadline := time.After(30 * time.Second)
-			tick := time.NewTicker(10 * time.Millisecond)
-			defer tick.Stop()
-			for {
-				data, err := os.ReadFile(marker)
-				if err == nil && strings.HasSuffix(string(data), "\n") {
-					if got := strings.TrimSpace(string(data)); got != tt.want {
-						t.Errorf("marker = %q; want %q", got, tt.want)
-					}
-					return
-				}
-				select {
-				case <-deadline:
-					t.Fatalf("no marker written: %v", err)
-				case <-tick.C:
-				}
+			var data []byte
+			var readErr error
+			if !pollkit.Until(30*time.Second, 10*time.Millisecond, func() bool {
+				data, readErr = os.ReadFile(marker)
+				return readErr == nil && strings.HasSuffix(string(data), "\n")
+			}) {
+				t.Fatalf("no marker written: %v", readErr)
+			}
+			if got := strings.TrimSpace(string(data)); got != tt.want {
+				t.Errorf("marker = %q; want %q", got, tt.want)
 			}
 		})
 	}
@@ -166,7 +162,7 @@ func TestAttachLine_EndsOrKeepsTheShellByAttachStatus(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
-			cmd := exec.CommandContext(ctx, "bash", "-c", attachLineWaiting(stub, dir, tt.waitPolls, tt.pollInterval))
+			cmd := execkit.CommandContext(ctx, "bash", "-c", attachLineWaiting(stub, dir, tt.waitPolls, tt.pollInterval))
 			cmd.Stdin = strings.NewReader("echo kept-shell\n")
 			output, err := cmd.CombinedOutput()
 			if err != nil {

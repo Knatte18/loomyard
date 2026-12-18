@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
@@ -221,7 +222,7 @@ func TestSandboxVerbs(t *testing.T) {
 		exited := make(chan struct{})
 		if runtime.GOOS == "linux" {
 			// The process names the root only by its working directory, which /proc reports through the worktree's `.lym` link.
-			orphan = exec.Command("sh", "-c", "while :; do sleep 1; done")
+			orphan = execkit.Command("sh", "-c", "while :; do sleep 1; done")
 			orphan.Dir = root
 			if err := orphan.Start(); err != nil {
 				t.Fatalf("start the orphan under %q: %v", root, err)

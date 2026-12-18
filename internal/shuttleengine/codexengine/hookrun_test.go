@@ -7,20 +7,20 @@ package codexengine
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // runHook runs command under sh with payload on standard input and returns what it prints.
 func runHook(t *testing.T, command, payload string) string {
 	t.Helper()
-	cmd := exec.Command("sh", "-c", command)
+	cmd := execkit.Command("sh", "-c", command)
 	cmd.Stdin = strings.NewReader(payload)
 	out, err := cmd.Output()
 	if err != nil {

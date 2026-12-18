@@ -30,19 +30,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// pollUntil calls done on a short tick until it answers true, and fails the test after a minute.
+// pollUntil calls done every 50ms until it answers true, and fails the test after a minute.
 func pollUntil(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	deadline := time.After(time.Minute)
-	for !done() {
-		select {
-		case <-deadline:
-			t.Fatalf("no %s within a minute", what)
-		case <-time.After(50 * time.Millisecond):
-		}
+	if !pollkit.Until(time.Minute, 50*time.Millisecond, done) {
+		t.Fatalf("no %s within a minute", what)
 	}
 }
 
@@ -210,7 +206,7 @@ func TestViewHeader_SwitchesWriteTheirSettingsAndHoldTheReexec(t *testing.T) {
 	heldAcrossWakes := func(count int) {
 		t.Helper()
 		for range 3 {
-			<-time.After(time.Second)
+			time.Sleep(time.Second)
 			header()
 		}
 		if got := serves(); got != count {

@@ -10,7 +10,6 @@ package reedcli
 
 import (
 	"bytes"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -85,7 +85,7 @@ func TestSmokeSelvage(t *testing.T) {
 
 		readOption := func(option string) string {
 			t.Helper()
-			out, err := exec.Command(tmuxPath, "-L", socket, "display-message", "-p", "-t", target, "#{"+option+"}").Output()
+			out, err := execkit.Command(tmuxPath, "-L", socket, "display-message", "-p", "-t", target, "#{"+option+"}").Output()
 			if err != nil {
 				t.Fatalf("display-message #{%s}: %v", option, err)
 			}
@@ -159,7 +159,7 @@ func TestSmokeSelvage(t *testing.T) {
 		waitForCondition(t, 10*time.Second, func() bool {
 			return strings.TrimSpace(capturePane(t, tmuxPath, socket, selvage)) != ""
 		})
-		if err := exec.Command(tmuxPath, "-L", socket, "send-keys", "-t", selvage, "C-c").Run(); err != nil {
+		if err := execkit.Command(tmuxPath, "-L", socket, "send-keys", "-t", selvage, "C-c").Run(); err != nil {
 			t.Fatalf("send-keys C-c to idle Selvage %s: %v", selvage, err)
 		}
 		// The shell answering a command typed after the Ctrl-C proves it survived;
@@ -193,7 +193,7 @@ func TestSmokeSelvage(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 		}
 
-		if err := exec.Command(tmuxPath, "-L", socket, "send-keys", "-t", selvage, "C-c").Run(); err != nil {
+		if err := execkit.Command(tmuxPath, "-L", socket, "send-keys", "-t", selvage, "C-c").Run(); err != nil {
 			t.Fatalf("send-keys C-c to Selvage %s running a foreground job: %v", selvage, err)
 		}
 		for _, pid := range jobPIDs {
@@ -216,7 +216,7 @@ func TestSmokeSelvage(t *testing.T) {
 			t.Helper()
 			requireSelvageAlive(t, when)
 			// A pane target without -s lists only the panes of the window holding that pane.
-			out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-t", selvage, "-F", "#{pane_id}").Output()
+			out, err := execkit.Command(tmuxPath, "-L", socket, "list-panes", "-t", selvage, "-F", "#{pane_id}").Output()
 			if err != nil {
 				t.Fatalf("%s: list-panes -t %s: %v", when, selvage, err)
 			}
@@ -268,7 +268,7 @@ func TestSmokeSelvage(t *testing.T) {
 		requireLiveStrandApart(guids[0])
 		for _, guid := range guids {
 			paneID := paneIDForStrandIn(t, prime, guid)
-			if err := exec.Command(tmuxPath, "-L", socket, "kill-pane", "-t", paneID).Run(); err != nil {
+			if err := execkit.Command(tmuxPath, "-L", socket, "kill-pane", "-t", paneID).Run(); err != nil {
 				t.Fatalf("kill-pane %s (strand %s): %v", paneID, guid, err)
 			}
 		}

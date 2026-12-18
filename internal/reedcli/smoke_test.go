@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -116,7 +117,7 @@ func waitServerGone(t *testing.T, tmuxPath, socket, session string) {
 	const timeout = 30 * time.Second
 	deadline := time.Now().Add(timeout)
 	for {
-		if err := exec.Command(tmuxPath, "-L", socket, "has-session", "-t", session).Run(); err != nil {
+		if err := execkit.Command(tmuxPath, "-L", socket, "has-session", "-t", session).Run(); err != nil {
 			return // non-zero exit: server/session gone
 		}
 		if time.Now().After(deadline) {
@@ -130,7 +131,7 @@ func waitServerGone(t *testing.T, tmuxPath, socket, session string) {
 // "<pane_id> <pane_dead> <pane_top> <pane_height>" strings.
 func listPaneLines(t *testing.T, tmuxPath, socket, session string) []string {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session,
+	out, err := execkit.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session,
 		"-F", "#{pane_id} #{pane_dead} #{pane_top} #{pane_height}").Output()
 	if err != nil {
 		t.Fatalf("list-panes: %v", err)
@@ -281,7 +282,7 @@ func addStrandIn(t *testing.T, cwd, cmdStr string, extra ...string) string {
 // serverPID asks tmux for the server's OS pid via the #{pid} format variable.
 func serverPID(t *testing.T, tmuxPath, socket, session string) int {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "display-message", "-p", "-t", session, "#{pid}").Output()
+	out, err := execkit.Command(tmuxPath, "-L", socket, "display-message", "-p", "-t", session, "#{pid}").Output()
 	if err != nil {
 		t.Fatalf("display-message #{pid}: %v", err)
 	}
@@ -317,7 +318,7 @@ func processGone(pid int) bool {
 // paneProcessTree returns the OS pids of the session's pane child processes and their full descendant subtrees.
 func paneProcessTree(t *testing.T, tmuxPath, socket, session string) []int {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session, "-F", "#{pane_pid}").Output()
+	out, err := execkit.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session, "-F", "#{pane_pid}").Output()
 	if err != nil {
 		t.Fatalf("list-panes #{pane_pid}: %v", err)
 	}
@@ -349,7 +350,7 @@ foreach($r in $roots){[void]$acc.Add([int]$r)}
 $changed=$true
 while($changed){$changed=$false;foreach($p in $all){if($acc.Contains([int]$p.ParentProcessId) -and -not $acc.Contains([int]$p.ProcessId)){[void]$acc.Add([int]$p.ProcessId);$changed=$true}}}
 $acc`, strings.Join(roots, ","))
-	treeOut, err := exec.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	treeOut, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {
 		t.Fatalf("compute pane process tree: %v", err)
 	}
@@ -369,7 +370,7 @@ $acc`, strings.Join(roots, ","))
 // panePaneSubtree returns the OS pids of a single pane's child process and its full descendant subtree.
 func panePaneSubtree(t *testing.T, tmuxPath, socket, session, paneID string) []int {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session,
+	out, err := execkit.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session,
 		"-F", "#{pane_id} #{pane_pid}").Output()
 	if err != nil {
 		t.Fatalf("list-panes #{pane_id} #{pane_pid}: %v", err)
@@ -400,7 +401,7 @@ foreach($r in $roots){[void]$acc.Add([int]$r)}
 $changed=$true
 while($changed){$changed=$false;foreach($p in $all){if($acc.Contains([int]$p.ParentProcessId) -and -not $acc.Contains([int]$p.ProcessId)){[void]$acc.Add([int]$p.ProcessId);$changed=$true}}}
 $acc`, root)
-	treeOut, err := exec.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	treeOut, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {
 		t.Fatalf("compute pane subtree: %v", err)
 	}
@@ -468,7 +469,7 @@ Get-Process | ForEach-Object {
         "{0} {1}" -f $_.Id, $_.ProcessName
     }
 }`, strings.ReplaceAll(dir, "'", "''"))
-	out, err := exec.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	out, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {
 		return nil
 	}
@@ -595,7 +596,7 @@ func tmuxSocketPids(t *testing.T, tmuxPath, socket string) []int {
 	script := fmt.Sprintf(
 		`(Get-CimInstance Win32_Process -Filter "Name='psmux.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape('-L %s') }).ProcessId`,
 		socket)
-	out, err := exec.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	out, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {
 		return nil
 	}
@@ -629,7 +630,7 @@ foreach($r in $roots){[void]$acc.Add([int]$r)}
 $changed=$true
 while($changed){$changed=$false;foreach($p in $all){if($acc.Contains([int]$p.ParentProcessId) -and -not $acc.Contains([int]$p.ProcessId)){[void]$acc.Add([int]$p.ProcessId);$changed=$true}}}
 $acc`, strings.Join(lits, ","))
-	out, err := exec.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	out, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {
 		return roots
 	}
@@ -651,7 +652,7 @@ $acc`, strings.Join(lits, ","))
 func reapHarnessServer(t *testing.T, tmuxPath, socket string) {
 	t.Helper()
 	subtree := pidClosure(t, tmuxSocketPids(t, tmuxPath, socket))
-	_ = exec.Command(tmuxPath, "-L", socket, "kill-server").Run()
+	_ = execkit.Command(tmuxPath, "-L", socket, "kill-server").Run()
 	deadline := time.Now().Add(20 * time.Second)
 	for _, pid := range subtree {
 		if argv, ok := testmain.ProcArgv(pid); runtime.GOOS != "windows" && ok && testmain.IsWatchdog(argv) {
@@ -676,7 +677,7 @@ func reapHarnessServer(t *testing.T, tmuxPath, socket string) {
 // capturePane returns the rendered content of the target pane on socket.
 func capturePane(t *testing.T, tmuxPath, socket, target string) string {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "capture-pane", "-p", "-t", target).Output()
+	out, err := execkit.Command(tmuxPath, "-L", socket, "capture-pane", "-p", "-t", target).Output()
 	if err != nil {
 		t.Fatalf("capture-pane -t %s: %v", target, err)
 	}
@@ -686,10 +687,10 @@ func capturePane(t *testing.T, tmuxPath, socket, target string) string {
 // sendKeysLine types text literally into the target pane and submits it with Enter.
 func sendKeysLine(t *testing.T, tmuxPath, socket, target, text string) {
 	t.Helper()
-	if err := exec.Command(tmuxPath, "-L", socket, "send-keys", "-t", target, "-l", text).Run(); err != nil {
+	if err := execkit.Command(tmuxPath, "-L", socket, "send-keys", "-t", target, "-l", text).Run(); err != nil {
 		t.Fatalf("send-keys -l %q: %v", text, err)
 	}
-	if err := exec.Command(tmuxPath, "-L", socket, "send-keys", "-t", target, "Enter").Run(); err != nil {
+	if err := execkit.Command(tmuxPath, "-L", socket, "send-keys", "-t", target, "Enter").Run(); err != nil {
 		t.Fatalf("send-keys Enter: %v", err)
 	}
 }
@@ -744,7 +745,7 @@ func materializeSibling(t *testing.T, h *hubforge.Hub, name string) string {
 
 // sessionAlive reports whether the named session currently exists on the socket.
 func sessionAlive(tmuxPath, socket, session string) bool {
-	return exec.Command(tmuxPath, "-L", socket, "has-session", "-t", session).Run() == nil
+	return execkit.Command(tmuxPath, "-L", socket, "has-session", "-t", session).Run() == nil
 }
 
 // waitSessionUp blocks until the named session answers has-session on the socket.
@@ -777,7 +778,7 @@ func paneLiveOnSession(lines []string, paneID string) bool {
 // paneRootPID returns a pane's root process id on the socket.
 func paneRootPID(t *testing.T, tmuxPath, socket, session, paneID string) int {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session,
+	out, err := execkit.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session,
 		"-F", "#{pane_id} #{pane_pid}").Output()
 	if err != nil {
 		t.Fatalf("list-panes #{pane_id} #{pane_pid}: %v", err)
@@ -817,7 +818,7 @@ func paneIDForStrandIn(t *testing.T, cwd, guid string) string {
 // paneCurrentPath asks tmux for a pane's own current working directory.
 func paneCurrentPath(t *testing.T, tmuxPath, socket, paneID string) string {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "display-message", "-p", "-t", paneID, "#{pane_current_path}").Output()
+	out, err := execkit.Command(tmuxPath, "-L", socket, "display-message", "-p", "-t", paneID, "#{pane_current_path}").Output()
 	if err != nil {
 		t.Fatalf("display-message #{pane_current_path} for %s: %v", paneID, err)
 	}
@@ -827,7 +828,7 @@ func paneCurrentPath(t *testing.T, tmuxPath, socket, paneID string) string {
 // harnessOnlyPaneID returns the sole pane id of a freshly-booted harness session.
 func harnessOnlyPaneID(t *testing.T, tmuxPath, socket, session string) string {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session, "-F", "#{pane_id}").Output()
+	out, err := execkit.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session, "-F", "#{pane_id}").Output()
 	if err != nil {
 		t.Fatalf("list-panes #{pane_id}: %v", err)
 	}
@@ -842,7 +843,7 @@ func harnessOnlyPaneID(t *testing.T, tmuxPath, socket, session string) string {
 func serverProcCountForSession(t *testing.T, tmuxPath, socket, session string) int {
 	t.Helper()
 	if runtime.GOOS != "windows" {
-		if exec.Command(tmuxPath, "-L", socket, "has-session", "-t", session).Run() != nil {
+		if execkit.Command(tmuxPath, "-L", socket, "has-session", "-t", session).Run() != nil {
 			return 0
 		}
 		return len(linuxTmuxSocketPids(tmuxPath, socket))
@@ -852,7 +853,7 @@ func serverProcCountForSession(t *testing.T, tmuxPath, socket, session string) i
 	script := fmt.Sprintf(
 		`(Get-CimInstance Win32_Process -Filter "Name='psmux.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape('%s') }).ProcessId`,
 		needle)
-	out, err := exec.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	out, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {
 		return -1
 	}

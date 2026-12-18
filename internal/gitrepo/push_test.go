@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -642,7 +642,7 @@ func TestPushCoalesced(t *testing.T) {
 			wg.Add(1)
 			go func(i int) {
 				defer wg.Done()
-				cmd := exec.Command(testBin, "-test.run=^$")
+				cmd := execkit.Command(testBin, "-test.run=^$")
 				cmd.Env = append(os.Environ(), pushChildEnv+"="+repoPath)
 				out, err := cmd.CombinedOutput()
 				outputs[i], errs[i] = string(out), err
@@ -670,7 +670,7 @@ func TestPushCoalesced(t *testing.T) {
 		if err != nil {
 			t.Fatalf("os.Executable() error = %v", err)
 		}
-		cmd := exec.Command(testBin, "-test.run=^$")
+		cmd := execkit.Command(testBin, "-test.run=^$")
 		cmd.Env = append(os.Environ(), lockHolderChildEnv+"="+repoPath)
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {

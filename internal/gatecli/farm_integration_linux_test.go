@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -263,7 +264,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	}
 	startListen := func() (*exec.Cmd, func() string) {
 		stderr, read := captureStderr(t)
-		cmd := exec.Command(lym, "gate", "farm", "listen", "--candidate", loopback)
+		cmd := execkit.Command(lym, "gate", "farm", "listen", "--candidate", loopback)
 		cmd.Dir = prime
 		cmd.Stderr = stderr
 		if err := cmd.Start(); err != nil {

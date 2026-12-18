@@ -6,12 +6,12 @@ package testmain
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -21,7 +21,7 @@ func TestSnapshotProcesses_NamesAChildWorkingInTheDirectoryAndLeavesOutThisBinar
 	tiergate.Require(t, 1)
 	t.Parallel()
 	dir := t.TempDir()
-	child := exec.Command("sleep", "60")
+	child := execkit.Command("sleep", "60")
 	child.Dir = dir
 	if err := child.Start(); err != nil {
 		t.Fatalf("start sleep: %v", err)

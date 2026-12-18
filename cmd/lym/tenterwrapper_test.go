@@ -11,7 +11,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -126,7 +126,7 @@ func TestTenterWrapper_LymPassesNoFileOrVariableToTheProgram(t *testing.T) {
 		"PATH=" + os.Getenv("PATH"),
 		wrapperStateEnv + "=1",
 	}
-	child := exec.Command(self)
+	child := execkit.Command(self)
 	child.Env = env
 	var stdout, stderr bytes.Buffer
 	child.Stdout, child.Stderr = &stdout, &stderr

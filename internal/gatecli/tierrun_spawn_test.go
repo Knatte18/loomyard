@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,6 +26,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -288,7 +288,7 @@ func TestRunTierKillsWhatLeftTheProcessGroup(t *testing.T) {
 func TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	out, err := exec.Command("ps", "-o", "nice=", "-p", strconv.Itoa(os.Getpid())).Output()
+	out, err := execkit.Command("ps", "-o", "nice=", "-p", strconv.Itoa(os.Getpid())).Output()
 	if err != nil {
 		t.Fatalf("read this process's nice value: %v", err)
 	}

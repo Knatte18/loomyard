@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -81,19 +82,21 @@ func TestViewServe_HoldsOneServerAndEndsIdle(t *testing.T) {
 	})
 
 	var st hubview.State
-	deadline := time.After(time.Minute)
-	for found := false; !found; {
+	if !pollkit.Until(time.Minute, 20*time.Millisecond, func() bool {
 		select {
 		case <-ended:
 			t.Fatalf("lym view serve ended before it wrote its state: exit %d, %v:\n%s", first.code, first.err, first.output)
-		case <-deadline:
-			t.Fatal("lym view serve wrote no state within a minute")
-		case <-time.After(20 * time.Millisecond):
+		default:
 		}
+		var found bool
 		var err error
-		if st, found, err = hubview.ReadState(paths); err != nil {
+		st, found, err = hubview.ReadState(paths)
+		if err != nil {
 			t.Fatalf("ReadState: %v", err)
 		}
+		return found
+	}) {
+		t.Fatal("lym view serve wrote no state within a minute")
 	}
 
 	// An authorized request every second keeps the server busy while the next two calls run.

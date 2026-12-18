@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/testkit/kdekit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -42,19 +43,15 @@ type handOff struct {
 func awaitSettledEntry(t *testing.T, hubPath, worktree string) kwinplace.Entry {
 	t.Helper()
 	path := kwinplace.PlacesPath(fabriclayout.BoltDir(hubPath))
-	deadline := time.After(time.Minute)
-	tick := time.NewTicker(20 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		if entry, found := kwinplace.ReadPlaces(path)[worktree]; found && entry.Settled() {
-			return entry
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("the places entry of %s is still not settled after a minute", worktree)
-		case <-tick.C:
-		}
+	var entry kwinplace.Entry
+	if !pollkit.Until(time.Minute, 20*time.Millisecond, func() bool {
+		var found bool
+		entry, found = kwinplace.ReadPlaces(path)[worktree]
+		return found && entry.Settled()
+	}) {
+		t.Fatalf("the places entry of %s is still not settled after a minute", worktree)
 	}
+	return entry
 }
 
 // awaitNoProcessIn polls until no process works in dir or under it, failing the test after a minute.
@@ -66,25 +63,18 @@ func awaitNoProcessIn(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatalf("resolve %s: %v", dir, err)
 	}
-	deadline := time.After(time.Minute)
-	tick := time.NewTicker(20 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		var working []int
+	var working []int
+	if !pollkit.Until(time.Minute, 20*time.Millisecond, func() bool {
+		working = nil
 		for _, pid := range testmain.Pids() {
 			cwd, ok := testmain.ProcCwd(pid)
 			if ok && (cwd == resolved || strings.HasPrefix(cwd, resolved+string(filepath.Separator))) {
 				working = append(working, pid)
 			}
 		}
-		if len(working) == 0 {
-			return
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("processes %v still work in %s after a minute", working, dir)
-		case <-tick.C:
-		}
+		return len(working) == 0
+	}) {
+		t.Fatalf("processes %v still work in %s after a minute", working, dir)
 	}
 }
 

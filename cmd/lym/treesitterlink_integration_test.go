@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -42,7 +43,7 @@ func TestTreeSitterLink_OnlyAllowedTestBinariesLinkIt(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	cmd := exec.Command("go", "list", "-test", "-deps", "-tags", "tier0,tier1,tier2,tier3,integration,tmux,llm",
+	cmd := execkit.Command("go", "list", "-test", "-deps", "-tags", "tier0,tier1,tier2,tier3,integration,tmux,llm",
 		"-f", goListImportsFormat, "./...")
 	cmd.Dir = scankit.Root(t)
 	logger.Info("cmd/lym test: spawning go list for the tree-sitter link guard", "dir", cmd.Dir)

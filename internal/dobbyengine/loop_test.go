@@ -444,7 +444,7 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 		holdLoopLock(t, h)
 		rewritten := make(chan error, 1)
 		go func() {
-			<-time.After(500 * time.Millisecond)
+			time.Sleep(500 * time.Millisecond)
 			rewritten <- UpdateState(h.geom.StatePath, func(s *State) error { s.PID = os.Getpid() + 1; return nil })
 		}()
 
@@ -464,7 +464,7 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 		h := newLoopHarness(t, 1)
 		h.deps.ReexecLockWait = 3 * time.Second
 		writeLoopRecord(t, h, os.Getpid(), loopStartTicks)
-		wait := releaseLoopLockAfter(t, h, lock.ProbeGrace+time.Second)
+		wait := releaseLoopLockAfterProbeGrace(t, h)
 
 		if err := h.run(t); err != nil {
 			t.Fatalf("Run() = %v; want nil", err)
@@ -519,7 +519,7 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 		h := newLoopHarness(t, 1)
 		h.deps.ReexecLockWait = 3 * time.Second
 		writeLoopRecord(t, h, os.Getpid(), "")
-		wait := releaseLoopLockAfter(t, h, lock.ProbeGrace+time.Second)
+		wait := releaseLoopLockAfterProbeGrace(t, h)
 
 		if err := h.run(t); err != nil {
 			t.Fatalf("Run() = %v; want nil", err)
@@ -717,10 +717,18 @@ func holdLoopLock(t *testing.T, h *loopHarness) {
 	t.Cleanup(func() { _ = held.Release() })
 }
 
-// releaseLoopLockAfter takes the harness's dobby lock and releases it after d on its own goroutine.
+// loopLockHoldTime is how long releaseLoopLockAfterProbeGrace holds the lock:
+// past the probe grace, within a re-exec's wait.
+const loopLockHoldTime = 600 * time.Millisecond
+
+// releaseLoopLockAfterProbeGrace takes the dobby lock and releases it after loopLockHoldTime on its own goroutine.
 // The returned function waits for that release, so the test leaves no goroutine behind.
-func releaseLoopLockAfter(t *testing.T, h *loopHarness, d time.Duration) (wait func()) {
+func releaseLoopLockAfterProbeGrace(t *testing.T, h *loopHarness) (wait func()) {
 	t.Helper()
+	// The tier0 sleep scan resolves only a literal duration, so the hold is checked against the grace here.
+	if want := lock.ProbeGrace + 350*time.Millisecond; loopLockHoldTime < want {
+		t.Fatalf("loopLockHoldTime = %v; want at least %v", loopLockHoldTime, want)
+	}
 	if err := os.MkdirAll(filepath.Dir(h.geom.LockPath), 0o755); err != nil {
 		t.Fatalf("MkdirAll() = %v; want nil", err)
 	}
@@ -731,7 +739,7 @@ func releaseLoopLockAfter(t *testing.T, h *loopHarness, d time.Duration) (wait f
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		<-time.After(d)
+		time.Sleep(loopLockHoldTime)
 		_ = held.Release()
 	}()
 	return func() { <-done }

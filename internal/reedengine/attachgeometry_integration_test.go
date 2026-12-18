@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/ptykit"
 )
 
@@ -71,7 +72,7 @@ func startInPTY(t *testing.T, argv []string, cols, rows int) *attachGeometryPTY 
 		t.Fatalf("TIOCSWINSZ (%dx%d): %v", cols, rows, err)
 	}
 
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := execkit.Command(argv[0], argv[1:]...)
 	cmd.Stdin = slave
 	cmd.Stdout = slave
 	cmd.Stderr = slave

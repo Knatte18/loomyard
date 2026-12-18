@@ -20,6 +20,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -112,7 +113,7 @@ func indentedJSON(t *testing.T, value any) string {
 // tenterModuleDir answers the directory of the tenter module version the build requires, as go list reports it.
 func tenterModuleDir(t *testing.T) string {
 	t.Helper()
-	lister := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", tenterModule)
+	lister := execkit.Command("go", "list", "-m", "-f", "{{.Dir}}", tenterModule)
 	logger.Info("tenting test: spawning go list for the tenter module's directory")
 	output, err := lister.Output()
 	logger.Info("tenting test: go list for the tenter module's directory exited", "err", err)

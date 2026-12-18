@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -215,7 +216,7 @@ func TestAgentPolicy_ABashOnASocketReadsNoStartupFileOfTheUser(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	program, args := session.Argv("bash", []string{"-c", "echo ran"}, nil)
-	shellStart := exec.CommandContext(ctx, program, args...)
+	shellStart := execkit.CommandContext(ctx, program, args...)
 	shellStart.Dir = worktree
 	shellStart.Env = append(os.Environ(), tenting.ConfigDirEnv+"="+session.ConfigDir)
 	var stdout, stderr bytes.Buffer

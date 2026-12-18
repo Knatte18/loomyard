@@ -11,7 +11,6 @@ package reedcli
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
@@ -160,7 +160,7 @@ func TestSmokeAttach(t *testing.T) {
 	if !t.Run("AttachRendersInsideHarnessPane", func(t *testing.T) {
 		shellPath := harnessShellBinaryPath(t)
 		harness := tmuxkit.Socket(t, tmuxPath)
-		if err := exec.Command(tmuxPath, "-L", harness, "new-session", "-d", "-s", "h", "-c", worktree, "-x", "140", "-y", "42",
+		if err := execkit.Command(tmuxPath, "-L", harness, "new-session", "-d", "-s", "h", "-c", worktree, "-x", "140", "-y", "42",
 			shellPath).Run(); err != nil {
 			t.Fatalf("boot harness server: %v", err)
 		}
@@ -176,7 +176,7 @@ func TestSmokeAttach(t *testing.T) {
 		// On Unix the attach replaces the lym process with tmux,
 		// so the pane's foreground command is tmux and no lym parent is left waiting.
 		if runtime.GOOS != "windows" {
-			command, err := exec.Command(tmuxPath, "-L", harness, "display-message", "-p", "-t", harnessPane, "#{pane_current_command}").Output()
+			command, err := execkit.Command(tmuxPath, "-L", harness, "display-message", "-p", "-t", harnessPane, "#{pane_current_command}").Output()
 			if err != nil {
 				t.Fatalf("read the harness pane's current command: %v", err)
 			}
@@ -185,7 +185,7 @@ func TestSmokeAttach(t *testing.T) {
 			}
 		}
 
-		if err := exec.Command(tmuxPath, "-L", harness, "send-keys", "-t", harnessPane, "C-b", "d").Run(); err != nil {
+		if err := execkit.Command(tmuxPath, "-L", harness, "send-keys", "-t", harnessPane, "C-b", "d").Run(); err != nil {
 			t.Fatalf("send detach keys: %v", err)
 		}
 		pollPaneContains(t, tmuxPath, harness, harnessPane, "ATTACH-EXIT:0", 15*time.Second)

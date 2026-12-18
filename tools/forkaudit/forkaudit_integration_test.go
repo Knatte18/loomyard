@@ -24,6 +24,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -50,7 +51,7 @@ func runForkaudit(t *testing.T, env []string, args ...string) (stdout, stderr st
 	if !slices.Contains(args, "--records") {
 		args = append([]string{"--records", filepath.Join(tempDir(t), "absent-records")}, args...)
 	}
-	cmd := exec.Command("bash", append([]string{script}, args...)...)
+	cmd := execkit.Command("bash", append([]string{script}, args...)...)
 	cmd.Dir = t.TempDir()
 	cmd.Env = append(os.Environ(), env...)
 	var outBuf, errBuf bytes.Buffer

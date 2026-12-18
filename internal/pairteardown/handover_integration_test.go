@@ -34,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -88,7 +89,7 @@ func wireHandOverFixture(t *testing.T, h *hubforge.Hub, slug string, plantTakeov
 		f.plantRunRecord(t, fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, h.PairCodeWorktree(slug))), slug, shedengine.Status{State: shedengine.StateRunning}, &f.entry)
 	}
 
-	sleeper := exec.Command("sleep", "300")
+	sleeper := execkit.Command("sleep", "300")
 	sleeper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := sleeper.Start(); err != nil {
 		t.Fatalf("start the sleeping process: %v", err)

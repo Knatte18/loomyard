@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -25,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -191,7 +191,7 @@ func (c groupChild) Record() proc.TreeRecord { return c.record }
 
 func TestLoopIntegration_PanicKillsTheInFlightStepTree(t *testing.T) {
 	tiergate.Require(t, 1)
-	sleeper := exec.Command("sleep", "60")
+	sleeper := execkit.Command("sleep", "60")
 	sleeper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := sleeper.Start(); err != nil {
 		t.Fatalf("start the stand-in step child: %v", err)
@@ -237,7 +237,7 @@ func TestLoopIntegration_ASignalledChildStaysRecordedInFlight(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			waitErr := exec.Command("sh", "-c", tt.script).Run()
+			waitErr := execkit.Command("sh", "-c", tt.script).Run()
 			if waitErr == nil {
 				t.Fatalf("sh -c %q succeeded; want a failed exit", tt.script)
 			}

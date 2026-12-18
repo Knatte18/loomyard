@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -239,7 +240,7 @@ func TestCommand_CleanHubScenario(t *testing.T) {
 				t.Fatalf("ExecuteIn(pairs) = %d; want 0\noutput: %s", injectedCode, injectedOut)
 			}
 
-			cmd := exec.Command(os.Args[0])
+			cmd := execkit.Command(os.Args[0])
 			cmd.Dir = h.PrimeWorktree()
 			cmd.Env = append(os.Environ(), lymFabricCLISubprocessCwdEnv+"=1")
 			var stderr bytes.Buffer

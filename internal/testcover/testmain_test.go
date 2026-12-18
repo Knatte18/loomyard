@@ -6,13 +6,13 @@ package testcover_test
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 )
 
@@ -139,7 +139,7 @@ func runStandIn(record string, args []string) int {
 			return 1
 		}
 		fmt.Printf("--- PASS: %s (0.25s)\n", name)
-		child := exec.Command(os.Args[0], "-test.run=^"+standInSleeps+"$")
+		child := execkit.Command(os.Args[0], "-test.run=^"+standInSleeps+"$")
 		child.Env = append(os.Environ(), standInRecordEnv+"="+record+".child")
 		child.Stdout, child.Stderr = os.Stdout, os.Stderr
 		if err := child.Start(); err != nil {

@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/standalonegeom"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -67,7 +68,7 @@ func TestNaming_StandaloneStrandIsShortnameAndRoleWithNoParent(t *testing.T) {
 		t.Errorf("strand name = %q, want %q", strand.Name, want)
 	}
 
-	out, err := exec.Command(cfg.Tmux, "-L", "lym-"+hash8, "display-message", "-p", "-t", strand.PaneID, "#{pane_title}").Output()
+	out, err := execkit.Command(cfg.Tmux, "-L", "lym-"+hash8, "display-message", "-p", "-t", strand.PaneID, "#{pane_title}").Output()
 	if err != nil {
 		t.Fatalf("display-message: %v", err)
 	}

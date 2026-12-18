@@ -6,11 +6,11 @@
 package gatecli
 
 import (
-	"os/exec"
 	"syscall"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gaterun"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,7 +35,7 @@ func TestExitCodeOf(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := exec.Command("sh", "-c", tt.script).Run()
+			err := execkit.Command("sh", "-c", tt.script).Run()
 			if got := gaterun.TierExitCode(err); got != tt.wantTier {
 				t.Errorf("TierExitCode(%q) = %d; want %d", tt.script, got, tt.wantTier)
 			}
@@ -47,7 +47,7 @@ func TestExitCodeOf(t *testing.T) {
 
 	t.Run("NeverStarted", func(t *testing.T) {
 		t.Parallel()
-		err := exec.Command("/nonexistent/lym-gate-test-shell").Run()
+		err := execkit.Command("/nonexistent/lym-gate-test-shell").Run()
 		if got := gaterun.TierExitCode(err); got != 1 {
 			t.Errorf("TierExitCode(a command that cannot start) = %d; want 1", got)
 		}

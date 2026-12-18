@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
@@ -37,7 +38,7 @@ func realTmux(tmuxPath, socket string) tmuxrec.TmuxRun {
 	return func(stdin []byte, args ...string) (string, error) {
 		full := append([]string{"-f", os.DevNull, "-L", socket}, args...)
 		logger.Debug("tmuxrec: tmux", "args", full)
-		cmd := exec.Command(tmuxPath, full...)
+		cmd := execkit.Command(tmuxPath, full...)
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if stdin != nil {

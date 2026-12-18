@@ -14,7 +14,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
@@ -114,7 +114,7 @@ func TestSmokeColdStart(t *testing.T) {
 		otherGUID := addStrandIn(t, worktree, smokeReapLaunchCmd(), "--name", "leave-me-alone")
 
 		socket, session := socketAndSessionIn(t, worktree)
-		if err := exec.Command(tmuxPath, "-L", socket, "kill-server").Run(); err != nil {
+		if err := execkit.Command(tmuxPath, "-L", socket, "kill-server").Run(); err != nil {
 			t.Fatalf("kill-server: %v", err)
 		}
 		waitServerGone(t, tmuxPath, socket, session)

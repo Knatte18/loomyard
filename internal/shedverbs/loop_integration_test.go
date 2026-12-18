@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/spf13/cobra"
 )
@@ -93,7 +94,7 @@ func runHelperChild(dir string) int {
 	if err := os.WriteFile(filepath.Join(dir, "trace.id"), []byte(os.Getenv(logger.TraceIDEnv)), 0o644); err != nil {
 		return 1
 	}
-	grandchild := exec.Command("sleep", "300")
+	grandchild := execkit.Command("sleep", "300")
 	if err := grandchild.Start(); err != nil {
 		return 1
 	}
@@ -110,7 +111,7 @@ const helperWaiterStderr = "waiter.stderr"
 // startHelperWaiter starts this binary as the waiter over dir and returns it with the buffer its output lands in.
 func startHelperWaiter(t *testing.T, dir string) (*exec.Cmd, *bytes.Buffer) {
 	t.Helper()
-	cmd := exec.Command(os.Args[0])
+	cmd := execkit.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), helperDirEnv+"="+dir)
 	var out bytes.Buffer
 	cmd.Stdout = &out

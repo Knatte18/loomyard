@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -156,7 +156,7 @@ func TestGuardCommand_PythonRowAsksTheHubOnAMatch(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			cmd := exec.Command("sh", "-c", guardCommand(row, lymPath))
+			cmd := execkit.Command("sh", "-c", guardCommand(row, lymPath))
 			cmd.Dir = workDir
 			cmd.Env = []string{"PATH=/usr/bin:/bin"}
 			cmd.Stdin = strings.NewReader(payload.String())

@@ -51,6 +51,7 @@ import (
 	"example.com/m/internal/gitkit"
 	"example.com/m/internal/hubforge"
 	"example.com/m/internal/prod"
+	"example.com/m/internal/testkit/execkit"
 	"example.com/m/internal/testkit/gitonlykit"
 	"example.com/m/internal/testkit/gokit"
 	"example.com/m/internal/testkit/quietkit"
@@ -72,6 +73,10 @@ func TestGoCommand(t *testing.T) { _ = exec.Command("go", "build") }
 func TestGoCommandContext(t *testing.T) { _ = exec.CommandContext(context.Background(), "go", "build") }
 
 func TestGitCommand(t *testing.T) { _ = exec.Command("git", "status") }
+
+func TestKitGoCommandContext(t *testing.T) { _ = execkit.CommandContext(context.Background(), "go", "build") }
+
+func TestKitSleepCommand(t *testing.T) { _ = execkit.Command("sleep", "1") }
 
 func TestHelperChain(t *testing.T) { helperA() }
 func helperA()                     { helperB() }
@@ -157,31 +162,33 @@ func TestScanSpawns(t *testing.T) {
 	outOfProcess := testcover.SpawnVerdict{OutOfProcess: true}
 	unresolved := testcover.SpawnVerdict{Unresolved: true}
 	want := map[string]testcover.SpawnVerdict{
-		"TestUntaggedLymbin":     {},
-		"TestUntaggedUnresolved": {},
-		"TestLymbin":             outOfProcess,
-		"TestExecutable":         outOfProcess,
-		"TestArgsProgram":        outOfProcess,
-		"TestArgsRest":           {},
-		"TestGoCommand":          outOfProcess,
-		"TestGoCommandContext":   outOfProcess,
-		"TestGitCommand":         {},
-		"TestHelperChain":        outOfProcess,
-		"TestHermetic":           {},
-		"TestGitkitSpawn":        {},
-		"TestHubforge":           {},
-		"TestFuncValue":          unresolved,
-		"TestFuncField":          unresolved,
-		"TestProdCall":           {},
-		"TestSamePackageProd":    outOfProcess,
-		"TestKitGitOnly":         {},
-		"TestKitRunsGo":          outOfProcess,
-		"TestKitQuiet":           {},
-		"TestPlain":              {},
-		"TestTier2LinuxTier":     outOfProcess,
-		"TestTier2Tier":          outOfProcess,
-		"TestTier0Tier":          {},
-		"TestRequireTier2":       outOfProcess,
+		"TestUntaggedLymbin":      {},
+		"TestUntaggedUnresolved":  {},
+		"TestLymbin":              outOfProcess,
+		"TestExecutable":          outOfProcess,
+		"TestArgsProgram":         outOfProcess,
+		"TestArgsRest":            {},
+		"TestGoCommand":           outOfProcess,
+		"TestGoCommandContext":    outOfProcess,
+		"TestGitCommand":          {},
+		"TestKitGoCommandContext": outOfProcess,
+		"TestKitSleepCommand":     {},
+		"TestHelperChain":         outOfProcess,
+		"TestHermetic":            {},
+		"TestGitkitSpawn":         {},
+		"TestHubforge":            {},
+		"TestFuncValue":           unresolved,
+		"TestFuncField":           unresolved,
+		"TestProdCall":            {},
+		"TestSamePackageProd":     outOfProcess,
+		"TestKitGitOnly":          {},
+		"TestKitRunsGo":           outOfProcess,
+		"TestKitQuiet":            {},
+		"TestPlain":               {},
+		"TestTier2LinuxTier":      outOfProcess,
+		"TestTier2Tier":           outOfProcess,
+		"TestTier0Tier":           {},
+		"TestRequireTier2":        outOfProcess,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ScanSpawns =\n%+v\nwant\n%+v", got, want)

@@ -8,13 +8,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
@@ -174,7 +174,7 @@ func TestAProbedReleaseIsInstalled(t *testing.T) {
 				t.Parallel()
 				var payload, stderr bytes.Buffer
 				mustDo(t, peerengine.WriteReleasePayload(&payload, tt.signed, pluginPath, lym))
-				cmd := exec.Command("sh", "-c", login, "login", farmkit.Peer)
+				cmd := execkit.Command("sh", "-c", login, "login", farmkit.Peer)
 				cmd.Env = append(os.Environ(), peerengine.OriginalCommandEnv+"="+peerengine.ReleaseInstallWord)
 				cmd.Stdin, cmd.Stderr = &payload, &stderr
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -126,7 +127,7 @@ func TestHermeticGitEnv_AllowsOnlyTheFileTransportAndNoPrompts(t *testing.T) {
 	t.Run("InheritedOverridesAreCleared", func(t *testing.T) {
 		t.Parallel()
 
-		cmd := exec.Command(os.Args[0], "-test.run=^"+parentName+"$/^HTTPIsRefused$", "-test.v")
+		cmd := execkit.Command(os.Args[0], "-test.run=^"+parentName+"$/^HTTPIsRefused$", "-test.v")
 		cmd.Env = append(os.Environ(),
 			inheritedOverridesEnv+"=1",
 			"GIT_ALLOW_PROTOCOL=file:http",
@@ -396,7 +397,7 @@ func TestMustRun_Failure(t *testing.T) {
 	fixture := CopyRepo(t)
 
 	// Re-invoke this test binary as a subprocess, so it runs with the same build tags.
-	cmd := exec.Command(os.Args[0], "-test.run=^TestMustRun_Failure$", "-test.v")
+	cmd := execkit.Command(os.Args[0], "-test.run=^TestMustRun_Failure$", "-test.v")
 	cmd.Env = append(os.Environ(),
 		"GO_TEST_SUBPROCESS=MUSTRUN_FAILURE",
 		"GO_TEST_SUBPROCESS_DIR="+fixture.Repo,

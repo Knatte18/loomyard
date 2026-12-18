@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -37,7 +38,7 @@ func memoryHog(t *testing.T, megabytes int) *exec.Cmd {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(testBinary)
+	cmd := execkit.Command(testBinary)
 	cmd.Env = append(os.Environ(), memoryHogEnv+"="+strconv.Itoa(megabytes), hogMaxProcs)
 	return cmd
 }

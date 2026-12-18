@@ -36,6 +36,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
@@ -427,9 +428,9 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 
 			// The stand-in loop is a process holding the loop lock; the stand-in child is its own process group holding a grandchild.
 			// The shell locks its own descriptor and execs sleep, so the process that holds the lock keeps the recorded pid.
-			loop := exec.Command("sh", "-c", `exec 9>"$1"; flock 9 && exec sleep 300`, "sh", lockPath)
+			loop := execkit.Command("sh", "-c", `exec 9>"$1"; flock 9 && exec sleep 300`, "sh", lockPath)
 			grandchildFile := filepath.Join(t.TempDir(), "grandchild.pid")
-			child := exec.Command("sh", "-c", `sleep 300 & echo $! > "$1"; wait`, "sh", grandchildFile)
+			child := execkit.Command("sh", "-c", `sleep 300 & echo $! > "$1"; wait`, "sh", grandchildFile)
 			child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			loopDone, childDone := startAndReap(t, loop), startAndReap(t, child)
 			t.Cleanup(func() { _ = loop.Process.Kill(); _ = syscall.Kill(-child.Process.Pid, syscall.SIGKILL) })

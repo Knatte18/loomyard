@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -101,7 +102,7 @@ func TestRootHookWritesTraceFileOnNonZeroExit(t *testing.T) {
 		t.Fatalf("failed to create _lym: %v", err)
 	}
 
-	cmd := exec.Command(lymExe, "bogus-subcommand")
+	cmd := execkit.Command(lymExe, "bogus-subcommand")
 	cmd.Dir = cwd
 	out, runErr := cmd.CombinedOutput()
 

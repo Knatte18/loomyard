@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
@@ -226,7 +227,7 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 		hubCache: hubCache,
 		restore: func(t *testing.T) {
 			t.Helper()
-			cmd := exec.Command(dotnet, "restore", farmDotnetTestProject, "--source", feed, "--source", machinePackages)
+			cmd := execkit.Command(dotnet, "restore", farmDotnetTestProject, "--source", feed, "--source", machinePackages)
 			cmd.Dir, cmd.Env = filepath.Join(rig.prime, farmDotnetDir), append(os.Environ(), dotnetCallEnv...)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("dotnet restore of the fixture: %v\n%s", err, out)

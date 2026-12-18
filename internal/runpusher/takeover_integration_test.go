@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -51,7 +51,7 @@ func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
 			hub := t.TempDir()
 			target := heldTarget(hub)
 
-			child := exec.Command(os.Args[0])
+			child := execkit.Command(os.Args[0])
 			child.Env = append(os.Environ(), holdLockEnv+"="+hub)
 			if tt.recorded {
 				child.Env = append(child.Env, recordHolderEnv+"=1")

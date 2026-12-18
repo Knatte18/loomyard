@@ -6,12 +6,12 @@ package burlerengine_test
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -32,7 +32,7 @@ func TestParentAsks_KeptCopiesAcrossProcesses(t *testing.T) {
 		t.Fatalf("RecordParentAsk() second ask error = %v", err)
 	}
 
-	child := exec.Command(os.Args[0])
+	child := execkit.Command(os.Args[0])
 	child.Env = append(os.Environ(), burlerengine.ExpireParentAskAnchorEnv+"="+anchor)
 	if output, err := child.CombinedOutput(); err != nil {
 		t.Fatalf("the second process failed: %v\n%s", err, output)

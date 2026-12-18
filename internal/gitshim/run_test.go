@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitshim"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -252,7 +253,7 @@ func TestRun_RunsTheHooksAndForwardsOrPasses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.Command(binary, append([]string{shimMarker}, args...)...)
+		cmd := execkit.Command(binary, append([]string{shimMarker}, args...)...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), extraEnv...)
 		out, err := cmd.CombinedOutput()

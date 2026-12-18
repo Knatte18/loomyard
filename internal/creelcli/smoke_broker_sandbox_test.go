@@ -7,7 +7,6 @@ package creelcli
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
@@ -136,7 +136,7 @@ func checkSandboxIsDrivenThroughTheBroker(t *testing.T, hub *brokerHub) {
 	// hostBoard lists the sandbox's board from its prime on the host, as its operator would.
 	hostBoard := func(t *testing.T) string {
 		t.Helper()
-		cmd := exec.Command(hub.lym, "board", "list")
+		cmd := execkit.Command(hub.lym, "board", "list")
 		cmd.Dir = sandbox.PrimeWorktree()
 		out, err := cmd.CombinedOutput()
 		if err != nil {

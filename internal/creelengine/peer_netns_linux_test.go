@@ -6,10 +6,10 @@ package creelengine
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"syscall"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -17,7 +17,7 @@ func TestPeerProcess_OtherNetNamespace(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	// The peer sleeps in a user and network namespace of its own, the clone tenter makes for the program it starts.
-	peer := exec.Command("sleep", "60")
+	peer := execkit.Command("sleep", "60")
 	peer.SysProcAttr = &syscall.SysProcAttr{
 		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET,
 		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},

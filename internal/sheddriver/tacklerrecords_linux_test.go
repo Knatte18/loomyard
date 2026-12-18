@@ -5,11 +5,11 @@ package sheddriver
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/fsizekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -54,7 +54,7 @@ func TestListTacklerAttempts_FailedAttemptWriteListsNoAttempt(t *testing.T) {
 // It returns the text of the error the operation returned, empty for nil.
 func runUnderFileSizeLimit(t *testing.T, name string, limitBytes uint64, dir string) string {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	cmd := execkit.Command(os.Args[0], "-test.run=^$")
 	cmd.Env = append(os.Environ(), fsizekit.ChildEnviron(name, limitBytes, dir)...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr

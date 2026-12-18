@@ -19,6 +19,9 @@ import (
 // tmuxTierNumber is the tier whose tests start tmux servers, and so run lym in reed panes.
 const tmuxTierNumber = 2
 
+// execkitDir is the module-relative directory of the testkit that builds the commands a test starts itself.
+const execkitDir = "internal/testkit/execkit"
+
 // SpawnVerdict is the static classification of one test.
 // A test whose verdict has either field set is never judged:
 // its in-process coverage does not see the module code another process ran.
@@ -167,7 +170,8 @@ type spawnScanner struct {
 
 // ScanSpawns returns the verdict of every Test, Example and Fuzz function declared in pkgDir's _test.go files.
 // module is the module's import path, and kitRoot the directory holding its testkits, whose functions the scan follows.
-// The out-of-process references are the lymbin kit, os.Executable, os.Args[0] and exec.Command("go", ...).
+// The out-of-process references are the lymbin kit, os.Executable, os.Args[0] and a command of the program "go".
+// Such a command counts whether os/exec or the execkit testkit builds it.
 // A test is out of process when it references one, directly or through a followed same-package or testkit call.
 // A test in a tier0 file always gets an empty verdict, because a tier0 test spawns nothing;
 // a test in a tmux-tier file is always out of process, because reed panes run lym.
@@ -228,7 +232,7 @@ func (s *spawnScanner) analyze(src *pkgSource, fn *funcInfo, memo map[*funcInfo]
 				v.OutOfProcess = true
 			}
 		case *ast.CallExpr:
-			if runsGoCommand(fn, x, locals) {
+			if s.runsGoCommand(fn, x, locals) {
 				v.OutOfProcess = true
 			}
 			v.merge(s.analyzeCall(src, fn, x, locals, localTypes, memo))
@@ -376,15 +380,19 @@ func readsOSArgsProgram(fn *funcInfo, x *ast.IndexExpr, locals map[string]bool) 
 	return ok && index.Kind == token.INT && index.Value == "0"
 }
 
-// runsGoCommand reports whether call is exec.Command or exec.CommandContext with the program "go".
+// runsGoCommand reports whether call builds a command of the program "go".
+// The call is Command or CommandContext of os/exec or of the execkit testkit.
 // Such a call builds and runs module code.
-func runsGoCommand(fn *funcInfo, call *ast.CallExpr, locals map[string]bool) bool {
+func (s *spawnScanner) runsGoCommand(fn *funcInfo, call *ast.CallExpr, locals map[string]bool) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
 		return false
 	}
 	id, ok := sel.X.(*ast.Ident)
-	if !ok || fn.imports[id.Name] != "os/exec" || locals[id.Name] {
+	if !ok || locals[id.Name] {
+		return false
+	}
+	if importPath := fn.imports[id.Name]; importPath != "os/exec" && importPath != s.module+"/"+execkitDir {
 		return false
 	}
 	programIndex := 0

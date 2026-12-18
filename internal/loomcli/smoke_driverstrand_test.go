@@ -39,7 +39,6 @@ package loomcli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -49,6 +48,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -153,7 +153,7 @@ func waitDriverStrandDead(t *testing.T, eng *reedengine.Engine, timeout time.Dur
 // reedAttachedClients returns the tmux clients attached to the reed session on reed's own server.
 func reedAttachedClients(t *testing.T, tmuxPath string, eng *reedengine.Engine) []string {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", eng.Socket(), "list-clients", "-t", "="+eng.SessionName(), "-F", "#{client_name}").Output()
+	out, err := execkit.Command(tmuxPath, "-L", eng.Socket(), "list-clients", "-t", "="+eng.SessionName(), "-F", "#{client_name}").Output()
 	if err != nil {
 		t.Fatalf("list-clients on reed's server: %v", err)
 	}
@@ -226,7 +226,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	// Follow goes off first: a start that enters a run with a live driver is the path a parked run's resume takes,
 	// and that path re-arms follow.
 	setFollow(t, eng, "off")
-	tmuxEnv, err := exec.Command(tmuxPath, "-L", eng.Socket(), "display-message", "-p", "-t", "="+eng.SessionName(), "#{socket_path},#{pid},0").Output()
+	tmuxEnv, err := execkit.Command(tmuxPath, "-L", eng.Socket(), "display-message", "-p", "-t", "="+eng.SessionName(), "#{socket_path},#{pid},0").Output()
 	if err != nil {
 		t.Fatalf("read reed's server identity: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	// Each strand's launch line is typed into a running shell via send-keys (see the file-level doc comment),
 	// so the stub process finishing leaves the shell alive and the pane reported live indefinitely.
 	// Only killing the pane produces the dead-but-tracked corpse that the third bootstrap must remove.
-	if err := exec.Command(tmuxPath, "-L", eng.Socket(), "kill-pane", "-t", strand.PaneID).Run(); err != nil {
+	if err := execkit.Command(tmuxPath, "-L", eng.Socket(), "kill-pane", "-t", strand.PaneID).Run(); err != nil {
 		t.Fatalf("kill-pane %s: %v", strand.PaneID, err)
 	}
 	waitDriverStrandDead(t, eng, 10*time.Second)

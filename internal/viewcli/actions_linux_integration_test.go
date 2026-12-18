@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -28,7 +27,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -59,7 +60,7 @@ func (l *serverLog) String() string {
 // The server is stopped when the test ends.
 func startBuiltServer(t *testing.T, bin, stateHome string, env []string, args ...string) (hubview.State, *serverLog) {
 	t.Helper()
-	cmd := exec.Command(bin, append([]string{"view", "serve"}, args...)...)
+	cmd := execkit.Command(bin, append([]string{"view", "serve"}, args...)...)
 	cmd.Dir = t.TempDir()
 	cmd.Env = append(os.Environ(), standalonestate.StateHomeEnv+"="+stateHome, agentname.StrandNameEnv+"=",
 		"FABRIC_SKIP_PUSH=1", "BOARD_SKIP_GIT=1")
@@ -89,23 +90,27 @@ func startBuiltServer(t *testing.T, bin, stateHome string, env []string, args ..
 	})
 
 	paths := hubview.Paths(filepath.Join(stateHome, "lym"))
-	deadline := time.After(time.Minute)
-	for {
-		st, found, err := hubview.ReadState(paths)
+	var st hubview.State
+	if !pollkit.Until(time.Minute, 20*time.Millisecond, func() bool {
+		var found bool
+		var err error
+		st, found, err = hubview.ReadState(paths)
 		if err != nil {
 			t.Fatalf("ReadState: %v", err)
 		}
 		if found {
-			return st, log
+			return true
 		}
 		select {
 		case <-ended:
 			t.Fatalf("lym view serve ended before it wrote its state:\n%s", log.String())
-		case <-deadline:
-			t.Fatal("lym view serve wrote no state within a minute")
-		case <-time.After(20 * time.Millisecond):
+		default:
 		}
+		return false
+	}) {
+		t.Fatal("lym view serve wrote no state within a minute")
 	}
+	return st, log
 }
 
 // postAction posts form to target of the server st describes, or gets target when form is nil.

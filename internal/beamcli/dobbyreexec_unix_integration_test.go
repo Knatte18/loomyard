@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -56,7 +57,7 @@ func TestDobby_ReexecsOntoAReplacedBinary(t *testing.T) {
 	}
 	defer func() { _ = oldOut.Close() }()
 	cmd := startRetryingBusy(t, func() *exec.Cmd {
-		cmd := exec.Command(binary, "beam", "dobby", h.PrimeWorktree())
+		cmd := execkit.Command(binary, "beam", "dobby", h.PrimeWorktree())
 		cmd.Dir = h.Path
 		// With pushes and board git off the dobby starts no detached pusher, which would outlive the dobby and the test:
 		// a board write starts the board's pusher unless board git is off.

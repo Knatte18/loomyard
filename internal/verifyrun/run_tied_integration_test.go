@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -96,7 +96,7 @@ func TestRunTied(t *testing.T) {
 	t.Run("KillingTheCallingProcessEndsTheShell", func(t *testing.T) {
 		t.Parallel()
 		pidFile := filepath.Join(t.TempDir(), "shell.pid")
-		helper := exec.Command(os.Args[0])
+		helper := execkit.Command(os.Args[0])
 		helper.Env = append(os.Environ(), helperRoleEnv+"="+roleRunTied, helperPidFileEnv+"="+pidFile)
 		if err := helper.Start(); err != nil {
 			t.Fatal(err)

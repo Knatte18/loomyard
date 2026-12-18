@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -49,7 +50,7 @@ func TestRunDirectory_HoldsEveryTempFileAndIsGoneAfterTheRun(t *testing.T) {
 
 	for _, mode := range []string{"pass", "fail"} {
 		record := filepath.Join(t.TempDir(), "recorded-"+mode)
-		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+		cmd := execkit.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
 		cmd.Env = append(os.Environ(), helperModeEnv+"="+mode, helperRecordEnv+"="+record)
 		err := cmd.Run()
 		var exit *exec.ExitError

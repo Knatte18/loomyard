@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -18,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
@@ -38,7 +38,7 @@ func mustRunReed(t *testing.T, worktree string, args ...string) []byte {
 // reed tracks no such pane.
 func splitForeignPane(t *testing.T, tmuxPath, socket, session string) string {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "split-window", "-t", session, "-P", "-F", "#{pane_id}").Output()
+	out, err := execkit.Command(tmuxPath, "-L", socket, "split-window", "-t", session, "-P", "-F", "#{pane_id}").Output()
 	if err != nil {
 		t.Fatalf("foreign split-window: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestSmokeSessionReconcile(t *testing.T) {
 
 		// Kill the strand's pane directly, not via remove: the strand must stay tracked in reed's state.
 		paneID := paneIDForStrandIn(t, prime, firstGUID)
-		if err := exec.Command(tmuxPath, "-L", socket, "kill-pane", "-t", paneID).Run(); err != nil {
+		if err := execkit.Command(tmuxPath, "-L", socket, "kill-pane", "-t", paneID).Run(); err != nil {
 			t.Fatalf("kill-pane %s: %v", paneID, err)
 		}
 		if thirdGUID := addStrandIn(t, prime, launch, "--if-absent", "--name", "claude"); thirdGUID != firstGUID {
@@ -368,7 +368,7 @@ func TestSmokeUpRefusesAWorktreeNameTmuxWouldRewrite(t *testing.T) {
 
 			// Reed's own targets cannot see the stray session, so read the socket's whole session list.
 			// Probing the rewritten name through reed would miss it.
-			sessions, err := exec.Command(tmuxPath, "-L", socket, "list-sessions", "-F", "#{session_name}").Output()
+			sessions, err := execkit.Command(tmuxPath, "-L", socket, "list-sessions", "-F", "#{session_name}").Output()
 			if err != nil {
 				t.Fatalf("list-sessions on socket %s: %v", socket, err)
 			}

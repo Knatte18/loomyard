@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
@@ -143,7 +143,7 @@ func TestSmokeCrashRecovery(t *testing.T) {
 	}
 
 	// Simulate a tmux crash: kill the whole server out from under reed.
-	if err := exec.Command(tmuxPath, "-L", socket, "kill-server").Run(); err != nil {
+	if err := execkit.Command(tmuxPath, "-L", socket, "kill-server").Run(); err != nil {
 		t.Fatalf("kill-server: %v", err)
 	}
 	// kill-server returns before the server has fully released its socket.
@@ -263,7 +263,7 @@ func TestSmokeClaudeResumeRecallsCodeword(t *testing.T) {
 	dismissTrust := func(paneID string) {
 		content := capturePane(t, tmuxPath, socket, paneID)
 		if strings.Contains(content, "trust") && strings.Contains(content, "folder") {
-			_ = exec.Command(tmuxPath, "-L", socket, "send-keys", "-t", paneID, "Enter").Run()
+			_ = execkit.Command(tmuxPath, "-L", socket, "send-keys", "-t", paneID, "Enter").Run()
 		}
 	}
 
@@ -282,7 +282,7 @@ func TestSmokeClaudeResumeRecallsCodeword(t *testing.T) {
 	// `claude --continue`, which reopens the most recent conversation for
 	// this directory — it only finds one because the transcript above
 	// persisted.
-	if err := exec.Command(tmuxPath, "-L", socket, "kill-server").Run(); err != nil {
+	if err := execkit.Command(tmuxPath, "-L", socket, "kill-server").Run(); err != nil {
 		t.Fatalf("kill-server: %v", err)
 	}
 	waitServerGone(t, tmuxPath, socket, session)

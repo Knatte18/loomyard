@@ -50,12 +50,12 @@ var kitDeniedImports = []string{
 }
 
 // kitMayImport reports whether the kit named kit may carry the denied import ip.
-// lymbin, testmain, tmuxkit and llmkit may import `os/exec`, each within the bound its package doc states.
+// lymbin, testmain, tmuxkit, llmkit and execkit may import `os/exec`, each within the bound its package doc states.
 // tmuxkit alone may import testmain, whose key registry and server kill it builds on.
 func kitMayImport(kit, ip string) bool {
 	switch ip {
 	case "os/exec":
-		return kit == "lymbin" || kit == "testmain" || kit == "tmuxkit" || kit == "llmkit"
+		return kit == "lymbin" || kit == "testmain" || kit == "tmuxkit" || kit == "llmkit" || kit == "execkit"
 	case testmainImport:
 		return kit == "tmuxkit"
 	}
@@ -178,6 +178,7 @@ func TestTestkitFindings(t *testing.T) {
 		{"ARootKitImportingTheStarter", "internal/testkit/envkit/a.go", []string{starterImport},
 			[]string{"internal/testkit/envkit/a.go: " + starterImport}, []string{"internal/testkit/envkit/a.go: " + starterImport}},
 		{"TheTmuxKitBuildingOnTheTestMainKit", "internal/testkit/tmuxkit/a.go", []string{"os/exec", testmainImport}, nil, nil},
+		{"TheExecKitImportingExec", "internal/testkit/execkit/a.go", []string{"os/exec"}, nil, nil},
 		{"AnotherKitImportingTheTestMainKit", "internal/testkit/envkit/a.go", []string{testmainImport},
 			nil, []string{"internal/testkit/envkit/a.go: " + testmainImport}},
 	}

@@ -120,7 +120,8 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 
 ## `tier0` tests spawn nothing
 
-- No `gitexec` run function, such as `gitexec.Run` or `RunGit`, and no `exec.Command` or `CommandContext`, appears in a file of `tier0` tests.
+- No `gitexec` run function, such as `gitexec.Run` or `RunGit`,
+  and no `exec.Command`, `CommandContext`, `execkit.Command` or `execkit.CommandContext`, appears in a file of `tier0` tests.
   Each banned name is matched whole, so a longer name it only prefixes passes.
   Nor does `hubforge.NewHub`, `hubforge.CopyHub`, `hubforge.SharedHub` or a gitkit spawn.
   Nor do the network module's `spawn.Command`, `spawn.Run`, `spawn.Start`, `spawn.Output` and `spawn.OutputQuiet`,
@@ -339,6 +340,13 @@ and the CPU time of the binary and the children it waited for, which depends on 
 - The counts are every git process in the binary's process tree, the processes and tmux servers the kits start,
   and the time its goroutines spend asleep.
   A rise names why a package got slower.
+- A test builds every command it starts itself, git's aside, through `execkit`, which counts its process,
+  and polls through `pollkit`, which waits in `time.Sleep`, so the sampled sleep time takes the wait in.
+  A process the code under test starts outside git, and a timer wait in a `select` or channel receive, go uncounted;
+  CPU time is their measure.
+  The in-package tests of `internal/proc` keep `os/exec`:
+  `execkit` imports `costkit`, which imports `internal/proc`, so they cannot import the kit.
+  The network module's tests keep `os/exec` too, since they cannot import the kit.
 - On Linux the line also holds the counts the kernel keeps, with no root:
   the bytes and calls of read and write of the binary and every child it reaped,
   and the page faults and context switches of those children.
@@ -406,7 +414,8 @@ This section keeps only this repository's own parts.
   - a test above tier0 with a call the static scan cannot resolve;
   - a test that may run this module's code in another process:
     one that sits in a `tier2` file;
-    or one that references `internal/testkit/lymbin`, `os.Executable`, `os.Args[0]` or `exec.Command("go", ...)`.
+    or one that references `internal/testkit/lymbin`, `os.Executable`, `os.Args[0]`,
+    or a command of the program `go` that `os/exec` or `execkit` builds.
     The reference counts when it is direct or sits in a followed call.
 - Spawning git, using `hubforge` or driving a tmux server through `tmuxkit` does not exclude a test,
   and a tier0 test is always judged.

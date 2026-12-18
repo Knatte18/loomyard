@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/sourceformat"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/unusedimports"
@@ -36,7 +37,7 @@ func csharpClass(name, usings string) string {
 // The branch's one commit adds New.cs and Kept.cs beside it; every C# file holds an unused using directive.
 func newBranch(t *testing.T) (h *hubforge.Hub, base string) {
 	t.Helper()
-	version, err := exec.Command("dotnet", "--version").Output()
+	version, err := execkit.Command("dotnet", "--version").Output()
 	if err != nil {
 		t.Fatalf("dotnet --version: %v", err)
 	}

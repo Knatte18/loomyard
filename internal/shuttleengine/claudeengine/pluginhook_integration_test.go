@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -99,17 +100,9 @@ func requireProcessGone(t *testing.T, pidFile string) {
 	if err != nil {
 		t.Fatalf("forked child's pid %q: %v", data, err)
 	}
-	deadline := time.After(pluginHookDeadline)
-	tick := time.NewTicker(25 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
-			return
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("forked child %d outlived the timeout's group kill", pid)
-		case <-tick.C:
-		}
+	if !pollkit.Until(pluginHookDeadline, 25*time.Millisecond, func() bool {
+		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+	}) {
+		t.Fatalf("forked child %d outlived the timeout's group kill", pid)
 	}
 }

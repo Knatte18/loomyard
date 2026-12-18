@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/costkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -60,7 +61,7 @@ func TestCrossCompileLinux(t *testing.T) {
 	// The root's ./... holds only the network module packages a root package imports, so that module is built on its own.
 	root := scankit.Root(t)
 	for _, directory := range []string{root, filepath.Join(root, scankit.NetworkModuleDir)} {
-		cmd := exec.Command("go", "build", "-ldflags=-w", "-o", os.DevNull, "./...")
+		cmd := execkit.Command("go", "build", "-ldflags=-w", "-o", os.DevNull, "./...")
 		cmd.Dir = directory
 		cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=1")
 		buildOut, err := cmd.CombinedOutput()

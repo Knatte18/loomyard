@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
@@ -79,7 +80,7 @@ func bashGuardCommand(t *testing.T, settingsPath string) string {
 // runHook runs the guard's shell command with payload on stdin and returns its stdout.
 func runHook(t *testing.T, command, payload string) string {
 	t.Helper()
-	cmd := exec.Command("sh", "-c", command)
+	cmd := execkit.Command("sh", "-c", command)
 	cmd.Stdin = strings.NewReader(payload)
 	out, err := cmd.Output()
 	if err != nil {
@@ -122,7 +123,7 @@ func TestSmoke_ForkGuardHookDeniesForkPayload(t *testing.T) {
 // runClaudeFork launches a real headless claude session with fork-subagent capability enabled.
 func runClaudeFork(t *testing.T, ctx context.Context, bin, dir, settingsPath, sessionID, prompt string) {
 	t.Helper()
-	cmd := exec.CommandContext(ctx, bin, "-p",
+	cmd := execkit.CommandContext(ctx, bin, "-p",
 		"--dangerously-skip-permissions",
 		"--settings", settingsPath,
 		"--session-id", sessionID,

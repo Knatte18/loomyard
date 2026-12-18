@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -63,7 +64,7 @@ func TestRunMemoryCapped_AKillAtTheCapEndsWhatTheChildLeftInItsScope(t *testing.
 
 	// The shell starts a sleep that outlasts the test, prints its pid and becomes the hog the cap kills.
 	hog := memoryHog(t, hogOverCap)
-	cmd := exec.Command("sh", "-c", `sleep 300 >/dev/null 2>&1 & echo $!; exec "$0"`, hog.Path)
+	cmd := execkit.Command("sh", "-c", `sleep 300 >/dev/null 2>&1 & echo $!; exec "$0"`, hog.Path)
 	cmd.Env = hog.Env
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -88,7 +89,7 @@ func TestRunMemoryCapped_AKillOfAChildLeavesTheCommandRunningAndEndsItsScope(t *
 	// The shell starts a sleep that outlasts the test, runs the hog the cap kills as a plain child, and exits 0.
 	// Only a scope that continues after the kill lets the shell print its last line.
 	hog := memoryHog(t, hogOverCap)
-	cmd := exec.Command("sh", "-c", `sleep 300 >/dev/null 2>&1 & echo $!; "$0"; echo survived`, hog.Path)
+	cmd := execkit.Command("sh", "-c", `sleep 300 >/dev/null 2>&1 & echo $!; "$0"; echo survived`, hog.Path)
 	cmd.Env = hog.Env
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -150,7 +151,7 @@ func TestRunScopedVia_TheScopeHoldsALowCPUWeightAndItsMemoryLimit(t *testing.T) 
 			script := `while IFS= read -r l; do case $l in 0::*) c=${l#0::};; esac; done < ` + proc.SelfCgroupFile + `; ` +
 				`d=` + proc.CgroupMount + `$c; echo "$c"; cat "$d/memory.max"; cat "$d/memory.swap.max" 2>/dev/null || echo none; ` +
 				`cat "$d/cpu.weight" 2>/dev/null || echo none`
-			cmd := exec.Command("sh", "-c", script)
+			cmd := execkit.Command("sh", "-c", script)
 			var out bytes.Buffer
 			cmd.Stdout = &out
 			if _, err := proc.RunScopedVia(cmd, tt.limit, func(cmd *exec.Cmd) (func() error, error) {
@@ -232,7 +233,7 @@ func TestRunScopedVia_StartsThroughItsStartAndReportsAChildKilledAtTheCap(t *tes
 			t.Parallel()
 			// The shell runs the hog the cap kills as a plain child and exits 0, so only the tree saw a kill.
 			hog := memoryHog(t, hogOverCap)
-			cmd := exec.Command("sh", "-c", `"$0"; echo survived`, hog.Path)
+			cmd := execkit.Command("sh", "-c", `"$0"; echo survived`, hog.Path)
 			cmd.Env = hog.Env
 			var out bytes.Buffer
 			cmd.Stdout = &out
@@ -256,7 +257,7 @@ func TestRunScopedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
 	}
 
 	// The shell kills itself with SIGKILL, as a process cap or an operator does, so the kernel's cap kills nothing.
-	cmd := exec.Command("sh", "-c", "kill -9 $$")
+	cmd := execkit.Command("sh", "-c", "kill -9 $$")
 	treeKilled, err := proc.RunScopedVia(cmd, testMemoryCap, func(cmd *exec.Cmd) (func() error, error) {
 		if err := cmd.Start(); err != nil {
 			return nil, err
@@ -277,7 +278,7 @@ func TestRunMemoryCapped_TheHolderEndsOnceACappedRunWithNoKillReturns(t *testing
 		t.Skip("this host has no systemd user manager that caps a scope's memory")
 	}
 
-	cmd := exec.Command("cat", proc.SelfCgroupFile)
+	cmd := execkit.Command("cat", proc.SelfCgroupFile)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if killed, err := proc.RunMemoryCapped(cmd, testMemoryCap); killed || err != nil {
@@ -315,7 +316,7 @@ func TestRunMemoryCapped_TheHolderIsNeverAChildOfTheCommand(t *testing.T) {
 	}
 
 	// The shell becomes cat, which lists the children of its own pid.
-	cmd := exec.Command("sh", "-c", "exec cat /proc/self/task/*/children")
+	cmd := execkit.Command("sh", "-c", "exec cat /proc/self/task/*/children")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	killed, err := proc.RunMemoryCapped(cmd, testMemoryCap)
@@ -362,7 +363,7 @@ func TestRunMemoryCapped_AScopeNotHeldToTheCapIsAnErrorAndNeverRunsTheCommand(t 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.Command("echo", "ran")
+			cmd := execkit.Command("echo", "ran")
 			var out bytes.Buffer
 			cmd.Stdout = &out
 			killed, err := proc.RunMemoryCappedWithStarter(cmd, testMemoryCap, tt.starter)
@@ -382,7 +383,7 @@ func TestRunMemoryCapped_AScopeWithoutSetsidIsAnErrorAndNeverRunsTheCommand(t *t
 		t.Skip("this host has no systemd user manager that caps a scope's memory")
 	}
 
-	cmd := exec.Command("echo", "ran")
+	cmd := execkit.Command("echo", "ran")
 	cmd.Env = append(os.Environ(), "PATH="+t.TempDir())
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -400,7 +401,7 @@ func TestRunMemoryCapped_ACancelEndsTheRunAndIsNoCapKill(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// The shell becomes a sleep that outlasts the minute the test allows, so only the cancel ends the run.
-	cmd := exec.CommandContext(ctx, "sh", "-c", "echo started; exec sleep 300")
+	cmd := execkit.CommandContext(ctx, "sh", "-c", "echo started; exec sleep 300")
 	proc.ConfigureGroupKill(cmd, func(int, error) {})
 	reader, writer := io.Pipe()
 	cmd.Stdout = writer

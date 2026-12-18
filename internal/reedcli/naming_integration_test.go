@@ -12,7 +12,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -24,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -184,7 +184,7 @@ func TestStrandNamingAndList(t *testing.T) {
 		}
 
 		paneID, _ := rows[fullFirst]["pane_id"].(string)
-		if err := exec.Command(cfg.Tmux, "-L", reedengine.ServerName(h.Path), "select-pane", "-t", paneID, "-T", "hand-set").Run(); err != nil {
+		if err := execkit.Command(cfg.Tmux, "-L", reedengine.ServerName(h.Path), "select-pane", "-t", paneID, "-T", "hand-set").Run(); err != nil {
 			t.Fatalf("tmux select-pane: %v", err)
 		}
 
@@ -204,7 +204,7 @@ func TestStrandNamingAndList(t *testing.T) {
 
 	t.Run("ResumeRemoveAndOwnWindowAnchors", func(t *testing.T) {
 		// Kill the server, then resume: the replayed process must see the same name and parent.
-		if err := exec.Command(cfg.Tmux, "-L", reedengine.ServerName(h.Path), "kill-server").Run(); err != nil {
+		if err := execkit.Command(cfg.Tmux, "-L", reedengine.ServerName(h.Path), "kill-server").Run(); err != nil {
 			t.Fatalf("tmux kill-server: %v", err)
 		}
 		if err := os.Remove(first); err != nil {
@@ -237,7 +237,7 @@ func TestStrandNamingAndList(t *testing.T) {
 		// removing the parent recursively removes both.
 		tmuxOut := func(args ...string) string {
 			t.Helper()
-			out, err := exec.Command(cfg.Tmux, append([]string{"-L", reedengine.ServerName(h.Path)}, args...)...).Output()
+			out, err := execkit.Command(cfg.Tmux, append([]string{"-L", reedengine.ServerName(h.Path)}, args...)...).Output()
 			if err != nil {
 				t.Fatalf("tmux %v: %v", args, err)
 			}

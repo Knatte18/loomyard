@@ -10,7 +10,6 @@ package pairteardown_test
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -91,7 +91,7 @@ func addLocalWork(tb testing.TB, h *hubforge.Hub, slug string) {
 func registerLiveProcess(t *testing.T, h *hubforge.Hub, slug string, inherited ...*os.File) {
 	t.Helper()
 
-	sleeper := exec.Command("sleep", "300")
+	sleeper := execkit.Command("sleep", "300")
 	sleeper.ExtraFiles = inherited
 	sleeper.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := sleeper.Start(); err != nil {

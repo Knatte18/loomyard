@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -76,7 +77,7 @@ func TestSmokeSwitchDeclinesStencilSeedPass(t *testing.T) {
 
 	// The verb fails against the dead socket, so only the stderr stream is asserted, never the exit status.
 	deadSocket := filepath.Join(t.TempDir(), "no-server")
-	cmd := exec.Command(lymExe, "reed", "switch", "--next", "--socket", deadSocket, "--client", "no-client", "--tmux", "tmux")
+	cmd := execkit.Command(lymExe, "reed", "switch", "--next", "--socket", deadSocket, "--client", "no-client", "--tmux", "tmux")
 	cmd.Dir = h.PrimeWorktree()
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

@@ -34,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -61,7 +62,7 @@ func smokeBeamUp(t *testing.T, exe string, location *lymcwd.Location) {
 	if err != nil {
 		t.Fatalf("open the watch log: %v", err)
 	}
-	cmd := exec.Command(exe, "orch", "watch")
+	cmd := execkit.Command(exe, "orch", "watch")
 	cmd.Dir = location.AnchorPath()
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 	proc.Detach(cmd)

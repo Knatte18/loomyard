@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -70,7 +71,7 @@ func runHookCommand(t *testing.T, command, stdin string, env []string) (stdout s
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, shPath, "-c", command)
+	cmd := execkit.CommandContext(ctx, shPath, "-c", command)
 	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Env = env
 	var out bytes.Buffer

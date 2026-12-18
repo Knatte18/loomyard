@@ -4,10 +4,10 @@ package farmlive_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/lymrelease"
@@ -39,7 +39,7 @@ func TestTheInstalledPluginsRecordingMatchesClaudeCode(t *testing.T) {
 		{"plugin", "marketplace", "add", marketplace},
 		{"plugin", "install", ref.Name + "@" + ref.Marketplace},
 	} {
-		cmd := exec.Command(claude, args...)
+		cmd := execkit.Command(claude, args...)
 		cmd.Env = append(os.Environ(), "HOME="+home, "CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"))
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("claude %v error = %v, output %s", args, err, output)

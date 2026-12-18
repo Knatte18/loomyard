@@ -41,6 +41,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -320,7 +321,7 @@ func (h *brokerHub) startBuiltDaemon(t *testing.T) {
 	}
 	// The started daemon holds its own copy of the descriptor.
 	defer log.Close()
-	cmd := exec.Command(h.lym, "creel", "daemon", "--hub-path", h.hub.Path)
+	cmd := execkit.Command(h.lym, "creel", "daemon", "--hub-path", h.hub.Path)
 	cmd.Dir = h.hub.Path
 	cmd.Env = os.Environ()
 	cmd.Stderr = log
@@ -359,7 +360,7 @@ func (h *brokerHub) paneOf(t *testing.T, engine *reedengine.Engine, guid string)
 // paneAlive reports whether the hermetic reed server has a pane with this id.
 func (h *brokerHub) paneAlive(t *testing.T, pane string) bool {
 	t.Helper()
-	out, err := exec.Command(h.tmux, "-L", h.reed.Socket(), "list-panes", "-a", "-F", "#{pane_id}").Output()
+	out, err := execkit.Command(h.tmux, "-L", h.reed.Socket(), "list-panes", "-a", "-F", "#{pane_id}").Output()
 	if err != nil {
 		t.Fatalf("list-panes = %v", err)
 	}
@@ -370,8 +371,8 @@ func (h *brokerHub) paneAlive(t *testing.T, pane string) bool {
 func (h *brokerHub) typeLine(t *testing.T, pane, line string) {
 	t.Helper()
 	for _, args := range [][]string{{"send-keys", "-t", pane, "-l", line}, {"send-keys", "-t", pane, "Enter"}} {
-		if out, err := exec.Command(h.tmux, append([]string{"-L", h.reed.Socket()}, args...)...).CombinedOutput(); err != nil {
-			panes, _ := exec.Command(h.tmux, "-L", h.reed.Socket(), "list-panes", "-a", "-F", "#{pane_id} #{pane_pid} #{session_name}").CombinedOutput()
+		if out, err := execkit.Command(h.tmux, append([]string{"-L", h.reed.Socket()}, args...)...).CombinedOutput(); err != nil {
+			panes, _ := execkit.Command(h.tmux, "-L", h.reed.Socket(), "list-panes", "-a", "-F", "#{pane_id} #{pane_pid} #{session_name}").CombinedOutput()
 			t.Fatalf("tmux %v = %v: %s\nthe server's panes:\n%s", args, err, out, panes)
 		}
 	}
@@ -517,7 +518,7 @@ func (h *brokerHub) logPairState(t *testing.T, label string) {
 	for _, strand := range state.Strands {
 		t.Logf("%s: strand %s %s pane %q held %v", label, strand.GUID, strand.Name, strand.PaneID, strand.Held)
 	}
-	panes, _ := exec.Command(h.tmux, "-L", h.reed.Socket(), "list-panes", "-a", "-F", "#{pane_id} #{pane_pid} #{session_name}").CombinedOutput()
+	panes, _ := execkit.Command(h.tmux, "-L", h.reed.Socket(), "list-panes", "-a", "-F", "#{pane_id} #{pane_pid} #{session_name}").CombinedOutput()
 	t.Logf("%s: panes:\n%s", label, panes)
 }
 

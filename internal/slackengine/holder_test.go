@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -538,15 +539,8 @@ func (r *holderRig) removeResyncHints() {
 // eventually polls condition on a short tick until it holds, and fails the test at awaitTimeout.
 func eventually(t *testing.T, what string, condition func() bool) {
 	t.Helper()
-	deadline := time.After(awaitTimeout)
-	tick := time.NewTicker(2 * time.Millisecond)
-	defer tick.Stop()
-	for !condition() {
-		select {
-		case <-tick.C:
-		case <-deadline:
-			t.Fatalf("timed out waiting for %s", what)
-		}
+	if !pollkit.Until(awaitTimeout, 2*time.Millisecond, condition) {
+		t.Fatalf("timed out waiting for %s", what)
 	}
 }
 

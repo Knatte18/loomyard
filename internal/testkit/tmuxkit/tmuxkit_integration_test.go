@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -32,7 +33,7 @@ func requireTmux(t *testing.T) string {
 }
 
 func hasServer(tmux, key string) bool {
-	return exec.Command(tmux, "-L", key, "has-session").Run() == nil
+	return execkit.Command(tmux, "-L", key, "has-session").Run() == nil
 }
 
 func TestSocket_KillsServerAtCleanup(t *testing.T) {
@@ -55,7 +56,7 @@ func TestSocket_KillsServerAtCleanup(t *testing.T) {
 			var key string
 			t.Run("owner", func(t *testing.T) {
 				key = tt.key(t)
-				if out, err := exec.Command(tmux, "-L", key, "new-session", "-d", "-s", "kit").CombinedOutput(); err != nil {
+				if out, err := execkit.Command(tmux, "-L", key, "new-session", "-d", "-s", "kit").CombinedOutput(); err != nil {
 					t.Fatalf("start server: %v\n%s", err, out)
 				}
 				if !hasServer(tmux, key) {
@@ -85,7 +86,7 @@ func TestSocket_LandsUnderMainDirectory(t *testing.T) {
 	}
 
 	key := Socket(t, tmux)
-	if out, err := exec.Command(tmux, "-L", key, "new-session", "-d", "-s", "kit").CombinedOutput(); err != nil {
+	if out, err := execkit.Command(tmux, "-L", key, "new-session", "-d", "-s", "kit").CombinedOutput(); err != nil {
 		t.Fatalf("start server: %v\n%s", err, out)
 	}
 
@@ -124,7 +125,7 @@ func TestSocket_StartsHermeticNonLoginServer(t *testing.T) {
 	key := Socket(t, tmux)
 	run := func(args ...string) string {
 		t.Helper()
-		out, err := exec.Command(tmux, append([]string{"-L", key}, args...)...).Output()
+		out, err := execkit.Command(tmux, append([]string{"-L", key}, args...)...).Output()
 		if err != nil {
 			t.Fatalf("tmux %v: %v", args, err)
 		}
@@ -165,7 +166,7 @@ func TestPackageServer_OneKeyPerBinary(t *testing.T) {
 	if second := PackageServer(t, tmux); second != first {
 		t.Errorf("second call returned key %q; want the first call's %q", second, first)
 	}
-	if out, err := exec.Command(tmux, "-L", first, "list-sessions").CombinedOutput(); err != nil && !strings.Contains(string(out), "no sessions") {
+	if out, err := execkit.Command(tmux, "-L", first, "list-sessions").CombinedOutput(); err != nil && !strings.Contains(string(out), "no sessions") {
 		t.Errorf("package server does not answer list-sessions: %v\n%s", err, out)
 	}
 	if !testmain.Registered(first) {

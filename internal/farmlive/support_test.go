@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -42,15 +43,8 @@ func mustDo(t *testing.T, err error) {
 // waitUntil polls done until it holds, failing the test past the session deadline.
 func waitUntil(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	deadline := time.After(sessionDeadline)
-	tick := time.NewTicker(5 * time.Millisecond)
-	defer tick.Stop()
-	for !done() {
-		select {
-		case <-deadline:
-			t.Fatalf("%s did not happen", what)
-		case <-tick.C:
-		}
+	if !pollkit.Until(sessionDeadline, 5*time.Millisecond, done) {
+		t.Fatalf("%s did not happen", what)
 	}
 }
 

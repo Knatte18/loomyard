@@ -1,7 +1,7 @@
 // tierpurity_test.go enforces the Test Tier Purity Invariant.
 // A *_test.go file whose tests are `tier0` (their opening tiergate.Require names tier 0) performs no expensive spawn.
 // A test of the network module names its tier through tiercheck.Require.
-// The banned spawns are gitexec's run functions, exec.Command, exec.CommandContext and hubforge.NewHub.
+// The banned spawns include gitexec's run functions, the command builders of os/exec and execkit, and hubforge.NewHub.
 // hubforge.NewHub builds a real hub.
 // Every gitkit export is banned except the hermetic-environment helper.
 // A support file, one holding no test function, is not scanned.
@@ -82,6 +82,8 @@ var bannedTokens = []string{
 	"gitexec.RunWithEnv",
 	"exec.Command",
 	"exec.CommandContext",
+	"execkit.Command",
+	"execkit.CommandContext",
 	"hubforge.NewHub",
 	"hubforge.CopyHub",
 	"hubforge.SharedHub",

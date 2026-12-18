@@ -9,13 +9,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -43,7 +44,7 @@ func init() {
 // runSleeper starts a `sleep` child, records its own pid and the child's in the pid file, and sleeps until killed.
 // The pid file appears by rename, so a reader that sees it sees both pids.
 func runSleeper() int {
-	child := exec.Command("sleep", "600")
+	child := execkit.Command("sleep", "600")
 	if err := child.Start(); err != nil {
 		return 2
 	}
@@ -58,21 +59,24 @@ func runSleeper() int {
 	select {}
 }
 
-// cancelOnceFileExists cancels ctx with ErrTimeout once path exists, or once limit passes, polling on a short tick.
+// cancelOnceFileExists cancels ctx with ErrTimeout once path exists, or once limit passes, checking every 20 ms.
 // It returns early when ctx ends first.
 func cancelOnceFileExists(ctx context.Context, cancel context.CancelCauseFunc, path string, limit time.Duration) {
-	deadline := time.Now().Add(limit)
-	tick := time.NewTicker(20 * time.Millisecond)
-	defer tick.Stop()
-	for time.Now().Before(deadline) {
+	ctxEnded := false
+	pollkit.Until(limit, 20*time.Millisecond, func() bool {
 		if _, err := os.Stat(path); err == nil {
-			break
+			return true
 		}
 		select {
 		case <-ctx.Done():
-			return
-		case <-tick.C:
+			ctxEnded = true
+			return true
+		default:
+			return false
 		}
+	})
+	if ctxEnded {
+		return
 	}
 	cancel(ErrTimeout)
 }

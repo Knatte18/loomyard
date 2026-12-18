@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -29,7 +29,7 @@ func TestCapProcessMemory_KillsARunawayChildInTheScopeAndTheProcessLivesOn(t *te
 
 	// The shell waits for a line, runs the hog as a plain child, says it lives on, and waits for its stdin to close.
 	hog := memoryHog(t, hogOverCap)
-	cmd := exec.Command("sh", "-c", `read -r line; "$0"; echo survived; read -r line`, hog.Path)
+	cmd := execkit.Command("sh", "-c", `read -r line; "$0"; echo survived; read -r line`, hog.Path)
 	cmd.Env = hog.Env
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -65,7 +65,7 @@ func TestCapProcessMemory_KillsARunawayChildInTheScopeAndTheProcessLivesOn(t *te
 	if got := strings.TrimSpace(string(swap)); !errors.Is(err, fs.ErrNotExist) && (err != nil || got != "0") {
 		t.Errorf("the scope's memory.swap.max = %q, %v; want 0", got, err)
 	}
-	delegated, err := exec.Command("busctl", "--user", "get-property", "org.freedesktop.systemd1",
+	delegated, err := execkit.Command("busctl", "--user", "get-property", "org.freedesktop.systemd1",
 		"/org/freedesktop/systemd1/unit/"+proc.UnitObjectPathLabel(unit), "org.freedesktop.systemd1.Scope", "Delegate").Output()
 	if got := strings.TrimSpace(string(delegated)); err != nil || got != "b true" {
 		t.Errorf("the scope's Delegate property = %q, %v; want b true", got, err)
@@ -107,7 +107,7 @@ func TestCapProcessMemory_AnEndedProcessIsACapError(t *testing.T) {
 		t.Skip("this host has no systemd user manager that caps a scope's memory")
 	}
 
-	ended := exec.Command("true")
+	ended := execkit.Command("true")
 	if err := ended.Run(); err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -285,7 +286,7 @@ func TestCommand_ColdHub(t *testing.T) {
 				t.Fatalf("resolve the tmux binary %q: %v", cfg.Tmux, err)
 			}
 			session := reedengine.SessionName(worktree)
-			socketOut, err := exec.Command(tmuxPath, "-L", reedengine.ServerName(h.Path), "display-message", "-p", "-t", "="+session+":", "#{socket_path}").Output()
+			socketOut, err := execkit.Command(tmuxPath, "-L", reedengine.ServerName(h.Path), "display-message", "-p", "-t", "="+session+":", "#{socket_path}").Output()
 			if err != nil {
 				t.Fatalf("read the server's socket path: %v", err)
 			}

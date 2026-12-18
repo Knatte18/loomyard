@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -139,7 +140,7 @@ func dotnetTargetFramework(t *testing.T, dotnet string) string {
 // DOTNET_gcServer=0 therefore runs each .NET one under the leaner workstation collector.
 // It returns the combined output.
 func runDotnet(dotnet, dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command(dotnet, args...)
+	cmd := execkit.Command(dotnet, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
 		"DOTNET_CLI_TELEMETRY_OPTOUT=1",

@@ -9,9 +9,12 @@
 //     and the kit counts each process's start event.
 //     A git that sets its own event target, or runs with an environment that drops the variable, goes uncounted.
 //   - every process a kit starts itself, through CountProcess, and every tmux server, through CountTmuxServer.
-//     A process a test or the code under test starts outside git and the kits goes uncounted.
+//     A test's own commands count this way too, built through the execkit kit.
+//     A process the code under test starts outside git, or one a test starts around that kit, goes uncounted.
 //   - the time the binary's goroutines spend in time.Sleep, sampled from their stacks once per sleepSamplePeriod.
-//     A wait on a timer inside a select or a channel receive is no sleep and goes uncounted.
+//     The pollkit kit's polls wait in time.Sleep, so they count.
+//     A wait on a timer inside a select or a channel receive is no sleep and goes uncounted,
+//     such as a timeout that passes only when a test fails, or a window a test waits out to see nothing happen.
 //
 // Report adds the CPU time of the binary and of every child it waited for, on Linux and macOS, and prints the line.
 // On Linux it also adds the counts the kernel keeps:

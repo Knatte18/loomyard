@@ -15,7 +15,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -50,6 +49,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/tenting"
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -1941,7 +1941,7 @@ func TestCreelCLI(t *testing.T) {
 		}
 		for _, tt := range tests {
 			captured := logcapture.CaptureVerbose(t)
-			cmd := exec.Command("sh", "-c", tt.script)
+			cmd := execkit.Command("sh", "-c", tt.script)
 			if err := cmd.Start(); err != nil {
 				t.Fatalf("%s: start sh: %v", tt.name, err)
 			}

@@ -13,7 +13,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -48,7 +48,7 @@ func statusStrandLive(t *testing.T, cwd, guid string) (live bool, paneID string)
 // That yields no sessions, not a failure.
 func sessionNamesOnSocket(t *testing.T, tmuxPath, socket string) []string {
 	t.Helper()
-	out, err := exec.Command(tmuxPath, "-L", socket, "list-sessions", "-F", "#{session_name}").Output()
+	out, err := execkit.Command(tmuxPath, "-L", socket, "list-sessions", "-F", "#{session_name}").Output()
 	if err != nil {
 		return nil
 	}
@@ -215,7 +215,7 @@ func TestSmokeOrphanSession(t *testing.T) {
 	mustRunReed(t, original, "up")
 	socket, originalSession := socketAndSessionIn(t, original)
 	t.Cleanup(func() {
-		exec.Command(tmuxPath, "-L", socket, "kill-session", "-t", "="+originalSession).Run()
+		execkit.Command(tmuxPath, "-L", socket, "kill-session", "-t", "="+originalSession).Run()
 		for _, worktree := range []string{renamed, copied, prime} {
 			var buf bytes.Buffer
 			clihelp.ExecuteIn(Command(), worktree, &buf, []string{"down"})
@@ -316,7 +316,7 @@ func TestSmokeOrphanSession(t *testing.T) {
 
 	// TheNamedRemedyClearsTheRefusal pins that the refusal is escapable by the remedy it names.
 	t.Run("TheNamedRemedyClearsTheRefusal", func(t *testing.T) {
-		if err := exec.Command(tmuxPath, "-L", socket, "kill-session", "-t", "="+originalSession).Run(); err != nil {
+		if err := execkit.Command(tmuxPath, "-L", socket, "kill-session", "-t", "="+originalSession).Run(); err != nil {
 			t.Fatalf("kill-session -t =%s: %v", originalSession, err)
 		}
 		var out bytes.Buffer

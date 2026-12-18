@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -51,7 +52,7 @@ func TestWaitForFixtureProcessesToExit_KillsWhatOutlivesItsPatienceAndAPusherAtO
 			started := time.Now()
 			t.Run("fixture", func(t *testing.T) {
 				waitForFixtureProcessesToExit(t, tt.patience)
-				cmd = exec.Command(tt.argv[0], tt.argv[1:]...)
+				cmd = execkit.Command(tt.argv[0], tt.argv[1:]...)
 				cmd.Dir = t.TempDir()
 				cmd.Stdin = stdin
 				if err := cmd.Start(); err != nil {

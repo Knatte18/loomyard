@@ -46,6 +46,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -276,7 +277,7 @@ func startHelperRunner(spawn runnerSpawn) (int, error) {
 		return 0, err
 	}
 	defer logFile.Close()
-	cmd := exec.Command(os.Args[0], "run-detached", spawn.runDir)
+	cmd := execkit.Command(os.Args[0], "run-detached", spawn.runDir)
 	cmd.Dir = spawn.runDir
 	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") || strings.HasPrefix(entry, helperEnv+"=")
@@ -314,7 +315,7 @@ func runStandIn() int {
 	orphanTarget := os.Getenv(helperOrphanEnv)
 	orphan := (!isBuild && orphanTarget == helperOrphanTier) || (sharedBuild && orphanTarget == helperOrphanBuild)
 	if hold || orphan {
-		sleeper := exec.Command(os.Args[0])
+		sleeper := execkit.Command(os.Args[0])
 		sleeper.Env = append(os.Environ(), helperEnv+"="+helperRoleSleeper)
 		if orphan {
 			// The sleeper keeps the tier's output pipe open past the stand-in's exit, as an MSBuild node outlives a crashed dotnet.
@@ -374,7 +375,7 @@ func runStandIn() int {
 // Its stand-in records to record and holds nothing.
 // Its GOFLAGS is dropped, as for every gate a test starts.
 func startDescendantGate(record string) error {
-	descendant := exec.Command(os.Args[0], "test", "./nested")
+	descendant := execkit.Command(os.Args[0], "test", "./nested")
 	descendant.Env = append(slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		for _, name := range []string{helperEnv, helperRecordEnv, helperHoldEnv, helperDescendantEnv, "GOFLAGS"} {
 			if strings.HasPrefix(entry, name+"=") {
@@ -417,7 +418,7 @@ func startGate(t *testing.T, run gateRun) *runningGate {
 	g := &runningGate{record: filepath.Join(t.TempDir(), "standin.json")}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	g.cmd = exec.CommandContext(ctx, os.Args[0], run.args...)
+	g.cmd = execkit.CommandContext(ctx, os.Args[0], run.args...)
 	// The outer environment's slot, enclosing gate or strand, must not make the gate think it is nested or an agent's.
 	// Its GOFLAGS is dropped too: a session value differing from the tier's would add an env line to every run.
 	g.cmd.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {

@@ -39,8 +39,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
@@ -88,15 +90,8 @@ func upsertTaskWithWindowPlacement(t *testing.T, h *hubforge.Hub, slug, mode str
 // eventually polls until done reports true, failing the test after a minute.
 func eventually(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	deadline := time.After(time.Minute)
-	tick := time.NewTicker(20 * time.Millisecond)
-	defer tick.Stop()
-	for !done() {
-		select {
-		case <-deadline:
-			t.Fatalf("still waiting for %s after a minute", what)
-		case <-tick.C:
-		}
+	if !pollkit.Until(time.Minute, 20*time.Millisecond, done) {
+		t.Fatalf("still waiting for %s after a minute", what)
 	}
 }
 
@@ -310,7 +305,7 @@ func TestPlaceWindowChild(t *testing.T) {
 	setMachineDesktop(t, refusedMachine, append(windowKeys, yamlengine.KV{Key: "window_placement", Value: "sideways"})...)
 	upsertTaskWithWindowPlacement(t, h, "refused", "sideways")
 
-	window := exec.Command(tools["sleep"], "60")
+	window := execkit.Command(tools["sleep"], "60")
 	if err := window.Start(); err != nil {
 		t.Fatalf("start the window's process: %v", err)
 	}

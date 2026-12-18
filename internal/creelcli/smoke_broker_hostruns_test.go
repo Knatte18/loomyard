@@ -7,7 +7,6 @@ package creelcli
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/strandbroker"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/hostrunkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/websterengine"
@@ -195,7 +195,7 @@ func (h *brokerHub) addPair(t *testing.T, slug, parent string) {
 	if parent != "" {
 		args = append(args, "--parent", parent)
 	}
-	cmd := exec.Command(h.lym, args...)
+	cmd := execkit.Command(h.lym, args...)
 	cmd.Dir = h.cwd
 	// A detached push would outlive the add and write into the hub while the test removes it.
 	cmd.Env = append(os.Environ(), "FABRIC_SKIP_PUSH=1", "BOARD_SKIP_PUSH=1")

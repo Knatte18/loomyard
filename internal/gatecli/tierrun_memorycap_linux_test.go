@@ -10,7 +10,6 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -23,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -241,7 +241,7 @@ func inScope(t *testing.T, memoryMax string) bool {
 	for i, part := range parts {
 		parts[i] = "^" + regexp.QuoteMeta(part) + "$"
 	}
-	cmd := exec.Command("systemd-run", append(args, "--", os.Args[0], "-test.run="+strings.Join(parts, "/"), "-test.v")...)
+	cmd := execkit.Command("systemd-run", append(args, "--", os.Args[0], "-test.run="+strings.Join(parts, "/"), "-test.v")...)
 	cmd.Env = append(os.Environ(), inScopeEnv+"="+t.Name())
 	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()) {
 		t.Fatalf("the test's run in a scope of its own = %v, output:\n%s", err, out)

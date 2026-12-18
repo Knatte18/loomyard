@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -192,7 +193,7 @@ func pythonHubBuildCommand(t *testing.T) string {
 // It skips the test, naming what this machine lacks, when uv finds none, and fails it on any other uv error.
 func requireManagedPython(t *testing.T, uv string) string {
 	t.Helper()
-	cmd := exec.Command(uv, "python", "find", "--managed-python", "--no-project", farmPythonRequirement)
+	cmd := execkit.Command(uv, "python", "find", "--managed-python", "--no-project", farmPythonRequirement)
 	var stderr bytes.Buffer
 	cmd.Env, cmd.Stderr = append(os.Environ(), "UV_PYTHON_DOWNLOADS=never"), &stderr
 	out, err := cmd.Output()
@@ -228,7 +229,7 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	}
 	runUV := func(dir string, args ...string) string {
 		t.Helper()
-		cmd := exec.Command(uv, args...)
+		cmd := execkit.Command(uv, args...)
 		var stderr bytes.Buffer
 		cmd.Dir, cmd.Env, cmd.Stderr = dir, append(os.Environ(), uvEnv...), &stderr
 		out, err := cmd.Output()

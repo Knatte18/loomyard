@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
@@ -253,7 +254,7 @@ EndGlobal
 // runDotnetProbe runs dotnet with args in dir and returns its combined output.
 // The run has telemetry, the banner and the first-run setup off.
 func runDotnetProbe(dotnet, dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command(dotnet, args...)
+	cmd := execkit.Command(dotnet, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), dotnetEnv()...)
 	return cmd.CombinedOutput()

@@ -6,7 +6,12 @@
 // a kit that fakes a repository module predates that rule.
 // A kit imports only the lowest packages defining the types it fakes.
 // scankit imports the standard library only, so every package's tests can import it.
-// lymbin, testmain, tmuxkit and llmkit are the kits exempt from the `os/exec` ban, each bounded in its own package doc.
+// lymbin, testmain, tmuxkit, llmkit and execkit are the kits exempt from the `os/exec` ban.
+// Each is bounded in its own package doc.
+// A test builds every command it starts itself, git's aside, through execkit, and polls through pollkit,
+// so the cost measurement counts the process and the wait.
+// The in-package tests of internal/proc keep os/exec:
+// execkit imports costkit, which imports proc, so they cannot import the kit.
 // testmain is the entry point every test binary runs through, so it imports few lym packages;
 // tmuxkit alone of the kits builds on it.
 // A fixture used by one package stays in that package's _test.go files.

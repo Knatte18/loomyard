@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -27,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
@@ -73,7 +73,7 @@ func TestIntegrationParkedRun_DownWaitsForTheMarkThenResumeReopens(t *testing.T)
 		t.Fatalf("hubgeom.ReedGeometry() error = %v", err)
 	}
 	sessionLive := func() bool {
-		return exec.Command(tmuxPath, "-L", reedGeometry.SocketKey, "has-session", "-t", "="+engine.SessionName()).Run() == nil
+		return execkit.Command(tmuxPath, "-L", reedGeometry.SocketKey, "has-session", "-t", "="+engine.SessionName()).Run() == nil
 	}
 	if _, err := engine.Up(); err != nil {
 		t.Fatalf("reed Up() error = %v", err)

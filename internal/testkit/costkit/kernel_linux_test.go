@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testcost"
 	"github.com/Knatte18/loomyard/internal/testkit/costkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 )
 
 // orphanMebibytes is how many MiB the orphan copies; it lies far above what the shell and the late child read or write.
@@ -40,7 +41,7 @@ func checkKernelCounts(t *testing.T) {
 
 	// The late child exits at once and stays unreaped until its Wait below,
 	// so the pass that reaps the orphan sees it exited and must leave it.
-	late := exec.Command(shell, "-c", "exit 0")
+	late := execkit.Command(shell, "-c", "exit 0")
 	if err := late.Start(); err != nil {
 		t.Fatalf("start %v: %v", late.Args, err)
 	}
@@ -52,7 +53,7 @@ func checkKernelCounts(t *testing.T) {
 	// dd copies through plain read and write calls, which the kernel's I/O counters count.
 	copied := int64(orphanMebibytes << 20)
 	script := "(read go <&3; dd if=/dev/zero of=/dev/null bs=1048576 count=" + strconv.Itoa(orphanMebibytes) + ") >/dev/null 2>&1 & echo $!"
-	orphaning := exec.Command(shell, "-c", script)
+	orphaning := execkit.Command(shell, "-c", script)
 	gate, release, err := os.Pipe()
 	if err != nil {
 		t.Fatalf("pipe: %v", err)

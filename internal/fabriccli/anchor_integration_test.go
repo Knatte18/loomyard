@@ -10,7 +10,6 @@ package fabriccli_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -69,7 +69,7 @@ func requireAnchorWaitsForViewAction(t *testing.T, h *hubforge.Hub, owner, cwd, 
 
 	// unfinishedFor spans three of the verb's two-second poll intervals.
 	const unfinishedFor = 6 * time.Second
-	action := exec.Command("sleep", "60")
+	action := execkit.Command("sleep", "60")
 	proc.Detach(action)
 	if err := action.Start(); err != nil {
 		t.Fatalf("start the view action: %v", err)

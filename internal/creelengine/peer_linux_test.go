@@ -12,7 +12,6 @@ import (
 	"errors"
 	"net"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,7 +35,7 @@ func connectFromExitedHelper(t *testing.T, socketPath string, reap bool) net.Con
 	t.Cleanup(func() { _ = unix.Close(parentEnd) })
 	childEnd := os.NewFile(uintptr(pair[1]), "helper-end")
 	var output bytes.Buffer
-	cmd := exec.Command(os.Args[0])
+	cmd := execkit.Command(os.Args[0])
 	cmd.Env = append(os.Environ(), creelengine.HelperSocketEnv+"="+socketPath)
 	cmd.ExtraFiles = []*os.File{childEnd}
 	cmd.Stdout, cmd.Stderr = &output, &output

@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -201,24 +202,23 @@ func (w *turnWatch) awaitSignal(kind shuttleengine.SessionSignalKind, runMayEnd 
 // finishDone polls the events file until Wait returns and fails unless the run ended done.
 func (w *turnWatch) finishDone() {
 	w.t.Helper()
-	deadline := time.After(turnScenarioTimeout)
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
-	for {
+	var res waitOutcome
+	if !pollkit.Until(turnScenarioTimeout, time.Second, func() bool {
 		select {
-		case res := <-w.waitCh:
-			if res.err != nil {
-				w.t.Fatalf("run.Wait: %v", res.err)
-			}
-			if res.result.Outcome != shuttleengine.OutcomeDone {
-				w.t.Fatalf("run.Wait outcome = %q; want %q", res.result.Outcome, shuttleengine.OutcomeDone)
-			}
-			return
-		case <-tick.C:
-			w.poll()
-		case <-deadline:
-			w.t.Fatalf("run.Wait did not return within %s", turnScenarioTimeout)
+		case res = <-w.waitCh:
+			return true
+		default:
 		}
+		w.poll()
+		return false
+	}) {
+		w.t.Fatalf("run.Wait did not return within %s", turnScenarioTimeout)
+	}
+	if res.err != nil {
+		w.t.Fatalf("run.Wait: %v", res.err)
+	}
+	if res.result.Outcome != shuttleengine.OutcomeDone {
+		w.t.Fatalf("run.Wait outcome = %q; want %q", res.result.Outcome, shuttleengine.OutcomeDone)
 	}
 }
 

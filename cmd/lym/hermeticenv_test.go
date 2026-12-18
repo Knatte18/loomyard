@@ -30,20 +30,7 @@ var allowedNonHermetic = []scankit.Entry{
 	{Key: "internal/proc/", Why: "spawns generic non-git processes — process control is the package's subject"},
 	{Key: "cmd/lym/hermeticenv_test.go", Why: "this guard file itself; carries the tokens as its own test data"},
 	{Key: "tools/sandbox/pathresolve_guard_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as its own scan data (Dev/Prod Binary Separation guard)"},
-	{Key: "internal/testkit/testmain/", Why: "its tests spawn the tmux binary, sleep processes and the test binary itself against the kit's own directory, never git"},
-	{Key: "internal/testkit/tmuxkit/", Why: "its tests spawn the tmux binary against the kit's own sockets, never git"},
-	{Key: "internal/testkit/tmuxrec/", Why: "its real-tmux test spawns the tmux binary against tmuxkit sockets to record reed's calls, never git"},
 	{Key: "docs/research/reed/tmux-control-mode-probe/", Why: "its study test spawns the tmux binary against tmuxkit sockets to measure polling against control mode, never git"},
-	{Key: "internal/reedengine/attachgeometry_integration_test.go", Why: "spawns a real tmux/pty client process via exec.Command to prove the attach handover — a real non-git process, not a git spawn"},
-	{Key: "internal/termwindow/termwindow_integration_test.go", Why: "spawns bash over the window's shell line with a stub executable standing in for lym — a real non-git process, not a git spawn"},
-	{Key: "internal/creelengine/peer_linux_test.go", Why: "spawns its own test binary as the connecting-peer helper via exec.Command — a real non-git process, not a git spawn"},
-	{Key: "internal/creelengine/peer_netns_linux_test.go", Why: "spawns sleep in a network namespace of its own via exec.Command to pin the peer namespace read — a real non-git process, not a git spawn"},
-	{Key: "internal/battenshed/seamchild_linux_test.go", Why: "spawns its own test binary as a file size limit child via exec.Command — a real non-git process, not a git spawn"},
-	{Key: "internal/parentlock/processalive_linux_test.go", Why: "spawns sleep via exec.Command and leaves it exited but unreaped as a zombie lock holder — a real non-git process, not a git spawn"},
-	{Key: "internal/shedadapters/circling_linux_test.go", Why: "spawns its own test binary as a file size limit child via exec.Command — a real non-git process, not a git spawn"},
-	{Key: "internal/shedarbiter/consume_linux_test.go", Why: "spawns its own test binary as a file size limit child via exec.Command — a real non-git process, not a git spawn"},
-	{Key: "internal/sheddriver/tacklerrecords_linux_test.go", Why: "spawns its own test binary as a file size limit child via exec.Command — a real non-git process, not a git spawn"},
-	{Key: "internal/tenting/agentpolicy_test.go", Why: "spawns go list via exec.Command to find the tenter module's directory in the module cache — a real non-git process, not a git spawn"},
 }
 
 // gitSpawnTokens are the raw substrings that mark a *_test.go file as git-spawning for the hermetic invariant.

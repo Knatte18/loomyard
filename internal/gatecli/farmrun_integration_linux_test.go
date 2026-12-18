@@ -46,6 +46,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tenterkit"
@@ -756,7 +757,7 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
 	t.Cleanup(cancel)
 	env, args := sshPairing(t, r.hub)
-	pair := exec.CommandContext(ctx, r.lym, append([]string{"gate", "farm", "pair"}, args...)...)
+	pair := execkit.CommandContext(ctx, r.lym, append([]string{"gate", "farm", "pair"}, args...)...)
 	pair.Dir, pair.Stdout, pair.Stderr, pair.Env = r.prime, output, output, append(append(os.Environ(), env...), farmWaitEnv, r.stateHomeEntry())
 	if err := pair.Start(); err != nil {
 		t.Fatal(err)

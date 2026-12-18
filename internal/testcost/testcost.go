@@ -23,7 +23,8 @@ const Prefix = "lym test cost: "
 // Each is a count of work, so a rise names why a package got slower.
 type Counts struct {
 	// Processes counts the processes the binary's tests started that the test kits see:
-	// every git process GitCalls counts, and every process a kit starts itself, such as a tmux server or a lym run.
+	// every git process GitCalls counts, and every process a kit starts or builds the command of.
+	// A tmux server, a lym run and a program a test runs itself are such processes.
 	Processes int `json:"processes"`
 	// GitCalls counts the git processes started anywhere in the binary's process tree.
 	GitCalls int `json:"git_calls"`
