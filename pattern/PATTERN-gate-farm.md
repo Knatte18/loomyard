@@ -43,7 +43,7 @@ Each clause below names what holds it.
   and `internal/gatecli` refuses an SSH destination of any other user, which its tests hold.
   Under a farm user a run's commands share the server's user, so every runner masks the server's install directory
   and starts the commands with no capability; `lymnet/farmserve`'s namespace tests hold both.
-- Root steps lie in two scripts, the farm setup script and the peer setup script:
+- Root steps lie in two scripts the farm machine's `lym` writes, the Windows script and the peer setup script:
   what needs root, such as installing OS packages, creating the farm user, mounting its RAM root and writing sshd's settings,
   is a step of one of them, which the operator runs on the farm machine; held by review alone.
 - Both machines approve the hub: the sender's `gate.farm.peers` and record, and the server's policy at every lease.
@@ -52,6 +52,8 @@ Each clause below names what holds it.
   `TestFarmEntryServesItsCommandWordsAlone` in `lymnet/farmserve` and `TestPeerLinkRefusesAllButAnApprovedPeersHub` in `internal/peercli`
   hold their refusals.
   The farm user's forced command is its login, `/usr/local/lib/lymfarm/login`, which the peer setup script writes owned by root.
+  A peer's key reaches sshd through its keys command, `lym farm keys`, which a root-owned wrapper runs as the farm user for the farm user alone;
+  the farm user's `authorized_keys` stays empty and root-owned.
   The login serves `release-install` itself, installing only a release the trusted key signed and running no `lym`,
   and hands every other word to `lym farm entry`.
   `TestAProbedReleaseIsInstalled` in `internal/farmlive` holds its refusal of an unsigned release.

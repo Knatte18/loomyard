@@ -517,7 +517,8 @@ func (h *hub) swapBackAndReport(link *deployLink, line, after string) {
 		line += fmt.Sprintf("swapped back to release %d, which serves again%s", kept, after)
 	} else {
 		line += fmt.Sprintf("the swap back to the kept release failed too: %s; "+
-			"way forward: the operator runs that machine's peer setup script from a shell outside any lym session", backCause)
+			"way forward: the operator runs the peer setup script that `lym peer start` writes and prints on that machine, "+
+			"from a shell outside any lym session", backCause)
 	}
 	netlog.Warn("farmlisten: " + line)
 	if link.deploy.Report != nil {

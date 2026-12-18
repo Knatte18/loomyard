@@ -415,10 +415,11 @@
 //
 // # Farm pairing
 //
-// `lym gate farm pair` writes the farm machine's setup script,
-// which installs the OS packages of every hub on this machine paired with that farm machine.
-// It does every step there that needs root: OS packages, the farm user, its directories and RAM root,
-// and SSH access for this machine as that user alone, never as root.
+// `lym gate farm pair` records the pairing in the farm machine's record.
+// That record keeps the OS packages of every hub on this machine paired with that farm machine.
+// It does no step there that needs root.
+// The farm machine's own `lym peer start` prints its root steps.
+// SSH access for this machine as the farm user alone, never as root, comes of both machines approving each other.
 // A pairing holds for every hub on this machine, which offers the farm machine one key, this machine's.
 // A hub that names no farm machine takes its chosen peer.
 // With no `gate.farm.peers` and no chosen peer, it takes the one this machine is paired with.
@@ -435,11 +436,11 @@
 //
 // Pairing a hub with a farm machine leaves its pairings with the others in place.
 // A farm machine that trusts this machine's key needs nothing more for a hub.
-// The setup script runs there once more when the machine lacks a package the hub names.
-// It also runs once more when its last run there registered no keeper task.
+// When the machine lacks a package the hub names, the root step is run in its distribution.
+// That step is `sudo apt-get install --no-install-recommends <packages>`.
 // With no `--ssh`, pair for a chosen peer that serves as its own user serves this machine's loopback by default.
 // The peer's relay reaches that loopback.
-// Pair writes no setup script for that peer and logs in nowhere.
+// Pair records no farm machine for that peer and logs in nowhere.
 // With `--ssh`, pair starts nothing for that peer and says why.
 // `lym gate farm start` leaves a running farm server's larger slot count until the server is stopped as the farm user.
 // The server is then started again.

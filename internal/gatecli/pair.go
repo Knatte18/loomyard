@@ -3,7 +3,8 @@
 // A chosen peer that serves as its own user is no login target.
 // For it, pair readies this machine's side alone and starts no server.
 // It keeps the hub's token and farm server binary and starts the listener.
-// It writes the farm machine's one setup script and asks the farm machine over SSH whether it needs running.
+// It records the pairing in the farm machine's record.
+// It asks the farm machine over SSH which of the hub's packages it lacks.
 // It then starts the farm.
 // It names a toolchain of the hub's farm language that the anchor worktree cannot be read for, with the way forward.
 
@@ -81,7 +82,7 @@ func farmPairCmd() *cobra.Command {
 	var destination, listenHost string
 	cmd := &cobra.Command{
 		Use:         "pair",
-		Short:       "pair a farm machine with this hub over SSH and write its setup script",
+		Short:       "pair a farm machine with this hub over SSH",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `pair readies this hub's side of the farm and starts the farm's server over SSH.
 --ssh writes ` + keyName(gateslot.FarmSSHKey) + `, the farm machine's SSH destination as the farm user ` + lymdirs.FarmUserName + `, such as ssh://` + lymdirs.FarmUserName + `@farm.lan:2222.
@@ -94,10 +95,10 @@ Under ` + keyName(gateslot.FarmTransportKey) + ` ssh a first pairing serves this
 It creates the hub's farm token when there is none, keeps this lym as the farm's server, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
 For a chosen peer that serves as its own user, pair with no --ssh does the steps above alone:
 that peer connects by itself once ` + "`lym machine start`" + ` runs on it.
-For any other peer it writes the farm machine's setup script, one per farm machine, into the per-user lym state directory and names it.
-It writes no SSH key and no sshd setting: the farm machine's peer setup script, which ` + "`lym peer approve`" + ` there names, does.
+For any other peer it records the pairing in the farm machine's record, one per farm machine, in the per-user lym state directory.
+It writes no SSH key and no sshd setting: the farm machine's root steps, which ` + "`lym peer start`" + ` there prints, do.
 pair then logs in to the farm machine over SSH as the farm user and asks which of this hub's packages it holds.
-A farm machine that refuses this machine's key or does not answer needs both scripts run there, as pair prints.
+A farm machine that refuses this machine's key or does not answer needs ` + "`lym peer start`" + ` run in its distribution, as pair prints.
 pair then starts the farm's server over SSH as lym gate farm start does, handing a running farm server the pairing again.
 It hands every other live farm-user peer of the hub the pairing too, and prints a line for one whose hand-off fails.
 A start that fails for another cause is a refusal naming it.`,
@@ -131,7 +132,7 @@ type pairSeams struct {
 	startBound time.Duration
 }
 
-// runFarmPair pairs the hub that contains the seam directory and writes the farm machine's setup script.
+// runFarmPair pairs the hub that contains the seam directory and records the pairing with the farm machine.
 // It starts the farm once the farm machine trusts this machine's key, and returns the verb's exit code.
 // A non-empty destination is written as the farm's SSH destination once ssh resolves it.
 // A non-empty listenHost is the host the hub's listener is to serve.
@@ -263,9 +264,8 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	}
 	cfg.Farm.Listen = address
 
-	setupScript, setupPackages, err := writeFarmMachineSetup(stateDir, location.HubPath, target, cfg.Farm.SSH, packages)
-	if err != nil {
-		return refuse("write the farm machine's setup script: %v", err)
+	if err := writeFarmMachineSetup(stateDir, location.HubPath, target, cfg.Farm.SSH, packages); err != nil {
+		return refuse("record the pairing with the farm machine: %v", err)
 	}
 	// Only a chosen peer at the destination gives this machine a key to log in with.
 	var lacking []string
@@ -285,32 +285,29 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 	}
 	switch {
 	case errors.Is(probeErr, errFarmUnreachable), errors.Is(probeErr, errFarmKeyRefused), errors.Is(probeErr, errFarmUnasked):
-		setupLine = fmt.Sprintf("Run %s on the farm machine's Windows host, "+
-			"then the peer setup script that `lym peer approve` names there, inside its WSL distribution.\n"+
-			"The first asks for administrator rights, installs %s, creates the farm user %s and its RAM root, "+
-			"points port %s at the distribution, and registers the task %s, which keeps WSL running from every boot; the second opens the login. "+
-			"It serves every hub on this machine paired with that farm machine.",
-			setupScript, strings.Join(setupPackages, ", "), lymdirs.FarmUserName, target.port, farmSetupTitle)
+		setupLine = "Run `lym peer start` in the farm machine's distribution: " +
+			"it prints each root step the farm machine lacks, the Windows script among them on WSL, and the command that runs it. " +
+			"Run those steps before the two machines approve each other with `lym peer offer` and `lym peer approve`. " +
+			"It serves every hub on this machine paired with that farm machine."
 		startsOnce := "the farm machine answers over SSH"
 		switch {
 		case errors.Is(probeErr, errFarmKeyRefused):
-			startsOnce = "the peer setup script has authorized this machine's key there"
+			startsOnce = "both machines approve each other, which authorizes this machine's key there"
 		case errors.Is(probeErr, errFarmUnasked):
 			startsOnce = "both machines approve each other as peers"
 		}
 		farmStart = fmt.Sprintf("the farm's server is not started yet: %v; the hub's gate calls start it once %s", probeErr, startsOnce)
 	case probeErr != nil:
-		return refuse("wrote the farm machine's setup script %s, but %v", setupScript, probeErr)
+		return refuse("recorded the pairing with the farm machine, but %v", probeErr)
 	case len(lacking) > 0:
 		setupLine = fmt.Sprintf("The farm machine at %s already trusts this machine's key, but lacks %s, which this hub's runs need: "+
-			"run %s on it once more, which installs them.", cfg.Farm.SSH, strings.Join(lacking, ", "), setupScript)
+			"run %s in its distribution, which installs them.", cfg.Farm.SSH, strings.Join(lacking, ", "), farmInstallCommand(lacking))
 	default:
-		setupLine = fmt.Sprintf("The farm machine at %s already trusts this machine's key and holds this hub's packages, so this hub needs no setup step there; "+
-			"if %s was last run there before it registered the task %s, run it once more, so the task keeps the farm reachable from every boot.",
-			cfg.Farm.SSH, setupScript, farmSetupTitle)
+		setupLine = fmt.Sprintf("The farm machine at %s already trusts this machine's key and holds this hub's packages, so this hub needs no setup step there.",
+			cfg.Farm.SSH)
 	}
 	if probeErr == nil {
-		notice := farmLackingNotice{SSH: cfg.Farm.SSH, SetupScript: setupScript, Packages: lacking}
+		notice := farmLackingNotice{SSH: cfg.Farm.SSH, Packages: lacking}
 		// The notice reaches the operator through later gate calls, which a background pairing's output never does.
 		if err := recordFarmLacking(farmLackingPath(location), notice); err != nil {
 			logger.Warn("gate farm pair: gate calls cannot warn of the packages the farm machine lacks", "err", err)
@@ -327,7 +324,7 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		case errors.Is(err, errFarmUnreachable):
 			farmStart = fmt.Sprintf("the farm's server is not started yet: %v; the hub's gate calls start it once the farm machine answers over SSH", err)
 		case err != nil:
-			return refuse("wrote the farm machine's setup script %s, but the farm's start failed: %v", setupScript, err)
+			return refuse("recorded the pairing with the farm machine, but the farm's start failed: %v", err)
 		}
 		furtherPeers = handFurtherPeers(ctx, location, cfg, peer, digest)
 	}
@@ -343,11 +340,11 @@ func runFarmPair(ctx context.Context, out io.Writer, destination, listenHost str
 		lines = append(lines, toolchainUnread)
 	}
 	if _, err := fmt.Fprintf(out, "%s\n\n", strings.Join(lines, "\n")); err != nil {
-		return refuse("print the setup script's path: %v; way forward: re-run the same command", err)
+		return refuse("print the pairing's result: %v; way forward: re-run the same command", err)
 	}
 	return output.Ok(out, map[string]any{
 		"hub": hubName, "listen": address, "sha256": digest, "listen_changed": changed,
-		"ssh": cfg.Farm.SSH, "setup_script": setupScript, "farm_trusts_key": trustsKey, "farm_lacks": lacking,
+		"ssh": cfg.Farm.SSH, "farm_trusts_key": trustsKey, "farm_lacks": lacking,
 		"farm_start": farmStart, "further_peers": furtherPeers, "toolchain_unread": toolchainUnread,
 	})
 }
@@ -450,7 +447,7 @@ func startPairedListener(location *lymcwd.Location, dirs configengine.Dirs, writ
 // It makes the hub's token, keeps this lym as the farm's server, picks and writes the address and starts the listener.
 // The address's host is listenHost, or else the written one, or else this machine's loopback.
 // The peer's relay reaches the loopback.
-// It writes no farm setup script and logs in nowhere, since the peer dials this machine itself.
+// It records no farm machine and logs in nowhere, since the peer dials this machine itself.
 // seams must hold every field a pairing needs.
 func pairWithDialingPeer(location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice, listenHost string, seams pairSeams) (string, bool, error) {
 	binary, err := seams.farmBinary()

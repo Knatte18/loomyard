@@ -26,7 +26,7 @@
 // FarmDirName sits there too and, with the other `Farm` constants, names the gate farm's files:
 // the listener's side under the hub's directory, and the install, memory and Go directories on the farm machine.
 // They also name the farm machine's dpkg status file and its farm user's account.
-// FarmMachinesDirName sits under the per-user lym state directory and holds each farm machine's setup script and record.
+// FarmMachinesDirName sits under the per-user lym state directory and holds each farm machine's record alone.
 // The memory directory holds one directory per peer, with that peer's runs and, outside own-user mode, its caches.
 // OwnFarmInstallDirName and OwnFarmToolchainDirName sit under the per-user lym state directory too.
 // They hold the install directory and the toolchains of a farm server in own-user mode.

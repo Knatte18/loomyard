@@ -17,11 +17,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/tenting"
+	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
@@ -57,6 +58,19 @@ type deps struct {
 	machine func() (string, error)
 	// farmUser reports whether the farm user exists on this machine.
 	farmUser func() bool
+	// wsl reports whether this process runs in a WSL distribution.
+	// It also returns the distribution's name, empty when the session sets none.
+	wsl func() (string, bool)
+	// operator returns the login name of the user this process runs as.
+	operator func() (string, error)
+	// tailnet returns this machine's tailnet IPv4 address, and false when it has none.
+	tailnet func() (string, bool)
+	// hostName returns this machine's host name.
+	hostName func() (string, error)
+	// units returns the operator's systemd user manager.
+	units func() (farmserve.UserUnits, error)
+	// stateEnv returns, as NAME=value, the variables of this process's environment that move lym's state directory.
+	stateEnv func() []string
 	// threads returns this machine's hardware thread count.
 	threads func() int
 	// inTent reports whether this process runs inside a tent.
@@ -96,12 +110,27 @@ func productionDirs() (peerengine.Dirs, error) {
 // productionDeps returns the seams over this machine's own state.
 func productionDeps() deps {
 	return deps{
-		dirs:    productionDirs,
-		machine: machinename.Name,
-		farmUser: func() bool {
-			_, err := user.Lookup(lymdirs.FarmUserName)
-			return err == nil
+		dirs:     productionDirs,
+		machine:  machinename.Name,
+		farmUser: peerengine.HasFarmUser,
+		wsl:      wslDistro,
+		tailnet:  tailnetAddress,
+		hostName: os.Hostname,
+		operator: func() (string, error) {
+			current, err := user.Current()
+			if err != nil {
+				return "", fmt.Errorf("resolve the operator's login name: %w", err)
+			}
+			return current.Username, nil
 		},
+		units: func() (farmserve.UserUnits, error) {
+			configHome, err := os.UserConfigDir()
+			if err != nil {
+				return farmserve.UserUnits{}, fmt.Errorf("resolve the operator's config directory: %w", err)
+			}
+			return farmserve.UserUnitsOf(configHome), nil
+		},
+		stateEnv:   standalonestate.StateHomeAssignments,
 		threads:    runtime.NumCPU,
 		inTent:     tenting.Inside,
 		strandName: func() string { return os.Getenv(agentname.StrandNameEnv) },
@@ -147,17 +176,50 @@ machine-wide, so every hub on the machine shares it.`,
 		RunE: clihelp.GroupRunE,
 	}
 
+	start := &cobra.Command{
+		Use:         "start",
+		Short:       "ready this machine to link and serve: record its mode and SSH port, write its units, start its processes",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `start records on its first run how this machine serves: under its own user, or under
+the farm user when it has one. It records the SSH port its offers name: --ssh-port,
+else the recorded one, else 2222 in a WSL distribution and 22 elsewhere. It writes
+the root-step scripts, keeps lingering and the systemd user units of the peer
+service and, in own-user mode, the farm server, and starts them. It prints each
+root step the machine still lacks with its command. A WSL distribution with
+neither a farm user nor a recorded mode records no mode and starts nothing: it
+prints the Windows script as the missing root step. Run again, it changes nothing
+that holds, and it never changes a recorded mode or serve off. It runs under a
+strand and refuses inside a tent.
+
+Example:
+  lym peer start --ssh-port 2222`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			sshPort, _ := cmd.Flags().GetString(sshPortFlag)
+			clihelp.SetExit(cmd.Context(), runStart(cmd.Context(), cmd.OutOrStdout(), d, sshPort))
+			return nil
+		},
+	}
+	start.Flags().String(sshPortFlag, "", "the SSH `port` this machine's offers name and its sshd listens on")
+	peer.AddCommand(start)
+
 	offer := &cobra.Command{
 		Use:         "offer <machine>",
 		Short:       "print the token the machine takes to approve this one",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `offer prints the offer token this machine hands machine, making this machine's key
-for that peer when it has none. It needs a release key this machine trusts. On a
-machine with the farm user, --ssh must log in as the farm user, and it also sets
-the sshd port the peer setup script writes: the verb names that script.
+for that peer when it has none. It needs a release key this machine trusts. A
+machine that serves names where it takes inbound connections: ssh://<user>@<host>:<port>,
+with the farm user or, in own-user mode, the operator's login name, this machine's
+tailnet address else its host name, and the port lym peer start recorded. A machine
+in no mode names none. --ssh names a destination instead; on a machine with the
+farm user it must log in as the farm user, at the recorded port.
 
 Example:
-  lym peer offer septim --ssh ssh://lymfarm@septim.lan:22`,
+  lym peer offer septim`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -212,9 +274,9 @@ Example:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `revoke removes machine from the record: no lease to or from it starts after, and
 a run already started finishes. It also removes the peer's relay key line from the
-operator's authorized_keys. On a machine with the farm user, the peer's key
-stays in the farm user's authorized_keys until the operator runs the rewritten
-peer setup script as root, and the forced command refuses the peer from now on.
+operator's authorized_keys. On a machine with the farm user, the peer's ports stay
+parked until this machine's next boot after the drop-in's root step, and a forward
+the peer holds ends within a minute.
 
 Example:
   lym peer revoke septim`,

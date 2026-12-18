@@ -1,9 +1,18 @@
-// sshwords.go declares the words a peer's SSH login speaks: the farm entry's mode and the commands it serves.
+// sshwords.go declares the words a peer's SSH login speaks: the farm modes its login runs and the commands served.
+// It also declares the farm mode word the Windows script runs on the farm machine.
 
 package peerengine
 
+// FarmWatchMode is the farm mode word that shows what the machine's server runs for its peers, as in `lym farm watch`.
+// The Windows script spells it and stays on the farm machine across builds, so it never changes.
+const FarmWatchMode = "watch"
+
 // FarmEntryMode is the farm mode word the farm user's login runs for a peer's session, as in `lym farm entry <peer>`.
 const FarmEntryMode = "entry"
+
+// FarmKeysMode is the farm mode word that prints the farm user's authorized keys, as in `lym farm keys <user>`.
+// sshd runs it as its AuthorizedKeysCommand, given the user who logs in.
+const FarmKeysMode = "keys"
 
 // The commands the farm entry serves, each the first word of the command a peer's session asks for.
 const (

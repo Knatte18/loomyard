@@ -10,6 +10,18 @@
 // The program that runs them hands in a Host: its jobs, language facts, tool floors and build kind,
 // and the functions that find its path, the machine's name, its peer link and its temp directory.
 // The watch view of the status record is the program's own.
+// Its keys mode prints the farm user's authorized keys from the policy, for sshd to ask at each login.
+// Its peer-service mode, RunPeerService, runs until a signal and keeps the policy file in step with the peer record:
+// it syncs at its start, at each change of the record and once a minute,
+// so a policy directory made later gets the policy.
+// It holds a lock in the peers directory, so a second peer service ends with ErrRunning.
+//
+// # Units
+//
+// On a machine with systemd the peer service and the own-user server run as units of the operator's user.
+// UserUnits writes, enables and starts them, and turns lingering on so they run with no login.
+// UnitStarts is the one choice between a start through a unit and a detached process.
+// The units' processes run under no memory cap of their starter, and bound themselves as the server does.
 //
 // # Start probes
 //
@@ -199,7 +211,7 @@
 // The file is readable by its owner alone and replaces that peer's earlier pairing of the hub.
 // A pairing file an earlier build stored directly in the pairings directory names no peer and no origin.
 // A start removes it, and a `-swapped` start too.
-// It warns with the peer setup script and the two approvals as the way forward.
+// It warns with `lym peer start` and the two approvals as the way forward.
 // It then serves every stored pairing; one it cannot read is warned about and left out.
 // A caller that sends a new candidate list replaces the stored pairing's candidates,
 // so the next dial reaches a caller whose address or port changed.
@@ -259,7 +271,9 @@
 // That login installs a release itself and hands every other command to `lym farm entry <peer>`, which RunEntry serves.
 // It refuses a peer the policy does not approve before anything else.
 // It then serves the one command the session asked for, which sshd leaves in SSH_ORIGINAL_COMMAND.
-// `forward` holds while stdin stays open.
+// `forward` holds while stdin stays open, and rereads the policy each minute.
+// It ends once the policy no longer approves the peer or changed its ports, so a revoked peer's session ends.
+// The ports stay parked all the same, since sshd keeps a forward it granted.
 // `port <origin>` prints the loopback port the policy pins for that hub.
 // `start` reads a handoff on stdin.
 // `packages <name>…` prints the named OS packages the machine lacks.
@@ -318,7 +332,8 @@
 // Each run carries the sending machine, its hub, the tier and the slot numbers.
 // It also carries the start and the sender's expected duration.
 // The record lies in a directory of its own, outside the install directory and the RAM root, and every runner masks it.
-// The peer setup script makes that directory on a farm-user machine, where the operator's user reads the record.
+// The peer setup script that `lym peer start` writes makes that directory on a farm-user machine.
+// The operator's user reads the record there.
 // An own-user server makes it itself under the per-user lym state directory, closed to every other user.
 // The record names the server's process, so a reader drops the runs a killed server left in it.
 // The `lym farm watch` mode shows the record in a terminal.
@@ -388,8 +403,10 @@
 // A distribution takes its version's name under a second lock in the parent.
 // So two servers never replace a version the other just kept.
 // The server installs no package, since an install needs root.
-// The farm machine's setup script installs the packages the caller names, and git and tmux.
-// It also installs each package of a library that a toolchain of the caller's languages loads at run time.
+// The farm machine's peer setup script installs git and tmux.
+// The operator installs the packages the caller names in the farm machine's distribution.
+// The install uses `sudo apt-get install --no-install-recommends`.
+// It includes each package of a library that a toolchain of the caller's languages loads at run time.
 // ICU is one, for .NET.
 // A Provision that finds a package of those the machine lacks logs it and serves without it.
 // A git or tmux below the floor the options name fails the Provision.

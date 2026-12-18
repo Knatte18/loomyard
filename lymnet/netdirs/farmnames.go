@@ -177,6 +177,9 @@ const OwnFarmInstallDirName = "farm-own-user"
 // OwnFarmToolchainDirName is the toolchain parent of own-user mode under the per-user lym state directory.
 const OwnFarmToolchainDirName = "farm-own-user-toolchains"
 
+// OwnFarmStartLogName is the file under own-user mode's install directory that holds the output of the server's start.
+const OwnFarmStartLogName = "start.log"
+
 // OwnFarmStoresDirName is the directory under own-user mode's install directory that holds a directory per peer.
 // Each holds the caches that peer's runs share.
 const OwnFarmStoresDirName = "stores"

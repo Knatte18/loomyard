@@ -37,8 +37,12 @@ const (
 
 // SSHD states what the sshd of a container serves.
 type SSHD struct {
-	// AuthorizedKeys is the text of the authorized keys of the login user lymfarm.
+	// AuthorizedKeys is the text of the authorized keys file of the login user lymfarm, which may be empty.
 	AuthorizedKeys string
+	// KeysCommand is the text of the program the drop-in names as sshd's AuthorizedKeysCommand.
+	// StartSSHD writes it root-owned and 0755 at the keys command's path in the login directory.
+	// Empty installs none.
+	KeysCommand string
 	// Settings is the text of the sshd drop-in file, whose `Port` line names the port sshd listens on.
 	Settings string
 	// Login is the text of the farm user's login, which a forced command of the authorized keys names.
@@ -46,6 +50,10 @@ type SSHD struct {
 	Login string
 	// Files maps a name below /opt/lymnet-test in the container to the host file copied there.
 	Files map[string]string
+	// Binds maps an absolute directory in the container to the host directory mounted there.
+	// What the host changes in it shows in the container at once.
+	// The farm user reads it when its mode lets every user do so.
+	Binds map[string]string
 	// EntryFlags follow the arguments of the farm server a forced command runs.
 	EntryFlags []string
 }
@@ -59,7 +67,7 @@ type SSHServer struct {
 }
 
 // StartSSHD runs sshd in user, mount, PID and network namespaces of its own and returns once it answers.
-// Its login user lymfarm has config's authorized keys.
+// Its login user lymfarm has config's authorized keys, and the container sees config's bound host directories.
 // The program a forced command names at the farm server's path is a copy of the test binary in the farm role,
 // so the test binary's TestMain calls ServeRole.
 // Nothing listens on the host, and cleanup ends the container.

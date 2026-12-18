@@ -190,7 +190,8 @@ func (l *language) cacheItems(root string) ([]cacheItem, error) {
 }
 
 // systemPackages returns the OS packages of the libraries the language's toolchain loads at run time.
-// The farm machine's setup script installs them for a hub whose farm runs the language.
+// The farm machine installs them in its distribution for a hub whose farm runs the language.
+// The root step is `sudo apt-get install --no-install-recommends <packages>`.
 func (l *language) systemPackages() []string {
 	return l.farm.SystemPackages
 }

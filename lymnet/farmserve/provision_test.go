@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
@@ -146,7 +147,7 @@ func TestMissingPackages(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got, err := farmserve.MissingPackages(path, tt.named); err != nil || !slices.Equal(got, tt.want) {
+			if got, err := peerengine.MissingPackages(path, tt.named); err != nil || !slices.Equal(got, tt.want) {
 				t.Errorf("MissingPackages(%q, %q) = %q, %v; want %q", path, tt.named, got, err, tt.want)
 			}
 		})

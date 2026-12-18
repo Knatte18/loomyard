@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 )
 
 // Files the descriptor and the snapshots read.
@@ -19,7 +21,6 @@ const (
 	loadavgPath       = "/proc/loadavg"
 	cpuPressurePath   = "/proc/pressure/cpu"
 	cpuinfoPath       = "/proc/cpuinfo"
-	kernelReleasePath = "/proc/sys/kernel/osrelease"
 	governorPath      = "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
 	throttleCountGlob = "/sys/devices/system/cpu/cpu*/thermal_throttle/core_throttle_count"
 	// trapsPath is where Cortex XDR installs; its presence marks a machine whose endpoint agent holds new binaries.
@@ -87,7 +88,7 @@ func readMachine(tempDir string) (Machine, error) {
 		Hostname:     hostname,
 		CPUModel:     model,
 		Cores:        runtime.NumCPU(),
-		Kernel:       readOptionalFile(kernelReleasePath),
+		Kernel:       readOptionalFile(desktoplauncher.KernelReleasePath),
 		Governor:     readOptionalFile(governorPath),
 		GoVersion:    goVersion,
 		GitVersion:   gitVersion,

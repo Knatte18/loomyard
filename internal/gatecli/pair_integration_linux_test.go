@@ -235,17 +235,16 @@ func TestFarmPair(t *testing.T) {
 	if cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(h.Location)); err != nil || cfg.Farm.SSH != destination {
 		t.Errorf("LoadConfig().Farm.SSH = %q, %v; want %s", cfg.Farm.SSH, err, destination)
 	}
-	setupScript := filepath.Join(stateHome, "lym", lymdirs.FarmMachinesDirName, "127.0.0.1-"+sshPort, lymdirs.FarmSetupScriptName)
-	script, err := os.ReadFile(setupScript)
-	if err != nil {
-		t.Fatal(err)
+	machineDir := filepath.Join(stateHome, "lym", lymdirs.FarmMachinesDirName, "127.0.0.1-"+sshPort)
+	if _, err := os.Stat(filepath.Join(machineDir, lymdirs.FarmMachineRecordName)); err != nil {
+		t.Errorf("farm machine record: %v; want the pairing recorded", err)
 	}
-	if !strings.Contains(string(script), "listenport="+sshPort+" ") || strings.Contains(string(script), string(token)) {
-		t.Errorf("setup script = %q; want the SSH port, and no farm token", script)
+	if scripts, err := filepath.Glob(filepath.Join(machineDir, "*.cmd")); err != nil || len(scripts) != 0 {
+		t.Errorf("batch scripts in %s = %q, %v; want none", machineDir, scripts, err)
 	}
-	if !strings.Contains(printed, "Run "+setupScript+" on the farm machine") ||
+	if !strings.Contains(printed, "Run `lym peer start` in the farm machine's distribution") ||
 		!strings.Contains(printed, "the farm machine does not answer over SSH at "+destination) {
-		t.Errorf("gate farm pair printed %q; want the setup script named and the farm machine found unreachable", printed)
+		t.Errorf("gate farm pair printed %q; want `lym peer start` named and the farm machine found unreachable", printed)
 	}
 
 	again, second, _ := pair()
@@ -277,19 +276,19 @@ func TestFarmPair(t *testing.T) {
 	}
 
 	// A farm machine that answers over SSH already trusts this machine's key.
-	// pair then asks for the script only for a lacking package.
+	// pair then names the root step only for a lacking package.
 	answer := filepath.Join(t.TempDir(), "answer")
 	if err := os.WriteFile(answer, []byte("tmux\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	env = []string{env[0], answeringSSH(t, answer), stateEntry}
-	if _, _, lacking := pair(); !strings.Contains(lacking, "already trusts this machine's key, but lacks tmux") || !strings.Contains(lacking, "run "+setupScript+" on it once more") {
-		t.Errorf("gate farm pair with tmux lacking printed %q; want the lacking tmux and the setup script named", lacking)
+	if _, _, lacking := pair(); !strings.Contains(lacking, "already trusts this machine's key, but lacks tmux") || !strings.Contains(lacking, "run `sudo apt-get install --no-install-recommends tmux` in its distribution") {
+		t.Errorf("gate farm pair with tmux lacking printed %q; want the lacking tmux and the apt-get install step named", lacking)
 	}
 	// The hub's gate calls warn of the lacking package until a pairing finds it held.
 	notice := farmLackingPath(h.Location)
-	if warning := farmLackingWarning(notice, destination); !strings.Contains(warning, "lacks tmux,") || !strings.Contains(warning, "run "+setupScript+" on it once more") {
-		t.Errorf("farmLackingWarning() after a pairing with tmux lacking = %q; want the lacking tmux and the setup script named", warning)
+	if warning := farmLackingWarning(notice, destination); !strings.Contains(warning, "lacks tmux,") || !strings.Contains(warning, "run `sudo apt-get install --no-install-recommends tmux` in its distribution") {
+		t.Errorf("farmLackingWarning() after a pairing with tmux lacking = %q; want the lacking tmux and the apt-get install step named", warning)
 	}
 	if err := os.WriteFile(answer, nil, 0o600); err != nil {
 		t.Fatal(err)

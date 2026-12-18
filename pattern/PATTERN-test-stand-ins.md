@@ -89,6 +89,10 @@ A test may stand in for one, under these rules.
   the fields, the event kinds and how a screen is classified, never free text.
   It lives in the tier that needs the real thing, as [PATTERN-test-speed](PATTERN-test-speed.md) names them.
 
+The network module's boundary to systemd, `systemctl` and `loginctl`, is stood in for by `farmkit.Systemd`,
+which replays the recordings in `lymnet/testkit/farmkit/testdata/`.
+`TestContract_TheRealSystemctlAnswersAsRecorded` in `lymnet/farmserve` holds them to the real programs.
+
 ## The LLM session
 
 Only `tier3` runs a real LLM, and no gate runs `tier3`, so its stand-in takes these rules too.

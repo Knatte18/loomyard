@@ -20,10 +20,12 @@ const (
 	desktopEnv = "XDG_DESKTOP_DIR"
 	// userDirsFileName is the freedesktop file in the user config directory that names the desktop directory.
 	userDirsFileName = "user-dirs.dirs"
-	// wslDistroEnv names the WSL distribution this process runs in; WSL sets it.
-	wslDistroEnv = "WSL_DISTRO_NAME"
-	// wslInteropPath exists on every WSL machine whose Windows interop is enabled.
-	wslInteropPath = "/proc/sys/fs/binfmt_misc/WSLInterop"
+	// WSLDistroEnv names the WSL distribution this process runs in; WSL sets it in its own sessions.
+	WSLDistroEnv = "WSL_DISTRO_NAME"
+	// WSLInteropPath exists on every WSL machine whose Windows interop is enabled.
+	WSLInteropPath = "/proc/sys/fs/binfmt_misc/WSLInterop"
+	// KernelReleasePath holds the running Linux kernel's release, which names the vendor of a WSL kernel.
+	KernelReleasePath = "/proc/sys/kernel/osrelease"
 )
 
 // probe carries the machine facts locate reads, so the choice is testable without the machine.
@@ -61,8 +63,8 @@ func locate(p probe) (Desktop, error) {
 		desktop.Form, resolveDir = FormWindows, p.windowsDir
 	case p.goos != "linux":
 		return Desktop{}, fmt.Errorf("%w: no launcher form for %s", ErrNoDesktop, p.goos)
-	case p.getenv(wslDistroEnv) != "" || p.fileExists(wslInteropPath):
-		desktop.Form, desktop.Distro, resolveDir = FormWindowsWSL, p.getenv(wslDistroEnv), p.windowsDir
+	case p.getenv(WSLDistroEnv) != "" || p.fileExists(WSLInteropPath):
+		desktop.Form, desktop.Distro, resolveDir = FormWindowsWSL, p.getenv(WSLDistroEnv), p.windowsDir
 	}
 	dir := p.getenv(desktopEnv)
 	if dir == "" {

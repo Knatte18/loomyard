@@ -132,10 +132,17 @@ and its start is refused when a write grant covers the directory that holds that
   the release private key `netdirs.ReleaseKeyFileName` and this machine's SSH key for each peer,
   each named with `netdirs.PeerKeyPrefix`, and no tent may read it.
 - The peers directory `netdirs.PeersDirName` holds the machine-wide peer record and its lock.
+  It also holds the lock `netdirs.PeerServiceLockName`, which the running peer service holds,
+  and the log `netdirs.PeerServiceLogName` of a peer service started outside its unit.
+  The unit files of that service and of the own-user farm server lie in the user unit directory under the config home.
   It also holds the lock that guards the relay key lines of the operator's own `authorized_keys`, named from the record's path.
   On a machine with the farm user it also holds the peer setup script `netdirs.PeerSetupScriptName`,
   which the operator runs as root.
-  The script's last step writes `netdirs.PeerSetupAppliedName` into the farm user's policy directory.
+  On a farm machine in WSL it also holds the Windows script `netdirs.WindowsSetupScriptName`,
+  which the operator runs from Windows.
+  The peer setup script's last step writes `netdirs.PeerSetupRecordName` into the root-owned `netdirs.FarmSetupRecordDir`,
+  with the script's revision, the boot it ran in and its SSH port.
+  The Windows host script records itself there as `netdirs.WindowsSetupRecordName`.
   Its subdirectory `netdirs.PeerForwardsDirName` holds one claim lock and one record per forwarded peer port,
   taken through the module's `filelock` and rewritten through its `records`.
 - The own-user farm server's directory `lymdirs.OwnFarmInstallDirName` holds its lock, pid file and logs.

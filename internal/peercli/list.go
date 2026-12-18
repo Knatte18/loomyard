@@ -24,10 +24,10 @@ import (
 	"github.com/Knatte18/lymnet/sshdest"
 )
 
-// unlinkedWayForward is the steps that make a machine a peer, ended with the one that carries them to its farm user.
+// unlinkedWayForward is the steps that make a machine a peer, in the order they run.
 const unlinkedWayForward = "way forward: the operator, from a shell outside any lym session, installs lym on that machine " +
-	"and trusts the release key there with lym machine release trust, runs lym peer offer and lym peer approve on both machines, " +
-	"and runs that machine's peer setup script"
+	"and trusts the release key there with lym machine release trust, runs `lym peer start` on that machine and the root steps " +
+	"it prints, and then runs lym peer offer and lym peer approve on both machines"
 
 // runList lists the peers of the record and returns the exit code.
 // Run inside a hub, it also names the gate.farm.peers entries and the gate.farm.ssh that no approved peer covers.
@@ -56,10 +56,21 @@ func runList(out io.Writer, d deps, cwd string) int {
 			continue
 		}
 		peers = append(peers, map[string]any{
-			"name": revoked.Name, "link": "revoked, its key kept until the peer setup script reruns",
+			"name": revoked.Name, "link": "revoked, its ports parked until this machine's next boot",
 		})
 	}
 	result := map[string]any{"peers": peers, "kept_off": keptOffOf(record)}
+	lacking, err := lackingRootSteps(d, dirs, record, true)
+	if err != nil {
+		result["root_steps_error"] = err.Error() + "; " + startWayForward
+	}
+	if len(lacking) > 0 {
+		lines := rootStepLines(lacking)
+		for i := range lines {
+			lines[i] += "; " + startWayForward
+		}
+		result["root_steps"] = lines
+	}
 
 	if len(record.KeptOff) > 0 {
 		machine, err := d.machine()

@@ -1,14 +1,11 @@
 // farmssh.go starts the farm's server over SSH: `lym gate farm start` and the start a gate call runs in the background.
 // It also starts the pairing a gate call runs in the background for a hub not yet paired with this machine's farm.
-// It also renders the setup script the farm machine runs once, which gives this machine that SSH access.
 
 package gatecli
 
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/spf13/cobra"
 
@@ -31,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -95,7 +90,7 @@ const farmStartLogCap int64 = 1 << 20
 var errFarmUnreachable = errors.New("the farm machine does not answer over SSH")
 
 // errFarmKeyRefused says the farm machine answered over SSH and refused this machine's key.
-// A farm machine does so until its peer setup script has authorized the key.
+// A farm machine does so until both machines approve each other, which authorizes the key.
 var errFarmKeyRefused = errors.New("refuses this machine's key")
 
 // errFarmUnasked says no login was made, since this machine holds no key for the farm machine's destination.
@@ -151,7 +146,8 @@ func resolveSSHTarget(ctx context.Context, destination string) (sshTarget, error
 	target := parseSSHConfig(string(printed))
 	if target.user != lymdirs.FarmUserName {
 		return sshTarget{}, fmt.Errorf("the SSH destination %s logs in as %q, and the farm's server runs as the farm user %s, never as root; "+
-			"way forward: run `lym gate farm pair --ssh ssh://%s@%s` from the prime, then run the setup script it writes on the farm machine",
+			"way forward: run `lym peer start` on the farm machine, which prints the root step that makes the farm user, "+
+			"then run `lym gate farm pair --ssh ssh://%s@%s` from the prime, then re-run the same command",
 			destination, target.user, lymdirs.FarmUserName, lymdirs.FarmUserName, net.JoinHostPort(target.host, target.port))
 	}
 	return target, nil
@@ -160,10 +156,10 @@ func resolveSSHTarget(ctx context.Context, destination string) (sshTarget, error
 // farmToolPackages are the packages of the tools every farm run needs, whose versions lym checks against a floor.
 var farmToolPackages = []string{"git", "tmux"}
 
-// farmSetupPackages returns the OS packages the farm machine's setup script installs for the hub of cfg, each once:
+// farmSetupPackages returns the OS packages the farm machine needs for the hub of cfg, each once:
 // the tools every farm run needs, the packages gate.farm.packages names,
 // and those of the libraries that the toolchains of the hub's farm language and of gate.farm.toolchains' languages load.
-// It refuses a name that is no Debian package name, since the name is written into the script.
+// It refuses a name that is no Debian package name, since the name is written into a root command.
 func farmSetupPackages(cfg gateslot.Config) ([]string, error) {
 	packages := slices.Clone(farmToolPackages)
 	add := func(names []string) {
@@ -186,163 +182,6 @@ func farmSetupPackages(cfg gateslot.Config) ([]string, error) {
 		}
 	}
 	return packages, nil
-}
-
-// farmSetupTitle names the setup script's keeper task and firewall rule on the farm machine,
-// and the keeper window an earlier setup opened, which the script now stops.
-const farmSetupTitle = "lymfarm SSH"
-
-// farmWatchTitle names the setup script's window that shows what the farm machine runs for its peers.
-const farmWatchTitle = "lymfarm watch"
-
-// farmHubRecords is the shell pattern of the machine records of hubs in the farm machine's distribution.
-// They lie under each user's default state directory, so a user who moved that directory goes unseen.
-const farmHubRecords = "/home/*/" + standalonestate.HomeStateSubdir + "/" + standalonestate.LymDirName + "/" +
-	lymdirs.HubsDirName + "/" + hubregistry.RecordFileName
-
-// farmPointPortCommand is the PowerShell command that points port {port} at WSL's current NAT address.
-// That address changes at every WSL start.
-// The command allows the port inbound in a firewall rule titled {title} and the port.
-// It removes the proxy and firewall rule an earlier port left.
-// It throws when WSL has no address or the proxy is not added.
-const farmPointPortCommand = `$ErrorActionPreference='Stop'; $ip=([string](wsl -u root -e hostname -I)).Trim().Split(' ')[0]; if (-not $ip) { throw 'WSL has no address' }; Get-NetFirewallRule -DisplayName '{title} *' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -ne '{title} {port}' } | ForEach-Object { $old=$_.DisplayName.Substring('{title} '.Length); netsh interface portproxy delete v4tov4 listenport=$old listenaddress=0.0.0.0 | Out-Null; Remove-NetFirewallRule -Name $_.Name }; netsh interface portproxy delete v4tov4 listenport={port} listenaddress=0.0.0.0 | Out-Null; netsh interface portproxy add v4tov4 listenport={port} listenaddress=0.0.0.0 connectport={port} connectaddress=$ip; if ($LASTEXITCODE -ne 0) { throw ('netsh did not point port {port} at WSL ' + $ip) }; if (-not (Get-NetFirewallRule -DisplayName '{title} {port}' -ErrorAction SilentlyContinue)) { New-NetFirewallRule -DisplayName '{title} {port}' -Direction Inbound -Protocol TCP -LocalPort {port} -Action Allow | Out-Null }; Write-Host ('Pointed port {port} at WSL ' + $ip)`
-
-// farmKeeperHoldArgs are the wsl.exe arguments by which the keeper holds WSL up.
-// A rerun of the setup finds an earlier keeper's process by them.
-const farmKeeperHoldArgs = "-u root -e sleep infinity"
-
-// farmKeeperLog is the file the keeper appends its errors to, as a path under the farm machine's ProgramData directory.
-const farmKeeperLog = lymdirs.FarmUserName + `\keeper.log`
-
-// farmKeeperCommand is the PowerShell command the farm machine's keeper task runs from boot on.
-// It points the port at WSL and then holds WSL up.
-// Once WSL stops, it does both again a minute later, so a WSL restart's new address is pointed at too.
-// An error is appended to the log with its time, since no one sees the task's output.
-// A log that cannot be written does not end the loop.
-// {point} stands for farmPointPortCommand, {hold} for farmKeeperHoldArgs and {log} for farmKeeperLog.
-const farmKeeperCommand = `while ($true) { try { {point}; wsl.exe {hold}; if ($LASTEXITCODE -ne 0) { throw ('wsl.exe ended with exit code ' + $LASTEXITCODE) } } catch { $log=Join-Path $env:ProgramData '{log}'; New-Item -ItemType Directory -Force -Path (Split-Path $log) -ErrorAction SilentlyContinue | Out-Null; Add-Content -Path $log -Value ((Get-Date -Format o) + ' ' + $_) -ErrorAction SilentlyContinue }; Start-Sleep 60 }`
-
-// farmSetupScript is the Windows batch script for the farm machine's WSL distribution.
-// It readies that distribution for the farm's server, which runs as the unprivileged farm user.
-// {port} stands for the SSH port and {title} for farmSetupTitle.
-// {script} stands for the script's own file name.
-// {user}, {install} and {toolchains} stand for the farm user, its install directory and its toolchain parent.
-// {ramroot} and {ramsize} stand for its RAM root and that root's size, and {packages} for the OS packages it installs.
-// {watchtitle} stands for farmWatchTitle, {watch} for the command that window runs and {hubs} for farmHubRecords.
-// {hubkey} stands for the key of a hub's path in those records.
-// {point} stands for farmPointPortCommand, and {keeper} for farmKeeperCommand as PowerShell's -EncodedCommand takes it.
-// {hold} stands for farmKeeperHoldArgs and {log} for farmKeeperLog.
-// It runs elevated, asking for it when it lacks it.
-// It registers a scheduled task titled farmSetupTitle that runs the keeper command at boot.
-// The task runs whether or not a user is logged on, so the farm comes back after a reboot with no window open.
-// A rerun updates the task in place first, so a failed registration leaves the earlier keeper running.
-// It then stops the keeper an earlier run left, the task's run or an earlier setup's keeper window.
-// It starts the task last, so one keeper runs.
-// It unregisters every scheduled task an earlier setup registered to run a script of its file name.
-// It names each task it removed.
-// It keeps the WSL VM up under NAT networking with no swap, turns on systemd and keeps Windows drives and programs out.
-// It installs sshd and the packages, and creates the farm user and its directories.
-// It has the RAM root mounted for that user at every start of the distribution.
-// It stops a farm server that ran as root.
-// It writes no SSH key and no sshd setting, so it opens no login by itself.
-// On a machine whose distribution holds no hub, it keeps a window that shows the runs of the machine's peers.
-// Programs in the distribution cannot start a Windows window, so that window is this script's to open.
-// It tries its command until the peer setup script has installed lym.
-// The wait between tries starts at 5 seconds and doubles to 60 seconds.
-// It points the port at WSL's current address itself too, so a failure to do so ends the setup as failed.
-// It also turns hibernation off, so Windows never writes the VM's memory to disk.
-// A step that fails leaves the later steps running, and the script then ends saying the setup failed instead of Ready.
-// A setting already present in .wslconfig or wsl.conf is left as it is.
-// The farm's start probe names one that is wrong.
-const farmSetupScript = `@echo off
-rem Sets this Windows machine up as a gate farm that lym reaches over SSH as the farm user {user} in its WSL distribution on port {port}.
-rem It opens no login: this machine's peer setup script, run inside the distribution, does that.
-rem Its scheduled task "{title}" starts at every boot, whether or not a user is logged on, keeps WSL running
-rem and points the port at WSL's address, so the farm comes back after a reboot with no window open.
-net session >nul 2>&1 || (powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath '%~f0'" & exit /b)
-set failed=
-
-rem 1. Keep the WSL VM up when no console holds it, under NAT networking and with no swap.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $nl=[Environment]::NewLine; $f=Join-Path $env:USERPROFILE '.wslconfig'; $t=''; if (Test-Path $f) { $t=[string](Get-Content $f -Raw) }; $added=@(); foreach ($kv in 'networkingMode=nat','vmIdleTimeout=-1','swap=0') { $k=$kv.Split('=')[0]; if ($t -notmatch ('(?m)^\s*'+$k+'\s*=')) { if ($t -notmatch '\[wsl2\]') { $t=$t.TrimEnd()+$nl+'[wsl2]'+$nl }; $t=$t -replace '\[wsl2\]',('[wsl2]'+$nl+$kv); $added+=$kv } }; if ($added) { Set-Content -Path $f -Value $t; Write-Host ('Set '+($added -join ', ')+' in .wslconfig; restarting WSL'); wsl --shutdown }"
-if %errorlevel% neq 0 set failed=1
-
-rem 2. Let systemd start sshd, and keep Windows drives and Windows programs out of the distribution.
-wsl -u root -e sh -c "set -e; f=/etc/wsl.conf; touch $f; c=0; grep -q '^systemd=true' $f || { printf '\n[boot]\nsystemd=true\n' >>$f; c=1; }; grep -q '^\[automount\]' $f || { printf '\n[automount]\nenabled=false\n' >>$f; c=1; }; grep -q '^\[interop\]' $f || { printf '\n[interop]\nenabled=false\n' >>$f; c=1; }; [ $c = 0 ] || touch /run/lymfarm-restart"
-if %errorlevel% neq 0 set failed=1
-wsl -u root -e test -f /run/lymfarm-restart && (echo Wrote /etc/wsl.conf; restarting WSL & wsl --shutdown)
-
-rem 3. Install sshd and the packages the farm's runs need: {packages}.
-rem    A name that an installed package provides is held, and only what is lacking is installed.
-wsl -u root -e sh -c "h=$(dpkg-query -W -f='${db:Status-Status} ${Package}, ${Provides}\n' 2>/dev/null | sed -n 's/^installed //p' | tr ',' '\n' | awk '{print $1}' | cut -d: -f1); m=; for p in {packages}; do echo $h | tr ' ' '\n' | grep -qxF $p || m=$m' '$p; done; command -v sshd >/dev/null || m=$m' openssh-server'; case $m in '') ;; *) apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $m ;; esac"
-if %errorlevel% neq 0 set failed=1
-
-rem 4. Create the farm user {user}, its install directory {install}, its toolchain directory {toolchains} and its RAM root {ramroot}.
-rem    The RAM root is a tmpfs of the farm user that /etc/fstab mounts at every start of the distribution.
-rem    A farm server still running as root from an earlier setup is stopped, its RAM root mount is dropped,
-rem    and its files are handed to {user}.
-wsl -u root -e sh -c "set -e; id -u {user} >/dev/null 2>&1 || useradd --create-home --shell /bin/bash {user}; pkill -u root -f '^{install}/' && sleep 2 || true; if mountpoint -q {ramroot} && ! findmnt -no OPTIONS {ramroot} | grep -qw uid=$(id -u {user}); then umount -l {ramroot}; fi; mkdir -p {ramroot}; install -d -o {user} -g {user} -m 0700 {install}; chown -R {user}:{user} {install}; install -d -o {user} -g {user} -m 0755 {toolchains}; grep -q ' {ramroot} ' /etc/fstab || echo tmpfs {ramroot} tmpfs size={ramsize},mode=0700,uid=$(id -u {user}),gid=$(id -g {user}),nosuid,nodev 0 0 >>/etc/fstab; mountpoint -q {ramroot} || mount {ramroot}"
-if %errorlevel% neq 0 set failed=1
-
-rem 5. Remove the scheduled tasks an earlier setup registered to start the farm at logon: any task whose action runs a {script}.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $name=[regex]::Escape('{script}'); $old=@(Get-ScheduledTask | Where-Object { @($_.Actions | Where-Object { ([string]$_.Execute + ' ' + [string]$_.Arguments) -match $name }).Count -gt 0 }); foreach ($task in $old) { Unregister-ScheduledTask -TaskName $task.TaskName -TaskPath $task.TaskPath -Confirm:$false; Write-Host ('Removed the scheduled task ' + $task.TaskPath + $task.TaskName) }; if (-not $old) { Write-Host 'No scheduled task of an earlier farm setup to remove' }"
-if %errorlevel% neq 0 set failed=1
-
-rem 6. Point port {port} at WSL's current NAT address, which changes at every WSL start.
-rem    The proxy and firewall rule of an earlier port are removed first.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "{point}"
-if %errorlevel% neq 0 set failed=1
-
-rem 7. Keep WSL running with the scheduled task "{title}", which starts at every boot, whether or not a user is logged on.
-rem    It points port {port} at WSL's address as step 6 does and holds WSL up, and once WSL stops it does both again a minute later.
-rem    It appends its errors to {log} under the ProgramData directory.
-rem    The task is updated in place first, so a failed registration leaves the earlier keeper running.
-rem    The keeper an earlier run left is then stopped, the task's run or the window "{title}" of an earlier setup,
-rem    and the task is started, so one keeper runs.
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $action=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {keeper}'; $trigger=New-ScheduledTaskTrigger -AtStartup; $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType S4U -RunLevel Highest; $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName '{title}' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null; Get-ScheduledTask -TaskName '{title}' | Stop-ScheduledTask; Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'cmd.exe' -and $_.CommandLine -match '{title}') -or ($_.Name -eq 'wsl.exe' -and $_.CommandLine -match '{hold}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host ('Stopped the earlier WSL keeper process ' + $_.ProcessId) }; Start-ScheduledTask -TaskName '{title}'; Write-Host 'Registered and started the task {title}, which keeps WSL running from every boot'"
-if %errorlevel% neq 0 set failed=1
-
-rem 8. Keep Windows from writing the VM's memory to disk; turning hibernation off also turns fast startup off.
-powercfg /hibernate off
-if %errorlevel% neq 0 set failed=1
-
-rem 9. On a machine that only serves, one whose distribution holds no hub, keep the window "{watchtitle}" open.
-rem    It shows which machine and hub runs which tests here, once the peer setup script has installed lym.
-set hubs=
-wsl -u root -e sh -c "grep -qs {hubkey} {hubs}"
-if %errorlevel% equ 0 set hubs=1
-if not defined hubs powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; $visible=Get-CimInstance Win32_Process -Filter 'Name=''cmd.exe''' | Where-Object { $_.CommandLine -match '{watchtitle}' }; if (-not $visible) { Start-Process cmd.exe -ArgumentList '/c title {watchtitle} & echo Waits for the peer setup script to install lym. & powershell -NoProfile -Command $wait=5; do { wsl.exe -u {user} -e {watch}; $code=$LASTEXITCODE; if ($code -ne 0) { Start-Sleep $wait; $wait=$wait*2; if ($wait -gt 60) { $wait=60 } } } while ($code -ne 0)'; Write-Host 'Started the window {watchtitle}' } else { Write-Host 'The window {watchtitle} is already open' }"
-if %errorlevel% neq 0 set failed=1
-
-if defined failed (echo Setup failed; see the messages above.) else (echo Ready: port {port} points at WSL, and the task {title} keeps it so from every boot; this machine's peer setup script, run inside the distribution, opens the login.)
-pause
-`
-
-// renderFarmSetupScript returns the setup script that points SSH port port at the distribution and installs packages.
-// The script has Windows line endings.
-func renderFarmSetupScript(port string, packages []string) string {
-	fill := strings.NewReplacer(
-		"{port}", port, "{title}", farmSetupTitle, "{script}", lymdirs.FarmSetupScriptName, "{user}", lymdirs.FarmUserName,
-		"{install}", lymdirs.FarmInstallDir, "{toolchains}", lymdirs.FarmToolchainParent,
-		"{ramroot}", lymdirs.FarmRAMRootDir, "{ramsize}", lymdirs.FarmRAMRootSize, "{packages}", strings.Join(packages, " "),
-		"{watchtitle}", farmWatchTitle, "{hubs}", farmHubRecords, "{hubkey}", hubregistry.HubPathKey,
-		"{hold}", farmKeeperHoldArgs, "{log}", farmKeeperLog,
-		"{watch}", strings.Join([]string{lymdirs.FarmInstallDir + "/" + lymdirs.FarmServerName, farmwire.FarmCommand, farmwire.WatchMode}, " "),
-	)
-	pointPort := fill.Replace(farmPointPortCommand)
-	keeper := fill.Replace(strings.ReplaceAll(farmKeeperCommand, "{point}", pointPort))
-	filled := strings.NewReplacer("{point}", pointPort, "{keeper}", encodePowerShellCommand(keeper)).Replace(fill.Replace(farmSetupScript))
-	return strings.ReplaceAll(filled, "\n", "\r\n")
-}
-
-// encodePowerShellCommand returns command as PowerShell's -EncodedCommand takes it: the base64 of its UTF-16LE bytes.
-// The encoding carries the command through the quoting of a batch line and a scheduled task's arguments unchanged.
-func encodePowerShellCommand(command string) string {
-	units := utf16.Encode([]rune(command))
-	encoded := make([]byte, 0, 2*len(units))
-	for _, unit := range units {
-		encoded = binary.LittleEndian.AppendUint16(encoded, unit)
-	}
-	return base64.StdEncoding.EncodeToString(encoded)
 }
 
 // newFarmPairing returns the pairing a start sends the farm: the hub's token and farm server digest,
@@ -425,7 +264,7 @@ func peerForward(location *lymcwd.Location, peer, destination, listen string) fa
 // origin is the hub's origin without credentials.
 // It accepts only a number from lymdirs.PeerPortFirst to lymdirs.PeerPortLast.
 // A failed login is an error that entryFailure words.
-// An answer out of range names the farm machine's lym and setup script.
+// An answer out of range names the farm machine's lym and the peer setup script that `lym peer start` writes there.
 func askFarmPort(ctx context.Context, peer, destination, origin string) (int, error) {
 	if peer == "" {
 		return 0, fmt.Errorf("the farm machine at %s was not asked for its port: %w; way forward: pair the hub with an approved peer by running `lym gate farm pair` from the prime",
@@ -454,7 +293,8 @@ func askFarmPort(ctx context.Context, peer, destination, origin string) (int, er
 	port, err := strconv.Atoi(answer)
 	if err != nil || port < lymdirs.PeerPortFirst || port > lymdirs.PeerPortLast {
 		return 0, fmt.Errorf("the port ask on %s answered %q, which is no port from %d to %d, so the lym installed there is of another build; "+
-			"way forward: the operator runs that machine's peer setup script with the operator's lym of this build, from a shell outside any lym session, then re-run the same command",
+			"way forward: the operator runs the peer setup script that `lym peer start` writes and prints on that machine, with the operator's lym of this build, "+
+			"from a shell outside any lym session, then re-run the same command",
 			destination, answer, lymdirs.PeerPortFirst, lymdirs.PeerPortLast)
 	}
 	return port, nil
@@ -521,7 +361,7 @@ func awaitFarmForward(ctx context.Context, paths farmlisten.Paths, peer, destina
 // A changed host key and a refused key each name their own way forward.
 // A refused key's error wraps errFarmKeyRefused.
 // Every other cause returns an error wrapping errFarmUnreachable.
-// A farm machine whose peer setup script has not run holds no line for this machine's key, so it refuses the login.
+// A farm machine that has not run `lym peer start` holds no line for this machine's key, so it refuses the login.
 func sshRefusal(destination string, target sshTarget, printed string) error {
 	switch {
 	case strings.Contains(printed, "Host key verification failed"):
@@ -534,8 +374,8 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 			destination, printed, known)
 	// The bracket tells a refused login from a connect the system denies, which names no authentication methods.
 	case strings.Contains(printed, "Permission denied ("):
-		return fmt.Errorf("the farm machine at %s %w: %s; way forward: the operator runs `lym peer approve` for this machine on the farm machine, "+
-			"then that machine's peer setup script, each from a shell outside any lym session, then re-run the same command",
+		return fmt.Errorf("the farm machine at %s %w: %s; way forward: the operator runs `lym peer start` on the farm machine and the root steps it prints, "+
+			"then `lym peer approve` for this machine there, each from a shell outside any lym session, then re-run the same command",
 			destination, errFarmKeyRefused, printed)
 	}
 	return fmt.Errorf("%w at %s: %s", errFarmUnreachable, destination, printed)
@@ -546,7 +386,7 @@ func sshRefusal(destination string, target sshTarget, printed string) error {
 // Exit 255 is sshRefusal's.
 // Exit farmUsageExit says the installed lym there is older than the farm entry, and names the ways past it.
 // An exit whose stderr holds a farm line carries that line, which names its way forward.
-// Any other exit names the operator's run of the peer setup script.
+// Any other exit names the operator's run of `lym peer start` and the peer setup script it prints.
 // A forced command whose installed lym is missing, cut short or crashing prints no farm line.
 func entryFailure(what, destination string, target sshTarget, err error, printed string) error {
 	printed = strings.TrimSpace(printed)
@@ -558,7 +398,8 @@ func entryFailure(what, destination string, target sshTarget, err error, printed
 		case farmUsageExit:
 			return fmt.Errorf("%s on %s failed: the lym installed there is older than the farm entry: %s; "+
 				"way forward: install a signed release of this build or later there, "+
-				"or the operator runs that machine's peer setup script with the operator's lym of this build, from a shell outside any lym session",
+				"or the operator runs the peer setup script that `lym peer start` writes and prints on that machine, "+
+				"with the operator's lym of this build, from a shell outside any lym session",
 				what, destination, printed)
 		}
 		for line := range strings.Lines(printed) {
@@ -567,7 +408,7 @@ func entryFailure(what, destination string, target sshTarget, err error, printed
 			}
 		}
 	}
-	return fmt.Errorf("%s on %s failed: %v: %s; way forward: the operator runs that machine's peer setup script, "+
+	return fmt.Errorf("%s on %s failed: %v: %s; way forward: the operator runs `lym peer start` on that machine and the peer setup script it prints, "+
 		"which installs the lym the forced command runs, from a shell outside any lym session, then re-run the same command",
 		what, destination, err, printed)
 }
@@ -580,7 +421,9 @@ func entryFailure(what, destination string, target sshTarget, err error, printed
 // The login's stdin holds a farmwire.Handoff with the hub's pairing.
 // The farm machine's entry starts the farm's server there, which dials the listener.
 // A farm server already running there takes the pairing instead, and the started one ends.
-// It fetches no build: the farm's lym changes by a signed release or by the operator's run of the peer setup script.
+// It fetches no build.
+// The farm's lym changes by a signed release.
+// It changes too when the operator runs the peer setup script that `lym peer start` prints on that machine.
 // It removes the hub's kept farm server builds that neither the start nor a connected farm uses.
 // It starts the hub's listener first when none runs.
 // Under the SSH transport it then waits for the listener's SSH forward to hold, through which the server dials.
@@ -702,7 +545,8 @@ A hub with several live peers starts the chosen peer's server alone.
 start refuses a chosen peer that serves as its own user, which dials this machine itself:
 run ` + "`lym machine start`" + ` on that peer once each machine approves the other.
 start refuses inside a tent, since this machine's key for the peer lies out of a tent's reach.
-start fetches no lym: the farm's lym changes by a newer signed release, or by the operator's run of the farm machine's peer setup script.
+start fetches no lym: the farm's lym changes by a newer signed release,
+or by the operator's run of the peer setup script that ` + "`lym peer start`" + ` writes and prints on the farm machine.
 start keeps this hub's lym build, and removes the kept builds that no connected farm runs.
 A farm server already running there takes the pairing beside the ones it serves.
 Under ` + keyName(gateslot.FarmTransportKey) + ` ssh, start first waits for the listener's SSH forward to hold,
@@ -816,7 +660,7 @@ func runFarmStart(ctx context.Context, out io.Writer, repin bool) int {
 	outcome, err := startFarmOverSSH(ctx, location, cfg, false)
 	switch {
 	case errors.Is(err, errFarmUnreachable):
-		return refuse("%v; way forward: check that the farm machine is on and has run the setup script `lym gate farm pair` writes, then re-run the same command", err)
+		return refuse("%v; way forward: check that the farm machine is on and approves this machine as a peer and has run `lym peer start`, then re-run the same command", err)
 	case err != nil:
 		return refuse("%v", err)
 	}

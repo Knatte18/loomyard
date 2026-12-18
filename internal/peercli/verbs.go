@@ -4,11 +4,15 @@
 package peercli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
@@ -17,16 +21,18 @@ import (
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/spawn"
 	"github.com/Knatte18/lymnet/sshdest"
 )
+
+// tailnetLookupBound bounds the wait for the tailnet address lookup.
+const tailnetLookupBound = 5 * time.Second
 
 const (
 	// peerEnvelopeKey is the envelope key the peer verbs carry their result under.
 	peerEnvelopeKey = "peer"
 	// grantRefusalWayForward ends the refusal of a granting verb in a tent or under a strand.
 	grantRefusalWayForward = "way forward: run the verb from a shell outside any lym session"
-	// setupWayForward is the way forward that carries a record change to the farm user's files, with the script's path.
-	setupWayForward = "way forward: the operator runs `sudo sh %s` on this machine"
 	// revokedRelayNote follows a revoke's failed key line removal: the relay refuses the peer already.
 	revokedRelayNote = "; the relay already refuses the peer, since its forced command reads the record"
 )
@@ -53,26 +59,30 @@ func refuseGrant(d deps) string {
 // policyNote returns the line a verb adds when its change reached the record alone, "" when nothing needs saying.
 func policyNote(written peerengine.PolicyWrite) string {
 	if written == peerengine.PolicyAwaitsSetup {
-		return "the change is in the peer record alone, since this machine has no policy directory yet"
+		return "the change is in the peer record alone, since this machine has no policy directory yet; " +
+			"way forward: run `lym peer start`, which prints the root step that makes it and writes the policy file once it exists"
 	}
 	return ""
 }
 
-// setupNote returns the way forward that carries a change of record to the farm user's files.
-// While the record names no destination there is no script, and the note names the offer that makes one.
-func setupNote(dirs peerengine.Dirs, record peerengine.Record) string {
-	if _, ok := record.SetupPort(); !ok {
-		return "this machine's offers name no SSH destination yet, so it has no peer setup script; " +
-			"way forward: run `lym peer offer <machine> --ssh " + farmDestination("") + "` on this machine, whose result names the script"
+// setupNote returns the root steps this machine lacks after record changed, with the way forward, and "" when none lags.
+// farmUserPending reads a farm-user machine that has not run `lym peer start` as one whose peer setup script lags.
+func setupNote(d deps, dirs peerengine.Dirs, record peerengine.Record, farmUserPending bool) string {
+	lacking, err := lackingRootSteps(d, dirs, record, farmUserPending)
+	if err != nil {
+		return "the root steps this machine lacks could not be read: " + err.Error() + "; " + startWayForward
 	}
-	return fmt.Sprintf(setupWayForward, dirs.SetupScriptPath())
+	if len(lacking) == 0 {
+		return ""
+	}
+	return rootStepsNote(lacking) + "; " + startWayForward
 }
 
 // farmUserNote returns the notes of a verb that changed a farm-user machine's record, ending with the way forward.
 // lead is a note the verb adds first, "" for none.
-func farmUserNote(dirs peerengine.Dirs, record peerengine.Record, written peerengine.PolicyWrite, lead string) string {
+func farmUserNote(d deps, dirs peerengine.Dirs, record peerengine.Record, written peerengine.PolicyWrite, lead string) string {
 	var notes []string
-	for _, note := range []string{lead, policyNote(written), setupNote(dirs, record)} {
+	for _, note := range []string{lead, policyNote(written), setupNote(d, dirs, record, true)} {
 		if note != "" {
 			notes = append(notes, note)
 		}
@@ -104,8 +114,10 @@ func portWithoutScheme(destination string) bool {
 }
 
 // runOffer prints the offer token for peer and returns the exit code.
+// A machine that serves names its own destination, which offerDestination builds, unless ssh names one.
 // It refuses a destination that ssh does not reach as written.
-// On a machine with the farm user it refuses a destination that logs in as another user.
+// A machine with the farm user also refuses a destination that logs in as another user.
+// It refuses one at another port than the record's as well.
 // A sender matches gate.farm.ssh by user.
 func runOffer(out io.Writer, d deps, peer, ssh string) int {
 	dirs, err := d.dirs()
@@ -132,9 +144,19 @@ func runOffer(out io.Writer, d deps, peer, ssh string) int {
 		return outputErr(out, "offer", "ssh does not reach the destination "+ssh+" as written; way forward: pass --ssh "+farmDestination(ssh))
 	}
 	if mode == peerengine.ModeFarmUser && ssh != "" {
-		if endpoint, _ := sshdest.Parse(ssh); endpoint.User != lymdirs.FarmUserName {
+		endpoint, _ := sshdest.Parse(ssh)
+		if endpoint.User != lymdirs.FarmUserName {
 			return outputErr(out, "offer", "the destination "+ssh+" logs in as "+quoted(endpoint.User)+
 				", and a sender matches the farm by the farm user; way forward: pass --ssh "+farmDestination(ssh))
+		}
+		if recorded := recordedPort(record); recorded != "" && endpoint.Port != recorded {
+			return outputErr(out, "offer", "the destination "+ssh+" names port "+endpoint.Port+", while sshd's drop-in and the Windows port proxy hold port "+
+				recorded+"; way forward: pass --ssh with port "+recorded+", or run `lym peer start --ssh-port "+endpoint.Port+"` to move the recorded port")
+		}
+	}
+	if ssh == "" && mode != peerengine.ModeNone {
+		if ssh, err = offerDestination(d, record, mode); err != nil {
+			return outputErr(out, "offer", err.Error())
 		}
 	}
 	token, err := peerengine.MakeOffer(dirs, peerengine.OfferRequest{
@@ -144,19 +166,74 @@ func runOffer(out io.Writer, d deps, peer, ssh string) int {
 		return outputErr(out, "offer", err.Error())
 	}
 	result := map[string]any{"offer": token, "mode": mode}
+	if ssh != "" {
+		result["ssh"] = ssh
+	}
 	if mode == peerengine.ModeFarmUser && ssh != "" {
 		offered, err := peerengine.ReadRecord(dirs)
 		if err != nil {
 			return outputErr(out, "offer", err.Error())
 		}
-		note := setupNote(dirs, offered)
-		earlier, hadPort := record.SetupPort()
-		if now, _ := offered.SetupPort(); hadPort && now != earlier {
-			note = "the sshd port moved from " + earlier + " to " + now + ", so each earlier peer needs a fresh offer from this machine; " + note
+		if note := setupNote(d, dirs, offered, true); note != "" {
+			result["note"] = note
 		}
-		result["note"] = note
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+}
+
+// recordedPort returns the SSH port the record holds, or the port of the destination it names while it holds none.
+// It returns "" when the record names neither.
+func recordedPort(record peerengine.Record) string {
+	if port, held := record.SetupPort(); held {
+		return port
+	}
+	if endpoint, ok := sshdest.Parse(record.SSH); ok {
+		return endpoint.Port
+	}
+	return ""
+}
+
+// offerDestination returns the SSH destination an offer of this machine names, as ssh://<user>@<host>:<port>.
+// The user is the farm user in farm-user mode and the operator's login name in own-user mode.
+// The host is the tailnet address when the machine has one, else its host name, and the port is the record's.
+// It refuses a machine whose record holds no SSH port yet.
+func offerDestination(d deps, record peerengine.Record, mode peerengine.Mode) (string, error) {
+	port, recorded := record.SetupPort()
+	if !recorded {
+		return "", errors.New("this machine records no SSH port yet; way forward: run `lym peer start`, which records it")
+	}
+	login := lymdirs.FarmUserName
+	if mode == peerengine.ModeOwnUser {
+		var err error
+		if login, err = d.operator(); err != nil {
+			return "", err
+		}
+	}
+	host, found := d.tailnet()
+	if !found {
+		var err error
+		if host, err = d.hostName(); err != nil {
+			return "", fmt.Errorf("resolve this machine's host name: %w; way forward: pass --ssh with this machine's destination", err)
+		}
+	}
+	return "ssh://" + login + "@" + net.JoinHostPort(host, port), nil
+}
+
+// tailnetAddress returns this machine's tailnet IPv4 address, and false when it has none.
+// It reads the address from `tailscale ip -4`, and a missing program or an answer with no IPv4 address reads as none.
+func tailnetAddress() (string, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), tailnetLookupBound)
+	defer cancel()
+	answer, err := spawn.Output(spawn.Command(ctx, "tailscale", "ip", "-4"), "the tailnet address lookup")
+	if err != nil {
+		return "", false
+	}
+	for line := range strings.Lines(string(answer)) {
+		if address, err := netip.ParseAddr(strings.TrimSpace(line)); err == nil && address.Is4() {
+			return address.String(), true
+		}
+	}
+	return "", false
 }
 
 // quoted returns text in double quotes, or "no user" for empty text.
@@ -207,8 +284,8 @@ func runApprove(out io.Writer, d deps, peer, token string, hubs []string, slots 
 		result["pool_note"] = fmt.Sprintf("the approved peers' slots sum to %d, above this machine's %d hardware threads; "+
 			"the farm server offers them all, and `lym peer approve <machine> --slots <n>` lowers a peer's cap", pool, threads)
 	}
-	if farmUser {
-		result["note"] = farmUserNote(dirs, record, written, "")
+	if note := farmUserNote(d, dirs, record, written, ""); note != "" {
+		result["note"] = note
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
 }
@@ -249,9 +326,9 @@ func runRevoke(out io.Writer, d deps, peer string) int {
 	}
 	result := map[string]any{"revoked": peer}
 	if farmUser {
-		result["note"] = farmUserNote(dirs, record, written,
-			"the peer's key stays in the farm user's authorized_keys until the operator runs the rewritten peer setup script, "+
-				"and the forced command refuses the peer from now on")
+		result["note"] = farmUserNote(d, dirs, record, written,
+			"the peer's ports stay parked until this machine's next boot after the drop-in's root step, "+
+				"and a forward the peer holds ends within a minute")
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
 }
@@ -277,10 +354,21 @@ func runKeepOff(out io.Writer, d deps, row string, remove bool) int {
 		return outputErr(out, "keep-off", err.Error())
 	}
 	result := map[string]any{"kept_off": keptOffOf(record)}
-	if note := policyNote(written); note != "" {
-		result["note"] = note + "; " + setupNote(dirs, record)
+	if note := joinNotes(policyNote(written), setupNote(d, dirs, record, false)); note != "" {
+		result["note"] = note
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
+}
+
+// joinNotes returns the notes that hold something, joined by semicolons, and "" when none does.
+func joinNotes(notes ...string) string {
+	var held []string
+	for _, note := range notes {
+		if note != "" {
+			held = append(held, note)
+		}
+	}
+	return strings.Join(held, "; ")
 }
 
 // keptOffOf returns the rows the record keeps off, an empty list when it keeps none.
@@ -326,15 +414,8 @@ func runServe(out io.Writer, d deps, on, ownUser bool) int {
 		return outputErr(out, verb, err.Error())
 	}
 	result := map[string]any{"serving": on}
-	var notes []string
-	if note := policyNote(written); note != "" {
-		notes = append(notes, note+"; "+setupNote(dirs, record))
-	}
-	if offerNote != "" {
-		notes = append(notes, offerNote)
-	}
-	if len(notes) > 0 {
-		result["note"] = strings.Join(notes, "; ")
+	if note := joinNotes(policyNote(written), setupNote(d, dirs, record, false), offerNote); note != "" {
+		result["note"] = note
 	}
 	return output.Ok(out, map[string]any{peerEnvelopeKey: result})
 }
@@ -351,8 +432,11 @@ func ownUserOfferNote(before peerengine.Record, machine string) string {
 		steps = append(steps, "for "+peer.Name+" run `lym peer offer "+peer.Name+"` here and `lym peer approve "+machine+
 			" --offer <token>` there")
 	}
-	return "this machine now serves as its own user, so each peer needs a new offer that names that mode: " +
-		strings.Join(steps, "; ") + "; the approval replaces the peer's entry and its mode, and it repeats the --hubs and --slots given there before, " +
+	lead := "this machine now serves as its own user, so each peer needs a new offer that names that mode: "
+	if _, held := before.SetupPort(); !held {
+		lead += "first run `lym peer start` here, which records the SSH port an offer names; then "
+	}
+	return lead + strings.Join(steps, "; ") + "; the approval replaces the peer's entry and its mode, and it repeats the --hubs and --slots given there before, " +
 		"since an approval without them drops the hubs and resets the cap"
 }
 

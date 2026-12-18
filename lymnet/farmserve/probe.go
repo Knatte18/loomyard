@@ -21,8 +21,13 @@ import (
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netdirs"
+	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/spawn"
 )
+
+// restartWSLStep ends the way forward of a probe that a WSL setting failed.
+// The shutdown has WSL read its settings anew, and nothing but the logon task starts the farm's distribution again.
+const restartWSLStep = "run `wsl --shutdown` and then `schtasks /run /tn \"" + peerengine.FarmLogonTask + "\"` from Windows"
 
 // The files the start probes read on a farm machine.
 const (
@@ -125,8 +130,8 @@ func probeNotRoot(euid int) error {
 	if euid != 0 {
 		return nil
 	}
-	return fmt.Errorf("the farm server runs as root; way forward: run the setup script `lym gate farm pair` writes once more on the farm machine, "+
-		"which creates the farm user %s, then the peer setup script `lym peer approve` names there, inside the distribution, "+
+	return fmt.Errorf("the farm server runs as root; way forward: run `lym peer start` on the farm machine, inside the distribution, "+
+		"and run the root step it prints, which creates the farm user %s, "+
 		"then pair again from the hub's machine with `lym gate farm pair --ssh ssh://%s@<farm machine>:<port>`",
 		netdirs.FarmUserName, netdirs.FarmUserName)
 }
@@ -153,7 +158,7 @@ func probeClosedPort(address string, within time.Duration) error {
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return fmt.Errorf("a connect to the closed loopback port %s was not refused within %s: %w; "+
-			"way forward: set networkingMode=nat under [wsl2] in the Windows user's .wslconfig and run `wsl --shutdown` from Windows, "+
+			"way forward: set networkingMode=nat under [wsl2] in the Windows user's .wslconfig and "+restartWSLStep+", "+
 			"since mirrored networking hangs such a connect", address, within, err)
 	}
 	return fmt.Errorf("a connect to the closed loopback port %s failed: %w; "+
@@ -178,7 +183,7 @@ func probeSwaps(path string) error {
 	}
 	if len(swaps) > 0 {
 		return fmt.Errorf("%s lists the swap %s; "+
-			"way forward: set swap=0 under [wsl2] in the Windows user's .wslconfig and run `wsl --shutdown` from Windows",
+			"way forward: set swap=0 under [wsl2] in the Windows user's .wslconfig and "+restartWSLStep,
 			path, strings.Join(swaps, ", "))
 	}
 	return nil
@@ -195,7 +200,7 @@ func probeInterop(path string) error {
 		return nil
 	}
 	return fmt.Errorf("%s lacks [%s] %s=%s, so Windows interop stays on; "+
-		"way forward: add %s=%s under [%s] in that file and run `wsl --shutdown` from Windows",
+		"way forward: add %s=%s under [%s] in that file and "+restartWSLStep,
 		path, interopSection, interopKey, interopOff, interopKey, interopOff, interopSection)
 }
 
@@ -214,7 +219,7 @@ func probeWindowsDrives(path string) error {
 	if len(drives) > 0 {
 		return fmt.Errorf("%s mounts the Windows drive %s; "+
 			"way forward: set enabled=false under [automount] in %s, remove any line of /etc/fstab that mounts a drive "+
-			"and run `wsl --shutdown` from Windows", path, strings.Join(drives, ", "), wslConfFile)
+			"and "+restartWSLStep, path, strings.Join(drives, ", "), wslConfFile)
 	}
 	return nil
 }

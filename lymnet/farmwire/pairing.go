@@ -23,8 +23,8 @@ const (
 	ServeMode = "serve"
 	// ProbeMode checks the binary and the machine, and prints the binary's handshake version once both pass.
 	ProbeMode = "--probe"
-	// WatchMode shows in a terminal what the machine's server runs for its peers.
-	WatchMode = "watch"
+	// PeerServiceMode is the long-lived mode that keeps the policy file in step with the peer record.
+	PeerServiceMode = "peer-service"
 	// ProbeMachineExit is the probe mode's exit code when the machine fails a start probe.
 	ProbeMachineExit = 4
 	// ProbeBinaryExit is the probe mode's exit code when the binary fails its own self-check.

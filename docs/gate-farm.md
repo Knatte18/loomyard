@@ -3,8 +3,9 @@
 A gate farm is a second machine that runs the hub's gate tier runs.
 This page is the one-time setup of a farm that is a Windows machine running WSL2 with an Ubuntu distribution.
 The farm server is `lym` itself, as `lym farm serve`, and runs inside that distribution as the unprivileged farm user `lymfarm`.
-The operator runs two scripts on the farm machine:
-the farm setup script `lym gate farm pair` writes, on Windows, and then the peer setup script, see Peers below, inside the distribution.
+The operator runs two root steps on the farm machine, both written by the farm machine's own `lym`:
+the Windows script `lym-farm-setup.cmd`, from Windows, and then the peer setup script, see Peers below, inside the distribution.
+`lym peer start`, run in the distribution, writes both and prints the command that runs each.
 lym on the hub's machine does the rest over SSH as that user:
 it installs or updates `lym` in the distribution and starts its farm server there, and the server dials the hub's listener.
 
@@ -27,79 +28,81 @@ lym gate farm pair --ssh ssh://lymfarm@<farm machine>:2222
 It refuses a destination that logs in as any other user, root above all, and names `ssh://lymfarm@...` as the way forward.
 The port is the one the distribution's sshd is to take; it must not be one Windows itself serves.
 The verb creates the hub's farm token when there is none, keeps its own `lym` as the farm's server,
-starts the hub's listener and writes the farm machine's setup script, whose path it prints.
+and starts the hub's listener.
+It writes no script: the farm machine's own `lym` writes both root steps, and the verb names `lym peer start` in the farm machine's distribution.
 It starts no farm server until both machines approve each other as peers, see Peers below.
-The hub's machine pairs with a farm machine once: the setup script is one per farm machine,
-shared by every hub on the hub's machine that reaches the farm machine at that SSH host and port.
-It sits at `farm-machines/<host>-<port>/lymfarm-setup.cmd` under the per-user lym state directory,
-`lym` under an absolute `LYM_STATE_HOME`, else an absolute `XDG_STATE_HOME`, else `~/.local/state`,
-and installs the packages of every hub that paired with the farm machine.
-The verb refuses a package of `gate.farm.packages` whose name is no Debian package name, since the script installs it.
+The verb refuses a package of `gate.farm.packages` whose name is no Debian package name.
 
 The verb then logs in to the farm machine over SSH as the farm user, with this machine's key for the hub's chosen peer,
 and asks with the word `packages` which of the hub's packages it lacks.
 A pairing with no chosen peer, or whose `--ssh` names another machine than that peer's, holds no key to log in with:
-it asks nothing, says the setup script is to run, and names the peer cause or the other-peer line.
+it asks nothing, says `lym peer start` is to run on the farm machine, and names the peer cause or the other-peer line.
 A chosen peer that serves as its own user is no login target: with no `--ssh`, the verb readies this machine's side alone,
-serving this machine's loopback by default, writes no setup script and says that the peer connects by itself once `lym machine start` runs there.
+serving this machine's loopback by default, and says that the peer connects by itself once `lym machine start` runs there.
 The verb then hands its pairing to every other live farm-user peer of the hub too, so each holds the hub's language row and a changed `gate.scoper`.
 A further peer whose hand-off fails gets a line naming it, and the pairing still succeeds.
 A farm machine whose peer setup script has not run holds no line for the key, so it refuses the login.
 A login whose installed `lym` there is older than the farm entry is refused naming a signed release of this build or later,
-or a run of the farm machine's peer setup script with the operator's `lym`.
+or a run of the peer setup script that `lym peer start` writes and prints on the farm machine.
 
-- a farm machine that does not answer, or refuses the hub machine's key, needs both scripts run there,
-  the farm setup script first, and the verb says so;
-- one that trusts the key and holds every package needs no step there for this hub,
-  unless the script's last run there registered no task `lymfarm SSH`, which one more run does;
+- a farm machine that does not answer, or refuses the hub machine's key, needs `lym peer start` run in its distribution,
+  and the root steps it prints run there, and the verb says so;
+- one that trusts the key and holds every package needs no step there for this hub;
 - one that trusts the key but lacks a package the hub needs, such as one `gate.farm.packages` gained,
-  needs the script run once more, and the verb names the packages it lacks.
+  serves without it, and the verb names the packages it lacks and the install command to run in its distribution.
 
 When this machine's toolchain of the hub's farm language cannot be read in the hub's anchor worktree,
 the verb says the farm listener reads none, so a tier run whose toolchain the farm does not already hold stays on this machine.
 It names what the anchor lacks and the way forward: a program on `PATH`, or, for a Python hub's `.venv`, the `gate.build` command that makes it.
 A gate call whose worktree's toolchain cannot be read names it the same way, on an `auto` call as on a `farm` one.
 
-Copy the setup script to the farm machine and run it when the verb asks for it.
+Run `lym peer start` in the distribution, optionally with `--ssh-port <port>`, which sets the SSH port the machine's offers name.
+It records the port and the machine's serving mode, writes both root steps and prints the command that runs each, a step only when it lags.
+The Windows script is `lym-farm-setup.cmd`, which the farm machine's Windows host reaches at `\\wsl.localhost\<distro>\…`, the path `lym peer start` prints.
+Run it from Windows when `lym peer start` asks for it.
 It asks for administrator rights, and then:
 
 - in `%UserProfile%\.wslconfig`, under `[wsl2]`, adds `networkingMode=nat`, `vmIdleTimeout=-1` and `swap=0` where the key is missing;
 - in `/etc/wsl.conf`, turns on systemd and adds `[automount] enabled=false` and `[interop] enabled=false` where the section is missing;
 - restarts WSL when it changed either file;
-- installs `openssh-server`, git, tmux, the packages `gate.farm.packages` names,
-  and those of the libraries the toolchains of the hub's farm languages load, such as `libicu-dev` for .NET, when the distribution lacks one;
+- installs no package: the peer setup script installs them;
 - creates the farm user `lymfarm`, with a home and a bash login shell and no password;
 - creates the farm user's install directory `/var/lib/lymfarm` and toolchain directory `/var/lib/lymfarm-toolchains`;
 - adds to `/etc/fstab` the farm's RAM root: a 16 GB tmpfs at `/srv/lf`, owned by the farm user and mounted at every start of the distribution, and mounts it;
 - stops a farm server still running as root from an earlier setup, drops the RAM root it mounted, and hands its install directory to the farm user;
-- unregisters every scheduled task an earlier setup registered to run the script at logon, any task whose action runs a `lymfarm-setup.cmd`,
-  and names each it removed;
-- points the port, on every Windows address, at WSL's current NAT address, and allows it inbound in the Windows firewall,
-  removing the proxy and firewall rule an earlier port left;
-- registers the scheduled task `lymfarm SSH`, which starts at every boot, whether or not a user is logged on,
-  points the port at WSL's current address as the step above does, and keeps the distribution running;
-  it first updates the task in place, so a failed registration leaves the earlier keeper running,
-  then stops the keeper an earlier run left, the task's run or an earlier setup's `lymfarm SSH` window,
-  and starts the task, so one keeper runs;
+- removes what earlier setups left: every scheduled task whose action runs a `lymfarm-setup.cmd`, the boot task `lymfarm SSH`
+  with the keeper it ran, and the proxy and firewall rule of its ports, and names each task it removed;
+- registers the scheduled task `lym farm logon`, which runs at the operator's logon with the highest privileges.
+  The task opens the minimized `lymfarm SSH` window that keeps the distribution running,
+  points the SSH port, on every Windows address, at WSL's current NAT address and allows it inbound in the Windows firewall,
+  and points the discovery port, 42099, at that address too.
+  The discovery port listens on the host's tailnet address alone, read from the host's `tailscale`, with its firewall rule scoped to that address.
+  After the SSH port is up the task retries that read for up to ten minutes, and skips it on a host with no `tailscale`.
+  The task runs nothing inside the distribution as root;
+- runs the task's steps once itself;
 - turns hibernation off, which also turns fast startup off;
 - on a machine that only serves, one whose distribution holds no hub, keeps a window titled `lymfarm watch` open,
-  see Watching what a machine runs for its peers below.
+  see Watching what a machine runs for its peers below;
+- records its revision and port in a root-owned file under `/var/lib/lymfarm-setup`, only when every step succeeded;
+- runs `lym peer start` as the operator's user, as its last step, which takes up the farm user the script made and prints the peer setup script to run.
 
 It ends with `Ready` when every step succeeded, and otherwise with `Setup failed`, below the messages of the failed step.
-It writes no SSH key and no sshd setting:
-the peer setup script, run inside the distribution, opens the login.
+It writes no SSH key, no sshd setting and no package:
+the peer setup script, run inside the distribution, installs the packages and opens the login.
 
-The farm comes back after a reboot with no window open:
-the `lymfarm SSH` task keeps WSL running,
-and once WSL stops it points the port at WSL's new address and holds WSL up again a minute later.
-The task appends its errors, each with its time, to `%ProgramData%\lymfarm\keeper.log`.
+The farm comes back after a reboot once the operator signs in:
+the `lym farm logon` task keeps WSL running and points the ports at WSL's new address.
+The task appends its errors, each with its time, to `%ProgramData%\lymfarm\logon.log`.
 Should the farm not answer after a reboot, read that log.
-Where its entries after the reboot read `WSL has no address` or `netsh did not point port`,
-`wsl.exe` may not start with no one logged on,
-and the task `lymfarm SSH` may need to run with the account's stored password, set in Task Scheduler;
-a later run of the setup script sets that back.
+A Windows farm that reboots to the sign-in screen serves nothing until the operator signs in.
+Whether the task sets the port proxy with no prompt is unobserved:
+where it cannot, a hub's farm call finds the farm unreachable that boot until the operator runs `lym-farm-setup.cmd` again as administrator.
+On a Linux machine with systemd, `lym peer start` writes and enables a user unit for the peer service and, in own-user mode, one for the farm server,
+and enables lingering for the operator's user, so both come back at boot with no login.
+A machine where lingering is refused names `loginctl enable-linger <user>` as a root step, once.
+A farm user's server starts as before, from the first gate call that finds no farm connected, over SSH.
 A machine whose disk asks for a PIN at boot still needs someone at its keyboard to enter it before the task starts.
-The script never holds the farm token, so it may be copied over any channel.
+The scripts never hold the farm token, so they may be copied over any channel.
 
 Once the farm machine answers `ssh <destination>`, `lym gate farm pair` or `lym gate farm start` starts the farm,
 and so does any gate call that may send tier runs to the farm while no farm is connected, at most once a minute.
@@ -126,15 +129,13 @@ and several such machines are a refusal that names `--ssh` and `gate.farm.peers`
 A gate call in a hub with `gate.farm.enabled` true and `gate.farm.listen` empty runs that pairing detached,
 at most once per `farmcore.JoinRetry`, and logs its output to `.lym/farm/join.log` beside `start.log`.
 The farm machine already trusts the machine's key, so the second hub sets up its own token and listener, and starts its farm server over SSH,
-with no step on the farm machine unless the farm machine lacks one of its packages,
-or the setup script's last run there registered no task `lymfarm SSH`.
-The farm user cannot install a package or register that task, since each needs root or an administrator,
-so those two cases run the setup script again.
+with no step on the farm machine unless the farm machine lacks one of its packages.
+The farm user cannot install a package, since that needs root, so the operator installs it in the distribution.
 A pairing that reaches the farm machine records the packages it lacks in `.lym/farm/lacking.json`,
-and every gate call that may send tier runs to the farm prints a line naming them and the setup script,
+and every gate call that may send tier runs to the farm prints a line naming them and the install command,
 so the notice of a detached pairing reaches the operator, not only `join.log`.
-The line stays until a pairing finds nothing lacking: run the setup script, then `lym gate farm pair`.
-A hub that reaches the farm machine at another SSH host or port pairs with it as with another farm machine, under a script of its own.
+The line stays until a pairing finds nothing lacking: install the packages, then `lym gate farm pair`.
+A hub that reaches the farm machine at another SSH host or port pairs with it as with another farm machine.
 Pairing a hub with a farm machine leaves its pairings with the others in place, so a hub may pair with several.
 A pairing records this machine's current key, which replaces the one the record held.
 
@@ -148,8 +149,10 @@ the sender takes the record's entry whose SSH destination names the same user, h
 A hub that names only `gate.farm.peers` reaches its first approved peer at that peer's destination in the record, as the farm user.
 A peer whose destination is of another user is skipped for the next candidate.
 
-The operator approves each peer on both machines, from a shell outside any lym session:
-`lym peer offer` and `lym peer approve`, after which the peer setup script runs once on the farm machine.
+The operator links two machines from a shell outside any lym session.
+First `lym peer start` runs once on the farm machine, and the root steps it prints run there.
+Then each machine approves the other with `lym peer offer` and `lym peer approve`.
+An approval, a revoke, a keep-off and a serve switch need no root step of their own.
 `lym peer offer <peer>` prints a token that the operator carries to the peer.
 The token names the offering machine, its public key for that peer, the SSH destination it takes logins at, if any,
 the release key it trusts and how it serves: as a farm user, as the operator's own user or not at all.
@@ -170,6 +173,8 @@ a run that was granted before either still finishes.
 On a farm-user machine a peer's SSH login runs one forced command, whatever it asks for:
 the farm user's login `/usr/local/lib/lymfarm/login <peer>`.
 The peer setup script writes it, owned by root, so neither the farm user nor its `lym` can change it.
+sshd finds the peer's key through a keys command, `lym farm keys`, which a root-owned wrapper runs as the farm user for the farm user alone,
+and which reads the peer's key from the policy.
 It serves the word `release-install` itself, see Releases over the peer links below.
 It hands every other word to `lym farm entry <peer>`.
 That serves four words: `forward`, `port <origin>`, `start` and `packages <name>…`.
@@ -192,24 +197,34 @@ A tier a bar keeps here, `beam.gate_host: local`, and a hub with the farm off or
 The verb is the operator's: it refuses inside a tent and under a strand, in both forms.
 
 A machine with the farm user keeps a peer setup script beside the peer record, as `peers/peer-setup.sh` under the per-user lym state directory.
-`lym peer offer --ssh`, `approve`, `revoke`, `keep-off` and `serve on|off` rewrite it, and the first three name its path.
+`lym peer start` writes it and prints its path.
 The operator runs it as root inside the distribution that serves: `sudo sh <path>`.
 It refuses when `runuser` or the farm user is missing.
-It writes the policy directory and the policy file, makes the status directory `/var/lib/lymfarm-status`,
-installs this machine's `lym` as the farm server,
-writes the farm user's `authorized_keys` whole, one forced-command line for each approved peer,
-and writes the sshd drop-in with the port of the offers' `--ssh` destination, then restarts sshd.
-The drop-in turns root login off, binds a remote forward on the loopback alone,
+It installs `openssh-server`, git and tmux, when the distribution lacks one.
+It makes the policy directory and the status directory `/var/lib/lymfarm-status`, and installs this machine's `lym` as the farm server.
+It writes the policy file's directory but no peer: the policy holds each peer's key and ports, written by every verb that changes them.
+It writes the login and the keys command wrapper, owned by root,
+leaves the farm user's `authorized_keys` empty and root-owned, and writes the sshd drop-in with the SSH port, then restarts sshd.
+The drop-in turns root login off, asks the keys command for the farm user's keys, binds a remote forward on the loopback alone,
 and ends a session whose client stops answering within a minute, so a dropped session frees its forward's port.
 The script also removes the key an earlier setup authorized for root.
 Other users' password login stays as the distribution's sshd sets it, and the opened port reaches it.
 No key line names a source address with `from=`:
 the port proxy hands sshd every connection from the Windows host's own address, so the hub machine's address never reaches sshd.
-Its last step records the revision it carries, which frees a revoked peer's ports.
+Its last step records its revision, boot and port in a root-owned file under `/var/lib/lymfarm-setup`.
 Installing a changed `lym` first ends the running farm server, which ends its runs.
 The script fails when the server does not end within a minute, naming the server's process to end.
-Run it again after each change a verb names: an approval, a revoke, a serve switch,
-a new `--ssh` destination, and a new `lym` on this machine.
+The root step reruns only for a new revision, a lacking package of those three, or a changed SSH port:
+`lym peer start` names it as lacking then, and `--ssh-port <port>` changes the port.
+A revoked peer's ports stay parked until the farm machine's next boot after the drop-in's root step, or `wsl --shutdown`;
+a key change parks the old ports likewise.
+After `wsl --shutdown`, run `schtasks /run /tn "lym farm logon"` on the Windows host,
+which holds WSL up again and points the ports at it.
+A forward of a revoked peer ends within a minute, since the entry rereads the policy each minute.
+
+In WSL, a distribution with neither a farm user nor a recorded mode is the exception:
+`lym peer start` there writes the Windows script alone, records no mode and starts nothing.
+`lym peer serve on --own-user` first records an own-user machine, and `lym peer start` then serves as that user, see Serving peers as your own user below.
 
 While the record approves no peer, or approves peers while `gate.farm.ssh` matches none or several of them and `gate.farm.peers` is unset,
 or the hub's peers are not approved, or each approved one takes no connection as the farm user,
@@ -231,11 +246,11 @@ It redraws at most once a second and ends with Ctrl-C.
 The hub view shows the same runs on every hub's page, as one group of its `gate-runs` panel,
 and its `farm` panel lists this machine's peers, see [hub-view.md](hub-view.md).
 
-On a machine that only serves, the farm setup script keeps a window titled `lymfarm watch` open.
+On a machine that only serves, the Windows script keeps a window titled `lymfarm watch` open.
 The script takes a machine for such a one when no user of its distribution has a hub
 in the default lym state directory, `~/.local/state/lym`.
 The window waits until the peer setup script has installed `lym`.
-Closing it stops nothing, and the next run of the farm setup script opens it again.
+Closing it stops nothing, and the next run of the Windows script opens it again.
 
 The server keeps these runs in a status record, `peer-runs.json`, which it rewrites at every change.
 On a farm-user machine the record lies in `/var/lib/lymfarm-status`, which the peer setup script makes.
@@ -308,8 +323,14 @@ With no such hub, the operator installs it by hand.
 
 A machine with no farm user can serve its peers as the operator's own user, with no root step of its own.
 `lym peer serve on --own-user` records that.
-`lym machine start` then starts the farm server, and leaves one that serves already alone.
-A machine that served otherwise before needs a new offer from each peer's point of view:
+`lym peer start` then writes and enables the farm server's user unit, with `Restart=on-failure`
+and `RestartPreventExitStatus=` naming the exit statuses of a failed start probe and of a server already running,
+so the unit restarts a crash and nothing else.
+Where an own-user server started before the unit existed still serves, `lym peer start` enables the unit without starting it and says so:
+the unit takes over at the next boot, or at the next `lym machine start` once that server has ended.
+`lym machine start` starts the farm server through its unit, and leaves one that serves already alone.
+A machine that served otherwise before needs a new offer from each peer's point of view,
+and `lym peer start` runs there first where the record holds no SSH port:
 the verb names, for each peer, `lym peer offer <peer>` on this machine and `lym peer approve <this machine> --offer <token>` on the peer.
 That approval replaces the peer's entry and its mode, and repeats the `--hubs` and `--slots` given before, since an approval without them drops the hubs and resets the cap.
 
@@ -322,7 +343,7 @@ A revoked peer is refused by the relay at once, since the forced command reads t
 
 To link such a machine, the runner and each sender approve each other, and the sender's hubs name the runner:
 
-1. On the runner, `lym peer serve on --own-user`.
+1. On the runner, `lym peer serve on --own-user`, then `lym peer start`, which records the SSH port the runner's offer needs.
 2. On the sender, `lym peer offer <runner> --ssh <destination>`, where the destination logs in as the sender's own user, never the farm user.
    Then on the runner, `lym peer approve <sender> --offer <token> --hubs <origin> --slots <count>`.
 3. On the runner, `lym peer offer <sender>`.
@@ -375,25 +396,26 @@ A farm paired before the farm user existed logs in as root.
 To move it:
 
 1. On the hub's machine, run `lym gate farm pair --ssh ssh://lymfarm@<farm machine>:<port>` with the port the farm uses.
-   It writes the new setup script.
-   The farm machine has no farm user yet, so it refuses the key: pair names the scripts to run there and starts nothing.
-2. Copy the script to the farm machine and run it.
-   It stops the farm server that runs as root, which cuts the runs it holds,
+   The farm machine has no farm user yet, so it refuses the key: pair names `lym peer start` there and starts nothing.
+2. On the farm machine, run `lym peer start --ssh-port <port>` in the distribution, then the Windows script it prints.
+   The Windows script stops the farm server that runs as root, which cuts the runs it holds,
    hands `/var/lib/lymfarm` to the farm user, drops the root server's RAM root with the trees, builds and caches it held,
    and mounts a new RAM root for that user.
-   Then run the peer setup script inside the distribution, see Peers above,
+   Then run the peer setup script `lym peer start` printed, inside the distribution, see Peers above,
    which turns sshd's root login off and removes the hub's key from root.
-3. On the hub's machine, run `lym gate farm start`.
+3. Approve the two machines on each other with `lym peer offer` and `lym peer approve`, see Peers above.
+   The farm machine's `lym peer approve` names the origin of every hub to move in `--hubs`, since an approval takes no hub without it.
+4. On the hub's machine, run `lym gate farm start`.
    The farm user's server is sent each toolchain once more, into `/var/lib/lymfarm-toolchains`.
 
-Repeat steps 1 and 3 from every other hub on the machine paired with the farm machine;
-the peer setup script of step 2 already authorized the machine's key for the farm user.
+Repeat steps 1 and 4 from every other hub on the machine paired with the farm machine;
+the approvals of step 3 already authorized the machine's key for the farm user, through the policy and the keys command.
 The old toolchain directories `/var/lib/lymfarm-go` and `/var/lib/lymfarm-dotnet`, their lock files `/var/lib/lymfarm-toolchains*.lock`
 and the old run user `lymfarm-run` stay behind; remove them as root on the farm machine once every hub has moved.
 
-## Settings the setup script leaves alone
+## Settings the Windows script leaves alone
 
-The setup script adds a missing setting and never changes one that is present.
+The Windows script adds a missing setting and never changes one that is present.
 The server's start probe names a wrong one, as the last section lists.
 
 - `networkingMode=nat` is required.
@@ -412,7 +434,8 @@ Two `.wslconfig` settings stay the operator's own:
 - `memory=24GB` is a first value: the RAM root takes up to 16 GB of it, and the runs' own memory comes from the rest.
 - `guiApplications=false` leaves out the GUI layer a farm never uses.
 
-Run `wsl --shutdown` from Windows after a change, so the next start reads the file.
+Run `wsl --shutdown` from Windows after a change, so the next start reads the file,
+and then `schtasks /run /tn "lym farm logon"`, which holds WSL up again and points the ports at it.
 
 A sleeping Windows host also suspends the VM, so the farm is unreachable until it wakes.
 A farm machine that is shut down when not in use needs no other handling: gate runs stay on the hub's machine until it answers again.
@@ -447,7 +470,7 @@ lym gate farm pair --listen <caller's tailnet address> --ssh ssh://lymfarm@<farm
 
 `--listen` binds the hub's listener to the caller's tailnet address alone, so the network the caller sits on cannot reach it,
 and the farm is told to dial that address alone.
-The setup script points the SSH port on every Windows address at the distribution, the tailnet address included.
+The logon task points the SSH port on every Windows address at the distribution, the tailnet address included.
 A pairing whose listen address this machine does not hold, as while the private network is down, is refused and names the address.
 While the listener cannot bind its address, every tier run stays on the caller's machine.
 Run `lym gate status` once the farm machine answers over SSH to see that the farm connected.
@@ -514,14 +537,16 @@ A build that fails on this machine for the re-run still fails the run.
 
 ## What the farm installs itself
 
-Setup installs nothing by hand on the farm beyond what the setup script does.
+Setup installs nothing by hand on the farm beyond what the peer setup script does.
 The farm installs no OS package itself, since an install needs root.
-The setup script installs them: git, tmux, the OS packages `gate.farm.packages` names,
-and the libraries the toolchains of the hub's farm languages load.
+The peer setup script installs `openssh-server`, git and tmux.
+The OS packages `gate.farm.packages` names, and the libraries the toolchains of the hub's farm languages load,
+are the operator's to install in the distribution until an approval carries them into that script:
+the farm's `packages` word names them with `sudo apt-get install --no-install-recommends <packages>`.
 A farm that lacks one of those packages serves without it, and names it in its log;
 a git or tmux below lym's floor keeps the farm from taking the hub's runs until it is upgraded on the farm machine.
 After a change of `gate.farm.packages` or `gate.farm.toolchains`, run `lym gate farm pair` again.
-It names the packages the farm machine lacks, and then the setup script runs once more on the farm machine.
+It names the packages the farm machine lacks and the command that installs them.
 The farm installs its own toolchain of the hub's language, which the hub's listener sends when the farm lacks the version a run needs:
 the Go distribution of the hub's `go env GOVERSION`, or under `gate.scoper` dotnet the .NET distribution of the hub's `dotnet --version`, with that one SDK.
 Under `gate.scoper` python, the language table's `python` row, it is the uv-managed CPython the anchor worktree's `.venv` was made from.
@@ -617,8 +642,8 @@ A package the farm needs and the hub's folder lacks fails the gate call with a r
 until `dotnet restore` fetches it there.
 For a package that restore does not fetch, `lym gate test --host local` runs the tier on the hub.
 A .NET project with no lock file and no restore result as new as its project file keeps the run on the hub.
-For a .NET hub the setup script also installs the libraries the .NET runtime loads: `libunwind8`, and `libicu-dev`, which brings the release's ICU.
-For a Rust hub it installs `gcc` and `libc6-dev`, since rustc links a test binary with the system's C compiler.
+For a .NET hub the farm machine needs the libraries the .NET runtime loads: `libunwind8`, and `libicu-dev`, which brings the release's ICU.
+For a Rust hub it needs `gcc` and `libc6-dev`, since rustc links a test binary with the system's C compiler.
 A hub whose tests also run another language's toolchain names that language in `gate.farm.toolchains`,
 such as `lym config gate --set farm.toolchains=[dotnet]` for a Go hub whose tests run `dotnet`.
 The farm then gets this machine's toolchain of that language too, as it resolves in the prime,
@@ -754,8 +779,10 @@ The server probes the machine before it starts and refuses while any probe fails
   so a distribution that refuses unprivileged user namespaces fails this probe too.
 
 A server with no tmpfs at `/srv/lf` serves without a RAM root and grants no run:
-run the setup script once more, which mounts it, and start the farm again.
+run the Windows script once more, which mounts it, and start the farm again.
 
 The cause and its way forward print in the start's log, `/var/lib/lymfarm/<peer>/start-<hub>.log` in the distribution.
-Fix each cause named there, run `wsl --shutdown` from Windows when the cause is a `.wslconfig` or `wsl.conf` setting,
-and start the farm again with `lym gate farm start` on the hub's machine once the farm machine answers over SSH.
+Fix each cause named there.
+When the cause is a `.wslconfig` or `wsl.conf` setting, run `wsl --shutdown` from Windows
+and then `schtasks /run /tn "lym farm logon"`.
+Then start the farm again with `lym gate farm start` on the hub's machine once the farm machine answers over SSH.

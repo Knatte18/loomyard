@@ -20,8 +20,9 @@ type Dirs struct {
 	State string
 	// PolicyFile is the path of the policy file a farm-user machine keeps apart from the record.
 	PolicyFile string
-	// Lym is the path of the operator's lym, which the peer setup script installs as the farm server.
-	// Empty writes no peer setup script.
+	// Lym is the path of the operator's lym.
+	// The peer setup script installs it as the farm server, and the Windows script runs it in the distribution.
+	// WriteRootSteps refuses it empty.
 	Lym string
 	// AuthorizedKeys is the path of the operator's own authorized keys file, which holds an own-user peer's relay key line.
 	// Empty writes no such line.
@@ -29,14 +30,26 @@ type Dirs struct {
 	// Path is the PATH of the approving process, which the relay key line's command runs with.
 	// Empty leaves the PATH out of the line.
 	Path string
+	// SetupRecordDir is the directory the root steps record what they ran in.
+	// Empty reads as no record, which frees no parked port.
+	SetupRecordDir string
+	// BootIDFile is the file that holds the current boot's id.
+	// Empty reads as an unknown boot, which frees no parked port.
+	BootIDFile string
+	// DpkgStatus is the dpkg status file the base packages are checked in.
+	// Empty checks no package, and so does a missing file, as on a machine with no dpkg.
+	DpkgStatus string
 }
 
 // UserDirs returns the places of the user whose per-user lym state directory is state.
 func UserDirs(state string) Dirs {
 	return Dirs{
-		Release:    lymrelease.UserDirs(state),
-		State:      state,
-		PolicyFile: filepath.Join(netdirs.FarmPolicyDir, netdirs.FarmPolicyFileName),
+		Release:        lymrelease.UserDirs(state),
+		State:          state,
+		PolicyFile:     filepath.Join(netdirs.FarmPolicyDir, netdirs.FarmPolicyFileName),
+		SetupRecordDir: netdirs.FarmSetupRecordDir,
+		BootIDFile:     netdirs.BootIDFile,
+		DpkgStatus:     netdirs.FarmDpkgStatusFile,
 	}
 }
 
@@ -48,6 +61,11 @@ func (d Dirs) RecordPath() string {
 // SetupScriptPath returns the path of the peer setup script, which lies beside the record.
 func (d Dirs) SetupScriptPath() string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerSetupScriptName)
+}
+
+// WindowsSetupScriptPath returns the path of the Windows script, which lies beside the record.
+func (d Dirs) WindowsSetupScriptPath() string {
+	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.WindowsSetupScriptName)
 }
 
 // KeyPath returns the path of this machine's private key file for peer in the credential directory.
@@ -64,11 +82,6 @@ func (d Dirs) DeployDir(peer string) string {
 // forwardsDir returns the directory that holds the claims on the ports a sender forwards, under the peers directory.
 func (d Dirs) forwardsDir() string {
 	return filepath.Join(d.State, netdirs.PeersDirName, netdirs.PeerForwardsDirName)
-}
-
-// appliedPath returns the path of the file that holds the revision of the setup script that ran last.
-func (d Dirs) appliedPath() string {
-	return filepath.Join(filepath.Dir(d.PolicyFile), netdirs.PeerSetupAppliedName)
 }
 
 func (d Dirs) recordLockPath() string {

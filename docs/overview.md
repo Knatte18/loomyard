@@ -413,8 +413,8 @@ github.com/Knatte18/loomyard/
 ├── internal/durfmt/              the duration formats the status panes and the timing report share, minute-resolution for growing times and second-resolution for closed spans, a stdlib-only leaf
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
-├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub, keeps the desktop launchers and starts the own-user farm server, `lym machine setup`, `lym machine release key` and `lym machine release trust`
-├── internal/peercli/             the `lym peer` command: `offer`, `approve`, `revoke`, `keep-off`, `list`, `serve on|off` and the forced command `link`, which lists the hubs an own-user runner may link to and relays its session to a hub's listener, thin calls into `lymnet/peerengine`
+├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub, keeps the desktop launchers and starts the peer service and the own-user farm server, `lym machine setup`, `lym machine release key` and `lym machine release trust`
+├── internal/peercli/             the `lym peer` command: `start`, `offer`, `approve`, `revoke`, `keep-off`, `list`, `serve on|off` and the forced command `link`, which lists the hubs an own-user runner may link to and relays its session to a hub's listener, thin calls into `lymnet/peerengine`
 ├── internal/netstate/            lym's resolver of the per-user state directory it hands to the release and peer packages
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token, the Claude accounts and tenter's kernel checks, each with its fix
 ├── internal/sleepjournal/        the machine's suspends and hibernates read from systemd-sleep's journal entries, spawning no process, a stdlib-only leaf
@@ -1371,12 +1371,10 @@ User-facing modules each get one `lym <module>` namespace:
   The throttle is machine state in the farm machine's directory, never a config edit, and a gate call placed under it says so in its placement record and summary line.
   The operator's one-time setup of a farm machine is in [gate-farm.md](gate-farm.md).
   `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener,
-  writes the farm machine's setup script, and starts the farm over SSH.
-  The setup script is one per farm machine, in the per-user lym state directory, for every hub on the machine paired with it;
-  the operator runs it there once, and again when pair, asking over SSH, finds a package a hub needs lacking,
-  or when the script's last run there registered no task `lymfarm SSH`.
-  The setup script installs the OS packages and creates the farm user and its RAM root.
-  It writes no SSH key and no sshd setting, which the machine's peer setup script, run inside the distribution, does.
+  names `lym peer start` in the farm machine's distribution where its root steps lag, and starts the farm over SSH.
+  The farm machine's own `lym` writes both root steps: `lym peer start` writes and prints the Windows script and the peer setup script.
+  The Windows script creates the farm user and its RAM root and registers the logon task.
+  The peer setup script installs the base packages and writes the login, the keys command and sshd's settings.
   The farm server runs as the farm user and refuses to start as root.
   `lym gate farm start`, which a gate call runs in the background while no farm is connected, logs in to the farm machine over SSH as the hub's chosen peer,
   sends the word `start` with the hub's pairing, and the farm machine's entry starts the farm's server.
@@ -1400,7 +1398,7 @@ User-facing modules each get one `lym <module>` namespace:
   Each peer link carries releases both ways, so a deploy reaches a machine through any peer that holds its release.
   The listener provisions the farm it holds for the hub's language, Go, .NET or Python as `gate.scoper` names it:
   it sends its own toolchain distribution when the farm lacks its version, a Go distribution, a .NET SDK or a uv-managed CPython,
-  and names the OS packages of `gate.farm.packages`, which the setup script installs,
+  and names the OS packages of `gate.farm.packages`, which the farm machine's operator installs in its distribution,
   with the libraries the .NET runtime loads for a .NET hub; a farm that lacks one serves without it.
   `gate.farm.toolchains` names languages besides the hub's own, such as `[dotnet]` for a Go hub whose tests run `dotnet`;
   the farm then also gets this machine's toolchain of each, with its libraries,

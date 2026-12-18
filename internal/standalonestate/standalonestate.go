@@ -176,6 +176,19 @@ func stateHomeFromEnv() string {
 	return os.Getenv(xdgStateHomeEnv)
 }
 
+// StateHomeAssignments returns, as NAME=value, each variable of this process's environment that moves the state base:
+// StateHomeEnv and XDG_STATE_HOME, each when it holds an absolute path.
+// A process that inherits no shell environment is handed these, so it reads the state this one reads.
+func StateHomeAssignments() []string {
+	var assignments []string
+	for _, name := range []string{StateHomeEnv, xdgStateHomeEnv} {
+		if value := os.Getenv(name); filepath.IsAbs(value) {
+			assignments = append(assignments, name+"="+value)
+		}
+	}
+	return assignments
+}
+
 // stateRootFor returns the per-platform `lym` directory under the state base.
 // It is the part of a state directory that does not depend on the target.
 func stateRootFor(goos, localAppData, xdgStateHome, home string) (string, error) {

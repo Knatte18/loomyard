@@ -18,8 +18,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
@@ -27,6 +29,8 @@ const (
 	releaseSeed = 1
 	// harnessThreads is the hardware thread count the harness's machine reports.
 	harnessThreads = 4
+	// harnessAddress is the tailnet address the harness's machine reports.
+	harnessAddress = "100.64.0.7"
 	peerHub        = "git@example.com:org/hub.git"
 	farmSSH        = "ssh://lymfarm@septim.lan:22"
 	neveSSH        = "ssh://lymfarm@neve.lan:22"
@@ -38,6 +42,10 @@ const (
 type harness struct {
 	dirs peerengine.Dirs
 	d    deps
+	// systemd answers the machine's systemctl and loginctl calls from recordings.
+	systemd *farmkit.Systemd
+	// unitDir is the directory the machine's unit files are written to.
+	unitDir string
 }
 
 // newHarness returns the machine called name that trusts the release key of releaseSeed.
@@ -69,10 +77,20 @@ func newHarness(t *testing.T, name string, farmUser bool) *harness {
 	if err := lymrelease.StoreKey(dirs.Release, netkit.Signer(releaseSeed)); err != nil {
 		t.Fatal(err)
 	}
-	return &harness{dirs: dirs, d: deps{
-		dirs:       func() (peerengine.Dirs, error) { return dirs, nil },
-		machine:    func() (string, error) { return name, nil },
-		farmUser:   func() bool { return farmUser },
+	systemd := farmkit.NewSystemd(t)
+	unitDir := filepath.Join(t.TempDir(), "systemd", "user")
+	return &harness{dirs: dirs, systemd: systemd, unitDir: unitDir, d: deps{
+		dirs:     func() (peerengine.Dirs, error) { return dirs, nil },
+		machine:  func() (string, error) { return name, nil },
+		farmUser: func() bool { return farmUser },
+		wsl:      func() (string, bool) { return "", false },
+		operator: func() (string, error) { return "operator", nil },
+		tailnet:  func() (string, bool) { return harnessAddress, true },
+		hostName: func() (string, error) { return name + ".lan", nil },
+		units: func() (farmserve.UserUnits, error) {
+			return farmserve.UserUnits{Dir: unitDir, Booted: func() bool { return true }, Run: systemd.Run}, nil
+		},
+		stateEnv:   func() []string { return nil },
 		threads:    func() int { return harnessThreads },
 		inTent:     func() bool { return false },
 		strandName: func() string { return "" },
@@ -180,11 +198,10 @@ func TestPeerVerbs(t *testing.T) {
 		token := septim.offerToken(t, "neve", "--ssh", farmSSH)
 		neve := newHarness(t, "neve", true)
 		neve.offerToken(t, "septim", "--ssh", neveSSH)
-		script := neve.dirs.SetupScriptPath()
 
 		code, out := neve.run(t, "approve", "septim", "--offer", token, "--hubs", peerHub)
-		if code != 0 || !strings.Contains(out, script) {
-			t.Fatalf("approve exit = %d, output %q; want 0 with a note naming the script %s", code, out, script)
+		if code != 0 || !strings.Contains(out, "lym peer start") {
+			t.Fatalf("approve exit = %d, output %q; want 0 with a note naming `lym peer start`", code, out)
 		}
 		// A cap of 1 under 4 threads: the default count is 1 and the pool needs no note.
 		if got, want := approvedPoolOf(t, out), (approvedPool{PoolSlots: 1, DefaultSlots: 1, Threads: 4}); got != want {
@@ -196,8 +213,8 @@ func TestPeerVerbs(t *testing.T) {
 		}
 
 		code, out = neve.run(t, "revoke", "septim")
-		if code != 0 || !strings.Contains(out, "authorized_keys") || !strings.Contains(out, script) {
-			t.Errorf("revoke exit = %d, output %q; want it to say the key stays in authorized_keys and name the script %s", code, out, script)
+		if code != 0 || !strings.Contains(out, "parked") || !strings.Contains(out, "lym peer start") || strings.Contains(out, "authorized_keys") {
+			t.Errorf("revoke exit = %d, output %q; want it to say the ports stay parked and name `lym peer start`", code, out)
 		}
 		code, out = neve.run(t, "list")
 		if code != 0 || strings.Contains(out, "approved here") {
@@ -244,6 +261,7 @@ func TestPeerVerbs(t *testing.T) {
 			if code, out := septim.run(t, "serve", "on", "--own-user"); code != 0 {
 				t.Fatalf("serve on --own-user exit = %d, output %q; want 0", code, out)
 			}
+			septim.startServing(t)
 			return septim.offerToken(t, "neve")
 		}
 		farmUserOffer := func() string { return newHarness(t, "septim", true).offerToken(t, "neve", "--ssh", farmSSH) }
@@ -286,6 +304,9 @@ func TestPeerVerbs(t *testing.T) {
 		if code != 0 || !strings.Contains(note, "`lym peer offer septim`") || !strings.Contains(note, "`lym peer approve neve --offer <token>`") {
 			t.Errorf("serve on --own-user exit = %d, note %q; want a note naming the fresh offer of septim", code, note)
 		}
+		if !strings.Contains(note, "first run `lym peer start` here") {
+			t.Errorf("serve on --own-user with no recorded port noted %q; want `lym peer start` named ahead of the offer", note)
+		}
 
 		approve(farmUserOffer())
 		checkKeys("an approval of a farm-user offer", foreignKeyLine)
@@ -305,6 +326,53 @@ func TestPeerVerbs(t *testing.T) {
 		code, out := h.run(t, "offer", "neve", "--ssh", "lymfarm@septim.lan:2222")
 		if code == 0 || !strings.Contains(out, "ssh://lymfarm@septim.lan:2222") {
 			t.Errorf("offer exit = %d, output %q; want a refusal naming the ssh:// form", code, out)
+		}
+	})
+
+	t.Run("an own-user machine's offer names the operator's user at its address and recorded port", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, "septim", false)
+		h.startServing(t)
+		offer, err := peerengine.ReadOffer(h.offerToken(t, "neve"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "ssh://operator@" + harnessAddress + ":22"; offer.SSH != want {
+			t.Errorf("offer destination = %q; want %q", offer.SSH, want)
+		}
+	})
+
+	t.Run("an offer is refused while no port is recorded, and on a farm-user machine at another port", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name     string
+			farmUser bool
+			ownUser  bool
+			started  bool
+			args     []string
+			want     string
+		}{
+			{"FarmUserMachineWithNoRecordedPort", true, false, false, nil, "lym peer start"},
+			{"OwnUserMachineWithNoRecordedPort", false, true, false, nil, "lym peer start"},
+			{"FarmUserMachineAtAnotherPort", true, false, true, []string{"--ssh", "ssh://lymfarm@septim.lan:2200"}, "--ssh-port 2200"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newHarness(t, "septim", tt.farmUser)
+				if tt.ownUser {
+					if code, out := h.run(t, "serve", "on", "--own-user"); code != 0 {
+						t.Fatalf("serve on --own-user exit = %d, output %q; want 0", code, out)
+					}
+				}
+				if tt.started {
+					h.startServing(t)
+				}
+				code, out := h.run(t, append([]string{"offer", "neve"}, tt.args...)...)
+				if code == 0 || !strings.Contains(out, tt.want) {
+					t.Errorf("offer exit = %d, output %q; want a refusal naming %q", code, out, tt.want)
+				}
+			})
 		}
 	})
 
@@ -330,7 +398,7 @@ func TestPeerVerbs(t *testing.T) {
 			return hubFarm{Peers: []string{"osl46"}, SSH: "ssh://lymfarm@farm.lan:2222"}, true, nil
 		}
 		code, out := neve.run(t, "list")
-		want := []string{"osl46", "ssh://lymfarm@farm.lan:2222", "lym machine release trust", "lym peer approve", "peer setup script"}
+		want := []string{"osl46", "ssh://lymfarm@farm.lan:2222", "lym machine release trust", "lym peer approve", "lym peer start"}
 		for _, text := range want {
 			if code != 0 || !strings.Contains(out, text) {
 				t.Errorf("list exit = %d, output %q; want it to contain %q", code, out, text)
@@ -430,8 +498,8 @@ func TestPeerVerbs(t *testing.T) {
 		if err := os.RemoveAll(filepath.Dir(neve.dirs.PolicyFile)); err != nil {
 			t.Fatal(err)
 		}
-		if code, out := neve.run(t, "keep-off", "all"); code != 0 || !strings.Contains(out, "no policy directory") {
-			t.Errorf("keep-off exit = %d, output %q; want 0 with a note that the change is in the record alone", code, out)
+		if code, out := neve.run(t, "keep-off", "all"); code != 0 || !strings.Contains(out, "no policy directory") || !strings.Contains(out, "lym peer start") {
+			t.Errorf("keep-off exit = %d, output %q; want 0 with a note that the change is in the record alone, naming `lym peer start`", code, out)
 		}
 	})
 
