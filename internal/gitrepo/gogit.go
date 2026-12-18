@@ -2,7 +2,8 @@
 // Every handle on a checkout of one common git directory reads objects through one object store the process shares,
 // so a pack index is decoded once per process and pack set, not once per handle.
 // readGoGit serializes the reads of a store and rebuilds its index when the pack set on disk changed.
-// The handle's storer reads the repository config without go-git's branch validation.
+// The handle's storer reads the repository config without go-git's branch validation,
+// and its listing of the loose refs leaves out the lock files git writes beside a ref it updates.
 
 package gitrepo
 
@@ -41,6 +42,13 @@ const gitDirFilePrefix = "gitdir: "
 // packDir is the directory, relative to a common git directory, that holds its packs and their indexes.
 const packDir = "objects/pack"
 
+// refsDir is the directory, relative to a git directory, that holds its loose refs.
+const refsDir = "refs"
+
+// lockFileSuffix ends the name of the lock file git writes beside a ref it updates.
+// No valid ref name ends with it.
+const lockFileSuffix = ".lock"
+
 // goGit returns this Repo's cached go-git handle, opening it on first use.
 // A failed open is not cached, so a later call may still succeed.
 // goGit takes r.goGitMu itself, so the caller must not hold it.
@@ -69,6 +77,7 @@ func (r *Repo) goGit() (*git.Repository, error) {
 // and it reads objects through the object store the process shares for the common directory.
 // go-git's own read refuses the whole config, and with it the open, when a branch merges a ref outside refs/heads/;
 // a branch tracking a namespaced remote ref does.
+// Its storer lists no lock file git writes beside a ref it updates, so a git process updating a ref fails no ref listing.
 func openGoGitWithUnvalidatedBranchConfig(path string) (*git.Repository, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
@@ -110,9 +119,39 @@ func openGoGitWithUnvalidatedBranchConfig(path string) (*git.Repository, error) 
 		objectsRoot = commonDir
 	}
 	// The checkout's own storage reads its refs, config and index; it reads no object, so it gets no cache.
-	storage := filesystem.NewStorage(dotgit.NewRepositoryFilesystem(gitDir, commonDir), nil)
+	storage := filesystem.NewStorage(refsWithoutLockFiles{Filesystem: dotgit.NewRepositoryFilesystem(gitDir, commonDir)}, nil)
 	shared := sharedObjectStore(objectsRoot)
 	return git.Open(checkoutStorage{Storage: storage, ObjectStorage: shared.objects, store: shared}, worktree)
+}
+
+// refsWithoutLockFiles is a git directory's filesystem whose listings of the loose-ref tree leave out git's lock files.
+// git updates a ref by creating `<ref>.lock`, writing the new value into it and renaming it over the ref,
+// so the lock file is empty for a moment and otherwise holds a value not yet in effect.
+// go-git reads every file of the tree as a ref and fails its whole listing on an empty one.
+// git's own listing skips the lock files.
+type refsWithoutLockFiles struct {
+	billy.Filesystem
+}
+
+// ReadDir implements billy.Dir.
+// From a listing of refs or a directory under it, it drops every file whose name ends in .lock.
+func (fs refsWithoutLockFiles) ReadDir(path string) ([]os.FileInfo, error) {
+	entries, err := fs.Filesystem.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	slashed := filepath.ToSlash(path)
+	if slashed != refsDir && !strings.HasPrefix(slashed, refsDir+"/") {
+		return entries, nil
+	}
+	kept := entries[:0]
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), lockFileSuffix) {
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	return kept, nil
 }
 
 // linkedWorktreeGitDir returns the git directory a linked worktree's .git file names.

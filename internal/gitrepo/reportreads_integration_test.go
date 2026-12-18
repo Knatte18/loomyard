@@ -136,9 +136,26 @@ func TestReportReads(t *testing.T) {
 				t.Errorf("TagRefs(nope/) = (%+v, %v); want none", none, err)
 			}
 		}},
-		{"BranchRefs lists the local branches by name and errors on a tip that is no commit", func(t *testing.T) {
+		{"BranchRefs lists the local branches by name, skips git's ref lock files and errors on a tip that is no commit", func(t *testing.T) {
 			gitkit.Git(t, dir, "branch", "pair/x", shaA)
 			gitkit.Git(t, dir, "branch", "pair/y", shaB)
+
+			// git creates a ref's lock file empty, writes the new value into it and renames it over the ref:
+			// these stand for one update caught before its write and one caught before its rename.
+			lockFiles := map[string]string{
+				filepath.Join(dir, ".git", "refs", "heads", "pair", "z.lock"): "",
+				filepath.Join(dir, ".git", "refs", "heads", "side.lock"):      shaA + "\n",
+			}
+			for path, content := range lockFiles {
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatalf("write the ref lock file: %v", err)
+				}
+				t.Cleanup(func() {
+					if err := os.Remove(path); err != nil {
+						t.Errorf("remove the ref lock file: %v", err)
+					}
+				})
+			}
 
 			got, err := repo.BranchRefs()
 			if err != nil {

@@ -37,6 +37,9 @@
 //   - DetectDotGit walks up to an ancestor and can silently open the wrong repository.
 //   - KeepDescriptors true locks packfiles and blocks `git worktree remove` on Windows.
 //   - extensions.worktreeConfig makes go-git refuse to open; that typed error is wrapped with %w, never swallowed.
+//   - go-git reads every file under refs/ as a ref, the `<ref>.lock` file git writes while it updates a ref included,
+//     and fails a whole ref listing on such a file while it is still empty.
+//     The handle's filesystem hides those lock files from its listings, as git's own listing skips them.
 //
 // Every handle on a checkout of one common git directory reads objects through one object store the process keeps,
 // so a long-lived process decodes a repository's pack indexes once per pack set instead of once per handle.
