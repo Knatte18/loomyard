@@ -428,6 +428,8 @@ and leaves the rest of the report as it was.
   with every write made to fail as under a tent that denies the tree,
   that walk took 0.14 to 0.17 s, far under the check's time limit;
   lym writes no policy, and the other proposed changes are not made.
+- [tent-grants-by-tool-query](tent-grants-by-tool-query.md) — whether every tented agent can run on one fixed read of the system directories, writes in the worktree and tenter's private `/tmp` and home alone, and a read-only grant on each tool's package cache at the path the tool names: per language the cache command, its time on Neve and whether the tool reads a read-only cache and writes elsewhere; the home files a tool still reads; the shipped grants the design removes and keeps; what the read on `/etc` opens; what breaks; and a verdict with the open questions.
+  Outcome: open; nothing has yet acted on the study.
 
 ## quarry — code search
 
