@@ -115,6 +115,7 @@ and a present key naming a seam the `Env` does not carry is a construction error
 An unknown value is a construction error naming the key, the value and the two legal ones.
 A `Bouncer` row's optional boolean `escalate_decisions` key defaults to false.
 When true, a judged round whose review holds a `decision`-class finding escalates with cause `decision`.
+A `design` finding that the round's fixer handed to the parent with the disposition `to-parent` counts the same.
 The arbiter settles that escalation where the board entry and the decision record answer it,
 and the run's parent settles it otherwise.
 Where `blocking_escalates` is true, a CONTINUE or CIRCLING round in the soft-cap window whose ledger holds an open BLOCKING entry
@@ -132,6 +133,7 @@ whose findings the round's fixer reported fixed against the fix commits;
 each entry it confirms fixed is resolved in the ledger, and only the entries left open reach the parent.
 A round whose review holds a `decision`-class finding is handed over the same way under `escalate_decisions`,
 unless every open BLOCKING entry is of class `decision`.
+A round whose fixer handed a `design` finding to the parent escalates first with cause `decision`, whatever its open BLOCKING entries.
 The shipped Code-Review rows name it.
 A `Bouncer` row's optional boolean `scope_closed` key defaults to false.
 When true, its decision escalation's brief, notice and reason name the `--in-scope` ruling and a board note

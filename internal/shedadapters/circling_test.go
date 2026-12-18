@@ -270,13 +270,19 @@ func TestRecordInScopeContinue(t *testing.T) {
 		noRound bool
 		// decided puts a decision file in place before the ruling.
 		decided bool
-		wantErr error
+		// fixerReport is the round's fixer-report, none when empty.
+		fixerReport string
+		wantErr     error
 		// wantMsg is the text of a refusal that has no sentinel.
 		wantMsg string
 	}{
 		{name: "RulesADecisionFindingInScope", cause: EscalationDecision, ids: []string{"D1"}},
 		{name: "AnotherCauseIsRefused", cause: EscalationBudget, ids: []string{"D1"}, wantErr: ErrInScopeCause},
 		{name: "AFindingOfAnotherClassIsRefused", cause: EscalationDecision, ids: []string{"D1", "F1"}, wantErr: ErrInScopeFinding},
+		{
+			name: "RulesADesignFindingTheFixerHandedToTheParentInScope", cause: EscalationDecision, ids: []string{"D1", "F1"},
+			fixerReport: "---\ndispositions:\n  - id: F1\n    disposition: to-parent\n    reason: no fix round builds it\n---\n",
+		},
 		{name: "AnIdTheReviewLacksIsRefused", cause: EscalationDecision, ids: []string{"D9"}, wantErr: ErrInScopeFinding},
 		{name: "ARoundNotEscalatedIsRefused", ids: []string{"D1"}, wantErr: ErrNotEscalated},
 		{name: "ARunDirectoryWithNoRoundIsRefused", noRound: true, ids: []string{"D1"}, wantErr: ErrNotEscalated},
@@ -290,6 +296,11 @@ func TestRecordInScopeContinue(t *testing.T) {
 			if !tt.noRound {
 				if err := os.WriteFile(roundReviewPath(dir, 1), []byte(cmp.Or(tt.review, review)), 0o644); err != nil {
 					t.Fatalf("WriteFile(review) = %v; want nil", err)
+				}
+			}
+			if tt.fixerReport != "" {
+				if err := os.WriteFile(roundFixerReportPath(dir, 1), []byte(tt.fixerReport), 0o644); err != nil {
+					t.Fatalf("WriteFile(fixer report) = %v; want nil", err)
 				}
 			}
 			if tt.cause != "" {
@@ -323,8 +334,8 @@ func TestRecordInScopeContinue(t *testing.T) {
 			if err != nil || !exists || settled || decision != CirclingContinue || cause != tt.cause {
 				t.Errorf("decision file = %q, %q, settled %v, exists %v, %v; want a pending continue with cause %q", decision, cause, settled, exists, err, tt.cause)
 			}
-			if got, err := InScopeFindings(dir, 1); err != nil || !slices.Equal(got, []string{"D1"}) {
-				t.Errorf("InScopeFindings() = %v, %v; want [D1]", got, err)
+			if got, err := InScopeFindings(dir, 1); err != nil || !slices.Equal(got, tt.ids) {
+				t.Errorf("InScopeFindings() = %v, %v; want %v", got, err, tt.ids)
 			}
 		})
 	}

@@ -1,5 +1,6 @@
-// bouncerdecision.go routes a judged round whose review holds a finding of class decision to the run's parent:
-// it escalates with cause decision, reads the parent's recorded answer, and checks it with the refusal check;
+// bouncerdecision.go routes a judged round to the run's parent when its review holds a finding the parent rules on:
+// a finding of class decision, or a design finding the round's fixer handed to the parent.
+// It escalates with cause decision, reads the parent's recorded answer, and checks it with the refusal check;
 // it also keeps the snapshot of the decision record that the carry-over compares against.
 
 package shedadapters
@@ -11,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -65,24 +67,101 @@ func (b *Bouncer) reviewFindings(round int) ([]burlerengine.Finding, error) {
 	return findings, err
 }
 
-// decisionFindings returns the findings of class decision in round's review.
+// parentFindings returns the findings of round's review that the run's parent rules on, in review order.
+// They are the findings of class decision and the design findings the round's fixer handed to the parent.
+// It also returns the fixer's reason for each handed finding, keyed by id.
 // A review that cannot be read or does not parse is an error.
-func (b *Bouncer) decisionFindings(round int) ([]burlerengine.Finding, error) {
+func (b *Bouncer) parentFindings(round int) ([]burlerengine.Finding, map[string]string, error) {
 	findings, err := b.reviewFindings(round)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var decisions []burlerengine.Finding
+	handed := handedFindings(b.cfg.RunDir, round, findings)
+	var ruled []burlerengine.Finding
 	for _, finding := range findings {
-		if finding.Class == burlerengine.ClassDecision {
-			decisions = append(decisions, finding)
+		if _, isHanded := handed[finding.ID]; isHanded || finding.Class == burlerengine.ClassDecision {
+			ruled = append(ruled, finding)
 		}
 	}
-	return decisions, nil
+	return ruled, handed, nil
 }
 
-// routeDecisions settles a judged round whose review holds a finding of class decision, whatever the judge ruled;
-// it reports handled true when it took the round.
+// handedFindings returns the reasons for the handed findings of round's review, keyed by id.
+// A finding is handed when round's fixer handed it to the run's parent.
+// It is also handed when it carries a finding that an earlier round's fixer handed over.
+// It then takes the reason at the head of its chain, so a fixer that defers it does not end the hand-over.
+// Only an entry of findings counts.
+// A round whose fixer-report is absent or does not parse hands none over itself,
+// and an earlier review that is absent or does not parse ends a chain.
+func handedFindings(runDir string, round int, findings []burlerengine.Finding) map[string]string {
+	return withCarriedHanded(runDir, round, findings, handedByRoundsFixer(runDir, round, findings))
+}
+
+// handedByRoundsFixer returns the reasons round's fixer gave for the findings it handed to the run's parent, keyed by id.
+// Only an entry of findings counts.
+// A round whose fixer-report is absent or does not parse has none.
+func handedByRoundsFixer(runDir string, round int, findings []burlerengine.Finding) map[string]string {
+	content, err := os.ReadFile(roundFixerReportPath(runDir, round))
+	if err != nil {
+		return nil
+	}
+	report, err := burlerengine.ParseFixerReport(content)
+	if err != nil {
+		return nil
+	}
+	return burlerengine.HandedToParent(report, findings)
+}
+
+// withCarriedHanded returns handed with each finding of round's review added whose carry chain leads to a handed one.
+// handed holds the findings round's own fixer handed over, and the map it returns is handed itself once one is added.
+func withCarriedHanded(runDir string, round int, findings []burlerengine.Finding, handed map[string]string) map[string]string {
+	for _, finding := range findings {
+		if _, already := handed[finding.ID]; already {
+			continue
+		}
+		if reason, carried := carriedHandedReason(runDir, round, finding.Carries); carried {
+			if handed == nil {
+				handed = map[string]string{}
+			}
+			handed[finding.ID] = reason
+		}
+	}
+	return handed
+}
+
+// carriedHandedReason follows a carry chain back from round, starting at the earlier finding carried names.
+// It returns the reason an earlier round's fixer gave when it handed a finding of the chain to the run's parent.
+// It reports false when the chain ends at a finding no fixer handed over or at a review that cannot be read.
+// It also reports false at a link the parent ruled in scope, since the fixer then took that finding as work.
+func carriedHandedReason(runDir string, round int, carried string) (string, bool) {
+	for earlier := round - 1; carried != "" && earlier >= 1; earlier-- {
+		raw, err := os.ReadFile(roundReviewPath(runDir, earlier))
+		if err != nil {
+			return "", false
+		}
+		_, findings, err := burlerengine.ParseReview(raw)
+		if err != nil {
+			return "", false
+		}
+		index := slices.IndexFunc(findings, func(finding burlerengine.Finding) bool { return finding.ID == carried })
+		if index < 0 {
+			return "", false
+		}
+		ruledInScope, err := InScopeFindings(runDir, earlier)
+		if err != nil || slices.Contains(ruledInScope, carried) {
+			return "", false
+		}
+		if reason, handed := handedByRoundsFixer(runDir, earlier, findings)[carried]; handed {
+			return reason, true
+		}
+		carried = findings[index].Carries
+	}
+	return "", false
+}
+
+// routeDecisions settles a judged round whose review holds a finding the parent rules on, whatever the judge ruled:
+// a finding of class decision, or a design finding the round's fixer handed to the parent.
+// It reports handled true when it took the round.
 // It reports handled false and takes nothing when EscalateDecisions is off;
 // the review does not parse or holds no such finding.
 // It does the same when the round's escalation or decision file has another cause;
@@ -102,7 +181,7 @@ func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncer
 	if !b.cfg.EscalateDecisions {
 		return "", shedengine.OutputPointer{}, nil, false
 	}
-	findings, err := b.decisionFindings(round)
+	findings, handed, err := b.parentFindings(round)
 	if err != nil || len(findings) == 0 {
 		return "", shedengine.OutputPointer{}, nil, false
 	}
@@ -129,7 +208,7 @@ func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncer
 		if !escalated {
 			logger.Info("shedadapters: bouncer escalating a decision-class finding to the parent", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "verdict", verdict, "spawned", spawned)
 		}
-		outcome, ptr, err = b.escalateUndecided(round, verdict, ledger, findings, ptr)
+		outcome, ptr, err = b.escalateUndecided(round, verdict, ledger, findings, handed, ptr)
 	case decision == CirclingContinue:
 		outcome, ptr, err = b.settleDecisionContinue(ctx, round, verdict, ledger, ptr)
 	default:
@@ -141,20 +220,22 @@ func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncer
 // escalateUndecided escalates round with cause decision after writing its snapshot.
 // With BlockingEscalates set, a CONTINUE or CIRCLING round in the soft-cap window escalates with cause budget instead.
 // That applies when its ledger holds an open BLOCKING entry of a class other than decision, or cannot be read.
-// No automatic accept passes such a round, and the detail names the decision-class findings in findings.
+// No automatic accept passes such a round, and the detail names the findings the parent rules on.
 // A CONVERGED verdict keeps cause decision, since the refusal check already shows the open entry.
+// So does a round whose fixer handed a design finding over, in handed:
+// the budget brief lists ids only, so the fixer's reason and the in-scope route would never reach the parent.
 // A round that already carries the escalation record returns the same Awaiting.
-func (b *Bouncer) escalateUndecided(round int, verdict bouncerVerdict, ledger ledgerFile, findings []burlerengine.Finding, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
+func (b *Bouncer) escalateUndecided(round int, verdict bouncerVerdict, ledger ledgerFile, findings []burlerengine.Finding, handed map[string]string, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := writeDecisionSnapshot(b.cfg.RunDir, round, b.cfg.DecisionRecordPath); err != nil {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, err)
 	}
-	if verdict != verdictConverged && b.softCapWindowOpen(round) {
+	if verdict != verdictConverged && len(handed) == 0 && b.softCapWindowOpen(round) {
 		if detail, unreadable := b.blockingEscalationDetail(round, burlerengine.ClassDecision); detail != "" {
 			ids := make([]string, len(findings))
 			for i, finding := range findings {
 				ids[i] = finding.ID
 			}
-			detail += fmt.Sprintf("; the review also holds decision findings (%s), which the parent rules on", strings.Join(ids, ", "))
+			detail += fmt.Sprintf("; the review also holds findings the parent rules on (%s)", strings.Join(ids, ", "))
 			return b.escalateWith(round, EscalationBudget, detail, unreadable, ptr)
 		}
 	}
@@ -255,7 +336,8 @@ func (b *Bouncer) decisionRefusal(round int, verdict bouncerVerdict, ledger ledg
 }
 
 // renderDecisionDetail renders the decision fragment for round.
-// It holds the round's decision-class findings and every BLOCKING finding of its review.
+// It holds the findings the parent rules on and every BLOCKING finding of the round's review.
+// A finding the round's fixer handed to the parent carries the fixer's reason.
 // It also holds the refusal, the route the answer takes and the verbs that record the outcome.
 // On a closed-scope segment the route rules findings in scope or files them as board notes, never a decision entry.
 // held reports whether the refusal already retired an accept at the budget;
@@ -270,11 +352,19 @@ func (b *Bouncer) renderDecisionDetail(round int, refusal string, held bool) (st
 	if err != nil {
 		return "", fmt.Errorf("read the round's review: %w", err)
 	}
+	ruled, handed, err := b.parentFindings(round)
+	if err != nil {
+		return "", fmt.Errorf("read the round's review: %w", err)
+	}
 	var decisionLines, blockingLines []string
-	for _, finding := range findings {
-		if finding.Class == burlerengine.ClassDecision {
-			decisionLines = append(decisionLines, findingLine(finding))
+	for _, finding := range ruled {
+		line := findingLine(finding)
+		if reason, isHanded := handed[finding.ID]; isHanded {
+			line += " Handed to you by the round's fixer, which found that no fix round can build it: " + oneLine(reason)
 		}
+		decisionLines = append(decisionLines, line)
+	}
+	for _, finding := range findings {
 		if finding.Severity == burlerengine.SeverityBlocking {
 			blockingLines = append(blockingLines, findingLine(finding))
 		}

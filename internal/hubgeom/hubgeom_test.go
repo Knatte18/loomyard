@@ -317,6 +317,40 @@ func TestBurlerGeometry(t *testing.T) {
 		// the two coincide only when AnchorRel is ".".
 		t.Errorf("BurlerGeometry(l).WorktreeRoot = %q; want != WorktreeRoot %q", got.WorktreeRoot, worktreeRoot)
 	}
+
+	guardsTests := []struct {
+		name string
+		gate string
+		want bool
+	}{
+		{"GuardsAccepted_ScoperGo", "scoper: go\n", true},
+		{"GuardsAccepted_ScoperNone", "scoper: none\n", false},
+		{"GuardsAccepted_NoGateConfig", "", false},
+	}
+	for _, tt := range guardsTests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			guardsHub := filepath.Join(t.TempDir(), "some-hub-LYMHUB")
+			guardsBoardDir := fabriclayout.BoardDir(guardsHub)
+			if err := os.MkdirAll(guardsBoardDir, 0o755); err != nil {
+				t.Fatalf("MkdirAll board: %v", err)
+			}
+			if tt.gate != "" {
+				gateFile := configengine.ConfigFile(guardsBoardDir, "gate")
+				if err := os.MkdirAll(filepath.Dir(gateFile), 0o755); err != nil {
+					t.Fatalf("MkdirAll gate config dir: %v", err)
+				}
+				if err := os.WriteFile(gateFile, []byte(tt.gate), 0o644); err != nil {
+					t.Fatalf("write gate config: %v", err)
+				}
+			}
+			guardsLocation := &lymcwd.Location{HubPath: guardsHub, WorktreeName: worktreeName, AnchorRel: "."}
+
+			if got := burlerGeometry(guardsLocation, false).GuardsAccepted; got != tt.want {
+				t.Errorf("burlerGeometry(l, false).GuardsAccepted under gate config %q = %t; want %t", tt.gate, got, tt.want)
+			}
+		})
+	}
 }
 
 // TestBurlerGeometry_ParentNameFromOriginRecord pins ParentName to the parent named by the worktree's origin record.

@@ -138,6 +138,16 @@ func TestBuildRoundContext(t *testing.T) {
 		}
 	}
 
+	// handedThenCarried lays out round 1 handing F1 to the parent, and round 2 carrying F1 as F3 that its fixer defers.
+	handedThenCarried := func(t *testing.T, e env) {
+		writeCompleteRound(t, e.runDir, 1, true)
+		writeRoundFileWith(t, roundFixerReportPath(e.runDir, 1), "---\ndispositions:\n  - id: F1\n    disposition: to-parent\n    reason: no fix round builds it\n---\n")
+		writeCompleteRound(t, e.runDir, 2, true)
+		writeRoundFileWith(t, roundReviewPath(e.runDir, 2), "---\nverdict: BLOCKING\nprior:\n  - id: F1\n    status: open\nfindings:\n"+
+			"  - id: F3\n    severity: BLOCKING\n    class: design\n    location: a.go:1\n    summary: s3\n    fix: f3\n    carries: F1\n---\n")
+		writeRoundFileWith(t, roundFixerReportPath(e.runDir, 2), "---\ndispositions:\n  - id: F3\n    disposition: deferred\n    reason: no fix round builds it\n---\n")
+	}
+
 	tests := []struct {
 		name  string
 		round int
@@ -230,6 +240,40 @@ func TestBuildRoundContext(t *testing.T) {
 				}
 				if got.Prior[0].InScope || got.Prior[1].InScope {
 					t.Errorf("in scope = %v, %v; want none with no ruling", got.Prior[0].InScope, got.Prior[1].InScope)
+				}
+			},
+		},
+		{
+			name: "RoutedMarksADesignFindingTheFixerHandedToTheParentHeld",
+			setup: func(t *testing.T, e env) {
+				writeCompleteRound(t, e.runDir, 1, true)
+				writeRoundFileWith(t, roundFixerReportPath(e.runDir, 1), "---\ndispositions:\n  - id: F1\n    disposition: to-parent\n    reason: no fix round builds it\n---\n")
+			},
+			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
+				if !got.Prior[0].Held || !got.Prior[1].Held {
+					t.Errorf("held = %v, %v; want the handed design finding and the decision-class finding held", got.Prior[0].Held, got.Prior[1].Held)
+				}
+			},
+		},
+		{
+			name: "RoutedKeepsAHandedDesignFindingHeldAfterALaterFixerDefersItsCarry", round: 3, setup: handedThenCarried,
+			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
+				if len(got.Prior) != 1 || got.Prior[0].Finding.ID != "F3" || !got.Prior[0].Held {
+					t.Errorf("Prior = %+v; want F3, the carry of the handed finding F1, held", got.Prior)
+				}
+			},
+		},
+		{
+			name: "RoutedLetsTheCarryOfAHandedDesignFindingTheParentRuledInScopeLapse", round: 3,
+			setup: func(t *testing.T, e env) {
+				handedThenCarried(t, e)
+				if err := createCirclingDecision(e.runDir, 1, CirclingContinue, EscalationDecision, false, []string{"F1"}); err != nil {
+					t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)
+				}
+			},
+			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
+				if len(got.Prior) != 1 || got.Prior[0].Finding.ID != "F3" || got.Prior[0].Held {
+					t.Errorf("Prior = %+v; want F3, the carry of a finding ruled in scope, not held", got.Prior)
 				}
 			},
 		},

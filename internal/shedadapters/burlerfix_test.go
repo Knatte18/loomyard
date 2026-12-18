@@ -351,6 +351,40 @@ func TestBurlerFixProducer_Call_SendsDecisionFindingsToTheParent(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("the design findings a fixer handed to the parent are sent once it finishes", func(t *testing.T) {
+		t.Parallel()
+		const designFinding = "  - id: F1\n    severity: BLOCKING\n    class: design\n    location: plan.md:2\n    summary: port the reference's hoisting limit\n    fix: add the limit at the string top\n"
+		const reason = "the reference's limit lives in solver cells this codebase lacks"
+		runDir := filepath.Join(t.TempDir(), "plan")
+		writeAcceptedRound(t, runDir, 1, "digest-1")
+		review := "---\nverdict: BLOCKING\nfindings:\n" + designFinding + nitFinding + "---\n### [BLOCKING] port the reference's hoisting limit\n" + nitProse
+		report := "---\ndispositions:\n  - id: F1\n    disposition: to-parent\n    reason: " + reason + "\n  - id: N1\n    disposition: fixed\n---\n"
+		writeRoundFileWith(t, roundReviewPath(runDir, 1), review)
+		var lines []string
+		spec := newHalfSpec()
+		spec.notifyParent = func(line string) error {
+			lines = append(lines, line)
+			return nil
+		}
+		runner := &shedfake.BurlerHalfRunner{FixResults: []burlerengine.FixResult{fixDone}}
+		runner.DuringFix = func(int) { writeRoundFileWith(t, roundFixerReportPath(runDir, 1), report) }
+		p := newFixProducer(t, runDir, runner, spec)
+
+		shedfake.RequireOutcome(t, p, shedengine.Stuck)
+
+		if len(lines) != 1 {
+			t.Fatalf("parent lines = %q; want one", lines)
+		}
+		for _, want := range []string{"burler-fix round 1", "F1: port the reference's hoisting limit The fixer's reason: " + reason, roundFixerReportPath(runDir, 1), "lym loom decision add"} {
+			if !strings.Contains(lines[0], want) {
+				t.Errorf("parent line = %q; want it to carry %q", lines[0], want)
+			}
+		}
+		if strings.Contains(lines[0], "N1") {
+			t.Errorf("parent line = %q; want no finding the fixer kept", lines[0])
+		}
+	})
 }
 
 // TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound proves a finished fixer whose gate failed:

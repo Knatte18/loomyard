@@ -1,5 +1,6 @@
 // burlerfix.go implements BurlerFixProducer, the adapter over the fix half of a burlerengine round.
 // It reads the round's acceptance record and sends the review's decision-class findings to the run's parent.
+// Once the fix finishes, it sends the parent the design findings the fixer handed over too.
 // It runs one fixer session over the accepted review, with a bounded retry on died/timeout.
 // It hands off to the segment's Bouncer as a routine Stuck, never Done.
 
@@ -38,7 +39,7 @@ type BurlerFixProducer struct {
 	requiresFans bool
 	// gateFindingsPath, when non-empty, is the file an exhausted fixer gate's findings are kept in.
 	gateFindingsPath string
-	// notifyParent, when non-nil, is where a round's decision-class findings are sent.
+	// notifyParent, when non-nil, is where a round's decision-class findings and handed-over design findings are sent.
 	notifyParent func(line string) error
 	// decisionsEscalated is set when the segment's Bouncer sends the decision-class findings to the parent, so this producer sends none.
 	decisionsEscalated bool
@@ -109,6 +110,49 @@ func (p *BurlerFixProducer) sendDecisionFindings(round int, reviewPath string) {
 		return
 	}
 	logger.Info("shedadapters: burler fix sent the review's decision findings to the parent", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "findings", len(items))
+}
+
+// sendHandedFindings posts the design findings round's fixer handed to the run's parent in one line, with each reason.
+// It sends nothing without a notifier, with no such finding, or when the segment's Bouncer escalates them itself.
+// A review or fixer-report that does not read, and a failed post, are logged at Warn and never fail the round.
+func (p *BurlerFixProducer) sendHandedFindings(round int) {
+	if p.notifyParent == nil || p.decisionsEscalated {
+		return
+	}
+	reportPath := roundFixerReportPath(p.runDir, round)
+	review, err := os.ReadFile(roundReviewPath(p.runDir, round))
+	var findings []burlerengine.Finding
+	if err == nil {
+		_, findings, err = burlerengine.ParseCurrentReview(review)
+	}
+	var report burlerengine.FixerReport
+	if err == nil {
+		var content []byte
+		if content, err = os.ReadFile(reportPath); err == nil {
+			report, err = burlerengine.ParseFixerReport(content)
+		}
+	}
+	if err != nil {
+		logger.Warn("shedadapters: burler fix could not read the findings its fixer handed to the parent; none sent", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "error", err)
+		return
+	}
+	handed := burlerengine.HandedToParent(report, findings)
+	var items []string
+	for _, f := range findings {
+		if reason, isHanded := handed[f.ID]; isHanded {
+			items = append(items, fmt.Sprintf("%s: %s The fixer's reason: %s", f.ID, strings.TrimSpace(f.Summary), strings.TrimSpace(reason)))
+		}
+	}
+	if len(items) == 0 {
+		return
+	}
+	line := fmt.Sprintf("%s round %d: its fixer handed you design findings that no fix round can build, each a call for you: %s. Fixer-report: %s. "+
+		"Way forward: record each call with \"lym loom decision add <slug> --by parent\"; the next round's review holds each finding until a recorded entry answers it.", p.name, round, strings.Join(items, "; "), reportPath)
+	if err := p.notifyParent(line); err != nil {
+		logger.Warn("shedadapters: burler fix could not send the findings its fixer handed to the parent", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "findings", len(items), "error", err)
+		return
+	}
+	logger.Info("shedadapters: burler fix sent the findings its fixer handed to the parent", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "findings", len(items))
 }
 
 // wayForward is the way forward every refusal that needs the round reviewed again ends with.
@@ -396,6 +440,7 @@ func (p *BurlerFixProducer) errorExit(ctx context.Context, round int, token, ver
 // It returns a counted Stuck with an empty Path, plus the gate's reason and attempts and the gate-attempts cause.
 // The Bouncer's next round then reviews afresh; a gate exhaustion is a determinate verdict, so it consumes no retry.
 // Otherwise it merges the fix half's usage, and a twill fixer's lenses and fork count, into the round's usage record.
+// It sends the parent the design findings the fixer handed over.
 // It then returns Stuck with the review as Path and BudgetExempt set.
 // A cancellation observed after the fix finished still yields an error, but a finished round's artifacts survive.
 func (p *BurlerFixProducer) fixedExit(ctx context.Context, round int, result burlerengine.FixResult, archiveRound func()) (shedengine.Outcome, shedengine.OutputPointer, error) {
@@ -422,6 +467,7 @@ func (p *BurlerFixProducer) fixedExit(ctx context.Context, round int, result bur
 	if err != nil {
 		logger.Warn("shedadapters: burler fix's usage record was not written", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "error", err)
 	}
+	p.sendHandedFindings(round)
 	return shedengine.Stuck, shedengine.OutputPointer{Path: roundReviewPath(p.runDir, round), GateAttempts: gateAttemptsPointer(result.Gate), GateSpans: gateSpansOf(result.Gate), BudgetExempt: true}, nil
 }
 

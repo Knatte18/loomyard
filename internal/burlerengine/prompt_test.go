@@ -93,7 +93,13 @@ func composeReview(t *testing.T, stencilsDir string, p *Profile, patternDirectiv
 // It fails the test on error.
 func composeFix(t *testing.T, stencilsDir string, p *Profile, frictionDirective string) halfPrompt {
 	t.Helper()
-	prompt, err := composeFixPrompt(stencilsDir, testSpecsDir, "claude", p, frictionDirective, fixWork(p.ReviewPath, "", false, FixRerun{}), testFixFiles)
+	return composeFixUnder(t, stencilsDir, p, frictionDirective, fixConditions{})
+}
+
+// composeFixUnder composes p's fix half prompt as composeFix does, under conditions.
+func composeFixUnder(t *testing.T, stencilsDir string, p *Profile, frictionDirective string, conditions fixConditions) halfPrompt {
+	t.Helper()
+	prompt, err := composeFixPrompt(stencilsDir, testSpecsDir, "claude", p, frictionDirective, fixWork(p.ReviewPath, "", false, FixRerun{}), conditions, testFixFiles)
 	if err != nil {
 		t.Fatalf("composeFixPrompt() = %v; want nil error", err)
 	}
@@ -409,6 +415,56 @@ func TestComposePrompt_FixScope(t *testing.T) {
 		requireContains(t, writeSurface, "plus the fixer-report (`"+p.FixerReportPath+"`)")
 		requireNotContains(t, writeSurface, p.ReviewPath)
 	})
+}
+
+// TestComposeFixPrompt_Conditions proves the fix step renders by the hub's and the round's conditions.
+// A source fixer's green call names `--guards` only when the hub's gate takes it;
+// otherwise the fixer is told a call without it.
+// Only a round that routes findings to the parent lets the fixer hand a design finding to the parent.
+func TestComposeFixPrompt_Conditions(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const handoff = "Give it the disposition `to-parent`"
+	tests := []struct {
+		name       string
+		conditions fixConditions
+		want       []string
+		absent     []string
+	}{
+		{
+			name:       "a scoper that refuses --guards and a round that routes nothing",
+			conditions: fixConditions{},
+			want:       []string{"Green means a `lym gate test` call with no target passes"},
+			absent:     []string{"`lym gate test --guards` call", handoff},
+		},
+		{
+			name:       "a scoper that takes --guards",
+			conditions: fixConditions{guardsAccepted: true},
+			want:       []string{"Green means a `lym gate test --guards` call passes, naming as targets the Go packages the fix changed"},
+			absent:     []string{"The hub's scoper refuses `--guards`"},
+		},
+		{
+			name:       "a round that routes findings to the parent",
+			conditions: fixConditions{decisionsRouted: true},
+			want:       []string{handoff, "A `design`-class finding that no fix round can build goes to your parent instead of being deferred"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := newComposableProfile(t)
+			p.FixScope = FixScopeSource
+
+			got := composeFixUnder(t, newTestStencilsDir(t), &p, "", tt.conditions).Files[fixStepFile].Content
+
+			for _, want := range tt.want {
+				requireContains(t, got, want)
+			}
+			for _, absent := range tt.absent {
+				requireNotContains(t, got, absent)
+			}
+		})
+	}
 }
 
 // TestComposePrompt_ToolUse proves the tool-use block switches on p.ToolUse:

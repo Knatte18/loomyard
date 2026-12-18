@@ -536,7 +536,7 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			report:      decisionReviewContent(reviewFixtureFinding{"D1", "LOW", "decision"}),
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)",
-			wantDetailAlso: "the review also holds decision findings (D1)", wantSnapshot: true},
+			wantDetailAlso: "the review also holds findings the parent rules on (D1)", wantSnapshot: true},
 		{name: "an accept over a decision finding below the budget leaves an open BLOCKING entry to the next round", verdict: "CONTINUE", harvest: true, escalateDecisions: true, bounces: belowBounces, decide: CirclingAccept,
 			report:      decisionReviewContent(reviewFixtureFinding{"D1", "LOW", "decision"}),
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},

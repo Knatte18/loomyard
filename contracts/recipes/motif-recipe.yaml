@@ -59,9 +59,10 @@ producers:
       # carry_over names this row's own segment: the Bouncer files the round's still-open findings
       # under it in the decision record's Open risks section, and a test pins it equal to segment.
       carry_over: Discussion-Review
-      # escalate_decisions makes this Bouncer send a round's decision-class findings to the run's
-      # parent; Discussion-Burler-Fix sets decisions_escalated so its fixer is given none and
-      # posts no notice of its own, and a test pins the two set together.
+      # escalate_decisions makes this Bouncer send a round's decision-class findings, and the design
+      # findings its fixer handed over, to the run's parent; Discussion-Burler-Fix sets
+      # decisions_escalated so its fixer is given no decision-class finding and posts no notice of
+      # its own, and a test pins the two set together.
       escalate_decisions: true
       # No model/effort/version key: the row refuses them as unknown keys, and loom.review.judge,
       # loom.review.seed, motif.discussion.judge and motif.discussion.seed are the only source of this row's passes' models.
@@ -115,8 +116,8 @@ producers:
       role_prefix: discussion
       fixer_fan_setting: motif.discussion.fixer_fan
       # decisions_escalated says Discussion-Bouncer's escalate_decisions sends the round's
-      # decision-class findings to the parent, so this row keeps them out of the fixer's work
-      # and posts no notice of its own.
+      # decision-class findings, and the design findings its fixer handed over, to the parent,
+      # so this row keeps the former out of the fixer's work and posts no notice of its own.
       decisions_escalated: true
       # review_row names this segment's review row, which a refusal's way forward sends the
       # operator back to.

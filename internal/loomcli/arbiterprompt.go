@@ -19,7 +19,7 @@ const arbiterRepairVerbs = "Its repair verbs, run with `<slug>` the task named a
 	" at a review escalation exactly one of `lym loom circling accept <slug>` or `lym loom circling continue <slug>`;" +
 	" `lym loom decision add <slug> --by arbiter --title … --decision … --rationale … [--amends-plan]` to record a design call," +
 	" refused once the task's scope closed at its first Code-Review round;" +
-	" there `lym loom circling continue <slug> --in-scope <finding-id>` rules a decision finding the record already asks for in scope." +
+	" there `lym loom circling continue <slug> --in-scope <finding-id>` rules in scope a decision finding, or a design finding the round's fixer handed over, that the record already asks for." +
 	" A decision that adds, changes or removes a PATTERN entry, or `withdraws` a declared change, also passes `--pattern-entry`, `--pattern-action` and, for `adds` or `changes`, `--pattern-text`, as `lym loom decision add --help` says."
 
 // arbiterRecipeDescription returns the description of recipe that the arbiter stencil's `{{.recipe}}` marker carries:

@@ -410,7 +410,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 	// grantThenRefused is an open extra round granted at round 4, whose continue is then refused over an in-scope id.
 	grantThenRefused := extraRoundAt(0)
 	grantThenRefused.round, grantThenRefused.wantGrants = 4, 1
-	grantThenRefused.recordErr = fmt.Errorf("%w: f9, while round 4's decision-class findings are f1", shedadapters.ErrInScopeFinding)
+	grantThenRefused.recordErr = fmt.Errorf("%w: f9, while round 4's findings the parent rules on are f1", shedadapters.ErrInScopeFinding)
 	// newerBouncerUnescalated is a run past an accepted Plan-Bouncer round and a later Code-Bouncer row.
 	// The latest round of that Code-Bouncer row holds no escalation.
 	newerBouncerUnescalated := circlingFake{
@@ -498,7 +498,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{"malformed escalation record", "", circlingFake{status: atPlanBouncer, found: true, recordErr: fmt.Errorf("%w: round-2-escalation.md: bad cause", shedadapters.ErrEscalationMalformed)}, []string{"fix or delete the named escalation file"}},
 		{"second decision", "", circlingFake{status: awaitingAt(loomshed.NameDiscussionBouncer), found: true, recordErr: shedadapters.ErrCirclingDecided}, []string{`already recorded for the escalated round at Discussion-Bouncer; way forward: the decision for this round is recorded and stays; run "lym loom resume"`}},
 		{"in-scope ruling on another cause", shedadapters.CirclingContinue, circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, recordErr: fmt.Errorf("%w: round 2's escalation cause is budget", shedadapters.ErrInScopeCause)}, []string{"answers only a decision escalation", `run "lym loom circling continue task-a" without it`}},
-		{"in-scope ruling naming no decision finding", shedadapters.CirclingContinue, circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, recordErr: fmt.Errorf("%w: f9, while round 2's decision-class findings are f1", shedadapters.ErrInScopeFinding)}, []string{"f9, while round 2's decision-class findings are f1", "name only their ids"}},
+		{"in-scope ruling naming no decision finding", shedadapters.CirclingContinue, circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, recordErr: fmt.Errorf("%w: f9, while round 2's findings the parent rules on are f1", shedadapters.ErrInScopeFinding)}, []string{"f9, while round 2's findings the parent rules on are f1", "name only their ids"}},
 		{
 			"continue at the hard cap", shedadapters.CirclingContinue,
 			circlingFake{status: atPlanBouncer, found: true, latest: 4, hardCap: 4, pending: true, raise: loomRaise},
@@ -521,7 +521,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		},
 		{
 			"a refused continue after the extra round was granted says the grant stands", shedadapters.CirclingContinue, grantThenRefused,
-			[]string{"f9, while round 4's decision-class findings are f1", "granted at round 4 and stands", `re-run "lym loom circling continue task-a" without "--extra-round"`},
+			[]string{"f9, while round 4's findings the parent rules on are f1", "granted at round 4 and stands", `re-run "lym loom circling continue task-a" without "--extra-round"`},
 		},
 		{
 			"the extra round in a segment that already took it", shedadapters.CirclingContinue, extraRoundAt(3),

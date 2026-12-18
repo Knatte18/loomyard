@@ -205,10 +205,10 @@ func checkFixTableShapeAndFiles(t *testing.T, twill bool) {
 	}
 	singleStep, err := stencil.FillWith(bytes.ReplaceAll(stencils.BurlerStepFix, []byte("{{.self_check}}"), nil), fixStepIncludes(), map[string]string{
 		"work":              fixWork(resolved.ReviewPath, "", false, opts.Rerun),
-		"fix_scope_rules":   fixScopeRules(&resolved),
+		"fix_scope_rules":   fixScopeRules(&resolved, false),
 		"review_path":       resolved.ReviewPath,
 		"fixer_report_path": resolved.FixerReportPath,
-	}, []string{friction.MarkerName})
+	}, []string{friction.MarkerName, designHandoffMarker})
 	if err != nil {
 		t.Fatalf("stencil.FillWith(fix step without self_check) = %v; want nil", err)
 	}

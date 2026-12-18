@@ -199,7 +199,11 @@
 // The escalation rules read only files in the run directory, so a harvest and a replay settle alike.
 // A pass that settles a judged round calls the CarryOver seam, which only writes the segment's `## Open risks` entry:
 // it approves nothing, and a failure is the settle's own error, so neither Approve nor Commit runs.
-// A continue recorded through RecordInScopeContinue names decision-class findings the parent ruled in scope;
+// The parent rules on a review's decision-class findings and on the design findings the round's fixer handed to it.
+// A handed finding's line in the decision escalation carries the fixer's reason,
+// and a fix producer that notifies the parent sends the handed findings once the fix finishes.
+// BuildRoundContext marks both kinds held on the next round's prior findings.
+// A continue recorded through RecordInScopeContinue names findings the parent rules on that it ruled in scope;
 // BuildRoundContext marks them on the next round's prior findings, so that round's fixer takes them.
 // A segment holds at most one hard-cap grant, recorded through RecordHardCapGrant at an escalated round.
 // It raises the segment's hard cap by one for every reader of the cap, and a new generation carries it.

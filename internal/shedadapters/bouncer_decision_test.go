@@ -265,6 +265,43 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 		}
 	})
 
+	t.Run("ADesignFindingTheFixerHandedToTheParentEscalatesWithTheFixersReason", func(t *testing.T) {
+		t.Parallel()
+		const reason = "the reference's limit lives in solver cells this codebase lacks"
+		for _, tt := range []struct {
+			name   string
+			ledger string
+			tweak  func(*BouncerConfig)
+		}{
+			{"outside the soft-cap window", bouncerLedgerContent(2), nil},
+			{
+				"inside the soft-cap window over an open BLOCKING entry",
+				taggedLedgerContent(2, taggedEntry{key: "F1", status: "open", class: "design", severity: "BLOCKING"}),
+				func(c *BouncerConfig) {
+					c.BlockingEscalates = true
+					c.Bounces = spentBounces
+				},
+			},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				b, cfg, _ := decisionBouncerFor(t, "CONTINUE", decisionReviewContent(blockingDesign), tt.ledger, tt.tweak)
+				report := "---\ndispositions:\n  - id: F1\n    disposition: to-parent\n    reason: " + reason + "\n---\n"
+				if err := os.WriteFile(roundFixerReportPath(cfg.RunDir, 2), []byte(report), 0o644); err != nil {
+					t.Fatalf("WriteFile(fixer report) = %v; want nil", err)
+				}
+
+				shedfake.RequireOutcome(t, b, shedengine.Awaiting)
+				brief := requireDecisionEscalation(t, cfg)
+
+				want := "- `F1` (BLOCKING): question F1 is open Fix: settle F1 Handed to you by the round's fixer, which found that no fix round can build it: " + reason
+				if !strings.Contains(brief, want) {
+					t.Errorf("escalation brief = %q; want it to hold %q", brief, want)
+				}
+			})
+		}
+	})
+
 	t.Run("ADecisionRoundRecordsItsPostFixTargetID", func(t *testing.T) {
 		t.Parallel()
 		b, cfg, _ := decisionBouncerFor(t, "CONVERGED", decisionReviewContent(lowDecision), bouncerLedgerContent(2), func(c *BouncerConfig) {

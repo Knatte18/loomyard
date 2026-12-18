@@ -35,6 +35,7 @@
 // It runs the hub reconcile over ReconcileGeometry, and that reconcile writes, commits and spawns.
 // BurlerGeometry tells the shortname and slug as ReedGeometry does, from the same prime test.
 // The agent names burler forms therefore match the names reed gives the strands.
+// It also tells burler whether the hub's gate takes `--guards`, read from the hub's gate config.
 // ResolveParent reads the pair's origin record alone.
 // An origin that names no parent worktree, or no origin record, yields no parent.
 // An origin record whose sibling worktree lacks its lock directory is an error naming `lym fabric reconcile`.

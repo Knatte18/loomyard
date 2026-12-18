@@ -31,6 +31,7 @@ func TestCheckFixerReport(t *testing.T) {
 		disputedHead = "  - id: F1\n    disposition: disputed\n"
 		disputedRest = "    ground: premise false\n    rebuttal: the code already checks it\n    evidence:\n      - target.txt:3\n"
 		rulingD1     = "  - id: D1\n    disposition: ruling\n    reason: the parent ruled the cache scope\n"
+		handedF1     = "  - id: F1\n    disposition: to-parent\n    reason: the reference's limit lives in solver cells this codebase lacks\n"
 	)
 
 	tests := []struct {
@@ -46,11 +47,12 @@ func TestCheckFixerReport(t *testing.T) {
 		{name: "a routed round whose decision finding has no entry passes", report: frontmatter("dispositions:\n" + fixedF1), findings: []Finding{design, decision}, routed: true},
 		{name: "a routed round with a ruling entry passes", report: frontmatter("dispositions:\n" + fixedF1 + rulingD1), findings: []Finding{design, decision}, routed: true},
 		{name: "a dispute with a ground, a rebuttal and evidence passes", report: frontmatter("dispositions:\n" + disputedHead + disputedRest), findings: []Finding{design}},
+		{name: "a routed round with a design finding handed to the parent passes", report: frontmatter("dispositions:\n" + handedF1 + fixedF2), findings: []Finding{design, scope, decision}, routed: true},
 
 		{name: "no frontmatter", report: "# Fixer report\n", wantErr: "must open with"},
 		{name: "an unclosed frontmatter", report: "---\ndispositions: []\n", wantErr: "closing"},
 		{name: "invalid YAML", report: frontmatter("dispositions: [\n"), wantErr: "not valid YAML"},
-		{name: "a disposition outside the five", report: frontmatter("dispositions:\n  - id: F1\n    disposition: done\n"), findings: []Finding{design}, wantErr: `"done"`},
+		{name: "a disposition outside the six", report: frontmatter("dispositions:\n  - id: F1\n    disposition: done\n"), findings: []Finding{design}, wantErr: `"done"`},
 		{name: "a misspelled dispositions key", report: frontmatter("dispositons:\n" + fixedF1), findings: []Finding{design}, wantErr: `"dispositons"`},
 		{name: "a spawned key", report: frontmatter("spawned: true\ndispositions: []\n"), wantErr: "`spawned` key"},
 		{name: "an id the review lacks", report: frontmatter("dispositions:\n" + fixedF1 + "  - id: X9\n    disposition: fixed\n"), findings: []Finding{design}, wantErr: `"X9"`},
@@ -69,6 +71,9 @@ func TestCheckFixerReport(t *testing.T) {
 		{name: "ruling without a reason", report: frontmatter("dispositions:\n  - id: D1\n    disposition: ruling\n"), findings: []Finding{decision}, routed: true, wantErr: "no reason"},
 		{name: "a ruling on a finding that is not decision-class", report: frontmatter("dispositions:\n  - id: F1\n    disposition: ruling\n    reason: r\n"), findings: []Finding{design}, routed: true, wantErr: "a ruling"},
 		{name: "a ruling on a round that routes no decisions", report: frontmatter("dispositions:\n" + rulingD1), findings: []Finding{decision}, wantErr: "a ruling"},
+		{name: "a hand-over to the parent without a reason", report: frontmatter("dispositions:\n  - id: F1\n    disposition: to-parent\n"), findings: []Finding{design}, routed: true, wantErr: "no reason"},
+		{name: "a hand-over to the parent of a finding that is not design-class", report: frontmatter("dispositions:\n  - id: F2\n    disposition: to-parent\n    reason: r\n"), findings: []Finding{scope}, routed: true, wantErr: "handed to the parent"},
+		{name: "a hand-over to the parent on a round that routes no decisions", report: frontmatter("dispositions:\n" + handedF1), findings: []Finding{design}, wantErr: "handed to the parent"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

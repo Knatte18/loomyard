@@ -134,6 +134,9 @@ func amendingEntryTexts(recordPath string, amendmentTitles func() ([]string, err
 
 // BuildRoundContext returns what round's review is judged against.
 // It holds the findings of round-1 and the fixer's answer to each.
+// When round-1 routed findings to the parent, the parent holds the findings it rules on.
+// Those are its decision-class findings, the design findings the fixer handed to it, and each finding that carries one.
+// A handed finding's carry lapses once the parent has ruled the finding in scope.
 // It holds the decision record entries added since, and the texts of the entries pending as plan amendments.
 // It holds the rulings recorded since round-1 started, so a ruling that narrows an in-scope call reaches the review.
 // It holds the plan executor's halt reason and the files the fixes changed.
@@ -215,9 +218,11 @@ func BuildRoundContext(runDir string, round int, paths RoundContextSources) (*bu
 	if err != nil {
 		return nil, err
 	}
+	handed := withCarriedHanded(runDir, previous, findings, burlerengine.HandedToParent(report, findings))
 	prior := make([]burlerengine.PriorFinding, len(findings))
 	for i, finding := range findings {
-		held := routed && finding.Class == burlerengine.ClassDecision
+		_, isHanded := handed[finding.ID]
+		held := routed && (finding.Class == burlerengine.ClassDecision || isHanded)
 		prior[i] = burlerengine.PriorFinding{Finding: finding, Held: held, InScope: held && slices.Contains(inScope, finding.ID)}
 		if disposition, answered := dispositions[finding.ID]; answered {
 			prior[i].Disposition = &disposition

@@ -190,9 +190,10 @@ func composeReviewPrompt(stencilsDir, specsDir, engine string, p *Profile, patte
 // frictionDirective is the caller-resolved Tier 2 note directive, empty when Tier 2 is off.
 // work is the fix step's statement of what to fix, followed by the target's instructions when p sets any.
 // specsDir holds the deployed lens report spec a fixer fan's fixer saves its fork reports in the format of.
+// conditions are the facts of the hub and the round the fix step's rules render by.
 // The fixer's files hold no rubric, fasit, PATTERN directive, focus file, prior rounds or explore step;
 // p is assumed already validated by validateFix.
-func composeFixPrompt(stencilsDir, specsDir, engine string, p *Profile, frictionDirective, work string, paths fixFilePaths) (halfPrompt, error) {
+func composeFixPrompt(stencilsDir, specsDir, engine string, p *Profile, frictionDirective, work string, conditions fixConditions, paths fixFilePaths) (halfPrompt, error) {
 	fixTemplate, fixBlocks, err := stencilstore.ReadSet(stencilsDir, engine, "burler-step-fix")
 	if err != nil {
 		return halfPrompt{}, err
@@ -205,11 +206,12 @@ func composeFixPrompt(stencilsDir, specsDir, engine string, p *Profile, friction
 	fix, err := stencil.FillWith(fixTemplate, fixBlocks, map[string]string{
 		friction.MarkerName: frictionDirective,
 		"work":              workWithInstructions(work, p.Target.Instructions),
-		"fix_scope_rules":   fixScopeRules(p),
+		"fix_scope_rules":   fixScopeRules(p, conditions.guardsAccepted),
+		designHandoffMarker: designHandoffRule(conditions.decisionsRouted),
 		"review_path":       p.ReviewPath,
 		"fixer_report_path": p.FixerReportPath,
 		"self_check":        selfCheck,
-	}, []string{friction.MarkerName, "self_check"})
+	}, []string{friction.MarkerName, "self_check", designHandoffMarker})
 	if err != nil {
 		return halfPrompt{}, fmt.Errorf("burler: compose prompt: %w", err)
 	}
@@ -225,6 +227,32 @@ func composeFixPrompt(stencilsDir, specsDir, engine string, p *Profile, friction
 			{Path: paths.Fix, Content: string(fix)},
 		},
 	}, nil
+}
+
+// fixConditions are the facts of the hub and the round, beside the profile, that the fix step's rules render by.
+type fixConditions struct {
+	// guardsAccepted reports whether the hub's gate takes `lym gate test --guards`.
+	guardsAccepted bool
+	// decisionsRouted reports whether the round routes findings to the run's parent, which a hand-over needs.
+	decisionsRouted bool
+}
+
+// designHandoffMarker is the fix step's optional marker for the rule that hands a design finding to the parent.
+const designHandoffMarker = "design_handoff"
+
+// designHandoffRule returns the rule that lets a fixer hand a design-class finding no fix round can build to its parent.
+// A round that routes no findings to the parent gets "", since the parent then rules on none and the fixer defers it.
+func designHandoffRule(decisionsRouted bool) string {
+	if !decisionsRouted {
+		return ""
+	}
+	return "A `design`-class finding that no fix round can build goes to your parent instead of being deferred:\n" +
+		"one that asks for what this codebase has no place for, such as a port of a mechanism it lacks,\n" +
+		"or whose only sound fix redesigns parts beyond the finding's own site.\n" +
+		"Give it the disposition `to-parent`, with a `reason` that names what the finding asks, why no fix round builds it,\n" +
+		"and the call your parent must make; write it for a reader who sees nothing else.\n" +
+		"Your parent rules on it as on a `decision`-class finding, and the next round's review holds it until a recorded entry answers it.\n" +
+		"A finding whose premise is false against the code you read is disputed, never handed to your parent."
 }
 
 // workWithInstructions returns work followed by instructions, the row's own rules for the fixer.
@@ -346,30 +374,21 @@ func formatFileSet(fs FileSet) string {
 // The fixer forms the groups before it starts fixing.
 // Findings that change a file in common share one joint commit, and groups chain through a shared finding.
 // A finding that reaches a file an earlier commit already changed is committed on its own.
-// Green is a passing gate call.
-// It names the changed Go packages as targets,
-// and no target when no Go package changed or the hub's scoper is not `go`.
-// Under a scoper that accepts `--guards`, it also runs the repository's guard tests.
+// Green is a passing gate call, which greenCallRule renders by guardsAccepted.
 // Each commit names its own paths, so an entry staged for another finding stays out of it.
 // It never pushes.
 // FixScopeOverlay gets the overlay rules.
 // The write surface is exactly the target paths plus the fixer-report, never the review file.
 // It runs no git at all, since the loop owner commits.
 // p.FixScope is assumed already validated to one of the two legal values.
-func fixScopeRules(p *Profile) string {
+func fixScopeRules(p *Profile, guardsAccepted bool) string {
 	switch p.FixScope {
 	case FixScopeSource:
 		return "Write surface: the working tree in this task worktree — the files the " +
 			"findings point at, plus whatever the discipline requires in the same change (a " +
 			"test that would have caught the bug, the module doc).\n\n" +
 			"Except for a group below, you commit each finding's fix on its own, once green, before starting the next finding. " +
-			"Green means a `lym gate test --guards` call passes, " +
-			"naming as targets the Go packages the fix changed, " +
-			"or no target when it changed no Go package or the hub's scoper is not `go`, " +
-			"so the call takes the scope its diff computes. " +
-			"`--guards` also runs the repository's guard tests outside the changed packages, " +
-			"which a call over those packages alone never runs. " +
-			"Under a scoper that refuses `--guards`, run the call without it. " +
+			greenCallRule(guardsAccepted) +
 			"Commit message format: `<module-or-target>: fix <finding-id> — <one-line " +
 			"what/why>`.\n\n" +
 			"Each commit takes only the paths its findings changed. " +
@@ -405,6 +424,22 @@ func fixScopeRules(p *Profile) string {
 		// That matters only if that invariant is ever violated.
 		return fmt.Sprintf("burler: internal error: unknown FixScope %q", p.FixScope)
 	}
+}
+
+// greenCallRule returns the sentences that say which gate call a source fixer must see pass before it commits.
+// With guardsAccepted the call carries `--guards` and names the changed Go packages as targets.
+// Without it the hub's gate refuses `--guards`, so the call names neither the flag nor a target.
+// Either text ends in a space, so the next sentence follows it directly.
+func greenCallRule(guardsAccepted bool) string {
+	if !guardsAccepted {
+		return "Green means a `lym gate test` call with no target passes, so the call takes the scope its diff computes. " +
+			"The hub's scoper refuses `--guards`, so the call never names it. "
+	}
+	return "Green means a `lym gate test --guards` call passes, " +
+		"naming as targets the Go packages the fix changed, or no target when it changed no Go package, " +
+		"so the call takes the scope its diff computes. " +
+		"`--guards` also runs the repository's guard tests outside the changed packages, " +
+		"which a call over those packages alone never runs. "
 }
 
 // namedTargetPaths returns paths as a parenthesised, backtick-wrapped list led by a space, or "" when there are none.

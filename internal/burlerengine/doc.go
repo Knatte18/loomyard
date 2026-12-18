@@ -80,6 +80,9 @@
 //
 // RunOpts.DecisionsRouted marks a caller that sends decision-class findings to the run's parent.
 // Fix then counts those findings as no work until the parent rules on one.
+// The flag also lets the fixer hand the parent a design-class finding that no fix round can build.
+// Its fixer-report gives such a finding the disposition to-parent and a reason.
+// HandedToParent reads those from a report, and the caller routes them as it routes decision-class findings.
 // A ruling that reaches the fixer makes the ruled finding its work, and the fixer-report records it under Rulings.
 // A held finding the parent ruled in scope is marked PriorFinding.InScope.
 // The next round's review carries it outside class decision, so that round's fixer takes it.
@@ -91,7 +94,7 @@
 //
 // The fixer-report opens with `---`-delimited YAML frontmatter over its prose.
 // `dispositions` holds one entry per finding the fixer owns:
-// fixed, fixed-differently, disputed, deferred or ruling.
+// fixed, fixed-differently, disputed, deferred, ruling or to-parent.
 // ParseFixerReport is the sole parser of that frontmatter and refuses any top-level key but `dispositions` and `spawned`.
 // Only the engine writes `spawned`.
 // CheckFixerReport judges a fixer-written report against the accepted review's findings.
@@ -175,12 +178,14 @@
 // Every recorded finding is fixed by the fixer, all severities including LOW and NIT.
 // Severity affects how a finding is reported, never whether it gets fixed;
 // unfixed nits re-surface or silently vanish across rounds instead of ever closing.
-// Two exceptions exist.
+// Three exceptions exist.
 // A finding is disputed, with cited evidence in the fixer-report's Disputed section, on one of two grounds:
 // its premise is false against the code, or the premise holds but every change that addresses it makes the target worse.
 // Severity, size, cost or disagreement with the rubric never justify a dispute.
 // A dispute never converges a segment on its own.
 // A finding whose only sound change leaves the fixer's write surface is deferred, with its reason.
+// On a round that routes findings to the parent, a design-class finding no fix round can build goes to the parent.
+// The fixer hands it over with its reason.
 // When the premise holds and the proposed change is wrong, the fixer fixes with its own change.
 // It marks the finding fixed differently.
 //
@@ -217,9 +222,9 @@
 //     The fixer's write surface is the working tree.
 //     It commits each finding's fix on its own once green and never pushes.
 //     Green is a passing gate call.
-//     It names the changed Go packages as targets,
-//     and no target when no Go package changed or the hub's scoper is not `go`.
-//     Under a scoper that accepts `--guards`, it also runs the repository's guard tests.
+//     When Geometry.GuardsAccepted is set, the call carries `--guards`, which also runs the repository's guard tests,
+//     and names the changed Go packages as targets.
+//     Otherwise the hub's gate refuses `--guards`, and the call names neither the flag nor a target.
 //     Each commit names its own paths, so an entry staged for another finding stays out of it.
 //     The message format is "<module-or-target>: fix <finding-id> — <one-line what/why>".
 //     Findings whose changes touch a file in common are fixed and committed together, the subject naming every id.

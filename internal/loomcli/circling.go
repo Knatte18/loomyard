@@ -62,7 +62,7 @@ const (
 	circlingWayRetry     = `way forward: re-run the verb; if the failure persists, fix the file or directory the message names`
 	circlingWayRecipe    = `way forward: the embedded tapestry recipe failed to parse, so this lym build is broken; rebuild or reinstall lym, then re-run the verb`
 	circlingWayFinalize  = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; or run "lym loom circling accept %s" to land the change as it stands`
-	circlingWayInScope   = `way forward: "--in-scope" answers a decision escalation, or one whose segment holds its extra round past the hard cap; run "lym loom circling continue %s" without it, or read the brief's decision findings and name only their ids`
+	circlingWayInScope   = `way forward: "--in-scope" answers a decision escalation, or one whose segment holds its extra round past the hard cap; run "lym loom circling continue %s" without it, or read the brief's findings the parent rules on and name only their ids`
 	// circlingWayExtraRound takes the slug (%[1]s).
 	circlingWayExtraRound = `way forward: without an open extra round, run "lym loom circling accept %[1]s" to settle the round, or hand the stop on; below the hard cap run "lym loom circling continue %[1]s" without "--extra-round"`
 	// circlingWayArbiterDone answers the arbiter when another caller holds the stop.
@@ -87,7 +87,7 @@ type circlingDeps struct {
 	// bouncerSubdir reports the run subdirectory of the named recipe row when that row is a Bouncer.
 	bouncerSubdir func(row string) (subdir string, isBouncer bool, err error)
 	// record writes decision for the latest round at subdir, and returns that round and its escalation cause.
-	// inScope names the decision findings a continue rules in scope, none for a plain decision.
+	// inScope names the findings the parent rules on that a continue rules in scope, none for a plain decision.
 	record func(subdir string, decision shedadapters.CirclingDecision, inScope []string) (round int, cause shedadapters.EscalationCause, err error)
 	// latestRound returns the latest round of the Bouncer run directory named by subdir.
 	latestRound func(subdir string) (int, error)
@@ -137,7 +137,8 @@ type circlingDeps struct {
 // The arbiter's own conclusion may have withdrawn that decision first;
 // the call reads it again and refuses when it is gone.
 // The decision file in the committed run directory records the decision and the escalation's cause for that round.
-// inScope, set only on `continue`, names the round's decision-class findings the task's record already asks for.
+// inScope, set only on `continue`, names the findings the parent rules on that the task's record already asks for.
+// Those are the round's decision-class findings and the design findings the round's fixer handed over.
 // The next round carries them as fixer work.
 // A round whose cause is not decision is refused unless its segment holds a hard-cap grant; so is an id that names none.
 // deps.extraRound grants the segment its extra round past the hard cap first, where grantExtraRound leaves it open.
@@ -729,8 +730,9 @@ round only below the perch's hard cap, which a granted extra round raises by one
 itself: run "lym loom resume" in the task worktree.
 
 --in-scope <finding-id> (repeatable) answers a decision escalation by ruling
-that decision-class finding of the round's review in scope: the task's record
-already asks for it, so the next round carries it as fixer work. It is
+a finding of the round's review in scope: a decision-class finding, or a design
+finding the round's fixer handed to the parent, that the task's record
+already asks for, so the next round carries it as fixer work. It is
 refused on any other cause, unless the segment holds its extra round past
 the hard cap, and for an id the review holds no such finding under.
 
@@ -744,7 +746,7 @@ Example:
   lym loom circling continue <slug>
   lym loom circling continue <slug> --in-scope f2
   lym loom circling continue <slug> --extra-round`)
-	cont.Flags().StringArrayVar(&inScope, "in-scope", nil, "a decision-class finding of the escalated round that the task's record already asks for, which the next round's fixer takes")
+	cont.Flags().StringArrayVar(&inScope, "in-scope", nil, "a finding of the escalated round that the parent rules on, decision-class or handed over by the fixer, which the task's record already asks for and the next round's fixer takes")
 	cont.Flags().BoolVar(&extraRound, "extra-round", false, "grant the segment its one extra round past the perch's hard cap, then continue below the raised cap")
 
 	group.AddCommand(accept, cont)

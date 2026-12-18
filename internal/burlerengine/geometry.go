@@ -30,4 +30,7 @@ type Geometry struct {
 	SpecsDir string
 	// DefaultEngine names the engine a half with no model choice runs on, and its files are rendered for that engine.
 	DefaultEngine string
+	// GuardsAccepted reports whether the hub's gate takes `lym gate test --guards`.
+	// A source fixer's green call names `--guards` only when it is set, since the gate refuses the flag otherwise.
+	GuardsAccepted bool
 }

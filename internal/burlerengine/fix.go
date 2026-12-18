@@ -185,7 +185,8 @@ func (e *Engine) Fix(p Profile, opts RunOpts, digest string) (FixResult, error) 
 			return FixResult{}, fmt.Errorf("burler: materialize instruction files: %w", err)
 		}
 	}
-	prompt, err := composeFixPrompt(e.stencilsDir, e.geom.SpecsDir, e.seatEngine(opts.Fix), &p, frictionDirective, fixWork(p.ReviewPath, gateFindingsPath, routed > 0, opts.Rerun), paths)
+	conditions := fixConditions{guardsAccepted: e.geom.GuardsAccepted, decisionsRouted: opts.DecisionsRouted}
+	prompt, err := composeFixPrompt(e.stencilsDir, e.geom.SpecsDir, e.seatEngine(opts.Fix), &p, frictionDirective, fixWork(p.ReviewPath, gateFindingsPath, routed > 0, opts.Rerun), conditions, paths)
 	if err != nil {
 		return FixResult{}, err
 	}

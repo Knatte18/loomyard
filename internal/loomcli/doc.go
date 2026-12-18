@@ -160,8 +160,9 @@
 // `lym stencil diff` compares each with its shipped default and its board copy.
 // A failed compare never fails the verb.
 // `lym loom circling continue` refuses at or past the perch's hard cap, naming `circling accept` or raising the cap.
-// Its `--in-scope <finding-id>` rules a decision-class finding of a decision escalation in scope,
-// so the next round carries it as fixer work; any other cause, and an id naming no such finding, is refused.
+// Its `--in-scope <finding-id>` rules in scope a finding of a decision escalation that the parent rules on:
+// a decision-class finding, or a design finding the round's fixer handed over.
+// The next round then carries it as fixer work; any other cause, and an id naming no such finding, is refused.
 // At a Bouncer row both circling verbs admit the run's arbiter only while its in-flight marker stands.
 // The marker stands until its deadline.
 // They take any other caller as the run's parent, which outranks the arbiter and is always admitted:

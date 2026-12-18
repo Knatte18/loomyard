@@ -42,7 +42,8 @@ type PriorEntry struct {
 
 // PriorFinding is one finding of the round before the one being judged, with what the fixer answered.
 // Disposition is nil when the fixer gave none.
-// Held marks a decision-class finding of a round that routed its decisions to the run's parent.
+// Held marks a finding the parent rules on, in a round that routed findings to the run's parent.
+// Such a finding is a decision-class finding or a design finding the round's fixer handed over.
 // InScope marks a held finding the parent ruled in scope: the review carries it as fixer work, outside class decision.
 type PriorFinding struct {
 	Finding     Finding

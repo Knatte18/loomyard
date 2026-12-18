@@ -4,7 +4,8 @@
 
 ### Decision findings
 
-Each finding below is a question the review could not settle itself.
+Each finding below is a question the review could not settle itself,
+or a design finding the round's fixer handed to you, with its reason, because no fix round can build it.
 Where an arbiter runs, it settles each finding the board entry and the decision record answer before the parent sees it.
 Settle each remaining finding yourself, a design question included, and follow a recorded operator decision that answers it.
 

@@ -142,6 +142,7 @@ type RunOpts struct {
 	Gate shuttleengine.GateSpec
 	// DecisionsRouted marks a fix whose caller sends the review's decision-class findings to the run's parent.
 	// Those findings are then not fixer work; false keeps every finding as fixer work.
+	// It also lets the fixer hand the parent a design finding that no fix round can build.
 	DecisionsRouted bool
 	// Rerun, when its Reason is set, tells the fixer why it runs again over a review an earlier fixer session worked.
 	Rerun FixRerun

@@ -19,7 +19,7 @@ import (
 // Disposition is what a fixer did with one finding.
 type Disposition string
 
-// The five legal Disposition values.
+// The six legal Disposition values.
 const (
 	// DispositionFixed: the finding was fixed as its fix key proposed, or its fix key left the change open.
 	DispositionFixed Disposition = "fixed"
@@ -31,6 +31,9 @@ const (
 	DispositionDeferred Disposition = "deferred"
 	// DispositionRuling: the fixer acted on a parent's ruling on a decision-class finding.
 	DispositionRuling Disposition = "ruling"
+	// DispositionToParent: the fixer handed a design-class finding that no fix round can build to the run's parent.
+	// Its reason says why, for the parent to rule on.
+	DispositionToParent Disposition = "to-parent"
 )
 
 // The two legal dispute grounds of a disputed finding.
@@ -49,7 +52,7 @@ const fixerReportGateAttempts = 3
 const fixerReportWayForward = "way forward: rewrite the frontmatter of the fixer-report"
 
 // FindingDisposition is one frontmatter entry of a fixer-report: the fixer's disposition of one review finding.
-// Ground, Rebuttal and Evidence belong to a disputed entry, and Reason to a fixed-differently, deferred or ruling one.
+// Ground, Rebuttal and Evidence belong to a disputed entry, and Reason to every other entry but a fixed one.
 type FindingDisposition struct {
 	ID          string      `yaml:"id"`
 	Disposition Disposition `yaml:"disposition"`
@@ -70,7 +73,7 @@ type FixerReport struct {
 // ParseFixerReport parses the frontmatter of a fixer-report.
 // It refuses a report with no frontmatter, an unclosed one or invalid YAML.
 // It also refuses a top-level key other than `dispositions` and `spawned`.
-// It refuses a disposition outside the five legal values too.
+// It refuses a disposition outside the six legal values too.
 // Each refusal ends with the way forward.
 func ParseFixerReport(content []byte) (FixerReport, error) {
 	header, err := fixerReportHeader(content)
@@ -98,10 +101,10 @@ func ParseFixerReport(content []byte) (FixerReport, error) {
 	}
 	for _, entry := range report.Dispositions {
 		switch entry.Disposition {
-		case DispositionFixed, DispositionFixedDifferently, DispositionDisputed, DispositionDeferred, DispositionRuling:
+		case DispositionFixed, DispositionFixedDifferently, DispositionDisputed, DispositionDeferred, DispositionRuling, DispositionToParent:
 		default:
-			return FixerReport{}, fmt.Errorf("burler: fixer-report entry %q has the disposition %q, which is none of fixed, fixed-differently, disputed, deferred and ruling; "+
-				"%s with one of those five for it", entry.ID, entry.Disposition, fixerReportWayForward)
+			return FixerReport{}, fmt.Errorf("burler: fixer-report entry %q has the disposition %q, which is none of fixed, fixed-differently, disputed, deferred, ruling and to-parent; "+
+				"%s with one of those six for it", entry.ID, entry.Disposition, fixerReportWayForward)
 		}
 	}
 	return report, nil
@@ -126,8 +129,9 @@ func fixerReportHeader(content []byte) (string, error) {
 // It refuses the first of these it finds, with the way forward:
 // a `spawned` key; an entry for an id the review lacks or a listed twice; a finding with no entry;
 // a disputed entry without a legal ground, a rebuttal or `<path>:<line>` evidence;
-// a fixed-differently, deferred or ruling entry without a reason;
-// and a ruling on a finding that is not decision-class or on a round that routes no decisions.
+// a fixed-differently, deferred, ruling or to-parent entry without a reason;
+// a ruling on a finding that is not decision-class or on a round that routes no decisions;
+// and a to-parent entry on a finding that is not design-class or on a round that routes no decisions.
 func CheckFixerReport(report FixerReport, findings []Finding, decisionsRouted bool) error {
 	if report.Spawned != nil {
 		return fmt.Errorf("burler: fixer-report carries a `spawned` key, which only the engine writes; %s by removing the `spawned` key", fixerReportWayForward)
@@ -179,15 +183,37 @@ func checkDispositionKeys(entry FindingDisposition, class Class, decisionsRouted
 					entry.ID, item, fixerReportWayForward, entry.ID)
 			}
 		}
-	case DispositionFixedDifferently, DispositionDeferred, DispositionRuling:
+	case DispositionFixedDifferently, DispositionDeferred, DispositionRuling, DispositionToParent:
 		if strings.TrimSpace(entry.Reason) == "" {
 			return fmt.Errorf("burler: fixer-report entry %q is %s with no reason; %s by adding a non-empty `reason` to %q", entry.ID, entry.Disposition, fixerReportWayForward, entry.ID)
 		}
 		if entry.Disposition == DispositionRuling && (class != ClassDecision || !decisionsRouted) {
 			return fmt.Errorf("burler: fixer-report entry %q is a ruling, which only a routed decision-class finding takes; %s by giving %q another disposition", entry.ID, fixerReportWayForward, entry.ID)
 		}
+		if entry.Disposition == DispositionToParent && (class != ClassDesign || !decisionsRouted) {
+			return fmt.Errorf("burler: fixer-report entry %q is handed to the parent, which only a design-class finding of a round that routes findings to the parent takes; "+
+				"%s by giving %q another disposition", entry.ID, fixerReportWayForward, entry.ID)
+		}
 	}
 	return nil
+}
+
+// HandedToParent returns the reasons report gives for the findings its fixer handed to the run's parent, keyed by id.
+// Only a design-class finding of findings counts, since no other class may be handed over.
+func HandedToParent(report FixerReport, findings []Finding) map[string]string {
+	design := make(map[string]bool, len(findings))
+	for _, finding := range findings {
+		if finding.Class == ClassDesign {
+			design[finding.ID] = true
+		}
+	}
+	handed := map[string]string{}
+	for _, entry := range report.Dispositions {
+		if entry.Disposition == DispositionToParent && design[entry.ID] {
+			handed[entry.ID] = entry.Reason
+		}
+	}
+	return handed
 }
 
 // isPathLine reports whether item is a non-empty path, a colon and a positive decimal line number.

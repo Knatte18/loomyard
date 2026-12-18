@@ -3,7 +3,7 @@
 // The writer checks the mechanical precondition: the latest round is escalated,
 // and no decision exists for it yet.
 // The run-state check, that the run is awaiting at a Bouncer row, belongs to the verbs.
-// A continue may rule decision-class findings in scope, which the next round's fixer takes.
+// A continue may rule findings the parent rules on in scope, which the next round's fixer takes.
 
 package shedadapters
 
@@ -41,15 +41,15 @@ var (
 	// ErrInScopeCause reports an in-scope ruling on a round whose escalation cause is not decision.
 	// A segment that holds a grant of an extra round past its hard cap admits any cause.
 	ErrInScopeCause = errors.New("shedadapters: an in-scope ruling answers only a decision escalation, or one whose segment holds an extra round past its hard cap")
-	// ErrInScopeFinding reports an in-scope ruling naming an id that is no decision-class finding of the round's review.
-	ErrInScopeFinding = errors.New("shedadapters: an in-scope ruling names no decision-class finding of the round's review")
+	// ErrInScopeFinding reports an in-scope ruling naming an id that is no finding of the round's review the parent rules on.
+	ErrInScopeFinding = errors.New("shedadapters: an in-scope ruling names no finding of the round's review that the parent rules on")
 )
 
 // circlingDecisionHeader mirrors a circling decision file's YAML frontmatter.
 // Automatic is true for a decision the Bouncer recorded itself:
 // an auto-accept, or the soft-cap rule's accept or continue.
 // A parent's decision never sets it.
-// InScope lists the decision-class findings a continue rules in scope, which the next round's fixer takes.
+// InScope lists the findings the parent rules on that a continue rules in scope, which the next round's fixer takes.
 type circlingDecisionHeader struct {
 	Round     int      `yaml:"round"`
 	Decision  string   `yaml:"decision"`
@@ -96,12 +96,13 @@ func RecordCirclingDecision(runDir string, d CirclingDecision) (int, EscalationC
 }
 
 // RecordInScopeContinue records a pending continue for the run directory's latest round that rules ids in scope.
-// Each id is a decision-class finding of that round's review the task's record already asks for,
+// Each id is a finding of that round's review the parent rules on and the task's record already asks for,
 // so the next round carries it as fixer work instead of a question for the parent.
+// The parent rules on the review's decision-class findings and on the design findings the round's fixer handed over.
 // On success it returns that round and its escalation cause.
 // It returns ErrNotEscalated unless that round carries an escalation record.
 // It returns ErrInScopeCause unless that record's cause is decision or the segment holds a hard-cap grant.
-// It returns ErrInScopeFinding, naming the ids, when an id is no decision-class finding of the round's review.
+// It returns ErrInScopeFinding, naming the ids, when an id is no finding of the round's review the parent rules on.
 // It returns ErrCirclingDecided when a decision file for the round already exists, leaving it untouched.
 func RecordInScopeContinue(runDir string, ids []string) (int, EscalationCause, error) {
 	round, err := LatestRound(runDir)
@@ -135,19 +136,20 @@ func RecordInScopeContinue(runDir string, ids []string) (int, EscalationCause, e
 	if err != nil {
 		return 0, "", fmt.Errorf("shedadapters: parse round %d's review: %w", round, err)
 	}
-	var decisions, unknown []string
+	handed := handedFindings(runDir, round, findings)
+	var ruled, unknown []string
 	for _, finding := range findings {
-		if finding.Class == burlerengine.ClassDecision {
-			decisions = append(decisions, finding.ID)
+		if _, isHanded := handed[finding.ID]; isHanded || finding.Class == burlerengine.ClassDecision {
+			ruled = append(ruled, finding.ID)
 		}
 	}
 	for _, id := range ids {
-		if !slices.Contains(decisions, id) {
+		if !slices.Contains(ruled, id) {
 			unknown = append(unknown, id)
 		}
 	}
 	if len(unknown) > 0 {
-		return 0, "", fmt.Errorf("%w: %s, while round %d's decision-class findings are %s", ErrInScopeFinding, strings.Join(unknown, ", "), round, cmp.Or(strings.Join(decisions, ", "), "none"))
+		return 0, "", fmt.Errorf("%w: %s, while round %d's findings the parent rules on are %s", ErrInScopeFinding, strings.Join(unknown, ", "), round, cmp.Or(strings.Join(ruled, ", "), "none"))
 	}
 	if err := createCirclingDecision(runDir, round, CirclingContinue, cause, false, ids); err != nil {
 		return 0, "", err

@@ -57,11 +57,12 @@ func reviewStepMarkerValues() map[string]string {
 }
 
 // fixStepMarkerValues returns a values map with a placeholder for each top-level marker of the fix step.
-// It includes the optional markers friction_directive and self_check.
+// It includes the step's optional markers.
 func fixStepMarkerValues() map[string]string {
 	return map[string]string{
 		"friction_directive": "## Friction note placeholder",
 		"self_check":         "## Self-check placeholder\n\n",
+		designHandoffMarker:  "design-handoff placeholder",
 		"work":               "work placeholder",
 		"fix_scope_rules":    "fix-scope placeholder",
 		"review_path":        "/tmp/review.md",
@@ -137,7 +138,7 @@ func TestTemplate_FillsWithAllMarkers(t *testing.T) {
 			template:        stencils.BurlerStepFix,
 			includes:        fixStepIncludes(),
 			values:          fixStepMarkerValues(),
-			optional:        []string{"friction_directive", "self_check"},
+			optional:        []string{"friction_directive", "self_check", designHandoffMarker},
 			requiredMarkers: []string{"work", "fix_scope_rules", "review_path", "fixer_report_path"},
 		},
 		{
@@ -192,7 +193,7 @@ func TestTemplate_FillsWithAllMarkers(t *testing.T) {
 // A non-empty value places the two directives ahead of the first work instruction.
 // It places the diff pieces after the target and ahead of the fasit,
 // and the fork reading after the tool-use rules at the end of the stencil.
-// The fix step's friction_directive and self_check each render an empty value cleanly too.
+// The fix step's optional markers each render an empty value cleanly too.
 //
 //testtiming:keep pins that each optional explore and fix marker renders empty cleanly and lands in its place, which TestAnswerParentAsk never renders
 func TestTemplate_OptionalDirectives(t *testing.T) {
@@ -257,10 +258,11 @@ func TestTemplate_OptionalDirectives(t *testing.T) {
 
 	t.Run("fix step renders an empty optional marker cleanly", func(t *testing.T) {
 		t.Parallel()
-		for _, marker := range []string{"friction_directive", "self_check"} {
+		optionalMarkers := []string{"friction_directive", "self_check", designHandoffMarker}
+		for _, marker := range optionalMarkers {
 			values := fixStepMarkerValues()
 			values[marker] = ""
-			got, err := stencil.FillWith(stencils.BurlerStepFix, fixStepIncludes(), values, []string{"friction_directive", "self_check"})
+			got, err := stencil.FillWith(stencils.BurlerStepFix, fixStepIncludes(), values, optionalMarkers)
 			if err != nil {
 				t.Fatalf("stencil.FillWith() with %s empty = %v; want nil", marker, err)
 			}
@@ -322,7 +324,7 @@ func TestComposePrompt_RendersEngineBlocksForTheHalfsEngine(t *testing.T) {
 			if err != nil {
 				t.Fatalf("composeReviewPrompt(%s) = %v; want nil error", tt.engine, err)
 			}
-			fix, err := composeFixPrompt(stencilsDir, testSpecsDir, tt.engine, &p, "", fixWork(p.ReviewPath, "", false, FixRerun{}), testFixFiles)
+			fix, err := composeFixPrompt(stencilsDir, testSpecsDir, tt.engine, &p, "", fixWork(p.ReviewPath, "", false, FixRerun{}), fixConditions{}, testFixFiles)
 			if err != nil {
 				t.Fatalf("composeFixPrompt(%s) = %v; want nil error", tt.engine, err)
 			}

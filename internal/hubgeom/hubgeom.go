@@ -209,6 +209,8 @@ func expandHome(settings map[string]string) map[string]string {
 // ParentName is the resolved parent's name; an unresolvable parent logs a warning and leaves it empty.
 // Shortname is the hub's recorded shortname, and Slug is the worktree name unless the worktree is the prime,
 // so the names formed from them match the names reed gives the strands.
+// GuardsAccepted reports whether the gate takes `--guards`.
+// Only a scoper whose gate takes Go's extras does.
 // Failing to tell the prime from a task worktree is the one error.
 func BurlerGeometry(l *lymcwd.Location) (burlerengine.Geometry, error) {
 	prime, err := isPrimeWorktree(l.WorktreePath())
@@ -227,12 +229,27 @@ func burlerGeometry(l *lymcwd.Location, prime bool) burlerengine.Geometry {
 		slug = l.WorktreeName
 	}
 	return burlerengine.Geometry{
-		WorktreeRoot: l.AnchorPath(),
-		AnchorPath:   l.AnchorPath(),
-		RepoRoot:     l.WorktreePath(),
-		ParentName:   parentNameOrEmpty(l, "burler prompts"),
-		Shortname:    shortname,
-		Slug:         slug,
-		SpecsDir:     fabriclayout.SpecsDir(l.HubPath),
+		WorktreeRoot:   l.AnchorPath(),
+		AnchorPath:     l.AnchorPath(),
+		RepoRoot:       l.WorktreePath(),
+		ParentName:     parentNameOrEmpty(l, "burler prompts"),
+		Shortname:      shortname,
+		Slug:           slug,
+		SpecsDir:       fabriclayout.SpecsDir(l.HubPath),
+		GuardsAccepted: guardsAccepted(l),
 	}
+}
+
+// guardsAccepted reports whether the gate of l's hub takes `--guards`, which only a scoper with Go's extras does.
+// A hub whose gate config is not yet written, or fails to load, reports false:
+// a call without the flag runs under every scoper.
+func guardsAccepted(l *lymcwd.Location) bool {
+	gate, err := gateslot.LoadConfig(fabricengine.ConfigDirs(l))
+	if err != nil {
+		if !errors.Is(err, gateslot.ErrConfigAbsent) {
+			logger.Warn("hubgeom: could not read the hub's gate config; burler fixers are told a gate call without --guards", "error", err)
+		}
+		return false
+	}
+	return gate.GoExtras()
 }

@@ -142,9 +142,10 @@ producers:
       # carry_over names this row's own segment: the Bouncer files the round's still-open findings
       # under it in the decision record's Open risks section, and a test pins it equal to segment.
       carry_over: Code-Review
-      # escalate_decisions makes this Bouncer send a round's decision-class findings to the run's
-      # parent and wait for its ruling; Code-Burler-Fix sets decisions_escalated so its fixer is
-      # given none and posts no notice of its own.
+      # escalate_decisions makes this Bouncer send a round's decision-class findings, and the design
+      # findings its fixer handed over, to the run's parent and wait for its ruling;
+      # Code-Burler-Fix sets decisions_escalated so its fixer is given no decision-class finding and
+      # posts no notice of its own.
       escalate_decisions: true
       # scope_closed says the segment runs after the task's scope closed at its first round, so a
       # decision escalation is answered by ruling findings in scope or filing a note, never by a
@@ -214,7 +215,7 @@ producers:
       fixer_fan_setting: loom.code.fixer_fan
       review_row: Code-Burler-Review
       # decisions_escalated says Code-Bouncer's escalate_decisions sends the round's decision-class
-      # findings to the parent.
+      # findings, and the design findings its fixer handed over, to the parent.
       decisions_escalated: true
       # The verify gate runs the tree-scoped command, or the hub's `code-burler-fix` key, on the
       # committed tree after each round, lints the comments from the merge base on every attempt,
