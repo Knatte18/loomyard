@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/planindex"
@@ -336,6 +337,26 @@ func TestRun(t *testing.T) {
 			if len(fx.runner.specs) != 0 {
 				t.Errorf("without the %q key, %d strand(s) started; want none", key, len(fx.runner.specs))
 			}
+		}
+	})
+
+	t.Run("BuildSkewInABatchIsAnErrorCarryingTheSkew", func(t *testing.T) {
+		t.Parallel()
+		fx := newRunFixture(t, 1, "one")
+		skew := &configengine.NewerBuildError{ReconciledBy: "newer", Running: "running", Err: errors.New(`config key "gate.gates.card": unknown`)}
+		fx.deps.Geom.GateConfig = func() (gateslot.Config, error) { return gateslot.Config{}, skew }
+
+		result, err := weaverengine.Run(fx.deps)
+
+		var newer *configengine.NewerBuildError
+		if !errors.Is(err, weaverengine.ErrBuildSkew) || !errors.As(err, &newer) || result.Outcome != "" {
+			t.Fatalf("Run() = %+v, %v; want no result and an error wrapping ErrBuildSkew and the config refusal", result, err)
+		}
+		if msg := err.Error(); !strings.Contains(msg, "batch 01-one stopped") || strings.Contains(msg, "fix what the stop names") {
+			t.Errorf("Run() error = %q; want it to name the batch and carry no way forward but the skew's own", msg)
+		}
+		if got := len(fx.runner.specs); got != 0 {
+			t.Errorf("strands started = %d; want none", got)
 		}
 	})
 

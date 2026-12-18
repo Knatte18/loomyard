@@ -5,6 +5,7 @@ package proc
 import (
 	"context"
 	"os/exec"
+	"time"
 )
 
 // SelfCgroupFile is the file that names the cgroup of the process reading it.
@@ -27,6 +28,12 @@ func KilledAtOwnLimit(events string) bool {
 // ParseOOMKills returns the kills that the kernel messages in journal record for tasks of cgroup, oldest first.
 func ParseOOMKills(journal, cgroup string) []OOMKill {
 	return parseOOMKills(journal, cgroup)
+}
+
+// OOMKillsInCgroupWithin returns the processes of cgroup the kernel journal records as OOM-killed,
+// failing once the read of the journal takes longer than timeout.
+func OOMKillsInCgroupWithin(cgroup string, timeout time.Duration) ([]OOMKill, error) {
+	return oomKillsInCgroupWithin(cgroup, timeout)
 }
 
 // OOMKillCount returns the oom_kill count of the content of a cgroup's memory.events file.

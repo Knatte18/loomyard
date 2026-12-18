@@ -59,6 +59,10 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // budget is the told time budget, counted from the gate's first arrival; a zero Limit or a nil Notify turns it off.
 // Once it is spent, Notify gets one line naming the attempt and the failed runs so far, and the attempts go on.
 // The line goes out at an arrival or while a verify command runs, never after the gate stopped running.
+// With recordsUnrun set, an arrival whose command passes records the changed tests the command left unrun.
+// Those are the lines of its log that name them, kept through verifytree.WriteUnrunTests in verifyDir for the review.
+// A pass that names none, and a darn-form pass that ran no command, clear the record.
+// A skipped arrival leaves it as it is.
 //
 // With treeScope nil the gate takes the round form.
 // The comment lint runs before any test, from its own base.
@@ -102,14 +106,15 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // No change the writer makes mends it, so no fixer gets it.
 // A `StatusFailed` result fails terminally too when its only failures are test packages over budget.
 // That is the time budget or the cost baseline.
-// It names the packages, since cutting tests to a time is a call for the run's parent to send back.
+// It names the packages with each finding's measured counts from the log.
+// Cutting tests to a time is a call for the run's parent to send back.
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
 // A notebook finding fails with each notebook and the strip command over the merge base.
 // Comment lint findings also name the `lym loom lint-comments --base` call that checks a fix from the lint's own base.
 // A command, merge base, tree scope or comment extension read error is a returned error.
 // So is a failure to read git, a lint run error or a cancelled verify.
 // None is a defect the writer can fix.
-func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, commentExtensions func() ([]string, error), budget VerifyBudget) shuttleengine.Gate {
+func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, commentExtensions func() ([]string, error), budget VerifyBudget, recordsUnrun bool) shuttleengine.Gate {
 	attempt := 0
 	darnForm := treeScope != nil
 	paths := verifytree.NewPaths(worktreeRoot, verifyDir)
@@ -200,6 +205,11 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 			switch {
 			case isScoped && scoped == "":
 				logger.Info("loomshed: verify gate ran nothing, the tree-scoped command is empty", "gate", siteLabel, "attempt", attempt)
+				if recordsUnrun {
+					if err := recordUnrunTests(verifyDir, ""); err != nil {
+						return shuttleengine.GateResult{}, err
+					}
+				}
 				return shuttleengine.GateResult{Passed: true}, nil
 			case isScoped:
 				runCommand = scoped
@@ -227,6 +237,11 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 		}
 		switch res.Status {
 		case verifytree.StatusPassed, verifytree.StatusSkipped:
+			if recordsUnrun && res.Status == verifytree.StatusPassed {
+				if err := recordUnrunTests(verifyDir, res.Log); err != nil {
+					return shuttleengine.GateResult{}, err
+				}
+			}
 			return shuttleengine.GateResult{Passed: true}, nil
 		case verifytree.StatusDirty:
 			return dirtyResult(res, siteLabel, attempt), nil
@@ -240,6 +255,23 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 			return shuttleengine.GateResult{Passed: false, Findings: findings, Terminal: res.Unjudged() || res.BudgetOnly()}, nil
 		}
 	}
+}
+
+// recordUnrunTests records in verifyDir the changed tests that the passing run's log at logPath names as left unrun.
+// An empty logPath records none.
+func recordUnrunTests(verifyDir, logPath string) error {
+	var lines []string
+	if logPath != "" {
+		log, err := os.ReadFile(logPath)
+		if err != nil {
+			return fmt.Errorf("loomshed: verify gate: read the verify log for its unrun tests: %w", err)
+		}
+		lines = gateslot.UnrunTestLines(string(log))
+	}
+	if err := verifytree.WriteUnrunTests(verifyDir, lines); err != nil {
+		return fmt.Errorf("loomshed: verify gate: %w", err)
+	}
+	return nil
 }
 
 // runFailedTestsAlone runs failed alone through verifytree.Verify before the full command.
@@ -352,7 +384,11 @@ func verifyFailureFindings(res verifytree.Result, logPath string) string {
 	case res.Unjudged():
 		fmt.Fprintf(&b, "The verify command's %s, so no test judged the code: %s. No change to the code mends it, so the run stops here; resuming it runs the gate again, and %s.", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice())
 	case res.BudgetOnly():
-		fmt.Fprintf(&b, "The verify command's %s. No rerun or fixer mends it, so the run stops here; way forward: %s.", res.BudgetStop(), res.BudgetAdvice())
+		fmt.Fprintf(&b, "The verify command's %s", res.BudgetStop())
+		if counts := gateslot.BudgetFindingLines(string(log)); len(counts) > 0 {
+			fmt.Fprintf(&b, "; %s", strings.Join(counts, "; "))
+		}
+		fmt.Fprintf(&b, ". No rerun or fixer mends it, so the run stops here; way forward: %s.", res.BudgetAdvice())
 	default:
 		fmt.Fprintf(&b, "The verify command failed with exit code %d.", res.ExitCode)
 		if res.Detail != "" {

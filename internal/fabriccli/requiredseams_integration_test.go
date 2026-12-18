@@ -32,9 +32,8 @@ import (
 func TestInstallRequiredSeams(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	const slug = "seams"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, slug)
+	const slug = hubforge.TemplatePairSlug
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
 	pair, err := lymcwd.NamedWorktree(h.Path, slug)
 	if err != nil {
 		t.Fatalf("NamedWorktree(%q): %v", slug, err)

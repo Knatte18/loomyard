@@ -1127,6 +1127,12 @@ var GatefixFragmentWhatToLeave []byte
 //go:embed gatefix/gatefix-fragment-commit-rules.md
 var GatefixFragmentCommitRules []byte
 
+// GatefixFragmentCommitSubject is the subject, the path limit and the departure trailer of a gate fixer's commits.
+// The commit-rules fragment includes it, and so does the job body of a fixer that commits only some of its edits.
+//
+//go:embed gatefix/gatefix-fragment-commit-subject.md
+var GatefixFragmentCommitSubject []byte
+
 // ImplementerFragmentCard is the rules every implementer follows for each card it builds, from its reads to its commit.
 // The Webster implementer body and the Weaver batch prompt include it.
 //
@@ -1480,6 +1486,7 @@ var entries = []registryEntry{
 	{"gatefix-fragment-fix-rules", &GatefixFragmentFixRules},
 	{"gatefix-fragment-what-to-leave", &GatefixFragmentWhatToLeave},
 	{"gatefix-fragment-commit-rules", &GatefixFragmentCommitRules},
+	{"gatefix-fragment-commit-subject", &GatefixFragmentCommitSubject},
 	{"autonomy-verdict-orch", &AutonomyVerdictOrch},
 	{"autonomy-verdict-operator", &AutonomyVerdictOperator},
 	{"autonomy-verdict-info", &AutonomyVerdictInfo},

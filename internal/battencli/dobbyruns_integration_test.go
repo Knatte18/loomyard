@@ -204,6 +204,8 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 	type reading struct {
 		parked, dependencyPending, noSlot, childDriverLockHeld, childDriving bool
 	}
+	// working is the run whose pair the copied template already holds.
+	const working = hubforge.TemplatePairSlug
 	runs := []struct {
 		slug            string
 		parked          bool
@@ -215,21 +217,23 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 	}{
 		{slug: "waiting", parked: true, childDriverHeld: true},
 		{slug: "ready", parked: true},
-		{slug: "working", childDriverHeld: true},
+		{slug: working, childDriverHeld: true},
 		{slug: "landing", childDriverHeld: true, lockNamed: true},
 		{slug: "unsynced", childDriverHeld: true, staleMarker: true},
 	}
-	h := copyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{working}})
 	// The board holds the dependency as the entry's current depends_on, which the run's own records do not name.
 	writeHubBoard(t, h, `{"version":1,"entries":[`+
 		`{"id":0,"slug":"dep","title":"D","kind":"task","labels":["bug"],"status":"draft"},`+
 		`{"id":1,"slug":"waiting","title":"W","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["dep"]},`+
 		`{"id":2,"slug":"ready","title":"R","kind":"task","labels":["bug"],"status":"running · Ahead-Await"},`+
-		`{"id":3,"slug":"working","title":"K","kind":"task","labels":["bug"],"status":"running · Webster"},`+
+		`{"id":3,"slug":"`+working+`","title":"K","kind":"task","labels":["bug"],"status":"running · Webster"},`+
 		`{"id":4,"slug":"landing","title":"L","kind":"task","labels":["bug"],"status":"running · Webster"},`+
 		`{"id":5,"slug":"unsynced","title":"U","kind":"task","labels":["bug"],"status":"running · Webster"}]}`)
 	for _, run := range runs {
-		hubforge.AddPair(t, h, run.slug)
+		if run.slug != working {
+			hubforge.AddPair(t, h, run.slug)
+		}
 		pair, err := lymcwd.NamedWorktree(h.Path, run.slug)
 		if err != nil {
 			t.Fatalf("resolve the pair: %v", err)
@@ -295,7 +299,7 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 	want := map[string]reading{
 		"waiting":  {parked: true, dependencyPending: true, noSlot: true, childDriverLockHeld: true},
 		"ready":    {parked: true},
-		"working":  {childDriving: true},
+		working:    {childDriving: true},
 		"landing":  {},
 		"unsynced": {},
 	}

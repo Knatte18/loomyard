@@ -553,19 +553,24 @@ func TestRelay_DropsAForwardWhoseRunLeftItsStop(t *testing.T) {
 		item  relayengine.Item
 		state shedengine.State
 		// halt is the halt key the run's status records, empty for none.
-		halt        string
-		found       bool
+		halt  string
+		found bool
+		// decided is whether the run awaits at an escalated round that already holds its circling decision.
+		decided     bool
 		wantForward bool
 	}{
-		{"EscalationWhoseRunStillAwaitsGoesOut", notice, shedengine.StateAwaiting, "Code-Bouncer#1", true, true},
-		{"EscalationWhoseRunAwaitsUnderNoHaltKeyGoesOut", notice, shedengine.StateAwaiting, "", true, true},
-		{"EscalationWhoseRunAwaitsAtAnotherStopIsDropped", notice, shedengine.StateAwaiting, "Code-Bouncer#2", true, false},
-		{"EscalationWhoseRunResumedIsDropped", notice, shedengine.StateRunning, "", true, false},
-		{"EscalationWhoseRunHasNoStatusIsDropped", notice, "", "", false, false},
-		{"EscalationPostWhoseRunResumedIsDropped", relayengine.Item{}, shedengine.StateRunning, "", true, false},
-		{"HaltLineWhoseRunStillHaltsGoesOut", watch, shedengine.StateBlocked, "", true, true},
-		{"HaltLineWhoseRunResumedIsDropped", watch, shedengine.StateRunning, "", true, false},
-		{"NoticeWithNoEscalationStampGoesOut", unstamped, shedengine.StateRunning, "", true, true},
+		{"EscalationWhoseRunStillAwaitsGoesOut", notice, shedengine.StateAwaiting, "Code-Bouncer#1", true, false, true},
+		{"EscalationWhoseRunAwaitsUnderNoHaltKeyGoesOut", notice, shedengine.StateAwaiting, "", true, false, true},
+		{"EscalationWhoseRunAwaitsAtAnotherStopIsDropped", notice, shedengine.StateAwaiting, "Code-Bouncer#2", true, false, false},
+		{"EscalationWhoseRoundIsDecidedGoesOut", notice, shedengine.StateAwaiting, "Code-Bouncer#1", true, true, true},
+		{"EscalationWhoseRunResumedIsDropped", notice, shedengine.StateRunning, "", true, false, false},
+		{"EscalationWhoseRunHasNoStatusIsDropped", notice, "", "", false, false, false},
+		{"EscalationPostWhoseRunResumedIsDropped", relayengine.Item{}, shedengine.StateRunning, "", true, false, false},
+		{"HaltLineWhoseRunStillHaltsGoesOut", watch, shedengine.StateBlocked, "", true, false, true},
+		{"HaltLineWhoseRunStillAwaitsItsDecisionGoesOut", watch, shedengine.StateAwaiting, "", true, false, true},
+		{"HaltLineWhoseEscalationIsDecidedIsDropped", watch, shedengine.StateAwaiting, "", true, true, false},
+		{"HaltLineWhoseRunResumedIsDropped", watch, shedengine.StateRunning, "", true, false, false},
+		{"NoticeWithNoEscalationStampGoesOut", unstamped, shedengine.StateRunning, "", true, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -575,7 +580,7 @@ func TestRelay_DropsAForwardWhoseRunLeftItsStop(t *testing.T) {
 				if slug != runSlug {
 					t.Errorf("RunState(%q); want the run %q", slug, runSlug)
 				}
-				return relayengine.RunStatus{State: tt.state, Halt: tt.halt}, tt.found, nil
+				return relayengine.RunStatus{State: tt.state, Halt: tt.halt, EscalationDecided: tt.decided}, tt.found, nil
 			}
 			module := w.newRelay()
 			w.tick(module)

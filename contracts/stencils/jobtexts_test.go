@@ -103,8 +103,8 @@ var jobPhraseRows = []jobPhraseRow{
 	},
 	{
 		job:     "a gate fixer's commits",
-		owner:   "gatefix-fragment-commit-rules",
-		owns:    ownedBy("gatefix-fragment-commit-rules"),
+		owner:   "gatefix-fragment-commit-subject",
+		owns:    ownedBy("gatefix-fragment-commit-subject"),
 		phrases: []string{"says what the fix repairs"},
 	},
 	{

@@ -281,6 +281,26 @@ func FindBudgetFindings(log string) (facts BudgetLineFacts, ok bool) {
 	return BudgetLineFacts{}, false
 }
 
+// BudgetFindingLines returns each budget finding line in log once, in order, without its prefix and its way forward.
+// A line a failure report repeats indented counts once.
+// A cost finding's line names the package, the machine and each rise with its baseline and allowance.
+// A time finding's line names the package's measured times and its budget.
+// It returns nil when log holds no such line.
+func BudgetFindingLines(log string) []string {
+	var findings []string
+	for _, line := range strings.Split(log, "\n") {
+		rest, found := strings.CutPrefix(strings.TrimLeft(strings.TrimRight(line, "\r"), " "), budgetFindingPrefix)
+		if !found {
+			continue
+		}
+		finding, _, _ := strings.Cut(rest, "; way forward: ")
+		if !slices.Contains(findings, finding) {
+			findings = append(findings, finding)
+		}
+	}
+	return findings
+}
+
 // WithoutBudgetLines returns log with every budget line and every budget finding's line left out.
 // That includes the indented ones of a failure report.
 // It serves a reader that must never act on one, such as a cold fixer handed the test failures beside it.

@@ -52,6 +52,9 @@ type Request struct {
 	QuietWait time.Duration
 	// RefuseWhenBusy makes a spent quiet wait refuse the teardown with a busy error instead of ending the driver.
 	RefuseWhenBusy bool
+	// QuietAtQuestion reads a pair whose agents are idle at a question as quiet, so its quiet wait is not run.
+	// Set it only for a removal the operator asks for, since it ends a run that waits for an answer.
+	QuietAtQuestion bool
 	// Landed marks the pair's board entry done after the removal.
 	// The caller sets it for a pair whose work landed, or for a review pair whose subject is gone.
 	Landed bool
@@ -66,6 +69,10 @@ type Request struct {
 	Snapshot bool
 	// LeaveClaim, in origin mode, leaves the pair's board claim to the caller; the removal reads no landed answer.
 	LeaveClaim bool
+	// DiscardTaskBranch, with Remote outside local mode, has the removal's remote steps discard the slug's task branch.
+	// The discard archives and deletes it, locally and on origin, whether or not its work landed.
+	// The removal hands that discard to its teardown child with the other remote steps, so no caller waits on it.
+	DiscardTaskBranch bool
 	// ClearStray deletes a non-worktree directory at the task worktree's path, such as build output, once the pair is gone.
 	// Set it only for the caller's own pair or on operator request; a failed delete wraps fabricengine.ErrStrayPathKept.
 	ClearStray bool
@@ -148,9 +155,12 @@ type Teardown struct {
 	driverPID func(slug string) (pid int, found bool)
 	// paused reports whether a live pause entry covers the slug, and whether a hub entry is among those covering it.
 	paused func(slug string) (covered, hubEntry bool, err error)
+	// atQuestion reports whether the present task worktree's agents are idle at a question.
+	atQuestion func(slug string) bool
 	// awaitOrPass waits for the pair's run lock before the owned processes are ended.
-	// A holder the end reaches passes at the bound; retry names the step the operator runs again, which a refusal names.
-	awaitOrPass func(ctx context.Context, slug string, paused, hubEntry bool, retry string) error
+	// A holder the end reaches passes at once; retry names the step the operator runs again, which a refusal names.
+	// quietAtQuestion lets a holder pass whose agent is idle at a question.
+	awaitOrPass func(ctx context.Context, slug string, paused, hubEntry, quietAtQuestion bool, retry string) error
 	// ownedProcesses lists the slug's live registered processes.
 	ownedProcesses func(slug string) ([]runproc.Record, error)
 	endSession     func(slug string, gone bool) (ended bool, abandoned string, err error)
@@ -231,6 +241,7 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 	t.removeRecord = t.removeRunRecord
 	t.driverPID = t.driverRecordPID
 	t.paused = t.pausedIn
+	t.atQuestion = t.agentsAtQuestion
 	t.awaitOrPass = t.awaitRunLockOrPass
 	t.ownedProcesses = func(slug string) ([]runproc.Record, error) {
 		return runproc.List(fabriclayout.RunProcDir(prime.HubPath), slug)
@@ -294,8 +305,10 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 // then it ends the loop and step tree, waits for the run lock, and ends the session.
 // A pair with nothing left to do skips the quiet wait.
 // So does a pair that is paused, ended, owned by another machine, or done locally while batten is not running.
+// With Request.QuietAtQuestion, so does one whose agents are idle at a question.
 // With the task worktree present, it waits for the run lock first instead,
 // and a holder that a pause or a network-gate wait leaves is passed on to the owned-process end.
+// With Request.QuietAtQuestion, so is one that an agent's question leaves.
 // A refusal or a busy driver leaves the session and its strands untouched,
 // and a refusal ends no registered process.
 // The registered processes are ended for a present or a gone task worktree.
@@ -327,7 +340,7 @@ func (t *Teardown) EndSession(ctx context.Context, req Request) (SessionResult, 
 			if err != nil {
 				return res, err
 			}
-			if err := t.awaitOrPass(ctx, req.Slug, covered, hubEntry, "the removal"); err != nil {
+			if err := t.awaitOrPass(ctx, req.Slug, covered, hubEntry, req.QuietAtQuestion, "the removal"); err != nil {
 				return res, err
 			}
 		} else {

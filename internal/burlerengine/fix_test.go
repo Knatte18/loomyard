@@ -266,14 +266,16 @@ func TestEngine_Fix_Outcomes(t *testing.T) {
 		gateErr     error
 		stopErr     error
 		// editReview, when set, is written over the review file by the fixer before it reports done.
-		editReview   string
-		wantOutcome  shuttleengine.Outcome
-		wantSkipped  bool
-		wantSpawn    bool
-		wantGate     bool
-		wantNotStart bool
-		wantErrIs    error
-		wantErrText  string
+		editReview  string
+		wantOutcome shuttleengine.Outcome
+		wantSkipped bool
+		// wantTerminalStop is the failed gate's Reason a skipped fix holds when a gate stopped terminally.
+		wantTerminalStop string
+		wantSpawn        bool
+		wantGate         bool
+		wantNotStart     bool
+		wantErrIs        error
+		wantErrText      string
 		// fixFan makes the profile name a fixer fan; wantForks and wantWarnings are the audited forks and warnings.
 		fixFan       bool
 		wantForks    int
@@ -297,6 +299,7 @@ func TestEngine_Fix_Outcomes(t *testing.T) {
 		{name: "a review with findings spawns the fixer", review: blockingReview, script: halfScript{result: done, writes: "fixed"}, gateResult: passing, wantOutcome: shuttleengine.OutcomeDone, wantSpawn: true},
 		{name: "an empty review over passing gates is skipped with no session", review: approvedReview, gateResult: passing, wantOutcome: shuttleengine.OutcomeDone, wantSkipped: true},
 		{name: "an empty review over a failing gate spawns the fixer with the gate findings as its work", review: approvedReview, script: halfScript{result: done, writes: "fixed"}, gateResult: failing, wantOutcome: shuttleengine.OutcomeDone, wantSpawn: true, wantGate: true},
+		{name: "an empty review over a terminal gate stop is skipped with the stop as its gate reason and no session", review: approvedReview, gateResult: shuttleengine.GateResult{Findings: "the stop.\n\nFull log: /logs/verify.log\n", Terminal: true}, wantOutcome: shuttleengine.OutcomeDone, wantSkipped: true, wantGate: true, wantTerminalStop: "the stop.\n\nFull log: /logs/verify.log"},
 		{name: "a gate closure error spawns nothing", review: approvedReview, gateResult: passing, gateErr: errors.New("verify unavailable"), wantErrText: "gate \"build\" could not run"},
 		{name: "a review changed since it was accepted is refused before the spawn", review: blockingReview, staleDigest: true, gateResult: passing, wantErrIs: ErrReviewChanged},
 		{name: "a review changed by the fixer is refused after it", review: blockingReview, script: halfScript{result: done, writes: "fixed"}, gateResult: passing, editReview: approvedReview, wantOutcome: shuttleengine.OutcomeDone, wantSpawn: true, wantErrIs: ErrReviewChanged},
@@ -357,12 +360,18 @@ func TestEngine_Fix_Outcomes(t *testing.T) {
 			if gotGate := got.Gate != nil && !got.Gate.Passed; gotGate != tt.wantGate {
 				t.Errorf("Gate = %+v; want a failed gate passed through: %v", got.Gate, tt.wantGate)
 			}
+			if tt.wantTerminalStop != "" && (got.Gate == nil || got.Gate.Reason != tt.wantTerminalStop) {
+				t.Errorf("Gate = %+v; want the terminal stop %q as its reason", got.Gate, tt.wantTerminalStop)
+			}
 
 			report, readErr := os.ReadFile(filepath.Join(root, "fixer-report.md"))
 			if tt.wantSkipped {
 				want := skippedFixerReport
 				if tt.routed {
 					want = skippedRoutedFixerReport
+				}
+				if tt.wantTerminalStop != "" {
+					want = skippedTerminalFixerReport
 				}
 				if readErr != nil || string(report) != want {
 					t.Errorf("fixer report = %q, %v; want %q", report, readErr, want)

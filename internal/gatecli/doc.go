@@ -228,6 +228,7 @@
 // `--card`, repeatable, reads the plan and takes the packages of the named cards.
 // A package the cards only removed files from, by deleting, moving or renaming, is left out.
 // That holds once it holds no .go file.
+// A path one named card writes and a named card numbered after it removes is left out once it is gone from disk.
 // An id is a card's number or its `N-slug`; an unknown id and a worktree with no plan are refused.
 //
 // Under the `none` scoper each scoped form is whole, so a tier takes its `all_targets`, and no guard step is planned.
@@ -238,6 +239,11 @@
 // It falls back to whole wherever the derivation does, naming the reason on stderr.
 // A `--gate` key of scope `own` takes `impactset.DeriveChangedTargets` instead: the changed packages alone.
 // Its guard step takes the guard tests of the packages that depend on them, and a key of scope `all` runs those packages.
+// It reads the change from the parent merge base, whether the derivation narrows or widens to whole.
+// An explicit-targets call reads it too.
+// It names the changed tests it leaves unrun, as the steps section states.
+// It takes the edited tier unless the call takes explicit targets,
+// and a `--guards` call over explicit targets names none.
 // A change that touches a path a `gate.risk.high_paths` pattern matches widens such a key to `impactset.DeriveTargets`,
 // and the call says so on stderr.
 // A change whose every file a `gate.risk.low_paths` pattern matches narrows a `--gate` key of scope `diff`.
@@ -853,6 +859,9 @@
 // so a fixer sees a move that left a guard's allowlist entry stale.
 // It then runs the gate again.
 // It appends the fixer's reply or the dead note to the re-run's stderr under `## Cold fixer reply`.
+// The fixer commits its edits outside the caller's uncommitted card work, so the card's commit holds only the card.
+// An edit it left uncommitted there, a path dirty after it that the red run's tree had clean, fails the call:
+// a line names the paths and the way forward, and the exit is the re-run's or 1 when the re-run passed.
 // A pass, an abandoned exit, a `card-verify` request and a refusal end with the first run's result.
 // So does a failed spawn.
 // So does a red verdict holding the line of a runner crash, a memory pressure stop or a lost prebuilt binary:

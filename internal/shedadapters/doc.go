@@ -18,6 +18,8 @@
 //     Its "stuck" outcome and its run-entry refusals are Stuck.
 //     A Stuck from a "stuck" outcome consults the plan-conflict record and may ask for a reroute (OutputPointer.Reroute).
 //     Any other outcome value is an engine-level error.
+//     So is a WeaverProducer run error wrapping weaverengine.ErrBuildSkew:
+//     the row's failed halt then keeps the skew's class.
 //     WebsterProducer records every Stuck's final reason in the conflict directory (runplan.WriteHaltReason),
 //     and its Done removes the record.
 //     The plan segment's review row reads it, so the reviewer sees why the run was sent back.
@@ -150,6 +152,11 @@
 // A finished fix hands on BudgetExempt.
 // A finished fix whose gate failed archives the round's files and returns a counted Stuck with an empty path,
 // so the Bouncer's next round reviews afresh.
+// A gate that failed terminally halts the run at the fix row instead:
+// such a stop, as a cost baseline is, is one that no fix or review mends.
+// A budget stop whose fixer report passes its check keeps the round,
+// so a resume once the stop is settled hands the finished fix to judgment.
+// Any other terminal stop archives the fixer report alone, so that resume runs the fixer again and its gate with it.
 // Any other fix failure archives the fixer report alone, so a resume re-spawns the fixer without the reviewer.
 // The round's snapshot record keeps why the report was set aside, under the accepted review's digest.
 // The next fixer over that review is told it runs again, why, and where the report went;

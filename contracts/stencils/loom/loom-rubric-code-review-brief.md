@@ -40,6 +40,7 @@ A finding a ruling in the record's `## Rulings` section settles is not raised ag
 - Stencil wording
 - Wording criteria
 - Test economy
+- Changed tests left unrun
 
 ## Do not flag
 

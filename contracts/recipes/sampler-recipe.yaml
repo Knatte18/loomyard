@@ -222,6 +222,8 @@ producers:
       # and re-prompts the fix session with the findings until it passes. The row runs its own key
       # and shares no pass with the build row; gate_key names another key of the hub's gate.yaml.
       # Its attempts here is a placeholder: the builder stamps darn.verify_attempts at every build.
+      # A failure no fix mends, such as a cost baseline or a run no test judged, halts the run at
+      # this row instead of re-prompting, and a resume continues from the kept review.
       # The clean gate goes first, so a fixer that left an uncommitted or untracked file commits or
       # deletes it before its session ends.
       gates:

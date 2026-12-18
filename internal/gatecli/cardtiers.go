@@ -1,6 +1,7 @@
 // cardtiers.go picks the tiers a --card scope's files bring into a call beyond its listed tiers.
 // One kind is the tiers whose build tag adds a file to a scope package, which the vet step compiles.
-// Another is tier1, which runs over the scope packages that hold tier1 tests where the change edits a test file.
+// Another is tier1, which runs over the scope packages that hold tier1 tests where the change edits a test file;
+// a --gate key of scope own takes it too, over the packages that hold a changed test file.
 // The tests of the change's test files that no run of the call reaches are named, with the call that runs them.
 
 package gatecli
@@ -84,7 +85,9 @@ type scopePackage struct {
 // editedTier is the integration tier that a --card scope runs over the packages where the change edits a test file.
 const editedTier = 1
 
-// withEditedTiers returns the --card scope sc with a share for tier1 over the packages that hold tier1 tests.
+// withEditedTiers returns sc with a share for tier1 over the packages that hold tier1 tests.
+// sc is a --card scope, or the scope of a --gate key of scope own.
+// The own scope's modules are the packages of the changed test files.
 // Only a package where the change edits a test file counts.
 // So a card that edits a package's tests, support files included, runs the package's tier1 tests.
 // A test of theirs it breaks then fails there.
@@ -158,7 +161,8 @@ func scopePackages(sc scope) map[string]scopePackage {
 }
 
 // unrunEditedTestLines returns the lines naming the tests the call leaves unrun in the changed test files of sc.
-// sc is a --card scope with its guard tests scanned, and plan holds the runs the call reached.
+// sc is a --card scope with its guard tests scanned, or the scope of a --gate key of scope own.
+// plan holds the runs the call reached.
 // A test counts when neither plan nor the guard step runs it and its tier is declared and not manual.
 // A manual tier is left out since only a call that names it runs it.
 // Only a changed `_test.go` file in a package of the scope counts.
@@ -195,7 +199,7 @@ func unrunEditedTestLines(cfg gateslot.Config, root string, sc scope, plan []tie
 		for _, dir := range slices.Sorted(maps.Keys(unrun[number])) {
 			names := slices.Compact(slices.Sorted(slices.Values(unrun[number][dir])))
 			pkg := packages[dir]
-			lines = append(lines, fmt.Sprintf("gate test: the change adds or edits %s tests in %s that this call does not run: %s; way forward: %s",
+			lines = append(lines, fmt.Sprintf("%s%s tests in %s that this call does not run: %s; way forward: %s", gateslot.UnrunTestsPrefix,
 				tierName(number), dir, strings.Join(names, ", "), tierTestsCall(cfg, number, sc.modules[pkg.module].dir, pkg.target, names)))
 		}
 	}

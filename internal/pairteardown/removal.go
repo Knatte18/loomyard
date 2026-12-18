@@ -16,13 +16,17 @@ import (
 // pairRemover removes a pair, with its origin steps or locally.
 type pairRemover interface {
 	Remove(l *lymcwd.Location, slug string, force, remote bool, rerun string) (fabriclayout.RemoveResult, error)
+	RemoveDiscardingTaskBranch(l *lymcwd.Location, slug string, force bool, rerun string) (fabriclayout.RemoveResult, error)
 	RemoveLocal(l *lymcwd.Location, slug string, force bool) (fabriclayout.RemoveResult, error)
 }
 
 // removeThrough asks remover for the removal req names.
 func removeThrough(remover pairRemover, prime *lymcwd.Location, req Request) (fabriclayout.RemoveResult, error) {
-	if req.Local {
+	switch {
+	case req.Local:
 		return remover.RemoveLocal(prime, req.Slug, req.Force)
+	case req.Remote && req.DiscardTaskBranch:
+		return remover.RemoveDiscardingTaskBranch(prime, req.Slug, req.Force, req.Rerun)
 	}
 	return remover.Remove(prime, req.Slug, req.Force, req.Remote, req.Rerun)
 }

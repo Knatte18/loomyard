@@ -159,7 +159,9 @@ type cancelReport struct {
 	StrayDirectoryDeleted bool
 	// SnapshotTag names the snapshot tag that holds the pair's uncommitted paths, empty when none was taken.
 	SnapshotTag string
-	// ArchiveTags lists the archive tags that hold the deleted task branch tips.
+	// ArchiveTags lists the archive tags that hold the task branch tips the cancel deleted itself.
+	// It is empty when the removal handed the discard to its background teardown child.
+	// That child makes the tags after the cancel returns.
 	ArchiveTags []string
 	// RecordsRemoved is true when the cancel removed the run's records and scratch, which only --remove does.
 	// RecordKept is true when the cancel kept batten's record with its finish.
@@ -858,19 +860,26 @@ func nothingLeft(slug string) error {
 }
 
 // removePairAndBranch removes the pair, snapshotting its uncommitted paths first.
-// It then archives and deletes the task branch while one is left.
+// The removal's remote steps also discard the task branch.
+// A removal that handed those steps to a background child leaves the discard to it, so the cancel waits on neither.
+// Otherwise it archives and deletes the task branch itself while one is left.
 // A pair with nothing left reads as removed, and an unfinished teardown of it is settled.
 // A directory that is no worktree at the pair's task worktree path is deleted with the pair.
 // Left behind, it would block the slug's next run.
 // A failed delete refuses and names the cancel to run again.
 func removePairAndBranch(slug, rerun string, report *cancelReport, deps cancelDeps) error {
-	result, err := deps.RemovePair(pairteardown.Request{Slug: slug, Force: true, Snapshot: true, Remote: true, LeaveClaim: true, ClearStray: true, Rerun: cancelCommand(slug, true)})
+	result, err := deps.RemovePair(pairteardown.Request{
+		Slug: slug, Force: true, Snapshot: true, Remote: true, DiscardTaskBranch: true, LeaveClaim: true, ClearStray: true, Rerun: cancelCommand(slug, true),
+	})
 	report.SnapshotTag = result.SnapshotTag
 	report.StrayDirectoryDeleted = result.StrayPathDeleted
 	if err != nil && !errors.Is(err, fabricengine.ErrPairNotFound) {
 		return fmt.Errorf("battencli: removing the pair of %s refused: %w; way forward: fix the cause it names, then run \"lym batten cancel %s --remove\" again", slug, err, slug)
 	}
 	report.PairRemoved = true
+	if err == nil && result.RemoteHandedOff {
+		return nil
+	}
 	if errors.Is(err, fabricengine.ErrPairNotFound) {
 		if err := deps.SettleTeardown(); err != nil {
 			return fmt.Errorf("battencli: settling the unfinished teardown of %s failed: %w; way forward: fix the cause it names, then run %s again", slug, err, rerun)

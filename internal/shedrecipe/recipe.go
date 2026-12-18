@@ -212,6 +212,10 @@ type Env struct {
 	SettingKnown func(module, key string) error
 	// Resume is the command that resumes the run, named in an entry gate's evaluation errors.
 	Resume string
+	// GotoVerb is the command, short of its --to flag, that sends the run back to a row.
+	// The BurlerFix entry reads it, with Resume, for the way forward of its refusals.
+	// Empty is the absent value and names the loom verb.
+	GotoVerb string
 	// ExecutableSetting is the told executable-key lookup over the template and the board default layer only.
 	// The Command entry reads it for its command; nil is legal for a caller whose recipe holds no Command row.
 	ExecutableSetting func(module, key string) (any, error)

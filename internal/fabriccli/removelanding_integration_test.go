@@ -28,20 +28,40 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// landedPair is a pair with a records commit origin lacks and a landing commit left unpushed on the prime.
+// landedPair holds the commits of a copy of landedPairHub:
+// held is the records commit origin lacks, and tip is the landing commit left unpushed on the prime.
 type landedPair struct {
-	slug string
 	held string
 	tip  string
 }
 
-// addLandedPair adds the pair slug and gives it the held records commit and the landing commit.
-func addLandedPair(t *testing.T, h *hubforge.Hub, slug string) landedPair {
+// copyLandedPairHub copies landedPairHub and reads its pair's held records commit and landing commit.
+func copyLandedPairHub(t *testing.T) (*hubforge.Hub, landedPair) {
 	t.Helper()
-	hubforge.AddPair(t, h, slug)
-	held := gitkit.CommitFile(t, h.PairRecordsSibling(slug), "held.txt", "held\n", "held records of "+slug)
-	tip := gitkit.CommitFile(t, h.PrimeWorktree(), slug+".txt", "landed\n", "land "+slug+"\n\n"+fabriclayout.LandingTrailerKey+": "+slug)
-	return landedPair{slug: slug, held: held, tip: tip}
+	h := hubforge.CopyRegistered(t, &landedPairHub)
+	return h, landedPair{
+		held: gitkit.RevParse(t, h.PairRecordsSibling(landedPairSlug), "HEAD"),
+		tip:  gitkit.RevParse(t, h.PrimeWorktree(), "HEAD"),
+	}
+}
+
+// seedLandedEntry gives h's board the task entry of the landed pair with status, and returns the board.
+func seedLandedEntry(t *testing.T, h *hubforge.Hub, status string) *boardengine.Board {
+	t.Helper()
+	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+	if err != nil {
+		t.Fatalf("load board config: %v", err)
+	}
+	cfg.Path = h.BoardDir()
+	board := boardengine.New(cfg)
+	entry := map[string]any{"slug": landedPairSlug, "title": landedPairSlug, "kind": "task", "labels": []string{"bug"}}
+	if _, err := board.UpsertTask(entry); err != nil {
+		t.Fatalf("seed the board entry of %s: %v", landedPairSlug, err)
+	}
+	if err := board.SetStatus(landedPairSlug, &status); err != nil {
+		t.Fatalf("set the status of %s: %v", landedPairSlug, err)
+	}
+	return board
 }
 
 func writeRemoveLedger(t *testing.T, h *hubforge.Hub, key pushledger.Key, entry pushledger.Entry) {
@@ -54,60 +74,48 @@ func writeRemoveLedger(t *testing.T, h *hubforge.Hub, key pushledger.Key, entry 
 	}
 }
 
-// TestCommand_RemoveScenario drives `lym fabric remove` and the pair teardown over one hub.
-// The settling of a gone pair's pending record runs first, because it needs no pair.
+// requireRemoveRefused runs remove of the landed pair with every flag set and requires each to refuse.
+// It requires the pair standing, origin's refs unchanged and the pair's board entry not done.
+func requireRemoveRefused(t *testing.T, h *hubforge.Hub, board *boardengine.Board) {
+	t.Helper()
+	originRefs := func() string {
+		return gitkit.Git(t, h.RecordsBare, "for-each-ref") + gitkit.Git(t, h.CodeBare, "for-each-ref")
+	}
+	before := originRefs()
+	for _, flags := range [][]string{nil, {"--force"}, {"--remote"}} {
+		code, out := runFabric(t, h.PrimeWorktree(), append(append([]string{"remove"}, flags...), landedPairSlug)...)
+		if code == 0 {
+			t.Fatalf("remove %v exit = 0; want a refusal: %s", flags, out)
+		}
+		envelope.RequireErr(t, out, "wait for the pusher to push the parent branch")
+	}
+	if _, err := os.Stat(h.PairCodeWorktree(landedPairSlug)); err != nil {
+		t.Errorf("stat the pair = %v; want it standing", err)
+	}
+	if got := originRefs(); got != before {
+		t.Errorf("origin refs after the refusals = %q; want them unchanged from %q", got, before)
+	}
+	task, found, err := board.GetTask(landedPairSlug)
+	if err != nil || !found || (task.Status != nil && *task.Status == boardengine.StatusDone) {
+		t.Errorf("board entry of %s = %+v, found %v, %v; want it not done", landedPairSlug, task, found, err)
+	}
+}
+
+// TestCommand_RemoveScenario drives `lym fabric remove` and the pair teardown over copies of landedPairHub.
+// The settling of a gone pair's record and the owed landing's refusals share one copy;
+// every other step copies its own.
 // It is serial: its last steps set FABRIC_SKIP_PUSH for the process.
 func TestCommand_RemoveScenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
-	if err != nil {
-		t.Fatalf("load board config: %v", err)
-	}
-	cfg.Path = h.BoardDir()
-	board := boardengine.New(cfg)
-	seedEntry := func(slug, status string) {
-		t.Helper()
-		if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}}); err != nil {
-			t.Fatalf("seed the board entry of %s: %v", slug, err)
-		}
-		if err := board.SetStatus(slug, &status); err != nil {
-			t.Fatalf("set the status of %s: %v", slug, err)
-		}
-	}
-	recordsRoot, err := fabricengine.RecordsRepoRoot(h.Location)
-	if err != nil {
-		t.Fatalf("RecordsRepoRoot: %v", err)
-	}
-	originRefs := func() string {
-		return gitkit.Git(t, h.RecordsBare, "for-each-ref") + gitkit.Git(t, h.CodeBare, "for-each-ref")
-	}
-	requireRefused := func(t *testing.T, slug string) {
-		t.Helper()
-		before := originRefs()
-		for _, flags := range [][]string{nil, {"--force"}, {"--remote"}} {
-			code, out := runFabric(t, h.PrimeWorktree(), append(append([]string{"remove"}, flags...), slug)...)
-			if code == 0 {
-				t.Fatalf("remove %v exit = 0; want a refusal: %s", flags, out)
-			}
-			envelope.RequireErr(t, out, "wait for the pusher to push the parent branch")
-		}
-		if _, err := os.Stat(h.PairCodeWorktree(slug)); err != nil {
-			t.Errorf("stat the pair = %v; want it standing", err)
-		}
-		if got := originRefs(); got != before {
-			t.Errorf("origin refs after the refusals = %q; want them unchanged from %q", got, before)
-		}
-		task, found, err := board.GetTask(slug)
-		if err != nil || !found || (task.Status != nil && *task.Status == boardengine.StatusDone) {
-			t.Errorf("board entry of %s = %+v, found %v, %v; want it not done", slug, task, found, err)
-		}
-	}
+	// The settling of a gone pair's record and the owed landing's refusals share one copy:
+	// the settling runs first and touches no pair.
+	owedHub, owed := copyLandedPairHub(t)
 
 	// Removing a slug of which only its pending record remains settles that record and nothing else.
 	t.Run("RemoveRemoteSettlesThePendingRecordOfAGonePair", func(t *testing.T) {
 		const slug = "gone-pending"
+		h := owedHub
 		record := filepath.Join(filepath.Dir(fabriclayout.TeardownLockPath(h.Path, slug)), slug+".pending.json")
 		raw, err := json.Marshal(fabriclayout.PendingTeardown{Slug: slug, Kind: "remove", Worktree: h.PrimeWorktree()})
 		if err != nil {
@@ -143,66 +151,75 @@ func TestCommand_RemoveScenario(t *testing.T) {
 		}
 	})
 
-	standing := addLandedPair(t, h, "standing-landing")
-	seedEntry(standing.slug, "running · Finalize")
-	writeRemoveLedger(t, h, pushledger.LandingKey, pushledger.Entry{Landings: []pushledger.Landing{{
-		Run: standing.slug, Tip: standing.tip, RecordsCommit: standing.held, ParentBranch: "main", At: time.Unix(1, 0),
-	}}})
-	requireRefused(t, standing.slug)
+	t.Run("AnOwedLandingRefusesEveryRemoveAndSoDoesALostLedger", func(t *testing.T) {
+		h, landed := owedHub, owed
+		board := seedLandedEntry(t, h, "running · Finalize")
+		writeRemoveLedger(t, h, pushledger.LandingKey, pushledger.Entry{Landings: []pushledger.Landing{{
+			Run: landedPairSlug, Tip: landed.tip, RecordsCommit: landed.held, ParentBranch: "main", At: time.Unix(1, 0),
+		}}})
+		requireRemoveRefused(t, h, board)
 
-	// A lost ledger leaves the landing commit on the parent, which still holds the pair.
-	if err := os.RemoveAll(filepath.Dir(pushledger.EntryPath(h.Path, pushledger.LandingKey))); err != nil {
-		t.Fatalf("delete the ledger: %v", err)
-	}
-	requireRefused(t, standing.slug)
+		// A lost ledger leaves the landing commit on the parent, which still holds the pair.
+		if err := os.RemoveAll(filepath.Dir(pushledger.EntryPath(h.Path, pushledger.LandingKey))); err != nil {
+			t.Fatalf("delete the ledger: %v", err)
+		}
+		requireRemoveRefused(t, h, board)
+	})
 
 	// A dropped landing holds nothing but the records commit, which no ref on origin may reach.
 	for _, flags := range [][]string{nil, {"--remote"}} {
-		dropped := addLandedPair(t, h, "dropped-landing"+strings.Join(flags, ""))
-		seedEntry(dropped.slug, "running · Finalize")
-		pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(dropped.slug))
-		if err != nil {
-			t.Fatalf("ResolveWorktree: %v", err)
-		}
-		if err := fabricengine.KeepHeldRecords(pair, dropped.slug, dropped.held); err != nil {
-			t.Fatalf("KeepHeldRecords: %v", err)
-		}
-		writeRemoveLedger(t, h, pushledger.LandingKey, pushledger.Entry{Dropped: map[string]string{dropped.slug: dropped.tip}})
-		pairKey := pushledger.RecordsKey(h.PairRecordsSibling(dropped.slug))
-		writeRemoveLedger(t, h, pairKey, pushledger.Entry{Worktree: pair.WorktreePath(), Slug: dropped.slug, HeldRecords: dropped.held})
+		t.Run("ADroppedLandingIsRemoved"+strings.Join(flags, ""), func(t *testing.T) {
+			h, dropped := copyLandedPairHub(t)
+			seedLandedEntry(t, h, "running · Finalize")
+			recordsRoot, err := fabricengine.RecordsRepoRoot(h.Location)
+			if err != nil {
+				t.Fatalf("RecordsRepoRoot: %v", err)
+			}
+			pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(landedPairSlug))
+			if err != nil {
+				t.Fatalf("ResolveWorktree: %v", err)
+			}
+			if err := fabricengine.KeepHeldRecords(pair, landedPairSlug, dropped.held); err != nil {
+				t.Fatalf("KeepHeldRecords: %v", err)
+			}
+			writeRemoveLedger(t, h, pushledger.LandingKey, pushledger.Entry{Dropped: map[string]string{landedPairSlug: dropped.tip}})
+			pairKey := pushledger.RecordsKey(h.PairRecordsSibling(landedPairSlug))
+			writeRemoveLedger(t, h, pairKey, pushledger.Entry{Worktree: pair.WorktreePath(), Slug: landedPairSlug, HeldRecords: dropped.held})
 
-		code, out := runFabric(t, h.PrimeWorktree(), append(append([]string{"remove"}, flags...), dropped.slug)...)
+			code, out := runFabric(t, h.PrimeWorktree(), append(append([]string{"remove"}, flags...), landedPairSlug)...)
 
-		if code != 0 {
-			t.Fatalf("remove %v of a dropped landing exit = %d: %s", flags, code, out)
-		}
-		if reached := gitkit.Git(t, h.RecordsBare, "rev-list", "--all"); strings.Contains(reached, dropped.held) {
-			t.Errorf("remove %v: a ref on origin reaches the held commit %s", flags, dropped.held)
-		}
-		if refs := gitkit.Git(t, recordsRoot, "for-each-ref", "refs/held-records/"+dropped.slug); strings.TrimSpace(refs) != "" {
-			t.Errorf("remove %v: held-records ref = %q; want it gone", flags, refs)
-		}
-		if entry, found, err := pushledger.Read(h.Path, pairKey); err != nil || found {
-			t.Errorf("remove %v: pair ledger entry = %+v, found %v, %v; want none", flags, entry, found, err)
-		}
+			if code != 0 {
+				t.Fatalf("remove %v of a dropped landing exit = %d: %s", flags, code, out)
+			}
+			if reached := gitkit.Git(t, h.RecordsBare, "rev-list", "--all"); strings.Contains(reached, dropped.held) {
+				t.Errorf("remove %v: a ref on origin reaches the held commit %s", flags, dropped.held)
+			}
+			if refs := gitkit.Git(t, recordsRoot, "for-each-ref", "refs/held-records/"+landedPairSlug); strings.TrimSpace(refs) != "" {
+				t.Errorf("remove %v: held-records ref = %q; want it gone", flags, refs)
+			}
+			if entry, found, err := pushledger.Read(h.Path, pairKey); err != nil || found {
+				t.Errorf("remove %v: pair ledger entry = %+v, found %v, %v; want none", flags, entry, found, err)
+			}
+		})
 	}
 
 	// A landing made with pushes off writes no entry and marks the board done itself, so it holds no pair.
-	td, err := pairteardown.New(h.Location)
-	if err != nil {
-		t.Fatalf("pairteardown.New: %v", err)
-	}
-	for _, tt := range []struct{ slug, skipAtRemoval string }{{"pushes-off-still-off", "1"}, {"pushes-off-back-on", ""}} {
-		t.Setenv("FABRIC_SKIP_PUSH", "")
-		landed := addLandedPair(t, h, tt.slug)
-		seedEntry(landed.slug, boardengine.StatusDone)
-		t.Setenv("FABRIC_SKIP_PUSH", tt.skipAtRemoval)
+	for _, tt := range []struct{ name, skipAtRemoval string }{{"PushesOffStillOff", "1"}, {"PushesOffBackOn", ""}} {
+		t.Run("ALandingWithPushesOffIsTornDown"+tt.name, func(t *testing.T) {
+			h, _ := copyLandedPairHub(t)
+			seedLandedEntry(t, h, boardengine.StatusDone)
+			td, err := pairteardown.New(h.Location)
+			if err != nil {
+				t.Fatalf("pairteardown.New: %v", err)
+			}
+			t.Setenv("FABRIC_SKIP_PUSH", tt.skipAtRemoval)
 
-		if _, err := td.RemovePair(pairteardown.Request{Slug: landed.slug, Force: true}); err != nil {
-			t.Errorf("RemovePair(%s) = %v; want nil", landed.slug, err)
-		}
-		if _, err := os.Stat(h.PairCodeWorktree(landed.slug)); !os.IsNotExist(err) {
-			t.Errorf("stat the pair of %s = %v; want it removed", landed.slug, err)
-		}
+			if _, err := td.RemovePair(pairteardown.Request{Slug: landedPairSlug, Force: true}); err != nil {
+				t.Errorf("RemovePair(%s) = %v; want nil", landedPairSlug, err)
+			}
+			if _, err := os.Stat(h.PairCodeWorktree(landedPairSlug)); !os.IsNotExist(err) {
+				t.Errorf("stat the pair of %s = %v; want it removed", landedPairSlug, err)
+			}
+		})
 	}
 }

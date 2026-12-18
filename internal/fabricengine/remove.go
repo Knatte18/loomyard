@@ -83,7 +83,17 @@ var ErrStrayPathKept = errors.New("a directory that is no worktree stays at the 
 // it must also finish the teardown once nothing of the pair remains.
 // An empty rerun names `lym fabric remove <slug>`.
 func (t *Topology) Remove(l *lymcwd.Location, slug string, force, remote bool, rerun string) (res fabriclayout.RemoveResult, err error) {
-	return t.removePair(l, slug, force, remote, false, rerun)
+	return t.removePair(l, slug, force, remote, false, false, rerun)
+}
+
+// RemoveDiscardingTaskBranch removes the slug's paired warp and weft worktrees, with their origin steps.
+// Uncommitted changes refuse it unless force is set, and rerun is the command that retries it.
+// A detached child runs the remote steps and then discards the slug's task branch, whether or not its work landed.
+// The discard archives the branch and deletes it, locally and on origin.
+// The child holds the pair's teardown lock, and it discards only when no remote step failed;
+// so the caller waits on neither, and a failed discard is mailed with the remote steps' notice.
+func (t *Topology) RemoveDiscardingTaskBranch(l *lymcwd.Location, slug string, force bool, rerun string) (fabriclayout.RemoveResult, error) {
+	return t.removePair(l, slug, force, true, false, true, rerun)
 }
 
 // RemoveLocal removes a paired warp and weft worktree without any origin step and without waiting on another writer.
@@ -95,11 +105,12 @@ func (t *Topology) Remove(l *lymcwd.Location, slug string, force, remote bool, r
 // It regenerates the hub workspace file with one attempt at its lock and reports WorkspaceSkipped when the lock is held.
 // The branch deletions keep their gates.
 func (t *Topology) RemoveLocal(l *lymcwd.Location, slug string, force bool) (res fabriclayout.RemoveResult, err error) {
-	return t.removePair(l, slug, force, false, true, "")
+	return t.removePair(l, slug, force, false, true, false, "")
 }
 
 // removePair removes a worktree pair. In localMode it skips every origin step and every wait on another writer.
-func (t *Topology) removePair(l *lymcwd.Location, slug string, force, remote, localMode bool, rerun string) (res fabriclayout.RemoveResult, err error) {
+// With discardTask its remote job also discards the slug's task branch.
+func (t *Topology) removePair(l *lymcwd.Location, slug string, force, remote, localMode, discardTask bool, rerun string) (res fabriclayout.RemoveResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
 
@@ -108,7 +119,7 @@ func (t *Topology) removePair(l *lymcwd.Location, slug string, force, remote, lo
 	if err != nil {
 		return fabriclayout.RemoveResult{}, err
 	}
-	run.facts.Rerun = rerun
+	run.facts.Rerun, run.facts.DiscardTask = rerun, discardTask
 	// The task worktree's removal reads the pair's anchor, so an unreadable one is refused before any mutation.
 	if _, err := lymcwd.NamedWorktree(l.HubPath, slug); err != nil {
 		return fabriclayout.RemoveResult{}, fmt.Errorf("read the anchor of %q: %w", slug, err)

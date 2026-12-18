@@ -186,24 +186,24 @@ use "lym fabric pairs".`,
 		Short:       "destroy a dual warp+weft worktree pair",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `remove tears down a warp+weft worktree pair: both worktrees, the warp
-junctions (_lym, .lym), its reed session and its weft branch. The local task branch is deleted too once its
+junctions (_lym, .lym), its reed session and its weft branch. The local task branch goes too once its
 work is pushed or landed on the parent branch recorded at "lym fabric add";
-otherwise it is kept, with the reason in code_branch_kept_reason, and the
+otherwise it is kept, the reason in code_branch_kept_reason, and the
 command still exits 0.
 
 Reach for it when a task is landed or abandoned. It waits up to two minutes for
-the pair's loom driver to go quiet, and refuses while the driver stays busy.
+the pair's loom driver to go quiet and refuses while the driver stays busy.
 
-It first reconciles the run against origin, the run-scope reconcile of
-<slug>. A run whose entry origin reads stopped is refused, naming the branch
-that stopped it and the way forward, then "lym fabric remove <slug>" again;
-the one exception is a run stopped only by a gone branch of its own, which the
-removal itself clears. A pair whose task worktree is already gone takes no
+It first reconciles <slug>'s run against origin. A run whose entry origin reads
+stopped is refused, naming the branch that stopped it and the way forward,
+except a run stopped only by a gone branch of its own, which the removal
+clears. A pair whose task worktree is already gone takes no
 reconcile: the local board decides, as it does when origin is unreachable.
 A run that origin reads ended, or owned by another machine, is removed locally:
 no archive tag, no remote branch step and no board write, and a --remote it
-drops is named in remote_skipped_reason. A run that is paused, or has nothing
-left to do, skips the quiet wait; its registered processes are ended and each
+drops is named in remote_skipped_reason. A run that is paused or has nothing
+left to do skips the quiet wait, as does one not removed locally whose agents
+are idle at a question. Its registered processes are ended and each
 {pid, role} is listed in ended_processes. The removal's network calls pass
 under any pause.
 

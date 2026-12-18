@@ -51,6 +51,8 @@ type RemoveFacts struct {
 	// Rerun is the command that retries the removal, empty when its caller named none.
 	Rerun        string
 	OriginRemote string
+	// DiscardTask has the removal's remote job discard the slug's task branch after its own steps, landed or not.
+	DiscardTask bool
 
 	// PairRead reports that Pair was read.
 	PairRead bool
@@ -468,6 +470,7 @@ func RemovalJob(snapshot Snapshot) TeardownJob {
 		ParentBranch:       facts.ParentBranch,
 		DeleteTaskOnOrigin: facts.Remote && ownBranch == "",
 		Rerun:              facts.Rerun,
+		DiscardTask:        facts.Remote && facts.DiscardTask,
 	}
 	if ownBranch != "" {
 		job.Then = &TeardownJob{

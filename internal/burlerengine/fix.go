@@ -48,6 +48,17 @@ var skippedRoutedFixerReport = "---\nspawned: false\ndispositions: []\n---\n\n" 
 	"## Deferred\n\n" +
 	"(none)\n"
 
+// skippedTerminalFixerReport is the fixer report written when the fix half is skipped on a terminal gate stop.
+// It applies when the review holds no fixer work and a gate stopped on a failure that no fixer mends.
+var skippedTerminalFixerReport = "---\nspawned: false\ndispositions: []\n---\n\n" +
+	"# Fixer report\n\n" +
+	"## Changes\n\n" +
+	"Nothing fixed: the review held no fixer work and a gate stopped on a failure that no fixer mends, so no fixer was spawned.\n\n" +
+	"## Disputed\n\n" +
+	"(none)\n\n" +
+	"## Deferred\n\n" +
+	"(none)\n"
+
 // FixRerun says why a fix runs again over a review an earlier fixer session already worked.
 // The zero value is a first fix over the review.
 type FixRerun struct {
@@ -63,8 +74,10 @@ type FixResult struct {
 	FixerReportPath string
 	Fix             Half
 	// Gate is a 1:1 passthrough of the fixer's shuttleengine.Result.Gate; nil means the fixer ran ungated or never ran.
+	// A skipped fix whose gate stopped terminally holds a failed Gate whose Reason is the stop's findings.
 	Gate *shuttleengine.GateOutcome
-	// Skipped is true when no fixer was spawned: the review held no findings and the round's gates passed.
+	// Skipped is true when no fixer was spawned: the review held no fixer work,
+	// and the round's gates passed or one stopped on a failure that no fixer mends.
 	// The fixer report was then written by the engine and Fix holds no session.
 	Skipped bool
 	// NotStarted is true when the fixer's provider never came up, so a producer can tell that from an agent that died mid-run.
@@ -125,6 +138,8 @@ func (p *Profile) fixTable(opts RunOpts, values map[string]string, skills []stri
 // A review with none runs opts.Gate once.
 // When every gate passes, Fix writes the fixer report itself and returns a skipped OutcomeDone with no session.
 // When a gate fails, the fixer is spawned with the failing gates' findings as its work.
+// A gate that fails terminally spawns nothing:
+// Fix writes the fixer report itself and returns a skipped OutcomeDone whose failed Gate holds the stop.
 // A gate whose closure errors is returned wrapped, with nothing spawned.
 // A fixer that never starts because its provider never came up is OutcomeDied with NotStarted set and a nil error.
 // A fixer that died or timed out is its outcome with a nil error.
@@ -150,16 +165,20 @@ func (e *Engine) Fix(p Profile, opts RunOpts, digest string) (FixResult, error) 
 
 	gateFindings := ""
 	if len(work) == 0 {
-		gateFindings, err = checkGates(opts.Gate)
+		var terminalStop string
+		gateFindings, terminalStop, err = checkGates(opts.Gate)
 		if err != nil {
 			return FixResult{}, err
+		}
+		if terminalStop != "" {
+			return e.skipFix(&p, skippedTerminalFixerReport, &shuttleengine.GateOutcome{Reason: terminalStop, Findings: terminalStop})
 		}
 		if gateFindings == "" {
 			report := skippedFixerReport
 			if routed > 0 {
 				report = skippedRoutedFixerReport
 			}
-			return e.skipFix(&p, report)
+			return e.skipFix(&p, report, nil)
 		}
 	}
 
@@ -209,16 +228,16 @@ func withoutClass(findings []Finding, class Class) []Finding {
 	return kept
 }
 
-// skipFix writes report as the fixer report for p and returns the skipped fix result.
-func (e *Engine) skipFix(p *Profile, report string) (FixResult, error) {
+// skipFix writes report as the fixer report for p and returns the skipped fix result, carrying gate.
+func (e *Engine) skipFix(p *Profile, report string, gate *shuttleengine.GateOutcome) (FixResult, error) {
 	if err := os.MkdirAll(filepath.Dir(p.FixerReportPath), 0o755); err != nil {
 		return FixResult{}, fmt.Errorf("burler: create the fixer report directory for %q: %w", p.FixerReportPath, err)
 	}
 	if err := os.WriteFile(p.FixerReportPath, []byte(report), 0o644); err != nil {
 		return FixResult{}, fmt.Errorf("burler: write the skipped fixer report %q: %w", p.FixerReportPath, err)
 	}
-	logger.Info("burler: fix skipped, the review held no findings and the gates pass", "fixerReportPath", p.FixerReportPath)
-	return FixResult{Outcome: shuttleengine.OutcomeDone, FixerReportPath: p.FixerReportPath, Skipped: true}, nil
+	logger.Info("burler: fix skipped, the review held no fixer work", "fixerReportPath", p.FixerReportPath, "gateStopped", gate != nil)
+	return FixResult{Outcome: shuttleengine.OutcomeDone, FixerReportPath: p.FixerReportPath, Skipped: true, Gate: gate}, nil
 }
 
 // acceptedReview reads the review file at p.ReviewPath and returns its findings.
@@ -242,8 +261,10 @@ func acceptedReview(p *Profile, digest string) ([]Finding, error) {
 // checkGates runs every entry of gate whose Attempts is above 0 once, in order.
 // It returns the findings of the entries that did not pass, each under its entry name.
 // It returns "" when every entry passes.
+// An entry that fails terminally ends the run of the entries at once:
+// its findings are returned as terminalStop, since no fixer mends such a stop.
 // A closure error is returned wrapped with the entry's name.
-func checkGates(gate shuttleengine.GateSpec) (string, error) {
+func checkGates(gate shuttleengine.GateSpec) (findings, terminalStop string, err error) {
 	var failed []string
 	for _, entry := range gate {
 		if entry.Attempts <= 0 {
@@ -251,13 +272,17 @@ func checkGates(gate shuttleengine.GateSpec) (string, error) {
 		}
 		result, err := entry.Gate()
 		if err != nil {
-			return "", fmt.Errorf("burler: gate %q could not run: %w", entry.Name, err)
+			return "", "", fmt.Errorf("burler: gate %q could not run: %w", entry.Name, err)
 		}
-		if !result.Passed {
-			failed = append(failed, fmt.Sprintf("## Gate %s\n\n%s\n", entry.Name, strings.TrimSpace(result.Findings)))
+		if result.Passed {
+			continue
 		}
+		if result.Terminal {
+			return "", strings.TrimSpace(result.Findings), nil
+		}
+		failed = append(failed, fmt.Sprintf("## Gate %s\n\n%s\n", entry.Name, strings.TrimSpace(result.Findings)))
 	}
-	return strings.Join(failed, "\n"), nil
+	return strings.Join(failed, "\n"), "", nil
 }
 
 // ProbeFix reports the state of the fix half p describes under opts, without waiting on it.

@@ -49,14 +49,21 @@ type remoteOutcome struct {
 	err             error
 	// then is what the job's follow-up did, nil when the job has none or its own steps stopped first.
 	then *remoteOutcome
+	// taskDiscardErr is the failure of the task branch's discard the job's DiscardTask asked for.
+	taskDiscardErr error
 }
 
-// failure returns the failure that stopped the job's steps, else the one that stopped its follow-up's.
+// failure returns the first failure among the job's steps, its follow-up's and the task branch's discard.
 func (o remoteOutcome) failure() error {
-	if o.err == nil && o.then != nil {
-		return o.then.failure()
+	if o.err != nil {
+		return o.err
 	}
-	return o.err
+	if o.then != nil {
+		if err := o.then.failure(); err != nil {
+			return err
+		}
+	}
+	return o.taskDiscardErr
 }
 
 // teardownChildReadHook, nil in production, runs inside runRemoteTeardown just before the job's snapshot is read.
@@ -64,6 +71,7 @@ var teardownChildReadHook func()
 
 // runRemoteTeardown runs job's remote steps from the location l of job.Worktree, recording on rec.
 // The job's follow-up runs next, once the job's own steps ended with no failure that stopped them.
+// The task branch's discard that job.DiscardTask asks for runs last, once neither stopped on a failure.
 // The caller holds the teardown lock; sleep is called between archive-tag push attempts.
 func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) remoteOutcome {
 	if teardownChildReadHook != nil {
@@ -74,7 +82,23 @@ func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.Teardo
 		then := runRemoteTeardownSteps(rec, l, *job.Then, sleep)
 		out.then = &then
 	}
+	if job.DiscardTask && out.failure() == nil {
+		out.taskDiscardErr = discardTaskBranchHeld(rec, l, job, sleep)
+	}
 	return out
+}
+
+// discardTaskBranchHeld archives and deletes the task branch of job's slug, locally and on origin.
+// It runs under the teardown lock its caller holds.
+// It loads the hub's fabric config afresh, since a teardown child is handed no topology.
+func discardTaskBranchHeld(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) error {
+	cfg, err := LoadConfig(ConfigDirs(l))
+	if err != nil {
+		return fmt.Errorf("discard the task branch of %q: load the fabric config: %w", job.Slug, err)
+	}
+	held := &inProcessHold{rec: rec, location: l, release: func() {}, sleep: sleep}
+	_, _, _, err = NewTopology(cfg).discardUnderHold(rec, l, job.Slug, job.Rerun, held)
+	return err
 }
 
 // runRemoteTeardownSteps runs the remote steps of job alone.
@@ -383,6 +407,9 @@ func teardownFailures(reader *snapshotReader, job fabriccore.TeardownJob, out re
 	outcome := out.teardown
 	if out.err != nil {
 		outcome.ArchiveError = out.err.Error()
+	}
+	if out.taskDiscardErr != nil {
+		outcome.TaskDiscardError = out.taskDiscardErr.Error()
 	}
 	failures := fabriccore.FailedTeardownSteps(job, outcome, push)
 	if job.Then != nil && out.then != nil {

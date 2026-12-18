@@ -93,7 +93,10 @@
 // A post or notice stamped as a review or budget escalation is dropped once its run has left the stop the stamp names:
 // the run no longer awaits, or its status records a halt key other than the stamp's.
 // A halt line is dropped once its run is no longer halted.
-// The orch then gets nothing, so it is never asked to settle a round something else settled first.
+// It is dropped too while the run awaits at an escalated round that already holds a recorded circling decision.
+// The run's status shows the resume only once the row runs again.
+// A post or notice stamped as an escalation is not dropped for that decision.
+// So the hand-back of an arbiter that handed on still reaches the orch.
 // A drop is recorded as a hub event, and a state that does not read lets the item go out.
 //
 // # The takeover

@@ -505,8 +505,9 @@ func TestCancelRun(t *testing.T) {
 			noCalls:   []string{"FinishCancel"},
 			marker:    "removed",
 			check: func(t *testing.T, r cancelReport, f *cancelFake) {
-				want := pairteardown.Request{Slug: cancelSlug, Force: true, Snapshot: true, Remote: true, LeaveClaim: true, ClearStray: true, Rerun: "lym batten cancel " + cancelSlug + " --remove"}
-				if f.removeRequest.Slug != want.Slug || !f.removeRequest.Force || !f.removeRequest.Snapshot || !f.removeRequest.Remote || !f.removeRequest.LeaveClaim || !f.removeRequest.ClearStray || f.removeRequest.Rerun != want.Rerun {
+				want := pairteardown.Request{Slug: cancelSlug, Force: true, Snapshot: true, Remote: true, DiscardTaskBranch: true, LeaveClaim: true, ClearStray: true, Rerun: "lym batten cancel " + cancelSlug + " --remove"}
+				if f.removeRequest.Slug != want.Slug || !f.removeRequest.Force || !f.removeRequest.Snapshot || !f.removeRequest.Remote || !f.removeRequest.DiscardTaskBranch ||
+					!f.removeRequest.LeaveClaim || !f.removeRequest.ClearStray || f.removeRequest.Rerun != want.Rerun {
 					t.Errorf("RemovePair request = %+v; want %+v", f.removeRequest, want)
 				}
 				if f.endRequest.Keep {
@@ -786,6 +787,25 @@ func TestCancelRun(t *testing.T) {
 			wantErr: `origin was unreachable, so the task branch of some-slug on origin could not be read; way forward: run "lym batten cancel some-slug --remove" again once origin answers`,
 			noCalls: append([]string{"TakeMarker", "TaskBranchOnOrigin"}, destructiveCancelCalls...),
 			marker:  "none",
+		},
+		{
+			name:   "RemovalThatHandedOffItsRemoteStepsLeavesTheDiscardToThem",
+			remove: true,
+			setup: func(f *cancelFake) {
+				f.worktreePresent = true
+				f.status = runningStatus(battenrecipe.NameRunShed)
+				f.parts = fabriclayout.PairParts{TaskWorktree: true, TaskBranch: true}
+				f.onOrigin = true
+				f.removeResult = fabriclayout.RemoveResult{RemoteHandedOff: true}
+			},
+			wantCalls: []string{"EndForCancel", "RemovePair", "RemoveRecords", "ClearClaim"},
+			noCalls:   []string{"TaskBranchOnOrigin", "DiscardTaskBranch"},
+			marker:    "removed",
+			check: func(t *testing.T, r cancelReport, f *cancelFake) {
+				if !f.removeRequest.DiscardTaskBranch || !r.PairRemoved {
+					t.Errorf("RemovePair request DiscardTaskBranch, report pair removed = %v, %v; want true, true", f.removeRequest.DiscardTaskBranch, r.PairRemoved)
+				}
+			},
 		},
 		{
 			name:   "TaskBranchOnOriginAloneIsLeftToDiscardWithRemove",

@@ -56,6 +56,7 @@ type remover struct {
 // An ended or owned_elsewhere verdict removes the pair locally.
 // A requested --remote is dropped, and the result names it.
 // Any other verdict removes it with the quiet wait, passing force and remote through unchanged.
+// A pair whose agents are idle at a question skips that wait.
 // A refusal or a reconcile error returns before the removal starts.
 // With remote, a slug of which nothing remains settles the unfinished teardown a pending record names,
 // and the result's one step is that settling; with no record to settle, the removal's pair-not-found refusal stands.
@@ -94,11 +95,12 @@ func (r remover) run(ctx context.Context, slug string, force, remote bool) (pair
 	var res pairteardown.Result
 	if verdict != fabriclayout.EntryEnded && verdict != fabriclayout.EntryOwnedElsewhere {
 		res, err = r.teardown(ctx, pairteardown.Request{
-			Slug:           slug,
-			Force:          force,
-			Remote:         remote,
-			QuietWait:      pairteardown.RemoveQuietWait,
-			RefuseWhenBusy: true,
+			Slug:            slug,
+			Force:           force,
+			Remote:          remote,
+			QuietWait:       pairteardown.RemoveQuietWait,
+			RefuseWhenBusy:  true,
+			QuietAtQuestion: true,
 		})
 	} else {
 		res, err = r.teardown(ctx, pairteardown.Request{

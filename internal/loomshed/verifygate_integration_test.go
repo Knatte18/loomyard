@@ -54,7 +54,7 @@ func TestVerifyGate_Scenario(t *testing.T) {
 	}
 	runGate := func(t *testing.T) (passed bool, findings string) {
 		t.Helper()
-		got, err := NewVerifyGate(worktree, worktree, verifyDir, "Webster-Burler gate", func() (string, error) { return told, nil }, nil, nil, nil, goComments, VerifyBudget{})()
+		got, err := NewVerifyGate(worktree, worktree, verifyDir, "Webster-Burler gate", func() (string, error) { return told, nil }, nil, nil, nil, goComments, VerifyBudget{}, true)()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
 		}
@@ -80,6 +80,27 @@ func TestVerifyGate_Scenario(t *testing.T) {
 			if !strings.Contains(findings, want) {
 				t.Errorf("Findings = %q; want it to contain %q", findings, want)
 			}
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("records the changed tests a passing command names as left unrun, and clears them on a pass naming none", func(t *testing.T) {
+		line := "gate test: the change adds or edits tier2 tests in a that this call does not run: TestLate; way forward: lym gate test --tier 2 ./a"
+		setVerifyCommand(t, "echo progress; echo '"+line+"'")
+		if passed, findings := runGate(t); !passed {
+			t.Fatalf("gate() findings = %q; want a pass", findings)
+		}
+		if got, err := verifytree.ReadUnrunTests(verifyDir); err != nil || got != line {
+			t.Errorf("ReadUnrunTests() = %q, %v; want %q", got, err, line)
+		}
+
+		setVerifyCommand(t, "echo nothing left unrun")
+		if passed, findings := runGate(t); !passed {
+			t.Fatalf("gate() findings = %q; want a pass", findings)
+		}
+		if got, err := verifytree.ReadUnrunTests(verifyDir); err != nil || got != "" {
+			t.Errorf("ReadUnrunTests() after a pass naming none = %q, %v; want no record", got, err)
 		}
 	}) {
 		return
@@ -184,7 +205,7 @@ func (f roundGateFixture) commitFiles(t *testing.T, files map[string]string) str
 // runGate runs the round form of the gate once, told the fixture's command and the given merge base reader, which may be nil.
 func (f roundGateFixture) runGate(t *testing.T, mergeBase func() (string, error)) (passed bool, findings string) {
 	t.Helper()
-	got, err := NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Code-Burler-Fix gate", func() (string, error) { return f.command, nil }, mergeBase, nil, nil, goComments, VerifyBudget{})()
+	got, err := NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Code-Burler-Fix gate", func() (string, error) { return f.command, nil }, mergeBase, nil, nil, goComments, VerifyBudget{}, false)()
 	if err != nil {
 		t.Fatalf("gate() error = %v; want nil", err)
 	}
@@ -193,7 +214,7 @@ func (f roundGateFixture) runGate(t *testing.T, mergeBase func() (string, error)
 
 // diffGate runs the darn form of the gate once, told the given command source, merge base reader and tree scope reader.
 func (f roundGateFixture) diffGate(command, mergeBase func() (string, error), treeScope func() (string, bool, error)) (shuttleengine.GateResult, error) {
-	return NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", command, mergeBase, treeScope, nil, goComments, VerifyBudget{})()
+	return NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", command, mergeBase, treeScope, nil, goComments, VerifyBudget{}, false)()
 }
 
 // TestVerifyGate_RoundScenario drives NewVerifyGate over a repo holding a small Go module and its gate.yaml, through the told command, the lint and the refusals.
@@ -378,7 +399,7 @@ func TestVerifyGate_RoundScenario(t *testing.T) {
 			{"TreeScopeError", toldCommand, baseOf(firstPass.Commit), func() (string, bool, error) { return "", false, errors.New("tree scope unreadable") }, "tree scope unreadable"},
 		}
 		for _, tt := range tests {
-			got, err := NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", tt.command, tt.mergeBase, tt.treeScope, nil, goComments, VerifyBudget{})()
+			got, err := NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", tt.command, tt.mergeBase, tt.treeScope, nil, goComments, VerifyBudget{}, false)()
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("%s: gate() error = %v; want it to contain %q", tt.name, err, tt.want)
 			}

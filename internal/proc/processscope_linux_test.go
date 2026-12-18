@@ -14,11 +14,15 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// journalReadUnderLoad bounds the test's read of the kernel journal.
+const journalReadUnderLoad = time.Minute
 
 func TestCapProcessMemory_KillsARunawayChildInTheScopeAndTheProcessLivesOn(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -89,13 +93,15 @@ func TestCapProcessMemory_KillsARunawayChildInTheScopeAndTheProcessLivesOn(t *te
 	if len(wantName) > 15 {
 		wantName = wantName[:15]
 	}
-	named, err := proc.OOMKillsInCgroup(cgroup)
+	// The journal search scans the whole boot's kernel messages,
+	// and on a host busy with other test binaries it outlasts the production bound.
+	named, err := proc.OOMKillsInCgroupWithin(cgroup, journalReadUnderLoad)
 	if err != nil {
-		t.Fatalf("OOMKillsInCgroup(%q) = %v; want nil", cgroup, err)
+		t.Fatalf("OOMKillsInCgroupWithin(%q, %v) = %v; want nil", cgroup, journalReadUnderLoad, err)
 	}
 	for _, kill := range named {
 		if kill.Name != wantName || kill.PID <= 0 {
-			t.Errorf("OOMKillsInCgroup(%q) names %+v; want only kills of %q", cgroup, kill, wantName)
+			t.Errorf("OOMKillsInCgroupWithin(%q, %v) names %+v; want only kills of %q", cgroup, journalReadUnderLoad, kill, wantName)
 		}
 	}
 }

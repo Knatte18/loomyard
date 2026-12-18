@@ -93,6 +93,8 @@ type fakeSubstrates struct {
 	paused    bool
 	hubEntry  bool
 	pausedErr error
+	// atQuestion is whether the pair's agents read idle at a question.
+	atQuestion bool
 	// awaitOrPassErr is what the pre-end run-lock wait answers; awaitSeen is what it was last called with.
 	awaitOrPassErr error
 	awaitSeen      awaitCall
@@ -121,8 +123,8 @@ type fakeSubstrates struct {
 
 // awaitCall is one call of the pre-end run-lock wait.
 type awaitCall struct {
-	paused, hubEntry bool
-	retry            string
+	paused, hubEntry, quietAtQuestion bool
+	retry                             string
 }
 
 func (f *fakeSubstrates) teardown() *Teardown {
@@ -165,11 +167,12 @@ func (f *fakeSubstrates) teardown() *Teardown {
 			f.calls = append(f.calls, "parked")
 			return f.parked, nil
 		},
-		driverPID: func(string) (int, bool) { return f.driverPID, f.driverFound },
-		paused:    func(string) (bool, bool, error) { return f.paused, f.hubEntry, f.pausedErr },
-		awaitOrPass: func(_ context.Context, _ string, paused, hubEntry bool, retry string) error {
+		driverPID:  func(string) (int, bool) { return f.driverPID, f.driverFound },
+		paused:     func(string) (bool, bool, error) { return f.paused, f.hubEntry, f.pausedErr },
+		atQuestion: func(string) bool { return f.atQuestion },
+		awaitOrPass: func(_ context.Context, _ string, paused, hubEntry, quietAtQuestion bool, retry string) error {
 			f.calls = append(f.calls, "awaitOrPass")
-			f.awaitSeen = awaitCall{paused: paused, hubEntry: hubEntry, retry: retry}
+			f.awaitSeen = awaitCall{paused: paused, hubEntry: hubEntry, quietAtQuestion: quietAtQuestion, retry: retry}
 			return f.awaitOrPassErr
 		},
 		ownedProcesses: func(owner string) ([]runproc.Record, error) {
@@ -489,6 +492,8 @@ func TestTeardown_CallSequence(t *testing.T) {
 		pausedErr      error
 		awaitOrPassErr error
 		owned          []runproc.Record
+		// atQuestion scripts whether the agents read idle at a question.
+		atQuestion bool
 		// wantAwait, when set, is what the pre-end run-lock wait must have been called with.
 		wantAwait *awaitCall
 		// wantEnded and wantSurvivors are the EndedProcesses and Survivors of the returned session result.
@@ -1077,6 +1082,22 @@ func TestTeardown_CallSequence(t *testing.T) {
 			wantCalls:   "readClaim,landed," + skippedEnd,
 		},
 		{
+			name:       "AgentAtAQuestionSkipsTheQuietWaitWhenTheRequestReadsItQuiet",
+			quiets:     []quietState{busy},
+			atQuestion: true,
+			request:    Request{Slug: "slug", RefuseWhenBusy: true, QuietAtQuestion: true},
+			wantCalls:  reads + skippedEnd,
+			wantAwait:  &awaitCall{quietAtQuestion: true, retry: "the removal"},
+		},
+		{
+			name:       "AgentAtAQuestionIsWaitedForWhenTheRequestDoesNotReadItQuiet",
+			quiets:     []quietState{busy},
+			atQuestion: true,
+			request:    Request{Slug: "slug", RefuseWhenBusy: true},
+			wantErrIs:  ErrDriverBusy,
+			wantCalls:  reads + "quiet",
+		},
+		{
 			name:           "RunLockRefusalFromTheWaitIsReturnedWithNothingEnded",
 			quiets:         []quietState{busy},
 			awaitOrPassErr: fmt.Errorf("%w: the run lock is held", ErrDriverBusy),
@@ -1121,7 +1142,7 @@ func TestTeardown_CallSequence(t *testing.T) {
 				endedProcs: tt.endedProcs, endOwnedErr: tt.endOwnedErr, driverLockHeld: tt.driverLockHeld,
 				driverPID: tt.driverPID, driverFound: tt.driverFound, battenAlive: tt.battenAlive,
 				paused: tt.paused, hubEntry: tt.hubEntry, pausedErr: tt.pausedErr, awaitOrPassErr: tt.awaitOrPassErr, owned: tt.owned,
-				runRecord: tt.runRecord, removeCancelledErr: tt.removeCancelledErr,
+				runRecord: tt.runRecord, removeCancelledErr: tt.removeCancelledErr, atQuestion: tt.atQuestion,
 			}
 			td := f.teardown()
 			if tt.goos != "" {

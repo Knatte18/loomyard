@@ -213,9 +213,9 @@ func TestHubCatchUp(t *testing.T) {
 	}
 
 	t.Run("A_records_store_that_lost_its_fetch_refspecs_returns_its_layout_error_not_ErrOriginUnreachable", func(t *testing.T) {
+		h := copyRegistered(t, &oneRepositoryHub)
 		// The records store's config is shared by the Bolt checkout, whose pull would fail first on the lost refspecs.
 		t.Setenv("BOARD_SKIP_GIT", "1")
-		h := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
 		// With no push the pair's records worktree is never read for its layout, so the answer is read after the refspecs went.
 		hubforge.AddPairWith(t, h, "alpha", fabricengine.AddOptions{SkipPush: true})
 		gitkit.Git(t, h.PairRecordsSibling("alpha"), "config", "--unset-all", "remote.origin.fetch")
@@ -241,7 +241,7 @@ func TestHubCatchUpReads(t *testing.T) {
 
 	t.Run("A_run_with_no_pair_here_over_a_records_store_that_lost_its_fetch_refspecs_returns_its_layout_error", func(t *testing.T) {
 		t.Parallel()
-		h := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
+		h := copyRegistered(t, &oneRepositoryHub)
 		gitkit.Git(t, h.PrimeRecords(), "config", "--unset-all", "remote.origin.fetch")
 		// Building the hub read the prime's layout, which the process caches by path,
 		// so the hub is read from a path the process has not read.

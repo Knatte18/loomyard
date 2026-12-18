@@ -200,6 +200,8 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - A check that need not stop a task names `upkeep`:
   the dead-code guard of [PATTERN-test-only-code](PATTERN-test-only-code.md),
   and every test that builds a real .NET project, whatever its package and whether or not it is watched.
+  The dead-code guard names `darn-guards` beside it, so the guard pass runs it once per implementation,
+  where a card gate would fail a card whose new function only a later card calls.
   The `upkeep` key's scope `marked` runs only the tests marked for it,
   each under its own file's tier whatever tiers the key lists,
   except that a `manual` tier must be listed by the key or covered by a tier it lists.
@@ -211,7 +213,8 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - A marker naming a key `gate.gates` does not hold refuses the gate, naming the test.
 - The marker stacks with the other directive lines in any order.
 - Bound: a break only a landing check sees fails a task first at Finalize, which costs a landing round.
-- Bound: dead code lands on `main` and waits for the next upkeep run to become a note.
+- Bound: dead code the guard pass's fixer leaves, or a merge from the parent brings in,
+  lands on `main` and waits for the next upkeep run to become a note.
 
 ## Reflective tests carry `//lym:seam`
 

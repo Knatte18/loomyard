@@ -29,7 +29,7 @@ import (
 // It fails the test on a constructor error.
 func newFixProducer(t *testing.T, runDir string, runner *shedfake.BurlerHalfRunner, spec halfProducerSpec) *BurlerFixProducer {
 	t.Helper()
-	p, err := NewBurlerFixProducer("burler-fix", "burler-review", BurlerHalfDeps{Runner: runner, Models: spec.models, Fans: spec.fans, RequiresFans: spec.requiresFans, GateFindingsPath: spec.gateFindingsPath, NotifyParent: spec.notifyParent, DecisionsEscalated: spec.decisionsEscalated, Assist: spec.assist, Parent: spec.parent, Snapshot: spec.snapshot, DecisionRecordPath: spec.decisionRecordPath}, spec.profile, spec.opts, runDir, spec.now)
+	p, err := NewBurlerFixProducer("burler-fix", "burler-review", BurlerHalfDeps{Runner: runner, Models: spec.models, Fans: spec.fans, RequiresFans: spec.requiresFans, GateFindingsPath: spec.gateFindingsPath, NotifyParent: spec.notifyParent, DecisionsEscalated: spec.decisionsEscalated, Assist: spec.assist, Parent: spec.parent, Snapshot: spec.snapshot, DecisionRecordPath: spec.decisionRecordPath, GotoVerb: spec.gotoVerb, ResumeVerb: spec.resumeVerb}, spec.profile, spec.opts, runDir, spec.now)
 	if err != nil {
 		t.Fatalf("NewBurlerFixProducer() error = %v; want nil", err)
 	}
@@ -50,8 +50,11 @@ func TestBurlerFixProducer_Call_RefusesARoundWithNoAcceptedReview(t *testing.T) 
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, runDir string)
+		// gotoVerb and resumeVerb are the told verbs of a driver other than loom; wantWayForward is the clause they give.
+		gotoVerb, resumeVerb, wantWayForward string
 	}{
 		{name: "an empty run directory", setup: func(t *testing.T, runDir string) {}},
+		{name: "a batten-driven run names the verbs that serve it", setup: func(t *testing.T, runDir string) {}, gotoVerb: "lym shed goto my-run", resumeVerb: "lym batten run my-run", wantWayForward: `way forward: run "lym shed goto my-run --to burler-review", then "lym batten run my-run"`},
 		{name: "a review with no record", setup: func(t *testing.T, runDir string) { writeRoundFile(t, roundReviewPath(runDir, 1)) }},
 		{name: "a record with no review", setup: func(t *testing.T, runDir string) {
 			if err := writeAcceptance(runDir, 1, "d1"); err != nil {
@@ -65,11 +68,17 @@ func TestBurlerFixProducer_Call_RefusesARoundWithNoAcceptedReview(t *testing.T) 
 			runDir := t.TempDir()
 			tt.setup(t, runDir)
 			runner := &shedfake.BurlerHalfRunner{FixResults: []burlerengine.FixResult{fixDone}}
-			p := newFixProducer(t, runDir, runner, newHalfSpec())
+			spec := newHalfSpec()
+			spec.gotoVerb, spec.resumeVerb = tt.gotoVerb, tt.resumeVerb
+			p := newFixProducer(t, runDir, runner, spec)
 
 			_, _, err := p.Call(context.Background())
 
-			want := "round 1 has no accepted review; " + wayForwardToReview
+			wayForward := wayForwardToReview
+			if tt.wantWayForward != "" {
+				wayForward = tt.wantWayForward
+			}
+			want := "round 1 has no accepted review; " + wayForward
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("Call() error = %v; want one containing %q", err, want)
 			}
@@ -391,13 +400,36 @@ func TestBurlerFixProducer_Call_SendsDecisionFindingsToTheParent(t *testing.T) {
 // a counted Stuck with an empty Path, the gate's reason and attempts.
 // A changed review is a hard error ending with the way forward;
 // both exits archive the review, fixer report and acceptance record together and drop the round's rerun record.
+// A gate that failed terminally halts the run with the gate's stop and log path instead.
+// A budget stop over a fixer report that parses archives nothing.
+// The row's next call then hands the kept round on for judgment.
+// Any other stop, or a report that does not parse, archives the fixer report alone, so a resume runs the fixer again.
 func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	const budgetStopClause = "The verify command's only failures are test packages over their time budget or their cost baseline: " +
+		"github.com/Knatte18/loomyard/internal/landingshed; tier0 github.com/Knatte18/loomyard/internal/landingshed rose past its cost baseline on host-a: " +
+		"git calls 2845 over a baseline of 2194 and 2400 allowed. No rerun or fixer mends it, so the run stops here; " +
+		"way forward: send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, " +
+		"or, for a cost the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", " +
+		"then resume it; each package's budget finding line in the output names what rose"
+	const unjudgedStopClause = "The verify command's test runner crashed in its run and its one rerun, so no test judged the code: tier1 (exit 134, SIGABRT). " +
+		"No change to the code mends it, so the run stops here; resuming it runs the gate again, " +
+		"and when the runner crashes again, find the runtime's own fault in the output"
+	const parsableReport = "---\nspawned: false\ndispositions: []\n---\n\n# Fixer report\n\n## Changes\n\nNothing fixed.\n"
+	const haltPrefix = "burler-fix round 1's gate stopped on a failure that no fix or review round mends: "
+	const haltMiddle = "; full log: /logs/verify.log; the accepted review is kept, so a resume with \"lym loom resume\" once that is settled "
+	terminalGate := func(stop string) burlerengine.FixResult {
+		return burlerengine.FixResult{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Attempts: 3, Reason: stop + ".\n\nFull log: /logs/verify.log\n", Entries: []shuttleengine.GateEntryOutcome{
+			{Name: "verify", Spans: []shuttleengine.GateSpan{{Kind: shuttleengine.GateSpanGate, Start: time.Date(2026, 8, 16, 15, 0, 0, 0, time.UTC), End: time.Date(2026, 8, 16, 15, 0, 3, 0, time.UTC)}}},
+		}}}
+	}
 	tests := []struct {
-		name       string
-		result     burlerengine.FixResult
-		err        error
+		name   string
+		result burlerengine.FixResult
+		err    error
+		// wantHalt marks a terminal gate: a Halt over the kept round, whose reason is wantReason.
+		wantHalt   bool
 		wantStuck  bool
 		wantErrIs  error
 		wantErrEnd string
@@ -411,10 +443,37 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 		wantFindings string
 		// finished marks a fix whose gate passed: a hand-on that archives nothing.
 		finished bool
+		// report is what the fixer writes as its fixer report, "x" when empty.
+		report string
+		// review replaces the accepted review's stub text when set, so a report is checked against a review that parses.
+		review string
+		// wantReportArchived marks a halt that archives the fixer report alone, so a resume runs the fixer again.
+		wantReportArchived bool
 	}{
-		{name: "a failed gate", result: burlerengine.FixResult{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Attempts: 3, Reason: "verify is red", Entries: []shuttleengine.GateEntryOutcome{
-			{Name: "verify", Spans: []shuttleengine.GateSpan{{Kind: shuttleengine.GateSpanGate, Start: time.Date(2026, 8, 16, 15, 0, 0, 0, time.UTC), End: time.Date(2026, 8, 16, 15, 0, 3, 0, time.UTC)}}},
-		}}}, wantStuck: true, wantReason: "verify is red", keepFindings: true},
+		{
+			name:         "a terminal budget stop halts with its counts and log path and keeps the round",
+			result:       terminalGate(budgetStopClause),
+			report:       parsableReport,
+			review:       "---\nverdict: APPROVED\n---\nlooks good\n",
+			wantHalt:     true,
+			wantReason:   haltPrefix + budgetStopClause + haltMiddle + "hands the finished fix to judgment",
+			keepFindings: true,
+		},
+		{
+			name:               "a terminal stop no test judged halts and archives the fixer report so a resume runs the fixer again",
+			result:             terminalGate(unjudgedStopClause),
+			report:             parsableReport,
+			wantHalt:           true,
+			wantReportArchived: true,
+			wantReason:         haltPrefix + unjudgedStopClause + haltMiddle + "runs the fixer again over the same review, and its gate runs again",
+		},
+		{
+			name:               "a terminal budget stop over a fixer report that does not parse archives the report",
+			result:             terminalGate(budgetStopClause),
+			wantHalt:           true,
+			wantReportArchived: true,
+			wantReason:         haltPrefix + budgetStopClause + haltMiddle + "runs the fixer again over the same review, and its gate runs again",
+		},
 		{
 			name:         "a failed non-terminal gate keeps its findings in the told file",
 			result:       burlerengine.FixResult{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Attempts: 3, Findings: "the gate's findings", Entries: []shuttleengine.GateEntryOutcome{{Name: "verify"}}}},
@@ -438,8 +497,15 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 			t.Parallel()
 			runDir := t.TempDir()
 			writeAcceptedRound(t, runDir, 1, "d1")
+			if tt.review != "" {
+				writeRoundFileWith(t, roundReviewPath(runDir, 1), tt.review)
+			}
 			runner := &shedfake.BurlerHalfRunner{FixResults: []burlerengine.FixResult{tt.result}, FixErrs: []error{tt.err}}
-			runner.DuringFix = func(int) { writeRoundFile(t, roundFixerReportPath(runDir, 1)) }
+			report := tt.report
+			if report == "" {
+				report = "x"
+			}
+			runner.DuringFix = func(int) { writeRoundFileWith(t, roundFixerReportPath(runDir, 1), report) }
 			planted := &fixerRerunRecord{ReviewDigest: "d1", Reason: "the round halted: x", Report: "old.md"}
 			if err := updateRoundSnapshot(runDir, 1, func(rec *roundSnapshot, _ bool) { rec.FixerRerun = planted }); err != nil {
 				t.Fatalf("updateRoundSnapshot: %v", err)
@@ -469,6 +535,31 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 				}
 				return
 			}
+			if tt.wantHalt {
+				if err != nil || outcome != shedengine.Stuck || !ptr.Halt || ptr.BudgetExempt || ptr.Path != roundReviewPath(runDir, 1) || ptr.Reason != tt.wantReason || ptr.GateAttempts == nil || *ptr.GateAttempts != 3 {
+					t.Errorf("Call() = %q, %+v, %v; want a Halt over round 1's review, reason %q and 3 attempts", outcome, ptr, err, tt.wantReason)
+				}
+				if ptr.StuckCause != "" {
+					t.Errorf("Call() pointer StuckCause = %q; want none, since no fresh review round settles the stop", ptr.StuckCause)
+				}
+				wantSpans := []shedengine.GateSpan{{Gate: "verify", Kind: shedengine.GateSpanKindGate, Start: "2026-08-16T15:00:00Z", End: "2026-08-16T15:00:03Z"}}
+				if !reflect.DeepEqual(ptr.GateSpans, wantSpans) {
+					t.Errorf("Call() pointer spans = %+v; want %+v", ptr.GateSpans, wantSpans)
+				}
+				for _, base := range []string{"round-1-review.md", "round-1-acceptance.md"} {
+					requireArchived(t, runDir, base, 0)
+				}
+				if tt.wantReportArchived {
+					requireArchived(t, runDir, "round-1-fixer-report.md", 1)
+					return
+				}
+				requireArchived(t, runDir, "round-1-fixer-report.md", 0)
+				resumed := shedfake.RequireOutcome(t, p, shedengine.Stuck)
+				if resumed.Path != roundReviewPath(runDir, 1) || !resumed.BudgetExempt || resumed.Halt || runner.FixCalls != 1 {
+					t.Errorf("resumed Call() pointer = %+v after %d Fix calls; want round 1 handed on for judgment with no new fixer", resumed, runner.FixCalls)
+				}
+				return
+			}
 			if tt.wantStuck {
 				wantReason := strings.ReplaceAll(tt.wantReason, "{path}", findingsPath)
 				if err != nil || outcome != shedengine.Stuck || ptr.Path != "" || ptr.BudgetExempt || ptr.Reason != wantReason || ptr.GateAttempts == nil || *ptr.GateAttempts != 3 {
@@ -476,12 +567,6 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 				}
 				if ptr.StuckCause != shedengine.StuckGateAttempts {
 					t.Errorf("Call() pointer StuckCause = %q; want %q", ptr.StuckCause, shedengine.StuckGateAttempts)
-				}
-				if tt.name == "a failed gate" {
-					wantSpans := []shedengine.GateSpan{{Gate: "verify", Kind: shedengine.GateSpanKindGate, Start: "2026-08-16T15:00:00Z", End: "2026-08-16T15:00:03Z"}}
-					if !reflect.DeepEqual(ptr.GateSpans, wantSpans) {
-						t.Errorf("Call() pointer spans = %+v; want %+v", ptr.GateSpans, wantSpans)
-					}
 				}
 			} else if !errors.Is(err, tt.wantErrIs) || !strings.HasSuffix(err.Error(), tt.wantErrEnd) {
 				t.Errorf("Call() error = %v; want it to wrap %v and end with %q", err, tt.wantErrIs, tt.wantErrEnd)

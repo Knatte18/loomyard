@@ -20,6 +20,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/verifytree"
+)
+
+// defaultGotoVerb and defaultResumeVerb are the commands a fix row names in its way forward when its deps tell none.
+const (
+	defaultGotoVerb   = "lym loom goto"
+	defaultResumeVerb = "lym loom resume"
 )
 
 // BurlerFixProducer is the shedadapters adapter over the fix half of a burlerengine round.
@@ -30,6 +37,9 @@ import (
 //
 // Both hand-backs for judgment, a finished fix and the highest complete round found still unjudged, are BudgetExempt.
 // Only the gate-failed exit is counted against this row, so its MaxBounces caps the gate-failed rounds of one generation.
+// A gate that failed terminally halts the run at this row instead, since no fresh review round mends such a failure.
+// A budget stop keeps the round for judgment.
+// Any other stop archives the fixer report alone, so a resume runs the fixer again.
 type BurlerFixProducer struct {
 	name      string
 	reviewRow string
@@ -47,6 +57,8 @@ type BurlerFixProducer struct {
 	opts               burlerengine.RunOpts
 	runDir             string
 	now                func() time.Time
+	// gotoVerb and resumeVerb are the commands the way forward of a refusal or a halt names.
+	gotoVerb, resumeVerb string
 }
 
 // Compile-time proof that *BurlerFixProducer satisfies shedengine.ShedProducer.
@@ -55,6 +67,7 @@ var _ shedengine.ShedProducer = (*BurlerFixProducer)(nil)
 // NewBurlerFixProducer returns a BurlerFixProducer identified as name.
 // It drives profile through deps.Runner under opts, with round artifacts under runDir.
 // reviewRow names the review row of the same segment, which the refusals' way forward sends the operator back to.
+// That way forward names deps.GotoVerb and deps.ResumeVerb, which default to the loom verbs when empty.
 // profile is a template whose ReviewPath and FixerReportPath fields are overwritten per round;
 // opts is a template whose Round, Review, Fix and NoteID fields are overwritten per attempt.
 // The first three come from the attempt and deps.Models.
@@ -73,9 +86,16 @@ func NewBurlerFixProducer(name, reviewRow string, deps BurlerHalfDeps, profile b
 	if now == nil {
 		now = time.Now
 	}
+	gotoVerb, resumeVerb := deps.GotoVerb, deps.ResumeVerb
+	if gotoVerb == "" {
+		gotoVerb = defaultGotoVerb
+	}
+	if resumeVerb == "" {
+		resumeVerb = defaultResumeVerb
+	}
 	opts.DecisionsRouted = deps.NotifyParent != nil || deps.DecisionsEscalated
 	opts.RowName = name
-	return &BurlerFixProducer{name: name, reviewRow: reviewRow, runner: deps.Runner, models: deps.Models, requiresFans: deps.RequiresFans, gateFindingsPath: deps.GateFindingsPath, notifyParent: deps.NotifyParent, decisionsEscalated: deps.DecisionsEscalated, profile: profile, opts: opts, runDir: runDir, now: now}, nil
+	return &BurlerFixProducer{name: name, reviewRow: reviewRow, runner: deps.Runner, models: deps.Models, requiresFans: deps.RequiresFans, gateFindingsPath: deps.GateFindingsPath, notifyParent: deps.NotifyParent, decisionsEscalated: deps.DecisionsEscalated, profile: profile, opts: opts, runDir: runDir, now: now, gotoVerb: gotoVerb, resumeVerb: resumeVerb}, nil
 }
 
 // sendDecisionFindings posts the decision-class findings of round's accepted review at reviewPath to the run's parent in one line.
@@ -157,7 +177,11 @@ func (p *BurlerFixProducer) sendHandedFindings(round int) {
 
 // wayForward is the way forward every refusal that needs the round reviewed again ends with.
 func (p *BurlerFixProducer) wayForward() string {
-	return fmt.Sprintf("way forward: run \"lym loom goto --to %s\", then \"lym loom resume\", in the task worktree", p.reviewRow)
+	where := ""
+	if p.gotoVerb == defaultGotoVerb {
+		where = ", in the task worktree"
+	}
+	return fmt.Sprintf("way forward: run \"%s --to %s\", then \"%s\"%s", p.gotoVerb, p.reviewRow, p.resumeVerb, where)
 }
 
 // archive renames the files of round that exist to stamped siblings, logging but never masking a failure.
@@ -255,6 +279,8 @@ func (p *BurlerFixProducer) recordedRerun(round int, digest string) burlerengine
 // A fixer that finished with a failed gate archives the review, fixer report and acceptance record together.
 // So does a review that changed since it was accepted.
 // The Bouncer's next round, or the operator's goto to the review row, then reviews afresh.
+// A gate that failed terminally halts the run with the gate's reason.
+// A budget stop whose fixer report passes its check archives nothing; any other stop archives the fixer report alone.
 // Every other failure archives the fixer report alone.
 // A fixer that could not be stopped returns its error with nothing archived.
 // A live session may still be writing the round's files.
@@ -436,15 +462,18 @@ func (p *BurlerFixProducer) errorExit(ctx context.Context, round int, token, ver
 // fixedExit maps a fix that reached OutcomeDone onto a round's return values.
 // It serves a spawned, a resumed and a skipped fix alike.
 //
-// A failed fixer gate archives the review, fixer report and acceptance record.
+// A fixer gate that failed after its re-prompts archives the review, fixer report and acceptance record.
 // It returns a counted Stuck with an empty Path, plus the gate's reason and attempts and the gate-attempts cause.
 // The Bouncer's next round then reviews afresh; a gate exhaustion is a determinate verdict, so it consumes no retry.
 // Otherwise it merges the fix half's usage, and a twill fixer's lenses and fork count, into the round's usage record.
 // It sends the parent the design findings the fixer handed over.
 // It then returns Stuck with the review as Path and BudgetExempt set.
+// A gate that failed terminally, on a stop no code change mends, ends as a Halt with the gate's reason.
 // A cancellation observed after the fix finished still yields an error, but a finished round's artifacts survive.
+// A terminal stop is the exception: the Halt is returned whatever the context says, so the run blocks on the stop.
 func (p *BurlerFixProducer) fixedExit(ctx context.Context, round int, result burlerengine.FixResult, archiveRound func()) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	if result.Gate != nil && !result.Gate.Passed {
+	terminal := result.Gate != nil && !result.Gate.Passed && result.Gate.Reason != ""
+	if result.Gate != nil && !result.Gate.Passed && !terminal {
 		archiveRound()
 		if cerr := cancelErr(ctx, p.name, burlerFixEngineLabel); cerr != nil {
 			return "", shedengine.OutputPointer{}, cerr
@@ -452,8 +481,10 @@ func (p *BurlerFixProducer) fixedExit(ctx context.Context, round int, result bur
 		logger.Warn("shedadapters: burler fix's gate did not pass", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "attempts", result.Gate.Attempts, "findingsPath", result.Gate.FindingsPath)
 		return shedengine.Stuck, shedengine.OutputPointer{GateAttempts: gateAttemptsPointer(result.Gate), GateSpans: gateSpansOf(result.Gate), Reason: gateFailedReason(result.Gate, p.gateFindingsPath), StuckCause: shedengine.StuckGateAttempts}, nil
 	}
-	if cerr := cancelErr(ctx, p.name, burlerFixEngineLabel); cerr != nil {
-		return "", shedengine.OutputPointer{}, cerr
+	if !terminal {
+		if cerr := cancelErr(ctx, p.name, burlerFixEngineLabel); cerr != nil {
+			return "", shedengine.OutputPointer{}, cerr
+		}
 	}
 	_, fix := p.models.Pick(round)
 	half := newHalfUsage(fix, result.Fix)
@@ -468,7 +499,68 @@ func (p *BurlerFixProducer) fixedExit(ctx context.Context, round int, result bur
 		logger.Warn("shedadapters: burler fix's usage record was not written", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "error", err)
 	}
 	p.sendHandedFindings(round)
-	return shedengine.Stuck, shedengine.OutputPointer{Path: roundReviewPath(p.runDir, round), GateAttempts: gateAttemptsPointer(result.Gate), GateSpans: gateSpansOf(result.Gate), BudgetExempt: true}, nil
+	if terminal {
+		return p.haltOnTerminalGate(ctx, round, result)
+	}
+	ptr := shedengine.OutputPointer{Path: roundReviewPath(p.runDir, round), GateAttempts: gateAttemptsPointer(result.Gate), GateSpans: gateSpansOf(result.Gate), BudgetExempt: true}
+	return shedengine.Stuck, ptr, nil
+}
+
+// haltOnTerminalGate returns the Halt for a fix whose gate stopped on a failure no fix or review round mends.
+// A budget stop whose fixer report passes its check keeps the whole round.
+// A resume then hands the finished fix to judgment.
+// Any other stop archives the fixer report alone, as does a report that is missing or fails the check:
+// a terminal result ends the run before the fixer-report check runs, and a tree no test judged has no verdict to hand on.
+// A resume then runs the fixer again over the same review, and its gate runs again.
+func (p *BurlerFixProducer) haltOnTerminalGate(ctx context.Context, round int, result burlerengine.FixResult) (shedengine.Outcome, shedengine.OutputPointer, error) {
+	logger.Warn("shedadapters: burler fix's gate stopped on a terminal failure; halting the run", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "attempts", result.Gate.Attempts)
+	stop := terminalGateStop(result.Gate.Reason)
+	resumes := fmt.Sprintf("so a resume with \"%s\" once that is settled hands the finished fix to judgment", p.resumeVerb)
+	if !strings.Contains(stop, verifytree.BudgetStopLead) || !p.fixerReportPasses(round) {
+		p.archiveReport(ctx, round, "the round halted: its gate stopped on a failure that no fix or review round mends: "+stop)
+		resumes = fmt.Sprintf("so a resume with \"%s\" once that is settled runs the fixer again over the same review, and its gate runs again", p.resumeVerb)
+	}
+	reason := fmt.Sprintf("%s round %d's gate stopped on a failure that no fix or review round mends: %s; the accepted review is kept, %s", p.name, round, stop, resumes)
+	return shedengine.Stuck, shedengine.OutputPointer{Path: roundReviewPath(p.runDir, round), GateAttempts: gateAttemptsPointer(result.Gate), GateSpans: gateSpansOf(result.Gate), Halt: true, Reason: reason}, nil
+}
+
+// fixerReportPasses reports whether round's fixer report parses and lists a disposition for each finding of its review.
+// The fixer-report gate entry makes the same check, but a terminal result ends the run before that entry runs.
+// The engine's own report of a skipped fix carries a `spawned` key, which a fixer's report may not;
+// the key is not held against it.
+func (p *BurlerFixProducer) fixerReportPasses(round int) bool {
+	reviewContent, err := os.ReadFile(roundReviewPath(p.runDir, round))
+	if err != nil {
+		return false
+	}
+	_, findings, err := burlerengine.ParseCurrentReview(reviewContent)
+	if err != nil {
+		return false
+	}
+	reportContent, err := os.ReadFile(roundFixerReportPath(p.runDir, round))
+	if err != nil {
+		return false
+	}
+	report, err := burlerengine.ParseFixerReport(reportContent)
+	if err != nil {
+		return false
+	}
+	report.Spawned = nil
+	return burlerengine.CheckFixerReport(report, findings, p.opts.DecisionsRouted) == nil
+}
+
+// terminalGateStop returns the first paragraph of a terminal gate's reason on one line, closed with the log's path.
+// That paragraph states the stop and its way forward; the paragraphs after it quote the log.
+// The path comes from the `Full log:` line among them, since the findings file dies with the run directory.
+func terminalGateStop(reason string) string {
+	first, rest, _ := strings.Cut(strings.TrimSpace(reason), "\n\n")
+	stop := strings.TrimSuffix(strings.Join(strings.Fields(first), " "), ".")
+	for _, line := range strings.Split(rest, "\n") {
+		if path, found := strings.CutPrefix(strings.TrimSpace(line), "Full log: "); found {
+			return stop + "; full log: " + path
+		}
+	}
+	return stop
 }
 
 // probeLiveFix asks the runner what became of a previous session's fixer for this round.

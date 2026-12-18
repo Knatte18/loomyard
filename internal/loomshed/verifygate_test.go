@@ -79,6 +79,12 @@ func TestVerifyFailureFindings(t *testing.T) {
 			wantNot: []string{"failed with exit code", "crashed", "timed out"},
 		},
 		{
+			name:   "a budget-only result with finding lines names each package's measured counts before the way forward",
+			result: verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/slow"},
+			log:    "ok  \texample.com/mod/a\t0.1s\n  gate test: budget finding: tier0 example.com/mod/slow rose past its cost baseline on host-a: git calls 2845 over a baseline of 2194 and 2400 allowed; way forward: cut its tests\n  gate test: budget finding: tier0 example.com/mod/slow rose past its cost baseline on host-a: git calls 2845 over a baseline of 2194 and 2400 allowed; way forward: cut its tests\nlast line\n",
+			want:   []string{"cost baseline: example.com/mod/slow; tier0 example.com/mod/slow rose past its cost baseline on host-a: git calls 2845 over a baseline of 2194 and 2400 allowed. No rerun or fixer mends it"},
+		},
+		{
 			name:    "budget findings beside another failure name its exit code as before",
 			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/slow", OtherFailuresStand: true},
 			want:    []string{"failed with exit code 1."},

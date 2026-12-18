@@ -164,11 +164,11 @@ func targetsReach(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 // cardChanges returns the worktree-relative paths that differ from the parent branch's merge base.
 // The comparison is against the working tree.
 // It reports false when the worktree has no parent branch or the diff cannot be read.
-// Every watched test of the scope then runs.
+// Every watched test of the scope then runs, and the call names no unrun changed test.
 func cardChanges(ctx context.Context, location *lymcwd.Location, root string) ([]string, bool) {
 	base, ok, err := parentMergeBase(location)
 	if err != nil {
-		logger.Warn("gate test: could not read the merge base with the parent branch; every watched test of the card scope runs", "cause", err)
+		logger.Warn("gate test: could not read the merge base with the parent branch; every watched test of the scope runs and no unrun changed test is named", "cause", err)
 		return nil, false
 	}
 	if !ok {
@@ -176,10 +176,68 @@ func cardChanges(ctx context.Context, location *lymcwd.Location, root string) ([
 	}
 	paths, err := impactset.ChangedPaths(ctx, root, base)
 	if err != nil {
-		logger.Warn("gate test: could not read the files changed since the merge base; every watched test of the card scope runs", "base", base, "cause", err)
+		logger.Warn("gate test: could not read the files changed since the merge base; every watched test of the scope runs and no unrun changed test is named", "base", base, "cause", err)
 		return nil, false
 	}
 	return paths, true
+}
+
+// isOwnCall reports whether request runs a --gate key of scope own under a scoper that narrows it.
+func isOwnCall(cfg gateslot.Config, request testRequest) bool {
+	return request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn && !cfg.Language().Gate.OwnAsDiff
+}
+
+// withChangedTests returns sc with the change's files read from the parent merge base, for a --gate key of scope own.
+// Its modules become the packages that hold a changed `_test.go` file.
+// So the call can run the edited tier over them and name the changed tests it leaves unrun.
+// That holds whatever narrowing sc carries.
+// A call of another key, and one whose change cannot be read, return sc as it is.
+func withChangedTests(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, sc scope) scope {
+	if !isOwnCall(cfg, request) {
+		return sc
+	}
+	sc.changed, sc.changesRead = cardChanges(ctx, location, root)
+	if sc.changesRead {
+		sc.modules = changedTestModules(cfg, root, sc.changed)
+	}
+	return sc
+}
+
+// changedTestModules returns the packages that hold a changed `_test.go` file of changed, per Go module.
+// The modules are the hub's tier module and those nested in it.
+// changed holds worktree-relative paths; a package is the module-relative target `./<dir>`, or `.` for the module root.
+// A test file in the deepest module holding its directory counts, and one outside every module or package does not.
+func changedTestModules(cfg gateslot.Config, root string, changed []string) []moduleTargets {
+	module, err := goModuleOf(cfg, root)
+	if err != nil {
+		return nil
+	}
+	modules, err := goModulesWithNested(module)
+	if err != nil {
+		return nil
+	}
+	var found []moduleTargets
+	for _, file := range changed {
+		dir := path.Dir(file)
+		if !strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		var holder *goModule
+		for i := range modules {
+			if isModulePackage(modules[i].rel, dir) && (holder == nil || len(modules[i].rel) > len(holder.rel)) {
+				holder = &modules[i]
+			}
+		}
+		if holder == nil {
+			continue
+		}
+		target := modulePackageOf(holder.rel, dir)
+		if target != "." {
+			target = "./" + target
+		}
+		found = append(found, moduleTargets{dir: holder.rel, targets: []string{target}})
+	}
+	return mergedModules(found)
 }
 
 // parentMergeBase returns the merge base of HEAD with the parent branch the pair's fabric origin record names.

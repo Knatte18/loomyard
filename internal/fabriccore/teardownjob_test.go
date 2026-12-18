@@ -86,6 +86,14 @@ func TestFailedTeardownSteps(t *testing.T) {
 			line + recordsDelete + ": lease lost; way forward: " + removeAgain + "; and at " + taskDelete + ": ls-remote refused; way forward: " + removeAgain,
 			removeAgain,
 		},
+		{
+			"RemoveTaskDiscardFailureNamesTheJobsRerun",
+			fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: "pair", Rerun: "lym batten cancel pair --remove"},
+			fabriccore.TeardownOutcome{TaskDiscardError: "tag push refused"}, nil,
+			[]fabriccore.TeardownStepFailure{{"the discard of its task branch", "tag push refused", "run `lym batten cancel pair --remove` again"}},
+			line + "the discard of its task branch: tag push refused; way forward: run `lym batten cancel pair --remove` again",
+			"run `lym batten cancel pair --remove` again",
+		},
 		{"TaskBranchKeptIsNoFailure", removeJob, fabriccore.TeardownOutcome{TaskKept: "3 commit(s) not landed"}, nil, nil, "", ""},
 		{"CleanOutcome", removeJob, fabriccore.TeardownOutcome{}, nil, nil, "", ""},
 	}

@@ -326,11 +326,10 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	budget.printLine(request.stderr)
 	code := failed.code
 	exe.keepMeasurements(code)
-	if sc.form == scopeCard {
-		printLines(request.stderr, unrunEditedTestLines(cfg, request.root, sc, reached))
-		if code == 0 {
-			printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
-		}
+	// A --card scope and a --gate key of scope own read the change's files, so both name the changed tests they leave unrun.
+	printLines(request.stderr, unrunEditedTestLines(cfg, request.root, sc, reached))
+	if sc.form == scopeCard && code == 0 {
+		printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
 	}
 	if closingLines := scopeKindOf(cfg).closingLines; closingLines != nil {
 		for _, line := range closingLines(cfg, plan, sc) {

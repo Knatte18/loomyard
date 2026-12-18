@@ -1,5 +1,5 @@
 // hubmutation_integration_test.go drives the fabric CLI's push, unwire, add and remove verbs as an ordered scenario.
-// The scenario runs against one real hub.
+// The steps share one real hub, but for the push-and-unwire step, which copies a hub of its own.
 // It covers the two-sided bypass push, "push" from a task pair and from the prime, "unwire" and its dry run,
 // and an add refused before any mutation.
 // It asserts each verb's envelope and exit-code contract.
@@ -26,6 +26,7 @@ import (
 )
 
 // TestCommand_HubMutationScenario runs the mutating-verb checks over one hub.
+// The task pair's step alone copies a hub of its own.
 // Steps run serially in this order, each one leaving state the next tolerates.
 // The scenario calls t.Parallel as a whole; no step does, because they share the one hub.
 func TestCommand_HubMutationScenario(t *testing.T) {
@@ -87,16 +88,15 @@ func TestCommand_HubMutationScenario(t *testing.T) {
 			// With unpushed commits on both sides of a task pair, "lym fabric push" run from the pair's code worktree exits 0.
 			// Both bare upstreams sit at their local checkout's HEAD, and nothing is reported as skipped.
 			// Bare "lym fabric unwire" in the pair then exits 0 with "applied":false and no mutation.
-			// "unwire --apply" then reports "applied":true.
-			// The pair is removed again so the later steps see the hub they expect.
-			const slug = "push-and-unwire-pair"
-			if code, output := runFabric(t, h.PrimeWorktree(), "add", slug); code != 0 {
-				t.Fatalf("Execute(add) = %d; want 0\noutput: %s", code, output)
-			}
+			// "unwire --apply" then reports "applied":true, and removing the unwired pair exits 0.
+			// The step copies a hub of its own that already holds the pair, so the later steps never see it.
+			const slug = hubforge.TemplatePairSlug
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
 			pairWarp, pairWeft := h.PairCodeWorktree(slug), h.PairRecordsSibling(slug)
 			gitkit.CommitFile(t, pairWarp, "warp-push.txt", "warp\n", "warp push")
 			gitkit.CommitFile(t, pairWeft, filepath.Join(lymdirs.LymDirName, "weft-push.txt"), "weft\n", "weft push")
 
+			warpBranch := gitkit.CurrentBranch(t, pairWarp)
 			weftBranch := gitkit.CurrentBranch(t, pairWeft)
 			wantWeftSHA := gitkit.RevParse(t, pairWeft, "HEAD")
 			wantWarpSHA := gitkit.RevParse(t, pairWarp, "HEAD")
@@ -112,8 +112,8 @@ func TestCommand_HubMutationScenario(t *testing.T) {
 			if got := gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+weftBranch); got != wantWeftSHA {
 				t.Errorf("weft bare %s = %s; want %s (the weft side was not pushed)", weftBranch, got, wantWeftSHA)
 			}
-			if got := gitkit.RevParse(t, h.CodeBare, "refs/heads/"+slug); got != wantWarpSHA {
-				t.Errorf("warp bare %s = %s; want %s (the warp side was not pushed)", slug, got, wantWarpSHA)
+			if got := gitkit.RevParse(t, h.CodeBare, "refs/heads/"+warpBranch); got != wantWarpSHA {
+				t.Errorf("warp bare %s = %s; want %s (the warp side was not pushed)", warpBranch, got, wantWarpSHA)
 			}
 
 			code, output = runFabric(t, pairWarp, "unwire")
@@ -137,8 +137,9 @@ func TestCommand_HubMutationScenario(t *testing.T) {
 				t.Errorf("unwire --apply envelope applied = false; want true\noutput: %s", output)
 			}
 
-			if code, output := runFabric(t, h.PrimeWorktree(), "remove", slug); code != 0 {
-				t.Fatalf("Execute(remove) = %d; want 0\noutput: %s", code, output)
+			code, output = runFabric(t, h.PrimeWorktree(), "remove", slug)
+			if code != 0 {
+				t.Fatalf("Execute(remove) of the unwired pair = %d; want 0\noutput: %s", code, output)
 			}
 		}},
 		{"AddLeftoverWarpIsBarePreflightError", func(t *testing.T) {

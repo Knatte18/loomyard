@@ -130,6 +130,19 @@ func TestWeaverProducer(t *testing.T) {
 		})
 	}
 
+	t.Run("BuildSkewIsTheCallsError", func(t *testing.T) {
+		t.Parallel()
+		skew := fmt.Errorf("%w: batch 01-a stopped: %w", weaverengine.ErrBuildSkew, errors.New("stencil written by a newer build"))
+		var calls int
+		p := NewWeaverProducer("loom", weaverRunner(weaverengine.RunResult{}, skew, &calls), weaverDeps(t))
+
+		outcome, _, err := p.Call(context.Background())
+
+		if outcome != "" || !errors.Is(err, weaverengine.ErrBuildSkew) {
+			t.Errorf("Call() = %q, %v; want no outcome and the skew as the error", outcome, err)
+		}
+	})
+
 	t.Run("UnrecognizedOutcomeIsAnError", func(t *testing.T) {
 		t.Parallel()
 		var calls int

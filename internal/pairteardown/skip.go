@@ -1,7 +1,8 @@
 // skip.go decides which pairs skip the quiet wait.
 // It waits for such a pair's run lock before the owned processes are ended.
-// A holder that a pause or a network-gate wait leaves behind passes the wait;
-// the owned-process end and the loop end reach it.
+// A holder that a pause or a network-gate wait leaves behind passes at once, with no wait.
+// So does one that an agent's question leaves behind, when the request reads it as quiet.
+// The owned-process end and the loop end reach such a holder.
 // It also holds EndBeforeSessionDown:
 // the local-state reading and owned-process end that `lym reed down` runs before it kills a pair's session.
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -27,8 +29,9 @@ import (
 // an ended or owned_elsewhere verdict;
 // a live pause entry covering the slug;
 // a board entry that reads done;
-// or a Finalize Done in the task worktree's status history with no live registered batten:
-// batten still runs Land and deploy after Finalize Done.
+// a Finalize Done in the task worktree's status history with no live registered batten;
+// or, with req.QuietAtQuestion, agents that are idle at a question.
+// The batten condition holds because batten still runs Land and deploy after Finalize Done.
 // A read error is returned.
 func (t *Teardown) driverChecksSkipped(req Request) (bool, error) {
 	if req.Verdict == fabriclayout.EntryEnded || req.Verdict == fabriclayout.EntryOwnedElsewhere {
@@ -49,11 +52,16 @@ func (t *Teardown) driverChecksSkipped(req Request) (bool, error) {
 		return true, nil
 	}
 	landed, err := t.landed(req.Slug)
-	if err != nil || !landed {
+	if err != nil {
 		return false, err
 	}
-	alive, err := t.battenAlive(req.Slug)
-	return !alive, err
+	if landed {
+		alive, err := t.battenAlive(req.Slug)
+		if err != nil || !alive {
+			return !alive && err == nil, err
+		}
+	}
+	return req.QuietAtQuestion && t.atQuestion(req.Slug), nil
 }
 
 // ErrRunRunning marks a refusal to end a pair's processes because its run is running and no pause covers it.
@@ -70,7 +78,8 @@ var ErrRunRunning = errors.New("the run is running and unpaused")
 // and no registered batten is alive.
 // For a run judged parked from its committed park mark, only a registered batten process counts as a batten alive.
 // It then waits for the run lock and ends the registered processes;
-// a holder that a pause or a network-gate wait leaves behind passes the wait.
+// a holder that a pause or a network-gate wait leaves behind passes at once,
+// and any other holder is waited for, bounded.
 // A run that is running and unpaused is refused with an error that wraps ErrRunRunning, and nothing is ended.
 // A refused run-lock wait is returned as it is;
 // processes that survive the end are returned wrapped with each survivor's pid.
@@ -90,7 +99,7 @@ func (t *Teardown) EndBeforeSessionDown(ctx context.Context, slug string) ([]run
 		return nil, fmt.Errorf("%w: pair %q; pause it with `lym tender pause %s`, then run `lym reed down` again", ErrRunRunning, slug, slug)
 	}
 
-	if err := t.awaitOrPass(ctx, slug, covered, hubEntry, "`lym reed down`"); err != nil {
+	if err := t.awaitOrPass(ctx, slug, covered, hubEntry, false, "`lym reed down`"); err != nil {
 		return nil, err
 	}
 	ended, err := t.endOwned(slug, runproc.RoleDobby)
@@ -171,22 +180,39 @@ func (t *Teardown) pausedIn(slug string) (covered, hubEntry bool, err error) {
 	return covered, hubEntry, nil
 }
 
-// awaitRunLockOrPass waits, bounded by runLockWait, for the present task worktree's run lock to be released.
-// At the bound it reads the holder: the newest unfinished step's pid, or else the slug's registered driver.
+// awaitRunLockOrPass returns once the present task worktree's run lock is free or its holder passes.
 // It returns nil when the holder passes:
-// a waiting marker of the slug names the holder's pid, or the slug is paused and no parent lock record names it.
-// Any other holder is refused with an error that names retry as the step to run again.
-func (t *Teardown) awaitRunLockOrPass(ctx context.Context, slug string, paused, hubEntry bool, retry string) error {
+// a waiting marker of the slug names the holder's pid,
+// or the pair's agents are stopped and no parent lock record names the slug.
+// A pause stops them, and so does a question when quietAtQuestion is set.
+// Such a holder is passed at once, with no wait, and left to the owned-process and loop ends.
+// Any other holder is waited for, bounded by runLockWait.
+// One still holding the lock then is refused with an error that names retry as the step to run again.
+func (t *Teardown) awaitRunLockOrPass(ctx context.Context, slug string, paused, hubEntry, quietAtQuestion bool, retry string) error {
 	task, err := t.taskLocation(slug)
 	if err != nil {
 		return err
 	}
 	lockPath := shedrun.RunLock(task, shedrun.SelfRunID)
+	err = awaitRunLockFree(ctx, lockPath, 0, t.sleep)
+	if !errors.Is(err, errRunLockHeld) {
+		return err
+	}
+	if err := t.judgeRunLockHolder(task, slug, lockPath, paused, hubEntry, quietAtQuestion, retry); !errors.Is(err, ErrDriverBusy) {
+		return err
+	}
 	err = awaitRunLockFree(ctx, lockPath, int(runLockWait/quietPollInterval), t.sleep)
 	if !errors.Is(err, errRunLockHeld) {
 		return err
 	}
+	return t.judgeRunLockHolder(task, slug, lockPath, paused, hubEntry, quietAtQuestion, retry)
+}
 
+// judgeRunLockHolder reads the holder of the held run lock at lockPath:
+// the newest unfinished step's pid, or else the slug's registered driver.
+// It returns nil when the holder passes, and otherwise the ErrDriverBusy refusal naming retry;
+// a failed read is returned as it is.
+func (t *Teardown) judgeRunLockHolder(task *lymcwd.Location, slug, lockPath string, paused, hubEntry, quietAtQuestion bool, retry string) error {
 	holder, holderKnown := shedverbs.RunningStepPID(shedrun.StepsDir(task, shedrun.SelfRunID))
 	if !holderKnown {
 		holder, holderKnown = t.driverPID(slug)
@@ -204,7 +230,8 @@ func (t *Teardown) awaitRunLockOrPass(ctx context.Context, slug string, paused, 
 	if err != nil {
 		return err
 	}
-	if runLockHolderPasses(holder, holderKnown, waiting, slug, paused, parentLocked) {
+	stopped := paused || (quietAtQuestion && !parentLocked && t.atQuestion(slug))
+	if runLockHolderPasses(holder, holderKnown, waiting, slug, stopped, parentLocked) {
 		return nil
 	}
 	return runLockRefusal(holder, holderKnown, slug, lockPath, t.goos, retry, paused, hubEntry, parentLocked)
@@ -213,10 +240,10 @@ func (t *Teardown) awaitRunLockOrPass(ctx context.Context, slug string, paused, 
 // runLockHolderPasses reports whether the run lock's holder is left for the owned-process and loop ends to reach.
 // It passes when a waiting marker of the slug names the holder's own pid;
 // that holder is waiting at the network gate.
-// It also passes when a pause covers the slug and no parent lock record names it;
-// such a holder is a step waiting on its interrupted agent.
-// The paused pass applies to a known and an unknown holder alike.
-func runLockHolderPasses(holder int, holderKnown bool, waiting []pauserecord.WaitingMarker, slug string, paused, parentLocked bool) bool {
+// It also passes when the pair's agents are stopped and no parent lock record names the slug.
+// A pause or a question stops an agent, and such a holder is a step waiting on it.
+// The stopped pass applies to a known and an unknown holder alike.
+func runLockHolderPasses(holder int, holderKnown bool, waiting []pauserecord.WaitingMarker, slug string, stopped, parentLocked bool) bool {
 	if holderKnown {
 		for _, marker := range waiting {
 			if marker.Slug == slug && marker.PID == holder {
@@ -224,7 +251,7 @@ func runLockHolderPasses(holder int, holderKnown bool, waiting []pauserecord.Wai
 			}
 		}
 	}
-	return paused && !parentLocked
+	return stopped && !parentLocked
 }
 
 // runLockRefusal builds the ErrDriverBusy refusal for a run lock holder that does not pass;

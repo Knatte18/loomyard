@@ -23,7 +23,14 @@ Read such a commit with `git show <commit>` before you change the code it touche
 
 {{template "gatefix-fragment-fix-rules"}}
 - Read the card file or files under `_lym/plan/` that the ids name, and the worktree's uncommitted diff, before you change anything: the card says what the change is for, and the diff says what the fork has done so far.
-- Commit nothing: the fork commits the card, and your uncommitted change stays in the worktree for it to read.
+- Commit only each edit you make to a file outside the fork's uncommitted diff, the files `git status` listed before your first edit.
+  Stage those files by path with `git add <path>...`, never with `-A`, `-u` or a directory:
+  those take the fork's card work into your commit.
+  The fork's card commit then holds only the card's work,
+  and an edit you leave uncommitted outside that diff fails the card gate call.
+{{template "gatefix-fragment-commit-subject"}}
+- Leave uncommitted each edit you make to a file the fork's uncommitted diff already touches:
+  it is the card's work, which the fork reads and commits.
 - Re-run only each check that failed, as a foreground Bash call under the gate rule in {{template "engine-standing-instructions"}}, and fix what it still reports.
   The report heads each failed run with its label, such as `tier0`, `vet tier1`, `build` or `lint comments`, and the label decides the re-run:
   - A failed C# test of a `tier<N>` run: `lym gate test --tier <N> <its test project> -- --filter 'FullyQualifiedName~<its name without arguments>'`.

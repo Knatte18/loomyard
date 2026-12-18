@@ -35,9 +35,12 @@ func TestAwaitRunLockOrPass(t *testing.T) {
 		paused, hubEntry bool
 		// parentLock records a live parent lock owned by the slug; waiting writes a waiting marker carrying the holder's pid.
 		parentLock, waiting bool
-		wantPass            bool
-		wantContains        []string
-		wantNotContains     []string
+		// atQuestion is whether the pair's agents read idle at a question; quietAtQuestion is the request's flag.
+		atQuestion      bool
+		quietAtQuestion bool
+		wantPass        bool
+		wantContains    []string
+		wantNotContains []string
 	}{
 		{
 			name: "HubEntryUnderAParentLockRefusesWithTheNoSlugResume", holdLock: true, paused: true, hubEntry: true, parentLock: true,
@@ -50,6 +53,8 @@ func TestAwaitRunLockOrPass(t *testing.T) {
 		},
 		{name: "WaitingMarkerOfTheHoldersPidPassesUnderAParentLock", holdLock: true, parentLock: true, waiting: true, wantPass: true},
 		{name: "PausedWithNoParentLockPasses", holdLock: true, paused: true, wantPass: true},
+		{name: "UnpausedAgentAtAQuestionPasses", holdLock: true, atQuestion: true, quietAtQuestion: true, wantPass: true},
+		{name: "AgentAtAQuestionIsRefusedWhenItIsNotReadAsQuiet", holdLock: true, atQuestion: true, wantContains: []string{"lym tender pause slug"}},
 		{name: "FreeLockPassesAtOnce", wantPass: true},
 	}
 	for _, tt := range tests {
@@ -107,19 +112,20 @@ func TestAwaitRunLockOrPass(t *testing.T) {
 
 			sleeps := 0
 			td := &Teardown{
-				prime:     prime,
-				goos:      "linux",
-				sleep:     func(context.Context, time.Duration) error { sleeps++; return nil },
-				driverPID: func(string) (int, bool) { return 0, false },
+				prime:      prime,
+				goos:       "linux",
+				sleep:      func(context.Context, time.Duration) error { sleeps++; return nil },
+				driverPID:  func(string) (int, bool) { return 0, false },
+				atQuestion: func(string) bool { return tt.atQuestion },
 			}
-			err = td.awaitRunLockOrPass(context.Background(), "slug", tt.paused, tt.hubEntry, retry)
+			err = td.awaitRunLockOrPass(context.Background(), "slug", tt.paused, tt.hubEntry, tt.quietAtQuestion, retry)
 
 			if tt.wantPass {
 				if err != nil {
 					t.Fatalf("awaitRunLockOrPass() = %v; want nil", err)
 				}
-				if !tt.holdLock && sleeps != 0 {
-					t.Errorf("sleeps = %d; want none for a lock free at once", sleeps)
+				if sleeps != 0 {
+					t.Errorf("sleeps = %d; want none, since a free lock and a holder that passes are both passed at once", sleeps)
 				}
 				return
 			}

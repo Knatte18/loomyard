@@ -1641,7 +1641,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 	// A recipe row's entry gate checks its setting operands at build.
 	// Build needs no task worktree, and the gate's evaluation errors name the resume command.
 	env.SettingKnown = configreg.CheckSettingKey
-	env.Resume = fmt.Sprintf("lym batten run %s", slug)
+	env.Resume, env.GotoVerb = fmt.Sprintf("lym batten run %s", slug), fmt.Sprintf("lym shed goto %s", slug)
 	env.Command = c.commandDeps(location, slug, executable, locateTask)
 
 	c.beam = hubLandingSeams(location, slug)

@@ -604,6 +604,34 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
+	f.step(t, "a key of scope own runs tier1 over a changed package whose tier1 test file the change edits and names a changed test no run of it reaches, explicit targets included", func(t *testing.T) {
+		f.writeGates(t, "go", nil)
+		f.edit(t, "lib/use_test.go", fmt.Sprintf(scopesTier1File, "One"))
+		f.edit(t, "lib/late_test.go", "//go:build tier3\n\npackage lib\n\nimport \"testing\"\n\nfunc TestLate(t *testing.T) {}\n")
+		g := f.gate(t, f.pair, nil, "--gate", "darn-write")
+		if got := g.tierArgs(t); len(got) < 2 || !slices.Equal(got[0], []string{"./lib"}) || !slices.Equal(got[1], []string{"./lib"}) {
+			t.Errorf("tier invocations = %q; want tier0 and then tier1 over the changed package ./lib first", got)
+		}
+		for _, want := range []string{
+			"gate test: the change edits test files in lib, so tier1 runs over those packages too\n",
+			"gate test: the change adds or edits tier3 tests in lib that this call does not run: TestLate; way forward: lym gate test --tier 3 ./lib -- -run '^(TestLate)$'\n",
+		} {
+			if !strings.Contains(g.stdout.String(), want) {
+				t.Errorf("stdout = %q; want the line %q", g.stdout.String(), want)
+			}
+		}
+
+		// The pass above is on this tree, so the next call needs a record of its own to run.
+		// The tree-scoped command is the key's call followed by targets, which run alone and still leave the changed tests unrun.
+		f.removeGreen(t)
+		targeted := f.gate(t, f.pair, nil, "--gate", "darn-write", "./other")
+		f.wantArgs(t, targeted, []string{"./other"})
+		want := "gate test: the change adds or edits tier3 tests in lib that this call does not run: TestLate; way forward: lym gate test --tier 3 ./lib -- -run '^(TestLate)$'\n"
+		if !strings.Contains(targeted.stdout.String(), want) {
+			t.Errorf("explicit-targets stdout = %q; want the line %q", targeted.stdout.String(), want)
+		}
+	})
+
 	f.step(t, "a computed scope under dotnet runs the selected test project once with its class filter", func(t *testing.T) {
 		f.writeDotnet(t, nil)
 		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")

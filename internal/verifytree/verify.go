@@ -172,11 +172,14 @@ func (r Result) UnjudgedAdvice() string {
 // cutting a package's tests, or raising its cost, is a design call for the writer, never a cold fix.
 func (r Result) BudgetOnly() bool { return r.BudgetFindings != "" && !r.OtherFailuresStand }
 
+// BudgetStopLead opens the words BudgetStop says, ahead of the packages it names.
+const BudgetStopLead = "only failures are test packages over their time budget or their cost baseline: "
+
 // BudgetStop says what stopped a budget-only result, as words that follow a possessive such as "the verify command's".
 // When the budget line states it, the words also say which of the packages' test or fixture files the change edits.
 // A reader can then weigh a rise in a package whose tests the change left alone against the host's load.
 func (r Result) BudgetStop() string {
-	stop := "only failures are test packages over their time budget or their cost baseline: " + r.BudgetFindings
+	stop := BudgetStopLead + r.BudgetFindings
 	switch {
 	case !r.BudgetTestsStated:
 		return stop

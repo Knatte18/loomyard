@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -164,6 +165,8 @@ func (d detachRun) endedBudgetOnly() bool {
 // It stops the record's strand when the record cannot be attached to: the card fixer is off or the wait failed.
 // It marks the record dead only once that stop succeeded.
 // A failed stop ends the call with exit 1 and the way forward, and leaves the record live.
+// A wait that ended marks the record terminal.
+// It then ends the call with exit 1 when the fixer's tree breaks the card's commit apart from the fixer's own.
 // It reports true with the exit to write when the call ends here.
 func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, seams detachSeams, kit cardFixerKit, on bool, store keyFixerStore) (detachExit, bool) {
 	live, err := store.Live()
@@ -188,6 +191,12 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 		if err := store.markTerminal(outcome.status, outcome.deadReason); err != nil {
 			logger.Warn("gate run-detached: could not mark the fixer record terminal", "dir", d.dir, "cause", err)
 		}
+		if live.ReportPath != "" {
+			before, _ := readRunFile[treeRecord](filepath.Join(filepath.Dir(live.ReportPath), treeFile))
+			if d.appendFixerTreeFindings(before, seams.treeIdentity(kit.worktreeRoot)) {
+				return detachExit{Code: 1}, true
+			}
+		}
 		d.writePhase(runPhase{State: phaseStarting})
 		return detachExit{}, false
 	}
@@ -211,6 +220,9 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 // The phase is `phaseFixing` from before the spawn until the re-run starts.
 // The report the fixer reads is the first run's stderr with its budget line left out,
 // so a fixer handed test failures beside budget findings never acts on the findings.
+// A fixer edit left uncommitted outside the caller's uncommitted work fails the call, with a line naming the paths;
+// the caller's card commit would otherwise take that edit in.
+// So does a path of the caller's uncommitted work that the fixer committed or reverted.
 // A launch that cannot be built or started ends with the first run's exit and a stderr line saying no fixer ran.
 // A passed lease or a terminating signal during the phase stops the fixer and ends the call abandoned.
 // It marks the fixer's record dead only once the stop succeeded.
@@ -253,7 +265,9 @@ func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateT
 		outcome = fixerOutcome{status: gatefixer.StatusDead, deadReason: gatefixer.DeadReasonDied}
 	}
 
-	d.rewriteTreeIdentity(seams.treeIdentity(kit.worktreeRoot))
+	before, _ := readRunFile[treeRecord](d.path(treeFile))
+	after := seams.treeIdentity(kit.worktreeRoot)
+	d.rewriteTreeIdentity(after)
 	d.writePhase(runPhase{State: phaseStarting})
 	rerun := d.runRequest(ctx, request, gateTree, seams.leaseRead())
 	// Marked only once the re-run has a result over the fixer's finished tree;
@@ -261,10 +275,69 @@ func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateT
 	if err := store.markTerminal(outcome.status, outcome.deadReason); err != nil {
 		logger.Warn("gate run-detached: could not mark the fixer record terminal", "dir", d.dir, "cause", err)
 	}
-	if !rerun.Abandoned {
-		d.appendStderr("\n## Cold fixer reply\n\n" + outcome.note() + "\n")
+	if rerun.Abandoned {
+		return rerun
+	}
+	d.appendStderr("\n## Cold fixer reply\n\n" + outcome.note() + "\n")
+	if d.appendFixerTreeFindings(before, after) {
+		rerun.Code = max(rerun.Code, 1)
 	}
 	return rerun
+}
+
+// appendFixerTreeFindings compares before, the tree a red run judged, with after, the tree a cold fixer left.
+// It appends a stderr line for each way the fixer's change breaks the card's commit apart from the fixer's own.
+// One line names the paths the fixer left uncommitted outside the card's uncommitted work.
+// The other names the card's uncommitted paths the fixer committed or reverted.
+// It reports whether it appended any line.
+func (d detachRun) appendFixerTreeFindings(before, after treeRecord) bool {
+	left := uncommittedOutsideCardWork(before, after)
+	gone := cardWorkGone(before, after)
+	if len(left) > 0 {
+		d.appendStderr(fmt.Sprintf("\ngate test: the cold fixer left edits uncommitted outside the card's uncommitted work: `%s`; the card's commit would take them in; "+
+			"way forward: commit those paths on their own, staged by path with `git add`, with the subject `fix: <what they repair>`, then run the same gate call again\n",
+			strings.Join(left, "`, `")))
+	}
+	if len(gone) > 0 {
+		d.appendStderr(fmt.Sprintf("\ngate test: the cold fixer committed or reverted the card's uncommitted work: `%s`; "+
+			"way forward: inspect the fixer's fix commits with `git log` and `git show`, restore the card's work, then run the same gate call again\n",
+			strings.Join(gone, "`, `")))
+	}
+	return len(left)+len(gone) > 0
+}
+
+// uncommittedOutsideCardWork returns the paths dirty in after that were clean in before, sorted as after holds them.
+// before is the tree the red run judged, whose dirty paths are the caller's uncommitted card work;
+// after is the tree the fixer left, so each such path is an edit of the fixer's that it did not commit.
+// It returns none when either identity could not be read.
+func uncommittedOutsideCardWork(before, after treeRecord) []string {
+	if before.Tree == "" || after.Tree == "" {
+		return nil
+	}
+	var left []string
+	for _, path := range after.Dirty {
+		if !slices.Contains(before.Dirty, path) {
+			left = append(left, path)
+		}
+	}
+	return left
+}
+
+// cardWorkGone returns the paths dirty in before that are clean in after, sorted as before holds them.
+// before is the tree the red run judged, whose dirty paths are the caller's uncommitted card work;
+// a path clean in after, the tree the fixer left, was committed or reverted by the fixer.
+// It returns none when either identity could not be read.
+func cardWorkGone(before, after treeRecord) []string {
+	if before.Tree == "" || after.Tree == "" {
+		return nil
+	}
+	var gone []string
+	for _, path := range before.Dirty {
+		if !slices.Contains(after.Dirty, path) {
+			gone = append(gone, path)
+		}
+	}
+	return gone
 }
 
 // cardFixerSpec builds the launch of the fixer of request's red call.

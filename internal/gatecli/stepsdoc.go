@@ -40,6 +40,8 @@
 // # Edited tiers
 //
 // Under the `go` scoper a `--card` scope also runs tier1 over the packages that hold tier1 tests.
+// A `--gate` key of scope `own` does so too, over the packages that hold a changed test file.
+// Explicit targets add no such run.
 // Only a package where the change edits a test file counts.
 // So a card that edits a package's tests, support files included, runs the package's tier1 tests at its gate.
 // That holds though the gate lists only tier0, and a tier1 test the card breaks in the package fails there.
@@ -55,8 +57,13 @@
 // Its packages are those of the scope where the change edits a test file and some test file holds a tier1 test.
 // A stderr line names tier1 and its packages.
 // Bound: a tier1 test in a package where the change edits no test file waits for the batch gate.
+// Under a key of scope `own` it waits for the landing gate.
 //
 // A `--card` call then names the tests of the change's test files that it leaves unrun, passing or failing.
+// A call of a key of scope `own` names them too.
+// It reads the change from the parent merge base whatever its derivation narrowed to.
+// A high-risk, whole or explicit-targets call is included.
+// Bound: a `--guards` call over explicit targets names none.
 // A test counts when its file is a changed `_test.go` file in a package of the scope.
 // Its tier must also be declared and not manual, and the call must not run it.
 // A run of its tier, or of a covering tier, runs it when it holds the test's package and does not skip it as held,
@@ -68,6 +75,7 @@
 // A command that takes targets and no `{args}` gets `--tier <n> <package>`.
 // One that takes no targets gets `--tier <n>` alone.
 // So a card whose own test is tier2 never reads its card gate as having run that test.
+// Nor does a writer whose verify call runs a key of scope `own`.
 //
 // # Guard step
 //

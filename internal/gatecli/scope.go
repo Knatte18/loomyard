@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -101,13 +100,18 @@ type scope struct {
 	// recordings maps each guard module's package directory to its tests that replay a recording.
 	// The guard step runs them beside the guard tests.
 	recordings map[string][]gatecore.GuardTest
-	// editedTiers holds tier1 when a --card scope runs it beside its listed tiers, over its share in tiers:
-	// no listed tier is or covers tier1, and a package of the scope holds tier1 tests where the change edits a test file.
+	// editedTiers holds tier1 when a --card scope or a --gate key of scope own runs it beside its listed tiers.
+	// It runs over its share in tiers.
+	// That holds when no listed tier is or covers tier1.
+	// A package of the scope must also hold tier1 tests where the change edits a test file.
 	editedTiers []int
 	// skip names the `//lym:watch` tests of modules that the scope's changed files leave alone, sorted.
 	// Each listed tier's run skips them.
 	skip []string
 	// changed holds the worktree-relative paths a --card scope's changes are read as, when changesRead is set.
+	// A --gate key of scope own reads them too, for its edited tier and its unrun changed tests.
+	// It does so whatever its scope narrowed to.
+	// Its modules then hold the packages of the changed test files alone.
 	// The guard scan drops the watched guard tests they leave alone.
 	changed     []string
 	changesRead bool
@@ -267,6 +271,11 @@ func printLines(w io.Writer, lines []string) {
 // The set is derived once per base and shared by the tiers that land on it.
 // Under a --gate key of scope own the set is the changed packages alone, and request.stderr says so;
 // the guard step then takes the guard tests of the packages that depend on them.
+// Such a key also runs tier1 over the packages where the change edits a test file, as a --card scope does.
+// It reads the change's files from the parent merge base as a --card scope does.
+// That holds whether the derivation narrowed, widened to whole or took explicit targets.
+// A --guards call over explicit targets reads none.
+// So the call names the changed tests it leaves unrun; explicit targets run no tier1 beside them.
 // A change touching a gate.risk.high_paths pattern's path widens a key of scope own to the dependents.
 // A change whose every file a gate.risk.low_paths pattern matches narrows a key of scope diff.
 // That key then runs the changed packages alone.
@@ -308,7 +317,7 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		if request.guards {
 			return targetsReach(ctx, cfg, location, root, request)
 		}
-		return scope{form: scopeTargets}, nil
+		return withChangedTests(ctx, cfg, location, root, request, scope{form: scopeTargets}), nil
 	case request.all:
 		sc := allScope(ctx, cfg, location, root, request)
 		if request.tier0Base != "" && sc.whole {
@@ -401,7 +410,7 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 
 	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green)
 	derive := impactset.DeriveTargets
-	ownScope := request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn && !cfg.Language().Gate.OwnAsDiff && !highRiskChange(ctx, cfg, location, root, request)
+	ownScope := isOwnCall(cfg, request) && !highRiskChange(ctx, cfg, location, root, request)
 	changedOnly := ownScope || lowRiskChange(ctx, cfg, location, root, request)
 	if changedOnly {
 		derive = impactset.DeriveChangedTargets
@@ -432,14 +441,36 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 		outcomes = append(outcomes, outcome)
 	}
 	fold := gatecore.FoldGoScope(tier0.Dir, outcomes, wholeTiers)
-	if fold.Whole {
-		return scope{form: form, whole: true, guardStep: true, guardDir: fold.GuardDir}, nil
+	sc := scope{form: form, whole: true, guardStep: true, guardDir: fold.GuardDir}
+	if !fold.Whole {
+		sc = scope{form: form, tiers: scopeShares(fold.Shares), guardStep: true, guardDir: fold.GuardDir, guards: fold.Guards}
+		if changedOnly {
+			sc.importers = importersOf(ctx, root, changed, request.stderr)
+		}
 	}
-	sc := scope{form: form, tiers: scopeShares(fold.Shares), guardStep: true, guardDir: fold.GuardDir, guards: fold.Guards}
-	if changedOnly {
-		sc.importers = importersOf(ctx, root, changed, request.stderr)
+	// A key of scope own reads the change from the parent merge base whatever the derivation narrowed to,
+	// so a changed test of a tier the key does not list runs through the edited tier or is named as unrun.
+	// Every listed tier runs its own share, so the modules reach only the edited tier.
+	sc = withChangedTests(ctx, cfg, location, root, request, sc)
+	return withEditedTiers(cfg, request, root, sc), nil
+}
+
+// mergedModules returns modules with each module directory once.
+// Each holds the targets of all its entries, once each and sorted.
+func mergedModules(modules []moduleTargets) []moduleTargets {
+	targets := map[string][]string{}
+	var dirs []string
+	for _, module := range modules {
+		if _, seen := targets[module.dir]; !seen {
+			dirs = append(dirs, module.dir)
+		}
+		targets[module.dir] = append(targets[module.dir], module.targets...)
 	}
-	return sc, nil
+	merged := make([]moduleTargets, len(dirs))
+	for i, dir := range dirs {
+		merged[i] = moduleTargets{dir: dir, targets: slices.Compact(slices.Sorted(slices.Values(targets[dir])))}
+	}
+	return merged
 }
 
 // highRiskChange reports whether the task's change touches a path a gate.risk.high_paths pattern matches.
@@ -926,46 +957,4 @@ func moduleRelative(root, dir string, changed []string) []string {
 		}
 	}
 	return relative
-}
-
-// cardPackages returns the Go packages of the named cards per module, read from the plan at the worktree's anchor.
-func cardPackages(location *lymcwd.Location, root string, ids []string) ([]planparser.ModulePackages, error) {
-	plan, cards, err := readCards(location, ids)
-	if err != nil {
-		return nil, err
-	}
-	return planparser.CardPackages(plan, cards, root), nil
-}
-
-// readCards reads the plan at the worktree's anchor and returns it with the named cards, in the order of ids.
-// An id is a card's number, or its number and slug as `N-slug`, with leading zeros ignored.
-// An unknown id is refused naming the plan's ids,
-// and a worktree with no plan is refused naming --all and explicit targets.
-func readCards(location *lymcwd.Location, ids []string) (*planparser.Plan, []planparser.Card, error) {
-	planDir := planparser.PlanDir(location.AnchorPath())
-	if _, err := os.Stat(planparser.PlanOverview(location.AnchorPath())); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, fmt.Errorf("gate test: --card needs the plan at %s, which this worktree does not hold; way forward: run the call from the task worktree that holds the plan, or use --all or explicit targets, then re-run the same command", planDir)
-	}
-	plan, err := planparser.ParsePlan(planDir)
-	if err != nil {
-		return nil, nil, fmt.Errorf("gate test: cannot read the plan at %s: %w; way forward: fix the plan, or use --all or explicit targets, then re-run the same command", planDir, err)
-	}
-	var cards []planparser.Card
-	for _, id := range ids {
-		index := slices.IndexFunc(plan.Cards, func(card planparser.Card) bool { return cardMatches(card, id) })
-		if index < 0 {
-			known := make([]string, len(plan.Cards))
-			for i, card := range plan.Cards {
-				known[i] = card.ID()
-			}
-			return nil, nil, errors.New(gatecore.UnknownCardRefusal(id, known))
-		}
-		cards = append(cards, plan.Cards[index])
-	}
-	return plan, cards, nil
-}
-
-// cardMatches reports whether id names card: its number alone, or its number and slug as `N-slug`, leading zeros ignored.
-func cardMatches(card planparser.Card, id string) bool {
-	return gatecore.CardMatches(card.Number, card.Slug, id)
 }

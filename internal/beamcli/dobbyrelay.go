@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
@@ -20,11 +21,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/relayengine"
+	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -135,14 +138,20 @@ func relayAnswererDeps(prime, worktree *lymcwd.Location, dirs configengine.Dirs)
 // pairRunState returns a read of the run slug's own shed run in its pair over the hub of prime.
 // The read gives the run's state, error, row and row exits,
 // and the halt key of its newest history entry, empty where that records none.
+// For a run awaiting at a review row, it also reads whether that row's escalated round holds a circling decision.
+// A recipe or decision that does not read is logged and leaves the round read as undecided.
 // It reports whether the run's status exists.
 func pairRunState(prime *lymcwd.Location) func(slug string) (relayengine.RunStatus, bool, error) {
+	var failures logger.EpisodeSet
 	return func(slug string) (relayengine.RunStatus, bool, error) {
 		pair, err := pairLocation(prime, slug)
 		if err != nil {
 			return relayengine.RunStatus{}, false, err
 		}
 		status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID))
+		if err != nil || !found {
+			return relayengine.RunStatus{}, found, err
+		}
 		reading := relayengine.RunStatus{State: status.State, Error: status.Error, Row: status.CurrentProducer}
 		for _, entry := range status.History {
 			switch entry.Outcome {
@@ -153,7 +162,19 @@ func pairRunState(prime *lymcwd.Location) func(slug string) (relayengine.RunStat
 		if newest := len(status.History) - 1; newest >= 0 {
 			reading.Halt = status.History[newest].Halt
 		}
-		return reading, found, err
+		if status.State != shedengine.StateAwaiting {
+			return reading, true, nil
+		}
+		subdir, isBouncer, err := loomrecipe.BouncerRunSubdir(status.CurrentProducer)
+		if err == nil && isBouncer {
+			reading.EscalationDecided, err = shedadapters.DecidedEscalation(filepath.Join(loomengine.LoomReviewsDir(pair), subdir))
+		}
+		if err != nil {
+			failures.Fail(slug, "beamcli: a run's decided escalation does not read, so its state is judged without it", "slug", slug, "error", err)
+		} else {
+			failures.Recover(slug, "beamcli: a run's decided escalation reads again", "slug", slug)
+		}
+		return reading, true, nil
 	}
 }
 
