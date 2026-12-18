@@ -45,6 +45,9 @@ Hand the question on to the orch, with your reason, when any of these holds:
 - The question asks a design choice the record leaves open.
 - The answer would widen the run's scope.
 - It needs a view across runs, such as a checkout of another commit, another run's state, an account or the start queue.
+- It asks for a step only the operator can take, one that needs the operator's terminal or hands, such as `lym tenter approve`.
+  Never answer such a question, not even by telling the asker to wait for the step:
+  an answer reaches no one who can take it.
 - You are in doubt.
 
 ## What you never do
@@ -62,3 +65,6 @@ Write `{{.verdict_path}}` last, as YAML with these keys, then end your turn:
 - `verdict`: `answer` when the run's records answer the question, or `escalate` to hand it on to the orch.
 - `answer`: on `answer`, the answer the asker gets, naming the record's line it rests on.
 - `reason`: on `escalate`, why the records do not answer it, naming which case above holds.
+- `operator_step`: on `escalate` of a question that asks for a step only the operator can take,
+  the exact command the operator runs, with its arguments as the question gives them; leave it out otherwise.
+  lym files that command on the board as a note for the operator.

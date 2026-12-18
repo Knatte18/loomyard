@@ -26,6 +26,7 @@ import (
 // It marks what the relay holds.
 // It sends the orch each escalated round the takeover left owed to it.
 // It drops the held halts of runs gone from the dobby, and retries the holds and user notes still owed.
+// It closes the user note of each operator step an agent asked for once the agent's run has moved on.
 // It removes the forward files and answerer directories the relay no longer needs.
 // It writes the tick record only once the read of its own mailbox succeeded.
 // Each step's failure is logged once per episode and the later steps still run.
@@ -47,6 +48,7 @@ func (m *Relay) Tick(ctx context.Context, now time.Time) error {
 		m.noteStep("send the escalated rounds", m.sendEscalatedRounds()),
 		m.noteStep("prune the held halts", m.pruneHeld()),
 		m.noteStep("retry the owed holds and notes", m.retryHeld(ctx)),
+		m.noteStep("settle the notes of asked operator steps", m.settleSteps(ctx)),
 		m.noteStep("prune the forwards and answerers", m.pruneFiles(now)),
 	}
 	if readErr == nil {

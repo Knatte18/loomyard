@@ -51,6 +51,14 @@
 // The answer is quoted under it.
 // Other ends send the question to the orch as the relay forwards any question.
 // The answerer's reason is quoted under it.
+// The answerer hands on every question that asks for a step only the operator can take, naming the step's command.
+// The relay then files one user note naming that command, with `lym board upsert` under the relay's name.
+// Its slug is built from the run's slug and the question's id, and `lym board get` reads it first, so it is filed once.
+// The relay record keeps the step with the row and row exits the run's status stood at when the note was filed.
+// A row exit is a history entry whose outcome ends a visit to a row, so a halt at the same row leaves the note open.
+// Tick closes the note done once the status stands at another row or counts more row exits,
+// or the run leaves the dobby, and then drops the step.
+// A note that fails to file or close stays owed, and Tick retries it.
 // The ends are these: an escalate; a reply creel refuses;
 // a verdict that does not read past the deadline; and a deadline past.
 // The deadline moves out by the answerer's waits at a usage limit.

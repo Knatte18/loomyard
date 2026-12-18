@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/relayengine"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
@@ -230,4 +231,46 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 		t.Errorf("stopped strands = %v; want %s last of 6", shuttle.stopped, want)
 	}
 	assertSettled(t, w, orphaned)
+
+	// A question asking for a step only the operator can take goes on to the orch,
+	// and the step goes on the board as one user note naming its command.
+	// The note closes once the run has moved on from the row and row exits it asked at.
+	w.listedRuns = []string{runSlug}
+	board := &boardNotes{t: t, notes: map[string]map[string]any{}}
+	status := relayengine.RunStatus{State: shedengine.StateRunning, Row: "Darn-Write", RowExits: 4}
+	w.verb = board.run
+	w.runState = func(string) (relayengine.RunStatus, bool, error) { return status, true, nil }
+	stepped := w.newRelay()
+	w.post("please have the operator run lym tenter approve on my policy copy", true)
+	w.tick(stepped)
+	writeVerdict(t, shuttle, "verdict: escalate\nreason: only the operator can approve a policy\noperator_step: \"`lym tenter approve`\"\n")
+	w.tick(stepped)
+	w.tick(stepped)
+	if handed := forwardFileOf(t, w.forwardOf(questionPrefix), questionPrefix); !strings.Contains(handed, "the answerer escalated: only the operator can approve a policy") {
+		t.Errorf("the operator step's forward lacks the answerer's reason:\n%s", handed)
+	}
+	if board.upserts != 1 || len(board.notes) != 1 {
+		t.Fatalf("the relay filed %d user notes, %d kept; want 1 and 1", board.upserts, len(board.notes))
+	}
+	var filed map[string]any
+	for _, note := range board.notes {
+		filed = note
+	}
+	if labels := fmt.Sprint(filed["labels"]); labels != "[user]" || !strings.Contains(fmt.Sprint(filed["body"]), "The step: `lym tenter approve`") {
+		t.Errorf("the filed note = %v; want a note labelled [user] whose body names the step `lym tenter approve`", filed)
+	}
+	w.tick(stepped)
+	if got := filed["status"]; got != nil {
+		t.Errorf("the note's status while the run stands where it asked = %v; want none set", got)
+	}
+	status.State = shedengine.StateBlocked
+	w.tick(stepped)
+	if got := filed["status"]; got != nil {
+		t.Errorf("the note's status while the run halts at the row it asked at = %v; want none set", got)
+	}
+	status.RowExits = 5
+	w.tick(stepped)
+	if got := filed["status"]; got != "done" {
+		t.Errorf("the note's status once the run moved on = %v; want done", got)
+	}
 }

@@ -72,6 +72,8 @@ type relayRecord struct {
 	Answerers map[int64]answererEntry `json:"answerers,omitempty"`
 	// Waits maps each run agent the relay relayed an answer to, and that has posted nothing since, to its wait.
 	Waits map[string]agentWait `json:"waits,omitempty"`
+	// Steps maps the slug of each user note filed for a step an agent's question asks of the operator to that step.
+	Steps map[string]askedStep `json:"steps,omitempty"`
 }
 
 // mailboxLists returns pointers to the lists of the relay's own mailbox, or of the old module's for takenOver.

@@ -180,6 +180,8 @@ type answererVerdict struct {
 	Answer string `yaml:"answer"`
 	// Reason is why an escalate verdict hands the question on.
 	Reason string `yaml:"reason"`
+	// OperatorStep is the command only the operator can run that an escalated question asks for, empty for none.
+	OperatorStep string `yaml:"operator_step"`
 }
 
 // offerAnswerer starts an answerer on the question item, at every autonomy level.
@@ -308,6 +310,7 @@ func (m *Relay) settleAnswerers(ctx context.Context, now time.Time) error {
 // The deadline moves out by the time the answerer waited at usage limits.
 // An answer is relayed to the asker.
 // An escalate hands the question on at once.
+// One naming a step only the operator can take also files that step's user note.
 // A verdict that does not read may be caught mid-write, so it hands the question on only once the deadline has passed.
 // A question settled, moved to the orch or gone, or whose run left this dobby, ends its answerer with no hand-on.
 func (m *Relay) settleAnswerer(ctx context.Context, now time.Time, entry answererEntry, runs []string, runsKnown bool) error {
@@ -339,6 +342,9 @@ func (m *Relay) settleAnswerer(ctx context.Context, now time.Time, entry answere
 		return m.relayAnswer(ctx, now, entry, verdict.Answer)
 	case written && err == nil:
 		m.stopAnswerer(entry)
+		if err := m.takeUpStep(ctx, entry, verdict.OperatorStep); err != nil {
+			return err
+		}
 		return m.startHandOn(ctx, entry, "the answerer escalated: "+verdict.Reason)
 	case now.Before(m.answererDeadline(entry, now)):
 		return nil

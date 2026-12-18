@@ -28,7 +28,8 @@ type heldHold struct {
 	slug, note string
 }
 
-// boardNotes answers the relay's `lym board get` and `lym board upsert` of user notes, keeping each note it files.
+// boardNotes answers the relay's `lym board get`, `lym board upsert` and `lym board set-status` of user notes.
+// It keeps each note filed with the status it was last set to.
 type boardNotes struct {
 	t     *testing.T
 	notes map[string]map[string]any
@@ -50,8 +51,18 @@ func (b *boardNotes) run(_ context.Context, envelope any, args ...string) error 
 		slug, _ := fields["slug"].(string)
 		b.notes[slug] = fields
 		b.upserts++
+	case len(args) == 3 && args[0] == "board" && args[1] == "set-status":
+		var fields map[string]string
+		if err := json.Unmarshal([]byte(args[2]), &fields); err != nil {
+			b.t.Fatalf("the set-status payload %q does not parse: %v", args[2], err)
+		}
+		note, filed := b.notes[fields["slug"]]
+		if !filed {
+			b.t.Fatalf("the relay set the status of %q, which it never filed", fields["slug"])
+		}
+		note["status"] = fields["status"]
 	default:
-		b.t.Fatalf("the relay ran lym %v; want only the board's get and upsert", args)
+		b.t.Fatalf("the relay ran lym %v; want only the board's get, upsert and set-status", args)
 	}
 	raw, err := json.Marshal(printed)
 	if err != nil {

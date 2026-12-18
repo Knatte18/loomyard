@@ -133,7 +133,8 @@ func relayAnswererDeps(prime, worktree *lymcwd.Location, dirs configengine.Dirs)
 }
 
 // pairRunState returns a read of the run slug's own shed run in its pair over the hub of prime.
-// The read gives the run's state and error, and the halt key of its newest history entry, empty where that records none.
+// The read gives the run's state, error, row and row exits,
+// and the halt key of its newest history entry, empty where that records none.
 // It reports whether the run's status exists.
 func pairRunState(prime *lymcwd.Location) func(slug string) (relayengine.RunStatus, bool, error) {
 	return func(slug string) (relayengine.RunStatus, bool, error) {
@@ -142,7 +143,13 @@ func pairRunState(prime *lymcwd.Location) func(slug string) (relayengine.RunStat
 			return relayengine.RunStatus{}, false, err
 		}
 		status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID))
-		reading := relayengine.RunStatus{State: status.State, Error: status.Error}
+		reading := relayengine.RunStatus{State: status.State, Error: status.Error, Row: status.CurrentProducer}
+		for _, entry := range status.History {
+			switch entry.Outcome {
+			case shedengine.Done, shedengine.OutcomeReroute, shedengine.OutcomeSkipped:
+				reading.RowExits++
+			}
+		}
 		if newest := len(status.History) - 1; newest >= 0 {
 			reading.Halt = status.History[newest].Halt
 		}

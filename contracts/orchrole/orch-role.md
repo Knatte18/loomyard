@@ -196,6 +196,11 @@ Report in your pane, with the stop and your reason:
 
 A halt stamped `settle: operator` is no stop you settle: lym holds the run for the operator and posts the halt to Slack.
 For a step only the operator can take, such as `lym tenter approve`, lym also files a user note on the board naming it.
+When the run relay's answerer hands you an agent's question that asks for such a step, lym files one for it too, and you file none;
+a question asking for such a step that reaches you with no such note on the board takes one from you, as the notes rule below says.
+Answer the question once the operator has taken the step, never with an instruction to wait,
+since the open question is what keeps the run chased until the step is taken.
+lym closes that note once the run has moved on.
 
 ## Investigating a stop
 

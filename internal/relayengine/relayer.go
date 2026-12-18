@@ -71,12 +71,14 @@ type Deps struct {
 	Hold func(slug, note string) error
 	// Verb runs `lym` with args as a child under the relay's own program name.
 	// It decodes the last envelope the child prints into envelope; a refusal is an envelope too.
-	// The relay files the user note of an operator's step through it, and nil files none.
+	// The relay reads, files and closes the user notes of operators' steps through it, and nil files none.
 	Verb func(ctx context.Context, envelope any, args ...string) error
 	// RunState reads the run slug's own shed run as its status holds it now, and reports whether the status exists.
 	// The relay reads it again before it forwards a review escalation or a run-watch halt line.
 	// It also reads it to name the operator's step in a hold's note.
-	// Nil reads none, so every such item goes out and a hold's note names the halt alone.
+	// It reads it too to close the user note of a step an agent asked for once the run has moved on.
+	// Nil reads none, so every such item goes out, a hold's note names the halt alone,
+	// and an asked step's note closes only once its run leaves the dobby.
 	RunState func(slug string) (status RunStatus, found bool, err error)
 	// Answerer starts the answerers that take a run agent's question.
 	Answerer AnswererDeps
@@ -90,6 +92,10 @@ type RunStatus struct {
 	Halt string
 	// Error is the error the run stopped on, empty for none.
 	Error string
+	// Row is the row the run stands at.
+	// RowExits is the count of its status history's entries whose outcome ends a row visit: done, reroute or skipped.
+	Row      string
+	RowExits int
 }
 
 // Relay is the run relay of one dobby.

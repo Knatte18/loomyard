@@ -72,14 +72,14 @@ const operatorStepNotePrefix = "step-"
 // stepNoteDigestLength is how many hex digits of a digest end a user note's slug cut to the board's limit.
 const stepNoteDigestLength = 8
 
-// OperatorStepNote returns the slug of the user note that puts the operator's step of a halt on the board.
-// The halt is the run slug's halt haltKey.
-// It is built from both, folded to the board's slug grammar, so one halt of one run names one note.
-// A slug past the board's limit is cut and ends with a digest of the whole, so two halts never share one.
-func OperatorStepNote(slug, haltKey string) string {
+// OperatorStepNote returns the slug of the user note that puts an operator's step of the run slug on the board.
+// key names what the step belongs to, a halt's key or a question's.
+// It is built from both, folded to the board's slug grammar, so one halt or question of one run names one note.
+// A slug past the board's limit is cut and ends with a digest of the whole, so two keys never share one.
+func OperatorStepNote(slug, key string) string {
 	var b strings.Builder
 	dash := false
-	for _, r := range strings.ToLower(operatorStepNotePrefix + slug + "-" + haltKey) {
+	for _, r := range strings.ToLower(operatorStepNotePrefix + slug + "-" + key) {
 		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
 			dash = false

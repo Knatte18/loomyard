@@ -14,7 +14,7 @@ The relay holds a run, starts the answerer, or mails the orch one `[relay]` line
 That line names a forward file whose instruction carries the item's disposition.
 A second path to the orch gives the orch the same item twice, or with a different disposition.
 On a halt stamped `settle: operator` the relay holds the run and posts nothing, since the halt's knock-off stands;
-on one of class `operator-step` it also files one user note, the one board write the board admits from its name.
+on one of class `operator-step` it also files one user note, and it files one too for an agent's question its answerer hands on as asking for such a step, closing that note once the run moves on; a user note is the only board entry the board admits a write of from its name.
 
 - Bound: the dobby's own refusal of a run's mistyped level goes to the orch by its own post,
   since it says that a level did not read.

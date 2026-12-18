@@ -129,6 +129,8 @@ type relayWorld struct {
 	onLevel func(slug string)
 	// runState reads the run's state again before a forward, nil for a relay that reads none.
 	runState func(slug string) (relayengine.RunStatus, bool, error)
+	// verb runs the relay's `lym` children, nil for a relay that runs none.
+	verb func(ctx context.Context, envelope any, args ...string) error
 	// takeOver is where an older build's module kept its relay files, zero for a relay that takes nothing over.
 	takeOver relayengine.Paths
 	// takeOverOffers receives the draft offers the takeover hands on, nil for a relay that hands none.
@@ -186,6 +188,7 @@ func (w *relayWorld) newRelay() *relayengine.Relay {
 		Paths:       w.paths,
 		Record:      func(draft hubevents.Draft) { w.events = append(w.events, draft) },
 		RunState:    w.runState,
+		Verb:        w.verb,
 		Answerer:    w.answerer,
 	})
 }
