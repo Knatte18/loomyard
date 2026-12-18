@@ -571,7 +571,8 @@
 // A tier with nothing left is carried: it takes no slot, runs no command and writes a run record with `carried` set.
 // Each entry names the logs of the runs whose passes it stands on.
 // The record of a tier carried whole or in part lists those logs as `reused_from`.
-// For a tier carried whole, a line before its summary line names them too.
+// For a tier carried whole, a line before its summary line says it is carried and ran no test.
+// That line names those logs, and `--no-carry` as the way to run its tests again.
 // A tier with `carry: false` is never carried and writes no entry.
 // Neither `gateslot.BilledTier` nor a manual tier is carried, since such a tier runs only when a call names it.
 // Nor is any tier of a `--gate` call whose key sets `gate.gates.<key>.reuse` to false;

@@ -738,15 +738,13 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 }
 
 // reportCarried writes the run record and summary line of a tier the green record held green.
-// reusedFrom are the log paths of the earlier passes it reuses; the record carries them,
-// and a line naming them precedes the summary line.
+// reusedFrom are the log paths of the earlier passes it reuses; the record carries them.
+// A line saying the tier is carried, naming them and --no-carry, precedes the summary line.
 // The tier took no slot and ran no command, and reportCarried returns its pass.
 func (e *execution) reportCarried(run tierRun, reusedFrom []string) runEnd {
 	now := time.Now()
 	record := gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep, Start: now, End: now, Outcome: "passed", Carried: true, ReusedFrom: reusedFrom}
-	if len(reusedFrom) > 0 {
-		printLine(e.request.stderr, reusedLine(runLabel(run), reusedFrom))
-	}
+	printLine(e.request.stderr, carriedLine(runLabel(run), reusedFrom))
 	return e.report(run, tierResult{record: record}, slotWait{start: now, held: now})
 }
 
