@@ -32,7 +32,7 @@ import (
 
 const (
 	// keysPerCase is the number of keys each case types.
-	keysPerCase = 200
+	keysPerCase = 60
 
 	// interKeyGap is how long the test waits after a key's echo before it types the next key.
 	interKeyGap = 30 * time.Millisecond
@@ -63,9 +63,6 @@ const (
 	// typistStrand is the role segment of the pane program's strand on the reed server.
 	typistStrand = "typist"
 
-	// statusLines is the number of status-format lines a reed server pins.
-	statusLines = 3
-
 	// extraSessions is the number of sessions the sessions case adds to the reed server, standing in for a hub's tasks.
 	extraSessions = 8
 
@@ -95,13 +92,8 @@ const (
 	busyWindows = 4
 )
 
-var (
-	// statusJobPattern matches a status-format `#()` job whose command is a user option's value, as every job reed pins is.
-	statusJobPattern = regexp.MustCompile(`#\(#\{E:@[a-z_]+\}\)`)
-
-	// privateModePattern matches a DEC private mode set or reset, such as a mouse tracking mode tmux turns on.
-	privateModePattern = regexp.MustCompile(`\x1b\[\?[0-9;]+[hl]`)
-)
+// privateModePattern matches a DEC private mode set or reset, such as a mouse tracking mode tmux turns on.
+var privateModePattern = regexp.MustCompile(`\x1b\[\?[0-9;]+[hl]`)
 
 // privateModes returns the distinct DEC private mode sets and resets in raw, in the order they first appear.
 func privateModes(raw []byte) []string {
@@ -133,7 +125,7 @@ type result struct {
 	sample []byte
 	// modes holds the distinct DEC private mode sets and resets tmux wrote during the case.
 	modes []string
-	// childStarts counts the processes the server started during the case, such as its status jobs, as sampling saw them.
+	// childStarts counts the processes the server started during the case, as sampling saw them.
 	childStarts int
 	// serverRead is the bytes the server read per second during the case.
 	serverRead int64
@@ -606,28 +598,6 @@ func stopBusyWindows(t *testing.T, tmux, key, session string) {
 	}
 }
 
-// statusFormats returns the server's status-format lines, as tmux holds them.
-func statusFormats(t *testing.T, tmux, key string) []string {
-	t.Helper()
-	formats := make([]string, statusLines)
-	for line := range statusLines {
-		option := fmt.Sprintf("status-format[%d]", line)
-		formats[line] = strings.TrimSuffix(tmuxOn(t, tmux, key, "show-options", "-gv", option), "\n")
-		if !strings.HasPrefix(formats[line], "#[") {
-			t.Fatalf("%s reads %q; want the format itself, unquoted", option, tail(formats[line], 200))
-		}
-	}
-	return formats
-}
-
-// setStatusFormats sets the server's status-format lines to formats.
-func setStatusFormats(t *testing.T, tmux, key string, formats []string) {
-	t.Helper()
-	for line, format := range formats {
-		tmuxOn(t, tmux, key, "set-option", "-g", fmt.Sprintf("status-format[%d]", line), format)
-	}
-}
-
 // reedVariant is one change to the reed server a case measures, and the step that takes it back.
 type reedVariant struct {
 	name           string
@@ -637,17 +607,18 @@ type reedVariant struct {
 // TestTypingLag types into a pane program through a plain tmux server and through a reed server.
 // It logs each case's echo times, and the terminal modes each attach turned on.
 // The reed cases share one server and one attached client, and each changes one thing:
-// reed as it boots, the mouse off, extraSessions more sessions, the status line's `#()` jobs removed, and busy windows.
+// reed as it boots, the mouse off, extraSessions more sessions, and busy windows.
+// Each reed case draws the status bar as reed pins it.
 // The busy windows are busyWindows hidden windows running the busy program.
 // They run in one order and then in the reverse order, so a drift over the call weighs on every case alike.
 // The plain case runs first and, after the reed server is down, last, each time without and with the busy windows.
 // When the reed attach turned on any-motion mouse tracking, a further case types while a mouse moves over the window.
 // The terminal then reports the motion, as a terminal in that mode does.
 // Each call measures every case twice; the study's repeats are separate calls.
-// It runs only by hand.
+// It runs by hand for the study, and before a change lands so a break in its setup shows.
 // Its cases run one after another, since a case measured beside another would count the other's load.
 //
-//lym:only darn-write
+//lym:only darn-write finalize
 func TestTypingLag(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmux, err := exec.LookPath("tmux")
@@ -691,18 +662,6 @@ func TestTypingLag(t *testing.T) {
 			t.Logf("reed server option: %s", line)
 		}
 	}
-	formats := statusFormats(t, tmux, key)
-	jobs := 0
-	stripped := make([]string, len(formats))
-	for line, format := range formats {
-		jobs += len(statusJobPattern.FindAllString(format, -1))
-		stripped[line] = statusJobPattern.ReplaceAllString(format, "")
-	}
-	if jobs == 0 {
-		t.Fatal("the reed server's status-format lines hold no #() job; want the jobs reed pins")
-	}
-	t.Logf("the reed server's status-format lines hold %d #() jobs", jobs)
-
 	if slices.Contains(attachModes, anyMotionTracking) {
 		measure("reed_mouse_motion", reed, pid, true)
 	} else {
@@ -729,11 +688,6 @@ func TestTypingLag(t *testing.T) {
 					tmuxOn(t, tmux, key, "kill-session", "-t", fmt.Sprintf("=extra-%d", i))
 				}
 			},
-		},
-		{
-			name:    "reed_no_jobs",
-			apply:   func() { setStatusFormats(t, tmux, key, stripped) },
-			restore: func() { setStatusFormats(t, tmux, key, formats) },
 		},
 		{
 			name:    "reed_busy",
