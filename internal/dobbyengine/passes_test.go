@@ -60,6 +60,13 @@ func TestPlanPass(t *testing.T) {
 		{"LiftGivesFull", nil, passTrigger{Lift: true}, passFull},
 		{"AdvancedGivesContinue", nil, passTrigger{Advanced: true}, passContinue},
 		{"AdvancedToAnotherProducerGivesFull", func(run *RunView, _ *RunState) { run.Producer = "Seed-Child" }, passTrigger{Advanced: true}, passFull},
+		{"ChildDrivingProbeGivesNone", func(run *RunView, _ *RunState) { run.ChildDriving = true }, probe, passNone},
+		{"ChildDrivingChildWriteGivesContinue", func(run *RunView, _ *RunState) { run.ChildDriving = true }, passTrigger{ProbeTick: true, ChildWrite: true}, passContinue},
+		{"ChildDrivingBattenWriteGivesContinue", func(run *RunView, rs *RunState) {
+			run.ChildDriving = true
+			rs.LastPassExit = exited.Add(-time.Second)
+		}, probe, passContinue},
+		{"ChildDrivingOwedGivesFull", func(run *RunView, rs *RunState) { run.ChildDriving = true; rs.FullPassOwed = true }, probe, passFull},
 	}
 
 	// A run whose verdict does not act, and a run with a cancel under way beside an act verdict, get none on every trigger.

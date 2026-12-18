@@ -185,6 +185,19 @@ func ParentOrchRecorded(pair *lymcwd.Location) (bool, error) {
 	return recorded, err
 }
 
+// ParentOrchHeld reports whether the orch a notice of pair goes to records an orch strand, judged from files alone.
+// It asks no reed server: an orch up the beam chain counts as live while reed's state holds its recorded strand.
+// settled is false when the walk chose such an orch above its start, since a dead strand there would be passed over.
+func ParentOrchHeld(pair *lymcwd.Location) (recorded, settled bool, err error) {
+	settled = true
+	_, recorded, err = parentOrchStrand(pair, func(worktree *lymcwd.Location) (bool, error) {
+		held, err := orchroute.HoldsStrand(worktree)
+		settled = settled && !held
+		return held, err
+	})
+	return recorded, settled, err
+}
+
 // postNotice posts line carrying tags through creel to the orch strand orch answers.
 // It signs the call as program scoped to slug from location, and an empty slug signs as the unscoped program.
 // A notice whose tags name a run goes to the autonomy module of the run's dobby while the module tends the run's posts.

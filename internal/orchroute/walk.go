@@ -59,9 +59,10 @@ func reedStrandName(worktree *lymcwd.Location, guid string) (name string, found 
 	return "", false, nil
 }
 
-// holdsOrchStrand reports whether the orch state of worktree records a strand that reed's state still holds.
+// HoldsStrand reports whether the orch state of worktree records a strand that reed's state still holds.
 // Stopping an orch removes its strand from reed's state, while the orch state keeps the record.
-func holdsOrchStrand(worktree *lymcwd.Location) (bool, error) {
+// It reads files only and asks no reed server.
+func HoldsStrand(worktree *lymcwd.Location) (bool, error) {
 	orch, err := orchengine.LoadState(Paths(worktree))
 	if err != nil || orch.Strand == "" {
 		return false, err
@@ -117,7 +118,7 @@ func WorktreeOrPrime(location *lymcwd.Location, worktree string) (*lymcwd.Locati
 func Destination(start *lymcwd.Location, live func(worktree *lymcwd.Location) (bool, error)) (hubgeom.Parent, error) {
 	return hubgeom.NearestLiveOrch(start, func(worktree *lymcwd.Location) (bool, error) {
 		if worktree.WorktreeName == start.WorktreeName {
-			held, err := holdsOrchStrand(worktree)
+			held, err := HoldsStrand(worktree)
 			if err != nil || held {
 				return held, err
 			}

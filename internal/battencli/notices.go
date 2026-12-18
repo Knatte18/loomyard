@@ -1,17 +1,21 @@
 // notices.go resolves where batten's notices about one run go: batten acts from the prime's location,
 // but a notice takes the walk up the beam chain from the run's own pair, never from where batten runs.
+// It also judges whether the run's batten-watched marker agrees with that destination.
 
 package battencli
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
 // notifyRunParent sends line, stamped with the run's autonomy, as creel mail.
@@ -64,6 +68,28 @@ func runParentRecorded(prime *lymcwd.Location, slug string) (bool, error) {
 	}
 	_, recorded, err := orchcli.OrchStrandOf(worktree)
 	return recorded, err
+}
+
+// battenWatchedInStep reports whether the batten-watched marker of slug's run in its task worktree is in step.
+// In step, it is held under the scheduling dobby's pid while notices reach the drivers' parent, and absent otherwise.
+// It judges the parent orch from files alone, and reads as out of step when files cannot settle that destination.
+func battenWatchedInStep(prime, taskLocation *lymcwd.Location, slug string) (bool, error) {
+	watched, settled, err := orchcli.ParentOrchHeld(taskLocation)
+	if err != nil || !settled {
+		return false, err
+	}
+	existing, err := os.ReadFile(shedrun.BattenWatchedMarker(taskLocation, shedrun.SelfRunID))
+	if os.IsNotExist(err) {
+		return !watched, nil
+	}
+	if err != nil || !watched {
+		return false, err
+	}
+	pid, _, err := dobbyReading(prime, slug)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(existing, shedrun.BattenWatchedContent(pid, BattenDir(prime, slug), battenrecipe.NameRunShed)), nil
 }
 
 // runNoticeSite resolves the site a notice about the run slug starts from, under the prime's hub.

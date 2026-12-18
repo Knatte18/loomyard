@@ -87,6 +87,12 @@
 //   - A continue pass needs the run at Run-Shed with no full pass owed and no lift to answer.
 //     Every other pass is full.
 //     The state record keeps a full pass owed until one exits 0.
+//   - A probe tick alone gives no continue pass to a run whose child drives (RunView.ChildDriving):
+//     the child's status reads running under its held Go driver lock, no parent lock record names its run,
+//     and the run's batten-watched marker is as a pass would leave it.
+//     Such a pass would only find the child at work, so the run's next pass waits for a status write,
+//     batten's or the child's, or another trigger.
+//     The run still keeps the loop waking at the probe interval.
 //   - A pass the dobby spawned wakes the loop when it exits, as a watch event does.
 //     When the pass moved the run on, to another producer or a longer history, or refused to continue it,
 //     that tick gives the run its next pass, so the next row starts without waiting for a probe tick.

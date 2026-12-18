@@ -893,7 +893,7 @@ func (p *innerRunProducer) pauseRequested(w *childWait) bool {
 
 // runningStep is the running arm: it reports the plain wait reason.
 func (p *innerRunProducer) runningStep(ctx context.Context, w *childWait) *waitEnd {
-	p.reportState(w, "inner shed run still running; dobby re-checks it on each probe or child status write")
+	p.reportState(w, "inner shed run still running; dobby re-checks it on each child status write, and on each probe while no driver holds the child, a parent lock names its run or the watched marker is out of date")
 	return nil
 }
 

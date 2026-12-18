@@ -1,5 +1,5 @@
 // dobbyruns_integration_test.go pins what DobbyRuns reads of a run:
-// its history, reason, kept cancel, hand-over mark, owner, Bolt hold, pause hold, network wait and park.
+// its history, reason, kept cancel, hand-over mark, owner, Bolt hold, pause hold, network wait, park and driving child.
 // It also pins where DobbyViewReader takes the runs from, and that the view names it:
 // a live dobby's listing record while the live dobby wrote it and the reader does not ignore it, else the run files.
 // Each case runs its statuses and board over its own hubforge hub.
@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -25,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/runpusher"
@@ -193,21 +195,29 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 // TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn reads a pending dependency off the entry's current depends_on.
 // It reads no slot for a parked run that waits on one.
 // It reads the child driver lock of a parked run only.
+// It reads a running run's child as driving under its held driver lock.
+// That holds only while no parent lock record names its run and its batten-watched marker is in step.
 func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	type reading struct {
-		parked, dependencyPending, noSlot, childDriverLockHeld bool
+		parked, dependencyPending, noSlot, childDriverLockHeld, childDriving bool
 	}
 	runs := []struct {
 		slug            string
 		parked          bool
 		childDriverHeld bool
+		// lockNamed writes a parent lock record naming the run's child.
+		lockNamed bool
+		// staleMarker writes a batten-watched marker no orch strand accounts for.
+		staleMarker bool
 	}{
 		{slug: "waiting", parked: true, childDriverHeld: true},
 		{slug: "ready", parked: true},
 		{slug: "working", childDriverHeld: true},
+		{slug: "landing", childDriverHeld: true, lockNamed: true},
+		{slug: "unsynced", childDriverHeld: true, staleMarker: true},
 	}
 	h := copyHub(t, hubforge.Shape{Anchor: "."})
 	// The board holds the dependency as the entry's current depends_on, which the run's own records do not name.
@@ -215,7 +225,9 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 		`{"id":0,"slug":"dep","title":"D","kind":"task","labels":["bug"],"status":"draft"},`+
 		`{"id":1,"slug":"waiting","title":"W","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["dep"]},`+
 		`{"id":2,"slug":"ready","title":"R","kind":"task","labels":["bug"],"status":"running · Ahead-Await"},`+
-		`{"id":3,"slug":"working","title":"K","kind":"task","labels":["bug"],"status":"running · Webster"}]}`)
+		`{"id":3,"slug":"working","title":"K","kind":"task","labels":["bug"],"status":"running · Webster"},`+
+		`{"id":4,"slug":"landing","title":"L","kind":"task","labels":["bug"],"status":"running · Webster"},`+
+		`{"id":5,"slug":"unsynced","title":"U","kind":"task","labels":["bug"],"status":"running · Webster"}]}`)
 	for _, run := range runs {
 		hubforge.AddPair(t, h, run.slug)
 		pair, err := lymcwd.NamedWorktree(h.Path, run.slug)
@@ -236,6 +248,22 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 		}
 		if run.childDriverHeld {
 			holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
+		}
+		if run.lockNamed {
+			store := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(h.Path))}
+			owner := parentlock.Owner{Slug: run.slug, Pair: pair.WorktreePath(), RunID: shedrun.SelfRunID, PID: os.Getpid()}
+			if attempt, err := store.TryAcquire("main", owner); err != nil || !attempt.Granted {
+				t.Fatalf("TryAcquire() = %+v, %v; want the parent lock granted", attempt, err)
+			}
+		}
+		if run.staleMarker {
+			marker := shedrun.BattenWatchedMarker(pair, shedrun.SelfRunID)
+			if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+				t.Fatalf("create %s: %v", filepath.Dir(marker), err)
+			}
+			if err := os.WriteFile(marker, shedrun.BattenWatchedContent(4242, BattenDir(h.Location, run.slug), battenrecipe.NameRunShed), 0o644); err != nil {
+				t.Fatalf("write %s: %v", marker, err)
+			}
 		}
 		if !run.parked {
 			continue
@@ -262,12 +290,14 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 	}
 	got := map[string]reading{}
 	for _, view := range views {
-		got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.NoSlot, view.ChildDriverLockHeld}
+		got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.NoSlot, view.ChildDriverLockHeld, view.ChildDriving}
 	}
 	want := map[string]reading{
-		"waiting": {parked: true, dependencyPending: true, noSlot: true, childDriverLockHeld: true},
-		"ready":   {parked: true},
-		"working": {},
+		"waiting":  {parked: true, dependencyPending: true, noSlot: true, childDriverLockHeld: true},
+		"ready":    {parked: true},
+		"working":  {childDriving: true},
+		"landing":  {},
+		"unsynced": {},
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("DobbyRuns() readings = %+v; want %+v", got, want)

@@ -44,7 +44,7 @@ type Reading struct {
 // an orch is live when its state records a strand that the worktree's reed state still holds, and down otherwise.
 func Live(worktree *lymcwd.Location) (bool, error) {
 	if tenting.Inside() {
-		return holdsOrchStrand(worktree)
+		return HoldsStrand(worktree)
 	}
 	st, err := orchengine.LoadState(Paths(worktree))
 	if err != nil {

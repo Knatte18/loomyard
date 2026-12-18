@@ -556,7 +556,7 @@ type daemon struct {
 
 	// tickCtx is the context of the tick in flight, for the seams a pass exit reaches.
 	tickCtx context.Context
-	// busy reports whether any run is in flight or could be given a pass on the next probe tick.
+	// busy reports whether any run is in flight, could be given a pass on the next probe tick, or has its child driving.
 	busy bool
 	// flights holds the passes spawned that have not exited, by slug.
 	flights map[string]flight

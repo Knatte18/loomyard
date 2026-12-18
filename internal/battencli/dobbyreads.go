@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -29,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/runpusher"
@@ -330,6 +332,10 @@ type runActs struct {
 // and so is whether the entry carries a plan-ahead mark.
 // A parked run with a dependency pending takes no slot.
 // A parked run also carries whether its child's driver lock is held.
+// A running run carries whether its child drives.
+// Such a child's status reads running and its driver lock is held.
+// No parent lock record names its run, and its batten-watched marker is as a pass would leave it.
+// A read of any of these that fails leaves the child not driving, with one Warn per episode.
 // Whether its pair is present is read from its task worktree's path.
 // It also carries whether a cancel kept its pair and when that cancel finished.
 // It carries whether the registry reads its owner as another machine and whether a Bolt hold holds it.
@@ -365,6 +371,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 	dependencies := boardengine.DependenciesAt(geom.BoardDir, entries)
 	now := time.Now()
 	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
+	parentLocks := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(prime.HubPath))}
 	views := make([]dobbyengine.RunView, 0, len(runs))
 	for _, run := range runs {
 		slug := run.slug
@@ -411,6 +418,16 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 				}
 				view.ChildDriverLockHeld, err = lockHeld(shedrun.DriverLock(pair, shedrun.SelfRunID))
 				return
+			},
+			func() error {
+				driving, err := childDriving(prime, view.Run, records, parentLocks, pair, slug)
+				if err != nil {
+					unreadableChildDriving.Fail(slug, "battencli: whether a running run's child drives is unreadable, so it keeps its probe passes", "slug", slug, "error", err)
+					return nil
+				}
+				unreadableChildDriving.Recover(slug, "battencli: whether a running run's child drives reads again", "slug", slug)
+				view.ChildDriving = driving
+				return nil
 			},
 			func() error {
 				recipe, err := shedrun.ReadChildRecipe(prime, slug)
@@ -484,6 +501,31 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// unreadableChildDriving keeps one failure episode per running run whose driving child does not read.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
+var unreadableChildDriving logger.EpisodeSet
+
+// childDriving reports whether the child in pair of slug's run, in state run, drives.
+// It does when the run is running, the child's status in records reads running and the child's Go driver lock is held.
+// No parent lock record in locks may name the child's run, and the run's batten-watched marker must be in step.
+// A child that drives needs no batten pass until a status write, since a pass would only find it at work;
+// a record naming its run needs the pass that watches the lock for idleness,
+// and a marker out of step needs the pass that rewrites it, since the child's driver reads it at every stop.
+func childDriving(prime *lymcwd.Location, run runfsm.State, records runfsm.Records, locks *parentlock.Store, pair *lymcwd.Location, slug string) (bool, error) {
+	if run != runfsm.Running || !records.ChildFound || records.Child.State != shedengine.StateRunning {
+		return false, nil
+	}
+	held, err := lockHeld(shedrun.DriverLock(pair, shedrun.SelfRunID))
+	if err != nil || !held {
+		return false, err
+	}
+	_, named, err := runLockRecord(locks, slug, pair.WorktreePath())
+	if err != nil || named {
+		return false, err
+	}
+	return battenWatchedInStep(prime, pair, slug)
 }
 
 // maxJudgePasses is how many times a run is judged in search of a pass its child status is not written during.
