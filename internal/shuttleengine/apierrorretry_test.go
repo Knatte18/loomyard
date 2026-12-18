@@ -156,11 +156,11 @@ func TestWait_APIErrorRetry(t *testing.T) {
 			wantOutcome: OutcomeDone,
 		},
 		{
-			name: "a run with no retries leaves a usage-limit stall standing until its deadline", retries: 0, usageLimitLine: "APIERR:server_error", timeout: 3 * apiErrorStallBound,
+			name: "a run with no retries and no account switch leaves a usage-limit stall standing until its deadline", retries: 0, usageLimitLine: "APIERR:server_error", timeout: 3 * apiErrorStallBound,
 			wantOutcome: OutcomeTimeout,
 		},
 		{
-			name: "a re-sent turn that hits the usage limit stands, though the limit is readable only after its turn end", retries: 0,
+			name: "a re-sent turn that hits the usage limit stands with no account switch, though the limit is readable only after its turn end", retries: 0,
 			react: []string{"START", "APIERR:usage_limit"}, usageLimitLine: "APIERR:usage_limit", limitLandsAfter: 10 * time.Second, timeout: 3 * apiErrorStallBound,
 			wantOutcome: OutcomeTimeout, wantGaps: []time.Duration{apiErrorStallBound},
 		},

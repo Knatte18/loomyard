@@ -920,7 +920,9 @@ User-facing modules each get one `lym <module>` namespace:
   `Stop`-hook completion is read off an events file and classified into the outcomes `done`/`died`/`timeout` and `api-error`.
   A spec with `APIErrorRetries` re-sends a turn the provider's API ended on an error that many times, then ends the run `api-error`;
   a spec without it re-sends such a turn once after the stall has stood for a fixed bound,
-  then ends the run `api-error` when the re-send does not clear it, and leaves a usage-limit stall standing;
+  then ends the run `api-error` when the re-send does not clear it;
+  it hands a usage-limit stall to the account switch instead, as it does a held turn end's limit,
+  so the session is relaunched under another account or waits for the limit's reset and gets the turn once more;
   a turn end the engine reads as a model the provider does not know, Claude's `model_not_found`, ends the run `api-error` at once;
   a start whose skill-load hold read its cap of API errors ends `api-error` too, after the hold's back-offs.
   Any other turn end without every output file never ends a run:

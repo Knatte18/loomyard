@@ -143,7 +143,8 @@ func (run *Run) relaunchWithinBound() bool {
 	return within
 }
 
-// switchAccountAtLimit gives the usage limit that ended a held turn to the engine's account switch.
+// switchAccountAtLimit gives the usage limit that ended a turn to the engine's account switch.
+// The turn is a held one, or one a run stands stalled on after an API error.
 // action is limitSwitched when the switch moved the worktree to another account and the session was relaunched under it.
 // It is limitWaits when the switch answered false: the run then waits the limit out.
 // A turn end either takes is neither counted nor re-sent as an API error.
@@ -163,7 +164,8 @@ func (run *Run) switchAccountAtLimit(held *heldTurnEnd) (result Result, finished
 	previous := run.apiErrors.handledOffset
 	run.apiErrors.handledOffset = max(previous, held.offset)
 	if !relaunch {
-		// The API-error watch may have read this turn end already, in the tick before the hold read it.
+		// The API-error watch may have read this turn end already:
+		// in the tick before the hold read it, or as the stall it hands over itself.
 		if watch := &run.apiErrors; watch.pending && watch.cursor >= held.offset {
 			watch.pending, watch.errors = false, max(0, watch.errors-1)
 		}

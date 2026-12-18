@@ -293,7 +293,8 @@
 // A run with Spec.APIErrorRetries re-sends such a turn after a back-off, then ends OutcomeAPIError.
 // A run with none re-sends it once after the stall has stood for a bound.
 // It ends OutcomeAPIError once that re-send does not clear the stall, or when no re-send can be delivered.
-// A usage-limit stall is left standing.
+// A usage-limit stall goes to the account switch as a held turn end's limit does.
+// With no switch to take it, the stall is left standing.
 // A turn end the engine marks ModelRejected ends the run OutcomeAPIError at once.
 //
 // # Pause

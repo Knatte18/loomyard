@@ -51,7 +51,8 @@ and leaves the rest of the report as it was.
   Outcome: causes 2, 3 and 4 are fixed by `stall-watch-fixes` in the stall watch, with `lym beam chase-wait` for the orch;
   cause 5 is fixed, as a piecer may pause, hold, resume and revive the run it was started for, and no other (`piecer-hold-own-run`);
   cause 1 is fixed, as the activity reading reads an API error that ends a run's first turn,
-  and a run with no API-error re-sends re-sends a standing stall once and ends when that does not clear it (`step-loop-idle-stalled-unbounded`).
+  and a run with no API-error re-sends re-sends a standing stall once and ends when that does not clear it (`step-loop-idle-stalled-unbounded`);
+  such a run waits out a stall on the usage limit and sends the turn once more at the reset.
 
 ## board — the rendered board and the policy for keeping it
 

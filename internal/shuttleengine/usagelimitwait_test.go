@@ -25,12 +25,15 @@ const usageLimitLine = "APIERR:usage_limit"
 // A provider's usage limit is both.
 // The limit states the reset resets returns, and none when resets is nil.
 // The account switch answers relaunch or switchErr.
+// With signalOnly set, the usage-limit line is an API-error turn end alone.
+// The event parser then yields no event from it.
 type limitWaitEngine struct {
 	*sessionFakeEngine
 
-	resets    func() time.Time
-	relaunch  bool
-	switchErr error
+	resets     func() time.Time
+	relaunch   bool
+	switchErr  error
+	signalOnly bool
 	// parseFailures is how many reads of the events file fail before one succeeds.
 	parseFailures int
 
@@ -60,7 +63,9 @@ func (e *limitWaitEngine) ParseEvents(data []byte) ([]Event, error) {
 	var events []Event
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.TrimSpace(line) == usageLimitLine {
-			events = append(events, Event{Kind: EventStop, Message: "usage limit", Raw: []byte(usageLimitLine)})
+			if !e.signalOnly {
+				events = append(events, Event{Kind: EventStop, Message: "usage limit", Raw: []byte(usageLimitLine)})
+			}
 			continue
 		}
 		parsed, err := e.sessionFakeEngine.ParseEvents([]byte(line))
@@ -164,7 +169,9 @@ type limitWaitRow struct {
 	pause bool
 	// readOnlyRunDir makes the run's directory read-only before Wait, so no write of the record succeeds.
 	readOnlyRunDir bool
-	check          func(t *testing.T, h *limitWaitHarness)
+	// signalOnly makes the limited turn end an API-error turn end alone, in a run whose spec sets no API-error re-sends.
+	signalOnly bool
+	check      func(t *testing.T, h *limitWaitHarness)
 }
 
 // limitWaitHarness is a run on a fixed account whose session ended a turn on the usage limit, and what Wait left.
@@ -221,6 +228,7 @@ func runLimitWait(t *testing.T, row limitWaitRow) *limitWaitHarness {
 	}
 	h.engine = newLimitWaitEngine(resets)
 	h.engine.parseFailures = row.parseFailures
+	h.engine.signalOnly = row.signalOnly
 	h.reed = &stopReed{reactingReed: &reactingReed{echoReed: &echoReed{fakeReed: &fakeReed{StatusQueue: liveStrandStatus(true)}, pane: "❯ "}, failSends: row.failSends}}
 	// A stop shows only at a liveness check, so every tick makes one.
 	config := gateConfig
@@ -244,7 +252,11 @@ func runLimitWait(t *testing.T, row limitWaitRow) *limitWaitHarness {
 		state.UsageLimitWaits = []UsageLimitWait{{Start: h.start.Add(-10 * time.Minute), End: h.start.Add(row.seedWaitEnd), Offset: offset}}
 	}
 	const timeout = 2 * time.Minute
-	h.run = fx.newRun(Spec{OutputFiles: []string{h.output}, Timeout: timeout, APIErrorRetries: 2, KeepPane: true},
+	retries := 2
+	if row.signalOnly {
+		retries = 0
+	}
+	h.run = fx.newRun(Spec{OutputFiles: []string{h.output}, Timeout: timeout, APIErrorRetries: retries, KeepPane: true},
 		withRunState(state), withRunEvents(events), withRunOffset(offset), withRunClock(clock, h.start.Add(timeout)))
 	if row.steps != nil {
 		clock.steps = row.steps(h)
@@ -340,6 +352,24 @@ func TestWait_UsageLimitTheSwitchDoesNotTakeIsWaitedOut(t *testing.T) {
 				if wait := h.record.UsageLimitWaits[0]; !wait.Start.Equal(h.start) || wait.End.Before(h.start.Add(5*time.Minute)) {
 					t.Errorf("recorded wait = %+v; want it from the limit's reading to the re-send", wait)
 				}
+			},
+		},
+		{
+			name: "AnAPIErrorStallOnTheLimitInARunWithNoReSendsIsWaitedOutAndReSentOnceAfterTheReset", resetsIn: 5 * time.Minute, signalOnly: true,
+			reacts: [][]string{finished},
+			check: func(t *testing.T, h *limitWaitHarness) {
+				if h.err != nil || h.result.Outcome != OutcomeDone {
+					t.Fatalf("Wait() = outcome %q, error %v; want done", h.result.Outcome, h.err)
+				}
+				if len(h.reed.typed) != 1 {
+					t.Fatalf("typed = %q; want the one re-send after the reset, and no API-error re-send", h.reed.typed)
+				}
+				// The limit is read once the stall has stood for the settle, and its reset lies five minutes past that reading.
+				h.sentAfter(t, 0, apiErrorRetryBackoff+5*time.Minute)
+				if got := h.engine.switchAsks(); got != 1 {
+					t.Errorf("switch asks = %d; want 1", got)
+				}
+				h.waitsRecorded(t, 1)
 			},
 		},
 		{

@@ -1,5 +1,6 @@
 // apierrorretry.go re-sends the turn of a run whose provider's API ended a turn on an error.
 // A spec that sets APIErrorRetries re-sends after a back-off; any other re-sends once a stall has stood for a bound.
+// Any other also hands a stall the provider's usage limit caused to the engine's account switch.
 // It ends the run OutcomeAPIError once the re-sends are spent, or at once when the provider rejected the session's model.
 // It reads the session signals itself, since an API-error turn end is no event the run loop classifies.
 
@@ -15,7 +16,8 @@ import (
 
 // apiErrorRetryBackoff is how long after the first API-error turn end is read its turn is re-sent; the wait doubles with each later API-error turn end.
 // It is long enough for a provider's passing server error to clear and short enough to leave a settler most of its deadline.
-// It is also how long a re-sent turn's new failure stands before a run with no APIErrorRetries acts on it.
+// It is also how long an API-error turn end stands before a run with no APIErrorRetries first reads its usage limit.
+// Such a run also waits that long on a re-sent turn's new failure before it acts on it.
 const apiErrorRetryBackoff = 30 * time.Second
 
 // apiErrorStallBound is how long a session may stand stalled on an API-error turn end before the run acts.
@@ -53,9 +55,10 @@ type apiErrorWatch struct {
 	// and no login renewal restarted the session for it yet.
 	authFailed bool
 	// raw is the pending turn end's events line, which the usage-limit reading is taken from.
-	// limited is true once that reading found the provider's usage limit.
-	raw     []byte
-	limited bool
+	// limited is true once that reading found the provider's usage limit, and limitRead once the reading was taken.
+	raw       []byte
+	limited   bool
+	limitRead bool
 	// offset is the events-file offset past the pending turn end's line.
 	offset int64
 	// text is the pending turn end's error text, and readAt when Wait read it.
@@ -66,6 +69,7 @@ type apiErrorWatch struct {
 	// stallResentAt is when the turn of the current stall was re-sent, for a run with no APIErrorRetries.
 	// It is zero before the re-send.
 	// A turn end that is no API error, or a session start, ends the stall and clears it.
+	// So does an account switch that takes the stall's usage limit.
 	// An API error also clears it when it is read at least apiErrorStallBound after the re-send and follows a turn start.
 	// Such an error opens a new stall.
 	// resentOffset is the offset of the turn end that was re-sent, and resentExcluded the excluded time at the re-send.
@@ -151,7 +155,7 @@ func (run *Run) retryAPIError() (Result, bool, error) {
 				watch.pending, watch.rejected, watch.text = true, signal.ModelRejected, signal.ErrorText
 				watch.readAt, watch.readExcluded = run.clock.Now(), run.deadlineExcluded
 				watch.authFailed = signal.AuthFailed
-				watch.raw, watch.offset, watch.limited = signal.Raw, ends[i], false
+				watch.raw, watch.offset, watch.limited, watch.limitRead = signal.Raw, ends[i], false, false
 				if resent := run.state.APIErrorResend; resent != nil && resent.Offset == ends[i] {
 					// The recorded excluded time may hold sleeps only the earlier wait saw;
 					// capping it keeps a later pause from counting against the bound.
@@ -206,12 +210,15 @@ func (run *Run) retryAPIError() (Result, bool, error) {
 
 // boundAPIErrorStall acts on the pending API-error turn end of a run whose spec sets no APIErrorRetries,
 // so a session stalled on an API error does not stand until the run's deadline.
-// Once the turn end has stood for apiErrorStallBound, its turn is re-sent once with apiErrorRetryLine.
+// A turn end the provider's usage limit caused goes to takeAPIErrorLimit.
+// No re-send gets past such a limit before its reset.
+// The limit's transcript entry may land after the turn end's own line,
+// so the limit is read once the turn end has stood for apiErrorRetryBackoff, and again before the run acts on the stall.
+// Once any other turn end has stood for apiErrorStallBound, its turn is re-sent once with apiErrorRetryLine.
 // A re-sent turn that fails within apiErrorStallBound of the re-send ends the run through classifyDeadlineExpiry.
 // The run ends once that failure has stood for apiErrorRetryBackoff.
 // A turn that fails later opens a new stall with its own bound and re-send.
 // It also ends once the stall still stands apiErrorStallBound after the re-send with no turn started.
-// A turn end the provider's usage limit caused is left standing, since no re-send gets past the limit before its reset.
 // A send that fails is logged once per episode and tried again on a later tick,
 // and the run ends once the stall has stood twice the bound with no re-send delivered.
 // Both bounds count awake, unpaused time.
@@ -219,7 +226,12 @@ func (run *Run) boundAPIErrorStall(outcome Outcome) (Result, bool, error) {
 	watch := &run.apiErrors
 	resent := !watch.stallResentAt.IsZero()
 	stalledFor := run.awakeSince(watch.readAt, watch.readExcluded)
+	if !watch.limitRead && stalledFor >= apiErrorRetryBackoff && run.readStallLimit() {
+		return run.takeAPIErrorLimit()
+	}
 	switch {
+	case watch.limited:
+		return Result{}, false, nil
 	case !resent && stalledFor < apiErrorStallBound:
 		return Result{}, false, nil
 	case resent && watch.offset == watch.resentOffset && run.awakeSince(watch.stallResentAt, watch.resentExcluded) < apiErrorStallBound:
@@ -227,13 +239,10 @@ func (run *Run) boundAPIErrorStall(outcome Outcome) (Result, bool, error) {
 	case resent && watch.offset != watch.resentOffset && stalledFor < apiErrorRetryBackoff:
 		return Result{}, false, nil
 	}
-	// The transcript entry this reads may land after the turn end's own line,
-	// so it is read only once the first bound of a stall, or the settle of a re-sent turn's new failure, has passed.
-	watch.limited = watch.limited || run.usageLimited(&heldTurnEnd{raw: watch.raw})
-	switch {
-	case watch.limited:
-		return Result{}, false, nil
-	case resent:
+	if run.readStallLimit() {
+		return run.takeAPIErrorLimit()
+	}
+	if resent {
 		return run.endOnAPIError(outcome, "shuttle: run ended on an API-error stall its re-send did not clear")
 	}
 	if err := run.sendWithin(apiErrorRetryLine); err != nil {
@@ -247,6 +256,39 @@ func (run *Run) boundAPIErrorStall(outcome Outcome) (Result, bool, error) {
 	watch.stallResentAt, watch.resentOffset, watch.resentExcluded = run.clock.Now(), watch.offset, run.deadlineExcluded
 	run.recordAPIErrorResend(&APIErrorResend{Offset: watch.resentOffset, At: watch.stallResentAt, Excluded: watch.resentExcluded})
 	logger.Info("shuttle: re-sent a turn that stood stalled on an API error", "strandGUID", run.state.StrandGUID, "stalledFor", stalledFor, "error", watch.text)
+	return Result{}, false, nil
+}
+
+// readStallLimit reads whether the provider's usage limit caused the pending API-error turn end, and keeps a limit found.
+func (run *Run) readStallLimit() bool {
+	watch := &run.apiErrors
+	watch.limitRead = true
+	watch.limited = watch.limited || run.usageLimited(&heldTurnEnd{raw: watch.raw})
+	return watch.limited
+}
+
+// takeAPIErrorLimit gives the usage limit that caused the pending API-error turn end to the engine's account switch.
+// It is given as the limit of a held turn end is.
+// The switch relaunches the session under another account,
+// or the turn end is held uncounted until the limit's capped reset, when its turn is sent again once.
+// The hold shows while that wait lasts.
+// Either way the stall is over, and a re-send it had is forgotten.
+// A limit no switch takes leaves the stall standing.
+// finished is true when the relaunch ended the run, and the Result and error are Wait's own.
+func (run *Run) takeAPIErrorLimit() (Result, bool, error) {
+	watch := &run.apiErrors
+	result, finished, action, err := run.switchAccountAtLimit(&heldTurnEnd{raw: watch.raw, offset: watch.offset})
+	if finished {
+		return result, true, err
+	}
+	switch action {
+	case limitSwitched:
+		run.clearAPIErrorResend()
+		run.reseedAfterRelaunch()
+	case limitWaits:
+		run.clearAPIErrorResend()
+		run.beginHeldWait(watch.offset)
+	}
 	return Result{}, false, nil
 }
 
