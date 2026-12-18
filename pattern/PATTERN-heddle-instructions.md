@@ -69,6 +69,6 @@ Rule: Adding or moving any instruction to agents: in the layer and carrier `inte
 Held by review alone; no test enforces it.
 
 - Who a rule holds for decides its layer: shipped or repository.
-- Who needs it, and when, decides its carrier: a heddle target, the orch role, an autonomy stencil, a role's stencil, a spec under `contracts/specs` printed by its own verb, the `board-policy` skill, or a command's skill or `--help`.
+- Who needs it, and when, decides its carrier: a heddle target, the orch role, an autonomy stencil, a role's stencil, a fragment the stencils include, a spec under `contracts/specs` printed by its own verb, the `board-policy` skill, or a command's skill or `--help`.
 - When no carrier reaches exactly the agents a rule concerns, the loading is fixed and the text is never copied.
 - A rule names no count, model or bound; it names the command that shows them.

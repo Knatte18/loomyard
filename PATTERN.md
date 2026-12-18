@@ -55,8 +55,9 @@
 
 ## Agents and prompts
 
-- `PATTERN-stencil-ownership` — Reading or writing a prompt, spec or stencil: read at call time via `stencilstore`; engine wording only in engine blocks; a spawned role's stencil renders the parent and edit directives; rules roles share are one `specverb`-printed spec. (test) — [background](pattern/PATTERN-stencil-ownership.md)
-- `PATTERN-heddle-instructions` — Rendering or writing agent instructions: heddle entries only via `heddleengine`; lym's own instructions in its code, stencils, specs or heddle's shipped layer; each instruction placed by heddle's placement rules. — [background](pattern/PATTERN-heddle-instructions.md)
+- `PATTERN-stencil-ownership` — Prompts, specs, stencils: read at call time via `stencilstore`; engine wording only in engine blocks; spawned roles render parent and edit directives. (test) — [background](pattern/PATTERN-stencil-ownership.md)
+- `PATTERN-one-job-text` — Agent instructions: one shipped text per job's rules, a fragment or `specverb` spec, never a skill body. (test) — [background](pattern/PATTERN-one-job-text.md)
+- `PATTERN-heddle-instructions` — Agent instructions: heddle entries only via `heddleengine`; each placed by heddle's placement rules. — [background](pattern/PATTERN-heddle-instructions.md)
 - `PATTERN-reed-panes` — Spawning an agent or touching its pane: an interactive tmux session through reed, never headless; text typed only via guarded paths; the wait mark is display only. (test) — [background](pattern/PATTERN-reed-panes.md)
 - `PATTERN-agent-addressing` — Naming or messaging an agent: names only via `internal/agentname`; only through creel; across hubs sender-confirmed, across machines orch to orch via Slack relay; authority only for a trusted hub's or approved machine's orch; never tented to untented but mail to own hub's orch. (test) — [background](pattern/PATTERN-agent-addressing.md)
 - `PATTERN-shuttle-provider-seam` — Touching a provider or shuttle run: specifics only under `internal/shuttleengine/<engine>`, model-specs via `NewModelChoice`, a spec's prompt rendered for its launch's engine, a strand stopped via the stop verb, a negative finish after `allOutputFilesExist`. (test) — [background](pattern/PATTERN-shuttle-provider-seam.md)

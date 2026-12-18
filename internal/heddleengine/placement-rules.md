@@ -17,8 +17,10 @@ Apply them when you add an instruction, and when you move one that sits in the w
 - The orch, all the time: the `orch-prompt` target, or, for a shipped rule, the orch role text under `contracts/orchrole`.
 - The orch at one kind of mail: that kind's autonomy stencil under `contracts/stencils/autonomy/`.
 - One role at one row: that role's stencil.
-- A job's rules that several roles share, such as what an entry of each type becomes or how a triage line is settled:
-  one spec under `contracts/specs`, printed by its own verb, which every text of a role that does the job points at.
+- A job's rules that several roles share, such as how a run files a follow-up or what an entry of each type becomes:
+  a fragment that each stencil includes, when only stencils need them;
+  one spec under `contracts/specs`, printed by its own verb, when the orch, a skill or a heddle file needs them too.
+  Every other text of a role that does the job includes or points at it, and no skill body holds the rules.
 - A structural rule of the repository's code: an entry of its committed `PATTERN.md`,
   or, in a repository that keeps its rules out of git, an entry aimed at `pattern-file`, which renders into `PATTERN.local.md`.
 - How a command is used: its skill, such as `ly:board`, or its `--help`.

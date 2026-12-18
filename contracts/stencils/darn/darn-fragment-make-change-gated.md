@@ -94,6 +94,7 @@
    the repository's overview doc when a module table or execution stack it shows changes;
    and, when the repository has a `PATTERN.md`, its entry for a cross-cutting invariant the change adds or changes.
    An entry of `PATTERN.local.md` takes no commit: ask your parent to record its change in the decision record, and with no parent give the entry's new text in the change description, for the operator to write with `lym heddle set` once the task has landed.
+   A figure a doc or comment quotes as measured on a case the change alters is measured again from the current code, or dropped.
 5. Apply each bullet of the record's `## PATTERN changes` section to `PATTERN.md` in your own commits.
    Leave out a bullet whose entry `PATTERN.local.md` holds and `PATTERN.md` lacks, and every bullet where only `PATTERN.local.md` exists: the landing writes those.
 6. Commit on the task branch after each coherent step, as soon as its edits are made, in small commits.

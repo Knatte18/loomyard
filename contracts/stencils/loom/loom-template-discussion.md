@@ -180,11 +180,11 @@ Everything else in the worktree is read-only to you. In particular, never write,
 - **`_lym/shed/<slug>/`** — the phase machine's status file. The driver owns it; a write from here corrupts orchestration state.
 - **`_lym/plan/`** — a later phase's artifact, not yours.
 - **repository source files**, and **git history**: no `git add`, `git commit`, `git checkout`, `git restore`, or any other mutating git command.
-  Committing your two files is the loop owner's job, not yours.
+  Committing your three files is the loop owner's job, not yours.
 
 Read whatever you need — that is Step 2's whole point — but read it read-only.
 
-If a tool you are told to run fails because something outside those two files looks broken, **do not repair it**.
+If a tool you are told to run fails because something outside those three files looks broken, **do not repair it**.
 Say so plainly in `{{.support_log_path}}`'s `## Question ledger`, and, if it blocks Step 1 outright, stop and report that instead of working around it.
 A broken environment is a fact for the operator to act on;
 an agent that quietly fixes its own surroundings hides the fault and can change the behaviour of the very run it is part of.

@@ -6,7 +6,7 @@ commit: f3a30d6b2
 by: one-instruction-per-job, darn writer on claude-opus-5-5
 status: open
 outcome: >-
-  open; job 4, test economy, landed as the shipped fragment `loom-fragment-test-economy`, and the other jobs are not yet acted on.
+  open; job 4, test economy, landed as the shipped fragment `loom-fragment-test-economy`; rows 1, 2, 3, 7 and 11 of the first table are settled in place, and `PATTERN-one-job-text` with its repeated-line list and phrase table holds off new copies; the other jobs are not yet acted on.
 ```
 
 ## Result

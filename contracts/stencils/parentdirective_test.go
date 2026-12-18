@@ -1,9 +1,7 @@
 // parentdirective_test.go pins PATTERN-stencil-ownership:
 // every spawned role's opening stencil renders the parent directive,
 // and no stencil outside the orch family tells an agent to ask the operator in its pane.
-// It also pins the entry's edit-directive clause:
-// every opening stencil renders the edit directive,
-// and no other stencil restates the rule.
+// It also pins the entry's edit-directive clause: every opening stencil renders the edit directive.
 // The scans read stencil text only.
 // An interactive role's questions come from the `{{.mode_rules}}` marker, whose text is Go, never from a stencil.
 // Those are the Discussion chair's and the judge seat's questions under judge_interactive.
@@ -11,7 +9,6 @@
 package stencils
 
 import (
-	"path"
 	"sort"
 	"strings"
 	"testing"
@@ -19,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/stencil"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -66,17 +62,6 @@ var (
 	parentMarker = "{{." + parentdirective.MarkerName + "}}"
 	editMarker   = "{{." + editdirective.MarkerName + "}}"
 )
-
-// editRuleSentences returns each sentence of body that contains a phrase which states the edit rule.
-func editRuleSentences(body string) []string {
-	var found []string
-	for _, sentence := range sentenceSplitPattern.Split(body, -1) {
-		if containsAny(strings.ToLower(sentence), editRulePhrases) {
-			found = append(found, strings.TrimSpace(sentence))
-		}
-	}
-	return found
-}
 
 // unboundedAskSentences returns each sentence of body that asks the operator with no bounding word in it.
 func unboundedAskSentences(body string) []string {
@@ -148,29 +133,6 @@ func TestStencils_OpeningStencilsRenderEditDirective(t *testing.T) {
 	}
 }
 
-// TestStencils_NoEditRuleRestatement fails when a stencil restates the edit rule in a sentence.
-// An engine's edit-directive copy is exempt.
-// A narrowed gate runs it only when a stencil, the orch role or a package it reads changes; a whole gate always runs it.
-//
-//testtiming:keep pins the rule that only the engines' edit-directive copies state the edit rule, a guard that fires which no other test asserts
-//lym:guard
-//lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
-//lym:watch contracts/stencils/*/*/*/*.md contracts/orchrole/* internal/stencil/*.go internal/stencilstore/*.go
-func TestStencils_NoEditRuleRestatement(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	for name, body := range registeredBodies(t) {
-		// An engine's own copy of the edit directive states the rule in that engine's tool wording.
-		if name == stencilstore.EngineBlockName(path.Base(path.Dir(name)), editdirective.EngineBlock) {
-			continue
-		}
-		for _, sentence := range editRuleSentences(body) {
-			t.Errorf("stencil %q: %q restates the edit rule; only an engine's edit-directive copy states it", name, sentence)
-		}
-	}
-}
-
 // TestStencils_NoUnboundedAskOperator fails for any registered stencil outside the orch family.
 // Such a stencil fails when one of its sentences tells the agent to ask the operator and carries no prohibition word.
 // A narrowed gate runs it only when a stencil, the orch role or a package it reads changes; a whole gate always runs it.
@@ -233,33 +195,6 @@ func TestParentDirectiveScans_SyntheticRows(t *testing.T) {
 		got := openingStencilViolations(map[string][]string{"a": {"outer"}, "b": {"bare"}}, bodies, parentMarker)
 		if len(got) != 1 || !strings.Contains(got[0], "bare") {
 			t.Errorf("openingStencilViolations = %v; want one violation naming %q", got, "bare")
-		}
-	})
-
-	t.Run("body restating the edit rule", func(t *testing.T) {
-		t.Parallel()
-
-		got := editRuleSentences("Fix it. If the change is large, rewrite it with a heredoc.")
-		if len(got) != 1 || !strings.Contains(got[0], "heredoc") {
-			t.Errorf("editRuleSentences = %v; want one sentence naming %q", got, "heredoc")
-		}
-
-		got = editRuleSentences("Change the file never by shell.")
-		if len(got) != 1 || !strings.Contains(got[0], "never by shell") {
-			t.Errorf("editRuleSentences = %v; want one sentence naming %q", got, "never by shell")
-		}
-
-		if got := editRuleSentences("Read the range with `sed -n`."); len(got) != 0 {
-			t.Errorf("editRuleSentences = %v; want none", got)
-		}
-	})
-
-	t.Run("body without the edit rule phrases", func(t *testing.T) {
-		t.Parallel()
-
-		got := editRuleSentences("Read the plan. Write the report.")
-		if len(got) != 0 {
-			t.Errorf("editRuleSentences = %v; want none", got)
 		}
 	})
 
