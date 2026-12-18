@@ -125,9 +125,13 @@ type StepResult struct {
 	// On a paused step it is the same text the status file records as pause_reason.
 	// On a Stuck routed by OnStuck that leaves the run running, it is the producer's reason, empty when it named none.
 	Reason string
-	// HaltReport is the producer's own reason, trimmed, with its line breaks kept.
-	// It is set only alongside a blocked halt at a Stuck verdict's own row whose producer gave a reason;
-	// Reason and the status file hold the same text on one line.
+	// HaltReport is the blocked halt's reason with its line breaks kept; Reason and the status file hold it on one line.
+	// At a Stuck verdict's own row, short of a reroute-cap halt, it is the producer's own reason, trimmed.
+	// It is set there only when the producer gave one.
+	// At a bounce budget halt it is set only when the Stuck that routed the run in named a reason.
+	// There it opens with the halt and its way forward, then quotes that Stuck's producer and reason.
+	// At a reroute-cap halt it is set only when the producer gave a reason,
+	// and it opens with the halt and its way forward, then quotes that reason.
 	HaltReport string
 	// ParentNotice is the producer's one-line notice for the run's parent, populated only alongside StateAwaiting.
 	ParentNotice string
@@ -444,15 +448,15 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 			// The halting entry is marked budget_capped, so a resume grants one more budget and a goto onto it grants none.
 			nextHistory := appendHistory("")
 			nextHistory[len(nextHistory)-1].BudgetCapped = true
-			reason := fmt.Sprintf("%s for %s%s; way forward: %s", ReasonBounceBudgetExhausted, def.Name, routedInCause(st.History, def.Name), s.budgetWayForward())
+			reason, report := s.budgetHaltReason(def.Name, st.History)
 			if err := s.persist(st.CurrentProducer, StateBlocked, reason, nextHistory, false, ""); err != nil {
 				return StepResult{}, err
 			}
-			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, History: nextHistory}, nil
+			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, HaltReport: report, History: nextHistory}, nil
 		default:
 			nextHistory := appendHistory(def.OnStuck)
-			// The producer's reason stays on its entry, so a budget halt at the row it routed to can name it.
-			routedReason := oneLine(output.Reason)
+			// The producer's reason stays on its entry with its line breaks, so a budget halt at the row it routed to can quote it.
+			routedReason := strings.TrimSpace(output.Reason)
 			nextHistory[len(nextHistory)-1].Reason = routedReason
 			next, reason, err := s.routedState(def)
 			if err != nil {
@@ -462,7 +466,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 				return StepResult{}, err
 			}
 			if next == StateRunning {
-				reason = routedReason
+				reason = oneLine(routedReason)
 			}
 			return StepResult{Producer: def.Name, Outcome: outcome, Output: output.Path, Next: def.OnStuck, State: next, Reason: reason, History: nextHistory}, nil
 		}
@@ -781,10 +785,24 @@ func appendOrFold(history []HistoryEntry, entry HistoryEntry) []HistoryEntry {
 	return append(next, entry)
 }
 
-// routedInCause returns the clause a budget halt at row adds to name its cause:
-// the producer and reason of the Stuck whose OnStuck edge brought the run into its current visit of row.
-// It returns the empty string when the run arrived any other way, or when that Stuck recorded no reason.
-func routedInCause(history []HistoryEntry, row string) string {
+// budgetHaltReason returns the reason of a bounce budget halt at row, on one line, and its report with line breaks kept.
+// Both name the Stuck whose OnStuck edge brought the run into its current visit of row, when that Stuck named a reason.
+// The report then opens with the halt and its way forward and quotes that reason whole; without such a Stuck it is empty.
+func (s *Shed) budgetHaltReason(row string, history []HistoryEntry) (reason, report string) {
+	lead := fmt.Sprintf("%s for %s", ReasonBounceBudgetExhausted, row)
+	wayForward := "; way forward: " + s.budgetWayForward()
+	producer, cause := routedInStuck(history, row)
+	if producer == "" {
+		return lead + wayForward, ""
+	}
+	reason = fmt.Sprintf("%s; %s routed here stuck: %s%s", lead, producer, oneLine(cause), wayForward)
+	report = fmt.Sprintf("%s%s\n\n%s routed here stuck:\n\n%s", lead, wayForward, producer, cause)
+	return reason, report
+}
+
+// routedInStuck returns the producer and reason of the Stuck whose OnStuck edge began the run's current visit of row.
+// It returns two empty strings when the run arrived any other way, or when that Stuck recorded no reason.
+func routedInStuck(history []HistoryEntry, row string) (producer, reason string) {
 	for i := len(history) - 1; i >= 0; i-- {
 		entry := history[i]
 		// The row's own halts and failures route nowhere, so they keep the run in the same visit.
@@ -795,11 +813,11 @@ func routedInCause(history []HistoryEntry, row string) string {
 			continue
 		}
 		if entry.Outcome != Stuck || entry.RoutedTo != row || entry.Reason == "" {
-			return ""
+			return "", ""
 		}
-		return fmt.Sprintf("; %s routed here stuck: %s", entry.Producer, entry.Reason)
+		return entry.Producer, entry.Reason
 	}
-	return ""
+	return "", ""
 }
 
 // stuckCause returns the cause a Stuck verdict's pointer names, and none for every other outcome.

@@ -28,7 +28,9 @@ func TestRunFailedTestsAlone_UnrenderableCallLeavesTheArrivalToTheFullCommand(t 
 	}
 }
 
-// TestVerifyFailureFindings pins how a failed verify result renders: the exit code, the could-not-start cause or the timeout sentence, then the full log path and either the failing tests the log names with the gate's closing line, or the log tail when it names none.
+// TestVerifyFailureFindings pins how a failed verify result renders.
+// It opens with the exit code, the could-not-start cause or the timeout sentence, then names the full log path.
+// Then come the failing tests the log names with the gate's closing line, or the failure lines and the log tail.
 func TestVerifyFailureFindings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -89,6 +91,18 @@ func TestVerifyFailureFindings(t *testing.T) {
 			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/slow", OtherFailuresStand: true},
 			want:    []string{"failed with exit code 1."},
 			wantNot: []string{"over their time budget", "the run stops here"},
+		},
+		{
+			name:   "a long log naming no failing test quotes its failure lines ahead of a tail cut at a line boundary",
+			result: verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/slow", OtherFailuresStand: true},
+			log:    strings.Repeat("ok  \texample.com/mod/pass\t0.1s\n", 200) + "  gate test: budget finding: tier1 example.com/mod/slow took 81.4s, over its budget of 60s; way forward: cut its tests\n" + gateslot.FailedRunsPrefix + "tier1 (exit 1)\nlast line\n",
+			want:   []string{"Failure lines:\n\ntier1 example.com/mod/slow took 81.4s, over its budget of 60s\n" + gateslot.FailedRunsPrefix + "tier1 (exit 1)\n\nLog tail:\n\nok  \texample.com/mod/pass\t0.1s\n"},
+		},
+		{
+			name:   "a last line longer than the tail window is still quoted",
+			result: verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1},
+			log:    strings.Repeat("x", 5000) + " last line\n\n",
+			want:   []string{"Log tail:\n\nxxx"},
 		},
 		{
 			name:    "a log with the watchdog line names the window and the way forward",

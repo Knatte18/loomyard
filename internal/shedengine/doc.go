@@ -18,6 +18,7 @@
 // A resume of a budget halt grants exactly one more budget; a goto never gives budget back.
 // A Stuck routed by OnStuck keeps its producer's reason on its history entry,
 // and a budget halt in the visit it began at the row it routed to names that producer and reason as its cause.
+// The status file and the result's Reason hold that cause on one line, and the result's HaltReport keeps its line breaks.
 // An Awaiting outcome is the planned human hand-off: the run halts in state "awaiting" and spends no budget.
 // A Yield outcome is a producer at a wait its own next call re-checks:
 // Shed persists no verdict for it, and Run returns RunYielded.
@@ -65,6 +66,7 @@
 // A row reroutes at most `rerouteCap` times between Dones.
 // The next reroute halts blocked with a reason starting `ReasonRerouteCapReached`,
 // and a resume grants a fresh allowance.
+// The result's HaltReport keeps the line breaks of that halting producer's reason.
 // A Reroute verdict from a row with no OnReroute is a wiring fault: the run is written failed naming the row.
 //
 // A Stuck verdict whose OutputPointer.Halt is set blocks the run at its own row with the producer's Reason.

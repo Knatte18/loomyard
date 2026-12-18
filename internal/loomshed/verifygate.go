@@ -371,7 +371,8 @@ func commentLintFindings(findings []commentlint.Finding, base string) string {
 // verifyFailureFindings renders a StatusFailed result with its exit code, timeout, unjudged or budget stop, and log path.
 // It quotes each failing test and package the log names, with its own output.
 // It also quotes the gate's closing line of failed runs.
-// A log that names no failing test or package is quoted as its tail instead.
+// A log that names no failing test or package is quoted as its tail instead, cut at a line boundary.
+// Its failure lines come ahead of that tail: each budget finding the lead does not already name, and the closing line.
 // In the output of parallel packages, the last lines need not hold the failures.
 // When the whole log holds the CPU watchdog's line, the rendered text adds a paragraph after its first sentence.
 // That paragraph names the window and the way forward for a healthy package that is CPU-bound.
@@ -405,15 +406,39 @@ func verifyFailureFindings(res verifytree.Result, logPath string) string {
 			fmt.Fprintf(&b, "\n%s\n", line)
 		}
 	} else if tail := logTail(log); tail != "" {
+		if lines := failureLines(res, log); len(lines) > 0 {
+			fmt.Fprintf(&b, "\nFailure lines:\n\n%s\n", strings.Join(lines, "\n"))
+		}
 		fmt.Fprintf(&b, "\nLog tail:\n\n%s\n", tail)
 	}
 	return b.String()
 }
 
-// logTail returns the last verifyLogTailBytes of log, trimmed.
+// failureLines returns the lines of log that state a failure, for quoting ahead of a log tail of passing output.
+// They are each budget finding and then the gate's closing line of failed runs.
+// The budget findings are left out when res stops on them alone, since its lead names them.
+func failureLines(res verifytree.Result, log []byte) []string {
+	var lines []string
+	if !res.BudgetOnly() {
+		lines = gateslot.BudgetFindingLines(string(log))
+	}
+	if line := failedRunsLine(log); line != "" {
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// logTail returns the whole lines within the last verifyLogTailBytes of log, trimmed.
+// A cut that lands inside a line drops that line's start, unless only blank space follows that line.
 func logTail(log []byte) string {
 	if len(log) > verifyLogTailBytes {
-		log = log[len(log)-verifyLogTailBytes:]
+		cut := len(log) - verifyLogTailBytes
+		if log[cut-1] != '\n' {
+			if next := bytes.IndexByte(log[cut:], '\n'); next >= 0 && len(bytes.TrimSpace(log[cut+next+1:])) > 0 {
+				cut += next + 1
+			}
+		}
+		log = log[cut:]
 	}
 	return string(bytes.TrimSpace(log))
 }

@@ -31,7 +31,7 @@ func scriptedRerouteProducer(script []rerouteOutcome) *funcProducer {
 		if call == callDone {
 			return Done, OutputPointer{}, nil
 		}
-		return Stuck, OutputPointer{Reroute: true, Reason: "parent moved", GateSpans: rerouteSpans}, nil
+		return Stuck, OutputPointer{Reroute: true, Reason: "parent moved\nrebase first\n", GateSpans: rerouteSpans}, nil
 	}}
 }
 
@@ -106,7 +106,7 @@ func TestRun_RerouteCapHaltsOnFourthRerouteAndResumeGrantsThreeMore(t *testing.T
 		wantClause string
 	}{
 		{"told way forward", "run \"lym batten land\" again", "way forward: run \"lym batten land\" again"},
-		{"fallback way forward", "", "way forward: \"lym shed run\" resumes the row"},
+		{"fallback way forward", "", "way forward: \"lym shed run\" resumes the row and grants it 3 more reroutes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			shed, a := rerouteShed(t, []rerouteOutcome{callReroute})
@@ -120,8 +120,13 @@ func TestRun_RerouteCapHaltsOnFourthRerouteAndResumeGrantsThreeMore(t *testing.T
 				if res.Outcome != RunBlocked || res.HaltedProducer != "A" {
 					t.Fatalf("Run %d = %q at %q; want blocked at A", halt, res.Outcome, res.HaltedProducer)
 				}
-				if !strings.Contains(res.Reason, "reroute cap reached: A rerouted to B 3 times since its last done; parent moved") || !strings.Contains(res.Reason, tc.wantClause) {
-					t.Fatalf("Run %d reason = %q; want the cap reason with %q", halt, res.Reason, tc.wantClause)
+				wantReason := "reroute cap reached: A rerouted to B 3 times since its last done; parent moved rebase first; " + tc.wantClause
+				if res.Reason != wantReason {
+					t.Fatalf("Run %d reason = %q; want %q", halt, res.Reason, wantReason)
+				}
+				wantReport := "reroute cap reached: A rerouted to B 3 times since its last done; " + tc.wantClause + "\n\nparent moved\nrebase first"
+				if res.HaltReport != wantReport {
+					t.Errorf("Run %d HaltReport = %q; want %q", halt, res.HaltReport, wantReport)
 				}
 				last := res.History[len(res.History)-1]
 				if last.Outcome != Stuck || !last.RerouteCapped || !last.BudgetExempt {

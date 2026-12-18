@@ -112,9 +112,10 @@ type Result struct {
 	HaltedProducer string
 	// Reason is set only alongside RunBlocked and RunAwaiting.
 	Reason string
-	// HaltReport is the producer's own reason with its line breaks kept.
-	// It is set only alongside a RunBlocked whose halting producer gave one;
-	// Reason holds the same text on one line.
+	// HaltReport is the blocked halt's reason with its line breaks kept; Reason holds it on one line.
+	// It is set only alongside a RunBlocked, when the producer whose report the halt quotes gave a reason.
+	// That is the halting producer, or at a bounce budget halt the routed-in Stuck.
+	// A reroute-cap halt quotes its halting producer.
 	HaltReport string
 	// History is the full persisted history as it stands when Run returns.
 	// It includes the entries that earlier invocations appended, not only this invocation's.

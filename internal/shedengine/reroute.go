@@ -6,6 +6,7 @@ package shedengine
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // rerouteCap is how many times a row reroutes since its latest Done or reroute-cap halt before the next reroute halts the run.
@@ -72,5 +73,9 @@ func (s *Shed) rerouteStuck(st Status, def ProducerDef, output OutputPointer, st
 	if err := s.persist(st.CurrentProducer, StateBlocked, reason, nextHistory, false, ""); err != nil {
 		return StepResult{}, err
 	}
-	return StepResult{Producer: def.Name, Outcome: Stuck, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, History: nextHistory}, nil
+	var report string
+	if producerReport := strings.TrimSpace(output.Reason); producerReport != "" {
+		report = fmt.Sprintf("%s: %s rerouted to %s %d times since its last done; way forward: %s\n\n%s", ReasonRerouteCapReached, def.Name, def.OnReroute, count, s.rerouteCapWayForward(), producerReport)
+	}
+	return StepResult{Producer: def.Name, Outcome: Stuck, Output: output.Path, Next: st.CurrentProducer, State: StateBlocked, Reason: reason, HaltReport: report, History: nextHistory}, nil
 }
