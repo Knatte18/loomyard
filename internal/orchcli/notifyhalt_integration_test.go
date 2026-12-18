@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -24,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -88,7 +88,7 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 		t.Errorf("posted subjects = %q; want %q", got, want)
 	}
 
-	// The beam's orch is held, its dobby is live with a fresh tick record, and its autonomy module has read once.
+	// The beam's orch is held, its dobby is live with a fresh tick record, and its run relay has read once.
 	if err := orchengine.SaveState(orchroute.Paths(beam), orchengine.State{Phase: orchengine.PhaseIdle, Strand: "beam-guid"}); err != nil {
 		t.Fatalf("SaveState(beam): %v", err)
 	}
@@ -108,11 +108,11 @@ func TestNotifyHalt_CarriesTheRunsAutonomy(t *testing.T) {
 		t.Fatalf("TryAcquireWriteLock(%q) = (_, %v, %v); want (_, true, nil)", dobby.LockPath, acquired, err)
 	}
 	t.Cleanup(func() { _ = held.Release() })
-	if err := autonomyengine.WriteTick(autonomyengine.PathsAt(beam.AnchorPath()), time.Now()); err != nil {
+	if err := relayengine.WriteTick(relayengine.PathsAt(beam.AnchorPath()), time.Now()); err != nil {
 		t.Fatalf("WriteTick(beam): %v", err)
 	}
-	module := hubforge.TestShortname + ":halt-beam:" + autonomyengine.ProgramName
-	moduleClient, err := creelcli.NewScopedProgramClient(beam, "halt-beam", autonomyengine.ProgramName)
+	module := hubforge.TestShortname + ":halt-beam:" + relayengine.ProgramName
+	moduleClient, err := creelcli.NewScopedProgramClient(beam, "halt-beam", relayengine.ProgramName)
 	if err != nil {
 		t.Fatalf("NewScopedProgramClient(module): %v", err)
 	}

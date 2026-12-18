@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -29,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/operatoragent"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -113,7 +113,7 @@ func producers(t *testing.T, fx parityFixture) []producer {
 		{"internal/dobbyengine#BeamDescribeSpec", buildBeamDescribe},
 		{"internal/dobbyengine#PiecerSpec", buildPiecer},
 		{"internal/triageagent#Spec", buildTriageAgent},
-		{"internal/autonomyengine#AnswererSpec", buildAnswerer},
+		{"internal/relayengine#AnswererSpec", buildAnswerer},
 		{"internal/intakeagent#Spec", buildIntakeAgent},
 		{"internal/mergeresolve#buildConflictSpec", buildConflict},
 		{"internal/shedarbiter#Spec", buildArbiter},
@@ -408,9 +408,9 @@ func buildPiecer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 
 func buildAnswerer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
-	prompt, err := autonomyengine.AnswererPrompt(env.StencilsDir, engine, autonomyengine.AnswererPromptInput{
+	prompt, err := relayengine.AnswererPrompt(env.StencilsDir, engine, relayengine.AnswererPromptInput{
 		Slug: env.Slug,
-		Run: autonomyengine.AnswererRun{
+		Run: relayengine.AnswererRun{
 			WorktreeDir:        standInPath(env, "pair"),
 			DecisionRecordPath: standInPath(env, "decision-record.md"),
 			PlanDir:            standInPath(env, "plan"),
@@ -424,7 +424,7 @@ func buildAnswerer(fx parityFixture, engine string) (shuttleengine.Spec, error) 
 	}
 	return promptSpec(engine, prompt, shuttleengine.Spec{
 		ConfigRole: agentconfig.RoleAnswerer,
-		Role:       autonomyengine.AnswererRole,
+		Role:       relayengine.AnswererRole,
 		ReadOnly:   true,
 	}), nil
 }

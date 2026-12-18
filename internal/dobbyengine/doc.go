@@ -5,8 +5,8 @@
 // The prime is the root beam:
 // its dobby has an empty slug in Geometry, and the dobby of any other beam carries that beam's slug.
 //
-// "The nearest live orch" names where the dobby's autonomy module sends the dobby's lines.
-// The hub wiring hands each line to that module, which sends it on to that orch.
+// "The nearest live orch" names where the dobby's run relay sends the dobby's lines.
+// The hub wiring hands each line to that relay, which sends it on to that orch.
 // That is the orch of the dobby's own worktree while its strand stands, even when it reads as down.
 // Otherwise it is the nearest live orch up the beam chain, else the prime's.
 //
@@ -340,12 +340,14 @@
 //   - The child read carries the halt facts the hand-back of the child's current halt recorded.
 //     A halt whose verdict is operator is posted once, by its halt key, through KnockOff.Slack to the hub's Slack program,
 //     as one line opening `[operator] knock-off <slug> <key>:`; the post does not depend on a recorded orch strand.
+//     The post of a halt of class operator-step names its step whole, then the commands that close the run's user note,
+//     whose slug OperatorStepNote builds, lift the run's hold and resume the run.
 //   - A stall is a halt whose verdict is orch and that still stands,
 //     a running child whose driver is dead past its respawn cap,
 //     or a question an agent of the run asked in creel, read through KnockOff.Questions,
 //     that is neither answered nor settled.
 //     A stall that stood `beam.halt_chase_min` minutes gets a `[dobby chase]` line through KnockOff.Orch,
-//     which the hub wiring hands to the autonomy module;
+//     which the hub wiring hands to the run relay;
 //     a question stall's chase line goes through the same seam, and QuestionChaseID reads its question id;
 //     a halt whose decision record was written after it names `lym loom resume`,
 //     or `lym batten run <slug>` from the prime for a batten run's own stop, since a loom resume resumes only the child.
@@ -425,7 +427,7 @@
 //     It ends with the run's state entry, once the run is done or left the listing.
 //   - While the dobby watches any run and KnockOff.Reach reads the orch's slack button off or no operator configured,
 //     one warning per episode naming `lym slack` goes through Deps.Notice,
-//     which the hub wiring hands to the autonomy module.
+//     which the hub wiring hands to the run relay.
 //     A reading that reaches the operator ends the episode, and so does a listing with no run to watch.
 //
 // The landing notice:
@@ -488,7 +490,7 @@
 //   - Each tick reads Deps.LandNotice for each listed run ahead of its Land row and remembers the reading.
 //     A failed read keeps the last reading and is logged once per episode; a nil LandNotice reads every run as off.
 //   - A run seen past its Land row that dobby remembered ahead of it with `beam.land_notice` on owes one line
-//     through Deps.Notice, which the hub wiring hands to the autonomy module for the nearest live orch.
+//     through Deps.Notice, which the hub wiring hands to the run relay for the nearest live orch.
 //     A run whose `beam.land_notice` read off owes none.
 //   - A remembered motif run that landed owes one line saying its entry is now a Sketch,
 //     whatever `beam.land_notice` reads, since a Sketch runs only once it is promoted;
@@ -867,7 +869,7 @@
 //   - Every dobby runs it, through Deps.Triage, once at the end of each tick and only while no adopt hold stands.
 //     Triage.Notes reads every open board note but a recurring one, with its board chain's reading,
 //     Triage.Level the dobby's own `beam.autonomy`,
-//     and the hub wiring hands the line Triage.Post carries to the autonomy module,
+//     and the hub wiring hands the line Triage.Post carries to the run relay,
 //     which sends it to the dobby's own worktree's orch alone.
 //     A post fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
 //   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch,

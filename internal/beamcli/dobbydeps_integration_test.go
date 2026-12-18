@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
@@ -40,6 +39,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -293,7 +293,7 @@ func TestHubDobbyDeps_PushSummaryRefusedReadsThePrimeCodeRecord(t *testing.T) {
 // TestHubDobbyDeps_TicksStartThePrimesPushersAndRunEveryModule pins what a dobby's tick does.
 // The prime's tick asks for the pushers of the hub's own targets, and its run read asks for each owned pair's.
 // A beam's tick asks for no pusher.
-// Each dobby's tick runs its autonomy module, which leaves its tick record under the dobby's worktree.
+// Each dobby's tick runs its run relay, which leaves its tick record under the dobby's worktree.
 func TestHubDobbyDeps_TicksStartThePrimesPushersAndRunEveryModule(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -313,8 +313,8 @@ func TestHubDobbyDeps_TicksStartThePrimesPushersAndRunEveryModule(t *testing.T) 
 		if err != nil {
 			t.Fatalf("%s: ResolveWorktree(%q) = %v; want nil", name, geom.WorktreeRoot, err)
 		}
-		if _, found, err := autonomyengine.ReadTick(autonomyengine.PathsAt(worktree.AnchorPath())); err != nil || !found {
-			t.Errorf("%s: ReadTick() = found %v, %v; want the tick record the module's tick left, nil", name, found, err)
+		if _, found, err := relayengine.ReadTick(relayengine.PathsAt(worktree.AnchorPath())); err != nil || !found {
+			t.Errorf("%s: ReadTick() = found %v, %v; want the tick record the relay's tick left, nil", name, found, err)
 		}
 	}
 
@@ -406,7 +406,7 @@ func TestHubDobbyDeps_PrimeTickEnsuresRelay(t *testing.T) {
 		t.Fatalf("hubDobbyDeps(prime) = %v; want nil", err)
 	}
 
-	// A beam's tick runs its autonomy module and reaches no spawn of the relay.
+	// A beam's tick runs its run relay and reaches no spawn of the Slack relay.
 	// It runs first, since the prime's tick below records a failed start that a later tick of any dobby would not retry.
 	beamGeom, err := hubgeom.DobbyGeometry(prime, "task1")
 	if err != nil {

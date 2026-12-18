@@ -1,8 +1,9 @@
-// held.go holds the module's hold of a run whose halt only the operator settles.
+// held.go holds the relay's hold of a run whose halt only the operator settles.
 
-package autonomyengine
+package relayengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -24,31 +25,36 @@ const (
 	haltStampHalt      = "halt"
 )
 
-// operatorHoldWhy is the why of every hold the module places.
+// operatorHoldWhy is the why of every hold the relay places.
 const operatorHoldWhy = "the halt is stamped settle: operator, so the run waits for the operator"
 
 // ErrRunOwnedElsewhere marks a hold refused because another machine owns the run, which no retry on this machine passes.
-var ErrRunOwnedElsewhere = errors.New("autonomyengine: another machine owns the run")
+var ErrRunOwnedElsewhere = errors.New("relayengine: another machine owns the run")
 
-// haltStamp is what the module reads of a halt stamp.
+// haltStamp is what the relay reads of a halt stamp.
 type haltStamp struct {
 	class, settle, halt string
 }
 
-// heldHalt is what the module keeps of one halt it holds a run for.
+// heldHalt is what the relay keeps of one halt it holds a run for.
 type heldHalt struct {
 	// Slug is the run's slug, and Note the hold's reason.
 	Slug string `json:"slug"`
 	Note string `json:"note"`
-	// Escalated marks an older build's hold over an escalated round, which this build never writes.
-	Escalated bool `json:"escalated,omitempty"`
+	// Halt is the halt's key, and Step the step only the operator can take, empty for a halt that names none.
+	Halt string `json:"halt,omitempty"`
+	Step string `json:"step,omitempty"`
 	// HoldOwed reports that the hold has not succeeded yet.
 	HoldOwed bool `json:"hold_owed,omitempty"`
-	// Refused reports a hold refused for good.
+	// NoteOwed reports that the user note of the step has not been filed yet.
+	NoteOwed bool `json:"note_owed,omitempty"`
+	// Refused reports a hold the relay never places: one refused for good, or one over an escalated round.
 	Refused bool `json:"refused,omitempty"`
+	// EscalationOwed reports that the orch has not been sent the line of an escalated round taken over.
+	EscalationOwed bool `json:"escalation_owed,omitempty"`
 }
 
-// stands reports whether the module's hold of the run succeeded.
+// stands reports whether the relay's hold of the run succeeded.
 func (h heldHalt) stands() bool {
 	return !h.HoldOwed && !h.Refused
 }
@@ -71,12 +77,14 @@ func readHaltStamp(line string) (haltStamp, bool) {
 }
 
 // holdOperatorHalt holds the run of item when its line carries a halt stamped `settle: operator`.
-// It reports whether the module's hold of the run for that halt succeeded.
+// It reports whether the relay's hold of the run for that halt succeeded.
 // It acts on a run post, a question or a run notice, at every autonomy level.
 // It posts nothing, since the dobby posts the halt's knock-off.
-// A halt is taken up only once: a further notice of it holds nothing more.
-// A hold that fails is left owed for a later tick.
-func (m *Module) holdOperatorHalt(item Item) bool {
+// A halt of class operator-step whose step the run's status names also files one user note, unless the hold is refused.
+// While the status does not yet read for that halt, the note stays owed.
+// A halt is taken up only once: a further notice of it holds nothing more and files no second note.
+// A hold or a note that fails is left owed for a later tick.
+func (m *Relay) holdOperatorHalt(ctx context.Context, item Item) bool {
 	if !slices.Contains([]Kind{KindRunPost, KindQuestion, KindRunNotice}, item.Kind) || item.Slug == "" || m.deps.Hold == nil {
 		return false
 	}
@@ -86,7 +94,7 @@ func (m *Module) holdOperatorHalt(item Item) bool {
 	}
 	record, err := m.readRecord()
 	if err != nil {
-		logger.Warn("autonomyengine: the relay record does not read, so the run is not held", "slug", item.Slug, "error", err)
+		logger.Warn("relayengine: the relay record does not read, so the run is not held", "slug", item.Slug, "error", err)
 		return false
 	}
 	// A halt key names a row and a count, which two runs can share.
@@ -96,39 +104,57 @@ func (m *Module) holdOperatorHalt(item Item) bool {
 	}
 
 	// The halt is recorded before the hold, so a crash between the two leaves the hold owed.
-	halt := heldHalt{Slug: item.Slug, Note: m.operatorHoldNote(item.Slug, stamp), HoldOwed: true}
+	step, read := "", true
+	onOperatorStep := stamp.class == string(stopclass.ClassOperatorStep)
+	if onOperatorStep {
+		step, read = m.operatorStep(item.Slug, stamp.halt)
+	}
+	halt := heldHalt{Slug: item.Slug, Note: operatorHoldNote(item.Slug, stamp.halt, step), Halt: stamp.halt, Step: step, HoldOwed: true}
+	halt.NoteOwed = onOperatorStep && m.deps.Verb != nil && (step != "" || !read)
 	if err := m.putHeld(key, halt); err != nil {
-		logger.Warn("autonomyengine: the held halt was not recorded, so the run is not held", "slug", item.Slug, "error", err)
+		logger.Warn("relayengine: the held halt was not recorded, so the run is not held", "slug", item.Slug, "error", err)
 		return false
 	}
 	halt = m.payHold(key, halt)
+	// A step not read yet is left to a later tick.
+	if halt.NoteOwed && halt.Step != "" && !halt.Refused {
+		halt = m.payNote(ctx, key, halt)
+	}
 	if err := m.putHeld(key, halt); err != nil {
-		logger.Warn("autonomyengine: what the held halt still owes was not recorded", "slug", item.Slug, "error", err)
+		logger.Warn("relayengine: what the held halt still owes was not recorded", "slug", item.Slug, "error", err)
 	}
 	return halt.stands()
 }
 
-// operatorHoldNote returns the reason the hold of the run slug carries for the halt stamp names.
-// A halt of class operator-step names the step the run's status still gives for that halt, then the resume.
-// Any other halt, and one whose status does not read or names no step, names the halt alone.
-func (m *Module) operatorHoldNote(slug string, stamp haltStamp) string {
-	if stamp.class == string(stopclass.ClassOperatorStep) && m.deps.RunState != nil {
-		status, found, err := m.deps.RunState(slug)
-		if err != nil {
-			logger.Warn("autonomyengine: the run's state does not read, so the hold note names the halt alone", "slug", slug, "error", err)
-		}
-		step, named := dobbyengine.OperatorStep(status.Error)
-		if err == nil && found && named && (status.Halt == "" || status.Halt == stamp.halt) {
-			return fmt.Sprintf("the halt %s waits for a step only the operator can take: %s; "+
-				"then lift this hold with `lym tender resume %s` and resume the run with `lym loom resume` in its worktree", stamp.halt, step, slug)
-		}
+// operatorStep returns the step only the operator can take that the run slug's status gives for the halt haltKey.
+// The step is empty where the status names none.
+// read is false where the status does not read, is not written or stands at another halt,
+// so a later read may still give the step.
+func (m *Relay) operatorStep(slug, haltKey string) (step string, read bool) {
+	if m.deps.RunState == nil {
+		return "", true
+	}
+	status, found, err := m.deps.RunState(slug)
+	if m.noteStep("read the operator's step of "+slug, err) != nil || !found || (status.Halt != "" && status.Halt != haltKey) {
+		return "", false
+	}
+	step, _ = dobbyengine.OperatorStep(status.Error)
+	return step, true
+}
+
+// operatorHoldNote returns the reason the hold of the run slug carries for its halt haltKey.
+// A halt waiting on the operator's step names that step, then the resume; any other names the halt alone.
+func operatorHoldNote(slug, haltKey, step string) string {
+	if step != "" {
+		return fmt.Sprintf("the halt %s waits for a step only the operator can take: %s; "+
+			"then lift this hold with `lym tender resume %s` and resume the run with `lym loom resume` in its worktree", haltKey, step, slug)
 	}
 	return fmt.Sprintf("the halt %s waits for the operator (settle: operator); "+
-		"way forward: the operator settles the halt, then lifts the hold with `lym tender resume %s`", stamp.halt, slug)
+		"way forward: the operator settles the halt, then lifts the hold with `lym tender resume %s`", haltKey, slug)
 }
 
 // putHeld records halt under key.
-func (m *Module) putHeld(key string, halt heldHalt) error {
+func (m *Relay) putHeld(key string, halt heldHalt) error {
 	return m.updateRecord(func(record *relayRecord) {
 		if record.Held == nil {
 			record.Held = map[string]heldHalt{}
@@ -140,7 +166,7 @@ func (m *Module) putHeld(key string, halt heldHalt) error {
 // payHold tries the hold halt still owes, and returns halt with what stays owed.
 // A hold that fails with ErrRunOwnedElsewhere is refused for good.
 // A failure is logged and recorded once per episode.
-func (m *Module) payHold(key string, halt heldHalt) heldHalt {
+func (m *Relay) payHold(key string, halt heldHalt) heldHalt {
 	step := "hold " + key
 	retried := m.failing[step]
 	err := m.noteStep(step, m.deps.Hold(halt.Slug, halt.Note))
@@ -159,9 +185,9 @@ func (m *Module) payHold(key string, halt heldHalt) heldHalt {
 	return halt
 }
 
-// retryHeld tries again every hold still owed.
-// An owed hold over an escalated round is dropped untried, since the round may have moved on.
-func (m *Module) retryHeld() error {
+// retryHeld tries again every hold and every user note still owed.
+// A run whose hold was refused for good files no note.
+func (m *Relay) retryHeld(ctx context.Context) error {
 	if m.deps.Hold == nil {
 		return nil
 	}
@@ -172,19 +198,23 @@ func (m *Module) retryHeld() error {
 	var failures []error
 	for _, key := range slices.Sorted(maps.Keys(record.Held)) {
 		halt := record.Held[key]
-		switch {
-		case !halt.HoldOwed:
-		case halt.Escalated:
-			failures = append(failures, m.updateRecord(func(record *relayRecord) { delete(record.Held, key) }))
-		default:
-			failures = append(failures, m.putHeld(key, m.payHold(key, halt)))
+		noteOwed := halt.NoteOwed && !halt.Refused && m.deps.Verb != nil
+		if !halt.HoldOwed && !noteOwed {
+			continue
 		}
+		if halt.HoldOwed {
+			halt = m.payHold(key, halt)
+		}
+		if noteOwed && !halt.Refused {
+			halt = m.payNote(ctx, key, halt)
+		}
+		failures = append(failures, m.putHeld(key, halt))
 	}
 	return errors.Join(failures...)
 }
 
 // pruneHeld drops the held halts of runs no longer under this dobby, once the run listing is known.
-func (m *Module) pruneHeld() error {
+func (m *Relay) pruneHeld() error {
 	if m.deps.Runs == nil {
 		return nil
 	}

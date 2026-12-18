@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -66,7 +65,7 @@ func releaseOffers(out io.Writer, board *boardengine.Board, config boardengine.C
 		reading, _ := hubgeom.AutonomyWithRefusal(location, slug)
 		return reading
 	}
-	plan, err := autonomyengine.PlanReleases(board, config, beam, level)
+	plan, err := boardengine.PlanReleases(board, config, beam, level)
 	if err != nil {
 		return outputError(out, err.Error())
 	}

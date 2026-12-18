@@ -1,6 +1,6 @@
-<!-- This is the answerer's launch prompt: the cold session a worktree's autonomy module starts
+<!-- This is the answerer's launch prompt: the cold session a worktree's run relay starts
      for one question a run's agent asked its parent, in place of the orch.
-     It is filled via internal/stencil.Fill (internal/autonomyengine's AnswererPrompt) and typed into the session as its entire instruction set.
+     It is filled via internal/stencil.Fill (internal/relayengine's AnswererPrompt) and typed into the session as its entire instruction set.
      Every marker below is a top-level {{.X}} substitution and every one is required non-empty:
      {{.slug}} is the run's slug, {{.worktree_dir}} its task worktree,
      {{.decision_record}} the path of its decision record, {{.plan_dir}} the directory of its plan,

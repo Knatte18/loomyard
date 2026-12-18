@@ -183,9 +183,15 @@ const DetachMarkerName = "detach-marker"
 const BeamDirName = "beam"
 
 // AutonomyDirName is the directory under a worktree's `.lym` that holds the autonomy module's files:
-// its tick record, relay record and forward files.
+// its cache of the offers it made and its forward files.
+// An older build kept the run relay's files there, which the relay takes over.
 // It holds caches a fresh machine starts without.
 const AutonomyDirName = "autonomy"
+
+// RelayDirName is the directory under a worktree's `.lym` that holds the run relay's files:
+// its tick record, relay record, forward files and answerer directories.
+// It holds caches a fresh machine starts without.
+const RelayDirName = "relay"
 
 // ReportMarkName is the batched report's mark in a worktree's `.lym/beam/` directory.
 // It holds the ids of the events the dobby's report mails listed.

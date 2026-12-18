@@ -1244,18 +1244,18 @@ var AutonomyKindDraftOffer []byte
 //go:embed autonomy/autonomy-reply.md
 var AutonomyReply []byte
 
-// AutonomyReplyAnswerer is the instruction a relayed answer opens with when the module's answerer wrote it.
+// AutonomyReplyAnswerer is the instruction a relayed answer opens with when the relay's answerer wrote it.
 //
 //go:embed autonomy/autonomy-reply-answerer.md
 var AutonomyReplyAnswerer []byte
 
-// AutonomyHandOn is the note a forward file carries under a question the module's answerer handed on.
+// AutonomyHandOn is the note a forward file carries under a question the relay's answerer handed on.
 //
 //go:embed autonomy/autonomy-hand-on.md
 var AutonomyHandOn []byte
 
 // AutonomyAnswerer is the answerer's shipped-default opening prompt.
-// It opens the cold session a worktree's autonomy module starts for one question a run's agent asked.
+// It opens the cold session a dobby's run relay starts for one question a run's agent asked.
 // The session answers the question within the run's records, or hands it on to the orch.
 //
 //go:embed autonomy/autonomy-answerer.md

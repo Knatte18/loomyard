@@ -1,5 +1,5 @@
 // parentreceiver.go resolves the receiver of `lym creel post --parent`.
-// That is the parent orch, or the autonomy module standing for it.
+// That is the parent orch, or the run relay standing for it.
 // Inside a tent the daemon resolves it, and outside one the client does.
 
 package creelcli

@@ -1,17 +1,13 @@
 // dobbyautonomy.go wires the autonomy module into a dobby.
-// It builds the module over the hub.
-// It also adapts each seam that posts a line to the orch, so the module takes the line first.
 
 package beamcli
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -19,56 +15,41 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/orchcli"
-	"github.com/Knatte18/loomyard/internal/orchroute"
-	"github.com/Knatte18/loomyard/internal/planparser"
-	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stopclass"
-	"github.com/Knatte18/loomyard/internal/tendercli"
-	"github.com/Knatte18/loomyard/internal/tenderengine"
 )
 
-// dobbyAutonomy builds the autonomy module of the dobby of geom, whose worktree is worktree, over the hub of prime.
-// The module signs as the dobby's scoped AUTONOMY program.
-// It mails the nearest live orch up the beam chain from worktree.
-// It reads the level of a run slug through autonomy, and the level of the dobby's own worktree for the empty slug.
-// runs lists the runs under the dobby, and record appends the module's hub events.
-// The module's answerers read their model and timeout from the dobby's config layers dirs.
-func dobbyAutonomy(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dirs configengine.Dirs, autonomy *runAutonomyLevels, record dobbyengine.EventRecorder, runs func() ([]dobbyengine.RunView, error)) (*autonomyengine.Module, error) {
-	client, err := creelcli.NewScopedProgramClient(worktree, geom.Slug, autonomyengine.ProgramName)
-	if err != nil {
-		return nil, fmt.Errorf("open the autonomy module's creel client: %w", err)
-	}
-	sender, err := autonomyengine.Sender(client.Shortname(), geom.Slug)
+// dobbyAutonomyModule builds the autonomy module of the dobby of geom, whose worktree is worktree, over the hub of prime.
+// client is the dobby's creel client signed as its scoped AUTONOMY program, which the module mails the orch through.
+// The module reads the level of the dobby's own worktree at each tick.
+// It runs its lym verbs in worktree under the unscoped `<shortname>:AUTONOMY`.
+// It never runs them under the scoped name, which the board would read as a run agent's.
+// Nor does it run them under the name of the session that started the dobby.
+// It mails the nearest live orch up the beam chain from worktree, and record appends its hub events.
+func dobbyAutonomyModule(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, client *creelcli.GoClient, record dobbyengine.EventRecorder) (*autonomyengine.Module, error) {
+	sender, err := agentname.FormatScopedProgram(client.Shortname(), geom.Slug, autonomyengine.ProgramName)
 	if err != nil {
 		return nil, fmt.Errorf("name the autonomy module's sender: %w", err)
 	}
-	var orchFailures, recordFailures logger.EpisodeSet
+	strand, err := agentname.FormatProgram(client.Shortname(), autonomyengine.ProgramName)
+	if err != nil {
+		return nil, fmt.Errorf("name the autonomy module's verb caller: %w", err)
+	}
+	var recordFailures logger.EpisodeSet
 	return autonomyengine.New(autonomyengine.Deps{
-		Creel:  client,
 		Sender: sender,
-		Orch: func() (string, bool) {
-			name, recorded, err := orchroute.From(worktree, orchcli.OrchLive)
-			if err != nil {
-				orchFailures.Fail(sender, "beamcli: the autonomy module's orch does not resolve", "sender", sender, "error", err)
-				return "", false
-			}
-			orchFailures.Recover(sender, "beamcli: the autonomy module's orch resolves again", "sender", sender)
-			return name, recorded
+		Mail: func(receiver, line string) error {
+			_, err := client.PostTagged(receiver, line, creelengine.PostTags{})
+			return err
 		},
-		Level: func(slug string) stopclass.Reading {
-			if slug == "" {
-				reading, _ := hubgeom.AutonomyWithRefusal(worktree, worktree.WorktreeName)
-				return reading
-			}
-			return autonomy.reading(slug)
+		Orch: nearestLiveOrch(worktree, sender),
+		Level: func() stopclass.Reading {
+			reading, _ := hubgeom.AutonomyWithRefusal(worktree, worktree.WorktreeName)
+			return reading
 		},
-		Runs:        lastListedRunSlugs(runs),
+		Verb: func(ctx context.Context, envelope any, args ...string) error {
+			return runLymVerbAs(ctx, worktree, strand, envelope, args...)
+		},
 		StencilsDir: fabriclayout.StencilsDir(prime.HubPath),
 		Paths:       autonomyengine.PathsAt(worktree.AnchorPath()),
 		Record: func(draft hubevents.Draft) {
@@ -78,156 +59,5 @@ func dobbyAutonomy(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, 
 			}
 			recordFailures.Recover(sender, "beamcli: the autonomy module's events record again", "sender", sender)
 		},
-		ReleaseOffers: func() (autonomyengine.ReleasePlan, error) { return readReleaseOffers(worktree) },
-		Hold: func(slug, note string) error {
-			err := tendercli.HoldRun(prime, slug, note)
-			if errors.Is(err, tenderengine.ErrRunOwnedElsewhere) {
-				return fmt.Errorf("%w: %w", autonomyengine.ErrRunOwnedElsewhere, err)
-			}
-			return err
-		},
-		RunState: pairRunState(prime),
-		Answerer: moduleAnswererDeps(prime, worktree, dirs),
 	}), nil
-}
-
-// moduleAnswererDeps fills the answerer's seams for the module of the dobby of worktree, whose config layers are dirs.
-// An answerer runs in the dobby's worktree, and its model-spec is resolved against the hub's registry at each start.
-// A run's records are read from its task worktree over the hub of prime.
-func moduleAnswererDeps(prime, worktree *lymcwd.Location, dirs configengine.Dirs) autonomyengine.AnswererDeps {
-	return autonomyengine.AnswererDeps{
-		Shuttle:    &runnerAgentShuttle{worktree: worktree},
-		Resolve:    func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },
-		LoadConfig: func() (dobbyengine.Config, error) { return dobbyengine.LoadConfig(dirs) },
-		Run: func(slug string) (autonomyengine.AnswererRun, error) {
-			pair, err := pairLocation(prime, slug)
-			if err != nil {
-				return autonomyengine.AnswererRun{}, err
-			}
-			return autonomyengine.AnswererRun{
-				WorktreeDir:        pair.WorktreePath(),
-				DecisionRecordPath: loomengine.DiscussionDecisionRecord(pair),
-				PlanDir:            planparser.PlanDir(pair.AnchorPath()),
-			}, nil
-		},
-	}
-}
-
-// pairRunState returns a read of the run slug's own shed run in its pair over the hub of prime.
-// The read gives the run's state and error, and the halt key of its newest history entry, empty where that records none.
-// It reports whether the run's status exists.
-func pairRunState(prime *lymcwd.Location) func(slug string) (autonomyengine.RunStatus, bool, error) {
-	return func(slug string) (autonomyengine.RunStatus, bool, error) {
-		pair, err := pairLocation(prime, slug)
-		if err != nil {
-			return autonomyengine.RunStatus{}, false, err
-		}
-		status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID))
-		reading := autonomyengine.RunStatus{State: status.State, Error: status.Error}
-		if newest := len(status.History) - 1; newest >= 0 {
-			reading.Halt = status.History[newest].Halt
-		}
-		return reading, found, err
-	}
-}
-
-// readReleaseOffers runs `lym board release-offers` as a child in worktree and returns the plan it prints.
-// The verb reads the board and the levels at each run, so a changed board or setting reaches the next tick.
-func readReleaseOffers(worktree *lymcwd.Location) (autonomyengine.ReleasePlan, error) {
-	var envelope struct {
-		OK    bool   `json:"ok"`
-		Error string `json:"error"`
-		autonomyengine.ReleasePlan
-	}
-	if err := runLymVerb(context.Background(), worktree, &envelope, "board", "release-offers"); err != nil {
-		return autonomyengine.ReleasePlan{}, err
-	}
-	if !envelope.OK {
-		return autonomyengine.ReleasePlan{}, errors.New(envelope.Error)
-	}
-	return envelope.ReleasePlan, nil
-}
-
-// lastListedRunSlugs returns a lister of the slugs of the runs runs lists.
-// A listing that fails answers the last listing that succeeded, since an empty one would read every run as gone.
-// Until a listing has succeeded it answers the slugs unknown.
-// The module calls it under its own lock, so it holds no lock of its own.
-func lastListedRunSlugs(runs func() ([]dobbyengine.RunView, error)) func() ([]string, bool) {
-	var last []string
-	listedOnce := false
-	return func() ([]string, bool) {
-		listed, err := runs()
-		if err != nil {
-			return last, listedOnce
-		}
-		last = make([]string, len(listed))
-		for i, run := range listed {
-			last[i] = run.Slug
-		}
-		listedOnce = true
-		return last, true
-	}
-}
-
-// handRunLine returns a post of one line about a run, which module takes as an item of kind and mails the orch.
-// tags gives the creel tags the module's mail of a line about slug carries.
-// Nil means the mail carries its run's tag alone,
-// so no mail replaces an unread one, and the run's teardown drops it unread.
-func handRunLine(module *autonomyengine.Module, kind autonomyengine.Kind, tags func(slug string) creelengine.PostTags) func(ctx context.Context, slug, line string) error {
-	return func(ctx context.Context, slug, line string) error {
-		item := autonomyengine.Item{Kind: kind, Slug: slug, Line: line}
-		if tags != nil {
-			item.Tags = tags(slug)
-		}
-		return module.Hand(ctx, item)
-	}
-}
-
-// handDobbyLine returns a post of one line about no run, which module takes as an item of kind and mails the orch.
-func handDobbyLine(module *autonomyengine.Module, kind autonomyengine.Kind) func(ctx context.Context, line string) error {
-	return func(ctx context.Context, line string) error {
-		return module.Hand(ctx, autonomyengine.Item{Kind: kind, Line: line})
-	}
-}
-
-// handRunWatchLine returns the run watch's post, which module takes and mails the orch.
-// The post reports whether the line was posted.
-// A line the module cannot send because no orch strand is recorded answers not posted with no error,
-// so the run watch keeps the line owed and counts no failed attempt.
-func handRunWatchLine(module *autonomyengine.Module) func(ctx context.Context, slug, line string) (bool, error) {
-	return func(ctx context.Context, slug, line string) (bool, error) {
-		err := module.Hand(ctx, autonomyengine.Item{Kind: autonomyengine.KindRunWatch, Slug: slug, Line: line})
-		if errors.Is(err, dobbyengine.ErrNoOrchStrand) {
-			return false, nil
-		}
-		return err == nil, err
-	}
-}
-
-// handLeveledLine returns a post of one line drawn at a level, which module takes as an item of kind and mails the orch.
-// The mail does not carry the level.
-// orch resolves the orch the line goes to, and nil leaves that to the module.
-func handLeveledLine(module *autonomyengine.Module, kind autonomyengine.Kind, orch func() (string, bool)) func(ctx context.Context, line string, level dobbyengine.AutonomyLevel) error {
-	return func(ctx context.Context, line string, _ dobbyengine.AutonomyLevel) error {
-		return module.Hand(ctx, autonomyengine.Item{Kind: kind, Line: line, Orch: orch})
-	}
-}
-
-// ownLiveOrchStrand returns a resolver of the orch strand of worktree itself, with no walk up the beam chain.
-// It reports no strand while that orch is not live, since a recorded strand does not say the orch runs.
-func ownLiveOrchStrand(worktree *lymcwd.Location) func() (string, bool) {
-	return func() (string, bool) {
-		live, err := orchcli.OrchLive(worktree)
-		if err != nil || !live {
-			return "", false
-		}
-		name, recorded, err := orchcli.OrchStrandOf(worktree)
-		return name, recorded && err == nil
-	}
-}
-
-// tickAutonomy runs one tick of module.
-// The module logs a failing step once per episode, so a failure fails no tick of the dobby.
-func tickAutonomy(ctx context.Context, module *autonomyengine.Module) {
-	_ = module.Tick(ctx, time.Now())
 }

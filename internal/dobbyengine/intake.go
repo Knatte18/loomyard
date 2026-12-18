@@ -46,7 +46,7 @@ type IntakeDeps struct {
 	// RecordedIssues reads the issue numbers the board's entries record, each mapped to the slugs of its entries.
 	RecordedIssues func() (map[int][]string, error)
 	// Post carries one line for the nearest live orch; level is the autonomy the line was drawn at.
-	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
+	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
 	// Shuttle is the shuttle the intake agent runs through.
 	Shuttle *intakeagent.Shuttle

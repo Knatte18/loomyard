@@ -101,7 +101,7 @@ When the fault is diagnosed and acted on and a question still stands, settle it 
 Answer a run agent's creel question with `lym creel post --reply <id> "<text>"`.
 When the answer is a call you record with `lym loom decision add`, record it first and reply after,
 and send no reply that only promises a later one.
-A question the autonomy module forwards is answered as its instruction says.
+A question the run relay forwards is answered as its instruction says.
 An answer that allows a run's timed gate calls names the `--host` value that `lym gate timed-host-rule` gives.
 An agent that asked in its pane instead reaches you as a hold notice; answer it as the role's Messaging says.
 A checkout you make for a run's agent, such as one of an older commit for a before measurement,

@@ -1,10 +1,10 @@
 // release.go holds the module's offer of the releasable draft tasks under its worktree to the orch.
-// It holds the plan of which drafts could go and what each would wait on, which `lym board release-offers` prints.
-// It also holds the offers that mail it.
+// It reads the plan `lym board release-offers` prints, keeps what it offered in its cache, and mails the offers.
 
 package autonomyengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,8 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -26,6 +25,31 @@ const offerQuietWindow = 10 * time.Minute
 // It stops a draft edited without end from holding back the rest.
 const offerWaitCap = 3 * offerQuietWindow
 
+// planInterval is the least time between two reads of the release offers, each a lym child.
+const planInterval = time.Minute
+
+// draftOfferKind is the kind of the item that offers the orch releasable drafts, one line each.
+const draftOfferKind = "draft-offer"
+
+// unreadKey is the key the relay's takeover stores for an offer the module has not yet read the entries of.
+// Like a digest an older build stored, it names no slug's revised time, so the next read converts it.
+const unreadKey = "taken-over"
+
+// statusDraft and kindTask are the board's draft status and task kind, as `lym board get` prints them.
+const (
+	statusDraft = "draft"
+	kindTask    = "task"
+)
+
+// cache is the module's tolerant record of the offers it made under its directory.
+type cache struct {
+	// Offered maps the slug of each draft offer the orch was mailed to the revised key of its entries then,
+	// so an offer goes out again only once one of its entries is revised.
+	Offered map[string]string `json:"offered,omitempty"`
+	// Pending maps the slug of each draft offer that waits to be mailed to its revised key and the start of its wait.
+	Pending map[string]pendingOffer `json:"pending_offers,omitempty"`
+}
+
 // pendingOffer is an offer the module has not yet mailed for its entries as they stand, and the start of its wait.
 type pendingOffer struct {
 	// Revised is the revised key of the offer's entries as last read.
@@ -35,9 +59,8 @@ type pendingOffer struct {
 	Since time.Time `json:"since"`
 }
 
-// ReleaseOffer is one release the plan offers the orch.
-// It is a draft task on its own, or a project with every draft member task.
-type ReleaseOffer struct {
+// releaseOffer is one release the plan offers the orch: a draft task on its own, or a project with every draft member.
+type releaseOffer struct {
 	// Slug is the entry the release would name: the task, or the project.
 	Slug string `json:"slug"`
 	// Project reports that Slug is a project, whose release releases Tasks with it.
@@ -47,228 +70,99 @@ type ReleaseOffer struct {
 	// DependsOn maps a task of Tasks to its depends_on, and a task with none is absent.
 	DependsOn map[string][]string `json:"depends_on,omitempty"`
 	// Waits maps a task of Tasks to the tasks sharing a module label with it that run or stand released.
-	// It holds only those its depends_on lacks, and a task with none is absent.
 	Waits map[string][]string `json:"waits,omitempty"`
 	// Revised maps Slug and each task of Tasks to its revised time, the change that offers the release again.
 	Revised map[string]time.Time `json:"revised"`
 }
 
-// ReleasePlan is what the module plans to offer, as `lym board release-offers` prints it.
-type ReleasePlan struct {
+// releasePlan is the plan `lym board release-offers` prints.
+type releasePlan struct {
 	// Offers are the releases the orch is offered, in store order.
-	Offers []ReleaseOffer `json:"offers"`
+	Offers []releaseOffer `json:"offers"`
 	// Drafts holds every slug on the board that names a draft task, or a project with a draft member task.
 	Drafts []string `json:"drafts"`
 	// Parked holds each slug of Drafts that a park holds, the draft itself or a draft member.
 	Parked []string `json:"parked"`
 }
 
-// PlanReleases reads board and plans the releases of the draft tasks beam drives that the orch is offered.
-// config is the board's config: its path holds the raddle store, and it names the label vocabulary.
-// It also names the project bundled fixes go to.
-// level reads the autonomy reading of an entry's slug.
-// A task qualifies where the release-draft row gives the orch the release at the task's level.
-// A draft task labelled feature also needs the feature-note row to give the orch that release.
-// A draft task the raddle store lists as filed is not offered:
-// a raddle filing releases its own tasks, and the board releases one it holds draft under a park once that park lifts.
-// A board or raddle store that does not read is an error.
-func PlanReleases(board *boardengine.Board, config boardengine.Config, beam string, level func(slug string) stopclass.Reading) (ReleasePlan, error) {
-	tasks, err := board.ListTasksFull()
+// TakeOverOffers records in the cache under paths the draft offers an older build's relay record held:
+// each slug of offered as offered, and each slug of pending as waiting since the time it maps to.
+// Each is recorded under a key the module's next read of the plan converts to the entries' revised times,
+// so the module offers no standing draft again and keeps each wait's start.
+// An offer the cache already holds is kept as it stands.
+func TakeOverOffers(paths Paths, offered []string, pending map[string]time.Time) error {
+	err := state.UpdateJSON(paths.CachePath, paths.CacheLockPath, func(current cache, _ bool) (cache, error) {
+		if current.Offered == nil {
+			current.Offered = map[string]string{}
+		}
+		for _, slug := range offered {
+			if _, kept := current.Offered[slug]; !kept {
+				current.Offered[slug] = unreadKey
+			}
+		}
+		if current.Pending == nil {
+			current.Pending = map[string]pendingOffer{}
+		}
+		for slug, since := range pending {
+			if _, kept := current.Pending[slug]; !kept {
+				current.Pending[slug] = pendingOffer{Revised: unreadKey, Since: since}
+			}
+		}
+		return current, nil
+	})
 	if err != nil {
-		return ReleasePlan{}, fmt.Errorf("read the board: %w", err)
+		return fmt.Errorf("record the taken-over draft offers: %w", err)
 	}
-	store, err := boardengine.ReadRaddleStore(config.Path)
-	if err != nil {
-		return ReleasePlan{}, err
-	}
-	raddleFiled := func(slug string) bool {
-		entry, held := store.Holds(slug)
-		return held && slices.Contains(entry.Filed, slug)
-	}
-	bySlug := make(map[string]boardengine.Task, len(tasks))
-	for _, task := range tasks {
-		bySlug[task.Slug] = task
-	}
-	offered := func(slug string) bool {
-		reading := level(slug)
-		entry := bySlug[slug]
-		// A project's label names no release of its own: its draft feature members hold it.
-		if entry.Kind == boardengine.KindTask && slices.Contains(entry.Labels, boardengine.LabelFeature) &&
-			stopclass.Decide(stopclass.ActionFeatureNote, reading) != stopclass.VerdictOrch {
-			return false
-		}
-		return stopclass.Decide(stopclass.ActionReleaseDraft, reading) == stopclass.VerdictOrch
-	}
-	plan := ReleasePlan{Offers: planOffers(tasks, config.Vocabulary(), config.BundledFixesProject, beam, raddleFiled, offered)}
-	parks := boardengine.NewParks(tasks)
-	for _, task := range tasks {
-		if !isDraftTask(task) {
-			continue
-		}
-		_, parkedBy := parks.Of(task.Slug)
-		for _, slug := range []string{task.Slug, task.Project} {
-			if slug == "" {
-				continue
-			}
-			if !slices.Contains(plan.Drafts, slug) {
-				plan.Drafts = append(plan.Drafts, slug)
-			}
-			if parkedBy != "" && !slices.Contains(plan.Parked, slug) {
-				plan.Parked = append(plan.Parked, slug)
-			}
-		}
-	}
-	return plan, nil
-}
-
-// planOffers returns the releases of the draft tasks of tasks that beam drives that the orch is offered, in store order.
-// The empty beam is the prime, and a beam drives the tasks under it and under each root-driven beam it drives.
-// A draft task qualifies when it stands under no park, raddleFiled answers false for it and offered answers true for it.
-// A task in no project, in a done project, in a beam project or in a project the reading lacks is offered on its own.
-// So is a task in the project bundledFixes names.
-// A task in any other project is offered only through its project:
-// once the project carries no status, stands under no park, offered answers true for the project itself,
-// and every draft member task qualifies.
-// Each offered task's waits name every task that shares a module label with it and runs or stands released.
-// A task that waits on it already is left out, since the board refuses a cycle.
-// It waits directly or through other entries, a project waiting on its member tasks and projects.
-func planOffers(tasks []boardengine.Task, vocabulary boardengine.Vocabulary, bundledFixes, beam string, raddleFiled, offered func(slug string) bool) []ReleaseOffer {
-	bySlug := make(map[string]boardengine.Task, len(tasks))
-	for _, task := range tasks {
-		bySlug[task.Slug] = task
-	}
-	parks := boardengine.NewParks(tasks)
-	unparked := func(slug string) bool {
-		_, parkedBy := parks.Of(slug)
-		return parkedBy == ""
-	}
-	qualifies := func(task boardengine.Task) bool {
-		return boardengine.DrivingBeam(tasks, task.Slug) == beam && unparked(task.Slug) && !raddleFiled(task.Slug) && offered(task.Slug)
-	}
-
-	var units []ReleaseOffer
-	planned := map[string]bool{}
-	for _, task := range tasks {
-		if !isDraftTask(task) {
-			continue
-		}
-		project, found := bySlug[task.Project]
-		onItsOwn := task.Project == "" || task.Project == bundledFixes || !found || project.Kind != boardengine.KindProject ||
-			boardengine.IsDoneStatus(project.Status) || project.Beam
-		if onItsOwn {
-			if qualifies(task) {
-				units = append(units, ReleaseOffer{Slug: task.Slug, Tasks: []string{task.Slug}})
-			}
-			continue
-		}
-		if planned[project.Slug] {
-			continue
-		}
-		planned[project.Slug] = true
-		if !boardengine.IsEmptyStatus(project.Status) || !unparked(project.Slug) || !offered(project.Slug) {
-			continue
-		}
-		var members []string
-		allQualify := true
-		for _, member := range tasks {
-			if member.Project == project.Slug && isDraftTask(member) {
-				members = append(members, member.Slug)
-				allQualify = allQualify && qualifies(member)
-			}
-		}
-		if allQualify {
-			units = append(units, ReleaseOffer{Slug: project.Slug, Project: true, Tasks: members})
-		}
-	}
-
-	waitsOn := boardengine.NewDependencies(tasks).WaitEdges()
-	for i := range units {
-		units[i].Revised = map[string]time.Time{units[i].Slug: bySlug[units[i].Slug].Revised}
-		for _, slug := range units[i].Tasks {
-			task := bySlug[slug]
-			units[i].Revised[slug] = task.Revised
-			if len(task.DependsOn) > 0 {
-				if units[i].DependsOn == nil {
-					units[i].DependsOn = map[string][]string{}
-				}
-				units[i].DependsOn[slug] = slices.Clone(task.DependsOn)
-			}
-			var waits []string
-			for _, other := range tasks {
-				if other.Slug == slug || other.Kind != boardengine.KindTask || !isStartable(other) || slices.Contains(task.DependsOn, other.Slug) ||
-					len(boardengine.SharedModuleLabels(task, other, vocabulary)) == 0 || boardengine.Reaches(waitsOn, other.Slug, slug) {
-					continue
-				}
-				waits = append(waits, other.Slug)
-				waitsOn[slug] = append(waitsOn[slug], other.Slug)
-			}
-			if len(waits) > 0 {
-				if units[i].Waits == nil {
-					units[i].Waits = map[string][]string{}
-				}
-				units[i].Waits[slug] = waits
-			}
-		}
-	}
-	return units
-}
-
-// isStartable reports whether task runs or stands released.
-func isStartable(task boardengine.Task) bool {
-	return boardengine.IsRunStatus(task.Status) || boardengine.IsEmptyStatus(task.Status)
-}
-
-// isDraftTask reports whether task is a task in draft.
-func isDraftTask(task boardengine.Task) bool {
-	return task.Kind == boardengine.KindTask && task.Status != nil && *task.Status == boardengine.StatusDraft
+	return nil
 }
 
 // offerDrafts mails the orch, at now, one draft offer listing every due releasable draft under the module's worktree.
-// It reads the plan from Deps.ReleaseOffers, and writes no release: the orch judges each offer.
+// It reads the plan at most once per planInterval, and writes no release: the orch judges each offer.
 // Every waiting offer falls due together once none has changed for offerQuietWindow, as the module's ticks read them.
 // A write within the window starts its offer's wait again and mails nothing,
 // so a draft the orch edits or releases soon after writing it is offered once, or not at all.
 // Once one offer has waited offerWaitCap, every waiting offer whose own wait has reached the window goes out,
 // so a draft edited without end holds back no other.
-// An offer the relay record holds for the entries as they stand now goes out once;
+// An offer the cache holds for the entries as they stand now goes out once;
 // an entry whose revised time changes is offered again, once the window has passed over the change.
-// A digest an older build stored for an offer is converted to the revised key the first read gives,
+// A key stored before the entries were read is converted to the revised key the first read gives,
 // so no standing draft is offered again.
-// An offer, offered or waiting, leaves the record once its slug names no draft task or project with draft members.
+// An offer, offered or waiting, leaves the cache once its slug names no draft task or project with draft members.
 // One that stops qualifying for a while, such as on a failed level read, is thus not mailed again unchanged,
 // and its wait is not started again.
 // A park drops the wait of a draft it holds, itself or a project member, so an unpark starts the wait afresh.
 // An offer naming a task released while the plan was made is left out as the offer is mailed, and not recorded,
 // so the next tick plans what is left of it.
-// A plan that does not read fails the step, and the next tick tries again.
-// An offer that does not reach the orch is not recorded, so the next tick makes it again with no new wait.
-func (m *Module) offerDrafts(now time.Time) error {
-	if m.deps.ReleaseOffers == nil {
+// A plan that does not read fails the step, and the next read tries again.
+// An offer that does not reach the orch is not recorded, so the next read makes it again with no new wait.
+func (m *Module) offerDrafts(ctx context.Context, now time.Time) error {
+	if !m.plannedAt.IsZero() && now.Sub(m.plannedAt) < planInterval {
 		return nil
 	}
-	plan, err := m.deps.ReleaseOffers()
-	if err != nil {
-		return fmt.Errorf("read the release offers: %w", err)
-	}
-	record, err := m.readRecord()
+	m.plannedAt = now
+	plan, err := m.readPlan(ctx)
 	if err != nil {
 		return err
+	}
+	stored, _, err := state.ReadJSON[cache](m.deps.Paths.CachePath, m.deps.Paths.CacheLockPath)
+	if err != nil {
+		return fmt.Errorf("read the offers' cache: %w", err)
 	}
 
 	standing := map[string]string{}
 	waiting := map[string]pendingOffer{}
 	planned := map[string]bool{}
-	var unoffered []ReleaseOffer
+	var unoffered []releaseOffer
 	var failures []error
 	for _, offer := range plan.Offers {
 		planned[offer.Slug] = true
 		revised := revisedKey(offer)
-		if stored, held := record.Offered[offer.Slug]; held && (stored == revised || isDigest(stored)) {
+		if key, held := stored.Offered[offer.Slug]; held && (key == revised || isUnread(key)) {
 			standing[offer.Slug] = revised
 			continue
 		}
-		pending, found := record.Pending[offer.Slug]
-		if found && isDigest(pending.Revised) {
+		pending, found := stored.Pending[offer.Slug]
+		if found && isUnread(pending.Revised) {
 			pending.Revised = revised
 		}
 		if !found || pending.Revised != revised {
@@ -278,37 +172,74 @@ func (m *Module) offerDrafts(now time.Time) error {
 		unoffered = append(unoffered, offer)
 	}
 	if due := dueOffers(unoffered, waiting, now); len(due) > 0 {
-		mailed, err := m.offer(due)
+		mailed, err := m.offer(ctx, due)
 		failures = append(failures, err)
 		for _, offer := range mailed {
 			standing[offer.Slug] = waiting[offer.Slug].Revised
 			delete(waiting, offer.Slug)
 		}
 	}
-	for slug, revised := range record.Offered {
+	for slug, revised := range stored.Offered {
 		if _, set := standing[slug]; !set && slices.Contains(plan.Drafts, slug) {
 			standing[slug] = revised
 		}
 	}
-	for slug, pending := range record.Pending {
+	for slug, pending := range stored.Pending {
 		if !planned[slug] && slices.Contains(plan.Drafts, slug) && !slices.Contains(plan.Parked, slug) {
 			waiting[slug] = pending
 		}
 	}
 	samePending := func(a, b pendingOffer) bool { return a.Revised == b.Revised && a.Since.Equal(b.Since) }
-	if !maps.Equal(record.Offered, standing) || !maps.EqualFunc(record.Pending, waiting, samePending) {
-		failures = append(failures, m.updateRecord(func(record *relayRecord) {
-			record.Offered = standing
-			record.Pending = waiting
-		}))
+	if !maps.Equal(stored.Offered, standing) || !maps.EqualFunc(stored.Pending, waiting, samePending) {
+		err := state.WriteJSON(m.deps.Paths.CachePath, m.deps.Paths.CacheLockPath, cache{Offered: standing, Pending: waiting})
+		if err != nil {
+			failures = append(failures, fmt.Errorf("write the offers' cache: %w", err))
+		}
 	}
 	return errors.Join(failures...)
+}
+
+// readPlan runs `lym board release-offers` and returns the plan it prints.
+// The verb reads the board and the levels at each run, so a changed board or setting reaches the next read.
+func (m *Module) readPlan(ctx context.Context) (releasePlan, error) {
+	var envelope struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+		releasePlan
+	}
+	if err := m.deps.Verb(ctx, &envelope, "board", "release-offers"); err != nil {
+		return releasePlan{}, fmt.Errorf("read the release offers: %w", err)
+	}
+	if !envelope.OK {
+		return releasePlan{}, fmt.Errorf("read the release offers: %s", envelope.Error)
+	}
+	return envelope.releasePlan, nil
+}
+
+// isDraftTask runs `lym board get` on slug and reports whether it names a task in draft.
+func (m *Module) isDraftTask(ctx context.Context, slug string) (bool, error) {
+	var envelope struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+		Task  *struct {
+			Kind   string  `json:"kind"`
+			Status *string `json:"status"`
+		} `json:"task"`
+	}
+	if err := m.deps.Verb(ctx, &envelope, "board", "get", slug); err != nil {
+		return false, fmt.Errorf("read the draft %s: %w", slug, err)
+	}
+	if !envelope.OK {
+		return false, fmt.Errorf("read the draft %s: %s", slug, envelope.Error)
+	}
+	task := envelope.Task
+	return task != nil && task.Kind == kindTask && task.Status != nil && *task.Status == statusDraft, nil
 }
 
 // dueOffers returns the offers of waiting that fall due at now, each waiting since the Since pending maps its slug to.
 // Every offer is due once each has waited offerQuietWindow, so offers written minutes apart go out together.
 // Once one has waited offerWaitCap, each that has waited offerQuietWindow is due.
-func dueOffers(waiting []ReleaseOffer, pending map[string]pendingOffer, now time.Time) []ReleaseOffer {
+func dueOffers(waiting []releaseOffer, pending map[string]pendingOffer, now time.Time) []releaseOffer {
 	quiet, capped := true, false
 	for _, offer := range waiting {
 		wait := now.Sub(pending[offer.Slug].Since)
@@ -318,7 +249,7 @@ func dueOffers(waiting []ReleaseOffer, pending map[string]pendingOffer, now time
 	if !quiet && !capped {
 		return nil
 	}
-	var due []ReleaseOffer
+	var due []releaseOffer
 	for _, offer := range waiting {
 		if now.Sub(pending[offer.Slug].Since) >= offerQuietWindow {
 			due = append(due, offer)
@@ -328,27 +259,33 @@ func dueOffers(waiting []ReleaseOffer, pending map[string]pendingOffer, now time
 }
 
 // offer mails the orch one draft offer listing the offers of due.
-// It reads the plan again first, since the orch may have released a draft while the plan was made.
+// It first reads each task of each offer with `lym board get`, since the orch may have released a draft meanwhile.
 // It leaves out each offer naming a task that is no longer a draft.
 // An offer of one release names its slug; an offer of several names none, and its line holds one line per release.
 // It returns the offers it mailed, none when it left out every one.
-// It returns dobbyengine.ErrNoOrchStrand when no orch strand is recorded.
-func (m *Module) offer(due []ReleaseOffer) ([]ReleaseOffer, error) {
+// A read that fails mails nothing and returns the error, so the next read offers them again.
+func (m *Module) offer(ctx context.Context, due []releaseOffer) ([]releaseOffer, error) {
 	orch, recorded := m.deps.Orch()
 	if !recorded {
-		return nil, fmt.Errorf("offer the release of the drafts due: %w", dobbyengine.ErrNoOrchStrand)
+		return nil, errors.New("offer the release of the drafts due: no orch strand is recorded")
 	}
-	plan, err := m.deps.ReleaseOffers()
-	if err != nil {
-		return nil, fmt.Errorf("read the release offers again to check the offer of the drafts due: %w", err)
-	}
-	released := func(slug string) bool { return !slices.Contains(plan.Drafts, slug) }
-	var kept []ReleaseOffer
+	var kept []releaseOffer
 	var lines []string
 	for _, offer := range due {
-		if slices.ContainsFunc(offer.Tasks, released) {
+		released := ""
+		for _, slug := range offer.Tasks {
+			draft, err := m.isDraftTask(ctx, slug)
+			if err != nil {
+				return nil, err
+			}
+			if !draft {
+				released = slug
+				break
+			}
+		}
+		if released != "" {
 			m.record(offer.Slug, fmt.Sprintf("dropped the draft offer of %s", offer.Slug),
-				"a task it names is no longer a draft on the board")
+				fmt.Sprintf("its task %s is no longer a draft on the board", released))
 			continue
 		}
 		kept = append(kept, offer)
@@ -357,13 +294,13 @@ func (m *Module) offer(due []ReleaseOffer) ([]ReleaseOffer, error) {
 	if len(kept) == 0 {
 		return nil, nil
 	}
-	item := Item{Kind: KindDraftOffer, Line: strings.Join(lines, "\n"), Sender: m.deps.Sender}
+	it := item{kind: draftOfferKind, line: strings.Join(lines, "\n")}
 	if len(kept) == 1 {
-		item.Slug = kept[0].Slug
+		it.slug = kept[0].Slug
 	}
 	// The plan offered each release only where the release-draft row gives the orch the release at its own level,
-	// so the offer carries the orch instruction whatever level the item's slug, empty for several, would read.
-	if err := m.send(item, orch, instructionOf(KindDraftOffer, stopclass.VerdictOrch, true)); err != nil {
+	// so the offer carries the orch instruction.
+	if err := m.mail(it, orch, stopclass.VerdictOrch); err != nil {
 		return nil, err
 	}
 	if len(kept) > 1 {
@@ -377,7 +314,7 @@ func (m *Module) offer(due []ReleaseOffer) ([]ReleaseOffer, error) {
 
 // revisedKey answers the revised times of the entries offer names, as one key: the project, if any, and each task.
 // A change that revises one of them changes the key.
-func revisedKey(offer ReleaseOffer) string {
+func revisedKey(offer releaseOffer) string {
 	slugs := offer.Tasks
 	if offer.Project {
 		slugs = append([]string{offer.Slug}, slugs...)
@@ -389,14 +326,15 @@ func revisedKey(offer ReleaseOffer) string {
 	return strings.Join(parts, " ")
 }
 
-// isDigest reports whether value is a digest an older build stored for an offer, which names no slug's revised time.
-func isDigest(value string) bool {
-	return value != "" && !strings.Contains(value, "@")
+// isUnread reports whether key was stored before the module read the offer's entries, and names no slug's revised time:
+// a digest an older build stored, or the key the relay's takeover stored.
+func isUnread(key string) bool {
+	return key != "" && !strings.Contains(key, "@")
 }
 
 // offerLine is the line of offer: the task or project that can be released.
 // For each task it then names what its depends_on holds and the tasks sharing a module label with it that it lacks.
-func offerLine(offer ReleaseOffer) string {
+func offerLine(offer releaseOffer) string {
 	parts := []string{fmt.Sprintf("draft task %s can be released", offer.Slug)}
 	if offer.Project {
 		parts[0] = fmt.Sprintf("project %s can be released with its draft member tasks %s", offer.Slug, strings.Join(offer.Tasks, ", "))

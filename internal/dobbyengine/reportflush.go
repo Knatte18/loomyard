@@ -24,7 +24,7 @@ const reportPrefix = "[dobby report]"
 // ReportDeps are the seams of the batched report, which the hub wiring gives to every dobby.
 type ReportDeps struct {
 	// Post carries one report mail for the nearest live orch; a nil Post sends no report.
-	// The hub wiring hands the mail to the dobby's autonomy module, which sends it on to that orch.
+	// The hub wiring hands the mail to the dobby's run relay, which sends it on to that orch.
 	Post func(ctx context.Context, mail string) error
 }
 

@@ -1,13 +1,13 @@
 // forward_test.go pins the forward file: its opening line and the original quoted under its instruction.
 
-package autonomyengine_test
+package relayengine_test
 
 import (
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -25,7 +25,7 @@ func TestWriteForward_QuotesTheOriginalUnderItsInstruction(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		item       autonomyengine.Item
+		item       relayengine.Item
 		verdict    stopclass.Verdict
 		covered    bool
 		rewrite    bool
@@ -34,7 +34,7 @@ func TestWriteForward_QuotesTheOriginalUnderItsInstruction(t *testing.T) {
 	}{
 		{
 			name:       "HaltNoticeAtOrchVerdictLosesItsStamp",
-			item:       autonomyengine.Item{Kind: autonomyengine.KindRunNotice, Slug: "task1", Sender: "proj:DOBBY", Line: "task1 halted at Code-Review: gate red; autonomy: halts"},
+			item:       relayengine.Item{Kind: relayengine.KindRunNotice, Slug: "task1", Sender: "proj:DOBBY", Line: "task1 halted at Code-Review: gate red; autonomy: halts"},
 			verdict:    stopclass.VerdictOrch,
 			covered:    true,
 			wantHeader: "kind: run-notice; verdict: orch",
@@ -42,7 +42,7 @@ func TestWriteForward_QuotesTheOriginalUnderItsInstruction(t *testing.T) {
 		},
 		{
 			name:       "QuestionWithFiveBackticksIsFencedBySix",
-			item:       autonomyengine.Item{Kind: autonomyengine.KindQuestion, Slug: "task2", Sender: "proj:task2:worker", ID: 7, Line: "which one? " + fiveTicks + "go\nx := 1\n" + fiveTicks},
+			item:       relayengine.Item{Kind: relayengine.KindQuestion, Slug: "task2", Sender: "proj:task2:worker", ID: 7, Line: "which one? " + fiveTicks + "go\nx := 1\n" + fiveTicks},
 			verdict:    stopclass.VerdictOrch,
 			covered:    true,
 			wantHeader: "kind: question; verdict: orch",
@@ -50,7 +50,7 @@ func TestWriteForward_QuotesTheOriginalUnderItsInstruction(t *testing.T) {
 		},
 		{
 			name:       "ReportLineIsForInformation",
-			item:       autonomyengine.Item{Kind: autonomyengine.KindReport, Sender: "proj:DOBBY", Line: "[dobby report] 3 events"},
+			item:       relayengine.Item{Kind: relayengine.KindReport, Sender: "proj:DOBBY", Line: "[dobby report] 3 events"},
 			verdict:    "",
 			covered:    false,
 			wantHeader: "kind: report; verdict: info",
@@ -58,7 +58,7 @@ func TestWriteForward_QuotesTheOriginalUnderItsInstruction(t *testing.T) {
 		},
 		{
 			name:       "WritingTheSameItemTwiceKeepsOneFileAndAnEarlierBuildsOffStampIsStripped",
-			item:       autonomyengine.Item{Kind: autonomyengine.KindRunNotice, Slug: "task1", Sender: "proj:DOBBY", Line: "task1 halted at Code-Review: gate red; autonomy: off"},
+			item:       relayengine.Item{Kind: relayengine.KindRunNotice, Slug: "task1", Sender: "proj:DOBBY", Line: "task1 halted at Code-Review: gate red; autonomy: off"},
 			verdict:    stopclass.VerdictOrch,
 			covered:    true,
 			rewrite:    true,
@@ -70,14 +70,14 @@ func TestWriteForward_QuotesTheOriginalUnderItsInstruction(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			paths := autonomyengine.PathsAt(t.TempDir())
-			in := autonomyengine.InstructionOf(tt.item.Kind, tt.verdict, tt.covered)
-			path, err := autonomyengine.WriteForward(stencilsDir, paths, tt.item, in)
+			paths := relayengine.PathsAt(t.TempDir())
+			in := relayengine.InstructionOf(tt.item.Kind, tt.verdict, tt.covered)
+			path, err := relayengine.WriteForward(stencilsDir, paths, tt.item, in)
 			if err != nil {
 				t.Fatalf("WriteForward() = _, %v; want nil error", err)
 			}
 			if tt.rewrite {
-				again, err := autonomyengine.WriteForward(stencilsDir, paths, tt.item, in)
+				again, err := relayengine.WriteForward(stencilsDir, paths, tt.item, in)
 				if err != nil {
 					t.Fatalf("WriteForward() again = _, %v; want nil error", err)
 				}

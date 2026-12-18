@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -74,8 +74,8 @@ func TestRunPostReceiver(t *testing.T) {
 	)
 	primeOrch := hubforge.TestShortname + ":orch"
 	beamOrch := hubforge.TestShortname + ":b:orch"
-	primeModule := hubforge.TestShortname + ":AUTONOMY"
-	beamModule := hubforge.TestShortname + ":b:AUTONOMY"
+	primeModule := hubforge.TestShortname + ":RELAY"
+	beamModule := hubforge.TestShortname + ":b:RELAY"
 
 	tests := []struct {
 		name string
@@ -121,17 +121,17 @@ func TestRunPostReceiver(t *testing.T) {
 			if tt.dobbyLive {
 				holdDobby(t, tt.parent)
 			}
-			paths := autonomyengine.PathsAt(anchorOf(tt.parent))
+			paths := relayengine.PathsAt(anchorOf(tt.parent))
 			if err := os.RemoveAll(paths.TickPath); err != nil {
 				t.Fatalf("remove %s: %v", paths.TickPath, err)
 			}
 			switch tt.tick {
 			case tickFresh:
-				if err := autonomyengine.WriteTick(paths, now.Add(-time.Minute)); err != nil {
+				if err := relayengine.WriteTick(paths, now.Add(-time.Minute)); err != nil {
 					t.Fatalf("WriteTick: %v", err)
 				}
 			case tickStale:
-				if err := autonomyengine.WriteTick(paths, now.Add(-time.Hour)); err != nil {
+				if err := relayengine.WriteTick(paths, now.Add(-time.Hour)); err != nil {
 					t.Fatalf("WriteTick: %v", err)
 				}
 			}

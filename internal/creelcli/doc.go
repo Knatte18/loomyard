@@ -38,8 +38,8 @@
 // `post --parent <text>` takes no receiver and posts to the caller's parent orch.
 // The orch is resolved at post time from the caller's worktree;
 // it is refused with a receiver argument or with `--reply`, and when the resolved orch records no strand.
-// A post from a run goes to the autonomy module of the run's dobby while the module tends the run's posts.
-// The orch is the post's fallback, and the answer's `receiver` names the module.
+// A post from a run goes to the run relay of the run's dobby while the relay tends the run's posts.
+// The orch is the post's fallback, and the answer's `receiver` names the relay.
 // Inside a tent `HubStrands` refuses, naming the host shell, since its listing reads reed's tmux server.
 // Inside a tent `post --parent` reads no reed:
 // it sends the post marked for the parent, and the daemon resolves the receiver from the sender it placed.

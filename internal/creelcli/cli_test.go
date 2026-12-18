@@ -27,7 +27,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -44,6 +43,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/preflight"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
@@ -843,7 +843,7 @@ func TestCreelCLI(t *testing.T) {
 		}
 	})
 
-	t.Run("post --parent from a run goes to its dobby's autonomy module, carries the orch as its fallback and holds the asker", func(t *testing.T) {
+	t.Run("post --parent from a run goes to its dobby's run relay, carries the orch as its fallback and holds the asker", func(t *testing.T) {
 		r := newRig(t)
 		hubforge.AddPairWith(t, r.hub, "t", fabricengine.AddOptions{SkipPush: true})
 		taskDir := r.hub.PairCodeWorktree("t")
@@ -870,14 +870,14 @@ func TestCreelCLI(t *testing.T) {
 			t.Fatalf("TryAcquireWriteLock(%q) = (_, %v, %v); want (_, true, nil)", dobby.LockPath, acquired, err)
 		}
 		t.Cleanup(func() { _ = held.Release() })
-		if err := autonomyengine.WriteTick(autonomyengine.PathsAt(prime.AnchorPath()), time.Now()); err != nil {
+		if err := relayengine.WriteTick(relayengine.PathsAt(prime.AnchorPath()), time.Now()); err != nil {
 			t.Fatalf("WriteTick(prime) = %v", err)
 		}
 		previous := seam.live
 		t.Cleanup(func() { seam.live = previous })
 		seam.live = func(worktree *lymcwd.Location) (bool, error) { return worktree.WorktreeName == prime.WorktreeName, nil }
 
-		orch, module, worker := r.name("orch"), r.name(autonomyengine.ProgramName), r.name("t:worker")
+		orch, module, worker := r.name("orch"), r.name(relayengine.ProgramName), r.name("t:worker")
 		t.Setenv(agentname.StrandNameEnv, worker)
 		// The test process is one pane at a time: the module's client signs as a program, which only an orch pane may do,
 		// and the post runs as the worker.
@@ -891,7 +891,7 @@ func TestCreelCLI(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Resolve(%q) = %v", taskDir, err)
 		}
-		moduleClient, err := NewProgramClient(prime, autonomyengine.ProgramName)
+		moduleClient, err := NewProgramClient(prime, relayengine.ProgramName)
 		if err != nil {
 			t.Fatalf("NewProgramClient() = %v", err)
 		}

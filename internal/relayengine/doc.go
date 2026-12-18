@@ -1,0 +1,130 @@
+// Package relayengine is the run relay that every dobby runs once a tick, at every autonomy level.
+// The relay takes the posts a run sends to its orch parent and the lines the dobby hands on, and relays them to the orch.
+// A Relay is built with New over its Deps and driven by its dobby through Hand and Tick.
+//
+// Hand takes one line the dobby would mail the orch.
+// The relay mails the orch one `[relay]` line naming a forward file, tagged with the item's run and topic.
+// A chase line naming a question the relay already forwards adds no item.
+// A question goes out as a question, and the relay keeps it in the relay record.
+// The relay's every action is recorded as a hub event.
+//
+// Tick runs once a dobby tick.
+// It takes over the relay files an older build's autonomy module left, once.
+// It reads the relay's creel mailbox.
+// It forwards each post and question to the orch the post names, or to the dobby's orch.
+// It settles the forwards creel gave up on and drops the entries whose original needs no answer.
+// It marks every original it holds as tended, so creel's fallback sweep leaves them with the relay.
+// It writes the tick record once the mailbox read succeeded.
+//
+// A mailbox message whose handling fails holds back the messages behind it, since the read stays unread.
+// So a failure ends the read, and the relay record counts the consecutive failed reads.
+// On the last read the bound allows, every message whose handling fails is dropped and the read goes on,
+// so the read is acknowledged within the bound however many messages fail.
+// The count is shared, so a message first read on that last read is dropped on its first failure.
+// The bound keeps the relay fresh only while that many of the dobby's ticks pass within StaleAfter.
+// The relay record lists each dropped message until its read is acknowledged, so a later read skips it.
+// A dropped orch reply settles its forward's held original unanswered, so its asker waits no more.
+// It drops the forward's entry even when creel refuses the settle.
+// A dropped question with a fallback stays open for creel's fallback sweep.
+// Each drop is recorded as a hub event, worded as sent where the message went out but recording that it did failed.
+//
+// The relay record maps each forwarded question's id to its original.
+// It also lists the mailbox messages sent on whose read is not yet acknowledged, so a message is never forwarded twice.
+// It survives a restart, so the orch's answer is relayed whenever it arrives.
+// The relay relays the answer to the original's asker as a reply signed as the original's holder.
+// The reply holds an instruction naming the orch as the answer's author, and under it the answer quoted as data.
+// An original that is settled, moved to the orch or gone takes no reply, and the answer is dropped.
+// Only the instruction is the relay's text: a quoted message and a relayed answer are data under it.
+//
+// A question goes to an answerer first; a question no answerer starts on goes to the orch.
+// The answerer is a cold agent started through shuttle in a pane.
+// It runs on the model beam.answerer names, for beam.answerer_timeout_min.
+// Both are read from the dobby's own beam.yaml at each start.
+// It reads the run's board entry, decision record and plan and the repository, and writes only its verdict file.
+// Its launch is read-only, so its shell guard and edit denies refuse every write but the verdict.
+// The relay record keeps each answerer in flight, so a restarted relay settles it.
+// Tick reads each verdict.
+// An answer goes to the asker as a reply signed as the question's holder.
+// The reply's instruction names the answer as the answerer's reading of the run's records.
+// The answer is quoted under it.
+// Other ends send the question to the orch as the relay forwards any question.
+// The answerer's reason is quoted under it.
+// The ends are these: an escalate; a reply creel refuses;
+// a verdict that does not read past the deadline; and a deadline past.
+// The deadline moves out by the answerer's waits at a usage limit.
+// A question settled, moved to the orch or gone, or whose run left the dobby, ends its answerer with no hand-on.
+//
+// An answer the relay relays to a run agent starts the agent's wait, which the relay record keeps.
+// While it lasts, a held-turn notice of that agent, a run post a program signed, is batched in place of mailing it.
+// The batch is a hub event for the batched report.
+// A held-turn notice mailed instead, past the hour, ends the wait and drops the notice batched.
+// A post or question of the agent's own ends the wait and drops every notice of the agent batched.
+// A wait that lasts an hour after the answer ends on the next tick, and its newest batched notice goes to the orch.
+// The relay does not read the answer's words.
+// An answer followed by silence counts as a wait, and the bound catches a stall.
+//
+// While an answerer works on a run agent's question, a held-turn notice of that agent is batched the same way.
+// The answerer's entry in the relay record keeps the newest one.
+// It goes to the orch, ahead of the question, only when the answerer hands the question on.
+// An answer relayed to the agent drops it, as does an answerer ended with no hand-on.
+//
+// A run post, question or run notice of a halt stamped `settle: operator` holds its run for the operator.
+// The relay posts nothing more, since the dobby posts the halt's knock-off.
+// The hold's note names the step of a halt of class operator-step, read from the run's status, and else the halt.
+// Such a halt also gets one user note on the board, filed with `lym board upsert` under the relay's name.
+// The note names the run, the step and the commands that close the note, lift the hold and resume the run.
+// Its slug is built from the run's slug and the halt's key, and `lym board get` reads it first, so it is filed once.
+// The relay record keeps each held halt, so one halt is taken up once.
+// A hold or a note that fails stays owed, and Tick retries it.
+// A hold refused because another machine owns the run is not retried.
+// Once the hold succeeded the orch gets a post or notice of the halt for information.
+//
+// Before the relay forwards a review escalation or a run-watch halt line, it reads the run's state again.
+// A post or notice stamped as a review or budget escalation is dropped once its run has left the stop the stamp names:
+// the run no longer awaits, or its status records a halt key other than the stamp's.
+// A halt line is dropped once its run is no longer halted.
+// The orch then gets nothing, so it is never asked to settle a round something else settled first.
+// A drop is recorded as a hub event, and a state that does not read lets the item go out.
+//
+// # The takeover
+//
+// An older build ran this relay inside the autonomy module, under that module's directory and program name.
+// At its first tick after the upgrade the relay removes that module's tick record.
+// An older binary's route would read that record as a live relay and send a run's post there.
+// It moves that module's relay record into its own: forwarded questions, answerers in flight, held halts and waits.
+// It hands the record's draft offers to the autonomy module through a seam, so no standing draft is offered again.
+// A held halt over an escalated round that still owes its hold or line goes to the orch unrelayed, as one line.
+// It goes at the first tick with an orch strand recorded.
+// A taken-over question's forward file stays where the orch was told it is, and Tick keeps it from going stale there.
+// Creel lets only the holder answer, settle or mark a message, so the relay keeps a creel client signed as that module.
+// It reads that module's mailbox once at the takeover, and at every tick after while a taken-over entry stands.
+// It takes only replies and run posts from it, and answers, settles and marks the taken-over originals under that name.
+//
+// # Files and freshness
+//
+// Sender names the relay's program.
+// That is `<shortname>:RELAY` for the prime's dobby and `<shortname>:<slug>:RELAY` for a beam's.
+// Paths holds the files under the relay's directory, a never-tracked cache that a fresh machine starts without:
+// the tick record, the relay record, the forwards directory and the answerers' directory.
+// Tick prunes the last two, so neither grows without bound.
+// A question's forward file goes once its relay entry does, and any other forward file a week after its last write.
+// An answerer's directory goes once its relay entry is gone.
+// The tick record holds the time of the relay's last tick whose mailbox read succeeded.
+// It is fresh while younger than StaleAfter.
+// A reader that routes to the relay, or that holds off a fallback, reads it so.
+// A dead or stuck relay leaves its record stale, and what would have gone to it goes to the orch.
+//
+// An Item is one thing the relay takes, of one Kind, and the kind gives its verdict.
+// A question, post, notice, chase or gate hold of a run is the orch's to settle at every level.
+// The note-to-task row decides a triage line at the item's level.
+// The relay mails the orch a line that names a forward file under Paths' forwards directory.
+// The file opens with one line naming the item's kind and verdict, which a test reads.
+// Under it comes the instruction, built from a verdict stencil and a kind stencil read at call time.
+// A chase and a question end with one more rule, from a stencil of their own.
+// Under that comes the original message, quoted as data in a fence the message cannot close.
+// A notice's trailing autonomy stamp, which begins at StampSeparator, is left out of the quote.
+// The instruction already applies the level.
+//
+// The package imports neither internal/creelcli, internal/orchroute nor internal/orchcli,
+// so the routing rule and the creel wiring can import it.
+package relayengine

@@ -1,6 +1,6 @@
 # PATTERN-hub-events
 
-Recording a hub event or a web lookup: only via `internal/hubevents`, into its Bolt event record or web log under the board's write lock, from each verb's choke point and dobby; a failed write fails no verb; lines merge by id on replay and drop past `report.event_retention_days`.
+Recording a hub event or a web lookup: only via `internal/hubevents`, into its Bolt event record or web log under the board's write lock; a failed write fails no verb.
 
 Held by review alone; no test enforces it.
 

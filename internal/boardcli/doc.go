@@ -127,7 +127,7 @@
 // It refuses a worktree whose own level gives the autonomy module no note-to-task step.
 // A session of the triage agent's role gets a board that reads the triage record as `boardengine.Config.TriageListing`.
 // `release-offers` prints, and writes nothing, the draft releases the worktree's autonomy module offers the orch.
-// It plans them through `internal/autonomyengine`, each entry's level read from its board chain.
+// It plans them through `boardengine.PlanReleases`, each entry's level read from its board chain.
 // The record lies in the `.lym/beam/` directory of the worktree its name's slug names, or the prime's.
 // Such a session's profile change passes the run-settings check, since the board's triage guard judges it.
 // Its `intake list`, `import` and `close` take only issues of its listing,

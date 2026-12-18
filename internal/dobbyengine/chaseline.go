@@ -6,10 +6,13 @@ package dobbyengine
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -63,8 +66,47 @@ func OperatorStep(errorText string) (string, bool) {
 	return step, step != ""
 }
 
+// operatorStepNotePrefix opens the slug of the user note of a halt that waits on an operator's step.
+const operatorStepNotePrefix = "step-"
+
+// stepNoteDigestLength is how many hex digits of a digest end a user note's slug cut to the board's limit.
+const stepNoteDigestLength = 8
+
+// OperatorStepNote returns the slug of the user note that puts the operator's step of a halt on the board.
+// The halt is the run slug's halt haltKey.
+// It is built from both, folded to the board's slug grammar, so one halt of one run names one note.
+// A slug past the board's limit is cut and ends with a digest of the whole, so two halts never share one.
+func OperatorStepNote(slug, haltKey string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(operatorStepNotePrefix + slug + "-" + haltKey) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			dash = false
+			continue
+		}
+		if !dash {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	note := strings.TrimRight(b.String(), "-")
+	if len(note) <= boardengine.MaxSlugLength {
+		return note
+	}
+	sum := sha256.Sum256([]byte(note))
+	cut := strings.TrimRight(note[:boardengine.MaxSlugLength-stepNoteDigestLength-1], "-")
+	return cut + "-" + hex.EncodeToString(sum[:])[:stepNoteDigestLength]
+}
+
+// CloseOperatorStepNote returns the command, in a code span, that closes the user note note done once its step is taken.
+func CloseOperatorStepNote(note string) string {
+	return fmt.Sprintf("`lym board set-status '{\"slug\":\"%s\",\"status\":\"done\"}'`", note)
+}
+
 // operatorStepWay returns the way forward that closes the knock-off post of a halt at stop waiting on an operator's step.
-// It is the step the stop's error names, whole, then the commands that lift the run's hold and resume it.
+// It is the step the stop's error names, whole.
+// Then come the commands that close the run's user note, lift the run's hold and resume it.
 // It returns "" for a halt of another class, and for one whose error names no step.
 func operatorStepWay(slug string, stop knockOffStop) string {
 	if stop.reading.Halt.Class != string(stopclass.ClassOperatorStep) {
@@ -81,7 +123,9 @@ func operatorStepWay(slug string, stop knockOffStop) string {
 	case stop.reading.PairDir != "":
 		resume = "`lym loom resume` in " + stop.reading.PairDir
 	}
-	return fmt.Sprintf("%s; then lift the run's hold with `lym tender resume %s` and resume it with %s", step, slug, resume)
+	note := CloseOperatorStepNote(OperatorStepNote(slug, stop.reading.Halt.Key))
+	return fmt.Sprintf("%s; then close the user note with %s, lift the run's hold with `lym tender resume %s` and resume it with %s",
+		step, note, slug, resume)
 }
 
 // stopWhat names what stands at stop, at row: the child's state there, or the batten run itself at its own stop.

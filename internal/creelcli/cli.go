@@ -358,7 +358,7 @@ recorded it unanswered after chasing its holder.
 With --parent the text goes to your parent orch, so no receiver is given: from a
 pair its recorded parent's, from a beam or the prime its own, even when down.
 A stopped or unstarted one passes it to a live orch above, else the prime's.
-A run's post goes to its dobby's autonomy module while the module tends it.
+A run's post goes to its dobby's run relay while the relay tends it.
 
 --interrupt stops the receiver's running turn first; it needs a receiver
 shuttle launched with creel's hooks, and the answer says whether it stopped one.

@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -30,16 +32,27 @@ const (
 // A refusal is an envelope too, so a child that exits non-zero with an envelope is no error.
 // A child that prints none returns an error carrying its error output.
 func runLymVerb(ctx context.Context, worktree *lymcwd.Location, envelope any, args ...string) error {
+	return runLymVerbAs(ctx, worktree, "", envelope, args...)
+}
+
+// runLymVerbAs runs a lym child as runLymVerb does, with caller as the strand name its environment names.
+// A lym program's verb runs so under the program's own name, in place of the session that started the dobby.
+// The empty caller keeps the dobby's own environment.
+func runLymVerbAs(ctx context.Context, worktree *lymcwd.Location, caller string, envelope any, args ...string) error {
 	executable, err := selfexec.LymBinary()
 	if err != nil {
 		return fmt.Errorf("find the lym binary: %w", err)
 	}
 	verb := strings.Join(args[:min(len(args), 3)], " ")
-	logger.Info("beamcli: running a lym child", "dir", worktree.AnchorPath(), "verb", verb)
+	logger.Info("beamcli: running a lym child", "dir", worktree.AnchorPath(), "verb", verb, "caller", caller)
 	ctx, cancel := context.WithTimeout(ctx, lymChildTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, executable, args...)
 	command.Dir = worktree.AnchorPath()
+	if caller != "" {
+		// The last value of a key wins, so the caller replaces the strand name the dobby inherited.
+		command.Env = append(os.Environ(), agentname.StrandNameEnv+"="+caller)
+	}
 	command.WaitDelay = lymChildPipeWait
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr

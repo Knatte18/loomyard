@@ -1,5 +1,5 @@
-<!-- This is the instruction a relayed answer opens with: the autonomy module forwards the orch's answer to a question's asker.
-     It is filled via internal/stencil.Fill by internal/autonomyengine.
+<!-- This is the instruction a relayed answer opens with: the run relay forwards the orch's answer to a question's asker.
+     It is filled via internal/stencil.Fill by internal/relayengine.
      {{.author}} names who wrote the answer under the instruction, required non-empty. -->
 
 The answer under this line was written by {{.author}}, who answered your question.

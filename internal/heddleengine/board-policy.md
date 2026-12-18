@@ -46,8 +46,8 @@ Any other session follows the rules below at every level.
   propose the bundle and its release, and merge, promote or release only on the operator's go-ahead naming that step,
   never inferred from a question, a rejected alternative or an answer to another question.
 - Where the `note-to-task` row reads `module`, bundle, promote or skip a note of a step that row covers
-  only on a mail of the autonomy module whose instruction gives you that step.
-  A note no mail hands you waits for the module's next line.
+  only on a mail of the run relay or the autonomy module whose instruction gives you that step.
+  A note no mail hands you waits for the next such mail.
 - Making a task of a `feature` note, or releasing a draft task labelled `feature`, is the `feature-note` row's.
   Where that row reads `operator`, propose the step and take it only on the operator's go-ahead naming it.
 - A `research` note's work, a trial included, runs only where the board shows it running:

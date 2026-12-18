@@ -1,0 +1,200 @@
+// releaseplan.go plans the releases of draft tasks the autonomy module offers the orch:
+// which drafts could go and what each would wait on, as `lym board release-offers` prints it.
+
+package boardengine
+
+import (
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/stopclass"
+)
+
+// ReleaseOffer is one release the plan offers the orch.
+// It is a draft task on its own, or a project with every draft member task.
+type ReleaseOffer struct {
+	// Slug is the entry the release would name: the task, or the project.
+	Slug string `json:"slug"`
+	// Project reports that Slug is a project, whose release releases Tasks with it.
+	Project bool `json:"project,omitempty"`
+	// Tasks are the draft tasks the release would release, in store order.
+	Tasks []string `json:"tasks"`
+	// DependsOn maps a task of Tasks to its depends_on, and a task with none is absent.
+	DependsOn map[string][]string `json:"depends_on,omitempty"`
+	// Waits maps a task of Tasks to the tasks sharing a module label with it that run or stand released.
+	// It holds only those its depends_on lacks, and a task with none is absent.
+	Waits map[string][]string `json:"waits,omitempty"`
+	// Revised maps Slug and each task of Tasks to its revised time, the change that offers the release again.
+	Revised map[string]time.Time `json:"revised"`
+}
+
+// ReleasePlan is the plan of the releases the orch is offered.
+type ReleasePlan struct {
+	// Offers are the releases the orch is offered, in store order.
+	Offers []ReleaseOffer `json:"offers"`
+	// Drafts holds every slug on the board that names a draft task, or a project with a draft member task.
+	Drafts []string `json:"drafts"`
+	// Parked holds each slug of Drafts that a park holds, the draft itself or a draft member.
+	Parked []string `json:"parked"`
+}
+
+// PlanReleases reads board and plans the releases of the draft tasks beam drives that the orch is offered.
+// config is the board's config: its path holds the raddle store, and it names the label vocabulary.
+// It also names the project bundled fixes go to.
+// level reads the autonomy reading of an entry's slug.
+// A task qualifies where the release-draft row gives the orch the release at the task's level.
+// A draft task labelled feature also needs the feature-note row to give the orch that release.
+// A draft task the raddle store lists as filed is not offered:
+// a raddle filing releases its own tasks, and the board releases one it holds draft under a park once that park lifts.
+// A board or raddle store that does not read is an error.
+func PlanReleases(board *Board, config Config, beam string, level func(slug string) stopclass.Reading) (ReleasePlan, error) {
+	tasks, err := board.ListTasksFull()
+	if err != nil {
+		return ReleasePlan{}, fmt.Errorf("read the board: %w", err)
+	}
+	store, err := ReadRaddleStore(config.Path)
+	if err != nil {
+		return ReleasePlan{}, err
+	}
+	raddleFiled := func(slug string) bool {
+		entry, held := store.Holds(slug)
+		return held && slices.Contains(entry.Filed, slug)
+	}
+	bySlug := make(map[string]Task, len(tasks))
+	for _, task := range tasks {
+		bySlug[task.Slug] = task
+	}
+	offered := func(slug string) bool {
+		reading := level(slug)
+		entry := bySlug[slug]
+		// A project's label names no release of its own: its draft feature members hold it.
+		if entry.Kind == KindTask && slices.Contains(entry.Labels, LabelFeature) &&
+			stopclass.Decide(stopclass.ActionFeatureNote, reading) != stopclass.VerdictOrch {
+			return false
+		}
+		return stopclass.Decide(stopclass.ActionReleaseDraft, reading) == stopclass.VerdictOrch
+	}
+	plan := ReleasePlan{Offers: planOffers(tasks, config.Vocabulary(), config.BundledFixesProject, beam, raddleFiled, offered)}
+	parks := NewParks(tasks)
+	for _, task := range tasks {
+		if !isDraftTask(task) {
+			continue
+		}
+		_, parkedBy := parks.Of(task.Slug)
+		for _, slug := range []string{task.Slug, task.Project} {
+			if slug == "" {
+				continue
+			}
+			if !slices.Contains(plan.Drafts, slug) {
+				plan.Drafts = append(plan.Drafts, slug)
+			}
+			if parkedBy != "" && !slices.Contains(plan.Parked, slug) {
+				plan.Parked = append(plan.Parked, slug)
+			}
+		}
+	}
+	return plan, nil
+}
+
+// planOffers returns the releases of the draft tasks of tasks that beam drives that the orch is offered, in store order.
+// The empty beam is the prime, and a beam drives the tasks under it and under each root-driven beam it drives.
+// A draft task qualifies when it stands under no park, raddleFiled answers false for it and offered answers true for it.
+// A task in no project, in a done project, in a beam project or in a project the reading lacks is offered on its own.
+// So is a task in the project bundledFixes names.
+// A task in any other project is offered only through its project:
+// once the project carries no status, stands under no park, offered answers true for the project itself,
+// and every draft member task qualifies.
+// Each offered task's waits name every task that shares a module label with it and runs or stands released.
+// A task that waits on it already is left out, since the board refuses a cycle.
+// It waits directly or through other entries, a project waiting on its member tasks and projects.
+func planOffers(tasks []Task, vocabulary Vocabulary, bundledFixes, beam string, raddleFiled, offered func(slug string) bool) []ReleaseOffer {
+	bySlug := make(map[string]Task, len(tasks))
+	for _, task := range tasks {
+		bySlug[task.Slug] = task
+	}
+	parks := NewParks(tasks)
+	unparked := func(slug string) bool {
+		_, parkedBy := parks.Of(slug)
+		return parkedBy == ""
+	}
+	qualifies := func(task Task) bool {
+		return DrivingBeam(tasks, task.Slug) == beam && unparked(task.Slug) && !raddleFiled(task.Slug) && offered(task.Slug)
+	}
+
+	var units []ReleaseOffer
+	planned := map[string]bool{}
+	for _, task := range tasks {
+		if !isDraftTask(task) {
+			continue
+		}
+		project, found := bySlug[task.Project]
+		onItsOwn := task.Project == "" || task.Project == bundledFixes || !found || project.Kind != KindProject ||
+			IsDoneStatus(project.Status) || project.Beam
+		if onItsOwn {
+			if qualifies(task) {
+				units = append(units, ReleaseOffer{Slug: task.Slug, Tasks: []string{task.Slug}})
+			}
+			continue
+		}
+		if planned[project.Slug] {
+			continue
+		}
+		planned[project.Slug] = true
+		if !IsEmptyStatus(project.Status) || !unparked(project.Slug) || !offered(project.Slug) {
+			continue
+		}
+		var members []string
+		allQualify := true
+		for _, member := range tasks {
+			if member.Project == project.Slug && isDraftTask(member) {
+				members = append(members, member.Slug)
+				allQualify = allQualify && qualifies(member)
+			}
+		}
+		if allQualify {
+			units = append(units, ReleaseOffer{Slug: project.Slug, Project: true, Tasks: members})
+		}
+	}
+
+	waitsOn := NewDependencies(tasks).WaitEdges()
+	for i := range units {
+		units[i].Revised = map[string]time.Time{units[i].Slug: bySlug[units[i].Slug].Revised}
+		for _, slug := range units[i].Tasks {
+			task := bySlug[slug]
+			units[i].Revised[slug] = task.Revised
+			if len(task.DependsOn) > 0 {
+				if units[i].DependsOn == nil {
+					units[i].DependsOn = map[string][]string{}
+				}
+				units[i].DependsOn[slug] = slices.Clone(task.DependsOn)
+			}
+			var waits []string
+			for _, other := range tasks {
+				if other.Slug == slug || other.Kind != KindTask || !isStartable(other) || slices.Contains(task.DependsOn, other.Slug) ||
+					len(SharedModuleLabels(task, other, vocabulary)) == 0 || Reaches(waitsOn, other.Slug, slug) {
+					continue
+				}
+				waits = append(waits, other.Slug)
+				waitsOn[slug] = append(waitsOn[slug], other.Slug)
+			}
+			if len(waits) > 0 {
+				if units[i].Waits == nil {
+					units[i].Waits = map[string][]string{}
+				}
+				units[i].Waits[slug] = waits
+			}
+		}
+	}
+	return units
+}
+
+// isStartable reports whether task runs or stands released.
+func isStartable(task Task) bool {
+	return IsRunStatus(task.Status) || IsEmptyStatus(task.Status)
+}
+
+// isDraftTask reports whether task is a task in draft.
+func isDraftTask(task Task) bool {
+	return task.Kind == KindTask && task.Status != nil && *task.Status == StatusDraft
+}

@@ -1,6 +1,6 @@
-// settled.go drops a review escalation or a run-watch halt line whose run left that stop before the module forwards it.
+// settled.go drops a review escalation or a run-watch halt line whose run left that stop before the relay forwards it.
 
-package autonomyengine
+package relayengine
 
 import (
 	"fmt"
@@ -17,11 +17,11 @@ const settledStopWhy = "the run's state, read again before the forward, no longe
 
 // dropSettledStop drops item when it tells the orch of a stop its run has already left, and reports whether it did.
 // A drop forwards nothing and records a hub event.
-func (m *Module) dropSettledStop(item Item) bool {
+func (m *Relay) dropSettledStop(item Item) bool {
 	if !m.settledStop(item) {
 		return false
 	}
-	logger.Info("autonomyengine: an item tells a stop its run has left, so it is dropped", "kind", item.Kind, "slug", item.Slug)
+	logger.Info("relayengine: an item tells a stop its run has left, so it is dropped", "kind", item.Kind, "slug", item.Slug)
 	m.record(item.Slug, fmt.Sprintf("dropped the %s item of %s, whose run left the stop it tells", item.Kind, item.Slug), settledStopWhy)
 	return true
 }
@@ -34,7 +34,7 @@ func (m *Module) dropSettledStop(item Item) bool {
 // A run with no status has left either.
 // A question is never judged, since its asker waits for the answer,
 // and a state that does not read judges nothing, so the item still goes out.
-func (m *Module) settledStop(item Item) bool {
+func (m *Relay) settledStop(item Item) bool {
 	if m.deps.RunState == nil || item.Slug == "" {
 		return false
 	}
@@ -56,7 +56,7 @@ func (m *Module) settledStop(item Item) bool {
 	}
 	status, found, err := m.deps.RunState(item.Slug)
 	if err != nil {
-		logger.Warn("autonomyengine: the run's state does not read, so the item goes out unjudged", "kind", item.Kind, "slug", item.Slug, "error", err)
+		logger.Warn("relayengine: the run's state does not read, so the item goes out unjudged", "kind", item.Kind, "slug", item.Slug, "error", err)
 		return false
 	}
 	if !found || !slices.Contains(standing, status.State) {

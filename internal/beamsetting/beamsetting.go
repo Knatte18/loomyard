@@ -93,7 +93,7 @@ const (
 	TriageAgentTimeoutMinKey = "triage_agent_timeout_min"
 )
 
-// The worktree-wide keys of the autonomy module's answerer.
+// The worktree-wide keys of the run relay's answerer.
 // A worktree's beam.yaml sets them, and no run's run_settings does.
 const (
 	// AnswererKey is the model-spec the answerer runs on.

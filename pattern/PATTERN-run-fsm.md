@@ -1,7 +1,7 @@
 # PATTERN-run-fsm
 
 Reading or acting on a run's lifecycle state: only `internal/runfsm`'s states and act rule;
-a transition commits and the run acts at once, a background pusher bringing every commit to origin in order;
+a transition commits and the run acts at once;
 a run whose record holds another machine's takeover hands over, never replays.
 
 ## States and the act rule

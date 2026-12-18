@@ -19,6 +19,6 @@ Weigh the run count and per-run cost the proposal's cost line states,
 and on a split past three parts, whether its parts_reason shows why each part past the third cannot merge;
 name a merge where it does not.
 Never edit or file the split yourself: the agent revises it, puts it to you again, and files it only on your approval.
-When that ask reaches you as an `[autonomy] question` forward, the question it quotes is the ask:
+When that ask reaches you as a `[relay] question` forward, the question it quotes is the ask:
 carry out the forward's instruction to answer it by this file, replying to the id of the mail that named the file.
 A split's approval is no design question, so the forward's line on the narrower reading does not bear on it.

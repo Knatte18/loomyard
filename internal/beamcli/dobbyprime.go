@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/buildcache"
 	"github.com/Knatte18/loomyard/internal/creelcli"
@@ -121,17 +120,17 @@ func ensureCreelWhileTenting(prime *lymcwd.Location) error {
 
 // primeTick returns the prime dobby's Tick.
 // It restarts the hub's pushers through startPusher and settles a parent target whose push is refused.
-// It runs the autonomy module's tick.
+// It runs the run relay's tick and the autonomy module's.
 // It also reads where the hub's terminal windows stand, at most every few minutes and off the tick.
 // It carries the hub's hibernate request and keeps the Slack relay up.
 // While tenting is on or at shim it also keeps creel's daemon up.
 // It returns their errors joined.
-func primeTick(prime *lymcwd.Location, module *autonomyengine.Module, carrier *hibernateengine.Carrier, startPusher func(runpusher.Target) (bool, error)) func(context.Context, dobbyengine.TickInput) (bool, error) {
+func primeTick(prime *lymcwd.Location, programs dobbyPrograms, carrier *hibernateengine.Carrier, startPusher func(runpusher.Target) (bool, error)) func(context.Context, dobbyengine.TickInput) (bool, error) {
 	var relayEpisodes logger.EpisodeSet
 	windowHomes := reedcli.NewWindowHomeReader(prime)
 	return func(ctx context.Context, input dobbyengine.TickInput) (bool, error) {
 		restartHubPushers(prime, startPusher, runpusher.TargetRefused, func(t runpusher.Target) error { return settleRefusedParent(prime, t) })
-		tickAutonomy(ctx, module)
+		programs.tick(ctx)
 		windowHomes.Tick(ctx, input.Now)
 		return false, errors.Join(carrier.Tick(), ensureSlackRelay(prime, &relayEpisodes), ensureCreelWhileTenting(prime))
 	}

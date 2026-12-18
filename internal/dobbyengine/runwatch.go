@@ -33,7 +33,7 @@ type RunWatchDeps struct {
 	// Level reads the beam.run_watch of the run slug: stops, rows or off.
 	Level func(slug string) (string, error)
 	// Post carries one line about the run slug for the nearest live orch, tagged with the run and with no topic.
-	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
+	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
 	// posted is false with a nil error while no orch strand is recorded.
 	Post func(ctx context.Context, slug, line string) (posted bool, err error)
 	// ArbiterHolds reports whether the arbiter of the run slug holds its child's halted stop at now,

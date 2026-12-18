@@ -365,14 +365,18 @@
 // A parent target whose push is refused is settled instead.
 // Every dobby's `Deps.RecordEvents` appends its events to the hub's event record through `boardengine.RecordEvents`.
 // Each event names the dobby as its actor.
-// Every dobby also runs the autonomy module of `internal/autonomyengine`, which `dobbyAutonomy` builds once.
-// The module signs as `<shortname>:AUTONOMY` for the prime's dobby and `<shortname>:<slug>:AUTONOMY` for a beam's.
+// Every dobby also runs the run relay of `internal/relayengine`, which `dobbyRelay` builds once.
+// The relay signs as `<shortname>:RELAY` for the prime's dobby and `<shortname>:<slug>:RELAY` for a beam's.
 // The wiring hands it each line the dobby would post to the orch, in place of the post:
 // the run notice, chase, gate-hold, run-watch, report, notice, triage and intake lines.
-// Each seam keeps its own post as the line's `Direct`, which the module calls where it does not route the line.
-// Every dobby's `Deps.Tick` runs the module's `Tick`.
-// The prime's joins it with its other work, and a beam's runs it alone.
-// A module tick that fails is logged once per episode and fails no tick of the dobby.
+// It also gives the relay a creel client signed as the dobby's autonomy module,
+// so the relay takes over what an older build's module left, and the module's cache to hand its draft offers to.
+// Every dobby builds the autonomy module of `internal/autonomyengine` too, in `dobbyAutonomyModule`.
+// The module mails as `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY`.
+// It runs its lym verbs as children under the unscoped `<shortname>:AUTONOMY`.
+// Every dobby's `Deps.Tick` runs the relay's `Tick`, then the module's.
+// The prime's joins them with its other work, and a beam's runs them alone.
+// A tick that fails is logged once per episode and fails no tick of the dobby.
 // Only a beam's dobby is given the landing step, the start hold and the member flagging.
 // Bound: a teardown in flight when the dobby stops ends half done;
 // the next attempt or `lym cleanup --apply` finishes it.

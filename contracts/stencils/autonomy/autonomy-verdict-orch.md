@@ -1,5 +1,5 @@
 <!-- This is the instruction a forward file opens with when the item's verdict is orch: the orch settles the item itself.
-     It is filled via internal/stencil.FillOptional by internal/autonomyengine.
+     It is filled via internal/stencil.FillOptional by internal/relayengine and internal/autonomyengine.
      {{.kind_rules}} is the item kind's fragment and is required non-empty.
      {{.slug}} is the item's run, optional, blank for an item about no run. -->
 

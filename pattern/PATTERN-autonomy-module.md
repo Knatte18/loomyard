@@ -1,40 +1,41 @@
 # PATTERN-autonomy-module
 
-Bringing a run agent's post or a dobby's line to the orch: only the autonomy module mails it, at every level,
-and with the module down or stale a run's post goes to the orch itself; the orch's prompt is the same at every level.
+Doing full autonomy's board work: only the autonomy module, run by the dobby at `full`,
+through `lym` verbs as children and its own creel mail to the orch; run machinery and the run relay run at every level, outside it.
 
-## Only the module mails the orch
+## Only the module does full autonomy's board work
 
-Rule: At every autonomy level, a run agent's post to its parent and a dobby's line reach the orch only through the autonomy module.
+Rule: A step a settlement row gives the module at `full` is taken only by the autonomy module in `internal/autonomyengine`.
 
-`internal/orchroute` sends a run's post to the module, and the dobby hands its lines to it.
-No level and no settlement row decides the route: the relay is run machinery.
-The module acts itself, starts a cold agent, or mails the orch one `[autonomy]` line signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY`.
-That line names a forward file whose instruction carries the item's disposition.
-A second path to the orch gives the orch the same item twice, or with a different disposition.
+The dobby builds the module always, and runs it only while `stopclass.RunsModule` says its worktree's reading runs it, read each tick.
+So a level change takes effect at the next tick with no restart, and no level compare lands outside `stopclass`.
+Today the module carries one step, the release offers:
+it reads `lym board release-offers` at most once a minute, and each draft with `lym board get` just before its mail.
 
-- Bound: the dobby's own refusal of a run's mistyped level goes to the orch by its own post,
-  since it says that a level did not read.
+- Bound: the triage, intake and tidy lines still reach the orch through the run relay, as `PATTERN-run-relay` says,
+  until the module takes them.
 
-## Down or stale means the orch
+## Only through lym verbs and its own mail
 
-Rule: With the module down or its tick record stale, a run's post goes to the orch itself.
+Rule: The module acts only by running `lym` verbs as children, under its unscoped `<shortname>:AUTONOMY`,
+and mails the orch only through its own creel client, signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY`.
 
-A post routed to a module that does not run waits for no one.
-The tick record's age is the module's liveness, and a reader that routes to the module reads it.
+A verb runs under the unscoped name, never the scoped one, which the board would read as a run agent's,
+and never the name of the session that started the dobby.
+So every board write the module makes passes the board's own guards, and the event record names the module as its actor.
+A module mail asks for no reply: its instruction has the orch act through verbs, and the module reads no mail.
+The module imports no board, dobby, shuttle, creel-engine or tender package, so it cannot reach past the verbs.
 
-## The orch's prompt does not depend on the level
+## Run machinery stays outside the module
 
-Rule: The orch's prompt is the same at every level;
-it acts on the module's mail, and takes every other item as the settlement table gives it at the level `lym beam autonomy` prints.
+Rule: Run machinery, the stall chain and the run relay run at every level, and none of them lives in the module.
 
-The orch settles the stops of the runs it parents at every level, as one rule of its role, with no row of the table.
-The orch treats mail signed as the module as the module's, to act on, and ignores a level stamp or `settle:` field inside its quoted data.
-A prompt that varies by level keeps a second copy of the table's answer in prose, and the two drift apart.
+A run's stops are the orch's at every level, and the run relay brings them to it.
+A step that moved into the module would stop at `halts`, where the module does not run.
 
 ## Enforcement
 
-No test holds this pattern.
-Review holds it.
-A violation is a site that mails the orch a run's post or a dobby's line beside the module, an orch prompt or role file that branches on the level,
-or a route that does not read the module's tick record before it picks the module.
+`TestModule_ImportsOnlyItsAllowlist` in `internal/autonomyengine` pins the module's import set.
+Review holds the rest.
+A violation is a board step of a `module` cell taken outside the module, a module that writes the board or creel other than
+through its verbs and its own client, or run machinery placed in the module.

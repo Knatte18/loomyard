@@ -15,8 +15,9 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **project**: an entry that groups tasks under one aim. Never: epic.
 - **intake agent**: the agent that takes the hub repository's open issues onto the board as notes or folds, or closes them, opened by the dobby under full autonomy or by `lym board intake start`, which the orch runs on the operator's word or where the autonomy table gives it the start. Never: intake fork.
 - **triage agent**: the cold agent the dobby starts under full autonomy for a `[dobby triage]` line or a sweep line over the notes triage did not take, which bundles the notes into darn or motif tasks, releasing them where the `release-draft` row gives the release, or marks a note `triage_skip`, and hands the rest to the orch. Never: triage fork, triage bot.
-- **autonomy module**: the Go module each dobby runs that takes every run post and dobby line at every autonomy level, acting itself, starting a cold agent or mailing the orch, signed `<shortname>:AUTONOMY`. Never: autopilot, autonomy agent.
-- **answerer**: the cold agent the autonomy module starts for a run agent's question, which answers within the run's records or hands the question on. Never: question agent.
+- **autonomy module**: the Go module each dobby runs only at `full`, which does full autonomy's board work through `lym` verbs it runs as children and mails the orch, signed `<shortname>:AUTONOMY`. Never: autopilot, autonomy agent.
+- **run relay**: the Go module each dobby runs at every autonomy level, which takes every run post and dobby line to the orch, holds a run on a halt only the operator settles and starts the answerer for a question, signed `<shortname>:RELAY`. Never: autonomy relay, mail relay.
+- **answerer**: the cold agent the run relay starts for a run agent's question, which answers within the run's records or hands the question on. Never: question agent.
 - **event record**: the hub's one rolling record, in Bolt, of every event lym, the orch and the operator made, in time order with the reason for each choice, pruned by age. Never: audit log, history, journal.
 - **decision record**: what a run's change must do, from Discussion or the entry. Never: log, logg.
 - **support log**: Discussion's interview, rejected alternatives and review rounds, beside the decision record.

@@ -1,7 +1,7 @@
-// answerer.go starts the module's answerer, a cold agent that answers a run agent's question within the run's records.
+// answerer.go starts the relay's answerer, a cold agent that answers a run agent's question within the run's records.
 // It also settles the answerers in flight: it relays an answer to the asker, or hands the question on to the orch.
 
-package autonomyengine
+package relayengine
 
 import (
 	"context"
@@ -42,7 +42,7 @@ const (
 	handOnStencilName = "autonomy-hand-on"
 	// answererVerdictFile is the file in an answerer's directory that the answerer writes its verdict to.
 	answererVerdictFile = "verdict.yaml"
-	// answererLabel names the answerer as the sender of the text the module quotes from it.
+	// answererLabel names the answerer as the sender of the text the relay quotes from it.
 	answererLabel = "the answerer"
 )
 
@@ -54,7 +54,7 @@ const (
 	answererEscalate = "escalate"
 )
 
-// AnswererDeps are the seams of the answerer, which the hub wiring gives to every module.
+// AnswererDeps are the seams of the answerer, which the hub wiring gives to every relay.
 // A nil Shuttle, Resolve, LoadConfig or Run starts no answerer, and every question goes to the orch as before.
 type AnswererDeps struct {
 	// Shuttle starts and stops the answerers.
@@ -145,8 +145,10 @@ func AnswererSpec(prompt, verdictPath, engine string, model shuttleengine.ModelC
 
 // answererEntry is what the relay record keeps of one answerer in flight, keyed by its question's id.
 type answererEntry struct {
-	// OriginalID is the id of the question the module holds.
+	// OriginalID is the id of the question the relay holds.
 	OriginalID int64 `json:"original_id"`
+	// TakenOver reports a question held under the old autonomy module's name, which the relay answers under that name.
+	TakenOver bool `json:"taken_over,omitempty"`
 	// Asker is the strand that asked the question.
 	Asker string `json:"asker"`
 	// Run is the slug of the run the question concerns.
@@ -163,7 +165,7 @@ type answererEntry struct {
 	Dir string `json:"dir"`
 	// Deadline is when the answerer is due to have written its verdict, before its waits at a usage limit move it.
 	Deadline time.Time `json:"deadline"`
-	// HandOn is the reason the question goes on to the orch once the answerer ended without an answer the module relays.
+	// HandOn is the reason the question goes on to the orch once the answerer ended without an answer the relay relays.
 	// It is empty while the answerer works.
 	HandOn string `json:"hand_on,omitempty"`
 	// Held is the newest held-turn notice of the asker batched while the answerer works, nil while none is.
@@ -185,7 +187,7 @@ type answererVerdict struct {
 // It reports whether an answerer took the question, so the caller forwards nothing.
 // A failure to start reports false, so the question goes to the orch as before, and is logged once per episode.
 // A question an answerer already works on reports true and starts no second one.
-func (m *Module) offerAnswerer(now time.Time, item Item, orch string) bool {
+func (m *Relay) offerAnswerer(now time.Time, item Item, orch string) bool {
 	seams := m.deps.Answerer
 	if seams.Shuttle == nil || seams.Resolve == nil || seams.LoadConfig == nil || seams.Run == nil || item.Slug == "" {
 		return false
@@ -204,7 +206,7 @@ func (m *Module) offerAnswerer(now time.Time, item Item, orch string) bool {
 // It reads beam.answerer and beam.answerer_timeout_min from the dobby's own beam.yaml at each start,
 // so a change of model takes effect on the next question.
 // A record that cannot be written ends the answerer again, so no unrecorded answerer is left running.
-func (m *Module) startAnswerer(now time.Time, item Item, orch string) error {
+func (m *Relay) startAnswerer(now time.Time, item Item, orch string) error {
 	seams := m.deps.Answerer
 	cfg, err := seams.LoadConfig()
 	if err != nil {
@@ -244,7 +246,7 @@ func (m *Module) startAnswerer(now time.Time, item Item, orch string) error {
 		return fmt.Errorf("start the answerer: %w", shuttleengine.ModelKey{Module: "beam", Key: "answerer"}.Wrap(err))
 	}
 	entry := answererEntry{
-		OriginalID: item.ID, Asker: item.Sender, Run: item.Slug, Question: item.Line, Topic: item.Tags.Topic,
+		OriginalID: item.ID, TakenOver: item.takenOver, Asker: item.Sender, Run: item.Slug, Question: item.Line, Topic: item.Tags.Topic,
 		Orch: orch, StrandGUID: guid, Dir: dir, Deadline: now.Add(timeout),
 	}
 	if err := m.putAnswerer(entry); err != nil {
@@ -258,8 +260,8 @@ func (m *Module) startAnswerer(now time.Time, item Item, orch string) error {
 
 // settleAnswerers settles every answerer in flight at now.
 // Each answerer's failure is joined into the error and leaves its entry for the next tick.
-// A module with no shuttle leaves every entry for one that has it.
-func (m *Module) settleAnswerers(ctx context.Context, now time.Time) error {
+// A relay with no shuttle leaves every entry for one that has it.
+func (m *Relay) settleAnswerers(ctx context.Context, now time.Time) error {
 	if m.deps.Answerer.Shuttle == nil {
 		return nil
 	}
@@ -296,7 +298,7 @@ func (m *Module) settleAnswerers(ctx context.Context, now time.Time) error {
 // An escalate hands the question on at once.
 // A verdict that does not read may be caught mid-write, so it hands the question on only once the deadline has passed.
 // A question settled, moved to the orch or gone, or whose run left this dobby, ends its answerer with no hand-on.
-func (m *Module) settleAnswerer(ctx context.Context, now time.Time, entry answererEntry, runs []string, runsKnown bool) error {
+func (m *Relay) settleAnswerer(ctx context.Context, now time.Time, entry answererEntry, runs []string, runsKnown bool) error {
 	standing, err := m.originalStateOf(entry.OriginalID)
 	if err != nil {
 		return err
@@ -308,7 +310,7 @@ func (m *Module) settleAnswerer(ctx context.Context, now time.Time, entry answer
 	}
 	if entry.Run != "" && runsKnown && !slices.Contains(runs, entry.Run) {
 		m.stopAnswerer(entry)
-		if err := m.deps.Creel.SettleUnanswered(entry.OriginalID); err != nil {
+		if err := m.holder(entry.TakenOver).SettleUnanswered(entry.OriginalID); err != nil {
 			return fmt.Errorf("settle question #%d unanswered: %w", entry.OriginalID, err)
 		}
 		m.record(entry.Run, fmt.Sprintf("settled question #%d unanswered", entry.OriginalID), "its run is no longer under this dobby")
@@ -368,31 +370,31 @@ func readAnswererVerdict(path string) (answererVerdict, bool, error) {
 
 // answererDeadline returns entry's deadline moved later by every wait at a usage limit its answerer recorded up to now.
 // A wait that cannot be read counts as none.
-func (m *Module) answererDeadline(entry answererEntry, now time.Time) time.Time {
+func (m *Relay) answererDeadline(entry answererEntry, now time.Time) time.Time {
 	waited, err := m.deps.Answerer.Shuttle.UsageLimitWaitWithin(entry.StrandGUID, time.Time{}, now)
 	if err != nil {
-		logger.Info("autonomyengine: an answerer's usage-limit wait is unreadable; its deadline stands", "strand", entry.StrandGUID, "error", err)
+		logger.Info("relayengine: an answerer's usage-limit wait is unreadable; its deadline stands", "strand", entry.StrandGUID, "error", err)
 		return entry.Deadline
 	}
 	return entry.Deadline.Add(waited)
 }
 
-// relayAnswer answers entry's question with answer, signed as the module, at now, and removes the entry.
+// relayAnswer answers entry's question with answer, signed as the question's holder, at now, and removes the entry.
 // The reply opens with the instruction naming the answer as the answerer's reading of the run's records.
 // Under it comes the answer, quoted as data.
 // A reply creel refuses hands the question on to the orch with the answer, since a refusal repeats on every retry.
 // A relayed answer starts the asker's wait and drops the held-turn notice batched while the answerer worked.
-func (m *Module) relayAnswer(ctx context.Context, now time.Time, entry answererEntry, answer string) error {
+func (m *Relay) relayAnswer(ctx context.Context, now time.Time, entry answererEntry, answer string) error {
 	instruction, err := stencilstore.Read(m.deps.StencilsDir, answererReplyStencilName)
 	if err != nil {
 		return fmt.Errorf("read the answerer's reply instruction: %w", err)
 	}
 	text := strings.TrimSpace(stencil.StripLeadingComment(string(instruction))) + "\n\n" + quote(answererLabel, answer)
-	if _, err := m.deps.Creel.Reply(entry.OriginalID, text); err != nil {
+	if _, err := m.holder(entry.TakenOver).Reply(entry.OriginalID, text); err != nil {
 		if !creelengine.IsDaemonRefusal(err) {
 			return fmt.Errorf("reply to #%d for %s: %w", entry.OriginalID, entry.Asker, err)
 		}
-		logger.Warn("autonomyengine: creel refused the relay of the answerer's answer, so the question is handed on", "original", entry.OriginalID, "error", err)
+		logger.Warn("relayengine: creel refused the relay of the answerer's answer, so the question is handed on", "original", entry.OriginalID, "error", err)
 		return m.startHandOn(ctx, entry, fmt.Sprintf("creel refused the relay of the answerer's answer (%v), which was: %s", err, answer))
 	}
 	m.record(entry.Run, fmt.Sprintf("relayed the answerer's answer to question #%d to %s", entry.OriginalID, entry.Asker),
@@ -403,7 +405,7 @@ func (m *Module) relayAnswer(ctx context.Context, now time.Time, entry answererE
 
 // startHandOn records reason as the hand-on of entry's question and sends the question on to the orch.
 // The reason is stored before the send, so a send that fails is tried again on the next tick.
-func (m *Module) startHandOn(ctx context.Context, entry answererEntry, reason string) error {
+func (m *Relay) startHandOn(ctx context.Context, entry answererEntry, reason string) error {
 	entry.HandOn = reason
 	if err := m.putAnswerer(entry); err != nil {
 		return err
@@ -411,12 +413,12 @@ func (m *Module) startHandOn(ctx context.Context, entry answererEntry, reason st
 	return m.handOnQuestion(ctx, entry)
 }
 
-// handOnQuestion sends entry's question to the orch with its hand-on reason, as the module forwards any question.
+// handOnQuestion sends entry's question to the orch with its hand-on reason, as the relay forwards any question.
 // Recording the forward drops the entry in the same write, so the question goes out once.
 // A held-turn notice of the asker batched while the answerer worked goes to the orch first, as a run post.
 // The entry drops the notice once it is mailed,
 // so a hand-on retried after a failed question send does not mail it again.
-func (m *Module) handOnQuestion(ctx context.Context, entry answererEntry) error {
+func (m *Relay) handOnQuestion(ctx context.Context, entry answererEntry) error {
 	orch := entry.Orch
 	if orch == "" {
 		strand, recorded := m.deps.Orch()
@@ -435,13 +437,14 @@ func (m *Module) handOnQuestion(ctx context.Context, entry answererEntry) error 
 		}
 	}
 	item := Item{
-		Kind:   KindQuestion,
-		Slug:   entry.Run,
-		Line:   entry.Question,
-		Sender: entry.Asker,
-		ID:     entry.OriginalID,
-		Tags:   creelengine.PostTags{Run: entry.Run, Topic: entry.Topic},
-		HandOn: entry.HandOn,
+		Kind:      KindQuestion,
+		Slug:      entry.Run,
+		Line:      entry.Question,
+		Sender:    entry.Asker,
+		ID:        entry.OriginalID,
+		Tags:      creelengine.PostTags{Run: entry.Run, Topic: entry.Topic},
+		HandOn:    entry.HandOn,
+		takenOver: entry.TakenOver,
 	}
 	if err := m.dispatch(ctx, item, orch); err != nil {
 		return err
@@ -451,17 +454,17 @@ func (m *Module) handOnQuestion(ctx context.Context, entry answererEntry) error 
 }
 
 // stopAnswerer ends entry's answerer strand; a failure is logged, since the answerer ends on its own at its timeout.
-func (m *Module) stopAnswerer(entry answererEntry) {
+func (m *Relay) stopAnswerer(entry answererEntry) {
 	if entry.StrandGUID == "" {
 		return
 	}
 	if err := m.deps.Answerer.Shuttle.StopStrand(entry.StrandGUID); err != nil {
-		logger.Warn("autonomyengine: an answerer's strand did not stop", "strand", entry.StrandGUID, "error", err)
+		logger.Warn("relayengine: an answerer's strand did not stop", "strand", entry.StrandGUID, "error", err)
 	}
 }
 
 // putAnswerer records entry under its question's id.
-func (m *Module) putAnswerer(entry answererEntry) error {
+func (m *Relay) putAnswerer(entry answererEntry) error {
 	return m.updateRecord(func(record *relayRecord) {
 		if record.Answerers == nil {
 			record.Answerers = map[int64]answererEntry{}
@@ -471,6 +474,6 @@ func (m *Module) putAnswerer(entry answererEntry) error {
 }
 
 // removeAnswerer drops the entry of the question originalID.
-func (m *Module) removeAnswerer(originalID int64) error {
+func (m *Relay) removeAnswerer(originalID int64) error {
 	return m.updateRecord(func(record *relayRecord) { delete(record.Answerers, originalID) })
 }

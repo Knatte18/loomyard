@@ -56,7 +56,7 @@ type GateHoldDeps struct {
 	// MarkedPIDs returns the processes whose environment holds entry.
 	MarkedPIDs func(entry string) ([]int, error)
 	// Post carries one line about the run slug for the nearest live orch.
-	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
+	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
 	Post func(ctx context.Context, slug, line string) error
 }
 

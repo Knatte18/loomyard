@@ -1,6 +1,6 @@
-// tick.go declares the module's tick record: the time of its last tick whose mailbox read succeeded.
+// tick.go declares the relay's tick record: the time of its last tick whose mailbox read succeeded.
 
-package autonomyengine
+package relayengine
 
 import (
 	"time"
@@ -8,7 +8,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// TickRecord is the module's record of its last tick whose mailbox read succeeded.
+// TickRecord is the relay's record of its last tick whose mailbox read succeeded.
 type TickRecord struct {
 	// At is the time of that tick.
 	At time.Time `json:"at"`
@@ -19,7 +19,7 @@ func (r TickRecord) FreshAt(now time.Time) bool {
 	return now.Sub(r.At) < StaleAfter
 }
 
-// WriteTick records at as the time of the module's last successful tick, atomically under the record's lock.
+// WriteTick records at as the time of the relay's last successful tick, atomically under the record's lock.
 func WriteTick(paths Paths, at time.Time) error {
 	return state.WriteJSON(paths.TickPath, paths.TickLockPath, TickRecord{At: at})
 }

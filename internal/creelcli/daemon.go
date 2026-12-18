@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -28,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
@@ -111,7 +111,7 @@ func wireBroker(location *lymcwd.Location) (*reedengine.Engine, *shuttleengine.R
 }
 
 // daemonOptions builds the engine options of the daemon of the hub at hubPath.
-// A post an autonomy module holds falls back to its orch once the module's tick record would count as stale.
+// A post a run relay holds falls back to its orch once the relay's tick record would count as stale.
 // The strand broker is filled here, over each worktree's reed and shuttle.
 func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot string) creelengine.Options {
 	return creelengine.Options{
@@ -131,6 +131,6 @@ func daemonOptions(geometry creelengine.Geometry, hubPath, tempRoot string) cree
 		GOOS:          runtime.GOOS,
 		Replaced:      selfexec.New().Replaced,
 		LockWait:      creelengine.PlacementLockWait,
-		FallbackAfter: autonomyengine.StaleAfter,
+		FallbackAfter: relayengine.StaleAfter,
 	}
 }

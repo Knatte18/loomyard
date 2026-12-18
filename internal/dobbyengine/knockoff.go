@@ -132,7 +132,7 @@ type KnockOffDeps struct {
 	// Slack leaves one line for the hub's Slack program under the dobby's program name.
 	Slack func(ctx context.Context, line string) error
 	// Orch carries one line about the run slug for the dobby's orch.
-	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
+	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
 	// It returns ErrNoOrchStrand when no orch strand is recorded.
 	Orch func(ctx context.Context, slug, line string) error
 	// Reach reads whether the dobby's orch has its slack button on and whether the relay has an operator to mention.

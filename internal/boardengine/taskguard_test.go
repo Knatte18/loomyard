@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTaskCreationGuard pins which writes a run agent's session may make.
+// TestTaskCreationGuard pins which writes a run agent's session may make, and that a run relay writes only a user note.
 // It also pins that the operator, the hub orch and an orch thread may create a task.
 // So may a run of a hub that owns the board's hub as a sandbox.
 // A refused row leaves board.json byte-identical.
@@ -125,13 +126,31 @@ func TestTaskCreationGuard(t *testing.T) {
 			_, err := b.UpsertTask(newTask)
 			return err
 		}},
+
+		{name: "the run relay files a user note", strandName: "ly:RELAY", filedBy: map[string]string{"step-p": ""}, act: func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "step-p", "title": "Step", "kind": "note", "labels": []string{boardengine.UserType}})
+			return err
+		}},
+		{name: "a beam's run relay files a note of another type", strandName: "ly:some-beam:RELAY", refused: "finding", act: func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "finding", "title": "Finding", "kind": "note", "labels": []string{"bug"}})
+			return err
+		}},
+		{name: "the run relay edits a task", strandName: "ly:RELAY", refused: "existing", act: func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "existing", "body": "new"})
+			return err
+		}},
+		{name: "the run relay labels a note user", strandName: "ly:RELAY", refused: "idea", act: func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "idea", "labels": []string{boardengine.UserType}})
+			return err
+		}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			boardPath := t.TempDir()
-			config := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true}
+			types := append(slices.Clone(testTypes), boardengine.Label{Name: boardengine.UserType})
+			config := boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: testLabels, SkipGit: true}
 			seeder := boardengine.New(config)
 			for _, seed := range []map[string]any{existingTask, existingNote} {
 				if _, err := seeder.UpsertTask(seed); err != nil {

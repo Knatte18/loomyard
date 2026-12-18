@@ -1,20 +1,20 @@
-// item.go declares the items the autonomy module takes, the verdict each kind gets,
+// item.go declares the items the run relay takes, the verdict each kind gets,
 // and the stencils a verdict picks for an item's forward file.
 
-package autonomyengine
+package relayengine
 
 import (
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// Kind names one kind of item the module takes.
+// Kind names one kind of item the relay takes.
 // A kind names no autonomy level: the level comes from the item's run.
 type Kind string
 
-// The kinds of item the module takes.
+// The kinds of item the relay takes.
 const (
-	// KindQuestion is an agent's question, held by a program for the module.
+	// KindQuestion is an agent's question, held by a program for the relay.
 	KindQuestion Kind = "question"
 	// KindRunPost is a post a run sent to its parent.
 	KindRunPost Kind = "run-post"
@@ -32,15 +32,12 @@ const (
 	KindIntake Kind = "intake"
 	// KindReport is a `[dobby report]` batch.
 	KindReport Kind = "report"
-	// KindDraftOffer is the module's offer of releasable drafts, one line each.
-	// Each is a draft task or a project with its draft member tasks.
-	KindDraftOffer Kind = "draft-offer"
 	// KindNotice is any other line the dobby posts.
 	// Examples are a landing line, an orphan-pair notice, a push summary and the Slack reach warning.
 	KindNotice Kind = "notice"
 )
 
-// Item is one thing the module takes: a mailbox item or a line the dobby hands on.
+// Item is one thing the relay takes: a mailbox item or a line the dobby hands on.
 type Item struct {
 	// Kind is the item's kind.
 	Kind Kind
@@ -56,12 +53,15 @@ type Item struct {
 	// For a dobby line they are the tags its forward carries, zero for a line with none.
 	Tags creelengine.PostTags
 	// Orch resolves the orch strand the item goes to and reports whether one is recorded.
-	// Nil means the module's own orch resolution.
-	// A seam whose line goes to one orch alone sets it, so the module sends the item where the seam sends it.
+	// Nil means the relay's own orch resolution.
+	// A seam whose line goes to one orch alone sets it, so the relay sends the item where the seam sends it.
 	Orch func() (strand string, recorded bool)
-	// HandOn is the reason the module's answerer handed the question on, quoted under it in the forward file.
+	// HandOn is the reason the relay's answerer handed the question on, quoted under it in the forward file.
 	// It is empty for an item no answerer took.
 	HandOn string
+
+	// takenOver marks a question read from the old autonomy module's mailbox, which the relay answers under that name.
+	takenOver bool
 }
 
 // verdictOf returns the verdict of an item of kind, read at reading where a settlement row decides the kind.
@@ -73,8 +73,6 @@ func verdictOf(kind Kind, reading stopclass.Reading) (stopclass.Verdict, bool) {
 		return stopclass.VerdictOrch, true
 	case KindTriage:
 		return stopclass.Decide(stopclass.ActionNoteToTask, reading), true
-	case KindDraftOffer:
-		return stopclass.Decide(stopclass.ActionReleaseDraft, reading), true
 	}
 	return "", false
 }
@@ -111,7 +109,7 @@ type instruction struct {
 // asksStep is false for an item that gives the orch no step, which picks the information frame.
 // So does any verdict that names neither the orch, the operator nor the module.
 // An item whose row answers module picks the orch frame.
-// Such an item reaches the orch only as what the module's own taker handed on, such as a triage agent's line.
+// Such an item reaches the orch only as what the autonomy module's own taker handed on, such as a triage agent's line.
 func instructionOf(kind Kind, verdict stopclass.Verdict, asksStep bool) instruction {
 	label := infoLabel
 	if asksStep {

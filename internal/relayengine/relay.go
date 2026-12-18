@@ -1,7 +1,7 @@
-// relay.go holds the module's relay record and its two uses:
+// relay.go holds the relay record and its two uses:
 // relaying the orch's answer to a forwarded question back to its asker, and settling the forwards creel gave up on.
 
-package autonomyengine
+package relayengine
 
 import (
 	"context"
@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
-// The journal events of a message's log the module reads to tell where an original stands.
+// The journal events of a message's log the relay reads to tell where an original stands.
 const (
 	logEventUnanswered = "unanswered"
 	logEventFellBack   = "fell-back"
@@ -30,10 +30,12 @@ const (
 	authorMarker     = "author"
 )
 
-// relayEntry is what the module keeps of one forwarded question.
+// relayEntry is what the relay keeps of one forwarded question.
 type relayEntry struct {
-	// OriginalID is the id of the question the module holds.
+	// OriginalID is the id of the question the relay holds.
 	OriginalID int64 `json:"original_id"`
+	// TakenOver reports an original held under the old autonomy module's name, which the relay answers under that name.
+	TakenOver bool `json:"taken_over,omitempty"`
 	// Asker is the strand that asked the original.
 	Asker string `json:"asker"`
 	// Run is the slug of the run the original concerns, empty for none.
@@ -44,38 +46,78 @@ type relayEntry struct {
 	Path string `json:"path,omitempty"`
 }
 
-// relayRecord is the module's tolerant record under its directory.
+// relayRecord is the relay's tolerant record under its directory.
 type relayRecord struct {
 	// Forwards maps the id of each question forwarded to the orch to the original it stands for.
 	Forwards map[int64]relayEntry `json:"forwards,omitempty"`
-	// Sent lists the ids of mailbox messages the module sent on whose read is not yet acknowledged.
+	// Sent lists the ids of mailbox messages the relay sent on whose read is not yet acknowledged.
 	Sent []int64 `json:"sent,omitempty"`
-	// Dropped lists the ids of mailbox messages the module dropped whose read is not yet acknowledged,
+	// Dropped lists the ids of mailbox messages the relay dropped whose read is not yet acknowledged,
 	// so a later read of them skips them.
 	Dropped []int64 `json:"dropped,omitempty"`
 	// FailedReads counts the consecutive mailbox reads that failed,
 	// so every message failing on the read that reaches the bound is dropped.
 	FailedReads int `json:"failed_reads,omitempty"`
-	// Held maps each run's slug and halt key the module took up to what it holds of it, so one halt is taken up once.
+	// TakenOverSent, TakenOverDropped and TakenOverFailedReads keep the same of the old autonomy module's mailbox.
+	TakenOverSent        []int64 `json:"taken_over_sent,omitempty"`
+	TakenOverDropped     []int64 `json:"taken_over_dropped,omitempty"`
+	TakenOverFailedReads int     `json:"taken_over_failed_reads,omitempty"`
+	// TookOver reports that a takeover has run, so a worktree with no old relay record has its mailbox read only once.
+	TookOver bool `json:"took_over,omitempty"`
+	// ReadTakenOver reports a takeover whose read of the old module's mailbox has not yet succeeded.
+	ReadTakenOver bool `json:"read_taken_over,omitempty"`
+	// Held maps each run's slug and halt key the relay took up to what it holds of it, so one halt is taken up once.
 	Held map[string]heldHalt `json:"held,omitempty"`
-	// Answerers maps the id of each question an answerer works on to what the module keeps of it.
+	// Answerers maps the id of each question an answerer works on to what the relay keeps of it.
 	Answerers map[int64]answererEntry `json:"answerers,omitempty"`
-	// Offered maps the slug of each draft offer the orch was mailed to the revised key of its entries then,
-	// so an offer goes out again only once one of its entries is revised.
-	Offered map[string]string `json:"offered,omitempty"`
-	// Pending maps the slug of each draft offer that waits to be mailed to its revised key and the start of its wait.
-	Pending map[string]pendingOffer `json:"pending_offers,omitempty"`
-	// Waits maps each run agent the module relayed an answer to, and that has posted nothing since, to its wait.
+	// Waits maps each run agent the relay relayed an answer to, and that has posted nothing since, to its wait.
 	Waits map[string]agentWait `json:"waits,omitempty"`
+}
+
+// mailboxLists returns pointers to the lists of the relay's own mailbox, or of the old module's for takenOver.
+// A mutation changes them in place.
+func (r *relayRecord) mailboxLists(takenOver bool) (sent, dropped *[]int64, failedReads *int) {
+	if takenOver {
+		return &r.TakenOverSent, &r.TakenOverDropped, &r.TakenOverFailedReads
+	}
+	return &r.Sent, &r.Dropped, &r.FailedReads
+}
+
+// holdsTakenOver reports whether a forward, an answerer or a sent message of the old module's mailbox stands.
+// While one does, the relay reads that mailbox each tick.
+func (r relayRecord) holdsTakenOver() bool {
+	if len(r.TakenOverSent) > 0 {
+		return true
+	}
+	for _, entry := range r.Forwards {
+		if entry.TakenOver {
+			return true
+		}
+	}
+	for _, entry := range r.Answerers {
+		if entry.TakenOver {
+			return true
+		}
+	}
+	return false
+}
+
+// holder returns the creel client an original is held by: the old module's for one taken over, the relay's otherwise.
+// A relay with no client of the old module's answers its own.
+func (m *Relay) holder(takenOver bool) Creel {
+	if takenOver && m.deps.TakenOverCreel != nil {
+		return m.deps.TakenOverCreel
+	}
+	return m.deps.Creel
 }
 
 // originalState is where a forwarded question's original stands in creel.
 type originalState int
 
 const (
-	// originalHeld is an original the module still holds open.
+	// originalHeld is an original the relay still holds open.
 	originalHeld originalState = iota
-	// originalSettled is an original creel or the module settled unanswered.
+	// originalSettled is an original creel or the relay settled unanswered.
 	originalSettled
 	// originalMoved is an original creel moved to the orch.
 	originalMoved
@@ -84,7 +126,7 @@ const (
 )
 
 // readRecord reads the relay record, empty when none is written.
-func (m *Module) readRecord() (relayRecord, error) {
+func (m *Relay) readRecord() (relayRecord, error) {
 	record, _, err := state.ReadJSON[relayRecord](m.deps.Paths.RelayPath, m.deps.Paths.RelayLockPath)
 	if err != nil {
 		return relayRecord{}, fmt.Errorf("read the relay record: %w", err)
@@ -93,7 +135,7 @@ func (m *Module) readRecord() (relayRecord, error) {
 }
 
 // updateRecord applies mutate to the relay record under its lock.
-func (m *Module) updateRecord(mutate func(*relayRecord)) error {
+func (m *Relay) updateRecord(mutate func(*relayRecord)) error {
 	err := state.UpdateJSON(m.deps.Paths.RelayPath, m.deps.Paths.RelayLockPath, func(current relayRecord, _ bool) (relayRecord, error) {
 		mutate(&current)
 		return current, nil
@@ -106,7 +148,7 @@ func (m *Module) updateRecord(mutate func(*relayRecord)) error {
 
 // addForward records that forwardID stands for entry's original.
 // The same write drops an answerer's entry of that original, so a forwarded question has no answerer left to settle.
-func (m *Module) addForward(forwardID int64, entry relayEntry) error {
+func (m *Relay) addForward(forwardID int64, entry relayEntry) error {
 	return m.updateRecord(func(record *relayRecord) {
 		if record.Forwards == nil {
 			record.Forwards = map[int64]relayEntry{}
@@ -118,7 +160,7 @@ func (m *Module) addForward(forwardID int64, entry relayEntry) error {
 
 // removeForward drops the entry of forwardID and removes the forward file the entry names.
 // A question whose entry is gone takes no answer through that file.
-func (m *Module) removeForward(forwardID int64) error {
+func (m *Relay) removeForward(forwardID int64) error {
 	var path string
 	err := m.updateRecord(func(record *relayRecord) {
 		path = record.Forwards[forwardID].Path
@@ -132,7 +174,7 @@ func (m *Module) removeForward(forwardID int64) error {
 }
 
 // forwardsOriginal reports whether a forward or an answerer of the relay record stands for the question originalID.
-func (m *Module) forwardsOriginal(originalID int64) (bool, error) {
+func (m *Relay) forwardsOriginal(originalID int64) (bool, error) {
 	record, err := m.readRecord()
 	if err != nil {
 		return false, err
@@ -149,7 +191,7 @@ func (m *Module) forwardsOriginal(originalID int64) (bool, error) {
 }
 
 // originalStateOf reads where the original id stands from its log lines.
-func (m *Module) originalStateOf(id int64) (originalState, error) {
+func (m *Relay) originalStateOf(id int64) (originalState, error) {
 	entries, err := m.deps.Creel.Log(creelengine.LogFilter{ID: id})
 	if err != nil {
 		return originalGone, fmt.Errorf("read the log of #%d: %w", id, err)
@@ -168,18 +210,18 @@ func (m *Module) originalStateOf(id int64) (originalState, error) {
 	return originalHeld, nil
 }
 
-// relay answers entry's original with the orch's reply, signed as the module, at now, and removes the entry.
+// relay answers entry's original with the orch's reply, signed as the original's holder, at now, and removes the entry.
 // It first reads the original's log: a settled, moved or removed original takes no answer, so the reply is dropped.
 // A reply creel refuses is dropped as well, since a refusal repeats on every retry and would block the mailbox.
 // Any other failure is returned and leaves the reply unread for the next tick.
 // A relayed answer starts the asker's wait.
-func (m *Module) relay(_ context.Context, now time.Time, reply creelengine.Message, entry relayEntry) error {
+func (m *Relay) relay(_ context.Context, now time.Time, reply creelengine.Message, entry relayEntry) error {
 	standing, err := m.originalStateOf(entry.OriginalID)
 	if err != nil {
 		return err
 	}
 	if standing != originalHeld {
-		logger.Info("autonomyengine: a reply answers an original the module no longer holds, so it is dropped",
+		logger.Info("relayengine: a reply answers an original the relay no longer holds, so it is dropped",
 			"original", entry.OriginalID, "forward", reply.ReplyTo)
 		m.record(entry.Run, fmt.Sprintf("dropped the orch's reply to the forward of question #%d", entry.OriginalID),
 			"the original is settled, moved to the orch or gone")
@@ -190,11 +232,11 @@ func (m *Module) relay(_ context.Context, now time.Time, reply creelengine.Messa
 		return err
 	}
 	text := instruction + "\n\n" + quote(reply.From, reply.Body)
-	if _, err := m.deps.Creel.Reply(entry.OriginalID, text); err != nil {
+	if _, err := m.holder(entry.TakenOver).Reply(entry.OriginalID, text); err != nil {
 		if !creelengine.IsDaemonRefusal(err) {
 			return fmt.Errorf("reply to #%d for %s: %w", entry.OriginalID, entry.Asker, err)
 		}
-		logger.Warn("autonomyengine: creel refused the relay of the orch's reply, so it is dropped",
+		logger.Warn("relayengine: creel refused the relay of the orch's reply, so it is dropped",
 			"original", entry.OriginalID, "forward", reply.ReplyTo, "error", err)
 		m.record(entry.Run, fmt.Sprintf("dropped the orch's reply to the forward of question #%d", entry.OriginalID),
 			fmt.Sprintf("creel refused the relay: %v", err))
@@ -207,7 +249,7 @@ func (m *Module) relay(_ context.Context, now time.Time, reply creelengine.Messa
 }
 
 // replyInstruction renders the instruction a relayed answer opens with, naming author as the answer's writer.
-func (m *Module) replyInstruction(author string) (string, error) {
+func (m *Relay) replyInstruction(author string) (string, error) {
 	frame, err := stencilstore.Read(m.deps.StencilsDir, replyStencilName)
 	if err != nil {
 		return "", fmt.Errorf("read the reply instruction: %w", err)
@@ -223,7 +265,7 @@ func (m *Module) replyInstruction(author string) (string, error) {
 // An original settled, removed or moved to the orch, or whose run left this dobby, drops its entry.
 // A forward creel settled unanswered settles its original unanswered and mails the orch one information line.
 // Each entry's failure is joined into the error and leaves the entry for the next tick.
-func (m *Module) settleForwards(ctx context.Context) error {
+func (m *Relay) settleForwards(ctx context.Context) error {
 	record, err := m.readRecord()
 	if err != nil {
 		return err
@@ -254,14 +296,14 @@ func (m *Module) settleForwards(ctx context.Context) error {
 // settleForward ends the entry of one forward when its question will take no answer, and leaves it otherwise.
 // runs is the listing of the runs under this dobby, and runsKnown says whether it is known.
 // An unknown listing settles no entry.
-func (m *Module) settleForward(ctx context.Context, forwardID int64, entry relayEntry, runs []string, runsKnown bool) error {
+func (m *Relay) settleForward(ctx context.Context, forwardID int64, entry relayEntry, runs []string, runsKnown bool) error {
 	standing, err := m.originalStateOf(entry.OriginalID)
 	if err != nil {
 		return err
 	}
 	switch standing {
 	case originalSettled, originalGone:
-		logger.Info("autonomyengine: a forwarded question is settled, so its entry is dropped", "original", entry.OriginalID)
+		logger.Info("relayengine: a forwarded question is settled, so its entry is dropped", "original", entry.OriginalID)
 		m.record(entry.Run, fmt.Sprintf("dropped the forward of question #%d", entry.OriginalID), "its original is settled")
 		return m.removeForward(forwardID)
 	case originalMoved:
@@ -291,8 +333,8 @@ func (m *Module) settleForward(ctx context.Context, forwardID int64, entry relay
 
 // settleOriginal settles the held original of entry unanswered and drops the entry.
 // A non-empty information is then mailed to the orch.
-func (m *Module) settleOriginal(ctx context.Context, forwardID int64, entry relayEntry, why, information string) error {
-	if err := m.deps.Creel.SettleUnanswered(entry.OriginalID); err != nil {
+func (m *Relay) settleOriginal(ctx context.Context, forwardID int64, entry relayEntry, why, information string) error {
+	if err := m.holder(entry.TakenOver).SettleUnanswered(entry.OriginalID); err != nil {
 		return fmt.Errorf("settle question #%d unanswered: %w", entry.OriginalID, err)
 	}
 	if err := m.removeForward(forwardID); err != nil {
@@ -306,7 +348,7 @@ func (m *Module) settleOriginal(ctx context.Context, forwardID int64, entry rela
 }
 
 // mailInformation mails the orch one information line about entry's question through dispatch.
-func (m *Module) mailInformation(ctx context.Context, entry relayEntry, line string) error {
+func (m *Relay) mailInformation(ctx context.Context, entry relayEntry, line string) error {
 	orch, recorded := m.deps.Orch()
 	if !recorded {
 		return fmt.Errorf("mail the information about question #%d: no orch strand is recorded", entry.OriginalID)

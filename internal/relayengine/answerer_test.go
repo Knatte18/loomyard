@@ -1,8 +1,8 @@
-// answerer_test.go pins the module's answerer over a real creel store driven in process and a fake agent shuttle:
+// answerer_test.go pins the relay's answerer over a real creel store driven in process and a fake agent shuttle:
 // its start on a question, the relay of its answer and its hand-ons, at the lowest autonomy level.
 // It pins too what becomes of the asker's held-turn notice while the answerer works.
 
-package autonomyengine_test
+package relayengine_test
 
 import (
 	"fmt"
@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -46,8 +46,8 @@ func (s *shuttleFake) UsageLimitWaitWithin(string, time.Time, time.Time) (time.D
 }
 
 // withAnswerer gives w's module answerer seams over shuttle.
-func (w *moduleWorld) withAnswerer(shuttle *shuttleFake) {
-	w.answerer = autonomyengine.AnswererDeps{
+func (w *relayWorld) withAnswerer(shuttle *shuttleFake) {
+	w.answerer = relayengine.AnswererDeps{
 		Shuttle: shuttle,
 		Resolve: func(string) (shuttleengine.ModelChoice, error) {
 			return shuttleengine.ModelChoice{Engine: "claude"}, nil
@@ -55,8 +55,8 @@ func (w *moduleWorld) withAnswerer(shuttle *shuttleFake) {
 		LoadConfig: func() (dobbyengine.Config, error) {
 			return dobbyengine.Config{Answerer: "sonnet", AnswererTimeoutMin: answererTimeoutMin}, nil
 		},
-		Run: func(string) (autonomyengine.AnswererRun, error) {
-			return autonomyengine.AnswererRun{WorktreeDir: "/hub/p", DecisionRecordPath: "/hub/p/record.md", PlanDir: "/hub/p/plan"}, nil
+		Run: func(string) (relayengine.AnswererRun, error) {
+			return relayengine.AnswererRun{WorktreeDir: "/hub/p", DecisionRecordPath: "/hub/p/record.md", PlanDir: "/hub/p/plan"}, nil
 		},
 	}
 }
@@ -81,18 +81,18 @@ func forwardFileOf(t *testing.T, forward creelengine.Message, prefix string) str
 	return string(raw)
 }
 
-func TestModule_AnswersAQuestionAtEveryLevel(t *testing.T) {
+func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const (
-		questionPrefix = "[autonomy] question p: "
-		runPostPrefix  = "[autonomy] run-post p: "
+		questionPrefix = "[relay] question p: "
+		runPostPrefix  = "[relay] run-post p: "
 	)
-	w := newModuleWorld(t, stopclass.LevelHalts)
+	w := newRelayWorld(t, stopclass.LevelHalts)
 	shuttle := &shuttleFake{}
 	w.withAnswerer(shuttle)
-	module := w.newModule()
+	module := w.newRelay()
 
 	// A directory no answerer entry names, as a start that failed before its record leaves, goes at the next tick.
 	stray := filepath.Join(w.paths.AnswerersDir, "99")
@@ -126,10 +126,10 @@ func TestModule_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	writeVerdict(t, shuttle, "verdict: answer\nanswer: \"yes, both calls; the record's Goal allows them\"\n")
 	w.tick(module)
 	replies := w.readAll(askerStrand)
-	if len(replies) != 1 || replies[0].From != moduleSender || replies[0].ReplyTo != first ||
+	if len(replies) != 1 || replies[0].From != relaySender || replies[0].ReplyTo != first ||
 		!strings.Contains(replies[0].Body, "yes, both calls; the record's Goal allows them") ||
 		!strings.Contains(replies[0].Body, "answerer's reading of your run's records") {
-		t.Errorf("the asker's mail = %+v; want one reply to #%d from %s quoting the answer under its instruction", replies, first, moduleSender)
+		t.Errorf("the asker's mail = %+v; want one reply to #%d from %s quoting the answer under its instruction", replies, first, relaySender)
 	}
 	if len(shuttle.stopped) != 1 || shuttle.stopped[0] != "guid-1" {
 		t.Errorf("stopped strands = %v; want [guid-1]", shuttle.stopped)
@@ -193,7 +193,7 @@ func TestModule_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	restartedOn := w.post("which cache?", true)
 	w.tick(module)
 	writeVerdict(t, shuttle, "verdict: answer\nanswer: the cache the plan names\n")
-	restarted := w.newModule()
+	restarted := w.newRelay()
 	w.tick(restarted)
 	relayed := w.readAll(askerStrand)
 	if len(relayed) != 1 || relayed[0].ReplyTo != restartedOn || !strings.Contains(relayed[0].Body, "the cache the plan names") {

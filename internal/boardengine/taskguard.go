@@ -1,15 +1,61 @@
 // taskguard.go — which sessions a board write is judged to come from.
 // It holds the refusal of a write that creates or promotes a task from a run's agent session,
 // and the stamp a note such a session adds carries.
+// It also holds the refusal of every write of a dobby's run relay but a user note.
 
 package boardengine
 
 import (
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 )
+
+// isRelaySession reports whether strandName is a dobby's run relay, `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`.
+func isRelaySession(strandName string) bool {
+	_, name, err := agentname.ParseProgram(strandName)
+	return err == nil && name == agentname.ProgramRelay
+}
+
+// checkRelayWrite refuses a net change of the run relay strandName that writes anything but a user note:
+// a note carrying the user type label.
+// The relay files the user note of a run's operator-only step, and makes no other board write.
+// An entry the write leaves as it was, and a done entry it drops, are no write of the relay's.
+// It returns the first refusal in after's order, then in loaded's.
+func checkRelayWrite(strandName string, loaded, after []Task) error {
+	if !isRelaySession(strandName) {
+		return nil
+	}
+	before := make(map[string]Task, len(loaded))
+	for _, task := range loaded {
+		before[task.Slug] = task
+	}
+	kept := make(map[string]bool, len(after))
+	for _, task := range after {
+		kept[task.Slug] = true
+		prior, existed := before[task.Slug]
+		if existed && reflect.DeepEqual(prior, task) {
+			continue
+		}
+		if !isUserStep(task) || (existed && !isUserStep(prior)) {
+			return refuseRelayWrite(strandName, task.Slug)
+		}
+	}
+	for _, task := range loaded {
+		if !kept[task.Slug] && !isDone(task) {
+			return refuseRelayWrite(strandName, task.Slug)
+		}
+	}
+	return nil
+}
+
+// refuseRelayWrite refuses the run relay strandName its write of slug.
+func refuseRelayWrite(strandName, slug string) error {
+	return fmt.Errorf("the run relay %s cannot write %q: it writes only a note carrying the %s type label; "+
+		"way forward: file the operator's step as a note with \"kind\":\"note\" and \"labels\":[%q]", strandName, slug, UserType, UserType)
+}
 
 // IsRunAgentSession reports whether strandName is a session of a run's agent.
 // Such a name carries a task slug under any role but the orch's;

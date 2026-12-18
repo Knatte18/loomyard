@@ -67,6 +67,12 @@ func Levels() []Level {
 	return []Level{LevelHalts, LevelFull}
 }
 
+// RunsModule reports whether the autonomy module runs at reading: at the level full, read.
+// A level that did not read answers every row's halts cell, so it runs no module.
+func RunsModule(reading Reading) bool {
+	return reading.Read && reading.Level == LevelFull
+}
+
 // ReadStampedLevel returns the level that stamp, read from a stored record, names, and reports whether it names one.
 // Each level's name reads as itself.
 // The names an earlier build stamped read as the level that now means the same:

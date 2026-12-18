@@ -1,6 +1,6 @@
 // dobbyevents.go holds the seams of the dobby's wiring that carry its run events out of the process:
 // the dobby's own line to the orch and the hub event recorder that names the dobby as actor.
-// It also holds the reader of a run's autonomy reading, which the autonomy module and the batched report ask.
+// It also holds the reader of a run's autonomy reading, which the run relay and the batched report ask.
 
 package beamcli
 

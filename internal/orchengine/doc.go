@@ -48,7 +48,7 @@
 // and otherwise says what to read for a mail from a run released after the render.
 // The render is the same at every autonomy level: the role carries no level's answer;
 // the orch reads its level and the table through `lym beam autonomy`,
-// and the autonomy module's mail carries the instruction a level asks for.
+// and the run relay's or the autonomy module's mail carries the instruction a level asks for.
 // RenderRoleFile deletes a copy of an on-demand file an earlier release rendered and this one no longer does.
 // HubRole renders the role for a reader of the whole hub, and it points to every request mail's on-demand file.
 // It also lists the on-demand files the role names, each with the event that sends the orch to it.

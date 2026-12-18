@@ -187,7 +187,7 @@ type Config struct {
 	// TriageAgentTimeoutMin is beam.triage_agent_timeout_min, the minutes one triage agent may run.
 	// Past them its line goes on to the orch.
 	TriageAgentTimeoutMin int `yaml:"triage_agent_timeout_min"`
-	// Answerer is beam.answerer, the model-spec the autonomy module's answerer runs on.
+	// Answerer is beam.answerer, the model-spec the run relay's answerer runs on.
 	Answerer string `yaml:"answerer"`
 	// AnswererTimeoutMin is beam.answerer_timeout_min, the minutes one answerer may run.
 	// Past them its question goes on to the orch.

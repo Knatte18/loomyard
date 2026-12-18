@@ -439,6 +439,8 @@
 // A run of another hub that owns this board's hub as a sandbox creates tasks too, as Config.SandboxOwnerRun reports.
 // The write critical section refuses a run agent's net change that leaves a task whose slug held no task before.
 // The refusal names the session, the entry and the way forward, a note with "kind":"note".
+// A dobby's run relay, signed `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`, writes only a user note:
+// the write critical section refuses its net change of any other entry, or of a note into one.
 // The guard trusts the name its caller passes, so it stops a mistaken write, not a determined one.
 // The replay of a local commit never runs it.
 //
@@ -564,6 +566,8 @@
 // A store file that cannot be read refuses only a write that makes a slug.
 // The refusal names the file and `git -C <bolt> checkout -- <path>` as the way forward.
 // The Bolt replayer never runs this rule.
+// PlanReleases plans the draft releases the autonomy module offers the orch.
+// It leaves out a draft the store lists as filed.
 // A board commit from a machine that had not yet pulled the store can land an entry under a held slug on origin;
 // only a raddle entry is caught, by batten's start guard.
 //

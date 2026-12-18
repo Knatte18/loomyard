@@ -1,5 +1,5 @@
 // dobbynoticestamp_integration_test.go proves how a dobby's lines about a run reach the orch:
-// each goes out as one of the dobby's autonomy module's mails, whatever the run's autonomy level.
+// each goes out as one of the dobby's run relay's mails, whatever the run's autonomy level.
 // It also proves that a run's refused autonomy reaches the orch when the dobby lists the run.
 // The proof runs over a real hub, with creel's daemon in process on a fake delivery.
 
@@ -33,9 +33,9 @@ import (
 // The rest names the setting file's path, so the mail is matched by its opening alone.
 const refusalPrefix = "the beam.autonomy of run task1 is refused, so its notices carry autonomy: halts"
 
-// autonomyMailPrefix opens an autonomy module's mail about a line.
+// relayMailPrefix opens a run relay's mail about a line.
 // The line's kind and slug follow, then a colon and the path of the forward file that holds the line.
-const autonomyMailPrefix = "[autonomy] "
+const relayMailPrefix = "[relay] "
 
 // postedMail is a mail the creel log shows posted, by its sender and subject.
 type postedMail struct{ from, subject string }
@@ -65,7 +65,7 @@ func startPrimeOrch(t *testing.T, h *hubforge.Hub) string {
 }
 
 // orchMailHub returns a hub with the pair task1, whose prime's orch is a live strand on an in-process creel daemon.
-// The hub's stencils are seeded, so an autonomy module can write its forward files.
+// The hub's stencils are seeded, so a run relay can write its forward files.
 // It also returns the hub's shortname and task1's code worktree.
 func orchMailHub(t *testing.T) (*hubforge.Hub, string, *lymcwd.Location) {
 	t.Helper()
@@ -93,7 +93,7 @@ func writeAutonomy(t *testing.T, task *lymcwd.Location, value string) {
 }
 
 // postedMails returns the mails the creel log of the hub of prime shows posted, in order.
-// A refusal mail's subject is cut to refusalPrefix, and an autonomy module's to its kind and slug.
+// A refusal mail's subject is cut to refusalPrefix, and a run relay's to its kind and slug.
 // A mail that was superseded fails the test, since every mail here must stand unread.
 func postedMails(t *testing.T, prime *lymcwd.Location) []postedMail {
 	t.Helper()
@@ -112,7 +112,7 @@ func postedMails(t *testing.T, prime *lymcwd.Location) []postedMail {
 			if strings.HasPrefix(subject, refusalPrefix) {
 				subject = refusalPrefix
 			}
-			if strings.HasPrefix(subject, autonomyMailPrefix) {
+			if strings.HasPrefix(subject, relayMailPrefix) {
 				subject = subject[:strings.Index(subject, ":")+1]
 			}
 			got = append(got, postedMail{entry.From, subject})
@@ -155,32 +155,32 @@ func journaledPosts(t *testing.T, prime *lymcwd.Location) []journaledPost {
 	return posts
 }
 
-// TestHubDobbyDeps_RunLinesGoOutThroughTheModule proves a dobby's run lines reach the orch as its module's mails.
+// TestHubDobbyDeps_RunLinesGoOutThroughTheRelay proves a dobby's run lines reach the orch as its run relay's mails.
 // The subtests share one hub and its creel log, and run in order:
 // the second reads the mails posted after the first has finished.
-func TestHubDobbyDeps_RunLinesGoOutThroughTheModule(t *testing.T) {
+func TestHubDobbyDeps_RunLinesGoOutThroughTheRelay(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	h, shortname, task := orchMailHub(t)
 	prime := h.Location
 
-	// ModuleMailsEachLine pins the dobby's hand-off of its lines about a run:
+	// RelayMailsEachLine pins the dobby's hand-off of its lines about a run:
 	// the gate-hold notice, the run notice and the watch line.
 	// The prime's dobby signs unscoped and a beam's dobby signs in its own scope, and both name the run "task1".
-	// The dobby's autonomy module mails the orch one mail per line, signed in the same scope, at the lowest level too.
+	// The dobby's run relay mails the orch one mail per line, signed in the same scope, at the lowest level too.
 	// The run's level is read from its beam.yaml when each line is handed on.
-	// The dobby tells its orch of a refused value once, before the first line the module takes.
+	// The dobby tells its orch of a refused value once, before the first line the relay takes.
 	// A read that succeeds ends that episode, so a later refusal is told again.
 	// A watch line carries its run's tag and no topic, so no mail here replaces another unread one.
-	t.Run("ModuleMailsEachLine", func(t *testing.T) {
+	t.Run("RelayMailsEachLine", func(t *testing.T) {
 		tests := []struct {
 			name string
 			// dobby names the dobby's worktree, and autonomy is the run's beam.yaml value.
 			dobby, autonomy string
-			// scope is what precedes the program name in the dobby's and the module's senders.
+			// scope is what precedes the program name in the dobby's and the relay's senders.
 			scope string
-			// wantRefusal says the dobby tells its orch of the refused value once, before the first line the module takes.
+			// wantRefusal says the dobby tells its orch of the refused value once, before the first line the relay takes.
 			wantRefusal bool
 		}{
 			{"PrimeDobbyHalts", prime.WorktreeName, "halts", shortname + ":", false},
@@ -190,10 +190,10 @@ func TestHubDobbyDeps_RunLinesGoOutThroughTheModule(t *testing.T) {
 		var wantNoticeLines []string
 		wantWatchPosts := 0
 		for _, tt := range tests {
-			dobbySender, moduleSender := tt.scope+"DOBBY", tt.scope+"AUTONOMY"
-			// mailOf is the module's mail of a line of kind.
+			dobbySender, relaySender := tt.scope+"DOBBY", tt.scope+"RELAY"
+			// mailOf is the relay's mail of a line of kind.
 			mailOf := func(kind string) postedMail {
-				return postedMail{moduleSender, autonomyMailPrefix + kind + " task1:"}
+				return postedMail{relaySender, relayMailPrefix + kind + " task1:"}
 			}
 
 			geom, err := hubgeom.DobbyGeometry(prime, tt.dobby)
@@ -259,20 +259,20 @@ func TestHubDobbyDeps_RunLinesGoOutThroughTheModule(t *testing.T) {
 		var noticeFiles []string
 		watchPosts := 0
 		for _, post := range journaledPosts(t, prime) {
-			if path, isNotice := strings.CutPrefix(post.Body, autonomyMailPrefix+"run-notice task1: "); isNotice {
+			if path, isNotice := strings.CutPrefix(post.Body, relayMailPrefix+"run-notice task1: "); isNotice {
 				noticeFiles = append(noticeFiles, path)
 				if want := runNoticeTags("task1"); post.Topic != want.Topic || post.Run != want.Run {
 					t.Errorf("run-notice forward %q has topic %q and run %q; want the run notice's tags, %q and %q",
 						post.Body, post.Topic, post.Run, want.Topic, want.Run)
 				}
 			}
-			if strings.HasPrefix(post.Body, autonomyMailPrefix+"gate-hold task1: ") {
+			if strings.HasPrefix(post.Body, relayMailPrefix+"gate-hold task1: ") {
 				if want := gateHoldTags("task1"); post.Topic != want.Topic || post.Run != want.Run {
 					t.Errorf("gate-hold forward %q has topic %q and run %q; want the gate hold's tags, %q and %q",
 						post.Body, post.Topic, post.Run, want.Topic, want.Run)
 				}
 			}
-			if !strings.HasPrefix(post.Body, autonomyMailPrefix+"run-watch task1:") {
+			if !strings.HasPrefix(post.Body, relayMailPrefix+"run-watch task1:") {
 				continue
 			}
 			watchPosts++
@@ -335,7 +335,7 @@ func TestHubDobbyDeps_RunLinesGoOutThroughTheModule(t *testing.T) {
 		if posted, err := deps.RunWatch.Post(t.Context(), "task1", "the run halted"); !posted || err != nil {
 			t.Fatalf("RunWatch.Post = %v, %v; want true, nil", posted, err)
 		}
-		want = append(want, postedMail{shortname + ":AUTONOMY", autonomyMailPrefix + "run-watch task1:"})
+		want = append(want, postedMail{shortname + ":RELAY", relayMailPrefix + "run-watch task1:"})
 		if got := postedMails(t, prime)[postedBefore:]; !slices.Equal(got, want) {
 			t.Errorf("the mails posted after the watch line = %q; want %q", got, want)
 		}

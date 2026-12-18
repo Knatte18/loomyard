@@ -1,12 +1,12 @@
 // tick_test.go pins the tick record's freshness bound and its absent reading.
 
-package autonomyengine_test
+package relayengine_test
 
 import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -14,16 +14,16 @@ func TestTickRecord_FreshUntilStaleAfter(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	paths := autonomyengine.PathsAt(t.TempDir())
-	if _, found, err := autonomyengine.ReadTick(paths); err != nil || found {
+	paths := relayengine.PathsAt(t.TempDir())
+	if _, found, err := relayengine.ReadTick(paths); err != nil || found {
 		t.Fatalf("ReadTick(absent) = (_, %v, %v); want (_, false, nil)", found, err)
 	}
 
 	written := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
-	if err := autonomyengine.WriteTick(paths, written); err != nil {
+	if err := relayengine.WriteTick(paths, written); err != nil {
 		t.Fatalf("WriteTick: %v", err)
 	}
-	record, found, err := autonomyengine.ReadTick(paths)
+	record, found, err := relayengine.ReadTick(paths)
 	if err != nil || !found {
 		t.Fatalf("ReadTick = (_, %v, %v); want (_, true, nil)", found, err)
 	}

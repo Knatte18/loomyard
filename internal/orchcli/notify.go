@@ -3,7 +3,7 @@
 // and the lookups here resolve the orch strand that mail addresses.
 // A walk up a beam chain keeps a notice at the worktree it starts at while reed holds that orch's strand, live or not.
 // Otherwise, as for a stopped orch, it passes the notice to the nearest live orch above, else the prime's.
-// A notice about a run reaches the autonomy module of the run's dobby instead while the module tends the run's posts.
+// A notice about a run reaches the run relay of the run's dobby instead while the relay tends the run's posts.
 // The orch it would have reached is recorded as the post's fallback.
 
 package orchcli
@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -23,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchroute"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 )
 
 // DobbyProgram is the program name a dobby signs its notices with, scoped to its beam's slug.
@@ -109,7 +109,7 @@ func WithRunAutonomy(location *lymcwd.Location, slug, line string) string {
 // StampAutonomy returns line followed by "; autonomy: " and level: halts or full.
 // The orch a halt notice reaches handles the halt under the level its stamp names.
 func StampAutonomy(line string, level dobbyengine.AutonomyLevel) string {
-	return line + autonomyengine.StampSeparator + string(level)
+	return line + relayengine.StampSeparator + string(level)
 }
 
 // NotifyAsker sends line as creel mail to the orch the agents of location reach as their parent.
@@ -152,7 +152,7 @@ func ParentStrand(pair *lymcwd.Location) (name string, recorded bool, err error)
 
 // PostAsProgram sends line as creel mail carrying tags to the strand receiver, signed as program alone.
 // It never claims the strand name the calling process carries, so the mail always comes from `<shortname>:<program>`.
-// A post whose tags name a run goes to the autonomy module of the run's dobby while the module tends the run's posts.
+// A post whose tags name a run goes to the run relay of the run's dobby while the relay tends the run's posts.
 // The receiver is recorded as its fallback.
 // A refusal or failure comes back as an error carrying the full line, and the post is not retried.
 func PostAsProgram(location *lymcwd.Location, receiver, program, line string, tags creelengine.PostTags) error {
@@ -200,7 +200,7 @@ func ParentOrchHeld(pair *lymcwd.Location) (recorded, settled bool, err error) {
 
 // postNotice posts line carrying tags through creel to the orch strand orch answers.
 // It signs the call as program scoped to slug from location, and an empty slug signs as the unscoped program.
-// A notice whose tags name a run goes to the autonomy module of the run's dobby while the module tends the run's posts.
+// A notice whose tags name a run goes to the run relay of the run's dobby while the relay tends the run's posts.
 // The orch is the post's fallback.
 func postNotice(location *lymcwd.Location, slug, program, line string, tags creelengine.PostTags, orch func() (string, bool, error)) (bool, error) {
 	name, recorded, err := orch()

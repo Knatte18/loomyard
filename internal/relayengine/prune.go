@@ -1,7 +1,7 @@
-// prune.go removes the forward files and answerer directories the module no longer needs.
-// So neither directory grows with every item the module takes.
+// prune.go removes the forward files and answerer directories the relay no longer needs.
+// So neither directory grows with every item the relay takes.
 
-package autonomyengine
+package relayengine
 
 import (
 	"errors"
@@ -15,34 +15,46 @@ import (
 )
 
 // forwardRetention is how long a forward file that no relay entry names stays after its last write.
-// The module sees no settle of an item other than a question, such as a run post the orch reads when it chooses,
+// The relay sees no settle of an item other than a question, such as a run post the orch reads when it chooses,
 // so the bound is what removes such a file.
 const forwardRetention = 7 * 24 * time.Hour
 
 // pruneFiles removes at now the forward files and answerer directories the relay record no longer needs.
 // A forward file a relay entry names stays.
 // Any other goes once its last write is forwardRetention old.
-// An answerer directory goes once no answerer entry names it.
+// An answerer directory goes once no answerer entry names it, under the relay's directory and the old module's alike.
 // That also removes one left by a start that failed between creating it and recording it.
-func (m *Module) pruneFiles(now time.Time) error {
+// The old module's forwards directory is the autonomy module's now, which prunes it itself by age.
+// So the write time of a forward file a taken-over entry names is renewed to now, which keeps it there.
+func (m *Relay) pruneFiles(now time.Time) error {
 	record, err := m.readRecord()
 	if err != nil {
 		return err
 	}
+	var failures []error
 	liveForwards := map[string]bool{}
 	for _, entry := range record.Forwards {
-		if entry.Path != "" {
-			liveForwards[filepath.Base(entry.Path)] = true
+		if entry.Path == "" {
+			continue
+		}
+		liveForwards[filepath.Base(entry.Path)] = true
+		if entry.TakenOver {
+			if err := os.Chtimes(entry.Path, now, now); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				failures = append(failures, fmt.Errorf("renew the taken-over forward file %s: %w", entry.Path, err))
+			}
 		}
 	}
 	liveAnswerers := map[string]bool{}
 	for _, entry := range record.Answerers {
 		liveAnswerers[filepath.Base(entry.Dir)] = true
 	}
-	return errors.Join(
+	failures = append(failures,
 		pruneForwards(m.deps.Paths.ForwardsDir, liveForwards, now),
-		pruneAnswerers(m.deps.Paths.AnswerersDir, liveAnswerers),
-	)
+		pruneAnswerers(m.deps.Paths.AnswerersDir, liveAnswerers))
+	if m.deps.TakeOver.AnswerersDir != "" {
+		failures = append(failures, pruneAnswerers(m.deps.TakeOver.AnswerersDir, liveAnswerers))
+	}
+	return errors.Join(failures...)
 }
 
 // pruneForwards removes each file under dir whose name live does not hold.
@@ -116,6 +128,6 @@ func removeForwardFile(path string) {
 		return
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		logger.Warn("autonomyengine: a settled question's forward file did not go, so the retention bound removes it", "path", path, "error", err)
+		logger.Warn("relayengine: a settled question's forward file did not go, so the retention bound removes it", "path", path, "error", err)
 	}
 }

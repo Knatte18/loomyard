@@ -23,7 +23,6 @@ import (
 
 	"github.com/Knatte18/loomyard/contracts/recipes"
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
@@ -50,6 +49,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/reedcli"
+	"github.com/Knatte18/loomyard/internal/relayengine"
 	"github.com/Knatte18/loomyard/internal/reportcli"
 	"github.com/Knatte18/loomyard/internal/reportengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -444,12 +444,12 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		}
 		return runs, err
 	}
-	module, err := dobbyAutonomy(prime, worktree, geom, dirs, autonomy, recordEvents, listRuns)
+	programs, err := newDobbyPrograms(prime, worktree, geom, dirs, autonomy, recordEvents, listRuns)
 	if err != nil {
 		return dobbyengine.Deps{}, err
 	}
 	runNotices := battencli.DobbyRunNotices(prime, pause.RecordPath, quiet)
-	runNotices.Post = handRunLine(module, autonomyengine.KindRunNotice, runNoticeTags)
+	runNotices.Post = handRunLine(programs.relay, relayengine.KindRunNotice, runNoticeTags)
 	deps := dobbyengine.Deps{
 		Now:   time.Now,
 		Awake: pauserecord.MonotonicAwake(),
@@ -515,7 +515,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		TearDownLeftovers: func(pairs []dobbyengine.LeftoverPair) <-chan map[string]error {
 			return tearDownLeftovers(prime, pairs, fabricengine.RunStartReconcileOptions())
 		},
-		Notice:       handDobbyLine(module, autonomyengine.KindNotice),
+		Notice:       handDobbyLine(programs.relay, relayengine.KindNotice),
 		RecordEvents: recordEvents,
 		ReleaseParentLock: func(_ context.Context, slug string) error {
 			return battencli.ReleaseRunParentLock(prime, slug)
@@ -543,9 +543,9 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			return coverage.Covered, err
 		},
 		RunNotices:    runNotices,
-		Report:        dobbyengine.ReportDeps{Post: handDobbyLine(module, autonomyengine.KindReport)},
+		Report:        dobbyengine.ReportDeps{Post: handDobbyLine(programs.relay, relayengine.KindReport)},
 		WaitReminders: waitReminderDeps(prime, worktree, geom.Slug, pause.RecordPath, dirs),
-		KnockOff:      knockOffDeps(prime, worktree, geom.Slug, handRunLine(module, autonomyengine.KindChase, nil)),
+		KnockOff:      knockOffDeps(prime, worktree, geom.Slug, handRunLine(programs.relay, relayengine.KindChase, nil)),
 		Piecer:        dobbyPiecerDeps(worktree, dirs),
 		LandNotice: func(slug string) (bool, error) {
 			chain, err := settings.taskSettingChain(slug)
@@ -554,7 +554,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			}
 			return dobbyengine.LookupLandNotice(chain)
 		},
-		RunWatch: runWatchDeps(prime, settings, handRunWatchLine(module)),
+		RunWatch: runWatchDeps(prime, settings, handRunWatchLine(programs.relay)),
 		GateHolds: dobbyengine.GateHoldDeps{
 			Holders: dobbyGateHolders(prime),
 			TaskWorktree: func(slug string) (string, error) {
@@ -566,7 +566,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			},
 			Tree:       proc.TreeSample,
 			MarkedPIDs: proc.PIDsWithEnv,
-			Post:       handRunLine(module, autonomyengine.KindGateHold, gateHoldTags),
+			Post:       handRunLine(programs.relay, relayengine.KindGateHold, gateHoldTags),
 		},
 		SettleFronts: func() error { return fronttask.Settle(settleFronts) },
 		Landings: machineLandings(thisMachineNames(prime.HubPath), func(machines []string) ([]string, error) {
@@ -585,9 +585,9 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		Triage:          hubTriageDeps(prime, worktree, geom.Slug, boardDir),
 		FrictionReflect: dobbyFrictionReflectDeps(worktree, dirs),
 	}
-	deps.Triage.Post = handLeveledLine(module, autonomyengine.KindTriage, ownLiveOrchStrand(worktree))
+	deps.Triage.Post = handLeveledLine(programs.relay, relayengine.KindTriage, ownLiveOrchStrand(worktree))
 	deps.Tick = func(ctx context.Context, _ dobbyengine.TickInput) (bool, error) {
-		tickAutonomy(ctx, module)
+		programs.tick(ctx)
 		return false, nil
 	}
 	if geom.Slug == "" {
@@ -597,13 +597,13 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		if err != nil {
 			return dobbyengine.Deps{}, err
 		}
-		deps.Tick = primeTick(prime, module, carrier, startPusher)
+		deps.Tick = primeTick(prime, programs, carrier, startPusher)
 		deps.CheckBinary = holdReexec(carrier.HoldsReexec, deps.CheckBinary)
 		deps.PushSummary, deps.FileRecurring = hubPushSummary(prime), hubFileRecurring(prime)
 		if intake, err := hubIntakeDeps(prime, boardDir); err != nil {
 			logger.Warn("beamcli: the intake agent's model or shuttle does not resolve; the dobby's intake is off", "error", err)
 		} else {
-			intake.Post = handLeveledLine(module, autonomyengine.KindIntake, nil)
+			intake.Post = handLeveledLine(programs.relay, relayengine.KindIntake, nil)
 			deps.Intake = intake
 		}
 	}

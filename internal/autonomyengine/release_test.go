@@ -1,9 +1,11 @@
-// release_test.go pins the module's offer of releasable draft tasks to the orch over a real board and a real creel store.
+// release_test.go pins the module's offer of releasable draft tasks to the orch over a real board.
+// The test runs the board's verbs in process, where the module runs them as children.
 
 package autonomyengine_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,30 +15,16 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
-	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// openModuleStore opens a creel store under root whose delivery knows the orch strand, with a fake clock.
-func openModuleStore(t *testing.T, root string) *creelengine.Store {
-	t.Helper()
-	geom := creelengine.Geometry{
-		HubPath: filepath.Join(root, "hub"), Shortname: "ly", StateDir: filepath.Join(root, "state"),
-		JournalDir: filepath.Join(root, "state", "journal"),
-	}
-	del := creelfake.NewDelivery()
-	del.SetStrands(creelfake.HookStrand(orchStrand))
-	store, err := creelengine.OpenStore(geom, del, creelfake.NewClock(time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)))
-	if err != nil {
-		t.Fatalf("OpenStore() = %v; want nil", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
+const (
+	moduleSender = "ly:AUTONOMY"
+	orchStrand   = "ly:orch"
+)
 
 // statusOf returns the status the board holds for slug, "" for an empty one, and its depends_on.
 func statusOf(t *testing.T, board *boardengine.Board, slug string) (string, []string) {
@@ -49,6 +37,50 @@ func statusOf(t *testing.T, board *boardengine.Board, slug string) (string, []st
 		return "", task.DependsOn
 	}
 	return *task.Status, task.DependsOn
+}
+
+// boardVerbs answers the module's `lym board release-offers` and `lym board get` over board, as the verbs print them.
+// onPlan runs after each plan is read, nil for none, and plans counts the plans read.
+type boardVerbs struct {
+	t      *testing.T
+	board  *boardengine.Board
+	config boardengine.Config
+	level  func(slug string) stopclass.Reading
+	onPlan func()
+	plans  int
+}
+
+func (v *boardVerbs) run(_ context.Context, envelope any, args ...string) error {
+	v.t.Helper()
+	var printed map[string]any
+	switch {
+	case slices.Equal(args, []string{"board", "release-offers"}):
+		v.plans++
+		plan, err := boardengine.PlanReleases(v.board, v.config, "", v.level)
+		if err != nil {
+			v.t.Fatalf("PlanReleases() = %v; want nil", err)
+		}
+		printed = map[string]any{"ok": true, "offers": plan.Offers, "drafts": plan.Drafts, "parked": plan.Parked}
+		if v.onPlan != nil {
+			v.onPlan()
+		}
+	case len(args) == 3 && args[0] == "board" && args[1] == "get":
+		task, found, err := v.board.GetTask(args[2])
+		if err != nil {
+			v.t.Fatalf("GetTask(%s) = %v; want nil", args[2], err)
+		}
+		printed = map[string]any{"ok": true, "task": nil}
+		if found {
+			printed["task"] = task
+		}
+	default:
+		v.t.Fatalf("the module ran lym %v; want only the board's release-offers and get", args)
+	}
+	raw, err := json.Marshal(printed)
+	if err != nil {
+		v.t.Fatalf("json.Marshal(%v) = %v; want nil", printed, err)
+	}
+	return json.Unmarshal(raw, envelope)
 }
 
 func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
@@ -78,6 +110,8 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		`{"id":15,"slug":"piece","title":"Piece","kind":"task","labels":["bug"],"depends_on":[],"status":"draft","project":"pieces"}`,
 		// A draft feature is the operator's to release, so it is not offered at full.
 		`{"id":16,"slug":"novel","title":"Novel","kind":"task","labels":["feature"],"depends_on":[],"status":"draft"}`,
+		// The relay's takeover hands over standing as offered by an older build, so it is never offered again.
+		`{"id":17,"slug":"standing","title":"Standing","kind":"task","labels":["bug"],"depends_on":[],"status":"draft"}`,
 	)
 	storeDir := boardengine.RaddleStoreDir(boardDir, "sketch")
 	if err := os.MkdirAll(storeDir, 0o755); err != nil {
@@ -93,7 +127,6 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 	}
 	board := boardengine.New(config)
 
-	store := openModuleStore(t, root)
 	stencilsDir := filepath.Join(root, "stencils")
 	stencilkit.SeedInto(t, stencilsDir)
 	// second's and slow's own levels read halts, so each waits until its level reads full.
@@ -104,17 +137,28 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		}
 		return stopclass.Reading{Level: stopclass.LevelFull, Read: true}
 	}
+	verbs := &boardVerbs{t: t, board: board, config: config, level: level}
+	var mailed []string
+	worktreeLevel := stopclass.LevelHalts
+	paths := autonomyengine.PathsAt(filepath.Join(root, "worktree"))
 	module := autonomyengine.New(autonomyengine.Deps{
-		Creel:       storeCreel{store: store, sender: creelengine.ProgramSender(moduleSender), refuseReplies: new(bool)},
-		Sender:      moduleSender,
-		Orch:        func() (string, bool) { return orchStrand, true },
-		Level:       level,
-		StencilsDir: stencilsDir,
-		Paths:       autonomyengine.PathsAt(filepath.Join(root, "worktree")),
-		ReleaseOffers: func() (autonomyengine.ReleasePlan, error) {
-			return autonomyengine.PlanReleases(board, config, "", level)
+		Sender: moduleSender,
+		Mail: func(receiver, line string) error {
+			if receiver != orchStrand {
+				t.Errorf("the module mailed %s; want %s", receiver, orchStrand)
+			}
+			mailed = append(mailed, line)
+			return nil
 		},
+		Orch:        func() (string, bool) { return orchStrand, true },
+		Level:       func() stopclass.Reading { return stopclass.Reading{Level: worktreeLevel, Read: true} },
+		Verb:        verbs.run,
+		StencilsDir: stencilsDir,
+		Paths:       paths,
 	})
+	if err := autonomyengine.TakeOverOffers(paths, []string{"standing"}, nil); err != nil {
+		t.Fatalf("TakeOverOffers() = %v; want nil", err)
+	}
 	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	tickAt := func(at time.Time) {
 		t.Helper()
@@ -142,8 +186,19 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 	}
 	window := autonomyengine.OfferQuietWindow
 
+	// The module does not run while the dobby's worktree reads halts, and reads no plan.
 	start := now
+	tickAt(start.Add(-window))
+	if verbs.plans != 0 {
+		t.Fatalf("the module read %d plans at halts; want none", verbs.plans)
+	}
+	worktreeLevel = stopclass.LevelFull
 	tickAt(start)
+	// A second tick within the minute reads no plan.
+	tickAt(start.Add(30 * time.Second))
+	if verbs.plans != 1 {
+		t.Errorf("the module read %d plans over two ticks within a minute; want 1", verbs.plans)
+	}
 	// A write on draft within the window starts its wait again, which holds blocked and lone back with it.
 	setDeps("draft", []string{"typed"})
 	tickAt(start.Add(4 * time.Minute))
@@ -188,8 +243,19 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		tickAt(capped.Add(at))
 	}
 	tickAt(capped.Add(autonomyengine.OfferWaitCap))
+	// The orch releases gone, which the plan still offered, between the plan's read and the module's read of the draft.
+	released := now.Add(time.Minute)
+	writeDraft("gone")
+	tickAt(released)
+	verbs.onPlan = func() {
+		verbs.onPlan = nil
+		if err := board.SetStatus("gone", nil); err != nil {
+			t.Errorf("SetStatus(gone, released) = %v; want nil", err)
+		}
+	}
+	tickAt(released.Add(window))
 
-	for _, slug := range []string{"draft", "parked", "first", "second", "blocked", "lone", "slow"} {
+	for _, slug := range []string{"draft", "parked", "first", "second", "blocked", "lone", "slow", "standing"} {
 		if status, _ := statusOf(t, board, slug); status != boardengine.StatusDraft {
 			t.Errorf("%s = status %q; want it still draft, since only the orch releases a draft", slug, status)
 		}
@@ -198,33 +264,29 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchAtFull(t *testing.T) {
 		t.Errorf("blocked depends_on = %v; want it unchanged, since the module writes no depends_on", deps)
 	}
 
-	reading, err := store.Read(creelengine.StrandSender(orchStrand), "")
-	if err != nil {
-		t.Fatalf("Read(orch) = %v; want nil", err)
-	}
-	var lines []string
 	var offers [][]string
 	var forwards []string
-	for _, message := range reading.Messages {
-		rest, isOffer := strings.CutPrefix(message.Body, "[autonomy] draft-offer")
+	for _, line := range mailed {
+		rest, isOffer := strings.CutPrefix(line, "[autonomy] draft-offer")
 		if !isOffer {
+			t.Errorf("the module mailed %q; want only draft offers", line)
 			continue
 		}
-		lines = append(lines, message.Body)
 		raw, err := os.ReadFile(rest[strings.Index(rest, ": ")+len(": "):])
 		if err != nil {
-			t.Fatalf("os.ReadFile(the forward of %q) = _, %v; want nil error", message.Body, err)
+			t.Fatalf("os.ReadFile(the forward of %q) = _, %v; want nil error", line, err)
 		}
 		forwards = append(forwards, string(raw))
 		offers = append(offers, offeredIn(string(raw)))
 	}
-	want := [][]string{{"draft", "blocked", "lone"}, {"draft", "proj", "slow"}, {"early", "late"}, {"calm"}}
+	// keen has stood a window by gone's due tick, so it goes out then, alone.
+	want := [][]string{{"draft", "blocked", "lone"}, {"draft", "proj", "slow"}, {"early", "late"}, {"calm"}, {"keen"}}
 	if !slices.EqualFunc(offers, want, slices.Equal) {
 		t.Fatalf("draft offers to the orch name %v; want %v", offers, want)
 	}
-	if !strings.HasPrefix(lines[0], "[autonomy] draft-offer: ") || !strings.HasPrefix(lines[3], "[autonomy] draft-offer calm: ") {
+	if !strings.HasPrefix(mailed[0], "[autonomy] draft-offer: ") || !strings.HasPrefix(mailed[3], "[autonomy] draft-offer calm: ") {
 		t.Errorf("the first and last offer lines read %q, %q; want an offer of several naming no slug and an offer of one naming it",
-			lines[0], lines[3])
+			mailed[0], mailed[3])
 	}
 	for i, forward := range forwards {
 		if !strings.HasPrefix(forward, "kind: draft-offer; verdict: orch\n") {

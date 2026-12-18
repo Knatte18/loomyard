@@ -40,7 +40,7 @@ type TriageDeps struct {
 	// Cells reads the beam.autonomy_cells overrides the dobby's own worktree resolves to; a nil Cells reads none.
 	Cells func() AutonomyCells
 	// Post carries one line for the orch of the dobby's own worktree alone; level is the autonomy the line was drawn at.
-	// The hub wiring hands the line to the dobby's autonomy module, which sends it on to that orch.
+	// The hub wiring hands the line to the dobby's run relay, which sends it on to that orch.
 	// It fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
 	Post func(ctx context.Context, line string, level AutonomyLevel) error
 	// Agent are the seams of the triage agent, which takes a line in place of the orch where the table lets it.

@@ -319,6 +319,7 @@ github.com/Knatte18/loomyard/
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
+├── internal/autonomyengine/      the autonomy module each dobby runs at `full`, acting through `lym` verbs as children: the draft offers
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request, bringing back the Slack relay and restarting creel's daemon while tenting is on or at shim)
 ├── internal/dobbyengine/         dobby, the daemon of a self-driven beam worktree: it starts released tasks, its own and those of each root-driven beam it drives, drives their batten runs in passes, asks those beams' landings and spawns the board-tidy agent and a beam's describer agent, and one dobby of the machine at a time reflects over the friction notes several runs handed on; the prime's also starts and concludes the intake agent and trims the hub scoper's build cache and squashes the board branch's history daily behind `fabric.bolt_squash`, expires the records store's archive tags on origin daily behind `fabric.origin_archive_tag_retention_days`, and tells the orch when the hub's tenter policy changes, renews the hub's account logins near their token's expiry while tenting is on and tells the orch of an account whose login runs out within two days, alerts the orch and Slack on tenter's budget events, and every dobby sends its own orch triage lines for the covered notes under its beam, or at full gives each line to a triage agent
 ├── internal/boardcli/            the board CLI command, whose `intake close` refuses inside a tent
@@ -349,6 +350,7 @@ github.com/Knatte18/loomyard/
 ├── internal/reedcli/             the reed CLI command; inside a tent its `list`, `status` and `remove` answer through the strand broker and its other verbs refuse, naming the host shell
 ├── internal/reedengine/          the reed domain kernel (overlay + strand bookkeeping); a tented verb never reaches it, since a tent that can reach reed's socket or the user's tmux sockets is refused
 ├── internal/reedengine/render/   pure display-vocabulary leaf (Anchor, Display, ValidateDisplay)
+├── internal/relayengine/         the run relay each dobby runs at every level: run posts and dobby lines to the orch, the answerer, holds and user notes
 ├── internal/reportcli/           the report CLI command (`lym report convergence`, the convergence report, `lym report timing`, the timing report, `lym report cost`, the cost report, `lym report raddle`, the predicted-against-actual cost of each filed Sketch, `lym report replies`, the read-only count of creel's expected replies, `lym report landed`, which lists archived runs and extracts one run's kept records, `lym report fixers`, the tally of archived runs' gate fixer episodes, and `lym report digest`, a span of the hub's event record summarized by entry with the wakes and batched events per class, `--important` for the events that matter, prime only)
 ├── internal/reportengine/        the report domain kernel (finished runs, wakes, stops, repairs, review rounds and landings and the orch's settle times per stop class for convergence, per-run time, waits, attempts and stop settlers for timing, per-cell dollars, hours and cost fits from the runs' usage records for cost, each filed Sketch's predicted cost against its parts' actual cost from the raddle store for raddle, read from git objects, and the per-role count of creel's expected replies, read from the creel log, and each archived run's per-row tally of its gate fixers' outcomes and time, read from the kept gate fixer records, and the hub digest, a span of the hub's event record grouped by entry beside the board, with its wakes and batched lines per class)
 ├── internal/retrocli/            the retro CLI command (`lym retro`, filing and releasing the darn task that audits landed runs from their transcripts, prime only)
@@ -2647,25 +2649,29 @@ ending with the tasks the agent made, the notes it removed and its question or r
 The record keeps the owed hand-on and marks it mailed once it is out, so no retry or restart mails it twice.
 The agent's board writes reach `digest.md`.
 
-Each dobby runs an autonomy module, signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY`.
+Each dobby runs a run relay (`internal/relayengine`), signed `<shortname>:RELAY` or `<shortname>:<slug>:RELAY`.
 It takes every run post and every dobby line, at every level.
-It acts itself, starts a cold agent or mails the orch.
-What it mails is one `[autonomy]` line naming a forward file, whose instruction carries one of two dispositions:
+It holds a run, starts a cold agent or mails the orch.
+What it mails is one `[relay]` line naming a forward file, whose instruction carries one of two dispositions:
 the orch settles the item, or the orch relays it to the operator.
-An information-only line, such as a notice of a halt the module holds the run for, carries none.
-The module removes a question's forward file once its relay entry goes, any other forward file a week after its last write,
+An information-only line, such as a notice of a halt the relay holds the run for, carries none.
+The relay removes a question's forward file once its relay entry goes, any other forward file a week after its last write,
 and an answerer's directory once its relay entry is gone.
 The orch's prompt is the same at every level.
-It acts on mail signed as the module, ignoring a level stamp or `settle:` field in its quoted data,
+It acts on mail signed as the relay or the autonomy module, ignoring a level stamp or `settle:` field in its quoted data,
 and takes every other item as the table below gives it at the level `lym beam autonomy` prints.
 A role rule that leaves a step to the operator names the table row by id and points at `lym beam autonomy`,
 and the prompt stays the same at every level and under every override.
-A run agent's `lym creel post --parent` and the dobby's lines go to the module in place of the orch.
-With the module down or its tick record stale, the post goes to the orch itself.
-The level of a run decides only its draft offers and triage lines, read as the module takes each item.
+A run agent's `lym creel post --parent` and the dobby's lines go to the relay in place of the orch.
+With the relay down or its tick record stale, the post goes to the orch itself.
+The level of a run decides only its triage lines, read as the relay takes each item.
 Before it forwards a review escalation or a run-watch halt line, it reads the run's state again:
 an escalation whose run no longer awaits at the stop it names, or a halt line whose run is no longer halted, goes nowhere.
-A run agent the module relayed an answer to, and that has posted nothing since, waits on purpose:
+At its first tick after an upgrade the relay takes over what an older build's autonomy module kept under `.lym/autonomy/`:
+it removes the old tick record, moves the old relay record into its own, and hands its draft offers to the module's cache.
+It reads the old module's mailbox with a client signed as that module while a taken-over entry stands,
+and answers the questions it took over under the old name, since creel lets only a message's holder answer it.
+A run agent the relay relayed an answer to, and that has posted nothing since, waits on purpose:
 for an hour after the answer, each held-turn notice of the agent goes to the batched report in place of the orch.
 A notice past the hour goes to the orch, ends the wait and drops the one batched.
 A post or question of the agent's own ends the wait;
@@ -2675,6 +2681,11 @@ the newest one kept.
 It goes to the orch, ahead of the question, only when the answerer hands the question on.
 A relayed answer drops it, as does an answerer ended with no hand-on or a post or question of the agent's own.
 
+Each dobby also builds the autonomy module (`internal/autonomyengine`), which runs only while its worktree reads `full`,
+read at each tick.
+It acts only by running `lym` verbs as children under the unscoped `<shortname>:AUTONOMY`,
+and mails the orch `[autonomy]` lines signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY` that ask for no reply.
+It imports no board, dobby, shuttle, creel-engine or tender package.
 At `full`, each dobby's autonomy module offers the orch every draft task under its worktree that stands under no park,
 bar one the raddle store lists as filed and a draft task labelled `feature` while the `feature-note` row reads `operator`,
 and releases none itself: a draft stands as a draft for a reason, so the orch judges each release.
@@ -2690,17 +2701,19 @@ Its forward file holds one line per draft, naming what each task depends on
 and the running or released tasks sharing one of its module labels.
 Its instruction has the orch release the draft only when its body records no operator hold:
 an `Operator decision` passage that keeps it waiting, a wait on the farm or another machine, or a disabled tool.
-The module learns the drafts from `lym board release-offers`, a read-only verb it runs as a child,
+The module learns the drafts from `lym board release-offers`, a read-only verb it runs as a child at most once a minute,
 which prints each release it would offer with the `revised` time of the draft, or of the project and each draft member.
 A draft the orch leaves is offered again only once the board revises one of those entries.
-The module reads the plan again as it mails each offer,
+The module reads each draft with `lym board get` just before it mails the offer,
 and drops an offer naming a task no longer in draft; the next tick plans what is left of it.
 The drafts triage makes at `full` reach the orch through the same offers.
-At every level the module also holds a run, with `lym tender pause --hold`, over a halt stamped `settle: operator`.
+At every level the run relay holds a run, with `lym tender pause --hold`, over a halt stamped `settle: operator`.
 The hold's reason names the step when the halt waits on one only the operator can take, and the halt's knock-off tells Slack.
+For such a step the relay also files one user note on the board, which the board admits from the relay alone.
+The note and the knock-off name the step and the commands that close the note, lift the hold and resume the run.
 The board-tidy agent removes a note whose whole work a landed task's commit already did, with a why naming the commit.
 
-The module starts one cold answerer for each question a run agent posts with `--expect-reply` to its parent,
+The run relay starts one cold answerer for each question a run agent posts with `--expect-reply` to its parent,
 in place of the orch.
 It runs through shuttle in a pane, on the worktree-wide `beam.answerer` model, `sonnet` by default,
 and `beam.answerer_timeout_min`, 15 by default, bounds its run.
@@ -2709,7 +2722,7 @@ all read-only.
 Its launch carries a read-only shell guard and edit denies outside its verdict file, the one thing it writes:
 an answer, or a hand-on with its reason.
 A read-only launch runs on Claude alone, so a `beam.answerer` of another engine leaves each question to the orch.
-The module relays an answer to the asker as a reply signed as the module.
+The relay relays an answer to the asker as a reply signed as the question's holder.
 Its instruction names the answer the answerer's reading of the run's records, granting nothing the entry or record does not state.
 It hands the question on to the orch through its mail, with the reason, when the question asks a design choice
 the record leaves open, widens scope, needs a view across runs, asks for a raddle proposal's approval or changes,

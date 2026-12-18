@@ -27,6 +27,6 @@ the stall stays quiet until then, and is chased again if it still stands.
 A stall already chased twice is also posted as a knock-off on the first tick after its wait ends
 that is an interval past its last chase, so set a new wait before then when it needs longer.
 
-A chase the autonomy module forwards reaches you as its instruction says.
+A chase the run relay forwards reaches you as its instruction says.
 When it ends with a cold agent's reason, weigh the reason before you settle it.
 When it names the dobby's nudge, weigh the agent's reply, or its lack of one, before you nudge again.

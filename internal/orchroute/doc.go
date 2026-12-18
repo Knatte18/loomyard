@@ -26,9 +26,9 @@
 // So a walk from a tent may stop at a held orch where the host would pass a down one.
 //
 // RunPostReceiver is the one rule over the receiver of a run's post, applied to the orch a walk resolved.
-// It reroutes the post to the autonomy module of the dobby that drives the run.
+// It reroutes the post to the run relay of the dobby that drives the run.
 // The reroute needs the conditions RunPostReceiver lists.
-// Among them are that its dobby is live and that the module's tick record is fresh.
+// Among them are that its dobby is live and that the relay's tick record is fresh.
 // The run's autonomy level is not one of them.
 // A beam's or the prime's own post leaves the post with the orch.
 // So does a run whose parent is another run, a stale tick record or a dead dobby.
