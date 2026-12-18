@@ -5,6 +5,7 @@
 //
 // It is exempt from the Testkit Invariant's spawn-import rule, within these bounds.
 // It runs the `go build` of ./cmd/lym.
+// That build stamps no VCS information, so it starts no git and costs the same processes on every host.
 // It runs the built `lym` under group kill.
 // It approves a tenter config directory with a copy of `lym` named `tenter`, on a pseudo-terminal and under group kill.
 // It starts an installed farm server and ends it at cleanup.
@@ -76,6 +77,9 @@ func prebuilt() (string, bool, error) {
 // It creates dir first, so a dir that cannot be created fails before the build starts.
 // scankit.ModuleRoot finds the module root from the test binary's starting directory.
 // An empty ldflags omits the `-ldflags` argument.
+// The build passes `-buildvcs=false`:
+// by default a build whose module root lies in a checkout with a `.git` directory starts git to stamp VCS information,
+// and a build from any other root starts none, so the build's cost would differ by host.
 func compile(dir, ldflags string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("lymbin: create the output directory: %w", err)
@@ -89,7 +93,7 @@ func compile(dir, ldflags string) (string, error) {
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	args := []string{"build", "-o", bin}
+	args := []string{"build", "-buildvcs=false", "-o", bin}
 	if ldflags != "" {
 		args = append(args, "-ldflags", ldflags)
 	}

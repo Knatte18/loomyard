@@ -5,6 +5,7 @@ package lymbin
 
 import (
 	"context"
+	"debug/buildinfo"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -101,13 +102,22 @@ func TestBuild_ProducesExecutableBinary(t *testing.T) {
 		name string
 		run  func(t *testing.T)
 	}{
-		{"unset: two calls share one executable build", func(t *testing.T) {
+		{"unset: two calls share one executable build that stamps no VCS information", func(t *testing.T) {
 			t.Setenv(gateslot.PrebuiltLymEnv, "")
 			first, second := Build(t), Build(t)
 			if first != second {
 				t.Errorf("second Build = %q; want the first call's %q", second, first)
 			}
 			requireExecutable(t, first)
+			info, err := buildinfo.ReadFile(first)
+			if err != nil {
+				t.Fatalf("read the build info of %s: %v", first, err)
+			}
+			for _, setting := range info.Settings {
+				if strings.HasPrefix(setting.Key, "vcs") {
+					t.Errorf("build info setting %s=%q; want no vcs setting, since a stamping build runs git", setting.Key, setting.Value)
+				}
+			}
 		}},
 		{"set: Build returns the named binary", func(t *testing.T) {
 			data, err := os.ReadFile(built)
