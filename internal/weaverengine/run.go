@@ -1,5 +1,6 @@
 // run.go holds Run, the row's producer body: every batch in Go, then the plan-level verify and its fixers.
-// A stop of any kind is returned as a stuck result, which carries the reason shed's stop chain reads.
+// A stop is returned as a stuck result, which carries the reason shed's stop chain reads;
+// a build skew's stop is returned as an error.
 
 package weaverengine
 
@@ -137,6 +138,7 @@ func checkDeps(deps RunDeps) error {
 // After the last batch it runs the plan-level verify and its fixers.
 // A pass writes the summary and the outcome and commits.
 // Every stop is returned as a stuck result.
+// The exception is a stop whose cause is a build skew, returned as an error wrapping ErrBuildSkew.
 // A seam that was never told is an error.
 func Run(deps RunDeps) (RunResult, error) {
 	if err := checkDeps(deps); err != nil {
@@ -168,7 +170,7 @@ func Run(deps RunDeps) (RunResult, error) {
 
 	st, err := LoadState(geom.RunDir, geom.ScratchDir)
 	if err != nil {
-		return stuck(stopReason(deps, &State{}, "the run state", err.Error())), nil
+		return stopOn(deps, &State{}, "the run state", err)
 	}
 	if st == nil {
 		guid, err := newRunGUID()
@@ -183,7 +185,7 @@ func Run(deps RunDeps) (RunResult, error) {
 
 	resumed, err := resumeStrands(deps, st)
 	if err != nil {
-		return stuck(stopReason(deps, st, resumeLabel, err.Error())), nil
+		return stopOn(deps, st, resumeLabel, err)
 	}
 	if resumed.Stuck != "" {
 		return stuck(resumed.Stuck), nil
@@ -192,11 +194,11 @@ func Run(deps RunDeps) (RunResult, error) {
 	if st.Stop != nil && !st.Stop.Reentered {
 		plan, err := planparser.ParsePlan(geom.PlanDir)
 		if err != nil {
-			return stuck(stopReason(deps, st, reentryLabel, err.Error())), nil
+			return stopOn(deps, st, reentryLabel, err)
 		}
 		re, err := reenter(deps, st, plan)
 		if err != nil {
-			return stuck(stopReason(deps, st, reentryLabel, err.Error())), nil
+			return stopOn(deps, st, reentryLabel, err)
 		}
 		if re.Verify {
 			return finishRun(deps, st)
@@ -217,7 +219,7 @@ func Run(deps RunDeps) (RunResult, error) {
 			}
 			return stuck(stopReason(deps, st, fmt.Sprintf("batch %02d", conflict.Batch), conflict.Error())), nil
 		case err != nil:
-			return stuck(stopReason(deps, st, "the batch begin", err.Error())), nil
+			return stopOn(deps, st, "the batch begin", err)
 		case finished:
 			return finishRun(deps, st)
 		}
@@ -236,7 +238,7 @@ func Run(deps RunDeps) (RunResult, error) {
 		start = firstAttempt{}
 		end, err := runBatch(deps, st, plan, batch, rung, reentryAttempt)
 		if err != nil {
-			return stuck(stopReason(deps, st, fmt.Sprintf("batch %02d-%s", number, slug), err.Error())), nil
+			return stopOn(deps, st, fmt.Sprintf("batch %02d-%s", number, slug), err)
 		}
 		if !end.Done {
 			return stuck(end.Reason), nil
@@ -818,7 +820,7 @@ func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 	for evaluation := 1; ; evaluation++ {
 		out, err := runVerify(deps, st, evaluation, &spans)
 		if err != nil {
-			return stuck(stopReason(deps, st, "the plan-level verify", err.Error())), nil
+			return stopOn(deps, st, "the plan-level verify", err)
 		}
 		if out.Passed {
 			flaky = append(flaky, out.Flaky...)
@@ -854,7 +856,7 @@ func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 		}
 		stopCause, err := runFixer(deps, st, fixer, &spans)
 		if err != nil {
-			return stuck(stopReason(deps, st, "the plan-level verify", err.Error())), nil
+			return stopOn(deps, st, "the plan-level verify", err)
 		}
 		if stopCause != "" {
 			return verifyStop(fixer.Rung, stopCause), nil

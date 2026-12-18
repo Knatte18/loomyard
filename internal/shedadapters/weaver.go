@@ -6,6 +6,7 @@ package shedadapters
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -66,6 +67,8 @@ func NewWeaverProducer(name string, run WeaverRunner, deps weaverengine.RunDeps)
 // A stuck result consults the plan-conflict record the run left, through claimConflict,
 // so a new conflict asks for a reroute to plan review and a repeat does not.
 // A busy run and a fault in Weaver's config or state map to Stuck with the error's text, which names its way forward.
+// A build skew, an error wrapping weaverengine.ErrBuildSkew, is returned as the call's error,
+// so the row halts failed and the halt keeps the skew's class.
 // A cancellation replaces every other non-success verdict with the context error.
 func (p *WeaverProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name, weaverEngineLabel); err != nil {
@@ -76,6 +79,9 @@ func (p *WeaverProducer) Call(ctx context.Context) (shedengine.Outcome, shedengi
 	if err != nil {
 		if cerr := cancelErr(ctx, p.name, weaverEngineLabel); cerr != nil {
 			return "", shedengine.OutputPointer{}, cerr
+		}
+		if errors.Is(err, weaverengine.ErrBuildSkew) {
+			return "", shedengine.OutputPointer{}, err
 		}
 		return shedengine.Stuck, shedengine.OutputPointer{Reason: err.Error()}, nil
 	}

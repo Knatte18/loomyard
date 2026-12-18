@@ -856,6 +856,9 @@
 // so a fixer sees a move that left a guard's allowlist entry stale.
 // It then runs the gate again.
 // It appends the fixer's reply or the dead note to the re-run's stderr under `## Cold fixer reply`.
+// The fixer commits its edits outside the caller's uncommitted card work, so the card's commit holds only the card.
+// An edit it left uncommitted there, a path dirty after it that the red run's tree had clean, fails the call:
+// a line names the paths and the way forward, and the exit is the re-run's or 1 when the re-run passed.
 // A pass, an abandoned exit, a `card-verify` request and a refusal end with the first run's result.
 // So does a failed spawn.
 // So does a red verdict holding the line of a runner crash, a memory pressure stop or a lost prebuilt binary:

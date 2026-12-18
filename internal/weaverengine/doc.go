@@ -68,7 +68,10 @@
 // Run is the row's producer body, holding `run.lock` in the scratch directory for its whole call.
 // A failed attempt climbs a rung, and a lost one is retried once on its rung first.
 // A failure on the last rung, a needs-parent report and a verify that no fixer clears each stop the row.
-// Every stop is returned as a stuck result.
+// Every stop is returned as a stuck result, except one whose cause is a build skew:
+// a board stencil or a hub config that a lym build newer than the running one wrote.
+// Such a stop is returned as an error wrapping ErrBuildSkew.
+// The row then halts failed with the skew's class and the skew's own way forward, a driver of the newer build.
 // Only a Done return writes `outcome.yaml` and `summary.md`, and Run removes both on entry.
 // The summary names each batch's files changed outside its targets and its `Pattern-Departure:` trailers.
 //

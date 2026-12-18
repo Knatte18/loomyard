@@ -103,6 +103,7 @@ func TestStencils_TopLevelMarkers(t *testing.T) {
 		{"gatefix-fragment-fix-rules", GatefixFragmentFixRules, nil},
 		{"gatefix-fragment-what-to-leave", GatefixFragmentWhatToLeave, nil},
 		{"gatefix-fragment-commit-rules", GatefixFragmentCommitRules, nil},
+		{"gatefix-fragment-commit-subject", GatefixFragmentCommitSubject, nil},
 		{"implementer-fragment-card", ImplementerFragmentCard, []string{"rename_tools"}},
 		{"implementer-fragment-report-fields", ImplementerFragmentReportFields, nil},
 		{"webster-template-plan-fix", WebsterTemplatePlanFix, []string{"edit_directive", "friction_directive", "parent_directive", "plan_dir", "record_path", "reply_path", "specs_dir", "worktree_root"}},
