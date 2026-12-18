@@ -496,7 +496,8 @@ func TestBoardWrite_PullAndPushOutcomes(t *testing.T) {
 			{name: "APushThatLandedEndsTheWrite", attempt: 1},
 			{name: "AFirstPushLeftAheadIsRetried", attempt: 1, ahead: true, wantRetry: true},
 			{name: "ARetryThatLandedEndsTheWrite", attempt: 2, claim: true},
-			{name: "AnOwnerWriteStillAheadAfterItsRetryIsRefused", attempt: 2, ahead: true, wantErr: "lym board sync"},
+			{name: "AnOwnerWriteStillAheadAfterItsRetryPushesAgain", attempt: 2, ahead: true, wantRetry: true},
+			{name: "AnOwnerWriteStillAheadAfterItsLastAttemptIsRefused", attempt: ownerPushAttempts, ahead: true, wantErr: "lym board sync"},
 			{name: "AClaimStillAheadAfterItsRetryIsLeftToTheBoardPusher", attempt: 2, ahead: true, claim: true, wantStartPusher: true},
 		}
 		for _, tt := range tests {

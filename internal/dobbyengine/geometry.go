@@ -21,7 +21,7 @@ const (
 	// That driver settles the run, so dobby counts the refusal as no failing pass.
 	PassExitDriverLive = 82
 	// PassExitBoardPushDeferred is the exit code of a `lym batten run` pass whose catch-up wrote to the board,
-	// and a held board lock deferred that write's push past its retry.
+	// and a held board lock deferred that write's push past every retry.
 	// The pass acted on no run, and dobby counts it as no failing pass.
 	// Dobby answers a first pass that exits with it with a board sync and one more start of the task.
 	PassExitBoardPushDeferred = 83

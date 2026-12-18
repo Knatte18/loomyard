@@ -651,7 +651,9 @@
 // Those exceptions each pull the Bolt first, commit, wait for their push and spawn no sync.
 // The one exception to that wait is a run claim whose push is still deferred after its retry:
 // the claim stands committed, and the write starts the board's pusher to carry it.
-// Any other of them whose push stays deferred after its retry returns an error wrapping ErrPushDeferred.
+// Any other of them whose push stays deferred after its retry pushes on through a board sync of its own.
+// Those syncs run one wait apart, so a burst of other writes holding the lock is waited out.
+// Only a push still deferred once a bounded number of attempts ran out returns an error wrapping ErrPushDeferred.
 // A board sync and a re-run of the write clear it.
 // Read methods (Get/List) bypass the lock and load directly from disk, persisting nothing.
 //

@@ -339,14 +339,18 @@ func TestSetOwners(t *testing.T) {
 	// and the held board lock defers the replay that would retry it.
 	deferrals := []struct {
 		name string
-		// releaseOnSleep releases the held board lock on the first wait, so the retried push lands.
-		// Otherwise the lock stays held, and the push is still deferred after the retry.
-		releaseOnSleep bool
+		// releaseOnWait is the wait, counted from one, that releases the held board lock, so the next push lands.
+		// Zero keeps the lock held, and the push is still deferred after the retry.
+		releaseOnWait int
 		// claim makes the write a claim, which a push still deferred after its retry leaves committed for the board pusher.
 		claim bool
+		// wantWaits is the count of retry waits the write makes.
+		wantWaits int
 	}{
-		{name: "RetriedPushLands", releaseOnSleep: true},
-		{name: "ClaimPushStillAheadIsKeptForTheBoardPusher", claim: true},
+		{name: "RetriedPushLands", releaseOnWait: 1, wantWaits: 1},
+		{name: "OwnerPushHeldPastItsRetryLandsThroughABoardSync", releaseOnWait: 2, wantWaits: 2},
+		{name: "OwnerSyncWhoseLockStaysHeldIsRetried", releaseOnWait: 3, wantWaits: 3},
+		{name: "ClaimPushStillAheadIsKeptForTheBoardPusher", claim: true, wantWaits: 1},
 	}
 	for _, tt := range deferrals {
 		t.Run("DeferredPush_"+tt.name, func(t *testing.T) {
@@ -384,7 +388,7 @@ func TestSetOwners(t *testing.T) {
 				},
 				Sleep: func(d time.Duration) {
 					waits = append(waits, d)
-					if tt.releaseOnSleep {
+					if len(waits) == tt.releaseOnWait {
 						release()
 					}
 				},
@@ -398,8 +402,8 @@ func TestSetOwners(t *testing.T) {
 			if err != nil {
 				t.Fatalf("SetOwners() error = %v; want nil", err)
 			}
-			if len(waits) != 1 || waits[0] != time.Second {
-				t.Errorf("SetOwners() waited %v; want one wait of %v", waits, time.Second)
+			if len(waits) != tt.wantWaits || slices.ContainsFunc(waits, func(d time.Duration) bool { return d != time.Second }) {
+				t.Errorf("SetOwners() waited %v; want %d waits of %v", waits, tt.wantWaits, time.Second)
 			}
 			if !slices.Equal(got.Recorded, []string{"beamer"}) {
 				t.Errorf("SetOwners() Recorded = %v; want [beamer]", got.Recorded)

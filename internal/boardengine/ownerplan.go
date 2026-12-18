@@ -252,7 +252,9 @@ func ownerPushError(err error, claim bool) error {
 // It reports whether to push once more after the retry wait.
 // A claim still ahead after its retry stands committed.
 // startPusher then asks for the board's background pusher to carry it.
-// Any other write still ahead after its retry ends in the returned error, which names the way forward.
+// Any other write still ahead after its retry pushes again, up to ownerPushAttempts pushes in all.
+// A deferred push is the board's own pending work, and a burst of board writes ends.
+// Still ahead after the last of them, it ends in the returned error, which names the way forward.
 // That error wraps ErrPushDeferred.
 func afterOwnerPush(attempt int, ahead, claim bool) (retry, startPusher bool, err error) {
 	switch {
@@ -262,6 +264,8 @@ func afterOwnerPush(attempt int, ahead, claim bool) (retry, startPusher bool, er
 		return true, false, nil
 	case claim:
 		return false, true, nil
+	case attempt < ownerPushAttempts:
+		return true, false, nil
 	default:
 		return false, false, fmt.Errorf("%w: run `lym board sync`, then re-run the verb", ErrPushDeferred)
 	}

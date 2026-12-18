@@ -24,8 +24,13 @@ import (
 // OwnerWritePrime is the key under which OwnerWrite names the hub's prime owner in Recorded and Lost.
 const OwnerWritePrime = "prime"
 
-// ownerPushRetryWait is how long the owner write waits before it pushes again after a held lock deferred the first push.
+// ownerPushRetryWait is how long a board write waits between pushes while a held lock defers them.
+// Each board sync attempt also waits this long for a lock.
 const ownerPushRetryWait = time.Second
+
+// ownerPushAttempts bounds the pushes of a board write other than a claim while a held lock keeps deferring them.
+// It waits out a burst of other board writes, one retry wait apart, before the write refuses.
+const ownerPushAttempts = 20
 
 // ErrOwnerOriginUnreachable is returned, wrapped, by an owner write that needs origin and found it unreachable.
 // Callers match it with errors.Is.
@@ -36,7 +41,7 @@ var ErrOwnerOriginUnreachable = errors.New("board: origin is unreachable, so the
 // A sync of the board and a retry of the claim can clear it; callers match it with errors.Is.
 var ErrClaimPushRefused = errors.New("board: the claim was committed and its push was refused")
 
-// ErrPushDeferred is returned, wrapped, by a board write whose push a held board lock deferred past its retry.
+// ErrPushDeferred is returned, wrapped, by a board write whose push a held board lock deferred past every retry.
 // A claim never returns it.
 // The commit stands locally, so a board sync carries it and a re-run of the write goes through.
 // Callers match it with errors.Is.
@@ -138,7 +143,8 @@ type OwnerWrite struct {
 // Each local change the pull's or the push's replay lost or refused is recorded in the hub's event record.
 // An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
 // A pull that cannot bring the board up to date is refused with an error naming the way forward.
-// A push that stays deferred is refused the same way, bar a claim's.
+// A push a held lock defers is pushed again, as a board sync pushes it, until it lands or a bound runs out.
+// A push still deferred then is refused the same way, bar a claim's.
 // A claim's push that stays deferred is left to the board's background pusher.
 // The claim then stands as written, so a start beside another run's board write goes on.
 // A claim push that origin refuses over a moved ref returns ErrClaimPushRefused, wrapped with the push's error.
@@ -268,6 +274,8 @@ func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
 // When a held lock deferred the first push, it pushes once more after sleep.
 // A claim whose second push is still deferred is committed all the same:
 // it starts the board's background pusher to carry the commit and returns nil.
+// Any other write still deferred runs a board sync after each sleep, until the board is level or the attempts run out.
+// That sync commits what other writers left uncommitted, then pushes.
 // Each local change a push's replay lost or refused is recorded in the hub's event record, the push's error or not.
 // An unreachable origin is ErrOwnerOriginUnreachable wrapped with the push's error,
 // and any other failed push is returned wrapped with its way forward.
@@ -275,7 +283,7 @@ func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
 // A push that leaves the board level with origin removes the board's entry from the hub's push ledger.
 func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, sleep func(time.Duration), claim bool) error {
 	for attempt := 1; ; attempt++ {
-		if err := bolt.PushRecorded(opts, rec); err != nil {
+		if err := pushOwnerAttempt(boardDir, bolt, opts, rec, attempt); err != nil {
 			AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
 			return ownerPushError(err, claim)
 		}
@@ -300,6 +308,20 @@ func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine
 		}
 		sleep(ownerPushRetryWait)
 	}
+}
+
+// pushOwnerAttempt makes the attempt-th push of a board write's commit.
+// The first two push the Bolt's commits, and a later one runs a board sync that waits a bounded time for its locks.
+// A sync whose locks stay held returns nil, so the caller reads the board as still ahead.
+func pushOwnerAttempt(boardDir string, bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, attempt int) error {
+	if attempt <= 2 {
+		return bolt.PushRecorded(opts, rec)
+	}
+	err := syncBoard(boardDir, opts.SkipGit, opts.SkipPush, ownerPushRetryWait, fabricengine.SyncOptions{BackoffSleep: opts.BackoffSleep})
+	if errors.Is(err, fabricengine.ErrPushLockBusy) {
+		return nil
+	}
+	return err
 }
 
 // ReadOwners reads the owners the local board.json at boardDir records, and an empty Owners when the board has none.
