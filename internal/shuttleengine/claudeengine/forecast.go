@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/durfmt"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
 // The usage windows a status line or the account usage endpoint reports, by name.
@@ -56,6 +58,11 @@ type reservation struct {
 // open reports whether the reservation holds at now: it was written or renewed less than reservationLapse before.
 func (r reservation) open(now time.Time) bool {
 	return now.Sub(r.At) < reservationLapse
+}
+
+// openOn reports whether the reservation is promised to account and open at now.
+func (r reservation) openOn(account string, now time.Time) bool {
+	return r.Account == account && r.open(now)
 }
 
 // rateTally sums one rate key's measured use: the rise shared to its launches and their summed active time.
@@ -170,6 +177,10 @@ type accountForecast struct {
 	active []activeLaunch
 	// reserved holds the kind and model of each open reservation on the account.
 	reserved []activeLaunch
+	// activePlaces names where each launch active on the account runs, sorted.
+	activePlaces []string
+	// reservedPlaces names where each open reservation on the account is promised for, sorted.
+	reservedPlaces []string
 	// rated reports that some window gives the whole account's launches a rate.
 	rated bool
 	// weekPerWindowPoint is how many seven-day points one five-hour point used over the sample log, 0 when not measured.
@@ -192,6 +203,18 @@ func forecastAccount(account numberedAccount, usage usageRecord, samples []usage
 		active: activeLaunches(ledger, id, now), reserved: openReservations(ledger, id, now),
 		weekPerWindowPoint: weekPerWindowPoint(samples),
 	}
+	for _, entry := range ledger.Launches {
+		if entry.activeOn(id, now) {
+			forecast.activePlaces = append(forecast.activePlaces, placeText(entry.Kind, hubName(entry.Hub), ""))
+		}
+	}
+	for _, held := range ledger.Reservations {
+		if held.openOn(id, now) {
+			forecast.reservedPlaces = append(forecast.reservedPlaces, placeText(held.Kind, hubNameOfAccountDir(held.Hub), held.Worktree))
+		}
+	}
+	slices.Sort(forecast.activePlaces)
+	slices.Sort(forecast.reservedPlaces)
 	forecast.orchWeekRate, forecast.orchWeekRated = orchWeekRate(samples, pacing.minimumActiveTime, now)
 	burning := slices.Concat(forecast.active, forecast.reserved)
 	for _, name := range accountWindows {
@@ -227,10 +250,18 @@ func (f accountForecast) blocked(now time.Time) bool {
 	return f.usage.BlockedUntil.After(now)
 }
 
-// fiveHourResetSinceRead reports whether the account holds a five-hour reading whose reset has passed at now.
-func (f accountForecast) fiveHourResetSinceRead(now time.Time) bool {
+// fallbackCapHolds reports whether the fallback cap limits the account's sessions at now.
+// It holds while no window gives the account's launches a rate.
+// Its five-hour reading must also be live and used to at least the fallback threshold.
+// A reading whose reset passed, or one used less, shows room for sessions whose rate is not measured yet,
+// and the forecast bounds them once it is.
+// An account with no five-hour reading shows no room, so the cap holds it.
+func (f accountForecast) fallbackCapHolds(pacing pacingSettings, now time.Time) bool {
+	if f.rated {
+		return false
+	}
 	reading, read := f.usage.Windows[fiveHourWindow]
-	return read && !time.Unix(reading.ResetsAt, 0).After(now)
+	return !read || time.Unix(reading.ResetsAt, 0).After(now) && reading.UsedPercentage >= pacing.fallbackFrom
 }
 
 // weekSpent reports whether the account's plan has a seven-day window and that window is at its limit.
@@ -293,9 +324,10 @@ func (f accountForecast) fitRefusal(session activeLaunch, expected time.Duration
 // The seven-day horizon forecast refuses no session.
 // A day may spend as much of the week as the five-hour windows let it.
 // A seven-day window already at its limit does refuse.
-// An account none of whose keys gives a rate has a further limit while it holds no five-hour reading whose reset passed.
-// It admits a session only while its active launches and open reservations number fewer than the fallback cap.
-// A five-hour window that reset since its reading starts afresh at 0% used, so the forecast alone bounds it.
+// An account none of whose keys gives a rate has a further limit.
+// It applies while its live five-hour reading is used to at least the fallback threshold, or while it holds none.
+// It admits a session only while its active launches and open reservations number fewer than the fallback cap,
+// and the refusal names each by its kind and where it runs or is promised, running and reserved apart.
 func (f accountForecast) refusal(session activeLaunch, pacing pacingSettings, now time.Time) string {
 	reason, _ := f.refusalUntil(session, pacing, now)
 	return reason
@@ -328,8 +360,9 @@ func (f accountForecast) refusalUntil(session activeLaunch, pacing pacingSetting
 		week := f.window(sevenDayWindow)
 		return fmt.Sprintf("%s is at its limit, %s%% used", sevenDayWindow, percentText(week.used)), now.Add(week.resetsIn)
 	}
-	if running := len(f.active) + len(f.reserved); !f.rated && !f.fiveHourResetSinceRead(now) && running >= pacing.fallbackCap {
-		return fmt.Sprintf("no rate is measured on it yet, and %d sessions run or are reserved on it, the most an account without one takes", running), time.Time{}
+	if running := len(f.active) + len(f.reserved); f.fallbackCapHolds(pacing, now) && running >= pacing.fallbackCap {
+		return fmt.Sprintf("no rate is measured on it yet, and %d sessions run or are reserved on it, the most an account without one takes: running %s and reserved %s",
+			running, placesText(f.activePlaces), placesText(f.reservedPlaces)), time.Time{}
 	}
 	return "", time.Time{}
 }
@@ -358,12 +391,48 @@ func kindCountsText(counts map[string]int) string {
 	return strings.Join(parts, ", ")
 }
 
+// hubName returns the base name of the hub at path; empty for no path, which is a session outside any hub.
+func hubName(path string) string {
+	if path == "" {
+		return ""
+	}
+	return filepath.Base(path)
+}
+
+// hubNameOfAccountDir returns the base name of the hub whose account directory is accountDir.
+// It is empty for no account directory.
+func hubNameOfAccountDir(accountDir string) string {
+	return hubName(fabriclayout.HubOfClaudeAccountsDir(accountDir))
+}
+
+// placeText names a session by its kind, the name of its hub and its worktree, such as `build in models/t1`.
+// A session with no hub name is named by its kind alone.
+func placeText(kind, hub, worktree string) string {
+	name := cmp.Or(kind, "unnamed")
+	if hub == "" {
+		return name
+	}
+	place := hub
+	if worktree != "" {
+		place += "/" + worktree
+	}
+	return name + " in " + place
+}
+
+// placesText joins places with commas; `none` for no place.
+func placesText(places []string) string {
+	if len(places) == 0 {
+		return "none"
+	}
+	return strings.Join(places, ", ")
+}
+
 // openReservations returns the kind and model of each reservation in ledger on account that is open at now.
 // They are ordered by kind, then model.
 func openReservations(ledger sessionLedger, account string, now time.Time) []activeLaunch {
 	var reserved []activeLaunch
 	for _, held := range ledger.Reservations {
-		if held.Account == account && held.open(now) {
+		if held.openOn(account, now) {
 			reserved = append(reserved, activeLaunch{Kind: held.Kind, Model: held.Model})
 		}
 	}

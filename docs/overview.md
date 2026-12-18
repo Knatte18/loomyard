@@ -611,7 +611,8 @@ User-facing modules each get one `lym <module>` namespace:
   Each scores about 1 at its even reference, so the account with more of its week left takes more sessions.
   A five-hour window an account's plan lacks never binds, and counts as full room.
   The forecast is tuned by `claude.pacing.five_hour_target`, `claude.pacing.orch_reserve`, `claude.pacing.rate_span`,
-  `claude.pacing.minimum_active_time`, `claude.pacing.fallback_cap`, `claude.pacing.horizon` and `claude.pacing.weights`.
+  `claude.pacing.minimum_active_time`, `claude.pacing.fallback_cap`, `claude.pacing.fallback_from`, `claude.pacing.horizon`
+  and `claude.pacing.weights`.
   A worktree's creation only checks that its account setting resolves, and picks nothing.
   Dobby starts a task's run only while its account admits a session, and reserves the room for the run's first launch.
   A task held for room shows the account and its forecast in its dobby line.

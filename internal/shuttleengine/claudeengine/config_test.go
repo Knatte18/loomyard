@@ -80,7 +80,7 @@ func TestLoadConfig(t *testing.T) {
 			AgentsOff: []string{"claude", "claude-code-guide", "Explore", "Plan", "statusline-setup"},
 		},
 		Pacing: PacingConfig{
-			Enabled: true, FiveHourTarget: 95, OrchReserve: 85, RateSpan: "1h", MinimumActiveTime: "15m", FallbackCap: 2, Horizon: "1h",
+			Enabled: true, FiveHourTarget: 95, OrchReserve: 85, RateSpan: "1h", MinimumActiveTime: "15m", FallbackCap: 2, FallbackFrom: 50, Horizon: "1h",
 			Weights: map[string]float64{"weekly_spend": 1, "window_room": 1},
 		},
 	}
@@ -255,6 +255,7 @@ func TestLoadConfig(t *testing.T) {
 		{name: "the machine layer sets the rate span", machine: "pacing:\n  rate_span: 2h\n", wantSpan: "2h"},
 		{name: "a rate span past the pruning age is refused naming the key and the limit", machine: "pacing:\n  rate_span: 25h\n", wantErr: []string{"claude.pacing.rate_span", "24h0m0s"}},
 		{name: "an orch reserve outside 0 to 100 is refused naming the key", machine: "pacing:\n  orch_reserve: 0\n", wantErr: []string{"claude.pacing.orch_reserve", "outside 0 to 100"}},
+		{name: "a fallback threshold of NaN is refused naming the key", machine: "pacing:\n  fallback_from: .nan\n", wantErr: []string{"claude.pacing.fallback_from", "outside 0 to 100"}},
 	}
 	for _, row := range pacingRows {
 		t.Run(row.name, func(t *testing.T) {

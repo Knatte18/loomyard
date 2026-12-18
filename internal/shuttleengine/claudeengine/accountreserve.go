@@ -21,8 +21,8 @@ import (
 // A usage limit's block refuses it.
 // With pacing on, its five-hour window must forecast no more than the five-hour target with the session,
 // and its seven-day window must be below its limit.
-// While no rate is measured on it, the fallback cap holds it too.
-// The cap does not hold once its five-hour reading has reset since it was taken.
+// The fallback cap holds it too while no rate is measured on it.
+// The cap lifts while its live five-hour reading is used below the fallback threshold.
 // The judgment and the reservation happen under one hold of the session ledger's lock.
 // Before that hold it takes a reading itself of each candidate whose stored reading is stale.
 // An admitted reservation replaces the worktree's earlier one that no launch took, and records the pick.

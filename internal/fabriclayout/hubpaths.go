@@ -113,6 +113,15 @@ func ClaudeAccountsDir(hub string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.ClaudeAccountsDirName)
 }
 
+// HubOfClaudeAccountsDir returns the hub whose ClaudeAccountsDir is accountDir.
+// It is the inverse of ClaudeAccountsDir and returns an empty path for an empty accountDir.
+func HubOfClaudeAccountsDir(accountDir string) string {
+	if accountDir == "" {
+		return ""
+	}
+	return filepath.Dir(filepath.Dir(filepath.Dir(accountDir)))
+}
+
 // FrontTaskScratchDir returns the directory that holds the front-task record and its lock.
 // It also holds the output of the actions a front task runs.
 // It is `.lym/fronttask` in the Bolt checkout.

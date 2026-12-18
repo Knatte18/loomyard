@@ -22,6 +22,7 @@ const (
 	pacingRateSpanKey       = pacingKey + ".rate_span"
 	pacingMinimumKey        = pacingKey + ".minimum_active_time"
 	pacingFallbackCapKey    = pacingKey + ".fallback_cap"
+	pacingFallbackFromKey   = pacingKey + ".fallback_from"
 	pacingHorizonKey        = pacingKey + ".horizon"
 	pacingWeightsKey        = pacingKey + ".weights"
 )
@@ -49,8 +50,13 @@ type PacingConfig struct {
 	// MinimumActiveTime is the least summed active time of a key's launches within the rate span for the key to give a rate.
 	MinimumActiveTime string `yaml:"minimum_active_time"`
 	// FallbackCap is the most active launches and open reservations an account with no measured rate admits.
-	// It does not hold an account whose five-hour reading has reset since it was taken.
+	// It holds only while the account's five-hour reading is live and used to at least FallbackFrom.
 	FallbackCap int `yaml:"fallback_cap"`
+	// FallbackFrom is the five-hour percentage used from which FallbackCap holds an account with no measured rate.
+	// Below it the window has room for sessions whose rate is not measured yet, so the forecast alone bounds the account;
+	// a window just after its reset is the common case.
+	// At 0 the cap holds at any use.
+	FallbackFrom float64 `yaml:"fallback_from"`
 	// Horizon is how far ahead a window's forecast reaches, capped at the window's reset.
 	// Shorter than the five-hour window, it front-loads that window:
 	// early on the forecast counts only the burn up to the horizon, and it reaches the reset only near the window's end.
@@ -67,18 +73,20 @@ type pacingSettings struct {
 	rateSpan          time.Duration
 	minimumActiveTime time.Duration
 	fallbackCap       int
+	fallbackFrom      float64
 	horizon           time.Duration
 	weights           map[string]float64
 }
 
 // resolvePacing checks the written pacing block and resolves it.
 // It refuses a five-hour target or an orch reserve outside (0, 100], and a fallback cap below 1.
+// It refuses a fallback threshold outside [0, 100].
 // It refuses a duration that does not parse or is not positive, and a weight naming no pick factor.
 // It refuses a rate span longer than the samples are kept, naming the key and that limit.
 func resolvePacing(written PacingConfig) (pacingSettings, error) {
 	settings := pacingSettings{
 		enabled: written.Enabled, fiveHourTarget: written.FiveHourTarget, orchReserve: written.OrchReserve,
-		fallbackCap: written.FallbackCap, weights: written.Weights,
+		fallbackCap: written.FallbackCap, fallbackFrom: written.FallbackFrom, weights: written.Weights,
 	}
 	if written.FiveHourTarget <= 0 || written.FiveHourTarget > 100 {
 		return pacingSettings{}, pacingRefusal(pacingFiveHourTargetKey, fmt.Sprintf("is %g, outside 0 to 100", written.FiveHourTarget), "95")
@@ -88,6 +96,9 @@ func resolvePacing(written PacingConfig) (pacingSettings, error) {
 	}
 	if written.FallbackCap < 1 {
 		return pacingSettings{}, pacingRefusal(pacingFallbackCapKey, fmt.Sprintf("is %d, below 1", written.FallbackCap), "2")
+	}
+	if !(written.FallbackFrom >= 0 && written.FallbackFrom <= 100) {
+		return pacingSettings{}, pacingRefusal(pacingFallbackFromKey, fmt.Sprintf("is %g, outside 0 to 100", written.FallbackFrom), "50")
 	}
 	for _, duration := range []struct {
 		key, text, example string

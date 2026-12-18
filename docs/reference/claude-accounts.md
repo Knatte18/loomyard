@@ -178,8 +178,14 @@ The account's own rate counts a rise under one point as one, so twenty quiet min
 A smaller key's share counts as it is, since a share of one point is often less than a point.
 A key active long enough whose sessions saw no rise caps the rate the next key gives at one point over its own active time,
 so a quiet kind is not rated by what a busy one burned at other times.
-An account with no rate admits up to `claude.pacing.fallback_cap` sessions, 2 by default.
-The cap lifts once the account's five-hour reading has reset since it was taken, since that window then starts afresh at 0 % used.
+An account with no rate admits up to `claude.pacing.fallback_cap` sessions, 2 by default,
+while its five-hour reading is used to `claude.pacing.fallback_from` or more, 50 % by default.
+Below that, or once the reading has reset since it was taken, the window has room for sessions whose rate is not measured yet,
+and the forecast alone bounds the account.
+So right after a reset no rate holds the sessions back, though nothing has run long enough to measure one.
+An account with no five-hour reading stays under the cap.
+The cap's refusal names each session it counts by its kind and the hub, and for a reservation the worktree, it is in,
+running and reserved apart, such as `running build in models, orch in loomyard and reserved build in models/t1`.
 A window whose reading has reset reads fresh, and a window the account never reported never refuses.
 
 Dobby starts a task's run only while an account admits it.
@@ -254,8 +260,8 @@ With pacing off every unblocked account admits and the account with the most roo
 
 Every `claude.pacing` key is a machine key, set with `lym config claude --layer machine --set pacing.<key>=<value>`:
 `claude.pacing.enabled`, `claude.pacing.five_hour_target`, `claude.pacing.orch_reserve`, `claude.pacing.rate_span`,
-`claude.pacing.minimum_active_time`, `claude.pacing.fallback_cap`, `claude.pacing.horizon` and `claude.pacing.weights`,
-a weight per factor.
+`claude.pacing.minimum_active_time`, `claude.pacing.fallback_cap`, `claude.pacing.fallback_from`, `claude.pacing.horizon`
+and `claude.pacing.weights`, a weight per factor.
 A `claude.pacing.rate_span` over a day, the age past which samples are dropped, is refused at load.
 The retired `claude.pacing.target`, which held every window to one target, reads as absent,
 with a warning in the log and in the account overview naming the commands that remove it and set the five-hour target.

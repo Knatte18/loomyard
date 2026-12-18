@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -139,7 +140,8 @@ func TestMeasureRates(t *testing.T) {
 // The seven-day window refuses no session on its forecast, only once it is at its limit.
 // A window's forecast reaches the shipped horizon, or its reset when that comes sooner.
 // The burn counts active launches and open reservations.
-// An account with no rate takes at most the fallback cap, unless its five-hour reading has reset since it was taken.
+// An account with no rate takes at most the fallback cap, and its refusal names the sessions counted.
+// The cap lifts while its five-hour reading is used under the fallback threshold or has reset since it was taken.
 func TestAccountForecast_Refusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -152,7 +154,7 @@ func TestAccountForecast_Refusal(t *testing.T) {
 	twoAnHour := []usageSample{sampleAt(time.Hour, weekReset, week(10), buildOpus, buildOpus), sampleAt(0, weekReset, week(14), buildOpus, buildOpus)}
 	noRise := []usageSample{sampleAt(10*time.Minute, fiveReset, five(10), buildOpus), sampleAt(0, fiveReset, five(10), buildOpus)}
 	reserved := func(age time.Duration) map[string]reservation {
-		return map[string]reservation{"r": {Account: "1", Kind: buildOpus.Kind, Model: buildOpus.Model, At: forecastNow.Add(-age)}}
+		return map[string]reservation{"r": {Account: "1", Kind: buildOpus.Kind, Model: buildOpus.Model, At: forecastNow.Add(-age), Hub: fabriclayout.ClaudeAccountsDir("/hubs/models"), Worktree: "t1"}}
 	}
 	tests := []struct {
 		name    string
@@ -212,12 +214,24 @@ func TestAccountForecast_Refusal(t *testing.T) {
 			name:  "AWindowTheAccountNeverReportedNeverBinds",
 			usage: windowsRecord(weekReset, week(50)), wantForecast: map[string]float64{sevenDayWindow: 50},
 		},
-		{name: "ARiseOfZeroUnderTheMinimumAdmitsASecondSession", usage: windowsRecord(fiveReset, five(10)), samples: noRise, active: 1},
+		{name: "ARiseOfZeroUnderTheMinimumAdmitsASecondSession", usage: windowsRecord(fiveReset, five(60)), samples: noRise, active: 1},
 		{
-			name: "ARiseOfZeroUnderTheMinimumRefusesAThirdSession", usage: windowsRecord(fiveReset, five(10)), samples: noRise, active: 2,
+			name: "ARiseOfZeroUnderTheMinimumRefusesAThirdSessionNamingTheSessionsCounted", usage: windowsRecord(fiveReset, five(60)), samples: noRise, active: 2,
+			wantRefusal: "no rate is measured on it yet, and 2 sessions run or are reserved on it, the most an account without one takes: running build in models, build in models and reserved none",
+		},
+		{
+			name: "AnAccountWithNoReadingAndNoRateRefusesAThirdSessionCountingItsReservation", active: 1, reservations: reserved(5 * time.Minute),
+			wantRefusal: "2 sessions run or are reserved on it, the most an account without one takes: running build in models and reserved build in models/t1",
+		},
+		{
+			name:   "AFiveHourReadingNearlyEmptyAfterItsResetLiftsTheCapOfAnAccountWithNoRate",
+			usage:  windowsRecord(fiveReset, map[string]float64{fiveHourWindow: 1, sevenDayWindow: 0}),
+			active: 4, wantForecast: map[string]float64{fiveHourWindow: 1, sevenDayWindow: 0},
+		},
+		{
+			name: "AFiveHourReadingAtTheFallbackThresholdKeepsTheCap", usage: windowsRecord(fiveReset, five(50)), active: 2,
 			wantRefusal: "no rate is measured",
 		},
-		{name: "AnAccountWithNoReadingAndNoRateRefusesAThirdSession", active: 2, wantRefusal: "no rate is measured"},
 		{
 			name: "AFiveHourReadingWhoseResetPassedLiftsTheCapOfAnAccountWithNoRate",
 			usage: usageRecord{Windows: map[string]usageWindow{
@@ -242,7 +256,7 @@ func TestAccountForecast_Refusal(t *testing.T) {
 			pacing.enabled = !tt.pacingOff
 			ledger := sessionLedger{Launches: map[string]ledgerEntry{}, Reservations: tt.reservations}
 			for i := range tt.active {
-				ledger.Launches[string(rune('a'+i))] = ledgerEntry{Account: "1", Kind: buildOpus.Kind, Model: buildOpus.Model, LastActivity: forecastNow.Add(-time.Minute)}
+				ledger.Launches[string(rune('a'+i))] = ledgerEntry{Account: "1", Hub: "/hubs/models", Kind: buildOpus.Kind, Model: buildOpus.Model, LastActivity: forecastNow.Add(-time.Minute)}
 			}
 			forecast := forecastAccount(numberedAccount{number: 1}, tt.usage, tt.samples, ledger, pacing, forecastNow)
 
@@ -335,7 +349,7 @@ func TestAccountForecast_FitRefusal(t *testing.T) {
 			pacing.enabled = !tt.pacingOff
 			ledger := sessionLedger{Launches: map[string]ledgerEntry{}}
 			for i := range tt.active {
-				ledger.Launches[string(rune('a'+i))] = ledgerEntry{Account: "1", Kind: buildOpus.Kind, Model: buildOpus.Model, LastActivity: forecastNow.Add(-time.Minute)}
+				ledger.Launches[string(rune('a'+i))] = ledgerEntry{Account: "1", Hub: "/hubs/models", Kind: buildOpus.Kind, Model: buildOpus.Model, LastActivity: forecastNow.Add(-time.Minute)}
 			}
 			forecast := forecastAccount(numberedAccount{number: 1}, tt.usage, tt.samples, ledger, pacing, forecastNow)
 

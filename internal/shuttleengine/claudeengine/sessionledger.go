@@ -176,13 +176,18 @@ func recordLaunch(dir, launch string, entry ledgerEntry, sampling bool, now time
 	})
 }
 
+// activeOn reports whether the launch runs under account and is active at now: its last activity lies within activeSpan.
+func (entry ledgerEntry) activeOn(account string, now time.Time) bool {
+	return entry.Account == account && !entry.LastActivity.IsZero() && now.Sub(entry.LastActivity) <= activeSpan
+}
+
 // activeLaunches returns the kind and model of each active launch in ledger on account.
 // A launch is active when its last activity lies within activeSpan of now.
 // They are ordered by kind, then model.
 func activeLaunches(ledger sessionLedger, account string, now time.Time) []activeLaunch {
 	active := []activeLaunch{}
 	for _, entry := range ledger.Launches {
-		if entry.Account == account && !entry.LastActivity.IsZero() && now.Sub(entry.LastActivity) <= activeSpan {
+		if entry.activeOn(account, now) {
 			active = append(active, activeLaunch{Kind: entry.Kind, Model: entry.Model})
 		}
 	}
