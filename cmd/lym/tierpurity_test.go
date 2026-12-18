@@ -44,7 +44,7 @@ var allowedSpawners = []scankit.Entry{
 	{Key: "cmd/lym/boardguard_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as its own scan data (Fabric Git Invariant board-guard)"},
 	{Key: "cmd/lym/rawgitmutation_test.go", Why: "contains the banned `gitexec.Run`/`exec.Command` token strings as its own scan data (Fabric Git Invariant raw-git-mutation guard)"},
 	{Key: "cmd/lym/checkedcall_test.go", Why: "contains the banned `gitexec.RunGit`/`exec.Command` token strings as its own scan data (gitexec Checked-Call Invariant guard)"},
-	{Key: "internal/shuttleengines/shuttleengines_test.go", Why: "references the kit's spawn-free ServerEnviron, a pure environment filter that starts no server"},
+	{Key: "internal/testkit/tmuxkit/serverenviron_test.go", Why: "references the kit's spawn-free ServerEnviron, a pure environment filter that starts no server"},
 	{Key: "cmd/lym/spawnobservability_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as its own scan data (Live-Substrate Spawn Observability guard)"},
 	{Key: "cmd/lym/interactivespawn_test.go", Why: "contains the banned `exec.Command`/`exec.CommandContext` token strings as fixture source for the headless-spawn scan, which only parses it (`PATTERN-reed-panes` guard)"},
 	{Key: "cmd/lym/networkowner_test.go", Why: "contains the banned `exec.Command` token strings as fixture source for the network module's owner scan, which only parses it"},

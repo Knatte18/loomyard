@@ -171,7 +171,7 @@ func startServer(tmux, key string) error {
 // and the mark of a run's own process.
 // The engine filter copies the scrub the engines declare.
 // This package cannot import the engines, because their tests import the kit.
-// A test outside the kit pins the two copies together.
+// The kit's external tests pin the two copies together.
 func ServerEnviron(environ []string) []string {
 	clean := make([]string, 0, len(environ))
 	for _, entry := range environ {

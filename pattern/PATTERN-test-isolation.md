@@ -166,7 +166,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   Every session and pane on the key inherits from that server.
   The Claude filter copies the scrub the engines declare.
   The kit cannot import that scrub, because reed's own tests import the kit.
-  `shuttleengines`' `TestEnvScrub_MatchesTmuxkitServerEnviron` pins `tmuxkit.ServerEnviron` to that scrub.
+  `tmuxkit`'s `TestServerEnviron_MatchesEveryEnginesScrub` pins `tmuxkit.ServerEnviron` to that scrub.
 - Reed's `sessionlessSocketHolderPersists` is the one production accommodation:
   before its grace loop it asks the holder `show-options -gqv @lym_test_server`,
   and a holder answering `on` is never stale.
