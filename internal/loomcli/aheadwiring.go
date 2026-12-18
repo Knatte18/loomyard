@@ -10,16 +10,14 @@ package loomcli
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -56,13 +54,11 @@ func dependencyAwaitDeps(l *lymcwd.Location, runID string) loomshed.DependencyAw
 			if err != nil {
 				return 0, fmt.Errorf("read the run's status: %w", err)
 			}
-			stucks := 0
-			for _, entry := range status.History {
-				if entry.Producer == row && entry.Outcome == shedengine.Stuck {
-					stucks += 1 + entry.Repeats
-				}
+			history := make([]loomcore.HistoryEntryFact, len(status.History))
+			for i, entry := range status.History {
+				history[i] = loomcore.HistoryEntryFact{Producer: entry.Producer, Stuck: entry.Outcome == shedengine.Stuck, Repeats: entry.Repeats}
 			}
-			return stucks, nil
+			return loomcore.StuckCount(history, row), nil
 		},
 		RecordPath:     loomengine.PlanAheadRecordPath(l),
 		RecordLockPath: loomengine.PlanAheadRecordLockPath(l),
@@ -77,11 +73,7 @@ func dependencyAwaitDeps(l *lymcwd.Location, runID string) loomshed.DependencyAw
 			if err != nil {
 				return nil, err
 			}
-			wanted := make(map[string][]string, len(slugs))
-			for _, slug := range slugs {
-				wanted[slug] = landings[slug]
-			}
-			return wanted, nil
+			return loomcore.LandingsOf(landings, slugs), nil
 		},
 		RecordRealign: func(entries []loomshed.RealignEntry) (string, error) { return recordAheadAlignEntries(l, entries) },
 		Pending:       func() ([]string, error) { return pendingDependencies(l) },
@@ -118,7 +110,7 @@ func recordAheadAlignEntries(l *lymcwd.Location, entries []loomshed.RealignEntry
 	}
 	deps.commit = func() error {
 		pathspec := append(discussionCommitPathspec(l), loomengine.PlanAheadRecordRel())
-		_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, pathspec, fmt.Sprintf("loom: re-align entries for %s", seedSlug(l.WorktreeName)), fabricengine.EnvSyncOptions())
+		_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, pathspec, loomcore.RunCommitSubject(loomcore.RunCommitAlignEntries, seedSlug(l.WorktreeName)), fabricengine.EnvSyncOptions())
 		return err
 	}
 	calls := make([]decisionEntry, len(entries))
@@ -129,13 +121,7 @@ func recordAheadAlignEntries(l *lymcwd.Location, entries []loomshed.RealignEntry
 	if decisionVerb(&out, l.WorktreeName, deps, decisionInput{by: decisionByAheadAlign, amendsPlan: true, aheadAlign: calls}) == 0 {
 		return "", nil
 	}
-	var refusal struct {
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &refusal); err != nil || refusal.Error == "" {
-		return strings.TrimSpace(out.String()), nil
-	}
-	return refusal.Error, nil
+	return loomcore.VerbRefusalText(out.String()), nil
 }
 
 // aheadOfPushAttempts is how many times the plan-ahead mark's write is made while a held board lock defers its push.
@@ -178,7 +164,7 @@ func aheadOfSetter(l *lymcwd.Location) func(slugs []string) error {
 func writeThroughDeferredPush(write func() error, sleep func(time.Duration)) error {
 	for attempt := 1; ; attempt++ {
 		err := write()
-		if attempt == aheadOfPushAttempts || !errors.Is(err, boardengine.ErrPushDeferred) {
+		if !loomcore.RetriesDeferredWrite(attempt, aheadOfPushAttempts, errors.Is(err, boardengine.ErrPushDeferred)) {
 			return err
 		}
 		sleep(aheadOfPushRetryWait)
@@ -299,9 +285,11 @@ func aheadDependencies(l *lymcwd.Location) ([]loomshed.AheadDependency, error) {
 		return nil, nil
 	}
 	pending := board.Dependencies(entries).Pending(own)
-	dependencies := make([]loomshed.AheadDependency, 0, len(own.DependsOn))
-	for _, slug := range own.DependsOn {
-		if !slices.Contains(pending, slug) {
+	standings := loomcore.StandDependencies(own.DependsOn, pending)
+	dependencies := make([]loomshed.AheadDependency, 0, len(standings))
+	for _, standing := range standings {
+		slug := standing.Slug
+		if standing.Landed {
 			dependencies = append(dependencies, loomshed.AheadDependency{Slug: slug, Landed: true})
 			continue
 		}
@@ -318,11 +306,8 @@ func aheadDependencies(l *lymcwd.Location) ([]loomshed.AheadDependency, error) {
 // Its status must name a row that recipe, the one the entry runs, reaches from the plan's approval,
 // and its entry must carry no ahead_of.
 func countsAsPlanned(dependency boardengine.Task, recipe string) (bool, error) {
-	if dependency.Kind != boardengine.KindTask || len(dependency.AheadOf) > 0 {
-		return false, nil
-	}
 	producer, ok := boardengine.RunStatusProducer(dependency.Status)
-	if !ok {
+	if !loomcore.PlannedCandidate(dependency.Kind == boardengine.KindTask, len(dependency.AheadOf) > 0, ok) {
 		return false, nil
 	}
 	return loomrecipe.PastPlanApproval(recipe, producer)
@@ -345,11 +330,5 @@ func aheadSnapshot(l *lymcwd.Location, slug string) (loomshed.AheadSnapshot, err
 	if err != nil {
 		return loomshed.AheadSnapshot{}, err
 	}
-	plan := map[string][]byte{}
-	for rel, data := range read.Files {
-		if name, inPlan := strings.CutPrefix(rel, planRel+"/"); inPlan && !strings.Contains(name, "/") {
-			plan[name] = data
-		}
-	}
-	return loomshed.AheadSnapshot{Tip: read.Tip, Record: read.Files[recordRel], Plan: plan}, nil
+	return loomshed.AheadSnapshot{Tip: read.Tip, Record: read.Files[recordRel], Plan: loomcore.TopLevelPlanFiles(read.Files, planRel)}, nil
 }

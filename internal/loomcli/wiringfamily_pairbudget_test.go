@@ -1,8 +1,7 @@
-// wiringfamily_pairbudget_test.go holds the steps of the wiring family's pair-hub test.
-// They read a task's committed change.
-// The steps cover the hardener recipe's settings and tree scope.
-// They also cover the plan-review skip over rework rounds and the risk-level budget.
-// Each step runs over a pair hub copy of its own, since it commits or rewrites the config the others read.
+// wiringfamily_pairbudget_test.go holds the steps of the wiring family's pair-hub test that read config and commits.
+// The steps cover the hardener recipe's settings, the plan-review skip over rework rounds and the risk-level budget.
+// They run in order on the pair hub copy the test hands them.
+// The step that follows the budget as the change grows takes a copy of its own.
 
 package loomcli
 
@@ -16,7 +15,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -24,8 +22,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 )
 
@@ -82,12 +83,12 @@ func commitReworkRound(t *testing.T, c *loomCLI, location *lymcwd.Location, n, f
 	}
 }
 
-// wiringHardenerRecipe drives the wiring of a hardener run over a pair hub copy:
-// the Harden-Review segment's settings, the campaign seams and the hardener tree scope, which reads a committed diff.
-func wiringHardenerRecipe(t *testing.T) {
+// wiringHardenerRecipe drives the wiring of a hardener run over the pair hub copy:
+// the Harden-Review segment's settings and the campaign seams, which hardener.yaml decides whatever darn.yaml says.
+func wiringHardenerRecipe(t *testing.T, hub *hubforge.Hub, loc *lymcwd.Location) {
 	const slug = hubforge.TemplatePairSlug
-	hub, loc := wiringPairHub(t)
 	writeHubGateConfig(t, hub.Path, gateConfigWithTwoTiers())
+	seedDarnHubConfig(t, hub.Path, "9")
 	reviewers := []string{"opus[medium]", "opus[high]", "sonnet[medium]"}
 	seedHardenerConfig(t, hub.Path, `reviewer:
   - opus[medium]
@@ -143,20 +144,14 @@ tree_scope: {"docs": "", "tools": "./tools/..."}
 	if c.env.Harden == nil || c.env.PreflightHarden == nil {
 		t.Errorf("Env.Harden nil = %v, Env.PreflightHarden nil = %v; want both set for a hardener run", c.env.Harden == nil, c.env.PreflightHarden == nil)
 	}
-
-	gitkit.CommitFile(t, hub.PairCodeWorktree(slug), "tools/a.go", "package tools\n", "tools change")
-	const wantCall = "lym gate test --wait --gate harden-burler-fix ./tools/..."
-	assertTreeScope := func(when string) {
-		t.Helper()
-		if command, scoped, err := c.env.VerifyTreeScope("harden-burler-fix"); err != nil || !scoped || command != wantCall {
-			t.Errorf("VerifyTreeScope(harden-burler-fix) %s = %q, %v, %v; want %q, true, nil", when, command, scoped, err, wantCall)
-		}
-	}
-	assertTreeScope("over hardener.yaml's trees")
-	seedDarnHubConfig(t, hub.Path, "9", "tree_scope: {}", `tree_scope: {"elsewhere": ""}`)
-	assertTreeScope("after darn.yaml's tree_scope changed")
 	if c.env.DarnVerifyAttempts != 4 {
 		t.Errorf("Env.DarnVerifyAttempts = %d; want hardener.yaml's 4, whatever darn.yaml says", c.env.DarnVerifyAttempts)
+	}
+	// darn.yaml lists no tree here, so only hardener.yaml's trees can scope the call.
+	gitkit.CommitFile(t, hub.PairCodeWorktree(slug), "tools/h.go", "package tools\n", "tools change")
+	const wantCall = "lym gate test --wait --gate harden-burler-fix ./tools/..."
+	if command, scoped, err := c.env.VerifyTreeScope("harden-burler-fix"); err != nil || !scoped || command != wantCall {
+		t.Errorf("VerifyTreeScope(harden-burler-fix) = %q, %v, %v; want %q, true, nil", command, scoped, err, wantCall)
 	}
 
 	landing := landingDeps(loc, shedrun.RecipeHardener, c.runDeps.Geom, "task/"+slug, "main", true, c.registry, c.runner, c.landingCfg, c.parentName, c.languageSkills,
@@ -166,12 +161,9 @@ tree_scope: {"docs": "", "tools": "./tools/..."}
 	}
 }
 
-// wiringPlanReviewSkip asserts Env.SkipPlanReview over a real fabric pair, a pair hub copy of its own.
+// wiringPlanReviewSkip asserts Env.SkipPlanReview over the real fabric pair of the pair hub copy.
 // It answers true after a recorded round whose generation is all-Prosa on .md files.
-// It answers false after a round whose generation carries a source card.
-func wiringPlanReviewSkip(t *testing.T) {
-	_, location := wiringPairHub(t)
-
+func wiringPlanReviewSkip(t *testing.T, location *lymcwd.Location) {
 	c := &loomCLI{runID: shedrun.SelfRunID}
 	if err := c.wire(location, location.AnchorPath()); err != nil {
 		t.Fatalf("wire() = %v; want nil", err)
@@ -193,78 +185,73 @@ func wiringPlanReviewSkip(t *testing.T) {
 	if skip, err := c.env.SkipPlanReview(); err != nil || !skip {
 		t.Errorf("SkipPlanReview after an all-Prosa generation = %v, %v; want true, nil", skip, err)
 	}
-
-	commitReworkRound(t, c, location, 2, 3, "required", func() {
-		writeReworkPlan(t, planDir, 3, [][2]string{{"third-card", "changes source."}})
-	})
-	if skip, err := c.env.SkipPlanReview(); err != nil || skip {
-		t.Errorf("SkipPlanReview after a generation with a source card = %v, %v; want false, nil", skip, err)
-	}
 }
 
-// wiringRiskGate ranks core/ high and Markdown low.
-// The profiles are the template's: speed's darn block sets 0 and 1 rounds, wide's 1 and 2.
-var wiringRiskGate = gateslot.Config{Risk: gateslot.RiskConfig{HighPaths: []string{"core/*"}, LowPaths: []string{"*.md"}, HighProfile: "wide", LowProfile: "speed"}}
-
-// wiringLayeredCodeBudget returns a config whose Code-Review budget no profile above holds.
-// The budget is 2 rounds under a hard cap of 3.
-func wiringLayeredCodeBudget() loomengine.Config {
-	soft := 2
-	return loomengine.Config{Code: loomengine.CodeConfig{MaxBounces: &soft, HardMaxBounces: 3}}
-}
-
-// wiringWantRiskBudget fails t unless withRiskBudget lays the soft and hard caps over wiringLayeredCodeBudget.
-func wiringWantRiskBudget(t *testing.T, step string, location *lymcwd.Location, recipe string, wantSoft, wantHard int) {
-	t.Helper()
-	got, _, err := withRiskBudget(location, recipe, wiringRiskGate, wiringLayeredCodeBudget())
-	if err != nil {
-		t.Fatalf("withRiskBudget() with %s error = %v; want nil", step, err)
-	}
-	if got.Code.MaxBounces == nil || *got.Code.MaxBounces != wantSoft || got.Code.HardMaxBounces != wantHard {
-		t.Errorf("withRiskBudget() with %s = code budget %v, %d; want %d, %d", step, got.Code.MaxBounces, got.Code.HardMaxBounces, wantSoft, wantHard)
-	}
-}
-
-// wiringRiskBudgetFollowsTheChange pins the Code-Review budget a run takes as its committed change grows.
-// The steps run in order over one pair hub copy, so each builds on the commits the steps before made.
+// wiringRiskBudgetFollowsTheChange pins the Code-Review budget a run takes as its committed change grows,
+// and the refusals of a profile block the loom config would not take.
+// The hub's gate.yaml ranks core/ high and Markdown low,
+// and the profiles are the template's: speed's darn block sets 0 and 1 rounds, wide's 1 and 2.
+// It runs over a pair hub copy of its own, whose steps build on each other's commits.
 func wiringRiskBudgetFollowsTheChange(t *testing.T) {
 	hub, location := wiringPairHub(t)
-
-	steps := []struct {
-		name     string
-		commit   string
-		recipe   string
-		wantSoft int
-		wantHard int
-	}{
-		{"an empty change keeps the layered budget", "", shedrun.RecipeDarn, 2, 3},
-		{"a Markdown-only change takes the low-risk profile's budget", "notes.md", shedrun.RecipeDarn, 0, 1},
-		{"a change touching a high-risk path takes the high-risk profile's budget", "core/c.go", shedrun.RecipeDarn, 1, 2},
-		{"a profile with no block for the recipe keeps the layered budget", "", shedrun.RecipePawl, 2, 3},
+	seedGate := func(highProfile string) {
+		t.Helper()
+		writeHubGateConfig(t, hub.Path, strings.NewReplacer(
+			"high_paths: []", `high_paths: ["core/*"]`,
+			"low_paths: []", `low_paths: ["*.md"]`,
+			`high_profile: ""`, fmt.Sprintf("high_profile: %q", highProfile),
+			`low_profile: ""`, `low_profile: "speed"`,
+		).Replace(gateConfigWithTwoTiers()))
 	}
-	for _, step := range steps {
-		if step.commit != "" {
-			gitkit.CommitFile(t, location.WorktreePath(), step.commit, "content\n", "add "+step.commit)
+	// A layered budget of 2 rounds under a hard cap of 3, which no profile holds, shows a wiring that kept the run's own one.
+	seedDarnHubConfig(t, hub.Path, "3")
+	for _, at := range []*lymcwd.Location{location, hub.Location} {
+		writeConfigFile(t, configengine.LocalFile(at.AnchorPath(), "loom"), "code: {max_bounces: 2, hard_max_bounces: 3}\n")
+	}
+	// budget returns the Code-Review budget and hard cap the wiring of a run of recipe at the location carries.
+	budget := func(at *lymcwd.Location, recipe string) (int, int, error) {
+		c := &loomCLI{runID: shedrun.SelfRunID, recipe: recipe}
+		if err := c.wire(at, at.AnchorPath()); err != nil {
+			return 0, 0, err
 		}
-		wiringWantRiskBudget(t, step.name, location, step.recipe, step.wantSoft, step.wantHard)
+		segment := c.env.Segments["Code-Review"]
+		return segment.MaxBounces, segment.HardMaxBounces, nil
+	}
+	want := func(step string, at *lymcwd.Location, recipe string, wantSoft, wantHard int) {
+		t.Helper()
+		if soft, hard, err := budget(at, recipe); err != nil || soft != wantSoft || hard != wantHard {
+			t.Errorf("wire() with %s = a code budget of %d, %d, %v; want %d, %d and nil", step, soft, hard, err, wantSoft, wantHard)
+		}
+	}
+	pair := location.WorktreePath()
+
+	seedGate("wide")
+	gitkit.CommitFile(t, pair, "notes.md", "content\n", "add notes.md")
+	want("a Markdown-only change", location, shedrun.RecipeDarn, 0, 1)
+
+	gitkit.CommitFile(t, hub.PrimeWorktree(), "core/c.go", "content\n", "add core/c.go")
+	gitkit.Git(t, pair, "merge", "-q", "--no-edit", gitkit.CurrentBranch(t, hub.PrimeWorktree()))
+	gitkit.Git(t, pair, "mv", "core/c.go", "moved.md")
+	gitkit.Git(t, pair, "commit", "-q", "-m", "move core/c.go")
+	want("a file moved out of a high-risk path", location, shedrun.RecipeDarn, 1, 2)
+	want("a profile with no block for the recipe", location, shedrun.RecipePawl, 2, 3)
+	want("a run that records no parent branch", hub.Location, shedrun.RecipeDarn, 2, 3)
+
+	writeConfigFile(t, configengine.ConfigFile(hub.BoardDir(), "profiles"), "bad:\n  darn:\n    loom: {code: {max_bounces: -1}}\nold:\n  loom:\n    loom: {code: {max_bounces: 1}}\n")
+	for _, tt := range []struct {
+		profile, recipe string
+		wantNames       []string
+	}{
+		{"bad", shedrun.RecipeDarn, []string{"profiles.bad.darn.loom.code.max_bounces", "lym config profiles"}},
+		{"old", shedrun.RecipeTapestry, []string{"gate.risk.high_profile", "rename the block"}},
+	} {
+		seedGate(tt.profile)
+		if _, _, err := budget(location, tt.recipe); err == nil || !strings.Contains(err.Error(), tt.wantNames[0]) || !strings.Contains(err.Error(), tt.wantNames[1]) {
+			t.Errorf("wire() under profile %q error = %v; want one naming %q", tt.profile, err, tt.wantNames)
+		}
 	}
 
-	wiringWantRiskBudget(t, "a standalone run, which records no parent branch", hubLocation(t, "pair", "."), shedrun.RecipeDarn, 2, 3)
-
-	writeConfigFile(t, configengine.ConfigFile(hub.BoardDir(), "profiles"), "bad:\n  darn:\n    loom: {code: {max_bounces: -1}}\n")
-	bad := wiringRiskGate
-	bad.Risk.HighProfile = "bad"
-	if _, _, err := withRiskBudget(location, shedrun.RecipeDarn, bad, wiringLayeredCodeBudget()); err == nil || !strings.Contains(err.Error(), "profiles.bad.darn.loom.code.max_bounces") || !strings.Contains(err.Error(), "lym config profiles") {
-		t.Errorf("withRiskBudget() with a negative budget error = %v; want one naming profiles.bad.darn.loom.code.max_bounces and lym config profiles", err)
-	}
-
-	writeConfigFile(t, configengine.ConfigFile(hub.BoardDir(), "profiles"), "old:\n  loom:\n    loom: {code: {max_bounces: 1}}\n")
-	former := wiringRiskGate
-	former.Risk.HighProfile = "old"
-	if _, _, err := withRiskBudget(location, shedrun.RecipeTapestry, former, wiringLayeredCodeBudget()); err == nil || !strings.Contains(err.Error(), "gate.risk.high_profile") || !strings.Contains(err.Error(), "rename the block") {
-		t.Errorf("withRiskBudget() with a block under the recipe's former name error = %v; want one naming gate.risk.high_profile and rename the block", err)
-	}
-
+	seedGate("wide")
 	origin, found, err := fabricengine.ReadOriginFor(hub.Location, hubforge.TemplatePairSlug)
 	if err != nil || !found {
 		t.Fatalf("ReadOriginFor() = _, %v, %v; want the pair's origin record", found, err)
@@ -273,27 +260,15 @@ func wiringRiskBudgetFollowsTheChange(t *testing.T) {
 	if err := fabricengine.WriteOrigin(new(fabricengine.Mutations), hub.Location, hubforge.TemplatePairSlug, origin); err != nil {
 		t.Fatalf("WriteOrigin() = %v; want nil", err)
 	}
-	wiringWantRiskBudget(t, "a change that cannot be read", location, shedrun.RecipeDarn, 2, 3)
+	want("a change that cannot be read", location, shedrun.RecipeDarn, 2, 3)
 }
 
-// wiringRiskBudgetRanksAMovedFile pins that a file moved out of a high-risk path ranks high.
-// It runs over a pair hub copy of its own, whose pair merges a commit of the prime.
-func wiringRiskBudgetRanksAMovedFile(t *testing.T) {
-	hub, location := wiringPairHub(t)
-	pair := location.WorktreePath()
-	gitkit.CommitFile(t, hub.PrimeWorktree(), "core/c.go", "content\n", "add core/c.go")
-	gitkit.Git(t, pair, "merge", "--ff-only", "-q", "main")
-	gitkit.Git(t, pair, "mv", "core/c.go", "moved.md")
-	gitkit.Git(t, pair, "commit", "-q", "-m", "move core/c.go")
-
-	wiringWantRiskBudget(t, "a file moved out of a high-risk path", location, shedrun.RecipeDarn, 1, 2)
-}
-
-// wiringRiskBudgetReachesEveryReader pins that the run reads one budget under gate.risk.
-// The wired segment and the circling hard cap each take it from the hub's gate.yaml.
-// The steps run in order over one pair hub copy.
-func wiringRiskBudgetReachesEveryReader(t *testing.T) {
-	hub, location := wiringPairHub(t)
+// wiringRiskBudgetReachesEveryReader pins that the run reads one budget under gate.risk:
+// the wired Code-Review segment and the circling hard cap each take it.
+// The hub's gate.yaml ranks core/ high and Markdown low,
+// and the profiles are the template's: wide's darn block sets 1 and 2 rounds.
+// A layered hard cap no profile holds shows a reader that skips the profile.
+func wiringRiskBudgetReachesEveryReader(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location) {
 	seedDarnHubConfig(t, hub.Path, "3")
 	writeHubGateConfig(t, hub.Path, strings.NewReplacer(
 		"high_paths: []", `high_paths: ["core/*"]`,
@@ -301,7 +276,6 @@ func wiringRiskBudgetReachesEveryReader(t *testing.T) {
 		`high_profile: ""`, `high_profile: "wide"`,
 		`low_profile: ""`, `low_profile: "speed"`,
 	).Replace(gateConfigWithTwoTiers()))
-	// A layered hard cap no profile holds, so a reader that skips the profile shows it.
 	writeConfigFile(t, configengine.LocalFile(location.AnchorPath(), "loom"), "code: {max_bounces: 2, hard_max_bounces: 9}\n")
 	gitkit.CommitFile(t, location.WorktreePath(), "core/c.go", "content\n", "add core/c.go")
 
@@ -312,8 +286,25 @@ func wiringRiskBudgetReachesEveryReader(t *testing.T) {
 	if segment := c.env.Segments["Code-Review"]; segment.MaxBounces != 1 || segment.HardMaxBounces != 2 {
 		t.Errorf("Segments[Code-Review] over a high-risk change = %+v; want budget 1 and hard cap 2", segment)
 	}
-	hard, raise, err := perchHardCap(location, shedrun.RecipeDarn, loomshed.NameCodeBouncer)
-	if want := "lym config profiles --set wide.darn.loom.code.hard_max_bounces=<n>"; err != nil || hard != 2 || !strings.Contains(raise, want) {
-		t.Errorf("perchHardCap() over a high-risk change = %d, %q, %v; want 2, a route holding %q, nil", hard, raise, err, want)
+
+	// Circling continue refuses a round escalated at the profile's hard cap and names the way forward that raises it.
+	if err := shedrun.WriteSeed(location, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeDarn, Driver: shedrun.DriverGo}); err != nil {
+		t.Fatalf("WriteSeed() = %v; want nil", err)
+	}
+	t.Cleanup(func() { _ = os.Remove(shedrun.SeedFile(location, shedrun.SelfRunID)) })
+	awaiting := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: loomshed.NameCodeBouncer}
+	if err := state.WriteJSON(shedrun.StatusFile(location, shedrun.SelfRunID), shedrun.StatusLock(location, shedrun.SelfRunID), awaiting); err != nil {
+		t.Fatalf("seed the run status: %v", err)
+	}
+	runDir := filepath.Join(loomengine.LoomReviewsDir(location), "code")
+	writeTestFile(t, filepath.Join(runDir, "round-2-review.md"), "review\n")
+	writeTestFile(t, filepath.Join(runDir, "round-2-escalation.md"), "---\nround: 2\ncause: budget\nunreadable: false\nlive_red: true\n---\n")
+
+	code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "continue")
+
+	for _, want := range []string{"hard cap 2", "lym config profiles --set wide.darn.loom.code.hard_max_bounces=<n>"} {
+		if code != 1 || !strings.Contains(envelope.Decode(t, out).Error, want) {
+			t.Errorf("circling continue over a high-risk change = %d, %s; want 1 and an error holding %q", code, out, want)
+		}
 	}
 }

@@ -134,7 +134,7 @@ func TestNoticeSeams_StampTheNoticesTheyPost(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "")
 
-	h := hubforge.CopyHub(t, pairHubShape)
+	h := copyHubTemplate(t, pairHubRegistration)
 	startNoticeOrch(t, h)
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(hubforge.TemplatePairSlug))
 	if err != nil {

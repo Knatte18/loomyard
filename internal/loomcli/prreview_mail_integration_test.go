@@ -74,7 +74,7 @@ func TestPRReviewGateFailureMail(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "")
 
-	h := hubforge.CopyHub(t, pairHubShape)
+	h := copyHubTemplate(t, pairHubRegistration)
 	const slug = hubforge.TemplatePairSlug
 	once := hubforge.TestShortname + ":pr-once"
 	again := hubforge.TestShortname + ":pr-again"

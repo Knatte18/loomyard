@@ -1,6 +1,6 @@
 // smoke_helpers_test.go holds the fixtures and subprocess helpers shared by the integration-tier and tmux-tier smoke files:
-// a real wired hub with one pair, the runner of the built cmd/lym binary, the run seeds, the bad-reed-config fixture,
-// and a run planted Stuck at Record-Seed.
+// the hub-template copy helper, a real wired hub, the runner of the built cmd/lym binary, and the run seeds.
+// It also holds the bad-reed-config fixture and a run planted Stuck at Record-Seed.
 // It spawns git and runs lym, and holds no test function, so it names no tier.
 
 package loomcli
@@ -76,19 +76,13 @@ func loggedInAccountEnv(t *testing.T) []string {
 	return []string{"HOME=" + home, "XDG_STATE_HOME=" + t.TempDir()}
 }
 
-// wiredPairSlug is the pair every providerless pair template holds.
+// wiredPairSlug is the pair every providerless hub holds.
 const wiredPairSlug = "loom-smoke-task"
 
-// providerlessPairRegistration returns the template of a real fabric hub that holds the pair wiredPairSlug.
+// providerlessPairsRegistration returns the template of a real fabric hub that holds one pair for each of slugs.
 // The hub carries every module's config template, with the providerless overrides every smoke fixture seeds,
 // and the reed config reedConfig returns.
-// AddPair writes and commits the pair's origin record, so a copy's first "loom start" call needs no --parent flag.
-func providerlessPairRegistration(key string, reedConfig func(testing.TB) string) *hubforge.Registration {
-	return providerlessPairsRegistration(key, reedConfig, wiredPairSlug)
-}
-
-// providerlessPairsRegistration returns the template of a real fabric hub that holds one pair for each of slugs.
-// It carries the config and the origin records providerlessPairRegistration describes.
+// AddPair writes and commits each pair's origin record, so a copy's first "loom start" call needs no --parent flag.
 // The pairs are added serially while the template is built, so a copy's tests never add a pair concurrently.
 func providerlessPairsRegistration(key string, reedConfig func(testing.TB) string, slugs ...string) *hubforge.Registration {
 	return &hubforge.Registration{
@@ -155,17 +149,12 @@ func recordsPathspecStatus(t *testing.T, dir, relPath string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// wiredPairRegistration is the template of a hub with reed's shipped config and the pair wiredPairSlug.
-var wiredPairRegistration = providerlessPairRegistration("loomcli-wired-pair", func(testing.TB) string {
-	return reedengine.ConfigTemplate()
-})
-
-// newWiredPairFixture copies the wired-pair template, a real fabric hub with every module's config and one worktree pair.
-// That is the shape every test in this suite needs before it can bootstrap loom.
+// newWiredPairFixture copies the providerless hub, a real fabric hub with every module's config and worktree pairs.
+// It returns the pair wiredPairSlug, the one every test in this suite needs before it can bootstrap loom.
 func newWiredPairFixture(t *testing.T) (h *hubforge.Hub, loc *lymcwd.Location, worktree, slug string) {
 	t.Helper()
 
-	h = hubforge.CopyRegistered(t, wiredPairRegistration)
+	h = copyHubTemplate(t, providerlessHubRegistration)
 	worktree = h.PairCodeWorktree(wiredPairSlug)
 
 	var err error
@@ -373,7 +362,7 @@ const badReedUpSlug = wiredPairSlug
 
 // badReedUpRegistration is the template of a hub whose reed config carries an invalid mouse value, so reed Up fails.
 // Its config is otherwise the providerless config every smoke fixture seeds, and it holds the pair badReedUpSlug.
-var badReedUpRegistration = providerlessPairRegistration("loomcli-bad-reed-up", func(tb testing.TB) string {
+var badReedUpRegistration = providerlessPairsRegistration("loomcli-bad-reed-up", func(tb testing.TB) string {
 	var lines []string
 	replaced := false
 	for _, line := range strings.Split(reedengine.ConfigTemplate(), "\n") {
@@ -387,16 +376,14 @@ var badReedUpRegistration = providerlessPairRegistration("loomcli-bad-reed-up", 
 		tb.Fatalf("reed config template drift: no mouse: line found")
 	}
 	return strings.Join(lines, "\n")
-})
+}, badReedUpSlug)
 
 // newBadReedUpFixture copies the bad-reed-config template, whose reed config makes reed Up fail.
 // It seeds the copy's pair with seed and returns the resolved location and the worktree path.
-// A verb run against it reconciles the hub, which spawns a detached board sync,
-// so the fixture ends every process left under the copy before the copy is removed.
+// A verb run against it reconciles the hub, which spawns a detached board sync.
 func newBadReedUpFixture(t *testing.T, seed func(*testing.T, *lymcwd.Location)) (*lymcwd.Location, string) {
 	t.Helper()
-	h := hubforge.CopyRegistered(t, badReedUpRegistration)
-	waitForFixtureProcessesToExit(t, fixtureProcessPatience)
+	h := copyHubTemplate(t, badReedUpRegistration)
 	worktree := h.PairCodeWorktree(badReedUpSlug)
 	loc, err := lymcwd.Resolve(worktree)
 	if err != nil {
@@ -404,6 +391,17 @@ func newBadReedUpFixture(t *testing.T, seed func(*testing.T, *lymcwd.Location)) 
 	}
 	seed(t, loc)
 	return loc, worktree
+}
+
+// copyHubTemplate returns a copy of the hub registration's template, owned by t.
+// A verb run against the copy can leave a process under it, such as a detached `lym loom pusher` or `lym board sync`,
+// so the copy also registers the cleanup that ends every such process before the copy is removed.
+// Every hub copy in this package's tests goes through it.
+func copyHubTemplate(t *testing.T, registration *hubforge.Registration) *hubforge.Hub {
+	t.Helper()
+	hub := hubforge.CopyRegistered(t, registration)
+	waitForFixtureProcessesToExit(t, fixtureProcessPatience)
+	return hub
 }
 
 // fixtureProcessPatience is how long a fixture's cleanup waits for its temp dirs' processes to exit on their own.
@@ -445,7 +443,10 @@ func waitForFixtureProcessesToExit(t *testing.T, patience time.Duration) {
 	}
 	t.Cleanup(func() {
 		killed := map[int]bool{}
-		for deadline := time.Now().Add(patience); ; time.Sleep(fixtureProcessPoll) {
+		// The polls wait on a ticker's channel, so the test binary's count of sleeping goroutines sees none.
+		poll := time.NewTicker(fixtureProcessPoll)
+		defer poll.Stop()
+		for deadline := time.Now().Add(patience); ; <-poll.C {
 			left := processesUnder(root)
 			if len(left) == 0 {
 				return

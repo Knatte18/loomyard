@@ -82,7 +82,7 @@ func TestDecisionAdd_ArrasRunTakesTheRecordSeedPath(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Setenv(agentname.StrandNameEnv, "")
 
-	hub := hubforge.CopyHub(t, pairHubShape)
+	hub := copyHubTemplate(t, pairHubRegistration)
 	pair, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(hubforge.TemplatePairSlug))
 	if err != nil {
 		t.Fatalf("resolve the pair: %v", err)

@@ -77,12 +77,16 @@ const (
 	flowGateSlug            = "flow-gate"
 )
 
-// flowHubRegistration is the template of the providerless hub with reed's shipped config and the flow's pairs.
-// The lifecycle scenario runs on wiredPairSlug.
-var flowHubRegistration = providerlessPairsRegistration("loomcli-flow-hub", func(testing.TB) string {
+// providerlessHubRegistration is the template of the providerless hub with reed's shipped config.
+// It holds wiredPairSlug, the pair the lifecycle scenario and the wired fixtures run on.
+var providerlessHubRegistration = providerlessPairsRegistration("loomcli-providerless-hub", func(testing.TB) string {
 	return reedengine.ConfigTemplate()
-}, wiredPairSlug, flowStepSlug, flowBlockedSlug, flowLLMSlug, flowRunsSlug, flowRecordSeedSlug, flowRecordSeedArrasSlug,
-	flowBurlerSlug, flowHarvestSlug, flowRerunSlug, flowGateSlug)
+}, wiredPairSlug)
+
+// flowScenarioSlugs are the pairs the flow scenarios other than the lifecycle add to their copy of the providerless hub.
+// The hub's other users run on wiredPairSlug alone, so the template builds none of them.
+var flowScenarioSlugs = []string{flowStepSlug, flowBlockedSlug, flowLLMSlug, flowRunsSlug, flowRecordSeedSlug,
+	flowRecordSeedArrasSlug, flowBurlerSlug, flowHarvestSlug, flowRerunSlug, flowGateSlug}
 
 // resolveFlowPair returns the location and the worktree path of the pair slug in h.
 func resolveFlowPair(t *testing.T, h *hubforge.Hub, slug string) (*lymcwd.Location, string) {
@@ -112,7 +116,10 @@ func TestSmokeProviderlessHubFlows(t *testing.T) {
 	tmuxBinaryPath(t)
 	t.Parallel()
 	exe := lymbin.Build(t)
-	h := hubforge.CopyRegistered(t, flowHubRegistration)
+	h := copyHubTemplate(t, providerlessHubRegistration)
+	for _, slug := range flowScenarioSlugs {
+		hubforge.AddPair(t, h, slug)
+	}
 	hubLoc, _ := resolveFlowPair(t, h, wiredPairSlug)
 	registerHubTeardown(t, hubLoc)
 

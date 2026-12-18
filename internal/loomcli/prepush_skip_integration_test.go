@@ -19,24 +19,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// pusherPrePushRegistration is the hub of the "." anchor holding the pairs the skip closure's rows read:
-// the template pair, a pair at Finalize and a pair that is paused.
-// The test writes each pair's status or pause record after its copy.
-var pusherPrePushRegistration = &hubforge.Registration{
-	Key:  "loomcli-pusher-prepush",
-	Base: hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug, "finalizing", "paused"}},
-}
-
 // TestNewPrePushCheckSkip asserts the skip closure newPrePushCheck builds reads its inputs as skipsCheck expects.
 // Pushes off skip the check, the hub's prime skips it, a paused pair skips it, and a pair at Finalize skips it;
 // a pair with no pause and no status does not skip it.
 // The pusher's check, from newPusherPrePushCheck, runs on a paused pair,
 // and it is the check the pusher verb's guard runs.
 //
+// The rows read the pair hub's template pair and the pairs finalizing and paused, which the test adds to its copy.
+// The test writes each pair's status or pause record after adding it.
+//
 // It is serial because it sets environment variables.
 func TestNewPrePushCheckSkip(t *testing.T) {
 	tiergate.Require(t, 1)
-	hub := hubforge.CopyRegistered(t, pusherPrePushRegistration)
+	hub := copyHubTemplate(t, pairHubRegistration)
+	hubforge.AddPair(t, hub, "finalizing")
+	hubforge.AddPair(t, hub, "paused")
 	prime, err := lymcwd.ResolveWorktree(hub.PrimeWorktree())
 	if err != nil {
 		t.Fatalf("ResolveWorktree(prime) error = %v; want nil", err)

@@ -22,30 +22,15 @@ import (
 const (
 	beamPullRequestURL = "https://github.com/o/r/pull/7"
 
-	// recordsLandingBeam is the beam pair, marked as a beam when the template is built.
-	recordsLandingBeam = "landing-beam"
 	// recordsMarkedPair and recordsHaltedPair are plain pairs, whose beam mark is the step's own work.
 	recordsMarkedPair = "marked-pair"
 	recordsHaltedPair = "halted-pair"
 )
 
-// recordsBeamPairsRegistration is the template of a hub holding a beam pair and two plain pairs.
-// The beam pair is added first, so it sees a hub with no beam config of its own.
-// The hub's beam config sets both account keys and max_runs.
-// It is committed before the plain pairs are added, so they fork holding it.
-var recordsBeamPairsRegistration = &hubforge.Registration{
-	Key:  "loomcli-records-beam-pairs",
-	Base: hubforge.Shape{Anchor: "."},
-	Build: func(tb testing.TB, h *hubforge.Hub) {
-		hubforge.AddPairWith(tb, h, recordsLandingBeam, fabricengine.AddOptions{Beam: true})
-		hubforge.SeedConfig(tb, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\nmax_runs: 3\n"})
-		hubforge.AddPair(tb, h, recordsMarkedPair)
-		hubforge.AddPair(tb, h, recordsHaltedPair)
-	},
-}
-
 // TestRecordsFamily_BeamPairClosuresWriteTheirRecords drives the pawl run's production closures.
-// They run over one copy of the beam hub.
+// They run over one copy of the beam hub, whose beam testBeam sees a hub with no beam config of its own.
+// The copy then gets a hub beam config that sets both account keys and max_runs.
+// It also gets the pairs recordsMarkedPair and recordsHaltedPair, which fork holding that config.
 // The beam mark drops the accounts the beam forked with and commits the drop.
 // The landing record seams read and drop the recorded pull request and commit the landing directory.
 // Each step works on a pair of its own, so the steps share the hub and not a pair's state.
@@ -53,7 +38,10 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyRegistered(t, recordsBeamPairsRegistration)
+	h := copyHubTemplate(t, beamHubRegistration)
+	hubforge.SeedConfig(t, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\nmax_runs: 3\n"})
+	hubforge.AddPair(t, h, recordsMarkedPair)
+	hubforge.AddPair(t, h, recordsHaltedPair)
 	resolve := func(t *testing.T, slug string) *lymcwd.Location {
 		t.Helper()
 		location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
@@ -118,17 +106,17 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 	// The read seam names the pull request the landing record holds.
 	// The drop seam rewrites the record with none and commits the landing directory.
 	t.Run("LandingRecordDropRewritesTheRecordAndCommitsTheLandingDirectory", func(t *testing.T) {
-		beam := resolve(t, recordsLandingBeam)
+		beam := resolve(t, testBeam)
 		path, lockPath := loomengine.BeamLandingPath(beam), loomengine.BeamLandingLockPath(beam)
 		held := pawlengine.LandingPullRequest{Number: 7, URL: beamPullRequestURL, PushedHead: "abc"}
-		err := pawlengine.UpdateLanding(path, lockPath, recordsLandingBeam, func(rec *pawlengine.LandingRecord) error {
+		err := pawlengine.UpdateLanding(path, lockPath, testBeam, func(rec *pawlengine.LandingRecord) error {
 			rec.PullRequest = &held
 			return nil
 		})
 		if err != nil {
 			t.Fatalf("UpdateLanding() error = %v; want nil", err)
 		}
-		read, drop := beamLandingRecordSeams(beam, recordsLandingBeam)
+		read, drop := beamLandingRecordSeams(beam, testBeam)
 
 		if got, found, err := read(); err != nil || !found || got != (landingshed.BeamPullRequest{Number: 7, URL: beamPullRequestURL}) {
 			t.Fatalf("read() = %+v, %v, %v; want the recorded pull request", got, found, err)
@@ -141,7 +129,7 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 			t.Errorf("read() = %+v, %v, %v after the drop; want no pull request", got, found, err)
 		}
 		records := fabricengine.RecordsWorktree(beam)
-		if got, want := gitkit.Git(t, records, "log", "-1", "--format=%s"), "loom: drop the landed pull request from the landing record of "+recordsLandingBeam; got != want {
+		if got, want := gitkit.Git(t, records, "log", "-1", "--format=%s"), "loom: drop the landed pull request from the landing record of "+testBeam; got != want {
 			t.Errorf("records commit subject = %q; want %q", got, want)
 		}
 		if got := gitkit.Git(t, records, "status", "--porcelain"); got != "" {

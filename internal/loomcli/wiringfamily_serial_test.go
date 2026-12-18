@@ -27,8 +27,8 @@ import (
 )
 
 // TestWiring_SerialSeamsOverAPairHub proves a stale stamp reconciles before a circling verb loads,
-// and that the entry labels closure reads the board at each call.
-// Its hub shape is the one-pair hub.
+// and that the decision deps' entry labels closure reads the board at each call.
+// Its hub is the pair hub.
 // It is serial because the first step sets cobra.EnableTraverseRunHooks as cmd/lym does,
 // and the second sets the board skip variable; both are process-global.
 // The steps share the copy and run in order: the board entry the second writes stays out of the first.
@@ -90,19 +90,22 @@ func TestWiring_SerialSeamsOverAPairHub(t *testing.T) {
 		if err != nil {
 			t.Fatalf("OpenHub() error = %v; want nil", err)
 		}
-		labels := entryLabels(pair)
+		deps, err := newDecisionDeps(pair, shedrun.RecipeTapestry, "")
+		if err != nil {
+			t.Fatalf("newDecisionDeps() error = %v; want nil", err)
+		}
 
-		got, err := labels()
+		got, err := deps.entryLabels()
 		if err != nil || got != nil {
-			t.Fatalf("entryLabels()() with no board entry = %v, %v; want nil labels and no error", got, err)
+			t.Fatalf("entryLabels() with no board entry = %v, %v; want nil labels and no error", got, err)
 		}
 
 		want := []string{"bug"}
 		if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": "Fix it", "kind": "task", "labels": want}); err != nil {
 			t.Fatalf("UpsertTask(%v) error = %v; want nil", want, err)
 		}
-		if got, err := labels(); err != nil || !slices.Equal(got, want) {
-			t.Errorf("entryLabels()() = %v, %v; want %v and no error, read from the board at this call", got, err, want)
+		if got, err := deps.entryLabels(); err != nil || !slices.Equal(got, want) {
+			t.Errorf("entryLabels() = %v, %v; want %v and no error, read from the board at this call", got, err, want)
 		}
 	})
 }

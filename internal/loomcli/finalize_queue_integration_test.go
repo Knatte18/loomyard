@@ -1,6 +1,7 @@
 // finalize_queue_integration_test.go holds the shared fixture of the queued-Finalize flows.
-// It also holds the flow of a run that lands alone.
-// Each flow copies a registered hub template that holds every run its steps land.
+// It also holds the flow of runs that land alone.
+// Every flow copies the queue hub's registered template, which holds the runs of all flows.
+// A flow files board entries for its own runs alone.
 // It runs its steps one after another over that copy with the production landing wiring.
 // A step replaces the gate command and the two agent session seams, and provokes failures through state.
 // A step that lands through a pull request also replaces the GitHub API and the pair's origin.
@@ -46,7 +47,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// queueRun is a run a queue flow's template holds under the prime, with its work commit of slug.txt.
+// queueRun is a run the queue hub's template holds under the prime, with its work commit of slug.txt.
 // A non-empty extra names one more file the run commits after its work, holding extraContent.
 type queueRun struct {
 	slug                string
@@ -62,31 +63,37 @@ func plainRuns(slugs ...string) []queueRun {
 	return runs
 }
 
-// queueTemplate is the registered hub template of one queue flow's start state, and the runs its build adds.
-type queueTemplate struct {
-	registration *hubforge.Registration
-	runs         []queueRun
-}
+// queueRuns are the runs of every queue flow, in the order their pairs are added.
+// The work of third and of culprit also adds fail.txt, which fails the gate of failingGate.
+var queueRuns = slices.Concat(
+	plainRuns("alone", "keptentry"),
+	plainRuns("one", "two", "three"),
+	plainRuns("first", "second"),
+	[]queueRun{{slug: "third", extra: "fail.txt", extraContent: "fail\n"}},
+	plainRuns("fourth"),
+	[]queueRun{{slug: "culprit", extra: "fail.txt", extraContent: "fail\n"}},
+	plainRuns("waiting", "trail"),
+)
 
-// newQueueTemplate returns the template under key whose prime branch is on origin, with a pair per run.
+// queueHubRegistration is the template of the queue hub, whose prime branch is on origin.
+// It holds a pair per run of queueRuns.
 // The pairs branch from the prime as the build starts.
 // A step's merge-in then brings its run the landings of earlier steps.
-func newQueueTemplate(key string, runs ...queueRun) queueTemplate {
-	return queueTemplate{runs: runs, registration: &hubforge.Registration{
-		Key:  key,
-		Base: hubforge.Shape{Anchor: "."},
-		Build: func(tb testing.TB, h *hubforge.Hub) {
-			gitkit.Git(tb, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
-			for _, run := range runs {
-				hubforge.AddPair(tb, h, run.slug)
-				pair := h.PairCodeWorktree(run.slug)
-				gitkit.CommitFile(tb, pair, run.slug+".txt", run.slug+"\n", "the work of "+run.slug)
-				if run.extra != "" {
-					gitkit.CommitFile(tb, pair, run.extra, run.extraContent, "more work of "+run.slug)
-				}
+// The board holds no entry: a flow files the entries of its own runs alone.
+var queueHubRegistration = &hubforge.Registration{
+	Key:  "loomcli-queue-hub",
+	Base: hubforge.Shape{Anchor: "."},
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		gitkit.Git(tb, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
+		for _, run := range queueRuns {
+			hubforge.AddPair(tb, h, run.slug)
+			pair := h.PairCodeWorktree(run.slug)
+			gitkit.CommitFile(tb, pair, run.slug+".txt", run.slug+"\n", "the work of "+run.slug)
+			if run.extra != "" {
+				gitkit.CommitFile(tb, pair, run.extra, run.extraContent, "more work of "+run.slug)
 			}
-		},
-	}}
+		}
+	},
 }
 
 // queueHub is a parent fixture with the parent branch's real landing queue.
@@ -96,14 +103,11 @@ type queueHub struct {
 	store    *landingqueue.Store
 }
 
-// newQueueHub returns a queue hub over a copy of template, with the stencils of the per-binary cache.
-func newQueueHub(t *testing.T, template queueTemplate) *queueHub {
+// newQueueHub returns a queue hub over a copy of the queue hub template, with the stencils of the per-binary cache.
+// Only the runs named by slugs get a board entry.
+func newQueueHub(t *testing.T, slugs ...string) *queueHub {
 	t.Helper()
-	slugs := make([]string, len(template.runs))
-	for i, run := range template.runs {
-		slugs[i] = run.slug
-	}
-	f := newRegisteredRunsFixture(t, template.registration, slugs...)
+	f := newRegisteredRunsFixture(t, queueHubRegistration, slugs...)
 	stencils := t.TempDir()
 	seedStencilCopies(t, stencils)
 	return &queueHub{
@@ -205,21 +209,6 @@ func (q *queueHub) requireLandingStop(deps landingshed.Deps) {
 func (q *queueHub) taskHead(slug string) string {
 	q.t.Helper()
 	return gitkit.RevParse(q.t, q.h.PairCodeWorktree(slug), "HEAD")
-}
-
-// enqueue writes the entry of slug at its task head, with outcome and commit.
-func (q *queueHub) enqueue(slug string, outcome landingqueue.Outcome, commit string) {
-	q.t.Helper()
-	entry := landingqueue.Entry{
-		Slug: slug, Pair: q.h.PairCodeWorktree(slug), RunID: "earlier", PID: os.Getpid(),
-		TaskHead: q.taskHead(slug), JoinedAt: time.Now().UTC(),
-	}
-	if err := q.store.Join(entry); err != nil {
-		q.t.Fatalf("Join(%s): %v", slug, err)
-	}
-	if err := q.store.SetOutcome(slug, outcome, commit); err != nil {
-		q.t.Fatalf("SetOutcome(%s): %v", slug, err)
-	}
 }
 
 // join writes the entry of slug at its current heads as its own Finalize would, owned by this process.
@@ -433,19 +422,6 @@ func recordLandings(deps *landingshed.Deps) *landedCommits {
 	return seen
 }
 
-// onRestore runs act once, right after the first gate of a batch put the worktree back on its branch.
-func onRestore(deps *landingshed.Deps, act func()) {
-	restore, done := deps.Detach.Restore, false
-	deps.Detach.Restore = func() error {
-		err := restore()
-		if !done {
-			done = true
-			act()
-		}
-		return err
-	}
-}
-
 // beforeSync runs act before the second fetching read of the parent tips, the one the locked sync makes.
 func beforeSync(deps *landingshed.Deps, act func()) {
 	read, fetches := deps.ReadParentTips, 0
@@ -540,48 +516,15 @@ func (q *queueHub) requireRow(slug string, want shedrun.IndexRow) {
 	}
 }
 
-// loneTemplate holds the runs of TestFinalizeQueue_ARunLandsAlone.
-var loneTemplate = newQueueTemplate("loomcli-queue-lone", plainRuns("nonsquashing", "alone", "dropped", "keptentry")...)
-
 // TestFinalizeQueue_ARunLandsAlone lands single queued runs one after another over one hub.
-// Its steps cover what a run writes to the queue and how it lands alone under the parent lock with its gate record.
-// They also cover a landing the parent lost that lands again, and the entry a failed removal leaves.
+// Its steps cover how a run lands alone under the parent lock with its gate record and index row,
+// and the entry a failed removal leaves.
 // The steps share one hub and run one after another, so the test's subtests are not parallel.
 func TestFinalizeQueue_ARunLandsAlone(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	q := newQueueHub(t, loneTemplate)
-
-	// The run lands first, while its branch holds every parent commit, so no merge-in moves its task head.
-	q.phase(t, "ANonSquashingRunsEntryLandsAsATrailerMergeOfItsTaskHead", func(q *queueHub) {
-		t := q.t
-		deps := q.deps("nonsquashing", false, "true")
-		head := q.taskHead("nonsquashing")
-		var entry landingqueue.Entry
-		var records string
-		record := deps.RecordLanding
-		deps.RecordLanding = func(commit string, emptyDiff bool) error {
-			entry, _ = q.queued("nonsquashing")
-			records = gitkit.RevParse(t, q.h.PairRecordsSibling("nonsquashing"), "HEAD")
-			return record(commit, emptyDiff)
-		}
-		start := time.Now().UTC()
-
-		q.requireDone(deps)
-
-		message := "Land nonsquashing\n\nThe work of nonsquashing.\n\n" + fabriclayout.LandingTrailerKey + ": nonsquashing"
-		if entry.Slug != "nonsquashing" || entry.TaskHead != head || entry.RecordsHead != records || entry.Message != message || !entry.TrueMerge {
-			t.Errorf("entry = %+v; want nonsquashing at task head %s, records %s, message %q and a true merge", entry, head, records, message)
-		}
-		if entry.JoinedAt.Before(start) || entry.JoinedAt.After(time.Now().UTC()) {
-			t.Errorf("entry joined at %v; want a time during the call", entry.JoinedAt)
-		}
-		q.requireTrailerMerge("nonsquashing")
-		if got := q.rev("HEAD^2"); got != head {
-			t.Errorf("landing's second parent = %s; want the task head %s", got, head)
-		}
-	})
+	q := newQueueHub(t, "alone", "keptentry")
 
 	q.phase(t, "ARunLandsAloneUnderTheLockWithItsGateRecordAndIndexRow", func(q *queueHub) {
 		t := q.t
@@ -616,20 +559,6 @@ func TestFinalizeQueue_ARunLandsAlone(t *testing.T) {
 		kept, found, err := shedrun.ReadLandingRecord(shedrun.KeptDir(q.location("alone")))
 		if err != nil || !found || kept.KeptTip != head {
 			t.Errorf("landing record = %+v, %v, %v; want the kept tip %s", kept, found, err, head)
-		}
-	})
-
-	q.phase(t, "ALandedCommitTheParentDroppedIsLandedAgain", func(q *queueHub) {
-		t := q.t
-		commit := q.merge("dropped", q.h.PrimeWorktree())
-		q.enqueue("dropped", landingqueue.OutcomeLanded, commit)
-		gitkit.Git(t, q.h.PrimeWorktree(), "reset", "-q", "--keep", "HEAD~1")
-		gate, record := q.recordingGate()
-
-		q.requireDone(q.deps("dropped", true, gate))
-
-		if runs, _ := gateRuns(t, record); runs != 1 || !q.parentHolds("dropped.txt") {
-			t.Errorf("gate runs = %d, parent holds dropped = %v; want one gate and the work landed again", runs, q.parentHolds("dropped.txt"))
 		}
 	})
 

@@ -19,16 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// historyPawlRegistration is the template of a hub holding the beam pair dr-beam.
-// No board entry beyond the hub's own exists.
-var historyPawlRegistration = &hubforge.Registration{
-	Key:  "loomcli-history-pawl-hub",
-	Base: hubforge.Shape{Anchor: "."},
-	Build: func(tb testing.TB, h *hubforge.Hub) {
-		hubforge.AddPairWith(tb, h, "dr-beam", fabricengine.AddOptions{Beam: true})
-	},
-}
-
 // commitRecordVersion writes data as the discussion record of location and commits it with trailers.
 // It returns the commit's SHA.
 func commitRecordVersion(t *testing.T, location *lymcwd.Location, record runRecord, data string, trailers ...fabriclayout.Trailer) string {
@@ -123,7 +113,8 @@ func TestHistoryFamily_RecordHistoryOverRealCommits(t *testing.T) {
 	})
 }
 
-// TestHistoryFamily_PawlDrainOverABeam pins what the Beam-Await drain reads over one copy of the dr-beam hub.
+// TestHistoryFamily_PawlDrainOverABeam pins what the Beam-Await drain reads over one copy of the beam hub.
+// The drain reads the hub's beam pair testBeam, and the copy holds no board entry beyond the hub's own.
 // HoldsCommits reads whether the beam holds a commit its parent branch lacks.
 // WorkRemains reads true while an open member entry or a pair forked from the beam stands.
 // The checks change the one hub's board, pairs and beam branch in turn.
@@ -133,24 +124,24 @@ func TestHistoryFamily_PawlDrainOverABeam(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyRegistered(t, historyPawlRegistration)
-	beam, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("dr-beam"))
+	h := copyHubTemplate(t, beamHubRegistration)
+	beam, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(testBeam))
 	if err != nil {
-		t.Fatalf("lymcwd.ResolveWorktree(dr-beam) error = %v; want nil", err)
+		t.Fatalf("lymcwd.ResolveWorktree(%s) error = %v; want nil", testBeam, err)
 	}
-	deps, err := pawlDeps(beam, "dr-beam")
+	deps, err := pawlDeps(beam, testBeam)
 	if err != nil {
 		t.Fatalf("pawlDeps() error = %v; want nil", err)
 	}
 	boardPath := filepath.Join(h.BoardDir(), "board.json")
-	beamEntry := `{"id":0,"slug":"dr-beam","title":"Beam","kind":"project","labels":["bug"],"beam":true}`
-	memberEntry := `{"id":1,"slug":"dr-member","title":"Member","kind":"task","labels":["bug"],"project":"dr-beam","status":"draft"}`
+	beamEntry := `{"id":0,"slug":"` + testBeam + `","title":"Beam","kind":"project","labels":["bug"],"beam":true}`
+	memberEntry := `{"id":1,"slug":"dr-member","title":"Member","kind":"task","labels":["bug"],"project":"` + testBeam + `","status":"draft"}`
 
 	t.Run("HoldsCommitsReadsTheBeamAgainstItsParent", func(t *testing.T) {
 		if held, err := deps.HoldsCommits(); err != nil || held {
 			t.Errorf("HoldsCommits() before a commit = %v, %v; want false, nil", held, err)
 		}
-		gitkit.CommitFile(t, h.PairCodeWorktree("dr-beam"), "drain.txt", "work\n", "work on the beam")
+		gitkit.CommitFile(t, h.PairCodeWorktree(testBeam), "drain.txt", "work\n", "work on the beam")
 		if held, err := deps.HoldsCommits(); err != nil || !held {
 			t.Errorf("HoldsCommits() after a commit = %v, %v; want true, nil", held, err)
 		}
@@ -168,7 +159,7 @@ func TestHistoryFamily_PawlDrainOverABeam(t *testing.T) {
 		}
 
 		writeConfigFile(t, boardPath, `{"version":1,"entries":[`+beamEntry+`]}`)
-		hubforge.AddPairWith(t, h, "dr-child", fabricengine.AddOptions{SkipPush: true, Parent: "dr-beam"})
+		hubforge.AddPairWith(t, h, "dr-child", fabricengine.AddOptions{SkipPush: true, Parent: testBeam})
 		if remains, err := deps.WorkRemains(); err != nil || !remains {
 			t.Errorf("WorkRemains() with a child pair = %v, %v; want true, nil", remains, err)
 		}

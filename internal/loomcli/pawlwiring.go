@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battencli"
@@ -22,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -165,7 +165,7 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 			hub, err := prime()
 			if err != nil {
 				logger.Warn("loom: the prime did not resolve, so a notice names the beam's own start", "slug", slug, "error", err)
-				return "lym beam start " + slug
+				return loomcore.BeamStartCommand(slug)
 			}
 			return landingDobbyStartCommand(hub, slug)
 		},
@@ -209,7 +209,7 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 			if err != nil {
 				return false, err
 			}
-			return beam.HeadHoldsCommitsNotIn("refs/heads/" + origin.ParentBranch)
+			return beam.HeadHoldsCommitsNotIn(loomcore.LocalBranchRef(origin.ParentBranch))
 		},
 		WorkRemains: func() (bool, error) {
 			hub, err := prime()
@@ -244,29 +244,28 @@ func rootDrivenBeam(prime func() (*lymcwd.Location, error), slug string) (bool, 
 // the beam's own, or for a root-driven beam the worktree that drives its tasks.
 func landingDobbyWorktree(prime *lymcwd.Location, slug string) (string, error) {
 	rootDriven, err := hubgeom.RootDriven(prime, slug)
-	if err != nil || !rootDriven {
+	if err != nil {
 		return slug, err
 	}
-	driver, err := hubgeom.DriverOf(prime, slug)
-	if err != nil || driver != "" {
-		return driver, err
+	driver := ""
+	if rootDriven {
+		if driver, err = hubgeom.DriverOf(prime, slug); err != nil {
+			return driver, err
+		}
 	}
-	return prime.WorktreeName, nil
+	return loomcore.LandingDobbyWorktree(slug, rootDriven, driver, prime.WorktreeName), nil
 }
 
-// landingDobbyStartCommand returns the command that starts the dobby landingDobbyWorktree names for the beam slug:
-// `lym beam start root` for the prime's, else `lym beam start <worktree>`.
+// landingDobbyStartCommand returns the command that starts the dobby asking the landing of the beam slug.
+// For the prime's dobby it is `lym beam start root`.
 // A worktree that does not resolve is logged, and the command names the beam itself.
 func landingDobbyStartCommand(prime *lymcwd.Location, slug string) string {
 	worktree, err := landingDobbyWorktree(prime, slug)
-	switch {
-	case err != nil:
+	if err != nil {
 		logger.Warn("loom: the worktree whose dobby lands the beam did not resolve, so a notice names the beam's own start", "slug", slug, "error", err)
-		return "lym beam start " + slug
-	case worktree == prime.WorktreeName:
-		return "lym beam start root"
+		return loomcore.BeamStartCommand(slug)
 	}
-	return "lym beam start " + worktree
+	return loomcore.LandingDobbyStartCommand(worktree, prime.WorktreeName)
 }
 
 // dropForkedAccounts removes beam.account and beam.task_account from a new beam's worktree beam.yaml.
@@ -315,7 +314,7 @@ func dropForkedAccounts(hub, location *lymcwd.Location, slug string) error {
 		return nil
 	}
 	// The subject names the file's state and no removal, since this call may have removed nothing.
-	subject := fmt.Sprintf("loom: commit the beam.yaml of the new beam %s without the accounts it forked with", slug)
+	subject := loomcore.BeamYamlWithoutForkedAccountsSubject(slug)
 	if _, _, err := fabricengine.CommitRecordsPaths(fabricengine.NewMutations(""), fabricengine.RecordsWorktree(location), location.AnchorRel,
 		[]string{configengine.ConfigFileRel(beamsetting.Module)}, subject, fabricengine.SyncOptions{}); err != nil {
 		return fmt.Errorf("commit the drop of the accounts the beam %s forked with: %w", slug, err)
@@ -339,7 +338,7 @@ func runBeamUpStep(beamUp func() (orchcli.BeamUpReport, error), notify func(line
 // A dobby that did not start or a missing overview then reaches the operator without halting the row.
 // A notice that cannot be posted is logged, since the warnings are already in the log.
 func surfaceBeamUpWarnings(notify func(line string) error, slug string, warnings []string) {
-	line := beamUpWarningLine(slug, warnings)
+	line := loomcore.BeamUpWarningLine(slug, warnings)
 	if line == "" {
 		return
 	}
@@ -349,15 +348,6 @@ func surfaceBeamUpWarnings(notify func(line string) error, slug string, warnings
 	if err := notify(line); err != nil {
 		logger.Warn("loom: Beam-Up could not post its warnings to the beam's orch", "slug", slug, "cause", err)
 	}
-}
-
-// beamUpWarningLine returns the notice of the warnings the bring-up of the beam slug reported.
-// It returns the empty string when there are none.
-func beamUpWarningLine(slug string, warnings []string) string {
-	if len(warnings) == 0 {
-		return ""
-	}
-	return fmt.Sprintf("Beam-Up brought the beam %s up with warnings: %s", slug, strings.Join(warnings, "; "))
 }
 
 // openLandRequestWatch returns a channel that delivers a value whenever the land request changes.
@@ -443,43 +433,22 @@ func pawlRecheck(location *lymcwd.Location, slug string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pawlRecheckLines(slug, ready, blockers, refusal, registry, here, beamOwner, beamSubject, parentOwner, parentSubject), nil
-}
-
-// pawlRecheckLines words the failed landing re-check of the beam slug as lines, empty when every check passes.
-// Each way forward in a refusal is a line of its own; without a refusal, remaining work under the beam is one line.
-// A beam this machine does not own names `lym adopt <beamSubject>`.
-// That subject is the beam itself, or what a root-driven beam moves with.
-// A parent another machine owns names `lym adopt <parentSubject>`, where the subject is `root` for the prime.
-// A beam not flagged ready names `lym beam ready <slug>`.
-func pawlRecheckLines(slug string, ready bool, blockers battencli.BeamLandBlockers, refusal error, registry boardengine.Registry, here machinename.Identity, beamOwner, beamSubject, parentOwner, parentSubject string) []string {
-	var lines []string
-	switch {
-	case refusal != nil:
-		lines = append(lines, refusalWays(refusal)...)
-	case !blockers.Empty():
-		lines = append(lines, fmt.Sprintf("work remains under the beam %s; run `lym beam land %s` again once it is gone", slug, slug))
+	facts := loomcore.LandRecheckFacts{
+		Slug:            slug,
+		Ready:           ready,
+		WorkRemains:     !blockers.Empty(),
+		MachineName:     here.Name,
+		BeamOwner:       beamOwner,
+		BeamSubject:     beamSubject,
+		BeamElsewhere:   boardengine.OwnedElsewhere(beamOwner, registry, here),
+		ParentOwner:     parentOwner,
+		ParentSubject:   parentSubject,
+		ParentElsewhere: boardengine.OwnedElsewhere(parentOwner, registry, here),
 	}
-	if boardengine.OwnedElsewhere(beamOwner, registry, here) {
-		lines = append(lines, fmt.Sprintf("the beam %s is owned by %s, not this machine (%s): run `lym adopt %s` to take it", slug, beamOwner, here.Name, beamSubject))
+	if refusal != nil {
+		facts.Refused, facts.RefusalText = true, refusal.Error()
 	}
-	if boardengine.OwnedElsewhere(parentOwner, registry, here) {
-		lines = append(lines, fmt.Sprintf("the beam's parent is owned by %s, not this machine (%s): run `lym adopt %s` to take it", parentOwner, here.Name, parentSubject))
-	}
-	if !ready {
-		lines = append(lines, fmt.Sprintf("the beam %s is not flagged ready to merge: run `lym beam ready %s` to flag it", slug, slug))
-	}
-	return lines
-}
-
-// refusalWays splits the text of a land refusal into the ways forward it names, one string per way.
-// A text that names no way forward is returned whole, as one string.
-func refusalWays(refusal error) []string {
-	text := refusal.Error()
-	if _, ways, found := strings.Cut(text, "way forward: "); found {
-		return strings.Split(ways, "; ")
-	}
-	return []string{text}
+	return loomcore.LandRecheckLines(facts), nil
 }
 
 // pawlLandBlockers returns a function that reads the blockers of the beam slug for the land check.

@@ -33,7 +33,7 @@ func TestRecordsFamily_BoardSkipSeamsStoreSeedAndFinishTheRecords(t *testing.T) 
 	tiergate.Require(t, 1)
 	t.Setenv("BOARD_SKIP_GIT", "1")
 
-	hub := hubforge.CopyHub(t, pairHubShape)
+	hub := copyHubTemplate(t, pairHubRegistration)
 	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(hubforge.TemplatePairSlug))
 	if err != nil {
 		t.Fatalf("ResolveWorktree() error = %v; want nil", err)

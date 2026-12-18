@@ -1,4 +1,4 @@
-// historyfamily_pairhub_test.go holds the git history reads family's test over a hub holding one pair.
+// historyfamily_pairhub_test.go holds the git history reads family's test over the pair hub.
 // It reads the records commits that mark a config reconcile, and the task's code subject, merge base and branch commits.
 
 package loomcli
@@ -33,7 +33,7 @@ func TestHistoryFamily_OverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	hub := hubforge.CopyHub(t, pairHubShape)
+	hub := copyHubTemplate(t, pairHubRegistration)
 	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(hubforge.TemplatePairSlug))
 	if err != nil {
 		t.Fatalf("ResolveWorktree() error = %v; want nil", err)

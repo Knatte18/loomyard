@@ -28,7 +28,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -135,7 +134,7 @@ func TestIntegrationDriverBootstrap_ReturnsWithoutWaitingOnTheDriver(t *testing.
 
 	t.Setenv(verbsStubClaudeEnv, stubPath)
 
-	h := hubforge.CopyRegistered(t, verbsDriverBootstrapRegistration)
+	h := copyHubTemplate(t, verbsDriverBootstrapRegistration)
 	worktree := h.PairCodeWorktree(verbsDriverBootstrapSlug)
 	tmuxkit.KillOnCleanup(t, tmuxBinaryPath(t), reedengine.ServerName(h.Path))
 

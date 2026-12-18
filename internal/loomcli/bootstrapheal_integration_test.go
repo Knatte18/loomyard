@@ -24,7 +24,6 @@ func TestSeedAndCommitBootstrap_CommitsAnOriginRecordLeftUntracked(t *testing.T)
 	tiergate.Require(t, 1)
 	t.Parallel()
 	_, loc, worktree, slug := newWiredPairFixture(t)
-	waitForFixtureProcessesToExit(t, fixtureProcessPatience)
 	seedGoDriverRun(t, loc)
 	c := &loomCLI{runID: shedrun.SelfRunID}
 	if err := c.wire(loc, worktree); err != nil {

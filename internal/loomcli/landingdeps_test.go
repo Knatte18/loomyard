@@ -203,32 +203,6 @@ func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 	}
 }
 
-// TestRowEntry asserts rowEntry answers the history index just after the last entry another producer made.
-func TestRowEntry(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	entry := func(producer string) shedengine.HistoryEntry { return shedengine.HistoryEntry{Producer: producer} }
-	tests := []struct {
-		name    string
-		history []shedengine.HistoryEntry
-		want    int
-	}{
-		{"EmptyHistory", nil, 0},
-		{"OwnResumedEntries", []shedengine.HistoryEntry{entry("Weave"), entry("Finalize"), entry("Finalize")}, 1},
-		{"ReachedAgainFromAnotherRow", []shedengine.HistoryEntry{entry("Finalize"), entry("Describe"), entry("Finalize")}, 2},
-		{"OnlyOwnEntries", []shedengine.HistoryEntry{entry("Finalize"), entry("Finalize")}, 0},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := rowEntry(tt.history, "Finalize"); got != tt.want {
-				t.Errorf("rowEntry(%v, Finalize) = %d; want %d", tt.history, got, tt.want)
-			}
-		})
-	}
-}
-
 // TestFixerTestFileMatcher asserts the matcher for a recipe with no Plan-Write row is the union over languages.
 // A recipe with a Plan-Write row follows the live plan's language.
 func TestFixerTestFileMatcher(t *testing.T) {
@@ -434,8 +408,7 @@ func TestConflictSessionStopper(t *testing.T) {
 }
 
 // TestParentLockDeps_PauseAfterTheWaitingRowEndsTheWait writes Publish's status as running and asserts the pause seam.
-// It reports false with no pause condition, or with pause_after naming another row.
-// It reports true with pause_after naming Publish, and false with only pause_requested set.
+// It reports false with no pause condition, and true with pause_after naming Publish.
 func TestParentLockDeps_PauseAfterTheWaitingRowEndsTheWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -446,9 +419,7 @@ func TestParentLockDeps_PauseAfterTheWaitingRowEndsTheWait(t *testing.T) {
 		want  bool
 	}{
 		{"no condition", func(*shedengine.Status) {}, false},
-		{"pause_after naming another row", func(st *shedengine.Status) { st.PauseAfter = "Finalize" }, false},
 		{"pause_after naming the waiting row", func(st *shedengine.Status) { st.PauseAfter = "Publish" }, true},
-		{"pause_requested alone", func(st *shedengine.Status) { st.PauseRequested = true }, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

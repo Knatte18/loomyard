@@ -12,7 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -23,7 +22,7 @@ import (
 func TestPusherDeps_BoardPushCommitsTheBoardWrite(t *testing.T) {
 	tiergate.Require(t, 1)
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := copyHubTemplate(t, pairHubRegistration)
 	boardDir := fabriclayout.BoardDir(h.Location.HubPath)
 	board := gitrepo.New(boardDir)
 	deps := pusherDeps(h.Location, runpusher.BoardTarget(h.Location), prePushCheck{}, nil)

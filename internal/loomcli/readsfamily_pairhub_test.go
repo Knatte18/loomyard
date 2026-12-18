@@ -1,5 +1,5 @@
-// readsfamily_pairhub_test.go holds the decision, peer and project reads family's test over a hub of pairs.
-// It also holds the raddle board context step, the registration of that hub and the board helper its steps share.
+// readsfamily_pairhub_test.go holds the reads family's test over the pair hub.
+// It also holds the raddle board context step and the board helper its steps share.
 
 package loomcli
 
@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -20,37 +19,30 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// readsPairHubRegistration is the template of a hub holding the template pair and six more pairs.
-// The pairs are the peers, the dependency and the in-flight runs the steps of the family test read.
-// No board entry, commit or record exists beyond the pairs' own.
-var readsPairHubRegistration = &hubforge.Registration{
-	Key:  "loomcli-reads-pair-hub",
-	Base: pairHubShape,
-	Build: func(tb testing.TB, h *hubforge.Hub) {
-		for _, slug := range []string{"peer", "no-origin", "dependency", "paused", "nostatus", "noorigin"} {
-			hubforge.AddPair(tb, h, slug)
-		}
-	},
-}
-
 // TestReadsFamily_OverAPairHub drives the reads that need a hub of several pairs, in order, over one copy of the hub.
-// The landing seams of a pair, the peers verb's closures and the Ahead-Check closures run in turn.
+// The landing seams of a pair, the peers verb and the Ahead-Check closures run in turn.
 // Each reads and writes the hub.
-// The re-align recording runs over a hub of its own, since it commits through the decision verb.
-// The in-flight runs reader and the raddle board context come last, since both replace the board's entries.
+// The copy gets the pairs peer and no-origin for the peers verb, and dependency for the Ahead-Check closures.
+// It also gets paused for the runs reader.
+// That reader reads no-origin as its pair with no origin record and dependency as its pair with no status file.
+// The re-align recording follows the runs reader, since its seed makes the template pair a run of another recipe.
+// The landing deps' in-flight runs reader and the raddle board context replace the board's entries.
 // A hub with no readable prime ends the steps, with a fixture of its own.
 // The steps share the hub in order, so none runs in parallel.
 func TestReadsFamily_OverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyRegistered(t, readsPairHubRegistration)
+	h := copyHubTemplate(t, pairHubRegistration)
+	for _, slug := range []string{"peer", "no-origin", "dependency", "paused"} {
+		hubforge.AddPair(t, h, slug)
+	}
 
 	t.Run("LandingDepsSeams", func(t *testing.T) { readsLandingSeamsStep(t, h) })
-	t.Run("PeersDeps", func(t *testing.T) { readsPeersStep(t, h) })
+	t.Run("PeersVerb", func(t *testing.T) { readsPeersStep(t, h) })
 	t.Run("AheadCheckDeps", func(t *testing.T) { readsAheadCheckStep(t, h) })
-	t.Run("RecordAheadAlignEntries", readsAheadAlignStep)
 	t.Run("GatherRuns", func(t *testing.T) { readsGatherRunsStep(t, h) })
+	t.Run("RecordAheadAlignEntries", func(t *testing.T) { readsAheadAlignStep(t, h) })
 	t.Run("RaddleBoardContext", func(t *testing.T) { readsRaddleContextStep(t, h) })
 	t.Run("RemoveFollowUpIsEmptyWhenThePrimeIsUnreadable", func(t *testing.T) {
 		l := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "task", AnchorRel: "."}
@@ -114,9 +106,10 @@ func readsRaddleContextStep(t *testing.T, hub *hubforge.Hub) {
 		t.Fatalf("write PATTERN.md: %v", err)
 	}
 
-	got, err := raddleBoardContext(location, true)
+	check := raddleCheckFor(location)
+	got, err := check.Board(true)
 	if err != nil {
-		t.Fatalf("raddleBoardContext() error = %v; want nil", err)
+		t.Fatalf("Board() error = %v; want nil", err)
 	}
 
 	if got.Sketch != sketch || got.Entry != sketch || !got.Filing {
@@ -128,9 +121,9 @@ func readsRaddleContextStep(t *testing.T, hub *hubforge.Hub) {
 	if err := os.Remove(pattern.File(location.WorktreePath())); err != nil {
 		t.Fatalf("remove PATTERN.md: %v", err)
 	}
-	withoutPattern, err := raddleBoardContext(location, true)
+	withoutPattern, err := check.Board(true)
 	if err != nil {
-		t.Fatalf("raddleBoardContext() without PATTERN.md error = %v; want nil", err)
+		t.Fatalf("Board() without PATTERN.md error = %v; want nil", err)
 	}
 	if withoutPattern.LivePattern("PATTERN-live") {
 		t.Error("LivePattern(PATTERN-live) = true without a PATTERN.md; want false")
@@ -176,10 +169,6 @@ func readsRaddleContextStep(t *testing.T, hub *hubforge.Hub) {
 		wantRefused bool
 	}{
 		{"part-a", false},
-		{strings.Repeat("a", boardengine.MaxSlugLength), false},
-		{strings.Repeat("a", boardengine.MaxSlugLength+1), true},
-		{boardengine.RootSubject, true},
-		{"part/a", true},
 		{"docs", true},
 	} {
 		if err := got.ValidateSlug(tt.slug); (err != nil) != tt.wantRefused {

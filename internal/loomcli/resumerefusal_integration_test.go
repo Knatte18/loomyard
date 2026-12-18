@@ -28,7 +28,6 @@ func TestLoomResumeReconcilesThenRefusesWithoutLiveDriver(t *testing.T) {
 	t.Parallel()
 	exe := lymbin.Build(t)
 	_, loc, worktree, slug := newWiredPairFixture(t)
-	waitForFixtureProcessesToExit(t, fixtureProcessPatience)
 	seedGoDriverRun(t, loc)
 	seedAndCommitStatus(t, loc, slug)
 	deleteBoardLensesDefault(t, loc)

@@ -1,4 +1,4 @@
-// pusherfamily_integration_test.go holds the pusher family's parallel broad test over one copy of the one-pair hub.
+// pusherfamily_integration_test.go holds the pusher family's parallel broad test over one copy of the pair hub.
 // It covers the pusher verb at a held lock, the target a resume's pusher start hands over and the rescue seam's branches.
 
 package loomcli
@@ -38,7 +38,7 @@ func holdPusherLock(t *testing.T, target runpusher.Target) {
 	t.Cleanup(func() { _ = held.Release() })
 }
 
-// TestPusher_SeamsOverAHubWithOnePair drives the pusher seams of loomcli over one copy of the one-pair hub.
+// TestPusher_SeamsOverAHubWithOnePair drives the pusher seams of loomcli over one copy of the pair hub.
 // The steps run in order over the one copy:
 // the target a resume's pusher start hands over, which branch the rescue seam pushes for each attempt,
 // and the pusher verb's exit at a held lock.
@@ -48,7 +48,7 @@ func TestPusher_SeamsOverAHubWithOnePair(t *testing.T) {
 	t.Parallel()
 
 	const slug = hubforge.TemplatePairSlug
-	h := hubforge.CopyHub(t, pairHubShape)
+	h := copyHubTemplate(t, pairHubRegistration)
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 	if err != nil {
 		t.Fatalf("ResolveWorktree(%s) = %v; want nil", slug, err)

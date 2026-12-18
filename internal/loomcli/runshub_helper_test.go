@@ -78,7 +78,7 @@ func newRunsFixture(t *testing.T, worked bool, slugs ...string) *parentFixture {
 func newRegisteredRunsFixture(t *testing.T, registration *hubforge.Registration, slugs ...string) *parentFixture {
 	t.Helper()
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyRegistered(t, registration)
+	h := copyHubTemplate(t, registration)
 	f := &parentFixture{t: t, h: h, branch: gitkit.CurrentBranch(t, h.PrimeWorktree()), branches: map[string]string{}}
 	board := f.board()
 	for _, slug := range slugs {

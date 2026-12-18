@@ -40,7 +40,7 @@ func TestRecordsFamily_PairHubSeamsWriteTheirRecords(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	hub := hubforge.CopyHub(t, pairHubShape)
+	hub := copyHubTemplate(t, pairHubRegistration)
 
 	t.Run("CommitStatusSeam", func(t *testing.T) { recordsCommitStatusSeamSteps(t, hub) })
 	t.Run("GotoSetsAsideTheJudgeSnapshotOnADriftCheckRow", func(t *testing.T) { recordsGotoSnapshotStep(t, hub) })

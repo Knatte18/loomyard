@@ -45,7 +45,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -187,7 +186,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 
 	stubPath := writeStubDriverScript(t)
 
-	h := hubforge.CopyRegistered(t, verbsDriverStrandRegistration)
+	h := copyHubTemplate(t, verbsDriverStrandRegistration)
 	worktree := h.PairCodeWorktree(verbsDriverStrandSlug)
 
 	loc, err := lymcwd.Resolve(worktree)

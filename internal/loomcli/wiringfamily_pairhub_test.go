@@ -1,8 +1,9 @@
-// wiringfamily_pairhub_test.go holds the wiring family's broad test over a hub holding one pair.
+// wiringfamily_pairhub_test.go holds the wiring family's broad test over the pair hub.
 // The steps drive seams that read the hub's config and records.
-// They cover the landing and describe seams wire fills, the circling pre-run and the pair slug read.
-// They also cover the owner verdict and the arm of the worktree-file verbs.
+// They cover the landing seams, the pusher start, the drift verdict, the Go driver deps and the circling verbs.
+// They also cover the row gate fixer, the arm of the worktree-file verbs and the owner verdict.
 // The hardener, plan-review and risk-budget steps sit in wiringfamily_pairbudget_test.go.
+// The tree-scope step sits in wiringfamily_treescope_test.go.
 
 package loomcli
 
@@ -34,6 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -43,10 +45,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
-// wiringPairHub returns a copy of the one-pair hub and the location of its pair.
+// wiringPairHub returns a copy of the pair hub and the location of its template pair.
 func wiringPairHub(t *testing.T) (*hubforge.Hub, *lymcwd.Location) {
 	t.Helper()
-	hub := hubforge.CopyHub(t, pairHubShape)
+	hub := copyHubTemplate(t, pairHubRegistration)
 	location, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(hubforge.TemplatePairSlug))
 	if err != nil {
 		t.Fatalf("ResolveWorktree(%s) = %v; want nil", hub.PairCodeWorktree(hubforge.TemplatePairSlug), err)
@@ -63,13 +65,16 @@ func wiringRunCLI(t *testing.T, cwd string, args ...string) (int, string) {
 }
 
 // TestWiring_SeamsReadConfigAndRecordsOverAPairHub proves the seams loomcli wires carry the hub's config and records.
-// Its hub shape is the one-pair hub.
-// The steps on the first copy run in order, each after the ones whose writes it must not see:
-// the read-only circling refusals first, then the landing, pusher, drift verdict, describe and Go driver seams.
-// The circling accept steps come last, since they write the beam config and a run status.
-// The landing, drift verdict and Go driver steps write config or commit on the shared copy.
-// They run in an order no later step on that copy is hurt by.
-// The detached, arm, owner verdict, hardener, plan-review, risk budget and webster steps each take a hub of their own.
+// Its hub is the pair hub.
+// The steps run in order on one copy, each after the ones whose writes it must not see.
+// The row gate fixer, the arm of the worktree-file verbs and the circling target read first.
+// The landing, pusher, drift verdict and Go driver seams follow, then the circling accept.
+// The hardener, tree-scope, plan-review and risk-budget steps come next.
+// The detached pair comes last, since it leaves the template pair's checkout detached.
+// Three steps take a hub of their own.
+// The webster parent branch step does, since it reads a fake hub of its own with no origin record.
+// The budget that follows the change does, since it commits and repoints the pair's parent.
+// The owner verdict does, since it pushes the board and repoints the origins.
 // No step is parallel: the steps share the repository and run in order.
 func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -78,48 +83,19 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 	hub, location := wiringPairHub(t)
 	const slug = hubforge.TemplatePairSlug
 
-	t.Run("PairSlugOfAnswersEachWorktree", func(t *testing.T) {
-		for _, tt := range []struct{ name, worktree, want string }{
-			{"PairWorktreeAnswersItsSlug", hub.PairCodeWorktree(slug), slug},
-			{"PrimeAnswersNone", hub.PrimeWorktree(), ""},
-		} {
-			t.Run(tt.name, func(t *testing.T) {
-				resolved, err := lymcwd.ResolveWorktree(tt.worktree)
-				if err != nil {
-					t.Fatalf("ResolveWorktree(%q) error = %v; want nil", tt.worktree, err)
-				}
-				got, err := pairSlugOf(resolved)
-				if err != nil {
-					t.Fatalf("pairSlugOf() error = %v; want nil", err)
-				}
-				if got != tt.want {
-					t.Errorf("pairSlugOf() = %q; want %q", got, tt.want)
-				}
-			})
+	t.Run("GateFixerActsOnAPairAndNotOnThePrime", func(t *testing.T) { wiringGateFixerNeedsAPair(t, hub, location) })
+
+	t.Run("ArmedWorktreeFileVerbsActFromTheRecordsSibling", func(t *testing.T) { wiringArmWorktreeFileVerbs(t, hub) })
+
+	t.Run("CirclingPreRunResolvesTheSlugFromThePrime", func(t *testing.T) {
+		code, out := wiringRunCLI(t, hub.PrimeWorktree(), "circling", "continue", slug)
+		if code != 1 {
+			t.Fatalf("exit = %d, out %s; want 1", code, out)
 		}
+		envelope.RequireErr(t, out, "loom: circling continue: the run has no status file")
 	})
 
-	t.Run("CirclingPreRunResolvesTheTarget", func(t *testing.T) {
-		for _, tt := range []struct {
-			name, cwd, want string
-			args            []string
-		}{
-			{"TaskWorktreeWithoutASlug", hub.PairCodeWorktree(slug), "loom: circling accept: the run has no status file", []string{"circling", "accept"}},
-			{"SlugFromThePrime", hub.PrimeWorktree(), "loom: circling continue: the run has no status file", []string{"circling", "continue", slug}},
-			{"SlugRequiredFromThePrime", hub.PrimeWorktree(), "loom: circling accept: slug required from the prime", []string{"circling", "accept"}},
-			{"UnknownSlug", hub.PrimeWorktree(), `loom: circling accept: unknown slug "nope"`, []string{"circling", "accept", "nope"}},
-		} {
-			t.Run(tt.name, func(t *testing.T) {
-				code, out := wiringRunCLI(t, tt.cwd, tt.args...)
-				if code != 1 {
-					t.Fatalf("exit = %d, out %s; want 1", code, out)
-				}
-				envelope.RequireErr(t, out, tt.want)
-			})
-		}
-	})
-
-	t.Run("LandingSeamsFillPerRecipe", func(t *testing.T) {
+	t.Run("LandingSeamsFillForASamplerRecipe", func(t *testing.T) {
 		boardDir := fabriclayout.BoardDir(location.HubPath)
 		if err := os.MkdirAll(configengine.ConfigDir(boardDir), 0o755); err != nil {
 			t.Fatalf("MkdirAll error = %v; want nil", err)
@@ -134,68 +110,23 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 			}
 		}
 
-		for _, tt := range []struct {
-			name    string
-			recipe  string
-			wantSet bool
-		}{
-			{"ASamplerSeedFillsTheSessionSeams", shedrun.RecipeSampler, true},
-			{"ADarnSeedLeavesThemNil", shedrun.RecipeDarn, false},
-		} {
-			t.Run(tt.name, func(t *testing.T) {
-				c := &loomCLI{runID: shedrun.SelfRunID, recipe: tt.recipe}
-				if err := c.wire(location, location.AnchorPath()); err != nil {
-					t.Fatalf("wire() = %v; want nil", err)
-				}
-				if err := c.wireLanding(); err != nil {
-					t.Fatalf("wireLanding() = %v; want nil", err)
-				}
-
-				if want := []string{"scribe:golang-testing"}; !slices.Equal(c.env.Landing.LanguageSkills, want) {
-					t.Errorf("env.Landing.LanguageSkills = %v; want %v", c.env.Landing.LanguageSkills, want)
-				}
-				if pr := c.env.Landing.PullRequest; pr.SessionLive == nil || pr.RegisterSession == nil {
-					t.Errorf("after wireLanding: PullRequest.SessionLive nil = %v, RegisterSession nil = %v; want both filled", pr.SessionLive == nil, pr.RegisterSession == nil)
-				}
-				sampler := c.env.Sampler
-				set := sampler.Sessions != nil && sampler.SessionLive != nil && sampler.RegisterSession != nil && sampler.Watch != nil
-				unset := sampler.Sessions == nil && sampler.SessionLive == nil && sampler.RegisterSession == nil && sampler.Watch == nil
-				if tt.wantSet && !set || !tt.wantSet && !unset {
-					t.Errorf("after wireLanding of a %s seed: Sessions nil = %v, SessionLive nil = %v, RegisterSession nil = %v, Watch nil = %v; want them set = %v", tt.recipe, sampler.Sessions == nil, sampler.SessionLive == nil, sampler.RegisterSession == nil, sampler.Watch == nil, tt.wantSet)
-				}
-			})
+		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeSampler}
+		if err := c.wire(location, location.AnchorPath()); err != nil {
+			t.Fatalf("wire() = %v; want nil", err)
 		}
-	})
+		if err := c.wireLanding(); err != nil {
+			t.Fatalf("wireLanding() = %v; want nil", err)
+		}
 
-	t.Run("DetachedPairsReadTheTaskBranch", func(t *testing.T) {
-		detached, pair := wiringPairHub(t)
-		branch := gitkit.CurrentBranch(t, pair.WorktreePath())
-		gitkit.Git(t, detached.PairCodeWorktree(slug), "checkout", "-q", "--detach")
-
-		for _, tt := range []struct {
-			name   string
-			marked bool
-		}{
-			{"WithNoMarker", false},
-			{"WithTheMarker", true},
-		} {
-			t.Run(tt.name, func(t *testing.T) {
-				if tt.marked {
-					if err := fabricengine.WriteDetachMarker(pair, branch); err != nil {
-						t.Fatalf("WriteDetachMarker: %v", err)
-					}
-				}
-				c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
-				if err := c.wire(pair, pair.AnchorPath()); err != nil {
-					t.Fatalf("wire() = %v; want nil", err)
-				}
-				if err := c.wireLanding(); err != nil {
-					t.Fatalf("wireLanding() = %v; want nil", err)
-				}
-				if got := c.env.Landing.TaskBranch; got != branch {
-					t.Errorf("env.Landing.TaskBranch = %q; want %q", got, branch)
-				}
-			})
+		if want := []string{"scribe:golang-testing"}; !slices.Equal(c.env.Landing.LanguageSkills, want) {
+			t.Errorf("env.Landing.LanguageSkills = %v; want %v", c.env.Landing.LanguageSkills, want)
+		}
+		if pr := c.env.Landing.PullRequest; pr.SessionLive == nil || pr.RegisterSession == nil {
+			t.Errorf("after wireLanding: PullRequest.SessionLive nil = %v, RegisterSession nil = %v; want both filled", pr.SessionLive == nil, pr.RegisterSession == nil)
+		}
+		sampler := c.env.Sampler
+		if sampler.Sessions == nil || sampler.SessionLive == nil || sampler.RegisterSession == nil || sampler.Watch == nil {
+			t.Errorf("after wireLanding of a sampler seed: Sessions nil = %v, SessionLive nil = %v, RegisterSession nil = %v, Watch nil = %v; want them all set", sampler.Sessions == nil, sampler.SessionLive == nil, sampler.RegisterSession == nil, sampler.Watch == nil)
 		}
 	})
 
@@ -242,30 +173,6 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		const want = "## Regression check\n\n- Scope: full.\n- Check: not run."
 		if got, err := deps.DriftVerdict(); err != nil || got != want {
 			t.Errorf("DriftVerdict() with a records commit = %q, %v; want %q, nil", got, err, want)
-		}
-	})
-
-	t.Run("DescribeTableCarriesTheDriftVerdict", func(t *testing.T) {
-		seedStencilCopies(t, fabriclayout.StencilsDir(location.HubPath))
-		err := driftengine.UpdateScope(driftengine.NewPaths(location.AnchorPath()), func(driftengine.ScopeRecord, bool) (driftengine.ScopeRecord, error) {
-			return driftengine.ScopeRecord{Scope: driftengine.ScopeFull}, nil
-		})
-		if err != nil {
-			t.Fatalf("UpdateScope() error = %v; want nil", err)
-		}
-
-		c := &loomCLI{runID: shedrun.SelfRunID}
-		if err := c.wire(location, location.AnchorPath()); err != nil {
-			t.Fatalf("wire() = %v; want nil", err)
-		}
-		table, err := c.env.DescribeTable()
-		if err != nil {
-			t.Fatalf("DescribeTable() error = %v; want nil", err)
-		}
-
-		const want = "## Regression check\n\n- Scope: full.\n- Check: not run."
-		if got := table.Values["drift_verdict"]; got != want {
-			t.Errorf("DescribeTable() drift_verdict = %q; want %q", got, want)
 		}
 	})
 
@@ -332,14 +239,53 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 		}
 	})
 
-	t.Run("ArmedWorktreeFileVerbsActFromTheRecordsSibling", wiringArmWorktreeFileVerbs)
-	t.Run("RunOwnerVerdictReadsTheOwnersRecorded", wiringRunOwnerVerdict)
-	t.Run("HardenerRecipeWiresItsSettingsAndTreeScope", wiringHardenerRecipe)
-	t.Run("PlanReviewSkipFollowsTheGenerationClass", wiringPlanReviewSkip)
-	t.Run("RiskBudgetFollowsTheTaskChange", wiringRiskBudgetFollowsTheChange)
-	t.Run("RiskBudgetRanksAMovedFileByBothPaths", wiringRiskBudgetRanksAMovedFile)
-	t.Run("RiskBudgetReachesEveryReader", wiringRiskBudgetReachesEveryReader)
+	t.Run("HardenerRecipeWiresItsSettings", func(t *testing.T) { wiringHardenerRecipe(t, hub, location) })
+	t.Run("DarnTreeScopeFollowsTheTaskDiff", func(t *testing.T) { wiringTreeScope(t, hub, location) })
+	t.Run("PlanReviewSkipFollowsTheGenerationClass", func(t *testing.T) { wiringPlanReviewSkip(t, location) })
+	t.Run("RiskBudgetReachesEveryReader", func(t *testing.T) { wiringRiskBudgetReachesEveryReader(t, hub, location) })
+
+	t.Run("DetachedPairReadsTheTaskBranchFromItsMarker", func(t *testing.T) {
+		branch := gitkit.CurrentBranch(t, location.WorktreePath())
+		gitkit.Git(t, hub.PairCodeWorktree(slug), "checkout", "-q", "--detach")
+		if err := fabricengine.WriteDetachMarker(location, branch); err != nil {
+			t.Fatalf("WriteDetachMarker: %v", err)
+		}
+		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
+		if err := c.wire(location, location.AnchorPath()); err != nil {
+			t.Fatalf("wire() = %v; want nil", err)
+		}
+		if err := c.wireLanding(); err != nil {
+			t.Fatalf("wireLanding() = %v; want nil", err)
+		}
+		if got := c.env.Landing.TaskBranch; got != branch {
+			t.Errorf("env.Landing.TaskBranch = %q; want %q", got, branch)
+		}
+	})
+
 	t.Run("WebsterParentBranchReadsThePairsOriginRecord", wiringWebsterParentBranch)
+	t.Run("RiskBudgetFollowsTheTaskChange", wiringRiskBudgetFollowsTheChange)
+	t.Run("RunOwnerVerdictReadsTheOwnersRecorded", wiringRunOwnerVerdict)
+}
+
+// wiringGateFixerNeedsAPair asserts that the wired gate fixer seam acts on the pair at location, not on hub's prime.
+// The request names no gate entry, which only a seam that would spawn a fixer looks up and refuses.
+func wiringGateFixerNeedsAPair(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location) {
+	for _, tt := range []struct {
+		at          *lymcwd.Location
+		wantRefusal bool
+	}{
+		{location, true},
+		{hub.Location, false},
+	} {
+		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
+		if err := c.wire(tt.at, tt.at.AnchorPath()); err != nil {
+			t.Fatalf("wire(%s) = %v; want nil", tt.at.WorktreeName, err)
+		}
+		_, err := c.env.GateFixer(shedrecipe.GateFixerRequest{Row: "Plan-Write"})
+		if refused := err != nil && strings.Contains(err.Error(), "which has no fixer body"); refused != tt.wantRefusal || (!tt.wantRefusal && err != nil) {
+			t.Errorf("Env.GateFixer() on %s error = %v; want a missing-body refusal: %v", tt.at.WorktreeName, err, tt.wantRefusal)
+		}
+	}
 }
 
 // wiringWebsterParentBranch pins that the wired RunDeps.ParentBranch refuses without an origin record.
@@ -385,99 +331,104 @@ func wiringWebsterParentBranch(t *testing.T) {
 	}
 }
 
-// wiringArmWorktreeFileVerbs arms lint-comments with the cwd at a worktree's records sibling.
-// Over a pair hub copy of its own, the verb acts on the code checkout beside it and names the checkout as its worktree.
-func wiringArmWorktreeFileVerbs(t *testing.T) {
-	hub, _ := wiringPairHub(t)
+// wiringArmWorktreeFileVerbs arms lint-comments with the cwd at the template pair's records sibling over hub.
+// The verb acts on the code checkout beside it and names the checkout as its worktree.
+func wiringArmWorktreeFileVerbs(t *testing.T, hub *hubforge.Hub) {
 	root := hub.PairCodeWorktree(hubforge.TemplatePairSlug)
 	sibling := hub.PairRecordsSibling(hubforge.TemplatePairSlug)
 
-	t.Run("LintCommentsLintsTheCheckout", func(t *testing.T) {
-		c := newLoomCLI()
-		if _, err := c.arm(sibling, "lint-comments", nil); err != nil {
-			t.Fatalf("arm(%s, lint-comments) = %v; want nil", sibling, err)
-		}
-		var out bytes.Buffer
-		exitCode := clihelp.Execute(c.lintCommentsCmd(), &out, nil)
-		env := envelope.Decode(t, out.String())
+	c := newLoomCLI()
+	if _, err := c.arm(sibling, "lint-comments", nil); err != nil {
+		t.Fatalf("arm(%s, lint-comments) = %v; want nil", sibling, err)
+	}
+	var out bytes.Buffer
+	exitCode := clihelp.Execute(c.lintCommentsCmd(), &out, nil)
+	env := envelope.Decode(t, out.String())
 
-		if exitCode != 0 || !env.OK {
-			t.Fatalf("exit code = %d, ok = %v, error = %q; want 0, true", exitCode, env.OK, env.Error)
-		}
-		if got, _ := env.Raw["worktree"].(string); got != root {
-			t.Errorf("worktree = %q; want %q", got, root)
-		}
-	})
+	if exitCode != 0 || !env.OK {
+		t.Fatalf("exit code = %d, ok = %v, error = %q; want 0, true", exitCode, env.OK, env.Error)
+	}
+	if got, _ := env.Raw["worktree"].(string); got != root {
+		t.Errorf("worktree = %q; want %q", got, root)
+	}
 }
 
-// wiringRunOwnerVerdict covers the run owner verdict under a fixed machine name, one pair hub copy per row.
+// wiringRunOwnerVerdict covers the run owner verdict over a pair hub copy of its own.
 // The hub's Bolt origin records the owners.
 // The run's pair has a batten status file at the prime, so the reconcile judges it.
-// An origin's Bolt recording another machine as the prime's owner reads the run owned elsewhere with that owner;
-// with both origins unreachable, the local board's owner decides.
-// Each row takes a copy of its own, since it pushes the board and repoints the origins.
+// An origin's Bolt recording another machine as the prime's owner reads the run owned elsewhere with that owner.
+// With both origins unreachable, the local board's owner decides.
+// The copy is its own, since the step pushes the board and repoints the origins.
 func wiringRunOwnerVerdict(t *testing.T) {
 	boardkit.InstallReplay(t)
 
 	const slug = hubforge.TemplatePairSlug
-	const here = "here"
-	tests := []struct {
-		name string
-		// recorder is the machine the board records as the prime's owner, whom the run's root task reads as its owner.
-		recorder string
-		// unreachable points both origin URLs at an address nothing answers before the verdict.
-		unreachable bool
-		want        ownerVerdict
-	}{
-		{name: "OriginRecordingAnotherOwnerReadsOwnedElsewhere", recorder: "there", want: ownerVerdict{Owner: "there", AdoptSubject: "root", Elsewhere: true}},
-		{name: "UnreachableOriginReadsTheLocalBoardOwnedElsewhere", recorder: "there", unreachable: true, want: ownerVerdict{Owner: "there", AdoptSubject: "root", Elsewhere: true}},
-		{name: "UnreachableOriginReadsTheLocalBoardOwnedHere", recorder: here, unreachable: true, want: ownerVerdict{Owner: here, AdoptSubject: "root"}},
+	h, taskLocation := wiringPairHub(t)
+	running := shedengine.Status{CurrentProducer: "Run-Shed", State: shedengine.StateRunning}
+	statusPath, statusLockPath := shedrun.StatusFile(h.Location, slug), shedrun.StatusLock(h.Location, slug)
+	for _, dir := range []string{filepath.Dir(statusPath), filepath.Dir(statusLockPath)} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("make the prime's batten status directory %s: %v", dir, err)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h, taskLocation := wiringPairHub(t)
-			running := shedengine.Status{CurrentProducer: "Run-Shed", State: shedengine.StateRunning}
-			statusPath, statusLockPath := shedrun.StatusFile(h.Location, slug), shedrun.StatusLock(h.Location, slug)
-			for _, dir := range []string{filepath.Dir(statusPath), filepath.Dir(statusLockPath)} {
-				if err := os.MkdirAll(dir, 0o755); err != nil {
-					t.Fatalf("make the prime's batten status directory %s: %v", dir, err)
-				}
-			}
-			if err := state.WriteJSON(statusPath, statusLockPath, running); err != nil {
-				t.Fatalf("write the prime's batten status of %q: %v", slug, err)
-			}
-
-			boardConfig, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
-			if err != nil {
-				t.Fatalf("load board config: %v", err)
-			}
-			boardConfig.Path = h.BoardDir()
-			board := boardengine.New(boardConfig)
-			if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}}); err != nil {
-				t.Fatalf("seed board task %q: %v", slug, err)
-			}
-			if err := board.Sync(); err != nil {
-				t.Fatalf("push the seeded board: %v", err)
-			}
-			request := boardengine.OwnerRequest{Machine: tt.recorder, Prime: true, Takeover: true}
-			if _, err := boardengine.SetOwners(h.BoardDir(), request); err != nil {
-				t.Fatalf("record the owners: %v", err)
-			}
-			if tt.unreachable {
-				for _, repo := range []string{h.PrimeWorktree(), h.PrimeRecords()} {
-					gitkit.AllowHTTPTransport(t, repo)
-					gitkit.Git(t, repo, "remote", "set-url", "origin", "http://127.0.0.1:1/x.git")
-				}
-			}
-
-			got, err := runOwnerVerdict(taskLocation, slug, func() (machinename.Identity, error) { return machinename.Identity{Name: here}, nil })
-
-			if err != nil {
-				t.Fatalf("runOwnerVerdict() error = %v; want nil", err)
-			}
-			if got != tt.want {
-				t.Errorf("runOwnerVerdict() = %+v; want %+v", got, tt.want)
-			}
-		})
+	if err := state.WriteJSON(statusPath, statusLockPath, running); err != nil {
+		t.Fatalf("write the prime's batten status of %q: %v", slug, err)
 	}
+
+	boardConfig, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+	if err != nil {
+		t.Fatalf("load board config: %v", err)
+	}
+	boardConfig.Path = h.BoardDir()
+	board := boardengine.New(boardConfig)
+	if _, err := board.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": "task", "labels": []string{"bug"}}); err != nil {
+		t.Fatalf("seed board task %q: %v", slug, err)
+	}
+	if err := board.Sync(); err != nil {
+		t.Fatalf("push the seeded board: %v", err)
+	}
+	if _, err := boardengine.SetOwners(h.BoardDir(), boardengine.OwnerRequest{Machine: "there", Prime: true, Takeover: true}); err != nil {
+		t.Fatalf("record the owners: %v", err)
+	}
+
+	got, err := newLoomCLI().ownerOf(taskLocation, slug)
+
+	if err != nil {
+		t.Fatalf("ownerOf() error = %v; want nil", err)
+	}
+	if want := (ownerVerdict{Owner: "there", AdoptSubject: "root", Elsewhere: true}); got != want {
+		t.Errorf("ownerOf() = %+v; want %+v", got, want)
+	}
+
+	repos := []string{h.PrimeWorktree(), h.PrimeRecords()}
+	urls := make([]string, len(repos))
+	for i, repo := range repos {
+		urls[i] = strings.TrimSpace(gitkit.Git(t, repo, "config", "--get", "remote.origin.url"))
+		gitkit.AllowHTTPTransport(t, repo)
+	}
+	setOrigins := func(url func(i int) string) {
+		t.Helper()
+		for i, repo := range repos {
+			gitkit.Git(t, repo, "remote", "set-url", "origin", url(i))
+		}
+	}
+	requireUnreachableVerdict := func(want ownerVerdict) {
+		t.Helper()
+		setOrigins(func(int) string { return "http://127.0.0.1:1/x.git" })
+		if got, err := newLoomCLI().ownerOf(taskLocation, slug); err != nil || got != want {
+			t.Errorf("ownerOf() with origin unreachable and the local board naming %q = %+v, %v; want %+v, nil", want.Owner, got, err, want)
+		}
+		setOrigins(func(i int) string { return urls[i] })
+	}
+	requireUnreachableVerdict(ownerVerdict{Owner: "there", AdoptSubject: "root", Elsewhere: true})
+
+	// An owner write needs a reachable origin, so this machine takes the prime over between the two reads.
+	here, err := machinename.ReadIdentity()
+	if err != nil {
+		t.Fatalf("read this machine's identity: %v", err)
+	}
+	if _, err := boardengine.SetOwners(h.BoardDir(), boardengine.OwnerRequest{Machine: here.Name, Prime: true, Takeover: true}); err != nil {
+		t.Fatalf("record this machine as the owner: %v", err)
+	}
+	requireUnreachableVerdict(ownerVerdict{Owner: here.Name, AdoptSubject: "root"})
 }

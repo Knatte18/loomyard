@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/lenses"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -91,51 +92,25 @@ type commitStatusDeps struct {
 }
 
 // statusCommitPathspec returns the fabric-sibling pathspec one status commit stages.
-// The status file is always included.
-// The settle records and the driver's stop record each join when their file exists.
-// The reviews directory, the durable directory and the usage directory each join when they hold a file.
-// The kept directory joins the same way.
-// The driver records join per directory (drive reports, arbiter, tackler) when each holds a file.
-// The pull request record joins when its file exists.
-// The durable directory is staged whole rather than its friction directory alone:
-// staging the parent carries the friction directory and every timestamped archive sibling in one entry,
-// where a friction-only entry would miss the archives.
-// Directories are staged whole, not per file, since the staging step runs `git add -- <pathspec>`:
-// an archive stages both the new timestamped sibling and the covered files' removal from the friction directory,
-// and a transition whose commit was skipped mid-merge is caught up by the next one.
-// Existence alone is not enough.
-// The recipe's review entries create every review row's run directory when the recipe is built.
-// So from a run's first transition the reviews root exists holding only empty segment directories.
-// `git add` accepts an empty directory.
-// The commit step then fails with:
-// "pathspec did not match any file(s) known to git", which the seam would turn into a hard error.
-// A directory with no file is nothing to commit, never an error.
-// So an absent, unreadable, non-directory or file-less outcome omits the entry.
+// It reads which records exist and which directories hold a file.
+// The pathspec holds the status file and each record that is present, in a fixed order.
+// An absent, unreadable, non-directory or file-less outcome reads as not present.
 func statusCommitPathspec(location *lymcwd.Location, runID string) []string {
-	paths := []string{shedrun.StatusRel(location, runID)}
-	if shedrun.HoldsFile(loomengine.LoomReviewsDir(location)) {
-		paths = append(paths, loomengine.LoomReviewsDirRel())
+	exists := func(path string) bool {
+		_, err := os.Stat(path)
+		return err == nil
 	}
-	if shedrun.HoldsFile(loomengine.LoomDurableDir(location)) {
-		paths = append(paths, loomengine.LoomDurableDirRel())
-	}
-	paths = append(paths, shedrun.DriverRecordsRel(location, runID)...)
-	if _, err := os.Stat(shedrun.SettleRecords(location, runID)); err == nil {
-		paths = append(paths, shedrun.SettleRecordsRel(location, runID))
-	}
-	if _, err := os.Stat(shedrun.StopRecordFile(location, runID)); err == nil {
-		paths = append(paths, shedrun.StopRecordRel(location, runID))
-	}
-	if shedrun.HoldsFile(shedrun.UsageDir(location)) {
-		paths = append(paths, shedrun.UsageDirRel())
-	}
-	if shedrun.HoldsFile(shedrun.KeptDir(location)) {
-		paths = append(paths, shedrun.KeptDirRel())
-	}
-	if _, err := os.Stat(shedrun.PullRequestRecord(location, runID)); err == nil {
-		paths = append(paths, shedrun.PullRequestRecordRel(location, runID))
-	}
-	return paths
+	return loomcore.StatusCommitPathspec(loomcore.StatusPathspecFacts{
+		StatusRel:     shedrun.StatusRel(location, runID),
+		Reviews:       loomcore.RecordPresence{Rel: loomengine.LoomReviewsDirRel(), Present: shedrun.HoldsFile(loomengine.LoomReviewsDir(location))},
+		Durable:       loomcore.RecordPresence{Rel: loomengine.LoomDurableDirRel(), Present: shedrun.HoldsFile(loomengine.LoomDurableDir(location))},
+		DriverRecords: shedrun.DriverRecordsRel(location, runID),
+		Settle:        loomcore.RecordPresence{Rel: shedrun.SettleRecordsRel(location, runID), Present: exists(shedrun.SettleRecords(location, runID))},
+		Stop:          loomcore.RecordPresence{Rel: shedrun.StopRecordRel(location, runID), Present: exists(shedrun.StopRecordFile(location, runID))},
+		Usage:         loomcore.RecordPresence{Rel: shedrun.UsageDirRel(), Present: shedrun.HoldsFile(shedrun.UsageDir(location))},
+		Kept:          loomcore.RecordPresence{Rel: shedrun.KeptDirRel(), Present: shedrun.HoldsFile(shedrun.KeptDir(location))},
+		PullRequest:   loomcore.RecordPresence{Rel: shedrun.PullRequestRecordRel(location, runID), Present: exists(shedrun.PullRequestRecord(location, runID))},
+	})
 }
 
 // planCommitPathspec returns the pathspec the plan commit stages.
@@ -162,9 +137,7 @@ func planCommitPathspecWith(location *lymcwd.Location, tracked func(rel string) 
 		{websterengine.Dir(location.AnchorPath()), websterengine.DirRel()},
 		{weaverengine.Dir(location.AnchorPath()), weaverengine.DirRel()},
 	} {
-		if shedrun.HoldsFile(dir.abs) {
-			paths = append(paths, dir.rel)
-		} else if isTracked, err := tracked(dir.rel); err != nil || isTracked {
+		if loomcore.StagesImplementerDirectory(shedrun.HoldsFile(dir.abs), func() (bool, error) { return tracked(dir.rel) }) {
 			paths = append(paths, dir.rel)
 		}
 	}
@@ -252,12 +225,8 @@ func loomCommitStatusDeps(location *lymcwd.Location, runID string) commitStatusD
 }
 
 // finishesAsSketch reports whether a finished run of recipe makes its board entry a Sketch.
-// A recipe with a Finalize row does not, since its landing marks the entry done.
-// Neither does one with a Raddle-File row, which ends the entry done itself.
-// A recipe with neither lands nothing: its run ends at the Discussion approval with the decision record stored,
-// so its entry becomes a Sketch, a note that leaves the run lock, never runs, and waits for the operator's triage.
 func finishesAsSketch(recipe string) bool {
-	return !recipeHasEngine(recipe, shedrecipe.LoomFinalizeEngine) && !recipeHasEngine(recipe, raddleFileEngine)
+	return loomcore.FinishesAsSketch(recipeHasEngine(recipe, shedrecipe.LoomFinalizeEngine), recipeHasEngine(recipe, raddleFileEngine))
 }
 
 // commitStatusDeps returns the status-commit dependencies for the run at location.
@@ -295,17 +264,11 @@ func sketchFinish(location *lymcwd.Location, runID string, notify func(line stri
 		if err := board.SetRunStatus(slug, boardengine.StatusDraft); err != nil {
 			return err
 		}
-		if err := notify(sketchRefusedNotice(slug, refusal)); err != nil {
+		if err := notify(loomcore.SketchRefusedNotice(slug, refusal.Error())); err != nil {
 			logger.Warn("loomcli: the notice of the refused Sketch was not posted", "slug", slug, "error", err)
 		}
 		return nil
 	}
-}
-
-// sketchRefusedNotice renders the line that tells the parent the finished run's entry slug stays a draft task.
-// The line names the board's refusal and gives the ways forward.
-func sketchRefusedNotice(slug string, refusal error) string {
-	return fmt.Sprintf("loom %s: the finished run's entry stays a draft task with its decision record stored: %v; way forward: correct what the refusal names, then make the entry a Sketch with `lym board upsert '{\"slug\":\"%s\",\"kind\":\"note\",\"labels\":[\"sketch\"],\"status\":null,\"depends_on\":[],\"isolated\":false,\"recipe\":\"\",\"profile\":\"\",\"run_settings\":null}'`, listing after `sketch` in `labels` the entry's labels that are not type labels, or give the task recipe raddle with `lym board upsert '{\"slug\":\"%s\",\"recipe\":\"raddle\",\"depends_on\":[]}'` and release it with `lym board set-status '{\"slug\":\"%s\",\"status\":null}'`", slug, refusal, slug, slug, slug)
 }
 
 // newCommitStatusSeam builds the shedengine.Shed.CommitStatus closure from deps.
@@ -488,10 +451,8 @@ func discussionCommitPathspec(location *lymcwd.Location) []string {
 // A failed tracked check adds nothing, so git is never handed a pathspec matching nothing.
 func amendmentPathspec(location *lymcwd.Location, tracked func(rel string) (bool, error)) []string {
 	rel := loomengine.LoomAmendmentRecordRel()
-	if _, err := os.Stat(loomengine.LoomAmendmentRecord(location)); err == nil {
-		return []string{rel}
-	}
-	if isTracked, err := tracked(rel); err == nil && isTracked {
+	_, statErr := os.Stat(loomengine.LoomAmendmentRecord(location))
+	if loomcore.StagesAmendmentRecord(statErr == nil, func() (bool, error) { return tracked(rel) }) {
 		return []string{rel}
 	}
 	return nil
@@ -500,7 +461,7 @@ func amendmentPathspec(location *lymcwd.Location, tracked func(rel string) (bool
 // commitDiscussion commits the discussion artifacts of location's worktree through the fabric.
 // It is shared by every path that commits discussion artifacts or an appended decision record.
 func commitDiscussion(location *lymcwd.Location) error {
-	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, discussionCommitPathspec(location), fmt.Sprintf("loom: discussion artifacts for %s", seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
+	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, discussionCommitPathspec(location), loomcore.RunCommitSubject(loomcore.RunCommitDiscussion, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 	return err
 }
 
@@ -508,7 +469,7 @@ func commitDiscussion(location *lymcwd.Location) error {
 // It uses the change-description subject, and a repeat commit over an unchanged directory is a no-op.
 // Every loom recipe makes its description commit through it.
 func commitDescription(location *lymcwd.Location) error {
-	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.LandingDirRel()}, fmt.Sprintf("loom: change description for %s", seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
+	_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.LandingDirRel()}, loomcore.RunCommitSubject(loomcore.RunCommitDescription, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 	return err
 }
 
@@ -591,7 +552,7 @@ func entryLabels(l *lymcwd.Location) func() ([]string, error) {
 // An unchanged record commits nothing, and a write or commit error is returned to the caller.
 func writeCarryOver(location *lymcwd.Location, entry discussionparser.CarryOver) error {
 	return writeCarryOverLocked(loomengine.DiscussionDecisionRecord(location), entry, func() error {
-		_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.DiscussionDecisionRecordRel()}, fmt.Sprintf("loom: review carry-over for %s", seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
+		_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.DiscussionDecisionRecordRel()}, loomcore.RunCommitSubject(loomcore.RunCommitCarryOver, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 		return err
 	})
 }
@@ -996,7 +957,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		ParentName:         c.parentName,
 		// NotifyParent names the run first, since the orch reads the notices of every run of the hub.
 		NotifyParent: func(line string) error {
-			_, err := orchcli.NotifyParent(location, loomProgram, fmt.Sprintf("loom %s: %s", seedSlug(location.WorktreeName), line))
+			_, err := orchcli.NotifyParent(location, loomProgram, loomcore.ParentNoticeLine(seedSlug(location.WorktreeName), line))
 			return err
 		},
 		WebsterDeps: runDeps,
@@ -1008,7 +969,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// The plan directory is committed too, because webster rewrites card files during the run.
 		// It rewrites them for handle binding and handle canonicalization.
 		CommitWebster: func() error {
-			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{websterengine.DirRel(), planparser.PlanDirRel()}, fmt.Sprintf("loom: webster run record for %s", seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
+			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{websterengine.DirRel(), planparser.PlanDirRel()}, loomcore.RunCommitSubject(loomcore.RunCommitWebster, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
 		},
 		// WeaverRun is filled explicitly, as WebsterRun is, since weaverEntry fails on a nil WeaverRun rather than defaulting it.
@@ -1164,7 +1125,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			if err := removeSettledAmendment(loomengine.LoomAmendmentRecord(location), filepath.Join(loomengine.LoomReviewsDir(location), subdir)); err != nil {
 				return err
 			}
-			_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, planCommitPathspec(location), fmt.Sprintf("loom: plan artifacts for %s", seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
+			_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, planCommitPathspec(location), loomcore.RunCommitSubject(loomcore.RunCommitPlan, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
 		},
 		// PartsTable and PartsPlanTable are evaluated per Call, so the stencils and the parts file are read at call time.
@@ -1180,11 +1141,11 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// CommitParts and CommitPartsPlan keep the working tree clean and the artifacts durable.
 		// CommitParts commits the whole parts directory, the path partsparser.DirRel() returns.
 		CommitParts: func() error {
-			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{partsparser.DirRel()}, fmt.Sprintf("loom: parts artifacts for %s", seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
+			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{partsparser.DirRel()}, loomcore.RunCommitSubject(loomcore.RunCommitParts, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
 		},
 		CommitPartsPlan: func() error {
-			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, partsPlanCommitPathspec(location), fmt.Sprintf("loom: plan artifacts for %s", seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
+			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, partsPlanCommitPathspec(location), loomcore.RunCommitSubject(loomcore.RunCommitPlan, seedSlug(location.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
 		},
 		// ApprovePlan sets approved: true on the plan when the Plan-Bouncer row settles as approved.
@@ -1618,11 +1579,10 @@ func segmentConfigFile(perch loomengine.Perch) string {
 func segmentBounces(statusPath, statusLockPath string, routing func() (shedengine.Routing, error)) func(row string) (int, int, bool, error) {
 	return func(row string) (int, int, bool, error) {
 		st, found, err := state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
-		// A run directory not yet created fails the lock open with not-exist; that is an absent status file too.
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		switch loomcore.ClassifyStatusRead(err != nil, errors.Is(err, fs.ErrNotExist), found) {
+		case loomcore.StatusReadFailed:
 			return 0, 0, false, err
-		}
-		if err != nil || !found {
+		case loomcore.StatusReadAbsent:
 			return 0, 0, false, nil
 		}
 		projected, err := routing()

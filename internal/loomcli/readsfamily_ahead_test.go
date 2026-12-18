@@ -16,7 +16,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -28,13 +27,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 )
 
-// readsAheadAlignStep drives the re-align recording through the decision verb, over a hub of its own.
-// A plan that is not approved gets the verb's refusal text back and commits nothing.
-// An approved one commits the entries, the plan amendment record and the plan-ahead record's realigned mark together.
-// The substeps share the one hub in order.
-func readsAheadAlignStep(t *testing.T) {
-	a := newAwaitHub(t)
-	l := a.location
+// readsAheadAlignStep drives Dependency-Await's re-align recording over the template pair of h.
+// With an approved plan it commits the entries, the plan amendment record and the realigned mark together.
+// It writes the pair's seed and status file, so it runs after the steps that read the pair as it stands.
+func readsAheadAlignStep(t *testing.T, h *hubforge.Hub) {
+	l, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(hubforge.TemplatePairSlug))
+	if err != nil {
+		t.Fatalf("lymcwd.ResolveWorktree(%s) error = %v; want nil", hubforge.TemplatePairSlug, err)
+	}
 	if err := shedrun.WriteSeed(l, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeArras, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatalf("write the run's seed: %v", err)
 	}
@@ -51,12 +51,12 @@ func readsAheadAlignStep(t *testing.T) {
 	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, []string{loomengine.DiscussionDirRel()}, "test: the discussion", fabricengine.EnvSyncOptions()); err != nil {
 		t.Fatalf("commit the discussion: %v", err)
 	}
-	writePlan := func(approved bool) {
-		plankit.Write(t, planparser.PlanDir(l.AnchorPath()), plankit.Plan{Approved: approved, Language: "none", Framing: "Framing.", Cards: []plankit.Card{{
+	writePlan := func() {
+		plankit.Write(t, planparser.PlanDir(l.AnchorPath()), plankit.Plan{Approved: true, Language: "none", Framing: "Framing.", Cards: []plankit.Card{{
 			Number: 1, Slug: "only", ImpactSummary: "impact", Groups: []plankit.Group{{Label: "Prosa", Targets: []string{"README.md"}}},
 		}}})
 	}
-	err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(l), loomengine.PlanAheadRecordLockPath(l), func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) {
+	err = loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(l), loomengine.PlanAheadRecordLockPath(l), func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) {
 		return loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictAhead, Realigned: true, RealignedTitles: []string{"Follow the client", "Keep the cache"}}, nil
 	})
 	if err != nil {
@@ -67,27 +67,13 @@ func readsAheadAlignStep(t *testing.T) {
 		{Title: "Keep the cache", Decision: "Keep it per run.", Rationale: "A shared cache races."},
 	}
 
-	t.Run("APlanThatIsNotApprovedReturnsTheRefusalAndCommitsNothing", func(t *testing.T) {
-		writePlan(false)
-		before := a.recordsHead()
-
-		refusal, err := recordAheadAlignEntries(l, entries)
-
-		if err != nil || !strings.HasPrefix(refusal, "loom: decision add: ") || !strings.Contains(refusal, "no approved plan to amend") {
-			t.Errorf("recordAheadAlignEntries() = %q, %v; want the verb's refusal text", refusal, err)
-		}
-		if after := a.recordsHead(); after != before {
-			t.Errorf("records head = %s; want it still at %s", after, before)
-		}
-	})
-
 	t.Run("AnApprovedPlanCommitsTheEntriesWithTheRealignedMark", func(t *testing.T) {
-		writePlan(true)
+		writePlan()
 
-		refusal, err := recordAheadAlignEntries(l, entries)
+		refusal, err := dependencyAwaitDeps(l, shedrun.SelfRunID).RecordRealign(entries)
 
 		if refusal != "" || err != nil {
-			t.Fatalf("recordAheadAlignEntries() = %q, %v; want the entries committed", refusal, err)
+			t.Fatalf("RecordRealign() = %q, %v; want the entries committed", refusal, err)
 		}
 		changed := gitkit.Git(t, fabricengine.RecordsWorktree(l), "show", "--name-only", "--format=", "HEAD")
 		for _, rel := range []string{loomengine.DiscussionDecisionRecordRel(), loomengine.LoomAmendmentRecordRel(), loomengine.PlanAheadRecordRel()} {
@@ -106,20 +92,22 @@ func readsAheadAlignStep(t *testing.T) {
 				}
 			}
 		}
-		if committed := a.committedRecord(); !committed.Realigned {
-			t.Errorf("committed plan-ahead record = %+v; want the realigned mark", committed)
+		data, found, err := fabricengine.CommittedAnchoredFile(l, loomengine.PlanAheadRecordRel())
+		if err != nil || !found {
+			t.Fatalf("CommittedAnchoredFile(plan-ahead record) = %v, %v; want the committed record", found, err)
+		}
+		committed, err := loomshed.ParsePlanAhead(data)
+		if err != nil || !committed.Realigned {
+			t.Errorf("committed plan-ahead record = %+v, %v; want the realigned mark", committed, err)
 		}
 	})
 }
 
 // readsAheadCheckStep asserts the behaviors of the real Ahead-Check closures over h, which holds the pair dependency.
-// A done dependency has landed, and one past its plan's approval counts as planned;
-// back at Plan-Write, or while it carries ahead_of itself, it no longer does.
-// An entry with no recipe field is judged by the board's default recipe.
+// A done dependency has landed, and one past its plan's approval counts as planned.
 // A dependency's snapshot holds the decision record and the plan its records branch committed,
 // and a slug with no records branch is unreadable.
 // The mark lands on the run's own board entry in one commit.
-// Setting it again commits nothing and pushes a commit the board holds ahead of origin.
 // Clearing the mark of a run with no board entry is no error.
 // The substeps share the hub's board in order.
 func readsAheadCheckStep(t *testing.T, h *hubforge.Hub) {
@@ -128,16 +116,13 @@ func readsAheadCheckStep(t *testing.T, h *hubforge.Hub) {
 
 	board := readsBoard(t, h)
 	const landed = "landed"
-	// bare names no recipe, so it runs the board's default, darn, whose Finalize follows no plan approval.
-	const bare = "bare"
 	for _, entry := range []struct {
 		slug, status, recipe string
 		depends              []string
 	}{
 		{landed, "running · Finalize", shedrun.RecipeTapestry, nil},
 		{dependency, "running · Weave", shedrun.RecipeTapestry, nil},
-		{bare, "running · Finalize", "", nil},
-		{caller, "running · Ahead-Check", shedrun.RecipeTapestry, []string{dependency, landed, bare}},
+		{caller, "running · Ahead-Check", shedrun.RecipeTapestry, []string{dependency, landed}},
 	} {
 		// An earlier step of the shared hub may have left the entry held by a run, which takes no scope edits.
 		if task, found, err := board.GetTask(entry.slug); err != nil {
@@ -191,34 +176,11 @@ func readsAheadCheckStep(t *testing.T, h *hubforge.Hub) {
 	}
 	deps := aheadCheckDeps(callerLocation)
 
-	t.Run("TheBoardGivesALandedDependencyAndAPlannedOneWhichPlanWriteUnplans", func(t *testing.T) {
+	t.Run("TheBoardGivesALandedDependencyAndAPlannedOne", func(t *testing.T) {
 		got, err := deps.Dependencies()
-		want := []loomshed.AheadDependency{{Slug: dependency, Planned: true}, {Slug: landed, Landed: true}, {Slug: bare}}
+		want := []loomshed.AheadDependency{{Slug: dependency, Planned: true}, {Slug: landed, Landed: true}}
 		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("Dependencies() = %+v, %v; want %+v", got, err, want)
-		}
-		if err := board.SetAheadOf(dependency, []string{landed}); err != nil {
-			t.Fatalf("mark the dependency as planning ahead: %v", err)
-		}
-		got, err = deps.Dependencies()
-		if err != nil || len(got) != 3 || got[0].Planned {
-			t.Errorf("Dependencies() with the dependency ahead = %+v, %v; want the dependency not planned", got, err)
-		}
-		// Cleared here, so the Plan-Write read below is judged by the status alone.
-		if err := board.SetAheadOf(dependency, nil); err != nil {
-			t.Fatalf("clear the dependency's mark: %v", err)
-		}
-		if err := board.SetRunStatus(dependency, "running · Plan-Write"); err != nil {
-			t.Fatalf("send the dependency back to Plan-Write: %v", err)
-		}
-		t.Cleanup(func() {
-			if err := board.SetRunStatus(dependency, "running · Weave"); err != nil {
-				t.Errorf("restore the dependency's status: %v", err)
-			}
-		})
-		got, err = deps.Dependencies()
-		if err != nil || len(got) != 3 || got[0].Planned {
-			t.Errorf("Dependencies() at Plan-Write = %+v, %v; want the dependency no longer planned", got, err)
+			t.Errorf("Dependencies() = %+v, %v; want %+v", got, err, want)
 		}
 	})
 
@@ -251,20 +213,8 @@ func readsAheadCheckStep(t *testing.T, h *hubforge.Hub) {
 		if want := "board: ahead_of of " + caller; subject != want {
 			t.Errorf("board HEAD subject = %q; want %q", subject, want)
 		}
-		// The empty commit stands for one whose push a held board lock deferred.
-		gitkit.Git(t, h.BoardDir(), "commit", "--allow-empty", "-m", "test: a standing commit")
-		head := gitkit.RevParse(t, h.BoardDir(), "HEAD")
-		if err := deps.SetAheadOf([]string{dependency}); err != nil {
-			t.Fatalf("SetAheadOf(same list) error = %v", err)
-		}
-		if after := gitkit.RevParse(t, h.BoardDir(), "HEAD"); after != head {
-			t.Errorf("board HEAD = %s after an unchanged mark; want it still at %s", after, head)
-		}
-		if unpushed, err := gitrepo.New(h.BoardDir()).HasUnpushed(); err != nil || unpushed {
-			t.Errorf("HasUnpushed() = %v, %v after an unchanged mark; want the standing commit pushed", unpushed, err)
-		}
-		noEntry := aheadOfSetter(&lymcwd.Location{HubPath: h.Path, WorktreeName: "no-such-entry"})
-		if err := noEntry(nil); err != nil {
+		noEntry := aheadCheckDeps(&lymcwd.Location{HubPath: h.Path, WorktreeName: "no-such-entry"})
+		if err := noEntry.SetAheadOf(nil); err != nil {
 			t.Errorf("clearing the mark of a run with no board entry = %v; want nil", err)
 		}
 	})

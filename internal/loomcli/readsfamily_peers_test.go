@@ -1,17 +1,15 @@
 // readsfamily_peers_test.go holds the peers step of the reads family's pair hub test.
-// It drives the real hubPeersDeps closures over the hub.
+// It runs `lym loom peers` from a pair of the hub.
 
 package loomcli
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -22,14 +20,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 )
 
-// readsPeersStep asserts the behaviors of the real peers closures over h, which holds the pairs peer and no-origin.
+// readsPeersStep runs the peers verb over h, which holds the pairs peer and no-origin, and reads each peer's line.
 // A peer's rows are those of its own recipe:
 // its worktree's seed when it is on this machine, else the recipe the board entry seeds.
 // A peer's line lists the paths it committed against its merge base with its parent and flags its decision record.
 // The caller's parent commits are the parent's two new commits, newest first.
 // A board task with no pair directory lists the pair as unreadable.
 // A peer whose origin record is gone lists its branch as unreadable and is kept.
-// The substeps share the hub in order.
 func readsPeersStep(t *testing.T, h *hubforge.Hub) {
 	const caller = hubforge.TemplatePairSlug
 
@@ -87,101 +84,75 @@ func readsPeersStep(t *testing.T, h *hubforge.Hub) {
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree(caller) error = %v; want nil", err)
 	}
-	deps := hubPeersDeps(callerLocation)
+	rows, err := loomrecipe.RowNames(shedrun.RecipeTapestry)
+	if err != nil {
+		t.Fatalf("loomrecipe.RowNames(tapestry) error = %v; want nil", err)
+	}
+	wantRow := float64(slices.Index(rows, "Plan-Write") + 1)
+	if wantRow == 0 {
+		t.Fatal("tapestry recipe has no Plan-Write row")
+	}
 
-	t.Run("APeerListsExactlyItsCommittedPathsAndItsDecisionRecord", func(t *testing.T) {
-		line := deps.readPeer("peer")
-		if want := []string{"a/first.txt", "z/last.txt"}; !slices.Equal(line.ChangedPaths, want) {
-			t.Errorf("changed paths = %v; want %v", line.ChangedPaths, want)
-		}
-		if !line.DecisionRecord || line.Plan || len(line.Unreadable) != 0 {
-			t.Errorf("line = %+v; want a decision record, no plan and nothing unreadable", line)
-		}
-		if line.ParentBranch == "" {
-			t.Errorf("parent branch is empty; want the branch the origin record names")
-		}
-	})
+	code, out := wiringRunCLI(t, callerLocation.WorktreePath(), "peers")
+	if code != 0 {
+		t.Fatalf("peers exit = %d, out %s; want 0", code, out)
+	}
+	raw := envelope.RequireOK(t, out).Raw
 
-	t.Run("TheCallersParentCommitsAreTheParentsNewCommitsNewestFirst", func(t *testing.T) {
-		commits, err := deps.parentCommits()
-		if err != nil {
-			t.Fatalf("parentCommits() error = %v; want nil", err)
+	texts := func(value any) []string {
+		var got []string
+		for _, item := range value.([]any) {
+			got = append(got, item.(string))
 		}
-		if want := []string{secondOnParent[:7] + " parent: two", firstOnParent[:7] + " parent: one"}; !slices.Equal(commits, want) {
-			t.Errorf("parentCommits() = %v; want %v", commits, want)
-		}
-	})
+		return got
+	}
+	lines := map[string]map[string]any{}
+	for _, peer := range raw["peers"].([]any) {
+		line := peer.(map[string]any)
+		lines[line["slug"].(string)] = line
+	}
+	if len(lines) != 3 {
+		t.Fatalf("peers = %v; want the three peers beside the caller", raw["peers"])
+	}
 
-	t.Run("ATaskWhosePairDirectoryWasNeverCreatedListsThePairAsUnreadable", func(t *testing.T) {
-		line := deps.readPeer("ghost")
-		if len(line.Unreadable) != 1 || !strings.HasPrefix(line.Unreadable[0], "pair: ") {
-			t.Errorf("unreadable = %v; want one entry naming the pair", line.Unreadable)
-		}
-	})
+	peer := lines["peer"]
+	if want := []string{"a/first.txt", "z/last.txt"}; !slices.Equal(texts(peer["changed_paths"]), want) {
+		t.Errorf("peer changed paths = %v; want %v", peer["changed_paths"], want)
+	}
+	if peer["decision_record"] != true || peer["plan"] != false || len(texts(peer["unreadable"])) != 0 {
+		t.Errorf("peer line = %v; want a decision record, no plan and nothing unreadable", peer)
+	}
+	if peer["parent_branch"] == "" {
+		t.Errorf("peer parent branch is empty; want the branch the origin record names")
+	}
+	// An empty seed recipe reads as tapestry.
+	if peer["row"] != wantRow {
+		t.Errorf("peer row = %v; want %v", peer["row"], wantRow)
+	}
 
-	t.Run("APeerWhoseOriginRecordIsRemovedListsItsBranchAsUnreadableAndKeepsItsLine", func(t *testing.T) {
-		line := deps.readPeer("no-origin")
-		if len(line.Unreadable) != 1 || !strings.HasPrefix(line.Unreadable[0], "branch: ") {
-			t.Errorf("unreadable = %v; want one entry naming the branch", line.Unreadable)
-		}
-	})
+	// A seed recording darn wins over the board entry's tapestry, and darn has no Plan-Write row.
+	noOrigin := lines["no-origin"]
+	if unreadable := texts(noOrigin["unreadable"]); len(unreadable) != 1 || !strings.HasPrefix(unreadable[0], "branch: ") {
+		t.Errorf("no-origin unreadable = %v; want one entry naming the branch", unreadable)
+	}
+	if noOrigin["row"] != float64(0) {
+		t.Errorf("no-origin row = %v; want 0, the darn seed's recipe holding no Plan-Write row", noOrigin["row"])
+	}
 
-	t.Run("PeersReportsTheEmbeddedTapestryRecipesRowForEachPeerAndTheCaller", func(t *testing.T) {
-		rows, err := loomrecipe.RowNames(shedrun.RecipeTapestry)
-		if err != nil {
-			t.Fatalf("loomrecipe.RowNames(loom) error = %v; want nil", err)
-		}
-		want := float64(slices.Index(rows, "Plan-Write") + 1)
-		if want == 0 {
-			t.Fatal("tapestry recipe has no Plan-Write row")
-		}
-		var out bytes.Buffer
-		if code := peersVerb(&out, deps); code != 0 {
-			t.Fatalf("peersVerb exit = %d, out %s; want 0", code, out.String())
-		}
-		raw := envelope.RequireOK(t, out.String()).Raw
-		if raw["own_row"] != want {
-			t.Errorf("own_row = %v; want %v", raw["own_row"], want)
-		}
-		for _, peer := range raw["peers"].([]any) {
-			line := peer.(map[string]any)
-			if line["slug"] == "peer" && line["row"] != want {
-				t.Errorf("peer row = %v; want %v", line["row"], want)
-			}
-		}
-	})
+	// A worktree not on this machine follows the board entry's recipe.
+	ghost := lines["ghost"]
+	if unreadable := texts(ghost["unreadable"]); len(unreadable) != 1 || !strings.HasPrefix(unreadable[0], "pair: ") {
+		t.Errorf("ghost unreadable = %v; want one entry naming the pair", unreadable)
+	}
+	if ghost["row"] != wantRow {
+		t.Errorf("ghost row = %v; want %v", ghost["row"], wantRow)
+	}
 
-	// The choice among a seed, a project entry and the board's recipe is a table of internal/loomcore.
-	// These rows pin the seed read from a real worktree, and the entry's recipe where the worktree is not on this machine.
-	t.Run("RowsReadEachPeerAgainstItsOwnRecipe", func(t *testing.T) {
-		tests := []struct {
-			name       string
-			task       boardengine.Task
-			wantRecipe string
-		}{
-			{"ASeedRecordingDarn", boardengine.Task{Slug: "no-origin"}, shedrun.RecipeDarn},
-			// The seed wins over the board entry's recipe field,
-			// and an empty seed recipe reads as tapestry.
-			{"ASeedRecordingNoRecipe", boardengine.Task{Slug: "peer", Recipe: shedrun.RecipeDarn}, shedrun.RecipeTapestry},
-			{"NoWorktreeOnThisMachine", boardengine.Task{Slug: "ghost", Recipe: shedrun.RecipeDarn}, shedrun.RecipeDarn},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				want, err := loomrecipe.RowNames(tt.wantRecipe)
-				if err != nil {
-					t.Fatalf("loomrecipe.RowNames(%q) error = %v; want nil", tt.wantRecipe, err)
-				}
-				if got := deps.rows(tt.task); !slices.Equal(got, want) {
-					t.Errorf("rows(%+v) = %v; want the %s recipe's rows %v", tt.task, got, tt.wantRecipe, want)
-				}
-			})
-		}
-	})
-
-	t.Run("TheBoardListsTheSeededTasks", func(t *testing.T) {
-		tasks, hasBoard, err := deps.board()
-		if err != nil || !hasBoard || len(tasks) != 4 {
-			t.Errorf("board() = %d tasks, hasBoard %v, err %v; want the four seeded tasks", len(tasks), hasBoard, err)
-		}
-	})
+	if raw["own_row"] != wantRow {
+		t.Errorf("own_row = %v; want %v", raw["own_row"], wantRow)
+	}
+	wantCommits := []string{secondOnParent[:7] + " parent: two", firstOnParent[:7] + " parent: one"}
+	if got := texts(raw["parent_commits"]); !slices.Equal(got, wantCommits) {
+		t.Errorf("parent_commits = %v; want %v", got, wantCommits)
+	}
 }

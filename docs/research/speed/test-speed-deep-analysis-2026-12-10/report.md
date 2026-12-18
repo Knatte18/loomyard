@@ -37,6 +37,14 @@ outcome: >-
   a hub copy starts two git processes, so sharing copies saved few,
   and the count rose by 747 because the pairs the tests added moved into template builds,
   which started 6,133 of them.
+  A later change made `internal/loomcli`'s tests copy one registered template per hub shape through one copy helper
+  that ends the processes a copy's verbs leave.
+  The landing queue keeps four flows and parent push two,
+  their dropped cases held by tier0 rows in `internal/landingshed` and `internal/runpusher` (ranks 3 and 5).
+  The rules `wiring.go`, `landingdeps.go`, `aheadwiring.go` and `pawlwiring.go` decided between their reads
+  are in `internal/loomcore` with tier0 rows.
+  A tier1 run of the whole package started 15,788 git processes before the templates were cut to one per hub shape,
+  the landing flows cut and the rules moved, and 8,878 after.
   `internal/gatecli`'s task-gate tier1 read 10.9 and 10.7 s at a load of 10 to 12, under its 20 s target
   ([gatecli-task-gate-remeasure-2026-12-10](../gatecli-task-gate-remeasure-2026-12-10.md)).
   The rest of rank 4 and rank 6 are open.

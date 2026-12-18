@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -220,7 +219,7 @@ func landingDeps(
 		},
 		// TaskHead reads the task branch's tip, never HEAD, which a batch's gate leaves detached.
 		TaskHead: func() (string, error) {
-			return gitrepo.New(l.WorktreePath()).RefSHA("refs/heads/" + taskBranch)
+			return gitrepo.New(l.WorktreePath()).RefSHA(loomcore.LocalBranchRef(taskBranch))
 		},
 		MemberDeps: memberLandingDeps(l, cfg, registry, runner),
 		WriteLedgerLanding: func(slug, tip, records string) error {
@@ -245,7 +244,7 @@ func landingDeps(
 			return f.BuildLandingChain(base, links)
 		},
 		FirstParent: func(commit string) (string, error) {
-			return gitrepo.New(l.WorktreePath()).ResolveSHA(commit + "^1")
+			return gitrepo.New(l.WorktreePath()).ResolveSHA(loomcore.FirstParentRevision(commit))
 		},
 		Detach: landingshed.DetachDeps{
 			WriteMarker:  func() error { return fabricengine.WriteDetachMarker(l, taskBranch) },
@@ -368,11 +367,8 @@ func landingDeps(
 		PullRequest:  pullRequest,
 		// The task branch's remote-tracking ref is read without a fetch, so an absent one is no tip.
 		TaskRemoteTip: func() (string, error) {
-			tip, err := gitrepo.New(l.WorktreePath()).RefSHA("refs/remotes/origin/" + taskBranch)
-			if errors.Is(err, gitrepo.ErrRefNotFound) {
-				return "", nil
-			}
-			return tip, err
+			tip, err := gitrepo.New(l.WorktreePath()).RefSHA(loomcore.OriginTrackingRef(taskBranch))
+			return loomcore.TrackingTipRead(tip, err, errors.Is(err, gitrepo.ErrRefNotFound))
 		},
 		IsAncestor: func(sha, ref string) (bool, error) {
 			f, err := fabricengine.Open(l)
@@ -409,15 +405,11 @@ func landingDeps(
 				if err != nil {
 					return false, err
 				}
-				holds, err := f.IsAncestor(commit, "refs/heads/"+parentBranch)
+				held, err := f.IsAncestor(commit, loomcore.LocalBranchRef(parentBranch))
 				// A mover that died before the move leaves chain commits no ref names, which git prunes.
-				if err != nil && !f.CommitExists(commit) {
-					return false, nil
-				}
-				return holds, err
+				return loomcore.HeldCommitRead(held, err, func() bool { return f.CommitExists(commit) })
 			},
 			// The parent pair has the parent branch checked out, so its upstream is the branch's.
-			// A branch with no upstream lacks every commit, and one whose tracking ref a fetch pruned lacks none.
 			UpstreamLacks: func(commit string) (bool, error) {
 				parent, err := landingParentTarget(l)
 				if err != nil {
@@ -425,16 +417,15 @@ func landingDeps(
 				}
 				repo := gitrepo.New(parent.Location.WorktreePath())
 				upstream, err := repo.UpstreamSHA()
-				switch {
-				case errors.Is(err, gitrepo.ErrNoUpstream):
-					return true, nil
-				case errors.Is(err, gitrepo.ErrRefNotFound):
-					return false, nil
-				case err != nil:
+				read := loomcore.ClassifyUpstreamRead(errors.Is(err, gitrepo.ErrNoUpstream), errors.Is(err, gitrepo.ErrRefNotFound))
+				if read != loomcore.UpstreamPresent {
+					return loomcore.CommitLacksUpstream(read, false), nil
+				}
+				if err != nil {
 					return false, err
 				}
 				onUpstream, err := repo.IsAncestor(commit, upstream)
-				return !onUpstream, err
+				return loomcore.CommitLacksUpstream(read, onUpstream), err
 			},
 			// A hub with pushes skipped records no landing.
 			WriteLanding: func(slug, tip, records string) error {
@@ -497,7 +488,7 @@ func beamLandingRecordSeams(l *lymcwd.Location, slug string) (read func() (landi
 		if err != nil || !dropped {
 			return err
 		}
-		_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, []string{loomengine.LandingDirRel()}, fmt.Sprintf("loom: drop the landed pull request from the landing record of %s", slug), fabricengine.EnvSyncOptions())
+		_, _, err = fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, []string{loomengine.LandingDirRel()}, loomcore.DropLandedPullRequestSubject(slug), fabricengine.EnvSyncOptions())
 		return err
 	}
 	return read, drop
@@ -576,7 +567,7 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 			if err != nil {
 				return false, err
 			}
-			return f.HeadHoldsCommitsNotIn("refs/heads/" + parentBranch)
+			return f.HeadHoldsCommitsNotIn(loomcore.LocalBranchRef(parentBranch))
 		},
 		DirtyPaths: func() ([]string, error) { return verifytree.DirtyPaths(l.WorktreePath()) },
 		// PauseCovered reports whether the pause record covers the slug; an unreadable record covers nothing.
@@ -620,28 +611,25 @@ func pullRequestRecordCommitter(check prePushCheck, l *lymcwd.Location, tented f
 		if err != nil || !hasContent {
 			return err
 		}
-		committed, err := commit(fmt.Sprintf("loom: pull request record for %s", seedSlug(l.WorktreeName)))
-		if errors.Is(err, errPushStopped) {
+		committed, err := commit(loomcore.RunCommitSubject(loomcore.RunCommitPullRequestRecord, slug))
+		switch loomcore.StepAfterRecordCommit(errors.Is(err, errPushStopped), err != nil, committed, committed && tented()) {
+		case loomcore.RecordCommitStopped:
 			logger.Info("loomcli: the pull request record's commit was stopped; the records stay as they are", "error", err)
 			return nil
-		}
-		if err != nil {
+		case loomcore.RecordCommitFailed:
 			return err
-		}
-		if !committed {
+		case loomcore.RecordCommitUnchanged:
 			return nil
-		}
-		// A tent refuses every push, and that refusal is not one a caller retries.
-		if tented() {
+		case loomcore.RecordCommitStaysLocal:
 			logger.Info("loomcli: no push inside a tent; the pull request record's commit stays local")
 			return nil
 		}
 		err = push()
-		switch {
-		case errors.Is(err, errPushStopped):
+		switch loomcore.OutcomeOfRecordPush(errors.Is(err, errPushStopped), fabricengine.IsPushOwed(err)) {
+		case loomcore.RecordPushStopped:
 			logger.Info("loomcli: the pull request record's push was stopped; its commit stays local", "error", err)
 			return nil
-		case fabricengine.IsPushOwed(err):
+		case loomcore.RecordPushOwed:
 			logger.Warn("loomcli: the push of the pull request record is owed; the pair's next push carries it", "cause", err)
 			return nil
 		}
@@ -720,16 +708,12 @@ func fixerTestFileMatcher(recipe, planDir string) func(path string) bool {
 }
 
 // rowEntry returns the history index just after the last entry made by a producer other than row.
-// It returns 0 when row made every entry.
-// Every entry the row adds while it is resumed keeps that index.
-// An entry of the row reached again from another row gets a new one.
 func rowEntry(history []shedengine.HistoryEntry, row string) int {
-	for index := len(history) - 1; index >= 0; index-- {
-		if history[index].Producer != row {
-			return index + 1
-		}
+	producers := make([]string, len(history))
+	for i, entry := range history {
+		producers[i] = entry.Producer
 	}
-	return 0
+	return loomcore.RowEntryIndex(producers, row)
 }
 
 // pauseCovered returns the parent lock store's Covered seam: whether the hub's pause record covers a slug at call time.
@@ -767,10 +751,10 @@ func parentLockDeps(l *lymcwd.Location, runID, statusPath, statusLockPath string
 		WaitPath: parentlock.WaitRecordPath(loomengine.LoomScratchDir(l)),
 		PauseRequested: func() (bool, error) {
 			status, found, err := state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
-			if err != nil || !found {
+			if err != nil {
 				return false, err
 			}
-			return status.PauseAfter != "" && status.PauseAfter == status.CurrentProducer, nil
+			return loomcore.PauseRequested(found, status.PauseAfter, status.CurrentProducer), nil
 		},
 	}
 }
@@ -790,15 +774,16 @@ func holdsParentLock(store *parentlock.Store, slug string) func() bool {
 		held, err := store.HeldBy(slug)
 		mutex.Lock()
 		defer mutex.Unlock()
+		failure := ""
 		if err != nil {
-			if err.Error() != lastError {
-				lastError = err.Error()
-				logger.Warn("loomcli: the parent locks cannot be listed, so the verify hold reads none held", "cause", err)
-			}
-			return false
+			failure = err.Error()
 		}
-		lastError = ""
-		return held
+		report, next := loomcore.NextErrorReport(lastError, failure, err != nil)
+		lastError = next
+		if report {
+			logger.Warn("loomcli: the parent locks cannot be listed, so the verify hold reads none held", "cause", err)
+		}
+		return err == nil && held
 	}
 }
 
@@ -813,7 +798,9 @@ func loopLockOwner(l *lymcwd.Location, runID string) func() (parentlock.Owner, e
 		rec, found, err := shedverbs.ReadLoopPIDRecord(shedrun.LoopPIDFile(l, runID))
 		if err != nil {
 			logger.Warn("loomcli: loop pid record unreadable, taking the parent lock as the calling process", "cause", err)
-		} else if found && rec.LoopID != shedverbs.TeardownLoopID && parentlock.ProcessAlive(rec.Loop.PID, rec.Loop.StartTime) {
+		}
+		loopAlive := func() bool { return parentlock.ProcessAlive(rec.Loop.PID, rec.Loop.StartTime) }
+		if loomcore.HoldsLockAsLoop(err != nil, found, rec.LoopID == shedverbs.TeardownLoopID, loopAlive) {
 			process = rec.Loop
 		}
 		owner := runLockIdentity(l, runID)
@@ -1000,11 +987,8 @@ func runHandOver(l *lymcwd.Location, slug string) func(owner, subject string) er
 // It stages the kept directory beside the status file when that directory holds a file,
 // so the commit a landing holds back carries the landing record and the index row.
 func commitRunStatus(l *lymcwd.Location, slug string) (sha string, committed bool, err error) {
-	paths := []string{shedrun.StatusRel(l, shedrun.SelfRunID)}
-	if shedrun.HoldsFile(shedrun.KeptDir(l)) {
-		paths = append(paths, shedrun.KeptDirRel())
-	}
-	return fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, paths, fmt.Sprintf("loom: status checkpoint for %s", slug), fabricengine.EnvSyncOptions())
+	paths := loomcore.StatusWithKeptPathspec(shedrun.StatusRel(l, shedrun.SelfRunID), loomcore.RecordPresence{Rel: shedrun.KeptDirRel(), Present: shedrun.HoldsFile(shedrun.KeptDir(l))})
+	return fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, paths, loomcore.RunCommitSubject(loomcore.RunCommitStatus, slug), fabricengine.EnvSyncOptions())
 }
 
 // errNoParentPair is the failure of a landing step for a run whose hub records no parent pair.
@@ -1152,15 +1136,14 @@ func reportOfRun(report fabriclayout.OriginReport, slug string) fabriclayout.Ori
 // failingTestsOf returns the test identities of a failed verify's log as import path and test path, in first-seen order.
 // Package and opaque identities name no test and are left out.
 func failingTestsOf(log string) []verifytree.FailedTest {
+	parsed := websterengine.ParseVerifyFailures(log)
+	failures := make([]loomcore.VerifyFailure, len(parsed))
+	for i, failure := range parsed {
+		failures[i] = loomcore.VerifyFailure{IsTest: failure.Kind == websterengine.FailureKindTest, Package: failure.Package, ID: failure.ID}
+	}
 	var tests []verifytree.FailedTest
-	for _, failure := range websterengine.ParseVerifyFailures(log) {
-		if failure.Kind != websterengine.FailureKindTest {
-			continue
-		}
-		tests = append(tests, verifytree.FailedTest{
-			Package: failure.Package,
-			Test:    strings.TrimPrefix(failure.ID, failure.Package+"."),
-		})
+	for _, failed := range loomcore.FailedTests(failures) {
+		tests = append(tests, verifytree.FailedTest{Package: failed.Package, Test: failed.Test})
 	}
 	return tests
 }

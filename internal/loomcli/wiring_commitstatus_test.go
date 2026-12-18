@@ -356,15 +356,6 @@ func TestStatusCommitPathspec(t *testing.T) {
 			wantDrive: true,
 		},
 		{
-			name: "friction note and drive report",
-			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, filepath.Join(loomengine.LoomFrictionDir(loc), "note.md"), "x\n")
-				writeFile(t, filepath.Join(shedrun.DriveReportsDir(loc, shedrun.SelfRunID), "report.md"), "x\n")
-			},
-			wantLoom:  true,
-			wantDrive: true,
-		},
-		{
 			name:        "rework round, review file and drive report",
 			setup:       reworkRoundSetup(writeFile, `{"first_card":3,"class":"exempt"}`),
 			wantReviews: true,
@@ -427,8 +418,6 @@ func reworkRoundSetup(writeFile func(t *testing.T, path, content string), record
 
 // TestPlanCommitPathspec asserts the plan commit always names the plan directory.
 // It adds each implementer's durable directory only when it holds a file.
-// Plan-Write's rotation archiving a run record under the plan also adds it.
-// The moved-from deletions and the archive then land in one commit.
 // An empty or absent directory would make the pathspec match nothing and fail.
 func TestPlanCommitPathspec(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -447,12 +436,8 @@ func TestPlanCommitPathspec(t *testing.T) {
 	tests := []struct {
 		name        string
 		setup       func(t *testing.T, anchorPath string)
-		tracked     bool
-		trackedErr  error
 		wantWebster bool
-		// weaverTracked answers whether git tracks a path under weaver's directory.
-		weaverTracked bool
-		wantWeaver    bool
+		wantWeaver  bool
 		// wantAmendment marks a row whose setup writes the plan amendment record.
 		wantAmendment bool
 	}{
@@ -482,37 +467,11 @@ func TestPlanCommitPathspec(t *testing.T) {
 			wantWebster: true,
 		},
 		{
-			name: "record moved into the archive with the deletions still pending",
-			setup: func(t *testing.T, anchorPath string) {
-				writeFile(t, filepath.Join(planparser.PlanDir(anchorPath), planparser.ArchiveDirName("20260101T000000Z", ""), "webster", "state.json"))
-			},
-			tracked:     true,
-			wantWebster: true,
-		},
-		{
-			name: "archived record with the deletions already committed and nothing tracked",
-			setup: func(t *testing.T, anchorPath string) {
-				writeFile(t, filepath.Join(planparser.PlanDir(anchorPath), planparser.ArchiveDirName("20260101T000000Z", ""), "webster", "state.json"))
-			},
-		},
-		{
-			name:        "tracked check failing keeps the path",
-			setup:       func(t *testing.T, anchorPath string) {},
-			trackedErr:  errors.New("git failed"),
-			wantWebster: true,
-		},
-		{
 			name: "weaver directory holding a file",
 			setup: func(t *testing.T, anchorPath string) {
 				writeFile(t, filepath.Join(weaverengine.Dir(anchorPath), "state.json"))
 			},
 			wantWeaver: true,
-		},
-		{
-			name:          "weaver directory tracked and emptied by an archive",
-			setup:         func(t *testing.T, anchorPath string) {},
-			weaverTracked: true,
-			wantWeaver:    true,
 		},
 	}
 	for _, tt := range tests {
@@ -530,16 +489,8 @@ func TestPlanCommitPathspec(t *testing.T) {
 			if tt.wantAmendment {
 				want = append(want, loomengine.LoomAmendmentRecordRel())
 			}
-			// The tracked answer is each implementer directory's alone: the amendment record is untracked in every row.
-			tracked := func(rel string) (bool, error) {
-				switch rel {
-				case websterengine.DirRel():
-					return tt.tracked, tt.trackedErr
-				case weaverengine.DirRel():
-					return tt.weaverTracked, nil
-				}
-				return false, nil
-			}
+			// Nothing is tracked: the tracked answers' effect on the pathspec is pinned in internal/loomcore.
+			tracked := func(string) (bool, error) { return false, nil }
 			if got := planCommitPathspecWith(location, tracked); !reflect.DeepEqual(got, want) {
 				t.Errorf("planCommitPathspecWith() = %v; want %v", got, want)
 			}

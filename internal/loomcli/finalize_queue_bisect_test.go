@@ -1,6 +1,5 @@
 // finalize_queue_bisect_test.go drives a failed batch gate over a copy of its registered hub template.
 // Its flow lands the runs before the one a bisection blames and sends a culprit leader to its fixer.
-// It keeps a worktree detached when the restore after the gate would lose a file.
 // How a gate result routes the batch and each bisection step are pinned at tier0 in internal/landingshed.
 
 package loomcli
@@ -17,20 +16,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/landingshed"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
-
-// bisectTemplate holds the runs of TestFinalizeQueue_AFailedBatchBisects.
-// The work of third and of culprit also adds fail.txt, which fails the gate of failingGate.
-var bisectTemplate = newQueueTemplate("loomcli-queue-bisect", slices.Concat(
-	plainRuns("first", "second"),
-	[]queueRun{{slug: "third", extra: "fail.txt", extraContent: "fail\n"}},
-	plainRuns("fourth"),
-	[]queueRun{{slug: "culprit", extra: "fail.txt", extraContent: "fail\n"}},
-	plainRuns("waiting", "straying", "straywaiter"),
-)...)
 
 // failingGate returns a gate that fails on a tree holding fail.txt.
 // It records the commit of each run, and whether the detach marker of the run leader stood, to the two returned files.
@@ -51,7 +39,7 @@ func TestFinalizeQueue_AFailedBatchBisects(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	q := newQueueHub(t, bisectTemplate)
+	q := newQueueHub(t, "first", "second", "third", "fourth", "culprit", "waiting")
 
 	q.phase(t, "ABatchWhoseThirdRunFailsLandsTheFirstTwo", func(q *queueHub) {
 		t := q.t
@@ -134,21 +122,5 @@ func TestFinalizeQueue_AFailedBatchBisects(t *testing.T) {
 			t.Errorf("failure log %s = %q, %v; want the run over the first chain commit %s", failure.LogPath, log, err, first)
 		}
 		q.requireRestored("culprit")
-	})
-
-	q.phase(t, "AGateLeavingAFileTheRestoreRefusesIsStuckWithTheMarkerKept", func(q *queueHub) {
-		t := q.t
-		q.clearQueue()
-		q.join("straywaiter", true)
-
-		outcome, pointer, err := q.call(q.leader("straying", 5, "echo stray > stray.txt"))
-
-		if err != nil || outcome != shedengine.Stuck || !strings.Contains(pointer.Reason, "stray.txt") || !strings.Contains(pointer.Reason, "lym loom resume") {
-			t.Fatalf("Call() = %q, %+v, %v; want Stuck naming stray.txt and the resume", outcome, pointer, err)
-		}
-		state, err := fabricengine.ReadDetachState(q.location("straying"))
-		if err != nil || !state.Detached || !state.Marker {
-			t.Errorf("worktree of straying = %+v, %v; want it detached with its marker", state, err)
-		}
 	})
 }

@@ -26,9 +26,17 @@ import (
 )
 
 // pairHubShape describes a hub holding one pair, slug hubforge.TemplatePairSlug.
-// A test copies it with hubforge.CopyHub.
-// The pair is built once per test binary, so a copy of it replaces a per-test hubforge.AddPair.
+// It is the base of every registered hub that starts from that pair.
 var pairHubShape = hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}}
+
+// pairHubRegistration is the template of the pair hub: the template pair alone.
+// No board entry, commit or record exists beyond the pair's own.
+// A test copies it with copyHubTemplate.
+// It adds the pairs its steps read beside the template pair to its copy with hubforge.AddPair.
+var pairHubRegistration = &hubforge.Registration{
+	Key:  "loomcli-pair-hub",
+	Base: pairHubShape,
+}
 
 // seedLoomConfig creates <anchorPath>/_lym/config/loom.yaml and motif.yaml with the embedded templates' contents.
 // It seeds the two config files the loom config loader reads strictly.

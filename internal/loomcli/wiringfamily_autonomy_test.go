@@ -1,4 +1,4 @@
-// wiringfamily_autonomy_test.go drives the run's autonomy over one real hub with a beam pair and a task pair:
+// wiringfamily_autonomy_test.go drives the run's autonomy over one real hub with a beam pair and its task pair:
 // the keys that decide at every level, in loom's and drift's resolved config, and the raddle run's mode.
 
 package loomcli
@@ -20,27 +20,11 @@ import (
 )
 
 const (
-	// wiringBeamPair is the slug of the beam's pair in the autonomy hub.
-	wiringBeamPair = "ra-beam"
-	// wiringTaskPair is the slug of the task's pair, added from the beam's pair.
+	// wiringBeamPair is the slug of the beam's pair: the pair hub's template pair, which the board lists as a beam.
+	wiringBeamPair = hubforge.TemplatePairSlug
+	// wiringTaskPair is the slug of the task's pair, added to the copy from the beam's pair.
 	wiringTaskPair = "ra-task"
 )
-
-// wiringBeamRegistration is the hub of a beam pair and, added from it, a task pair.
-var wiringBeamRegistration = &hubforge.Registration{
-	Key:  "loomcli-wiring-beam-and-task",
-	Base: hubforge.Shape{Anchor: "."},
-	Build: func(tb testing.TB, h *hubforge.Hub) {
-		hubforge.AddPair(tb, h, wiringBeamPair)
-		beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(h.Location, wiringBeamPair))
-		if err != nil {
-			tb.Fatalf("lymcwd.Resolve(beam pair): %v", err)
-		}
-		fromBeam := *h
-		fromBeam.Location = beamLocation
-		hubforge.AddPair(tb, &fromBeam, wiringTaskPair)
-	},
-}
 
 // writeConfigFile writes content to path, creating its directory.
 func writeConfigFile(t *testing.T, path, content string) {
@@ -53,18 +37,19 @@ func writeConfigFile(t *testing.T, path, content string) {
 	}
 }
 
-// TestWiring_RunAutonomyLeavesTheRunsKeysToTheirLayersOverABeamHub sets the run's autonomy in the task's beam.
-// Its hub is a copy of wiringBeamRegistration: a beam pair and a task pair added from it.
+// TestWiring_RunAutonomyLeavesTheRunsKeysToTheirLayersOverABeamAndItsTask sets the run's autonomy in the task's beam.
+// Its hub is a copy of the pair hub.
+// There wiringBeamPair holds the beam, and wiringTaskPair is a task pair added to the copy from it.
 // The task sets nothing itself.
 // The layers hold the values that the four keys that decide at every level would not take by default.
-// With beam.autonomy halts or full for the beam, every reader of one of them reads its layered value,
+// With beam.autonomy full for the beam, every reader of one of them reads its layered value,
 // and a raddle run's mode follows loom.raddle.auto_approve.
-// The steps rewrite the one hub's beam file, so they run in order and none is parallel.
-func TestWiring_RunAutonomyLeavesTheRunsKeysToTheirLayersOverABeamHub(t *testing.T) {
+func TestWiring_RunAutonomyLeavesTheRunsKeysToTheirLayersOverABeamAndItsTask(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyRegistered(t, wiringBeamRegistration)
+	h := copyHubTemplate(t, pairHubRegistration)
+	hubforge.AddPairWith(t, h, wiringTaskPair, fabricengine.AddOptions{Parent: wiringBeamPair})
 	l := h.Location
 	task := wiringTaskPair
 	board := `{"version":1,"entries":[` +
@@ -80,51 +65,39 @@ func TestWiring_RunAutonomyLeavesTheRunsKeysToTheirLayersOverABeamHub(t *testing
 	writeConfigFile(t, configengine.ConfigFile(h.BoardDir(), "drift"), "judge_ask_parent: false\njudge_interactive: true\n")
 	writeConfigFile(t, configengine.LocalFile(taskAnchor, "motif"), "discussion: {interactive: true}\n")
 	writeConfigFile(t, configengine.LocalFile(taskAnchor, "loom"), "raddle: {auto_approve: true}\n")
+	writeConfigFile(t, configengine.ConfigFile(fabricengine.WorktreePath(l, wiringBeamPair), "beam"), "autonomy: full\n")
 
-	tests := []struct {
-		name     string
-		beamFile string
-	}{
-		{name: "TheBeamsAutonomyHaltsReadsTheLayeredValues", beamFile: "autonomy: halts\n"},
-		{name: "TheBeamsAutonomyFullReadsTheLayeredValues", beamFile: "autonomy: full\n"},
+	drift, err := driftDeps(taskLocation, "", "", driftTables{}).Config()
+	if err != nil || drift.JudgeAskParent || !drift.JudgeInteractive {
+		t.Errorf("driftDeps().Config() = %+v, %v; want judge_ask_parent false and judge_interactive true", drift, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			writeConfigFile(t, configengine.ConfigFile(fabricengine.WorktreePath(l, wiringBeamPair), "beam"), tt.beamFile)
 
-			drift, err := driftDeps(taskLocation, "", "", driftTables{}).Config()
-			if err != nil || drift.JudgeAskParent || !drift.JudgeInteractive {
-				t.Errorf("driftDeps().Config() = %+v, %v; want judge_ask_parent false and judge_interactive true", drift, err)
-			}
-
-			c := &loomCLI{runID: shedrun.SelfRunID}
-			if err := c.wire(taskLocation, taskLocation.AnchorPath()); err != nil {
-				t.Fatalf("wire() = %v; want nil", err)
-			}
-			seedStencilCopies(t, c.runDeps.Geom.StencilsDir)
-			table, err := c.env.DiscussionTable()
-			if err != nil {
-				t.Fatalf("DiscussionTable() = %v; want nil", err)
-			}
-			prompts, err := seatengine.Prompts(seatengine.Geometry{
-				WorktreeRoot:  taskLocation.WorktreePath(),
-				AnchorPath:    taskLocation.AnchorPath(),
-				StencilsDir:   c.runDeps.Geom.StencilsDir,
-				DefaultEngine: "claude",
-				ParentName:    "hub:orch",
-				Shortname:     "hub",
-				Slug:          task,
-			}, table)
-			if err != nil {
-				t.Fatalf("seatengine.Prompts() = %v; want nil", err)
-			}
-			const autonomousText = "This session is running autonomously"
-			if !table.Interactive || strings.Contains(prompts[""], autonomousText) {
-				t.Errorf("lead seat interactive %v, prompt names the autonomous mode %v; want interactive true and autonomous mode false", table.Interactive, strings.Contains(prompts[""], autonomousText))
-			}
-			if mode, err := c.env.RaddleWrite.Deps.Mode(); err != nil || mode != loomengine.RaddleModeAuto {
-				t.Errorf("RaddleWrite.Deps.Mode() = %q, %v; want %q", mode, err, loomengine.RaddleModeAuto)
-			}
-		})
+	c := &loomCLI{runID: shedrun.SelfRunID}
+	if err := c.wire(taskLocation, taskLocation.AnchorPath()); err != nil {
+		t.Fatalf("wire() = %v; want nil", err)
+	}
+	seedStencilCopies(t, c.runDeps.Geom.StencilsDir)
+	table, err := c.env.DiscussionTable()
+	if err != nil {
+		t.Fatalf("DiscussionTable() = %v; want nil", err)
+	}
+	prompts, err := seatengine.Prompts(seatengine.Geometry{
+		WorktreeRoot:  taskLocation.WorktreePath(),
+		AnchorPath:    taskLocation.AnchorPath(),
+		StencilsDir:   c.runDeps.Geom.StencilsDir,
+		DefaultEngine: "claude",
+		ParentName:    "hub:orch",
+		Shortname:     "hub",
+		Slug:          task,
+	}, table)
+	if err != nil {
+		t.Fatalf("seatengine.Prompts() = %v; want nil", err)
+	}
+	const autonomousText = "This session is running autonomously"
+	if !table.Interactive || strings.Contains(prompts[""], autonomousText) {
+		t.Errorf("lead seat interactive %v, prompt names the autonomous mode %v; want interactive true and autonomous mode false", table.Interactive, strings.Contains(prompts[""], autonomousText))
+	}
+	if mode, err := c.env.RaddleWrite.Deps.Mode(); err != nil || mode != loomengine.RaddleModeAuto {
+		t.Errorf("RaddleWrite.Deps.Mode() = %q, %v; want %q", mode, err, loomengine.RaddleModeAuto)
 	}
 }
