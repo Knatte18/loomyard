@@ -8,10 +8,11 @@ status: open
 outcome: >-
   open; the recommendation to cut the production git layer's lookups was acted on by `git-lookups-in-process`,
   which reads repository config and remote URLs in process;
-  the template recommendation was acted on by `hubforge-onerepo-fabric-teardown`
-  for `internal/fabricengine`, `internal/pairteardown` and `internal/landingshed`,
+  the template recommendation was acted on in all seven packages:
+  by `hubforge-onerepo-fabric-teardown` for `internal/fabricengine`, `internal/pairteardown` and `internal/landingshed`,
   over templates that can now be one-repository hubs,
-  and is still open for `internal/battencli`, `internal/beamcli`, `internal/boardengine` and `internal/fabriccli`;
+  and by `hubforge-batten-beam-board-fab` for `internal/battencli`, `internal/beamcli`, `internal/boardengine` and `internal/fabriccli`,
+  with second clones still built per test;
   the restructure of `internal/battencli` and `internal/fabriccli` is open and left to `batten-fabric-test-restructure`.
 ```
 

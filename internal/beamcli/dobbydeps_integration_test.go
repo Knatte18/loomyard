@@ -58,8 +58,7 @@ func TestHubDobbyDeps_PrimeTidyShuttle(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	h := hubforge.CopyRegistered(t, &taskHub)
 	prime := h.Location
 
 	beamGeom, err := hubgeom.DobbyGeometry(prime, "task1")
@@ -172,8 +171,7 @@ func TestHubDobbyDeps_PushSummaryWaitsReadBattenAndPairRecords(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	h := hubforge.CopyRegistered(t, &taskHub)
 	prime := h.Location
 	seedBattenRun(t, prime, "task1")
 	primeGeom, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
@@ -225,8 +223,7 @@ func TestHubDobbyDeps_PushSummaryBeamCatchUpWaitsReadLiveBeamDobbies(t *testing.
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
+	h := hubforge.CopyRegistered(t, &beamHub)
 	geom, err := hubgeom.DobbyGeometry(h.Location, "b")
 	if err != nil {
 		t.Fatalf("DobbyGeometry(b) = %v; want nil", err)
@@ -298,8 +295,7 @@ func TestHubDobbyDeps_TicksStartThePrimesPushersAndRunEveryModule(t *testing.T) 
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	h := hubforge.CopyRegistered(t, &taskHub)
 	startPrimeOrch(t, h)
 	prime := h.Location
 	var started []runpusher.Target
@@ -373,8 +369,7 @@ func TestHubDobbyDeps_PrimeTickEnsuresRelay(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	h := hubforge.CopyRegistered(t, &taskHub)
 	prime := h.Location
 	geom, err := hubgeom.SlackGeometry(prime.HubPath)
 	if err != nil {
@@ -471,8 +466,7 @@ func TestHubDobbyDeps_WaitReminders(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	h := hubforge.CopyRegistered(t, &taskHub)
 	prime := h.Location
 	primeGeom, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
 	if err != nil {
@@ -582,8 +576,7 @@ func TestHubDobbyDeps_WaitReminderPostReachesTheSlackRelaySignedAsTheDobby(t *te
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	h := hubforge.CopyRegistered(t, &taskHub)
 	prime := h.Location
 	slack, err := hubgeom.SlackGeometry(prime.HubPath)
 	if err != nil {
@@ -656,8 +649,7 @@ func TestHubDobbyDeps_ABeamWithNoOwnerOfItsOwnIsUnderARootAdopt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadIdentity() = %v; want nil", err)
 	}
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
+	h := hubforge.CopyRegistered(t, &beamHub)
 	writeBoard := func(holds string) {
 		t.Helper()
 		board := `{"version":1,"prime_owner":"` + foreign + `",` + holds + `"entries":[` +
@@ -717,9 +709,8 @@ func TestDobbyStatus_ShowsTheIdentityRefusal(t *testing.T) {
 // It also returns the seam set of b's dobby over that hub.
 func landingHub(t *testing.T) (*hubforge.Hub, dobbyengine.Deps) {
 	t.Helper()
+	h := hubforge.CopyRegistered(t, &beamHub)
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 
 	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
 	if err != nil {

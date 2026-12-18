@@ -1,11 +1,12 @@
 // hubtemplates_integration_test.go declares the hub templates that several tests or table rows of this package copy.
-// Each template is built once per test binary, so a test that copies one starts with its pairs made and pushed.
+// Each template is built once per test binary, so a test that copies one starts with its pairs made.
 
 package battencli
 
 import (
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 )
@@ -36,10 +37,22 @@ var alphaBetaHub = hubforge.Registration{
 	Base: hubforge.Shape{Anchor: ".", Pairs: []string{"alpha", "beta"}},
 }
 
-// taskHub is the prime-anchored hub with the pushed task pair "task1".
+// taskHubSlug is the slug of the pair taskHub holds.
+const taskHubSlug = "task1"
+
+// taskHub is the prime-anchored hub with the pushed task pair taskHubSlug.
 var taskHub = hubforge.Registration{
 	Key:  "battencli-task",
-	Base: hubforge.Shape{Anchor: ".", Pairs: []string{"task1"}},
+	Base: hubforge.Shape{Anchor: ".", Pairs: []string{taskHubSlug}},
+}
+
+// beamOnlyHub is the prime-anchored hub with the marked beam "b", not pushed, and no other pair.
+var beamOnlyHub = hubforge.Registration{
+	Key:  "battencli-beam-only",
+	Base: hubforge.Shape{Anchor: "."},
+	Build: func(tb testing.TB, h *hubforge.Hub) {
+		hubforge.AddPairWith(tb, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
+	},
 }
 
 // taskBenchHub is the prime-anchored hub with the pushed task pair "task1" and its pushed bench pair "task1-b1".

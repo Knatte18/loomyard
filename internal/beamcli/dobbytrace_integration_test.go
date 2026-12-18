@@ -30,9 +30,8 @@ func TestRunDobbyWith_TracesEachExitBeforeRun(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.CopyRegistered(t, &taskHub)
 	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
-	hubforge.AddPair(t, h, "task1")
 	prime := h.Location
 	primeGeom, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
 	if err != nil {

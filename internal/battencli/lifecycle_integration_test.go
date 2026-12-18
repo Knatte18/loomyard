@@ -338,11 +338,13 @@ type rowStep struct {
 	run  func(t *testing.T, h *hubforge.Hub)
 }
 
-// TestBattenIntegration_Rows runs the end-to-end rows in groups, each over a hubforge hub of its own.
-// The groups run in parallel, and the steps of one group run one after another on its hub.
-// Each step gets its own slug, so its pair, branches and records stay apart from every other step's.
-// The steps of a group share only the hub itself: its prime worktree, records origin and board.
-// A step that changes the hub for the next one restores it before returning.
+// TestBattenIntegration_Rows runs the end-to-end rows in groups.
+// The groups run in parallel, and the steps of one group run one after another.
+// A step that starts from a made pair runs over its own copy of a hub template, so nothing it does reaches another step.
+// A group whose sharedHub is set also holds a hub of its own, which its other steps share.
+// Each of those steps gets its own slug, so its pair, branches and records stay apart from every other step's.
+// They share only the hub itself: its prime worktree, records origin and board.
+// A step that changes the shared hub for the next one restores it before returning.
 // A step that leaves the hub changed in a way a later step would trip on runs last in its group.
 // The dirtied prime is one such change.
 // A failed step ends its group, and the other groups run on.
@@ -353,66 +355,69 @@ func TestBattenIntegration_Rows(t *testing.T) {
 	t.Parallel()
 
 	groups := []struct {
-		name  string
-		steps []rowStep
+		name      string
+		sharedHub bool
+		steps     []rowStep
 	}{
-		{"SeedChild", []rowStep{
+		{name: "SeedChild", sharedHub: true, steps: []rowStep{
 			{"SeedChild_WritesASeedTheChildBootstrapAgreesWith", stepSeedChild_WritesASeedTheChildBootstrapAgreesWith},
-			{"SeedChild_WriteSeedRewrapsARealDisagreeingChildSeed", stepSeedChild_WriteSeedRewrapsARealDisagreeingChildSeed},
+			{"SeedChild_WriteSeedRewrapsARealDisagreeingChildSeed", onOwnTaskHub(stepSeedChild_WriteSeedRewrapsARealDisagreeingChildSeed)},
 			{"SeedChild_WritesTheRunSettingsIntoThePairsLocalLayer", stepSeedChild_WritesTheRunSettingsIntoThePairsLocalLayer},
-			{"RealReadStatus_OnAFreshPairReportsAbsentRatherThanErroring", stepRealReadStatus_OnAFreshPairReportsAbsentRatherThanErroring},
+			{"RealReadStatus_OnAFreshPairReportsAbsentRatherThanErroring", onOwnTaskHub(stepRealReadStatus_OnAFreshPairReportsAbsentRatherThanErroring)},
 			{"SeedChild_IgnoresPrimesCommittedBattenRecords", stepSeedChild_IgnoresPrimesCommittedBattenRecords},
 			{"RealReadStatus_IgnoresPrimesCommittedStatusForTheSameSlug", stepRealReadStatus_IgnoresPrimesCommittedStatusForTheSameSlug},
 		}},
-		{"FourRowRun", []rowStep{
+		{name: "FourRowRun", sharedHub: true, steps: []rowStep{
 			{"FourRowRun_SeedsChildCommitsAndTearsDown", stepFourRowRun_SeedsChildCommitsAndTearsDown},
 		}},
-		{"TeardownRemote", []rowStep{
+		{name: "TeardownRemote", steps: []rowStep{
 			{"Teardown_AlreadyGonePairFinishesItsBranchDeletion", stepTeardown_AlreadyGonePairFinishesItsBranchDeletion},
-			{"Teardown_FailedRemoteDeletionHaltsResumably", stepTeardown_FailedRemoteDeletionHaltsResumably},
-			{"Teardown_UnreachableRemoteHaltsBeforeRemovalResumably", stepTeardown_UnreachableRemoteHaltsBeforeRemovalResumably},
+			{"Teardown_FailedRemoteDeletionHaltsResumably", onOwnTaskHub(stepTeardown_FailedRemoteDeletionHaltsResumably)},
+			{"Teardown_UnreachableRemoteHaltsBeforeRemovalResumably", onOwnTaskHub(stepTeardown_UnreachableRemoteHaltsBeforeRemovalResumably)},
 		}},
-		{"TeardownLocal", []rowStep{
-			{"Teardown_AlreadyGonePairWithNoBranchIsDone", stepTeardown_AlreadyGonePairWithNoBranchIsDone},
-			{"Teardown_ResumedRowWhosePairIsGoneFinishesDone", stepTeardown_ResumedRowWhosePairIsGoneFinishesDone},
-			{"Teardown_ReEntryAfterCompletedRemovalIsDone", stepTeardown_ReEntryAfterCompletedRemovalIsDone},
-			{"Teardown_SiblingDirtOutsideRecordPathsRefusesShutdown", stepTeardown_SiblingDirtOutsideRecordPathsRefusesShutdown},
-			{"MidListResume_SkipsTheCompletedCreateRow", stepMidListResume_SkipsTheCompletedCreateRow},
-			{"AwaitingChildDoneTeardown_ArchivesTheRunRecords", stepAwaitingChildDoneTeardown_ArchivesTheRunRecords},
+		{name: "TeardownLocal", steps: []rowStep{
+			{"Teardown_AlreadyGonePairWithNoBranchIsDone", onOwnTaskHub(stepTeardown_AlreadyGonePairWithNoBranchIsDone)},
+			{"Teardown_ResumedRowWhosePairIsGoneFinishesDone", onOwnTaskHub(stepTeardown_ResumedRowWhosePairIsGoneFinishesDone)},
+			{"Teardown_ReEntryAfterCompletedRemovalIsDone", onOwnTaskHub(stepTeardown_ReEntryAfterCompletedRemovalIsDone)},
+			{"Teardown_SiblingDirtOutsideRecordPathsRefusesShutdown", onOwnTaskHub(stepTeardown_SiblingDirtOutsideRecordPathsRefusesShutdown)},
+			{"MidListResume_SkipsTheCompletedCreateRow", onOwnTaskHub(stepMidListResume_SkipsTheCompletedCreateRow)},
+			{"AwaitingChildDoneTeardown_ArchivesTheRunRecords", onOwnTaskHub(stepAwaitingChildDoneTeardown_ArchivesTheRunRecords)},
 		}},
-		{"RunShed", []rowStep{
-			{"StepDrivenRunShed_ReturnsOnTheChildsStateChange", stepStepDrivenRunShed_ReturnsOnTheChildsStateChange},
-			{"RunShedPausedChild_WaitsThenTearsDownOnceDone", stepRunShedPausedChild_WaitsThenTearsDownOnceDone},
-			{"PairDirNamesTheTaskWorktree", stepPairDirNamesTheTaskWorktree},
-			{"MarkWatched_HoldsTheMarkerOnlyWhileItsNoticesReachTheDriversParent", stepMarkWatched_HoldsTheMarkerOnlyWhileItsNoticesReachTheDriversParent},
-			{"StopReport_ReadsTheParkMarkersContentAndTime", stepStopReport_ReadsTheParkMarkersContentAndTime},
-			{"TaskWorktreeSeams_RunGitOnlyUntilTheFirstResolution", stepTaskWorktreeSeams_RunGitOnlyUntilTheFirstResolution},
-			{"Status_FlagsAHaltedBattenOverADoneChild", stepStatusFlagsAHaltedBattenOverADoneChild},
+		{name: "RunShed", steps: []rowStep{
+			{"StepDrivenRunShed_ReturnsOnTheChildsStateChange", onOwnTaskHub(stepStepDrivenRunShed_ReturnsOnTheChildsStateChange)},
+			{"RunShedPausedChild_WaitsThenTearsDownOnceDone", onOwnTaskHub(stepRunShedPausedChild_WaitsThenTearsDownOnceDone)},
+			{"PairDirNamesTheTaskWorktree", onOwnTaskHub(stepPairDirNamesTheTaskWorktree)},
+			{"MarkWatched_HoldsTheMarkerOnlyWhileItsNoticesReachTheDriversParent", onOwnTaskHub(stepMarkWatched_HoldsTheMarkerOnlyWhileItsNoticesReachTheDriversParent)},
+			{"StopReport_ReadsTheParkMarkersContentAndTime", onOwnTaskHub(stepStopReport_ReadsTheParkMarkersContentAndTime)},
+			{"TaskWorktreeSeams_RunGitOnlyUntilTheFirstResolution", onOwnTaskHub(stepTaskWorktreeSeams_RunGitOnlyUntilTheFirstResolution)},
+			{"Status_FlagsAHaltedBattenOverADoneChild", onOwnTaskHub(stepStatusFlagsAHaltedBattenOverADoneChild)},
 		}},
-		{"CreateRow", []rowStep{
-			{"CreateRow_IsIdempotentAgainstAnAlreadyPresentWorktree", stepCreateRow_IsIdempotentAgainstAnAlreadyPresentWorktree},
-			{"CreateRow_PairWithoutOriginRecordIsIncomplete", stepCreateRow_PairWithoutOriginRecordIsIncomplete},
+		{name: "CreateRow", sharedHub: true, steps: []rowStep{
+			{"CreateRow_IsIdempotentAgainstAnAlreadyPresentWorktree", onOwnTaskHub(stepCreateRow_IsIdempotentAgainstAnAlreadyPresentWorktree)},
+			{"CreateRow_PairWithoutOriginRecordIsIncomplete", onOwnTaskHub(stepCreateRow_PairWithoutOriginRecordIsIncomplete)},
 			{"CreateRow_LeftoverBranchIsRewordedForPrime", stepCreateRow_LeftoverBranchIsRewordedForPrime},
 			{"CreateRow_IncompletePairRefusesRatherThanSkippingAdd", stepCreateRow_IncompletePairRefusesRatherThanSkippingAdd},
-			{"NonPrimeRefusal", stepNonPrimeRefusal},
+			{"NonPrimeRefusal", onOwnTaskHub(stepNonPrimeRefusal)},
 			{"RecordsPrimeRefusal", stepRecordsPrimeRefusal},
 			// It must run last in its group: it leaves the prime dirty for every step after it.
 			{"DirtyPrime_CreateRowBlocksBeforeAnythingCreated", stepDirtyPrime_CreateRowBlocksBeforeAnythingCreated},
 		}},
-		{"CommandRows", []rowStep{
-			{"CommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn", posixOnly(stepCommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn)},
-			{"CommandRows_FollowTheTasksLocalSwitch", posixOnly(stepCommandRows_FollowTheTasksLocalSwitch)},
+		{name: "CommandRows", steps: []rowStep{
+			{"CommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn", posixOnly(onOwnTaskHub(stepCommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn))},
+			{"CommandRows_FollowTheTasksLocalSwitch", posixOnly(onOwnTaskHub(stepCommandRows_FollowTheTasksLocalSwitch))},
 			{"CommandRows_ResumeAtARowAnOlderBinaryLeftStanding", posixOnly(stepCommandRows_ResumeAtARowAnOlderBinaryLeftStanding)},
 			{"RunRowCommand_ReportsATimeoutAndAnExitCode", posixOnly(stepRunRowCommand_ReportsATimeoutAndAnExitCode)},
-			{"StartCost_CommandRowsCostUnderTheBoundBeyondTheCommitAndTheProcess", posixOnly(stepStartCost_CommandRowsCostUnderTheBoundBeyondTheCommitAndTheProcess)},
-			// It runs last in its group: it leaves an uncommitted tracked batten.yaml in its pair.
-			{"CommandRows_RefuseACommandSetInTheTasksTrackedLayer", posixOnly(stepCommandRows_RefuseACommandSetInTheTasksTrackedLayer)},
+			{"StartCost_CommandRowsCostUnderTheBoundBeyondTheCommitAndTheProcess", posixOnly(onOwnTaskHub(stepStartCost_CommandRowsCostUnderTheBoundBeyondTheCommitAndTheProcess))},
+			{"CommandRows_RefuseACommandSetInTheTasksTrackedLayer", posixOnly(onOwnTaskHub(stepCommandRows_RefuseACommandSetInTheTasksTrackedLayer))},
 		}},
 	}
 	for _, group := range groups {
 		t.Run(group.name, func(t *testing.T) {
 			t.Parallel()
-			h := copyHub(t, hubforge.Shape{Anchor: "."})
+			var h *hubforge.Hub
+			if group.sharedHub {
+				h = copyHub(t, hubforge.Shape{Anchor: "."})
+			}
 			for _, step := range group.steps {
 				if step.run == nil {
 					continue
@@ -422,6 +427,14 @@ func TestBattenIntegration_Rows(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// onOwnTaskHub returns run over a copy of taskHub that only that step owns, in place of its group's hub.
+// A step that writes to the pair of that hub, or removes it, starts from the copy.
+func onOwnTaskHub(run func(*testing.T, *hubforge.Hub)) func(*testing.T, *hubforge.Hub) {
+	return func(t *testing.T, _ *hubforge.Hub) {
+		run(t, copyRegistered(t, &taskHub))
 	}
 }
 
@@ -502,9 +515,8 @@ func stepSeedChild_WritesASeedTheChildBootstrapAgreesWith(t *testing.T, h *hubfo
 // the production closure runs, not a stub of the already-wrapped sentinel.
 // A future edit that drops the rewrap fails here, not only in a test that never reaches the real shedrun.WriteSeed call.
 func stepSeedChild_WriteSeedRewrapsARealDisagreeingChildSeed(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-seed-disagrees"
+	const slug = taskHubSlug
 	seedBoardTask(t, h, slug, "tapestry")
-	hubforge.AddPair(t, h, slug)
 
 	c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
 		t.Fatal("ReadStatus must not be called: the disagreement refusal fires before any poll")
@@ -536,8 +548,7 @@ func stepSeedChild_WriteSeedRewrapsARealDisagreeingChildSeed(t *testing.T, h *hu
 // It asserts that a status file that does not exist yet reports found == false with a nil error.
 // That result tells innerRunProducer.Call to spawn.
 func stepRealReadStatus_OnAFreshPairReportsAbsentRatherThanErroring(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-real-readstatus"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 
 	c := &battenCLI{}
 	if err := c.wire(h.Location, slug); err != nil {
@@ -720,7 +731,7 @@ func remoteBranchExists(bareDir, branch string) bool {
 // It stands in for a removal killed after its worktree removals and before its branch deletions finished.
 // It asserts the row deletes the records branch locally and on the remote, rather than reporting done over it.
 // A branch left on the remote makes a later create of the slug refuse its push.
-func stepTeardown_AlreadyGonePairFinishesItsBranchDeletion(t *testing.T, h *hubforge.Hub) {
+func stepTeardown_AlreadyGonePairFinishesItsBranchDeletion(t *testing.T, _ *hubforge.Hub) {
 	tests := []struct {
 		name      string
 		keepLocal bool
@@ -730,8 +741,8 @@ func stepTeardown_AlreadyGonePairFinishesItsBranchDeletion(t *testing.T, h *hubf
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			slug := "batten-branch-left-" + tt.name
-			hubforge.AddPair(t, h, slug)
+			const slug = taskHubSlug
+			h := copyRegistered(t, &taskHub)
 			recordsBranch := fabriclayout.RecordsBranchName(slug)
 			if !remoteBranchExists(h.RecordsBare, recordsBranch) {
 				t.Fatalf("precondition: %q not on the remote after the create", recordsBranch)
@@ -795,8 +806,7 @@ func remoteArchiveTagExists(bareDir, slug string) bool {
 // stepTeardown_ResumedRowWhosePairIsGoneFinishesDone runs the Worktree-Teardown row over a pair already removed.
 // The row's push has nothing to push and its level read reads level, so the row goes on to its removal and finishes Done.
 func stepTeardown_ResumedRowWhosePairIsGoneFinishesDone(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-teardown-resumed-gone"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	if _, err := h.Topology.Remove(h.Location, slug, false, true, ""); err != nil {
 		t.Fatalf("remove the pair: %v", err)
 	}
@@ -817,8 +827,7 @@ func stepTeardown_ResumedRowWhosePairIsGoneFinishesDone(t *testing.T, h *hubforg
 // It asserts the removal then reports the failed remote deletion instead of done.
 // It then asserts a resume, once the remote accepts the deletion, finishes the teardown.
 func stepTeardown_FailedRemoteDeletionHaltsResumably(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-remote-fails"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	recordsBranch := fabriclayout.RecordsBranchName(slug)
 	restore := refuseRemoteBranchDeletions(t, h.RecordsBare)
 
@@ -853,8 +862,7 @@ func stepTeardown_FailedRemoteDeletionHaltsResumably(t *testing.T, h *hubforge.H
 // The local teardown is done ahead of the archive, and the resume is named.
 // It then asserts a resume, once the remote is reachable again, archives the records and finishes the teardown.
 func stepTeardown_UnreachableRemoteHaltsBeforeRemovalResumably(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-remote-unreachable"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	recordsBranch := fabriclayout.RecordsBranchName(slug)
 	recordsRepoRoot, err := fabricengine.RecordsRepoRoot(h.Location)
 	if err != nil {
@@ -898,8 +906,7 @@ func stepTeardown_UnreachableRemoteHaltsBeforeRemovalResumably(t *testing.T, h *
 // That removal finished completely, but its transition was not yet persisted.
 // It asserts the row reports done.
 func stepTeardown_AlreadyGonePairWithNoBranchIsDone(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-teardown-finished"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	if _, err := h.Topology.Remove(h.Location, slug, false, true, ""); err != nil {
 		t.Fatalf("remove the pair: %v", err)
 	}
@@ -918,11 +925,10 @@ func stepTeardown_AlreadyGonePairWithNoBranchIsDone(t *testing.T, h *hubforge.Hu
 // The steps run on the real clock with no sleep.
 // A pass returns at once, and the child's state change, not a poll interval, ends a pass with a verdict.
 func stepStepDrivenRunShed_ReturnsOnTheChildsStateChange(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-step-reentrant"
-	// The pair must already exist on disk.
+	// The pair must already exist on disk, as the hub's pair does.
 	// InnerRun's ResolveStatus resolves the child worktree's own *lymcwd.Location, which needs a real git worktree there.
 	// The pair stands in for a Worktree-Create that already completed on an earlier step.
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 
 	childState := shedengine.StateRunning
 	c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
@@ -992,8 +998,7 @@ func stepStepDrivenRunShed_ReturnsOnTheChildsStateChange(t *testing.T, h *hubfor
 // A halted child is a budget-exempt wait out of InnerRun.Call, never a hard error:
 // the pair keeps the watcher that lands and tears it down once the operator resumes the child.
 func stepRunShedPausedChild_WaitsThenTearsDownOnceDone(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-paused"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 
 	childState := shedengine.StatePaused
 	c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
@@ -1066,10 +1071,9 @@ func stepRunShedPausedChild_WaitsThenTearsDownOnceDone(t *testing.T, h *hubforge
 // Without the probe, the row takes fabric's pre-existing-branch refusal.
 // Both remedies that refusal names also refuse in this state, which leaves the run unresumable.
 func stepCreateRow_IsIdempotentAgainstAnAlreadyPresentWorktree(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-create-idempotent"
+	// The hub's pair is the one the killed drive already created, with nothing recording it.
+	const slug = taskHubSlug
 	seedBoardTask(t, h, slug, "tapestry")
-	// The pair the killed drive already created, with nothing recording it.
-	hubforge.AddPair(t, h, slug)
 
 	c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
 		return shedengine.Status{State: shedengine.StateDone}, true, nil
@@ -1101,8 +1105,7 @@ func stepCreateRow_IsIdempotentAgainstAnAlreadyPresentWorktree(t *testing.T, h *
 // Reporting done at that point seeds the child with no parent param,
 // and the child's bootstrap refuses that seed on every resume.
 func stepCreateRow_PairWithoutOriginRecordIsIncomplete(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-create-no-origin"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	if err := os.Remove(fabricengine.OriginRecordPathFor(h.Location, slug)); err != nil {
 		t.Fatalf("remove origin record: %v", err)
 	}
@@ -1295,16 +1298,15 @@ func stepDirtyPrime_CreateRowBlocksBeforeAnythingCreated(t *testing.T, h *hubfor
 	}
 }
 
-// newCommandRowFixture prepares a pair for slug and a wired battenCLI.
+// newCommandRowFixture prepares the task of h's pair, taskHubSlug, and a wired battenCLI.
 // The board default batten.yaml holds one command per row in commandRowKeys.
 // Each command writes the row's marker file with the slug.
 // It returns the CLI, the marker path of each command key and the pair's code worktree.
 // The board default is set after the wiring, since the executable lookup reads it when the first row runs.
-// It is emptied again when the step ends.
-func newCommandRowFixture(t *testing.T, h *hubforge.Hub, slug string) (*battenCLI, map[string]string, string) {
+func newCommandRowFixture(t *testing.T, h *hubforge.Hub) (*battenCLI, map[string]string, string) {
 	t.Helper()
+	const slug = taskHubSlug
 	seedBoardTask(t, h, slug, "tapestry")
-	hubforge.AddPair(t, h, slug)
 	c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
 		return shedengine.Status{State: shedengine.StateDone}, true, nil
 	})
@@ -1317,7 +1319,6 @@ func newCommandRowFixture(t *testing.T, h *hubforge.Hub, slug string) (*battenCL
 		commands[key] = "printf %s {slug} > " + markers[key]
 	}
 	writeBoardBattenCommands(t, h, commands)
-	t.Cleanup(func() { writeBoardBattenCommands(t, h, nil) })
 	return c, markers, h.PairCodeWorktree(slug)
 }
 
@@ -1364,8 +1365,8 @@ func stepCommandRow(t *testing.T, c *battenCLI, row string) {
 // Each row must write its own marker.
 // Close-Window follows Run-Shed, so it is stepped from a resume at that row.
 func stepCommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn(t *testing.T, h *hubforge.Hub) {
-	const slug = "batten-command-rows"
-	c, markers, pair := newCommandRowFixture(t, h, slug)
+	const slug = taskHubSlug
+	c, markers, pair := newCommandRowFixture(t, h)
 	writeLocalBatten(t, pair, "open_ide: true\n")
 
 	seedEntryStatus(t, c, battenrecipe.NameOpenWindow, shedengine.StateRunning, nil)
@@ -1391,8 +1392,7 @@ func stepCommandRows_RunTheBoardDefaultCommandsWithEverySwitchOn(t *testing.T, h
 // The row's config load refuses the key and names the unset that removes it;
 // neither that command nor the board default's command runs.
 func stepCommandRows_RefuseACommandSetInTheTasksTrackedLayer(t *testing.T, h *hubforge.Hub) {
-	const slug = "batten-command-tracked"
-	c, markers, pair := newCommandRowFixture(t, h, slug)
+	c, markers, pair := newCommandRowFixture(t, h)
 	trackedMarker := filepath.Join(t.TempDir(), "tracked")
 	tracked := "open_window_command: " + strconv.Quote("printf %s tracked > "+trackedMarker) + "\n"
 	if err := os.MkdirAll(configengine.ConfigDir(pair), 0o755); err != nil {
@@ -1453,8 +1453,8 @@ func stepGatedOffCommandRow(t *testing.T, c *battenCLI, row, next string) {
 // The switches are read from the task worktree's local layer.
 // With them off, Open-IDE and Open-Window are each skipped by their entry gates.
 func stepCommandRows_FollowTheTasksLocalSwitch(t *testing.T, h *hubforge.Hub) {
-	const slug = "batten-command-switch"
-	c, markers, pair := newCommandRowFixture(t, h, slug)
+	const slug = taskHubSlug
+	c, markers, pair := newCommandRowFixture(t, h)
 
 	writeLocalBatten(t, pair, "open_ide: true\n")
 	stepCommandRow(t, c, battenrecipe.NameOpenIDE)
@@ -1479,15 +1479,16 @@ func stepCommandRows_FollowTheTasksLocalSwitch(t *testing.T, h *hubforge.Hub) {
 
 // stepCommandRows_ResumeAtARowAnOlderBinaryLeftStanding asserts a run resumes at its standing row.
 // That row is Open-Window or Seed-IDE, its commit marker names it, and it writes its own marker first.
-func stepCommandRows_ResumeAtARowAnOlderBinaryLeftStanding(t *testing.T, h *hubforge.Hub) {
+func stepCommandRows_ResumeAtARowAnOlderBinaryLeftStanding(t *testing.T, _ *hubforge.Hub) {
 	rows := []struct{ row, key string }{
 		{battenrecipe.NameOpenWindow, "open_window_command"},
 		{battenrecipe.NameSeedIDE, "seed_ide_command"},
 	}
 	for _, tt := range rows {
 		t.Run(tt.row, func(t *testing.T) {
-			slug := "batten-cmd-resume-" + strings.ToLower(tt.row)
-			c, markers, _ := newCommandRowFixture(t, h, slug)
+			const slug = taskHubSlug
+			h := copyRegistered(t, &taskHub)
+			c, markers, _ := newCommandRowFixture(t, h)
 
 			markerPath := shedrun.LastCommitMarker(h.Location, slug)
 			if err := os.MkdirAll(filepath.Dir(markerPath), 0o755); err != nil {
@@ -1515,8 +1516,7 @@ const startCostBound = 30 * time.Second
 // History timestamps have one-second resolution, so the test times each step directly.
 // The commit is timed by wrapping the CommitStatus seam, and the process by one run through runRowCommand.
 func stepStartCost_CommandRowsCostUnderTheBoundBeyondTheCommitAndTheProcess(t *testing.T, h *hubforge.Hub) {
-	const slug = "batten-start-cost"
-	c, _, _ := newCommandRowFixture(t, h, slug)
+	c, _, _ := newCommandRowFixture(t, h)
 	marker := filepath.Join(t.TempDir(), "open-window-start")
 	command := "date +%s%N > " + marker + "; sleep 0 &"
 	writeBoardBattenCommands(t, h, map[string]string{"open_window_command": command})
@@ -1593,8 +1593,7 @@ func stepRunRowCommand_ReportsATimeoutAndAnExitCode(t *testing.T, h *hubforge.Hu
 // The pair is created directly, standing in for a create row that completed before a crash.
 // The status is seeded at Run-Shed, and the pair must be torn down once the poll row answers Done.
 func stepMidListResume_SkipsTheCompletedCreateRow(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-resume"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 
 	c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
 		return shedengine.Status{State: shedengine.StateDone}, true, nil
@@ -1638,8 +1637,7 @@ func stepMidListResume_SkipsTheCompletedCreateRow(t *testing.T, h *hubforge.Hub)
 // stepNonPrimeRefusal asserts all four verbs refuse when run from a task worktree.
 // The refusal exits 1 and names both the task worktree and the prime worktree.
 func stepNonPrimeRefusal(t *testing.T, h *hubforge.Hub) {
-	taskSlug := "batten-task-cwd"
-	hubforge.AddPair(t, h, taskSlug)
+	const taskSlug = taskHubSlug
 
 	taskCwd := h.PairCodeWorktree(taskSlug)
 	primeName := h.Location.WorktreeName
@@ -1694,8 +1692,7 @@ func stepRecordsPrimeRefusal(t *testing.T, h *hubforge.Hub) {
 // A process killed right after the removal leaves this state.
 // shedengine persists the row's transition only after the producer returns.
 func stepTeardown_ReEntryAfterCompletedRemovalIsDone(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-reentry"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	c := wireForHub(t, h, slug, func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
 		return shedengine.Status{State: shedengine.StateDone}, true, nil
 	})
@@ -1717,8 +1714,7 @@ func stepTeardown_ReEntryAfterCompletedRemovalIsDone(t *testing.T, h *hubforge.H
 // The dirt lies outside the record pathspec, and the refusal is fabric's sibling-dirty error.
 // It never names --force and leaves the pair in place.
 func stepTeardown_SiblingDirtOutsideRecordPathsRefusesShutdown(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-sibling-dirt"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	stray := filepath.Join(fabricengine.RecordsWorktreePath(h.Location, slug), "stray.txt")
 	if err := os.WriteFile(stray, []byte("not a record\n"), 0o644); err != nil {
 		t.Fatalf("write the out-of-pathspec file: %v", err)
@@ -1748,8 +1744,7 @@ func stepTeardown_SiblingDirtOutsideRecordPathsRefusesShutdown(t *testing.T, h *
 // stepPairDirNamesTheTaskWorktree pins InnerRun.PairDir to the task worktree's root.
 // PairDir resolves on each call over a real pair anchored at a subdirectory, so the root and the anchor differ.
 func stepPairDirNamesTheTaskWorktree(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-pair-dir"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	hubforge.ReanchorPair(t, h, slug, "backend")
 
 	c := wireForHub(t, h, slug, nil)
@@ -1775,8 +1770,7 @@ func stepPairDirNamesTheTaskWorktree(t *testing.T, h *hubforge.Hub) {
 // It is held while the prime's orch state records a strand, and removed once the strand is gone.
 // A pair whose origin names a worktree that is absent here walks to the prime, so the marker stays.
 func stepMarkWatched_HoldsTheMarkerOnlyWhileItsNoticesReachTheDriversParent(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-watched"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	c := wireForHub(t, h, slug, nil)
 
 	childLocation, err := taskWorktreeLocation(h.Location, slug)
@@ -1849,8 +1843,7 @@ func stepMarkWatched_HoldsTheMarkerOnlyWhileItsNoticesReachTheDriversParent(t *t
 // stepStopReport_ReadsTheParkMarkersContentAndTime drives the stop-report seam over a real pair.
 // It reports none while the driver has not parked, and the path and time of the park marker once it has.
 func stepStopReport_ReadsTheParkMarkersContentAndTime(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-stop-report"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	c := wireForHub(t, h, slug, nil)
 
 	if path, _, found, err := c.env.InnerRun.StopReport(); err != nil || found {
@@ -1897,8 +1890,7 @@ func stepStopReport_ReadsTheParkMarkersContentAndTime(t *testing.T, h *hubforge.
 // so no check spawns git.
 // A pair gone from disk is still refused by name.
 func stepTaskWorktreeSeams_RunGitOnlyUntilTheFirstResolution(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-locate-once"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	c := wireForHub(t, h, slug, nil)
 
 	wantDir, err := c.env.InnerRun.PairDir()
@@ -1943,8 +1935,7 @@ func stepTaskWorktreeSeams_RunGitOnlyUntilTheFirstResolution(t *testing.T, h *hu
 // A failed batten status beside a done child status carries child_done_batten_halted.
 // The flag names the run that closes the pair, and the key is omitted once the child status file is gone.
 func stepStatusFlagsAHaltedBattenOverADoneChild(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-status-child-done"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 	c := wireForHub(t, h, slug, nil)
 	c.location, c.slug = h.Location, slug
 	seedEntryStatus(t, c, battenrecipe.NameRunShed, shedengine.StateFailed, nil)

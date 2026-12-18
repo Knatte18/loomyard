@@ -25,9 +25,8 @@ func TestLand_RunsFromATaskPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	h := hubforge.CopyRegistered(t, beamcli.BeamHub)
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 	hubforge.AddPairWith(t, h, "t", fabricengine.AddOptions{SkipPush: true, Parent: "b"})
 
 	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")

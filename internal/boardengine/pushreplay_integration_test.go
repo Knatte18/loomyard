@@ -1,12 +1,11 @@
 // pushreplay_integration_test.go covers the pushes that rest on the board's replay:
 // a rejected push replayed over origin, and a push of a pair whose entry the board has ended or still holds.
-// The pair scenarios share a hub per group and run one after another, each on a pair slug of its own.
+// Each pair scenario copies a hub whose pair is already pushed.
 
 package boardengine_test
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -64,10 +63,9 @@ func (e *endingHub) end(t *testing.T, slug string) {
 	gitkit.CommitOnBare(t, e.RecordsBare, gitkit.CurrentBranch(t, e.BoardDir()), boardengine.BoardFileRel(), boardkit.BoardFile(entries...), slug+" done")
 }
 
-// addPushedPair adds the pair slug to the hub and primes it with one push, so both its branches are on origin.
-func addPushedPair(t *testing.T, h *hubforge.Hub, slug string) pushedPair {
+// pushedPairOf returns the pair of h whose slug is slug, read from the hub as it stands.
+func pushedPairOf(t *testing.T, h *hubforge.Hub, slug string) pushedPair {
 	t.Helper()
-	hubforge.AddPair(t, h, slug)
 	p := pushedPair{code: h.PairCodeWorktree(slug), records: h.PairRecordsSibling(slug)}
 	location, err := lymcwd.ResolveWorktree(p.code)
 	if err != nil {
@@ -76,10 +74,6 @@ func addPushedPair(t *testing.T, h *hubforge.Hub, slug string) pushedPair {
 	p.location = location
 	p.codeBranch = gitkit.CurrentBranch(t, p.code)
 	p.recordsName = gitkit.CurrentBranch(t, p.records)
-	noSleep := fabricengine.SyncOptions{BackoffSleep: func(time.Duration) {}}
-	if _, err := fabricengine.PushPairAnchored(location, noSleep, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
-		t.Fatalf("PushPairAnchored() priming push error = %v; want nil", err)
-	}
 	return p
 }
 
@@ -110,7 +104,6 @@ func tipOf(t *testing.T, bare, branch string) string {
 func TestPush_BoardReplay(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	boardkit.InstallReplay(t)
 
 	unbounded := fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}
 	owed := fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded, OwedUnrecorded: true}
@@ -118,25 +111,25 @@ func TestPush_BoardReplay(t *testing.T) {
 
 	t.Run("APrimeRecordsPushRejectedAfterThisMachinesFinalizeKeepsTheLandingsCommits", func(t *testing.T) {
 		t.Parallel()
-		h := &endingHub{Hub: hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})}
+		const slug = "task"
+		h := &endingHub{Hub: hubforge.CopyRegistered(t, &reconcileTaskHub)}
+		boardkit.InstallReplay(t)
 		records := h.PrimeRecords()
 		branch := gitkit.CurrentBranch(t, records)
-		gitkit.Git(t, records, "push", "--set-upstream", "origin", branch)
-		hubforge.AddPair(t, h.Hub, "neve")
-		pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("neve"))
+		pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 		if err != nil {
 			t.Fatalf("ResolveWorktree: %v", err)
 		}
-		writeRunStatus(t, pair, "neve", "Land", "Finalize")
-		writeRunStatus(t, h.Location, "neve", "Run-Shed")
-		_, statusRel, err := shedrun.TreeRunFileRels("neve")
+		writeRunStatus(t, pair, slug, "Land", "Finalize")
+		writeRunStatus(t, h.Location, slug, "Run-Shed")
+		_, statusRel, err := shedrun.TreeRunFileRels(slug)
 		if err != nil {
 			t.Fatalf("TreeRunFileRels: %v", err)
 		}
 		gitkit.Git(t, records, "add", "--", statusRel)
-		gitkit.Git(t, records, "commit", "--message", "neve prime status")
+		gitkit.Git(t, records, "commit", "--message", slug+" prime status")
 		gitkit.CommitOnBare(t, h.RecordsBare, branch, "notes/up.md", "up\n", "upstream work")
-		h.end(t, "neve")
+		h.end(t, slug)
 
 		if _, err := fabricengine.CoalescePushRequest(fabriclayout.PushSpawn{WeftPath: records}, noSleep, fabriclayout.MachineNames{}); err != nil {
 			t.Fatalf("CoalescePushRequest() error = %v; want nil", err)
@@ -157,6 +150,7 @@ func TestPush_BoardReplay(t *testing.T) {
 	t.Run("ABoardSyncReplayAndABoltPushDeferredByTheBoardLock", func(t *testing.T) {
 		t.Parallel()
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		boardkit.InstallReplay(t)
 		board := h.BoardDir()
 		branch := gitkit.CurrentBranch(t, board)
 
@@ -235,8 +229,9 @@ func TestPush_BoardReplay(t *testing.T) {
 
 		t.Run("AnEntryNotEndedWritesAGoneRecordAfterTheBackoff", func(t *testing.T) {
 			t.Parallel()
-			h := &endingHub{Hub: hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})}
-			p := addPushedPair(t, h.Hub, "gonepair")
+			h := &endingHub{Hub: hubforge.CopyRegistered(t, &pushedPairHub)}
+			boardkit.InstallReplay(t)
+			p := pushedPairOf(t, h.Hub, pushedPairSlug)
 			gitkit.Git(t, h.RecordsBare, "branch", "-D", p.recordsName)
 			gitkit.CommitFile(t, p.records, "local.txt", "local\n", "local")
 			sleeps := 0
@@ -262,10 +257,8 @@ func TestPush_BoardReplay(t *testing.T) {
 		})
 
 		// The done mark is either on origin before the push or arrives during its backoff.
-		// The two run one after another on one hub, each on a pair of its own.
 		t.Run("AnEndedEntryWritesNoRecord", func(t *testing.T) {
 			t.Parallel()
-			h := &endingHub{Hub: hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})}
 			tests := []struct {
 				name          string
 				duringBackoff bool
@@ -274,10 +267,12 @@ func TestPush_BoardReplay(t *testing.T) {
 				{"AnEntryEndedOnOriginSinceTheLastBoltFetchWritesNoRecord", false, 0},
 				{"TheDoneMarkArrivingDuringTheBackoffEndsItWithNoRecord", true, 1},
 			}
-			for i, tt := range tests {
+			for _, tt := range tests {
 				t.Run(tt.name, func(t *testing.T) {
-					slug := fmt.Sprintf("endedpair%d", i)
-					p := addPushedPair(t, h.Hub, slug)
+					h := &endingHub{Hub: hubforge.CopyRegistered(t, &pushedPairHub)}
+					boardkit.InstallReplay(t)
+					slug := pushedPairSlug
+					p := pushedPairOf(t, h.Hub, slug)
 					gitkit.Git(t, h.RecordsBare, "branch", "-D", p.recordsName)
 					if !tt.duringBackoff {
 						h.end(t, slug)
@@ -312,8 +307,9 @@ func TestPush_BoardReplay(t *testing.T) {
 
 	t.Run("AnUnreachableOriginRestoredDuringTheBackoffRecordsNothingAndPushes", func(t *testing.T) {
 		t.Parallel()
-		h := &endingHub{Hub: hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})}
-		p := addPushedPair(t, h.Hub, "restorepair")
+		h := &endingHub{Hub: hubforge.CopyRegistered(t, &pushedPairHub)}
+		boardkit.InstallReplay(t)
+		p := pushedPairOf(t, h.Hub, pushedPairSlug)
 		realURL := gitkit.Git(t, p.records, "remote", "get-url", "origin")
 		gitkit.CommitFile(t, p.records, "local.txt", "local\n", "local")
 		gitkit.AllowHTTPTransport(t, p.records)
@@ -339,18 +335,18 @@ func TestPush_BoardReplay(t *testing.T) {
 		}
 	})
 
-	// Pushes that skip or hold a pair's sides against origin's board, one after another on one hub.
-	// The scenario that writes the local board runs last, so no other reads it.
+	// Pushes that skip or hold a pair's sides against origin's board, each on a hub of its own.
 	t.Run("PairPushesAgainstOriginsBoard", func(t *testing.T) {
 		t.Parallel()
-		h := &endingHub{Hub: hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})}
 
 		// A records branch deleted on origin whose entry origin's board ended is left to its teardown:
 		// the error wraps ErrEntryEnded, and the branch's tracking ref is deleted with its upstream setting kept.
 		t.Run("OwedUnrecorded_ARecordsBranchOfAnEndedEntryDeletedOnOriginDropsItsTrackingRef", func(t *testing.T) {
-			p := addPushedPair(t, h.Hub, "endedrecords")
+			h := &endingHub{Hub: hubforge.CopyRegistered(t, &pushedPairHub)}
+			boardkit.InstallReplay(t)
+			p := pushedPairOf(t, h.Hub, pushedPairSlug)
 			gitkit.Git(t, h.RecordsBare, "branch", "-D", p.recordsName)
-			h.end(t, "endedrecords")
+			h.end(t, pushedPairSlug)
 			gitkit.CommitFile(t, p.records, "local.txt", "local\n", "local")
 
 			_, err := fabricengine.PushPairAnchored(p.location, noSleep, owed)
@@ -367,9 +363,11 @@ func TestPush_BoardReplay(t *testing.T) {
 		// A code branch deleted on origin whose entry origin's board ended is skipped with no error,
 		// and its tracking ref is deleted; a later push of the pair finds the branch gone and skips it again.
 		t.Run("OwedUnrecorded_ACodeBranchOfAnEndedEntryDeletedOnOriginIsSkippedTwice", func(t *testing.T) {
-			p := addPushedPair(t, h.Hub, "endedcode")
+			h := &endingHub{Hub: hubforge.CopyRegistered(t, &pushedPairHub)}
+			boardkit.InstallReplay(t)
+			p := pushedPairOf(t, h.Hub, pushedPairSlug)
 			gitkit.Git(t, h.CodeBare, "branch", "-D", p.codeBranch)
-			h.end(t, "endedcode")
+			h.end(t, pushedPairSlug)
 			gitkit.CommitFile(t, p.code, "code-file.txt", "code\n", "code change")
 
 			if _, err := fabricengine.PushPairAnchored(p.location, noSleep, owed); err != nil {
@@ -395,9 +393,11 @@ func TestPush_BoardReplay(t *testing.T) {
 		// With no ledger entry, a landing commit of the pair's run past origin on its parent holds the records back.
 		// The hold lasts until the run's entry is done, and the code side still goes.
 		t.Run("ALandingCommitPastOriginHoldsTheRecordsUntilTheRunIsDone", func(t *testing.T) {
-			p := addPushedPair(t, h.Hub, "pushpair")
+			h := &endingHub{Hub: hubforge.CopyRegistered(t, &pushedPairHub)}
+			boardkit.InstallReplay(t)
+			p := pushedPairOf(t, h.Hub, pushedPairSlug)
 			gitkit.Git(t, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
-			gitkit.CommitFile(t, h.PrimeWorktree(), "pushpair.txt", "pushpair\n", "land pushpair\n\n"+fabriclayout.LandingTrailerKey+": pushpair")
+			gitkit.CommitFile(t, h.PrimeWorktree(), pushedPairSlug+".txt", pushedPairSlug+"\n", "land "+pushedPairSlug+"\n\n"+fabriclayout.LandingTrailerKey+": "+pushedPairSlug)
 			recordsBefore := tipOf(t, h.RecordsBare, p.recordsName)
 			recordsSHA := gitkit.CommitFile(t, p.records, "records-file.txt", "records change", "records change")
 			codeSHA := gitkit.CommitFile(t, p.code, "code-file.txt", "code change", "code change")
@@ -416,7 +416,7 @@ func TestPush_BoardReplay(t *testing.T) {
 				t.Errorf("code bare = %q; want local HEAD %q", got, codeSHA)
 			}
 
-			boardkit.WriteBoard(t, fabriclayout.BoardDir(h.Location.HubPath), `{"id":1,"slug":"pushpair","title":"t","status":"done"}`)
+			boardkit.WriteBoard(t, fabriclayout.BoardDir(h.Location.HubPath), `{"id":1,"slug":"`+pushedPairSlug+`","title":"t","status":"done"}`)
 			push()
 			if got := tipOf(t, h.RecordsBare, p.recordsName); got != recordsSHA {
 				t.Errorf("records bare with the run done = %q; want local HEAD %q", got, recordsSHA)

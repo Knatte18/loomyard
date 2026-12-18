@@ -23,8 +23,7 @@ func TestStart_RefusesBeforeTheReconcile(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
+	h := hubforge.CopyRegistered(t, beamcli.BeamHub)
 	hubforge.AddPairWith(t, h, "task-in-b", fabricengine.AddOptions{SkipPush: true, Parent: "b"})
 	hubforge.AddPair(t, h, "task-in-root")
 	gitkit.Git(t, h.PrimeWorktree(), "push", "origin", "HEAD:refs/heads/remote-only")

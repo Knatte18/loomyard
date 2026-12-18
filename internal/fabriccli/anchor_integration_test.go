@@ -38,7 +38,23 @@ func newAnchorCLIHub(t *testing.T) *hubforge.Hub {
 
 	traceSinkMu.RLock()
 	t.Cleanup(traceSinkMu.RUnlock)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	return trackSubOnPrime(t, hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}))
+}
+
+// newAnchorCLIBeamHub builds the same hub as newAnchorCLIHub, with the local beam of beamHub made before sub/ is tracked.
+func newAnchorCLIBeamHub(t *testing.T) *hubforge.Hub {
+	t.Helper()
+
+	traceSinkMu.RLock()
+	t.Cleanup(traceSinkMu.RUnlock)
+	return trackSubOnPrime(t, hubforge.CopyRegistered(t, &beamHub))
+}
+
+// trackSubOnPrime makes sub/ a tracked directory of h's prime warp and pushes the prime's warp and records branches.
+// It returns h.
+func trackSubOnPrime(t *testing.T, h *hubforge.Hub) *hubforge.Hub {
+	t.Helper()
+
 	// The verb points the process-wide trace sink into the hub it moves,
 	// so the sink is reset before the hub's directories are removed:
 	// a parallel test's record would otherwise recreate a logs directory inside them while they go.
@@ -259,11 +275,10 @@ func TestCommand_Anchor(t *testing.T) {
 
 	t.Run("The prime's move waits for a hub view action of the hub and of a local beam", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorCLIHub(t)
-		hubforge.AddPairWith(t, h, "helm", fabricengine.AddOptions{SkipPush: true, Beam: true})
+		h := newAnchorCLIBeamHub(t)
 
 		requireAnchorWaitsForViewAction(t, h, runproc.HubOwner, h.PrimeWorktree(), "sub")
-		requireAnchorWaitsForViewAction(t, h, "helm", filepath.Join(h.PrimeWorktree(), "sub"), ".")
+		requireAnchorWaitsForViewAction(t, h, beamPairSlug, filepath.Join(h.PrimeWorktree(), "sub"), ".")
 	})
 
 	t.Run("A second clone stops at the prime's move and integrates it with its own records commits", func(t *testing.T) {

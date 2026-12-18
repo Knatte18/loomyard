@@ -46,22 +46,28 @@ func entryJSON(slug, extra string) string {
 
 // addPublishedPair adds the pair slug under the pair parent, where "" names the prime.
 // It sets the code branch's upstream and puts the records branch on origin.
-func addPublishedPair(t *testing.T, h *hubforge.Hub, slug, parent string) {
-	t.Helper()
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{Parent: parent})
+func addPublishedPair(tb testing.TB, h *hubforge.Hub, slug, parent string) {
+	tb.Helper()
+	hubforge.AddPairWith(tb, h, slug, fabricengine.AddOptions{Parent: parent})
 	code, records := h.PairCodeWorktree(slug), h.PairRecordsSibling(slug)
-	gitkit.Git(t, code, "branch", "--set-upstream-to=origin/"+gitkit.CurrentBranch(t, code))
-	gitkit.Git(t, records, "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, records))
+	gitkit.Git(tb, code, "branch", "--set-upstream-to=origin/"+gitkit.CurrentBranch(tb, code))
+	gitkit.Git(tb, records, "push", "--set-upstream", "origin", gitkit.CurrentBranch(tb, records))
+}
+
+// publishReconcilePairs puts the prime's records branch of h on origin, then adds the pairs under the prime in order.
+func publishReconcilePairs(tb testing.TB, h *hubforge.Hub, pairs ...string) {
+	tb.Helper()
+	gitkit.Git(tb, h.PrimeRecords(), "push", "--set-upstream", "origin", gitkit.CurrentBranch(tb, h.PrimeRecords()))
+	for _, slug := range pairs {
+		addPublishedPair(tb, h, slug, "")
+	}
 }
 
 // newReconcileHub is a hub with the prime's records branch on origin and the pairs added under the prime.
 func newReconcileHub(t *testing.T, pairs ...string) *hubforge.Hub {
 	t.Helper()
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	gitkit.Git(t, h.PrimeRecords(), "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, h.PrimeRecords()))
-	for _, slug := range pairs {
-		addPublishedPair(t, h, slug, "")
-	}
+	publishReconcilePairs(t, h, pairs...)
 	return h
 }
 
@@ -487,7 +493,6 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	boardkit.InstallReplay(t)
 
 	// ownedByRoot is a board whose prime owner is another machine, which every root entry reads.
 	ownedByRoot := func(entries ...string) string {
@@ -535,6 +540,7 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 		t.Parallel()
 		beam := `{"slug":"beam","title":"beam","kind":"project","beam":true,"owner_machine":"other-machine","labels":[],"issues":[],"depends_on":[]}`
 		h := newReconcileHub(t, "beam")
+		boardkit.InstallReplay(t)
 		addPublishedPair(t, h, "task", "beam")
 		writeRunStatus(t, h.Location, "task", "Land")
 		publishBoard(t, h, boardkit.BoardFile(entryJSON("task", ""), beam))
@@ -544,7 +550,8 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 
 	t.Run("A hub whose root-owned board gives its entries to another machine", func(t *testing.T) {
 		t.Parallel()
-		h := newReconcileHub(t, "task", "finished")
+		h := hubforge.CopyRegistered(t, &reconcileTaskFinishedHub)
+		boardkit.InstallReplay(t)
 		writeRunStatus(t, h.Location, "task", "Land")
 		branch := publishBoard(t, h, ownedByRoot(entryJSON("task", ""), entryJSON("finished", "")))
 
@@ -599,7 +606,8 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 
 	t.Run("A nil OwnerOf reads the entry active and an owner read's error is the reconcile's error", func(t *testing.T) {
 		t.Parallel()
-		h := newReconcileHub(t, "task")
+		h := hubforge.CopyRegistered(t, &reconcileTaskHub)
+		boardkit.InstallReplay(t)
 		writeRunStatus(t, h.Location, "task", "Land")
 		branch := publishBoard(t, h, ownedByRoot(entryJSON("task", "")))
 		if got := entryOf(t, reconcile(t, h, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}), "task"); got.State != fabriclayout.EntryActive {
@@ -615,7 +623,8 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 
 	t.Run("A hub with no Bolt origin head asks for no owner", func(t *testing.T) {
 		t.Parallel()
-		h := newReconcileHub(t, "task")
+		h := hubforge.CopyRegistered(t, &reconcileTaskHub)
+		boardkit.InstallReplay(t)
 		writeRunStatus(t, h.Location, "task", "Land")
 		gitkit.Git(t, h.BoardDir(), "update-ref", "-d", "refs/remotes/origin/"+gitkit.CurrentBranch(t, h.BoardDir()))
 		asked := 0
@@ -659,56 +668,59 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 
 	t.Run("A run scope that may find its pair absent judges the run's entry from a root-owned board and refuses without the option", func(t *testing.T) {
 		t.Parallel()
-		h := newReconcileHub(t, "owned", "stale")
-		for _, slug := range []string{"owned", "stale"} {
+		h := hubforge.CopyRegistered(t, &reconcileTaskFinishedHub)
+		boardkit.InstallReplay(t)
+		for _, slug := range []string{"task", "finished"} {
 			writeRunStatus(t, h.Location, slug, "Implementer")
 		}
-		publishBoard(t, h, ownedByRoot(entryJSON("owned", ""), entryJSON("stale", "")))
-		// owned's worktree is removed through git; stale's directory is deleted and its registration is left for prune.
-		gitkit.Git(t, h.PrimeWorktree(), "worktree", "remove", "--force", h.PairCodeWorktree("owned"))
-		if err := os.RemoveAll(h.PairCodeWorktree("stale")); err != nil {
-			t.Fatalf("delete the stale worktree directory: %v", err)
+		publishBoard(t, h, ownedByRoot(entryJSON("task", ""), entryJSON("finished", "")))
+		// task's worktree is removed through git; finished's directory is deleted and its registration is left for prune.
+		gitkit.Git(t, h.PrimeWorktree(), "worktree", "remove", "--force", h.PairCodeWorktree("task"))
+		if err := os.RemoveAll(h.PairCodeWorktree("finished")); err != nil {
+			t.Fatalf("delete the finished worktree directory: %v", err)
 		}
 
 		t.Run("An entry origin's board gives to another machine", func(t *testing.T) {
-			reconcileAbsent(t, h, "owned", fabriclayout.EntryOwnedElsewhere)
+			reconcileAbsent(t, h, "task", fabriclayout.EntryOwnedElsewhere)
 		})
 		t.Run("An entry origin's board gives to another machine, its worktree directory deleted without a prune", func(t *testing.T) {
-			reconcileAbsent(t, h, "stale", fabriclayout.EntryOwnedElsewhere)
+			reconcileAbsent(t, h, "finished", fabriclayout.EntryOwnedElsewhere)
 		})
 		t.Run("A run scope without the option refuses an absent pair and reads a pair whose directory only is gone", func(t *testing.T) {
-			_, err := fabricengine.ReconcileOrigin(h.Location, fabriclayout.ReconcileScope{Run: "owned"}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{})
+			_, err := fabricengine.ReconcileOrigin(h.Location, fabriclayout.ReconcileScope{Run: "task"}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{})
 			var refusal *fabriccore.Refusal
 			if !errors.As(err, &refusal) {
 				t.Errorf("ReconcileOrigin() without the option error = %v; want a *fabriccore.Refusal", err)
 			}
-			reconcile(t, h, fabriclayout.ReconcileScope{Run: "stale"}, fabricengine.OriginSeams{})
+			reconcile(t, h, fabriclayout.ReconcileScope{Run: "finished"}, fabricengine.OriginSeams{})
 		})
 	})
 
 	t.Run("A run scope that may find its pair absent judges an active and an ended entry from origin's board", func(t *testing.T) {
 		t.Parallel()
-		h := newReconcileHub(t, "active", "done")
-		for _, slug := range []string{"active", "done"} {
+		h := hubforge.CopyRegistered(t, &reconcileTaskFinishedHub)
+		boardkit.InstallReplay(t)
+		for _, slug := range []string{"task", "finished"} {
 			writeRunStatus(t, h.Location, slug, "Implementer")
 		}
-		branch := publishBoard(t, h, boardkit.BoardFile(entryJSON("active", ""), entryJSON("done", "")))
-		gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(entryJSON("active", ""), entryJSON("done", `,"status":"done"`)), "origin board")
-		for _, slug := range []string{"active", "done"} {
+		branch := publishBoard(t, h, boardkit.BoardFile(entryJSON("task", ""), entryJSON("finished", "")))
+		gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(entryJSON("task", ""), entryJSON("finished", `,"status":"done"`)), "origin board")
+		for _, slug := range []string{"task", "finished"} {
 			gitkit.Git(t, h.PrimeWorktree(), "worktree", "remove", "--force", h.PairCodeWorktree(slug))
 		}
 
 		t.Run("An active entry", func(t *testing.T) {
-			reconcileAbsent(t, h, "active", fabriclayout.EntryActive)
+			reconcileAbsent(t, h, "task", fabriclayout.EntryActive)
 		})
 		t.Run("An entry origin's board marks done", func(t *testing.T) {
-			reconcileAbsent(t, h, "done", fabriclayout.EntryEnded)
+			reconcileAbsent(t, h, "finished", fabriclayout.EntryEnded)
 		})
 	})
 
 	t.Run("A Bolt replay sets aside the local status of an entry origin ended, with two ls-remote calls", func(t *testing.T) {
 		t.Parallel()
 		h := newReconcileHub(t)
+		boardkit.InstallReplay(t)
 		board := h.BoardDir()
 		branch := publishBoard(t, h, boardkit.BoardFile(entryJSON("neve", "")))
 		running := boardkit.BoardFile(entryJSON("neve", fmt.Sprintf(`,"status":%q`, boardengine.RunStatus("running", "Implementer"))))

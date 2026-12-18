@@ -93,9 +93,8 @@ func TestHubLandDeps_ReadyReads(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	h := hubforge.CopyRegistered(t, &beamHub)
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 	prime, err := lymcwd.ResolveWorktree(h.PrimeWorktree())
 	if err != nil {
 		t.Fatalf("resolve the prime: %v", err)
@@ -230,9 +229,8 @@ func TestHubLandDeps_ParentUnmergedReadsTheUpstreamTip(t *testing.T) {
 	// Not parallel: it clears the push skip in the process environment, which ParentUnmerged reads.
 	t.Setenv("FABRIC_SKIP_PUSH", "")
 
+	h := hubforge.CopyRegistered(t, &beamHub)
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 	prime, err := lymcwd.ResolveWorktree(h.PrimeWorktree())
 	if err != nil {
 		t.Fatalf("resolve the prime: %v", err)
@@ -268,9 +266,8 @@ func TestHubLandDeps_DraftThenRecordStampsAndCommits(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	h := hubforge.CopyRegistered(t, &beamHub)
 	boardkit.InstallReplay(t)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
 	if err != nil {
 		t.Fatalf("load board config: %v", err)

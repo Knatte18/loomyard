@@ -69,8 +69,7 @@ func startPrimeOrch(t *testing.T, h *hubforge.Hub) string {
 // It also returns the hub's shortname and task1's code worktree.
 func orchMailHub(t *testing.T) (*hubforge.Hub, string, *lymcwd.Location) {
 	t.Helper()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	h := hubforge.CopyRegistered(t, &taskHub)
 	stencilkit.SeedInto(t, fabriclayout.StencilsDir(h.Location.HubPath))
 	shortname := startPrimeOrch(t, h)
 	task, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("task1"))

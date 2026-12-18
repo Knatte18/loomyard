@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccli"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -91,9 +90,8 @@ func waitForTicket(t *testing.T, store *parentlock.Store, branch string) parentl
 func TestCommand_PullHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	const beam = "b"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, beam, fabricengine.AddOptions{SkipPush: true, Beam: true})
+	const beam = beamPairSlug
+	h := hubforge.CopyRegistered(t, &beamHub)
 	second := hubforge.CloneSecond(t, h)
 	beamLocation, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(beam))
 	if err != nil {

@@ -34,8 +34,7 @@ import (
 const archiveTipHexLen = 12
 
 func stepAwaitingChildDoneTeardown_ArchivesTheRunRecords(t *testing.T, h *hubforge.Hub) {
-	slug := "batten-records"
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
 
 	childLocation, err := taskWorktreeLocation(h.Location, slug)
 	if err != nil {

@@ -17,8 +17,7 @@ func TestHubStopWorktrees_SplitsBeamsFromTaskPairs(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
+	h := hubforge.CopyRegistered(t, &beamHub)
 	hubforge.AddPairWith(t, h, "t", fabricengine.AddOptions{SkipPush: true})
 	prime, err := lymcwd.ResolveWorktree(h.PrimeWorktree())
 	if err != nil {

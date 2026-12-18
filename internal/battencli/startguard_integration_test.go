@@ -62,9 +62,7 @@ func TestArmAt_StartGuardRefusesBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 
 	const slug = "guarded-task"
-	h := copyHub(t, hubforge.Shape{Anchor: "."})
-	// The pair is added first: a pair forks only from a clean source.
-	hubforge.AddPairWith(t, h, "own-beam", fabricengine.AddOptions{SkipPush: true, Beam: true})
+	h := copyRegistered(t, &beamOnlyHub)
 	readme := filepath.Join(h.PrimeWorktree(), "README")
 	clean, err := os.ReadFile(readme)
 	if err != nil {
@@ -100,7 +98,7 @@ func TestArmAt_StartGuardRefusesBeforeAnyWrite(t *testing.T) {
 	})
 
 	t.Run("RunOfTheBeamFromInsideItRefusesBeforeAnyWrite", func(t *testing.T) {
-		beam, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("own-beam"))
+		beam, err := lymcwd.ResolveWorktree(h.PairCodeWorktree("b"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +109,7 @@ func TestArmAt_StartGuardRefusesBeforeAnyWrite(t *testing.T) {
 		fake := &fakeOwners{machine: "here", owners: owners}
 		c := &battenCLI{owner: fake.seams()}
 
-		_, err = c.armAt(beam, "own-beam", true, "run")
+		_, err = c.armAt(beam, "b", true, "run")
 
 		if err == nil || !strings.Contains(err.Error(), `"`+primeName+`"`) {
 			t.Fatalf("armAt(run) of the beam from inside it = %v; want a refusal naming the beam's parent %q", err, primeName)
@@ -119,7 +117,7 @@ func TestArmAt_StartGuardRefusesBeforeAnyWrite(t *testing.T) {
 		if fake.pulls != 0 || len(fake.sets) != 0 {
 			t.Errorf("owner seams saw %d pulls and writes %v; want none", fake.pulls, fake.sets)
 		}
-		assertNoRunWritten(t, h.Location, "own-beam")
+		assertNoRunWritten(t, h.Location, "b")
 	})
 
 	t.Run("RunOnTheDirtySourceRefusesOnTheEnvelopeWithNoSeed", func(t *testing.T) {
@@ -205,9 +203,8 @@ func TestArmAt_ActRuleSetsAParkAsideOnlyUnderResumeParked(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const slug = "parked-task"
-	h := copyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, slug)
+	const slug = taskHubSlug
+	h := copyRegistered(t, &taskHub)
 	task, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree() error = %v", err)

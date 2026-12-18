@@ -23,8 +23,7 @@ func TestDobbyCmd_RefusesAPathItCannotPlace(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, "task1")
+	h := hubforge.CopyRegistered(t, beamcli.TaskHub)
 	loose := filepath.Join(h.Path, "loose")
 	if err := os.MkdirAll(loose, 0o755); err != nil {
 		t.Fatalf("MkdirAll(%s) = %v; want nil", loose, err)

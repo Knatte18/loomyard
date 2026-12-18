@@ -83,9 +83,8 @@ func TestWorktreeCreate_ForksFromTheBeam(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	h := copyRegistered(t, &beamOnlyHub)
 	boardkit.InstallReplay(t)
-	h := copyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
 	primeName, err := fabricengine.PrimeName(h.Location)
 	if err != nil {
 		t.Fatalf("prime name: %v", err)

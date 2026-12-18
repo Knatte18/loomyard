@@ -19,9 +19,8 @@ func TestArbiterHoldsChildStop(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const slug = "task"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, slug)
+	const slug = "task1"
+	h := hubforge.CopyRegistered(t, &taskHub)
 	prime := h.Location
 	pair, err := pairLocation(prime, slug)
 	if err != nil {

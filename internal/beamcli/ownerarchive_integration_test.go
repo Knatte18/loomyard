@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -49,14 +48,10 @@ func TestArchiveOwnerTips_CoversTheWorktreesOwnPairAndTheRunsUnderIt(t *testing.
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
-			hubforge.AddPairWith(t, h, "r", fabricengine.AddOptions{SkipPush: true})
+			h := hubforge.CopyRegistered(t, &beamRunHub)
 			prime := h.Location
 			seedBattenRun(t, prime, "r")
-			// A review pair under the prime holds a commit origin lacks, and no tag of it is pushed.
-			gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/reviewed", "HEAD")
-			hubforge.AddPairWith(t, h, "v", fabricengine.AddOptions{OriginBranch: "reviewed"})
+			// The review pair under the prime holds a commit origin lacks, and no tag of it is pushed.
 			gitkit.CommitFile(t, h.PairCodeWorktree("v"), "note.txt", "a note\n", "a reviewer's commit origin never gets")
 			seedBattenRun(t, prime, "v")
 			tips := map[string]string{
