@@ -591,6 +591,7 @@ func failureReport(lines ...string) string {
 
 // TestFailedTestsProbe_RunsOnlyNamedGoTests pins the probe a bisection takes from a failed verify:
 // the run of its failed Go tests alone, and none for a package left running outside any test or a log it cannot read.
+// The probe covers the gate only when it holds every failure the gate's first run named.
 func TestFailedTestsProbe_RunsOnlyNamedGoTests(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -605,10 +606,29 @@ func TestFailedTestsProbe_RunsOnlyNamedGoTests(t *testing.T) {
 		// log is the failed verify's log; empty leaves the result with no log, and missing names a file never written.
 		log     string
 		missing bool
-		want    testsProbe
+		// firstRun is what the gate's first run failed, zero when the log is that run's.
+		firstRun gateFailures
+		want     testsProbe
 	}{
 		{
 			name: "GoTestFailure", log: failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2"),
+			want: testsProbe{
+				call:       "lym gate test --wait --stop-on-fail --tier 0 " + quote + "example.com/m/a" + quote + " -- -run " + quote + "^(TestA)$" + quote,
+				tests:      []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}},
+				coversGate: true,
+			},
+		},
+		{
+			name: "GateFailedInAnotherTierToo", log: failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2"),
+			firstRun: gateFailures{tests: []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}, {Tier: 2, Package: "example.com/m/b", Test: "TestB"}}},
+			want: testsProbe{
+				call:  "lym gate test --wait --stop-on-fail --tier 0 " + quote + "example.com/m/a" + quote + " -- -run " + quote + "^(TestA)$" + quote,
+				tests: []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}},
+			},
+		},
+		{
+			name: "GateWasOverBudgetToo", log: failureReport("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    a_test.go:3: got 1; want 2"),
+			firstRun: gateFailures{tests: []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}}, overBudget: true},
 			want: testsProbe{
 				call:  "lym gate test --wait --stop-on-fail --tier 0 " + quote + "example.com/m/a" + quote + " -- -run " + quote + "^(TestA)$" + quote,
 				tests: []gateslot.FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}},
@@ -635,7 +655,7 @@ func TestFailedTestsProbe_RunsOnlyNamedGoTests(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got := failedTestsProbe("Finalize", failed); !reflect.DeepEqual(got, tt.want) {
+			if got := failedTestsProbe("Finalize", failed, tt.firstRun); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("failedTestsProbe() = %+v; want %+v", got, tt.want)
 			}
 		})

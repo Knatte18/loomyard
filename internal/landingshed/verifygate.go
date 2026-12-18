@@ -47,11 +47,23 @@ type verifyGate struct {
 	// onFlakyPass, when set, makes check run a failure of test runs once more on the same head before judging it.
 	// It gets each failure that rerun did not repeat; nil runs no rerun.
 	onFlakyPass func(flakyPass)
+	// onRerun, when set, gets what the first run failed before such a rerun starts.
+	// A rerun that fails again may report only part of it.
+	onRerun func(gateFailures)
 	// tier0Base, when set, narrows tier0 of the gate key's call to the diff from that commit.
 	// The narrowed call is built through gateslot.Tier0BaseCall.
 	tier0Base string
 	// runsWhole reports whether the named gate key has scope all; nil reports no key as such.
 	runsWhole func(gateKey string) (bool, error)
+}
+
+// gateFailures is what a gate's first run failed, for a gate that then ran its failed tests once more.
+// The zero value names no failure.
+type gateFailures struct {
+	// tests are the failed tests of the first run's report, a package to run whole included.
+	tests []gateslot.FailedTest
+	// overBudget reports whether that run also found test packages over their time budget or cost baseline.
+	overBudget bool
 }
 
 // flakyPass is a failed verify that passed when run once more on the same head.
@@ -386,10 +398,13 @@ func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site 
 	if !testRuns {
 		return first, nil
 	}
-	rerun, _, named := failedTestsRun(producer, string(content))
+	rerun, tests, named := failedTestsRun(producer, string(content))
 	if !named {
 		logger.Info("landingshed: the verify's failed tests cannot run alone, so it is judged without a rerun", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log)
 		return first, nil
+	}
+	if g.onRerun != nil {
+		g.onRerun(gateFailures{tests: tests, overBudget: first.BudgetFindings != ""})
 	}
 	logger.Warn("landingshed: the verify failed in its test runs; its failed tests run once more on the same head before any fixer", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log, "rerun", rerun)
 	second, err := g.runMarked(ctx, producer, site, rerun)
@@ -432,13 +447,18 @@ type testsProbe struct {
 	call string
 	// tests are the named tests call runs.
 	tests []gateslot.FailedTest
+	// coversGate reports whether a run of tests checks every failure of the gate the probe stands in for,
+	// so a pass of call stands for a pass of that gate.
+	coversGate bool
 }
 
 // failedTestsProbe returns the probe that runs the named failed tests of failed, a failed verify, alone.
-// A bisection runs it on a prefix before the whole gate, since a repeat of those failures already fails the prefix.
+// A bisection runs it on a prefix before the whole gate: a repeat of those failures fails the prefix.
+// A pass passes the prefix only when the probe checks every failure firstRun names, budget findings included.
+// firstRun is what the gate's first run failed when failed is a later run's result, and is zero otherwise.
 // It returns no probe when failed has no readable log, or its failures cannot run alone as named tests.
 // A package failed outside any test is not probed, since a run of it whole is no run of a named test.
-func failedTestsProbe(producer string, failed verifytree.Result) testsProbe {
+func failedTestsProbe(producer string, failed verifytree.Result, firstRun gateFailures) testsProbe {
 	if failed.Log == "" {
 		return testsProbe{}
 	}
@@ -451,7 +471,8 @@ func failedTestsProbe(producer string, failed verifytree.Result) testsProbe {
 	if !named || slices.ContainsFunc(tests, func(test gateslot.FailedTest) bool { return test.Test == "" }) {
 		return testsProbe{}
 	}
-	return testsProbe{call: call, tests: tests}
+	missed := slices.ContainsFunc(firstRun.tests, func(test gateslot.FailedTest) bool { return !slices.Contains(tests, test) })
+	return testsProbe{call: call, tests: tests, coversGate: !missed && !firstRun.overBudget}
 }
 
 // repeatsFailure runs probe for producer at the site of the row's gate key.

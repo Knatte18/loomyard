@@ -43,7 +43,9 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
   a live run that joins with no outcome stops the gate,
   and the leader takes its batch again with that run and gates once more.
 - **Bisection.** A failure is bisected over prefixes of the chain under the same lock.
-  Each prefix first runs the chain's failed tests alone, and runs its whole gate only when they pass.
+  Each prefix first runs the chain's failed tests alone, and a prefix where they fail again fails.
+  One where they pass passes without its whole gate when they are every failure of the chain's gate.
+  Otherwise the prefix runs its whole gate.
   A leader holding a fixer change is the first suspect: its own commit is gated alone first.
   The culprit gets the outcome `failed` and is fixed by its own fixer.
 - **Landing.** A prefix lands by one guarded fast-forward of the parent,

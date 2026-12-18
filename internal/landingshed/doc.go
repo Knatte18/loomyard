@@ -109,6 +109,9 @@
 // It bisects a failed gate to the run that fails it, and moves the parent over the passing runs with one fast-forward.
 // Each prefix the bisection gates first runs the chain's failed tests alone, when the chain's log names them so they can;
 // a prefix where they fail again fails without its whole gate.
+// One where they pass passes without it only when those tests are every failure the chain's gate had before any rerun.
+// That gate then already passed every other test.
+// Otherwise the prefix runs its whole gate.
 // A run woken with an outcome acts on it.
 // A landed run finishes its landing without merging or gating.
 // A failed run merges, gates and lands alone under the lock, with its own fixer.
