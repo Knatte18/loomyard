@@ -74,7 +74,7 @@ func TestTmuxTierRefusal(t *testing.T) {
 
 // TestRefusesRunAgentCall pins how a call's words reach the tmux-tier refusal.
 // A flag's value, such as the host of --host farm, is no target, and neither is a word after --.
-// A --tier list, the = form and --upto reach the tier, and words that do not parse refuse nothing.
+// A --tier list, a tier's name, the = form and --upto reach the tier, and words that do not parse refuse nothing.
 func TestRefusesRunAgentCall(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -88,6 +88,7 @@ func TestRefusesRunAgentCall(t *testing.T) {
 		{"host_value_is_no_target", []string{"--tier", "2", "--host", "farm", "./..."}, true},
 		{"word_after_dashes_is_no_target", []string{"--tier", "2", "--", "./internal/reedengine"}, true},
 		{"tier_list_reaching_the_tier", []string{"--tier", "0,2"}, true},
+		{"tier_name_reaching_the_tier", []string{"--tier", "tier2"}, true},
 		{"upto_in_equals_form", []string{"--upto=3"}, true},
 		{"package_target_beside_equals_form", []string{"--tier=2", "./internal/reedengine"}, false},
 		{"tier_word_that_is_no_number", []string{"--tier", "N"}, false},
@@ -157,7 +158,7 @@ func TestGateTest_RefusesBeforeResolvingTheHub(t *testing.T) {
 		{name: "--gate with --upto names --upto", args: []string{"test", "--gate", "card", "--upto", "1"}, wantError: "drop --upto"},
 		{name: "--gate with --all names --all", args: []string{"test", "--gate", "card", "--all"}, wantError: "drop --all"},
 		{name: "--gate with --base names --base", args: []string{"test", "--gate", "card", "--base", "main"}, wantError: "drop --base"},
-		{name: "a tier name for --tier names its number", args: []string{"test", "--tier", "tier3", "./pkg"}, wantError: `--tier takes a tier number, and "tier3" is none; way forward: pass the number alone, as in --tier 3 for tier3`},
+		{name: "a word that is no tier for --tier names both forms", args: []string{"test", "--tier", "three", "./pkg"}, wantError: `--tier takes a tier number or a tier's name, and "three" is neither; way forward: pass one of them, as in --tier 0 or --tier tier0`},
 		{name: "a negative --upto names no tier", args: []string{"test", "--upto", "-1"}, wantError: "--upto -1 names no tier"},
 		{name: "--main-packages without --card names --card", args: []string{"test", "--main-packages"}, wantError: "--card <id>"},
 		{name: "-C directory does not exist", args: []string{"test", "-C", missingDir, "./pkg"}, wantError: "does not exist"},

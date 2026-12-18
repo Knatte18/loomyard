@@ -44,6 +44,7 @@
 // # Verb
 //
 // The form is `lym gate test [-C <dir>] [--gate <key> [--diff | --tier0-base <rev>]] [--tier N]... [--upto N] [--card <id>]... [--main-packages] [--base <rev>] [--all] [--guards] [--stop-on-fail] [--no-carry] [--copies N] [--wait] [--restart] [<targets>...] [-- <args>]`.
+// `--tier` takes a tier's number, such as 2, or its name as the gate prints it, such as tier2.
 // It runs the tiers the hub declares in gate.yaml in ascending tier number.
 // It then runs the vet step and the guard step below when they are planned.
 // A run that fails does not stop the call: every later tier, vet and guard run still runs,
