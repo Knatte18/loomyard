@@ -269,8 +269,9 @@ func printLines(w io.Writer, lines []string) {
 // Under the rust scoper they are the crates of a Cargo workspace a change reaches.
 // Under the go scoper a computed or --base scope is the impacted set of the diff from its base.
 // The set is derived once per base and shared by the tiers that land on it.
-// Under a --gate key of scope own the set is the changed packages alone, and request.stderr says so;
-// the guard step then takes the guard tests of the packages that depend on them.
+// Under a --gate key of scope own the set is the changed packages alone, and request.stderr says so.
+// Each package whose tests name a changed embedded file's variable joins it.
+// The guard step then takes the guard tests of the packages that depend on them.
 // Such a key also runs tier1 over the packages where the change edits a test file, as a --card scope does.
 // It reads the change's files from the parent merge base as a --card scope does.
 // That holds whether the derivation narrowed, widened to whole or took explicit targets.
@@ -278,7 +279,7 @@ func printLines(w io.Writer, lines []string) {
 // So the call names the changed tests it leaves unrun; explicit targets run no tier1 beside them.
 // A change touching a gate.risk.high_paths pattern's path widens a key of scope own to the dependents.
 // A change whose every file a gate.risk.low_paths pattern matches narrows a key of scope diff.
-// That key then runs the changed packages alone.
+// That key then runs the changed packages alone, with each package whose tests name a changed embedded file's variable.
 // Each derivation is named on request.stderr.
 // A base group whose diff is inert-only under gate.inert_paths gets the empty share and is not derived.
 // It leaves the guard tests to the module scan, as a whole tier does.
@@ -494,7 +495,8 @@ func highRiskChange(ctx context.Context, cfg gateslot.Config, location *lymcwd.L
 }
 
 // lowRiskChange reports whether a --gate key of scope diff runs a change confined to gate.risk.low_paths.
-// Such a change narrows that key to the changed packages alone, and a line on request.stderr says so.
+// Such a change narrows that key to the changed packages and those whose tests name a changed embedded file's variable.
+// A line on request.stderr says so.
 // It reports false for a key of another scope and for a hub with no low-risk pattern.
 // It reports false for a worktree with no parent branch and for a change touching any other path.
 // It reports false for a diff that cannot be read.

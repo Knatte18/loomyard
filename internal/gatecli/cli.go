@@ -96,7 +96,7 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `test runs the tiers of gate.tiers in ascending order, going on past a failed one unless --stop-on-fail.
 --gate K runs the tiers and the scope that key K of ` + keyName(gatesKey) + ` names.
-Scope card needs --card <id> per card, all runs every tier whole bar --diff, --tier0-base, ` + tierKeyName("<tier>", tierDiffOnlyLeaf) + ` and, on ` + gateslot.FinalizeGateKey + `, a change inside ` + gateslot.RiskLowPathsKeyName() + `, diff the diff scope, own the changed packages alone.
+Scope card needs --card <id> per card, all runs every tier whole bar --diff, --tier0-base, ` + tierKeyName("<tier>", tierDiffOnlyLeaf) + ` and, on ` + gateslot.FinalizeGateKey + `, a change inside ` + gateslot.RiskLowPathsKeyName() + `, diff the diff scope, own the changed packages and the readers of a changed embed.
 Scope marked runs only the key's //lym:only tests.
 While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:only tests.
 <targets> beside --gate replace the scope, or narrow scope marked.
@@ -108,7 +108,7 @@ run the same command again in a turn that does nothing else, so the prompt cache
 After an edit a running run is joined, its result for the earlier tree, unless --restart; an ended one starts over.
 With --wait, and with no strand, tiers run in this process.
 The exit code is the first failing run's own, or 0.
-Without --gate the scope is the explicit <targets>, --all, --card <id>, --base <rev>, or the diff from the pair's parent branch merge base.
+Without --gate the scope is the explicit <targets>, --all, --card <id>, --base <rev>, or the diff from the parent merge base.
 Arguments after "--" fill each tier's {args}.
 A --filter among them replaces the tier's filter where the command holds {filter}.
 --guards, and a narrower scope while ` + keyName(scoperKey) + ` is go, also run the //lym:guard tests outside the scope;

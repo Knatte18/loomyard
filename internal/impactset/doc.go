@@ -40,6 +40,10 @@
 //
 // DeriveChangedTargets derives the same Targets with the set kept to the packages the diff changes.
 // No package that reaches one of them joins, and a `cmd/lym` change adds no package that builds the binary.
+// The one exception is a changed file that a `//go:embed` directive of its package names, such as a prompt template.
+// Each package whose `_test.go` files name the variable that directive fills joins the set.
+// Such a test pins the file's content.
+// A test file names it through its import of the embedding package, by alias or by the import path's last element.
 // The guard tests of the packages it leaves out land in Guards.
 //
 // DependentPackages widens a named set of a module's packages, such as a plan card's, over the same graph and rules.

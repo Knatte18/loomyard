@@ -391,7 +391,8 @@ func TestFoldGroup(t *testing.T) {
 	}
 	narrowedShare := gatecore.TierShare{Modules: []gatecore.ModuleTargets{{Dir: ".", Targets: []string{"./lib"}}}, Skip: []string{"TestW"}}
 	narrowedGuards := map[string][]gatecore.GuardTest{"g": {guard("TestG", 0)}, "lib": {guard("TestIn", 1)}}
-	const ownLine = "gate test: --gate darn-write has scope own, so it runs the changed packages alone; " +
+	const ownLine = "gate test: --gate darn-write has scope own, so it runs the changed packages alone, " +
+		"with each package whose tests name a changed embedded file's variable; " +
 		"a key of scope all runs the packages that depend on them"
 	tests := []struct {
 		name  string
@@ -552,7 +553,8 @@ func TestRiskDecisions(t *testing.T) {
 		{
 			"LowRiskNarrowsAScopeDiffKey", gatecore.NarrowDiffScope, "gate.risk.low_paths",
 			"gate test: the change stays inside the paths gate.risk.low_paths names, " +
-				"so --gate darn-write runs the changed packages alone",
+				"so --gate darn-write runs the changed packages alone, " +
+				"with each package whose tests name a changed embedded file's variable",
 		},
 	}
 	moves := []struct {

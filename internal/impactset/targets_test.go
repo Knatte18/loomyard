@@ -269,7 +269,7 @@ func TestTargetsFor(t *testing.T) {
 			if tt.graph != nil {
 				graph = *tt.graph
 			}
-			if got := targetsFor(graph, tt.changed, tt.guards, tt.watched, tt.changedOnly); !reflect.DeepEqual(got, tt.want) {
+			if got := targetsFor(graph, tt.changed, nil, tt.guards, tt.watched, tt.changedOnly); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("targetsFor() = %+v; want %+v", got, tt.want)
 			}
 		})

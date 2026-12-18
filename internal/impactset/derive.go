@@ -84,8 +84,9 @@ func listPackages(ctx context.Context, worktree, module string) ([]pkg, error) {
 
 // impactedFor returns the impacted set of the changed paths over the graph.
 // Under changedOnly it returns the changed packages alone.
+// The import paths in joined count as changed packages too.
 // When the diff cannot be narrowed to packages, it returns a nil set and the reason as fallback.
-func impactedFor(graph moduleGraph, changedPaths []string, changedOnly bool) (set map[string]bool, fallback string) {
+func impactedFor(graph moduleGraph, changedPaths []string, joined map[string]bool, changedOnly bool) (set map[string]bool, fallback string) {
 	moduleDirs := map[string]bool{".": true}
 	for _, p := range graph.byDir {
 		moduleDirs[path.Clean(p.ModuleDir)] = true
@@ -102,6 +103,9 @@ func impactedFor(graph moduleGraph, changedPaths []string, changedOnly bool) (se
 		if mapped {
 			changed[importPath] = true
 		}
+	}
+	for importPath := range joined {
+		changed[importPath] = true
 	}
 	if changedOnly {
 		return changed, ""

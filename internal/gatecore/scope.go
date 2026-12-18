@@ -415,7 +415,8 @@ type GroupFacts struct {
 	Derived Derivation
 	// Gate is the call's --gate key.
 	Gate string
-	// OwnScope means the call runs the changed packages alone and says so once.
+	// OwnScope means the call runs the changed packages and those whose tests name a changed embedded file's variable.
+	// It says so once.
 	OwnScope bool
 	// OwnLinePending means no earlier group printed that line yet.
 	OwnLinePending bool
@@ -454,7 +455,8 @@ func FoldGroup(facts GroupFacts) GroupOutcome {
 	if facts.OwnScope && facts.OwnLinePending {
 		outcome.OwnLinePrinted = true
 		outcome.Lines = append(outcome.Lines, "gate test: --gate "+facts.Gate+
-			" has scope own, so it runs the changed packages alone; a key of scope all runs the packages that depend on them")
+			" has scope own, so it runs the changed packages alone, with each package whose tests name a changed embedded file's variable;"+
+			" a key of scope all runs the packages that depend on them")
 	}
 	outcome.Share = shareOf(facts.Derived)
 	outcome.Guards = mergeGuards(facts.Derived.Guards, facts.Derived.LeftInside)
@@ -549,5 +551,5 @@ func NarrowDiffScope(facts RiskFacts) (bool, string) {
 		return false, ""
 	}
 	return true, "gate test: the change stays inside the paths " + facts.KeyName + " names, so --gate " + facts.Gate +
-		" runs the changed packages alone"
+		" runs the changed packages alone, with each package whose tests name a changed embedded file's variable"
 }

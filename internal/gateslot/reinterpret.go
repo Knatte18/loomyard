@@ -122,7 +122,7 @@ func MoveWriterKeysToOwnScope(existing []byte, _ []configengine.HubWorktree) (re
 		}
 		if scope := mappingValue(entry, "scope"); scope != nil && scope.Value == scopeDiff {
 			scope.Value = ScopeOwn
-			rewrote = append(rewrote, fmt.Sprintf("set gates.%s.scope from %s to %s: the key's call runs the changed packages alone, and finalize runs the packages that depend on them", key, scopeDiff, ScopeOwn))
+			rewrote = append(rewrote, fmt.Sprintf("set gates.%s.scope from %s to %s: the key's call runs the changed packages and those whose tests name a changed embedded file's variable, and finalize runs the packages that depend on them", key, scopeDiff, ScopeOwn))
 		}
 	}
 	if len(rewrote) == 0 {

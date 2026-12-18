@@ -333,8 +333,8 @@ func TestFlagRustCratesNarrowing(t *testing.T) {
 func TestMoveWriterKeysToOwnScope(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	darnLine := "set gates.darn-write.scope from diff to own: the key's call runs the changed packages alone, and finalize runs the packages that depend on them"
-	fixLine := "set gates.code-burler-fix.scope from diff to own: the key's call runs the changed packages alone, and finalize runs the packages that depend on them"
+	darnLine := "set gates.darn-write.scope from diff to own: the key's call runs the changed packages and those whose tests name a changed embedded file's variable, and finalize runs the packages that depend on them"
+	fixLine := "set gates.code-burler-fix.scope from diff to own: the key's call runs the changed packages and those whose tests name a changed embedded file's variable, and finalize runs the packages that depend on them"
 	tests := []struct {
 		name          string
 		input         string

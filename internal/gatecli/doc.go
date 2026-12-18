@@ -238,6 +238,7 @@
 // Under the `go` scoper a computed or `--base` scope is `impactset.DeriveTargets` of the base-to-working-tree diff.
 // It falls back to whole wherever the derivation does, naming the reason on stderr.
 // A `--gate` key of scope `own` takes `impactset.DeriveChangedTargets` instead: the changed packages alone.
+// A changed embedded file, such as a prompt template, also adds each package whose tests name the variable it fills.
 // Its guard step takes the guard tests of the packages that depend on them, and a key of scope `all` runs those packages.
 // It reads the change from the parent merge base, whether the derivation narrows or widens to whole.
 // An explicit-targets call reads it too.

@@ -186,6 +186,7 @@ const (
 	scopeDiff = "diff"
 	scopeAll  = "all"
 	// ScopeOwn runs the packages the diff from the merge base changes, without the packages that depend on them.
+	// A package whose tests name a variable a `//go:embed` directive fills from a changed file runs too.
 	// A key of scope all, run once per task at landing, is left to run those.
 	ScopeOwn = "own"
 	// ScopeMarked runs only the tests whose `//lym:only` marker names the key, each under its file's tier.
