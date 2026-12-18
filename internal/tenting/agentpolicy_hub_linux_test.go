@@ -42,8 +42,10 @@ import (
 // A missing path under /tmp, such as the user's tmux socket directory, lies in the start's private /tmp,
 // so the start's write there makes a file of its own and the check does not count it.
 // A missing path in the task worktree is written on the host, so the check counts it.
-// lym's state directory lies in the private home and holds the account directory's write grant beneath it,
-// so the check counts it.
+// lym's state directory lies in the private home and holds the account directory's write grant beneath it.
+// The walk beneath skips that directory, so the check does not count the state directory.
+// The git shim root lies in the private home too, and holds only the read-only grant on the shim directory,
+// so the start's writes there land in the private home and the check does not count it.
 func TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree(t *testing.T) {
 	tiergate.Require(t, 1)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -63,8 +65,9 @@ func TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree(t *testing.
 	paths := []string{primeSettings, siblingFile}
 	privateTmpPath := filepath.Join("/tmp", fmt.Sprintf("tmux-%d", os.Getuid()))
 	stateDir := filepath.Join(os.Getenv("HOME"), ".local", "state", "lym")
+	shimRoot := filepath.Join(stateDir, lymdirs.GitShimDirName)
 	ownPath := filepath.Join(worktree, "absent.txt")
-	got, err := confinement.Check(worktree, append(slices.Clone(paths), privateTmpPath, stateDir, ownPath), paths)
+	got, err := confinement.Check(worktree, append(slices.Clone(paths), privateTmpPath, stateDir, shimRoot, ownPath), paths)
 
 	if err != nil {
 		t.Fatalf("Check() = %v", err)
@@ -73,7 +76,7 @@ func TestAgentPolicy_ATaskSessionReadsTheHubAndWritesNoOtherWorktree(t *testing.
 	if !slices.Equal(got.Readable, paths) {
 		t.Errorf("Check().Readable = %q; want %q", got.Readable, paths)
 	}
-	if want := []string{stateDir, ownPath}; !slices.Equal(got.Writable, want) {
+	if want := []string{ownPath}; !slices.Equal(got.Writable, want) {
 		t.Errorf("Check().Writable = %q; want %q", got.Writable, want)
 	}
 }

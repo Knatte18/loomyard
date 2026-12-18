@@ -96,8 +96,9 @@
 // For a linked worktree they hold its code store's `objects`, `refs` and `logs` too.
 // In a hub they hold the records store's, which Bolt is a checkout of.
 // Only the host writes these for a tented session.
-// A policy that lets a session write one is older than the shipped agent policy,
-// so the error names that policy's copy over the start's grants file and `lym tenter approve` as the way forward.
+// The shipped agent policy lets a session write none of them, so a policy that does differs from it.
+// The error names that policy's copy over the start's grants file and `lym tenter approve` as the way forward,
+// and a report of the error where the approved policy already is the shipped one.
 // A launch or revival in the prime is refused whatever the probes find, and however tenter's check start fails:
 // the prime's git dir is the code store's common dir, which the policy's grant on a checkout's git dir writes.
 // That error names the host shell or `shuttle.tenting` off as the way forward.

@@ -410,7 +410,7 @@ and leaves the rest of the report as it was.
   step 4 is green on `sbone`, and step 5 ran on neither;
   step 3 was rerun on both and is still red (`trial-step3-rerun-cs-sbone`).
 - [trial-step3-rerun-cs-sbone](trial-step3-rerun-cs-sbone.md) — step 3 of the third trial rerun on `cs` and `sbone` with the tenter v0.13.0 agent policy: what refused each run, and the probe behind it.
-  Outcome: open; nothing has yet acted on the study, and step 3 is red on both, since `lym`'s write probe takes a directory of tenter's private home for the host's and refuses every tented start.
+  Outcome: open; the write probe now counts no write that lands in tenter's private home (`tent-probe-private-home`), and step 3 is still owed on both.
 - [tenting-dotnet-nuget-denied](tenting-dotnet-nuget-denied.md) — why `dotnet restore` and `dotnet build` fail inside a tent on `cs`: MSBuild's worker nodes cannot bind their pipe in `/tmp`, and behind that NuGet cannot read `~/.nuget/NuGet/NuGet.Config`, with the grants that cure both and why the `/tmp` one should not ship as it stands.
   Outcome: open; the shipped agent policy took tenter v0.13.0's private `/tmp` and home, in which NuGet keeps its own config, and a read-only grant on `~/.nuget/packages`.
 - [llm-code-run-unconfined](llm-code-run-unconfined.md) — every path by which lym, outside any tent, starts a process that runs code or config an LLM may have written in a worktree or in Bolt, with what closes each and one proposed change per path.

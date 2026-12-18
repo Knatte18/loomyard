@@ -6,7 +6,8 @@ commit: ef2ddaa2b
 by: trial-step3-rerun-cs-sbone, darn writer on claude-sonnet-5-5
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the write probe now counts no write that lands in tenter's private home (tent-probe-private-home);
+  step 3 is still owed on both hubs.
 ```
 
 A rerun of step 3 of [the third sandbox trial](area-trial-sandboxes-round-3.md)

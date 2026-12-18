@@ -712,15 +712,16 @@ func KernelEnforces() bool {
 // A directory also counts when a directory or regular file at any depth beneath it does,
 // so a grant on one plugin's install directory or on `hooks/pre-commit` is found.
 // The walk beneath follows no link, and what lies under a directory it cannot list is not judged.
+// It skips the start's own account directory, which the policy grants for writing on purpose.
 // A missing path counts as writable when a new file can be made in its nearest existing directory.
 // A path is judged at its target, with every symbolic link on the way followed, whether or not the target exists.
 // A path also counts when a link on the way lies in a writable directory, since the program can replace that link.
 // A path the user owns whose mode denies writes counts as writable when changing the mode lets the write through.
-// A missing path, or a link on its way, does not count when the directory the new entry would be made in
-// is another directory inside the start than the one at that path here, as a private /tmp or home's tmpfs is:
-// the program then makes an entry of its own and never one outside.
-// A path that exists inside the start counts by its own write and by those beneath it, whatever file it is there,
-// since a host directory can lie bound beneath a directory of a private place.
+// A write counts only when its file is the same inside the start as at that path here.
+// That file is the one the write lands in, or the directory it makes a new entry in.
+// A private /tmp or home's tmpfs holds files of the start's own, such as the directories that hold a bound grant:
+// the program writes those and never one outside.
+// A host directory bound beneath such a directory still counts, since the walk beneath judges each file on its own.
 // The probe changes no path's content: it removes the file it made at once, and its append writes nothing.
 // A mode it changes is restored once the test of its path or batch ends.
 // A check killed in between can therefore leave the owner bits added on that path or on the whole batch under test.
@@ -758,7 +759,7 @@ func (c Confinement) Check(dir string, guarded, readGuarded []string) (Check, er
 		}()
 	}
 	reads := readTargets(readGuarded)
-	args := append([]string{innerFlag, probeScript, innerShell, rand.Text(), strconv.Itoa(len(reads))}, guarded...)
+	args := append([]string{innerFlag, probeScript, innerShell, rand.Text(), strconv.Itoa(len(reads)), c.Values[PlaceholderAccountDir]}, guarded...)
 	report, stdout, err := c.runCheck(dir, innerShell, append(args, reads...))
 	if err != nil {
 		return Check{}, err
@@ -838,9 +839,9 @@ const writeLinePrefix = "write "
 
 // writableOf answers each path of guarded that the probe's output names after writeLinePrefix, in guarded's order.
 // Such a line names the path by its 1-based position in guarded, then an identity and the path of a file inside the start.
-// The identity is that of the directory a write makes a new entry in, or `-` for a write of the path or beneath it.
-// A line whose directory this process sees as another file at the same path counts no write:
-// the started program makes an entry of its own there, such as one in its private /tmp, and never one outside.
+// The identity is that of the file written, or of the directory a write makes a new entry in.
+// A line whose file this process sees as another file at the same path counts no write:
+// the started program writes a file of its own there, such as one in its private /tmp or home, and never one outside.
 // A line whose identity either side cannot read counts.
 func writableOf(output string, guarded []string) []string {
 	counted := make([]bool, len(guarded))

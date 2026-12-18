@@ -187,7 +187,8 @@ func codeRunConfinement(cfg Config, worktreeRoot, sessionOwner string, reader Te
 // That error names no approval: its way forward is to fix what the wrapped tenter output names.
 // A start whose tent could read a credential path is an error naming each such path and its way forward.
 // So is one whose tent could write or redirect a guarded path, or reach a socket the socket check names.
-// A guard's git write the tent could write names the shipped agent policy and its approval as the way forward.
+// A guard's git write the tent could write names the shipped agent policy and its approval as the way forward,
+// and a report of the error where the approved policy already is the shipped one.
 // A guard that names a prime is refused whatever the probes find, naming the host shell or the switch off.
 // A failed check start of such a guard names that way forward too, in place of the approval.
 // A check its time limit ended is an error matching tenting.ErrCheckTimedOut;
@@ -225,7 +226,7 @@ func checkStart(confinement tenting.Confinement, dir string, guard tentGuard, se
 	writable := report.Writable
 	gitWritable := slices.DeleteFunc(slices.Clone(writable), func(path string) bool { return !slices.Contains(guard.gitWrites, path) })
 	if len(gitWritable) > 0 {
-		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start write %s, which only the host writes for a session inside %s, so %s; the approved policy is older than the shipped agent policy, which grants no such write; way forward: %s", tenting.Program, strings.Join(gitWritable, ", "), tenting.Program, stopped, confinement.OutdatedAgentPolicyWayForward())
+		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start write %s, which only the host writes for a session inside %s, so %s; the shipped agent policy grants no such write, so the approved policy differs from it; way forward: %s; where the approved policy already is the shipped one, report this error with lym selfreport create from a host shell", tenting.Program, strings.Join(gitWritable, ", "), tenting.Program, stopped, confinement.OutdatedAgentPolicyWayForward())
 	}
 	if len(writable) > 0 {
 		return tenting.Check{}, fmt.Errorf("shuttle: the %s policy lets a start write or redirect %s, or a file or directory beneath, which lym runs or trusts outside every tent, so %s; way forward: list each under read_only in %s, creating first any that does not exist, or narrow the grant that reaches it; a link in a directory the policy writes cannot be made read-only, so narrow the write grant over that directory, or replace the link with the file or directory it names and list that under read_only; then approve the policy with %s from your own terminal, outside tenter", tenting.Program, strings.Join(writable, ", "), stopped, confinement.GrantsFile(), confinement.ApproveLine())
