@@ -29,11 +29,15 @@ import (
 // darnStencilName is the registered name of the darn writer's stencil.
 const darnStencilName = "darn-template-write"
 
-// makeChangeStencil and makeChangeGatedStencil are the fragments that fill the writer stencil's Step 4 list.
+// makeChangeStencil and makeChangeGatedStencil are the fragments that open the writer stencil's Step 4 list.
+// They hold its test items.
 // The first serves a writer that runs the gate itself; the second serves one whose verify gate has a cold fixer.
+// Both are followed by the two fragments every writer reads: measurementsStencil, then docsAndCommitsStencil.
 const (
 	makeChangeStencil      = "darn-fragment-make-change"
 	makeChangeGatedStencil = "darn-fragment-make-change-gated"
+	measurementsStencil    = "darn-fragment-measurements"
+	docsAndCommitsStencil  = "darn-fragment-docs-and-commits"
 )
 
 // reportStencil is the passage that has the writer commit the task's report under the configured directory.
@@ -231,21 +235,26 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 }
 
 // makeChangeList returns the writer prompt's Step 4 list, worded for engine, the engine the writer launches on.
-// It reads the list at call time from stencilsDir and fills subagentModel and measureCall into it;
-// only the Claude wording names that model, and only the gated fragment names the call.
-// It uses the gated fragment when gateFixed is set, and the ungated one otherwise.
+// It reads the list's three parts at call time from stencilsDir and joins them in order.
+// It fills subagentModel and measureCall into the result;
+// only the Claude wording names that model, and only the gated head names the call.
+// The list opens with the gated head when gateFixed is set, and the ungated one otherwise.
 func makeChangeList(stencilsDir, engine string, gateFixed bool, subagentModel, measureCall string) (string, error) {
-	name := makeChangeStencil
+	head := makeChangeStencil
 	if gateFixed {
-		name = makeChangeGatedStencil
+		head = makeChangeGatedStencil
 	}
-	content, err := stencilstore.ReadForEngine(stencilsDir, engine, name)
-	if err != nil {
-		return "", err
+	var parts []string
+	for _, name := range []string{head, measurementsStencil, docsAndCommitsStencil} {
+		content, err := stencilstore.ReadForEngine(stencilsDir, engine, name)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, strings.Trim(stencil.StripLeadingComment(string(content)), "\n"))
 	}
-	filled, err := stencil.Fill(content, map[string]string{"subagent_model": subagentModel, "measure_call": measureCall})
+	filled, err := stencil.Fill([]byte(strings.Join(parts, "\n")), map[string]string{"subagent_model": subagentModel, "measure_call": measureCall})
 	if err != nil {
-		return "", fmt.Errorf("fill stencil %s: %w", name, err)
+		return "", fmt.Errorf("fill stencils %s, %s and %s: %w", head, measurementsStencil, docsAndCommitsStencil, err)
 	}
 	return strings.TrimSpace(string(filled)), nil
 }

@@ -4,7 +4,8 @@
      internal/twilldirective renders it into the twill directive in place of the writer-fork part that runs the validator.
      The spawning module hands that renderer every host value, so this block names no file, step, verb or section of any one host.
      It declares these required markers:
-     {{.explore_step}}, {{.input_record}}, {{.reviewed_files}}, {{.last_file}}, {{.files_dir}}, {{.format_step}} and {{.disposition_place}}. -->
+     {{.explore_step}}, {{.input_record}}, {{.reviewed_files}}, {{.last_file}}, {{.format_step}} and {{.disposition_place}}.
+     It includes twill-fragment-writer-fork-resume, which adds {{.files_dir}}. -->
 
 In this run one fork, fork0, writes the reviewed files: you explore, fork0 thinks and writes, and you review and finish what it wrote.
 Do these steps in place of running `{{.format_step}}` yourself, in this order:
@@ -23,15 +24,7 @@ c. Spawn one fork, fork0, {{template "engine-fork-spawn"}}.
      Add no reasoning, design note or summary.
 d. When fork0 has returned, read {{.reviewed_files}}, each in full, and take them as the files to review, not your own draft: you see them without fork0's reasoning.
 
-Then run the lens review below once; fork0 does not count against its one fork pass, and the writer it names is you.
-This session spawns fork0 at most once and the lens forks at most once: a fresh session is a new writer, and a resumed one is not.
 You run no validator in this run: the files are checked once you end your turn.
 
+{{template "twill-fragment-writer-fork-resume"}}
 - If fork0 returns and {{.last_file}} is missing, complete the files yourself per `{{.format_step}}`, and spawn no second fork0.
-- A fresh session started after an earlier one ended before {{.last_file}} existed finds its partial files archived: run this prompt from its first step, fork0 included.
-- A session resumed in the same conversation before the fork0 call: go on from the first step not finished, fork0 included.
-- A session resumed while the fork0 call was in flight has lost fork0, and no second one is spawned: read every file in {{.files_dir}} in full, complete the files yourself as in the first rule, then run the lens review once.
-- A session resumed after fork0 returned and before the lens spawn call: spawn no second fork0, finish step d if unfinished, then run the lens review once.
-- A session resumed at or after the lens spawn call has lost every lens fork, and none is spawned again: resume at the first of the lens review's steps from saving the fork reports onward that you had not finished, with the reports already held, and record at {{.disposition_place}} that the lens review was cut short, naming each fork that had not returned as "no report".
-- A session that ended after {{.last_file}} existed: the run counts as finished; while the session is live the gate re-prompts it on a missing lens review or its findings, and once it is not, the gate is evaluated once over the files as they stand, so a run with no recorded lens review fails; a later resume takes the matching resumed rule.
-- A re-prompted writer spawns no fork0 and does step d first if it has not, then follows the re-prompt rule below.

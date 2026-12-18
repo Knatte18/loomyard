@@ -4,9 +4,11 @@
      `selfCheckBlock` (internal/burlerengine/prompt.go) fills it.
      `composeFixPrompt` injects the result as burler-step-fix's optional self_check marker value.
      It does so in a round whose profile names a fixer fan.
-     It declares four required markers.
+     It declares two required markers.
      {{.rubric_path}} is the deployed fix-check rubric's path;
-     {{.lens_list}} is the fixer fan's lenses as one bullet per lens in fan order;
+     and {{.lens_list}} is the fixer fan's lenses as one bullet per lens in fan order.
+     The fan-fragment-run fragment it includes adds three more:
+     {{.fan_member}} is the word for one member of the fan;
      {{.lens_report_path}} is the path each fork's report is saved at;
      and {{.lens_report_spec_path}} is the deployed spec of that report's format. -->
 ## Self-check of your fix by forks (BLOCKING — after every fix, before the fixer-report)
@@ -17,15 +19,13 @@ It checks the change set you just made, which no later step of this round review
 1. Read the fix-check rubric at `{{.rubric_path}}`, so every fork you spawn inherits it.
 2. Spawn the lenses below in one message, one fork per lens, {{template "engine-fork-spawn"}}.
    Each fork's prompt is the fork boilerplate below plus its lens text and nothing else: no hint at what you think is wrong, no direction to read code.
-3. Wait for every fork to return: in the message after the spawn, {{template "engine-fork-wait"}}
-   Edit nothing while any fork is outstanding, whatever an early report says: start judging only once the last fork has returned, judge all findings together, and only then edit.
-   Once the last fork has returned, and before you judge, save each fork's final message verbatim to `{{.lens_report_path}}`, with its lens name for `<lens>`, in the format `{{.lens_report_spec_path}}` defines; a fork that returned no report gets its file too.
+3. Wait for every fork to return: {{template "engine-fork-wait"}}
+   {{template "fan-fragment-run"}}
    These lens reports are part of your write surface, beside the fixer-report.
    These lens reports and this removal are the two exceptions to the "nothing else" of the write surface above.
    Then remove each throwaway repository a fork's report names that is still on disk, with `rm -r` on its literal path.
    For each lens whose fork returned no report, list `.scratch` and remove each `gitcheck-<that lens>` and `gitcheck-<that lens>-<n>` entry still on disk the same way, by its literal path.
-4. Judge every fork finding: merge duplicates across lenses, then weigh each finding twice, its premise and the change it proposes, and give it one of the three dispositions of the Fix-everything rule above, decided in that order.
-   Severity decides how a finding is reported, not whether it is weighed.
+4. Judge every fork finding: merge duplicates across lenses, then give each one of the three dispositions of the Fix-everything rule above, decided in that order.
    A change you make here obeys the same write surface and git discipline as every other fix of this round.
 5. Record the self-check in the fixer-report, in a `## Self-check` section after the list of changes: one line per fork finding, with its lens, its severity and its disposition, as the Fix-everything rule names them.
    Name a fork that returned no report.

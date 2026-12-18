@@ -625,6 +625,11 @@ const forbiddenSteerChars = `'"\`
 // forbiddenNoticeChars extends forbiddenSteerChars with line breaks, since the assembled notice rides one command-line argument that reed types with tmux send-keys.
 const forbiddenNoticeChars = forbiddenSteerChars + "\n\r"
 
+// gateRuleAnswers is the part of the gate rule that says what two answers of a gate call mean.
+// Each of its sentences ends in a period.
+// A result for a tree changed during the run, or for a project that skipped its tests, passes with nothing checked.
+const gateRuleAnswers = " A result whose stderr says the tree changed since the run started is for the earlier tree, so run the same command again for the current one. A gate line saying a tier ran no test of a project means the project skipped its own tests, and the pass covers none of them: when your change needs those tests, take the way forward that line names."
+
 // Rows returns a fresh slice of the shell guard rows in table order.
 // Each steer opens with the clause that nothing in the refused command ran.
 // foreground is the engine's phrase for running a long command in the foreground.
@@ -634,7 +639,7 @@ const forbiddenNoticeChars = forbiddenSteerChars + "\n\r"
 // The raw go row's steer names only the compile checks refuseRaw does not refuse.
 // A stray naming a root adds the lym directory row last, and the zero stray adds none.
 func Rows(foreground string, refuseRaw []string, stray StrayLymDirs) []Row {
-	rawGoSteer := "raw module-wide, tmux-tier and llm-tier go runs are refused here." + compileCheckSentence(refuseRaw) + " Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, for example lym gate test ./internal/x, and use its --tier flag for a tier. When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls. Run every other check in the foreground too, and never cd into the directory you already work in. The slot, strand and prebuilt-binary environment variables belong to lym, and a command setting or reading any of them is refused"
+	rawGoSteer := "raw module-wide, tmux-tier and llm-tier go runs are refused here." + compileCheckSentence(refuseRaw) + " Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, for example lym gate test ./internal/x, and use its --tier flag for a tier. When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls." + gateRuleAnswers + " Run every other check in the foreground too, and never cd into the directory you already work in. The slot, strand and prebuilt-binary environment variables belong to lym, and a command setting or reading any of them is refused"
 	rows := rowsBeforeRefuseRaw(rawGoSteer)
 	if len(refuseRaw) > 0 {
 		rows = append(rows, refuseRawRow(foreground, refuseRaw))
@@ -683,7 +688,7 @@ func refuseRawRow(foreground string, refuseRaw []string) Row {
 		forms[i] = strings.Fields(prefix)
 	}
 	refused := "a raw " + strings.Join(refuseRaw, " or ") + " run is refused here"
-	steer := refused + ". Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, with --tier to name the tiers or --card to name a card, for example lym gate test ./internal/x. When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls"
+	steer := refused + ". Gate rule: run lym gate test in the foreground " + foreground + ", never in the background, with --tier to name the tiers or --card to name a card, for example lym gate test ./internal/x. When lym gate test or lym gate card-verify answers done: false, run the same command again in a turn that does nothing else, so the prompt cache stays warm between calls." + gateRuleAnswers
 	return Row{
 		// Installed for every run, the orch included, when the hub's gate config lists a prefix.
 		// A guardrail, not a barrier: refuseRawPattern states what it lets through.

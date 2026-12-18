@@ -19,8 +19,6 @@ You never run a Bash call in the background.
 - Read the file behind each failure before you change it, and fix every failure you can in one pass.
 - Change only the three discussion files: the decision record `{{.decision_record_path}}`, the support log `{{.support_log_path}}` and the relevant list `{{.relevant_path}}`.
 - Never change an `### Added after Discussion` entry, a suffixed bullet of the `## PATTERN changes` section or a carry-over block: they record decisions made after the writer's turn.
-- Never delete, skip or weaken a test to make it pass.
 - Commit nothing: the row commits the discussion files once the gate passes.
-- Leave every failure whose fix would add, remove or change a decision, an acceptance criterion, a PATTERN change, a card or a card's scope, or a test's intended assertion, or that needs a choice the record, plan or card does not make.
-  Name each one you leave in your reply, with why.
+{{template "gatefix-fragment-what-to-leave"}}
 - Re-run the check that failed first, then run `{{.recheck_command}}` as a foreground Bash call, and fix what it still reports.

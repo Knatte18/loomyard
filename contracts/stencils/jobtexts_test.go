@@ -34,6 +34,14 @@ const (
 	skillsDir = "plugins/ly/skills"
 )
 
+// The engine blocks the phrase table names as owners of a job.
+const (
+	// awaitReadyBlock waits on a command until it answers ready.
+	awaitReadyBlock = "await-ready"
+	// forkWaitBlock waits on a session's forks.
+	forkWaitBlock = "fork-wait"
+)
+
 // codexEngine is the engine whose engine blocks the repeated-line scan leaves out:
 // each says what another engine's copy says in Codex's terms, so its repeats are meant to exist.
 const codexEngine = "codex"
@@ -64,12 +72,85 @@ type jobPhraseRow struct {
 // The change that merges a job's copies into one text adds the job's row.
 var jobPhraseRows = []jobPhraseRow{
 	{
-		job:   "the edit rule",
-		owner: "each engine's edit-directive copy",
-		owns: func(name string) bool {
-			return name == stencilstore.EngineBlockName(path.Base(path.Dir(name)), editdirective.EngineBlock)
-		},
+		job:     "the edit rule",
+		owner:   "each engine's edit-directive copy",
+		owns:    isEditDirectiveCopy,
 		phrases: editRulePhrases,
+	},
+	{
+		job:     "the ban on detached processes",
+		owner:   "each engine's edit-directive copy",
+		owns:    isEditDirectiveCopy,
+		phrases: []string{"background or detached process"},
+	},
+	{
+		job:     "the darn writer's measurement calls",
+		owner:   "darn-fragment-measurements",
+		owns:    ownedBy("darn-fragment-measurements"),
+		phrases: []string{"plan no after figures"},
+	},
+	{
+		job:     "what a code fixer of a failed gate does",
+		owner:   "gatefix-fragment-fix-rules",
+		owns:    ownedBy("gatefix-fragment-fix-rules"),
+		phrases: []string{"never delete, skip or weaken"},
+	},
+	{
+		job:     "the failures a gate fixer leaves",
+		owner:   "gatefix-fragment-what-to-leave",
+		owns:    ownedBy("gatefix-fragment-what-to-leave"),
+		phrases: []string{"intended assertion, or that needs a choice"},
+	},
+	{
+		job:     "a gate fixer's commits",
+		owner:   "gatefix-fragment-commit-rules",
+		owns:    ownedBy("gatefix-fragment-commit-rules"),
+		phrases: []string{"says what the fix repairs"},
+	},
+	{
+		job:     "implementing a plan's card",
+		owner:   "implementer-fragment-card",
+		owns:    ownedBy("implementer-fragment-card"),
+		phrases: []string{"pins the exact subject", "retires the old name"},
+	},
+	{
+		job:     "an implementer's report fields",
+		owner:   "implementer-fragment-report-fields",
+		owns:    ownedBy("implementer-fragment-report-fields"),
+		phrases: []string{"unable to reach a value it uses"},
+	},
+	{
+		job:     "saving lens reports before judging them",
+		owner:   "fan-fragment-run",
+		owns:    ownedBy("fan-fragment-run"),
+		phrases: []string{"that returned no report gets its file too"},
+	},
+	{
+		job:     "the dispositions of a review finding",
+		owner:   "fan-fragment-dispositions",
+		owns:    ownedBy("fan-fragment-dispositions"),
+		phrases: []string{"one sound change means the finding is fixed"},
+	},
+	{
+		job:     "how a twill writer goes on after fork0",
+		owner:   "twill-fragment-writer-fork-resume",
+		owns:    ownedBy("twill-fragment-writer-fork-resume"),
+		phrases: []string{"finds its partial files archived"},
+	},
+	{
+		job:   "waiting for another session's answer",
+		owner: "each engine's await-ready copy, and the Claude fork-wait block, which gives up after five answers",
+		owns: func(name string) bool {
+			return name == stencilstore.EngineBlockName(path.Base(path.Dir(name)), awaitReadyBlock) ||
+				name == stencilstore.EngineBlockName("claude", forkWaitBlock)
+		},
+		phrases: []string{"while it answers `ready: false`"},
+	},
+	{
+		job:     "learning how an external tool behaves",
+		owner:   "loom-fragment-external-tools",
+		owns:    ownedBy("loom-fragment-external-tools"),
+		phrases: []string{"shows the test ran, not skipped"},
 	},
 	{
 		job:     "what a run is refused",
@@ -113,6 +194,11 @@ var jobPhraseRows = []jobPhraseRow{
 		owns:    ownedBy(specs.GateTimedHostSpecName),
 		phrases: []string{"times from different hosts do not compare", "names local times"},
 	},
+}
+
+// isEditDirectiveCopy reports whether the text keyed name is some engine's copy of the edit directive.
+func isEditDirectiveCopy(name string) bool {
+	return name == stencilstore.EngineBlockName(path.Base(path.Dir(name)), editdirective.EngineBlock)
 }
 
 // ownedBy returns an owns function that accepts the one text keyed owner.

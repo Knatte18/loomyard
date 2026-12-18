@@ -45,6 +45,8 @@ The plan writer writes a flat plan and never groups its cards.
 ## Out
 
 - **Commits on the task branch** that build the plan, leaving a clean tree.
+  Each implementer's agent builds a card by the `implementer-fragment-card` stencil,
+  and writes the batch report fields the `implementer-fragment-report-fields` stencil names, ahead of its own.
   The implementer never pushes: the landing rows push the branch.
   Once the row reports Done, Go may add one commit that formats the changed source files.
 - **A durable run directory** of the implementer's own under `_lym/`, holding its state file and run record.

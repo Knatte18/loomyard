@@ -63,7 +63,8 @@
 // The row's own text follows the clause and names the refused part.
 // No notice carries the clause, since a notice announces a guard before any command runs.
 //
-// The gate rule, how to run lym gate test, is stated once in the system prompt, in the raw go row's notice;
+// The gate rule says how to run lym gate test and what its answers mean.
+// It is stated once in the system prompt, in the raw go row's notice;
 // the refuse-raw row's notice names only what it refuses.
 // The steers of the raw go and refuse-raw rows each carry the full rule, so a denied call has the way forward at hand.
 // The raw go row's steer and notice also name a package-scoped go build or go vet as the compile check.

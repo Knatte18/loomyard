@@ -18,9 +18,7 @@ You never run a Bash call in the background.
 - Read the plan file behind each failure before you change it, and fix every failure you can in one pass.
 - Change only the files under `{{.plan_dir}}`, and never the lens review record `{{.lens_review_path}}`.
   That record is the writer's own, and so is a lens review that is missing or incomplete: leave both, and name the missing or incomplete lens review in your reply.
-- Never delete, skip or weaken a test to make it pass.
-  A test a card names keeps its intended assertion.
+- A test a card names keeps its intended assertion.
 - Commit nothing: the row commits the plan once the gate passes.
-- Leave every failure whose fix would add, remove or change a decision, an acceptance criterion, a PATTERN change, a card or a card's scope, or a test's intended assertion, or that needs a choice the record, plan or card does not make.
-  Name each one you leave in your reply, with why.
+{{template "gatefix-fragment-what-to-leave"}}
 - Re-run the check that failed first, then run `{{.recheck_command}}` as a foreground Bash call, and fix what it still reports.

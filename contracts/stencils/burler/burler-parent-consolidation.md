@@ -8,8 +8,7 @@
 
 This round asked the run's parent orch to review the same target beside you.
 Before you consolidate, and before you write anything to the review file, wait for the parent's answer:
-run `lym loom parent-review await` in the foreground {{template "engine-foreground-timeout"}}.
-While it answers `ready: false`, run it again in a turn that does nothing else, until it answers `ready: true`.
+run `lym loom parent-review await` {{template "engine-await-ready"}}
 
 When it answers `ready: true` with `state: done`, read the parent's report at the path its `report` names.
 Keep every finding of that report as a finding of your review, tagged in its frontmatter with `origin: {{.parent_origin}}`,

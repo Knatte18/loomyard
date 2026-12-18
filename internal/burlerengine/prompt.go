@@ -670,11 +670,13 @@ func writePriorFinding(b *strings.Builder, prior PriorFinding, rulingsListed boo
 func clusterRulesBlock(stencilsDir, specsDir, engine string, p *Profile) (string, error) {
 	name, values := "burler-cluster-solo", map[string]string(nil)
 	if p.ClusterFan != "" {
+		member := "fork"
 		name = "burler-cluster-fan"
 		if p.assistant {
-			name = assistClusterFanStencil
+			name, member = assistClusterFanStencil, "subagent"
 		}
 		values = map[string]string{
+			"fan_member":            member,
 			"lens_list":             lensList(p.clusterLenses),
 			"lens_report_path":      lensreport.PathPattern(p.ReviewPath),
 			"lens_report_spec_path": stencilstore.Path(specsDir, lensreport.SpecName),
@@ -730,6 +732,7 @@ func selfCheckBlock(stencilsDir, specsDir, engine string, p *Profile) (string, e
 	}
 	block, err := fillInstruction(stencilsDir, engine, "burler-fix-self-check", map[string]string{
 		"rubric_path":           stencilstore.Path(stencilsDir, "burler-fix-check-rubric"),
+		"fan_member":            "fork",
 		"lens_list":             lensList(p.fixLenses),
 		"lens_report_path":      lensreport.PathPattern(p.FixerReportPath),
 		"lens_report_spec_path": stencilstore.Path(specsDir, lensreport.SpecName),

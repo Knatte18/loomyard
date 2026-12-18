@@ -34,11 +34,9 @@ Your time budget is {{.time_budget}}, counted from your start: a fixer still wor
 A finding of comment lines that wrap at a fixed column or run too long is checked with `lym loom lint-comments`.
 It lints the working tree, your uncommitted edits included; give it the `--base` the report names, the commit the gate lints from.
 
-## External tools and processes
+## External tools
 
-Learn how an external tool such as tmux behaves from a test in the repository, in the tier the hub runs that tool's tests in, never from processes you start in the shell.
-Run that one test through `lym gate test --tier <that tier>` with its package and, after `--`, a filter that selects it, and check that the gate's report shows the test ran, not skipped.
-Never start a background or detached process from the shell: such a process outlives your command and runs outside every memory cap lym sets.
+{{template "loom-fragment-external-tools"}}
 
 ## Your final action
 

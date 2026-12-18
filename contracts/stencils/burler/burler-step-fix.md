@@ -30,22 +30,17 @@ A `fix` key that opens with `site not found —` marks a finding whose `location
 find the site the change belongs at before you edit.
 A `fix` key that names a fact as unverified rests on that fact:
 read it in the code before you apply the change, and give the finding its disposition below with what you read.
-Weigh each finding twice: its premise, and the change its `fix` key proposes.
-Give it exactly one of three dispositions, decided in this order.
+The change a finding proposes is the one its `fix` key names.
 
-1. **Dispute**, on one of two grounds.
-   `premise false`: the premise is false against the code you read.
-   `every fix worse`: the premise holds, but every change that addresses it makes the target worse.
-   One sound change means the finding is fixed, not disputed.
-   "Every change" includes changes outside your write surface, so a finding whose only sound change leaves the surface is deferred with that reason, never disputed.
-   The evidence is cited text: code, a `PATTERN` entry, a test or caller the change would break, or verify output.
-   Severity, size, cost, taste, and disagreement with a rubric or PATTERN never justify a dispute.
-   A disputed finding goes into a `Disputed` section of the fixer-report; each entry names its ground, the finding id and the evidence.
-2. **Fix with your own change**: the premise holds, the `fix` key names a concrete change you judge wrong or harmful, and some other change resolves the premise.
-   Mark the finding as fixed differently inside the fixer-report's list of changes, naming the proposed change you did not make and why, with the same kinds of evidence.
-   An own change that would need to leave your write surface is deferred with that reason.
-3. **Fix as proposed**: otherwise.
-   A `fix` key that is vague leaves the change to you and needs no mark.
+{{template "fan-fragment-dispositions"}}
+In this round:
+
+- "Every change" includes changes outside your write surface, so a finding whose only sound change leaves the surface is deferred with that reason, never disputed,
+  and so is an own change that would need to leave it.
+- A dispute's evidence is code, a `PATTERN` entry, a test or caller the change would break, or verify output.
+- A disputed finding goes into a `Disputed` section of the fixer-report; each entry names its ground, the finding id and the evidence.
+- A finding fixed with your own change is marked as fixed differently inside the fixer-report's list of changes.
+- A `fix` key that is vague leaves the change to you and needs no mark.
 
 The other legitimate reason to leave a finding unfixed is something you genuinely cannot do alone this round (a decision on a real tradeoff that belongs to the run's parent,
 or a capability you do not have);

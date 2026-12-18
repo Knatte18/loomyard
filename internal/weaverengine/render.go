@@ -159,6 +159,7 @@ func RenderBatchPrompt(in BatchPromptInputs) ([]byte, error) {
 		"uncommitted_paths":        textOrNone(in.UncommittedPaths),
 		"gate_tiers":               textOrNone(in.GateTiers),
 		"rename_tools":             languageconfig.BulletListValue(in.RenameTools),
+		"worktree_root":            in.RepoRoot,
 		"pattern_directive":        patternDirective,
 		friction.MarkerName:        frictionDirective,
 		parentdirective.MarkerName: parentDirective,

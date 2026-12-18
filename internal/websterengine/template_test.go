@@ -841,12 +841,12 @@ func TestRenderPrompts(t *testing.T) {
 		{"fork renders none for no rename tools and names no plan verify command", func(t *testing.T) promptCheck {
 			root, stencilsDir := testLayout(t)
 			text, err := renderForkWithLists(alpha, root, stencilsDir, newTestSpecsDir(t), "none", nil)
-			return promptCheck{text: text, err: err, contains: []string{"surgical Edits.\n\nnone\n"}, notContains: []string{"\n- \n", "verify command follows"}}
+			return promptCheck{text: text, err: err, contains: []string{"surgical edits.\n\nnone\n"}, notContains: []string{"\n- \n", "verify command follows"}}
 		}},
 		{"recovery renders none for no rename tools and names no plan verify command", func(t *testing.T) promptCheck {
 			root, stencilsDir := testLayout(t)
 			text, err := renderRecoveryWithUncommitted(alpha, root, root, stencilsDir, newTestSpecsDir(t), "", "", "", "", "none", nil, nil)
-			return promptCheck{text: text, err: err, contains: []string{"surgical Edits.\n\nnone\n"}, notContains: []string{"\n- \n", "verify command follows"}}
+			return promptCheck{text: text, err: err, contains: []string{"surgical edits.\n\nnone\n"}, notContains: []string{"\n- \n", "verify command follows"}}
 		}},
 		{"fork renders the gate tier lines verbatim", func(t *testing.T) promptCheck {
 			root, stencilsDir := testLayout(t)
@@ -871,7 +871,7 @@ func TestRenderPrompts(t *testing.T) {
 				inOrder: []string{
 					"## The FRESH-READ rule\n\nNo code reaches you from Master",
 					"1. Read the card file.\n   It is your whole instruction for that card.",
-					"   Locate them with one `lym quarry resolve <glyph>...` call",
+					"   Locate the card's members with one `lym quarry resolve <glyph>...` call",
 					"`lym loom lint-tiers` and `lym quarry resolve` are always allowed",
 					"does not make it `FAILED`, except a failure in the packages the last batch's `--main-packages` call adds.\n",
 				}}
@@ -884,7 +884,7 @@ func TestRenderPrompts(t *testing.T) {
 				inOrder: []string{
 					"## The FRESH-READ rule\n\nNo code reaches you from Master",
 					"1. Read the card file.",
-					"   Locate them with one `lym quarry resolve <glyph>...` call",
+					"   Locate the card's members with one `lym quarry resolve <glyph>...` call",
 				}}
 		}},
 		{"master never fills worktree_root", func(t *testing.T) promptCheck {

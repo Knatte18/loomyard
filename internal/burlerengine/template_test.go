@@ -73,6 +73,7 @@ func fixStepMarkerValues() map[string]string {
 // fixStepIncludes returns the fragments the fix step includes by name, keyed by include name.
 func fixStepIncludes() map[string][]byte {
 	return map[string][]byte{
+		"fan-fragment-dispositions":    stencils.FanFragmentDispositions,
 		"loom-fragment-loosened-check": stencils.LoomFragmentLoosenedCheck,
 		"loom-fragment-tooling-names":  stencils.LoomFragmentToolingNames,
 		"loom-fragment-test-economy":   stencils.LoomFragmentTestEconomy,
@@ -122,6 +123,7 @@ func TestTemplate_FillsWithAllMarkers(t *testing.T) {
 		{
 			name:            "fixer seat",
 			template:        stencils.BurlerTemplateFixer,
+			includes:        map[string][]byte{"loom-fragment-external-tools": stencils.LoomFragmentExternalTools},
 			values:          fixerMarkerValues(),
 			optional:        []string{"parent_directive"},
 			requiredMarkers: []string{"review_path", "review_format_path", "instruction_fix_path"},

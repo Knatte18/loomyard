@@ -73,6 +73,18 @@ var DarnFragmentMakeChange []byte
 //go:embed darn/darn-fragment-make-change-gated.md
 var DarnFragmentMakeChangeGated []byte
 
+// DarnFragmentMeasurements is the end of item 3 of the darn writer prompt's Step 4 list, whichever gate rule opens it:
+// the rule for the measurement calls of an entry whose deliverable is gate measurements.
+//
+//go:embed darn/darn-fragment-measurements.md
+var DarnFragmentMeasurements []byte
+
+// DarnFragmentDocsAndCommits is the end of the darn writer prompt's Step 4 list, whichever gate rule opens it:
+// the docs a change updates, the PATTERN changes it applies, and its commits.
+//
+//go:embed darn/darn-fragment-docs-and-commits.md
+var DarnFragmentDocsAndCommits []byte
+
 // DarnFragmentReport is the darn writer prompt's passage that has the writer commit the task's report as a file.
 // It is rendered only for a run whose darn.yaml names a report directory.
 //
@@ -277,6 +289,18 @@ var LoomFragmentTestEconomy []byte
 //
 //go:embed loom/loom-fragment-run-limits.md
 var LoomFragmentRunLimits []byte
+
+// LoomFragmentExternalTools is the rule for learning how an external tool behaves: from one test run through the gate.
+// Every text that edits code and does not run the gate under rules of its own includes it by name.
+//
+//go:embed loom/loom-fragment-external-tools.md
+var LoomFragmentExternalTools []byte
+
+// LoomFragmentWorktreeRoot is where a session that changes code in a task's worktree runs its shell commands.
+// The gate fixers' fix rules, the Webster implementer body and the Weaver batch template include it.
+//
+//go:embed loom/loom-fragment-worktree-root.md
+var LoomFragmentWorktreeRoot []byte
 
 // LoomFragmentCardClaims is the rule set every plan card keeps.
 // The plan writer follows it and the plan reviewer checks it.
@@ -911,6 +935,18 @@ var EngineClaudeEditDirective []byte
 //go:embed engine/codex/edit-directive.md
 var EngineCodexEditDirective []byte
 
+// EngineClaudeAwaitReady is the Claude engine's await-ready block:
+// how a session on Claude runs a wait command until it answers ready.
+//
+//go:embed engine/claude/await-ready.md
+var EngineClaudeAwaitReady []byte
+
+// EngineCodexAwaitReady is the Codex engine's await-ready block:
+// how a session on Codex runs a wait command until it answers ready.
+//
+//go:embed engine/codex/await-ready.md
+var EngineCodexAwaitReady []byte
+
 // EngineClaudeForkSpawn is the Claude engine's fork-spawn block:
 // the phrase saying how a session on Claude spawns a fork that inherits its whole context.
 //
@@ -1072,6 +1108,56 @@ var GatefixBodyCard []byte
 //go:embed gatefix/gatefix-fragment-stale-allowlist.md
 var GatefixFragmentStaleAllowlist []byte
 
+// GatefixFragmentFixRules is what every fixer that changes code to clear a failed gate does.
+// The job body of each such fixer includes it.
+//
+//go:embed gatefix/gatefix-fragment-fix-rules.md
+var GatefixFragmentFixRules []byte
+
+// GatefixFragmentWhatToLeave is the rule every gate fixer follows on the failures it leaves:
+// those whose fix would change a decision.
+// The code fixers' rule set includes it, and so do the Discussion and plan fixers' job bodies.
+//
+//go:embed gatefix/gatefix-fragment-what-to-leave.md
+var GatefixFragmentWhatToLeave []byte
+
+// GatefixFragmentCommitRules is what every gate fixer that commits its fixes does with its commits and its worktree.
+// The job body of each such fixer includes it.
+//
+//go:embed gatefix/gatefix-fragment-commit-rules.md
+var GatefixFragmentCommitRules []byte
+
+// ImplementerFragmentCard is the rules every implementer follows for each card it builds, from its reads to its commit.
+// The Webster implementer body and the Weaver batch prompt include it.
+//
+//go:embed implementer/implementer-fragment-card.md
+var ImplementerFragmentCard []byte
+
+// ImplementerFragmentReportFields is the batch report fields every implementer writes, and what each means.
+// The Webster implementer body and the Weaver batch prompt include it ahead of their own fields.
+//
+//go:embed implementer/implementer-fragment-report-fields.md
+var ImplementerFragmentReportFields []byte
+
+// TwillFragmentWriterForkResume is the end both twill writer-fork parts share:
+// the one lens review after fork0, and how a fresh, resumed or re-prompted writer goes on.
+//
+//go:embed twill/twill-fragment-writer-fork-resume.md
+var TwillFragmentWriterForkResume []byte
+
+// FanFragmentRun is how a session that ran one reviewer per lens saves their reports before it judges.
+// The twill directive and burler's fix self-check and fanned cluster rules include it.
+//
+//go:embed fan/fan-fragment-run.md
+var FanFragmentRun []byte
+
+// FanFragmentDispositions is the judgment on each review finding:
+// three dispositions, their order, and the grounds for a dispute.
+// Burler's fix step and the twill critical judge include it.
+//
+//go:embed fan/fan-fragment-dispositions.md
+var FanFragmentDispositions []byte
+
 // AutonomyVerdictOrch is the forward file's instruction for an item the orch settles itself.
 //
 //go:embed autonomy/autonomy-verdict-orch.md
@@ -1194,6 +1280,8 @@ var entries = []registryEntry{
 	{"darn-template-write", &DarnTemplateWrite},
 	{"darn-fragment-make-change", &DarnFragmentMakeChange},
 	{"darn-fragment-make-change-gated", &DarnFragmentMakeChangeGated},
+	{"darn-fragment-measurements", &DarnFragmentMeasurements},
+	{"darn-fragment-docs-and-commits", &DarnFragmentDocsAndCommits},
 	{"darn-fragment-report", &DarnFragmentReport},
 	{"darn-fragment-sealed-expectation", &DarnFragmentSealedExpectation},
 	{"darn-fragment-bug-entry", &DarnFragmentBugEntry},
@@ -1230,6 +1318,8 @@ var entries = []registryEntry{
 	{"loom-fragment-no-record-later", &LoomFragmentNoRecordLater},
 	{"loom-fragment-test-economy", &LoomFragmentTestEconomy},
 	{"loom-fragment-run-limits", &LoomFragmentRunLimits},
+	{"loom-fragment-external-tools", &LoomFragmentExternalTools},
+	{"loom-fragment-worktree-root", &LoomFragmentWorktreeRoot},
 	{"loom-fragment-card-claims", &LoomFragmentCardClaims},
 	{"loom-fragment-rename-mechanic", &LoomFragmentRenameMechanic},
 	{"loom-fragment-design-write-limits", &LoomFragmentDesignWriteLimits},
@@ -1278,6 +1368,8 @@ var entries = []registryEntry{
 	{"webster-fragment-card-fixer", &WebsterFragmentCardFixer},
 	{"weaver-template-batch", &WeaverTemplateBatch},
 	{"weaver-body-verify-fix", &WeaverBodyVerifyFix},
+	{"implementer-fragment-card", &ImplementerFragmentCard},
+	{"implementer-fragment-report-fields", &ImplementerFragmentReportFields},
 	{"orch-template-start", &OrchTemplateStart},
 	{"orch-template-handoff", &OrchTemplateHandoff},
 	{"orch-template-resume", &OrchTemplateResume},
@@ -1317,6 +1409,9 @@ var entries = []registryEntry{
 	{"twill-relaunch", &TwillRelaunch},
 	{"twill-judge-critical", &TwillJudgeCritical},
 	{"twill-judge-plain", &TwillJudgePlain},
+	{"twill-fragment-writer-fork-resume", &TwillFragmentWriterForkResume},
+	{"fan-fragment-run", &FanFragmentRun},
+	{"fan-fragment-dispositions", &FanFragmentDispositions},
 	{"seat-directive-chair", &SeatDirectiveChair},
 	{"seat-directive-advisor", &SeatDirectiveAdvisor},
 	{"seat-directive-writer", &SeatDirectiveWriter},
@@ -1332,6 +1427,8 @@ var entries = []registryEntry{
 	{"engine/codex/edit-directive", &EngineCodexEditDirective},
 	{"engine/claude/fork-spawn", &EngineClaudeForkSpawn},
 	{"engine/codex/fork-spawn", &EngineCodexForkSpawn},
+	{"engine/claude/await-ready", &EngineClaudeAwaitReady},
+	{"engine/codex/await-ready", &EngineCodexAwaitReady},
 	{"engine/claude/fork-wait", &EngineClaudeForkWait},
 	{"engine/codex/fork-wait", &EngineCodexForkWait},
 	{"engine/claude/fork-message", &EngineClaudeForkMessage},
@@ -1365,6 +1462,9 @@ var entries = []registryEntry{
 	{"gatefix-body-discussion", &GatefixBodyDiscussion},
 	{"gatefix-body-card", &GatefixBodyCard},
 	{"gatefix-fragment-stale-allowlist", &GatefixFragmentStaleAllowlist},
+	{"gatefix-fragment-fix-rules", &GatefixFragmentFixRules},
+	{"gatefix-fragment-what-to-leave", &GatefixFragmentWhatToLeave},
+	{"gatefix-fragment-commit-rules", &GatefixFragmentCommitRules},
 	{"autonomy-verdict-orch", &AutonomyVerdictOrch},
 	{"autonomy-verdict-operator", &AutonomyVerdictOperator},
 	{"autonomy-verdict-info", &AutonomyVerdictInfo},

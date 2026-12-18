@@ -14,8 +14,7 @@ Your assistants, each with its report and its end marker:
 
 {{.assistants}}
 
-- When your instructions say to wait for an assistant, wait for its end marker with `lym shuttle await <end marker>`, run in the foreground {{template "engine-foreground-timeout"}}.
-  While it answers `ready: false`, run it again in a turn that does nothing else, until it answers `ready: true`.
+- When your instructions say to wait for an assistant, wait for its end marker with `lym shuttle await <end marker>`, run {{template "engine-await-ready"}}
 - Then read the end marker.
   When it reads `done`, read the assistant's report and use it as your instructions say.
   When it reads anything else, go on without that assistant and never read its report.

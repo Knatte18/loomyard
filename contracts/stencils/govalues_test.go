@@ -60,7 +60,7 @@ func TestStencils_NameGoValues(t *testing.T) {
 		{"shed-template-driver-notify-watched", shuttleengine.MessageTail},
 		{"shed-template-driver", "`" + shedrun.ParkMarkerFileName + "`"},
 		{"webster-body-implementer", yamlKey(t, "Status")},
-		{"webster-body-implementer", yamlKey(t, "HeadSHA")},
+		{"implementer-fragment-report-fields", yamlKey(t, "HeadSHA")},
 		{stencilstore.EngineBlockName("claude", editdirective.EngineBlock), outputPathsCommand},
 		{stencilstore.EngineBlockName("codex", editdirective.EngineBlock), outputPathsCommand},
 		{"darn-template-write", outputPathsCommand},

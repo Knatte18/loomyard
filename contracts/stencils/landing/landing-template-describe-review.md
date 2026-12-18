@@ -21,9 +21,8 @@ Never edit the description, and never run a git command that changes the reposit
 
 ## Wait for the description
 
-Run `lym shuttle await {{.ready_path}}` in the foreground {{template "engine-foreground-timeout"}}.
 That file appears once the writer has ended its turn on a description that passed its mechanical check, so wait for it and never for the description itself.
-While it answers `ready: false`, run it again in a turn that does nothing else, until it answers `ready: true`.
+Run `lym shuttle await {{.ready_path}}` {{template "engine-await-ready"}}
 
 ## What to read
 

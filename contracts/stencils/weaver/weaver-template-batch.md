@@ -4,7 +4,8 @@
      Go renders into it the slice of the plan and the run's records the batch's cards need, so the strand reads no whole file of them.
      Its required markers are {{.cards}}, {{.batch_gate}}, {{.journal}}, {{.shared_decisions}}, {{.rename_mechanic}},
      {{.used_cards}}, {{.decisions}}, {{.decision_record}}, {{.report_path}}, {{.failure_digest}}, {{.uncommitted_paths}},
-     {{.gate_tiers}}, {{.rename_tools}} and edit_directive.
+     {{.gate_tiers}} and edit_directive, the implementer-fragment-card fragment it includes adds {{.rename_tools}},
+     and the loom-fragment-worktree-root fragment it includes adds {{.worktree_root}}.
      Every required marker but the paths renders as `none` when it has nothing to say.
      parent_directive, pattern_directive and friction_directive are optional and render as nothing when inactive.
      There are no {{if}} or {{range}} conditionals in this file. -->
@@ -78,40 +79,22 @@ Leave no uncommitted path behind when you finish.
 
 {{.cards}}
 
-For each card above, in the order listed:
+For each card above, in the order listed, under the rules for every card below:
 
 1. Read the card's text, fenced under its pointer.
    It is your whole instruction for that card.
    When its `**Intent:**` field is empty, fall back to the one-line intent of its Card Index entry.
-2. Before the card's first edit, read in one message what the card changes, starting from a span the journal's `Reads:` lists names:
-   each member target's own span, each file target whole,
-   and of a package target the files the card's text says it changes, found by listing the package's directory before that read when the card names none.
-   A `**Create:**` target that does not exist yet needs no read.
-   Of a `**Uses:**` entry, read in that same message only the spans the card's edits need, never the whole file it lies in, and decide which before the card's first edit.
-   A `**Uses:**` member is read as its span, and a `**Uses:**` file or package entry only as the spans the edits need from it.
-   A span missed up front is read in one further message, never as a whole file.
+2. Read what the card changes as the reads rule below says, starting from a span the journal's `Reads:` lists names.
    A card names its targets under type labels and what it reads under `**Uses:**`.
 3. Make exactly the changes the card describes, in exactly the targets its type labels name.
-   The plan's glyph names are the contract: keep every name a card gives a symbol and rename nothing the plan does not declare.
-   When a planned name collides with an existing symbol or breaks a language or lint rule, pick the nearest name that does not, and list the rename in your report.
-   A card that asks for expected values captured from a run of the old code takes them before its first edit of the code that produces them: run that capture, then edit.
-   Never take them from the new code, nor stand in for the run by reading the old code;
-   when the capture can no longer run as the card asks, stop and report `NEEDS_PARENT` naming the capture and the commit it needs,
-   so your parent takes those values from a run at that commit and amends the card to carry them.
-   The hub's structure-aware rename tools follow; use one for a symbol rename and `git mv` for a file rename:
-
-{{.rename_tools}}
-
 4. Run each step of the card's gate above as its own foreground Bash call, in order, and fix every failure before you go on.
    When the card carries a `**Verify:**` line, run `lym gate card-verify <card id>` once, as its own foreground Bash call,
    with the card id its card gate's `--card` names, and fix what it reports;
    the call runs the line itself, so never run the line as a Bash call of your own.
-5. Commit the card with normal git from your working directory, one commit per card, with the subject `N: <name>`, the card's own number and heading name.
-   Never commit a path under `_lym`.
-6. A fix you make after a card's commit lands as a new commit on top, with the card's subject followed by ` (fix)`.
-   Never amend, squash, rebase or reset a commit already made.
+5. Commit the card under the commit rule below.
+6. A fix you make after a card's commit follows the rule for fixes after a commit below.
 
-A card that departs from its own text because a PATTERN entry forbids the card's way records the departure as a `Pattern-Departure:` trailer in that card's commit.
+{{template "implementer-fragment-card"}}
 
 {{template "loom-fragment-test-economy"}}
 
@@ -121,8 +104,7 @@ A card that departs from its own text because a PATTERN entry forbids the card's
 
 ## Where and how you run commands
 
-Your session's working directory already is the worktree root: run every Bash command from there and give paths in Bash commands worktree-relative.
-{{template "engine-absolute-paths"}}
+{{template "loom-fragment-worktree-root"}}
 Follow the gate rule in {{template "engine-standing-instructions"}} for every gate call.
 You never run a Bash call in the background.
 The hub's tiers and gate lists follow:
@@ -139,14 +121,10 @@ A failure in them is yours to fix even when an earlier batch caused it.
 It runs the repository's guard tests of its own tiers too, so a break of one is yours to fix.
 The packages that depend on your cards' packages, a higher tier's guard tests and the main packages are not yours to run:
 the plan-level verify runs them once, after the last batch.
-A gate call that exits with code `75` and answers `done: false` is not a failure: run the same command again.
-A result whose stderr says the tree changed since the run started, is for the earlier tree, so run the same command again for the current one.
 
-## External tools and processes
+## External tools
 
-Learn how an external tool such as tmux behaves from a test in the repository, in the tier the hub runs that tool's tests in, never from processes you start in the shell.
-Run that one test through `lym gate test --tier <that tier>` with its package and, after `--`, a filter that selects it, and check that the gate's report shows the test ran, not skipped.
-Never start a background or detached process from the shell: such a process outlives your command and runs outside every memory cap lym sets.
+{{template "loom-fragment-external-tools"}}
 
 ## Never touch Weaver's own records
 
@@ -163,19 +141,11 @@ That rewrite is how you leave the change to your parent, also where the finding 
 
 Your last action, after every card is committed, is writing the report to `{{.report_path}}`, exactly once, or once more when a drift finding goes to your parent as said above:
 
+{{template "implementer-fragment-report-fields"}}
+
+It also holds what the batches after yours read:
+
 ```yaml
-status: OK | FAILED | NEEDS_PARENT
-head_sha: <the output of git rev-parse HEAD, read as your very last read>
-need: <one line naming the step only your parent can take; NEEDS_PARENT only, omitted otherwise>
-renames:
-  - old: <the glyph a card gave the symbol>
-    new: <the glyph you gave it instead>
-    reason: <one line: the symbol the planned name collides with, or the language or lint rule it breaks>
-signature_changes:
-  - target: <the glyph whose signature a card declared>
-    declared: <the parameters and return types the card declared>
-    built: <the parameters and return types you built instead>
-    reason: <one line: what the declared signature could not do>
 journal: |
   <what this batch struggled with, and what later batches must keep in mind>
 reads:
@@ -186,10 +156,7 @@ reads:
 
 - `status` is `OK` when every card is committed and every gate call, the batch gate included, passed.
   It is `FAILED` when a gate still fails after your own fixes, and `NEEDS_PARENT` when you stopped on a step only your parent can take.
-- `renames` lists every rename the plan does not declare, and is omitted when you made none.
-- `signature_changes` lists every target you built with other parameters or return types than its card declared, because the declared signature could not do what the plan needs of it; omit it when you made none.
-  Later batches and the run's review trust the card's declaration for every target it does not list.
-- Write `need`, each `reason`, `declared`, `built` and `holds` as a double-quoted YAML string, since prose and signatures often hold a colon.
+  Weaver records an `OK` batch only when every gate passed, so a batch gate failure an earlier batch caused is yours to fix, as the batch gate section says.
 - `journal` is read by the batches after yours, so keep it short and concrete, and omit it when there is nothing to carry forward.
 - `reads` lists the files and spans your cards needed, each with what it holds, so a later batch reads the span directly
   instead of searching and reading whole files again.

@@ -141,6 +141,7 @@ func Directive(stencilsDir string, v Values) (string, error) {
 		"closing_step":          closingStep,
 		"checked_clause":        checkedClause,
 		"disposition_place":     v.DispositionPlace,
+		"fan_member":            "fork",
 		"lens_report_path":      v.LensReportPath,
 		"lens_report_spec_path": v.LensReportSpecPath,
 	}

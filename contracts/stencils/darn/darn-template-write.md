@@ -17,7 +17,8 @@
      prior_work is never empty: `darnengine.DarnTable` fills it with (none) when it has nothing to tell.
      edit_directive is rendered unconditionally by internal/editdirective.
      make_change holds Step 4's list: `darnengine.DarnTable` fills it with darn-fragment-make-change,
-     or with darn-fragment-make-change-gated when a cold fixer clears the row's verify gate.
+     or with darn-fragment-make-change-gated when a cold fixer clears the row's verify gate,
+     followed by darn-fragment-measurements and darn-fragment-docs-and-commits.
      report_directive holds darn-fragment-report, led by a blank line, when darn.report_dir is set.
      It shares make_change's line, so an empty value leaves the prompt's bytes unchanged. -->
 
