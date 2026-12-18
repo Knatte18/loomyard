@@ -109,6 +109,19 @@ func TestCardPackages(t *testing.T) {
 			want: []planparser.ModulePackages{{Dir: ".", Packages: []string{"./internal/disk"}}},
 		},
 		{
+			name: "a file with no extension and a Go directory one card writes and a later card removes are dropped once gone",
+			cards: []planparser.Card{
+				card(1, edit("internal/gone/record#", "internal/gonedir/gone.go")),
+				card(2, deleted("internal/gone/record#"), moved("internal/gonedir")),
+			},
+			want: nil,
+		},
+		{
+			name:  "a Go directory a later card deletes is kept while it is still on disk",
+			cards: []planparser.Card{card(1, edit("internal/disk/disk.go")), card(2, deleted("internal/disk"))},
+			want:  []planparser.ModulePackages{{Dir: ".", Packages: []string{"./internal/disk"}}},
+		},
+		{
 			name:  "a repeated directory is listed once",
 			cards: []planparser.Card{card(1, edit("internal/a/a.go")), card(2, edit("internal/a/b.go", "internal/b/b.go"))},
 			want:  []planparser.ModulePackages{{Dir: ".", Packages: []string{"./internal/a", "./internal/b"}}},

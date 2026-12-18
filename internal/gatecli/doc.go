@@ -227,6 +227,7 @@
 // `--card`, repeatable, reads the plan and takes the packages of the named cards.
 // A package the cards only removed files from, by deleting, moving or renaming, is left out.
 // That holds once it holds no .go file.
+// A path one named card writes and a named card numbered after it removes is left out once it is gone from disk.
 // An id is a card's number or its `N-slug`; an unknown id and a worktree with no plan are refused.
 //
 // Under the `none` scoper each scoped form is whole, so a tier takes its `all_targets`, and no guard step is planned.
