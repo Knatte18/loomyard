@@ -56,6 +56,8 @@ type halfProducerSpec struct {
 	rubric func(review shuttleengine.ModelChoice) (string, error)
 	// haltConflictDir is the deps' conflict directory holding the plan executor's halt reason; empty reads none.
 	haltConflictDir string
+	// gotoVerb and resumeVerb are the deps' told goto and resume commands; empty names the loom verbs.
+	gotoVerb, resumeVerb string
 }
 
 // newHalfSpec returns a spec over the minimal profile and a fixed clock.

@@ -88,6 +88,13 @@ type BurlerHalfDeps struct {
 	// HardenerRound marks a hardener segment's review.
 	// Its round check holds no finding to the BLOCKING or changed-file rules.
 	HardenerRound bool
+	// GotoVerb is the command, short of its --to flag, that sends the run back to a row, read by the fix producer.
+	// The producer's refusals name it in their way forward.
+	// Empty names the loom verb.
+	GotoVerb string
+	// ResumeVerb is the command that resumes the run, read by the fix producer for the way forward of a halt.
+	// Empty names the loom verb.
+	ResumeVerb string
 	// Diff reads the unified diff a spawned reviewer is given in pieces, read by the review producer once per spawning call.
 	// Nil gives no diff, and so does a failed read, which is logged.
 	Diff func() (string, error)

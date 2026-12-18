@@ -231,9 +231,15 @@ func oomKillCount(events string) int {
 }
 
 // oomKillsInCgroupPlatform reads the current boot's kernel messages that name cgroup as a killed task's cgroup.
-// journalctl exits 1 when no message matches, which reads as no kill.
 func oomKillsInCgroupPlatform(cgroup string) ([]OOMKill, error) {
-	bounded, cancel := context.WithTimeout(context.Background(), journalReadTimeout)
+	return oomKillsInCgroupWithin(cgroup, journalReadTimeout)
+}
+
+// oomKillsInCgroupWithin reads the current boot's kernel messages that name cgroup as a killed task's cgroup,
+// ending the read as an error once timeout passes.
+// journalctl exits 1 when no message matches, which reads as no kill.
+func oomKillsInCgroupWithin(cgroup string, timeout time.Duration) ([]OOMKill, error) {
+	bounded, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	read := exec.CommandContext(bounded, journalctl, "--dmesg", "--boot", "--output=cat", "--no-pager",
 		"--grep", "task_memcg="+regexp.QuoteMeta(cgroup)+",")

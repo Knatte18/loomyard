@@ -106,7 +106,8 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // No change the writer makes mends it, so no fixer gets it.
 // A `StatusFailed` result fails terminally too when its only failures are test packages over budget.
 // That is the time budget or the cost baseline.
-// It names the packages, since cutting tests to a time is a call for the run's parent to send back.
+// It names the packages with each finding's measured counts from the log.
+// Cutting tests to a time is a call for the run's parent to send back.
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
 // A notebook finding fails with each notebook and the strip command over the merge base.
 // Comment lint findings also name the `lym loom lint-comments --base` call that checks a fix from the lint's own base.
@@ -383,7 +384,11 @@ func verifyFailureFindings(res verifytree.Result, logPath string) string {
 	case res.Unjudged():
 		fmt.Fprintf(&b, "The verify command's %s, so no test judged the code: %s. No change to the code mends it, so the run stops here; resuming it runs the gate again, and %s.", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice())
 	case res.BudgetOnly():
-		fmt.Fprintf(&b, "The verify command's %s. No rerun or fixer mends it, so the run stops here; way forward: %s.", res.BudgetStop(), res.BudgetAdvice())
+		fmt.Fprintf(&b, "The verify command's %s", res.BudgetStop())
+		if counts := gateslot.BudgetFindingLines(string(log)); len(counts) > 0 {
+			fmt.Fprintf(&b, "; %s", strings.Join(counts, "; "))
+		}
+		fmt.Fprintf(&b, ". No rerun or fixer mends it, so the run stops here; way forward: %s.", res.BudgetAdvice())
 	default:
 		fmt.Fprintf(&b, "The verify command failed with exit code %d.", res.ExitCode)
 		if res.Detail != "" {
