@@ -127,6 +127,8 @@ type fallbackCase struct {
 	name string
 	// noFarm runs the case while the listener has no farm connected.
 	noFarm bool
+	// keptOff keeps the run's row off this machine, so a rerun after a farm attempt goes to the farm again.
+	keptOff bool
 	// piece returns the shell piece the tier's command runs, on this machine and on a live farm; nil runs `true`.
 	piece func(t *testing.T, rig *farmRig) string
 	// farm, when set, scripts the farm's runs, so the case runs with no farm started.
@@ -320,6 +322,12 @@ func fallbackCases() []fallbackCase {
 			wantLine: "did not run on this machine: it took no slots", wantRecords: []string{"failed"}, wantToolSkipped: true,
 			wantFarmSkips: farmSkipTally{skipped: 1, unrun: 1},
 		},
+		{
+			name: "a kept-off row whose rerun on the farm still skips a test it cannot select fails", keptOff: true,
+			farm: skipsUVOnTheFarm, wantPlacements: []wantPlacement{farmed, {"farm", "running it once more on a connected peer"}},
+			wantLine: "those tests did not run, so it fails", wantRecords: []string{"passed", "failed"}, wantToolSkipped: true,
+			wantFarmSkips: farmSkipTally{skipped: 1, unrun: 1},
+		},
 	}
 }
 
@@ -442,8 +450,13 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 			return gaterun.UntrackedFiles(root)
 		},
 	}
+	farmAttempts := 1
+	if tt.keptOff {
+		exe.keptOff = []string{"go"}
+		farmAttempts = 2
+	}
 	if tt.overBudget {
-		exe.budget = newBudgetPolicy(gateslot.Config{PackageBudgetSec: 1}, exe.request)
+		exe.budget =newBudgetPolicy(gateslot.Config{PackageBudgetSec: 1}, exe.request)
 		exe.touched = map[string]bool{filepath.Join(r.prime, "pkg"): true}
 	}
 	greenDir := t.TempDir()
@@ -486,6 +499,10 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 			t.Errorf("wait record host = %q; want %s", waitHost, r.machine)
 		}
 		want := farmwire.LeaseRequest{Slots: slots, Priority: 2, Worktree: r.prime, Tier: "tier6", Language: farmwire.LanguageGo}
+		// The second request expects the second the first attempt's record says it ran.
+		if tt.keptOff {
+			want.ExpectedSeconds = 1
+		}
 		if !reflect.DeepEqual(leaser.requested, want) {
 			t.Errorf("lease request = %+v; want %+v", leaser.requested, want)
 		}
@@ -506,7 +523,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		t.Error("the farm lease was never released")
 	}
 	// Two records are the farm attempt's and the rerun's.
-	if len(tt.wantRecords) == 2 && !tt.rerunBuildFails && !listedAfterFarm {
+	if len(tt.wantRecords) == 2 && !tt.keptOff && !tt.rerunBuildFails && !listedAfterFarm {
 		t.Error("the rerun's untracked listing was not taken after the farm attempt")
 	}
 	if end.crash != tt.wantCrash || end.shortage != tt.wantShortage || end.pressureStop || end.halt || !end.ran {
@@ -520,12 +537,12 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if end.farmSkips != tt.wantFarmSkips {
 		t.Errorf("runGreenAware() farm skips = %+v; want %+v", end.farmSkips, tt.wantFarmSkips)
 	}
-	if starts != 1 || !slices.Equal(ended, []string{tt.wantRecords[len(tt.wantRecords)-1]}) {
-		t.Errorf("observer heard %d starts and the ends %q; want one start and the last record's end", starts, ended)
+	if starts != farmAttempts || !slices.Equal(ended, []string{tt.wantRecords[len(tt.wantRecords)-1]}) {
+		t.Errorf("observer heard %d starts and the ends %q; want %d starts and the last record's end", starts, ended, farmAttempts)
 	}
 	// A budget re-run that reaches for local slots reports its wait for them, whether or not it then runs.
 	if tt.wantLocal == 0 && !tt.wantBuildBlock && !tt.noLocalSlots && !tt.rerunBuildFails {
-		if want := []string{"slots tier6 " + r.machine, "running tier6"}; !slices.Equal(phases, want) {
+		if want := slices.Repeat([]string{"slots tier6 " + r.machine, "running tier6"}, farmAttempts); !slices.Equal(phases, want) {
 			t.Errorf("phases = %q; want %q; stderr %s", phases, want, stderr.String())
 		}
 	}
@@ -596,7 +613,7 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 			t.Errorf("marker error %v, record 2 = %+v; want the build to have run in %s before the rerun", markerErr, records[2], r.prime)
 		}
 	}
-	if len(records) == 2 && !tt.rerunBuildFails {
+	if len(records) == 2 && !tt.keptOff && !tt.rerunBuildFails {
 		if records[0].Host != r.machine || records[0].RunnerCrash != tt.wantCrash || !records[1].Rerun || records[1].RunnerCrash != tt.wantCrash {
 			t.Errorf("records = %+v; want the farm's on %s and a rerun, with runner crash %q; stderr %s", records, r.machine, tt.wantCrash, stderr.String())
 		}
