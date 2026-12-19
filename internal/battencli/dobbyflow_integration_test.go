@@ -1,0 +1,676 @@
+// dobbyflow_integration_test.go walks the dobby's reads over the runs of one hub with three pairs:
+// what DobbyRuns, the dobby's view reader, HubSlots and DobbyOrphans each read of a run's records, locks and pair.
+
+package battencli
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/parentlock"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+const (
+	// dobbyFlowAlphaEntry is the board entry of the run alpha, a draft.
+	dobbyFlowAlphaEntry = `{"id":0,"slug":"alpha","title":"S","kind":"task","labels":["bug"],"status":"draft"}`
+	// dobbyFlowOwnedByRegisteredMachine are the board's members naming another registered machine as the prime's owner.
+	dobbyFlowOwnedByRegisteredMachine = `"prime_owner":"other-machine","machines":{"0123456789abcdef0123456789abcdef":{"name":"other-machine"}},`
+	// dobbyFlowRunningStatus is the status of a run in the middle of its Run-Shed row.
+	dobbyFlowRunningStatus = `{"state":"running","current_producer":"Run-Shed"}`
+)
+
+// TestDobby_ReadsEveryRunStateTheHubHoldsOverOneHub walks the dobby's reads over the one hub of three pairs.
+// Each step reads the run of alpha or the three runs together, and each step leaves the hub clean for the next.
+// DobbyRuns reads a run's kept cancel, hand-over mark, owner, Bolt hold, pause hold and network wait.
+// It asks for the pusher of a pair this machine owns and of no other.
+// The dobby's view reader draws a live dobby's runs from its listing record and otherwise from the run files.
+// HubSlots reads the cap and counts the other dobbies' runs, leaving out the parked ones nothing holds.
+// DobbyRuns reads what a parked run's slot and a running run's child rest on, in two rounds of three runs.
+// DobbyOrphans lists a pair no board entry and no run directory names, with and without a process registered under it.
+func TestDobby_ReadsEveryRunStateTheHubHoldsOverOneHub(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := copyRegistered(t, &threePairHub)
+
+	t.Run("DobbyRunsReadsTheRunsFilesLocksAndMarks", func(t *testing.T) { dobbyFlowReadsRunRows(t, h) })
+	t.Run("DobbyRunsStartsThePusherOfOnlyAPairThisMachineOwns", func(t *testing.T) { dobbyFlowPusherRows(t, h) })
+	t.Run("ViewReaderDrawsALiveDobbysRunsFromItsListing", func(t *testing.T) { dobbyFlowViewReader(t, h) })
+	t.Run("HubSlotsCountsTheOtherDobbiesRuns", func(t *testing.T) { dobbyFlowHubSlotRows(t, h) })
+	t.Run("DobbyRunsReadsWhatAParkedRunsSlotRestsOn", func(t *testing.T) { dobbyFlowParkedSlotRounds(t, h) })
+	t.Run("DobbyOrphansListsOnlyAPairNoBoardEntryAndNoRunDirectoryNames", func(t *testing.T) { dobbyFlowOrphanRows(t, h) })
+}
+
+// dobbyFlowWriteRun writes the seed of a batten run of slug and its status in the prime.
+func dobbyFlowWriteRun(t *testing.T, h *hubforge.Hub, slug, status string) {
+	t.Helper()
+	writeTestFile(t, shedrun.SeedFile(h.Location, slug), `{"recipe":"batten","driver":"go"}`)
+	writeTestFile(t, shedrun.StatusFile(h.Location, slug), status)
+}
+
+// dobbyFlowPair resolves the pair of slug in h.
+func dobbyFlowPair(t *testing.T, h *hubforge.Hub, slug string) *lymcwd.Location {
+	t.Helper()
+	pair, err := lymcwd.NamedWorktree(h.Path, slug)
+	if err != nil {
+		t.Fatalf("resolve the pair of %q: %v", slug, err)
+	}
+	return pair
+}
+
+// dobbyFlowWriteHandOverMark writes this machine's hand-over mark of slug, as another machine's hand-over leaves it.
+func dobbyFlowWriteHandOverMark(t *testing.T, h *hubforge.Hub, slug string) {
+	t.Helper()
+	mark := fabriclayout.HandOverMark{Machine: "other-machine", At: "2026-11-15T09:00:00Z", Written: time.Date(2026, 11, 15, 9, 5, 0, 0, time.UTC)}
+	if err := fabricengine.WriteHandOverMark(h.Path, slug, mark); err != nil {
+		t.Fatalf("write the hand-over mark: %v", err)
+	}
+}
+
+// dobbyFlowForgetRunAtCleanup registers the removal of every record of slug's run that a reading of it leaves behind:
+// the prime's run directory and scratch directory, the hand-over mark,
+// and the pair's child status, wait record and batten-watched marker.
+// It runs after the locks the test holds are released, as the test registers it before taking them.
+func dobbyFlowForgetRunAtCleanup(t *testing.T, h *hubforge.Hub, slug string) {
+	t.Helper()
+	pair := dobbyFlowPair(t, h, slug)
+	waitRecord := shedrun.DriveWaitRecord(pair, shedrun.SelfRunID)
+	t.Cleanup(func() {
+		for _, path := range []string{
+			shedrun.RunDir(h.Location, slug), shedrun.ScratchDir(h.Location, slug),
+			shedrun.StatusFile(pair, shedrun.SelfRunID), waitRecord, waitRecord + ".lock",
+			shedrun.BattenWatchedMarker(pair, shedrun.SelfRunID),
+		} {
+			if err := os.RemoveAll(path); err != nil {
+				t.Errorf("RemoveAll(%q) = %v; want nil", path, err)
+			}
+		}
+		if err := fabricengine.DropHandOverMark(h.Path, slug); err != nil {
+			t.Errorf("DropHandOverMark(%q) = %v; want nil", slug, err)
+		}
+	})
+}
+
+// dobbyFlowSetPark commits the park mark of the pair at parked, or clears it with an empty parked.
+func dobbyFlowSetPark(t *testing.T, pair *lymcwd.Location, parked string) {
+	t.Helper()
+	err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(pair), loomengine.PlanAheadRecordLockPath(pair),
+		func(record loomshed.PlanAheadRecord, _ bool) (loomshed.PlanAheadRecord, error) {
+			record.Parked = parked
+			return record, nil
+		})
+	if err != nil {
+		t.Fatalf("write the park mark %q: %v", parked, err)
+	}
+	rels := []string{loomengine.PlanAheadRecordRel()}
+	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), pair, rels, "test: set the park of the run", fabricengine.EnvSyncOptions()); err != nil {
+		t.Fatalf("commit the park mark %q: %v", parked, err)
+	}
+}
+
+// dobbyFlowParkAtCleanup commits the park mark of the pair now and registers the commit that clears it.
+func dobbyFlowParkAtCleanup(t *testing.T, pair *lymcwd.Location) {
+	t.Helper()
+	dobbyFlowSetPark(t, pair, loomshed.NameAheadAwait)
+	t.Cleanup(func() { dobbyFlowSetPark(t, pair, "") })
+}
+
+// dobbyFlowReadsRunRows reads the run alpha under each state a reading of DobbyRuns tells apart.
+// Every row writes its own records and locks, and its cleanup removes them.
+func dobbyFlowReadsRunRows(t *testing.T, h *hubforge.Hub) {
+	const history = `"error":"waits on the child","history":[{"producer":"Seed-Child","outcome":"done"},{"producer":"Run-Shed","outcome":"stuck","repeats":2}]`
+	const running = `{"state":"running","current_producer":"Run-Shed",` + history + `}`
+	const keptCancel = `{"state":"cancelled","current_producer":"Run-Shed",` + history + `,"cancel":{"started_at":"2026-11-15T09:00:00Z",` +
+		`"machine":"other-machine","remove":false,"finish":{"ended_at":"2026-11-15T09:30:00Z","remove":false}}}`
+	const adoptHold = `"holds":[{"kind":"adopt","machine":"other-machine","at":"2026-11-17T09:00:00Z","subjects":[]}],`
+
+	type reading struct {
+		pairKept       bool
+		keptSince      string
+		handOverMarked bool
+		ownedElsewhere bool
+		boltHeld       bool
+		historyLen     int
+		lastRepeats    int
+		reason         string
+		waiting        bool
+		waitDied       bool
+		waitProducer   string
+		covered        bool
+		pausedSince    string
+		pauseHold      bool
+	}
+	// told is the history and reason every status carries, with change applied.
+	told := func(change reading) reading {
+		change.historyLen, change.lastRepeats, change.reason = 2, 2, "waits on the child"
+		return change
+	}
+	tests := []struct {
+		name     string
+		status   string
+		members  string
+		markMade bool
+		// livePause writes a live pause entry of the run's own scope with a hold reason into the pause record.
+		livePause bool
+		// waitAt, when set, is the row of a wait record batten's driver left in the prime.
+		// driverHeld holds that driver's lock.
+		waitAt     string
+		driverHeld bool
+		// pairStatus and pairWaitAt are the status and wait record of the child run in the pair, whose driver lock is held.
+		pairStatus string
+		pairWaitAt string
+		want       reading
+	}{
+		{name: "PairWaitRecordUnderItsDriverReadsWaiting", status: running, pairWaitAt: "Finalize",
+			want: told(reading{waiting: true, waitProducer: "Finalize"})},
+		{name: "PairFailedOnTheNetworkWithNoRecordYetReadsWaiting", status: running,
+			pairStatus: `{"state":"failed","current_producer":"PR-Review","transient":"git-transport"}`,
+			want:       told(reading{waiting: true, waitProducer: "PR-Review"})},
+		{name: "BattenRunWaitingUnderItsDriverReadsWaiting", status: running, waitAt: "Land", driverHeld: true,
+			want: told(reading{waiting: true, waitProducer: "Land"})},
+		{name: "BattenWaitRecordWithNoDriverReadsDied", status: running, waitAt: "Land",
+			want: told(reading{waitDied: true, waitProducer: "Land"})},
+		{name: "RunningRunWithNoneOfThemReadsNone", status: running, want: told(reading{})},
+		{name: "CancelledWithKeepAndFinishReadsKeptSinceTheFinish", status: keptCancel,
+			want: told(reading{pairKept: true, keptSince: "2026-11-15T09:30:00Z"})},
+		{name: "HandedOverRunOwnedByAnotherRegisteredMachineReadsMarkedAndElsewhere", status: running, members: dobbyFlowOwnedByRegisteredMachine, markMade: true,
+			want: told(reading{handOverMarked: true, ownedElsewhere: true})},
+		{name: "RunUnderABoltHoldReadsHeld", status: running, members: adoptHold,
+			want: told(reading{boltHeld: true})},
+		{name: "RunCoveredByALivePauseWithAHoldReadsCoveredSincePausedWithTheHold", status: running, livePause: true,
+			want: told(reading{covered: true, pausedSince: "2026-11-16T08:00:00Z", pauseHold: true})},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dobbyFlowForgetRunAtCleanup(t, h, "alpha")
+			dobbyFlowWriteRun(t, h, "alpha", tt.status)
+			writeHubBoard(t, h, `{"version":1,`+tt.members+`"entries":[`+dobbyFlowAlphaEntry+`]}`)
+			if tt.markMade {
+				dobbyFlowWriteHandOverMark(t, h, "alpha")
+			}
+			if tt.waitAt != "" {
+				recordPath := shedrun.DriveWaitRecord(h.Location, "alpha")
+				if err := state.WriteJSON(recordPath, recordPath+".lock", sheddriver.DriveWait{Producer: tt.waitAt, Class: "git-transport"}); err != nil {
+					t.Fatalf("write the wait record: %v", err)
+				}
+			}
+			if tt.driverHeld {
+				holdLock(t, shedrun.DriverLock(h.Location, "alpha"))
+			}
+			if tt.pairStatus != "" || tt.pairWaitAt != "" {
+				pair := dobbyFlowPair(t, h, "alpha")
+				if tt.pairStatus != "" {
+					writeTestFile(t, shedrun.StatusFile(pair, shedrun.SelfRunID), tt.pairStatus)
+				}
+				if tt.pairWaitAt != "" {
+					recordPath := shedrun.DriveWaitRecord(pair, shedrun.SelfRunID)
+					if err := state.WriteJSON(recordPath, recordPath+".lock", sheddriver.DriveWait{Producer: tt.pairWaitAt, Class: "git-transport"}); err != nil {
+						t.Fatalf("write the pair's wait record: %v", err)
+					}
+				}
+				holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
+			}
+
+			pausePath := filepath.Join(t.TempDir(), "pause.json")
+			if tt.livePause {
+				pausedAt := time.Date(2026, 11, 16, 8, 0, 0, 0, time.UTC)
+				_, err := pauserecord.Update(pausePath, pausedAt, func(r *pauserecord.Record) error {
+					r.Live = append(r.Live, pauserecord.Entry{Scope: "alpha", PausedAt: pausedAt, HoldReason: "waits on review"})
+					return nil
+				})
+				if err != nil {
+					t.Fatalf("write the pause record: %v", err)
+				}
+			}
+
+			views, err := DobbyRuns(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, NewDobbyParents(h.Location), pausePath, runpusher.StartIfAhead)
+
+			if err != nil {
+				t.Fatalf("DobbyRuns() error = %v; want nil", err)
+			}
+			if len(views) != 1 || views[0].Slug != "alpha" {
+				t.Fatalf("DobbyRuns() = %+v; want the run alpha alone", views)
+			}
+			got := reading{pairKept: views[0].PairKept, handOverMarked: views[0].HandOverMarked, ownedElsewhere: views[0].OwnedElsewhere, boltHeld: views[0].BoltHeld,
+				historyLen: views[0].HistoryLen, lastRepeats: views[0].LastRepeats, reason: views[0].Error,
+				waiting: views[0].Waiting, waitDied: views[0].WaitDied, waitProducer: views[0].WaitProducer,
+				covered: views[0].Covered, pauseHold: views[0].PauseHold}
+			if !views[0].KeptSince.IsZero() {
+				got.keptSince = views[0].KeptSince.UTC().Format(time.RFC3339)
+			}
+			if !views[0].PausedSince.IsZero() {
+				got.pausedSince = views[0].PausedSince.UTC().Format(time.RFC3339)
+			}
+			if got != tt.want {
+				t.Errorf("DobbyRuns() reading = %+v; want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// dobbyFlowPusherRows asks for the pusher of the run alpha's pair under each owner a listing reads.
+// A read-only listing lists the owned run and acts on none.
+func dobbyFlowPusherRows(t *testing.T, h *hubforge.Hub) {
+	tests := []struct {
+		name     string
+		members  string
+		markMade bool
+		// readOnly lists the run through readDobbyRuns, which takes no pusher at all.
+		readOnly bool
+		want     []string
+	}{
+		{name: "RunOwnedHereStartsThePusherOfItsPair", want: []string{"alpha/alpha"}},
+		{name: "ReadOnlyListingOfARunOwnedHereStartsNone", readOnly: true},
+		{name: "RunOwnedByAnotherMachineStartsNone", members: dobbyFlowOwnedByRegisteredMachine, markMade: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dobbyFlowForgetRunAtCleanup(t, h, "alpha")
+			dobbyFlowWriteRun(t, h, "alpha", dobbyFlowRunningStatus)
+			writeHubBoard(t, h, `{"version":1,`+tt.members+`"entries":[`+dobbyFlowAlphaEntry+`]}`)
+			if tt.markMade {
+				dobbyFlowWriteHandOverMark(t, h, "alpha")
+			}
+			var started []string
+			start := func(target runpusher.Target) (bool, error) {
+				started = append(started, target.Location.WorktreeName+"/"+target.Slug)
+				return false, nil
+			}
+
+			geom, pausePath := dobbyengine.Geometry{BoardDir: h.BoardDir()}, filepath.Join(t.TempDir(), "pause.json")
+
+			var views []dobbyengine.RunView
+			var err error
+			if tt.readOnly {
+				views, err = readDobbyRuns(h.Location, geom, NewDobbyParents(h.Location), pausePath)
+			} else {
+				views, err = DobbyRuns(h.Location, geom, NewDobbyParents(h.Location), pausePath, start)
+			}
+
+			if err != nil {
+				t.Fatalf("listing the runs error = %v; want nil", err)
+			}
+			if len(views) != 1 || views[0].Slug != "alpha" {
+				t.Errorf("listed runs = %+v; want the run alpha alone", views)
+			}
+			if !slices.Equal(started, tt.want) {
+				t.Errorf("pushers asked for = %q; want %q", started, tt.want)
+			}
+		})
+	}
+}
+
+// dobbyFlowViewReader reads the prime's dobby's runs over one listing record.
+// The record names a run no run file holds, so only a read that draws from the record shows it,
+// and a read that falls back to the run files shows the one run file the hub holds.
+// Each view names which of the two it listed from, and a drawn one the record's write time.
+func dobbyFlowViewReader(t *testing.T, h *hubforge.Hub) {
+	const dobbyPID, dobbyTicks = 4242, "ticks-1"
+	dobbyFlowForgetRunAtCleanup(t, h, "alpha")
+	t.Cleanup(func() {
+		if err := os.RemoveAll(shedrun.ScratchDir(h.Location, "listed-only")); err != nil {
+			t.Errorf("RemoveAll(the scratch directory of listed-only) = %v; want nil", err)
+		}
+	})
+	dobbyFlowWriteRun(t, h, "alpha", dobbyFlowRunningStatus)
+	writeHubBoard(t, h, `{"version":1,"entries":[`+dobbyFlowAlphaEntry+`]}`)
+	geom, err := hubgeom.DobbyGeometry(h.Location, h.Location.WorktreeName)
+	if err != nil {
+		t.Fatalf("DobbyGeometry() error = %v; want nil", err)
+	}
+	if err := dobbyengine.UpdateState(geom.StatePath, func(s *dobbyengine.State) error {
+		s.PID, s.StartTicks = dobbyPID, dobbyTicks
+		return nil
+	}); err != nil {
+		t.Fatalf("write the state record: %v", err)
+	}
+	listed := dobbyengine.RunView{
+		Slug: "listed-only", State: "running", Producer: "Plan",
+		Verdict: runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: runfsm.ReasonPushOwed, PushOwedError: "dial tcp: i/o timeout"},
+	}
+	writtenAt := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	writeListing := func(pid int, ticks string) {
+		t.Helper()
+		listing := dobbyengine.Listing{PID: pid, StartTicks: ticks, WrittenAt: writtenAt, Runs: []dobbyengine.RunView{listed}}
+		if err := state.WriteJSON(geom.ListingPath, geom.ListingPath+".lock", listing); err != nil {
+			t.Fatalf("write the listing record: %v", err)
+		}
+	}
+	writeListing(dobbyPID, dobbyTicks)
+	reader, err := NewDobbyViewReader(h.Location, h.Location.WorktreeName)
+	if err != nil {
+		t.Fatalf("NewDobbyViewReader() error = %v; want nil", err)
+	}
+	readSlugs := func() []string {
+		t.Helper()
+		view, err := reader.Read(time.Now())
+		if err != nil {
+			t.Fatalf("Read() error = %v; want nil", err)
+		}
+		if view.RunsFrom != dobbyengine.RunsFromBuilt || !view.RunsListedAt.IsZero() {
+			t.Errorf("Read() over the run files lists from %q at %v; want %q at the zero time", view.RunsFrom, view.RunsListedAt, dobbyengine.RunsFromBuilt)
+		}
+		var slugs []string
+		for _, run := range view.Runs {
+			slugs = append(slugs, run.Slug)
+		}
+		return slugs
+	}
+	wantFromFiles := []string{"alpha"}
+
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a dobby that is not live = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+
+	held, err := lock.AcquireWriteLock(geom.LockPath)
+	if err != nil {
+		t.Fatalf("hold the dobby's lock: %v", err)
+	}
+	t.Cleanup(func() { _ = held.Release() })
+	driverLockPath := shedrun.DriverLock(h.Location, "listed-only")
+	if err := os.MkdirAll(filepath.Dir(driverLockPath), 0o755); err != nil {
+		t.Fatalf("create %s: %v", filepath.Dir(driverLockPath), err)
+	}
+	driverHeld, err := lock.AcquireWriteLock(driverLockPath)
+	if err != nil {
+		t.Fatalf("hold the driver lock of the listed run: %v", err)
+	}
+	t.Cleanup(func() { _ = driverHeld.Release() })
+	want := []dobbyengine.ViewRun{{Slug: "listed-only", State: "running", Producer: "Plan", PassInFlight: true, PushOwed: true, PushOwedError: "dial tcp: i/o timeout"}}
+	view, err := reader.Read(time.Now())
+	if err != nil {
+		t.Fatalf("Read() error = %v; want nil", err)
+	}
+	if diff := cmp.Diff(want, view.Runs); diff != "" {
+		t.Errorf("Read() runs of a live dobby mismatch (-want +got):\n%s", diff)
+	}
+	if view.RunsFrom != dobbyengine.RunsFromSaved || !view.RunsListedAt.Equal(writtenAt) {
+		t.Errorf("Read() of a live dobby lists from %q at %v; want %q at %v", view.RunsFrom, view.RunsListedAt, dobbyengine.RunsFromSaved, writtenAt)
+	}
+
+	reader.IgnoreSavedListing()
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a live dobby by a reader that ignores its listing = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+	reader, err = NewDobbyViewReader(h.Location, h.Location.WorktreeName)
+	if err != nil {
+		t.Fatalf("NewDobbyViewReader() error = %v; want nil", err)
+	}
+
+	writeListing(dobbyPID+1, dobbyTicks)
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a live dobby over a listing another process wrote = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+	writeListing(dobbyPID, "ticks-0")
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a live dobby over a listing an earlier start wrote = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+	if err := os.WriteFile(geom.ListingPath, []byte("{not json"), 0o644); err != nil {
+		t.Fatalf("write %s: %v", geom.ListingPath, err)
+	}
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a live dobby over an undecodable listing = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+	if err := os.Remove(geom.ListingPath); err != nil {
+		t.Fatalf("remove the listing record: %v", err)
+	}
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a live dobby with no listing = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+}
+
+// dobbyFlowHubSlotRows reads the hub's cap and the count of the other dobbies' runs, over the run alpha of each row.
+// Every run is driven by the prime's dobby and read by the dobby of the beam a-beam.
+// A row that parks the run commits the park mark in alpha's pair, and its cleanup clears the mark.
+// The Bolt-file row's cleanup removes the beam.yaml it wrote.
+func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
+	const draft = `{"id":0,"slug":"alpha","title":"S","kind":"task","status":"draft"}`
+	tests := []struct {
+		name string
+		// entries are the board's entries.
+		entries string
+		// primeLayer, when set, is the prime's own beam.yaml, the Bolt checkout's file.
+		primeLayer string
+		// done puts the run in state done, and driverHeld holds its driver lock.
+		done, driverHeld bool
+		// parked commits a park mark in the run's pair, and childDriverHeld holds the pair's driver lock.
+		parked, childDriverHeld bool
+		want                    dobbyengine.HubSlots
+	}{
+		{name: "AParkedRunWithADependencyPendingIsLeftOut", parked: true, childDriverHeld: true,
+			entries: `{"id":0,"slug":"dep","title":"D","kind":"task","status":"draft"},` +
+				`{"id":1,"slug":"alpha","title":"S","kind":"task","status":"draft","depends_on":["dep"]}`,
+			want: dobbyengine.HubSlots{MaxRuns: 8}},
+		{name: "AParkedRunNothingResumesIsLeftOut", parked: true, entries: draft,
+			want: dobbyengine.HubSlots{MaxRuns: 8}},
+		{name: "AParkedRunWhoseChildDriverLockIsHeldCounts", parked: true, childDriverHeld: true, entries: draft,
+			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
+		{name: "AnotherDobbysRunCounts", entries: draft,
+			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
+		{name: "TheBoltFileSetsTheCap", primeLayer: "hub_max_runs: 5\n", entries: draft,
+			want: dobbyengine.HubSlots{MaxRuns: 5, OtherRuns: 1}},
+		{name: "ADoneRunHoldingItsDriverLockCounts", done: true, driverHeld: true, entries: draft,
+			want: dobbyengine.HubSlots{MaxRuns: 8, OtherRuns: 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dobbyFlowForgetRunAtCleanup(t, h, "alpha")
+			status := dobbyFlowRunningStatus
+			if tt.done {
+				status = `{"state":"done","current_producer":"Land"}`
+			}
+			dobbyFlowWriteRun(t, h, "alpha", status)
+			if tt.primeLayer != "" {
+				layerPath := configengine.ConfigFile(h.BoardDir(), "beam")
+				writeTestFile(t, layerPath, tt.primeLayer)
+				t.Cleanup(func() {
+					if err := os.Remove(layerPath); err != nil {
+						t.Errorf("remove %s: %v", layerPath, err)
+					}
+				})
+			}
+			writeHubBoard(t, h, `{"version":1,"entries":[`+tt.entries+`]}`)
+			pair := dobbyFlowPair(t, h, "alpha")
+			if tt.parked {
+				// A park mark is read only for a pair whose child run is running.
+				writeTestFile(t, shedrun.StatusFile(pair, shedrun.SelfRunID), `{"state":"running","current_producer":"Dependency-Await"}`)
+				dobbyFlowParkAtCleanup(t, pair)
+			}
+			if tt.childDriverHeld {
+				holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
+			}
+			if tt.driverHeld {
+				holdLock(t, shedrun.DriverLock(h.Location, "alpha"))
+			}
+
+			got, err := HubSlots(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir(), Slug: "a-beam"}, NewDobbyParents(h.Location))
+
+			if err != nil {
+				t.Fatalf("HubSlots() error = %v; want nil", err)
+			}
+			if got != tt.want {
+				t.Errorf("HubSlots() = %+v; want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// dobbyFlowParkedSlotRounds reads what a parked run's slot and a running run's child rest on.
+// It reads a pending dependency off the entry's current depends_on, and no slot for a parked run that waits on one.
+// It reads the child driver lock of a parked run only.
+// It reads a running run's child as driving under its held driver lock, or under the run lock an llm driver's step holds.
+// That holds only while no parent lock record names its run and its batten-watched marker is in step.
+// Round one holds the parked runs and the working one; round two holds the runs a lock record or a marker bars.
+func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
+	type reading struct {
+		parked, dependencyPending, noSlot, childDriverLockHeld, childDriving bool
+	}
+	type role struct {
+		parked          bool
+		childDriverHeld bool
+		// childRunHeld holds the child's run lock, as a step of its llm driver does.
+		childRunHeld bool
+		// lockNamed writes a parent lock record naming the run's child.
+		lockNamed bool
+		// staleMarker writes a batten-watched marker no orch strand accounts for.
+		staleMarker bool
+		want        reading
+	}
+	rounds := []struct {
+		name  string
+		board string
+		roles map[string]role
+	}{
+		{
+			name: "ParkedRunsAndAWorkingRun",
+			// The board holds the dependency as the entry's current depends_on, which the run's own records do not name.
+			board: `{"version":1,"entries":[` +
+				`{"id":0,"slug":"dep","title":"D","kind":"task","labels":["bug"],"status":"draft"},` +
+				`{"id":1,"slug":"alpha","title":"W","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["dep"]},` +
+				`{"id":2,"slug":"beta","title":"R","kind":"task","labels":["bug"],"status":"running · Ahead-Await"},` +
+				`{"id":3,"slug":"gamma","title":"K","kind":"task","labels":["bug"],"status":"running · Webster"}]}`,
+			roles: map[string]role{
+				"alpha": {parked: true, childDriverHeld: true, want: reading{parked: true, dependencyPending: true, noSlot: true, childDriverLockHeld: true}},
+				"beta":  {parked: true, want: reading{parked: true}},
+				"gamma": {childDriverHeld: true, want: reading{childDriving: true}},
+			},
+		},
+		{
+			name: "RunsBarredByALockRecordAMarkerOrALlmStep",
+			board: `{"version":1,"entries":[` +
+				`{"id":0,"slug":"alpha","title":"L","kind":"task","labels":["bug"],"status":"running · Webster"},` +
+				`{"id":1,"slug":"beta","title":"U","kind":"task","labels":["bug"],"status":"running · Webster"},` +
+				`{"id":2,"slug":"gamma","title":"S","kind":"task","labels":["bug"],"status":"running · Webster"}]}`,
+			roles: map[string]role{
+				"alpha": {childDriverHeld: true, lockNamed: true, want: reading{}},
+				"beta":  {childDriverHeld: true, staleMarker: true, want: reading{}},
+				"gamma": {childRunHeld: true, want: reading{childDriving: true}},
+			},
+		},
+	}
+	noPusher := func(runpusher.Target) (bool, error) { return false, nil }
+	for _, round := range rounds {
+		t.Run(round.name, func(t *testing.T) {
+			// The lock records are released last of the cleanups, after the held locks, the park marks and the run files.
+			parentLocks := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(h.Path))}
+			t.Cleanup(func() {
+				if _, err := parentLocks.ReleaseAll(); err != nil {
+					t.Errorf("release the parent lock records: %v", err)
+				}
+			})
+			writeHubBoard(t, h, round.board)
+			for slug, run := range round.roles {
+				dobbyFlowForgetRunAtCleanup(t, h, slug)
+				pair := dobbyFlowPair(t, h, slug)
+				dobbyFlowWriteRun(t, h, slug, dobbyFlowRunningStatus)
+				writeTestFile(t, shedrun.StatusFile(pair, shedrun.SelfRunID), `{"state":"running","current_producer":"Ahead-Await"}`)
+				if run.childDriverHeld {
+					holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
+				}
+				if run.childRunHeld {
+					holdLock(t, shedrun.RunLock(pair, shedrun.SelfRunID))
+				}
+				if run.lockNamed {
+					owner := parentlock.Owner{Slug: slug, Pair: pair.WorktreePath(), RunID: shedrun.SelfRunID, PID: os.Getpid()}
+					if attempt, err := parentLocks.TryAcquire("main", owner); err != nil || !attempt.Granted {
+						t.Fatalf("TryAcquire() = %+v, %v; want the parent lock granted", attempt, err)
+					}
+				}
+				if run.staleMarker {
+					marker := shedrun.BattenWatchedMarker(pair, shedrun.SelfRunID)
+					writeTestFile(t, marker, string(shedrun.BattenWatchedContent(4242, BattenDir(h.Location, slug), battenrecipe.NameRunShed)))
+				}
+				if run.parked {
+					dobbyFlowParkAtCleanup(t, pair)
+				}
+			}
+
+			views, err := DobbyRuns(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, NewDobbyParents(h.Location), filepath.Join(t.TempDir(), "pause.json"), noPusher)
+
+			if err != nil {
+				t.Fatalf("DobbyRuns() error = %v; want nil", err)
+			}
+			got := map[string]reading{}
+			for _, view := range views {
+				got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.NoSlot, view.ChildDriverLockHeld, view.ChildDriving}
+			}
+			want := map[string]reading{}
+			for slug, run := range round.roles {
+				want[slug] = run.want
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("DobbyRuns() readings = %+v; want %+v", got, want)
+			}
+		})
+	}
+}
+
+// dobbyFlowOrphanRows lists the orphan pairs of the hub.
+// Alpha has a board entry and beta a run directory, so gamma, which neither names, is the one listed.
+// The earlier steps removed their run directories and lock records, so only beta's run directory is left standing.
+func dobbyFlowOrphanRows(t *testing.T, h *hubforge.Hub) {
+	// Claude Code makes an isolated subagent's worktree on a branch of its own; it is no pair.
+	gitkit.Git(t, h.PrimeWorktree(), "worktree", "add", "-b", "worktree-agent-1", filepath.Join(h.PrimeWorktree(), ".claude", "worktrees", "agent-1"))
+	writeHubBoard(t, h, `{"version":1,"entries":[`+dobbyFlowAlphaEntry+`]}`)
+	if err := os.MkdirAll(shedrun.RunDir(h.Location, "beta"), 0o755); err != nil {
+		t.Fatalf("create the run directory: %v", err)
+	}
+	tests := []struct {
+		name            string
+		registerProcess bool
+		wantProcessLive bool
+	}{
+		{"NoProcessRegistered", false, false},
+		{"ProcessRegisteredUnderTheSlug", true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.registerProcess {
+				if err := runproc.Register(fabriclayout.RunProcDir(h.Path), "gamma", runproc.SelfRecord(runproc.RoleBatten)); err != nil {
+					t.Fatalf("register a process under the orphan: %v", err)
+				}
+			}
+
+			got, err := DobbyOrphans(h.Location, h.BoardDir())
+
+			if err != nil {
+				t.Fatalf("DobbyOrphans() error = %v; want nil", err)
+			}
+			if len(got) != 1 || got[0].Slug != "gamma" {
+				t.Fatalf("DobbyOrphans() = %+v; want the pair named gamma alone", got)
+			}
+			if got[0].LastCommit.IsZero() {
+				t.Error("DobbyOrphans() LastCommit = the zero time; want the newer tip's commit time")
+			}
+			if got[0].ProcessLive != tt.wantProcessLive {
+				t.Errorf("DobbyOrphans() ProcessLive = %v; want %v", got[0].ProcessLive, tt.wantProcessLive)
+			}
+		})
+	}
+}

@@ -20,10 +20,28 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// TestPassNetworkGate drives every pass over one hub, so its subtests run in order over the hub's one pause record.
+// Each subtest leaves no call in flight; the cancelled calls run last, since they leave a live pause of the slug.
 func TestPassNetworkGate(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	const slug = "some-slug"
+
+	h := copyHub(t, hubforge.Shape{Anchor: "."})
+	geometry, err := hubgeom.PauseGeometry(h.Location)
+	if err != nil {
+		t.Fatalf("PauseGeometry() = %v; want nil", err)
+	}
+	pausedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	setLive := func(t *testing.T, live ...pauserecord.Entry) {
+		t.Helper()
+		if _, err := pauserecord.Update(geometry.RecordPath, pausedAt, func(record *pauserecord.Record) error {
+			record.Live = live
+			return nil
+		}); err != nil {
+			t.Errorf("pauserecord.Update() = %v; want nil", err)
+		}
+	}
 
 	tests := []struct {
 		name string
@@ -36,12 +54,6 @@ func TestPassNetworkGate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			h := copyHub(t, hubforge.Shape{Anchor: "."})
-			geometry, err := hubgeom.PauseGeometry(h.Location)
-			if err != nil {
-				t.Fatalf("PauseGeometry() = %v; want nil", err)
-			}
 			c := &battenCLI{}
 			if tt.inProcess {
 				pass, stop := context.WithCancel(context.Background())
@@ -70,56 +82,7 @@ func TestPassNetworkGate(t *testing.T) {
 		})
 	}
 
-	// A pass cancelled before its calls go out stops each at the gate, so a call that drops the pass's context succeeds.
-	cancelledCalls := []struct {
-		name string
-		call func(c *battenCLI, h *hubforge.Hub) error
-	}{
-		{"A_cancelled_passs_wired_catch_up_stops_at_the_gate", func(c *battenCLI, h *hubforge.Hub) error {
-			if err := c.wire(h.Location, slug); err != nil {
-				return err
-			}
-			_, err := c.catchUp()
-			return err
-		}},
-		{"A_cancelled_passs_hand_over_stops_at_the_gate", func(c *battenCLI, h *hubforge.Hub) error {
-			c.gateNetworkCalls(h.Location, slug)
-			return pairteardown.HandOver(h.Location, "ghost", fabriclayout.TakeoverEntry{Machine: "oslo"}, pairteardown.RunPush{Context: c.networkContext()})
-		}},
-	}
-	for _, tt := range cancelledCalls {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			h := copyHub(t, hubforge.Shape{Anchor: "."})
-			geometry, err := hubgeom.PauseGeometry(h.Location)
-			if err != nil {
-				t.Fatalf("PauseGeometry() = %v; want nil", err)
-			}
-			pausedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-			if _, err := pauserecord.Update(geometry.RecordPath, pausedAt, func(record *pauserecord.Record) error {
-				record.Live = []pauserecord.Entry{{Scope: slug, PausedAt: pausedAt}}
-				return nil
-			}); err != nil {
-				t.Fatalf("pauserecord.Update() = %v; want nil", err)
-			}
-			pass, stop := context.WithCancel(context.Background())
-			stop()
-			c := &battenCLI{}
-			c.inProcess = &inProcessPass{ctx: pass, stop: stop}
-
-			if err := tt.call(c, h); !errors.Is(err, context.Canceled) {
-				t.Errorf("the call = %v; want an error wrapping context.Canceled", err)
-			}
-		})
-	}
-
 	t.Run("A_passs_hand_over_is_marked_in_flight_under_its_runs_slug", func(t *testing.T) {
-		t.Parallel()
-		h := copyHub(t, hubforge.Shape{Anchor: "."})
-		geometry, err := hubgeom.PauseGeometry(h.Location)
-		if err != nil {
-			t.Fatalf("PauseGeometry() = %v; want nil", err)
-		}
 		pass, stop := context.WithCancel(context.Background())
 		t.Cleanup(stop)
 		c := &battenCLI{}
@@ -128,7 +91,7 @@ func TestPassNetworkGate(t *testing.T) {
 
 		// The notice goes out once the hand-over's git steps are done, inside the hand-over.
 		var slugs []string
-		err = pairteardown.HandOver(h.Location, "ghost", fabriclayout.TakeoverEntry{Machine: "oslo"}, pairteardown.RunPush{
+		err := pairteardown.HandOver(h.Location, "ghost", fabriclayout.TakeoverEntry{Machine: "oslo"}, pairteardown.RunPush{
 			Context: c.networkContext(),
 			Notifier: func(string, fabriclayout.PushNotice) (bool, error) {
 				ops, err := pauserecord.ListNetOps(geometry.RecordPath, func(int, string) bool { return true })
@@ -148,22 +111,7 @@ func TestPassNetworkGate(t *testing.T) {
 	})
 
 	t.Run("A_cancel_of_a_held_catch_up_fetch_reads_as_a_cancel", func(t *testing.T) {
-		t.Parallel()
-		h := copyHub(t, hubforge.Shape{Anchor: "."})
-		geometry, err := hubgeom.PauseGeometry(h.Location)
-		if err != nil {
-			t.Fatalf("PauseGeometry() = %v; want nil", err)
-		}
-		pausedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-		setLive := func(live ...pauserecord.Entry) {
-			if _, err := pauserecord.Update(geometry.RecordPath, pausedAt, func(record *pauserecord.Record) error {
-				record.Live = live
-				return nil
-			}); err != nil {
-				t.Errorf("pauserecord.Update() = %v; want nil", err)
-			}
-		}
-		setLive(pauserecord.Entry{Scope: slug, PausedAt: pausedAt})
+		setLive(t, pauserecord.Entry{Scope: slug, PausedAt: pausedAt})
 		gate, ok := tendercli.PassGate(h.Location, slug)
 		if !ok {
 			t.Fatal("PassGate() reported false; want the gate of a hub with a board")
@@ -173,12 +121,12 @@ func TestPassNetworkGate(t *testing.T) {
 		gate.Notify = func(string) {}
 		// The pause lifts as the cancel ends the wait, so a probe of origin after the cancel would succeed.
 		gate.Sleep = func(ctx context.Context, _ time.Duration) error {
-			setLive()
+			setLive(t)
 			stop()
 			return ctx.Err()
 		}
 
-		err = fetchRunForCatchUp(pauserecord.WithGate(pass, gate), h.Location, "ghost")
+		err := fetchRunForCatchUp(pauserecord.WithGate(pass, gate), h.Location, "ghost")
 
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("fetchRunForCatchUp() = %v; want an error wrapping context.Canceled", err)
@@ -187,4 +135,35 @@ func TestPassNetworkGate(t *testing.T) {
 			t.Errorf("fetchRunForCatchUp() = %v; want a cancel blamed on neither origin nor the local repository", err)
 		}
 	})
+
+	// A pass cancelled before its calls go out stops each at the gate, so a call that drops the pass's context succeeds.
+	cancelledCalls := []struct {
+		name string
+		call func(c *battenCLI) error
+	}{
+		{"A_cancelled_passs_wired_catch_up_stops_at_the_gate", func(c *battenCLI) error {
+			if err := c.wire(h.Location, slug); err != nil {
+				return err
+			}
+			_, err := c.catchUp()
+			return err
+		}},
+		{"A_cancelled_passs_hand_over_stops_at_the_gate", func(c *battenCLI) error {
+			c.gateNetworkCalls(h.Location, slug)
+			return pairteardown.HandOver(h.Location, "ghost", fabriclayout.TakeoverEntry{Machine: "oslo"}, pairteardown.RunPush{Context: c.networkContext()})
+		}},
+	}
+	for _, tt := range cancelledCalls {
+		t.Run(tt.name, func(t *testing.T) {
+			setLive(t, pauserecord.Entry{Scope: slug, PausedAt: pausedAt})
+			pass, stop := context.WithCancel(context.Background())
+			stop()
+			c := &battenCLI{}
+			c.inProcess = &inProcessPass{ctx: pass, stop: stop}
+
+			if err := tt.call(c); !errors.Is(err, context.Canceled) {
+				t.Errorf("the call = %v; want an error wrapping context.Canceled", err)
+			}
+		})
+	}
 }
