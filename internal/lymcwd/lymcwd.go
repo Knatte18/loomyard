@@ -21,6 +21,7 @@ package lymcwd
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,6 +42,11 @@ const (
 
 // ErrNotAGitRepo is returned when a directory is not within a git repository.
 var ErrNotAGitRepo = errors.New("not a git repository")
+
+// ErrAnchorNotRecorded is returned when a worktree on disk records no anchor.
+// It applies only while its hub's prime records a subdirectory anchor.
+// Such a worktree is still being made, or lost its marker, and its root is never its anchor.
+var ErrAnchorNotRecorded = errors.New("worktree records no lym anchor")
 
 // Location represents the resolved coordinates of a legal lym worktree.
 // It records the repo name, the hub path, the worktree name within that hub, and the anchor subpath in AnchorRel.
@@ -76,11 +82,12 @@ func Getwd() (string, error) {
 // It finds the worktree root in-process and reads the recorded .lym-anchor marker for AnchorRel.
 // It then requires cwd to equal the anchored directory exactly.
 //
-// AnchorRel defaults to "." when no anchor is recorded.
+// AnchorRel defaults to "." when no anchor is recorded and the hub's prime records none below its root.
 // Resolve does not check for _lym/; internal/configengine checks it.
 //
 // It returns the Location on success.
 // It returns ErrNotAGitRepo when cwd is outside a git repo.
+// It returns ErrAnchorNotRecorded when the worktree records no anchor and the hub's prime records a subdirectory one.
 // It returns an *AnchorGateError, which wraps ErrCwdOutsideAnchor, when cwd is not exactly the anchored directory.
 func Resolve(cwd string) (*Location, error) {
 	return resolveCore(cwd, true)
@@ -124,7 +131,7 @@ func resolveCore(cwd string, applyGate bool) (*Location, error) {
 	}
 
 	hubPath := filepath.Dir(workTreeRoot)
-	anchorRel, err := anchorRelOrRoot(hubPath, filepath.Base(workTreeRoot))
+	anchorRel, err := madeWorktreeAnchorRel(hubPath, filepath.Base(workTreeRoot))
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +148,7 @@ func resolveCore(cwd string, applyGate bool) (*Location, error) {
 // It returns ErrNotAGitRepo when cwd is outside a git repo.
 // It returns ErrCwdOutsideAnchor when cwd lies in a worktree but outside its anchored directory.
 // That error names the anchored directory.
+// It returns ErrAnchorNotRecorded when the worktree records no anchor and the hub's prime records a subdirectory one.
 func ResolveWithin(cwd string) (*Location, error) {
 	return resolveTolerant(cwd, true)
 }
@@ -151,6 +159,7 @@ func ResolveWithin(cwd string) (*Location, error) {
 // so its answer is the same wherever in the worktree the caller stands.
 //
 // It returns ErrNotAGitRepo when cwd is outside a git repo.
+// It returns ErrAnchorNotRecorded when the worktree records no anchor and the hub's prime records a subdirectory one.
 func ResolveInside(cwd string) (*Location, error) {
 	return resolveTolerant(cwd, false)
 }
@@ -165,7 +174,7 @@ func resolveTolerant(cwd string, withinAnchor bool) (*Location, error) {
 
 	hubPath := filepath.Dir(workTreeRoot)
 	ownerName, inRecordsSibling := ownerOfRecordsSibling(hubPath, filepath.Base(workTreeRoot))
-	anchorRel, err := anchorRelOrRoot(hubPath, ownerName)
+	anchorRel, err := madeWorktreeAnchorRel(hubPath, ownerName)
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +217,38 @@ func anchorRelOrRoot(hubPath, name string) (string, error) {
 		return ".", nil
 	}
 	return anchor, nil
+}
+
+// madeWorktreeAnchorRel returns the recorded anchor of the worktree called name in hubPath, which exists on disk.
+// With none recorded it returns ".", unless the hub's prime is another worktree and records an anchor below its root:
+// then it returns ErrAnchorNotRecorded, naming the missing marker and the prime's anchor.
+// A worktree in the moment between its checkout and its marker's write is such a case.
+// A "." there would place every lym file at the root of a worktree whose anchor is a subdirectory.
+// A hub mid-clone, whose prime records nothing yet, and a repository that is no hub still fall back to ".".
+func madeWorktreeAnchorRel(hubPath, name string) (string, error) {
+	anchor, found, err := readRecordedAnchor(hubPath, name)
+	if err != nil {
+		return "", err
+	}
+	if found {
+		return anchor, nil
+	}
+	prime := strings.TrimSuffix(filepath.Base(hubPath), hubSuffix)
+	if prime == name {
+		return ".", nil
+	}
+	primeAnchor, primeFound, err := readRecordedAnchor(hubPath, prime)
+	if err != nil {
+		return "", err
+	}
+	if !primeFound || primeAnchor == "." {
+		return ".", nil
+	}
+	marker := filepath.Join(weftname.SiblingPath(hubPath, name), AnchorFileName)
+	return "", fmt.Errorf("%w: %s is absent, and the hub's prime %s anchors at %s, so the root of %s is no anchor; "+
+		"a worktree being made gets its marker within a moment, so run the command again; "+
+		"a worktree made in full with none needs its anchor written into %s and committed there with `git -C %s`",
+		ErrAnchorNotRecorded, marker, prime, primeAnchor, filepath.Join(hubPath, name), marker, filepath.Dir(marker))
 }
 
 // MainWorktreeRoot returns the root of the main worktree of the git repository that holds dir.

@@ -16,7 +16,9 @@
   to compare it with `LYM_WORKTREE`, and resolves no lym root.
 - A module's own durable subdirectory is its own constant joined onto `AnchorPath()`, never a `lymcwd` call.
 - A worktree's anchor comes from its own `.lym-anchor` at the root of its weft branch.
-  With none recorded, the anchor is `"."`.
+  With none recorded, the anchor is `"."`,
+  but a resolver that takes a path in an existing worktree refuses one whose hub's prime records a subdirectory anchor:
+  that worktree's root is never its anchor.
 - Code outside `lymcwd` gets another worktree's `Location` through `lymcwd.NamedWorktree(hubPath, name)`.
   The `Location` is at that worktree's own anchor.
 - Only `fabricengine` writes the marker or reads it from git; `lymcwd` reads the working tree alone.
