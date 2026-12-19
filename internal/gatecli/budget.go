@@ -587,6 +587,8 @@ type budgetRuns struct {
 	packages []string
 	// testsChanged names those of packages whose test files the change under test touches, in plan order.
 	testsChanged []string
+	// baselinesBehind names those of packages judged against a baseline whose landing the tree lacks, in plan order.
+	baselinesBehind []string
 	// othersStand is set once a failure other than a budget finding happened.
 	othersStand bool
 }
@@ -597,6 +599,7 @@ func (b *budgetRuns) add(end runEnd) {
 	case len(end.budget) > 0:
 		b.packages = append(b.packages, end.budget...)
 		b.testsChanged = append(b.testsChanged, end.testsChanged...)
+		b.baselinesBehind = append(b.baselinesBehind, end.baselinesBehind...)
 		b.othersStand = b.othersStand || !end.budgetOnly
 	case end.blocked || end.code != 0:
 		b.othersStand = true
@@ -608,5 +611,20 @@ func (b budgetRuns) printLine(stderr io.Writer) {
 	if len(b.packages) == 0 {
 		return
 	}
-	printLine(stderr, gateslot.BudgetLine(b.packages, b.testsChanged, b.othersStand))
+	printLine(stderr, gateslot.BudgetLine(b.packages, b.testsChanged, b.baselinesBehind, b.othersStand))
+}
+
+// findingPackages returns the packages record's time and cost findings name, in that order,
+// and those of its cost findings judged against a baseline whose landing the tree under test lacks.
+func findingPackages(record gateslot.RunRecord) (budget, behind []string) {
+	for _, finding := range record.BudgetFindings {
+		budget = append(budget, finding.Package)
+	}
+	for _, overrun := range record.CostFindings {
+		budget = append(budget, overrun.Package)
+		if overrun.LackedCommit != "" {
+			behind = append(behind, overrun.Package)
+		}
+	}
+	return budget, behind
 }

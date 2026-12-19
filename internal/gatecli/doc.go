@@ -916,6 +916,9 @@
 // and its newest cost a kept record measured, with that run's host and start.
 // A baseline and a cost measured on Linux hold the kernel counts too, which no call is judged against.
 // A baseline set under a rise names it in `raised_by`.
+// A tier's baseline names in `counts_lowered_by` the landing commit that last lowered its counts.
+// It names in `cpu_lowered_by`, per machine, the commit that last lowered that CPU time.
+// Each key is absent when no commit is known.
 // Inside a hub, `fixers` tallies the gate fixers of each reported slug from the hub's records repository.
 // It reads each archive tag and records branch of the slug, and counts a fixer kept at several of them once.
 // A fixer row holds the episodes, the replies, the ends without a reply with their timeouts and interruptions,

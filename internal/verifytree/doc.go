@@ -19,6 +19,8 @@
 // A site stops on an unjudged result rather than hand it to a fixer.
 // A failed command whose log holds the budget line carries the over-budget packages in Result.BudgetFindings.
 // It carries those whose test or fixture files the change under test edits in Result.BudgetTestsChanged.
+// It carries those judged against a cost baseline set by a landing the tree lacks in Result.BudgetBaselinesBehind.
+// Their way forward is a merge of the parent branch.
 // Result.BudgetOnly reports a result whose only failures they are.
 // A site halts on such a result with no rerun, bisection or fixer, since cutting tests to a time is the writer's call.
 // A site reruns a failed result whose budget findings stand beside other failures.

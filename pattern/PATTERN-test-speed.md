@@ -391,6 +391,9 @@ and the CPU time of the binary and the children it waited for, which depends on 
   The sleep time is sampled, so its floor grows with the square root of the baseline.
   An untouched one passes with a notice, and a package with no baseline is judged by its time budget alone.
   Both keys are guard keys.
+- A baseline names the landing commit that last lowered its counts, and each machine's CPU time.
+  A touched package's cost finding on a branch that lacks such a landing, which its parent branch holds, names the commit.
+  Its way forward is to merge the parent branch, ahead of cutting tests or stating a rise.
 - A CPU time still past its allowance in a re-run on the gate's own machine confirms nothing
   when other work kept half that machine's CPU time busy around the re-run.
   It passes with a notice, the run record keeps it apart, and the run's pass is not carried.

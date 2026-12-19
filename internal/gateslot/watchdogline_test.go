@@ -117,12 +117,17 @@ func TestWatchdogLine(t *testing.T) {
 		{"a log with no budget line", crashLine + "\n", BudgetLineFacts{}, false},
 		{
 			"the rendered line names each package once, sorted, and states that the change edits no test file of them",
-			BudgetLine([]string{pkgB, pkgA, pkgB}, nil, false) + "\n", BudgetLineFacts{Packages: "example.com/m/a, example.com/m/b", TestsStated: true}, true,
+			BudgetLine([]string{pkgB, pkgA, pkgB}, nil, nil, false) + "\n", BudgetLineFacts{Packages: "example.com/m/a, example.com/m/b", TestsStated: true}, true,
 		},
 		{
 			"the rendered line beside another failure names each package whose tests the change edits once, sorted",
-			"--- FAIL: TestA (0.00s)\n" + BudgetLine([]string{pkgA, pkgB}, []string{pkgB, pkgA, pkgB}, true),
+			"--- FAIL: TestA (0.00s)\n" + BudgetLine([]string{pkgA, pkgB}, []string{pkgB, pkgA, pkgB}, nil, true),
 			BudgetLineFacts{Packages: "example.com/m/a, example.com/m/b", OthersStand: true, TestsChanged: "example.com/m/a, example.com/m/b", TestsStated: true}, true,
+		},
+		{
+			"the rendered line names each package judged against a baseline whose landing the branch lacks once, sorted",
+			BudgetLine([]string{pkgA, pkgB}, []string{pkgA}, []string{pkgB, pkgA, pkgB}, false) + "\n",
+			BudgetLineFacts{Packages: "example.com/m/a, example.com/m/b", TestsChanged: pkgA, TestsStated: true, BaselinesBehind: "example.com/m/a, example.com/m/b"}, true,
 		},
 	}
 	for _, tt := range budgetTests {

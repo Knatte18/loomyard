@@ -102,6 +102,10 @@ type CostOverrun struct {
 	// Repeated says the package's re-run measured each of Rises past its allowance again.
 	// It is unset when the run alone measured one of them, such as when the re-run judged no cost of the package.
 	Repeated bool `json:"repeated,omitempty"`
+	// LackedCommit is a landing commit that lowered a baseline figure of Rises.
+	// It is set when the parent branch holds that commit and the tree under test lacks it.
+	// Such a rise may be only the costlier tests that landing replaced, so merging the parent branch comes first.
+	LackedCommit string `json:"lacked_commit,omitempty"`
 }
 
 const (
@@ -136,6 +140,9 @@ const (
 	budgetTestsClause = " tests changed: "
 	// budgetTestsNone is the third clause's word when the change edits no test or fixture file of the named packages.
 	budgetTestsNone = "none"
+	// budgetBehindClause opens the budget line's optional fourth clause.
+	// It names the packages whose cost finding was judged against a baseline a landing set that the tree under test lacks.
+	budgetBehindClause = " baselines behind: "
 	// budgetFindingPrefix opens the line of one package's budget finding, of its time or of its cost.
 	budgetFindingPrefix = "gate test: budget finding: "
 	// budgetWayForward is the way forward of a time budget finding.
@@ -144,16 +151,24 @@ const (
 	// costWayForward is the way forward of a cost finding.
 	costWayForward = "cut its tests to fewer, broader ones, as PATTERN-test-speed asks, until it costs no more than its baseline allows; " +
 		"when the change must make it costlier, state why with lym gate baseline raise <package> --reason <why>, then re-run the same command"
+	// costMergeWayForward is the way forward of a cost finding whose baseline a landing set that the tree lacks.
+	costMergeWayForward = "merge the parent branch, which holds that landing, into this branch and commit the merge, " +
+		"then re-run the same command; " +
+		"cut its tests or state a rise only when the finding still stands after the merge"
 	// budgetLineWayForward is the way forward of the budget line, which may name packages of both kinds of finding.
-	budgetLineWayForward = "act on each named package's budget finding line: cut its tests to fewer, broader ones, as PATTERN-test-speed asks, " +
+	budgetLineWayForward = "act on each named package's budget finding line: " +
+		"merge the parent branch first where the line says this branch lacks the landing that set its baseline, " +
+		"else cut its tests to fewer, broader ones, as PATTERN-test-speed asks, " +
 		"or, for a cost the change must raise, state why with lym gate baseline raise <package> --reason <why>"
 )
 
 // BudgetLine renders the budget line a gate call prints for a result holding a budget finding, of time or of cost.
 // packages are the import paths of the packages the findings name, which the line names sorted and once each.
 // testsChanged are those of packages whose test or fixture files the change edits, which the line names likewise.
+// behind are those of packages whose cost finding was judged against a baseline whose landing the tree lacks.
+// The line names them likewise in a clause of their own, which it leaves out when there are none.
 // othersStand says another failure stands beside the findings, such as a failed test, build or lint step.
-func BudgetLine(packages, testsChanged []string, othersStand bool) string {
+func BudgetLine(packages, testsChanged, behind []string, othersStand bool) string {
 	others := budgetOthersNone
 	if othersStand {
 		others = budgetOthersStand
@@ -163,8 +178,12 @@ func BudgetLine(packages, testsChanged []string, othersStand bool) string {
 	if len(testsChanged) > 0 {
 		tests = strings.Join(slices.Compact(slices.Sorted(slices.Values(testsChanged))), ", ")
 	}
-	return fmt.Sprintf("%s%s;%s%s;%s%s; way forward: %s",
-		budgetFindingsPrefix, strings.Join(named, ", "), budgetOthersClause, others, budgetTestsClause, tests, budgetLineWayForward)
+	behindClause := ""
+	if len(behind) > 0 {
+		behindClause = ";" + budgetBehindClause + strings.Join(slices.Compact(slices.Sorted(slices.Values(behind))), ", ")
+	}
+	return fmt.Sprintf("%s%s;%s%s;%s%s%s; way forward: %s",
+		budgetFindingsPrefix, strings.Join(named, ", "), budgetOthersClause, others, budgetTestsClause, tests, behindClause, budgetLineWayForward)
 }
 
 // BudgetLineFacts is what a budget line states.
@@ -178,6 +197,9 @@ type BudgetLineFacts struct {
 	TestsChanged string
 	// TestsStated says the line states which named packages' test or fixture files the change edits.
 	TestsStated bool
+	// BaselinesBehind names, joined by ", ", the packages judged against a baseline whose landing the tree lacks.
+	// It is empty when the line names none.
+	BaselinesBehind string
 }
 
 // BudgetFindingLine renders the line of finding in the tier or guard run labelled run.
@@ -216,8 +238,13 @@ func CostFindingLine(run string, overrun CostOverrun) string {
 	if slices.ContainsFunc(overrun.Rises, func(rise CostRise) bool { return rise.Measure == CPUMeasure }) {
 		rises += fmt.Sprintf(", the CPU allowance holding %gs of slack for noise", CPUSlackSeconds)
 	}
+	wayForward := costWayForward
+	if overrun.LackedCommit != "" {
+		rises += fmt.Sprintf("; this branch lacks %s, the landing that set that baseline", overrun.LackedCommit)
+		wayForward = costMergeWayForward
+	}
 	return fmt.Sprintf("%s%s %s rose past its cost baseline on %s %s: %s; way forward: %s",
-		budgetFindingPrefix, run, overrun.Package, overrun.Host, samples, rises, costWayForward)
+		budgetFindingPrefix, run, overrun.Package, overrun.Host, samples, rises, wayForward)
 }
 
 // RisesText renders rises as one clause per rise, joined by commas.
@@ -284,6 +311,7 @@ func budgetSource(exempt bool) string {
 // The line opens with budgetFindingsPrefix and names the packages' import paths joined by ", ".
 // It goes on with `; other failures: none` or `; other failures: stand`.
 // Then comes `; tests changed: ` with `none` or the packages whose test or fixture files the change edits.
+// Then may come `; baselines behind: ` with the packages judged against a baseline whose landing the tree lacks.
 // Last comes `; way forward: ` with the way forward.
 // The package lists hold no semicolon.
 // A second clause naming neither word reads as another failure standing, so a malformed line never hides a failure.
@@ -299,11 +327,14 @@ func FindBudgetFindings(log string) (facts BudgetLineFacts, ok bool) {
 		others, rest, _ := strings.Cut(strings.TrimPrefix(rest, budgetOthersClause), ";")
 		facts = BudgetLineFacts{Packages: packages, OthersStand: others != budgetOthersNone}
 		if tests, stated := strings.CutPrefix(rest, budgetTestsClause); stated {
-			tests, _, _ = strings.Cut(tests, ";")
+			tests, rest, _ = strings.Cut(tests, ";")
 			facts.TestsStated = true
 			if tests != budgetTestsNone {
 				facts.TestsChanged = tests
 			}
+		}
+		if behind, stated := strings.CutPrefix(rest, budgetBehindClause); stated {
+			facts.BaselinesBehind, _, _ = strings.Cut(behind, ";")
 		}
 		return facts, true
 	}

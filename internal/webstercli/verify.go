@@ -8,8 +8,9 @@
 // That is a runner crash, a memory pressure stop, a gate config refusal or a lost prebuilt binary.
 // The envelope names those runs and says to run the verb again rather than fix the code.
 // A command whose only failures are test packages over their time budget or their cost baseline is an error envelope too;
-// it names those packages under `findings.budget_findings`,
-// and the way forward is to cut their tests or state a cost rise.
+// it names those packages under `findings.budget_findings`.
+// Where the branch lacks the landing that set a baseline, the way forward is to merge the parent branch.
+// Otherwise it is to cut their tests or state a cost rise.
 
 package webstercli
 
@@ -51,7 +52,9 @@ the verb again.
 
 A command whose only failures are test packages over their time budget or
 cost baseline is refused naming them under "findings.budget_findings"; the way
-forward is to cut their tests or to run "lym gate baseline raise".
+forward is to cut their tests or to run "lym gate baseline raise", or, when
+the branch lacks the landing that set a cost baseline, to merge the parent
+branch first.
 
 A pause covering the worktree holds the run until the resume: the verify waits
 before its command, and stops a running command at the pause's grace end.

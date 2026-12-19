@@ -13,9 +13,10 @@ import (
 )
 
 // settleBaselines returns the seam that folds what l's gate measured into the hub's cost baselines.
-func settleBaselines(l *lymcwd.Location) func(landed []string) error {
-	return func(landed []string) error {
-		return gateslot.SettleMeasurement(gateslot.BaselinesPath(hubgeom.GateDir(l)), l.WorktreeName, landed, time.Now())
+// Each baseline it sets or lowers names the landing commit.
+func settleBaselines(l *lymcwd.Location) func(commit string, landed []string) error {
+	return func(commit string, landed []string) error {
+		return gateslot.SettleMeasurement(gateslot.BaselinesPath(hubgeom.GateDir(l)), l.WorktreeName, commit, landed, time.Now())
 	}
 }
 

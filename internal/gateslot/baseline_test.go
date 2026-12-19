@@ -108,7 +108,7 @@ func TestPackageBaselines(t *testing.T) {
 			}
 		}
 		if step.settle {
-			if err := gateslot.SettleMeasurement(path, step.slug, nil, step.now); err != nil {
+			if err := gateslot.SettleMeasurement(path, step.slug, "", nil, step.now); err != nil {
 				t.Fatalf("%s: SettleMeasurement() = %v; want nil", step.name, err)
 			}
 		}
@@ -133,7 +133,7 @@ func TestPackageBaselines(t *testing.T) {
 			if err := gateslot.KeepMeasurement(sleeping, "s1", []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: costs}}, at); err != nil {
 				t.Fatalf("KeepMeasurement() = %v; want nil", err)
 			}
-			if err := gateslot.SettleMeasurement(sleeping, "s1", nil, at); err != nil {
+			if err := gateslot.SettleMeasurement(sleeping, "s1", "", nil, at); err != nil {
 				t.Fatalf("SettleMeasurement() = %v; want nil", err)
 			}
 			baselines, err := gateslot.ReadBaselines(sleeping)
@@ -159,7 +159,7 @@ func TestPackageBaselines(t *testing.T) {
 			if err := gateslot.KeepMeasurement(kernel, "s1", []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: costs}}, at); err != nil {
 				t.Fatalf("KeepMeasurement() = %v; want nil", err)
 			}
-			if err := gateslot.SettleMeasurement(kernel, "s1", nil, at); err != nil {
+			if err := gateslot.SettleMeasurement(kernel, "s1", "", nil, at); err != nil {
 				t.Fatalf("SettleMeasurement() = %v; want nil", err)
 			}
 			baselines, err := gateslot.ReadBaselines(kernel)
@@ -183,12 +183,56 @@ func TestPackageBaselines(t *testing.T) {
 		if err := gateslot.KeepMeasurement(malformed, "s1", measured, at); err != nil {
 			t.Fatalf("KeepMeasurement() = %v; want nil", err)
 		}
-		if err := gateslot.SettleMeasurement(malformed, "s1", nil, at); err != nil {
+		if err := gateslot.SettleMeasurement(malformed, "s1", "", nil, at); err != nil {
 			t.Fatalf("SettleMeasurement() = %v; want nil", err)
 		}
 		baselines, err := gateslot.ReadBaselines(malformed)
 		if _, found := baselines.Of(pkg, 0, at); err != nil || !found {
 			t.Errorf("ReadBaselines() = %+v, %v; want the measured package's baseline", baselines, err)
+		}
+	})
+
+	t.Run("a landing names its commit on each figure it lowers, and none on a figure it sets first", func(t *testing.T) {
+		t.Parallel()
+		landings := gateslot.BaselinesPath(t.TempDir())
+		for _, tt := range []struct {
+			commit     string
+			host       string
+			raise      bool
+			cost       testcost.Cost
+			wantCounts string
+			wantCPU    map[string]string
+		}{
+			{commit: "c1", host: "neve", cost: cost(30, 40, 9)},
+			{commit: "c2", host: "neve", cost: cost(50, 60, 12)},
+			{commit: "c3", host: "septim", cost: cost(50, 60, 12)},
+			{commit: "c4", host: "neve", cost: cost(20, 60, 12), wantCounts: "c4"},
+			{commit: "c5", host: "neve", cost: cost(20, 60, 5), wantCounts: "c4", wantCPU: map[string]string{"neve": "c5"}},
+			{commit: "c6", host: "neve", raise: true, cost: cost(90, 90, 20)},
+		} {
+			if tt.raise {
+				if err := gateslot.RaiseBaselines(landings, []string{pkg}, "s1", "a new broad test", at); err != nil {
+					t.Fatalf("RaiseBaselines() = %v; want nil", err)
+				}
+			}
+			measured := []gateslot.Measurement{{Tier: 0, Host: tt.host, Costs: map[string]testcost.Cost{pkg: tt.cost}}}
+			if err := gateslot.KeepMeasurement(landings, "s1", measured, at); err != nil {
+				t.Fatalf("KeepMeasurement() = %v; want nil", err)
+			}
+			if err := gateslot.SettleMeasurement(landings, "s1", tt.commit, nil, at); err != nil {
+				t.Fatalf("SettleMeasurement() = %v; want nil", err)
+			}
+			baselines, err := gateslot.ReadBaselines(landings)
+			if err != nil {
+				t.Fatalf("ReadBaselines() = %v; want nil", err)
+			}
+			got, _ := baselines.Of(pkg, 0, at)
+			if got.CountsLoweredBy != tt.wantCounts {
+				t.Errorf("CountsLoweredBy after landing %s = %q; want %q", tt.commit, got.CountsLoweredBy, tt.wantCounts)
+			}
+			if diff := cmp.Diff(tt.wantCPU, got.CPULoweredBy); diff != "" {
+				t.Errorf("CPULoweredBy after landing %s mismatch (-want +got):\n%s", tt.commit, diff)
+			}
 		}
 	})
 }

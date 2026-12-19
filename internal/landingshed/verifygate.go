@@ -549,7 +549,9 @@ func (g verifyGate) checkHead(ctx context.Context, producer string) (reason stri
 // None of them names a failing test.
 // An unjudged run is a halt reason opening with `LandingStopPrefix`:
 // no change to the code mends it, and there is no commit to make.
-// A budget-only run is one too, naming the packages and the way forward: cut their tests or state a cost rise.
+// A budget-only run is one too, naming the packages and the way forward.
+// That is a merge of the parent branch for a package whose baseline's landing the branch lacks.
+// Otherwise it is cutting their tests or stating a cost rise.
 func (g verifyGate) headFailureReason(result verifytree.Result) string {
 	switch {
 	case result.TimedOut:
@@ -603,7 +605,9 @@ func watchdogClause(logPath string) string {
 // An unjudged run is a halt reason opening with `LandingStopPrefix`.
 // The reason names its runs and the way forward of resuming, which runs the gate again.
 // A budget-only run is a halt reason opening with `LandingStopPrefix` too.
-// It names the over-budget packages and the way forward of cutting their tests or stating a cost rise.
+// It names the over-budget packages and the way forward.
+// That is a merge of the parent branch for a package whose baseline's landing the branch lacks.
+// Otherwise it is cutting their tests or stating a cost rise.
 // That way forward closes with the goto to producer's row and the resume, which run the row's gate again.
 func (g verifyGate) verdict(result verifytree.Result, what, producer, parentBranch string) (string, error) {
 	switch result.Status {

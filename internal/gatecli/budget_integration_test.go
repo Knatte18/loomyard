@@ -1,21 +1,137 @@
 // budget_integration_test.go drives `lym gate test` with a real go test tier over a hubforge hub with a task pair.
 // It covers the package time budget:
 // the re-run of a touched package over its budget, its finding and the notice of an untouched one.
+// It also covers which cost findings name a landing the branch lacks, over a hub's real branches.
 // It spawns git, `go list` and `go test`.
 
 package gatecli
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testcost"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func TestCostFinding_NamesALandingTheParentHoldsAndTheBranchLacks(t *testing.T) {
+	tiergate.Require(t, 1)
+	// The rows share the one hub, whose pair the last step merges.
+	t.Parallel()
+
+	const pkg = "example.com/m/a"
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
+	prime, pair := h.PrimeWorktree(), h.PairCodeWorktree(hubforge.TemplatePairSlug)
+	location, err := lymcwd.ResolveWorktree(pair)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := gitkit.CurrentBranch(t, prime)
+	held := gitkit.RevParse(t, pair, "HEAD")
+	landed := gitkit.CommitFile(t, prime, "landed.txt", "landed\n", "a landing on the parent branch")
+	gitkit.Git(t, prime, "checkout", "-q", "-b", "beam", held)
+	elsewhere := gitkit.CommitFile(t, prime, "elsewhere.txt", "elsewhere\n", "a landing on another branch")
+	gitkit.Git(t, prime, "checkout", "-q", parent)
+	unknown := strings.Repeat("c0ffee12", 5)
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := gateslot.Config{PackageBudgetSec: 1, PackageCountMargin: 0.2, PackageCPUFactor: 1.5, Tiers: map[string]gateslot.Tier{"tier0": {}}}
+	run := tierRun{
+		number: 0, tier: gateslot.Tier{Command: "go test -json {targets} {args}", Counter: counterGoJSON, TestCache: true},
+		invocations: []invocation{{dir: root, targets: []string{"./..."}}},
+	}
+	costOf := func(gitCalls int, cpu float64) testcost.Cost {
+		return testcost.Cost{Counts: testcost.Counts{GitCalls: gitCalls}, UserSeconds: cpu}
+	}
+
+	// judge runs the ratchet over a run of gitCalls and cpu against a baseline of 30 git calls and 4 CPU seconds.
+	// The landing countsBy lowered that baseline's counts, and the landing cpuBy lowered its CPU time.
+	judge := func(t *testing.T, countsBy, cpuBy string, gitCalls int, cpu float64) (lacked string, behind []string) {
+		t.Helper()
+		gateDir, now := t.TempDir(), time.Now()
+		path := gateslot.BaselinesPath(gateDir)
+		for _, landing := range []struct {
+			commit   string
+			gitCalls int
+			cpu      float64
+		}{{"", 31, 5}, {countsBy, 30, 5}, {cpuBy, 30, 4}} {
+			measured := []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: map[string]testcost.Cost{pkg: costOf(landing.gitCalls, landing.cpu)}}}
+			if err := gateslot.KeepMeasurement(path, "seed", measured, now); err != nil {
+				t.Fatal(err)
+			}
+			if err := gateslot.SettleMeasurement(path, "seed", landing.commit, nil, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+		line := fmt.Sprintf(`lym test cost: {"processes":0,"git_calls":%d,"tmux_servers":0,"sleep_seconds":0,"user_seconds":%g,"system_seconds":0}`+"\n", gitCalls, cpu)
+		times := measuredTimes(t, goPackageEvent(pkg, "start", "", 0, 0), goPackageEvent(pkg, "output", line, 0, 0), goPackageEvent(pkg, "pass", "", 0, 0.5))
+		request := testRequest{root: root, stderr: io.Discard, hostLoad: func(context.Context) float64 { return 0 }}
+		e := &execution{
+			ctx: t.Context(), request: request, budget: newBudgetPolicy(cfg, request), ratchet: newRatchetPolicy(cfg, request, gateDir, now),
+			touched: map[string]bool{filepath.Join(root, "a"): true}, host: "neve", runLogDir: t.TempDir(), location: location,
+		}
+		got := e.checkBudget(run, tierResult{packageTimes: times}, func(tierRun) (tierResult, string) {
+			return tierResult{packageTimes: times}, ""
+		})
+		if len(got.record.CostFindings) != 1 {
+			t.Fatalf("CostFindings = %+v; want one", got.record.CostFindings)
+		}
+		return got.record.CostFindings[0].LackedCommit, e.report(run, got, slotWait{}).baselinesBehind
+	}
+
+	tests := []struct {
+		name            string
+		countsBy, cpuBy string
+		gitCalls        int
+		cpu             float64
+		want            string
+	}{
+		{"CountsLandingOnTheParent", landed, held, 40, 4, landed},
+		{"LandingTheBranchHolds", held, held, 40, 4, ""},
+		{"LandingOnAnotherBranch", elsewhere, held, 40, 4, ""},
+		{"CommitTheRepositoryLacks", unknown, held, 40, 4, ""},
+		{"CPULandingDoesNotNameACountsRise", held, landed, 40, 4, ""},
+		{"CountsLandingDoesNotNameACPURise", landed, held, 30, 20, ""},
+		{"CPULandingOnTheParent", held, landed, 30, 20, landed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lacked, behind := judge(t, tt.countsBy, tt.cpuBy, tt.gitCalls, tt.cpu)
+			if lacked != tt.want {
+				t.Errorf("LackedCommit = %q; want %q", lacked, tt.want)
+			}
+			var wantBehind []string
+			if tt.want != "" {
+				wantBehind = []string{pkg}
+			}
+			if diff := cmp.Diff(wantBehind, behind); diff != "" {
+				t.Errorf("baselinesBehind mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+
+	gitkit.Git(t, pair, "merge", "-q", "--no-edit", parent)
+	if lacked, _ := judge(t, landed, held, 40, 4); lacked != "" {
+		t.Errorf("LackedCommit after the merge of the parent branch = %q; want none", lacked)
+	}
+}
 
 func TestGateTest_PackageBudget(t *testing.T) {
 	tiergate.Require(t, 1)

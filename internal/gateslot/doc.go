@@ -264,7 +264,8 @@
 // BudgetLine renders the budget line, which names the test packages over their time budget or their cost baseline.
 // FindBudgetFindings finds it.
 // The line says whether another failure stands beside them, so a site tells a result whose only failures they are.
-// It also names those of them whose test or fixture files the change under test edits.
+// It also names those of them whose test or fixture files the change under test edits,
+// and those whose cost was judged against a baseline set by a landing the tree under test lacks.
 // BudgetFindingLine renders the line of one package's time finding and CostFindingLine of its cost finding;
 // both open alike, and WithoutBudgetLines drops them and the budget line.
 //
@@ -275,6 +276,10 @@
 // KeepMeasurement keeps what a task's passing gate measured, which changes no baseline.
 // SettleMeasurement folds it in once the task's work has landed.
 // A baseline so follows its package down and never rises by itself.
+// Counts the fold lowers name the landing commit in `counts_lowered_by`,
+// and each CPU time it lowers names it per machine in `cpu_lowered_by`,
+// so a judge can tell a branch that lacks that landing, and may still run the tests it replaced.
+// A figure set where there was none, such as after a rise, names no commit.
 // The sleep time is sampled, so it follows down only past SleepSlack.
 // RaiseBaselines is the one way up: a stated rise drops a package's baselines and keeps them open for its task.
 // Each task's rise of a package stands beside the others.

@@ -413,7 +413,7 @@ func TestBudgetJudgment(t *testing.T) {
 				if err := gateslot.KeepMeasurement(path, "seed", []gateslot.Measurement{{Tier: seed.tier, Host: seed.host, Costs: costs}}, now); err != nil {
 					t.Fatal(err)
 				}
-				if err := gateslot.SettleMeasurement(path, "seed", nil, now); err != nil {
+				if err := gateslot.SettleMeasurement(path, "seed", "", nil, now); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -440,7 +440,7 @@ func TestBudgetJudgment(t *testing.T) {
 			got := e.checkBudget(run, first, rerunner)
 			// What the passing call keeps becomes the baseline once its work lands.
 			e.keepMeasurements(got.record.ExitCode)
-			if err := gateslot.SettleMeasurement(gateslot.BaselinesPath(gateDir), "", nil, now); err != nil {
+			if err := gateslot.SettleMeasurement(gateslot.BaselinesPath(gateDir), "", "", nil, now); err != nil {
 				t.Fatal(err)
 			}
 			if diff := cmp.Diff(tt.wantRerunTargets, rerunTargets); diff != "" {

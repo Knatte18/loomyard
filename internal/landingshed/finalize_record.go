@@ -10,10 +10,15 @@ import "github.com/Knatte18/loomyard/internal/logger"
 // It then hands the landed diff's size to `Deps.RecordLandedSize`.
 // A non-nil headErr is the failed read of that commit.
 // It is logged and records nothing; a failed record is logged too, and neither changes the verdict.
-// Before any of that it hands members, the other tasks that landed with the run, to `Deps.SettleBaselines`.
+// Before any of that it hands commit and members, the other tasks that landed with the run, to `Deps.SettleBaselines`.
+// It hands "" for the commit when its read failed.
 func (fz *Finalize) recordLanding(commit, base string, headErr error, members ...string) {
 	if fz.deps.SettleBaselines != nil {
-		if err := fz.deps.SettleBaselines(members); err != nil {
+		settled := commit
+		if headErr != nil {
+			settled = ""
+		}
+		if err := fz.deps.SettleBaselines(settled, members); err != nil {
 			logger.Warn("landingshed: settle the test packages' cost baselines failed", "producer", finalizeName, "cause", err)
 		}
 	}

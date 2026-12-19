@@ -74,6 +74,11 @@
 // Its line, `gateslot.CostFindingLine`, names each rise and joins the run's causes.
 // It says whether the re-run measured each rise again, so a stopped run's note tells a repeated rise from one sample.
 // It fails the run as a budget finding does, and the closing budget line names its package too.
+// A baseline names the landing commit that last lowered its counts, and each machine's CPU time.
+// A branch whose HEAD lacks the commit of a figure it rose past may still run the costlier tests that landing replaced.
+// When the parent branch holds that commit, the finding's line names it.
+// Its way forward is then to merge the parent branch and run again, ahead of cutting tests or stating a rise.
+// The budget line names such packages in a `baselines behind` clause, which a verify site's hand-back reads.
 // An untouched package past its baseline passes with a notice line on stderr.
 // The record holds every costed package's cost, the findings and the notices.
 // A `finalize` call that passes keeps what its runs measured as its task's pending measurement,

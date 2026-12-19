@@ -55,6 +55,12 @@ type TierBaseline struct {
 	Updated time.Time `json:"updated"`
 	// RaisedBy is the stated rise the baseline was set under, nil for one no rise set.
 	RaisedBy *BaselineRaise `json:"raised_by,omitempty"`
+	// CountsLoweredBy is the landing commit whose measurement last lowered a judged count.
+	// It is empty while no landing has lowered one, or when the one that last did named no commit.
+	// A branch that lacks it may still run the costlier tests that landing replaced.
+	CountsLoweredBy string `json:"counts_lowered_by,omitempty"`
+	// CPULoweredBy maps a machine name to the landing commit that last lowered its CPU time, as CountsLoweredBy does.
+	CPULoweredBy map[string]string `json:"cpu_lowered_by,omitempty"`
 }
 
 // BaselineRaise is a stated rise of one package's cost.
@@ -135,14 +141,17 @@ func KeepMeasurement(path, slug string, measured []Measurement, now time.Time) e
 
 // SettleMeasurement folds the pending measurement of the task slug into the baselines of the record at path.
 // It is for a landing of the work of slug and of every task of landed, which slug's gate covered.
+// commit is that landing's commit on the parent branch, empty when it is unknown.
 // A package with no baseline in a tier takes the measured cost as its baseline there.
 // One with a baseline keeps the lower of the two values of each count and the lower CPU time on the host,
 // so a baseline follows its package down and never rises by itself.
+// Judged counts the fold lowers name commit in CountsLoweredBy, and each CPU time it lowers in CPULoweredBy.
+// A figure set where there was none names no commit, since it replaced no costlier one and may follow a rise.
 // A rise of slug or of a task of landed ends, and the measured costs become the package's baselines afresh.
 // A raised package the measurement lacks is left with no baseline, for a later landing to set.
 // A package another task's rise still holds stays open, and is left as it is unless a settled task raised it too.
 // The pending measurements of slug and landed are dropped.
-func SettleMeasurement(path, slug string, landed []string, now time.Time) error {
+func SettleMeasurement(path, slug, commit string, landed []string, now time.Time) error {
 	return updateBaselines(path, func(b PackageBaselines) PackageBaselines {
 		dropStalePending(b, now)
 		pending := b.Pending[slug]
@@ -162,14 +171,14 @@ func SettleMeasurement(path, slug string, landed []string, now time.Time) error 
 			}
 		}
 		for _, pkg := range slices.Sorted(maps.Keys(packages)) {
-			foldPackage(&b, pkg, pending.Measurements, slug, landed, now)
+			foldPackage(&b, pkg, pending.Measurements, slug, commit, landed, now)
 		}
 		return b
 	})
 }
 
 // foldPackage folds what measurements hold of pkg into its baselines in b, as SettleMeasurement states.
-func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, slug string, landed []string, now time.Time) {
+func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, slug, commit string, landed []string, now time.Time) {
 	entry := b.Packages[pkg]
 	var ended *BaselineRaise
 	var live []BaselineRaise
@@ -199,7 +208,11 @@ func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, sl
 		}
 		current, found := entry.Tiers[measurement.Tier]
 		if found {
-			current.Counts = lowerCounts(current.Counts, cost.Counts)
+			counts := lowerCounts(current.Counts, cost.Counts)
+			if judgedCounts(counts) != judgedCounts(current.Counts) {
+				current.CountsLoweredBy = commit
+			}
+			current.Counts = counts
 		} else {
 			current = TierBaseline{Counts: cost.Counts, RaisedBy: ended}
 		}
@@ -208,6 +221,13 @@ func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, sl
 				current.CPUSeconds = map[string]float64{}
 			}
 			current.CPUSeconds[measurement.Host] = cost.CPUSeconds()
+			delete(current.CPULoweredBy, measurement.Host)
+			if ok && commit != "" {
+				if current.CPULoweredBy == nil {
+					current.CPULoweredBy = map[string]string{}
+				}
+				current.CPULoweredBy[measurement.Host] = commit
+			}
 		}
 		current.Updated = now
 		if entry.Tiers == nil {
@@ -264,6 +284,12 @@ func updateBaselines(path string, change func(PackageBaselines) PackageBaselines
 		err = state.UpdateJSON(path, path+".lock", update)
 	}
 	return err
+}
+
+// judgedCounts returns counts without the kernel counts, which no call is judged against.
+func judgedCounts(counts testcost.Counts) testcost.Counts {
+	counts.Kernel = nil
+	return counts
 }
 
 // lowerCounts returns baseline with each count lowered to measured's where that is lower.

@@ -130,6 +130,9 @@ type Result struct {
 	BudgetTestsChanged string
 	// BudgetTestsStated is set when the budget line states which of its packages' test or fixture files the change edits.
 	BudgetTestsStated bool
+	// BudgetBaselinesBehind names, joined by ", ", the packages judged against a cost baseline a landing the tree lacks set.
+	// It is empty when the budget line names none.
+	BudgetBaselinesBehind string
 	// Detail names a shell start failure, the tier and timeout of a timed-out run, or the runs of an unjudged result.
 	Detail string
 	// Log is this run's own verify log, empty for a dirty or skipped result.
@@ -178,15 +181,20 @@ const BudgetStopLead = "only failures are test packages over their time budget o
 // BudgetStop says what stopped a budget-only result, as words that follow a possessive such as "the verify command's".
 // When the budget line states it, the words also say which of the packages' test or fixture files the change edits.
 // A reader can then weigh a rise in a package whose tests the change left alone against the host's load.
+// It also names the packages judged against a cost baseline set by a landing the branch lacks.
 func (r Result) BudgetStop() string {
 	stop := BudgetStopLead + r.BudgetFindings
 	switch {
 	case !r.BudgetTestsStated:
-		return stop
 	case r.BudgetTestsChanged == "":
-		return stop + "; the change under test edits no test or fixture file of them"
+		stop += "; the change under test edits no test or fixture file of them"
+	default:
+		stop += "; the change under test edits the test or fixture files of " + r.BudgetTestsChanged
 	}
-	return stop + "; the change under test edits the test or fixture files of " + r.BudgetTestsChanged
+	if r.BudgetBaselinesBehind != "" {
+		stop += "; the branch lacks the landings that set the cost baselines of " + r.BudgetBaselinesBehind
+	}
+	return stop
 }
 
 // BudgetAdvice is the way forward of a budget-only result, which goes back to its writer.
@@ -196,7 +204,13 @@ func (r Result) BudgetAdvice() string {
 
 // BudgetAdviceReturning is the way forward of a budget-only result, closed by returnStep.
 // returnStep, such as "resume it", returns the run to the stopped row once the tests are cut or the cost rise is stated.
+// When the branch lacks the landing that set a named package's cost baseline, the way forward is a merge of the parent:
+// the branch may still run the costlier tests that landing replaced.
 func (r Result) BudgetAdviceReturning(returnStep string) string {
+	if r.BudgetBaselinesBehind != "" {
+		return "send the run back to merge its parent branch, which holds the landings that set the cost baselines of " + r.BudgetBaselinesBehind + ", then " + returnStep +
+			"; cut a package's tests or state its rise only for a finding that still stands after the merge; each package's budget finding line in the output names what rose"
+	}
 	return "send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, or, for a cost the change must raise, to state it with \"lym gate baseline raise <package> --reason <why>\", then " + returnStep + "; each package's budget finding line in the output names what rose"
 }
 
@@ -572,6 +586,7 @@ func runAndRecord(ctx context.Context, p Paths, site Site, command, tree, commit
 		budget := budgetLine(logPath)
 		failed.BudgetFindings, failed.OtherFailuresStand = budget.Packages, budget.OthersStand
 		failed.BudgetTestsChanged, failed.BudgetTestsStated = budget.TestsChanged, budget.TestsStated
+		failed.BudgetBaselinesBehind = budget.BaselinesBehind
 		return failed, false, nil
 	}
 

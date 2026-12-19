@@ -371,6 +371,8 @@ type runEnd struct {
 	budget []string
 	// testsChanged names those of budget whose test or fixture files the change under test touches.
 	testsChanged []string
+	// baselinesBehind names those of budget whose cost finding was judged against a baseline whose landing the tree lacks.
+	baselinesBehind []string
 	// budgetOnly is set when the run's only failure is a budget finding.
 	budgetOnly bool
 	// toolSkipped is set when a test of the run skipped for what its host lacks, so its pass is not carried.
@@ -613,6 +615,9 @@ type execution struct {
 	touched map[string]bool
 	// touchedTests holds those of touched that hold a test or fixture file the change touches, read with touched.
 	touchedTests map[string]bool
+	// commitsLacked maps each landing commit a cost finding's baseline names to whether the branch lacks it.
+	// A commit the parent branch does not hold maps to false.
+	commitsLacked map[string]bool
 	// host is this machine's name, once a budget check read it.
 	host string
 	// placement is how the tier run under way was placed, which its records keep; nil outside a placed run.
@@ -871,18 +876,12 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	if endLog == recordNotWritten {
 		endLog = ""
 	}
-	var budget []string
-	for _, finding := range record.BudgetFindings {
-		budget = append(budget, finding.Package)
-	}
-	for _, overrun := range record.CostFindings {
-		budget = append(budget, overrun.Package)
-	}
+	budget, behind := findingPackages(record)
 	return runEnd{
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
 		prebuiltLost: result.prebuiltLost && record.ExitCode != 0,
 		restoreError: nugetRestoreError(result.log), restoreOnFarm: record.Host != "",
-		budget: budget, testsChanged: e.testsChangedOf(run, budget), budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
+		budget: budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
 		budgetUnconfirmed: len(record.CostUnconfirmed) > 0 || slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
 			return notice.Kind == gateslot.BudgetNoticeRerunVoid || notice.Kind == gateslot.BudgetNoticeRerunLoaded
 		}),

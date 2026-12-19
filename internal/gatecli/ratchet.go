@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/testcost"
@@ -260,6 +261,7 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 		if len(finding.Rises) == 0 {
 			continue
 		}
+		finding.LackedCommit = e.lackedBaselineCommit(finding, run.number)
 		result.record.CostFindings = append(result.record.CostFindings, finding)
 		line := gateslot.CostFindingLine(label, finding)
 		result.log = append(result.log, line+"\n"...)
@@ -314,6 +316,62 @@ func (e *execution) costBaselines() gateslot.PackageBaselines {
 		e.ratchet.baselines = &read
 	}
 	return *e.ratchet.baselines
+}
+
+// lackedBaselineCommit returns a landing commit that lowered a baseline figure finding, of a run of tier, rose past.
+// It returns "" when no such landing is one the branch lacks and its parent branch holds, or the baseline names none.
+// A branch that lacks that landing may still run the costlier tests it replaced,
+// so its finding is judged against a baseline its own tests never ran under.
+func (e *execution) lackedBaselineCommit(finding gateslot.CostOverrun, tier int) string {
+	baseline, found := e.ratchet.baselineOf(e.costBaselines(), finding.Package, tier)
+	if !found {
+		return ""
+	}
+	for _, rise := range finding.Rises {
+		commit := baseline.CountsLoweredBy
+		if rise.Measure == gateslot.CPUMeasure {
+			commit = baseline.CPULoweredBy[finding.Host]
+		}
+		if commit != "" && e.lacksCommit(commit) {
+			return commit
+		}
+	}
+	return ""
+}
+
+// lacksCommit reports whether the parent branch holds commit and HEAD of the worktree under test lacks it.
+// A merge that is not yet committed leaves HEAD lacking the commit.
+// A worktree with no parent branch lacks nothing.
+// A failed read is logged and counts as held, so the finding keeps its own way forward.
+// Each commit is read once per call.
+func (e *execution) lacksCommit(commit string) bool {
+	if lacked, read := e.commitsLacked[commit]; read {
+		return lacked
+	}
+	lacked, err := e.readLackedCommit(commit)
+	if err != nil {
+		logger.Warn("gate test: could not read whether the branch lacks the landing that set a cost baseline, so it counts as held",
+			"commit", commit, "cause", err)
+	}
+	if e.commitsLacked == nil {
+		e.commitsLacked = map[string]bool{}
+	}
+	e.commitsLacked[commit] = lacked
+	return lacked
+}
+
+// readLackedCommit reads what lacksCommit reports of commit, false beside any error.
+func (e *execution) readLackedCommit(commit string) (bool, error) {
+	worktree := e.location.WorktreePath()
+	held, err := fabricengine.HeadContains(worktree, commit)
+	if err != nil || held {
+		return false, err
+	}
+	origin, found, err := fabricengine.ReadOrigin(e.location)
+	if err != nil || !found || origin.ParentBranch == "" {
+		return false, err
+	}
+	return fabricengine.BranchContainsAt(worktree, origin.ParentBranch, commit)
 }
 
 // risesWithout returns the rises of all whose measure none of the rises in kept names, in their order.
