@@ -40,13 +40,6 @@ var costCounts = []costCount{
 	{name: "sleep seconds", floor: gateslot.SleepSlack, of: func(c testcost.Counts) float64 { return c.SleepSeconds }},
 }
 
-const (
-	// cpuMeasure names a package's CPU time in a finding.
-	cpuMeasure = "CPU seconds"
-	// cpuFloorSeconds is the least rise of CPU time over its baseline that counts, whatever the factor allows.
-	cpuFloorSeconds = 1.0
-)
-
 // ratchetPolicy is a call's cost ratchet.
 // Its zero value judges nothing.
 type ratchetPolicy struct {
@@ -113,7 +106,7 @@ func (p ratchetPolicy) baselineOf(baselines gateslot.PackageBaselines, pkg strin
 // Nor is one with no baseline in tier or in a tier that covers it.
 // A count is past its baseline when it exceeds the baseline by more than both the margin's share and its floor.
 // The CPU time is judged only against the baseline of the same host, and only while cpuFactor is set;
-// it is past it when it exceeds both the baseline times the factor and the baseline plus cpuFloorSeconds.
+// it is past it when it exceeds the baseline times the factor plus gateslot.CPUSlackSeconds.
 // The list comes sorted by package.
 func (p ratchetPolicy) overruns(baselines gateslot.PackageBaselines, tier int, host string, times map[string]packageTime) []gateslot.CostOverrun {
 	var overruns []gateslot.CostOverrun
@@ -135,8 +128,8 @@ func (p ratchetPolicy) overruns(baselines gateslot.PackageBaselines, tier int, h
 		}
 		if base, found := baseline.CPUSeconds[host]; found && p.cpuFactor > 0 {
 			got := measured.cost.CPUSeconds()
-			if allowed := max(base*p.cpuFactor, base+cpuFloorSeconds); got > allowed {
-				rises = append(rises, gateslot.CostRise{Measure: cpuMeasure, Baseline: base, Measured: got, Allowed: allowed})
+			if allowed := base*p.cpuFactor + gateslot.CPUSlackSeconds; got > allowed {
+				rises = append(rises, gateslot.CostRise{Measure: gateslot.CPUMeasure, Baseline: base, Measured: got, Allowed: allowed})
 			}
 		}
 		if len(rises) > 0 {
@@ -174,6 +167,7 @@ func (e *execution) judgeCosts(run tierRun, result tierResult) costJudgment {
 // A CPU time past its allowance in a re-run on the same machine is unconfirmed on a loaded machine.
 // The machine is loaded when other work kept at least half its CPU time busy around the re-run.
 // Such a CPU time is cut from overrun and returned apart as loaded.
+// The returned overrun is marked repeated when the re-run measured each of its rises again.
 func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *measurement) (gateslot.CostOverrun, []gateslot.CostRise) {
 	if rerun == nil || rerun.void != "" {
 		return overrun, nil
@@ -191,9 +185,11 @@ func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *
 	baseline, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, run.number)
 	_, onRerunHost := baseline.CPUSeconds[rerun.host]
 	var rises, loaded []gateslot.CostRise
+	repeated := true
 	for _, rise := range overrun.Rises {
-		if rise.Measure == cpuMeasure && rerun.host != overrun.Host && !onRerunHost {
+		if rise.Measure == gateslot.CPUMeasure && rerun.host != overrun.Host && !onRerunHost {
 			rises = append(rises, rise)
+			repeated = false
 			continue
 		}
 		index := slices.IndexFunc(secondRises, func(other gateslot.CostRise) bool { return other.Measure == rise.Measure })
@@ -201,20 +197,22 @@ func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *
 			continue
 		}
 		rise.Measured = min(rise.Measured, secondRises[index].Measured)
-		if rise.Measure == cpuMeasure && rerun.hostBusy >= loadedHostBusyShare {
+		if rise.Measure == gateslot.CPUMeasure && rerun.hostBusy >= loadedHostBusyShare {
 			loaded = append(loaded, rise)
 			continue
 		}
 		rises = append(rises, rise)
 	}
 	overrun.Rises = rises
+	overrun.Repeated = repeated
 	return overrun, loaded
 }
 
 // checkCosts reports judged, what judgeCosts read of result, the run of run.
 // It writes each costed package's cost into the result's record, with the findings and notices.
-// A package the change under test touches that is past its baseline both in the run and in rerun is a cost finding:
-// its line joins the run's causes, and it fails the run as a budget-only failure when nothing else failed it.
+// A package the change under test touches is a cost finding for its measures past their allowance in the run.
+// A measure that rerun could measure again stays only when it is past its allowance there too.
+// The finding's line joins the run's causes, and it fails the run as a budget-only failure when nothing else failed it.
 // An untouched one past its baseline passes with a notice line on stderr.
 // So does a CPU time that rerun repeats on a loaded host, which the record keeps apart as unconfirmed.
 // A finalize call's run that then passes adds its packages' costs to the call's measurements.

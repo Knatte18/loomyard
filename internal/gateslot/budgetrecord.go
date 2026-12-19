@@ -92,7 +92,19 @@ type CostOverrun struct {
 	Host string `json:"host"`
 	// Rises are the measures past their allowance.
 	Rises []CostRise `json:"rises"`
+	// Repeated says the package's re-run measured each of Rises past its allowance again.
+	// It is unset when the run alone measured one of them, such as when the re-run judged no cost of the package.
+	Repeated bool `json:"repeated,omitempty"`
 }
+
+const (
+	// CPUMeasure is the Measure of a CostRise in CPU time.
+	CPUMeasure = "CPU seconds"
+	// CPUSlackSeconds is the CPU time a package may spend past what the factor allows over its baseline.
+	// CPU time sampled on a shared host varies by a fraction of a second between runs of the same tests,
+	// so a rise within it is noise and never a finding.
+	CPUSlackSeconds = 1.0
+)
 
 // CostRise is one measure of a package past what its baseline allows.
 type CostRise struct {
@@ -186,9 +198,19 @@ func BudgetFindingLine(run string, finding BudgetFinding) string {
 // CostFindingLine renders the line of overrun, a cost finding in the tier run labelled run.
 // It opens as a time budget finding's line does, so every reader that drops or finds those lines treats it alike.
 // It names the package, the machine and each rise with its baseline and allowance.
+// It says whether the re-run measured each rise again, so a reader tells a repeated rise from a single sample.
+// For a CPU rise it says that the allowance holds CPUSlackSeconds of slack, so a reader knows noise is allowed for.
 func CostFindingLine(run string, overrun CostOverrun) string {
-	return fmt.Sprintf("%s%s %s rose past its cost baseline on %s: %s; way forward: %s",
-		budgetFindingPrefix, run, overrun.Package, overrun.Host, RisesText(overrun.Rises), costWayForward)
+	samples := "in its run, and its re-run could not measure every rise again"
+	if overrun.Repeated {
+		samples = "in its run, and its re-run measured every rise past its allowance again"
+	}
+	rises := RisesText(overrun.Rises)
+	if slices.ContainsFunc(overrun.Rises, func(rise CostRise) bool { return rise.Measure == CPUMeasure }) {
+		rises += fmt.Sprintf(", the CPU allowance holding %gs of slack for noise", CPUSlackSeconds)
+	}
+	return fmt.Sprintf("%s%s %s rose past its cost baseline on %s %s: %s; way forward: %s",
+		budgetFindingPrefix, run, overrun.Package, overrun.Host, samples, rises, costWayForward)
 }
 
 // RisesText renders rises as one clause per rise, joined by commas.

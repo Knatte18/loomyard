@@ -225,8 +225,8 @@
 // LoadConfig refuses a negative budget and a package listed twice.
 // It drops an entry whose budget is not above the default, with a warning that it can go.
 // `gate.package_count_margin` is the share by which a package's counts may rise over their cost baseline.
-// `gate.package_cpu_factor` is the factor by which its CPU time may rise over its baseline on one machine;
-// 0 turns that check off.
+// `gate.package_cpu_factor` is the factor by which its CPU time may rise over its baseline on one machine.
+// A second of slack is allowed on top, and a factor of 0 turns that check off.
 // Both are guard keys too; LoadConfig refuses a negative margin and a factor between 0 and 1.
 // `gate.risk` ranks a task's change by the paths it touches, with patterns that match as the inert ones do.
 // Config.RiskOf ranks a change high when one path matches `gate.risk.high_paths`.

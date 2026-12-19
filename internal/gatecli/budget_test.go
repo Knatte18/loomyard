@@ -311,7 +311,7 @@ func TestBudgetJudgment(t *testing.T) {
 			gate: "card", first: costed(pkgA, 40, 4), seeds: seedsA, testsTouched: true, wantTestsChanged: []string{pkgA},
 			rerun: rerunCosted(costed(pkgA, 40, 4)), wantRerunTargets: []string{"./a"},
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 4)}},
-			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}}}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}}, Repeated: true}},
 			wantExit:         1, wantBudgetOnly: true,
 			wantBaselineA: &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 30}, CPUSeconds: map[string]float64{"neve": 4, "septim": 6}},
 		},
@@ -321,15 +321,21 @@ func TestBudgetJudgment(t *testing.T) {
 			wantCostNotices:  []gateslot.CostOverrun{{Package: pkgB, Host: "neve", Rises: []gateslot.CostRise{{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}}}},
 		},
 		{
-			name: "a touched package's CPU time past its factor over this machine's baseline fails", first: costed(pkgA, 30, 7), seeds: seedsA,
-			rerun: rerunCosted(costed(pkgA, 30, 7)), wantRerunTargets: []string{"./a"},
-			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
-			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "CPU seconds", Baseline: 4, Measured: 7, Allowed: 6}}}},
+			name: "a touched package's CPU time past its factor and slack over this machine's baseline fails", first: costed(pkgA, 30, 8), seeds: seedsA,
+			rerun: rerunCosted(costed(pkgA, 30, 8)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 8)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "CPU seconds", Baseline: 4, Measured: 8, Allowed: 7}}, Repeated: true}},
 			wantExit:         1, wantBudgetOnly: true,
 		},
 		{
-			name: "the same CPU time on a machine whose own baseline allows it passes", first: costed(pkgA, 30, 7), firstHost: "septim", seeds: seedsA,
-			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
+			name: "the same CPU time on a machine whose own baseline allows it passes", first: costed(pkgA, 30, 8), firstHost: "septim", seeds: seedsA,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 8)}},
+		},
+		{
+			// The factor alone allows 6 CPU seconds over the baseline of 4; the second of slack takes 6.1 in.
+			name:  "a touched package's CPU time a fraction of a second past its factor passes within the slack, with no re-run",
+			first: costed(pkgA, 30, 6.1), seeds: seedsA,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 6.1)}},
 		},
 		{
 			name: "a package with no baseline is judged by its time budget alone", first: costed(pkgA, 400, 70),
@@ -353,30 +359,30 @@ func TestBudgetJudgment(t *testing.T) {
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 4)}},
 		},
 		{
-			name: "a CPU rise stands when the re-run lands on a machine with no baseline of the package", first: costed(pkgA, 30, 7), seeds: seedsA,
+			name: "a CPU rise stands unrepeated when the re-run lands on a machine with no baseline of the package", first: costed(pkgA, 30, 8), seeds: seedsA,
 			rerun: func(t *testing.T) (tierResult, string) {
 				return tierResult{record: gateslot.RunRecord{Host: "kiln"}, packageTimes: measuredTimes(t, costed(pkgA, 30, 1)...)}, ""
 			},
 			wantRerunTargets: []string{"./a"},
-			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
-			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "CPU seconds", Baseline: 4, Measured: 7, Allowed: 6}}}},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 8)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "CPU seconds", Baseline: 4, Measured: 8, Allowed: 7}}}},
 			wantExit:         1, wantBudgetOnly: true,
 		},
 		{
-			name: "a CPU rise passes when the re-run lands on another machine whose own baseline it comes in within", first: costed(pkgA, 30, 7), seeds: seedsA,
+			name: "a CPU rise passes when the re-run lands on another machine whose own baseline it comes in within", first: costed(pkgA, 30, 8), seeds: seedsA,
 			rerun: func(t *testing.T) (tierResult, string) {
 				return tierResult{record: gateslot.RunRecord{Host: "septim"}, packageTimes: measuredTimes(t, costed(pkgA, 30, 5)...)}, ""
 			},
 			wantRerunTargets: []string{"./a"},
-			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 8)}},
 		},
 		{
 			name:  "a touched package's CPU rise that its re-run repeats while other work kept this host busy passes unconfirmed",
-			first: costed(pkgA, 30, 7), seeds: seedsA, rerun: rerunCosted(costed(pkgA, 30, 6.5)), hostBusy: []float64{0.2, 0.8},
+			first: costed(pkgA, 30, 8), seeds: seedsA, rerun: rerunCosted(costed(pkgA, 30, 7.5)), hostBusy: []float64{0.2, 0.8},
 			wantRerunTargets: []string{"./a"},
-			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 7)}},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 8)}},
 			wantCostUnconfirmed: []gateslot.CostOverrun{
-				{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "CPU seconds", Baseline: 4, Measured: 6.5, Allowed: 6}}},
+				{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{{Measure: "CPU seconds", Baseline: 4, Measured: 7.5, Allowed: 7}}},
 			},
 			wantUnconfirmed: true,
 		},

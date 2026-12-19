@@ -362,9 +362,12 @@ and the CPU time of the binary and the children it waited for, which depends on 
 - A tier with no baseline of a package is judged against that of the lowest tier covering it.
   That tier runs at least the same tests, so its figures are an upper bound.
 - A package the change touches that rises past its baseline runs once more,
-  and fails the call with a cost finding for the measures past their allowance in both runs:
+  and fails the call with a cost finding for the measures past their allowance in its run,
+  cut to those the re-run measured past it again where the re-run could measure them:
   a count past `gate.package_count_margin`'s share and its own floor,
-  or CPU time past `gate.package_cpu_factor` times its baseline on the same machine.
+  or CPU time past `gate.package_cpu_factor` times its baseline on the same machine,
+  plus a second of slack for the noise of a shared host.
+  A finding says whether the re-run measured each rise again.
   The sleep time is sampled, so its floor grows with the square root of the baseline.
   An untouched one passes with a notice, and a package with no baseline is judged by its time budget alone.
   Both keys are guard keys.

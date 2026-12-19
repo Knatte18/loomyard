@@ -57,6 +57,7 @@ type Config struct {
 	// PackageCountMargin is the share by which a Go test package's counts in one tier run may rise over their baseline.
 	PackageCountMargin float64 `yaml:"package_count_margin"`
 	// PackageCPUFactor is the factor by which a package's CPU time in one tier run may rise over its baseline.
+	// A second of slack is allowed on top.
 	// The baseline is the one of the machine the run ran on, and 0 turns the CPU check off.
 	PackageCPUFactor float64 `yaml:"package_cpu_factor"`
 	// Format is whether a run formats and commits the source files its branch changed.

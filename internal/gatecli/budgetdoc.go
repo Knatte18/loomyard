@@ -59,17 +59,20 @@
 // A count is past it when it exceeds the baseline by more than `gate.package_count_margin`'s share of it.
 // The rise must also pass the count's own floor, which for the sampled sleep time is `gateslot.SleepSlack`.
 // The CPU time is judged only against the baseline of the machine the run ran on.
-// It is past it when it exceeds both the baseline times `gate.package_cpu_factor` and the baseline plus a second.
+// It is past it when it exceeds the baseline times `gate.package_cpu_factor` plus a second.
+// That second is slack for the noise of CPU time sampled on a shared host.
 // A package with no baseline, or one a stated rise keeps open, is judged by its time budget alone.
 // A touched package past its baseline, with the touched set the time budget reads, runs once more.
 // That run also holds the packages over their time budget.
-// It is a cost finding for the measures past their allowance in both runs; a re-run that judged no cost leaves them all.
+// It is a cost finding for the measures past their allowance in its run.
+// A measure the re-run could measure again stays only when it is past its allowance there too.
 // A re-run on another machine leaves the CPU time standing when that machine holds no CPU baseline of the package;
 // when it holds one, the re-run is judged against it.
 // A CPU time still past its allowance in a re-run on the same machine is unconfirmed, as a time over budget is.
 // That holds when other work kept half that machine's CPU time busy around the re-run.
 // It passes with a notice line, the record keeps it apart, and the run's pass is not carried.
 // Its line, `gateslot.CostFindingLine`, names each rise and joins the run's causes.
+// It says whether the re-run measured each rise again, so a stopped run's note tells a repeated rise from one sample.
 // It fails the run as a budget finding does, and the closing budget line names its package too.
 // An untouched package past its baseline passes with a notice line on stderr.
 // The record holds every costed package's cost, the findings and the notices.
