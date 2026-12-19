@@ -217,8 +217,7 @@
 //   - An orphan pair is one that no board entry or batten record names.
 //     A worktree Claude Code made for a subagent, under a `.claude/worktrees/` directory, is no pair and never an orphan.
 //     Only the prime's dobby reads them.
-//     It is left over once OrphanGrace has passed since its first sight and its last commit,
-//     with no process of its slug alive.
+//     It is left over once OrphanGrace has passed since its first sight and last commit, with no process of its slug alive.
 //     The first-sight record keeps the grace across a restart.
 //   - Each tick hands every leftover pair whose wait ran out to one call of Deps.TearDownLeftovers,
 //     with a retry wait that doubles up to an hour after each failure.
@@ -340,10 +339,8 @@
 //     as one line opening `[operator] knock-off <slug> <key>:`; the post does not depend on a recorded orch strand.
 //     The post of a halt of class operator-step names its step whole, then the commands that close the run's user note,
 //     whose slug OperatorStepNote builds, lift the run's hold and resume the run.
-//   - A stall is a halt whose verdict is orch and that still stands,
-//     a running child whose driver is dead past its respawn cap,
-//     or a question an agent of the run asked in creel, read through KnockOff.Questions,
-//     that is neither answered nor settled.
+//   - A stall is a halt whose verdict is orch and still stands, a running child whose driver is dead past its respawn cap,
+//     or a question a run's agent asked in creel, read through KnockOff.Questions, that is neither answered nor settled.
 //     A stall that stood `beam.halt_chase_min` minutes gets a `[dobby chase]` line through KnockOff.Orch,
 //     which the hub wiring hands to the run relay;
 //     a question stall's chase line goes through the same seam, and QuestionChaseID reads its question id;
@@ -425,8 +422,7 @@
 //     and a failed read of the child status, the stop record or the pause record.
 //     It ends with the run's state entry, once the run is done or left the listing.
 //   - While the dobby watches any run and KnockOff.Reach reads the orch's slack button off or no operator configured,
-//     one warning per episode naming `lym slack` goes through Deps.Notice,
-//     which the hub wiring hands to the run relay.
+//     one warning per episode naming `lym slack` goes through Deps.Notice, which the hub wiring hands to the run relay.
 //     A reading that reaches the operator ends the episode, and so does a listing with no run to watch.
 //
 // The landing notice:
@@ -565,8 +561,7 @@
 //     That part then tells the stop.
 //     A finished child is no stop, so a normal landing tells no stop,
 //     while a failed Land or Worktree-Teardown row stops batten and tells its own.
-//     A stop is new when the derived state, batten's state, the child's state, whether the child is read
-//     or the episode changed.
+//     A stop is new when the derived state, batten's or the child's state, whether the child is read or the episode changed.
 //     The episode is a history length plus its newest entry's folded repeats, so a repeated block at one row counts.
 //   - A halted child's stop that Deps.RunWatch.ArbiterHolds reads as held by its arbiter keeps no reading and owes no line.
 //     A resume by the arbiter then leaves no stop to tell, and its hand-on or a passed deadline tells the stop.
