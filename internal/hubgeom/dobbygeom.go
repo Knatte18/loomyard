@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -57,6 +58,7 @@ func DobbyGeometry(prime *lymcwd.Location, worktree string) (dobbyengine.Geometr
 	hubFrictionDir := filepath.Join(fabriclayout.HubScratchDir(prime.HubPath), lymdirs.HubFrictionDirName)
 	return dobbyengine.Geometry{
 		HubRoot:        prime.HubPath,
+		HubName:        strings.TrimSuffix(filepath.Base(prime.HubPath), fabriclayout.HubSuffix),
 		BoardDir:       fabriclayout.BoardDir(prime.HubPath),
 		PrimeAnchor:    prime.AnchorPath(),
 		WorktreeRoot:   root,

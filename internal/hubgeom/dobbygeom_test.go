@@ -167,6 +167,9 @@ func TestDobbyGeometry(t *testing.T) {
 			if got.HubRoot != hub || got.BoardDir != fabriclayout.BoardDir(hub) || got.PrimeAnchor != prime.AnchorPath() {
 				t.Errorf("DobbyGeometry(%q) hub paths = %q, %q, %q; want %q, %q, %q", tt.worktree, got.HubRoot, got.BoardDir, got.PrimeAnchor, hub, fabriclayout.BoardDir(hub), prime.AnchorPath())
 			}
+			if got.HubName != "some-hub" {
+				t.Errorf("DobbyGeometry(%q).HubName = %q; want %q, the hub directory without its suffix", tt.worktree, got.HubName, "some-hub")
+			}
 			if got.WorktreeRoot != root || got.WorktreeName != tt.worktree || got.Slug != tt.wantSlug {
 				t.Errorf("DobbyGeometry(%q) worktree = %q, %q, slug %q; want %q, %q, slug %q", tt.worktree, got.WorktreeRoot, got.WorktreeName, got.Slug, root, tt.worktree, tt.wantSlug)
 			}

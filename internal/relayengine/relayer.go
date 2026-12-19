@@ -119,9 +119,14 @@ func New(deps Deps) *Relay {
 // Hand takes one line the dobby would mail the orch, and mails the orch the item's instruction at every level.
 // It returns dobbyengine.ErrNoOrchStrand when the orch it would mail records no strand.
 // A chase line naming a question the relay already forwards is no new item.
+// An item that names no sender is the dobby's own line, so its forward names the relay's program as its sender.
 func (m *Relay) Hand(ctx context.Context, item Item) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if item.Sender == "" {
+		item.Sender = m.deps.Sender
+	}
 
 	if questionID, isQuestionChase := dobbyengine.QuestionChaseID(item.Line); isQuestionChase {
 		forwarded, err := m.forwardsOriginal(questionID)

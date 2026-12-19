@@ -217,8 +217,7 @@
 //   - An orphan pair is one that no board entry or batten record names.
 //     A worktree Claude Code made for a subagent, under a `.claude/worktrees/` directory, is no pair and never an orphan.
 //     Only the prime's dobby reads them.
-//     It is left over once OrphanGrace has passed since its first sight and its last commit,
-//     with no process of its slug alive.
+//     It is left over once OrphanGrace has passed since its first sight and last commit, with no process of its slug alive.
 //     The first-sight record keeps the grace across a restart.
 //   - Each tick hands every leftover pair whose wait ran out to one call of Deps.TearDownLeftovers,
 //     with a retry wait that doubles up to an hour after each failure.
@@ -235,9 +234,8 @@
 //   - A passing reading with no closed episode asks for the landing through Deps.Land,
 //     the own beam's episode kept in State.Land and each driven beam's in State.DrivenLands.
 //     which writes the land request the beam's pawl run consumes.
-//     A refusal leaves the episode open and Land is asked again each tick.
+//     A refusal or a failed post leaves the episode open, so the next tick acts again.
 //     A reading that does not pass clears the episode.
-//     A failed post leaves the episode open.
 //   - A reading that awaits the operator's review of the beam's pull request asks for no landing.
 //     It posts one notice naming the pull request and `lym beam land <slug>`, and the episode stays open,
 //     so the landing is asked once a later reading passes.
@@ -341,10 +339,8 @@
 //     as one line opening `[operator] knock-off <slug> <key>:`; the post does not depend on a recorded orch strand.
 //     The post of a halt of class operator-step names its step whole, then the commands that close the run's user note,
 //     whose slug OperatorStepNote builds, lift the run's hold and resume the run.
-//   - A stall is a halt whose verdict is orch and that still stands,
-//     a running child whose driver is dead past its respawn cap,
-//     or a question an agent of the run asked in creel, read through KnockOff.Questions,
-//     that is neither answered nor settled.
+//   - A stall is a halt whose verdict is orch and still stands, a running child whose driver is dead past its respawn cap,
+//     or a question a run's agent asked in creel, read through KnockOff.Questions, that is neither answered nor settled.
 //     A stall that stood `beam.halt_chase_min` minutes gets a `[dobby chase]` line through KnockOff.Orch,
 //     which the hub wiring hands to the run relay;
 //     a question stall's chase line goes through the same seam, and QuestionChaseID reads its question id;
@@ -426,8 +422,7 @@
 //     and a failed read of the child status, the stop record or the pause record.
 //     It ends with the run's state entry, once the run is done or left the listing.
 //   - While the dobby watches any run and KnockOff.Reach reads the orch's slack button off or no operator configured,
-//     one warning per episode naming `lym slack` goes through Deps.Notice,
-//     which the hub wiring hands to the run relay.
+//     one warning per episode naming `lym slack` goes through Deps.Notice, which the hub wiring hands to the run relay.
 //     A reading that reaches the operator ends the episode, and so does a listing with no run to watch.
 //
 // The landing notice:
@@ -566,8 +561,7 @@
 //     That part then tells the stop.
 //     A finished child is no stop, so a normal landing tells no stop,
 //     while a failed Land or Worktree-Teardown row stops batten and tells its own.
-//     A stop is new when the derived state, batten's state, the child's state, whether the child is read
-//     or the episode changed.
+//     A stop is new when the derived state, batten's or the child's state, whether the child is read or the episode changed.
 //     The episode is a history length plus its newest entry's folded repeats, so a repeated block at one row counts.
 //   - A halted child's stop that Deps.RunWatch.ArbiterHolds reads as held by its arbiter keeps no reading and owes no line.
 //     A resume by the arbiter then leaves no stop to tell, and its hand-on or a passed deadline tells the stop.
@@ -608,8 +602,7 @@
 //   - The noticed holds are kept in State.Watches, so a re-exec sends no second line, and a failed post is retried.
 //     A new hold, by another process or with another start, is noticed again.
 //   - A line that went out is recorded as a run-notice event; it always wakes the orch and is never batched.
-//   - The stall chase runs earlier in the tick.
-//     So a hold whose gate stall's chase was sent gets no notice.
+//   - The stall chase runs earlier in the tick, so a hold whose gate stall's chase was sent gets no notice.
 //     One hold sends one line.
 //     While a pause holds that chase or its send fails, the notice goes.
 //   - The step only reads: it ends no process and frees no slot.
@@ -730,6 +723,13 @@
 //
 //   - Only the dobby wired with Deps.TenterBudget.EventsPath, the prime's, runs them, right after the tenter policy watch.
 //   - They read the events file the hub's tenter policy names under network.proxy.events.
+//   - A line names the budget, its limit, the amount, the host when the event has one, whether tenter enforced it
+//     and the event's time; the host is text the tented program chose, so it is cut to 253 bytes.
+//   - A line also names tenter's id of the start, the events file and the hub whose dobby read it.
+//     Every hub whose policy names that file writes to it, so the line says the start may be another hub's.
+//   - A destination gets one line for each session_bytes and daily_bytes event,
+//     and at most one line of each host_bytes and new_hosts budget a UTC day, by the event's time.
+//     The later events of that budget go to the dobby's log, and the next day's first line names their count.
 //
 // The login keep:
 //

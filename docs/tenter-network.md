@@ -127,6 +127,8 @@ network:
 - The budgets bound a rate, not a total: at 16 MiB a day, a 25 MB compressed tree takes two days.
 - lym alerts the orchestrating session when a session's budget or the day's budget is spent,
   and when the first host budget of a kind is spent each day.
+  An alert names tenter's id of the start, the events file and the hub whose dobby read it;
+  every hub whose policy names the same events file writes to it, so the start may be another hub's.
 - `lym gate test` runs read the same `_tenter/`, so this section covers what test runs reach.
 
 A tented program:

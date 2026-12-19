@@ -45,7 +45,7 @@ func newTenterBudgetHarness(t *testing.T) *tenterBudgetHarness {
 func (h *tenterBudgetHarness) read(t *testing.T) error {
 	t.Helper()
 	d := &daemon{
-		geom: Geometry{WorktreeName: "prime", StatePath: h.statePath},
+		geom: Geometry{HubName: "lym-test", WorktreeName: "prime", StatePath: h.statePath},
 		deps: Deps{
 			TenterBudget: TenterBudgetDeps{EventsPath: func() (string, error) { return h.eventsPath, nil }},
 			Notice: func(_ context.Context, line string) error {
@@ -93,6 +93,12 @@ func (h *tenterBudgetHarness) appendEvents(t *testing.T, lines ...string) {
 	}
 }
 
+// attribution is the part of an alert that names the start's id, the harness's events file and the reading hub.
+func (h *tenterBudgetHarness) attribution(start string) string {
+	return "; tenter start " + start + ", read from " + h.eventsPath + " by the dobby of hub lym-test; " +
+		"every hub whose tenter policy names that file writes to it, so the start may be another hub's"
+}
+
 // budgetEventLine renders a tenter budget event at at, naming host when it is not empty.
 func budgetEventLine(at, budget, host string, limit, amount int64) string {
 	hostField := ""
@@ -106,7 +112,7 @@ func budgetEventLine(at, budget, host string, limit, amount int64) string {
 func TestAlertTenterBudgets(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const sessionAlert = "[tenter] a tented program passed its session_bytes budget of 1048576 with 1048600; enforced; at 2026-12-11T12:00:01Z"
+	const sessionAlertHead = "[tenter] a tented program passed its session_bytes budget of 1048576 with 1048600; enforced; at 2026-12-11T12:00:01Z"
 	sessionEvent := budgetEventLine("2026-12-11T12:00:01Z", "session_bytes", "", 1048576, 1048600)
 
 	t.Run("TheFirstReadStartsAtTheEndAndEachLaterEventReachesBoth", func(t *testing.T) {
@@ -125,7 +131,7 @@ func TestAlertTenterBudgets(t *testing.T) {
 		}
 		file.Close()
 		h.mustRead(t)
-		want := []string{sessionAlert}
+		want := []string{sessionAlertHead + h.attribution("S1")}
 		if !slices.Equal(h.orch, want) || !slices.Equal(h.slack, want) {
 			t.Errorf("orch = %q, slack = %q; want %q at each", h.orch, h.slack, want)
 		}
@@ -155,7 +161,7 @@ func TestAlertTenterBudgets(t *testing.T) {
 		}
 		h.slackErr = nil
 		h.mustRead(t)
-		if len(h.orch) != 1 || !slices.Equal(h.slack, []string{sessionAlert}) || h.slackTries != 2 {
+		if len(h.orch) != 1 || !slices.Equal(h.slack, []string{sessionAlertHead + h.attribution("S1")}) || h.slackTries != 2 {
 			t.Errorf("orch = %q, slack = %q after %d tries; want one line at each after 2 Slack tries", h.orch, h.slack, h.slackTries)
 		}
 	})
@@ -183,18 +189,19 @@ func TestAlertTenterBudgets(t *testing.T) {
 			events = append(events, budgetEventLine("2026-12-11T12:00:00Z", "host_bytes", fmt.Sprintf("h%d.example", i), 262144, 262200))
 			events = append(events, budgetEventLine("2026-12-11T12:00:00Z", "new_hosts", fmt.Sprintf("n%d.example", i), 100, 101))
 		}
-		// A second start's session_bytes event that day sends its own line.
+		// A second start's session_bytes event that day sends its own line, naming its own start.
 		events = append(events, sessionEvent, strings.Replace(sessionEvent, `"S1"`, `"S2"`, 1))
 		h.appendEvents(t, events...)
 		h.mustRead(t)
 		h.appendEvents(t, budgetEventLine("2026-12-12T08:00:00Z", "host_bytes", "next.example", 262144, 262300))
 		h.mustRead(t)
 		want := []string{
-			"[tenter] a tented program passed its host_bytes budget of 262144 with 262200, host h0.example; enforced; at 2026-12-11T12:00:00Z",
-			"[tenter] a tented program passed its new_hosts budget of 100 with 101, host n0.example; enforced; at 2026-12-11T12:00:00Z",
-			sessionAlert,
-			sessionAlert,
-			"[tenter] a tented program passed its host_bytes budget of 262144 with 262300, host next.example; enforced; at 2026-12-12T08:00:00Z; 4 more host_bytes events on 2026-12-11 are in the dobby's log",
+			"[tenter] a tented program passed its host_bytes budget of 262144 with 262200, host h0.example; enforced; at 2026-12-11T12:00:00Z" + h.attribution("S1"),
+			"[tenter] a tented program passed its new_hosts budget of 100 with 101, host n0.example; enforced; at 2026-12-11T12:00:00Z" + h.attribution("S1"),
+			sessionAlertHead + h.attribution("S1"),
+			sessionAlertHead + h.attribution("S2"),
+			"[tenter] a tented program passed its host_bytes budget of 262144 with 262300, host next.example; enforced; at 2026-12-12T08:00:00Z" +
+				h.attribution("S1") + "; 4 more host_bytes events on 2026-12-11 are in the dobby's log",
 		}
 		if !slices.Equal(h.orch, want) || !slices.Equal(h.slack, want) {
 			t.Errorf("orch = %q\nslack = %q\nwant %q at each", h.orch, h.slack, want)
@@ -211,7 +218,7 @@ func TestAlertTenterBudgets(t *testing.T) {
 		h.mustRead(t)
 		h.appendEvents(t, budgetEventLine("2026-12-11T12:00:00Z", "host_bytes", strings.Repeat("a", 300), 262144, 262200))
 		h.mustRead(t)
-		want := "[tenter] a tented program passed its host_bytes budget of 262144 with 262200, host " + strings.Repeat("a", 253) + "; enforced; at 2026-12-11T12:00:00Z"
+		want := "[tenter] a tented program passed its host_bytes budget of 262144 with 262200, host " + strings.Repeat("a", 253) + "; enforced; at 2026-12-11T12:00:00Z" + h.attribution("S1")
 		if !slices.Equal(h.orch, []string{want}) {
 			t.Errorf("orch = %q; want %q", h.orch, want)
 		}
