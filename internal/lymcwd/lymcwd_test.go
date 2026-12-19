@@ -298,8 +298,8 @@ func TestResolve_AnchorScenario(t *testing.T) {
 		requireOutsideAnchor(t, secondDir)
 	})
 
-	// A worktree checked out before its marker is written, on a hub whose prime anchors at a subdirectory,
-	// is refused by every resolver that takes a path in it.
+	// The hub's prime anchors at a subdirectory, and a worktree is checked out before its marker is written.
+	// Every resolver that takes a path in that worktree refuses it.
 	// Its root is never taken as its anchor, so no lym file lands there; once the marker is written, it resolves.
 	t.Run("unrecorded worktree on a subdirectory-anchored hub", func(t *testing.T) {
 		primeName := strings.TrimSuffix(filepath.Base(base.HubPath), fabriclayout.HubSuffix)
