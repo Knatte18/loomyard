@@ -9,13 +9,13 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/gopanic"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -124,17 +124,14 @@ func branchStopWayForward(reader *snapshotReader, b fabriclayout.BranchOutcome) 
 // A non-transport failure wins over a transport one, so a retrying caller never retries a refusal.
 func lsRemoteOnce(warpRepo, recordsRepo *gitrepo.Repo, warpDir, recordsDir string, opts ReconcileOptions) (warp, records map[string]string, err error) {
 	var warpErr, recordsErr error
-	var wait sync.WaitGroup
-	wait.Add(2)
-	go func() {
-		defer wait.Done()
+	var probes gopanic.Group
+	probes.Go(func() {
 		warp, warpErr = lsRemoteHeads(warpRepo, fabriclayout.RepoCode, warpDir, opts)
-	}()
-	go func() {
-		defer wait.Done()
+	})
+	probes.Go(func() {
 		records, recordsErr = lsRemoteHeads(recordsRepo, fabriclayout.RepoRecords, recordsDir, opts)
-	}()
-	wait.Wait()
+	})
+	probes.Wait()
 
 	switch {
 	case warpErr != nil && !gitexec.IsTransportFailure(warpErr):

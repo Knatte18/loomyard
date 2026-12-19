@@ -9,13 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/gopanic"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -231,7 +231,7 @@ type addRead struct {
 	// facts are copied into the snapshot after every read and action list.
 	facts fabriccore.AddFacts
 
-	probes       sync.WaitGroup
+	probes       gopanic.Group
 	probeCode    bool
 	weftProbe    weftLeftover
 	weftProbeErr error
@@ -331,15 +331,13 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 	s.probeCode = opts.probesOrigins() && (!codeExists || opts.AdoptOnly)
 	if s.probeCode {
 		code := reader.repo(l.WorktreePath())
-		s.probes.Add(1)
-		go func() {
-			defer s.probes.Done()
+		s.probes.Go(func() {
 			s.codeTipErr = opts.RetryOriginReadInTransit("warp", func() error {
 				var err error
 				s.codeTip, err = remoteHeadTip(code, l.WorktreePath(), codeBranch)
 				return err
 			})
-		}()
+		})
 	}
 	if opts.OriginBranch != "" {
 		// Reading the branch as absent on origin also drops a tracking ref a fetch of the author's records left.
@@ -348,15 +346,13 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 	}
 	// The add's reader is not safe for concurrent use, so the weft probe reads through its own.
 	weftProbeReader := newSnapshotReader(l.HubPath, nil)
-	s.probes.Add(1)
-	go func() {
-		defer s.probes.Done()
+	s.probes.Go(func() {
 		s.weftProbeErr = opts.RetryOriginReadInTransit("weft", func() error {
 			var err error
 			s.weftProbe, err = weftLiveness(weftProbeReader, l, slug, weftBranch, weftExists, opts)
 			return err
 		})
-	}()
+	})
 	return nil
 }
 

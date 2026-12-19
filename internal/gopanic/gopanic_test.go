@@ -1,4 +1,4 @@
-// gopanic_test.go pins that a goroutine's panic reaches the catcher its context carries.
+// gopanic_test.go pins where a goroutine's panic goes: the catcher its context carries, or a group's waiter.
 
 package gopanic_test
 
@@ -10,6 +10,22 @@ import (
 	"github.com/Knatte18/loomyard/internal/gopanic"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func TestGroup_WaitRaisesAGoroutinesPanicOnItsCaller(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	var group gopanic.Group
+	group.Go(func() { panic("boom") })
+	raised := func() (recovered any) {
+		defer func() { recovered = recover() }()
+		group.Wait()
+		return nil
+	}()
+	if text, _ := raised.(string); !strings.HasPrefix(text, "boom\n") {
+		t.Errorf("Wait panicked with %v; want the goroutine's panic value and stack", raised)
+	}
+	group.Wait()
+}
 
 func TestGo_HandsAPanicToTheContextsCatcher(t *testing.T) {
 	tiergate.Require(t, 0)
