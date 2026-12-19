@@ -19,8 +19,13 @@
   With none recorded, the anchor is `"."`,
   but a resolver that takes a path in an existing worktree refuses one whose hub's prime records a subdirectory anchor:
   that worktree's root is never its anchor.
+  The Bolt checkout and a records sibling record none and are not refused.
 - Code outside `lymcwd` gets another worktree's `Location` through `lymcwd.NamedWorktree(hubPath, name)`.
   The `Location` is at that worktree's own anchor.
+- A caller that places files under another worktree's anchor, and can meet one on disk with no marker,
+  uses `NamedWorktreeForWrite`, which refuses it as the resolvers do.
+- A caller that reports or removes a pair resolves it through `ResolveForCleanup`,
+  which also takes a pair whose records sibling was never made.
 - Only `fabricengine` writes the marker or reads it from git; `lymcwd` reads the working tree alone.
 - `lymcwd` imports the standard library, `internal/dotgit`, `internal/lymdirs` and `internal/weftname` only.
 

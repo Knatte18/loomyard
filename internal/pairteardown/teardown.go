@@ -855,7 +855,7 @@ func (t *Teardown) TaskWorktreeGone(slug string) (bool, error) {
 
 // taskLocation resolves the present task worktree's own location.
 func (t *Teardown) taskLocation(slug string) (*lymcwd.Location, error) {
-	return lymcwd.ResolveWorktree(fabricengine.WorktreePath(t.prime, slug))
+	return lymcwd.ResolveForCleanup(fabricengine.WorktreePath(t.prime, slug))
 }
 
 // probeQuiet answers whether the present task worktree's driver is quiet:

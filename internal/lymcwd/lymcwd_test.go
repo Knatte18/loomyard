@@ -324,6 +324,17 @@ func TestResolve_AnchorScenario(t *testing.T) {
 
 		writeAnchor(t, base.HubPath, "fresh", "backend")
 		requireAnchorRel(t, freshBackendDir, "backend")
+
+		// Neither the Bolt checkout nor a records sibling ever records an anchor.
+		for _, name := range []string{lymcwd.BoltDirName, weftname.SiblingPath("", "gone")} {
+			dir := filepath.Join(base.HubPath, name)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatalf("mkdir %s: %v", dir, err)
+			}
+			if got, err := lymcwd.NamedWorktreeForWrite(base.HubPath, name); err != nil || got.AnchorRel != "." {
+				t.Errorf("NamedWorktreeForWrite(%q) = (%+v, %v); want AnchorRel %q and no error", name, got, err, ".")
+			}
+		}
 	})
 }
 

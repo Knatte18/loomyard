@@ -13,7 +13,8 @@
 // Both change together, with the geometryTokenOwners row of TestEnforcement_GeometryLiterals as the third site.
 // Hub discovery ignores the name:
 // the hub is the worktree root's parent, and looksLikeHub checks its structure.
-// A hub that still carries the older suffix therefore resolves, and only the display-only RepoName degrades.
+// A hub that still carries the older suffix therefore resolves, but its display-only RepoName degrades.
+// The refusal of a worktree with no recorded anchor is off there too, since the prime's name is derived from the suffix.
 // Such a hub is never renamed in place.
 // The tmux socket key is bound to the hub's absolute path.
 // An operator removes the old container by hand and re-clones; `clone --reset` resolves the new suffix only.
@@ -22,6 +23,7 @@ package lymcwd
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +49,10 @@ var ErrNotAGitRepo = errors.New("not a git repository")
 // It applies only while its hub's prime records a subdirectory anchor.
 // Such a worktree is still being made, or lost its marker, and its root is never its anchor.
 var ErrAnchorNotRecorded = errors.New("worktree records no lym anchor")
+
+// ErrRecordsSiblingMissing is returned beside ErrAnchorNotRecorded when the worktree has no records sibling directory.
+// The creation of such a pair has not finished: it is still running, or it died.
+var ErrRecordsSiblingMissing = errors.New("the worktree's records sibling is missing")
 
 // Location represents the resolved coordinates of a legal lym worktree.
 // It records the repo name, the hub path, the worktree name within that hub, and the anchor subpath in AnchorRel.
@@ -107,6 +113,46 @@ func ResolveWorktree(worktreeRoot string) (*Location, error) {
 // It is how code outside this package gets the Location of a worktree other than the acting one.
 func NamedWorktree(hubPath, name string) (*Location, error) {
 	anchorRel, err := anchorRelOrRoot(hubPath, name)
+	if err != nil {
+		return nil, err
+	}
+	return &Location{
+		RepoName:     strings.TrimSuffix(filepath.Base(hubPath), hubSuffix),
+		HubPath:      hubPath,
+		WorktreeName: name,
+		AnchorRel:    anchorRel,
+	}, nil
+}
+
+// ResolveForCleanup builds a Location like ResolveWorktree, for a caller that reports or removes a pair.
+// A worktree with no records sibling, whose creation has not finished, resolves too, anchored at its root,
+// so that a pair whose creation died can still be listed and removed.
+// No new files belong under such a Location.
+func ResolveForCleanup(worktreeRoot string) (*Location, error) {
+	location, err := ResolveWorktree(worktreeRoot)
+	if !errors.Is(err, ErrRecordsSiblingMissing) {
+		return location, err
+	}
+	return NamedWorktree(filepath.Dir(worktreeRoot), filepath.Base(worktreeRoot))
+}
+
+// NamedWorktreeForWrite builds a worktree's Location for a caller that writes under its anchor.
+// The hub is at hubPath, and name is the worktree's name in it.
+// It refuses a worktree on disk with no anchor, with ErrAnchorNotRecorded, on a subdirectory-anchored hub.
+// A worktree with no directory gets its recorded anchor, or "." when none is recorded.
+// It applies no cwd gate and spawns no git.
+func NamedWorktreeForWrite(hubPath, name string) (*Location, error) {
+	info, err := os.Stat(filepath.Join(hubPath, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return NamedWorktree(hubPath, name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return NamedWorktree(hubPath, name)
+	}
+	anchorRel, err := madeWorktreeAnchorRel(hubPath, name)
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +271,8 @@ func anchorRelOrRoot(hubPath, name string) (string, error) {
 // A worktree in the moment between its checkout and its marker's write is such a case.
 // A "." there would place every lym file at the root of a worktree whose anchor is a subdirectory.
 // A hub mid-clone, whose prime records nothing yet, and a repository that is no hub still fall back to ".".
+// The hub's Bolt checkout and a records sibling have no marker of their own, so both get "." too.
+// With no records sibling directory the error also wraps ErrRecordsSiblingMissing.
 func madeWorktreeAnchorRel(hubPath, name string) (string, error) {
 	anchor, found, err := readRecordedAnchor(hubPath, name)
 	if err != nil {
@@ -234,7 +282,7 @@ func madeWorktreeAnchorRel(hubPath, name string) (string, error) {
 		return anchor, nil
 	}
 	prime := strings.TrimSuffix(filepath.Base(hubPath), hubSuffix)
-	if prime == name {
+	if name == prime || name == BoltDirName || strings.HasSuffix(name, weftname.Suffix) {
 		return ".", nil
 	}
 	primeAnchor, primeFound, err := readRecordedAnchor(hubPath, prime)
@@ -244,11 +292,23 @@ func madeWorktreeAnchorRel(hubPath, name string) (string, error) {
 	if !primeFound || primeAnchor == "." {
 		return ".", nil
 	}
-	marker := filepath.Join(weftname.SiblingPath(hubPath, name), AnchorFileName)
-	return "", fmt.Errorf("%w: %s is absent, and the hub's prime %s anchors at %s, so the root of %s is no anchor; "+
+	sibling := weftname.SiblingPath(hubPath, name)
+	root := filepath.Join(hubPath, name)
+	if _, err := os.Stat(sibling); errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("%w: %w: %s does not exist, and the hub's prime %s anchors at %s, so the root of %s is no anchor; "+
+			"a worktree being made gets it within a moment, so run the command again; "+
+			"a worktree whose creation died is removed with `lym fabric remove --force %s`",
+			ErrAnchorNotRecorded, ErrRecordsSiblingMissing, sibling, prime, primeAnchor, root, name)
+	}
+	marker := filepath.Join(sibling, AnchorFileName)
+	state := "absent"
+	if _, err := os.Stat(marker); err == nil {
+		state = "empty"
+	}
+	return "", fmt.Errorf("%w: %s is %s, and the hub's prime %s anchors at %s, so the root of %s is no anchor; "+
 		"a worktree being made gets its marker within a moment, so run the command again; "+
 		"a worktree made in full with none needs its anchor written into %s and committed there with `git -C %s`",
-		ErrAnchorNotRecorded, marker, prime, primeAnchor, filepath.Join(hubPath, name), marker, filepath.Dir(marker))
+		ErrAnchorNotRecorded, marker, state, prime, primeAnchor, root, marker, sibling)
 }
 
 // MainWorktreeRoot returns the root of the main worktree of the git repository that holds dir.

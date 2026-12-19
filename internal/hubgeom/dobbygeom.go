@@ -30,7 +30,8 @@ import (
 // MoveRecords holds the anchor-move record paths of the worktree's own records worktree and of the prime's.
 // The prime's path appears once when the worktree is the prime.
 // A worktree with no directory in the hub is an error naming it.
-// So is a lym executable that cannot be located or an anchor that cannot be read.
+// So is a lym executable that cannot be located, an anchor that cannot be read,
+// or a worktree with no recorded anchor on a subdirectory-anchored hub.
 func DobbyGeometry(prime *lymcwd.Location, worktree string) (dobbyengine.Geometry, error) {
 	root := filepath.Join(prime.HubPath, worktree)
 	if info, err := os.Stat(root); err != nil || !info.IsDir() {
@@ -47,7 +48,7 @@ func DobbyGeometry(prime *lymcwd.Location, worktree string) (dobbyengine.Geometr
 		slug = ""
 	} else {
 		var err error
-		own, err = lymcwd.NamedWorktree(prime.HubPath, worktree)
+		own, err = lymcwd.NamedWorktreeForWrite(prime.HubPath, worktree)
 		if err != nil {
 			return dobbyengine.Geometry{}, fmt.Errorf("hubgeom: read the anchor of the worktree %q: %w", worktree, err)
 		}
@@ -148,7 +149,7 @@ func namedDobbyBeamDir(location *lymcwd.Location, slug string) (string, error) {
 	if slug == "" {
 		return DobbyBeamDir(prime), nil
 	}
-	worktree, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+	worktree, err := lymcwd.NamedWorktreeForWrite(prime.HubPath, slug)
 	if err != nil {
 		return "", fmt.Errorf("hubgeom: read the anchor of the worktree %q: %w", slug, err)
 	}

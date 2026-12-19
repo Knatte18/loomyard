@@ -4,17 +4,20 @@
 package fabricengine
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
 // CodeWorktrees lists the code worktrees of the repository that the worktree at worktreePath belongs to.
 // The main worktree comes first.
-// A prunable entry and an entry whose directory no longer exists are skipped;
-// any other failure to resolve an entry is returned naming its path.
+// A prunable entry and an entry whose directory no longer exists are skipped.
+// So is an entry with no records sibling on a subdirectory-anchored hub, with a warning, since it has no anchor yet.
+// Any other failure to resolve an entry is returned naming its path.
 func CodeWorktrees(worktreePath string) ([]fabriclayout.CodeWorktree, error) {
 	entries, err := List(worktreePath)
 	if err != nil {
@@ -30,6 +33,10 @@ func CodeWorktrees(worktreePath string) ([]fabriclayout.CodeWorktree, error) {
 			continue
 		}
 		l, err := lymcwd.ResolveWorktree(path)
+		if errors.Is(err, lymcwd.ErrRecordsSiblingMissing) {
+			logger.Warn("fabricengine: a pair that is not fully created is left out of the code worktrees", "worktree", path, "error", err)
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("fabricengine: resolve code worktree %s: %w", path, err)
 		}
@@ -58,6 +65,9 @@ func PairCompleteAt(path string) (ok bool, reason string, err error) {
 		return false, "", err
 	}
 	l, err := lymcwd.ResolveWorktree(path)
+	if errors.Is(err, lymcwd.ErrRecordsSiblingMissing) {
+		return false, "the pair's other-side worktree is missing", nil
+	}
 	if err != nil {
 		return false, "", fmt.Errorf("fabricengine: resolve code worktree %s: %w", path, err)
 	}

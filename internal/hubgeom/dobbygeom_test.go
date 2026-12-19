@@ -3,6 +3,7 @@
 package hubgeom
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -143,6 +144,21 @@ func TestDobbyGeometry(t *testing.T) {
 	t.Parallel()
 
 	hub, prime := dobbyHub(t)
+
+	// A worktree on disk with no marker, on a hub whose prime anchors at a subdirectory, gets no paths.
+	// The anchor resolver takes the prime's name from the hub's, so the marker it reads is some-hub's.
+	primeRecords := fabricengine.RecordsWorktreePath(prime, "some-hub")
+	for _, dir := range []string{primeRecords, filepath.Join(hub, "unrecorded")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(primeRecords, lymcwd.AnchorFileName), []byte("sub\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DobbyGeometry(prime, "unrecorded"); !errors.Is(err, lymcwd.ErrAnchorNotRecorded) {
+		t.Errorf("DobbyGeometry(unrecorded) error = %v; want ErrAnchorNotRecorded", err)
+	}
 
 	tests := []struct {
 		worktree   string
