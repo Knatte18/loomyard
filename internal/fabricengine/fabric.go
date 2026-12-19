@@ -3,6 +3,7 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -94,12 +95,24 @@ type SyncOptions struct {
 	// SingleAttempt makes a push that cannot reach origin fail after one transport attempt, with no backoff.
 	// A rejection is still retried over the push backoff.
 	SingleAttempt bool
+	// Context carries the network gate a pull's or push's pause admission goes through, ahead of the installed gate.
+	// A wait there that the carried gate's context ends fails the verb with that context's error.
+	// nil carries none.
+	Context context.Context
 	// ceiling is the newest commit a push of one side may send, empty for the branch's tip.
 	ceiling string
 	// branch is the branch a push of one side sends, empty for the branch its worktree's HEAD names.
 	branch string
 	// landings are the landing commits a push of a parent branch carries, which its refusal names.
 	landings []string
+}
+
+// callContext returns the context the options' network calls go out under, the background when they carry none.
+func (o SyncOptions) callContext() context.Context {
+	if o.Context == nil {
+		return context.Background()
+	}
+	return o.Context
 }
 
 // EnvSyncOptions reads FABRIC_SKIP_GIT and FABRIC_SKIP_PUSH and returns the SyncOptions they describe.

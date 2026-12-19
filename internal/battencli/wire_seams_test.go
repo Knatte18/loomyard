@@ -459,7 +459,7 @@ func TestWire_PointsTheNetworkGateAtItsSlug(t *testing.T) {
 	}))
 
 	wiredPrime(t)
-	_, done := pauserecord.Network("git fetch")
+	_, done, _ := pauserecord.NetworkContext(context.Background(), "git fetch")
 	done()
 
 	if !slept {

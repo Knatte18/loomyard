@@ -6,6 +6,7 @@
 package battencli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -27,7 +28,7 @@ import (
 
 // catchUpOver runs the catch-up of the hub over the pairs of slugs, through the production seams.
 func catchUpOver(h *hubforge.Hub, slugs ...string) (dobbyengine.CatchUpReport, error) {
-	return dobbyengine.CatchUp(HubCatchUp(h.Location, func() ([]string, error) { return slugs, nil }))
+	return dobbyengine.CatchUp(HubCatchUp(context.Background(), h.Location, func() ([]string, error) { return slugs, nil }))
 }
 
 // recordsTip returns the tip of the records branch on the hub's records origin.
@@ -255,7 +256,7 @@ func TestHubCatchUpReads(t *testing.T) {
 			t.Fatalf("ResolveWorktree() = %v; want nil", err)
 		}
 
-		err = fetchRunForCatchUp(prime, "ghost")
+		err = fetchRunForCatchUp(context.Background(), prime, "ghost")
 
 		if !errors.Is(err, fabricengine.ErrRecordsLayout) {
 			t.Errorf("fetchRunForCatchUp() error = %v; want it to wrap ErrRecordsLayout", err)
@@ -283,7 +284,7 @@ func TestHubCatchUpReads(t *testing.T) {
 		t.Parallel()
 		h := copyHub(t, hubforge.Shape{Anchor: "."})
 
-		got := HubCatchUp(h.Location, func() ([]string, error) { return nil, nil }).Launcher
+		got := HubCatchUp(context.Background(), h.Location, func() ([]string, error) { return nil, nil }).Launcher
 
 		want := dobbyengine.Launcher{BoardDir: fabriclayout.BoardDir(h.Location.HubPath), Shortname: hubforge.TestShortname}
 		if got != want {

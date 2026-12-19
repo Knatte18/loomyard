@@ -3,6 +3,7 @@
 package battencli
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -23,7 +24,7 @@ func TestDetachNotice_IsPostedOncePerDetach(t *testing.T) {
 		hubRecord
 	)
 	c := newFakeReceiver(t, nil)
-	record := HubCatchUp(c.location, nil).NoticeDetachOnce
+	record := HubCatchUp(context.Background(), c.location, nil).NoticeDetachOnce
 	steps := []struct {
 		name      string
 		reader    int

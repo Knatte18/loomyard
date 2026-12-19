@@ -3,6 +3,7 @@
 package battencli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -68,10 +69,11 @@ func (c *battenCLI) catchUpRun() error {
 // wireCatchUpSeams fills the catch-up and detach seams of a pass of slug's run over the prime location.
 // A seam already set is kept.
 // A pass catches up over its own run alone, so a hand pass fetches only that run's branches.
+// The catch-up's fetches, pulls and pushes go out under the pass's network context.
 func (c *battenCLI) wireCatchUpSeams(location *lymcwd.Location, slug string) {
 	if c.catchUp == nil {
 		c.catchUp = func() (dobbyengine.CatchUpReport, error) {
-			return dobbyengine.CatchUp(HubCatchUp(location, func() ([]string, error) { return []string{slug}, nil }))
+			return dobbyengine.CatchUp(HubCatchUp(c.networkContext(), location, func() ([]string, error) { return []string{slug}, nil }))
 		}
 	}
 	if c.detachNotice == nil {
@@ -244,7 +246,9 @@ func (c *battenCLI) ownerAndSubject() (owner, subject string, ok bool) {
 // The catch-up removes the hub's desktop launcher once this machine owns nothing there.
 // A hub with no shortname keeps none.
 // NoticeDetachOnce keeps one record per detach of a run, which every notice of that detach in the hub shares.
-func HubCatchUp(prime *lymcwd.Location, runs func() ([]string, error)) dobbyengine.CatchUpDeps {
+// The Bolt pull, the fetches, the pushes and a hand-over go through the network gate ctx carries.
+// That gate goes ahead of the installed one.
+func HubCatchUp(ctx context.Context, prime *lymcwd.Location, runs func() ([]string, error)) dobbyengine.CatchUpDeps {
 	shortname, _ := fabricengine.ReadShortname(fabriclayout.BoltDir(prime.HubPath))
 	pushSeams := catchUpPushSeams{
 		Pair:     catchUpPair,
@@ -255,14 +259,14 @@ func HubCatchUp(prime *lymcwd.Location, runs func() ([]string, error)) dobbyengi
 	}
 	return dobbyengine.CatchUpDeps{
 		Launcher: dobbyengine.Launcher{BoardDir: fabriclayout.BoardDir(prime.HubPath), Shortname: shortname},
-		PullBolt: func() error { return pullBoltForCatchUp(prime) },
+		PullBolt: func() error { return pullBoltForCatchUp(ctx, prime) },
 		Register: func() error { return registerThisMachine(prime) },
 		Runs:     runs,
-		FetchRun: func(slug string) error { return fetchRunForCatchUp(prime, slug) },
+		FetchRun: func(slug string) error { return fetchRunForCatchUp(ctx, prime, slug) },
 		ReadRun:  func(slug string) (dobbyengine.CatchUpRun, error) { return readRunForCatchUp(prime, slug) },
-		PushOwed: func(slug string) error { return pushOwedForCatchUp(prime, slug, pushSeams) },
+		PushOwed: func(slug string) error { return pushOwedForCatchUp(ctx, prime, slug, pushSeams) },
 		HandOver: func(slug, owner string) error {
-			return pairteardown.HandOverOwnedElsewhere(prime, slug, owner, pairteardown.RunPush{})
+			return pairteardown.HandOverOwnedElsewhere(prime, slug, owner, pairteardown.RunPush{Context: ctx})
 		},
 		ApplyPauseIntents: func(slugs []string) error { return tendercli.PauseIntentEntries(prime, slugs) },
 		NoticeDetachOnce: func(slug string, detached bool, post func() (bool, error)) {
@@ -285,7 +289,8 @@ func boltStands(prime *lymcwd.Location) (bool, error) {
 // pullBoltForCatchUp brings the hub's Bolt level with origin.
 // Each local change the pull's replay lost or refused is recorded in the hub's event record once the pull returns.
 // BOARD_SKIP_GIT and BOARD_SKIP_PUSH skip the pull, as they skip every board write.
-func pullBoltForCatchUp(prime *lymcwd.Location) error {
+// The pull goes through the network gate ctx carries.
+func pullBoltForCatchUp(ctx context.Context, prime *lymcwd.Location) error {
 	stands, err := boltStands(prime)
 	if err != nil || !stands {
 		return err
@@ -294,7 +299,7 @@ func pullBoltForCatchUp(prime *lymcwd.Location) error {
 		return nil
 	}
 	rec := fabricengine.NewMutations(prime.HubPath)
-	skipped, detail, err := fabricengine.NewBolt(fabriclayout.BoltDir(prime.HubPath)).Pull(fabricengine.SyncOptions{}, rec)
+	skipped, detail, err := fabricengine.NewBolt(fabriclayout.BoltDir(prime.HubPath)).Pull(fabricengine.SyncOptions{Context: ctx}, rec)
 	boardengine.AppendReplayLosses(fabriclayout.BoardDir(prime.HubPath), "", rec.TakeReplayLosses())
 	if err != nil {
 		return err
@@ -350,18 +355,19 @@ func catchUpPair(prime *lymcwd.Location, slug string) (*lymcwd.Location, bool, e
 // fetchRunForCatchUp fetches the branches of the run of slug from origin.
 // A fetch that fails in the local repository is returned as is, naming the local refs whose tips do not read.
 // A records layout the fetch cannot read is returned as is, with the refspecs that restore it.
+// A fetch a cancel ended is returned as is.
 // Any other failed fetch reads as an unreachable origin.
-func fetchRunForCatchUp(prime *lymcwd.Location, slug string) error {
+func fetchRunForCatchUp(ctx context.Context, prime *lymcwd.Location, slug string) error {
 	pair, stands, err := catchUpPair(prime, slug)
 	if err != nil {
 		return err
 	}
 	if stands {
-		err = fabricengine.FetchPairTips(pair)
+		err = fabricengine.FetchPairTips(ctx, pair)
 	} else {
-		err = fabricengine.FetchRecords(prime)
+		err = fabricengine.FetchRecords(ctx, prime)
 	}
-	if errors.Is(err, fabricengine.ErrRecordsLayout) || errors.Is(err, fabricengine.ErrFetchFailedLocally) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, fabricengine.ErrRecordsLayout) || errors.Is(err, fabricengine.ErrFetchFailedLocally) {
 		return err
 	}
 	if err != nil {
@@ -441,8 +447,8 @@ type catchUpPushSeams struct {
 // A push that stays owed starts that worktree's pusher and counts as done, so the run still starts.
 // So does the pair of a run whose records a landing holds back.
 // A push that meets another machine's takeover entry hands the run over, and ends the call with nil.
-func pushOwedForCatchUp(prime *lymcwd.Location, slug string, seams catchUpPushSeams) error {
-	push := pairteardown.RunPush{LockWait: seams.LockWait, BackoffSleep: seams.BackoffSleep, OwedUnrecorded: true}
+func pushOwedForCatchUp(ctx context.Context, prime *lymcwd.Location, slug string, seams catchUpPushSeams) error {
+	push := pairteardown.RunPush{LockWait: seams.LockWait, BackoffSleep: seams.BackoffSleep, OwedUnrecorded: true, Context: ctx}
 	start := func(target runpusher.Target) {
 		runpusher.RestartPusher(func() (bool, error) { return seams.Start(target) }, target.Location.WorktreePath())
 	}

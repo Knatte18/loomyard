@@ -189,7 +189,8 @@ func pushLockBusyError(lockDir string, lockWait time.Duration) error {
 // The push then returns a *TakeoverError, or an error wrapping ErrHandedOver after this machine handed the run over.
 // Each side it pushes is marked pending before the lock is taken and re-read after it is released,
 // so a code commit made while another holder pushes is pushed by whichever holder releases last.
-// It stays admitted by the process's pause gate until it returns.
+// It stays admitted by the pause gate opts.Context carries, else the process's, until it returns.
+// A wait there that the carried gate's context ends returns that context's error, with nothing pushed.
 // For a pair, not the prime, it holds the pair's teardown lock shared through the push.
 // While any holder has that lock exclusive it pushes nothing.
 // It then returns an empty PushResult and an error wrapping ErrPairPushRunning.
@@ -227,7 +228,10 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 	if opts.SkipGit || opts.SkipPush {
 		return fabriclayout.PushResult{}, nil
 	}
-	leaveGate := pauserecord.Admit(pushLockGateOp)
+	leaveGate, err := pauserecord.AdmitContext(opts.callContext(), pushLockGateOp)
+	if err != nil {
+		return fabriclayout.PushResult{}, fmt.Errorf("fabricengine: push the pair at %s: %w", l.WorktreePath(), err)
+	}
 	defer leaveGate()
 
 	isPrime, err := IsPrimeWorktree(l)

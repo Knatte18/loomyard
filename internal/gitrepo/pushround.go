@@ -64,7 +64,8 @@ func SetPushRoundWindow(window time.Duration) {
 // TryHoldPushRound takes the push round lock of the repository this checkout belongs to, without waiting for it.
 // While it is held, no push round of any process transfers.
 // It reports held false, with nothing taken, while another holder has the lock.
-// It passes the process's pause gate before it takes the lock and stays admitted until the release.
+// Before it takes the lock, it passes the pause gate the handle's context carries, else the process's.
+// It stays admitted until the release.
 func (r *Repo) TryHoldPushRound() (release func() error, held bool, err error) {
 	return r.tryHoldCommonDirLock(pushRoundLockFileName, pushRoundGateOp)
 }
@@ -127,7 +128,10 @@ func (r *Repo) pushManyInRound(requests []roundRequest) []error {
 	if err != nil {
 		return failAll(err)
 	}
-	leaveGate := pauserecord.Admit(pushRoundGateOp)
+	leaveGate, err := pauserecord.AdmitContext(r.callContext(), pushRoundGateOp)
+	if err != nil {
+		return failAll(fmt.Errorf("gitrepo: push in the push round of %s: %w", r.path, err))
+	}
 	defer leaveGate()
 
 	dir := filepath.Join(commonDir, pushRoundDirName)

@@ -4,12 +4,15 @@
 package gitexec_test
 
 import (
+	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/hostwait"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -53,6 +56,59 @@ func TestRemoteHost(t *testing.T) {
 	}
 }
 
+// TestRunGit_AHostProbeWaitsAtTheGateTheCallsContextCarries sets process-global state, so it is not parallel.
+//
+//testtiming:keep drives the real probe of a standing host wait under a pause, which a stand-in probe skips
+func TestRunGit_AHostProbeWaitsAtTheGateTheCallsContextCarries(t *testing.T) {
+	tiergate.Require(t, 1)
+	recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
+	if _, err := pauserecord.Update(recordPath, hostEpoch, func(record *pauserecord.Record) error {
+		record.Live = []pauserecord.Entry{{Scope: pauserecord.ScopeHub, PausedAt: hostEpoch}}
+		return nil
+	}); err != nil {
+		t.Fatalf("pauserecord.Update() = %v; want nil", err)
+	}
+	pass, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	carried := pauserecord.WithGate(pass, pauserecord.Gate{
+		Geometry: pauserecord.Geometry{RecordPath: recordPath},
+		Notify:   func(string) {},
+		Sleep: func(ctx context.Context, _ time.Duration) error {
+			cancel()
+			return ctx.Err()
+		},
+	})
+
+	now := hostEpoch
+	hostSleeps := 0
+	gate := hostwait.Gate{
+		Dir: t.TempDir(),
+		Now: func() time.Time { return now },
+		Sleep: func(d time.Duration) {
+			hostSleeps++
+			now = now.Add(d)
+		},
+	}
+	// The host does not resolve, so a probe that no gate holds reaches nothing.
+	if err := gate.NoteNetworkFailure("probe.invalid", hostEpoch); err != nil {
+		t.Fatalf("NoteNetworkFailure() = %v; want nil", err)
+	}
+	gitexec.SetHostGateForTest(t, gate)
+
+	_, err := gitexec.RunContext(carried, []string{"ls-remote", "https://probe.invalid/o/r.git"}, t.TempDir())
+
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("RunContext() = %v; want an error wrapping context.Canceled", err)
+	}
+	if hostSleeps != 0 {
+		t.Errorf("host sleeps of the cancelled call = %d; want 0", hostSleeps)
+	}
+	// An unheld probe that the host answered would have ended the wait.
+	if waited, _, err := gate.Wait("probe.invalid", nil, nil); err != nil || waited != hostwait.FirstWait {
+		t.Errorf("Wait() after the cancelled call = %v, %v; want %v, nil, the wait still standing", waited, err, hostwait.FirstWait)
+	}
+}
+
 // TestRunGit_ACallWhoseHostWaitOutlastsTheLimitRunsNoGit sets process-global state.
 // Neither it nor its rows are parallel.
 //
@@ -86,7 +142,7 @@ func TestRunGit_ACallWhoseHostWaitOutlastsTheLimitRunsNoGit(t *testing.T) {
 			}
 			gitexec.SetHostGateForTest(t, gate)
 			probes := 0
-			gitexec.SetHostProbeForTest(t, func(string, string) bool {
+			gitexec.SetHostProbeForTest(t, func(context.Context, string, string) bool {
 				probes++
 				return false
 			})

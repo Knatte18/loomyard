@@ -340,7 +340,9 @@ func (b *Bolt) commitWrites(route *tentBoard, repo *gitrepo.Repo, writes []BoltW
 // A Bolt dirty with any other file, or diverged, cannot be brought up to date:
 // it returns a non-empty skip with a detail naming the way forward.
 // A Bolt with no upstream, and a pull honoring SkipGit, does nothing.
-// It passes the process's pause gate before it fetches and stays admitted until it returns.
+// Before it fetches, it passes the pause gate opts.Context carries, else the process's.
+// It stays admitted until it returns.
+// A wait there that the carried gate's context ends returns that context's error, with nothing fetched.
 // It fetches holding no lock and never holds the board write lock while it waits on the push lock.
 // Inside a tent, the host runs the pull of the hub's own Bolt checkout and takes those locks itself.
 // rec then records nothing of what the pull moved.
@@ -348,7 +350,10 @@ func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, st
 	if opts.SkipGit {
 		return "", "", nil
 	}
-	leaveGate := pauserecord.Admit(pushLockGateOp)
+	leaveGate, err := pauserecord.AdmitContext(opts.callContext(), pushLockGateOp)
+	if err != nil {
+		return "", "", fmt.Errorf("fabricengine: pull the board at %s: %w", b.path, err)
+	}
 	defer leaveGate()
 	route, err := tentBoardRoute(b.path)
 	if err != nil {

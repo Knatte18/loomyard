@@ -5,6 +5,7 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -46,7 +47,9 @@ type snapshotReader struct {
 	done    map[fabriccore.Phase]map[fabriccore.Field]bool
 	repos   map[string]*gitrepo.Repo
 	// shared, when set, holds the repository handles in place of repos, kept across readers.
-	shared   *RepoHandles
+	shared *RepoHandles
+	// network, when set, carries the network gate the remote calls of the handles in repos go through.
+	network  context.Context
 	fileRefs map[string]bool
 	phase    fabriccore.Phase
 	// statuses holds the worktree statuses read in the current phase since the last action list.
@@ -133,6 +136,9 @@ func (r *snapshotReader) repo(dir string) *gitrepo.Repo {
 	repo, held := r.repos[dir]
 	if !held {
 		repo = gitrepo.New(dir)
+		if r.network != nil {
+			repo = gitrepo.NewContext(r.network, dir)
+		}
 		r.repos[dir] = repo
 	}
 	return repo

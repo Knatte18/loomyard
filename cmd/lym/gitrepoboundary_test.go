@@ -235,7 +235,7 @@ func TestGitrepoBoundary_PinnedRunCallSites(t *testing.T) {
 var gitrepoRunners = []string{"run", "runChecked", "runCheckedStdin", "runCheckedEnv", "runCheckedWithin"}
 
 // gitexecEntryPoints names the internal/gitexec functions that spawn git.
-var gitexecEntryPoints = []string{"Run", "RunGit", "RunStdin", "RunWithEnv", "RunWithin"}
+var gitexecEntryPoints = []string{"Run", "RunContext", "RunGit", "RunGitContext", "RunStdin", "RunWithEnv", "RunWithin", "RunWithinContext"}
 
 // countGitexecCalls counts the *ast.CallExpr nodes under n whose callee is one of gitexecEntryPoints.
 // It counts call nodes rather than text.

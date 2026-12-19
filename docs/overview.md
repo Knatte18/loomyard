@@ -2292,6 +2292,8 @@ User-facing modules each get one `lym <module>` namespace:
   It does so once its landing is counted, its notice decided, no `[run watch]` line of it is owed and its `beam.run_watch` has been read.
   A run is one pass after another.
   The dobby that drives the run runs each pass inside its own process, one goroutine per pass.
+  A pass carries a network gate of its own on its context, so a pause holds the network git calls of its catch-up and verdict fetches under its run's slug, and marks them in flight.
+  The dobby's own loop carries none and stays ungated.
   `lym batten run <slug>` runs one pass by hand, in a process of its own, and exits.
   A hand pass makes sure that dobby is live once it is over.
   `lym beam land <slug>` starts no pass:

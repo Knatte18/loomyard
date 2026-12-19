@@ -203,7 +203,7 @@ func TestNetwork(t *testing.T) {
 
 	t.Run("no gate is a no-op writing no marker", func(t *testing.T) {
 		recordPath := filepath.Join(t.TempDir(), RecordFileName)
-		held, done := Network("fetch")
+		held, done := networkCall("fetch")
 		done()
 		if held != 0 {
 			t.Fatalf("held = %v, want zero with no gate", held)
@@ -228,7 +228,7 @@ func TestNetwork(t *testing.T) {
 			},
 		})()
 
-		_, done := Network("push")
+		_, done := networkCall("push")
 		if sleeps != 1 {
 			t.Fatalf("sleeps = %d, want the gate to wait once", sleeps)
 		}
@@ -260,7 +260,7 @@ func TestNetwork(t *testing.T) {
 			},
 		})()
 
-		held, done := Network("push")
+		held, done := networkCall("push")
 		done()
 		if held != 3*time.Second {
 			t.Fatalf("held = %v, want 3s", held)
@@ -271,7 +271,7 @@ func TestNetwork(t *testing.T) {
 		recordPath := filepath.Join(t.TempDir(), RecordFileName)
 		defer InstallGate(Gate{Geometry: Geometry{RecordPath: recordPath}, PID: 7})()
 
-		Network("fetch")
+		networkCall("fetch")
 		ops, err := ListNetOps(recordPath, dead)
 		if err != nil || len(ops) != 0 {
 			t.Fatalf("ListNetOps = %+v, %v; want none", ops, err)
@@ -301,7 +301,7 @@ func TestNetwork(t *testing.T) {
 			},
 		})()
 
-		held, done := Network("fetch")
+		held, done := networkCall("fetch")
 		done()
 		if sleeps != 0 {
 			t.Fatalf("sleeps = %d with an empty slug, want no hold", sleeps)
@@ -311,7 +311,7 @@ func TestNetwork(t *testing.T) {
 		}
 		setLive(t, recordPath, Entry{Scope: "a", PausedAt: epoch})
 		SetGateSlug("a")
-		_, done = Network("fetch")
+		_, done = networkCall("fetch")
 		done()
 		if sleeps != 1 {
 			t.Fatalf("sleeps = %d after SetGateSlug, want the gate held once", sleeps)
@@ -335,14 +335,14 @@ func TestNetwork(t *testing.T) {
 		})()
 
 		restore := SetGateExempt(ScopeHub, epoch)
-		_, done := Network("fetch")
+		_, done := networkCall("fetch")
 		done()
 		if sleeps != 0 {
 			t.Fatalf("sleeps = %d with the exempt entry alone, want the call to pass at once", sleeps)
 		}
 
 		setLive(t, recordPath, owned, other)
-		_, done = Network("fetch")
+		_, done = networkCall("fetch")
 		done()
 		if sleeps != 1 {
 			t.Fatalf("sleeps = %d beside a second covering entry, want the call held until it is lifted", sleeps)
@@ -350,7 +350,7 @@ func TestNetwork(t *testing.T) {
 
 		restore()
 		setLive(t, recordPath, owned)
-		_, done = Network("fetch")
+		_, done = networkCall("fetch")
 		done()
 		if sleeps != 2 {
 			t.Fatalf("sleeps = %d after the restore, want the entry to hold again", sleeps)
@@ -372,7 +372,7 @@ func TestNetwork(t *testing.T) {
 		})()
 
 		defer SetGateExempt(ScopeHub, epoch)()
-		_, done := Network("fetch")
+		_, done := networkCall("fetch")
 		done()
 		if sleeps != 1 {
 			t.Fatalf("sleeps = %d for a newer hub entry, want the call held", sleeps)
@@ -405,7 +405,7 @@ func TestNetwork(t *testing.T) {
 			},
 		})()
 
-		_, done := Network("push")
+		_, done := networkCall("push")
 
 		if waiting, err := ListWaiting(recordPath, alive); err != nil || len(waiting) != 0 {
 			t.Fatalf("ListWaiting after the wait = %+v, %v; want none", waiting, err)
@@ -433,7 +433,7 @@ func TestNetwork(t *testing.T) {
 			},
 		})()
 
-		_, done := Network("push")
+		_, done := networkCall("push")
 
 		if sleeps != 1 {
 			t.Fatalf("sleeps = %d, want the call held once with no marker written", sleeps)
@@ -460,14 +460,14 @@ func TestNetwork(t *testing.T) {
 		})()
 
 		restore := SetGateExemptAll()
-		_, done := Network("fetch")
+		_, done := networkCall("fetch")
 		done()
 		if sleeps != 0 {
 			t.Fatalf("sleeps = %d with exempt all, want the call to pass at once", sleeps)
 		}
 
 		restore()
-		_, done = Network("fetch")
+		_, done = networkCall("fetch")
 		done()
 		if sleeps != 1 {
 			t.Fatalf("sleeps = %d after the restore, want the entries to hold again", sleeps)
@@ -494,7 +494,7 @@ func TestNetwork(t *testing.T) {
 			t.Fatalf("sleeps = %d after Admit, want the admission held once by the live entry", sleeps)
 		}
 		setLive(t, recordPath, Entry{Scope: ScopeHub, PausedAt: epoch.Add(time.Minute)})
-		_, done := Network("fetch")
+		_, done := networkCall("fetch")
 		if sleeps != 1 {
 			t.Fatalf("sleeps = %d for a call under the admission, want it to pass at once", sleeps)
 		}
@@ -508,17 +508,132 @@ func TestNetwork(t *testing.T) {
 			t.Fatalf("ListNetOps after the release = %+v, %v; want none", ops, err)
 		}
 
-		_, done = Network("fetch")
+		_, done = networkCall("fetch")
 		done()
 		if sleeps != 2 {
 			t.Fatalf("sleeps = %d after the release, want the call held again", sleeps)
 		}
 	})
 
+	t.Run("a gate carried on a context holds its call with no gate installed and marks it under its own slug", func(t *testing.T) {
+		recordPath := filepath.Join(t.TempDir(), RecordFileName)
+		setLive(t, recordPath, Entry{Scope: "a", PausedAt: epoch})
+		sleeps := 0
+		ctx := WithGate(context.Background(), Gate{
+			Geometry: Geometry{RecordPath: recordPath, Slug: "a"},
+			PID:      42, StartTime: "t0",
+			Notify: func(string) {},
+			Sleep: func(ctx context.Context, d time.Duration) error {
+				sleeps++
+				resumeLive(t, recordPath)
+				return nil
+			},
+		})
+
+		_, done, err := NetworkContext(ctx, "fetch")
+		if err != nil || sleeps != 1 {
+			t.Fatalf("NetworkContext error = %v, sleeps = %d; want nil and the call held once", err, sleeps)
+		}
+		ops, err := ListNetOps(recordPath, alive)
+		if want := []NetOp{{PID: 42, StartTime: "t0", Slug: "a", Op: "fetch"}}; err != nil || len(ops) != 1 ||
+			ops[0].PID != want[0].PID || ops[0].Slug != want[0].Slug || ops[0].Op != want[0].Op {
+			t.Fatalf("ListNetOps = %+v, %v; want the one marker %+v", ops, err, want)
+		}
+		done()
+
+		setLive(t, recordPath, Entry{Scope: "a", PausedAt: epoch})
+		_, done, err = NetworkContext(context.Background(), "fetch")
+		done()
+		if err != nil || sleeps != 1 {
+			t.Fatalf("NetworkContext with no gate carried: error = %v, sleeps = %d; want nil and no hold", err, sleeps)
+		}
+	})
+
+	t.Run("an admission passes only the calls of its own gate, carried or installed", func(t *testing.T) {
+		recordPath := filepath.Join(t.TempDir(), RecordFileName)
+		carriedSleeps, installedSleeps := 0, 0
+		defer InstallGate(Gate{
+			Geometry: Geometry{RecordPath: recordPath, Slug: "b"},
+			Notify:   func(string) {},
+			Sleep: func(ctx context.Context, d time.Duration) error {
+				installedSleeps++
+				resumeLive(t, recordPath)
+				return nil
+			},
+		})()
+		ctx := WithGate(context.Background(), Gate{
+			Geometry: Geometry{RecordPath: recordPath, Slug: "a"},
+			Notify:   func(string) {},
+			Sleep: func(ctx context.Context, d time.Duration) error {
+				carriedSleeps++
+				resumeLive(t, recordPath)
+				return nil
+			},
+		})
+		hub := Entry{Scope: ScopeHub, PausedAt: epoch}
+
+		release, err := AdmitContext(ctx, "remote-refs")
+		if err != nil {
+			t.Fatalf("AdmitContext error = %v; want nil", err)
+		}
+		setLive(t, recordPath, hub)
+		_, done, err := NetworkContext(ctx, "fetch")
+		done()
+		if err != nil || carriedSleeps != 0 {
+			t.Fatalf("a call under the carried admission: error = %v, sleeps = %d; want nil and no hold", err, carriedSleeps)
+		}
+		_, done = networkCall("fetch")
+		done()
+		if installedSleeps != 1 {
+			t.Fatalf("a process call beside the carried admission slept %d times; want it held once", installedSleeps)
+		}
+		release()
+
+		releaseProcess := Admit("remote-refs")
+		setLive(t, recordPath, hub)
+		_, done, err = NetworkContext(ctx, "fetch")
+		done()
+		releaseProcess()
+		if err != nil || carriedSleeps != 1 {
+			t.Fatalf("a carried call beside the process admission: error = %v, sleeps = %d; want nil and the call held once", err, carriedSleeps)
+		}
+	})
+
+	t.Run("a wait at a carried gate ends with the context it was carried on and marks nothing", func(t *testing.T) {
+		recordPath := filepath.Join(t.TempDir(), RecordFileName)
+		setLive(t, recordPath, Entry{Scope: ScopeHub, PausedAt: epoch})
+		pass, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		ctx := WithGate(pass, Gate{
+			Geometry: Geometry{RecordPath: recordPath, Slug: "a"},
+			Notify:   func(string) {},
+			Sleep: func(ctx context.Context, d time.Duration) error {
+				cancel()
+				<-ctx.Done()
+				return ctx.Err()
+			},
+		})
+
+		_, done, err := NetworkContext(ctx, "push")
+		done()
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("NetworkContext error = %v; want context.Canceled", err)
+		}
+		if _, err := AdmitContext(ctx, "remote-refs"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("AdmitContext error = %v; want context.Canceled", err)
+		}
+		if ops, err := ListNetOps(recordPath, alive); err != nil || len(ops) != 0 {
+			t.Fatalf("ListNetOps = %+v, %v; want no marker", ops, err)
+		}
+		if waiting, err := ListWaiting(recordPath, alive); err != nil || len(waiting) != 0 {
+			t.Fatalf("ListWaiting = %+v, %v; want no marker", waiting, err)
+		}
+	})
+
 	t.Run("SetGateExemptAll with no gate installed installs none", func(t *testing.T) {
 		restore := SetGateExemptAll()
 		restore()
-		if held, done := Network("fetch"); held != 0 || installedGate.Load() != nil {
+		if held, done := networkCall("fetch"); held != 0 || installedGate.Load() != nil {
 			t.Fatalf("held = %v, gate installed = %v; want zero and no gate", held, installedGate.Load() != nil)
 		} else {
 			done()
@@ -546,20 +661,21 @@ func TestNetwork(t *testing.T) {
 	t.Run("SetGateExempt with no gate installed is a no-op", func(t *testing.T) {
 		restore := SetGateExempt(ScopeHub, epoch)
 		restore()
-		if held, done := Network("fetch"); held != 0 {
+		if held, done := networkCall("fetch"); held != 0 {
 			t.Fatalf("held = %v with no gate, want zero", held)
 		} else {
 			done()
 		}
 	})
 
-	// networkInGoroutine runs Network on its own goroutine, so a deferral that ends it with runtime.Goexit stands in for a child's exit.
+	// networkInGoroutine runs a network call on its own goroutine,
+	// so a deferral that ends it with runtime.Goexit stands in for a child's exit.
 	networkInGoroutine := func(t *testing.T) (inFlight bool) {
 		t.Helper()
 		finished := make(chan struct{})
 		go func() {
 			defer close(finished)
-			_, done := Network("push")
+			_, done := networkCall("push")
 			inFlight = true
 			done()
 		}()
@@ -653,4 +769,10 @@ func TestNetwork(t *testing.T) {
 			t.Fatal("GateCovered() = true over an undecodable record; want false")
 		}
 	})
+}
+
+// networkCall passes the installed gate as a call whose context carries none, which never fails.
+func networkCall(op string) (held time.Duration, done func()) {
+	held, done, _ = NetworkContext(context.Background(), op)
+	return held, done
 }

@@ -51,21 +51,35 @@ func (rt *authRT) base() http.RoundTripper {
 	return http.DefaultTransport
 }
 
+// closeUnsentBody closes the body of a request that is never sent.
+// An http.RoundTripper closes the body on every path, an error included.
+func closeUnsentBody(req *http.Request) {
+	if req.Body != nil {
+		_ = req.Body.Close()
+	}
+}
+
 // RoundTrip implements http.RoundTripper.
 // It sends req with a resolved token.
 // On a 401 it invalidates the cache and replays once with a fresh token;
 // an environment-sourced token instead yields an error.
 // Inside a tent it sends req with no Authorization header and resolves no token.
 //
-// It first waits while a pause covers the process.
+// It first waits while a pause covers the call, at the network gate the request's context carries, else at the process's.
+// A wait that the carried gate's context ends fails the request with that context's error, and nothing is sent.
 // The hold sits outside the replay, so a replay is not held twice.
 // The request then goes out under a context that gives a held call its full deadline after the hold.
 func (rt *authRT) RoundTrip(req *http.Request) (*http.Response, error) {
-	held, done := pauserecord.Network("github")
+	held, done, err := pauserecord.NetworkContext(req.Context(), "github")
+	if err != nil {
+		closeUnsentBody(req)
+		return nil, err
+	}
 	defer done()
 
 	ctx, cancel, err := rt.requestContext(req.Context(), held)
 	if err != nil {
+		closeUnsentBody(req)
 		return nil, err
 	}
 	send := rt.authenticate

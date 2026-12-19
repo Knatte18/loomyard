@@ -96,6 +96,9 @@
 // A `HubScope` child is held under the empty slug,
 // so only a hub entry holds it, whichever worktree spawned it.
 //
+// PassGate builds the gate a pass carries on its context when a host runs the pass inside the host's own process.
+// It holds the pass's calls under its run's slug, as a run's own process is held, and leaves the host's own calls alone.
+//
 // The verbs that wire the hub's pairs through `HubDeps` are `status`, `pause`, `resume`, `revive` and `reap`.
 // Each builds the in-process reed engine for every pair and the prime.
 // Inside a tent such a verb refuses, naming the host shell as the way forward.

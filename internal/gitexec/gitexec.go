@@ -243,8 +243,8 @@ func checkFloor() error {
 
 // runCore spawns git with args in cwd and captures its output, a remote subcommand bounded by remoteDeadline.
 // RunGit and RunStdin are thin wrappers over this shared core, and Run is RunStdin with an empty stdin.
-func runCore(args []string, cwd, stdin string, extraEnv []string) (stdout, stderr string, exitCode int, err error) {
-	return runCoreWithin(args, cwd, stdin, extraEnv, remoteDeadline)
+func runCore(ctx context.Context, args []string, cwd, stdin string, extraEnv []string) (stdout, stderr string, exitCode int, err error) {
+	return runCoreWithin(ctx, args, cwd, stdin, extraEnv, remoteDeadline)
 }
 
 // runCoreWithin spawns git with args in cwd and captures its output.
@@ -264,7 +264,9 @@ func runCore(args []string, cwd, stdin string, extraEnv []string) (stdout, stder
 // A wait that would outlast the limit runs no git and returns a *GitError with exit code -1.
 // Its Timeout is the wait still to run.
 // The command's outcome starts, lengthens or clears the wait; a refusal to wait changes it not.
-// The command then waits while a pause covers the process, through the installed network gate, if any.
+// The command then waits while a pause covers it, through the network gate ctx carries or else the installed one, if any.
+// A wait that the carried gate's context ends runs no git and returns that context's error, wrapped, with exit code -1.
+// A cancel of ctx ends a standing host wait the same way, before its next sleep.
 // Its bounds start only once it runs.
 // The host wait comes first, so a call asleep in it is not yet marked in flight by the gate.
 // A call that a pause held drops its in-flight mark and reads the host wait again once the pause lifts.
@@ -275,7 +277,7 @@ func runCore(args []string, cwd, stdin string, extraEnv []string) (stdout, stder
 // It starts with the repository's program-running config overridden too.
 // The spawns on the way start without either.
 // They are the floor's `--version` probe, and the config listing, `git var` and `remote get-url` where git answers.
-func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline time.Duration) (stdout, stderr string, exitCode int, err error) {
+func runCoreWithin(ctx context.Context, args []string, cwd, stdin string, extraEnv []string, deadline time.Duration) (stdout, stderr string, exitCode int, err error) {
 	if floorErr := checkFloor(); floorErr != nil {
 		return "", "", -1, floorErr
 	}
@@ -297,12 +299,20 @@ func runCoreWithin(args []string, cwd, stdin string, extraEnv []string, deadline
 	// so no call sleeps in a host wait under the in-flight mark.
 	for waited := time.Duration(0); ; {
 		var outlasts *hostwait.OutlastsLimitError
-		gate, started, gated, waited, outlasts = awaitHost(host, repository, cwd, waited)
+		var cancelled error
+		gate, started, gated, waited, outlasts, cancelled = awaitHost(ctx, host, repository, cwd, waited)
+		if cancelled != nil {
+			return "", "", -1, fmt.Errorf("gitexec: git %s was cancelled during a wait on its host: %w", subcommand(args), cancelled)
+		}
 		if outlasts != nil {
 			return "", "", -1, hostWaitRefusal(args, cwd, outlasts)
 		}
 		var held time.Duration
-		held, done = pauserecord.Network(subcommand(args))
+		var holdErr error
+		held, done, holdErr = pauserecord.NetworkContext(ctx, subcommand(args))
+		if holdErr != nil {
+			return "", "", -1, fmt.Errorf("gitexec: git %s was held by a pause until its call ended: %w", subcommand(args), holdErr)
+		}
 		if held == 0 {
 			break
 		}
@@ -509,7 +519,16 @@ func childEnv(extra []string) []string {
 // A remote command that outlives its deadline or stalls twice returns a *GitError with a non-zero Timeout;
 // git did not exit on its own.
 func RunGit(args []string, cwd string) (stdout, stderr string, exitCode int, err error) {
-	stdout, stderr, exitCode, err = runCore(args, cwd, "", nil)
+	return RunGitContext(context.Background(), args, cwd)
+}
+
+// RunGitContext runs a git command and returns its stdout, stderr and exit code, a non-zero exit being the exit code.
+// A remote command waits at the network gate ctx carries, ahead of the process's installed gate.
+// A wait that the carried gate's context ends runs no git and returns that context's error, wrapped, with exit code -1.
+// A git below lym's floor returns the *toolfloor.FloorError with exit code -1, which is not a *GitError.
+// A remote command that outlives its deadline or stalls twice returns a *GitError with a non-zero Timeout.
+func RunGitContext(ctx context.Context, args []string, cwd string) (stdout, stderr string, exitCode int, err error) {
+	stdout, stderr, exitCode, err = runCore(ctx, args, cwd, "", nil)
 	if err != nil {
 		return "", "", -1, err
 	}
@@ -528,12 +547,22 @@ func Run(args []string, cwd string) (string, error) {
 	return RunStdin(args, cwd, "")
 }
 
-// RunWithin runs a git command and returns its stdout, bounding a remote command by deadline.
+// RunContext runs a git command and returns its stdout, treating a non-zero exit as a *GitError beside that stdout.
+// A remote command waits at the network gate ctx carries, ahead of the process's installed gate.
+// A wait that the carried gate's context ends runs no git and returns that context's error, wrapped.
+// Any other failure to run git returns the raw underlying error, and a git below lym's floor the *toolfloor.FloorError.
+func RunContext(ctx context.Context, args []string, cwd string) (string, error) {
+	return runWithStdinAndEnv(ctx, args, cwd, "", nil)
+}
+
+// RunWithinContext runs a git command and returns its stdout, bounding a remote command by deadline.
 // The deadline replaces the package-wide bound, for a caller that must give up on an unreachable remote sooner.
+// A remote command waits at the network gate ctx carries, ahead of the process's installed gate, before its bound starts.
+// A wait that the carried gate's context ends runs no git and returns that context's error, wrapped.
 // A local command ignores deadline, and a deadline at or under the stall bound leaves the stall check unarmed.
 // A non-zero exit is returned as a *GitError beside the stdout git wrote.
-func RunWithin(args []string, cwd string, deadline time.Duration) (string, error) {
-	stdout, stderr, exitCode, err := runCoreWithin(args, cwd, "", nil, deadline)
+func RunWithinContext(ctx context.Context, args []string, cwd string, deadline time.Duration) (string, error) {
+	stdout, stderr, exitCode, err := runCoreWithin(ctx, args, cwd, "", nil, deadline)
 	return checkedResult(args, cwd, stdout, stderr, exitCode, err)
 }
 
@@ -544,7 +573,7 @@ func RunWithin(args []string, cwd string, deadline time.Duration) (string, error
 // A remote command that outlives its deadline or stalls twice returns a *GitError with a non-zero Timeout.
 // An empty stdin leaves git's standard input unset.
 func RunStdin(args []string, cwd, stdin string) (string, error) {
-	return runWithStdinAndEnv(args, cwd, stdin, nil)
+	return runWithStdinAndEnv(context.Background(), args, cwd, stdin, nil)
 }
 
 // RunWithEnv runs a git command with extraEnv appended to the child's environment.
@@ -553,13 +582,13 @@ func RunStdin(args []string, cwd, stdin string) (string, error) {
 // A non-zero exit is returned as a *GitError beside the stdout git wrote.
 // A git that could not run returns the raw error.
 func RunWithEnv(args []string, cwd string, extraEnv []string) (string, error) {
-	return runWithStdinAndEnv(args, cwd, "", extraEnv)
+	return runWithStdinAndEnv(context.Background(), args, cwd, "", extraEnv)
 }
 
-// runWithStdinAndEnv runs a git command with stdin and extraEnv;
+// runWithStdinAndEnv runs a git command with stdin and extraEnv, a remote one through the network gate ctx carries;
 // a non-zero exit is returned as a *GitError beside the stdout git wrote.
-func runWithStdinAndEnv(args []string, cwd, stdin string, extraEnv []string) (string, error) {
-	stdout, stderr, exitCode, err := runCore(args, cwd, stdin, extraEnv)
+func runWithStdinAndEnv(ctx context.Context, args []string, cwd, stdin string, extraEnv []string) (string, error) {
+	stdout, stderr, exitCode, err := runCore(ctx, args, cwd, stdin, extraEnv)
 	return checkedResult(args, cwd, stdout, stderr, exitCode, err)
 }
 

@@ -4,6 +4,7 @@
 package fabricengine_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -365,11 +367,15 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 		gitkit.CommitOnBare(t, h.RecordsBare, recordsBranch, "transition.txt", localCode, transition)
 		gitkit.Git(t, h.PairRecordsSibling(slug), "fetch")
 
+		gated, held := broadHeldContext(t, slug)
 		res, err := traced(t, "HandOverTips", func() (fabricengine.HandOverResult, error) {
-			return fabricengine.HandOverTips(h.Location, fabricengine.HandOverRequest{Slug: slug, Pair: pairLoc, Entry: entry})
+			return fabricengine.HandOverTips(h.Location, fabricengine.HandOverRequest{Slug: slug, Pair: pairLoc, Entry: entry, Context: gated})
 		})
 		if err != nil || !res.TipPushed {
 			t.Fatalf("HandOverTips() = %+v, %v; want the owed tip pushed", res, err)
+		}
+		if !*held {
+			t.Error("HandOverTips() waited at no gate; want its remote calls held by the pause its context's gate reads")
 		}
 
 		if got := refAt(t, h.CodeBare, "refs/heads/"+branch); got != localCode {
@@ -379,6 +385,35 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 			t.Errorf("ReadHandOverMark() = found %v, %v; want the mark written", found, err)
 		}
 	})
+}
+
+// broadHeldContext returns a context whose network gate reads a live pause of slug, and whether a call waited there.
+// The first wait lifts the pause, so the held call goes on.
+func broadHeldContext(t *testing.T, slug string) (context.Context, *bool) {
+	t.Helper()
+	recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
+	pausedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	setLive := func(live ...pauserecord.Entry) {
+		if _, err := pauserecord.Update(recordPath, pausedAt, func(record *pauserecord.Record) error {
+			record.Live = live
+			return nil
+		}); err != nil {
+			t.Errorf("pauserecord.Update() = %v; want nil", err)
+		}
+	}
+	setLive(pauserecord.Entry{Scope: slug, PausedAt: pausedAt})
+	held := false
+	gate := pauserecord.Gate{
+		Geometry: pauserecord.Geometry{RecordPath: recordPath, Slug: slug},
+		PID:      os.Getpid(),
+		Notify:   func(string) {},
+		Sleep: func(context.Context, time.Duration) error {
+			held = true
+			setLive()
+			return nil
+		},
+	}
+	return pauserecord.WithGate(context.Background(), gate), &held
 }
 
 // broadStatusRecord is the keys of a run's status record the takeover test reads.

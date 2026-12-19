@@ -28,12 +28,21 @@
 // WaitUncovered is the wait every held entry point shares; it has no deadline of its own.
 // A caller whose run holds a parent lock is exempt from slug entries, so only a hub entry holds it.
 //
-// Network is the process gate that holds network calls while a pause covers the process.
+// NetworkContext is the entry to the gate that holds network calls while a pause covers the process.
 // The CLI root installs a Gate once per process.
-// The gate only waits and marks; it fails no call.
-// With no gate installed, as in every test binary, Network does nothing and reports zero.
+// The installed gate only waits and marks; it fails no call.
+// With no gate installed, as in every test binary, a call whose context carries none does nothing and reports zero.
 // Admit takes an admission before a lock other processes wait on, so a pause never holds the lock's holder.
 // The exemptions (`Gate.ExemptAll`, SetGateExemptAll, SetGateExempt) never reach a child, which installs its own gate.
+//
+// WithGate carries a gate of its own on a context, for work that shares a process whose installed gate is not its own.
+// A pass a dobby runs on a goroutine is such work, in a dobby that installs no gate at all.
+// NetworkContext and AdmitContext read the carried gate ahead of the installed one.
+// The call waits under the carried gate's slug and is marked in flight there.
+// Only that gate's admissions pass it.
+// A wait at a carried gate ends when the context it was carried on ends,
+// and the call then fails with that context's error.
+// A cancelled pass is therefore never left waiting on a pause.
 //
 // The package imports the standard library and `internal/state` only.
 // Update goes through `internal/state`,

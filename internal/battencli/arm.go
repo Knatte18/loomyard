@@ -322,7 +322,7 @@ func (c *battenCLI) armAt(location *lymcwd.Location, runID string, explicit bool
 		c.guard = hubStartGuard(location, runID)
 	}
 	if c.runVerdict == nil {
-		c.runVerdict = hubRunVerdict(location, runID, c.actAside())
+		c.runVerdict = hubRunVerdict(c.networkContext, location, runID, c.actAside())
 	}
 	if verb == "run" && c.readopt.Add == nil {
 		c.readopt = hubReadoptSeams(location, c.reconcileOptions)
@@ -366,7 +366,6 @@ func (c *battenCLI) loadRouting() error {
 
 	routing.MaxBounces = c.shedPaths.MaxBounces
 	c.routing = routing
-
 	return nil
 }
 
@@ -622,14 +621,15 @@ func (c *battenCLI) actAside() runfsm.Aside {
 
 // hubRunVerdict returns a reader of the act rule's verdict for slug's run over the hub of the prime location.
 // The verdict is judged over the run's tracked records and this machine's inputs, with aside set aside.
-// A code-tip wait fetches the run's records and code refs from origin and is judged again.
-func hubRunVerdict(location *lymcwd.Location, slug string, aside runfsm.Aside) func() (runfsm.Verdict, error) {
+// A code-tip wait fetches the run's records and code refs from origin under network's context and is judged again.
+func hubRunVerdict(network func() context.Context, location *lymcwd.Location, slug string, aside runfsm.Aside) func() (runfsm.Verdict, error) {
 	read := func() (runfsm.Records, runfsm.Inputs, error) { return pairteardown.ReadRun(location, slug) }
 	fetch := func() error {
-		if err := fetchRunForCatchUp(location, slug); err != nil {
+		ctx := network()
+		if err := fetchRunForCatchUp(ctx, location, slug); err != nil {
 			return err
 		}
-		if err := gitrepo.New(location.WorktreePath()).Fetch(); err != nil {
+		if err := gitrepo.NewContext(ctx, location.WorktreePath()).Fetch(); err != nil {
 			return fmt.Errorf("%w: %v", dobbyengine.ErrOriginUnreachable, err)
 		}
 		return nil

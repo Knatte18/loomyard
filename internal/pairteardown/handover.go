@@ -5,6 +5,7 @@
 package pairteardown
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -48,6 +49,9 @@ type RunPush struct {
 	BackoffSleep func(time.Duration)
 	// Notifier posts a failed push's notice and a hand-over's notice; nil posts through the process's installed one.
 	Notifier fabricengine.PushNotifier
+	// Context carries a network gate that goes ahead of the process's installed one; nil carries none.
+	// The push's pause admission and a hand-over's remote calls go through it.
+	Context context.Context
 }
 
 // ThisMachine returns the names that read as this machine in the hub at hubPath.
@@ -118,6 +122,7 @@ func PushRun(prime, l *lymcwd.Location, slug string, push RunPush) (fabriclayout
 	options := fabricengine.EnvSyncOptions()
 	options.BackoffSleep = push.BackoffSleep
 	options.Notifier = push.Notifier
+	options.Context = push.Context
 	pushPair := func() (fabriclayout.PushResult, error) {
 		return fabricengine.PushPairAnchored(l, options, fabriclayout.PairPush{
 			LockWait:       push.LockWait,
@@ -143,7 +148,7 @@ func PushRun(prime, l *lymcwd.Location, slug string, push RunPush) (fabriclayout
 			break
 		}
 		for _, pending := range takeovers.Takeovers {
-			handOverErr := HandOver(prime, pending.Slug, pending.Entry, RunPush{PrimeRecords: true, BackoffSleep: push.BackoffSleep, Notifier: push.Notifier})
+			handOverErr := HandOver(prime, pending.Slug, pending.Entry, RunPush{PrimeRecords: true, BackoffSleep: push.BackoffSleep, Notifier: push.Notifier, Context: push.Context})
 			if !errors.Is(handOverErr, fabricengine.ErrHandedOver) {
 				return result, fmt.Errorf("%w: %w", fabricengine.ErrTakeoverPassOwed, handOverErr)
 			}
@@ -240,7 +245,7 @@ func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEn
 	if err != nil {
 		return fmt.Errorf("pairteardown: hand over the run %q: read its local batten record: %w", slug, err)
 	}
-	origin, err := readOriginBattenStatus(prime, slug)
+	origin, err := readOriginBattenStatus(push.Context, prime, slug)
 	if err != nil {
 		return fmt.Errorf("pairteardown: hand over the run %q: read its batten record on origin: %w", slug, err)
 	}
@@ -266,6 +271,7 @@ func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEn
 		Entry:          entry,
 		DroppedIntents: droppedIntents(local, origin),
 		Notifier:       push.Notifier,
+		Context:        push.Context,
 	}
 	if push.PrimeRecords {
 		request.PrimeRecords = prime
@@ -304,12 +310,13 @@ func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEn
 // It pushes only commits origin lacks, never force-pushes and writes no board.
 // A failed push or hand-over step returns an error naming the run and the step.
 // Nothing is archived before a failed push.
-// Of push it reads only BackoffSleep and Notifier.
+// Of push it reads only BackoffSleep, Notifier and Context.
 // BackoffSleep serves the pushes of the owed commits.
-// Notifier serves their failed-push notices and the hand-over notice.
+// Context serves those pushes, the read of the record on origin and the hand-over's remote calls.
+// Notifier serves the failed-push notices and the hand-over notice.
 func HandOverOwnedElsewhere(prime *lymcwd.Location, slug, owner string, push RunPush) error {
-	seams := RunPush{BackoffSleep: push.BackoffSleep, Notifier: push.Notifier}
-	origin, err := readOriginBattenStatus(prime, slug)
+	seams := RunPush{BackoffSleep: push.BackoffSleep, Notifier: push.Notifier, Context: push.Context}
+	origin, err := readOriginBattenStatus(push.Context, prime, slug)
 	if err != nil {
 		return fmt.Errorf("pairteardown: hand over the run %q to %q: read its batten record on origin: %w", slug, owner, err)
 	}
@@ -329,8 +336,9 @@ func HandOverOwnedElsewhere(prime *lymcwd.Location, slug, owner string, push Run
 
 // readOriginBattenStatus reads and decodes the batten run record of slug on origin.
 // A record origin does not hold reads as the zero status.
-func readOriginBattenStatus(prime *lymcwd.Location, slug string) (shedengine.Status, error) {
-	data, at, found, err := fabricengine.OriginBattenStatus(prime, slug)
+// The fetch goes through the network gate ctx carries, and a nil ctx carries none.
+func readOriginBattenStatus(ctx context.Context, prime *lymcwd.Location, slug string) (shedengine.Status, error) {
+	data, at, found, err := fabricengine.OriginBattenStatus(ctx, prime, slug)
 	if err != nil || !found {
 		return shedengine.Status{}, err
 	}

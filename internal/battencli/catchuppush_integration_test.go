@@ -4,6 +4,7 @@
 package battencli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -57,7 +58,7 @@ func newCatchUpPushFixture(t *testing.T) *catchUpPushFixture {
 // push runs the catch-up's push step for slug through the production seams.
 // It uses a short lock wait, no backoff delay and a start that records its target.
 func (f *catchUpPushFixture) push(slug string) error {
-	return pushOwedForCatchUp(f.h.Location, slug, catchUpPushSeams{
+	return pushOwedForCatchUp(context.Background(), f.h.Location, slug, catchUpPushSeams{
 		Pair: catchUpPair,
 		Held: pushledger.HeldRecordsCommit,
 		Push: pairteardown.PushRun,

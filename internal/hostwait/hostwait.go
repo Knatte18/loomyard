@@ -49,6 +49,8 @@ type Gate struct {
 	Now func() time.Time
 	// Sleep waits d.
 	Sleep func(d time.Duration)
+	// Cancelled, when non-nil, answers why the caller no longer waits, or nil while it still does.
+	Cancelled func() error
 }
 
 // Machine returns the gate over the machine-wide records under the per-user lym state directory.
@@ -86,6 +88,7 @@ func (e *OutlastsLimitError) Error() string {
 // The time of a probe the host does not answer counts as waited, and so against the limit.
 // An answer proves the network back: Wait clears the wait for every caller of the machine and returns.
 // With a probe, Wait sleeps at most ProbeInterval at a time, so a wait ends soon after the host answers again.
+// A non-nil error of Cancelled ends a standing wait before its next sleep, and Wait returns that error.
 // An empty host never waits.
 func (g Gate) Wait(host string, limit func() time.Duration, probe func() bool) (waited time.Duration, readAt time.Time, err error) {
 	if host == "" {
@@ -116,6 +119,11 @@ func (g Gate) Wait(host string, limit func() time.Duration, probe func() bool) (
 			remaining -= probeTook
 			if remaining <= 0 {
 				continue
+			}
+		}
+		if g.Cancelled != nil {
+			if err := g.Cancelled(); err != nil {
+				return waited, readAt, err
 			}
 		}
 		if limit != nil {

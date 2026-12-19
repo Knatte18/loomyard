@@ -732,10 +732,10 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 	gitkit.Git(t, h.PrimeWorktree(), "worktree", "add", "--detach", agentWorktree)
 	for _, outside := range []string{t.TempDir(), agentWorktree} {
 		InstallNetworkGate(lymcwd.WithCwd(t.Context(), outside), nil, DetachedChild{}, false)
-		_, probeDone := pauserecord.Network("probe")
+		_, probeDone, _ := pauserecord.NetworkContext(context.Background(), "probe")
 		probeDone()
 	}
-	pauserecord.Network("left-in-flight")
+	pauserecord.NetworkContext(context.Background(), "left-in-flight")
 	if ops, err := pauserecord.ListNetOps(sentinel.RecordPath, allAlive); err != nil || len(ops) != 1 || ops[0].Op != "left-in-flight" {
 		t.Fatalf("operations under the sentinel gate = %+v, %v; want the one left in flight, since nothing was installed outside a hub", ops, err)
 	}
@@ -744,7 +744,7 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 	}
 
 	InstallNetworkGate(lymcwd.WithCwd(t.Context(), h.PairCodeWorktree(pairSlug)), nil, DetachedChild{}, false)
-	pauserecord.Network("pair-probe")
+	pauserecord.NetworkContext(context.Background(), "pair-probe")
 	geometry, err := hubgeom.PauseGeometry(h.Location)
 	if err != nil {
 		t.Fatal(err)
@@ -770,7 +770,7 @@ func TestInstallNetworkGate_TellsThePairsSlugAndInstallsNothingOutsideAHub(t *te
 			slug := tt.pauseSlug
 			boardWorktree := fabriclayout.BoardDir(hub.Location.HubPath)
 			InstallNetworkGate(lymcwd.WithCwd(t.Context(), boardWorktree), &slug, DetachedChild{}, false)
-			pauserecord.Network("board-probe")
+			pauserecord.NetworkContext(context.Background(), "board-probe")
 			geometry, err := hubgeom.PauseGeometry(hub.Location)
 			if err != nil {
 				t.Fatal(err)

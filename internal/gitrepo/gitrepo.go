@@ -3,6 +3,7 @@
 package gitrepo
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -70,6 +71,9 @@ type Repo struct {
 	// It answers stdout, with a *gitexec.GitError for a non-zero exit.
 	// It is nil in every handle New and NewBare return.
 	wrapped func(args []string, cwd, stdin string, extraEnv []string) (string, error)
+
+	// ctx carries the network gate this handle's remote calls and lock admissions go through; nil carries none.
+	ctx context.Context
 }
 
 // bareGitDirArgs name the directory git runs in as the repository, which every git run in a bare repository needs.
@@ -78,6 +82,23 @@ var bareGitDirArgs = []string{"--git-dir=."}
 // New returns a Repo wrapping the git checkout at path. It performs no I/O.
 func New(path string) *Repo {
 	return &Repo{path: path}
+}
+
+// NewContext returns a Repo wrapping the git checkout at path, for work whose network calls a gate on ctx holds.
+// Its remote calls and the pause admissions of its remote-refs and push round locks go through the gate ctx carries.
+// That gate comes ahead of the process's installed gate.
+// A wait there that the carried gate's context ends fails the call with that context's error, and no git runs.
+// It performs no I/O.
+func NewContext(ctx context.Context, path string) *Repo {
+	return &Repo{path: path, ctx: ctx}
+}
+
+// callContext returns the context the handle's network calls go out under, the background when it carries none.
+func (r *Repo) callContext() context.Context {
+	if r.ctx == nil {
+		return context.Background()
+	}
+	return r.ctx
 }
 
 // NewBare returns a Repo wrapping the bare repository at path. It performs no I/O.
@@ -111,7 +132,7 @@ func NewAtGitDir(gitDir string) *Repo {
 func (r *Repo) run(args ...string) (stdout, stderr string, code int, err error) {
 	if r.wrapped == nil {
 		//gitexec:raw — the raw half of the gitrepo checked/raw pair, by design; each of its callers carries its own justification
-		return gitexec.RunGit(slices.Concat(r.gitDirArgs, args), r.path)
+		return gitexec.RunGitContext(r.callContext(), slices.Concat(r.gitDirArgs, args), r.path)
 	}
 	stdout, err = r.wrapped(slices.Concat(r.gitDirArgs, args), r.path, "", nil)
 	var gitErr *gitexec.GitError
@@ -132,7 +153,7 @@ func (r *Repo) runChecked(args ...string) (string, error) {
 	if r.wrapped != nil {
 		return r.wrapped(slices.Concat(r.gitDirArgs, args), r.path, "", nil)
 	}
-	return gitexec.Run(slices.Concat(r.gitDirArgs, args), r.path)
+	return gitexec.RunContext(r.callContext(), slices.Concat(r.gitDirArgs, args), r.path)
 }
 
 // runCheckedStdin executes a git subcommand against this Repo's checkout with stdin on its standard input.
@@ -156,7 +177,7 @@ func (r *Repo) runCheckedEnv(env []string, args ...string) (string, error) {
 // runCheckedWithin executes a remote git subcommand against this Repo's checkout, bounded by deadline.
 // It fails as runChecked does.
 func (r *Repo) runCheckedWithin(deadline time.Duration, args ...string) (string, error) {
-	return gitexec.RunWithin(slices.Concat(r.gitDirArgs, args), r.path, deadline)
+	return gitexec.RunWithinContext(r.callContext(), slices.Concat(r.gitDirArgs, args), r.path, deadline)
 }
 
 // geometry reads the checkout's git dir and common dir through dotgit on first use.

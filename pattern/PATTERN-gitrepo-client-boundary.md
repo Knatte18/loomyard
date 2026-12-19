@@ -120,8 +120,8 @@ A fetch, pull or push that writes remote-tracking refs does so under the reposit
 The lock is taken through `gitrepo`.
 It waits while another process holds the lock.
 
-- The process passes the pause gate before it takes the lock,
-  and its network calls all pass the gate at once until it releases the lock.
+- The taker passes the pause gate its handle's context carries, else the process's, before it takes the lock.
+  Until the release, the calls through that same gate pass at once.
   A paused process therefore never holds the lock,
   and no other process, an exempt cancel included, waits on a pause through it.
 - A taker that waits for the lock first waits out the machine's host wait on origin,

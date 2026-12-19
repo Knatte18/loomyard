@@ -77,8 +77,10 @@ var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{}
 var bannedTokens = []string{
 	"gitexec.Run",
 	"gitexec.RunGit",
+	"gitexec.RunGitContext",
+	"gitexec.RunContext",
 	"gitexec.RunStdin",
-	"gitexec.RunWithin",
+	"gitexec.RunWithinContext",
 	"gitexec.RunWithEnv",
 	"exec.Command",
 	"exec.CommandContext",

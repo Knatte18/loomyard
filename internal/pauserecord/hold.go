@@ -1,5 +1,6 @@
 // hold.go holds callers while a pause covers them:
-// the shared wait at entry, and the process gate that holds network calls and marks the ones in flight.
+// the shared wait at entry, and the network gate that holds network calls and marks the ones in flight.
+// That gate is installed for the process or carried on a context.
 
 package pauserecord
 
@@ -254,7 +255,7 @@ type Gate struct {
 	// Notify and Sleep are the Waiter seams of the waits the gate makes.
 	Notify func(line string)
 	Sleep  func(ctx context.Context, d time.Duration) error
-	// Now is the clock Network measures the time it held a call on; nil means time.Now.
+	// Now is the clock NetworkContext measures the time it held a call on; nil means time.Now.
 	Now func() time.Time
 	// ExemptScope and ExemptPausedAt name the one live entry the gate lets pass; both zero means no entry passes.
 	ExemptScope    string
@@ -290,15 +291,51 @@ func SetGateDeferral(onCovered func()) (restore func()) {
 // It reports false with no gate installed or an unreadable record.
 func GateCovered() bool {
 	gate := installedGate.Load()
-	if gate == nil {
-		return false
-	}
-	record, err := Read(gate.Geometry.RecordPath)
+	return gate != nil && gate.covered()
+}
+
+// covered reports whether a live entry covers the gate's slug right now, with the gate's exemptions applied.
+// It reports false over an unreadable record.
+func (g *Gate) covered() bool {
+	record, err := Read(g.Geometry.RecordPath)
 	if err != nil {
 		return false
 	}
-	_, covered := gate.waiter(nil).covering(record, gate.Geometry.Slug)
+	_, covered := g.waiter(nil).covering(record, g.Geometry.Slug)
 	return covered
+}
+
+// carriedGate is a gate a context carries, with the admissions that stand on it.
+type carriedGate struct {
+	gate Gate
+	// wait is the context the gate was carried on; a wait at the gate ends when it ends.
+	wait       context.Context
+	admissions atomic.Int64
+}
+
+// carriedGateKey is the context key of a carried gate.
+type carriedGateKey struct{}
+
+// WithGate returns a copy of ctx that carries g as the network gate of every call made under it.
+// It serves work that shares a process whose installed gate is not its own, if it has one at all.
+// A pass a long-lived host runs on a goroutine of its own is such work.
+// A call under the returned context waits at g and is marked in flight under g's slug, whatever gate is installed.
+// Its wait ends when ctx ends, and the call then fails with ctx's error.
+// An admission taken under the returned context passes only the calls made under it, never the rest of the process,
+// and an admission of the process passes none of them.
+func WithGate(ctx context.Context, g Gate) context.Context {
+	return context.WithValue(ctx, carriedGateKey{}, &carriedGate{gate: g, wait: ctx})
+}
+
+// gateFor returns the gate a call under ctx goes through, the context its wait ends with and its admissions.
+// A gate ctx carries comes first.
+// Otherwise it is the installed gate, whose wait never ends, with the process's admissions.
+// That gate is nil when none is installed.
+func gateFor(ctx context.Context) (gate *Gate, wait context.Context, admitted *atomic.Int64) {
+	if carried, ok := ctx.Value(carriedGateKey{}).(*carriedGate); ok {
+		return &carried.gate, carried.wait, &carried.admissions
+	}
+	return installedGate.Load(), context.Background(), &admissions
 }
 
 // waiter returns the Waiter that applies this gate's exemptions;
@@ -417,22 +454,24 @@ func replaceGateExempt(scope string, pausedAt time.Time) gateExempt {
 	}
 }
 
-// Network waits while a pause covers the process.
-// It then marks an operation op in flight and returns the function that clears the mark.
+// NetworkContext waits while a pause covers the call, at the gate ctx carries or else at the installed gate.
+// It then marks an operation op in flight under that gate's slug and returns the function that clears the mark.
 // While it waits it keeps a waiting marker under WaitingDir.
 // The marker is removed as soon as the wait returns, before the in-flight marker is written.
 // It returns held, the time from entry until the wait returned, which is zero unless the wait slept at least once.
-// With no gate installed it returns zero and a no-op at once.
-// While an admission of the process stands, it marks the operation without waiting.
-// This holds for any goroutine and any call, including one unrelated to the admitted caller.
-// It only waits at entry: it fails no call, and a marker it cannot write is skipped.
-func Network(op string) (held time.Duration, done func()) {
-	gate := installedGate.Load()
+// With no gate carried or installed it returns zero and a no-op at once.
+// While an admission stands on the call's gate, it marks the operation without waiting.
+// A wait at a carried gate ends when the context the gate was carried on ends:
+// the call then returns that context's error, a no-op and no mark, and must not go ahead.
+// A wait at the installed gate never ends that way.
+// A marker it cannot write is skipped.
+func NetworkContext(ctx context.Context, op string) (held time.Duration, done func(), err error) {
+	gate, wait, admitted := gateFor(ctx)
 	if gate == nil {
-		return 0, func() {}
+		return 0, func() {}, nil
 	}
-	if admissions.Load() > 0 {
-		return 0, markInFlight(gate, op)
+	if admitted.Load() > 0 {
+		return 0, markInFlight(gate, op), nil
 	}
 	now := gate.Now
 	if now == nil {
@@ -441,7 +480,7 @@ func Network(op string) (held time.Duration, done func()) {
 	slug := gate.Geometry.Slug
 	slept := false
 	waiter := gate.waiter(func() { slept = true })
-	if gate.Defer && GateCovered() {
+	if gate.Defer && gate.covered() {
 		if deferral := gateDeferral.Load(); deferral != nil {
 			(*deferral)()
 		}
@@ -452,32 +491,55 @@ func Network(op string) (held time.Duration, done func()) {
 	if err := writeMarker(waitingPath, waiting); err != nil {
 		waitingPath = ""
 	}
-	// The background context never ends, so the wait returns nil.
-	_ = WaitUncovered(context.Background(), gate.Geometry.RecordPath, slug, waiter)
+	waitErr := WaitUncovered(wait, gate.Geometry.RecordPath, slug, waiter)
 	if waitingPath != "" {
 		os.Remove(waitingPath)
+	}
+	if waitErr != nil {
+		return 0, func() {}, waitErr
 	}
 	if slept {
 		held = now().Sub(entered)
 	}
-	return held, markInFlight(gate, op)
+	return held, markInFlight(gate, op), nil
 }
 
-// Admit waits at the gate and marks op in flight, then admits the process until the returned release runs.
+// Admit waits at the installed gate and marks op in flight, then admits the process until the returned release runs.
 // While an admission stands, every network call of the process passes the gate at once, still marked in flight;
 // the pass-through is process-wide for the length of the admission,
 // so a call on another goroutine or in another repository passes too.
+// A call under a context that carries a gate of its own is not passed by it.
 // It serves a caller that takes a lock other processes wait on and makes network calls under it:
 // admitted before it takes the lock, the holder is never held by a pause while it holds the lock,
 // and a pause that starts meanwhile reads its calls in flight.
 // With no gate installed it waits for nothing and marks nothing.
 func Admit(op string) (release func()) {
-	_, done := Network(op)
-	admissions.Add(1)
-	return func() {
-		admissions.Add(-1)
-		done()
+	// The background context carries no gate, and the installed gate's wait never ends, so no error comes back.
+	release, _ = AdmitContext(context.Background(), op)
+	return release
+}
+
+// AdmitContext waits at the gate ctx carries, or else at the installed gate, and marks op in flight.
+// It then admits the calls of that gate until the returned release runs.
+// While an admission stands, every network call through that gate passes at once, still marked in flight.
+// An admission on a carried gate passes only the calls under a context that carries that gate;
+// one on the installed gate passes every call of the process that carries no gate of its own.
+// It serves a caller that takes a lock other processes wait on and makes network calls under it:
+// admitted before it takes the lock, the holder is never held by a pause while it holds the lock,
+// and a pause that starts meanwhile reads its calls in flight.
+// A wait that a carried gate's context ends returns that context's error, with nothing admitted or marked.
+// With no gate carried or installed it waits for nothing and marks nothing.
+func AdmitContext(ctx context.Context, op string) (release func(), err error) {
+	_, done, err := NetworkContext(ctx, op)
+	if err != nil {
+		return nil, err
 	}
+	_, _, admitted := gateFor(ctx)
+	admitted.Add(1)
+	return func() {
+		admitted.Add(-1)
+		done()
+	}, nil
 }
 
 // markInFlight writes the in-flight marker of op for the gate's process and returns the function that removes it;

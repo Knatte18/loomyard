@@ -1,4 +1,5 @@
 // gate.go installs the process-wide network gate for a lym process that runs in a hub.
+// It also builds the gate a pass run inside its host's process carries on its context.
 
 package tendercli
 
@@ -80,17 +81,43 @@ func InstallNetworkGate(ctx context.Context, pauseSlug *string, child DetachedCh
 	if pauseSlug != nil {
 		geometry.Slug = *pauseSlug
 	}
+	strand := os.Getenv(agentname.StrandNameEnv)
+	gate := processGate(location, geometry, strand)
+	gate.ExemptAll = !heldByPause(child, strand)
+	gate.Defer = child.Deferrable && !child.ParentLocked
+	pauserecord.InstallGate(gate)
+}
+
+// PassGate returns the network gate of a pass of slug's run that a host runs inside its own process.
+// The gate is built over the prime location, and the pass carries it on its context.
+// A pause then holds the network calls made under that context under slug's pause entry, as for a run's own process.
+// The host's own calls stay as they are, whatever gate the host installed.
+// It reports false outside a hub with a board-level _lym, where nothing is held.
+func PassGate(prime *lymcwd.Location, slug string) (pauserecord.Gate, bool) {
+	if !preflight.BoardLymPresent(prime) {
+		return pauserecord.Gate{}, false
+	}
+	geometry, err := hubgeom.PauseGeometry(prime)
+	if err != nil {
+		return pauserecord.Gate{}, false
+	}
+	geometry.Slug = slug
+	return processGate(prime, geometry, ""), true
+}
+
+// processGate returns a gate of this process over geometry, in the hub of location, for the named strand.
+// It holds under every live entry: it carries no exemption and does not defer.
+// It reads whether a live parent lock record names the slug it is asked about.
+// It writes its held line to stderr and the log.
+func processGate(location *lymcwd.Location, geometry pauserecord.Geometry, strand string) pauserecord.Gate {
 	pid := os.Getpid()
 	startTime, _ := proc.StartTime(pid)
 	locks := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(location.HubPath))}
-	strand := os.Getenv(agentname.StrandNameEnv)
-	pauserecord.InstallGate(pauserecord.Gate{
+	return pauserecord.Gate{
 		Geometry:  geometry,
 		Strand:    strand,
 		PID:       pid,
 		StartTime: startTime,
-		ExemptAll: !heldByPause(child, strand),
-		Defer:     child.Deferrable && !child.ParentLocked,
 		HoldsParentLock: func(slug string) bool {
 			held, err := locks.HeldBy(slug)
 			if err != nil {
@@ -103,7 +130,7 @@ func InstallNetworkGate(ctx context.Context, pauseSlug *string, child DetachedCh
 			fmt.Fprintln(os.Stderr, line)
 			logger.Info("tendercli: a network call is held by a pause", "line", line)
 		},
-	})
+	}
 }
 
 // heldByPause reports whether a pause holds the network calls of this process, which is a run's own process.

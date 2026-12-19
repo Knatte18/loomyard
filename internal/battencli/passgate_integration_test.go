@@ -1,0 +1,190 @@
+// passgate_integration_test.go drives the network gate a pass run in process carries, over a real hub fixture.
+
+package battencli
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/tendercli"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+func TestPassNetworkGate(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	const slug = "some-slug"
+
+	tests := []struct {
+		name string
+		// inProcess makes the receiver that of a pass run inside its caller's process.
+		inProcess bool
+		wantSlugs []string
+	}{
+		{"A_pass_run_in_process_marks_its_calls_in_flight_under_its_runs_slug", true, []string{slug}},
+		{"A_pass_in_a_process_of_its_own_carries_no_gate", false, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := copyHub(t, hubforge.Shape{Anchor: "."})
+			geometry, err := hubgeom.PauseGeometry(h.Location)
+			if err != nil {
+				t.Fatalf("PauseGeometry() = %v; want nil", err)
+			}
+			c := &battenCLI{}
+			if tt.inProcess {
+				pass, stop := context.WithCancel(context.Background())
+				t.Cleanup(stop)
+				c.inProcess = &inProcessPass{ctx: pass, stop: stop}
+			}
+
+			c.gateNetworkCalls(h.Location, slug)
+			_, done, err := pauserecord.NetworkContext(c.networkContext(), "fetch")
+			if err != nil {
+				t.Fatalf("NetworkContext() = %v; want nil", err)
+			}
+			defer done()
+
+			ops, err := pauserecord.ListNetOps(geometry.RecordPath, func(int, string) bool { return true })
+			if err != nil {
+				t.Fatalf("ListNetOps() = %v; want nil", err)
+			}
+			var slugs []string
+			for _, op := range ops {
+				slugs = append(slugs, op.Slug)
+			}
+			if len(slugs) != len(tt.wantSlugs) || (len(slugs) == 1 && slugs[0] != tt.wantSlugs[0]) {
+				t.Errorf("slugs of the calls in flight = %q; want %q", slugs, tt.wantSlugs)
+			}
+		})
+	}
+
+	// A pass cancelled before its calls go out stops each at the gate, so a call that drops the pass's context succeeds.
+	cancelledCalls := []struct {
+		name string
+		call func(c *battenCLI, h *hubforge.Hub) error
+	}{
+		{"A_cancelled_passs_wired_catch_up_stops_at_the_gate", func(c *battenCLI, h *hubforge.Hub) error {
+			if err := c.wire(h.Location, slug); err != nil {
+				return err
+			}
+			_, err := c.catchUp()
+			return err
+		}},
+		{"A_cancelled_passs_hand_over_stops_at_the_gate", func(c *battenCLI, h *hubforge.Hub) error {
+			c.gateNetworkCalls(h.Location, slug)
+			return pairteardown.HandOver(h.Location, "ghost", fabriclayout.TakeoverEntry{Machine: "oslo"}, pairteardown.RunPush{Context: c.networkContext()})
+		}},
+	}
+	for _, tt := range cancelledCalls {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := copyHub(t, hubforge.Shape{Anchor: "."})
+			geometry, err := hubgeom.PauseGeometry(h.Location)
+			if err != nil {
+				t.Fatalf("PauseGeometry() = %v; want nil", err)
+			}
+			pausedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+			if _, err := pauserecord.Update(geometry.RecordPath, pausedAt, func(record *pauserecord.Record) error {
+				record.Live = []pauserecord.Entry{{Scope: slug, PausedAt: pausedAt}}
+				return nil
+			}); err != nil {
+				t.Fatalf("pauserecord.Update() = %v; want nil", err)
+			}
+			pass, stop := context.WithCancel(context.Background())
+			stop()
+			c := &battenCLI{}
+			c.inProcess = &inProcessPass{ctx: pass, stop: stop}
+
+			if err := tt.call(c, h); !errors.Is(err, context.Canceled) {
+				t.Errorf("the call = %v; want an error wrapping context.Canceled", err)
+			}
+		})
+	}
+
+	t.Run("A_passs_hand_over_is_marked_in_flight_under_its_runs_slug", func(t *testing.T) {
+		t.Parallel()
+		h := copyHub(t, hubforge.Shape{Anchor: "."})
+		geometry, err := hubgeom.PauseGeometry(h.Location)
+		if err != nil {
+			t.Fatalf("PauseGeometry() = %v; want nil", err)
+		}
+		pass, stop := context.WithCancel(context.Background())
+		t.Cleanup(stop)
+		c := &battenCLI{}
+		c.inProcess = &inProcessPass{ctx: pass, stop: stop}
+		c.gateNetworkCalls(h.Location, slug)
+
+		// The notice goes out once the hand-over's git steps are done, inside the hand-over.
+		var slugs []string
+		err = pairteardown.HandOver(h.Location, "ghost", fabriclayout.TakeoverEntry{Machine: "oslo"}, pairteardown.RunPush{
+			Context: c.networkContext(),
+			Notifier: func(string, fabriclayout.PushNotice) (bool, error) {
+				ops, err := pauserecord.ListNetOps(geometry.RecordPath, func(int, string) bool { return true })
+				for _, op := range ops {
+					slugs = append(slugs, op.Slug)
+				}
+				return true, err
+			},
+		})
+
+		if !errors.Is(err, fabricengine.ErrHandedOver) {
+			t.Fatalf("HandOver() = %v; want an error wrapping ErrHandedOver", err)
+		}
+		if !slices.Equal(slugs, []string{slug}) {
+			t.Errorf("slugs of the calls in flight during the hand-over = %q; want %q", slugs, []string{slug})
+		}
+	})
+
+	t.Run("A_cancel_of_a_held_catch_up_fetch_reads_as_a_cancel", func(t *testing.T) {
+		t.Parallel()
+		h := copyHub(t, hubforge.Shape{Anchor: "."})
+		geometry, err := hubgeom.PauseGeometry(h.Location)
+		if err != nil {
+			t.Fatalf("PauseGeometry() = %v; want nil", err)
+		}
+		pausedAt := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+		setLive := func(live ...pauserecord.Entry) {
+			if _, err := pauserecord.Update(geometry.RecordPath, pausedAt, func(record *pauserecord.Record) error {
+				record.Live = live
+				return nil
+			}); err != nil {
+				t.Errorf("pauserecord.Update() = %v; want nil", err)
+			}
+		}
+		setLive(pauserecord.Entry{Scope: slug, PausedAt: pausedAt})
+		gate, ok := tendercli.PassGate(h.Location, slug)
+		if !ok {
+			t.Fatal("PassGate() reported false; want the gate of a hub with a board")
+		}
+		pass, stop := context.WithCancel(context.Background())
+		t.Cleanup(stop)
+		gate.Notify = func(string) {}
+		// The pause lifts as the cancel ends the wait, so a probe of origin after the cancel would succeed.
+		gate.Sleep = func(ctx context.Context, _ time.Duration) error {
+			setLive()
+			stop()
+			return ctx.Err()
+		}
+
+		err = fetchRunForCatchUp(pauserecord.WithGate(pass, gate), h.Location, "ghost")
+
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("fetchRunForCatchUp() = %v; want an error wrapping context.Canceled", err)
+		}
+		if errors.Is(err, dobbyengine.ErrOriginUnreachable) || errors.Is(err, fabricengine.ErrFetchFailedLocally) {
+			t.Errorf("fetchRunForCatchUp() = %v; want a cancel blamed on neither origin nor the local repository", err)
+		}
+	})
+}

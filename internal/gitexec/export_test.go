@@ -36,7 +36,7 @@ func RemoteHostForTest(args []string, cwd string) string {
 
 // SetHostProbeForTest makes every probe of a host with a standing wait answer probe until the test ends.
 // It changes process-global state, so the calling test must not be parallel.
-func SetHostProbeForTest(t *testing.T, probe func(repository, cwd string) bool) {
+func SetHostProbeForTest(t *testing.T, probe func(ctx context.Context, repository, cwd string) bool) {
 	t.Helper()
 
 	t.Cleanup(SetHostProbe(probe))

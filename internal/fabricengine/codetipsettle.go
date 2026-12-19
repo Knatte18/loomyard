@@ -4,6 +4,7 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path"
@@ -23,8 +24,10 @@ var ErrFetchFailedLocally = errors.New("origin answers, so the fetch failed in t
 // FetchPairTips fetches the code branch and the records branch of the pair at pair from origin.
 // A records store whose origin layout cannot be read is an error naming the refspecs to restore, with nothing fetched.
 // A fetch that fails while origin answers, other than on its transport, is an error wrapping ErrFetchFailedLocally.
-func FetchPairTips(pair *lymcwd.Location) error {
+// Each fetch goes through the network gate ctx carries, ahead of the process's installed gate.
+func FetchPairTips(ctx context.Context, pair *lymcwd.Location) error {
 	reader := newSnapshotReader(pair.HubPath, nil)
+	reader.network = ctx
 	if err := fetchRecords(reader, pair); err != nil {
 		return err
 	}
@@ -39,8 +42,11 @@ func FetchPairTips(pair *lymcwd.Location) error {
 // A records store whose origin layout cannot be read is an error naming the refspecs to restore, with nothing fetched;
 // a raw fetch there would fetch nothing and succeed.
 // A fetch that fails while origin answers, other than on its transport, is an error wrapping ErrFetchFailedLocally.
-func FetchRecords(l *lymcwd.Location) error {
-	return fetchRecords(newSnapshotReader(l.HubPath, nil), l)
+// The fetch goes through the network gate ctx carries, ahead of the process's installed gate.
+func FetchRecords(ctx context.Context, l *lymcwd.Location) error {
+	reader := newSnapshotReader(l.HubPath, nil)
+	reader.network = ctx
+	return fetchRecords(reader, l)
 }
 
 func fetchRecords(reader *snapshotReader, l *lymcwd.Location) error {
@@ -56,13 +62,14 @@ func fetchRecords(reader *snapshotReader, l *lymcwd.Location) error {
 }
 
 // fetchFailure returns the error of a fetch in dir that failed with fetchErr.
-// A transport failure is returned as it is.
+// A transport failure, and a fetch a cancel ended, are returned as they are.
 // Any other fetch folds git's exit into its message and names no cause,
 // so origin is asked once more to tell a local cause from an unreachable origin.
 // When origin answers, the error wraps ErrFetchFailedLocally and names each local ref whose tip commit does not read,
 // as a hard crash can leave one with an empty object file.
 func fetchFailure(repo *gitrepo.Repo, dir string, fetchErr error) error {
-	if gitexec.IsTransportFailure(fetchErr) || errors.Is(fetchErr, gitrepo.ErrFetchTransport) {
+	// A cancel says nothing of origin or of the local repository, and a probe after it could blame either.
+	if errors.Is(fetchErr, context.Canceled) || gitexec.IsTransportFailure(fetchErr) || errors.Is(fetchErr, gitrepo.ErrFetchTransport) {
 		return fetchErr
 	}
 	if _, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{"HEAD"}}); err != nil {

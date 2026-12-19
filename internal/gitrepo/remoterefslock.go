@@ -41,7 +41,9 @@ func SetRemoteRefsWaitHook(hook func(lockPath string)) {
 
 // HoldRemoteRefs takes the remote-refs lock of the repository this checkout belongs to.
 // It blocks while another holder has the lock, and returns the function that releases it.
-// It first waits out the machine's host wait on origin, then passes the process's pause gate before it takes the lock.
+// It first waits out the machine's host wait on origin.
+// It then passes the pause gate the handle's context carries, else the process's, before it takes the lock.
+// A wait there that the carried gate's context ends returns that context's error, with nothing taken.
 // It stays admitted until the release,
 // so a pause never holds a git call made under the lock while other processes wait on it.
 // Until the release, a remote call of the process refuses a standing host wait instead of sleeping it,
@@ -56,8 +58,11 @@ func (r *Repo) HoldRemoteRefs() (release func() error, err error) {
 		return nil, fmt.Errorf("gitrepo: hold the remote-refs lock of %s: %w", r.path, err)
 	}
 	lockPath := filepath.Join(commonDir, RemoteRefsLockFileName)
-	gitexec.AwaitRemoteHost(fetchRemote, r.path)
-	leaveGate := pauserecord.Admit(remoteRefsGateOp)
+	gitexec.AwaitRemoteHost(r.callContext(), fetchRemote, r.path)
+	leaveGate, err := pauserecord.AdmitContext(r.callContext(), remoteRefsGateOp)
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: hold the remote-refs lock of %s: %w", r.path, err)
+	}
 	if hook := remoteRefsWaitHook.Load(); hook != nil {
 		(*hook)(lockPath)
 	}
@@ -77,7 +82,8 @@ func (r *Repo) HoldRemoteRefs() (release func() error, err error) {
 
 // TryHoldRemoteRefs takes the remote-refs lock of the repository this checkout belongs to, without waiting for it.
 // It reports held false, with nothing taken, while another holder has the lock.
-// It passes the process's pause gate before it takes the lock and stays admitted until the release.
+// Before it takes the lock, it passes the pause gate the handle's context carries, else the process's.
+// It stays admitted until the release.
 // Until the release, a remote call of the process refuses a standing host wait instead of sleeping it.
 func (r *Repo) TryHoldRemoteRefs() (release func() error, held bool, err error) {
 	releaseLock, held, err := r.tryHoldCommonDirLock(RemoteRefsLockFileName, remoteRefsGateOp)
@@ -98,7 +104,10 @@ func (r *Repo) tryHoldCommonDirLock(name, gateOp string) (release func() error, 
 	if err != nil {
 		return nil, false, fmt.Errorf("gitrepo: take %s of %s: %w", name, r.path, err)
 	}
-	leaveGate := pauserecord.Admit(gateOp)
+	leaveGate, err := pauserecord.AdmitContext(r.callContext(), gateOp)
+	if err != nil {
+		return nil, false, fmt.Errorf("gitrepo: take %s of %s: %w", name, r.path, err)
+	}
 	fileLock, held, err := lock.TryAcquireWriteLock(filepath.Join(commonDir, name))
 	if err != nil || !held {
 		leaveGate()

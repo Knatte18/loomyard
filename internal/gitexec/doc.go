@@ -23,7 +23,8 @@
 // A removed origin directory, or one below an unmounted mount point, then reads as a refused connection does.
 // Bound: a mount point left as an empty directory reads as a refusal.
 // A local subcommand runs unbounded.
-// A remote subcommand waits through the process's network gate while a pause is on, after any host wait.
+// A remote subcommand waits through the network gate while a pause is on, after any host wait.
+// The gate is the one a context-taking runner's context carries, else the process's installed gate.
 // That wait counts against no deadline.
 // The bounds are not configuration.
 //

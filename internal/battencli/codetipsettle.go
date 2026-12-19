@@ -6,6 +6,7 @@
 package battencli
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -53,7 +54,7 @@ func hubCodeTipDeps(prime *lymcwd.Location) codeTipDeps {
 			if err != nil {
 				return err
 			}
-			return fabricengine.FetchPairTips(pair)
+			return fabricengine.FetchPairTips(context.Background(), pair)
 		},
 		HoldsTip: func(slug, tip string) (bool, error) {
 			pair, err := pairOf(slug)

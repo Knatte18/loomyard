@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/tendercli"
 )
 
 const (
@@ -30,8 +31,12 @@ const (
 
 // inProcessPass is what a pass run inside its caller's process keeps beside its receiver.
 type inProcessPass struct {
+	// ctx is the pass's context, which stop ends.
+	ctx context.Context
 	// stop ends the pass's context.
 	stop context.CancelFunc
+	// network is the pass's context carrying the pass's own network gate; nil until the pass is wired in a hub.
+	network context.Context
 	// unregister removes the pass's in-process record; nil until the pass registers one.
 	unregister func()
 }
@@ -44,12 +49,15 @@ type inProcessPass struct {
 // A cancel of the run that begins while the pass runs ends the pass's context,
 // so the pass returns and frees the run's locks for the cancel.
 // The pass leaves the dobby that drives the run alone, since that dobby is its caller.
+// The pass carries a network gate of its own on its context, whatever gate this process installed.
+// A pause holds the network calls the pass makes on its own goroutine through it, under its run's pause entry.
+// A wait there ends when the pass's context ends.
 // A panic of the pass is recovered and logged with its stack; the pass then writes an error envelope and returns 2.
 func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, out io.Writer) (code int) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	c := newBattenCLI()
-	c.inProcess = &inProcessPass{stop: stop}
+	c.inProcess = &inProcessPass{ctx: ctx, stop: stop}
 	defer func() {
 		if c.inProcess.unregister != nil {
 			c.inProcess.unregister()
@@ -69,13 +77,28 @@ func RunPassInProcess(ctx context.Context, primeAnchor string, args []string, ou
 	return clihelp.RunRootCtx(lymcwd.WithCwd(ctx, primeAnchor), cmd, out)
 }
 
-// setGateSlug makes the process's network gate wait under slug's pause entry, for a pass in a process of its own.
-// A pass run in process leaves that slug alone, since the gate is its host's and is shared by every pass in it.
-// A host that starts in the hub root has no gate installed, and no pause then holds the network calls of its passes.
-func (c *battenCLI) setGateSlug(slug string) {
+// gateNetworkCalls makes a pause hold the pass's network calls under slug's pause entry.
+// A pass in a process of its own moves the process's network gate to slug.
+// A pass run in process leaves its host's gate alone, since every pass in the host shares it, and the host may have none.
+// It carries a gate of its own on its network context instead, over the prime location; outside a hub it carries none.
+func (c *battenCLI) gateNetworkCalls(location *lymcwd.Location, slug string) {
 	if c.inProcess == nil {
 		pauserecord.SetGateSlug(slug)
+		return
 	}
+	if gate, ok := tendercli.PassGate(location, slug); ok {
+		c.inProcess.network = pauserecord.WithGate(c.inProcess.ctx, gate)
+	}
+}
+
+// networkContext returns the context the pass's network calls go out under.
+// It is the in-process pass's context carrying its gate once gateNetworkCalls set one, and the background otherwise,
+// so the calls of a pass in a process of its own go through the process's installed gate.
+func (c *battenCLI) networkContext() context.Context {
+	if c.inProcess != nil && c.inProcess.network != nil {
+		return c.inProcess.network
+	}
+	return context.Background()
 }
 
 // registerSeededRun records the batten of runID in the hub's owner record, for verb "run" only.

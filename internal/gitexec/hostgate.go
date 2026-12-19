@@ -4,6 +4,7 @@
 package gitexec
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -25,7 +26,7 @@ var hostWaitLimit atomic.Pointer[func() time.Duration]
 // unsleptHolds counts the holds that make this process's remote calls refuse a standing host wait instead of sleeping it.
 var unsleptHolds atomic.Int32
 
-// hostProbe reports whether the host of repository answers a short call from cwd; a test replaces it.
+// hostProbe reports whether the host of repository answers a short call from cwd made under ctx; a test replaces it.
 var hostProbe = probeHostWithLsRemote
 
 // probeDeadline bounds the one ls-remote that probes whether a host with a standing wait answers again.
@@ -64,9 +65,11 @@ func HoldHostWaitsUnslept() (release func()) {
 // A caller about to take a lock that its remote calls run under waits here first,
 // so it sleeps no host wait under the lock.
 // It runs no git but the probe of the host, and a wait past the call's limit is left standing unslept.
-func AwaitRemoteHost(remote, cwd string) {
+// The probe passes the network gate ctx carries, or else the installed one.
+// A cancel of ctx ends the wait before its next sleep.
+func AwaitRemoteHost(ctx context.Context, remote, cwd string) {
 	repository := remoteRepository([]string{"fetch", remote}, cwd)
-	_, _, _, _, _ = awaitHost(hostwait.HostOf(repository), repository, cwd, 0)
+	_, _, _, _, _, _ = awaitHost(ctx, hostwait.HostOf(repository), repository, cwd, 0)
 }
 
 // SetHostGate is a test seam that makes every remote call of the process use gate for its host waits.
@@ -81,7 +84,7 @@ func SetHostGate(gate hostwait.Gate) (restore func()) {
 // SetHostProbe is a test seam that makes every probe of a host with a standing wait answer probe.
 // It returns the function that restores the previous probe.
 // It changes process-global state, so a test that calls it must not run in parallel.
-func SetHostProbe(probe func(repository, cwd string) bool) (restore func()) {
+func SetHostProbe(probe func(ctx context.Context, repository, cwd string) bool) (restore func()) {
 	previous := hostProbe
 	hostProbe = probe
 	return func() { hostProbe = previous }
@@ -150,7 +153,7 @@ func configuredURL(name, cwd string, push bool) string {
 
 // awaitHost waits out the machine's wait on host, as far as the call's limit allows.
 // The limit is the installed one, hostwait.LongestWait when none is installed, and zero under HoldHostWaitsUnslept.
-// Before each sleep and before a refusal it probes repository from cwd; a host that answers ends the wait.
+// Before each sleep and before a refusal it probes repository from cwd under ctx; a host that answers ends the wait.
 // spent is the time earlier calls of awaitHost for the same remote call already waited, and it counts against the limit.
 // It returns the gate to note the call's outcome with.
 // It also returns the time of its last read of the wait, which counts as the call's start:
@@ -159,40 +162,49 @@ func configuredURL(name, cwd string, push bool) string {
 // It reports gated false for an empty host or a gate that cannot be built, and the call then goes ahead unrecorded.
 // A wait that cannot be read is logged, and the call goes ahead.
 // A wait that ends past the limit is returned as outlasts and the call must not run.
-func awaitHost(host, repository, cwd string, spent time.Duration) (gate hostwait.Gate, started time.Time, gated bool, total time.Duration, outlasts *hostwait.OutlastsLimitError) {
+// A wait that a cancel of ctx ends is returned as cancelled, the error of ctx, and the call must not run.
+func awaitHost(ctx context.Context, host, repository, cwd string, spent time.Duration) (gate hostwait.Gate, started time.Time, gated bool, total time.Duration, outlasts *hostwait.OutlastsLimitError, cancelled error) {
 	if host == "" {
-		return hostwait.Gate{}, time.Time{}, false, spent, nil
+		return hostwait.Gate{}, time.Time{}, false, spent, nil, nil
 	}
 	gate, err := machineHostGate()
 	if err != nil {
 		logger.Warn("gitexec: the machine's host waits cannot be located, so no call waits on them", "error", err)
-		return hostwait.Gate{}, time.Time{}, false, spent, nil
+		return hostwait.Gate{}, time.Time{}, false, spent, nil, nil
 	}
+	gate.Cancelled = ctx.Err
 	limit := func() time.Duration { return max(0, hostwait.LongestWait-spent) }
 	if unsleptHolds.Load() > 0 {
 		limit = func() time.Duration { return 0 }
 	} else if installed := hostWaitLimit.Load(); installed != nil {
 		limit = func() time.Duration { return max(0, (*installed)()-spent) }
 	}
-	probe := func() bool { return hostProbe(repository, cwd) }
+	probe := func() bool { return hostProbe(ctx, repository, cwd) }
 	waited, started, err := gate.Wait(host, limit, probe)
 	total = spent + waited
 	switch {
 	case errors.As(err, &outlasts):
-		return gate, started, true, total, outlasts
+		return gate, started, true, total, outlasts, nil
+	case err != nil && errors.Is(err, ctx.Err()):
+		return gate, started, true, total, nil, err
 	case err != nil:
 		logger.Warn("gitexec: the machine's wait on a host is unreadable, so the call goes ahead", "host", host, "error", err)
 	}
-	return gate, started, true, total, nil
+	return gate, started, true, total, nil, nil
 }
 
 // probeHostWithLsRemote reports whether the host of repository answers an ls-remote of its HEAD from cwd.
 // The ls-remote runs under probeDeadline.
 // A refusal from the host counts as an answer, since the network to it works.
-// The probe passes the process's network gate, so a pause holds it as it holds any remote call.
-func probeHostWithLsRemote(repository, cwd string) bool {
+// The probe passes the network gate ctx carries, or else the installed one,
+// so a pause holds it as it holds the call it runs for.
+// A wait that the carried gate's context ends runs no git and reports false.
+func probeHostWithLsRemote(ctx context.Context, repository, cwd string) bool {
 	args := []string{"ls-remote", repository, "HEAD"}
-	_, done := pauserecord.Network(subcommand(args))
+	_, done, holdErr := pauserecord.NetworkContext(ctx, subcommand(args))
+	if holdErr != nil {
+		return false
+	}
 	defer done()
 	_, stderr, exitCode, stalled, err := runSpawning(args, cwd, "", nil, true, probeDeadline)
 	if err != nil || stalled {

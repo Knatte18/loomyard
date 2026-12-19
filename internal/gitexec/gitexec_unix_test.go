@@ -135,6 +135,28 @@ func TestRun_RemoteBounds(t *testing.T) {
 		if len(wakes) != 0 {
 			t.Fatalf("a local command woke the pause wait %d times; want none", len(wakes))
 		}
+
+		// A gate carried on the call's context holds the call with no gate installed, and its context's end frees it unrun.
+		restore()
+		if err := os.Remove(marker); err != nil {
+			t.Fatalf("remove %s: %v", marker, err)
+		}
+		pass, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		carried := pauserecord.WithGate(pass, pauserecord.Gate{
+			Geometry: pauserecord.Geometry{RecordPath: recordPath},
+			Notify:   func(string) {},
+			Sleep: func(ctx context.Context, d time.Duration) error {
+				cancel()
+				return ctx.Err()
+			},
+		})
+		if _, err := gitexec.RunContext(carried, []string{"-c", "protocol.ext.allow=always", "ls-remote", "ext::" + touch}, repoDir); !errors.Is(err, context.Canceled) {
+			t.Fatalf("RunContext under a carried gate whose context ended = %v; want an error wrapping context.Canceled", err)
+		}
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Fatalf("marker stat error = %v; want the held remote command never to have run", err)
+		}
 	}) {
 		return
 	}
@@ -186,18 +208,18 @@ func TestRun_RemoteBounds(t *testing.T) {
 		return
 	}
 
-	if !t.Run("RunWithin bounds a remote command by its own deadline, not the package's", func(t *testing.T) {
+	if !t.Run("RunWithinContext bounds a remote command by its own deadline, not the package's", func(t *testing.T) {
 		own := deadline / 4
 		// The previous row's pid would make the hang look started before it ran.
 		if err := os.Remove(pidFile); err != nil {
 			t.Fatalf("remove the previous row's pid file: %v", err)
 		}
 		armed := gitexec.SetDeadlineForTest(t, hangStarted)
-		_, err := gitexec.RunWithin([]string{"-c", "protocol.ext.allow=always", "ls-remote", "ext::" + hang}, repoDir, own)
+		_, err := gitexec.RunWithinContext(context.Background(), []string{"-c", "protocol.ext.allow=always", "ls-remote", "ext::" + hang}, repoDir, own)
 
 		var gitErr *gitexec.GitError
 		if !errors.As(err, &gitErr) || gitErr.Timeout != own {
-			t.Fatalf("RunWithin error = %v; want a *GitError with Timeout %v", err, own)
+			t.Fatalf("RunWithinContext error = %v; want a *GitError with Timeout %v", err, own)
 		}
 		if got, want := armed(), []time.Duration{own}; !reflect.DeepEqual(got, want) {
 			t.Errorf("deadlines armed with %v; want only the call's own %v", got, want)

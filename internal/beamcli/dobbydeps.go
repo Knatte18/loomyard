@@ -421,9 +421,9 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 	if geom.Slug == "" {
 		hibernateRequestPath = hibernatecli.RequestPath(prime)
 	}
-	catchUp := battencli.HubCatchUp(prime, func() ([]string, error) {
-		return battencli.DobbyPairSlugs(prime, geom, parents)
-	})
+	// The dobby's own catch-up carries no network gate.
+	// It must reach origin under a hibernate's own pause, so no pause may hold it.
+	catchUp := battencli.HubCatchUp(context.Background(), prime, func() ([]string, error) { return battencli.DobbyPairSlugs(prime, geom, parents) })
 	underHold := orchcli.UnderOwnHold(prime)
 	settings := &tickBoard{prime: prime, boardDir: boardDir}
 	notifyOrch := scopedOrchNotice(worktree, geom.Slug)

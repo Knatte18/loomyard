@@ -107,7 +107,7 @@ func TestHoldRemoteRefs_PassesTheHostWaitAndPauseGateBeforeTheLockAndSleepsNeith
 		},
 	}
 	t.Cleanup(gitexec.SetHostGate(hostGate))
-	t.Cleanup(gitexec.SetHostProbe(func(string, string) bool { return false }))
+	t.Cleanup(gitexec.SetHostProbe(func(context.Context, string, string) bool { return false }))
 	if err := hostGate.NoteNetworkFailure("github.com", now); err != nil {
 		t.Fatalf("NoteNetworkFailure() error = %v", err)
 	}
@@ -153,7 +153,7 @@ func TestHoldRemoteRefs_PassesTheHostWaitAndPauseGateBeforeTheLockAndSleepsNeith
 		t.Fatalf("gate waits before the lock = %d; want 1", waits)
 	}
 	setLive(pauserecord.Entry{Scope: pauserecord.ScopeHub, PausedAt: pausedAt.Add(time.Minute)})
-	_, done := pauserecord.Network("fetch")
+	_, done, _ := pauserecord.NetworkContext(context.Background(), "fetch")
 	done()
 	if waits != 1 {
 		t.Errorf("gate waits for a call under the lock = %d; want the holder's calls to pass at once", waits-1)
@@ -175,7 +175,7 @@ func TestHoldRemoteRefs_PassesTheHostWaitAndPauseGateBeforeTheLockAndSleepsNeith
 	if err := release(); err != nil {
 		t.Fatalf("release() error = %v", err)
 	}
-	_, done = pauserecord.Network("fetch")
+	_, done, _ = pauserecord.NetworkContext(context.Background(), "fetch")
 	done()
 	if waits != 2 {
 		t.Errorf("gate waits after the release = %d; want the next call held again", waits)

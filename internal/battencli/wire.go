@@ -953,7 +953,7 @@ func (c *battenCLI) commandDeps(location *lymcwd.Location, slug, executable stri
 // need, over the resolved prime location and slug.
 func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 	// Batten runs in the prime on behalf of one pair, so its network git and GitHub calls wait under that pair's pause entry.
-	c.setGateSlug(slug)
+	c.gateNetworkCalls(location, slug)
 	c.wireCatchUpSeams(location, slug)
 	primeRunLockPath := PrimeRunLock(location)
 	primeLock := battenshed.PrimeLock{

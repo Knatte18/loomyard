@@ -4,6 +4,7 @@
 package fabricengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -39,6 +41,9 @@ type HandOverRequest struct {
 	PrimeRecords *lymcwd.Location
 	// Notifier posts the hand-over notice; nil posts through the process's installed push notifier.
 	Notifier PushNotifier
+	// Context carries a network gate that goes ahead of the process's installed one; nil carries none.
+	// The hand-over's pause admission and its remote calls go through it.
+	Context context.Context
 }
 
 // HandOverResult reports what a hand-over did.
@@ -94,7 +99,19 @@ func runHandOver(prime *lymcwd.Location, req HandOverRequest) (fabriccore.Snapsh
 		read.facts.Review = review
 	}
 
+	// Admitted before the rule takes the teardown lock, so a pause never holds the hand-over while it holds that lock.
+	ctx := req.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	leaveGate, err := pauserecord.AdmitContext(ctx, pushLockGateOp)
+	if err != nil {
+		return fabriccore.Snapshot{}, HandOverResult{}, fmt.Errorf("fabricengine: hand over the run %q: %w", req.Slug, err)
+	}
+	defer leaveGate()
+
 	reader := read.reader()
+	reader.network = ctx
 	env := newRunEnv(nil, location, NewMutations(prime.HubPath), reader)
 	env.notifier = req.Notifier
 	// Only the owed tip's own push runs the hook, never the move that gives the tip up again.
@@ -366,8 +383,11 @@ func OriginParentRunStatus(prime *lymcwd.Location, slug, parent string) (status 
 
 // OriginBattenStatus reads the batten run record of slug at the tip of the prime's records branch on origin.
 // The results are those of OriginParentRunStatus.
-func OriginBattenStatus(prime *lymcwd.Location, slug string) (status []byte, at string, found bool, err error) {
-	return originRecordRunStatus(newSnapshotReader(prime.HubPath, nil), prime, slug, "fetch the prime's records branch")
+// The fetch goes through the network gate ctx carries, ahead of the process's installed gate; a nil ctx carries none.
+func OriginBattenStatus(ctx context.Context, prime *lymcwd.Location, slug string) (status []byte, at string, found bool, err error) {
+	reader := newSnapshotReader(prime.HubPath, nil)
+	reader.network = ctx
+	return originRecordRunStatus(reader, prime, slug, "fetch the prime's records branch")
 }
 
 // originRecordRunStatus reads the run record of slug at the upstream tip of location's records branch, fetching it first.
