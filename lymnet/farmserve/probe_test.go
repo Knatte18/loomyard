@@ -1,8 +1,11 @@
-// probe_test.go runs the readers of the start probes over every recording of the files they read.
+// probe_test.go runs the start probes over recorded machines.
+// It also runs their readers over every recording of the files they read.
 
 package farmserve_test
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -13,28 +16,78 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-func TestProbeMachineRefusesRoot(t *testing.T) {
+// The runner binary is unset, so the namespace probe fails in every row,
+// and each row tells its probes' part by the lines the refusal holds and lacks.
+func TestProbeMachine(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
+	recordings := farmkit.Probes(t)
+	missingWSLConf := filepath.Join(t.TempDir(), "wsl.conf")
+	missingWSLInterop := filepath.Join(t.TempDir(), "WSLInterop")
+	presentWSLInterop := filepath.Join(t.TempDir(), "WSLInterop")
+	if err := os.WriteFile(presentWSLInterop, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
-		name        string
-		uid         int
-		wantRefusal bool
+		name   string
+		probes farmserve.Probes
+		// want are parts of the refusal; wantAbsent are parts it must not hold.
+		want, wantAbsent []string
 	}{
-		{"RootIsRefused", 0, true},
-		{"TheFarmUserIsNotRefusedAsRoot", 1000, false},
+		{name: "RootIsRefused", probes: farmserve.Probes{EffectiveUID: func() int { return 0 }},
+			want: []string{"runs as root", netdirs.FarmUserName}},
+		{name: "TheFarmUserIsNotRefusedAsRoot", probes: farmserve.Probes{EffectiveUID: func() int { return 1000 }},
+			wantAbsent: []string{"runs as root"}},
+		{
+			name: "ANativeLinuxMachineWithSwapAndNoWSLSettingsIsRefusedForItsSwapAlone",
+			probes: farmserve.Probes{
+				Swaps: recordings.NeveSwaps, Mounts: recordings.NeveMounts, WSLConf: missingWSLConf,
+				KernelRelease: recordings.NeveKernelRelease, WSLInterop: missingWSLInterop,
+				EffectiveUID: func() int { return 1000 },
+			},
+			want: []string{
+				"lists the swap /swapfile; way forward: run `sudo swapoff -a` and remove what turns each swap on at boot",
+			},
+			wantAbsent: []string{".wslconfig", "interop", "Windows drive", "kernel's release"},
+		},
+		{
+			name: "AWSLDistributionWithSwapAndNoWSLSettingsIsRefusedForBoth",
+			probes: farmserve.Probes{
+				Swaps: recordings.NeveSwaps, Mounts: recordings.SeptimMounts, WSLConf: missingWSLConf,
+				KernelRelease: recordings.SeptimKernelRelease, EffectiveUID: func() int { return 1000 },
+			},
+			want: []string{
+				"lists the swap /swapfile; way forward: set swap=0 under [wsl2] in the Windows user's .wslconfig",
+				"lacks [interop] enabled=false",
+			},
+			wantAbsent: []string{"swapoff", "Windows drive"},
+		},
+		{
+			name: "AMachineWithTheWSLInteropFileIsWSLWhateverItsKernelsReleaseNames",
+			probes: farmserve.Probes{
+				Swaps: recordings.NoSwaps, Mounts: recordings.SeptimMounts, WSLConf: missingWSLConf,
+				KernelRelease: recordings.NeveKernelRelease, WSLInterop: presentWSLInterop,
+				EffectiveUID: func() int { return 1000 },
+			},
+			want: []string{"lacks [interop] enabled=false"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// Every other probe fails on these empty options, so only the refusal's own text tells the root probe's part.
-			err := farmserve.ProbeMachine(farmserve.Options{Probes: farmserve.Probes{EffectiveUID: func() int { return tt.uid }}})
+			err := farmserve.ProbeMachine(farmserve.Options{Probes: tt.probes})
 			if err == nil {
-				t.Fatal("ProbeMachine() error = nil; want the other probes to fail")
+				t.Fatal("ProbeMachine() error = nil; want the namespace probe to fail")
 			}
-			refused := strings.Contains(err.Error(), "runs as root") && strings.Contains(err.Error(), netdirs.FarmUserName)
-			if refused != tt.wantRefusal {
-				t.Errorf("ProbeMachine() with uid %d refused as root = %v; want %v\n%v", tt.uid, refused, tt.wantRefusal, err)
+			for _, part := range tt.want {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("ProbeMachine() = %v; want it to name %q", err, part)
+				}
+			}
+			for _, part := range tt.wantAbsent {
+				if strings.Contains(err.Error(), part) {
+					t.Errorf("ProbeMachine() = %v; want it not to name %q", err, part)
+				}
 			}
 		})
 	}
@@ -77,6 +130,16 @@ func TestProbeReaders(t *testing.T) {
 				"boot.systemd": "true", "user.default": "henri", "automount.enabled": "false",
 				"interop.enabled": "false", "interop.appendwindowspath": "false",
 			},
+		},
+		{
+			"NevesKernelRelease",
+			func() (any, error) { return farmserve.ReadKernelRelease(recordings.NeveKernelRelease) },
+			"7.3.0-1007-oem",
+		},
+		{
+			"SeptimsKernelRelease",
+			func() (any, error) { return farmserve.ReadKernelRelease(recordings.SeptimKernelRelease) },
+			"6.6.87.2-microsoft-standard-WSL2",
 		},
 	}
 	for _, tt := range tests {

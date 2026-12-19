@@ -1,5 +1,5 @@
 // probe.go holds the start probes that refuse a machine set up wrongly for a farm.
-// It also holds the readers of the swap table, the mount table and the WSL settings.
+// It also holds the readers of the swap table, the mount table, the WSL settings and the kernel's release.
 // The handshake's self-check is here too.
 
 package farmserve
@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 	"github.com/Knatte18/lymnet/spawn"
 )
 
@@ -37,6 +38,8 @@ const (
 	mountTable = "/proc/mounts"
 	// wslConfFile holds the WSL settings of the distribution.
 	wslConfFile = "/etc/wsl.conf"
+	// fileSystemTable lists the file systems, swaps included, that the machine mounts at boot.
+	fileSystemTable = "/etc/fstab"
 )
 
 // defaultRefuseWithin bounds the wait for a connect to a closed loopback port to be refused.
@@ -69,10 +72,14 @@ var ErrSelfCheck = errors.New("farmserve: the farm server binary failed its hand
 type Probes struct {
 	// Swaps is the swap table, which must list no swap.
 	Swaps string
-	// Mounts is the mount table, which must hold no Windows drive.
+	// Mounts is the mount table, which in a WSL distribution must hold no Windows drive.
 	Mounts string
-	// WSLConf is the WSL settings file, which must turn Windows interop off.
+	// WSLConf is the WSL settings file, which in a WSL distribution must turn Windows interop off.
 	WSLConf string
+	// KernelRelease is the running kernel's release, which names a WSL kernel in a WSL distribution.
+	KernelRelease string
+	// WSLInterop is a file whose existence marks a WSL distribution, whatever its kernel's release names.
+	WSLInterop string
 	// ClosedPort is a loopback address nothing listens on, whose connect must be refused within RefuseWithin.
 	// Empty probes a port the probe binds and closes itself.
 	ClosedPort string
@@ -85,7 +92,9 @@ type Probes struct {
 // DefaultProbes returns the probes of a farm machine outside tests.
 func DefaultProbes() Probes {
 	return Probes{
-		Swaps: swapTable, Mounts: mountTable, WSLConf: wslConfFile, RefuseWithin: defaultRefuseWithin, EffectiveUID: os.Geteuid,
+		Swaps: swapTable, Mounts: mountTable, WSLConf: wslConfFile,
+		KernelRelease: peerservice.KernelReleaseFile, WSLInterop: peerservice.WSLInteropFile,
+		RefuseWithin: defaultRefuseWithin, EffectiveUID: os.Geteuid,
 	}
 }
 
@@ -93,8 +102,9 @@ func DefaultProbes() Probes {
 // Each line names the cause and the way forward.
 // The process must not run as root.
 // A connect to a closed loopback port must be refused in time.
-// The swap table must list no swap, and the WSL settings must turn interop off.
-// The mount table must hold no Windows drive.
+// The swap table must list no swap.
+// In a WSL distribution, which the kernel's release or the WSLInterop file tells, the WSL settings must turn interop off,
+// and the mount table must hold no Windows drive; another machine has neither to probe.
 // A process of opts.RunnerBinary, started as opts starts each runner, must make a runner's namespaces.
 // It must also take its mount steps, set its core file size and install its seccomp filter.
 // In own-user mode that process runs as a subordinate id, masks the operator's home and covers the RAM root,
@@ -110,15 +120,17 @@ func ProbeMachine(opts Options) error {
 	if namespaces != nil && opts.OwnUser != nil {
 		namespaces = ownUserNeeds(namespaces)
 	}
-	failures := errors.Join(
+	inWSL, kernelReleaseErr := probeInWSL(probes.WSLInterop, probes.KernelRelease)
+	checks := []error{
 		probeNotRoot(probes.EffectiveUID()),
 		probeClosedPort(probes.ClosedPort, probes.RefuseWithin),
-		probeSwaps(probes.Swaps),
-		probeInterop(probes.WSLConf),
-		probeWindowsDrives(probes.Mounts),
-		namespaces,
-	)
-	if failures != nil {
+		kernelReleaseErr,
+		probeSwaps(probes.Swaps, inWSL),
+	}
+	if inWSL {
+		checks = append(checks, probeInterop(probes.WSLConf), probeWindowsDrives(probes.Mounts))
+	}
+	if failures := errors.Join(append(checks, namespaces)...); failures != nil {
 		return fmt.Errorf("%w:\n%w", ErrMachineProbe, failures)
 	}
 	return nil
@@ -175,18 +187,39 @@ func closedLoopbackAddress() (string, error) {
 	return address, listener.Close()
 }
 
+// probeInWSL reports whether the file at interopPath exists or the kernel release file at releasePath names a WSL kernel.
+// A farm server starts from a systemd unit in a distribution with interop off, where only the kernel's release tells WSL.
+// A distribution on a custom kernel whose release does not name WSL has the interop file while interop is on.
+// A release file it cannot read counts as WSL, so the WSL probes still run, and its error is returned.
+func probeInWSL(interopPath, releasePath string) (bool, error) {
+	if _, err := os.Stat(interopPath); err == nil {
+		return true, nil
+	}
+	release, err := ReadKernelRelease(releasePath)
+	if err != nil {
+		return true, fmt.Errorf("%w; way forward: make %s readable to the farm server, "+
+			"or start it where the kernel's release can be read", err, releasePath)
+	}
+	return peerservice.WSLKernelRelease(release), nil
+}
+
 // probeSwaps returns an error naming each swap the swap table at path lists.
-func probeSwaps(path string) error {
+// A run's files live in memory, and a swap would page them to disk.
+// The way forward turns swap off in WSL's settings when inWSL, and in the machine's own boot setup otherwise.
+func probeSwaps(path string, inWSL bool) error {
 	swaps, err := ReadSwaps(path)
 	if err != nil {
 		return err
 	}
-	if len(swaps) > 0 {
-		return fmt.Errorf("%s lists the swap %s; "+
-			"way forward: set swap=0 under [wsl2] in the Windows user's .wslconfig and "+restartWSLStep,
-			path, strings.Join(swaps, ", "))
+	if len(swaps) == 0 {
+		return nil
 	}
-	return nil
+	wayForward := "run `sudo swapoff -a` and remove what turns each swap on at boot, its line in " + fileSystemTable +
+		" or its systemd swap or zram unit"
+	if inWSL {
+		wayForward = "set swap=0 under [wsl2] in the Windows user's .wslconfig and " + restartWSLStep
+	}
+	return fmt.Errorf("%s lists the swap %s; way forward: %s", path, strings.Join(swaps, ", "), wayForward)
 }
 
 // probeInterop returns an error unless the WSL settings file at path turns Windows interop off.
@@ -218,8 +251,8 @@ func probeWindowsDrives(path string) error {
 	}
 	if len(drives) > 0 {
 		return fmt.Errorf("%s mounts the Windows drive %s; "+
-			"way forward: set enabled=false under [automount] in %s, remove any line of /etc/fstab that mounts a drive "+
-			"and "+restartWSLStep, path, strings.Join(drives, ", "), wslConfFile)
+			"way forward: set enabled=false under [automount] in %s, remove any line of %s that mounts a drive "+
+			"and "+restartWSLStep, path, strings.Join(drives, ", "), wslConfFile, fileSystemTable)
 	}
 	return nil
 }
@@ -323,6 +356,15 @@ func unescapeMountField(field string) string {
 		unescaped.WriteByte(field[i])
 	}
 	return unescaped.String()
+}
+
+// ReadKernelRelease returns the kernel release the file at path holds, without the spaces and line end around it.
+func ReadKernelRelease(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("farmserve: read the kernel's release: %w", err)
+	}
+	return strings.TrimSpace(string(data)), nil
 }
 
 // ReadWSLConf returns the settings of the WSL settings file at path, each keyed "<section>.<key>" in lower case.

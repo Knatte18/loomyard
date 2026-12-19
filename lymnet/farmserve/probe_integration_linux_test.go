@@ -1,5 +1,5 @@
 // probe_integration_linux_test.go starts an installed farm server, and its probe mode, over recorded machines.
-// It also holds the start probes' readers to this host's own swap and mount tables.
+// It also holds the start probes' readers to this host's own swap table, mount table and kernel release.
 
 package farmserve_test
 
@@ -20,6 +20,7 @@ import (
 
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/peerservice"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/farmstart"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
@@ -211,8 +212,8 @@ func recordedLines(t *testing.T, path string) []string {
 }
 
 // The readers find the fields where the recordings have them.
-// Those are a swap entry's file name and a mount's source, mount point and type.
-// A host need not hold the recordings' swaps or mounts; one with no swap checks the header line alone.
+// Those are a swap entry's file name, a mount's source, mount point and type, and the kernel release's one line.
+// A host need not hold the recordings' swaps, mounts or release; one with no swap checks the header line alone.
 func TestProbeReadersMatchThisHostsTables(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
@@ -232,6 +233,18 @@ func TestProbeReadersMatchThisHostsTables(t *testing.T) {
 		}
 		if got, err := farmserve.ReadSwaps(copied); err != nil || !slices.Equal(got, want) {
 			t.Errorf("ReadSwaps(/proc/swaps) = %q, %v; want the first field of each line, %q", got, err, want)
+		}
+	})
+
+	t.Run("KernelRelease", func(t *testing.T) {
+		t.Parallel()
+		copied, lines := hostTable(t, peerservice.KernelReleaseFile)
+		recordedFields := len(strings.Fields(recordedLines(t, recordings.NeveKernelRelease)[0]))
+		if len(lines) != 1 || len(strings.Fields(lines[0])) != recordedFields {
+			t.Fatalf("%s = %q; want one line of the recording's %d field", peerservice.KernelReleaseFile, lines, recordedFields)
+		}
+		if got, err := farmserve.ReadKernelRelease(copied); err != nil || got != lines[0] {
+			t.Errorf("ReadKernelRelease(%s) = %q, %v; want the file's line, %q", peerservice.KernelReleaseFile, got, err, lines[0])
 		}
 	})
 

@@ -211,8 +211,10 @@ func ModeArgs(args []string) ([]string, bool) {
 // `-test-read-only <path>`, repeatable, names a path each runner binds onto itself and remounts read-only.
 // `-test-owned-copy <dir>`, repeatable, replaces the directories each runner covers with copies its user owns.
 // They are none without it.
-// `-test-swaps <path>`, `-test-mounts <path>` and `-test-wsl-conf <path>` replace the files the start probes read:
-// the swap table, the mount table and the WSL settings.
+// These flags replace the files the start probes read.
+// They are `-test-swaps <path>` for the swap table and `-test-mounts <path>` for the mount table.
+// `-test-wsl-conf <path>` is for the WSL settings, and `-test-kernel-release <path>` for the kernel's release.
+// `-test-wsl-interop <path>` is for the WSLInterop file.
 // `-test-closed-port <address>` replaces the closed loopback port they connect to,
 // and `-test-refuse-within <duration>` the bound on its refusal.
 // `-test-handshake-version <n>` makes the server speak, and the probe print, handshake version n instead of its own.
@@ -415,6 +417,8 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 	flags.StringVar(&probes.Swaps, "test-swaps", probes.Swaps, "")
 	flags.StringVar(&probes.Mounts, "test-mounts", probes.Mounts, "")
 	flags.StringVar(&probes.WSLConf, "test-wsl-conf", probes.WSLConf, "")
+	flags.StringVar(&probes.KernelRelease, "test-kernel-release", probes.KernelRelease, "")
+	flags.StringVar(&probes.WSLInterop, "test-wsl-interop", probes.WSLInterop, "")
 	flags.StringVar(&probes.ClosedPort, "test-closed-port", probes.ClosedPort, "")
 	flags.DurationVar(&probes.RefuseWithin, "test-refuse-within", probes.RefuseWithin, "")
 	handshakeVersion := flags.Int("test-handshake-version", farmwire.HandshakeVersion, "")

@@ -834,12 +834,15 @@ The server probes the machine before it starts and refuses while any probe fails
 
 - the server runs as root;
 - swap is on;
-- a Windows drive is mounted in the distribution;
-- `/etc/wsl.conf` lacks `[interop] enabled=false`;
+- in a WSL distribution, a Windows drive is mounted in it;
+- in a WSL distribution, `/etc/wsl.conf` lacks `[interop] enabled=false`;
 - a connect to a closed loopback port is not refused within a second, as under mirrored networking;
 - a runner cannot make its namespaces or install its filter, which `wsl --update` repairs.
   A runner's namespaces sit in a user namespace of its own, which the farm user makes without root,
   so a distribution that refuses unprivileged user namespaces fails this probe too.
+
+The server takes a machine for a WSL distribution when the kernel's release names Microsoft,
+or when `/proc/sys/fs/binfmt_misc/WSLInterop` exists.
 
 A server with no tmpfs at `/srv/lf` serves without a RAM root and grants no run:
 run the Windows script once more, which mounts it, and start the farm again.
@@ -848,4 +851,6 @@ The cause and its way forward print in the start's log, `/var/lib/lymfarm/<peer>
 Fix each cause named there.
 When the cause is a `.wslconfig` or `wsl.conf` setting, run `wsl --shutdown` from Windows
 and then `schtasks /run /tn "lym farm logon"`.
+On a machine outside WSL, turn swap off with `sudo swapoff -a`,
+and remove what turns each swap on at boot: its line in `/etc/fstab`, or its systemd swap or zram unit.
 Then start the farm again with `lym gate farm start` on the hub's machine once the farm machine answers over SSH.

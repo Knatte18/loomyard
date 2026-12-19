@@ -22,3 +22,14 @@ septim-wsl.conf:
   date: 2026-11-29
   version: Linux 6.6.87.2-microsoft-standard-WSL2
   note: The operator reported the file's keys one per line under their sections, with no blank or comment line recorded.
+neve-osrelease:
+  command: cat /proc/sys/kernel/osrelease
+  machine: Neve, running Ubuntu 26.04.1 LTS natively
+  date: 2026-12-19
+  version: Linux 7.3.0-1007-oem
+septim-osrelease:
+  command: No command ran; the file was rebuilt by hand from the kernel release in the version lines of the septim-mounts and septim-wsl.conf entries.
+  machine: Septim, in its WSL2 distribution Ubuntu 24.04.5 LTS
+  date: 2026-12-19
+  version: Linux 6.6.87.2-microsoft-standard-WSL2
+  note: Rebuilt, not recorded; the operator recorded this kernel version on Septim on 2026-11-29.

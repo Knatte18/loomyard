@@ -39,8 +39,14 @@
 // The server runs it before it starts.
 // The server must not run as root, since root in the farm's distribution reaches the Windows host's files.
 // A connect to a closed loopback port must be refused within a second, which WSL's mirrored networking hangs.
-// The swap table must list no swap, and the WSL settings file must hold `[interop] enabled=false`.
-// The interop probe reads that setting, never WSL's binfmt entry, which may stay registered for the whole VM.
+// The swap table must list no swap, since a run's files live in memory and a swap would page them to disk.
+// Its way forward turns swap off in WSL's settings in a WSL distribution.
+// On another machine it names /etc/fstab and the systemd swap or zram units.
+// A WSL distribution is told by its kernel's release naming Microsoft, or by WSL's binfmt entry.
+// A server started from a systemd unit with interop off sees the release alone.
+// Only in a WSL distribution do the interop and Windows drive probes run; another machine has neither to probe.
+// There the WSL settings file must hold `[interop] enabled=false`.
+// The interop probe judges by that setting, never by the binfmt entry, which may stay registered for the whole VM.
 // A run's protection from interop rests on neither: the runner masks /run and refuses a vsock socket.
 // The mount table must hold no drvfs or 9p mount whose source is a Windows drive: a drive letter and a colon.
 // A process of the server's binary, started as each runner is, must make a runner's namespaces.

@@ -14,13 +14,15 @@ import (
 const (
 	// wslDistroEnv names the WSL distribution a process runs in; WSL sets it in its own sessions only.
 	wslDistroEnv = "WSL_DISTRO_NAME"
-	// wslInteropPath exists on every WSL machine whose Windows interop is enabled.
-	wslInteropPath = "/proc/sys/fs/binfmt_misc/WSLInterop"
-	// kernelReleasePath holds the running Linux kernel's release, which names the vendor of a WSL kernel.
-	kernelReleasePath = "/proc/sys/kernel/osrelease"
 	// wslKernelMark is the text, in lower case, that a WSL kernel's release holds.
 	wslKernelMark = "microsoft"
 )
+
+// KernelReleaseFile holds the running Linux kernel's release, which names the vendor of a WSL kernel.
+const KernelReleaseFile = "/proc/sys/kernel/osrelease"
+
+// WSLInteropFile exists on every WSL machine whose Windows interop is enabled.
+const WSLInteropFile = "/proc/sys/fs/binfmt_misc/WSLInterop"
 
 // InWSL reports whether this process runs in a WSL distribution.
 // A session of the distribution sets WSL_DISTRO_NAME, and one with interop on has the WSLInterop file.
@@ -29,11 +31,16 @@ func InWSL() bool {
 	if os.Getenv(wslDistroEnv) != "" {
 		return true
 	}
-	if _, err := os.Stat(wslInteropPath); err == nil {
+	if _, err := os.Stat(WSLInteropFile); err == nil {
 		return true
 	}
-	release, err := os.ReadFile(kernelReleasePath)
-	return err == nil && strings.Contains(strings.ToLower(string(release)), wslKernelMark)
+	release, err := os.ReadFile(KernelReleaseFile)
+	return err == nil && WSLKernelRelease(string(release))
+}
+
+// WSLKernelRelease reports whether release, a Linux kernel's release, names a WSL kernel.
+func WSLKernelRelease(release string) bool {
+	return strings.Contains(strings.ToLower(release), wslKernelMark)
 }
 
 // distroAddress returns the first IPv4 address of a non-loopback interface that is up.

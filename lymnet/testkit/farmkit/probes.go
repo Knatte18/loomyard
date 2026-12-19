@@ -34,6 +34,10 @@ type ProbeRecordings struct {
 	SeptimMounts string
 	// SeptimWSLConf is WSL settings that turn interop and automount off.
 	SeptimWSLConf string
+	// NeveKernelRelease is the kernel release of a machine that runs Linux natively.
+	NeveKernelRelease string
+	// SeptimKernelRelease is the kernel release of a WSL2 distribution.
+	SeptimKernelRelease string
 }
 
 // Probes returns the recordings, written into a directory of the test's own, with NoSwaps cut beside them.
@@ -57,11 +61,13 @@ func Probes(t testing.TB) ProbeRecordings {
 	swaps := recorded("neve-swaps")
 	header, _, _ := strings.Cut(string(swaps), "\n")
 	return ProbeRecordings{
-		NeveSwaps:     write("neve-swaps", swaps),
-		NoSwaps:       write("swaps", []byte(header+"\n")),
-		NeveMounts:    write("neve-mounts", recorded("neve-mounts")),
-		SeptimMounts:  write("septim-mounts", recorded("septim-mounts")),
-		SeptimWSLConf: write("septim-wsl.conf", recorded("septim-wsl.conf")),
+		NeveSwaps:           write("neve-swaps", swaps),
+		NoSwaps:             write("swaps", []byte(header+"\n")),
+		NeveMounts:          write("neve-mounts", recorded("neve-mounts")),
+		SeptimMounts:        write("septim-mounts", recorded("septim-mounts")),
+		SeptimWSLConf:       write("septim-wsl.conf", recorded("septim-wsl.conf")),
+		NeveKernelRelease:   write("neve-osrelease", recorded("neve-osrelease")),
+		SeptimKernelRelease: write("septim-osrelease", recorded("septim-osrelease")),
 	}
 }
 
@@ -99,7 +105,7 @@ func PeerPolicy(slots int) peerengine.Policy {
 }
 
 // ProbeFlags returns the serve mode's flags that point its start probes at a machine set up as a farm wants:
-// the recordings NoSwaps, SeptimMounts and SeptimWSLConf.
+// the recordings NoSwaps, SeptimMounts, SeptimWSLConf and SeptimKernelRelease, and no WSLInterop file.
 // It also names a policy that approves Peer for Origin, so a server started with the kit's pairing admits it.
 // The policy's cap is high enough to bound no test.
 // The policy flag takes effect beside the test root flag, which every caller of the kit passes.
@@ -116,6 +122,8 @@ func ProbeFlagsWithPolicy(t testing.TB, policyFile string) []string {
 		"-test-swaps", recordings.NoSwaps,
 		"-test-mounts", recordings.SeptimMounts,
 		"-test-wsl-conf", recordings.SeptimWSLConf,
+		"-test-kernel-release", recordings.SeptimKernelRelease,
+		"-test-wsl-interop", filepath.Join(t.TempDir(), "WSLInterop"),
 		"-test-policy", policyFile,
 	}
 }
